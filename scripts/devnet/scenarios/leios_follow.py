@@ -11,10 +11,12 @@ reference container's network namespace (`cluster.scala_container`), so it reach
 The end of the run is ordered so that the whole chain the Scala node selected lies in the reference nodes'
 ImmutableDBs, which `leios_traffic` reads after the nodes stop: once every reference node is past the block the load
 stopped at plus `k + 2`, the follower is waited for until its own tip is that far too (`--follow-catch-up` seconds
-at most); then, while both run, the same-point ledger state of both is asked (`compare.whole_state`, Dijkstra
-included); then the follower is stopped, and the reference nodes run on until every one is `k + 2` blocks past the
-follower's last block. Its store is read afterwards, once its process has released the store's lock, by the tool
-`LeiosStoreCheckMain` (`tools`), for every endorser block the reference chain announces up to the follower's tip.
+at most), then until it is at most a block behind the reference's current tip (`near_tip`, within the same limit
+again), since a restarted follower can reach that block late; then, while both run, the same-point ledger state of
+both is asked (`compare.whole_state`, Dijkstra included); then the follower is stopped, and the reference nodes run on
+until every one is `k + 2` blocks past the follower's last block. Its store is read afterwards, once its process has
+released the store's lock, by the tool `LeiosStoreCheckMain` (`tools`), for every endorser block the reference chain
+announces up to the follower's tip.
 
 The judge (`judge_follower`) passes only when the follower's selected chain, rebuilt from its `extended` and
 `rolledBack` lines (`follower_chain`), is the reference chain's prefix, compared position by position from Origin;
@@ -32,7 +34,7 @@ import subprocess
 import sys
 import time
 from .. import compare, ledgercompare
-from ..cluster import database_mounts, freeze_classes, scala_container
+from ..cluster import class_sources, database_mounts, freeze_classes, scala_container
 from ..util import ENTRY, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log
 
 BUILD = "leios-rc-2026w49"
@@ -268,6 +270,14 @@ def whole_verdict(whole):
 
 # ---------------------------------------------------------------- the follower's run
 
+def require_classes():
+    """Refuse a run whose follower or store check could not start, before the cluster does: the checkout's compiled
+    classes, and those of `tools`, which `store_check` runs at the end."""
+    class_sources()
+    if not any(TOOLS_CLASSES.rglob("LeiosStoreCheckMain*.class")):
+        raise SystemExit(f"no compiled {STORE_CHECK}; run tools/compile in the checkout's Docker build")
+
+
 def start(args, voter=None, forges=False, *, trust_node=False):
     """Start the follower; returns its `devnet.py follow` process. Its output goes to its own log in the run
     directory (`follower.jsonl`), which `follow` writes."""
@@ -306,6 +316,29 @@ def catch_up(root, process, kinds, target, seconds, log):
             log({"followerTip": last, "waitingFor": target})
             reported = time.monotonic()
         time.sleep(2)
+
+
+NEAR_TIP = 1
+
+
+def near_tip(root, process, kinds, reference_tip, seconds, log):
+    """Wait until the follower's tip is at most `NEAR_TIP` blocks behind the reference's (`reference_tip()`, a block
+    number, or None while it does not answer), at most `seconds`: a reference node acquires no state more than `k`
+    blocks back, so a follower further behind has no ledger state to compare. Returns the reason the follower failed
+    meanwhile, or None. One still behind at the end is logged, not failed: whether its state can be compared is for
+    the comparison to say, and one that was not is incomplete (`judge_follower`)."""
+    deadline = time.monotonic() + seconds
+    while True:
+        failed = problem(root, process, kinds)
+        if failed:
+            return failed
+        reference, last = reference_tip(), tip_block(read_log(SINGLE_FOLLOWER.log(root))[0])
+        if reference is not None and last is not None and last >= reference - NEAR_TIP:
+            return None
+        if time.monotonic() > deadline:
+            log({"followerBehind": {"tip": last, "referenceTip": reference, "seconds": seconds}})
+            return None
+        time.sleep(1)
 
 
 def ledger_state(args):

@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from devnet import cbor, cli, ntcquery  # noqa: E402
+from devnet import cbor, cli, cluster, ntcquery  # noqa: E402
 from devnet.scenarios import leios_follow as lf  # noqa: E402
 from devnet.scenarios import leios_traffic as lt  # noqa: E402
 
@@ -267,6 +267,63 @@ class RestartTest(unittest.TestCase):
         self.assertFalse([p for p in judged["problems"] if "closure" in p], judged["problems"])
         strict = lf.judge_follower(r, scala, store, [], [], KINDS, 5)
         self.assertTrue([p for p in strict["problems"] if "closure of EB" in p], strict["problems"])
+
+
+class RequireClassesTest(unittest.TestCase):
+    """A run with a follower is refused before its cluster starts when the checkout's build lacks what it runs."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name)
+        self.tools = self.tmp / "tools"
+        self.started = []
+        for patched in (patch.object(cluster, "REPO", self.tmp), patch.object(lf, "TOOLS_CLASSES", self.tools),
+                        patch.object(lt, "data_root", lambda name: self.tmp / "run"),
+                        patch.object(lt, "start_reference", lambda *a, **k: self.started.append(a))):
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def refusal(self):
+        with self.assertRaises(SystemExit) as refused:
+            lt.leios_traffic(SimpleNamespace(name="t", follow=True))
+        self.assertEqual(self.started, [])
+        self.assertFalse((self.tmp / "run").exists())
+        return str(refused.exception)
+
+    def test_no_runtime_classpath_then_no_store_check(self):
+        self.assertIn("run node/runtimeClasspathFile", self.refusal())
+        classes = self.tmp / "node/target/classes"
+        classes.mkdir(parents=True)
+        (classes / "Main.class").write_bytes(b"compiled")
+        (self.tmp / "node/target/runtime-classpath.txt").write_text("/work/node/target/classes")
+        self.assertIn("run tools/compile", self.refusal())
+        self.tools.mkdir()
+        (self.tools / "LeiosStoreCheckMain.class").write_bytes(b"compiled")
+        lf.require_classes()
+
+
+class NearTipTest(unittest.TestCase):
+    """The wait before the ledger states are compared, on a follower whose log and reference are stood in for."""
+    def wait(self, follower, reference, seconds=60, failure=None):
+        logged, clock = [], iter(range(0, 10_000, 20))
+        tips, references = iter(follower), iter(reference)
+        with patch.object(lf, "problem", lambda *a: failure), patch.object(lf, "read_log", lambda path: ([], [])), \
+                patch.object(lf, "tip_block", lambda events: next(tips)), \
+                patch.object(lf.time, "sleep", lambda s: None), \
+                patch.object(lf.time, "monotonic", lambda: next(clock)):
+            result = lf.near_tip(pathlib.Path("run"), None, {}, lambda: next(references), seconds, logged.append)
+        return result, logged, list(tips)
+
+    def test_it_waits_until_the_follower_is_within_a_block_of_the_reference_as_it_moves(self):
+        self.assertEqual(self.wait([None, 179, 184, 185, 190], [185, None, 186, 186, 186]), (None, [], [190]))
+
+    def test_a_follower_still_behind_is_logged_and_left_to_the_comparison(self):
+        result, logged, _ = self.wait([179] * 9, [186] * 9)
+        self.assertIsNone(result)
+        self.assertEqual(logged, [{"followerBehind": {"tip": 179, "referenceTip": 186, "seconds": 60}}])
+
+    def test_a_follower_that_failed_meanwhile_is_a_failure(self):
+        self.assertEqual(self.wait([], [], failure="the follower ended with 1"), ("the follower ended with 1", [], []))
 
 
 class StoreLinesTest(unittest.TestCase):

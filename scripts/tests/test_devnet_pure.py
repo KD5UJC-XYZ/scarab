@@ -1993,6 +1993,10 @@ class FreezeClassesTest(unittest.TestCase):
             cluster.freeze_classes(self.run)
         self.assertEqual((old / "Main.class").read_bytes(), b"previous")
 
+    def test_a_checkout_without_its_classpath_is_refused_with_the_command_that_writes_it(self):
+        with self.assertRaisesRegex(SystemExit, "runtime-classpath.txt; run node/runtimeClasspathFile"):
+            cluster.class_sources()
+
     def test_empty_classes_and_wrong_checkout_paths_are_refused(self):
         (self.repo / "node/target/classes").mkdir()
         for entry in ("/work/node/target/classes", "/other/checkout/node/target/classes", ""):

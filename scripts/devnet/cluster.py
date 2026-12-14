@@ -581,17 +581,14 @@ def tip(args):
     print(json.dumps(query(args.name, "tip", args.node)))
 
 
-def freeze_classes(root, previous=None, frozen=None):
-    """Copy the compiled classes so later builds cannot change code under a running node.
-
-    Returns the container classpath (the copy is mounted at /run/classes). With `previous`, the
-    directory of a copy made earlier (`<run dir>/classes` of a run of another build) is used instead of the
-    checkout's classes, for explicit comparisons of pinned builds. This does not imply that the
-    current node supports an earlier build's persisted formats; snapshot retirement is independent.
-    The copy goes to `frozen`, `<run dir>/classes` by default; it is replaced, so two nodes that run at once
-    each need a directory of their own (`scala_container`'s `classes`).
-    """
-    classpath = (REPO / "node/target/runtime-classpath.txt").read_text().strip().split(":")
+def class_sources(previous=None):
+    """The checkout's runtime classpath, as its Docker build wrote it, and the compiled classes it names, as
+    (module, directory); refused when the build has not written the one or the other. Reads only, so a scenario can
+    ask before it starts a cluster. `previous` as in `freeze_classes`."""
+    written = REPO / "node/target/runtime-classpath.txt"
+    if not written.is_file():
+        raise SystemExit(f"no {written}; run node/runtimeClasspathFile in the checkout's Docker build")
+    classpath = written.read_text().strip().split(":")
     sources = []
     for entry in classpath:
         if entry.endswith("/classes"):
@@ -608,6 +605,20 @@ def freeze_classes(root, previous=None, frozen=None):
             sources.append((module, source))
     if not sources:
         raise SystemExit("runtime classpath contains no compiled classes; run node/runtimeClasspathFile")
+    return classpath, sources
+
+
+def freeze_classes(root, previous=None, frozen=None):
+    """Copy the compiled classes so later builds cannot change code under a running node.
+
+    Returns the container classpath (the copy is mounted at /run/classes). With `previous`, the
+    directory of a copy made earlier (`<run dir>/classes` of a run of another build) is used instead of the
+    checkout's classes, for explicit comparisons of pinned builds. This does not imply that the
+    current node supports an earlier build's persisted formats; snapshot retirement is independent.
+    The copy goes to `frozen`, `<run dir>/classes` by default; it is replaced, so two nodes that run at once
+    each need a directory of their own (`scala_container`'s `classes`).
+    """
+    classpath, sources = class_sources(previous)
     frozen = frozen if frozen is not None else root / "classes"
     shutil.rmtree(frozen, ignore_errors=True)
     for module, source in sources:

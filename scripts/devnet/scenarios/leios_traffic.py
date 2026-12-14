@@ -774,6 +774,8 @@ def leios_traffic(args):
     root = data_root(args.name)
     if root.exists():
         raise SystemExit(f"{root} exists; run `devnet.py down` first")
+    if getattr(args, "follow", False):
+        leios_follow.require_classes()
     dijkstra_plan(args.dijkstra_epoch, args.genesis_protocol_major)
     (root / "genesis").mkdir(parents=True)
     start_reference(args.name, cpus=args.cpus, memory=args.memory, work=args.work_size)
@@ -1066,6 +1068,14 @@ def _drive(args, root, started):
         raise SystemExit(f"INCOMPLETE: leios-traffic --follow: {follow['verdict']['incomplete']}")
 
 
+def _reference_block(name):
+    """Node 1's tip as a block number, or None while it does not answer."""
+    try:
+        return (tip(name) or {}).get("block")
+    except subprocess.TimeoutExpired:
+        return None
+
+
 def _restart_follower(args, root, follower, severities, log):
     """`--follow-restart`: once a certifying block a reference node forged is on the follower's chain within `k`
     blocks of its tip (`restart_target`), the follower is stopped, and only once it has stopped its endorser-block
@@ -1101,11 +1111,14 @@ def _restart_follower(args, root, follower, severities, log):
 
 
 def _follow_end(args, root, follower, severities, deep, failure, log):
-    """The follower's end (`leios_follow`): its catch-up to block `deep`, unless it failed already; the same-point
-    ledger state while both run; its stop. Never raises, so the judge always runs."""
+    """The follower's end (`leios_follow`): its catch-up to block `deep` and then to the reference's tip, unless it
+    failed already; the same-point ledger state while both run; its stop. Never raises, so the judge always runs."""
     started = time.monotonic()
     if failure is None:
         failure = leios_follow.catch_up(root, follower, severities, deep, args.follow_catch_up, log)
+    if failure is None:
+        failure = leios_follow.near_tip(root, follower, severities, lambda: _reference_block(args.name),
+                                        args.follow_catch_up, log)
     caught_up = round(time.monotonic() - started)
     whole = leios_follow.ledger_state(args) if failure is None else None
     log({"followerLedgerState": leios_follow.whole_verdict(whole)})

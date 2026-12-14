@@ -90,6 +90,7 @@ import time
 from datetime import datetime
 from fractions import Fraction
 from types import SimpleNamespace
+from ..cluster import class_sources
 from ..dijkstra import (IMAGE_CONFIG, dijkstra_plan, describe_block, make_network, running_reference, socket,
                         split_chunk, start_nodes, start_reference, tip)
 from ..load import submission_outcomes, submit_all_script
@@ -763,6 +764,7 @@ def leios_regimes(args):
     root = data_root(args.name)
     if root.exists():
         raise SystemExit(f"{root} exists; run `devnet.py down` first")
+    class_sources()
     early, late = registration_waves(args.pools, args.forger, args.keyed_early)
     dijkstra_plan(args.dijkstra_epoch, args.genesis_protocol_major)
     (root / "genesis").mkdir(parents=True)
