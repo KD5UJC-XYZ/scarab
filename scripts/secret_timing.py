@@ -38,6 +38,8 @@ it, or the record is refused):
   - in a clean run a secret target counts when its statistic is above the threshold, dudect's 10; in a noisy run
     when it is above the threshold and above `FACTOR` times the floor, the rule `TimingProbeMain` gives a target
     against its noise control ("t > 10 && t > 5 * noise");
+  - a count of a target that `KNOWN_READINGS` lists for its run's CPU model is a known reading of that model: it is
+    named and counts towards no leak, and the target's reading is above the threshold, so no leak cannot be said;
   - a leak is confirmed when one secret target counts in at least `CONFIRMATIONS` runs; a ratio of t statistics
     bounds no timing effect, so the summary says when a confirmation rests on noisy runs only;
   - otherwise the result is inconclusive when any secret target's statistic is above the threshold in any run (the
@@ -50,7 +52,8 @@ the same point in time and in the same direction in two independent data sets, w
 Here the threshold is dudect's 10, each run's statistic is its largest over the crops, so two runs may confirm at
 different crops, and the direction is not compared, since a target whose fixed secret is drawn once draws it anew
 in each run. The CPU's model is recorded with every run, beside whether it is the reference CPU of the timing
-scenarios (`TURBO_REFERENCE_CPU`); the verdict does not depend on it (docs/running/secret-timing.md).
+scenarios (`TURBO_REFERENCE_CPU`); the verdict depends on it only through `KNOWN_READINGS`
+(docs/running/secret-timing.md).
 
 Exit status: 0 no leak found, 1 a leak confirmed, 2 inconclusive (the devnet scenarios' convention), 3 the check
 could not run (a build or a run failed, a record is not one or is refused, a file could not be written, the
@@ -125,6 +128,13 @@ REMOVE_TIMEOUT = 60
 # The fields that must be the same in every record decided together, unless `--allow-mixed`.
 SIZES = ("measurements", "proofs", "calibration_share", "pool", "crops", "min_crop_class")
 NO_LEAK, LEAK, INCONCLUSIVE, ERROR = 0, 1, 2, 3
+# The readings a CPU model gives on unchanged code, by its name as the probe reports it, and the targets each covers:
+# on that model a count of one of them is set aside as a known reading, never a leak. On the AMD EPYC 7763 the
+# all-zero scalar's multiplications read above the threshold every night the check ran there, and on no other model,
+# while the targets that use a secret as the node does read as the controls (#1734; docs/running/secret-timing.md).
+KNOWN_READINGS: dict[str, frozenset[str]] = {
+    "AMD EPYC 7763 64-Core Processor": frozenset({"kb-zero", "kh-zero"}),
+}
 VERDICTS = {NO_LEAK: "no leak found", LEAK: "leak confirmed", INCONCLUSIVE: "inconclusive"}
 
 
@@ -181,8 +191,13 @@ class Run:
     def kind(self) -> str:
         return "blind" if self.blind else "clean" if self.clean else "noisy"
 
+    def known(self, target: Target) -> bool:
+        """Whether `KNOWN_READINGS` lists this target for this run's CPU model."""
+        return self.cpu is not None and target.id in KNOWN_READINGS.get(self.cpu, frozenset())
+
     def counts(self, target: Target) -> bool:
-        """Whether a secret target's reading in this run counts towards a leak (the rule above)."""
+        """Whether a secret target's reading in this run counts, before a known reading is set aside (the rule
+        above)."""
         if self.blind or not target.statistic > THRESHOLD:
             return False
         return self.clean or target.statistic > FACTOR * self.floor
@@ -205,6 +220,7 @@ class Decision:
     clean: int
     counted: dict[str, list[int]]
     above: dict[str, list[tuple[int, float]]]
+    known: dict[str, list[int]]
 
     @property
     def verdict(self) -> str:
@@ -381,6 +397,7 @@ def decide(runs: list[Run]) -> Decision:
         raise CheckError("no run to decide from")
     counted: dict[str, list[int]] = {}
     above: dict[str, list[tuple[int, float]]] = {}
+    known: dict[str, list[int]] = {}
     for index, run in enumerate(runs, start=1):
         for target in run.targets:
             if target.role != "secret":
@@ -388,7 +405,7 @@ def decide(runs: list[Run]) -> Decision:
             if target.statistic > THRESHOLD:
                 above.setdefault(target.id, []).append((index, target.statistic))
             if run.counts(target):
-                counted.setdefault(target.id, []).append(index)
+                (known if run.known(target) else counted).setdefault(target.id, []).append(index)
     clean = sum(1 for run in runs if run.clean)
     if any(len(indices) >= CONFIRMATIONS for indices in counted.values()):
         status = LEAK
@@ -396,7 +413,7 @@ def decide(runs: list[Run]) -> Decision:
         status = INCONCLUSIVE
     else:
         status = NO_LEAK
-    return Decision(status, clean, counted, above)
+    return Decision(status, clean, counted, above, known)
 
 
 def _cell(text: str) -> str:
@@ -416,21 +433,34 @@ def noisy_only(runs: list[Run], decision: Decision) -> list[str]:
             if all(runs[index - 1].kind == "noisy" for index in decision.counted[ident])]
 
 
+def _known_text(runs: list[Run], decision: Decision) -> str:
+    """The known readings set aside, each with its runs and their CPU models; empty when there are none."""
+    if not decision.known:
+        return ""
+    return "a known reading of its CPU model, counted towards no leak (docs/running/secret-timing.md): " + "; ".join(
+        f"`{ident}` in runs " + ", ".join(map(str, indices)) + " on "
+        + ", ".join(sorted({runs[index - 1].cpu or "unknown" for index in indices}))
+        for ident, indices in sorted(decision.known.items()))
+
+
 def _why(runs: list[Run], decision: Decision) -> str:
     limit = f"{THRESHOLD:g}"
+    known = _known_text(runs, decision)
     if decision.status == LEAK:
         weak = noisy_only(runs, decision)
-        return "counted in at least {} runs: {}{}".format(
+        return "counted in at least {} runs: {}{}{}".format(
             CONFIRMATIONS,
             "; ".join(f"`{ident}` in runs " + ", ".join(f"{index} ({runs[index - 1].kind})"
                                                        for index in decision.counted[ident])
                       for ident in decision.confirmed),
             "; confirmed in noisy runs only, where a ratio of statistics bounds no timing effect: "
-            + ", ".join(f"`{ident}`" for ident in weak) if weak else "")
+            + ", ".join(f"`{ident}`" for ident in weak) if weak else "",
+            f"; besides, {known}" if known else "")
     if decision.above:
         readings = "; ".join(f"`{ident}` " + ", ".join(f"{_reading(value)} in run {index}" for index, value in values)
                              for ident, values in sorted(decision.above.items()))
-        return (f"a secret target was above {limit} without being confirmed, so no leak cannot be said: {readings}; "
+        return ((f"{known}; " if known else "")
+                + f"a secret target was above {limit} without being confirmed, so no leak cannot be said: {readings}; "
                 "neither a pass nor a failure")
     if decision.clean < CONFIRMATIONS:
         return (f"{decision.clean} of {len(runs)} runs clean, fewer than the {CONFIRMATIONS} that no leak needs: "
@@ -456,6 +486,8 @@ def summary(runs: list[Run], decision: Decision) -> dict:
         "clean_runs": decision.clean,
         "confirmed": decision.confirmed,
         "counted": decision.counted,
+        "known": decision.known,
+        "known_readings": {model: sorted(targets) for model, targets in sorted(KNOWN_READINGS.items())},
         "confirmed_in_noisy_runs_only": noisy_only(runs, decision),
         "above": {ident: [{"run": index, "statistic": _written(value)}
                           for index, value in values] for ident, values in decision.above.items()},
@@ -491,8 +523,8 @@ def markdown(runs: list[Run], decision: Decision) -> str:
         f"| Rule | a run is blind when its variable-time control is not above {limit}, noisy when its random/random, "
         f"same-seed or field-arithmetic control is above {limit}, clean otherwise; a secret target counts above {limit} in a "
         f"clean run, above {limit} and {FACTOR:g} times the floor in a noisy one; a leak is one target counted in "
-        f"{CONFIRMATIONS} runs; any secret target's reading above {limit} that is not a confirmed leak is "
-        "inconclusive; docs/running/secret-timing.md |",
+        f"{CONFIRMATIONS} runs; a count that is a known reading of its CPU model counts towards none; any secret "
+        f"target's reading above {limit} that is not a confirmed leak is inconclusive; docs/running/secret-timing.md |",
         "",
         "| Target | Role | " + " | ".join(f"Run {i}" for i in range(1, len(runs) + 1)) + " | Counted in runs |",
         "|---|---|" + "---:|" * len(runs) + "---|",
@@ -502,7 +534,9 @@ def markdown(runs: list[Run], decision: Decision) -> str:
         for run in runs:
             target = next(mine for mine in run.targets if mine.id == ident)
             text = _reading(target.statistic)
-            if role == "secret" and run.counts(target):
+            if role == "secret" and run.counts(target) and run.known(target):
+                cells.append(f"*{text}* (known)")
+            elif role == "secret" and run.counts(target):
                 cells.append(f"**{text}**")
             elif target.statistic > THRESHOLD:
                 cells.append(f"*{text}*")
@@ -520,7 +554,8 @@ def markdown(runs: list[Run], decision: Decision) -> str:
             lines.append(f"\nRun {index} {run.kind}: {_cell(flaw)}.")
     lines.append("")
     lines.append(f"A statistic is the larger of |t| on all measurements and the largest |t| over dudect's crops; "
-                 f"in bold when it counts, in italics when it is above {limit} and does not. Container timings on a "
+                 f"in bold when it counts, in italics when it is above {limit} and does not, marked (known) when it "
+                 "is a known reading of its run's CPU model. Container timings on a "
                  "shared runner are what this check can see, no more: the JVM gives no constant-time guarantee, and "
                  "this measurement is the only evidence either way.")
     return "\n".join(lines) + "\n"

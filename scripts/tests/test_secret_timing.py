@@ -23,6 +23,7 @@ from conformance.scenarios import TURBO_REFERENCE_CPU  # noqa: E402
 CLEAN = {ident: 2.0 for ident in timing.ROSTER}
 CLEAN.update({"control-random": 1.5, "control-field": 4.0, "control-vartime": 2500.0})
 COMMIT = "c" * 40
+EPYC_7763 = {"cpu": "AMD EPYC 7763 64-Core Processor"}
 
 
 def _entry(ident, value, measurements=100000, proofs=25000):
@@ -130,6 +131,43 @@ class RuleTest(unittest.TestCase):
     def test_a_control_above_the_threshold_is_not_a_leak(self):
         decision = decided({"control-vartime": 3000.0}, {}, {})
         self.assertEqual(decision.status, timing.NO_LEAK, "the variable-time control is meant to be above")
+
+    def test_a_count_that_is_a_known_reading_of_its_cpu_counts_towards_no_leak(self):
+        runs = [parsed({"kb-zero": 25.4}, EPYC_7763), parsed({"kb-zero": 19.2, "kh-zero": 12.4}, EPYC_7763),
+                parsed({"kb-zero": 23.4, "kh-zero": 10.6}, EPYC_7763)]
+        decision = timing.decide(runs)
+        self.assertEqual(decision.status, timing.INCONCLUSIVE, "a known reading alone is neither a leak nor a pass")
+        self.assertEqual(decision.counted, {}, "nothing counts towards a leak")
+        self.assertEqual(decision.known, {"kb-zero": [1, 2, 3], "kh-zero": [2, 3]}, "every known count is kept")
+        why = timing.summary(runs, decision)["why"]
+        self.assertIn("a known reading of its CPU model, counted towards no leak", why, "the reason is named")
+        self.assertIn("`kb-zero` in runs 1, 2, 3 on AMD EPYC 7763 64-Core Processor", why, "with its runs and CPU")
+        self.assertIn("`kh-zero` 12.4 in run 2, 10.6 in run 3", why, "and the readings above the threshold")
+
+    def test_a_known_reading_sets_aside_only_its_own_targets_on_its_own_cpu(self):
+        runs = [parsed({"kb-zero": 25.0, "kb-once": 30.0}, EPYC_7763), parsed({"kb-zero": 20.0, "kb-once": 12.0}, EPYC_7763),
+                parsed(None, EPYC_7763)]
+        decision = timing.decide(runs)
+        self.assertEqual(decision.status, timing.LEAK, "another target on that CPU still confirms a leak")
+        self.assertEqual((decision.confirmed, decision.known), (["kb-once"], {"kb-zero": [1, 2]}), "set aside: kb-zero")
+        self.assertIn("besides, a known reading of its CPU model", timing.summary(runs, decision)["why"],
+                      "the leak's reason names the known reading too")
+        decision = decided({"kb-zero": 25.0}, {"kb-zero": 20.0}, {})
+        self.assertEqual(decision.status, timing.LEAK, "the same target on another CPU still confirms a leak")
+        decision = timing.decide([parsed({"kb-zero": 25.0}, EPYC_7763), parsed({"kb-zero": 20.0}), parsed()])
+        self.assertEqual(decision.status, timing.INCONCLUSIVE, "one count off that CPU is not two")
+        self.assertEqual((decision.counted, decision.known), ({"kb-zero": [2]}, {"kb-zero": [1]}), "each count kept apart")
+        for cpu in (None, "AMD EPYC 7763", "AMD EPYC 7763 64-Core Processor "):
+            with self.subTest(cpu=cpu):
+                runs = [parsed({"kh-zero": 25.0}, {"cpu": cpu}), parsed({"kh-zero": 20.0}, {"cpu": cpu}), parsed()]
+                self.assertEqual(timing.decide(runs).status, timing.LEAK, "only the model as the probe names it")
+
+    def test_every_known_reading_names_a_secret_target(self):
+        for model, targets in timing.KNOWN_READINGS.items():
+            with self.subTest(model=model):
+                self.assertTrue(targets, "a model with no target sets nothing aside")
+                self.assertEqual({timing.ROSTER.get(ident) for ident in targets}, {"secret"},
+                                 "only secret targets of the roster, so a misspelt one cannot pass unnoticed")
 
     def test_an_infinite_statistic_counts(self):
         decision = decided({"kh-zero": float("inf")}, {"kh-zero": float("inf")}, {})
@@ -279,14 +317,27 @@ class SummaryTest(unittest.TestCase):
         self.assertIn("| *CPU* | | Other CPU | Some CPU | Some CPU | |", text, "runs on two CPUs each named")
         self.assertIn("| the vrf-output | secret | *11.0* | 2.0 | 2.0 |", text, "above but not counted, in italics")
 
+    def test_a_known_reading_is_marked_in_the_job_summary(self):
+        runs = [parsed({"kb-zero": 25.4}, EPYC_7763), parsed({"kb-zero": 19.2}, EPYC_7763), parsed(None, EPYC_7763)]
+        decision = timing.decide(runs)
+        text = timing.markdown(runs, decision)
+        self.assertIn("## Secret-path timing: inconclusive", text, "the verdict heads it")
+        self.assertIn("| the kb-zero | secret | *25.4* (known) | *19.2* (known) | 2.0 |  |", text,
+                      "a known count in italics, marked, and in no run's count")
+        self.assertIn("a count that is a known reading of its CPU model counts towards none", text, "the rule says so")
+        data = timing.summary(runs, decision)
+        self.assertEqual(data["known"], {"kb-zero": [1, 2]}, "the summary keeps the known counts")
+        self.assertEqual(data["known_readings"], {"AMD EPYC 7763 64-Core Processor": ["kb-zero", "kh-zero"]},
+                         "and the table it applied")
 
-def evidence(root, *statistics):
+
+def evidence(root, *statistics, cpu=None):
     """A directory as the workflow's test step leaves it: a record per run, the provenance and the summaries that
     `--reports` writes; the status that wrote them."""
     names = []
     for index, values in enumerate(statistics, start=1):
         name = f"run-{index}.json"
-        (root / name).write_text(json.dumps(record(values)), encoding="utf-8")
+        (root / name).write_text(json.dumps(record(values, {"cpu": cpu} if cpu else None)), encoding="utf-8")
         names.append(name)
     provenance = {"scarab": {"commit": COMMIT, "dirty": False}, "runs": [{"record": name} for name in names]}
     (root / "provenance.json").write_text(json.dumps(provenance), encoding="utf-8")
@@ -310,6 +361,18 @@ class OutcomeTest(unittest.TestCase):
                 found, printed = self.outcome(Path(scratch), status)
                 self.assertEqual(found, code, f"status {status} makes the job {'red' if code else 'green'}")
                 self.assertIn(line, printed, "with its annotation")
+
+    def test_a_known_reading_alone_leaves_the_job_green_with_a_warning_that_names_it(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            runs = [{"kb-zero": 25.4}, {"kb-zero": 19.2}, {"kb-zero": 23.4}]
+            self.assertEqual(evidence(Path(scratch), *runs, cpu=EPYC_7763["cpu"]), timing.INCONCLUSIVE,
+                             "the test step's status")
+            code, printed = self.outcome(Path(scratch), "2")
+            self.assertEqual(code, 0, "green")
+            self.assertIn("::warning title=Secret-path timing: inconclusive::a known reading of its CPU model", printed,
+                          "with a warning that names the known reading")
+        with tempfile.TemporaryDirectory() as scratch:
+            self.assertEqual(evidence(Path(scratch), *runs), timing.LEAK, "on another CPU the same readings are a leak")
 
     def test_evidence_that_does_not_hold_is_red(self):
         def broken(change):

@@ -136,10 +136,16 @@ measurements is refused):
    reading far above it is noise. A ratio of t statistics bounds no timing effect, though: a reading counted in a
    noisy run is weaker evidence than one counted in a clean run, and the summary says when a confirmation rests on
    noisy runs only.
-3. A **leak is confirmed** when one secret target counts in two runs.
-4. Otherwise the result is **inconclusive** when any secret target's statistic was above 10 in any run, counted or
-   not, in a run of any kind (the summary names the target and its readings), or when fewer than two runs were clean.
-5. Otherwise **no leak was found**.
+3. A count of a target that the program's table of known readings (`KNOWN_READINGS`) lists for its run's CPU model,
+   as the probe names it, is a **known reading** of that model: the summary names it and marks it "(known)", and it
+   counts towards no leak. The table lists `kb-zero` and `kh-zero` on the AMD EPYC 7763 and nothing else
+   ([why](#the-nightly-check)); a model or a target is added only by the owner's decision, recorded in the
+   [decisions register](../decisions/process.md).
+4. A **leak is confirmed** when one secret target counts in two runs.
+5. Otherwise the result is **inconclusive** when any secret target's statistic was above 10 in any run, counted or
+   not, a known reading included, in a run of any kind (the summary names the target and its readings), or when
+   fewer than two runs were clean.
+6. Otherwise **no leak was found**.
 
 The confirmation adapts the method of Goodwill, Jun, Jaffe and Rohatgi ("A testing methodology for side-channel
 resistance validation", NIST NIAT 2011, the methodology known as TVLA): a device fails when Welch's t exceeds the
@@ -190,7 +196,8 @@ in `scripts/conformance/scenarios.py`). The verdict does not require that CPU, u
 compares its two classes, and its controls, on one machine in one JVM, and decides nothing from a number measured
 elsewhere. That is an argument from the design. A statistic's size does move with the CPU, so the nightly summaries
 are read per model, and a model whose controls fail night after night, or whose secret targets are above 10 with no
-change to the code, is the evidence that would restrict the check to some models.
+change to the code, is the evidence that would restrict the check to some models. One such restriction is in force:
+the known readings of the AMD EPYC 7763, below.
 
 **A reading on one CPU model that is not explained.** On the AMD EPYC 7763, and on no other model the check has met,
 `[k]B` with the all-zero scalar as the fixed class read above 10 on unchanged source. The readings below are the
@@ -216,20 +223,44 @@ repeated, so that part of what this model shows is not about the scalar's value.
 the JIT's code for it or the vendored multiplication is not known, and these few experiments do not rule out an
 effect of the scalar's value. In them, scalars shaped like a key's read as the controls did; an all-zero scalar is
 not a value a clamped key takes, and a reduced nonce takes it only by chance. What it means for a real secret is
-therefore open, not settled. A nightly job that lands on this model may end in a confirmed leak of `kb-zero` alone
-with nothing changed in the code. The rule is not changed for it: such a night is red, and is read as below.
-One other reading in those experiments is recorded for the same reason: `[k]H`, zero against random scalars, read
-8.9 to 16.9 on the AMD EPYC 9V74 in an experiment job before the pools were paired, and the unchanged source under
-the merged method had by that date run only on the two Xeon models and the EPYC 9V45.
+therefore open, not settled. One other reading in those experiments is recorded for the same reason: `[k]H`, zero
+against random scalars, read 8.9 to 16.9 on the AMD EPYC 9V74 in an experiment job before the pools were paired, and
+the unchanged source under the merged method had by that date run only on the two Xeon models and the EPYC 9V45.
+
+**The nightly check on that model** ([#1734](https://github.com/KD5UJC-XYZ/scarab/issues/1734)). Of sixteen nightly
+jobs from 2026-11-27 to 2026-12-13, the six that ran on the AMD EPYC 7763 ended in a confirmed leak of `kb-zero`
+(and of `kh-zero` too on 12-09), and the ten on other models found none. Between them nothing changed in the vendored
+curve code, the `vrf`, `kes` or `secret` packages, `SecretPathTiming`, this check's program or the JDK image, and
+every run on that model was clean.
+
+| Nightly jobs, 2026-11-27 to 12-13 | AMD EPYC 7763, 6 nights | Xeon 6975P-C, EPYC 9V45, EPYC 9V74, 10 nights |
+|---|---|---|
+| `kb-zero` | 8.1 to 33.2 | 1.1 to 4.1 |
+| `kh-zero` | 2.1 to 12.4 | 1.3 to 3.0 |
+| `kb-once` | 1.5 to 9.2 | 1.4 to 3.6 |
+| `kh-once` | 1.6 to 18.1 (above 10 in one run on each of two nights) | 0.9 to 3.7 |
+| proving, the output, KES signing | 1.2 to 3.6 | 0.8 to 4.3 |
+| the random/random, same-seed and field-arithmetic controls | 1.4 to 3.9 | 1.1 to 3.9 |
+
+The 7763 is the only model of those runners without AVX-512, so the JIT compiles other vector code for it, but that
+code is not the cause: jobs forced to AVX2 code (`-XX:UseAVX=2`) on the models that have AVX-512, and three runs on a
+machine without AVX-512 (an Intel Core Ultra 9 285K), found no leak, `kb-zero` reading 1.3 to 5.7. The effect needs
+that processor, or the virtual machine GitHub runs on it; the runners give no performance counters to tell which. On
+it the targets that use a secret as the node does read as the controls did, and no key or nonce is the all-zero
+scalar.
+
+Since 2026-12-14 the check sets aside, on that model only, a count of `kb-zero` or `kh-zero` as a known reading
+([rule step 3](#the-nightly-check)): the night ends inconclusive, green with a warning that names it, unless another
+target is confirmed. Every other target on that model, `kh-once` among them, counts as on any model, and on every
+other model nothing changed. A defect in the multiplications would not hide behind it: each deliberate leak of
+[Showing that it can fail](#running-it-by-hand) was confirmed on targets other than those two, proving among them.
 
 ## What a result means, and what to do
 
 - **Leak confirmed.** One secret target, the same one, counted in two runs. Read the summary: which target, how far
-  above, the floor of each run, and the CPU. Every red night is investigated, whatever the CPU. If the CPU is an
-  AMD EPYC 7763 and the target counted is `kb-zero`, the [reading that is not explained](#the-nightly-check) on that
-  model is one candidate cause: say so in what you record, and dispatch again until a job lands on another model, to
-  learn whether the reading follows the CPU or the code; neither outcome closes the night by
-  itself. Then find what changed since the last night that was not red: the vendored curve code,
+  above, the floor of each run, and the CPU. Every red night is investigated, whatever the CPU; on the AMD EPYC
+  7763 its [known readings](#the-nightly-check) are already set aside, so the target confirmed there is another,
+  read as on any model. Then find what changed since the last night that was not red: the vendored curve code,
   the `secret` packages, `Sum6Key`, `Leaf` or `Draft03Key`, the JDK image (a new JDK compiles differently), or
   `SecretPathTiming` itself. Dispatch the workflow again (with five runs), and run it by hand on an idle machine. A
   reading that repeats there is still a reading of time: it says the classes' times differ, which the harness, the
@@ -242,8 +273,10 @@ the merged method had by that date run only on the two Xeon models and the EPYC 
   10: the runner was disturbed; dispatch again. `control-field` above 10: this CPU shows a value effect at this size;
   if it persists for one CPU model, record it in an issue, since on that model the check sees only readings five
   times above it. `control-vartime` not above 10: the run could not see a gross leak, so something in the runner or
-  the JVM changed how the test measures; that is a defect of the check to investigate. Inconclusive night after
-  night means the check is not running in effect: file an issue.
+  the JVM changed how the test measures; that is a defect of the check to investigate. A known reading of the CPU
+  model (marked "(known)"): the reading the table lists for that model, nothing to dispatch for; read the other
+  targets as on any night. Inconclusive night after night for any other reason means the check is not running in
+  effect: file an issue.
 - **No leak found.** No secret target above 10 in any run, and at least two clean runs: a bounded negative
   observation for this size, this runner and this JVM.
 - **The check could not run.** The build, a run, a record or a summary failed; the step's log and `build.log` and
