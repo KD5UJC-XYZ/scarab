@@ -42,7 +42,7 @@ class InboundPeerMaturitySuite extends FailsOnUncaught:
         def known(id: Bytes) = IO.pure(false)
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             cats.mtl.Raise[IO, NetworkError]
-        ) = IO.unit
+        ) = IO.pure(0)
     )
 
   test("a duplex peer that has only completed the handshake is registered, and not offered") {

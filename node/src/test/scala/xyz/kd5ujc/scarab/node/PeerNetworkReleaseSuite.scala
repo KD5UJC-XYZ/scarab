@@ -54,7 +54,7 @@ class PeerNetworkReleaseSuite extends FailsOnUncaught:
       def known(id: xyz.kd5ujc.scarab.codec.Bytes) = IO.pure(false)
       def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
           cats.mtl.Raise[IO, NetworkError]
-      ) = IO.unit
+      ) = IO.pure(0)
     ServerHandlers(NtNHeader.codec, Resource.pure(cursor), blocks, transactions)
 
   /** What the node reported lost, and what it was told stops it, when the network is released with

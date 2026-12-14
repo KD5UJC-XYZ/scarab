@@ -79,6 +79,11 @@ enum StorageEvent:
     * build that wrote it admitted it. Newer snapshots replace it as they are written.
     */
   case SnapshotUnbound(name: String, anchor: Option[BlockRef])
+
+  /** A snapshot of the state at `at` is being written; [[SnapshotWritten]], or why it was not,
+    * comes after it.
+    */
+  case SnapshotStarted(at: BlockRef)
   case SnapshotWritten(name: String, anchor: Option[BlockRef], bytes: Long, millis: Long)
   case SnapshotFailed(failure: SnapshotFailure)
 
@@ -1401,6 +1406,7 @@ object ChainStorage:
       val began = Clock[F].monotonic
       for
         t0 <- began
+        _ <- events.emit(StorageEvent.SnapshotStarted(ref))
         _ <- store.sync
         outcome <- snapshots.write(StateSnapshot(Some(ref), state, binding))
         done <- outcome.fold(
@@ -1411,10 +1417,11 @@ object ChainStorage:
               )
               .as(false),
           written0 =>
+            // Reported once written, before the retention that follows it can fail, as the reference's
+            // `takeSnapshot` traces `TookSnapshot` before `trimSnapshots` (ouroboros-consensus 82ecba32
+            // `Storage/LedgerDB/V2.hs` 400-409)
             for
               _ <- written.set(Some(ref))
-              names <- snapshots.list
-              _ <- backing.retain(names.map(_.stripSuffix(".bin")).toSet)
               t1 <- Clock[F].monotonic
               _ <- events.emit(
                 StorageEvent.SnapshotWritten(
@@ -1424,6 +1431,8 @@ object ChainStorage:
                   (t1 - t0).toMillis
                 )
               )
+              names <- snapshots.list
+              _ <- backing.retain(names.map(_.stripSuffix(".bin")).toSet)
             yield true
         )
       yield done

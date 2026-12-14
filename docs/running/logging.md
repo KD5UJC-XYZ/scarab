@@ -119,7 +119,8 @@ writes, is written under the reference's namespace, and its `data` starts with t
 forging loop's lines today: `startLeadershipCheck` to `adoptedBlock` above, but `forgedInvalidBlock`, whose `reason`
 is Scarab's own, under `Forge.Loop.<Name>` with the `kind` `Trace<Name>`; the lines of a block's way through the
 node ([block diffusion](#block-diffusion)) and `resourceStats`, under the reference's (`ChainSync.Client.DownloadedHeader`,
-`Resources` and so on); and the two lines of `run`'s sync limit, `shutdownArmedAt` and `requestingShutdown`, under
+`Resources` and so on); the lines of [transactions and the ledger](#transactions-and-the-ledger) (`Mempool.AddedTx`,
+`LedgerMetrics` and so on); and the two lines of `run`'s sync limit, `shutdownArmedAt` and `requestingShutdown`, under
 `Shutdown.ArmedAt` and `Shutdown.Requesting`. Every other kind is written under
 `Scarab.<Area>.<Kind>` (`Scarab.Chain.Extended`), its `data` its fields alone, so that a tool reading the
 reference's namespaces never takes a line of Scarab's for one of the reference's. A kind moves to the reference's
@@ -187,6 +188,22 @@ is a few small files of `/proc/self` and the JVM's own counters, and none is tak
 
 The last six describe one runtime: they show how one node's run went, and do not compare the two nodes.
 
+### Transactions and the ledger
+
+Seven more of the reference's lines say what becomes of transactions and of the ledger: `txSubmissionCollected` and
+`txSubmissionProcessed` around each reply of a peer's transactions, `addedTx`, `rejectedTx` and `removeTxs` as the
+mempool takes, refuses and drops them, `tookSnapshot` around a ledger snapshot and `ledgerMetrics` once a slot.
+None is written or built unless a sink admits it, and the figures of `ledgerMetrics` are not taken unless it is.
+Under `follow`, like those of block diffusion, that takes a `--log-severity` (`file:Mempool=Debug`, `file:Storage=Info`,
+`file:Node.LedgerMetrics=Info`). Under `run` the configuration file's `TraceOptions` decide, and cardano-node's
+defaults, which an empty `TraceOptions` keeps, already admit `addedTx`, `rejectedTx`, `removeTxs` (`Mempool`, Info)
+and `tookSnapshot` (`ChainDB`, Info), but not the two Debug lines of the inbound transactions nor `ledgerMetrics`
+(`LedgerMetrics`, Silence; see [flags.md](flags.md#run-the-command-line-of-cardano-node-run)).
+A transaction is named by the first 8 hex digits of its id, and a snapshot's tip as the `show` of a `RealPoint`, as
+cardano-node 11.1.3 writes them; the benchmarking specification's draft asks for the whole id and `hash@slot`, and
+`devnet.py pool --observability 3` counts each difference of Scarab's lines from its schemas as a failure, those the
+Haskell pools' lines share included.
+
 ### Log events
 
 The catalogue (`node/src/main/scala/xyz/kd5ujc/scarab/node/log/EventKind.scala`; `LogDocsSuite` fails when this
@@ -216,6 +233,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `requestingShutdown` | `Node.RequestingShutdown` | Warning | `reason`, the reference's text with the tip's slot or block number (`spawnLimitTerminator: reached target slot SlotNo 1201`); the tip reached the limit, and the node closes its stores and exits with 0. The reference's `Shutdown.Requesting` |
 | `memory` | `Node.Memory` | Info | `sample` |
 | `resourceStats` | `Node.ResourceStats` | Info | `CentiCpu`, `CentiBlkIO` (hundredths of a second since the process began), `RSS`, `Threads`, `FsRd`, `FsWr` (the kernel's figures); `CentiGC`, `CentiMut`, `GcsMajor`, `GcsMinor`, `Alloc`, `Live`, `Heap` (the JVM's, see [resources](#resources)); `NetRd`, `NetWr` (0: not measured, as in the reference); once a second, and not taken unless a `--log-severity` admits `Info` |
+| `ledgerMetrics` | `Node.LedgerMetrics` | Info | `slot` (by the node's clock), `utxoSize`, `delegMapSize` (the credentials delegated to a registered pool), `chainDensity` (blocks per slot of the volatile chain): the ledger at the tip, 0.7 s after each slot begins; not taken unless a sink admits it (see [transactions and the ledger](#transactions-and-the-ledger)) |
 | `cpuStarvation` | `Node.CpuStarvation` | Warning | `clockDriftMs`, `threshold`, `intervalMs` |
 | `stateDump` | `Node.StateDump` | Info | `slot`, `hash`, `epoch`, `millis` |
 | `stateDumpRefused` | `Node.StateDumpRefused` | Warning | `slot`, `hash`, `epoch`, `error` |
@@ -299,6 +317,11 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `mempoolRemoved` | `Mempool.MempoolRemoved` | Info | `tx` |
 | `mempoolSynced` | `Mempool.MempoolSynced` | Info | `count`, `bytes`, `dropped` |
 | `getSnapshotFor` | `Mempool.GetSnapshotFor` | Debug | `timeLimit`, `slot`, `ledgerState`, `duration`, `cached`. Computed snapshots also include `steps` and `done` (`EndReached` or `TimeoutReached`). Times are seconds. |
+| `addedTx` | `Mempool.AddedTx` | Info | `tx` (`txid`: the first 8 hex digits of its id), `mempoolSize` (`numTxs`, `bytes`) after it; the reference's line beside `mempoolAdded`, not written unless a sink admits it (see [transactions and the ledger](#transactions-and-the-ledger)) |
+| `rejectedTx` | `Mempool.RejectedTx` | Info | `tx`, `mempoolSize`: a refusal by the rules, by the soft time limit or as a transaction already held, beside `mempoolRejected`; none for a transaction that is not decoded, that the validation found no verdict on or met a defect of the node's own state with, that is larger than the whole pool (the reference waits for room) or that came while the node had no ledger state, as the reference traces none |
+| `removeTxs` | `Mempool.RemoveTxs` | Info | `txs` (each `tx`), `mempoolSize`: the transactions a synchronisation with the ledger removed, those a block took among them |
+| `txSubmissionCollected` | `Mempool.TxSubmissionCollected` | Debug | `peer`, `count`: the transactions of a peer's reply go to the mempool, counted as the batch handed to it, the draft observability specification's count (its E1), where the reference counts the reply's bodies, a duplicate twice (#1742) |
+| `txSubmissionProcessed` | `Mempool.TxSubmissionProcessed` | Debug | `peer`, `accepted`, `rejected`: the mempool has answered for them; `rejected` is `count` less `accepted` |
 | `forgeStarted` | `Forge.ForgeStarted` | Notice | `pool`, `vrfKeyHash`, `kesStart`, `kesEvolutions`, `opCertCounter`, `kesPeriod`, `remainingKesPeriods` |
 | `blockForgingUpdate` | `Forge.BlockForgingUpdate` | Info | `enabled` |
 | `startLeadershipCheck` | `Forge.StartLeadershipCheck` | Info | `slot`; the first trace of a slot the pool leads. This and the rows down to `adoptedBlock` are cardano-node 11.1.3 `Forge.Loop.*` (one level shallower) with its severities and machine fields (`kind` is the event name), in the order `forkBlockForging` traces them, all of them for a led slot; a slot not led logs this line and the line that ends it (the first of `slotIsImmutable`, `blockFromFuture`, `noLedgerView`, `forgeFailed` and `forgeStateUpdateError` that applies, else `nodeNotLeader`), with `stateInfo` between them where its checks reached the key's update and it succeeded, and none of the led slot's other lines (an approved Deviation, [#1101](https://github.com/KD5UJC-XYZ/scarab/issues/1101), amended by [#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742)); see [block production](../architecture/block-production.md#the-slots-a-pool-leads) |
@@ -363,6 +386,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `snapshotRestored` | `Storage.SnapshotRestored` | Info | `file`, `anchor` |
 | `snapshotUnbound` | `Storage.SnapshotUnbound` | Warning | `file`, `anchor`: the restored snapshot predates checkpoint binding (V5 migrated through V7, V8 and V9 to V10) and its checkpoint was admitted by directory name. |
 | `snapshotWritten` | `Storage.SnapshotWritten` | Info | `file`, `anchor`, `bytes`, `millis` |
+| `tookSnapshot` | `Storage.TookSnapshot` | Info | `snapshot` (`kind` `snapshot`), `tip` (`RealPoint (SlotNo <slot>) <hash>`), `enclosedTime` (`edge`: `Starting` as the snapshot begins, then the seconds it took): the reference's lines of a ledger snapshot, not written unless a sink admits it (see [transactions and the ledger](#transactions-and-the-ledger)) |
 | `snapshotFailed` | `Storage.SnapshotFailed` | Error | `reason` |
 | `snapshotRefused` | `Storage.SnapshotRefused` | Error | `file`, `anchor`, `reason` |
 | `replayStarted` | `Storage.ReplayStarted` | Info | `from`, `immutableTip` |

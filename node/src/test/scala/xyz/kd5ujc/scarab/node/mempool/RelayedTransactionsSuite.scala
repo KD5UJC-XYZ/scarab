@@ -169,7 +169,7 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             Raise[IO, NetworkError]
         ) =
-          taken.update(_ ++ originals.map(_.original))
+          taken.update(_ ++ originals.map(_.original)).as(originals.size)
       val delivered = taken.waitUntil(_.size == distinct.size) *> taken.get
       typed {
         Peers.linked(protocols = Set(4)).use { (client, server) =>
@@ -223,7 +223,7 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             Raise[IO, NetworkError]
         ) =
-          taken.update(_ ++ originals.map(_.original))
+          taken.update(_ ++ originals.map(_.original)).as(originals.size)
       typed {
         Peers.linked(protocols = Set(4)).use { (client, server) =>
           for

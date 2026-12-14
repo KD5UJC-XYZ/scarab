@@ -22,7 +22,6 @@ import xyz.kd5ujc.scarab.node.{
 }
 import xyz.kd5ujc.scarab.node.forge.{ForgeStats, Forger}
 import xyz.kd5ujc.scarab.node.mempool.Mempool
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.ReceivedBlocks
 
 /** What is measured when it is asked for, not when it happens: the state that already lives
@@ -77,13 +76,13 @@ object Collectors:
         metrics.set(volatileBlocks, volatile.blocks.size.toDouble)
     }
 
-  def mempool[F[_]: Monad](mempool: Mempool[F], build: ReferenceBuild)(using
+  def mempool[F[_]: Monad](mempool: Mempool[F])(using
       metrics: Metrics[F]
   ): F[Unit] =
     import Catalogue.*
     mempool.snapshot.flatMap(s =>
       metrics.set(txsInMempool, s.entries.size.toDouble) *>
-        metrics.set(mempoolBytes, s.reportedBytes(build).toDouble)
+        metrics.set(mempoolBytes, s.reportedBytes.toDouble)
     )
 
   /** The received-block index: what it holds in memory, and what its body cache has done. */

@@ -1,0 +1,100 @@
+{
+ "entries": {
+  "def node.log.LedgerLines.exact": {
+   "class": "Gap",
+   "digest": "1359b270e762f049",
+   "note": "the density's Double as a Scientific of its exact value (toRational, then fromRational), written as aeson 2.2.5.0 writes a Scientific (Data.Aeson.Encoding.Builder.scientific, 143-148: an integer as one, else formatScientificBuilder Generic: the digits with a point for a decimal exponent from 0 to 7, exponent notation outside it); one function merges the three, compared with the lines a cardano-node 11.1.3 pool of a devnet wrote; no retained corpus of its lines compares it",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7681128511",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/LedgerMetrics.hs",
+     "lines": [
+      141,
+      141
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "tsChainDensity"
+    },
+    {
+     "file": "src/Data/ByteString/Builder/Scientific.hs",
+     "lines": [
+      25,
+      49
+     ],
+     "repository": "basvandijk/scientific",
+     "revision": "3274dbcf87e37f31de4473037f80363201177be1",
+     "symbol": "formatScientificBuilder"
+    }
+   ]
+  },
+  "def node.log.LedgerLines.metrics": {
+   "class": "Mirror",
+   "digest": "8c3467317af7cd86",
+   "note": "forMachine of LedgerMetrics",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/LedgerMetrics.hs",
+     "lines": [
+      135,
+      155
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    }
+   ]
+  },
+  "def node.log.LedgerLines.snapshot": {
+   "class": "Gap",
+   "digest": "fdffdbba29ce0ced",
+   "note": "forMachine of TookSnapshot: the tip as the show of a RealPoint, the edge or the seconds; the closing time is the storage's whole milliseconds from before the sync of the chain to after the old snapshots are pruned, where the reference encloses only the write (#1742)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7637938170",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/ChainDB.hs",
+     "lines": [
+      1862,
+      1867
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    }
+   ]
+  },
+  "object node.log.LedgerLines": {
+   "class": "Gap",
+   "digest": "d980876a91bb6525",
+   "note": "the ledger's lines; a snapshot's closing time spans more than the write (#1742)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7637938170",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/LedgerMetrics.hs",
+     "lines": [
+      135,
+      155
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/ChainDB.hs",
+     "lines": [
+      1862,
+      1867
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LedgerLines.scala"
+}

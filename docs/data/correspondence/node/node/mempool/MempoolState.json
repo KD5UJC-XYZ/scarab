@@ -351,13 +351,23 @@
   },
   "def node.mempool.MempoolState#reportedBytes": {
    "class": "Mirror",
-   "digest": "8b30a43a8b4e4105",
+   "digest": "d1714a05db47732d",
    "evidence": [
     "MempoolMeasureSuite"
    ],
-   "note": "The W49 metric uses the low 32 bits of the bytes component of the cached sum of transaction measures; add and sync events use that same count. The release builds retain their existing encoded-byte telemetry.",
+   "note": "The bytes of the accumulated transaction measure (sizeTxF plus perTxOverhead each), as a Word32, in every build: the release's isMempoolSize (consensus 4.2.1.0, which cardano-node 11.1.3 links) as W49's",
    "structure": "same",
    "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs",
+     "lines": [
+      188,
+      193
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "isMempoolSize"
+    },
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs",
      "lines": [

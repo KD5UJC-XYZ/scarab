@@ -414,13 +414,13 @@ final case class MempoolState private (
     capacityOverride: Option[Word32],
     tipHash: Option[Bytes]
 ):
-  /** Bytes reported in pool events and metrics. W49's `isMempoolSize` reads the accumulated
-    * transaction measure as a Word32 (ouroboros-consensus d6856cd1,
-    * `Mempool/Impl/Common.hs:191-195`, `Mempool/Capacity.hs:101-105`).
+  /** Bytes reported in pool events and metrics: `isMempoolSize` reads the bytes of the accumulated
+    * transaction measure, each transaction's `sizeTxF` plus `perTxOverhead`, as a Word32, in the
+    * release builds (ouroboros-consensus 82ecba32, release 4.2.1.0 that cardano-node 11.1.3 links,
+    * `Mempool/Impl/Common.hs:188-193`) as in W49's (d6856cd1, `Mempool/Impl/Common.hs:191-195`,
+    * `Mempool/Capacity.hs:101-105`).
     */
-  def reportedBytes(build: ReferenceBuild): Long = build match
-    case ReferenceBuild.Leios => LeiosWord.Word32.wrap(used.bytes).toLong
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => bytes
+  def reportedBytes: Long = LeiosWord.Word32.wrap(used.bytes).toLong
 
   /** The era of the pool's ledger, which its transactions are of; none while it has no ledger. */
   def era: Option[Era] = base.toOption.map(_.era)

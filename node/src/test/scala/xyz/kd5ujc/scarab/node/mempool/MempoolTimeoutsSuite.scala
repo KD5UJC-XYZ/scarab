@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.rules.NativeRules
-import xyz.kd5ujc.scarab.ledger.state.{Babbage, Build, Conway, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.state.{Babbage, Build, Conway, ShelleyBasedEra, VocabError}
 import xyz.kd5ujc.scarab.network.{DiffTime, LocalTxSubmissionServer, NetworkError}
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.plutus.{
@@ -616,6 +616,18 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         case Left(Rejection.RulesDefect(_)) => ()
         case other => fail(s"a defect refused as too slow, or otherwise: $other")
       assertEquals((held._1.entries, held._2.entries), (Vector.empty, Vector.empty))
+  }
+
+  test("every ledger defect is no verdict, so a slow one keeps its cause instead of TooSlow") {
+    val id = Bytes(Vector.fill(32)(7.toByte))
+    val outOfRange = VocabError.OutOfRange(VocabError.Kind.CompactCoin, BigInt(1) << 64)
+    // a quantity of the state out of range, which Conway's rules raise as a UTXO state defect
+    // (`ConwayPool.rejection`), and the value of a transaction outside the state's vocabulary
+    assert(Mempool.noVerdict(Rejection.Ledger(LedgerFailure.StateOutOfRange(id, outOfRange))))
+    assert(Mempool.noVerdict(Rejection.Ledger(LedgerFailure.Vocab(outOfRange))))
+    // the rules' refusals and the soft limit's own are verdicts, which the soft limit may replace
+    assert(!Mempool.noVerdict(Rejection.TooSlow(id, Era.Conway, 2.seconds)))
+    assert(!Mempool.noVerdict(Rejection.AlreadyHeld(id)))
   }
 
   test("the node's timing stops a real heavy script at the hard limit, and the pool goes on") {

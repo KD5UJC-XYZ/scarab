@@ -1026,12 +1026,13 @@ object Main extends IOApp:
         )
       case StorageEvent.FormatMigrated(_) | StorageEvent.ImmutableOpened(_) |
           StorageEvent.SnapshotSkipped(_, _) | StorageEvent.SnapshotRestored(_, _) |
-          StorageEvent.SnapshotUnbound(_, _) | StorageEvent.SnapshotFailed(_) |
-          StorageEvent.SnapshotRefused(_, _, _) | StorageEvent.ReplayStarted(_, _) |
-          StorageEvent.ReplayProgress(_, _, _) | StorageEvent.ReplayFinished(_, _, _) |
-          StorageEvent.NetworkRecorded(_, _, _) | StorageEvent.VolatileOpened(_) |
-          StorageEvent.ReceivedOpened(_) | StorageEvent.ReceivedTruncated(_) |
-          StorageEvent.ReceivedInvalidFileNames(_) | StorageEvent.ReceivedBlockAlreadyHere(_) |
+          StorageEvent.SnapshotUnbound(_, _) | StorageEvent.SnapshotStarted(_) |
+          StorageEvent.SnapshotFailed(_) | StorageEvent.SnapshotRefused(_, _, _) |
+          StorageEvent.ReplayStarted(_, _) | StorageEvent.ReplayProgress(_, _, _) |
+          StorageEvent.ReplayFinished(_, _, _) | StorageEvent.NetworkRecorded(_, _, _) |
+          StorageEvent.VolatileOpened(_) | StorageEvent.ReceivedOpened(_) |
+          StorageEvent.ReceivedTruncated(_) | StorageEvent.ReceivedInvalidFileNames(_) |
+          StorageEvent.ReceivedBlockAlreadyHere(_) |
           StorageEvent.ReceivedReadmittedForgottenBlock(_) | StorageEvent.ScheduledGC(_, _) |
           StorageEvent.PerformedGC(_) | StorageEvent.VolatileResumed(_, _, _) |
           StorageEvent.ShutdownSnapshot(_, _) | StorageEvent.SnapshotDeleted(_) |
@@ -2097,7 +2098,7 @@ object Main extends IOApp:
     val k = setup.chainStoreK.blocks
     val storageEvents =
       Log
-        .sink[StorageEvents, StorageEvent, IO]
+        .storage[IO](options.log.admits)
         .alongside(instruments.measured.storage)
         .alongside(snapshots)
     options.db.fold(
@@ -2344,14 +2345,14 @@ object Main extends IOApp:
         resumed.lastOption.map(_.ref).orElse(anchor).fold(BigInt(-1))(_.slot),
         MempoolEnv(globals, geometry, run.plutus.interruptible, run.plutus.decoder),
         options.mempoolBytes,
-        Log.mempool[IO].alongside(measured.mempool),
+        Log.mempool[IO](options.log.admits).alongside(measured.mempool),
         utxoStore = Some(store),
         environment = Some(mempoolEnvironment),
         tipHash = resumed.lastOption.map(_.ref).orElse(anchor).map(_.hash),
         timeouts = Some(setup.config.settings.mempoolTimeouts)
       )
       credit <- W49FreshBytes.forChain(options.referenceBuild.egress, setup, ref.get)
-      _ <- collectors.add(Collectors.mempool(mempool, globals.referenceBuild))
+      _ <- collectors.add(Collectors.mempool(mempool))
       served = server.persistence[MirrorState]
       chainGate <- Mutex[IO]
       follower <- Follower.create[IO, MirrorState](
@@ -2903,10 +2904,11 @@ object Main extends IOApp:
         leiosFetch = leiosFetch.map(_.responder),
         leiosNotify =
           (leiosFetch, leiosVotes).mapN((node, votes) => node.notifier(votes.subscribe)),
-        diffusion = Option.when(
-          options.log.admits(EventKind.ServerHeaderUpdate) ||
-            options.log.admits(EventKind.SendBlock)
-        )((connection, event) => logged(NodeEvent.Diffusion(connection, event)))
+        diffusion = Option.when(EventKind.served.exists(options.log.admits))((connection, event) =>
+          if options.log.admits(EventKind.of(event)) then
+            logged(NodeEvent.Diffusion(connection, event))
+          else IO.unit
+        )
       )
       manager <- ConnectionManager.create[IO](
         ConnectionManager.Limits(
@@ -3353,7 +3355,8 @@ object Main extends IOApp:
             // at ouroboros-consensus 2416493b)
             val snapshotLimit =
               ForgingSnapshot.snapshotTimeLimit(Some(setup.config.settings.mempoolTimeouts))
-            val snapshotEvents = Some(Log.mempool[IO].alongside(measured.mempool))
+            val snapshotEvents =
+              Some(Log.mempool[IO](options.log.admits).alongside(measured.mempool))
             val certifying = (leiosStore, leiosVotes).tupled.map { (leios, votes) =>
               LeiosCertifier[IO](
                 leios,
@@ -3509,7 +3512,40 @@ object Main extends IOApp:
                 .background
                 .void
             )
-      Services(local, forging, production, watching, reporting *> sampling)
+      // The clock is acquired within the fiber, as the reference's metrics thread runs apart from
+      // the node's start (`async ledgerMetricsThread`, cardano-node 938cba99 `LedgerMetrics.hs`
+      // 52-53): before the system start it waits there, and the peer network starts without it.
+      // The thread is linked to the node's, so a failure of its clock ends the node, as that of the
+      // Leios kernel's clock does: a relay has no forger's clock to say what is wrong with the time
+      val measuring =
+        if !options.log.admits(EventKind.LedgerMetrics) then Resource.unit[IO]
+        else
+          BlockchainTime
+            .ofChain[IO, MirrorState](
+              SlotClock.system[IO](ref.get.map(_.state.geometry(genesis.geometry))),
+              ref.get,
+              chain.txClock,
+              problem => fatalSink(Fatal.Internal(problem)),
+              cause => fatalSink(Fatal.Defect(cause))
+            )
+            .use(time =>
+              LedgerMetrics
+                .perSlot(time)(slot =>
+                  // a state whose ledger cannot be read has no line: the reference's always can
+                  ref.get.flatMap(now =>
+                    LedgerMetrics
+                      .of(slot, now)
+                      .traverse_(metrics => logged(NodeEvent.LedgerMeasured(metrics)))
+                  )
+                )
+                .compile
+                .drain
+            )
+            // a failure of the clock's acquisition, its first reading included, ends the node too
+            .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
+            .background
+            .void
+      Services(local, forging, production, watching, reporting *> sampling *> measuring)
 
   /** The run itself: the decision loops, the selection worker and the peer network with the
     * services beside it, until a signal, a fault, a stall exit, `--seconds` or a failure of the

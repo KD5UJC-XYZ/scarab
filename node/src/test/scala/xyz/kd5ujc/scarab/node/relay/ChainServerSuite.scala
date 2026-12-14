@@ -979,7 +979,7 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     def known(id: Bytes) = IO.pure(false)
     def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
         cats.mtl.Raise[IO, NetworkError]
-    ) = IO.unit
+    ) = IO.pure(0)
 
   /** `blocks`, with `act` run once a batch has sent its first `after` blocks, before it reads the
     * next.

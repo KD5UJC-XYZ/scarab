@@ -62,6 +62,24 @@
      "symbol": "extendPreparedTxs"
     }
    ]
+  },
+  "def node.mempool.Mempool.noVerdict": {
+   "class": "Mirror",
+   "digest": "0c4ff7c12ebcbc75",
+   "note": "an exception of the validation escapes its timeout and never meets the soft limit; every no-verdict rejection is that exception here",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Update.hs",
+     "lines": [
+      239,
+      296
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "doAddTx"
+    }
+   ]
   }
  },
  "glue": [

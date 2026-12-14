@@ -410,10 +410,16 @@ object LogSamples:
           xyz.kd5ujc.scarab.ledger.LedgerDecodeError
             .ArrayLength(xyz.kd5ujc.scarab.ledger.DecodeField.Transaction, 3, 2)
         )
-      )
+      ),
+      2,
+      600L
     ),
-    MempoolEvent
-      .Rejected(Some(hash), Rejection.Full(TxMeasure(300, 0, 0, 0), TxMeasure(100, 0, 0, 0))),
+    MempoolEvent.Rejected(
+      Some(hash),
+      Rejection.Full(TxMeasure(300, 0, 0, 0), TxMeasure(100, 0, 0, 0)),
+      2,
+      600L
+    ),
     MempoolEvent.Dropped(
       hash,
       Rejection.AlreadyHeld(hash),
@@ -432,16 +438,21 @@ object LogSamples:
     ),
     MempoolEvent.Rejected(
       Some(hash),
-      Rejection.TooSlow(hash, xyz.kd5ujc.scarab.protocol.Era.Conway, 1234567891.nanos)
+      Rejection.TooSlow(hash, xyz.kd5ujc.scarab.protocol.Era.Conway, 1234567891.nanos),
+      2,
+      600L
     ),
     MempoolEvent.Rejected(
       Some(hash),
-      Rejection.TimedOut(xyz.kd5ujc.scarab.node.mempool.MempoolTimeout(Some(hash), 1500.millis))
+      Rejection.TimedOut(xyz.kd5ujc.scarab.node.mempool.MempoolTimeout(Some(hash), 1500.millis)),
+      2,
+      600L
     ),
     MempoolEvent.Adopted(hash),
     MempoolEvent.Removed(hash),
     MempoolEvent.Synced(3, 900L, 1),
     MempoolEvent.Synced(3, 900L, 0),
+    MempoolEvent.Invalidated(cats.data.NonEmptyVector.of(hash, hash), 1, 300L),
     MempoolEvent.GetSnapshotFor(
       500.millis,
       4201,
@@ -661,7 +672,9 @@ object LogSamples:
       ServedChange.RollBack(ChainSync.Point.Origin),
       blocking = false
     ),
-    DiffusionEvent.SendBlock(hash)
+    DiffusionEvent.SendBlock(hash),
+    DiffusionEvent.TransactionsCollected(3),
+    DiffusionEvent.TransactionsProcessed(2, 1)
   )
 
   /** The connection the block diffusion samples are on. */
@@ -746,6 +759,7 @@ object LogSamples:
     StorageEvent.SnapshotRestored("4200-abab", anchor),
     StorageEvent.SnapshotRestored("genesis", None),
     StorageEvent.SnapshotUnbound("4200-abab", anchor),
+    StorageEvent.SnapshotStarted(block),
     StorageEvent.SnapshotWritten("4200-abab", anchor, 2048L, 15L),
     StorageEvent.SnapshotFailed(
       xyz.kd5ujc.scarab.storage.SnapshotFailure.Defect(new java.io.IOException("disk full"))

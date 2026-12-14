@@ -21,8 +21,8 @@
   },
   "def node.log.DiffusionLines.line": {
    "class": "Gap",
-   "digest": "be006e8858c4e550",
-   "note": "one function over a typed event, where the reference has a LogFormatting instance per trace type; the fields at normal detail, without the optional events; no suite compares the lines with the reference's in CI (devnet.py pool --observability does, by hand)",
+   "digest": "4322349b671978eb",
+   "note": "one function over a typed event, where the reference has a LogFormatting instance per trace type; the fields at normal detail, without the optional events; no suite compares the lines with the reference's in CI (devnet.py pool --observability does, by hand); TxSubmission.TxInbound.Collected's count, and so Processed's rejected, is the batch handed to the mempool, the draft observability specification's E1, where the reference counts the reply's bodies: a Deviation the owner approved on 2026-12-13 (https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7678586746)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
    "structure": "differs",
    "upstream": [
@@ -75,6 +75,16 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "TraceBlockFetchServerSendBlock"
+    },
+    {
+     "file": "ouroboros-network/tracing/Ouroboros/Network/Tracing/TxSubmission/Inbound.hs",
+     "lines": [
+      19,
+      33
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
+     "symbol": "TraceTxSubmissionCollected"
     }
    ]
   },
@@ -202,7 +212,7 @@
    "definitions": [
     "def node.log.DiffusionLines.seconds"
    ],
-   "reason": "a duration as the reference writes a NominalDiffTime, shared with a forge line's `built`"
+   "reason": "the JSON form of a NominalDiffTime, its exact seconds, which the lines that carry a duration share, a forge line's `built` among them (#1742)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/DiffusionLines.scala"

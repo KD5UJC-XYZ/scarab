@@ -521,8 +521,10 @@ def judge(ours, references, slot_start=None, tiers=(1, 2, 3), schemas=None, whol
     events, others = parse(ours)
     reference_events = {node: parse(lines)[0] for node, lines in references.items() if lines}
     unreadable = [node for node, lines in references.items() if not lines] or ([] if references else ["any pool"])
+    schemas = schemas or Schemas()
+    specification = check(events, schemas, slot_start)
     report = {"lines": len(events), "otherLines": others, "unreadable": unreadable, "tiers": list(tiers),
-              "specification": check(events, schemas or Schemas(), slot_start), "locli": locli_problems(events),
+              "specification": specification, "locli": locli_problems(events),
               "comparison": compare(events, reference_events, slot_start)}
     if whole:
         report["specification"]["order"] += stopped_sampling(events)

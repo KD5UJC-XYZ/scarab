@@ -541,7 +541,7 @@ def main():
                              "scripts that succeed, scripts that fail submitted with the validity flag false, and both "
                              "with the opposite flag, which the reference and the Scala node must refuse; the run then "
                              "requires a Scala-forged block with each of the first two and every flag on the chain right")
-        pl.add_argument("--observability", type=int, choices=[1, 2], metavar="TIER",
+        pl.add_argument("--observability", type=int, choices=[1, 2, 3], metavar="TIER",
                         help="hold the Scala node's log in the reference's format to the performance observability "
                              "specification up to this tier, and to the Haskell pools' logs of the same run "
                              "(scripts/devnet/observability.py); every node writes what the benchmarking workbench asks")

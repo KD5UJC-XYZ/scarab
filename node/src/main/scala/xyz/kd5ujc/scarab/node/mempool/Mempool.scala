@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
+import cats.data.NonEmptyVector
 import cats.effect.{Async, Ref}
 import cats.effect.std.{Mutex, Semaphore}
 import cats.mtl.{Ask, Raise}
@@ -33,7 +34,10 @@ import Capacity.fits
 /** Observable mempool milestones, for the JSON log. */
 enum MempoolEvent:
   case Added(id: Bytes, size: Int, count: Int, bytes: Long)
-  case Rejected(id: Option[Bytes], reason: Rejection)
+
+  /** A transaction was refused; the pool holds `count` transactions of `bytes` together, as before.
+    */
+  case Rejected(id: Option[Bytes], reason: Rejection, count: Int, bytes: Long)
 
   /** A transaction that fits an empty pool found no room and waits for the pool to change (once per
     * submission, however many times it retries): `needed` is what it counts for, `free` what the
@@ -59,6 +63,12 @@ enum MempoolEvent:
     */
   case Removed(id: Bytes)
   case Synced(count: Int, bytes: Long, dropped: Int)
+
+  /** The held transactions `ids` no longer apply to the ledger state the pool was synchronised
+    * with, because they are in the chain or for a reason, and it holds `count` of `bytes` together
+    * without them (`TraceMempoolRemoveTxs`). Each is also reported as [[Adopted]] or [[Dropped]].
+    */
+  case Invalidated(ids: NonEmptyVector[Bytes], count: Int, bytes: Long)
 
   /** `TraceGetSnapshotFor` (ouroboros-consensus d6856cd1): an exact cache hit has no steps. */
   case GetSnapshotFor(
@@ -226,6 +236,24 @@ trait Mempool[F[_]]:
   def sink(fatal: Fatal => F[Unit]): TxSubmissionServer.Sink[F]
 
 object Mempool:
+  /** Whether `rejection` is no verdict of the rules on the transaction but a defect of the node, of
+    * its state or of its input: in the reference an exception, which escapes the validation's
+    * `timeout` and never meets the soft limit (ouroboros-consensus 82ecba32 `Mempool/Update.hs`
+    * 243-245). Such a failure keeps its cause however long the validation took, and is never the
+    * soft limit's [[Rejection.TooSlow]]. Every [[Rejection.Ledger]] is one: a [[LedgerFailure]]
+    * ends the judgment without a verdict.
+    */
+  def noVerdict(rejection: Rejection): Boolean = rejection match
+    case Rejection.RulesDefect(_) | Rejection.InputDefect(_) | Rejection.Ledger(_) |
+        Rejection.DijkstraUnjudged(_, _) | Rejection.ConwayUnjudged(_, _) |
+        Rejection.EarlierUnjudged(_, _) =>
+      true
+    case Rejection.Malformed(_) | Rejection.AlreadyHeld(_) | Rejection.Full(_, _) |
+        Rejection.WrongEra(_, _) | Rejection.NoLedger(_) | Rejection.TooSlow(_, _, _) |
+        Rejection.TimedOut(_) | Rejection.DijkstraRefused(_, _) | Rejection.EarlierRefused(_, _) |
+        Rejection.ConwayRefused(_, _) =>
+      false
+
   final case class Ticket private (id: Bytes, number: Long)
   object Ticket:
     def of(entry: Entry): Ticket = Ticket(entry.id, entry.ticket)
@@ -529,17 +557,8 @@ object Mempool:
             // no verdict: in the reference the exception of the evaluation escapes its `timeout`
             // and never meets the soft limit (`Mempool/Update.hs` 243-245), so the failure keeps
             // its cause and its handling
-            case Timed.Done(
-                  MempoolState.Tried.Done(
-                    Left(
-                      failure @ (Rejection.RulesDefect(_) | Rejection.InputDefect(_) | Rejection
-                        .Ledger(_: LedgerFailure.Unavailable | _: LedgerFailure.Unverifiable) |
-                      Rejection.DijkstraUnjudged(_, _) | Rejection.ConwayUnjudged(_, _) |
-                      Rejection.EarlierUnjudged(_, _))
-                    )
-                  ),
-                  _
-                ) =>
+            case Timed.Done(MempoolState.Tried.Done(Left(failure)), _)
+                if Mempool.noVerdict(failure) =>
               answer(current, measured.id, failure)
             case Timed.Done(tried, took) =>
               val late =
@@ -572,7 +591,7 @@ object Mempool:
               events
                 .emit(
                   MempoolEvent
-                    .Added(entry.id, entry.size, next.entries.size, next.reportedBytes(build))
+                    .Added(entry.id, entry.size, next.entries.size, next.reportedBytes)
                 )
                 .as(Attempt.Done(entry.id.asRight[Refused]))
 
@@ -588,7 +607,14 @@ object Mempool:
               case Rejection.AlreadyHeld(i) => Some(i)
               case _                        => None
             events
-              .emit(MempoolEvent.Rejected(named.orElse(id), reason))
+              .emit(
+                MempoolEvent.Rejected(
+                  named.orElse(id),
+                  reason,
+                  current.entries.size,
+                  current.reportedBytes
+                )
+              )
               .as(Attempt.Done(Refused(reason, current.era).asLeft[Bytes]))
 
       def snapshot = state.get
@@ -645,8 +671,15 @@ object Mempool:
             events.emit(MempoolEvent.Adopted(entry.id))
           }
           _ <- invalid.traverse_((entry, reason) => leaves(entry, reason, DropCause.Revalidation))
+          _ <- NonEmptyVector
+            .fromVector(dropped.map(_._1.id))
+            .traverse_(ids =>
+              events.emit(
+                MempoolEvent.Invalidated(ids, next.entries.size, next.reportedBytes)
+              )
+            )
           _ <- events.emit(
-            MempoolEvent.Synced(next.entries.size, next.reportedBytes(build), invalid.size)
+            MempoolEvent.Synced(next.entries.size, next.reportedBytes, invalid.size)
           )
         yield invalid
 
@@ -707,7 +740,7 @@ object Mempool:
                   _ <- events.emit(
                     MempoolEvent.Synced(
                       next.entries.size,
-                      next.reportedBytes(build),
+                      next.reportedBytes,
                       dependants.size + (if droppedNamed then removed.size else 0)
                     )
                   )
@@ -764,7 +797,7 @@ object Mempool:
           // (consensus 82ecba32 Node/NodeKernel.hs `getMempoolWriter`, `Mempool/Update.hs`
           // `doAddTx`, `Node/RethrowPolicy.hs:40-45`). The transactions after it are not offered.
           def submit(originals: Vector[TxSubmission2.EraTx])(using Raise[F, NetworkError]) =
-            originals.traverse_ { original =>
+            originals.foldM(0) { (accepted, original) =>
               StorageBoundary
                 .run(fatal)(
                   added(
@@ -774,9 +807,13 @@ object Mempool:
                   )
                 )
                 .flatMap(
-                  _.left.toOption
-                    .map(_.rejection)
-                    .flatMap(Mempool.peerConnectionEnd)
-                    .traverse_(_.raise[F, Unit])
+                  _.fold(
+                    refused =>
+                      Mempool
+                        .peerConnectionEnd(refused.rejection)
+                        .traverse_(_.raise[F, Unit])
+                        .as(accepted),
+                    _ => (accepted + 1).pure[F]
+                  )
                 )
             }
