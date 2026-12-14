@@ -79,13 +79,11 @@ workbench's own `TraceOptions`, Scarab writes its log in the reference's format,
 directory says what each of Scarab's lines lacks against the benchmarking team's draft specification (its tiers 1 to
 `<tier>` must all be there; the differences from its schemas are reported and fail nothing, as the specification is a
 draft given little weight for now) and against the Haskell pools' lines of the same run, and how long a block took from each
-step to the next on every node. The run fails on a line whose `kind`, severity, or a field's presence or JSON type
-differs from the Haskell pools' lines of its namespace (a value's form, such as a transaction id's spelling, is not
-compared, a gap of #1742), on a fact of one block that differs from theirs, on a key `locli` needs that is missing, on
-a broken ordering rule, on an observable of the tiers asked for that is absent, on a Haskell pool's log that cannot
-be read, on a line of Scarab's the pools never wrote (but for those of events a short run may not have), on a
-`Resources` sample that stops early, and on two or more lines of Scarab's log that are not events (the last line may
-be cut off by the end of the run). The logs stay beside it in `observability/`.
+step to the next on every node. What fails the run is what `failures` in
+[`observability.py`](../../scripts/devnet/observability.py) lists, among them a Haskell pool's log that cannot be read,
+`Resources` samples that stop early or keep another cadence, and lines of Scarab's that are not events; against the
+Haskell pools' lines it compares each line's `kind`, severity and the presence and JSON type
+of the fields they all carry, never a value's form (a transaction id's spelling, for one: a gap of #1742). The logs stay beside it in `observability/`.
 
 `--consensus-mode GenesisMode` on `follow`, `restart`, `relay`, `e2e` or `soak` selects Genesis
 for Scarab using a separate run-local configuration and a topology naming only that
