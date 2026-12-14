@@ -127,14 +127,14 @@
    ]
   },
   "def node.LeiosTxCache#insertValidatedCounted": {
-   "class": "Gap",
+   "class": "Improvement",
    "digest": "20e3dada81e150fa",
    "evidence": [
     "LeiosTxCacheSuite",
     "LeiosTxCacheIndexSuite"
    ],
-   "note": "insertLandedTxs of transactions validated under one version, with how many it newly records so, which pre-validation traces (#79).",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "note": "insertLandedTxs of the transactions pre-validation validated under one version, with how many it newly records so. Only pre-validation, the approved Improvement of #79, records and counts them; what is recorded is as the reference records a validated transaction.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/79",
    "structure": "differs",
    "upstream": [
     {

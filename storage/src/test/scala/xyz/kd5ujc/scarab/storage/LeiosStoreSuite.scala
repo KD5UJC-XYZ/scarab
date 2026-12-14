@@ -355,6 +355,25 @@ class LeiosStoreSuite extends CatsEffectSuite:
       }
   }
 
+  dirs.test("a body that misstates a transaction's size fills nothing for it") { dir =>
+    val (listed, size) = entry(tx(1))
+    val target = eb(NonEmptyVector.of(entry(tx(0)), listed -> word32(size.toLong + 1)))
+    store(dir / "leios").use { s =>
+      ok(for
+        _ <- s.writeEbBody(point(1, 1), body(2), Vector.empty, SortedMap(0 -> tx(0), 1 -> tx(1)))
+        held <- s.writeEbBody(
+          point(2, 2),
+          target,
+          Vector(0, 1).map(o => LocalFill(o, TxLocation(point(1, 1), o))),
+          SortedMap.empty
+        )
+        stored <- s.stored(hash(2))
+      yield
+        assertEquals(held, SortedSet(0))
+        assertEquals(stored.volatile.closure, Some(SortedMap(0 -> tx(0)))))
+    }
+  }
+
   dirs.test(
     "a fill from a point the store no longer holds copies nothing, though its hash is held"
   ) { dir =>
