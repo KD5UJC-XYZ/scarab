@@ -208,3 +208,11 @@ trait LeiosStore[F[_]]:
   def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
       Raise[F, LeiosStoreError]
   ): F[Unit]
+
+  /** Keep the endorser blocks that immutable blocks certify and the store does not hold whole:
+    * every row of each point's hash is pinned ([[EbStatus.Certified]]), so no collection takes what
+    * is held, and the write that completes the closure copies it to the immutable partition. A
+    * point the store does not hold has no row to keep. The reference has no such state: it cuts its
+    * immutable store before the block that certifies such a one ([[ChainStorage]]'s open, #1688).
+    */
+  def keepIncomplete(points: NonEmptyVector[EbPoint])(using Raise[F, LeiosStoreError]): F[Unit]

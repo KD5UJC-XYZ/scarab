@@ -541,6 +541,27 @@ final class RocksLeiosStore[F[_]] private (
         }
     }
 
+  def keepIncomplete(points: NonEmptyVector[EbPoint])(using Raise[F, LeiosStoreError]): F[Unit] =
+    writing { p =>
+      points.toVector
+        .map(_.hash)
+        .distinct
+        .traverse(hash => hashKey(hash).map(hash -> _))
+        .map { keyed =>
+          val (ops, next) = keyed.foldLeft((Vector.empty[Op], p)) { case (acc, (hash, key)) =>
+            acc._2.rowsOf(hash).foldLeft(acc) { case ((ops, q), (slot, row)) =>
+              val pin = volValue(row.size, EbStatus.Certified)
+              (
+                ops :+ Op.Put(Family.VolEbs, pointKey(slotBits(slot), key), pin),
+                q.restated(hash, slot, EbStatus.Certified)
+              )
+            }
+          }
+          commit(ops)
+          ((), next)
+        }
+    }
+
   /** What the reference resumes when it starts: the copier's pass, its doorbell starting rung
     * (`copierDoorbell`, `Impl/SQLite.hs:157-161` at 2416493b), and the sweep pass, the writer's
     * sweep state starting as a pass in progress (`serve 0 (Just 0)`, `Impl/SQLite.hs:345-361`).

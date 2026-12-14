@@ -784,10 +784,11 @@ object ChainStorage:
     * close it (the decisions register, docs/decisions.md, 2026-11-21, #830).
     *
     * One the store no longer holds whole cannot be promoted: it is reported
-    * ([[StorageEvent.EndorserBlocksIncomplete]]) and the others are promoted without it. The
-    * reference instead cuts its ImmutableDB before the block that certifies such a one
-    * (`immCheckExternalCompleteness`, `ChainDB/Impl.hs` 179-193 at d6856cd1), which this open does
-    * not do yet (#1688).
+    * ([[StorageEvent.EndorserBlocksIncomplete]]), what the store holds of it is kept from
+    * collection until its closure is whole ([[LeiosStore.keepIncomplete]]), and the others are
+    * promoted without it. The reference instead cuts its ImmutableDB before the block that
+    * certifies such a one (`immCheckExternalCompleteness`, `ChainDB/Impl.hs` 179-193 at d6856cd1),
+    * which this open does not do yet (#1688).
     *
     * The blocks walked are the immutable blocks at or after the slot of the oldest block the
     * selected-chain log holds (`floor`), with the predecessor of the first. Each block is logged by
@@ -843,7 +844,9 @@ object ChainStorage:
           .allow[LeiosStoreError](promoting(eb, tip, points))
           .rescue {
             case LeiosStoreError.IncompleteClosures(lacking) =>
+              given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
               events.emit(StorageEvent.EndorserBlocksIncomplete(lacking)) *>
+                eb.keepIncomplete(lacking) *>
                 promotedTo(eb, tip, points.filterNot(lacking.toVector.contains))
             case other => StorageError.LeiosStore(other).raise[F, Unit]
           }

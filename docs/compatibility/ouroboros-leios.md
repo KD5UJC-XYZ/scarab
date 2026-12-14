@@ -98,11 +98,9 @@ Gaps:
   own pace (#1678).
 - An announcement whose election is pruned while it is validated is still relayed, where the reference checks the pruned
   slot before it relays (#1678). The fetch refuses its point.
-- A certified endorser block that the store does not hold whole, as after a lost write, stays in the volatile partition
-  and waits for transactions nothing fetches any more, and a copy an earlier build made in part stays so, where the
-  reference refuses to promote an incomplete one (#1688).
 - The store's scan of the complete endorser blocks lists the volatile points only, where the reference's also lists the
-  immutable ones (#1688). The node scans from the slot it was promoted to, so it misses none it needs.
+  immutable ones (#1688). So if a block was not yet copied and the last writes lost its endorser block's volatile copy,
+  the block waits at the next start until that endorser block is fetched again, though the immutable partition has it.
 - What the client receives is not traced as the reference traces it (#1573).
 
 ## Copying to the immutable store
@@ -116,8 +114,9 @@ each certifying block's endorser block; `LeiosStoreSuite` covers the refusals an
 Gaps:
 
 - The open does not cut the immutable store before a block whose endorser block is missing, as the reference's does
-  (`Storage/ChainDB/Impl.hs:179-193`). It promotes what an earlier build left unpromoted and logs what it cannot. So if a
-  power loss keeps a copied block and loses its endorser block's promotion, the block stays (#1688).
+  (`Storage/ChainDB/Impl.hs:179-193`). It promotes what an earlier build left unpromoted, logs what it cannot, and
+  keeps what it holds of that until the rest is written. So if a power loss keeps a copied block and loses its endorser
+  block's promotion, the block stays (#1688).
 
 ## Status as recorded (2026-10-16)
 

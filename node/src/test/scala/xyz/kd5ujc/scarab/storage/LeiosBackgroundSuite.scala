@@ -348,6 +348,19 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
         Anchor(Some(certifierRef), 1)
       ) *> recovered.persistence.published
 
+  /** The same with the block after them, which certifies the second one's endorser block. */
+  private def allAged(recovered: ChainStorage.Recovered[IO, Int])(using
+      Handle[IO, NodeError]
+  ): IO[Unit] =
+    recovered.persistence.extended(announcerRef, announcing, Vector.empty, Anchor(None, 0)) *>
+      recovered.persistence.extended(certifierRef, certifying, Vector.empty, Anchor(None, 0)) *>
+      recovered.persistence.extended(
+        nextCertifierRef,
+        certifyingNext,
+        Vector(announcerRef, certifierRef, nextCertifierRef),
+        Anchor(Some(nextCertifierRef), 2)
+      ) *> recovered.persistence.published
+
   /** What a run goes on with after its open under the Leios build: the blocks of the log it
     * selects, with the endorser blocks its store lists from the immutable tip's slot acquired (the
     * origin's is 0), as the node's start seeds them; then the immutable tip once they are handed to
@@ -436,7 +449,8 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
   }
 
   test(
-    "the open reports a certified endorser block the store does not hold whole, and promotes the others"
+    "the open reports a certified endorser block the store does not hold whole, keeps what it holds " +
+      "of it until it is whole, and promotes the others"
   ) {
     StorageTestKit.tempDir.use { dir =>
       for
@@ -445,30 +459,22 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
             wholeAt(leios, Vector(certifiedNext))
         )
         _ <- typed(
-          opened(dir, None).use(r =>
-            r.persistence.extended(announcerRef, announcing, Vector.empty, Anchor(None, 0)) *>
-              r.persistence.extended(certifierRef, certifying, Vector.empty, Anchor(None, 0)) *>
-              r.persistence.extended(
-                nextCertifierRef,
-                certifyingNext,
-                Vector(announcerRef, certifierRef, nextCertifierRef),
-                Anchor(Some(nextCertifierRef), 2)
-              ) *> r.persistence.published *> r.copied
-          )
+          opened(dir, None).use(r => allAged(r) *> r.copied)
         )
         _ <- snapshotsDropped(dir)
         seen <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
-        (tip, late, kept) <- leiosStore(dir).use(leios =>
+        (tip, left, whole) <- leiosStore(dir).use(leios =>
           (
             typed(opened(dir, Some(leios), e => seen.update(_ :+ e)).use(_.store.tip)),
-            // promotion passed the immutable tip all the same: a write at the older point is dropped
-            stored(
-              leios.writeTxs(certified, SortedMap(1 -> tx(1))) *>
-                leios.batchRetrieveTxs(certified, SortedSet(0, 1))
-            ),
-            // and a collection past the tip leaves the whole one
+            // a collection past the tip leaves the whole one, and what is held of the other
             stored(
               leios.garbageCollect(word64(nextCertifierRef.slot + 1)) *>
+                leios.batchRetrieveTxs(certified, SortedSet(0, 1))
+            ),
+            // which a write at its point still completes, though promotion passed it
+            stored(
+              leios.writeTxs(certified, SortedMap(1 -> tx(1))) *>
+                leios.garbageCollect(word64(nextCertifierRef.slot + 1)) *>
                 Vector(certified, certifiedNext).traverse(leios.lookupEbClosure(_).map(_.isDefined))
             )
           ).tupled
@@ -480,8 +486,8 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           events.collect { case e: StorageEvent.EndorserBlocksIncomplete => e },
           Vector(StorageEvent.EndorserBlocksIncomplete(NonEmptyVector.one(certified)))
         )
-        assertEquals(late, SortedMap(0 -> tx(0)))
-        assertEquals(kept, Vector(false, true))
+        assertEquals(left, SortedMap(0 -> tx(0)))
+        assertEquals(whole, Vector(true, true))
     }
   }
 
@@ -603,6 +609,38 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           assertEquals(closure, Some(SortedMap(0 -> tx(0))), where)
       }
     }.void
+  }
+
+  test("a copy promotes every endorser block its blocks certify before it appends the first") {
+    val stop = new RuntimeException("stopped before the first append")
+    StorageTestKit.tempDir.use { dir =>
+      leiosStore(dir)
+        .use(leios =>
+          wholeAt(leios, Vector(certified, certifiedNext)) *> typed(
+            opened(
+              dir,
+              Some(leios),
+              beforeCopyStep = Some(step =>
+                IO.raiseError(stop).whenA(step == ChainStorage.CopyStep.Append(announcerRef))
+              )
+            ).use(recovered =>
+              (
+                allAged(recovered) *> recovered.backgroundStopped.timeout(60.seconds),
+                recovered.store.tip,
+                stored(
+                  Vector(certified, certifiedNext)
+                    .traverse(p => leios.stored(p.hash).map(_.immutable.closure))
+                )
+              ).tupled
+            )
+          )
+        )
+        .map { (stopped, tip, promoted) =>
+          assertEquals(stopped, ChainStorage.BackgroundStopped.Defect(stop))
+          assertEquals(tip, None)
+          assertEquals(promoted, Vector.fill(2)(Some(SortedMap(0 -> tx(0)))))
+        }
+    }
   }
 
   /** Two transactions of the public Leios testnet's endorser block of slot 1,455,869, which decode

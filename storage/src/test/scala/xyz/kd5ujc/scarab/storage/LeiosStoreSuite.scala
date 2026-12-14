@@ -1364,6 +1364,54 @@ class LeiosStoreSuite extends CatsEffectSuite:
     }
   }
 
+  dirs.test("a promotion copies a hash with a marked row, and no row of it stays marked") { dir =>
+    store(dir / "leios").use { s =>
+      ok(for
+        _ <- s.importVolatile(
+          Vector((point(5, 3), 1L, EbStatus.Marked), (point(6, 3), 1L, EbStatus.Volatile))
+        )
+        _ <- s.importBody(RocksLeiosStore.Partition.Volatile, hash(3), body(2), Some(whole))
+        _ <- s.promoteToImmutable(slot(0), Vector(point(5, 3)))
+        promoted <- s.stored(hash(3))
+        _ <- s.garbageCollect(slot(10))
+        collected <- s.stored(hash(3))
+      yield
+        assertEquals(promoted.volatile.points.map(_._3), Vector.fill(2)(EbStatus.Copied))
+        assertEquals(collected.volatile, Held(Vector.empty, None, None))
+        assertEquals(collected.immutable.closure, Some(whole)))
+    }
+  }
+
+  dirs.test("an incomplete endorser block kept is collected only once its closure is copied") {
+    dir =>
+      for
+        // 1 and 2 hold half of their closures, and 2 is not kept; 3 is unknown
+        _ <- store(dir / "leios").use(s =>
+          ok(
+            Vector(1, 2).traverse_(h =>
+              s.writeEbBody(point(5, h), body(2), Vector.empty, whole.take(1))
+            ) *> s.keepIncomplete(NonEmptyVector.of(point(5, 1), point(7, 3)))
+          )
+        )
+        (left, points, closures) <- store(dir / "leios").use(s =>
+          ok(for
+            _ <- s.garbageCollect(slot(10))
+            left <- s.scanEbPoints
+            // both are announced again and fetched whole, then collected past their new slot
+            _ <- Vector(1, 2).traverse_(h =>
+              s.writeEbBody(point(20, h), body(2), Vector.empty, whole)
+            )
+            _ <- s.garbageCollect(slot(30))
+            points <- s.scanEbPoints
+            closures <- Vector(1, 2, 3).traverse(h => s.stored(hash(h)).map(_.immutable.closure))
+          yield (left, points, closures))
+        )
+      yield
+        assertEquals(left, Vector(point(5, 1)))
+        assertEquals(points.filter(_.hash == hash(2)), Vector.empty)
+        assertEquals(closures, Vector(Some(whole), None, None))
+  }
+
   dirs.test("an incomplete promotion names every point of it, also two of one hash") { dir =>
     val (first, second, held) = (point(5, 3), point(7, 3), point(6, 1))
     store(dir / "leios").use { s =>

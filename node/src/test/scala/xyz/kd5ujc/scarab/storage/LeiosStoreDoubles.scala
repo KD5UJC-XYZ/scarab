@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import cats.data.NonEmptyVector
 import cats.effect.IO
 import cats.mtl.Raise
 import scala.collection.immutable.{SortedMap, SortedSet}
@@ -42,6 +43,9 @@ class ForwardingLeiosStore(underlying: LeiosStore[IO]) extends LeiosStore[IO]:
   def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
       Raise[IO, LeiosStoreError]
   ): IO[Unit] = underlying.promoteToImmutable(slot, points)
+  def keepIncomplete(points: NonEmptyVector[EbPoint])(using
+      Raise[IO, LeiosStoreError]
+  ): IO[Unit] = underlying.keepIncomplete(points)
 
 /** A store none of whose operations is expected: each fails the test, saying `why`, but those a
   * stand-in overrides.
@@ -74,5 +78,8 @@ class UnexpectedLeiosStore(why: String) extends LeiosStore[IO]:
   ): IO[Vector[EbPoint]] = unexpected
   def garbageCollect(slot: Word64)(using Raise[IO, LeiosStoreError]): IO[Unit] = unexpected
   def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
+      Raise[IO, LeiosStoreError]
+  ): IO[Unit] = unexpected
+  def keepIncomplete(points: NonEmptyVector[EbPoint])(using
       Raise[IO, LeiosStoreError]
   ): IO[Unit] = unexpected

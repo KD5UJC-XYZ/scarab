@@ -250,8 +250,8 @@ immutable partition, and its rows become copied. If any is whole in neither part
 and `IncompleteClosures` names those. It is also given the
 slot of the last promoted block, which the store keeps in memory: a later write at an older point is
 dropped (`isPromoted`, `Impl/SQLite.hs:287-290` at d6856cd1). A row can still be pinned without its
-closure in a store of an earlier build, or one imported from the reference's earlier schema: it takes
-that write, and the write of its closure copies it. `garbageCollect(slot)`
+closure: by `keepIncomplete`, in a store of an earlier build, or in one imported from the reference's
+earlier schema. It takes that write, and the write of its closure copies it. `garbageCollect(slot)`
 first sweeps the hashes all of whose rows are marked, as a reference database whose sweep had not run
 holds them, then marks and sweeps at once each hash with a volatile or copied row older than the slot,
 unless a row of the hash is pinned or at or after the slot: the hash's rows, body and closure go from
@@ -295,8 +295,9 @@ reference's did at 2416493b, so one that stopped in between left a certifying bl
 endorser block for the next collection to delete. Scarab's open closes that window, an Improvement
 ([decisions register](../decisions.md#genesis-storage-and-keys), 2026-11-21): before any collection can
 run it promotes what the immutable blocks certify, reporting what the store does not hold whole
-(`endorserBlocksIncomplete`), walking those at or after the slot of the oldest block of the selected-chain log, with the predecessor of the
-first. Each block is logged by the extension that applies it, before its copy, and the log is
+(`endorserBlocksIncomplete`) and keeping what it holds of that until its closure is written
+(`keepIncomplete`), walking those at or after the slot of the oldest block of the selected-chain log,
+with the predecessor of the first. Each block is logged by the extension that applies it, before its copy, and the log is
 collected only below the tip of a copy whose promotion returned, so every block of a copy whose
 promotion did not return is still logged, whatever slot its endorser block is held at
 (`LeiosBackgroundSuite`).
