@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.data.NonEmptyVector
 import cats.effect.{Deferred, IO, Ref}
 import cats.effect.std.Queue
 import cats.mtl.{Handle, Raise, Stateful}
@@ -441,15 +442,15 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   /** What a peer announces, and how the worker is held: the chain's genesis; the peer's events and
     * the bodies it serves; the block whose preparation is held (`holdAt`) until the verifier has
-    * verified `until`, the last of those queued behind it; and the block whose certificate's KES
-    * signature the provider refuses, if any.
+    * verified those queued behind it (`behind`, in the queue's order); and the block whose
+    * certificate's KES signature the provider refuses, if any.
     */
   private final case class Script(
       genesis: MirrorState,
       events: Vector[SyncEvent],
       bodies: Map[Bytes, Bytes],
       holdAt: Header,
-      until: Header,
+      behind: NonEmptyVector[Header],
       bad: Option[Header]
   )
 
@@ -466,7 +467,7 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     forged.headers.map(forward),
     forged.headers.map(_.hash).zip(forged.raws).toMap,
     header(0),
-    target,
+    NonEmptyVector.fromVectorUnsafe(forged.headers.slice(1, index + 1)),
     Some(target)
   )
 
@@ -492,7 +493,7 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         .map((h, raw) => h.hash -> raw)
         .toMap,
       longer.headers(common - 1),
-      longer.headers.last,
+      NonEmptyVector.fromVectorUnsafe(shorter.headers.drop(common) ++ longer.headers.drop(common)),
       None
     )
 
@@ -514,16 +515,19 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       else Verdicts.Direct.opCert(header, slotsPerKesPeriod, maxKesEvolutions)
 
   /** How the worker meets the checks: as before checks were made ahead (`Baseline`); through the
-    * node's preparation with nothing made ahead (`Idle`); with the script's held block held until
-    * the verifier has verified the blocks queued behind it (`Before`); or with the checks of the
-    * script's last queued block started ahead and released only when the worker reaches it, so that
-    * the worker most likely finds them being made (`During`); or as `Before` over a cache whose
-    * maps hold two verdicts each, so that they are cleared again and again between the checks made
-    * ahead and the worker, which then makes them itself (`Evicted`).
+    * node's preparation with nothing made ahead (`Idle`); with the script's held block held while
+    * the verifier verifies the blocks queued behind it, which it starts only then (`Before`); or
+    * with the checks of the script's last queued block started ahead and released only when the
+    * worker reaches it, so that the worker most likely finds them being made (`During`); or as
+    * `Before` over a cache whose maps are cleared once they hold more than two verdicts, again and
+    * again between the checks made ahead and the worker, which then makes them itself (`Evicted`).
     */
   private enum Schedule:
     case Baseline, Idle, Before, During, Evicted
 
+  /** What a session came to; `asked` counts the blocks queued behind the held one whose checks the
+    * worker asked for itself.
+    */
   private final case class Seen(
       end: SessionEnd,
       invalid: Map[Bytes, ValidationError],
@@ -531,6 +535,7 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       chain: VolatileChain[MirrorState],
       blamed: Vector[ValidationError],
       counts: VerifyAhead.Counts,
+      asked: Int,
       calls: Int
   )
 
@@ -573,6 +578,8 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           )
           pool <- WorkerTesting.pool(follower)
           praos <- Ref.of[IO, PraosConfig](ForgedChain.config)
+          asked <- Ref.of[IO, Set[Bytes]](Set.empty)
+          holding <- Deferred[IO, Unit]
           queued <- Deferred[IO, Unit]
           started <- Deferred[IO, Unit]
           release <- Deferred[IO, Unit]
@@ -581,16 +588,21 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             .getOrElse(fail("a cache of two threads verifies ahead"))
           blamed <- Ref.of[IO, Vector[ValidationError]](Vector.empty)
           // the node's verifier, saying when it has verified the last block queued behind the held
-          // one and, `During`, holding that block's checks
-          last = script.until.hash
+          // one and, `During`, holding that block's checks; where the worker is held, none of those
+          // blocks is verified before it is, so that nothing runs beside their checks
+          behind = script.behind.map(_.hash)
+          last = behind.last
+          holds = schedule == Schedule.Before || schedule == Schedule.Evicted
           verifier = base.copy(verify =
             (h, bytes) =>
-              (started.complete(()) *> release.get)
-                .whenA(schedule == Schedule.During && h.hash == last) *>
+              holding.get.whenA(holds && behind.exists(_ == h.hash)) *>
+                (started.complete(()) *> release.get)
+                  .whenA(schedule == Schedule.During && h.hash == last) *>
                 base.verify(h, bytes).flatTap(_ => queued.complete(()).void.whenA(h.hash == last))
           )
-          preverify = (blocks: Vector[Bytes]) => cache.warm[IO](blocks, ForgedChain.config)
-          holds = (hash: Bytes) => IO(cache.holds(hash))
+          preverify = (blocks: Vector[Bytes]) =>
+            asked.update(_ ++ blocks) *> cache.warm[IO](blocks, ForgedChain.config)
+          inCache = (hash: Bytes) => IO(cache.holds(hash))
           seen <- VerifyAhead.resource[IO](verifier).use { verifyAhead =>
             for
               idle <- VerifyAhead.idle[IO]
@@ -598,15 +610,16 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               prep = schedule match
                 case Schedule.Baseline => baseline(preverify)
                 case Schedule.Idle =>
-                  BlockSelection.Before.delivered[IO](None, preverify, holds, idle, noReads)
+                  BlockSelection.Before.delivered[IO](None, preverify, inCache, idle, noReads)
                 case Schedule.Before | Schedule.During | Schedule.Evicted =>
-                  BlockSelection.Before.delivered[IO](None, preverify, holds, verifyAhead, noReads)
+                  BlockSelection.Before
+                    .delivered[IO](None, preverify, inCache, verifyAhead, noReads)
               before = held(
                 prep,
                 h =>
                   schedule match
                     case Schedule.Before | Schedule.Evicted =>
-                      queued.get.whenA(h.hash == script.holdAt.hash)
+                      (holding.complete(()) *> queued.get).whenA(h.hash == script.holdAt.hash)
                     case Schedule.During =>
                       (started.get *> release.complete(()).start.void).whenA(h.hash == last)
                     case _ => IO.unit
@@ -643,7 +656,8 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               events <- emitted.get
               counts <- if schedule == Schedule.Idle then idle.counts else verifyAhead.counts
               blames <- blamed.get
-            yield Seen(end, invalid.entries, events, chain, blames, counts, provider.calls)
+              again <- asked.get.map(raws => behind.filter(h => raws(script.bodies(h))).size)
+            yield Seen(end, invalid.entries, events, chain, blames, counts, again, provider.calls)
           }
         yield seen
       }
@@ -709,15 +723,16 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       same(evicted, expected)
       // nothing was made ahead in the first, the checks of the held queue in the second, which the
       // worker then did not ask for again, and the target's were released as the worker reached
-      // it in the third; in the fourth the cache's clears dropped most of what was made ahead, and
-      // the worker made those checks itself
+      // it in the third; in the fourth the cache's clears dropped the checks of the held queue,
+      // of all its blocks but the last three at least, and the worker asked for them itself
       assertEquals(idle.counts.hit + idle.counts.joined + idle.counts.skipped, 0L)
       assert(idle.counts.miss > index.toLong, idle.counts.toString)
       assert(before.counts.hit >= index.toLong, before.counts.toString)
       assert(before.counts.skipped >= index.toLong, before.counts.toString)
+      assertEquals(before.asked, 0)
       assertEquals(before.calls, 1)
       assert(during.counts.hit + during.counts.joined > 0, during.counts.toString)
-      assert(evicted.counts.hit > evicted.counts.skipped, evicted.counts.toString)
+      assert(evicted.asked >= index - 3, evicted.asked.toString)
   }
 
   test("a rollback over queued blocks verified ahead: the same switch, events and states") {
@@ -763,7 +778,8 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       // the worker did not ask for their checks again
       assert(before.counts.hit >= 8L, before.counts.toString)
       assert(before.counts.skipped >= 8L, before.counts.toString)
-      assert(evicted.counts.hit > evicted.counts.skipped, evicted.counts.toString)
+      assertEquals(before.asked, 0)
+      assert(evicted.asked >= 8 - 3, evicted.asked.toString)
   }
 
   // ------------------------------------------------------------------ the era-walking chain
