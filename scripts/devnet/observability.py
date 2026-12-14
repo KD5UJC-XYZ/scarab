@@ -524,7 +524,7 @@ def propagation(events, slot_start=None):
     times = block_times(events)
     if slot_start:
         slots = {e["data"]["block"]: e["data"]["slot"] for e in events if e["ns"] == "ChainSync.Client.DownloadedHeader"}
-        times["slot start"] = {block: slot_start(slot) for block, slot in slots.items()}
+        times["slot start"] = {block: start for block, slot in slots.items() if (start := slot_start(slot)) is not None}
     return {f"{a} to {b}": spread([(times[b][h] - t) * 1000 for h, t in times.get(a, {}).items() if h in times[b]], 2)
             for a, b in STEPS}
 

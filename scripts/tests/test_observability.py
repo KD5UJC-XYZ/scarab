@@ -123,6 +123,15 @@ class OrderTest(unittest.TestCase):
             found = observability.leaving_problems(events + [offer], times, lambda s: start + 0.005)
             self.assertEqual([(p["rule"], p["block"]) for p in found], [("announced no earlier than its slot", block)])
 
+    def test_a_slot_whose_start_is_not_known_is_left_out_of_the_judgement(self):
+        events = example()
+        header = first(events, HEADER)
+        unknown = observability.slot_of(header)
+        known = observability.at(header) - 1
+        report = observability.judge(LINES, {"other": LINES}, schemas=SCHEMAS,
+                                     slot_start=lambda s: None if s == unknown else known)
+        self.assertIn("propagationMs", report["comparison"])
+
     def test_a_block_discarded_at_the_onset_counts_as_the_nodes_own(self):
         discarded = {"at": "2026-01-01T00:00:00.000000Z", "ns": "Scarab.Forge.ForgeDiscarded", "sev": "Debug",
                      "data": {"slot": 4207, "reason": "blockContext", "hash": "cd" * 32}}
