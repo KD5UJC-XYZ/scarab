@@ -683,6 +683,13 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       def ahead(header: Header, raw: Bytes): IO[Unit] = before.ahead(header, raw)
       def passed(header: Header): IO[Unit] = before.passed(header)
 
+  /** The blocks whose checks were made ahead and were asked for again, as a clear of the cache had
+    * dropped some. A block the worker joins was made ahead too, and its verdicts are as a rule
+    * still there: how many it joins rather than finds done is a matter of timing.
+    */
+  private def askedAgain(counts: VerifyAhead.Counts): Long =
+    counts.hit + counts.joined - counts.skipped
+
   private def same(seen: Seen, expected: Seen): Unit =
     assertEquals(seen.end, expected.end)
     assertEquals(seen.invalid, expected.invalid)
@@ -709,15 +716,15 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       same(evicted, expected)
       // nothing was made ahead in the first, the checks of the held queue in the second, which the
       // worker then did not ask for again, and the target's were released as the worker reached
-      // it in the third; in the fourth the cache's clears dropped most of what was made ahead, and
-      // the worker made those checks itself
+      // it in the third; in the fourth the cache's clears dropped the checks of most of the held
+      // queue, and the worker made them itself
       assertEquals(idle.counts.hit + idle.counts.joined + idle.counts.skipped, 0L)
       assert(idle.counts.miss > index.toLong, idle.counts.toString)
       assert(before.counts.hit >= index.toLong, before.counts.toString)
       assert(before.counts.skipped >= index.toLong, before.counts.toString)
       assertEquals(before.calls, 1)
       assert(during.counts.hit + during.counts.joined > 0, during.counts.toString)
-      assert(evicted.counts.hit > evicted.counts.skipped, evicted.counts.toString)
+      assert(askedAgain(evicted.counts) > index / 2, evicted.counts.toString)
   }
 
   test("a rollback over queued blocks verified ahead: the same switch, events and states") {
@@ -763,7 +770,8 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       // the worker did not ask for their checks again
       assert(before.counts.hit >= 8L, before.counts.toString)
       assert(before.counts.skipped >= 8L, before.counts.toString)
-      assert(evicted.counts.hit > evicted.counts.skipped, evicted.counts.toString)
+      // the clears dropped the checks of most of those eight
+      assert(askedAgain(evicted.counts) > 4L, evicted.counts.toString)
   }
 
   // ------------------------------------------------------------------ the era-walking chain
