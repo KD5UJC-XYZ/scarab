@@ -42,8 +42,8 @@ private[storage] object LeiosStoreLayout:
   /** The key of the format record. */
   def formatKey: Array[Byte] = "format".getBytes(US_ASCII)
 
-  /** The key of the mark that the whole immutable chain was checked against the store. No build
-    * writes or reads it yet: the check at open does (#1690).
+  /** The key of the mark that the whole immutable chain was checked against the store
+    * ([[LeiosStore.ChainMark]]).
     */
   def chainCheckedKey: Array[Byte] = "chainChecked".getBytes(US_ASCII)
 

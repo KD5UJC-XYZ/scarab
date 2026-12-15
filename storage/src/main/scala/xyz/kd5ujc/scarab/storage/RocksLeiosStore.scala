@@ -80,6 +80,9 @@ final class RocksLeiosStore[F[_]] private (
 
   private val writeOptions = new WriteOptions()
 
+  // a write that is on disk once it returns, with every write before it
+  private val syncedOptions = new WriteOptions().setSync(true)
+
   // what a write reads: the latest state, since the writes of a partition are serialised
   private val latest = new ReadOptions()
 
@@ -183,14 +186,19 @@ final class RocksLeiosStore[F[_]] private (
       result
     }
 
-  private def commit(ops: Vector[Op]): Unit =
+  private def commit(ops: Vector[Op]): Unit = commitWith(writeOptions, ops)
+
+  /** [[commit]], on disk with every write before it once it returns. */
+  private def commitSynced(ops: Vector[Op]): Unit = commitWith(syncedOptions, ops)
+
+  private def commitWith(options: WriteOptions, ops: Vector[Op]): Unit =
     Using.resource(new WriteBatch()) { batch =>
       ops.foreach {
         case Op.Put(family, key, value)        => batch.put(families(family), key, value)
         case Op.Delete(family, key)            => batch.delete(families(family), key)
         case Op.DeleteRange(family, from, end) => batch.deleteRange(families(family), from, end)
       }
-      db.write(writeOptions, batch)
+      db.write(options, batch)
     }
 
   /** The points of a partition from `slot` on and older than `end`, by slot and at most `most`,
@@ -402,8 +410,8 @@ final class RocksLeiosStore[F[_]] private (
       .flatMap((ops, lacking) =>
         NonEmptyVector
           .fromVector(lacking)
-          .fold[Either[LeiosStoreError, Unit]](Right(commit(ops)))(lacking =>
-            Left(LeiosStoreError.IncompleteClosures(lacking))
+          .fold[Either[LeiosStoreError, Unit]](Right(if ops.nonEmpty then commitSynced(ops)))(
+            lacking => Left(LeiosStoreError.IncompleteClosures(lacking))
           )
       )
 
@@ -563,9 +571,39 @@ final class RocksLeiosStore[F[_]] private (
       )
     )
 
+  def isImmutable(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Boolean] =
+    opened(run {
+      given ReadOptions = latest
+      PointKey
+        .of(point)
+        .flatMap(key =>
+          body(Partition.Immutable, point, key).flatMap(
+            _.fold(Right(false))(eb => offsets(Partition.Immutable, key).map(_.sizeIs == eb.size))
+          )
+        )
+    })
+
+  def chainMark(using Raise[F, LeiosStoreError]): F[LeiosStore.ChainMark] =
+    opened(run {
+      given ReadOptions = latest
+      Right(
+        if has(Family.Meta, chainCheckedKey) then LeiosStore.ChainMark.Checked
+        else LeiosStore.ChainMark.Unchecked
+      )
+    })
+
+  def markChain(mark: LeiosStore.ChainMark)(using Raise[F, LeiosStoreError]): F[Unit] =
+    writing(_ =>
+      Right(commitSynced(Vector(mark match
+        case LeiosStore.ChainMark.Checked =>
+          Op.Put(Family.Meta, chainCheckedKey, chainCheckedValue)
+        case LeiosStore.ChainMark.Unchecked => Op.Delete(Family.Meta, chainCheckedKey))))
+    )
+
   private def closeOptions(): Unit =
     latest.close()
     writeOptions.close()
+    syncedOptions.close()
 
 object RocksLeiosStore:
   import LeiosStoreLayout.{Family, FormatRecord, PointKey, formatKey}

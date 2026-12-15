@@ -43,6 +43,11 @@ class ForwardingLeiosStore(underlying: LeiosStore[IO]) extends LeiosStore[IO]:
   ): IO[Unit] = underlying.promoteToImmutable(slot, points)
   def truncateImmutable(slot: Word64)(using Raise[IO, LeiosStoreError]): IO[Unit] =
     underlying.truncateImmutable(slot)
+  def isImmutable(point: EbPoint)(using Raise[IO, LeiosStoreError]): IO[Boolean] =
+    underlying.isImmutable(point)
+  def chainMark(using Raise[IO, LeiosStoreError]): IO[LeiosStore.ChainMark] = underlying.chainMark
+  def markChain(mark: LeiosStore.ChainMark)(using Raise[IO, LeiosStoreError]): IO[Unit] =
+    underlying.markChain(mark)
 
 /** A store none of whose operations is expected: each fails the test, saying `why`, but those a
   * stand-in overrides.
@@ -78,4 +83,8 @@ class UnexpectedLeiosStore(why: String) extends LeiosStore[IO]:
       Raise[IO, LeiosStoreError]
   ): IO[Unit] = unexpected
   def truncateImmutable(slot: Word64)(using Raise[IO, LeiosStoreError]): IO[Unit] =
+    unexpected
+  def isImmutable(point: EbPoint)(using Raise[IO, LeiosStoreError]): IO[Boolean] = unexpected
+  def chainMark(using Raise[IO, LeiosStoreError]): IO[LeiosStore.ChainMark] = unexpected
+  def markChain(mark: LeiosStore.ChainMark)(using Raise[IO, LeiosStoreError]): IO[Unit] =
     unexpected

@@ -183,3 +183,35 @@ trait LeiosStore[F[_]]:
     * again.
     */
   def truncateImmutable(slot: Word64)(using Raise[F, LeiosStoreError]): F[Unit]
+
+  /** Whether the immutable partition holds the endorser block at this point whole: its body and the
+    * transaction at every offset the body lists (`isImmutable`, ouroboros-consensus d6856cd1
+    * `Storage/LeiosDB/API.hs:103-105`). The reference asks only for the body's row
+    * (`sqlIsImmutable`, `Impl/SQLite/Read.hs:166-174`); a promotion writes a whole endorser block
+    * in one batch, so the two agree on any store this build wrote. The partition is read whatever
+    * the promoted slot: the chain database's open asks before its cut sets that slot to the tip.
+    */
+  def isImmutable(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Boolean]
+
+  /** Whether the store holds the mark that every block of the immutable chain was checked against
+    * it. The reference keeps no such mark: see [[LeiosStore.ChainMark]].
+    */
+  def chainMark(using Raise[F, LeiosStoreError]): F[LeiosStore.ChainMark]
+
+  /** Record or remove the mark that every block of the immutable chain was checked against the
+    * store, forced to disk with every write before it.
+    */
+  def markChain(mark: LeiosStore.ChainMark)(using Raise[F, LeiosStoreError]): F[Unit]
+
+object LeiosStore:
+  /** Whether every block of the immutable chain was checked against the store, each block that
+    * certifies an endorser block finding it in the immutable partition. The chain database checks
+    * every block at its open when the store holds no mark, and records the mark once that check and
+    * any cut it made are on disk; with the mark it checks the newest chunk alone, since each
+    * promotion is forced to disk before its blocks are appended. The reference checks the newest
+    * chunk after a clean stop and every chunk after any other (`maybeValidateAll`, ouroboros-
+    * consensus-diffusion d6856cd1 `Node.hs`); Scarab keeps no clean-stop marker, so this mark
+    * stands in for one (decision D5 of #1688).
+    */
+  enum ChainMark derives CanEqual:
+    case Checked, Unchecked

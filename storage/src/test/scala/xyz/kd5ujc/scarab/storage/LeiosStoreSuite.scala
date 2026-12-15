@@ -878,6 +878,48 @@ class LeiosStoreSuite extends CatsEffectSuite:
   private def txsOf(n: Int): SortedMap[Int, Bytes] =
     SortedMap.from((0 until n).map(o => o -> tx(o)))
 
+  dirs.test("the immutable partition holds an endorser block whole at its point, and no other") {
+    dir =>
+      store(dir / "leios").use { s =>
+        ok(for
+          _ <- s.writeEbBody(point(1, 1), body(2), Vector.empty, txsOf(2))
+          before <- s.isImmutable(point(1, 1))
+          _ <- s.promoteToImmutable(slot(2), Vector(point(1, 1)))
+          after <- s.isImmutable(point(1, 1))
+          elsewhere <- Vector(point(1, 2), point(3, 1)).traverse(s.isImmutable)
+          // a body whose transactions the partition does not all hold, as only an import writes
+          _ <- s.importEb(Immutable, point(0, 3), body(2), txsOf(1))
+          partly <- s.isImmutable(point(0, 3))
+          _ <- s.truncateImmutable(slot(1))
+          cut <- s.isImmutable(point(1, 1))
+        yield
+          assertEquals((before, after), (false, true))
+          assertEquals(elsewhere, Vector(false, false))
+          assertEquals(partly, false)
+          assertEquals(cut, false))
+      }
+  }
+
+  dirs.test("the mark that the chain was checked is kept across opens until it is removed") { dir =>
+    val leios = dir / "leios"
+    ok(
+      for
+        fresh <- store(leios).use(_.chainMark)
+        _ <- store(leios).use(_.markChain(LeiosStore.ChainMark.Checked))
+        kept <- store(leios).use(_.chainMark)
+        _ <- store(leios).use(_.markChain(LeiosStore.ChainMark.Unchecked))
+        removed <- store(leios).use(_.chainMark)
+      yield assertEquals(
+        Vector(fresh, kept, removed),
+        Vector(
+          LeiosStore.ChainMark.Unchecked,
+          LeiosStore.ChainMark.Checked,
+          LeiosStore.ChainMark.Unchecked
+        )
+      )
+    )
+  }
+
   dirs.test("a read that began before the last transaction and a promotion overtook is whole") {
     dir =>
       val at = point(5, 1)
