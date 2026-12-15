@@ -270,8 +270,6 @@ object HaskellImport:
       _ <- DatabaseOwnership.resource[F](config.db)
       began <- Resource.eval(admitted)
       leios <- importLeios
-      // once a source the store cannot take is refused, and before the first block is appended
-      _ <- Resource.eval(unmarked)
     yield (began, leios)
     source.use { (began, leios) =>
       val reader =
@@ -314,6 +312,9 @@ object HaskellImport:
                       )
                   for
                     _ <- link
+                    // the mark goes before the first block is appended, once nothing the source
+                    // holds was refused before it
+                    _ <- F.whenA(st.appended == 0)(unmarked)
                     _ <- store.append(ref, b.bytes)
                     n = st.appended + 1
                     _ <- F.whenA(n % config.batch == 0)(

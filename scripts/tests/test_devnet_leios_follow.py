@@ -262,7 +262,16 @@ class RestartTest(unittest.TestCase):
         elsewhere = [e | {"block": {"slot": 30, "blockNo": 3, "hash": "h3"}}
                      if e["event"] == "immutableIncomplete" else e for e in after]
         problems = lt.restart_verdict(elsewhere, store, restart, r)["problems"]
-        self.assertTrue(any("which is not a certifying block" in p for p in problems), problems)
+        self.assertTrue(any("not at the first certifying block" in p for p in problems), problems)
+        # a later certifying block, or a tip that is not the block before the cut
+        later = [e | {"block": {"slot": 50, "blockNo": 5, "hash": "h5"}}
+                 if e["event"] == "immutableIncomplete" else e for e in after]
+        problems = lt.restart_verdict(later, store, restart, r)["problems"]
+        self.assertTrue(any("not at the first certifying block" in p for p in problems), problems)
+        lower = [e | {"tip": {"slot": 0, "blockNo": 0, "hash": "h0"}} if e["event"] == "immutableOpened" else e
+                 for e in after]
+        problems = lt.restart_verdict(lower, store, restart, r)["problems"]
+        self.assertTrue(any("not at the one before its cut" in p for p in problems), problems)
         resumed = [e | {"resumed": 1, "dropped": 2} if e["event"] == "volatileResumed" else e for e in after]
         problems = lt.restart_verdict(resumed, store, restart, r)["problems"]
         self.assertTrue(any("after its cut the restart resumed 1" in p for p in problems), problems)

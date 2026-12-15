@@ -535,11 +535,15 @@ class HaskellImportSuite extends CatsEffectSuite:
           write(older, previewSetup.identity.magic, previewChunk, items)
         }
         _ <- IO.blocking(w49Db(older, body(1)))
+        _ <- leiosStore(fsPath(db.resolve("leios"))).use(s =>
+          leiosOk(s.markChain(xyz.kd5ujc.scarab.storage.LeiosStore.ChainMark.Checked))
+        )
         retry <- attempt(importing(config(older, db, previewSetup, previewChunk), _ => IO.unit))
         kept <- leiosStore(fsPath(db.resolve("leios"))).use(s =>
           (
             leiosOk(s.lookupEbClosure(w49Point(body(2)))),
-            leiosOk(s.lookupEbClosure(w49Point(body(1))))
+            leiosOk(s.lookupEbClosure(w49Point(body(1)))),
+            leiosOk(s.chainMark)
           ).tupled
         )
       yield
@@ -547,6 +551,8 @@ class HaskellImportSuite extends CatsEffectSuite:
         retry match
           case Left(HaskellImportError.TargetNotInSource(_, _)) => ()
           case other => fail(s"expected TargetNotInSource, got $other")
+        // nothing was appended, so the chain stays checked
+        assertEquals(kept._3, xyz.kd5ujc.scarab.storage.LeiosStore.ChainMark.Checked)
         // the target's endorser blocks as they were, the backup's not published
         assertEquals(kept._1.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
         assertEquals(kept._2, None)

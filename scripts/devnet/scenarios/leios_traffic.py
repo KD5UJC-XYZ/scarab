@@ -523,10 +523,16 @@ def restart_verdict(events, store, restart, reference):
     if resumed is None or opened is None:
         problems.append(f"the restart logged no volatileResumed or immutableOpened ({resumed}, {opened})")
     elif cut is not None:
-        at = position.get((cut.get("block") or {}).get("hash"))
-        if at is None or not reference[at]["certifies"]:
-            problems.append(f"the start cut the immutable chain at {cut.get('block')}, which is not a certifying "
-                            f"block of the reference chain")
+        # every certifying block fails against an empty store, so the cut is at the first of the logged chain, and
+        # the start opened at the block before it
+        block = cut.get("block") or {}
+        first_certifying = next((b for b in logged if position.get(b["hash"]) is not None
+                                 and reference[position[b["hash"]]]["certifies"]), None)
+        if first_certifying is None or block.get("hash") != first_certifying["hash"]:
+            problems.append(f"the start cut the immutable chain at {block}, not at the first certifying block of "
+                            f"its chain ({first_certifying})")
+        if block.get("blockNo") is None or opened != block["blockNo"] - 1:
+            problems.append(f"the start opened at block {opened}, not at the one before its cut {block}")
         if resumed.get("resumed", 0) != 0 or not 0 < dropped <= len(above):
             problems.append(f"after its cut the restart resumed {resumed.get('resumed')} and dropped {dropped} "
                             f"blocks, of the {len(above)} its first run logged above the immutable tip {opened}")
