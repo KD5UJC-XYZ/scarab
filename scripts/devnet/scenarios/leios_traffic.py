@@ -504,27 +504,41 @@ def restart_verdict(events, store, restart, reference):
     `dropped` suffix of the logged chain above the immutable tip the start opened at, and `resumed + dropped` is that
     suffix's length), be selected again after the restart (an `extended` line of its hash), and certify an endorser
     block on the reference chain whose closure the store holds again, which only a fetch after the restart puts there;
-    and the start must have forgotten a certifying block (`forgotLeiosCertBlocks`)."""
+    and the start must have forgotten a certifying block (`forgotLeiosCertBlocks`). The store removed holds no mark
+    that the chain was checked against it, so the start checks every immutable block that carries a certificate and
+    cuts the chain before the first whose endorser block the store lacks (`immutableIncomplete`), when the immutable
+    chain holds one: that block must certify on the reference chain, and the selected-chain log, which starts above the
+    immutable tip of the first run, then resumes nothing."""
     problems = []
     resumed = next((e for e in events if e.get("event") == "volatileResumed"), None)
     forgot = next((e for e in events if e.get("event") == "forgotLeiosCertBlocks"), None)
+    cut = next((e for e in events if e.get("event") == "immutableIncomplete"), None)
     opened = immutable_tip(events)
     logged, targets = restart["logged"], restart["targets"]
     above = [b for b in logged if opened is not None and b["blockNo"] > opened]
     dropped = (resumed or {}).get("dropped", 0)
     suffix = above[len(above) - dropped:] if dropped else []
     parked = {b["hash"] for b in suffix}
+    position = {b["hash"]: i for i, b in enumerate(reference)}
     if resumed is None or opened is None:
         problems.append(f"the restart logged no volatileResumed or immutableOpened ({resumed}, {opened})")
+    elif cut is not None:
+        at = position.get((cut.get("block") or {}).get("hash"))
+        if at is None or not reference[at]["certifies"]:
+            problems.append(f"the start cut the immutable chain at {cut.get('block')}, which is not a certifying "
+                            f"block of the reference chain")
+        if resumed.get("resumed", 0) != 0 or not 0 < dropped <= len(above):
+            problems.append(f"after its cut the restart resumed {resumed.get('resumed')} and dropped {dropped} "
+                            f"blocks, of the {len(above)} its first run logged above the immutable tip {opened}")
     elif resumed.get("resumed", 0) + dropped != len(above):
         problems.append(f"the restart resumed {resumed.get('resumed')} and dropped {dropped} blocks of the "
                         f"{len(above)} its first run logged above the immutable tip {opened}")
     if not forgot or forgot.get("count", 0) == 0:
         problems.append(f"the restart forgot no certifying block (forgotLeiosCertBlocks {forgot})")
     again = {e["block"]["hash"] for e in events if e.get("event") == "extended"}
-    position = {b["hash"]: i for i, b in enumerate(reference)}
-    # the replay stops at the first block whose closure is missing: the first dropped block is a certifying one
-    first = suffix[0] if suffix else None
+    # the replay stops at the first block whose closure is missing: the first dropped block is a certifying one,
+    # unless the start cut the immutable chain, when the first dropped block is the first of the log
+    first = suffix[0] if suffix and cut is None else None
     if first is not None and not (position.get(first["hash"]) is not None
                                   and reference[position[first["hash"]]]["certifies"]):
         problems.append(f"the start dropped from block {first['blockNo']} ({first['hash'][:16]}), which certifies "
@@ -546,7 +560,7 @@ def restart_verdict(events, store, restart, reference):
             problems.append(f"the closure of {parent['announces']}, which target block {target['blockNo']} "
                             f"certifies, is not in the store after the restart")
     return {"verdict": "failed" if problems else "passed", "problems": problems, "resumed": resumed,
-            "forgot": forgot, "immutableAt": opened}
+            "forgot": forgot, "immutableAt": opened, "cut": (cut or {}).get("block")}
 
 
 KIND_COUNT_COMMAND = ("grep -ho '\"kind\":\"Leios\\(BlockForged\\|BlockCertified\\|Voted\\)\"' /work/node*.log "
