@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.{
   BlockTransportError,
   ChainError,
   DecodeField,
+  DecoderVersion,
   Header,
   LedgerDecodeError,
   NodeError,
@@ -574,6 +575,22 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       ,
       "Release11_2 accepted RecD detached header in Dijkstra block"
     )
+    // at an explicit version below 12, 11.2 reads Praos header bodies with `RecD` (cardano-protocol
+    // 0.2.0.3, 526942ec `Praos/BlockHeader.hs:207-248`): the detached header alone and inside its
+    // block get the same verdict, at 11 and at 12
+    val detachedBlock = dijkstraEnvelope(detachedHeader(items11_2), body11_2)
+    List(DecoderVersion.high(Era.Conway) -> true, DecoderVersion.Dijkstra -> false).foreach {
+      case (v, read) =>
+        val alone = Header.fromRaw(
+          Era.Dijkstra,
+          detachedHeader(items11_2),
+          v,
+          ReferenceBuild.Release11_2
+        )
+        val inBlock = Block.decodeShelley(detachedBlock, _ => v, ReferenceBuild.Release11_2)
+        assertEquals(alone.isRight, read, s"header alone at ${v.value}")
+        assertEquals(inBlock.isRight, read, s"header in its block at ${v.value}")
+    }
   }
 
   test(

@@ -793,14 +793,17 @@ object DetachedRecords:
       * otherwise.
       */
     def blockAt(version: Era => DecoderVersion, build: ReferenceBuild): Shape = Sum(tag =>
-      // A Dijkstra block of the Leios or release 11.2 build uses `decodeRecordNamed` headers
-      // and holds no `RecD` record; release 11.1 keeps `RecD` on release Dijkstra headers inside
+      // A Dijkstra block of the Leios build has the 12-field Leios header, which holds no `RecD`
+      // record; the release builds' Dijkstra header is read as [[header]] gives it at that version
+      // and build (`RecD` under 11.1, and under 11.2 below version 12), inside
       // `[header, DijkstraBlockBody]`.
       Era
         .fromBlockTag(BigInt(tag))
         .filter { e =>
           e != Era.Byron &&
-          (e != Era.Dijkstra || build == ReferenceBuild.Release11_1) &&
+          (e != Era.Dijkstra || (build match
+            case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => true
+            case ReferenceBuild.Leios                                    => false)) &&
           (recorded(version(e)) || allegraAuxiliary(e) || header(e, version(e), build) != Item)
         } match
         case Some(Era.Dijkstra) =>
