@@ -152,7 +152,8 @@ Historical builds that supported V4→V5 migration also emitted `formatMigrated`
 historical conversion evidence, not an automatic upgrade supported by this build.
 
 <a id="unreachable-ledger-state"></a>
-**A ledger state that no chain of the build reaches.** Under the `11.1` and `11.2` builds a ledger state below
+**A ledger state that no chain of the build reaches.** Under the `11.1` build (and the `11.2` build, once it
+runs: every command refuses it at start until its state layout exists) a ledger state below
 protocol version 11 whose pools' VRF key hashes are not empty is refused with `UnreachableLedgerState`,
 which names where it came from: a snapshot as the node restores it, whatever version it was written in
 and migrated from (the start stops); the `state` file that `import-ledger-snapshot` and `import-mithril`

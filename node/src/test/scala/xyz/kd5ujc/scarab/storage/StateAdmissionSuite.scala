@@ -35,10 +35,10 @@ import StorageTestKit.*
   * `Conway/Rules/HardFork.hs:77-78`), and one the retired flat conversion wrote, deriving the map
   * from 10. The 11.1 HARDFORK adds to the map it has (`HardFork.hs:107-125`), so such a state would
   * count a pool twice on entering 11: the 11.1 build refuses it where it is restored, a clean one
-  * restores and enters 11 with the reference's count. The 11.2 build recomputes the map on entering
-  * 11 and admits it; the Leios build admits it too, though its HARDFORK adds to the map as 11.1's
-  * does (cardano-ledger 2db03976, e752e5588): its snapshots are of its own layout, which no retired
-  * conversion wrote.
+  * restores and enters 11 with the reference's count. The 11.2 build refuses it too, its HARDFORK
+  * adding to the map as 11.1's does at 11.2.4 (cardano-ledger-conway 1.24.0.2, 8af7a3a9); the Leios
+  * build admits it, though its HARDFORK adds to the map as well (cardano-ledger 2db03976,
+  * e752e5588): its snapshots are of its own layout, which no retired conversion wrote.
   */
 class StateAdmissionSuite extends CatsEffectSuite:
   private val env: ConsensusMirrorEnv = NodeSetup
