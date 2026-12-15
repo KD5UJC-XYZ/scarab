@@ -172,13 +172,28 @@ def pool_blocks_made(comparisons, pool_id):
 
 def final_comparisons(compare, attempts=3):
     """The records of the last comparison at the settled tip: up to `attempts` tries, stopping at the first that
-    took a comparison. Every failed try stays in the list, so a later success does not erase an incomplete one."""
+    took a comparison or found the Scala node never reaching the reference (`unreached`), which a new try would only
+    find again after the same retries. Every failed try stays in the list, so a later success does not erase an
+    incomplete one."""
     records = []
     for _ in range(attempts):
         records.append(compare())
-        if "error" not in records[-1]:
+        if "error" not in records[-1] or unreached(records[-1], "the final comparison"):
             break
     return records
+
+
+def unreached(comparison, label):
+    """The failure of a comparison in which the Scala node never answered for the reference's block, or None. The
+    comparison has already waited out its retries (`compare.compare_followers_detailed`); a node that has left the
+    pools' chain or stopped would make every comparison after it wait them out again (#1742), so the run takes no
+    more and fails here."""
+    if comparison.get("reached") is not False:
+        return None
+    tip = comparison.get("tip") or {}
+    return (f"{label}: the Scala node's /state never answered for the reference's block {tip.get('block')} "
+            f"(slot {tip.get('slot')}) within the comparison's retries (a node off the pools' chain or stopped, or "
+            f"one whose query failed); the run takes no more comparisons")
 
 
 def leadership_schedule(name, socket, pool_number):
@@ -617,6 +632,7 @@ def pool(args):
     toggle = None  # the dynamic-forging scenario: the credential files moved away and back
     load_at_start = host_load()
     comparisons, samples = [], []
+    stranded = None  # the failure of a comparison the Scala node never reached (`unreached`): no more are taken
     whole = Comparisons(root)
 
     def compare_whole(label):
@@ -747,6 +763,10 @@ def pool(args):
                 r = compare_or_error(args.name)
                 comparisons.append(r)
                 print(json.dumps({k: r.get(k) for k in ("tip", "matched", "differenceCount", "error")}), flush=True)
+                if stranded := unreached(r, f"sample {len(comparisons)}"):
+                    failures.append(stranded)
+                    print(json.dumps({"stopped": stranded}), flush=True)
+                    break
                 compare_whole(f"sample {len(comparisons)}")
         loader.terminate()
         loader.wait()
@@ -759,11 +779,15 @@ def pool(args):
         def settled():
             return settled_tips(args.name, others)
 
-        final = settled()
-        for r in final_comparisons(lambda: compare_or_error(args.name)):
-            comparisons.append(r)
-            print(json.dumps({k: r.get(k) for k in ("tip", "matched", "differenceCount", "error")}), flush=True)
-        compare_whole("final")
+        if not stranded:
+            final = settled()
+            for r in final_comparisons(lambda: compare_or_error(args.name)):
+                comparisons.append(r)
+                print(json.dumps({k: r.get(k) for k in ("tip", "matched", "differenceCount", "error")}), flush=True)
+                if stranded := unreached(r, "the final comparison"):
+                    failures.append(stranded)
+            if not stranded:
+                compare_whole("final")
         final = settled()
         time.sleep(3)
         # the forger's own per-epoch counters (H5), from the query server (the Scala container's loopback)

@@ -302,6 +302,7 @@ class ConwayComparisonTest(unittest.TestCase):
         (sample, _), reads = self.compare({}, attempts=2)
         self.assertEqual(reads, [400, 401])
         self.assertEqual(sample.result["error"], "scala node never reached the reference tip")
+        self.assertIs(sample.result["reached"], False, "the scenarios stop comparing on this mark, not on the text")
         self.assertEqual(sample.result["tip"]["slot"], 401)
 
     def test_a_follower_that_answers_only_at_a_later_block_is_judged_there(self):

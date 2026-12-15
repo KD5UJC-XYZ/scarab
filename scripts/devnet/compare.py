@@ -286,7 +286,8 @@ def compare_followers_detailed(name, sites, attempts=10, scala_wait=30):
     reads the reference at one block and asks every follower not judged yet for that block. A follower that answers
     is judged there and then, and its judgment stands: a later attempt never replaces it, so a difference is never
     retried away. Only a follower that did not answer is asked again, at the next attempt's block; after the last
-    one each still without a judgment has an error of its own. Returns ([Sample per site], failures), or (None,
+    one each still without a judgment has an error of its own, marked `"reached": False` for the scenarios that stop
+    comparing a node that has left the chain (`scenarios.pool.unreached`). Returns ([Sample per site], failures), or (None,
     failures) when no attempt read the reference."""
     failures, judged, asked = [], {}, None
     for attempt in range(attempts):
@@ -330,7 +331,8 @@ def compare_followers_detailed(name, sites, attempts=10, scala_wait=30):
                 judged[site] = conway_sample(after, utxo, full_utxo, reference, scala)
     if not judged and asked is None:
         return None, failures
-    return [judged.get(site) or Sample({"tip": asked, "error": "scala node never reached the reference tip"})
+    return [judged.get(site) or Sample({"tip": asked, "error": "scala node never reached the reference tip",
+                                        "reached": False})
             for site in sites], failures
 
 

@@ -226,6 +226,28 @@ class FinalComparisonsTest(unittest.TestCase):
         from devnet.scenarios import pool
         self.assertEqual(len(pool.final_comparisons(lambda: {"error": "x"})), 3)
 
+    def test_a_node_that_never_reached_the_reference_is_not_asked_again(self):
+        from devnet.scenarios import pool
+        stray = {"tip": {"block": 257, "slot": 6279}, "error": "scala node never reached the reference tip",
+                 "reached": False}
+        tries = iter([stray, {"matched": True}])
+        self.assertEqual(pool.final_comparisons(lambda: next(tries)), [stray],
+                         "a new try would wait out the same retries and find the same")
+
+
+class UnreachedTest(unittest.TestCase):
+    def test_only_a_comparison_marked_unreached_stops_the_run_comparing(self):
+        from devnet.scenarios import pool
+        self.assertIsNone(pool.unreached({"matched": True}, "sample 1"))
+        self.assertIsNone(pool.unreached({"matched": False, "differenceCount": 3}, "sample 1"))
+        self.assertIsNone(pool.unreached({"error": "reference queries failed at the chosen block"}, "sample 1"),
+                          "a reference that did not answer says nothing about the Scala node")
+        failure = pool.unreached({"tip": {"block": 257, "slot": 6279}, "error": "scala node never reached the "
+                                  "reference tip", "reached": False}, "sample 9")
+        self.assertTrue(failure.startswith("sample 9: "), failure)
+        self.assertIn("block 257 (slot 6279)", failure)
+        self.assertIn("no more comparisons", failure)
+
 
 class CompareOnceForeignTest(unittest.TestCase):
     def test_a_foreign_acquire_is_not_retried_away_by_a_clean_attempt(self):
