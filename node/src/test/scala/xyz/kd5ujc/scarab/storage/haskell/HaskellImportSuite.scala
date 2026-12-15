@@ -561,7 +561,7 @@ class HaskellImportSuite extends CatsEffectSuite:
     tempDir.use { dir =>
       val haskell = dir.toNioPath.resolve("haskell")
       val db = dir.toNioPath.resolve("scala-db")
-      val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 2))
+      val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 9))
       val run = config(haskell, db, previewSetup, previewChunk)
       copyDir(previewRoot, haskell)
       for

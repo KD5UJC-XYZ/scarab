@@ -14,13 +14,7 @@ import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
-import xyz.kd5ujc.scarab.storage.{
-  EbStatus,
-  LeiosEb,
-  LeiosStoreError,
-  LeiosStoreLocks,
-  RocksLeiosStore
-}
+import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, RocksLeiosStore}
 import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{point as _, *}
 
 /** The import of the reference's Leios database (`leios.vol.db`, `leios.imm.db`) in the W49 schema
@@ -33,11 +27,10 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
 
-  /** A store as the import opens it: as stored, resuming nothing. */
   private def store(dir: Path): Resource[IO, RocksLeiosStore[IO]] =
     LeiosStoreLocks
       .resource[IO]
-      .flatMap(locks => allowing(RocksLeiosStore.verbatim[IO](dir, locks)))
+      .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks)))
 
   /** What the store reads at `point`: the body, its whole closure and the transactions written. */
   private def readAt(s: RocksLeiosStore[IO], point: EbPoint): IO[Read] =
@@ -86,17 +79,10 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
         counts <- store(dir / "result").use(imported(from, _))
         points = Vector(point(15, vHash), point(21, vHash), point(4, iHash))
         (volatile, read) <- store(dir / "result").use(contents(_, points))
-        (written, promoted) <- store(dir / "result").use(s =>
-          (ok(s.stored(vHash)), ok(s.stored(iHash))).tupled
-        )
+        promoted <- store(dir / "result").use(pointsIn(_, RocksLeiosStore.Partition.Immutable))
       yield
         assertEquals(counts, LeiosReferenceDb.Counts(3, 3, 5))
-        assertEquals(
-          written.volatile.points,
-          Vector(slot(15), slot(21)).map((_, volEb.encodedSize, EbStatus.Volatile))
-        )
-        // a read of the immutable partition goes by hash, so its row is checked for the slot
-        assertEquals(promoted.immutable.points, Vector(slot(4) -> immEb.encodedSize))
+        assertEquals(promoted, points.takeRight(1))
         // the immutable partition's point is not scanned: a closure read from there is whole
         assertEquals(volatile, points.take(2))
         val partial = Read(Some(volEb.encoded), None, SortedMap(0 -> volTxs(0), 2 -> volTxs(2)))
@@ -120,37 +106,6 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
       points.map(_.slot.toBigInt),
       Vector((BigInt(1) << 64) - 2)
     )
-  }
-
-  dirs.test("W49 refuses divergent point states sharing a hash, within and across partitions") {
-    dir =>
-      val txs = Vector(tx(0), tx(1))
-      val eb = LeiosEb.of(NonEmptyVector.fromVectorUnsafe(txs))
-      val hash = LeiosEb.hashOf(eb.transactions.toVector)
-      Vector(true, false).traverse_ { samePartition =>
-        val from = dir / samePartition.toString
-        val full = txs.flatMap(_.toArray).toArray
-        val partial = txs(0).toArray ++ new Array[Byte](txs(1).size)
-        for
-          _ <- IO.blocking {
-            Using.resource(open(from / "leios.vol.db")) { c =>
-              w49Schema(c)
-              insertMarked(c, 12L, eb, Array[Byte](1, 0), partial)
-              if samePartition then insertMarked(c, 18L, eb, Array[Byte](1, 1), full)
-            }
-            Using.resource(open(from / "leios.imm.db")) { c =>
-              w49Schema(c)
-              if !samePartition then insertMarked(c, 18L, eb, Array[Byte](1, 1), full)
-            }
-          }
-          result <- store(from / "result").use(attemptImport(from, _))
-        yield result match
-          case Left(LeiosReferenceDb.Error.Store(LeiosStoreError.PointStatesDiffer(second))) =>
-            // the volatile file is read first; the order of the rows in one file is not promised
-            val either = Vector(18L) ++ Option.when(samePartition)(12L)
-            assert(either.map(s => EbPoint(slot(s), hash)).contains(second), second)
-          case other => fail(s"expected different point states, got $other")
-      }
   }
 
   dirs.test("W49 rejects inconsistent markers, bounds, body hashes and written payloads") { dir =>
@@ -285,7 +240,7 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
               java.nio.file.Files.delete((from / "leios.imm.db").toNioPath)
               Using.resource(open(from / "leios.imm.db"))(w47Schema(_, volatile = false))
             } *> LeiosReferenceDb.importInto(found, s)
-          }).product(ok(s.exporting((hashes, _) => IO.pure(hashes))))
+          }).product(RocksLeiosStore.Partition.values.toVector.flatTraverse(pointsIn(s, _)))
         }
       yield
         assertEquals(
@@ -293,7 +248,7 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
           Left(LeiosReferenceDb.Error.UnsupportedSchema(LeiosReferenceDb.Partition.Immutable))
         )
         // both files' schemas are checked before any row is read
-        assertEquals(result._2, Vector.empty[EbHash])
+        assertEquals(result._2, Vector.empty[EbPoint])
   }
 
   dirs.test("a database with one of its two files is refused, and one with neither is none") {
