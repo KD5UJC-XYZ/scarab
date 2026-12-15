@@ -221,16 +221,14 @@ object HaskellImport:
       * source or without: the blocks appended are checked against the store only at the next open,
       * which checks them all once the mark is gone. A store that replaces it carries no mark.
       */
-    val unmarked: F[Unit] =
+    def unmarked: F[Unit] = targetStore(_.markChain(LeiosStore.ChainMark.Unchecked))
+
+    /** The target's store opened, if it has one, and nothing written. */
+    def admittedStore: F[Unit] = targetStore(_ => F.unit)
+
+    def targetStore(use: RocksLeiosStore[F] => F[Unit]): F[Unit] =
       val target = config.db / "leios"
-      files
-        .exists(target)
-        .ifM(
-          RocksLeiosStore
-            .resource[F](target, leiosLocks)
-            .use(_.markChain(LeiosStore.ChainMark.Unchecked)),
-          F.unit
-        )
+      files.exists(target).ifM(RocksLeiosStore.resource[F](target, leiosLocks).use(use), F.unit)
 
     val importLeios: Resource[F, Option[RocksLeiosStore.Staged[F, LeiosReferenceDb.Counts]]] =
       given Raise[F, LeiosReferenceDb.Error] = new Raise[F, LeiosReferenceDb.Error]:
@@ -270,6 +268,9 @@ object HaskellImport:
       _ <- DatabaseOwnership.resource[F](config.db)
       began <- Resource.eval(admitted)
       leios <- importLeios
+      // a target store this build cannot open is refused before the source is read, also when
+      // the import has no block to append
+      _ <- Resource.eval(admittedStore)
     yield (began, leios)
     source.use { (began, leios) =>
       val reader =

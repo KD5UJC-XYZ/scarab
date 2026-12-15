@@ -423,6 +423,25 @@ class ImmutableStoreSuite extends CatsEffectSuite:
     }
   }
 
+  test("the check of every chunk removes a newest chunk left empty by a crash as it was made") {
+    tempDir.use { dir =>
+      ok {
+        for
+          _ <- open(dir).use((s, _) => fill(s, 0 until 35))
+          _ <- IO.blocking(java.nio.file.Files.createFile(indexFile(dir, 4).toNioPath))
+          seen <- cats.effect.Ref.of[IO, Vector[(Int, Int)]](Vector.empty)
+          report <- FileImmutableStore
+            .open[IO](dir, chunkSlots, every(failing(Set.empty, seen)))
+            .use((_, report) => IO.pure(report))
+          left <- files.exists(indexFile(dir, 4))
+        yield
+          assertEquals(report.tip.map(_.blockNo), Some(BigInt(34)))
+          assertEquals((report.chunks, report.incomplete), (4, None))
+          assert(!left)
+      }
+    }
+  }
+
   test("the check of every chunk removes a chunk whose first block fails") {
     checked(Set(10), every) { (report, _, _, _) =>
       IO {

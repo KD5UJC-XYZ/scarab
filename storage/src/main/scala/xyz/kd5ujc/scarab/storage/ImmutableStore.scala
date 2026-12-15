@@ -748,8 +748,11 @@ object FileImmutableStore:
             .flatMap(recoverChunk(c, _, complete))
             .flatMap { case (last, goodCount, badBytes, badEntries, cut) =>
               val found = cut.orElse(incomplete)
+              // a chunk removed is gone from the directory before the chunk before it is cut, so
+              // that a crash in between leaves a prefix of the chain
               if goodCount == 0 then
-                recoverNewest(older, entries + badEntries, bytes + badBytes, complete, found)
+                syncDir *>
+                  recoverNewest(older, entries + badEntries, bytes + badBytes, complete, found)
               else F.pure((chunks, last, entries + badEntries, bytes + badBytes, found))
             }
         case _ => F.pure((Vector.empty, None, entries, bytes, incomplete))
@@ -767,9 +770,12 @@ object FileImmutableStore:
         chunks: Vector[Int],
         complete: ImmutableStore.Completeness[F]
     ): F[(Vector[Int], Option[Entry], Int, Long, Option[BlockRef])] =
+      // the entries of a chunk, part of one at the end counted as one, as `repair` counts them
       def held(c: Int): F[(Int, Long)] =
         (
-          readAll(indexPath(c)).map(entries(_).size),
+          readAll(indexPath(c)).map(i =>
+            entries(i).size + (if (i.length - HeaderSize).max(0) % EntrySize != 0 then 1 else 0)
+          ),
           files
             .exists(dataPath(c))
             .ifM(guard(dataPath(c).toString)(files.size(dataPath(c))), F.pure(0L))
@@ -780,8 +786,9 @@ object FileImmutableStore:
           else
             examine(chunks(i), parent, Some(complete)).flatMap { x =>
               if x.whole then F.pure(Left((i + 1, x.last.orElse(parent), entries, bytes)))
-              else if x.kept.sizeCompare(x.all) == 0 && x.incomplete.isEmpty && x.badBytes == 0 then
-                repair(x).as(Left((i + 1, x.last.orElse(parent), entries + x.badEntries, bytes)))
+              else if x.kept.nonEmpty && x.kept.sizeCompare(x.all) == 0 && x.incomplete.isEmpty &&
+                x.badBytes == 0
+              then repair(x).as(Left((i + 1, x.last.orElse(parent), entries + x.badEntries, bytes)))
               else
                 val later = chunks.drop(i + 1)
                 for

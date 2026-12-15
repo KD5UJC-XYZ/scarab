@@ -593,6 +593,36 @@ class HaskellImportSuite extends CatsEffectSuite:
     }
   }
 
+  test(
+    "an endorser-block store of another version is refused by an import with no block to store"
+  ) {
+    import xyz.kd5ujc.scarab.storage.LeiosStoreError
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.rewriteFormat
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
+    tempDir.use { dir =>
+      val haskell = dir.toNioPath.resolve("haskell")
+      val db = dir.toNioPath.resolve("scala-db")
+      val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 9))
+      val run = config(haskell, db, previewSetup, previewChunk)
+      copyDir(previewRoot, haskell)
+      for
+        first <- attempt(importing(run, _ => IO.unit))
+        _ <- leiosStore(fsPath(db.resolve("leios"))).use_
+        _ <- IO.blocking(rewriteFormat(fsPath(db.resolve("leios")), record))
+        refused <- attempt(importing(run, _ => IO.unit))
+      yield
+        assertEquals(first.map(_.appended), Right(golden.size.toLong))
+        refused match
+          case Left(
+                HaskellImportError.Leios(
+                  LeiosReferenceDb.Error.Store(LeiosStoreError.UnknownFormat(found))
+                )
+              ) =>
+            assertEquals(found, record)
+          case other => fail(s"expected the store's version to be refused, got $other")
+    }
+  }
+
   Vector(false, true).foreach { withLeios =>
     val source = if withLeios then "with a Leios database" else "without one"
     test(
