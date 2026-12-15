@@ -85,11 +85,16 @@
   "Release11_2": {
    "slots": {
     "node": {"repository": "IntersectMBO/cardano-node", "from": "ReferenceBuild"},
-    "ledger": {"repository": "IntersectMBO/cardano-ledger", "from": "ReferenceBuild", "excludePaths": ["libs/cardano-ledger-binary/**"]},
+    "ledger": {"repository": "IntersectMBO/cardano-ledger", "from": "ReferenceBuild", "excludePaths": ["libs/cardano-ledger-binary/**", "eras/conway/impl/**", "libs/cardano-protocol/**"]},
     "binary": {"repository": "IntersectMBO/cardano-ledger", "from": "ReferenceBuild", "paths": ["libs/cardano-ledger-binary/**"]},
-    "consensus": {"repository": "IntersectMBO/ouroboros-consensus", "from": "ReferenceBuild"}
+    "conway": {"repository": "IntersectMBO/cardano-ledger", "from": "scope", "paths": ["eras/conway/impl/**"]},
+    "protocol": {"repository": "IntersectMBO/cardano-ledger", "from": "scope", "paths": ["libs/cardano-protocol/**"]},
+    "consensus": {"repository": "IntersectMBO/ouroboros-consensus", "from": "ReferenceBuild"},
+    "network": {"repository": "IntersectMBO/ouroboros-network", "from": "scope"},
+    "base": {"repository": "IntersectMBO/cardano-base", "from": "scope", "paths": ["cardano-crypto-class/**"]}
    },
-   "baseline": {"node": "90bc1cd9380a78a63091ff673f8c5693152c8f60", "ledger": "29a7d65663f476909981d2757da2b07f16d21040", "binary": "29a7d65663f476909981d2757da2b07f16d21040", "consensus": "808e400545729b1246ba4393c69326ec4a04a730"},
+   "baseline": {"node": "90bc1cd9380a78a63091ff673f8c5693152c8f60", "ledger": "29a7d65663f476909981d2757da2b07f16d21040", "binary": "29a7d65663f476909981d2757da2b07f16d21040", "consensus": "808e400545729b1246ba4393c69326ec4a04a730", "conway": "29a7d65663f476909981d2757da2b07f16d21040", "protocol": "29a7d65663f476909981d2757da2b07f16d21040", "network": "4646039f05eb809bd5252af17121644ec1dc0c2c", "base": "12168e4b32b44d30dd401010ccd969accaf2add7"},
+   "pins": {"conway": "8af7a3a915a28ddfb091948dadc90b5609376a07", "protocol": "526942ec923cff341ade0560740e5f2834e582ee", "network": "f4bf3dd066553e48695800a4df0c5b0870060400", "base": "c42ce806b7be04108982de6b9cedbbd70caab6c2"},
    "unwatched": {}
   },
   "Leios": {
