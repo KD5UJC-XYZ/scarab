@@ -261,6 +261,30 @@ class RestartTest(unittest.TestCase):
         first = [extended(b) for b in r]
         self.assertEqual([b["hash"] for b in lf.selected_chain(first + after)], [b["hash"] for b in r])
 
+    def test_blocks_resumed_after_a_cut_stay_in_the_log(self):
+        r, restart, after = self._cut()
+        first = [extended(b) for b in r[:4]]
+        resumed = [{"event": "immutableIncomplete", "block": {"slot": 20, "blockNo": 2, "hash": "h2"}},
+                   {"event": "volatileResumed", "resumed": 2, "dropped": 0, "millis": 5}, extended(r[4])]
+        self.assertEqual([b["hash"] for b in lf.selected_chain(first + resumed)], ["h0", "h1", "h2", "h3", "h4"])
+
+    def test_a_restart_that_lost_an_immutable_block_or_dropped_too_few_after_its_cut_fails(self):
+        r, restart, after = self._restart()
+        store = {(20, "e2"): {"closureTxs": 4}}
+        # the first run made h2 immutable; the start opened at h1 with no cut and resumed h2 from its log
+        lost = [{"event": "immutableOpened", "tip": {"slot": 10, "blockNo": 1, "hash": "h1"}},
+                {"event": "volatileResumed", "resumed": 1, "dropped": 2, "millis": 5},
+                {"event": "forgotLeiosCertBlocks", "count": 1}, extended(r[3]), extended(r[4])]
+        problems = lt.restart_verdict(lost, store, restart | {"immutable_slot": 20}, r)["problems"]
+        self.assertTrue(any("below the immutable tip the first run left" in p for p in problems), problems)
+        r, restart, after = self._cut()
+        fewer = [e | {"dropped": 2} if e["event"] == "volatileResumed" else e for e in after]
+        problems = lt.restart_verdict(fewer, {(40, "e4"): {"closureTxs": 4}}, restart | {"immutable_slot": 30},
+                                      r)["problems"]
+        self.assertTrue(any("after its cut the restart resumed 0 and dropped 2" in p for p in problems), problems)
+        self.assertEqual(lt.restart_verdict(after, {(40, "e4"): {"closureTxs": 4}}, restart | {"immutable_slot": 30},
+                                            r)["problems"], [])
+
     def test_a_restart_that_skipped_the_cut_or_opened_elsewhere_fails(self):
         r, restart, after = self._cut()
         store = {(40, "e4"): {"closureTxs": 4}}

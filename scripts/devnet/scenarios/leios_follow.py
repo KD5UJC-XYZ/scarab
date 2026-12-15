@@ -108,17 +108,21 @@ def follower_chain(events):
     there (it is then cut to nothing). A start on the database of an earlier one (`volatileResumed`) resumes the
     chain that one logged, less the `dropped` blocks after the immutable tip it did not apply again, so a log that a
     restart continues is read whole. A start that cut its immutable chain (`immutableIncomplete`) drops the cut block
-    and every block after it; the blocks its `volatileResumed` then drops were among them."""
-    chain, unrecognised, cut = [], [], False
+    and every block after it; its `volatileResumed` then applies again the `resumed` blocks after the cut, in order,
+    and the blocks it drops were among those cut."""
+    chain, unrecognised, cut = [], [], None
     for e in events:
         if e.get("event") == "immutableIncomplete":
             at = next((i for i, b in enumerate(chain) if b["hash"] == (e.get("block") or {}).get("hash")), None)
             if at is not None:
-                chain, cut = chain[:at], True
+                chain, cut = chain[:at], (chain, at)
         elif e.get("event") == "volatileResumed":
-            if e.get("dropped", 0) > 0 and not cut:
+            if cut is not None:
+                whole, at = cut
+                chain = whole[:at + e.get("resumed", 0)]
+            elif e.get("dropped", 0) > 0:
                 chain = chain[:max(0, len(chain) - e["dropped"])]
-            cut = False
+            cut = None
         elif e.get("event") == "extended":
             chain.append(e["block"])
         elif e.get("event") == "rolledBack":

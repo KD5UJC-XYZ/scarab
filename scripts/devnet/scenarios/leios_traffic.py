@@ -521,8 +521,8 @@ def restart_verdict(events, store, restart, reference):
     forgot = next((e for e in events if e.get("event") == "forgotLeiosCertBlocks"), None)
     cut = next((e for e in events if e.get("event") == "immutableIncomplete"), None)
     opened = immutable_tip(events)
-    opened_hash = ((next((e for e in events if e.get("event") == "immutableOpened"), None) or {}).get("tip")
-                   or {}).get("hash")
+    opened_tip = (next((e for e in events if e.get("event") == "immutableOpened"), None) or {}).get("tip") or {}
+    opened_hash, opened_slot = opened_tip.get("hash"), opened_tip.get("slot")
     logged, targets = restart["logged"], restart["targets"]
     before = restart.get("immutable_slot")
     above = [b for b in logged if opened is not None and b["blockNo"] > opened]
@@ -541,6 +541,9 @@ def restart_verdict(events, store, restart, reference):
         problems.append(f"the start cut nothing, though the immutable chain (to block {opened} as it opened, to slot "
                         f"{before} as the first run left it) holds a certifying block whose endorser block the "
                         f"removed store lacks")
+    elif cut is None and before is not None and (opened_slot is None or opened_slot < before):
+        problems.append(f"the start opened at slot {opened_slot}, below the immutable tip the first run left at slot "
+                        f"{before}, and cut nothing")
     elif cut is not None:
         # every certifying block fails against an empty store, so the cut is at the first of the logged chain, and
         # the start opened at the block before it
@@ -551,9 +554,12 @@ def restart_verdict(events, store, restart, reference):
                             f"its chain ({first_certifying})")
         if block.get("blockNo") is None or opened != block["blockNo"] - 1:
             problems.append(f"the start opened at block {opened}, not at the one before its cut {block}")
-        if resumed.get("resumed", 0) != 0 or not 0 < dropped <= len(above):
+        # the log holds at least every block the first run logged above its immutable tip
+        least = len([b for b in logged if b["slot"] > before]) if before is not None else 1
+        if resumed.get("resumed", 0) != 0 or not max(1, least) <= dropped <= len(above):
             problems.append(f"after its cut the restart resumed {resumed.get('resumed')} and dropped {dropped} "
-                            f"blocks, of the {len(above)} its first run logged above the immutable tip {opened}")
+                            f"blocks, of the {len(above)} its first run logged above the immutable tip {opened} "
+                            f"({least} of them above the first run's at slot {before})")
     elif resumed.get("resumed", 0) + dropped != len(above):
         problems.append(f"the restart resumed {resumed.get('resumed')} and dropped {dropped} blocks of the "
                         f"{len(above)} its first run logged above the immutable tip {opened}")
