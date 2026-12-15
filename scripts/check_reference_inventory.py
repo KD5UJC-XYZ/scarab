@@ -324,17 +324,13 @@ def check_frozen(base: 'Base', inventories: list[ri.Inventory], found_chains: di
     return problems
 
 
-def sample_path(glob: str) -> str:
-    """A path that `glob` matches, to ask which slot watched it: each `**` one directory, each `*` one name."""
-    return glob.replace('**', 'x/y').replace('*', 'x') + ('' if glob.endswith('.hs') else '.hs')
-
-
 def check_baselines(scope: dict, base: dict, base_pins: dict[str, dict[str, str]] | None = None) -> list[str]:
     """A build's baseline is the one the base has for it, with any slot the build has come to watch since: a slot
     added to a build starts at the revision in force when it is added, and no slot already there ever moves. A slot
-    that takes over paths another slot of its repository watched at the base starts at that slot's revision in force
-    at the base (`base_pins`), so that splitting a slot cannot skip a re-pin; a slot of a repository the build did not
-    watch has no such revision to check, and its baseline is reviewed with the change."""
+    added in a repository the build already watched starts at a revision one of that repository's slots had in force
+    at the base (`base_pins`), never at a revision a re-pin would bring, so splitting a slot off cannot carry a re-pin
+    without its inventory; which of those slots watched its paths is not checked yet (#1664). A slot of a repository the
+    build did not watch has no such revision, and its baseline is reviewed with the change."""
     problems = []
     for build, spec in scope.get('builds', {}).items():
         before_spec = base.get('builds', {}).get(build, {})
@@ -348,19 +344,14 @@ def check_baselines(scope: dict, base: dict, base_pins: dict[str, dict[str, str]
         in_force = (base_pins or {}).get(build, {})
         old_slots = before_spec.get('slots', {})
         for name in sorted(set(now) - set(before or {})):
-            slot = spec.get('slots', {}).get(name)
-            if slot is None:
-                continue
-            samples = [sample_path(g) for g in slot.get('paths', [])] or [None]
-            for old_name, old_slot in sorted(old_slots.items()):
-                if old_slot.get('repository') != slot.get('repository') or old_name not in in_force:
-                    continue
-                watched = ri.slot_filter(base, old_slot)
-                if any(s is None or watched(s) for s in samples) and now[name] != in_force[old_name]:
-                    problems.append(f'{ri.SCOPE}: build {build}: slot {name} takes over paths slot {old_name} '
-                                    f'watched at the base, so its baseline is {old_name}\'s revision in force there '
-                                    f'({in_force[old_name]}), not {now[name]}: a re-pin of those paths is an '
-                                    'inventory')
+            repository = spec.get('slots', {}).get(name, {}).get('repository')
+            known = {in_force[old] for old, slot in old_slots.items()
+                     if slot.get('repository') == repository and old in in_force}
+            if known and now[name] not in known:
+                problems.append(f'{ri.SCOPE}: build {build}: slot {name} is added in {repository}, which the build '
+                                f'watched at the base, at {now[name]}, which none of its slots had in force there '
+                                f'({", ".join(sorted(known))}): a slot joins at the revision in force, and a re-pin '
+                                'of its paths is an inventory')
     return problems
 
 

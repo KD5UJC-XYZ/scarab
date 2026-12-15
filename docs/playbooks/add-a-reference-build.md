@@ -152,11 +152,14 @@ and its `describe` names the release.
    `scope`, its `paths`, and the same `paths` in the `excludePaths` of the slot it leaves. A repository the
    build did not watch yet (ouroboros-network, cardano-base) gets a slot the same way. Give each new slot
    the revision in force, in the build's `baseline` and in its `pins` both, never the release's yet: a slot
-   that takes over another's paths starts at that slot's revision in force (`check_reference_inventory.py`
-   refuses another, which would skip the re-pin of those paths), and with the old revision in `pins` the
-   generator of step 3 still reaches the pins in force. The new revision goes in `--to` (step 3) and into
-   `pins` in step 6. A baseline may gain slots, and none of its slots ever moves; the build's earlier
-   inventories, which do not record the new slot, stay on its chain.
+   that takes over another's paths starts at that slot's revision in force, and with the old revision in
+   `pins` the generator of step 3 still reaches the pins in force. The new revision goes in `--to` (step 3)
+   and into `pins` in step 6. A baseline may gain slots, and none of its slots ever moves.
+   `check_reference_inventory.py` refuses a new slot of an already watched repository that starts at a
+   revision none of that repository's slots has in force, but not one that starts at the wrong slot's: check
+   by hand which slot watched its paths. A build that already has an inventory cannot gain a slot yet: the
+   chain compares whole pin maps, so its earlier inventories would leave it (both tracked on
+   [#1664](https://github.com/KD5UJC-XYZ/scarab/issues/1664)).
 3. **List every upstream change** between the pins in force and the release's, while the pins in force
    are still the old ones, so the generator reaches them from the baseline:
    `python3 scripts/reference_inventory.py generate <Build> --to node=<rev>,ledger=<rev>,...` with every
