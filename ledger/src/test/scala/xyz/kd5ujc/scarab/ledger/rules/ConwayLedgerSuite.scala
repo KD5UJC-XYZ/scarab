@@ -1011,13 +1011,11 @@ class ConwayLedgerSuite extends FunSuite:
     ReferenceBuild.values.foreach(build =>
       assertEquals(counted(build, before.copy(vrfKeyHashes = Sorted.empty)), Some(2L), build.name)
     )
-    // where the map already holds the key (once, as the state was built): 11.1 and the Leios build
-    // add the two pools to it (`HardFork.hs:107-125`, cardano-ledger f649f975;
-    // `oldPopulateVRFKeyHashes`, `HardFork.hs:105-118` at 2db03976, e752e5588), 11.2 counts them
-    // again from nothing (`State/CertState.hs:525-535` at 29a7d656)
-    assertEquals(counted(ReferenceBuild.Release11_1, before), Some(3L))
-    assertEquals(counted(ReferenceBuild.Release11_2, before), Some(2L))
-    assertEquals(counted(ReferenceBuild.Leios, before), Some(3L))
+    // where the map already holds the key (once, as the state was built): every build adds the two
+    // pools to it (`HardFork.hs:107-125`, cardano-ledger f649f975; `oldPopulateVRFKeyHashes`,
+    // `HardFork.hs:105-118` at 2db03976, e752e5588, and at 8af7a3a9, cardano-ledger-conway
+    // 1.24.0.2 of 11.2.4, e0bdd8d3, where 11.2.1 counted them again from nothing)
+    ReferenceBuild.values.foreach(build => assertEquals(counted(build, before), Some(3L), build.name))
   }
 
   test("under 11.1 HARDFORK keeps a count at the largest word where adding one would wrap") {
