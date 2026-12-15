@@ -11,6 +11,7 @@ import fs2.io.file.Path
 import java.nio.channels.{FileChannel, FileLock}
 import java.nio.charset.StandardCharsets.US_ASCII
 import java.nio.file.{Files, StandardCopyOption, StandardOpenOption}
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.Arrays
 import org.rocksdb.{
   ColumnFamilyDescriptor,
@@ -945,15 +946,17 @@ object RocksLeiosStore:
       F.blocking(body).attempt.flatMap(_.fold(e => LeiosStoreError.Io(e).raise[F, B], F.pure))
     val cleared: F[Unit] = io(RocksUtxoStore.deleteTree(root))
     val marked: F[Unit] = io(Files.write(marker, Array.emptyByteArray)).void
-    // what an import leaves with the marker: before its publication, and after it
+    // what an import leaves with the marker: before its publication, and after it, when the store
+    // it published is in place. The marker and the directory are taken as they are, not as a link
+    // makes them look
     val building = Set(marker, stage, lockFile(stage), stagingRoot(stage))
     val published = Set(marker, importPrevious(nio), lockFile(stage))
     val unoccupied: F[Unit] =
       io(
-        Files.notExists(root) || Files.isDirectory(root) && {
+        Files.notExists(root, NOFOLLOW_LINKS) || Files.isDirectory(root, NOFOLLOW_LINKS) && {
           val found = Using.resource(Files.list(root))(_.iterator.asScala.toSet)
-          found.isEmpty || Files.isRegularFile(marker) &&
-          (found.subsetOf(building) || found.subsetOf(published))
+          found.isEmpty || Files.isRegularFile(marker, NOFOLLOW_LINKS) &&
+          (found.subsetOf(building) || found.subsetOf(published) && Files.exists(nio))
         }
       ).flatMap(F.unlessA(_)(LeiosStoreError.StageOccupied(Path.fromNioPath(root)).raise[F, Unit]))
     // From the marker's removal to its return the directory can hold the only copy of a store: a

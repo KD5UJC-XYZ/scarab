@@ -431,26 +431,53 @@ class LeiosStoreSuite extends CatsEffectSuite:
         assertEquals(kept, Vector(at))
   }
 
-  // under a name that is not an import's, and under the one the replaced store gets
-  Vector("leios", "previous").foreach { name =>
-    dirs.test(s"an import refuses a store moved into what one cut short left, as $name") { dir =>
-      val leios = dir / "leios"
-      val root = RocksLeiosStore.importRoot(leios.toNioPath)
-      val saved = root.resolve(name)
-      for
-        _ <- store(leios).use(s => ok(s.writeEbBody(point(1, 1), body(1), Vector.empty, txsOf(1))))
-        _ <- IO.blocking {
-          java.nio.file.Files.createDirectories(RocksLeiosStore.importStage(leios.toNioPath))
-          java.nio.file.Files.createFile(root.resolve(RocksLeiosStore.ImportMarker))
-          java.nio.file.Files.move(leios.toNioPath, saved)
-        }
-        locks <- LeiosStoreLocks.make[IO]
-        refused <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
-        kept <- store(Path.fromNioPath(saved)).use(s => ok(s.scanEbPoints))
-      yield
-        assertEquals(refused, Left(LeiosStoreError.StageOccupied(Path.fromNioPath(root))))
-        assertEquals(kept, Vector(point(1, 1)))
+  // under a name that is not an import's, and under the one the replaced store gets, with the new
+  // store begun and before it was
+  Vector("leios" -> true, "previous" -> true, "previous" -> false).foreach { (name, begun) =>
+    val when = if begun then "" else ", before it began the new store"
+    dirs.test(s"an import refuses a store moved into what one cut short left, as $name$when") {
+      dir =>
+        val leios = dir / "leios"
+        val root = RocksLeiosStore.importRoot(leios.toNioPath)
+        val saved = root.resolve(name)
+        for
+          _ <- store(leios).use(s =>
+            ok(s.writeEbBody(point(1, 1), body(1), Vector.empty, txsOf(1)))
+          )
+          _ <- IO.blocking {
+            java.nio.file.Files.createDirectories(
+              if begun then RocksLeiosStore.importStage(leios.toNioPath) else root
+            )
+            java.nio.file.Files.createFile(root.resolve(RocksLeiosStore.ImportMarker))
+            java.nio.file.Files.move(leios.toNioPath, saved)
+          }
+          locks <- LeiosStoreLocks.make[IO]
+          refused <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
+          kept <- store(Path.fromNioPath(saved)).use(s => ok(s.scanEbPoints))
+        yield
+          assertEquals(refused, Left(LeiosStoreError.StageOccupied(Path.fromNioPath(root))))
+          assertEquals(kept, Vector(point(1, 1)))
     }
+  }
+
+  dirs.test("an import refuses a store kept beside a marker that is a link") { dir =>
+    val leios = dir / "leios"
+    val root = RocksLeiosStore.importRoot(leios.toNioPath)
+    val stage = RocksLeiosStore.importStage(leios.toNioPath)
+    for
+      _ <- store(Path.fromNioPath(stage)).use(s =>
+        ok(s.writeEbBody(point(1, 1), body(1), Vector.empty, txsOf(1)))
+      )
+      _ <- IO.blocking {
+        val target = java.nio.file.Files.createFile(dir.toNioPath.resolve("regular"))
+        java.nio.file.Files.createSymbolicLink(root.resolve(RocksLeiosStore.ImportMarker), target)
+      }
+      locks <- LeiosStoreLocks.make[IO]
+      refused <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
+      kept <- store(Path.fromNioPath(stage)).use(s => ok(s.scanEbPoints))
+    yield
+      assertEquals(refused, Left(LeiosStoreError.StageOccupied(Path.fromNioPath(root))))
+      assertEquals(kept, Vector(point(1, 1)))
   }
 
   dirs.test("an import removes what one cut short left, and leaves nothing of its own") { dir =>
