@@ -1063,13 +1063,15 @@ object RocksLeiosStore:
       gate <- Resource.eval(Semaphore[F](Permits))
       released <- Resource.eval(Ref.of[F, Boolean](false))
       promotedSlot <- Resource.eval(Ref.of[F, Word64](promoted))
+      // released once no call runs, its last writes forced to disk before the database closes, so
+      // that a stop leaves no promotion the immutable store might outlive
       store <- Resource.make(
         F.pure(
           new RocksLeiosStore[F](db, families, writes, promotions, gate, released, promotedSlot)
         )
       )(store =>
-        gate.acquireN(Permits) *> released.set(true) *> F.blocking(store.closeOptions()) *>
-          gate.releaseN(Permits)
+        gate.acquireN(Permits) *> released.set(true) *> F.blocking(db.syncWal()) *>
+          F.blocking(store.closeOptions()) *> gate.releaseN(Permits)
       )
     yield store
 
