@@ -895,31 +895,6 @@ class BaselineTest(unittest.TestCase):
         del dropped['builds']['Leios']['baseline'][slot]
         self.assertEqual(len(check.check_baselines(dropped, SCOPE)), 1, "a slot of the baseline is never dropped")
 
-    def test_a_slot_added_in_a_watched_repository_starts_at_a_revision_in_force(self):
-        in_force = {'Leios': {**OLD_PINS, 'ledger': '7' * 40}}
-
-        def split(revision):
-            scope = json.loads(json.dumps(SCOPE))
-            leios = scope['builds']['Leios']
-            leios['slots']['ledger']['excludePaths'] = ['libs/binary/**', 'eras/conway/**']
-            leios['slots']['conway'] = {'repository': 'IntersectMBO/cardano-ledger', 'from': 'scope',
-                                        'paths': ['eras/conway/**']}
-            leios['baseline']['conway'] = revision
-            return scope
-
-        # the ledger's revision in force at the base
-        self.assertEqual(check.check_baselines(split('7' * 40), SCOPE, in_force), [])
-        # a revision none of the repository's slots had in force: a re-pin of those paths with no inventory
-        problems = check.check_baselines(split('9' * 40), SCOPE, in_force)
-        self.assertEqual(len(problems), 1)
-        self.assertIn('none of its slots had in force there', problems[0])
-        # a slot of a repository the build did not watch has no revision to check against
-        fresh = json.loads(json.dumps(SCOPE))
-        fresh['repositories']['IntersectMBO/cardano-base'] = {'watch': ['**/*.hs'], 'tests': [], 'rules': []}
-        fresh['builds']['Leios']['slots']['base'] = {'repository': 'IntersectMBO/cardano-base', 'from': 'scope'}
-        fresh['builds']['Leios']['baseline']['base'] = '8' * 40
-        self.assertEqual(check.check_baselines(fresh, SCOPE, in_force), [])
-
 
 class WatchTest(unittest.TestCase):
     def test_one_issue_created_then_updated_reopened_and_closed(self):

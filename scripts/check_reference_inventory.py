@@ -324,34 +324,19 @@ def check_frozen(base: 'Base', inventories: list[ri.Inventory], found_chains: di
     return problems
 
 
-def check_baselines(scope: dict, base: dict, base_pins: dict[str, dict[str, str]] | None = None) -> list[str]:
-    """A build's baseline is the one the base has for it, with any slot the build has come to watch since: a slot
-    added to a build starts at the revision in force when it is added, and no slot already there ever moves. A slot
-    added in a repository the build already watched starts at a revision one of that repository's slots had in force
-    at the base (`base_pins`), never at a revision a re-pin would bring, so splitting a slot off cannot carry a re-pin
-    without its inventory; which of those slots watched its paths is not checked yet (#1664). A slot of a repository the
-    build did not watch has no such revision, and its baseline is reviewed with the change."""
+def check_baselines(scope: dict, base: dict) -> list[str]:
+    """A build's baseline is the one the base has for it, with any slot the build has come to watch since: no slot
+    already there ever moves. A slot added to a build starts at the revision in force when it is added; which revision
+    that is (the one the slot whose paths it takes over had, or a package's own commit) is not checked here and is
+    reviewed with the change (#1664)."""
     problems = []
     for build, spec in scope.get('builds', {}).items():
-        before_spec = base.get('builds', {}).get(build, {})
-        before = before_spec.get('baseline')
+        before = base.get('builds', {}).get(build, {}).get('baseline')
         now = spec.get('baseline') or {}
         if before is not None and any(now.get(slot) != revision for slot, revision in before.items()):
             problems.append(f'{ri.SCOPE}: build {build}: its baseline is not the base\'s ({before}); a baseline '
                             'never moves: each re-pin is an inventory, and only a slot added to the build is added '
                             'to it')
-            continue
-        in_force = (base_pins or {}).get(build, {})
-        old_slots = before_spec.get('slots', {})
-        for name in sorted(set(now) - set(before or {})):
-            repository = spec.get('slots', {}).get(name, {}).get('repository')
-            known = {in_force[old] for old, slot in old_slots.items()
-                     if slot.get('repository') == repository and old in in_force}
-            if known and now[name] not in known:
-                problems.append(f'{ri.SCOPE}: build {build}: slot {name} is added in {repository}, which the build '
-                                f'watched at the base, at {now[name]}, which none of its slots had in force there '
-                                f'({", ".join(sorted(known))}): a slot joins at the revision in force, and a re-pin '
-                                'of its paths is an inventory')
     return problems
 
 
@@ -544,7 +529,7 @@ def main(argv: list[str] | None = None) -> int:
     if base.revision is None:
         print(f'not compared with the base: {base.reason}')
     elif base_scope is not None:
-        problems.extend(check_baselines(scope, base_scope, before))
+        problems.extend(check_baselines(scope, base_scope))
     problems.extend(renamed)
     if problems:
         print('\n'.join(problems))
