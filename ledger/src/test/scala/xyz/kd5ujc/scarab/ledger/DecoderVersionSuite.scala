@@ -1404,8 +1404,10 @@ class DecoderVersionSuite extends FunSuite:
       )
     )
     // a block whose header is a detached record: read at every version under Release11_1 (which
-    // uses RecD unconditionally, f649f975 Praos/BlockHeader.hs:203-229) and refused under
-    // Release11_2 and Leios (decodeRecordNamed, DetachedRecords.Shapes)
+    // uses RecD unconditionally, f649f975 Praos/BlockHeader.hs:203-229), below version 12 under
+    // Release11_2 (RecD there, decodeRecordNamed from 12: cardano-protocol 0.2.0.3, 526942ec
+    // BlockHeader.hs:207-248) and refused at 12 under Release11_2 and Leios (decodeRecordNamed,
+    // DetachedRecords.Shapes)
     val detached = rows
       .find(r => r.source == "header-decoding" && r.name == "babbage block detached header")
       .map(r => hex("8206") ++ r.raw)
@@ -1415,6 +1417,11 @@ class DecoderVersionSuite extends FunSuite:
     assert(Block.decodeShelley(detached, _ => at12).isRight, "no-build decodeShelley at v12")
     assert(Block.decode(detached, BigInt(21600), _ => at12).isRight, "no-build decode at v12")
     assert(Block.decodeShelley(detached, _ => at12, ReferenceBuild.Release11_1).isRight)
+    for v <- DecoderVersion.range(Era.Babbage).versions do
+      assert(
+        Block.decodeShelley(detached, _ => v, ReferenceBuild.Release11_2).isRight,
+        s"Release11_2 at ${v.value}"
+      )
     for build <- Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios) do
       assert(
         Block.decodeShelley(detached, _ => at12, build) match {
