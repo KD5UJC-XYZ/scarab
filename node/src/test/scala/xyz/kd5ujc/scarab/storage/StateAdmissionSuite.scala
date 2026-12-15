@@ -211,34 +211,37 @@ class StateAdmissionSuite extends CatsEffectSuite:
     }
   }
 
-  test("11.2 and the Leios build admit a state at 10 with VRF key hashes; 11.2 recomputes them") {
+  test("11.2 refuses a state at 10 with VRF key hashes as 11.1 does; the Leios build admits it") {
     fixture.map { snapshot =>
       val contaminated = at(snapshot.state, 10, derived(snapshot.state))
       val clean = at(snapshot.state, 10, empty)
       val state = contaminated.ext.ledgerState.state
-      assertEquals(
-        StateAdmission.admit(ReferenceBuild.Release11_1, state),
-        Left(
-          UnreachableStateProblem.VRFKeyHashesBeforeVersion11(
-            BigInt(10),
-            derived(snapshot.state).size
-          )
+      // 11.2 at 11.2.4 counts on entering 11 as 11.1 does (`oldPopulateVRFKeyHashes`,
+      // cardano-ledger-conway 1.24.0.2 8af7a3a9), so it refuses such a state too
+      Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+        assertEquals(
+          StateAdmission.admit(build, state),
+          Left(
+            UnreachableStateProblem.VRFKeyHashesBeforeVersion11(
+              BigInt(10),
+              derived(snapshot.state).size
+            )
+          ),
+          build.name
         )
-      )
-      Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
-        assertEquals(StateAdmission.admit(build, state), Right(()), build.name)
-        assertEquals(entered(build, clean), entered(ReferenceBuild.Release11_1, clean), build.name)
       }
-      // 11.2's HARDFORK counts from nothing, so it reaches the reference's counts either way; the
-      // Leios build's adds to the map as 11.1's does (cardano-ledger 2db03976, e752e5588), so from
-      // such a state it counts as 11.1 would
-      assertEquals(
-        entered(ReferenceBuild.Release11_2, contaminated),
-        entered(ReferenceBuild.Release11_2, clean)
+      assertEquals(StateAdmission.admit(ReferenceBuild.Leios, state), Right(()))
+      ReferenceBuild.values.foreach(build =>
+        assertEquals(entered(build, clean), entered(ReferenceBuild.Release11_1, clean), build.name)
       )
-      assertEquals(
-        entered(ReferenceBuild.Leios, contaminated),
-        entered(ReferenceBuild.Release11_1, contaminated)
+      // every build's HARDFORK adds to the map (cardano-ledger 2db03976, e752e5588; 8af7a3a9), so
+      // from such a state each counts as 11.1 would
+      Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
+        assertEquals(
+          entered(build, contaminated),
+          entered(ReferenceBuild.Release11_1, contaminated),
+          build.name
+        )
       )
       // a clean state is admitted by every build
       ReferenceBuild.values.foreach(build =>

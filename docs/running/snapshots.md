@@ -152,17 +152,19 @@ Historical builds that supported V4→V5 migration also emitted `formatMigrated`
 historical conversion evidence, not an automatic upgrade supported by this build.
 
 <a id="unreachable-ledger-state"></a>
-**A ledger state that no chain of the build reaches.** Under the `11.1` build a ledger state below
+**A ledger state that no chain of the build reaches.** Under the `11.1` and `11.2` builds a ledger state below
 protocol version 11 whose pools' VRF key hashes are not empty is refused with `UnreachableLedgerState`,
 which names where it came from: a snapshot as the node restores it, whatever version it was written in
 and migrated from (the start stops); the `state` file that `import-ledger-snapshot` and `import-mithril`
 read; and the state that `import-scls` rebuilds on its base snapshot (nothing is published). No chain of
-cardano-node 11.1.3 holds that map before 11 (POOL writes it only from 11, cardano-ledger f649f975
+cardano-node 11.1.3 or 11.2.4 holds that map before 11 (POOL writes it only from 11, cardano-ledger f649f975
 `Shelley/Era.hs:259-262`), but the retired flat conversion derived it from 10, and the 11.1 hard fork,
-which adds to the map it has, would count each pool twice on entering 11. Such a chain has to be synced
+which adds to the map it has (in 11.2.4 too, cardano-ledger-conway 1.24.0.2 8af7a3a9
+`Conway/Rules/HardFork.hs:105-118`), would count each pool twice on entering 11. Such a chain has to be synced
 again from genesis: replay it from the immutable chunks (stop the node, remove `<db>/snapshots` and
 `<db>/utxo`, start it again) or sync a new database, or import a ledger state the reference node wrote.
-The `11.2` and Leios builds admit such a state, their hard fork recomputing the map. Refusing it, rather
+The Leios build admits such a state: its snapshots are of its own layout, which no retired conversion
+wrote, and whether to refuse one as `11.1` does is open (#1573). Refusing it, rather
 than repairing it in a migration step or at the hard fork, is the owner's decision (asked
 2026-11-18T08:22:34Z and decided 2026-11-18T14:21:46Z).
 
