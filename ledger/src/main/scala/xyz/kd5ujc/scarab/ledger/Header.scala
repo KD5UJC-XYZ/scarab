@@ -307,8 +307,9 @@ object Header:
   /** [[fromRaw]] at `version` for `build`: Dijkstra uses the 12-field Leios header under
     * [[ReferenceBuild.Leios]] (`Praos2`) and the 10-field Praos header under release builds
     * (`Cardano/Node.hs:824-837`, ouroboros-consensus 82ecba329). All Praos eras (`Babbage`,
-    * `Conway`, `Dijkstra`) use `RecD` in release 11.1 (`f649f975` `:203-229`) and
-    * `decodeRecordNamed` in release 11.2 and Leios (`29a7d656` / `9df9f98c` `:204-226`).
+    * `Conway`, `Dijkstra`) use `RecD` in release 11.1 (`f649f975` `:203-229`), `RecD` below version
+    * 12 and `decodeRecordNamed` from it in release 11.2 (cardano-protocol 0.2.0.3, `526942ec`
+    * `:207-248`), and `decodeRecordNamed` in Leios (`9df9f98c` `:204-226`).
     */
   def fromRaw(
       era: Era,
@@ -325,11 +326,11 @@ object Header:
             DetachedRecords.read(
               raw,
               headerLimits,
-              DetachedRecords.Shapes.header(era, build)
+              DetachedRecords.Shapes.header(era, version, build)
             )(e => fail(LedgerDecodeError.Syntax(e)))(read(era, version, raw, _, build))
       case _ =>
-        DetachedRecords.read(raw, headerLimits, DetachedRecords.Shapes.header(era, build))(e =>
-          fail(LedgerDecodeError.Syntax(e))
+        DetachedRecords.read(raw, headerLimits, DetachedRecords.Shapes.header(era, version, build))(
+          e => fail(LedgerDecodeError.Syntax(e))
         )(read(era, version, raw, _, build))
 
   private def read(
@@ -344,8 +345,9 @@ object Header:
       if era.usesTPraos then array
       else
         build match
-          case ReferenceBuild.Release11_1                        => record
-          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => array
+          case ReferenceBuild.Release11_1                         => record
+          case ReferenceBuild.Release11_2 if !version.atLeast(12) => record
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios  => array
     for
       outer <- list(root, 2)
       kes <- bytes(outer(1), 448, strings)

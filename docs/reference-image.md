@@ -42,12 +42,30 @@ python3 scripts/prepare_reference_image.py --download --pull-base
 An optional `--tag` changes the image name (default `cardano-reference-<release>:local`, so
 `cardano-reference-11.1.3:local`).
 
-## cardano-node 11.2.1
+## The 11.2 line: cardano-node 11.2.4
 
-`--release 11.2.1` builds `cardano-reference-11.2.1:local` from the release of the `11.2` reference
-build, the reference target the [ADR 0001 amendment of 2026-11-14](adr/0001-haskell-node-as-reference.md#amendment-2026-11-14-the-newest-release-re-pinned-in-stages)
-names. The scenarios still run `cardano-reference-11.1.3:local`, and the nightly workflows build
-only that one.
+`--release 11.2.4` builds `cardano-reference-11.2.4:local` from the release the `11.2` reference build is pinned
+at, the newest release of the 11.2 line, as the
+[ADR 0001 amendment of 2026-12-15](adr/0001-haskell-node-as-reference.md#amendment-2026-12-15-the-112-line-moves-to-cardano-node-1124)
+says. The scenarios still run `cardano-reference-11.1.3:local` by default, and the nightly workflows build only that
+one.
+
+- [Official archive](https://github.com/IntersectMBO/cardano-node/releases/download/11.2.4/cardano-node-11.2.4-linux-amd64.tar.gz)
+- Size: 249626569 bytes
+- SHA-256: `fb69ec27ecf7ccaa9b44cdc0d4b3cc1e1a97898947b649a451faa9cd48ed5540`, also listed in the
+  [official checksum manifest](https://github.com/IntersectMBO/cardano-node/releases/download/11.2.4/cardano-node-11.2.4-sha256sums.txt)
+- Release source revision: `206291115de9cc2c6661827e60748468062f421b`
+- Component versions: node 11.2.4, CLI 11.7.0.0, testnet 11.4.0 (its version output calls itself
+  `cardano-node` and has a zero git stamp; it links API 11.12.0.0).
+- The pinned base image is the same as 11.1.3's, and the same checks apply.
+
+```sh
+python3 scripts/prepare_reference_image.py --release 11.2.4 /absolute/path/cardano-node-11.2.4-linux-amd64.tar.gz
+python3 scripts/prepare_reference_image.py --release 11.2.4 --download --pull-base
+```
+
+`--release 11.2.1` still builds the line's earlier release, which the `11.2` build was pinned at until
+2026-12-15:
 
 - [Official archive](https://github.com/IntersectMBO/cardano-node/releases/download/11.2.1/cardano-node-11.2.1-linux-amd64.tar.gz)
 - Size: 249149875 bytes
@@ -56,7 +74,6 @@ only that one.
 - Release source revision: `90bc1cd9380a78a63091ff673f8c5693152c8f60`
 - Component versions: node 11.2.1, CLI 11.7.0.0, testnet 11.2.1 (its version output calls itself
   `cardano-node` and has a zero git stamp; it links API 11.12.0.0).
-- The pinned base image is the same as 11.1.3's, and the same checks apply.
 
 ```sh
 python3 scripts/prepare_reference_image.py --release 11.2.1 /absolute/path/cardano-node-11.2.1-linux-amd64.tar.gz

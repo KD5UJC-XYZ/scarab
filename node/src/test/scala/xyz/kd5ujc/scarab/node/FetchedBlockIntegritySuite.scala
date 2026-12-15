@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.{
   BlockTransportError,
   ChainError,
   DecodeField,
+  DecoderVersion,
   Header,
   LedgerDecodeError,
   NodeError,
@@ -399,18 +400,35 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       (Era.Babbage, babbageDetachedBlock, babbageIndefBlock),
       (Era.Conway, conwayDetachedBlock, conwayIndefBlock)
     ).foreach { case (era, detachedBlock, indefBlock) =>
+      // `RecD` records below version 12 in release 11.1 and in 11.2 at 11.2.4 (cardano-protocol
+      // 0.2.0.3, 526942ec), `decodeRecordNamed` in the Leios build
+      List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+        val detachedNtn = Header
+          .fromNtN(NtNHeader(era, detachedHeader, None), BigInt(21600), build)
+          .fold(e => fail(e.message), identity)
+        assert(
+          FetchedBlockIntegrity.check(detachedNtn, detachedBlock, build).isRight,
+          s"$build rejected matching detached $era block"
+        )
+        assert(
+          Header.fromNtN(NtNHeader(era, indefHeader, None), BigInt(21600), build).isLeft,
+          s"$build read a non-empty indefinite-list $era header"
+        )
+      }
+      val leiosIndef = Header
+        .fromNtN(NtNHeader(era, indefHeader, None), BigInt(21600), ReferenceBuild.Leios)
+        .fold(e => fail(e.message), identity)
+      assert(
+        FetchedBlockIntegrity.check(leiosIndef, indefBlock, ReferenceBuild.Leios).isRight,
+        s"Leios rejected matching indefinite-list $era block"
+      )
+      // a header read under 11.1 and a block fetched under another build: the block is decoded as
+      // that build reads it
       val detachedNtn = Header
         .fromNtN(NtNHeader(era, detachedHeader, None), BigInt(21600), ReferenceBuild.Release11_1)
         .fold(e => fail(e.message), identity)
-      val indefNtn = Header
-        .fromNtN(NtNHeader(era, indefHeader, None), BigInt(21600), ReferenceBuild.Release11_2)
-        .fold(e => fail(e.message), identity)
       assert(
-        FetchedBlockIntegrity.check(detachedNtn, detachedBlock, ReferenceBuild.Release11_1).isRight,
-        s"Release11_1 rejected matching detached $era block"
-      )
-      assert(
-        FetchedBlockIntegrity.check(indefNtn, indefBlock, ReferenceBuild.Release11_1) match
+        FetchedBlockIntegrity.check(leiosIndef, indefBlock, ReferenceBuild.Release11_1) match
           case Left(
                 PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))
               ) =>
@@ -419,26 +437,16 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
         ,
         s"Release11_1 did not fail decode on matching indefinite-list $era block"
       )
-
-      List(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
-        val indefForBuild = Header
-          .fromNtN(NtNHeader(era, indefHeader, None), BigInt(21600), build)
-          .fold(e => fail(e.message), identity)
-        assert(
-          FetchedBlockIntegrity.check(indefForBuild, indefBlock, build).isRight,
-          s"$build rejected matching indefinite-list $era block"
-        )
-        assert(
-          FetchedBlockIntegrity.check(detachedNtn, detachedBlock, build) match
-            case Left(
-                  PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))
-                ) =>
-              true
-            case _ => false
-          ,
-          s"$build did not fail decode on matching detached 9f ff $era block"
-        )
-      }
+      assert(
+        FetchedBlockIntegrity.check(detachedNtn, detachedBlock, ReferenceBuild.Leios) match
+          case Left(
+                PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))
+              ) =>
+            true
+          case _ => false
+        ,
+        s"Leios did not fail decode on matching detached 9f ff $era block"
+      )
     }
   }
 
@@ -567,6 +575,22 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       ,
       "Release11_2 accepted RecD detached header in Dijkstra block"
     )
+    // at an explicit version below 12, 11.2 reads Praos header bodies with `RecD` (cardano-protocol
+    // 0.2.0.3, 526942ec `Praos/BlockHeader.hs:207-248`): the detached header alone and inside its
+    // block get the same verdict, at 11 and at 12
+    val detachedBlock = dijkstraEnvelope(detachedHeader(items11_2), body11_2)
+    List(DecoderVersion.high(Era.Conway) -> true, DecoderVersion.Dijkstra -> false).foreach {
+      case (v, read) =>
+        val alone = Header.fromRaw(
+          Era.Dijkstra,
+          detachedHeader(items11_2),
+          v,
+          ReferenceBuild.Release11_2
+        )
+        val inBlock = Block.decodeShelley(detachedBlock, _ => v, ReferenceBuild.Release11_2)
+        assertEquals(alone.isRight, read, s"header alone at ${v.value}")
+        assertEquals(inBlock.isRight, read, s"header in its block at ${v.value}")
+    }
   }
 
   test(

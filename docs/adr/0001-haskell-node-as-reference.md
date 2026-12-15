@@ -167,3 +167,32 @@ default. Owner's decision, 2026-11-14 ([decisions register](../decisions.md#refe
 - **Classify every difference from the reference** as a Mirror, an Improvement, a Deviation or a Gap, and record it as
   REF-7 says.
 - **Use the reference's on-disk and on-wire formats** wherever a reference node or tool reads them.
+
+## Amendment (2026-12-15): the 11.2 line moves to cardano-node 11.2.4
+
+cardano-node 11.2.4 was released as a pre-release on 2026-12-14, the newest release of the 11.2 line. Under the
+[2026-11-14 amendment](#amendment-2026-11-14-the-newest-release-re-pinned-in-stages) the `11.2` reference build
+follows it, and the stages of [#1002](https://github.com/KD5UJC-XYZ/scarab/issues/1002) now target 11.2.4: that
+amendment's table of 11.2.1's revisions stays as the record of where the line started. The node-to-client deviation
+there stands unchanged: 11.2.4 still defines `NodeToClientV_23` alone (the same
+`cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs` at `f4bf3dd0`).
+
+11.2.4 links new versions of the packages below; every other package of the earlier table is the one 11.2.1 links.
+Its ledger is not one commit: cardano-ledger-conway 1.24.0.2 and cardano-protocol 0.2.0.3 were released from
+branches of their own beside `29a7d656`, so the inventory watches them as slots of their own.
+
+| Area | Packages | Revision |
+|---|---|---|
+| Node | cardano-node 11.2.4 | tag `11.2.4` at `20629111` |
+| Ledger | cardano-ledger-conway 1.24.0.2 | `8af7a3a9` |
+| Ledger | cardano-protocol 0.2.0.3 | `526942ec` |
+| Ledger | the other cardano-ledger packages | `29a7d656`, as before |
+| Consensus | ouroboros-consensus 5.5.0.0 | `88ae3dbc` |
+| Networking | network-mux 1.2.0.0, ouroboros-network 2.1.1.0, cardano-diffusion 1.4.1.0 | `f4bf3dd0` |
+| Cryptography | cardano-crypto-class 2.6.0.1 | `c42ce806` |
+
+The two ledger releases return to 11.1's behaviour below protocol version 12: the Conway `HARDFORK` rule counts
+the VRF key hashes as 11.1 counts them, and the Praos header is read by its earlier `RecD` decoders. The new
+networking release carries the mux counters, directional ingress limits and the transaction-submission window
+checks; [the re-pin inventory](../data/reference-inventory/Release11_2-90bc1cd9-20629111.json) decides each change and links the gaps to
+#1002.

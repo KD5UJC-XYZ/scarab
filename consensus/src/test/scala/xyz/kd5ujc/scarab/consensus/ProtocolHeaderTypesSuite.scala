@@ -267,7 +267,8 @@ class ProtocolHeaderTypesSuite extends FunSuite:
 
     // All Praos eras (Babbage v7, Conway v9, Dijkstra v12) follow the build's Praos record rule:
     // Release 11.1 (`RecD`) accepts definite + detached 9f ff and rejects populated indefinite lists;
-    // Release 11.2 (`decodeRecordNamed`) accepts definite + populated indefinite and rejects 9f ff;
+    // Release 11.2 reads as 11.1 below version 12 and, from 12 (`decodeRecordNamed`), accepts
+    // definite + populated indefinite and rejects 9f ff;
     // Leios uses `decodeRecordNamed` in Babbage/Conway and 12-field LeiosHeader in Dijkstra.
     List(Era.Babbage, Era.Conway, Era.Dijkstra).foreach { praosEra =>
       val definiteNtN = NtNHeader(praosEra, releasePraosRaw, None)
@@ -309,20 +310,38 @@ class ProtocolHeaderTypesSuite extends FunSuite:
         ,
         s"Release11_2 rejected definite $praosEra header: $rel11_2Def"
       )
-      val rel11_2Indef = Header
-        .fromNtN(indefNtN, BigInt(21600), ReferenceBuild.Release11_2)
-        .fold(e => fail(e.message), ProtocolHeader.fromHeader(_, ReferenceBuild.Release11_2))
-      assert(
-        rel11_2Indef match
-          case Right(ProtocolHeader.Praos(ph)) => ph.era == praosEra
-          case _                               => false
-        ,
-        s"Release11_2 rejected indefinite-list $praosEra header: $rel11_2Indef"
-      )
-      assert(
-        Header.fromNtN(detachedNtN, BigInt(21600), ReferenceBuild.Release11_2).isLeft,
-        s"Release11_2 accepted RecD detached 9f ff $praosEra header"
-      )
+      // Release 11.2 reads below version 12 as 11.1 does (`RecD`) and from 12, Dijkstra's version,
+      // with `decodeRecordNamed` (cardano-protocol 0.2.0.3, `526942ec` Praos/BlockHeader.hs:207-248)
+      if praosEra == Era.Dijkstra then
+        val rel11_2Indef = Header
+          .fromNtN(indefNtN, BigInt(21600), ReferenceBuild.Release11_2)
+          .fold(e => fail(e.message), ProtocolHeader.fromHeader(_, ReferenceBuild.Release11_2))
+        assert(
+          rel11_2Indef match
+            case Right(ProtocolHeader.Praos(ph)) => ph.era == praosEra
+            case _                               => false
+          ,
+          s"Release11_2 rejected indefinite-list $praosEra header: $rel11_2Indef"
+        )
+        assert(
+          Header.fromNtN(detachedNtN, BigInt(21600), ReferenceBuild.Release11_2).isLeft,
+          s"Release11_2 accepted RecD detached 9f ff $praosEra header"
+        )
+      else
+        val rel11_2Det = Header
+          .fromNtN(detachedNtN, BigInt(21600), ReferenceBuild.Release11_2)
+          .fold(e => fail(e.message), ProtocolHeader.fromHeader(_, ReferenceBuild.Release11_2))
+        assert(
+          rel11_2Det match
+            case Right(ProtocolHeader.Praos(ph)) => ph.era == praosEra
+            case _                               => false
+          ,
+          s"Release11_2 rejected RecD detached $praosEra header: $rel11_2Det"
+        )
+        assert(
+          Header.fromNtN(indefNtN, BigInt(21600), ReferenceBuild.Release11_2).isLeft,
+          s"Release11_2 accepted non-empty indefinite list in $praosEra header"
+        )
 
       if praosEra != Era.Dijkstra then
         val leiosPreDijkstraDef = Header
@@ -601,7 +620,8 @@ class ProtocolHeaderTypesSuite extends FunSuite:
     val atV12: Era => DecoderVersion = _ => v12
     assert(
       DetachedRecords.Shapes
-        .header(Era.Conway, ReferenceBuild.Release11_1) != DetachedRecords.Shape.Item
+        .header(Era.Conway, DecoderVersion.of(Era.Conway), ReferenceBuild.Release11_1)
+        != DetachedRecords.Shape.Item
     )
 
     List(
@@ -628,16 +648,27 @@ class ProtocolHeaderTypesSuite extends FunSuite:
         s"Block.decodeShelley rejected detached $era header in block at v12 under Release11_1"
       )
 
-      // Release 11.2 and Leios use `decodeRecordNamed` (`Item`), rejecting detached headers at all versions.
+      // Release 11.2 keeps `RecD` below version 12 (cardano-protocol 0.2.0.3, `526942ec`
+      // Praos/BlockHeader.hs:207-248, 97ec473d): it reads the detached header at the era's version.
+      assert(
+        Header.fromRaw(era, detachedHeader, natural, ReferenceBuild.Release11_2).isRight,
+        s"Header.fromRaw rejected detached $era header at ${natural.value} under Release11_2"
+      )
+      assert(
+        Block.decodeShelley(detachedBlock, _ => natural, ReferenceBuild.Release11_2).isRight,
+        s"Block.decodeShelley rejected detached $era header at ${natural.value} under Release11_2"
+      )
+      // Leios uses `decodeRecordNamed` (`Item`) at every version, rejecting a detached header there.
+      assert(
+        Header.fromRaw(era, detachedHeader, natural, ReferenceBuild.Leios).isLeft,
+        s"Header.fromRaw accepted detached $era header at ${natural.value} under Leios"
+      )
+      assert(
+        Block.decodeShelley(detachedBlock, _ => natural, ReferenceBuild.Leios).isLeft,
+        s"Block.decodeShelley accepted detached $era header at ${natural.value} under Leios"
+      )
+      // From version 12 release 11.2 and Leios both use `decodeRecordNamed` and reject it.
       List(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
-        assert(
-          Header.fromRaw(era, detachedHeader, natural, build).isLeft,
-          s"Header.fromRaw accepted detached $era header at ${natural.value} under $build"
-        )
-        assert(
-          Block.decodeShelley(detachedBlock, _ => natural, build).isLeft,
-          s"Block.decodeShelley accepted detached $era header at ${natural.value} under $build"
-        )
         assert(
           Header.fromRaw(era, detachedHeader, v12, build).isLeft,
           s"Header.fromRaw accepted detached $era header at v12 under $build"

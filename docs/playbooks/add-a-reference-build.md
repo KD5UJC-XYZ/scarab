@@ -4,8 +4,8 @@
 **Status: Current.** The value of `--reference-build` names the build of `cardano-node` that the
 network runs and that Scarab mirrors ([#826](https://github.com/KD5UJC-XYZ/scarab/issues/826)): the
 layout of the reference's database that Scarab reads and writes, which snapshot V10 records with the
-state bytes, and the ledger and consensus rules (two rules so far,
-each era's `injectShelleyFailure` in `era/rules/Utxo.scala`, #832, and `HardFork.populateVRFKeyHashes`; the rest from #826 step c).
+state bytes, and the ledger and consensus rules (each era's `injectShelleyFailure` in
+`era/rules/Utxo.scala`, #832, among them; the rest from #826 step c).
 One binary of the reference is
 one layout and one rule set, and the value is the binary. A value other than the network's build is
 like running another binary: the node would follow other rules than its peers. Operators are trusted
@@ -132,53 +132,96 @@ When a Leios build becomes a release of `cardano-node`:
 3. Update every doc that calls the build unstable, and move `ReferenceBuild.Default` only with the
    owner's decision.
 
-## Re-pin the Leios build
+## Re-pin a concurrent build
 
-ouroboros-leios releases `rc-<year>w<week>` about weekly. To follow a release:
+A build other than the default follows its upstream as upstream releases: the Leios build each
+`rc-<year>w<week>` of ouroboros-leios (about weekly), a pre-release line such as `11.2` each new release
+of that line (11.2.1, then 11.2.4). The steps are the same for both; where they differ, the step says
+which. The Leios build takes the release's name (`leios-<tag>`); a release line keeps its name (`11.2`)
+and its `describe` names the release.
 
 1. **Read what changed.** Read the release notes and the release's pins: the image's
    `cardano-node --version` revision, and that commit's `cabal.project` (ouroboros-consensus,
-   cardano-ledger, ouroboros-network). Note "No resync, no respin" or its absence. Then list every
-   upstream change between the pins in force and the release's:
-   `python3 scripts/reference_inventory.py generate Leios --to node=<rev>,ledger=<rev>,binary=<rev>,consensus=<rev>,plutus=<rev>`
-   (`plutus` is the commit of the Plutus release the node links, at or above the bound the ledger's
-   `cardano-ledger-core.cabal` puts on `plutus-ledger-api`)
-   writes the inventory ([below](#the-re-pin-inventory)); the open watch issue of the `reference-watch`
-   workflow already lists most of it. Each item gets its decision in steps 6 and 7.
-2. **Decide the layout.** If cardano-ledger or the state codecs changed, the `state` layout may have
-   changed: compare the release's ledger state against `StateLayout.Leios`'s codecs.
-3. **Ask the owner first.** The name a snapshot records changes, so a re-pin is a storage format change
+   cardano-ledger, ouroboros-network). For a release, also the versions its binary links
+   (`strings` on `cardano-node` names each package with its version) against the previous release's,
+   and each moved package's commit from its CHaP metadata. Note "No resync, no respin" or "no replay" or
+   their absence.
+2. **Give each package its slot.** A package whose release is not at the commit of the others of its
+   repository (11.2.4's cardano-ledger-conway 1.24.0.2 and cardano-protocol 0.2.0.3, each from a release
+   branch of its own) gets a slot of its own in `docs/data/reference-inventory/scope.json`: `from`
+   `scope`, its `paths`, and the same `paths` in the `excludePaths` of the slot it leaves. A repository the
+   build did not watch yet (ouroboros-network, cardano-base) gets a slot the same way. Give each new slot
+   the revision in force, in the build's `baseline` and in its `pins` both, never the release's yet: a slot
+   that takes over another's paths starts at that slot's revision in force, and with the old revision in
+   `pins` the generator of step 3 still reaches the pins in force. The new revision goes in `--to` (step 3)
+   and into `pins` in step 6. A baseline may gain slots, and none of its slots ever moves.
+   `check_reference_inventory.py` does not check a new slot's starting revision: check by hand that it is
+   the revision of the slot whose paths it takes over, or for paths no slot watched, the commit the pinned
+   release links. A build with a binding inventory cannot gain a slot yet: the chain compares whole pin
+   maps, so its earlier inventories would leave it; a pending inventory is regenerated under the new scope
+   (both tracked on [#1664](https://github.com/KD5UJC-XYZ/scarab/issues/1664)).
+3. **List every upstream change** between the pins in force and the release's, while the pins in force
+   are still the old ones, so the generator reaches them from the baseline:
+   `python3 scripts/reference_inventory.py generate <Build> --to node=<rev>,ledger=<rev>,...` with every
+   slot's new revision (for Leios, `plutus` is the commit of the Plutus release the node links, at or
+   above the bound the ledger's `cardano-ledger-core.cabal` puts on `plutus-ledger-api`). It writes the
+   inventory ([below](#the-re-pin-inventory)); the open watch issue of the `reference-watch` workflow
+   already lists most of it. Each item gets its decision in steps 8 and 9.
+4. **Decide the layout.** If cardano-ledger or the state codecs changed, the `state` layout may have
+   changed: compare the release's ledger state against the build's `StateLayout` codecs. A build whose
+   layout every command refuses at start (`ReferenceBuildNotYet.Layout`, as `11.2` is) has no snapshot to
+   keep; its layout is decided when it is first written.
+5. **Ask the owner first where a snapshot's name or layout changes.** The Leios build's name changes at
+   each re-pin, and the name is what a snapshot records, so a Leios re-pin is a storage format change
    (FMT-1): ask before editing. Record the question and the decision in `docs/data/storage-format.json`.
    The re-pin touches paths outside `FORMAT_CHANGE_PATHS`, so it needs a one-off path exception for its
    pull request, landed first (`ONE_OFF_PATHS` in `scripts/check_storage_format.py`, approved with the
-   re-pin, removed after it merges).
-4. **Rename and re-pin.** Give `ReferenceBuild.Leios` the release's name (`leios-<tag>`) and pins, and the
-   Leios build of `docs/data/reference-inventory/scope.json` its new `pins.plutus`: the inventory binds when
+   re-pin, removed after it merges). A release line keeps its name; its re-pin is a format change only if
+   the layout of step 4 changes.
+6. **Rename and re-pin.** Give the `ReferenceBuild` case the release's pins, and its slots of
+   `scope.json` their new `pins` (the Leios build's `pins.plutus` among them): the inventory binds when
    both name its new pins.
-   - **Same layout:** add the old name to `ReferenceBuild.renamed`, and its full node commit to
-     `refusalcorpus.RENAMED` and `ReferenceRefusalSuite.formerCommits`. Every entry of those maps names
-     the current Leios build (`Leios`, `LEIOS`), so all compatible former names follow it with no other
-     edit.
-   - **Changed layout:** add a layout (`StateLayout`), and remove every entry of those maps, not only
-     the predecessor's, or map them to a value of the old layout. Their files are then refused, never
+   - **Leios, same layout:** give it the release's name, add the old name to `ReferenceBuild.renamed`,
+     and its full node commit to `refusalcorpus.RENAMED` and `ReferenceRefusalSuite.formerCommits`. Every
+     entry of those maps names the current Leios build (`Leios`, `LEIOS`), so all compatible former
+     names follow it with no other edit.
+   - **Leios, changed layout:** add a layout (`StateLayout`), and remove every entry of those maps, not
+     only the predecessor's, or map them to a value of the old layout. Their files are then refused, never
      read in the new layout.
-5. **Pins and image.**
+   - **A release line:** the name stays; `ReferenceBuildSuite`'s `describe` and the log goldens'
+     `referenceBuild` line (`fixtures/log/golden.jsonl`, `golden-cardano.jsonl`) take the new release and
+     pins. Unless the release notes require a replay or a database conversion at that patch: then the
+     release is a patch-level value of its own ([how a build is named](#how-a-build-is-named)), added as a
+     new build, never under the line's name, and a storage format change (step 5).
+7. **Pins and image.**
    - Add the release's revisions to `docs/data/reference-pins.json`, keeping the old ones while
-     citations name them.
-   - Set `scripts/devnet/dijkstra.py`'s `LEIOS_TAG`, `LEIOS_DIGEST` and `LEIOS_NODE_REVISION`, and
-     `refusalcorpus.LEIOS` and the pool-distribution oracle's `BUILDS` key with its `RENAMED`.
-   - Update the log golden's `referenceBuild` line, `CodecSuite`'s V10 header golden, and
-     `docs/leios.md`'s pins list.
-6. **Mirror the behaviour that changed,** each change with its citation at the new pin. List what is
+     citations name them, each with the files that cite it among its dependents.
+   - Leios: set `scripts/devnet/dijkstra.py`'s `LEIOS_TAG`, `LEIOS_DIGEST` and `LEIOS_NODE_REVISION`,
+     and `refusalcorpus.LEIOS` and the pool-distribution oracle's `BUILDS` key with its `RENAMED`; update
+     the log golden's `referenceBuild` line, `CodecSuite`'s V10 header golden, and `docs/leios.md`'s pins
+     list.
+   - A release: add it to `RELEASES` in `scripts/prepare_reference_image.py` (archive size and SHA-256,
+     checked against the release's checksum manifest, and each binary's SHA-256), build its image, and
+     give it its section of [the reference images](../reference-image.md); amend ADR 0001 with the moved
+     packages and their revisions (a dated amendment, DOC-1), and name the release in
+     [`flags.md`](../running/flags.md)'s `--reference-build`.
+8. **Mirror the behaviour that changed,** each change with its citation at the new pin, selected on
+   the build so no other build regresses.
+   Grep the build's own arms (`case ReferenceBuild.<Build>`) for behaviour the release took back: 11.2.4
+   returned to 11.1's `HARDFORK` and header decoding, so the `11.2` arms of 11.2.1 went. List what is
    left as gaps on the re-pin's issue.
-7. **Decide every item of the inventory.** In `<Build>-<old node>-<new node>.json`, each item that no
+9. **Decide every item of the inventory.** In `<Build>-<old node>-<new node>.json`, each item that no
    module rule of the scope decides gets `mirrored`, `covered`, `not-applicable` or `gap`
    ([below](#the-re-pin-inventory)). Once `ReferenceBuild.scala` names the new pins, the inventory binds:
    `bash scripts/preflight` and CI fail on any item left open, and on new pins with no inventory at all.
-8. **Deploy.**
-   - Same layout: restart the node on the new build; its snapshots load under the former name.
-   - Changed layout: import the reference's ledger snapshot under the new name
-     (`import-ledger-snapshot --reference-build leios-<tag>`).
+   Another build's inventory of the same upstream change is a lead, never a decision: check that what it
+   cites is selected under this build, and link this build's gaps to this build's issue.
+10. **Run it.** Run a scenario against pools of the release's image (`--node-image`,
+    [the devnet](../running/devnet.md)), and, where the build runs, the node under it.
+11. **Deploy.**
+    - Same layout: restart the node on the new build; its snapshots load under the former name.
+    - Changed layout: import the reference's ledger snapshot under the new name
+      (`import-ledger-snapshot --reference-build <name>`).
 
 ## The re-pin inventory
 

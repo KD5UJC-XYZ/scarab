@@ -30,7 +30,7 @@ consensus). The inventories on that path are **binding**; one that starts at the
     binding path (a pending one while nothing binds yet) that compares that slot from it: code that cites an older revision mirrors it, so the inventory lists what changed
     since then;
   * a baseline that is not the one the change's base has for that build: a baseline never moves, an inventory carries
-    each re-pin. The base is found as `check_correspondence.py` finds its own: on a pull request in CI the merge
+    each re-pin; a slot the build comes to watch joins it at the revision in force when it is added. The base is found as `check_correspondence.py` finds its own: on a pull request in CI the merge
     commit's first parent (which must be there), elsewhere the merge base with origin/main where that history is at
     hand (without it the check says it did not run); a base with no scope, or without the build, admits it;
   * an inventory on no chain and not pending (a re-pin abandoned for another: remove it);
@@ -325,13 +325,18 @@ def check_frozen(base: 'Base', inventories: list[ri.Inventory], found_chains: di
 
 
 def check_baselines(scope: dict, base: dict) -> list[str]:
-    """A build's baseline is the one the base has for it."""
+    """A build's baseline is the one the base has for it, with any slot the build has come to watch since: no slot
+    already there ever moves. A slot added to a build starts at the revision in force when it is added; which revision
+    that is (the one the slot whose paths it takes over had, or a package's own commit) is not checked here and is
+    reviewed with the change (#1664)."""
     problems = []
     for build, spec in scope.get('builds', {}).items():
         before = base.get('builds', {}).get(build, {}).get('baseline')
-        if before is not None and before != spec.get('baseline'):
+        now = spec.get('baseline') or {}
+        if before is not None and any(now.get(slot) != revision for slot, revision in before.items()):
             problems.append(f'{ri.SCOPE}: build {build}: its baseline is not the base\'s ({before}); a baseline '
-                            'never moves: each re-pin is an inventory')
+                            'never moves: each re-pin is an inventory, and only a slot added to the build is added '
+                            'to it')
     return problems
 
 

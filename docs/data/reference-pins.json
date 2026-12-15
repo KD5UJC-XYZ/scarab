@@ -94,7 +94,7 @@
    "version": "11.2.1",
    "revision": "90bc1cd9380a78a63091ff673f8c5693152c8f60",
    "urlPattern": "https://github.com/IntersectMBO/cardano-node/releases/tag/{version}",
-   "role": "Reference node release 11.2.1 (a pre-release; tag 11.2.1 at this commit), the reference target since the owner's decision of 2026-11-14 (ADR 0001 amendment); an area keeps its cardano-node 11.1.3 pins until its stage of the re-pin lands: the checksum-pinned release archive behind the image cardano-reference-11.2.1:local, and the release of the 11.2 reference build.",
+   "role": "Reference node release 11.2.1 (a pre-release; tag 11.2.1 at this commit), the 11.2 reference build's release from the owner's decision of 2026-11-14 (ADR 0001 amendment) until the re-pin to cardano-node 11.2.4 (#1002): the checksum-pinned release archive behind the image cardano-reference-11.2.1:local, kept for the citations and evidence that name it.",
    "dependents": [
     "scripts/prepare_reference_image.py",
     "docs/reference-image.md",
@@ -386,10 +386,9 @@
    "version": "5.4.0.0",
    "revision": "808e400545729b1246ba4393c69326ec4a04a730",
    "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
-   "role": "ouroboros-consensus 5.4.0.0 (tag release-ouroboros-consensus-5.4.0.0 at this commit) with its protocol, cardano, diffusion, lsm and tracing sublibraries, as cardano-node 11.2.1 links it: the 11.2 reference build's consensus pin and its Mithril snapshot defaults, the reference target since the owner's decision of 2026-11-14 (ADR 0001 amendment); an area keeps its cardano-node 11.1.3 pins until its stage of the re-pin lands.",
+   "role": "ouroboros-consensus 5.4.0.0 (tag release-ouroboros-consensus-5.4.0.0 at this commit) with its protocol, cardano, diffusion, lsm and tracing sublibraries, as cardano-node 11.2.1 links it: the 11.2 reference build's consensus pin and its Mithril snapshot defaults from the owner's decision of 2026-11-14 (ADR 0001 amendment) until the re-pin to cardano-node 11.2.4 (#1002), kept for the citations that name it.",
    "dependents": [
     "docs/adr/0001-haskell-node-as-reference.md",
-    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/LedgerDbSettings.scala"
    ]
   },
@@ -659,6 +658,17 @@
    ]
   },
   {
+   "name": "ouroboros-network",
+   "repository": "IntersectMBO/ouroboros-network",
+   "version": "2.1.1.0",
+   "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-network/commit/{revision}",
+   "role": "network-mux 1.2.0.0, ouroboros-network 2.1.1.0 and cardano-diffusion 1.4.1.0 (their tags all at this commit), as cardano-node 11.2.4 links them: the network slot of the 11.2 reference build's pin since the re-pin to cardano-node 11.2.4 (#1002), the newest release, a pre-release included, as the owner's decision of 2026-11-14 makes the reference.",
+   "dependents": [
+    "docs/adr/0001-haskell-node-as-reference.md"
+   ]
+  },
+  {
    "name": "cardano-base",
    "repository": "IntersectMBO/cardano-base",
    "revision": "3446787a29853c81fab4ae85e24d4beb71607aae",
@@ -795,6 +805,16 @@
    ]
   },
   {
+   "name": "cardano-base",
+   "repository": "IntersectMBO/cardano-base",
+   "revision": "c42ce806b7be04108982de6b9cedbbd70caab6c2",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-base/commit/{revision}",
+   "role": "cardano-crypto-class 2.6.0.1 as cardano-node 11.2.4 links it (the release notes' changelog link is at this commit): the base slot of the 11.2 reference build's pin since the re-pin to cardano-node 11.2.4 (#1002), the newest release, a pre-release included, as the owner's decision of 2026-11-14 makes the reference.",
+   "dependents": [
+    "docs/adr/0001-haskell-node-as-reference.md"
+   ]
+  },
+  {
    "name": "cardano-config",
    "repository": "IntersectMBO/cardano-config",
    "version": "2.2.3.0",
@@ -895,6 +915,20 @@
    ]
   },
   {
+   "name": "cardano-node",
+   "repository": "IntersectMBO/cardano-node",
+   "version": "11.2.4",
+   "revision": "206291115de9cc2c6661827e60748468062f421b",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-node/releases/tag/{version}",
+   "role": "Reference node release 11.2.4 (a pre-release; tag 11.2.4 at this commit), which its release notes call the first public release of the 11.2 series: the checksum-pinned release archive behind the image cardano-reference-11.2.4:local, and the 11.2 reference build's pin since the re-pin to cardano-node 11.2.4 (#1002), the newest release, a pre-release included, as the owner's decision of 2026-11-14 makes the reference.",
+   "dependents": [
+    "scripts/prepare_reference_image.py",
+    "docs/reference-image.md",
+    "docs/adr/0001-haskell-node-as-reference.md",
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
    "name": "ouroboros-consensus",
    "repository": "IntersectMBO/ouroboros-consensus",
    "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
@@ -905,6 +939,18 @@
    ]
   },
   {
+   "name": "ouroboros-consensus",
+   "repository": "IntersectMBO/ouroboros-consensus",
+   "version": "5.5.0.0",
+   "revision": "88ae3dbc203891130b77247d9efd0f5606da1533",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
+   "role": "ouroboros-consensus 5.5.0.0 (tag release-ouroboros-consensus-5.5.0.0 at this commit) with its sublibraries, as cardano-node 11.2.4 links it: the 11.2 reference build's pin since the re-pin to cardano-node 11.2.4 (#1002), the newest release, a pre-release included, as the owner's decision of 2026-11-14 makes the reference.",
+   "dependents": [
+    "docs/adr/0001-haskell-node-as-reference.md",
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
    "name": "cardano-ledger",
    "repository": "IntersectMBO/cardano-ledger",
    "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
@@ -912,6 +958,29 @@
    "role": "Ledger of the reference pool build (rc-2026w49) in the dated Musashi Dojo W49 closure replay.",
    "dependents": [
     "docs/performance/leios-voting.md"
+   ]
+  },
+  {
+   "name": "cardano-ledger",
+   "repository": "IntersectMBO/cardano-ledger",
+   "revision": "8af7a3a915a28ddfb091948dadc90b5609376a07",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
+   "role": "cardano-ledger-conway 1.24.0.2 (tag cardano-ledger-conway-1.24.0.2 at this commit, on a release branch beside 29a7d656 that lacks its Mary change), as cardano-node 11.2.4 links it: its HARDFORK fills the VRF key hashes at protocol version 11 as 11.1 did (oldPopulateVRFKeyHashes). The conway slot of the 11.2 reference build's pin since the re-pin to cardano-node 11.2.4 (#1002), the newest release, a pre-release included, as the owner's decision of 2026-11-14 makes the reference.",
+   "dependents": [
+    "docs/adr/0001-haskell-node-as-reference.md",
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/ConwayEpoch.scala"
+   ]
+  },
+  {
+   "name": "cardano-ledger",
+   "repository": "IntersectMBO/cardano-ledger",
+   "revision": "526942ec923cff341ade0560740e5f2834e582ee",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
+   "role": "cardano-protocol 0.2.0.3 (tag cardano-protocol-0.2.0.3 at this commit, on a release branch beside 29a7d656), as cardano-node 11.2.4 links it: below protocol version 12 it decodes the Praos header body with the legacy RecD decoder, as 11.1 did: a definite list's length is checked, and an empty indefinite list followed by the fields (a detached record) is read too. The protocol slot of the 11.2 reference build's pin since the re-pin to cardano-node 11.2.4 (#1002), the newest release, a pre-release included, as the owner's decision of 2026-11-14 makes the reference.",
+   "dependents": [
+    "docs/adr/0001-haskell-node-as-reference.md",
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Header.scala",
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/DetachedRecords.scala"
    ]
   },
   {

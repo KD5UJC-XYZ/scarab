@@ -734,14 +734,19 @@ object DetachedRecords:
       else if since(era, Era.Babbage) then Record(List(Record(List.fill(10)(Item)), Item))
       else Item
 
-    /** [[header]] at `build`: release 11.1 uses `RecD` unconditionally for all Praos eras
-      * (`Cardano/Protocol/Praos/BlockHeader.hs:203-229`, cardano-ledger f649f975), while release
-      * 11.2 and Leios switch unconditionally to `decodeRecordNamed` (`Item`).
+    /** [[header]] at `version` and `build`: release 11.1 uses `RecD` unconditionally for all Praos
+      * eras (`Cardano/Protocol/Praos/BlockHeader.hs:203-229`, cardano-ledger f649f975); release
+      * 11.2 at 11.2.4 (cardano-protocol 0.2.0.3) uses it below version 12 and `decodeRecordNamed`
+      * (`Item`) from 12 (`ifDecoderVersionAtLeast (natVersion @12)`, `BlockHeader.hs:207-248` at
+      * 526942ec, which brings the coders back, 97ec473d); Leios uses `decodeRecordNamed`
+      * unconditionally (`BlockHeader.hs:204-226` at 9df9f98c).
       */
-    def header(era: Era, build: ReferenceBuild): Shape =
+    def header(era: Era, version: DecoderVersion, build: ReferenceBuild): Shape =
+      val recordD = Record(List(Record(List.fill(10)(Item)), Item))
       build match
-        case ReferenceBuild.Release11_1 if since(era, Era.Babbage) =>
-          Record(List(Record(List.fill(10)(Item)), Item))
+        case ReferenceBuild.Release11_1 if since(era, Era.Babbage) => recordD
+        case ReferenceBuild.Release11_2 if since(era, Era.Babbage) && !version.atLeast(12) =>
+          recordD
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Item
 
     /** A block as BlockFetch carries it, `[era tag, block]`: a block of a Shelley-based era is its
@@ -771,7 +776,7 @@ object DetachedRecords:
           List(
             Fields(
               List(
-                header(era, Header.defaultBuildFor(era)),
+                header(era, version(era), Header.defaultBuildFor(era)),
                 ListOf(body(era, version(era))),
                 ListOf(witnesses(era, version(era))),
                 MapOf(Item, auxiliaryDataAt(era, version(era).value))
@@ -782,29 +787,32 @@ object DetachedRecords:
         case None => Nil
     )
 
-    /** [[block]] with each era read at `version` and `build`. Release 11.1 uses `RecD` headers
-      * unconditionally for all Praos eras (`Babbage`, `Conway`, `Dijkstra`), while release 11.2 and
-      * Leios use `decodeRecordNamed` (`Item` detached header shape).
+    /** [[block]] with each era read at `version` and `build`, its header as [[header]] reads it at
+      * that version and build: `RecD` records under release 11.1 in every Praos era (`Babbage`,
+      * `Conway`, `Dijkstra`) and under release 11.2 below version 12, `decodeRecordNamed` (`Item`)
+      * otherwise.
       */
     def blockAt(version: Era => DecoderVersion, build: ReferenceBuild): Shape = Sum(tag =>
-      // A Dijkstra block of the Leios or release 11.2 build uses `decodeRecordNamed` headers
-      // and holds no `RecD` record; release 11.1 keeps `RecD` on release Dijkstra headers inside
+      // A Dijkstra block of the Leios build has the 12-field Leios header, which holds no `RecD`
+      // record; the release builds' Dijkstra header is read as [[header]] gives it at that version
+      // and build (`RecD` under 11.1, and under 11.2 below version 12), inside
       // `[header, DijkstraBlockBody]`.
       Era
         .fromBlockTag(BigInt(tag))
         .filter { e =>
           e != Era.Byron &&
-          (e != Era.Dijkstra || build == ReferenceBuild.Release11_1) &&
-          (recorded(version(e)) || allegraAuxiliary(e) ||
-            (build == ReferenceBuild.Release11_1 && since(e, Era.Babbage)))
+          (e != Era.Dijkstra || (build match
+            case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => true
+            case ReferenceBuild.Leios                                    => false)) &&
+          (recorded(version(e)) || allegraAuxiliary(e) || header(e, version(e), build) != Item)
         } match
         case Some(Era.Dijkstra) =>
-          List(Fields(List(header(Era.Dijkstra, build)), Item))
+          List(Fields(List(header(Era.Dijkstra, version(Era.Dijkstra), build)), Item))
         case Some(era) =>
           List(
             Fields(
               List(
-                header(era, build),
+                header(era, version(era), build),
                 ListOf(body(era, version(era))),
                 ListOf(witnesses(era, version(era))),
                 MapOf(Item, auxiliaryDataAt(era, version(era).value))

@@ -1263,11 +1263,11 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
   }
 
   test(
-    "a change of minor version at 11 counts the VRF key hashes as the build does: a reaped pool's key stays taken under 11.1"
+    "a change of minor version at 11 counts the VRF key hashes again: a reaped pool's key stays taken"
   ) {
     // HARDFORK adds the pools to the map it has under 11.1 (`HardFork.hs:107-125`, cardano-ledger
-    // f649f975) and counts them from nothing under 11.2 (`State/CertState.hs:525-535`,
-    // cardano-ledger 29a7d656); it is the only part of the boundary that reads the build. The state
+    // f649f975) and under 11.2 at 11.2.4 (`oldPopulateVRFKeyHashes`, cardano-ledger-conway 1.24.0.2
+    // 8af7a3a9 `HardFork.hs:105-118`); it is the only part of the boundary that reads the build. The state
     // is in 11.1's layout and the transactions are judged under the default build, as 11.2's layout
     // is not written yet (`ReferenceBuildNotYet.Layout`); POOL refuses a key hash the map holds with
     // the same code at both pins (`Shelley/Rules/Pool.hs:262-267`).
@@ -1339,10 +1339,11 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
       assertEquals(refusal(register(reaped, b)), verdict(b), s"${build.name}: B again")
       assertEquals(refusal(register(reaped, c)), verdict(c), s"${build.name}: C")
 
-    // 11.1: B counted again at the change of version, so its key outlives it
+    // 11.1, and 11.2 at 11.2.4 (`oldPopulateVRFKeyHashes`, cardano-ledger-conway 1.24.0.2 8af7a3a9
+    // `Conway/Rules/HardFork.hs:105-118`): B counted again at the change of version, so its key
+    // outlives it
     scenario(ReferenceBuild.Release11_1)(Some(2L), Some(1L), taken)
-    // 11.2: counted afresh, and free once B is reaped
-    scenario(ReferenceBuild.Release11_2)(Some(1L), None, _ => None)
+    scenario(ReferenceBuild.Release11_2)(Some(2L), Some(1L), taken)
   }
 
   test(
@@ -1449,14 +1450,18 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
     ReferenceBuild.values.foreach(build =>
       assertEquals(scenario(build, registered), (Some(1L), None, None), s"${build.name}: empty map")
     )
-    // from the derived map 11.1 counts B twice, and its key outlives it: C is refused; so does the
-    // Leios build, whose HARDFORK adds to the map again (`oldPopulateVRFKeyHashes`,
-    // cardano-ledger 2db03976 `Conway/Rules/HardFork.hs:105-118`, e752e5588)
+    // from the derived map 11.1 counts B twice, and its key outlives it: C is refused; so do the
+    // Leios build and 11.2 at 11.2.4, whose HARDFORK adds to the map again
+    // (`oldPopulateVRFKeyHashes`, cardano-ledger 2db03976 `Conway/Rules/HardFork.hs:105-118`,
+    // e752e5588; cardano-ledger-conway 1.24.0.2 8af7a3a9, e0bdd8d3)
     val taken = vrfTaken(c, w.poolParams(b).vrfKeyHash)
-    assertEquals(scenario(ReferenceBuild.Release11_1, derived), (Some(2L), Some(1L), Some(taken)))
-    assertEquals(scenario(ReferenceBuild.Leios, derived), (Some(2L), Some(1L), Some(taken)))
-    // 11.2 counts afresh and reaches the reference's from it too
-    assertEquals(scenario(ReferenceBuild.Release11_2, derived), (Some(1L), None, None))
+    ReferenceBuild.values.foreach(build =>
+      assertEquals(
+        scenario(build, derived),
+        (Some(2L), Some(1L), Some(taken)),
+        s"${build.name}: derived map"
+      )
+    )
   }
 
   test("before protocol version 11 two pools may share a VRF key hash") {

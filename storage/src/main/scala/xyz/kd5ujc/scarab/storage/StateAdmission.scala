@@ -29,14 +29,12 @@ object StateAdmission:
   def admit(build: ReferenceBuild, state: EraLedgerState): Either[UnreachableStateProblem, Unit] =
     build match
       // HARDFORK adds the pools to the map it has on entering 11 (cardano-ledger f649f975
-      // `Conway/Rules/HardFork.hs:107-125`), so a map the reference cannot hold below 11 would
-      // count each pool a second time there
-      case ReferenceBuild.Release11_1 => vrfKeyHashesEmptyBefore11(state)
-      // HARDFORK recomputes the map from nothing on entering 11 (cardano-ledger 29a7d656
-      // `Conway/Rules/HardFork.hs:74-75`, `State/CertState.hs:525-535`) and POOL reads it only
-      // from 11 (`Shelley/Era.hs:259-262`), so the rules take such a state to the reference's at
-      // the fork; no layout of 11.2 is read yet, so no state is restored or imported under it
-      case ReferenceBuild.Release11_2 => Right(())
+      // `Conway/Rules/HardFork.hs:107-125`; 11.2 at 11.2.4 too, `oldPopulateVRFKeyHashes` of
+      // cardano-ledger-conway 1.24.0.2, 8af7a3a9 `Conway/Rules/HardFork.hs:105-118`), so a map the
+      // reference cannot hold below 11 would count each pool a second time there; no layout of
+      // 11.2 is read yet, so no state is restored or imported under it
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+        vrfKeyHashesEmptyBefore11(state)
       // its HARDFORK adds the pools to the map it has on entering 11, as 11.1's does
       // (`oldPopulateVRFKeyHashes`, cardano-ledger 2db03976 `Conway/Rules/HardFork.hs:105-118`),
       // but its snapshots are of its own layout, which no retired conversion wrote, so none holds
