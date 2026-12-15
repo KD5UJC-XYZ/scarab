@@ -758,10 +758,10 @@ object FileImmutableStore:
         case _ => F.pure((Vector.empty, None, entries, bytes, incomplete))
 
     /** Check every chunk, oldest first, and cut before the first block that fails: the chunks after
-      * its own are removed, newest first, and their removal forced to disk before its own is cut,
-      * so that a crash in between leaves a prefix of the chain. A chunk whose index ends in part of
-      * an entry, every block it lists passing and no byte after them, has its index trimmed and the
-      * check goes on, as the reference rebuilds a damaged index from its chunk
+      * its own are removed, newest first, each removal forced to disk before the next and its own
+      * cut, so that a crash in between leaves a prefix of the chain. A chunk whose index ends in
+      * part of an entry, every block it lists passing and no byte after them, has its index trimmed
+      * and the check goes on, as the reference rebuilds a damaged index from its chunk
       * (`Storage/ImmutableDB/Impl/Validation.hs:456-497`, ouroboros-consensus d6856cd1). Then the
       * newest chunks are recovered as at every open. What the removed chunks held is counted with
       * what was cut.
@@ -793,10 +793,13 @@ object FileImmutableStore:
                 val later = chunks.drop(i + 1)
                 for
                   removed <- later.traverse(held)
+                  // each removal forced before the next, as a directory may keep its changes out
+                  // of order
                   _ <- later.reverse.traverse_(c =>
-                    files.deleteIfExists(indexPath(c)) *> files.deleteIfExists(dataPath(c))
+                    files.deleteIfExists(indexPath(c)) *> files.deleteIfExists(
+                      dataPath(c)
+                    ) *> syncDir
                   )
-                  _ <- syncDir
                   repaired <- repair(x)
                   _ <- syncDir
                 yield Right(
