@@ -587,6 +587,33 @@ class HaskellImportSuite extends CatsEffectSuite:
     }
   }
 
+  test("an import removes the mark that the chain was checked before it stores a block") {
+    import xyz.kd5ujc.scarab.storage.LeiosStore
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.ok as leiosOk
+    tempDir.use { dir =>
+      val db = dir.toNioPath.resolve("scala-db")
+      val native = fsPath(db.resolve("leios"))
+      val run = config(previewRoot, db, previewSetup, previewChunk)
+      for
+        _ <- attempt(importing(run.copy(stopSlot = Some(golden(9).slot)), _ => IO.unit))
+        _ <- leiosStore(native).use(s => leiosOk(s.markChain(LeiosStore.ChainMark.Checked)))
+        // what the store holds each time the import reports the blocks it stored
+        seen <- cats.effect.Ref.of[IO, Vector[LeiosStore.ChainMark]](Vector.empty)
+        _ <- attempt(
+          importing(
+            run.copy(batch = 1),
+            _ => leiosStore(native).use(s => leiosOk(s.chainMark)).flatMap(m => seen.update(_ :+ m))
+          )
+        )
+        marks <- seen.get
+        after <- leiosStore(native).use(s => leiosOk(s.chainMark))
+      yield
+        assert(marks.nonEmpty)
+        assertEquals(marks.distinct, Vector(LeiosStore.ChainMark.Unchecked))
+        assertEquals(after, LeiosStore.ChainMark.Unchecked)
+    }
+  }
+
   test("a database of another protocol magic is refused before anything is written") {
     tempDir.use { dir =>
       val haskell = dir.toNioPath.resolve("haskell")
