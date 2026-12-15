@@ -5,11 +5,11 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "asked_at": "2026-12-11T17:37:38Z",
-  "decided_at": "2026-12-11T18:47:40Z",
-  "decision": "The owner approved the change in a pull request of its own, the one-off path exception before it and its removal after it, and the shared vote maps inside it as an Optimisation (REF-6).",
-  "question": "Storage format change (FMT-1, #85): may a pull request of its own make Conway's ledger state hold its proposals in the typed form Dijkstra's state already uses? What changes: the code of the governance-state codec in NodeTypeCodecs.scala and GovStateCodecs.scala, and the code, not the byte literals, of the V10BodyCases and V10BodyGoldenSuite goldens. What does not: no format version, migration, registry change or fixture regeneration; every persisted byte is unchanged, as the existing golden bytes and a new encoder-equality property show. Deployed V8 stores keep their bytes and are read through this codec after their migration on open. One change in reading: a native snapshot whose proposals the reference's construction refuses (an unattached action, a repeated id, an undecodable proposal) is refused at restore, so the node takes an older snapshot or replays, where today it is read and the node stops at the first Conway block; no written snapshot is expected to hold one, which is not verified across deployed stores. Staging: mirror-only preparatory pull requests first, then a one-off path-exception pull request (itself a storage format change) for the change's other files, removed after the change merges. The flat record's vote maps are shared with the typed ones inside the change, as an Optimisation (REF-6). Alternatives without a format change: the shared vote maps alone, or a lazily converted second record.",
-  "surface_sha256": "759629cdd1839f715e98f4c7c8b584856f12191ebf844762a7354a5702ff76e5"
+  "asked_at": "2026-12-13T23:55:54Z",
+  "decided_at": "2026-12-14T19:49:16Z",
+  "decision": "The owner approved version 2 of the Leios endorser-block store's format as described, with no migration from version 1, in a pull request of its own. Switching a running pool to it is a separate question.",
+  "question": "Storage format change (FMT-1, #1688, stage B2): What changes: only the Leios endorser-block store, the leios/ directory inside a Leios testnet node's database, whose own version number goes from 1 to 2. New layout: each endorser block's body and transactions are stored under its slot and hash, as the reference does; today they are stored under the hash alone. What goes: the status byte, the completeness and closure markers, and the stored size, all of which can be worked out from the data itself. One new record: a mark that the whole chain has been checked against this store; the code that writes and uses the mark comes in stage B3. No migration: an old store can hold an endorser block under the wrong slot, so converting it is not safe. The new build refuses an old store and leaves it untouched, and the store is rebuilt by importing a reference node's database or by syncing. This waives the migration, and the test of reading the previous version, that the format rule normally requires. Format guard: the same pull request adds this layout to the format check, which today only covers the store's identifier. Not affected: ledger snapshots, and any mainnet, preprod or preview database. The running pool stays on its current database and a build from before B2 until B3 is also merged; the new database is built beside the old one, which stays as the rollback, and switching the pool over is asked separately. May I change the Leios endorser-block store's format to version 2 as described above, with no migration from version 1, in a pull request of its own?",
+  "surface_sha256": "da445c2e6be6a478a429a4cbf763495de06970a4e8e343bfc2b9959e846f595e"
  },
  "surface": {
   "fixtures": {
@@ -211,6 +211,7 @@
    "models/src/main/scala/xyz/kd5ujc/scarab/models/runtime/Writer.scala": "c1ea0b6d41cdadc177033812cb3586478ce7a9ccd8895ea82b7d7e811be7dd0d",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/CheckpointBinding.scala": "6715cb7b26e20a9a55d6641f1df28cdfd54b58bc359d07eb4cd7c0cd9c143914",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/Codec.scala": "4609832427c5a9a6a51a10af9dc39468c82fcfb2edcf2fe205f4027bf8dbe547",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/LeiosStoreLayout.scala": "968427c213f5c0076b7035732aaf9bc96d5e0a7219e33262fa2102d0375571d8",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/Migrate.scala": "df1ac6aa1c643ba755072cb43b0efd1b35d452ec74789a50b0ddc40c5908a150",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/NetworkIdentityFile.scala": "c9a54d01a7d73d4138418b444c1460cd77c144eb338faa6c8cc5ec1165ce5cee",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/NodeCodecs.scala": "1ce5f254083cb5b084202e76f9cea9ab65844c9ef7fc64491a191b5b7bc8d9b3",
@@ -558,7 +559,7 @@
     "SCRBSNP9",
     "SCRBSNPA"
    ],
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/RocksLeiosStore.scala": [
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/LeiosStoreLayout.scala": [
     "SCRBLEIO"
    ],
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotMigration.scala": [

@@ -207,22 +207,25 @@ when it is collected, and what it logs as it does are on the
 
 **Leios endorser blocks** (`<db>/leios/`, issue #830). A RocksDB database of its own beside the
 immutable store and the UTxO store, and not part of the ledger snapshot: the store of the reference's
-LeiosDB (ouroboros-consensus 2416493b `Storage/LeiosDB`, `API.hs`), with its SQLite backend's
+LeiosDB (ouroboros-consensus d6856cd1 `Storage/LeiosDB`, `API.hs`), with its SQLite backend's
 behaviour. Its layout is a prototype format of the Leios testnet build, unstable as that build's other
 layouts are: a store of another magic or version is refused (`LeiosStoreError.UnknownFormat`,
-whatever its column families), and nothing migrates it. It holds the two partitions of the earlier reference schema, `leios.vol.db` and `leios.imm.db`,
-table for table (`Impl/SQLite/Schema.hs` at 2416493b, the same at rc-2026w47's d91b3557), each in column families
-of its own:
+whatever its column families) and left as it is, and nothing migrates it: a store of version 1, which kept
+bodies and transactions by hash, is made again by an import or a sync. It holds the reference's two
+partitions, `leios.vol.db` and `leios.imm.db`, each with a row per point
+(`Impl/SQLite/Schema.hs:24-47` at d6856cd1), in column families of its own (`LeiosStoreLayout.scala`, which holds
+all of the layout):
 
 | Family | Key | Value |
 |---|---|---|
-| `meta` | `format` | the magic `SCRBLEIO`, then the version as a 32-bit big-endian integer (1) |
-| `vol.ebs` | slot (u64 big-endian), endorser-block hash (32 bytes) | announced size (u64 big-endian), status (u8, the reference's column: 0 volatile, 1 certified and pinned for the copier, 2 copied, 3 marked for the sweeper) |
-| `imm.ebs` | slot, hash | announced size |
-| `vol.ebBodies`, `imm.ebBodies` | hash | the body's encoding (`encodeLeiosEb`: a map of each transaction hash to its size) |
-| `vol.ebClosures`, `imm.ebClosures` | hash | empty: present once the closure is allocated, written or not |
-| `vol.txs`, `imm.txs` | hash, transaction offset (u32 big-endian) | the bytes of a transaction written in the closure, where the reference's closure holds zeroes for the others |
-| `vol.complete` | hash | empty: present once every transaction the volatile body lists is written (the reference keeps this in memory) |
+| `meta` | `format` | the magic `SCRBLEIO`, then the version as a 32-bit big-endian integer (2) |
+| `meta` | `chainChecked` | empty: present once every block of the immutable chain was checked against this store. No build writes or reads it yet (#1690) |
+| `vol.ebs`, `imm.ebs` | slot (u64 big-endian), endorser-block hash (32 bytes) | the body's encoding (`encodeLeiosEb`: a map of each transaction hash to its size) |
+| `vol.txs`, `imm.txs` | slot, hash, transaction offset (u32 big-endian) | the bytes of a transaction written there |
+
+A transaction is written when its key is there (the reference's `txWritten` marker), and an endorser
+block is whole when every offset of its body is. One announced at two slots has a row at each, with
+its own body and transactions, and neither answers for the other.
 
 Opening the store holds an exclusive lock of the operating system on `leios.lock` beside it (not
 part of the store), so that opens run one at a time; the opens of one process are serialised in the
@@ -232,41 +235,30 @@ and each one's entry in its parent synced. Under the lock, a store found at `lei
 parent directory synced before it is taken; an absent or empty `leios/` gets a new store, made in a
 marked staging directory (`leios.staging/<random UUID>/`), its format record synced, published by an
 atomic rename and the parent synced: a first open interrupted before the rename leaves nothing at
-`leios/`. Marked staging directories earlier opens left are removed. Writes are serialised, as the reference's one write queue serialises them, and
-each is one RocksDB batch with the write-ahead log on: the store has no checkpoint to be rebuilt from.
+`leios/`. Marked staging directories earlier opens left are removed. Writes to the volatile partition are serialised, as the
+reference's one write queue serialises them, and promotions and truncations apart from them, as the
+reference runs them on a connection of their own, so that no write waits for a promotion. Each is an
+atomic RocksDB batch with the write-ahead log on: the store has no checkpoint to be rebuilt from.
 A read sees the store at one moment, through a RocksDB snapshot, as the reference reads inside one
 SQLite transaction. `writeEbBody` writes
-an endorser block's point and its body in one batch, the body once, with the transactions its writer
+an endorser block's body at its point, once, in one batch with the transactions its writer
 gives and the fills whose source holds a transaction of the listed hash; it returns the offsets of the
-transactions then held. `writeTxs` writes the volatile closure, allocating it, and drops everything
+transactions the point then holds. `writeTxs` writes the volatile partition, and drops everything
 where the store holds no body at the point, and a transaction that is not in the body or of another
-size than declared. No write says which closures it completed: what is acquired, and at which point,
+size than declared. Neither writes at another point of the same endorser block. No write says which closures it completed: what is acquired, and at which point,
 the fetch logic knows (#1688).
 `promoteToImmutable` promotes the endorser blocks it is given, all of them or none, in one batch, as the
 reference's does (`sqlPromoteToImmutable`, `Impl/SQLite/Maintenance.hs:104-168` at d6856cd1). One the
-immutable partition holds whole is left as it is. One whose whole closure the volatile partition holds is
-copied: the hash's newest row, its body and the transactions the immutable closure lacks go into the
-immutable partition, and its rows become copied. If any is whole in neither partition, nothing is written
-and `IncompleteClosures` names those. It is also given the
-slot of the last promoted block, which the store keeps in memory: a later write at an older point is
-dropped (`isPromoted`, `Impl/SQLite.hs:287-290` at d6856cd1). A row can still be pinned without its
-closure: by `keepIncomplete`, in a store of an earlier build, or in one imported from the reference's
-earlier schema. It takes that write, and the write of its closure copies it. `garbageCollect(slot)`
-first sweeps the hashes all of whose rows are marked, as a reference database whose sweep had not run
-holds them, then marks and sweeps at once each hash with a volatile or copied row older than the slot,
-unless a row of the hash is pinned or at or after the slot: the hash's rows, body and closure go from
-the volatile partition, and the immutable partition keeps what was copied. It runs in writes of at most
-256 hashes, each hash decided and collected whole in the write that takes it, from the rows of the
-volatile partition the store holds in memory, read when it opens. An open then resumes what the
-reference resumes when it starts, its copier's pass and its sweep pass: it copies each hash with a
-pinned row and a volatile closure, and sweeps each hash all of whose rows are marked, as a store read
-from a reference stopped between a pin and its copy, or a mark and its sweep, holds them. The import
-from the reference's database opens the store without this, and the next open resumes what it holds. The reads take the volatile
-partition first and the immutable one for what it does not hold: a body, a closure (the immutable
-partition's, if it holds it whole, while the volatile partition holds the body and not its whole
-closure, as it does for an endorser block copied whole, evicted and fetched again in part), the transactions
-by offset; the point scans read the volatile partition alone. The forger's read of whether a closure is downloaded
-is the reference's: none while the volatile partition holds the body and not its whole closure.
+immutable partition has a row of is left as it is; any other is copied from the volatile partition at its
+point. If that does not hold one whole there, nothing is written and `IncompleteClosures` names each such
+point. It is also given the slot of the last promoted block, the promoted slot, which the store keeps in
+memory. A write at an older point is dropped from then on (`isPromoted`, `Impl/SQLite.hs:287-290` at
+d6856cd1), and that slot alone decides which partition a read goes to: the immutable one for a point
+older than it, the volatile one for any other (`readPartition`, `Impl/SQLite/Read.hs:115-139` at
+d6856cd1). `garbageCollect` deletes the volatile rows older than it, 16 a write, with other writes in
+between. An open takes the slot after the newest immutable point, and the chain database then calls
+`truncateImmutable` with its immutable tip's slot, which deletes the immutable rows at or after that slot
+and sets the promoted slot to it.
 
 Under `--reference-build leios-rc-2026w49`, the node opens its persistent endorser-block store after
 checking database ownership and network identity and releases it after the run. The pinned reference
@@ -283,10 +275,10 @@ endorser block each of them certifies: the one its predecessor announced, at the
 read from the blocks to copy and the immutable tip (`copyToImmutableDB` and `certifiedEbs`, 221-302).
 So a ranking block is in the immutable store only with its endorser block promoted, a promotion that
 fails appends nothing, and a run that stops in between copies the same blocks again, once the volatile
-partition lists their endorser blocks whole: one that only the immutable partition still holds, its volatile
-copy lost with the last writes, is fetched again first, since the start lists the volatile points only, as the
-reference's does, which drops the immutable rows from its tip on (`ChainDB/Impl.hs:192`, `:252-260`). Each collection of
-the received log then collects the store at its slot (`garbageCollectBlocks`; both
+partition lists their endorser blocks whole. The next open first drops the immutable rows from the
+immutable tip on, as the reference's does (`truncateImmutable`; `ChainDB/Impl.hs:192` at d6856cd1), so an
+endorser block whose volatile row was lost with the last writes is fetched again. Each collection of
+the received log then collects the store (`garbageCollectBlocks`; both
 `LeiosBackgroundSuite`). The in-memory LeiosTxCache is pruned
 apart from it, with the fetch state, as the ledger's immutable tip moves (`pruneLeiosFetchToImmTip`,
 `MiniProtocol/LeiosFetch/Kernel.hs` 643-670 at d6856cd1). A failure of either stops the node, as the
@@ -294,33 +286,35 @@ collection's failure does. The copies of earlier builds appended before they pro
 reference's did at 2416493b, so one that stopped in between left a certifying block immutable and its
 endorser block for the next collection to delete. Scarab's open closes that window, an Improvement
 ([decisions register](../decisions.md#genesis-storage-and-keys), 2026-11-21): before any collection can
-run it promotes what the immutable blocks certify, reporting what the store does not hold whole
-(`endorserBlocksIncomplete`) and keeping what it holds of that until its closure is written
-(`keepIncomplete`), walking those at or after the slot of the oldest block of the selected-chain log,
-with the predecessor of the first. Each block is logged by the extension that applies it, before its copy, and the log is
+run it promotes what the immutable blocks certify, walking those at or after the slot of the oldest
+block of the selected-chain log, with the predecessor of the first. What the store does not hold whole
+it reports (`endorserBlocksIncomplete`) and cannot repair: what the volatile partition has of it is collected, and
+writes at its point are dropped. The reference cuts its immutable chain before the block that certifies it
+and syncs that again ([#1690](https://github.com/KD5UJC-XYZ/scarab/issues/1690)). Version 1 kept such a part until the rest was written
+([decisions register](../decisions.md#genesis-storage-and-keys), 2026-12-14). Each block is logged by the extension that applies it, before its copy, and the log is
 collected only below the tip of a copy whose promotion returned, so every block of a copy whose
 promotion did not return is still logged, whatever slot its endorser block is held at
 (`LeiosBackgroundSuite`).
 
 `import-haskell-db` reads a Leios node's `leios.imm.db` and `leios.vol.db` in the W49 schema, when
 the database has them, into this store before it imports the blocks (`leiosPoints`, `leiosBodies` and
-`leiosTransactions` on its `done` line), into a new store at `leios.import/` beside it that replaces
+`leiosTransactions` on its `done` line), into a new store in `leios.import/` beside it that replaces
 the previous one, under its lock, only once both files are read and what was written is forced to disk,
 so an import again never merges into what an earlier one left, and a power loss after it loses none of
-it. A previous store of another version is not replaced: the import ends with `UnknownFormat` before it stores a block. The files are opened as immutable, so nothing is written beside them,
+it. `leios.import/` holds a marker file while nothing in it is
+needed: an import removes what an earlier one left there with the marker, and refuses to start on one
+that holds anything without it, or anything not an import's (`LeiosStoreError.StageOccupied`): a store
+moved out of the way, or the stores of an import cut short while it put the new one in place. A previous store of another version is not replaced: the import ends with `UnknownFormat` before it stores a block. The files are opened as immutable, so nothing is written beside them,
 unless a write-ahead log beside one holds frames, which are then read through SQLite's shared memory
 file. Stop the source first or supply a filesystem snapshot taken atomically across the database
 and its WAL files. SQLite opens a file with no WAL frames in immutable mode, which disables locking
 and change detection. A running writer can invalidate even a single partition's read transaction.
 
 The W49 SQLite schema stores each point's body, bounds, closure and written-offset markers together
-(ouroboros-consensus d6856cd1, `Storage/LeiosDB/Impl/SQLite/Schema.hs:21-47`). Import assigns the
-stored body's byte length to the native point and the ordinary volatile status to volatile rows.
-It retains each marked transaction at its offset, including one that begins with a zero byte.
-The native store looks up bodies and closures by hash. If two points for one hash hold different
-closure states, it refuses the second (`LeiosStoreError.PointStatesDiffer`), in one partition or
-across the two, and the staged store is discarded.
-The remaining differences in live lookups, immutable promotion and crash recovery are tracked in
+(ouroboros-consensus d6856cd1, `Storage/LeiosDB/Impl/SQLite/Schema.hs:21-47`). Import keeps each row as
+it is, at its point and in its partition: the body, and each marked transaction at its offset, including
+one that begins with a zero byte. Points of one endorser block may hold different transactions
+(`LeiosImportByPointSuite`). The remaining differences in crash recovery are tracked in
 [#1690](https://github.com/KD5UJC-XYZ/scarab/issues/1690).
 
 Only the W49 schema is read, and nothing writes the reference's files

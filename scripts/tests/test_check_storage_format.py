@@ -164,6 +164,15 @@ class SurfaceTest(TreeTest):
         # the codecs no V10 snapshot reaches are not on the surface
         self.assertNotIn(f'{fmt.HASKELL_STATE}/UtxoCodecs.scala', fmt.surface_paths(ROOT))
 
+    def test_the_layout_of_the_leios_store_is_pinned(self):
+        layout = f'{STORAGE}/LeiosStoreLayout.scala'
+        for old, new in [('val Version: Int = 2', 'val Version: Int = 3'), ('Family("vol.txs")', 'Family("vol.tx")'),
+                         ('slotKey(point.slot) ++ point.hash.bytes.toArray', 'point.hash.bytes.toArray ++ slotKey(point.slot)')]:
+            with self.subTest(new=new):
+                self.setUp()
+                self.edit(layout, old, new)
+                self.assertLoud(self.check(), 'format_sources.' + layout)
+
     def test_the_writer_and_the_relay_encoding_the_haskell_state_writes_with_are_pinned(self):
         writer = f'{fmt.MODELS_RUNTIME}/Writer.scala'
         self.edit(writer, 'put(if b then 0xf5 else 0xf4)', 'put(if b then 0xf4 else 0xf5)')

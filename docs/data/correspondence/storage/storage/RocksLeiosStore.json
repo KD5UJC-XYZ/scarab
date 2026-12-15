@@ -6,228 +6,295 @@
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and reads the volatile partition only where it holds the body at that point; the immutable one answers by its hash, as this pin's does (#1690)",
+   "note": "a RocksDB snapshot for each partition it reads, where the reference has a transaction",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
      "lines": [
-      89,
-      131
+      150,
+      162
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "sqlBatchRetrieveTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "lines": [
+      123,
+      139
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "readPartition"
     }
    ]
   },
   "def storage.RocksLeiosStore#batchRetrieveTxsIn": {
    "class": "Mirror",
-   "digest": "8352c043d971d22e",
+   "digest": "646ed1f6bef3d8e2",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and reads the volatile partition only where it holds the body at that point; the immutable one answers by its hash, as this pin's does (#1690)",
+   "note": "a RocksDB snapshot for each partition it reads, where the reference has a transaction",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
      "lines": [
-      89,
-      131
+      150,
+      162
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "sqlBatchRetrieveTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "lines": [
+      123,
+      139
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "readPartition"
     }
    ]
   },
   "def storage.RocksLeiosStore#collectBatch": {
    "class": "Mirror",
-   "digest": "8d5dba64d92bf085",
+   "digest": "0599f2670cca60c7",
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "takes the oldest rows first, where the reference names no order",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
      "lines": [
-      305,
-      325
+      220,
+      230
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sweepEbBatch"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Queries.hs",
-     "lines": [
-      193,
-      200
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sql_gc_markable"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "deleteEbsBefore"
     }
    ]
   },
   "def storage.RocksLeiosStore#garbageCollect": {
    "class": "Mirror",
-   "digest": "7b1ae947226f38f2",
+   "digest": "7280980027932abf",
    "evidence": [
     "LeiosStoreSuite"
    ],
    "structure": "differs",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Queries.hs",
-     "lines": [
-      193,
-      200
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sql_gc_markable"
-    },
-    {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
      "lines": [
-      305,
-      325
+      207,
+      210
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sweepEbBatch"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "sqlGarbageCollect"
     }
    ]
   },
   "def storage.RocksLeiosStore#lookupDownloadedEbClosure": {
    "class": "Mirror",
-   "digest": "10c0401573d929c0",
+   "digest": "47234112d71e4eed",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "the reference reader's read, which this pin's forger takes to decide whether it certifies, and Scarab's forger, which certifies without it as rc-2026w49's, to tell whether the block can carry transactions, the closure it applies being lookupEbClosure's: none while the volatile partition holds the body and not its whole closure (the reference's Missing), and otherwise the closure of the partition that holds the body, the volatile one first; takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and reads the volatile partition only where it holds the body at that point; the immutable one answers by its hash, as this pin's does (#1690)",
+   "note": "the same read as lookupEbClosure; a name the layout by hash needed, which goes with the check at open (#1690)",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
      "lines": [
-      136,
-      166
+      178,
+      180
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "sqlLookupEbClosure"
     },
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
      "lines": [
-      217,
-      244
+      186,
+      203
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "lookupEbClosure"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "completeClosureAt"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "lines": [
+      123,
+      139
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "readPartition"
     }
    ]
   },
   "def storage.RocksLeiosStore#lookupEbBody": {
    "class": "Mirror",
-   "digest": "5be543772fe6c967",
+   "digest": "64e991b0e58c67b5",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and reads the volatile partition only where it holds the body at that point; the immutable one answers by its hash, as this pin's does (#1690)",
+   "note": "a RocksDB snapshot for each partition it reads, where the reference has a transaction",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
      "lines": [
-      71,
-      84
+      141,
+      143
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "sqlLookupEbBody"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "lines": [
+      123,
+      139
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "readPartition"
+    }
+   ]
+  },
+  "def storage.RocksLeiosStore#lookupEbBodyIn": {
+   "class": "Mirror",
+   "digest": "163f2abb5328a999",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "note": "a RocksDB snapshot for each partition it reads, where the reference has a transaction",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "lines": [
+      141,
+      143
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "sqlLookupEbBody"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "lines": [
+      123,
+      139
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "readPartition"
     }
    ]
   },
   "def storage.RocksLeiosStore#lookupEbClosure": {
-   "class": "Improvement",
+   "class": "Mirror",
    "digest": "f82b4475fb32298c",
    "evidence": [
-    "LeiosBackgroundSuite",
     "LeiosStoreSuite"
    ],
-   "note": "while the volatile partition holds the body and not its whole closure (an endorser block copied, evicted and fetched again in part), the closure the immutable partition holds whole is read; an Improvement approved on 2026-12-02; nothing written changes; takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and reads the volatile partition only where it holds the body at that point; the immutable one answers by its hash, as this pin's does (#1690)",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/security/advisories/GHSA-cx3p-jjjx-9j9q",
+   "note": "a RocksDB snapshot for each partition it reads, where the reference has a transaction",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
      "lines": [
-      136,
-      166
+      178,
+      180
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "sqlLookupEbClosure"
     },
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
      "lines": [
-      217,
-      244
+      186,
+      203
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "lookupEbClosure"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "completeClosureAt"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "lines": [
+      123,
+      139
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "readPartition"
     }
    ]
   },
   "def storage.RocksLeiosStore#lookupEbClosureIn": {
-   "class": "Improvement",
-   "digest": "b211b438df83be2d",
+   "class": "Mirror",
+   "digest": "4eadd60c0205144b",
    "evidence": [
-    "LeiosBackgroundSuite",
     "LeiosStoreSuite"
    ],
-   "note": "while the volatile partition holds the body and not its whole closure (an endorser block copied, evicted and fetched again in part), the closure the immutable partition holds whole is read; an Improvement approved on 2026-12-02; nothing written changes; takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and reads the volatile partition only where it holds the body at that point; the immutable one answers by its hash, as this pin's does (#1690)",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/security/advisories/GHSA-cx3p-jjjx-9j9q",
+   "note": "a RocksDB snapshot for each partition it reads, where the reference has a transaction",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
      "lines": [
-      136,
-      166
+      178,
+      180
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "sqlLookupEbClosure"
     },
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
      "lines": [
-      217,
-      244
+      186,
+      203
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "lookupEbClosure"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "completeClosureAt"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "lines": [
+      123,
+      139
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "readPartition"
     }
    ]
   },
   "def storage.RocksLeiosStore#promoteToImmutable": {
-   "class": "Gap",
-   "digest": "076f6aa775110a4c",
+   "class": "Mirror",
+   "digest": "f267cf8bfbdae798",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "asked of the endorser block's hash, whose one body and closure the layout holds: one held whole only at another point of the hash is promoted, where the reference asks at the point and refuses it; an incomplete one is a typed error that names every one of them, where the reference throws at the first; a copy an earlier build made of part of a closure is completed",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
+   "note": "an incomplete endorser block is a typed error that names every one of them, where the reference throws at the first",
    "structure": "differs",
    "upstream": [
     {
@@ -242,33 +309,24 @@
     }
    ]
   },
-  "def storage.RocksLeiosStore#resume": {
+  "def storage.RocksLeiosStore#promoteToImmutableThen": {
    "class": "Mirror",
-   "digest": "4113e0bd95e63f72",
+   "digest": "21a7f6872fcb480d",
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "promoteToImmutable, with an action a test runs before the promoted slot moves",
    "structure": "differs",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
      "lines": [
-      157,
-      161
+      104,
+      168
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "copierDoorbell"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
-     "lines": [
-      345,
-      361
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "serve"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "sqlPromoteToImmutable"
     }
    ]
   },
@@ -278,88 +336,79 @@
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "one RocksDB snapshot, where the reference reads each partition in a transaction of its own",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
      "lines": [
-      170,
-      182
+      63,
+      96
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlScanBodiedPointsSince"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
-     "lines": [
-      217,
-      244
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "scanCompleteEbClosuresNotOlderThanSlot"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "sqlScanCompleteEbPointsSince"
     }
    ]
   },
   "def storage.RocksLeiosStore#scanCompleteIn": {
    "class": "Mirror",
-   "digest": "a0130ade9bda4361",
+   "digest": "11cbf211d1e5a3d8",
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "one RocksDB snapshot, where the reference reads each partition in a transaction of its own",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
      "lines": [
-      170,
-      182
+      63,
+      96
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlScanBodiedPointsSince"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
-     "lines": [
-      217,
-      244
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "scanCompleteEbClosuresNotOlderThanSlot"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "sqlScanCompleteEbPointsSince"
     }
    ]
   },
-  "def storage.RocksLeiosStore#scanEbPoints": {
+  "def storage.RocksLeiosStore#truncateImmutable": {
    "class": "Mirror",
-   "digest": "cbbc77fc2c8e5833",
+   "digest": "542672b44fc0fa3f",
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "the rows deleted are not counted, where the reference traces their number",
    "structure": "differs",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
      "lines": [
-      58,
-      69
+      172,
+      189
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlScanEbPoints"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "sqlTruncateImmutable"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
+     "lines": [
+      193,
+      199
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "deleteEbsFrom"
     }
    ]
   },
   "def storage.RocksLeiosStore#writeEbBody": {
-   "class": "Gap",
-   "digest": "ca48c9cae8b91a9c",
+   "class": "Mirror",
+   "digest": "4a7c42d115206a44",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "The layout still holds one body and one closure per hash, where the reference holds them per point, so a write at one point finds, and gives, what another point of its hash holds. A write at a point promotion passed is dropped (isPromoted), but for a pinned row that waits for its closure, a state the reference's promotion refuses.",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
    "structure": "differs",
    "upstream": [
     {
@@ -385,13 +434,11 @@
    ]
   },
   "def storage.RocksLeiosStore#writeTxs": {
-   "class": "Gap",
-   "digest": "770b8682a5053c3a",
+   "class": "Mirror",
+   "digest": "a7ec54d78ab12fd7",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "The layout still holds one body and one closure per hash, where the reference holds them per point, so a write at one point finds, and gives, what another point of its hash holds. A write at a point promotion passed is dropped (isPromoted), but for a pinned row that waits for its closure, a state the reference's promotion refuses.",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
    "structure": "differs",
    "upstream": [
     {
@@ -425,26 +472,54 @@
      "symbol": "isPromoted"
     }
    ]
+  },
+  "val storage.RocksLeiosStore.GcBatch": {
+   "class": "Mirror",
+   "digest": "b44ab534ccf10296",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
+     "lines": [
+      212,
+      216
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "gcBatchSize"
+    }
+   ]
   }
  },
  "glue": [
   {
    "definitions": [
-    "def storage.RocksLeiosStore#exporting",
     "def storage.RocksLeiosStore.firstOpen",
     "def storage.RocksLeiosStore.lockFile",
     "def storage.RocksLeiosStore.stagingRoot",
     "val storage.RocksLeiosStore.StagingMarker"
    ],
-   "reason": "a reading of the whole store from one snapshot, and a first open: under an exclusive operating-system lock on a file beside the store, a new store made in a marked staging directory and published by an atomic rename, and the parent directory synced before a store is taken; the reference reads inside one SQLite transaction and creates its files in place (initialiseLeiosDbFiles) with SQLite's own locking"
+   "reason": "a first open: under an exclusive operating-system lock on a file beside the store, a new store made in a marked staging directory and published by an atomic rename, and the parent directory synced before a store is taken; the reference reads inside one SQLite transaction and creates its files in place (initialiseLeiosDbFiles) with SQLite's own locking"
+  },
+  {
+   "definitions": [
+    "class storage.RocksLeiosStore.View",
+    "def storage.RocksLeiosStore#viewing",
+    "def storage.RocksLeiosStore#viewingFrom",
+    "val storage.RocksLeiosStore.View#options",
+    "val storage.RocksLeiosStore.View#promoted"
+   ],
+   "reason": "a read through a RocksDB snapshot taken after a look at the promoted slot, where the reference reads inside one SQLite transaction (dbWithTransaction) after the same look"
   },
   {
    "definitions": [
     "class storage.RocksLeiosStore.Staged",
+    "def storage.RocksLeiosStore.importRoot",
     "def storage.RocksLeiosStore.importStage",
     "def storage.RocksLeiosStore.replacing",
     "def storage.RocksLeiosStore.staging",
     "def storage.RocksLeiosStore.stagingWith",
+    "val storage.RocksLeiosStore.ImportMarker",
     "val storage.RocksLeiosStore.Staged#publish",
     "val storage.RocksLeiosStore.Staged#value"
    ],
@@ -452,53 +527,26 @@
   },
   {
    "definitions": [
-    "class storage.RocksLeiosStore.Points",
-    "class storage.RocksLeiosStore.Row",
-    "class storage.RocksLeiosStore.View",
-    "def storage.RocksLeiosStore#viewing",
-    "val storage.RocksLeiosStore.GcBatch"
-   ],
-   "reason": "how the store's RocksDB keeps the reference's guarantees: a read through a snapshot (the reference reads inside one SQLite transaction, dbWithTransaction), the volatile partition's rows held in memory with the volatile and copied ones a mark visits and the hashes with a marked row (its idx_ebs_sweepable and idx_ebs_markedForGc indexes), the size of a collection's batch, and the staging directory a new store is made in and published from by an atomic rename"
-  },
-  {
-   "definitions": [
-    "def storage.RocksLeiosStore#keepIncomplete"
-   ],
-   "reason": "part of the Improvement at the open approved on 2026-11-21 (docs/decisions.md): what the store holds of a certified endorser block it lacks in part is pinned until its closure is written; the reference has no such state, as it cuts its immutable store before the block that certifies such a one (ChainDB/Impl.hs:179-193 at d6856cd1)"
-  },
-  {
-   "definitions": [
     "class storage.RocksLeiosStore",
     "class storage.RocksLeiosStore.Families",
     "def storage.RocksLeiosStore.Families#all",
     "def storage.RocksLeiosStore.Families#apply",
-    "def storage.RocksLeiosStore.be",
     "def storage.RocksLeiosStore.resource",
     "def storage.RocksLeiosStore.resourceWith",
-    "enum storage.RocksLeiosStore.Family",
-    "enum storage.RocksLeiosStore.Partition",
     "object storage.RocksLeiosStore",
-    "val storage.RocksLeiosStore.Families#meta",
-    "val storage.RocksLeiosStore.FormatRecord",
-    "val storage.RocksLeiosStore.Magic",
-    "val storage.RocksLeiosStore.Partition#bodies",
-    "val storage.RocksLeiosStore.Partition#closures",
-    "val storage.RocksLeiosStore.Partition#txs",
-    "val storage.RocksLeiosStore.Version"
+    "val storage.RocksLeiosStore.Families#meta"
    ],
-   "reason": "the store's own RocksDB layout of the Leios store format approved for #830 and changed for its exact round trip (a meta column family with the format record, and per partition the column families of the reference's ebs, ebBodies and ebClosures tables, the closure's written transactions, and the volatile closures' completion; opening, release and the in-memory rows of the volatile partition); the reference keeps the same records in its two SQLite files"
+   "reason": "the store's RocksDB database: its handles, its open and its release; the reference opens its two SQLite files"
   },
   {
    "definitions": [
-    "class storage.Held",
-    "class storage.StoredEb",
     "def storage.RocksLeiosStore#forced",
     "def storage.RocksLeiosStore#importEb",
-    "def storage.RocksLeiosStore#importVolatile",
-    "def storage.RocksLeiosStore#stored",
-    "def storage.RocksLeiosStore.verbatim"
+    "def storage.RocksLeiosStore#points",
+    "def storage.RocksLeiosStore#scanEbPoints",
+    "def storage.RocksLeiosStore#stored"
    ],
-   "reason": "what an import from the reference's SQLite files writes to the store, one endorser block at a time, the rows, body and closure of each partition, through an open that resumes nothing, and what the store holds of an endorser block, read back whole; the reference has no import of its LeiosDB"
+   "reason": "what an import from the reference's SQLite files writes, one row at a time in either partition, and what a partition holds, read back for the import and the tests whichever partition the reads go to; the reference has no import of its LeiosDB"
   }
  ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/RocksLeiosStore.scala"

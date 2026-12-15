@@ -1,0 +1,29 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def storage.LeiosStoreLayout.PointKey.decode",
+    "def storage.LeiosStoreLayout.PointKey.of",
+    "def storage.LeiosStoreLayout.chainCheckedKey",
+    "def storage.LeiosStoreLayout.chainCheckedValue",
+    "def storage.LeiosStoreLayout.endKey",
+    "def storage.LeiosStoreLayout.formatKey",
+    "def storage.LeiosStoreLayout.isTxOf",
+    "def storage.LeiosStoreLayout.slotKey",
+    "def storage.LeiosStoreLayout.txKey",
+    "def storage.LeiosStoreLayout.txOffset",
+    "def storage.LeiosStoreLayout.txsEnd",
+    "enum storage.LeiosStoreLayout.Family",
+    "enum storage.LeiosStoreLayout.Partition",
+    "object storage.LeiosStoreLayout",
+    "object storage.LeiosStoreLayout.PointKey",
+    "type storage.LeiosStoreLayout.PointKey",
+    "val storage.LeiosStoreLayout.FormatRecord",
+    "val storage.LeiosStoreLayout.Magic",
+    "val storage.LeiosStoreLayout.Version"
+   ],
+   "reason": "the store's own RocksDB layout, version 2 of the Leios store format: a meta family with the format record and the mark of a checked chain, and per partition one family of bodies and one of transactions, keyed by the point and by the point and the offset; the reference keeps the same row per point in the ebs table of its two SQLite files (Impl/SQLite/Schema.hs:24-47 at ouroboros-consensus d6856cd1), with the markers and the bounds of the transactions as columns"
+  }
+ ],
+ "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/LeiosStoreLayout.scala"
+}

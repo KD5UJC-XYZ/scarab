@@ -196,10 +196,10 @@ is refused (`UnsupportedSchema`) before anything is staged or imported: the dest
 endorser-block store stay as they were. With
 neither file it imports ranking blocks only. A single missing partition is an error. Use a stopped
 source or an atomic filesystem snapshot including its WALs. SQLite's immutable access mode
-requires the underlying files to remain unchanged for the entire import. W49 records transaction availability separately at each
-point. If two points with the same endorser-block hash have different closure contents, the native
-store cannot preserve both and the import fails before replacing the destination's endorser-block
-store. See [the persistence layout](../architecture/persistence.md) for the supported mapping.
+requires the underlying files to remain unchanged for the entire import. Every point is kept as the
+source holds it, with its own body and transactions. A destination whose endorser-block store (`leios/`) is
+of another version, such as the version 1 of builds up to December 2026, is refused before anything is
+imported, and the store is left as it is: move it away to have a new one made. See [the persistence layout](../architecture/persistence.md) for the supported mapping.
 
 Measured (2026-10-15, 3 CPUs, 200 Preview chunks copied from the Haskell node's database): 40,357
 blocks (slots 0 to 863,996, 46 MB) imported in 2 s; `follow` then replayed them in 42.7 s, connected

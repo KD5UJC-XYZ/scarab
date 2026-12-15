@@ -542,6 +542,8 @@ object ChainStorage:
           )
         )
       )
+      // before anything reads the Leios store, whose reads go by the slot this sets
+      _ <- Resource.eval(leios.traverse_(truncatedToTip(store, _)))
       volatileOpened <- VolatileStore.open[F](dir / "volatile", config.volatileFileBlocks)
       (volatile, logged) = volatileOpened
       _ <- Resource.eval(events.emit(StorageEvent.VolatileOpened(logged.report)))
@@ -756,6 +758,19 @@ object ChainStorage:
         )
     )
 
+  /** The immutable endorser blocks of `eb` cut at the slot of the immutable tip, 0 without one
+    * (`leiosDbTruncateImmutable`, `Storage/ChainDB/Impl.hs:190-192` at ouroboros-consensus
+    * d6856cd1), so that they do not run ahead of the chain. A tip outside a `Word64` is no block's.
+    */
+  private def truncatedToTip[F[_]: Async](
+      store: ImmutableStore[F],
+      eb: LeiosStore[F]
+  )(using Raise[F, StorageError]): F[Unit] =
+    given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
+    store.tip.flatMap(tip =>
+      Word64.from(tip.fold(BigInt(0))(_.slot)).toOption.traverse_(eb.truncateImmutable(_))
+    )
+
   /** The chain promoted in `eb` to `last`, its newest immutable block, with the endorser blocks
     * `points` that the promoted blocks certify. A slot outside a `Word64` is no block's.
     */
@@ -783,12 +798,12 @@ object ChainStorage:
     * reference of ouroboros-consensus 2416493b, which had the window and nothing at its open to
     * close it (the decisions register, docs/decisions.md, 2026-11-21, #830).
     *
-    * One the store no longer holds whole cannot be promoted: it is reported
-    * ([[StorageEvent.EndorserBlocksIncomplete]]), what the store holds of it is kept from
-    * collection until its closure is whole ([[LeiosStore.keepIncomplete]]), and the others are
-    * promoted without it. The reference instead cuts its ImmutableDB before the block that
-    * certifies such a one (`immCheckExternalCompleteness`, `ChainDB/Impl.hs` 179-193 at d6856cd1),
-    * which this open does not do yet (#1688).
+    * One the store does not hold whole at its point cannot be promoted: it is reported
+    * ([[StorageEvent.EndorserBlocksIncomplete]]), and the others are promoted without it. What the
+    * store holds of it is then collected, and is not fetched again: its point is older than the
+    * promoted slot. The reference instead cuts its ImmutableDB before the block that certifies such
+    * a one (`immCheckExternalCompleteness`, `ChainDB/Impl.hs` 179-193 at d6856cd1) and syncs it
+    * again, which this open does not do yet (#1690).
     *
     * The blocks walked are the immutable blocks at or after the slot of the oldest block the
     * selected-chain log holds (`floor`), with the predecessor of the first. Each block is logged by
@@ -844,9 +859,7 @@ object ChainStorage:
           .allow[LeiosStoreError](promoting(eb, tip, points))
           .rescue {
             case LeiosStoreError.IncompleteClosures(lacking) =>
-              given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
               events.emit(StorageEvent.EndorserBlocksIncomplete(lacking)) *>
-                eb.keepIncomplete(lacking) *>
                 promotedTo(eb, tip, points.filterNot(lacking.toVector.contains))
             case other => StorageError.LeiosStore(other).raise[F, Unit]
           }
@@ -1047,11 +1060,8 @@ object ChainStorage:
       Handle
         .allow[StorageError](
           (store.sync *> received.collect(slot) *>
-            leios.traverse_(eb =>
-              Word64
-                .from(slot)
-                .fold(_ => Async[F].unit, eb.garbageCollect(_)(using LeiosBackground.lifted[F]))
-            ) *> events.emit(StorageEvent.PerformedGC(slot)))
+            leios.traverse_(eb => eb.garbageCollect(using LeiosBackground.lifted[F])) *> events
+              .emit(StorageEvent.PerformedGC(slot)))
             .map(_.asRight[BackgroundStopped])
         )
         .rescue(e => Async[F].pure(BackgroundStopped.Failed(e).asLeft[Unit]))

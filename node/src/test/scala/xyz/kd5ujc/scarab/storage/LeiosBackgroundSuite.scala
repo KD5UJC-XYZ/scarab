@@ -8,7 +8,7 @@ import cats.effect.testkit.TestControl
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import java.nio.file.{Files as JFiles, Path as JPath}
-import scala.collection.immutable.{SortedMap, SortedSet}
+import scala.collection.immutable.SortedMap
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -247,13 +247,17 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
         due <- early.get
         collected <- after.get
       yield
-        val all =
-          Held(Vector(unvetoed, certified, later), Vector.fill(3)(true), Vector.fill(3)(true))
+        // the reads of a point older than the promoted slot go to the immutable partition at once,
+        // which holds the certified endorser block and not the one nothing certifies
+        val all = Held(
+          Vector(unvetoed, certified, later),
+          Vector(true, false, true),
+          Vector(true, false, true)
+        )
         assertEquals(promoted, Some(all), "the promotion collects nothing")
         assertEquals(due, Some(all), "nothing is collected before the collection's 60 s")
-        // the collection at the certifying block's slot: the endorser block nothing certifies goes,
-        // the promoted one leaves the volatile partition and the immutable one keeps its body and
-        // closure, and the one at a later slot stays
+        // the collection deletes the volatile rows older than the certifying block's slot, the
+        // promoted endorser block's among them, and the one at a later slot stays
         assertEquals(
           collected,
           Some(Held(Vector(later), Vector(true, false, true), Vector(true, false, true)))
@@ -297,9 +301,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
         .foreach(JFiles.delete)
     )
 
-  /** The certified endorser block held only under a later announcement, after its certifier's slot:
-    * no point of the store is at or before the certifier's slot.
-    */
+  /** The certified endorser block at a later announcement, after its certifier's slot. */
   private val reannounced = EbPoint(word64(certifierRef.slot + 5), certified.hash)
 
   /** The Leios store of `dir`. */
@@ -335,6 +337,13 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     stored(
       points.traverse_(p => leios.writeEbBody(p, body(1), Vector.empty, SortedMap(0 -> tx(0))).void)
     )
+
+  /** The transactions the immutable partition holds of an endorser block promoted at `p`. */
+  private def promotedTxs(
+      leios: RocksLeiosStore[IO],
+      p: EbPoint
+  ): IO[Option[SortedMap[Int, Bytes]]] =
+    stored(leios.stored(RocksLeiosStore.Partition.Immutable, p).map(_.map(_._2)))
 
   /** Both blocks handed to the copy runner in one extension. */
   private def bothAged(recovered: ChainStorage.Recovered[IO, Int])(using
@@ -399,26 +408,24 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
 
   Vector(
     (
-      "held at its announcer's slot",
+      "an endorser block held at its announcer's slot, whose certifier was copied without " +
+        "promoting it, is promoted at the next open, so a collection past it keeps it",
       certified,
       Vector(unvetoed, later),
-      certifierRef.slot + 1,
-      // the one nothing certifies is collected, and the one at the collection's slot stays
-      Held(Vector(later), Vector(true, false, true), Vector(true, false, true))
+      // the one nothing certifies is collected, and the one after the promoted slot stays
+      Held(Vector(later), Vector(true, false, true), Vector(true, false, true)),
+      Vector()
     ),
     (
-      "held only under a later announcement, after its certifier's slot",
+      "an endorser block held at a later announcement only, whose certifier was copied without " +
+        "promoting it, is not one held at the certified point: the next open reports it",
       reannounced,
       Vector(later),
-      reannounced.slot.toBigInt + 1,
-      // every point is older than the collection's slot: the later endorser block goes too
-      Held(Vector.empty, Vector(true, false, false), Vector(true, false, false))
+      Held(Vector(later, reannounced), Vector(false, false, true), Vector(false, false, true)),
+      Vector(StorageEvent.EndorserBlocksIncomplete(NonEmptyVector.one(certified)))
     )
-  ).foreach { (how, at, others, collectedAt, expected) =>
-    test(
-      s"an endorser block $how, whose certifier an earlier build copied without promoting it, is " +
-        "promoted at the next open, so a collection past it keeps it"
-    ) {
+  ).foreach { (name, at, others, expected, reported) =>
+    test(name) {
       StorageTestKit.tempDir.use { dir =>
         for
           // the first run copies both blocks and promotes nothing, as a build that appended before
@@ -430,9 +437,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           // the next run opens both stores again, then the store is collected past the certifier
           reopened <- leiosStore(dir).use { leios =>
             typed(opened(dir, Some(leios), e => seen.update(_ :+ e)).use(_.store.tip)).flatMap(
-              tip =>
-                stored(leios.garbageCollect(word64(collectedAt))) *>
-                  held(leios, at).map(tip -> _)
+              tip => stored(leios.garbageCollect) *> held(leios).map(tip -> _)
             )
           }
           events <- seen.get
@@ -442,15 +447,15 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           assertEquals(reopened._2, expected)
           assertEquals(
             events.collect { case e: StorageEvent.EndorserBlocksIncomplete => e },
-            Vector()
+            reported
           )
       }
     }
   }
 
   test(
-    "the open reports a certified endorser block the store does not hold whole, keeps what it holds " +
-      "of it until it is whole, and promotes the others"
+    "the open reports a certified endorser block the store does not hold whole, and promotes the " +
+      "others"
   ) {
     StorageTestKit.tempDir.use { dir =>
       for
@@ -463,25 +468,19 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
         )
         _ <- snapshotsDropped(dir)
         seen <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
-        (tip, left, whole, passed) <- leiosStore(dir).use(leios =>
+        (tip, closures, left, points) <- leiosStore(dir).use(leios =>
           (
             typed(opened(dir, Some(leios), e => seen.update(_ :+ e)).use(_.store.tip)),
-            // a collection past the tip leaves the whole one, and what is held of the other
             stored(
-              leios.garbageCollect(word64(nextCertifierRef.slot + 1)) *>
-                leios.batchRetrieveTxs(certified, SortedSet(0, 1))
+              Vector(certified, certifiedNext).traverse(leios.lookupEbClosure(_).map(_.isDefined))
             ),
-            // which a write at its point still completes, though promotion passed it
+            // promotion passed the incomplete one's point: a write there is dropped, and a
+            // collection takes what the volatile partition held of it
             stored(
               leios.writeTxs(certified, SortedMap(1 -> tx(1))) *>
-                leios.garbageCollect(word64(nextCertifierRef.slot + 1)) *>
-                Vector(certified, certifiedNext).traverse(leios.lookupEbClosure(_).map(_.isDefined))
+                leios.stored(RocksLeiosStore.Partition.Volatile, certified).map(_.map(_._2))
             ),
-            // where it did pass, a write at a point nothing keeps is dropped
-            stored(
-              leios.writeEbBody(unvetoed, body(1), Vector.empty, SortedMap(0 -> tx(0))) *>
-                leios.lookupEbBody(unvetoed)
-            )
+            stored(leios.garbageCollect *> leios.scanEbPoints)
           ).tupled
         )
         events <- seen.get
@@ -491,9 +490,9 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           events.collect { case e: StorageEvent.EndorserBlocksIncomplete => e },
           Vector(StorageEvent.EndorserBlocksIncomplete(NonEmptyVector.one(certified)))
         )
-        assertEquals(left, SortedMap(0 -> tx(0)))
-        assertEquals(whole, Vector(true, true))
-        assertEquals(passed, None)
+        assertEquals(closures, Vector(false, true))
+        assertEquals(left, Some(SortedMap(0 -> tx(0))))
+        assertEquals(points, Vector.empty)
     }
   }
 
@@ -575,7 +574,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
                 (
                   bothAged(recovered) *> recovered.backgroundStopped.timeout(60.seconds),
                   recovered.store.tip,
-                  stored(leios.stored(certified.hash)).map(_.immutable.closure)
+                  promotedTxs(leios, certified)
                 ).tupled
               )
             )
@@ -588,7 +587,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
                 (
                   recovered.store.tip,
                   carriedOn(recovered, leios),
-                  stored(leios.stored(certified.hash)).map(_.immutable.closure)
+                  promotedTxs(leios, certified)
                 ).tupled
               )
             )
@@ -633,10 +632,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
               (
                 allAged(recovered) *> recovered.backgroundStopped.timeout(60.seconds),
                 recovered.store.tip,
-                stored(
-                  Vector(certified, certifiedNext)
-                    .traverse(p => leios.stored(p.hash).map(_.immutable.closure))
-                )
+                Vector(certified, certifiedNext).traverse(promotedTxs(leios, _))
               ).tupled
             )
           )
@@ -732,14 +728,19 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
               ) *> recovered.persistence.published *> recovered.copied
             )
           ) *> stored(
-            leios.garbageCollect(word64(certifierRef.slot + 1)) *>
+            leios.garbageCollect *>
               leios.writeEbBody(reannounced, closureBody, Vector.empty, SortedMap.empty)
           )
         }
         // the node stops with no snapshot at or after the certifier, so the next start replays it
         _ <- snapshotsDropped(dir)
         (before, replayed) <- leiosStore.use(leios =>
-          stored(leios.stored(certified.hash)).flatMap(before =>
+          stored(
+            (
+              leios.stored(RocksLeiosStore.Partition.Volatile, reannounced),
+              leios.stored(RocksLeiosStore.Partition.Immutable, certified)
+            ).tupled
+          ).flatMap(before =>
             Handle
               .allow[NodeError](
                 opened(leios, closureReading(leios))
@@ -753,11 +754,12 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
       yield
         // as the start opens: the volatile partition holds the body alone, the immutable one the
         // whole closure
-        assertEquals(before.volatile.body, Some(closureBody.encoded))
-        assertEquals(before.volatile.closure, None)
         assertEquals(
-          before.immutable.closure.map(_.toVector),
-          Some(closureTxs.zipWithIndex.map(_.swap))
+          before,
+          (
+            Some(closureBody.encoded -> SortedMap.empty[Int, Bytes]),
+            Some(closureBody.encoded -> SortedMap.from(closureTxs.zipWithIndex.map(_.swap)))
+          )
         )
         assertEquals(replayed, Right((Some(certifierRef), closureTxs.size)))
     }
