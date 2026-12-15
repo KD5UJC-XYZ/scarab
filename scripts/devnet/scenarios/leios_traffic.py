@@ -514,20 +514,28 @@ def restart_verdict(events, store, restart, reference):
     forgot = next((e for e in events if e.get("event") == "forgotLeiosCertBlocks"), None)
     cut = next((e for e in events if e.get("event") == "immutableIncomplete"), None)
     opened = immutable_tip(events)
+    opened_hash = ((next((e for e in events if e.get("event") == "immutableOpened"), None) or {}).get("tip")
+                   or {}).get("hash")
     logged, targets = restart["logged"], restart["targets"]
     above = [b for b in logged if opened is not None and b["blockNo"] > opened]
     dropped = (resumed or {}).get("dropped", 0)
     suffix = above[len(above) - dropped:] if dropped else []
     parked = {b["hash"] for b in suffix}
     position = {b["hash"]: i for i, b in enumerate(reference)}
+    certifies = lambda b: position.get(b["hash"]) is not None and reference[position[b["hash"]]]["certifies"]
+    at_opened = next((b for b in logged if opened is not None and b["blockNo"] == opened), None)
     if resumed is None or opened is None:
         problems.append(f"the restart logged no volatileResumed or immutableOpened ({resumed}, {opened})")
+    elif at_opened is not None and opened_hash != at_opened["hash"]:
+        problems.append(f"the start opened at {opened_hash}, not at block {opened} of its chain ({at_opened['hash']})")
+    elif cut is None and any(certifies(b) for b in logged if b["blockNo"] <= opened):
+        problems.append(f"the start kept a certifying block in the immutable chain up to block {opened}, whose "
+                        f"endorser block the removed store lacks, and cut nothing")
     elif cut is not None:
         # every certifying block fails against an empty store, so the cut is at the first of the logged chain, and
         # the start opened at the block before it
         block = cut.get("block") or {}
-        first_certifying = next((b for b in logged if position.get(b["hash"]) is not None
-                                 and reference[position[b["hash"]]]["certifies"]), None)
+        first_certifying = next((b for b in logged if certifies(b)), None)
         if first_certifying is None or block.get("hash") != first_certifying["hash"]:
             problems.append(f"the start cut the immutable chain at {block}, not at the first certifying block of "
                             f"its chain ({first_certifying})")
