@@ -149,10 +149,14 @@ and its `describe` names the release.
 2. **Give each package its slot.** A package whose release is not at the commit of the others of its
    repository (11.2.4's cardano-ledger-conway 1.24.0.2 and cardano-protocol 0.2.0.3, each from a release
    branch of its own) gets a slot of its own in `docs/data/reference-inventory/scope.json`: `from`
-   `scope`, its `paths`, its commit in `pins`, and the same `paths` in the `excludePaths` of the slot it
-   leaves. A repository the build did not watch yet (ouroboros-network, cardano-base) gets a slot the same
-   way. Add each new slot to the build's `baseline` at the revision of the pins in force: a baseline may
-   gain slots, and none of its slots ever moves.
+   `scope`, its `paths`, and the same `paths` in the `excludePaths` of the slot it leaves. A repository the
+   build did not watch yet (ouroboros-network, cardano-base) gets a slot the same way. Give each new slot
+   the revision in force, in the build's `baseline` and in its `pins` both, never the release's yet: a slot
+   that takes over another's paths starts at that slot's revision in force (`check_reference_inventory.py`
+   refuses another, which would skip the re-pin of those paths), and with the old revision in `pins` the
+   generator of step 3 still reaches the pins in force. The new revision goes in `--to` (step 3) and into
+   `pins` in step 6. A baseline may gain slots, and none of its slots ever moves; the build's earlier
+   inventories, which do not record the new slot, stay on its chain.
 3. **List every upstream change** between the pins in force and the release's, while the pins in force
    are still the old ones, so the generator reaches them from the baseline:
    `python3 scripts/reference_inventory.py generate <Build> --to node=<rev>,ledger=<rev>,...` with every
@@ -183,7 +187,9 @@ and its `describe` names the release.
      read in the new layout.
    - **A release line:** the name stays; `ReferenceBuildSuite`'s `describe` and the log goldens'
      `referenceBuild` line (`fixtures/log/golden.jsonl`, `golden-cardano.jsonl`) take the new release and
-     pins.
+     pins. Unless the release notes require a replay or a database conversion at that patch: then the
+     release is a patch-level value of its own ([how a build is named](#how-a-build-is-named)), added as a
+     new build, never under the line's name, and a storage format change (step 5).
 7. **Pins and image.**
    - Add the release's revisions to `docs/data/reference-pins.json`, keeping the old ones while
      citations name them, each with the files that cite it among its dependents.
