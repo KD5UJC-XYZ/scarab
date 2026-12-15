@@ -147,47 +147,6 @@
     }
    ]
   },
-  "def storage.RocksLeiosStore#lookupDownloadedEbClosure": {
-   "class": "Mirror",
-   "digest": "47234112d71e4eed",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "the same read as lookupEbClosure; a name the layout by hash needed, which goes with the check at open (#1690)",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
-     "lines": [
-      178,
-      180
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "sqlLookupEbClosure"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
-     "lines": [
-      186,
-      203
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "completeClosureAt"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
-     "lines": [
-      123,
-      139
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "readPartition"
-    }
-   ]
-  },
   "def storage.RocksLeiosStore#lookupEbBody": {
    "class": "Mirror",
    "digest": "64e991b0e58c67b5",

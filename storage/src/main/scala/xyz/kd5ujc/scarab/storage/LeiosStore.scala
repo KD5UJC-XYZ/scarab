@@ -44,7 +44,9 @@ enum LeiosStoreError extends DomainError:
   case IncompleteClosures(points: NonEmptyVector[EbPoint])
 
   /** The directory an import works in holds what it may not remove: a store someone moved there, or
-    * the stores of an import cut short while it put the new one in place.
+    * the stores of an import cut short while it put the new one in place. An open refuses the
+    * directory too when it holds anything without the import's marker, as it may hold the only copy
+    * of the store.
     */
   case StageOccupied(stage: Path)
 
@@ -122,14 +124,6 @@ trait LeiosStore[F[_]]:
     * written (`lookupEbClosure`). The closure block application applies.
     */
   def lookupEbClosure(point: EbPoint)(using
-      Raise[F, LeiosStoreError]
-  ): F[Option[Vector[(LeiosTxHash, Bytes)]]]
-
-  /** [[lookupEbClosure]], for the certifier and the forger. The layout by hash had an endorser
-    * block that the immutable partition held whole and the volatile one in part, and this read told
-    * it apart; by point there is none, and the read goes with the check at open (#1690).
-    */
-  def lookupDownloadedEbClosure(point: EbPoint)(using
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]]
 

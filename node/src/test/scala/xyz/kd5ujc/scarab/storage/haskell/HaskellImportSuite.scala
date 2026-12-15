@@ -352,6 +352,9 @@ class HaskellImportSuite extends CatsEffectSuite:
         }
         refused <- run
         after <- IO.blocking(fingerprint(native))
+        closure <- leiosStore(fsPath(native)).use(s =>
+          leiosOk(s.lookupEbClosure(w49Point(body(2))))
+        )
         left <- IO.blocking(JFiles.exists(stage) || JFiles.exists(RocksLeiosStore.lockFile(stage)))
         // staging removes what is at the stage first, so this survives only if it never began
         _ <- IO.blocking {
@@ -360,9 +363,6 @@ class HaskellImportSuite extends CatsEffectSuite:
         }
         again <- run
         kept <- IO.blocking(JFiles.exists(sentinel))
-        closure <- leiosStore(fsPath(native)).use(s =>
-          leiosOk(s.lookupEbClosure(w49Point(body(2))))
-        )
       yield
         val unsupported = HaskellImportError.Leios(
           LeiosReferenceDb.Error.UnsupportedSchema(LeiosReferenceDb.Partition.Volatile)
@@ -587,30 +587,39 @@ class HaskellImportSuite extends CatsEffectSuite:
     }
   }
 
-  test("an import removes the mark that the chain was checked before it stores a block") {
-    import xyz.kd5ujc.scarab.storage.LeiosStore
-    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.ok as leiosOk
-    tempDir.use { dir =>
-      val db = dir.toNioPath.resolve("scala-db")
-      val native = fsPath(db.resolve("leios"))
-      val run = config(previewRoot, db, previewSetup, previewChunk)
-      for
-        _ <- attempt(importing(run.copy(stopSlot = Some(golden(9).slot)), _ => IO.unit))
-        _ <- leiosStore(native).use(s => leiosOk(s.markChain(LeiosStore.ChainMark.Checked)))
-        // what the store holds each time the import reports the blocks it stored
-        seen <- cats.effect.Ref.of[IO, Vector[LeiosStore.ChainMark]](Vector.empty)
-        _ <- attempt(
-          importing(
-            run.copy(batch = 1),
-            _ => leiosStore(native).use(s => leiosOk(s.chainMark)).flatMap(m => seen.update(_ :+ m))
+  Vector(false, true).foreach { withLeios =>
+    val source = if withLeios then "with a Leios database" else "without one"
+    test(
+      s"an import removes the mark that the chain was checked before it stores a block, $source"
+    ) {
+      import xyz.kd5ujc.scarab.storage.LeiosStore
+      import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, ok as leiosOk}
+      tempDir.use { dir =>
+        val haskell = dir.toNioPath.resolve("haskell")
+        val db = dir.toNioPath.resolve("scala-db")
+        val native = fsPath(db.resolve("leios"))
+        val run = config(haskell, db, previewSetup, previewChunk)
+        def mark = leiosStore(native).use(s => leiosOk(s.chainMark))
+        for
+          _ <- IO.blocking {
+            copyDir(previewRoot, haskell)
+            if withLeios then w49Db(haskell, body(2))
+          }
+          _ <- attempt(importing(run.copy(stopSlot = Some(golden(9).slot)), _ => IO.unit))
+          _ <- leiosStore(native).use(s => leiosOk(s.markChain(LeiosStore.ChainMark.Checked)))
+          // what the store holds each time the import reports the blocks it stored
+          seen <- cats.effect.Ref.of[IO, Vector[LeiosStore.ChainMark]](Vector.empty)
+          imported <- attempt(
+            importing(run.copy(batch = 1), _ => mark.flatMap(m => seen.update(_ :+ m)))
           )
-        )
-        marks <- seen.get
-        after <- leiosStore(native).use(s => leiosOk(s.chainMark))
-      yield
-        assert(marks.nonEmpty)
-        assertEquals(marks.distinct, Vector(LeiosStore.ChainMark.Unchecked))
-        assertEquals(after, LeiosStore.ChainMark.Unchecked)
+          marks <- seen.get
+          after <- mark
+        yield
+          assertEquals(imported.map(_.leios.isDefined), Right(withLeios))
+          assert(marks.nonEmpty)
+          assertEquals(marks.distinct, Vector(LeiosStore.ChainMark.Unchecked))
+          assertEquals(after, LeiosStore.ChainMark.Unchecked)
+      }
     }
   }
 

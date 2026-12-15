@@ -27,9 +27,6 @@ class ForwardingLeiosStore(underlying: LeiosStore[IO]) extends LeiosStore[IO]:
   def lookupEbClosure(point: EbPoint)(using
       Raise[IO, LeiosStoreError]
   ): IO[Option[Vector[(LeiosTxHash, Bytes)]]] = underlying.lookupEbClosure(point)
-  def lookupDownloadedEbClosure(point: EbPoint)(using
-      Raise[IO, LeiosStoreError]
-  ): IO[Option[Vector[(LeiosTxHash, Bytes)]]] = underlying.lookupDownloadedEbClosure(point)
   def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
       Raise[IO, LeiosStoreError]
   ): IO[SortedMap[Int, Bytes]] = underlying.batchRetrieveTxs(point, offsets)
@@ -66,9 +63,6 @@ class UnexpectedLeiosStore(why: String) extends LeiosStore[IO]:
   def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]): IO[Option[Bytes]] =
     unexpected
   def lookupEbClosure(point: EbPoint)(using
-      Raise[IO, LeiosStoreError]
-  ): IO[Option[Vector[(LeiosTxHash, Bytes)]]] = unexpected
-  def lookupDownloadedEbClosure(point: EbPoint)(using
       Raise[IO, LeiosStoreError]
   ): IO[Option[Vector[(LeiosTxHash, Bytes)]]] = unexpected
   def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using

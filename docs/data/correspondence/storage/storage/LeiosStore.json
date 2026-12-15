@@ -97,24 +97,6 @@
     }
    ]
   },
-  "def storage.LeiosStore#lookupDownloadedEbClosure": {
-   "class": "Mirror",
-   "digest": "6bf599891c1e5b99",
-   "note": "the same read as lookupEbClosure; a name the layout by hash needed, which goes with the check at open (#1690)",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
-     "lines": [
-      95,
-      97
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "lookupEbClosure"
-    }
-   ]
-  },
   "def storage.LeiosStore#lookupEbBody": {
    "class": "Mirror",
    "digest": "c3c37cef2181404d",

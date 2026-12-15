@@ -27,8 +27,8 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
   */
 trait LeiosCertifying[F[_], S]:
   /** `isJust <$> lookupEbClosure` (`:354`): whether the node has downloaded the whole closure of
-    * the endorser block at `point`, which it has not while its store's volatile partition holds the
-    * body and not the whole closure (the store's `lookupDownloadedEbClosure`).
+    * the endorser block at `point`, which it has not while its store holds the body and not the
+    * whole closure.
     */
   def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean]
 

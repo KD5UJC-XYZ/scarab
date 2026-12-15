@@ -920,6 +920,34 @@ class LeiosStoreSuite extends CatsEffectSuite:
     )
   }
 
+  dirs.test("an open refuses an import's directory that an import left without its marker") { dir =>
+    val leios = dir / "leios"
+    val root = RocksLeiosStore.importRoot(leios.toNioPath)
+    val previous = root.resolve("previous")
+    for
+      _ <- store(leios).use(s => ok(s.writeEbBody(point(1, 1), body(2), Vector.empty, txsOf(2))))
+      // an import interrupted while it put its store in place: the old one moved away, no marker
+      _ <- IO.blocking {
+        java.nio.file.Files.createDirectories(root)
+        java.nio.file.Files.move(leios.toNioPath, previous)
+      }
+      refused <- attemptOpen(leios)
+      made <- IO.blocking(java.nio.file.Files.exists(leios.toNioPath))
+      // moved back, and the import's directory left empty or with its marker, the store opens
+      _ <- IO.blocking(java.nio.file.Files.move(previous, leios.toNioPath))
+      empty <- attemptOpen(leios)
+      _ <- IO.blocking(
+        java.nio.file.Files.write(root.resolve(RocksLeiosStore.ImportMarker), Array.emptyByteArray)
+      )
+      marked <- attemptOpen(leios)
+      body <- store(leios).use(s => ok(s.lookupEbClosure(point(1, 1))))
+    yield
+      assertEquals(refused, Left(LeiosStoreError.StageOccupied(Path.fromNioPath(root))))
+      assert(!made, "no store is made in place of the one moved away")
+      assertEquals((empty, marked), (Right(()), Right(())))
+      assertEquals(body.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
+  }
+
   dirs.test("a read that began before the last transaction and a promotion overtook is whole") {
     dir =>
       val at = point(5, 1)

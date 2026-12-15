@@ -467,10 +467,6 @@ final class RocksLeiosStore[F[_]] private (
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]] =
     viewing(lookupEbClosureIn(_, point))
 
-  def lookupDownloadedEbClosure(point: EbPoint)(using
-      Raise[F, LeiosStoreError]
-  ): F[Option[Vector[(LeiosTxHash, Bytes)]]] = lookupEbClosure(point)
-
   private[storage] def lookupEbClosureIn(view: View, point: EbPoint)(using
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]] =
@@ -895,7 +891,19 @@ object RocksLeiosStore:
         .map(_.getOrElse(Vector.empty))
         .flatMap(_.traverse_(stage => bestEffort(RocksUtxoStore.deleteTree(stage))))
         *> bestEffort(discardRoot(nio))
-    locked.surround(prepared *> tidied *> open)
+    // An import's directory that holds anything without its marker, as an import interrupted while
+    // it put its store in place leaves it, is refused before a store is made: the store it moved
+    // away may be the only copy. An import publishes under this lock, its own marker removed only
+    // after this check.
+    val interrupted: F[Unit] =
+      val root = importRoot(nio)
+      io(
+        Files.exists(root, NOFOLLOW_LINKS) &&
+          !Files.isRegularFile(root.resolve(ImportMarker), NOFOLLOW_LINKS) &&
+          (!Files.isDirectory(root, NOFOLLOW_LINKS) ||
+            Using.resource(Files.list(root))(_.iterator.hasNext))
+      ).flatMap(F.whenA(_)(fail[Unit](LeiosStoreError.StageOccupied(Path.fromNioPath(root)))))
+    locked.surround(interrupted *> prepared *> tidied *> open)
 
   // The first and the longest pause between two attempts of a first open at its lock.
   private val LockPauseMin: FiniteDuration = 10.millis
@@ -1070,8 +1078,13 @@ object RocksLeiosStore:
           new RocksLeiosStore[F](db, families, writes, promotions, gate, released, promotedSlot)
         )
       )(store =>
-        gate.acquireN(Permits) *> released.set(true) *> F.blocking(db.syncWal()) *>
-          F.blocking(store.closeOptions()) *> gate.releaseN(Permits)
+        F.guarantee(
+          F.guarantee(
+            gate.acquireN(Permits) *> released.set(true) *> F.blocking(db.syncWal()),
+            F.blocking(store.closeOptions())
+          ),
+          gate.releaseN(Permits)
+        )
       )
     yield store
 
