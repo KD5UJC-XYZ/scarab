@@ -386,6 +386,8 @@ class ImmutableStoreSuite extends CatsEffectSuite:
           assertEquals(report.tip.map(_.blockNo), Some(BigInt(14)))
           assertEquals(report.incomplete, Some(block(15)._1))
           assertEquals(report.chunks, 2)
+          // the blocks cut from the chunk and those of the chunks removed after it
+          assertEquals(report.truncatedEntries, 20)
           // the first block has no predecessor and is not checked
           assertEquals(seen, (0 until 15).toVector.map(i => i -> (i + 1)))
         }
@@ -393,6 +395,31 @@ class ImmutableStoreSuite extends CatsEffectSuite:
         _ <- IO(assertEquals(left, List(false, false)))
         _ <- fill(store, 15 until 18)
       yield ()
+    }
+  }
+
+  test("the check of every chunk trims part of an entry at the end of an older chunk's index") {
+    tempDir.use { dir =>
+      ok {
+        for
+          _ <- open(dir).use((s, _) => fill(s, 0 until 35))
+          index = indexFile(dir, 1).toNioPath
+          before <- IO.blocking(java.nio.file.Files.size(index))
+          _ <- IO.blocking(
+            java.nio.file.Files
+              .write(index, Array[Byte](7), java.nio.file.StandardOpenOption.APPEND)
+          )
+          seen <- cats.effect.Ref.of[IO, Vector[(Int, Int)]](Vector.empty)
+          report <- FileImmutableStore
+            .open[IO](dir, chunkSlots, every(failing(Set.empty, seen)))
+            .use((_, report) => IO.pure(report))
+          after <- IO.blocking(java.nio.file.Files.size(index))
+        yield
+          // every block stays, and the index is as it was
+          assertEquals(report.tip.map(_.blockNo), Some(BigInt(34)))
+          assertEquals((report.chunks, report.incomplete, report.truncatedEntries), (4, None, 1))
+          assertEquals(after, before)
+      }
     }
   }
 

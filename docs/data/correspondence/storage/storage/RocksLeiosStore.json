@@ -128,11 +128,11 @@
   },
   "def storage.RocksLeiosStore#isImmutable": {
    "class": "Mirror",
-   "digest": "b8b48aa8ec79c52e",
+   "digest": "44b040a029e349a8",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "reads the body and the keys of its transactions in the immutable partition, whatever the promoted slot; the reference selects the body's row",
+   "note": "reads the body and the keys of its transactions in the immutable partition, whatever the promoted slot, and requires each offset the body lists; the reference selects the body's row, which its promotion writes in one transaction with the transactions",
    "structure": "differs",
    "upstream": [
     {
@@ -400,11 +400,11 @@
   },
   "def storage.RocksLeiosStore#truncateImmutable": {
    "class": "Mirror",
-   "digest": "542672b44fc0fa3f",
+   "digest": "0473228166694259",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "the rows deleted are not counted, where the reference traces their number",
+   "note": "the rows deleted are not counted, where the reference traces their number; the deletion is forced to disk, which the reference's is not, so that a chain that grows past the cut slots with no other forced write cannot bring the rows back (the synced writes of the 2026-12-13 deviation, docs/decisions/genesis-storage-and-keys.md)",
    "structure": "differs",
    "upstream": [
     {

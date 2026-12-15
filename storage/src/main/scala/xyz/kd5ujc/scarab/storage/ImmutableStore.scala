@@ -755,34 +755,48 @@ object FileImmutableStore:
         case _ => F.pure((Vector.empty, None, entries, bytes, incomplete))
 
     /** Check every chunk, oldest first, and cut before the first block that fails: the chunks after
-      * its own are removed, newest first, before its own is cut, so that a crash in between leaves
-      * a prefix of the chain. Then the newest chunks are recovered as at every open.
+      * its own are removed, newest first, and their removal forced to disk before its own is cut,
+      * so that a crash in between leaves a prefix of the chain. A chunk whose index ends in part of
+      * an entry, every block it lists passing and no byte after them, has its index trimmed and the
+      * check goes on, as the reference rebuilds a damaged index from its chunk
+      * (`Storage/ImmutableDB/Impl/Validation.hs:456-497`, ouroboros-consensus d6856cd1). Then the
+      * newest chunks are recovered as at every open. What the removed chunks held is counted with
+      * what was cut.
       */
     def recoverAll(
         chunks: Vector[Int],
         complete: ImmutableStore.Completeness[F]
     ): F[(Vector[Int], Option[Entry], Int, Long, Option[BlockRef])] =
-      (0, Option.empty[Bytes])
-        .tailRecM[F, (Vector[Int], Int, Long, Option[BlockRef])] { (i, parent) =>
-          if i == chunks.size then F.pure(Right((chunks, 0, 0L, None)))
+      def held(c: Int): F[(Int, Long)] =
+        (
+          readAll(indexPath(c)).map(entries(_).size),
+          files
+            .exists(dataPath(c))
+            .ifM(guard(dataPath(c).toString)(files.size(dataPath(c))), F.pure(0L))
+        ).tupled
+      (0, Option.empty[Bytes], 0, 0L)
+        .tailRecM[F, (Vector[Int], Int, Long, Option[BlockRef])] { (i, parent, entries, bytes) =>
+          if i == chunks.size then F.pure(Right((chunks, entries, bytes, None)))
           else
             examine(chunks(i), parent, Some(complete)).flatMap { x =>
-              if x.whole then F.pure(Left((i + 1, x.last.orElse(parent))))
+              if x.whole then F.pure(Left((i + 1, x.last.orElse(parent), entries, bytes)))
+              else if x.kept.sizeCompare(x.all) == 0 && x.incomplete.isEmpty && x.badBytes == 0 then
+                repair(x).as(Left((i + 1, x.last.orElse(parent), entries + x.badEntries, bytes)))
               else
+                val later = chunks.drop(i + 1)
                 for
-                  _ <- chunks
-                    .drop(i + 1)
-                    .reverse
-                    .traverse_(c =>
-                      files.deleteIfExists(indexPath(c)) *> files.deleteIfExists(dataPath(c))
-                    )
+                  removed <- later.traverse(held)
+                  _ <- later.reverse.traverse_(c =>
+                    files.deleteIfExists(indexPath(c)) *> files.deleteIfExists(dataPath(c))
+                  )
+                  _ <- syncDir
                   repaired <- repair(x)
                   _ <- syncDir
                 yield Right(
                   (
                     chunks.take(if repaired._2 == 0 then i else i + 1),
-                    repaired._4,
-                    repaired._3,
+                    entries + repaired._4 + removed.map(_._1).sum,
+                    bytes + repaired._3 + removed.map(_._2).sum,
                     x.incomplete
                   )
                 )
@@ -824,6 +838,8 @@ object FileImmutableStore:
             recoverNewest(numbered, 0, 0L, Some(complete), None)
           case ImmutableStore.Validation.Every(complete) => recoverAll(numbered, complete)
         (chunks, lastEntry, truncEntries, truncBytes, incomplete) = recovered
+        // a chunk recovery removed is gone from the directory before anything is appended
+        _ <- F.whenA(chunks != numbered)(syncDir)
         total <- chunks
           .traverse(c =>
             readAll(indexPath(c)).map(i => ((i.length - HeaderSize).max(0) / EntrySize).toLong)

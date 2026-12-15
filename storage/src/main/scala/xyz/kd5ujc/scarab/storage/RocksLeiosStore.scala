@@ -420,8 +420,10 @@ final class RocksLeiosStore[F[_]] private (
       run {
         given ReadOptions = latest
         pointsIn(Partition.Immutable, slot, None, most = 1).map(found =>
+          // forced to disk, as the open that cuts here may be followed by a chain that grows
+          // past these slots with no other forced write
           if found.nonEmpty then
-            commit(
+            commitSynced(
               Vector(Family.ImmEbs, Family.ImmTxs).map(Op.DeleteRange(_, slotKey(slot), endKey))
             )
         )
@@ -574,7 +576,10 @@ final class RocksLeiosStore[F[_]] private (
         .of(point)
         .flatMap(key =>
           body(Partition.Immutable, point, key).flatMap(
-            _.fold(Right(false))(eb => offsets(Partition.Immutable, key).map(_.sizeIs == eb.size))
+            _.fold(Right(false))(eb =>
+              // the offsets the body lists, each of them, as `lookupEbClosure` reads them
+              offsets(Partition.Immutable, key).map(_ == SortedSet.from(0 until eb.size))
+            )
           )
         )
     })

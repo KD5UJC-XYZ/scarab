@@ -890,12 +890,16 @@ class LeiosStoreSuite extends CatsEffectSuite:
           // a body whose transactions the partition does not all hold, as only an import writes
           _ <- s.importEb(Immutable, point(0, 3), body(2), txsOf(1))
           partly <- s.isImmutable(point(0, 3))
+          // as many transactions as the body lists, one of them at an offset it does not list
+          _ <- s.importEb(Immutable, point(0, 4), body(2), SortedMap(0 -> tx(0), 2 -> tx(2)))
+          astray <- s.isImmutable(point(0, 4))
           _ <- s.truncateImmutable(slot(1))
           cut <- s.isImmutable(point(1, 1))
         yield
           assertEquals((before, after), (false, true))
           assertEquals(elsewhere, Vector(false, false))
           assertEquals(partly, false)
+          assertEquals(astray, false)
           assertEquals(cut, false))
       }
   }

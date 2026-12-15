@@ -318,11 +318,12 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
       leios: Option[LeiosStore[IO]],
       events: StorageEvents[IO] = _ => IO.unit,
       beforeCopyStep: Option[ChainStorage.CopyStep => IO[Unit]] = None,
-      build: Option[ReferenceBuild] = None
+      build: Option[ReferenceBuild] = None,
+      settings: ChainStorage.Config = config
   )(using Handle[IO, NodeError]) =
     ChainStorage.open[IO, Int](
       dir,
-      config.copy(referenceBuild = build),
+      settings.copy(referenceBuild = build),
       rules,
       0,
       events,
@@ -513,6 +514,30 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
         assertEquals(tip, Some(announcerRef))
         assertEquals(cutAt(events), Vector(Some(certifierRef)))
         assertEquals(mark, LeiosStore.ChainMark.Checked)
+    }
+  }
+
+  test("an open with the mark leaves an older chunk unchecked, which an open without it cuts") {
+    // the announcer and the certifier in one chunk, the next certifier in the newest
+    val split = config.copy(chunkSlots = nextCertifierRef.slot.toLong)
+    Vector(
+      LeiosStore.ChainMark.Checked -> nextCertifierRef,
+      LeiosStore.ChainMark.Unchecked -> announcerRef
+    ).traverse_ { (mark, expected) =>
+      StorageTestKit.tempDir.use { dir =>
+        for
+          _ <- typed(opened(dir, None, settings = split).use(r => allAged(r) *> r.copied))
+          _ <- snapshotsDropped(dir)
+          // the immutable partition holds the newest chunk's endorser block, not the older one's
+          _ <- leiosStore(dir).use(l =>
+            wholeAt(l, Vector(certifiedNext)) *> LeiosStoreSuite.promotedAlone(l, certifiedNext) *>
+              stored(l.markChain(mark))
+          )
+          tip <- leiosStore(dir).use(leios =>
+            typed(opened(dir, Some(leios), settings = split).use(_.store.tip))
+          )
+        yield assertEquals(tip, Some(expected), s"with the mark $mark")
+      }
     }
   }
 

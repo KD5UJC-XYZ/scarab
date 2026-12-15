@@ -1582,7 +1582,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
         _ <- Fs2Files.forAsync[IO].deleteRecursively(dir / "snapshots")
         // 2. The open's check of each immutable block against the Leios store reads the block
         // under the active build: under Leios it reads this one, which carries no certificate,
-        // and under Release11_1 it fails with the block-decoding error
+        // and under Release11_1 it does not decode, so the block fails and the store is cut there
         checks <- LeiosStoreLocks
           .resource[IO]
           .flatMap(locks =>
@@ -1603,15 +1603,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
         _ <- IO(
           assertEquals(
             checks,
-            Vector(
-              Right(true),
-              Left(
-                ChainError.Decode(
-                  DecodeField.Header,
-                  LedgerDecodeError.IndefiniteLength(DecodeField.Header)
-                )
-              )
-            )
+            Vector(Right(true), Right(false))
           )
         )
       yield ()

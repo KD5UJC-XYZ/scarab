@@ -789,28 +789,34 @@ object ChainStorage:
     * database's open, `Storage/ChainDB/Impl.hs:178-184`). A block with no certificate passes; one
     * whose predecessor announces nothing fails, as it cannot be valid. The endorser block is the
     * one the predecessor announced, at the predecessor's slot ([[LeiosBackground.certifiedEb]]).
+    * Both are read from the header (`leiosHeaderInfo`, `Leios.hs:73-87`), whose flag says whether
+    * the body carries a certificate. A block or a predecessor that does not decode fails, so that
+    * the store is cut before it, as the reference's parser ends the valid prefix of a chunk at a
+    * block that does not decode (`Storage/ImmutableDB/Impl/Parser.hs:50-52`).
     */
   private[scarab] def certifiesPromotedEb[F[_]: Async](
       eb: LeiosStore[F],
       byronEpochSlots: BigInt,
       referenceBuild: Option[ReferenceBuild]
-  )(using Raise[F, StorageError], Raise[F, ChainError]): ImmutableStore.Completeness[F] =
+  )(using Raise[F, StorageError]): ImmutableStore.Completeness[F] =
     val F = Async[F]
     given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
-    def info(raw: Bytes): F[LeiosBackground.Info] =
-      LeiosBackground.Info
-        .of(byronEpochSlots, referenceBuild)(raw)
-        .fold(_.raise[F, LeiosBackground.Info], F.pure)
+    def decoded(raw: Bytes): Option[Block] =
+      referenceBuild
+        .fold(Block.decode(raw, byronEpochSlots))(Block.decode(raw, byronEpochSlots, _))
+        .toOption
+    def certified(b: Block): Boolean = b match
+      case d: Block.Dijkstra                 => d.block.header.leios.blockBodyContainsLeiosCert
+      case _: Block.Shelley | _: Block.Byron => false
+    def announced(b: Block): Option[EbPoint] = b match
+      case d: Block.Dijkstra =>
+        d.block.header.leios.announcement
+          .flatMap(a => Word64.from(b.header.slot).toOption.map(EbPoint(_, a.hash)))
+      case _: Block.Shelley | _: Block.Byron => None
     (parent, block) =>
-      info(block).flatMap(b =>
-        b.leios.cert match
-          case LeiosCert.Absent => F.pure(true)
-          case LeiosCert.Carried =>
-            info(parent).flatMap(p =>
-              p.leios.announced
-                .flatMap(hash => Word64.from(p.slot).toOption.map(EbPoint(_, hash)))
-                .fold(F.pure(false))(eb.isImmutable)
-            )
+      decoded(block).fold(F.pure(false))(b =>
+        if !certified(b) then F.pure(true)
+        else decoded(parent).flatMap(announced).fold(F.pure(false))(eb.isImmutable)
       )
 
   /** The immutable endorser blocks of `eb` cut at the slot of the immutable tip, 0 without one
