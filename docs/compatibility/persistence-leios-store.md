@@ -35,16 +35,18 @@ is (`LeiosImportByPointSuite`).
   a promotion cut short, and an import that finds its staging directory taken.
 - `LeiosStoreLayoutSuite`: the bytes of every key and record of the layout.
 - `LeiosImportByPointSuite` and `LeiosReferenceDbSuite`: databases in the reference's schema, read back point by point.
-- `LeiosBackgroundSuite`: a copy to the immutable store stopped before each of its steps, and reopened.
+- `LeiosBackgroundSuite`: a copy to the immutable store stopped before each of its steps, and reopened; an open that cuts
+  the immutable chain before a block whose endorser block the immutable partition lacks, with the mark and without it.
+- `ImmutableStoreSuite`: the open's check of the newest chunk and of every chunk, and the cut it makes.
+- `HaskellImportSuite`: an import removes the mark before it stores a block.
 
 ## Explicitly unchecked or unconfirmed
 
-- The open does not cut the immutable chain before a block whose endorser block the store lacks, as the reference's does
-  (`Storage/ChainDB/Impl.hs:179-193` at `d6856cd1`): it reports it, and what the store holds of it in part is collected
-  (#1690). Version 1 kept that part until the rest was written. Nothing writes or reads the layout's mark that
-  the chain was checked yet.
-- A promotion is not forced to disk before the blocks that need it are appended (#1690), so a power loss can leave such a
-  block.
+- A certified endorser block that a block's application finds missing removes the mark and stops the node, and the
+  next open checks every chunk, as the reference's next start does after `ChainDbMissingEndorserBlock`
+  (`Storage/ChainDB/Impl/Query.hs:562-576`, `Node/Recovery.hs:93-143` at `d6856cd1`). No test kills a node at that
+  stop and opens it again; `MirrorDijkstraSuite` covers the stop that removes the mark, `LeiosBackgroundSuite` the open
+  without it ([#1688 checklist](https://github.com/KD5UJC-XYZ/scarab/issues/1688#issuecomment-7746506769)).
 - A slot of 2^63 or more. Keys order slots as the unsigned numbers they are; the reference binds them to SQLite's signed
   integers, so it orders such a slot before every other (`Impl/SQLite/Maintenance.hs:190-245` at `d6856cd1`). No block of a
   chain has one, at a slot a second (#1688).

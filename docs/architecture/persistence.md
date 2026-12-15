@@ -219,7 +219,7 @@ all of the layout):
 | Family | Key | Value |
 |---|---|---|
 | `meta` | `format` | the magic `SCRBLEIO`, then the version as a 32-bit big-endian integer (2) |
-| `meta` | `chainChecked` | empty: present once every block of the immutable chain was checked against this store. No build writes or reads it yet (#1690) |
+| `meta` | `chainChecked` | empty: present once every block of the immutable chain was checked against this store: written by the chain database's open after it checked every chunk, removed by an import before it appends a block and by the block rules before the node stops for a certified endorser block the store lacks (`LeiosStore.ChainMark`) |
 | `vol.ebs`, `imm.ebs` | slot (u64 big-endian), endorser-block hash (32 bytes) | the body's encoding (`encodeLeiosEb`: a map of each transaction hash to its size) |
 | `vol.txs`, `imm.txs` | slot, hash, transaction offset (u32 big-endian) | the bytes of a transaction written there |
 
@@ -289,7 +289,9 @@ is Scarab's own, as it keeps no clean-stop marker ([decisions register](../decis
 every chunk checked, oldest first, and records the mark once that check and its cut are on disk; with the
 mark only the newest chunk is checked, its first block against the last of the chunk before, since every
 promotion reached the disk before its blocks were appended (`ImmutableStoreSuite`,
-`LeiosBackgroundSuite`). The open then drops the immutable rows from the immutable tip on
+`LeiosBackgroundSuite`). A block's application that finds the endorser block a block of the
+chain certifies missing removes the mark before the node stops, so the next open checks every chunk, as the reference's
+next start does after `ChainDbMissingEndorserBlock` (`MirrorRules`; `ChainDB/Impl/Query.hs:562-576`). The open then drops the immutable rows from the immutable tip on
 (`truncateImmutable`; `ChainDB/Impl.hs:192`), so an endorser block whose volatile row was lost with the
 last writes is fetched again. Each collection of the received log then collects the store
 (`garbageCollectBlocks`; `LeiosBackgroundSuite`). The in-memory LeiosTxCache is pruned apart from it,

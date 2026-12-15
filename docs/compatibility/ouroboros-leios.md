@@ -109,16 +109,17 @@ Gaps:
 A copy of ranking blocks to the immutable store first promotes the endorser blocks they certify, all of them or none, and
 then appends the blocks, as rc-2026w49 does (ouroboros-consensus `d6856cd1` `Storage/ChainDB/Impl/Background.hs:221-268`,
 `Storage/LeiosDB/Impl/SQLite/Maintenance.hs:104-168`). An endorser block the store does not hold whole stops the node
-before any block is appended. `LeiosBackgroundSuite` stops a copy before each of its steps, reopens the database and finds
+before any block is appended. The open checks each immutable block that carries a certificate against the immutable
+partition and cuts the chain before the first whose endorser block it lacks (`certifiesPromotedEb`,
+`Storage/ChainDB/Impl/Leios.hs:234-246`); the cut blocks are fetched again. `LeiosBackgroundSuite` stops a copy before each of its steps, reopens the database and finds
 each certifying block's endorser block; `LeiosStoreSuite` covers the refusals and the partial copies of earlier builds.
 
 Gaps:
 
-- The open does not cut the immutable store before a block whose endorser block is missing, as the reference's does
-  (`Storage/ChainDB/Impl.hs:179-193`). It promotes what an earlier build left unpromoted, logs what it cannot, and
-  keeps what it holds of that until the rest is written. So if a power loss keeps a copied block and loses its endorser
-  block's promotion, the block stays (#1688). And if an earlier build copied only part of a closure and the rest has been
-  collected, fetching it whole again does not complete that copy.
+- How far the open checks is Scarab's own: every chunk once for a Leios store without the mark that the chain was
+  checked against it, then the newest chunk at each open, as Scarab keeps no clean-stop marker
+  ([persistence](../architecture/persistence.md)). A certified endorser block that a block's application finds missing removes the mark before the node stops, so the next open checks every chunk, as the reference's
+  next start does after that stop.
 
 ## Status as recorded (2026-10-16)
 
