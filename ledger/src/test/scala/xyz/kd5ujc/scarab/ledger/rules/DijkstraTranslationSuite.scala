@@ -161,12 +161,12 @@ class DijkstraTranslationSuite extends FunSuite:
       )
     )
     assertEquals(counted.copy(vrfKeyHashes = stale.vrfKeyHashes), stale)
-    // the HARDFORK of 11.2 is the same; 11.1's (f649f975) and the Leios build's
-    // (`oldPopulateVRFKeyHashes`, cardano-ledger 2db03976, e752e5588) count pool 0's
-    // re-registration too and add to what the map held
+    // no build's HARDFORK counts this way: 11.1's (f649f975), 11.2's at 11.2.4 and the Leios
+    // build's (`oldPopulateVRFKeyHashes`, cardano-ledger-conway 1.24.0.2 8af7a3a9; cardano-ledger
+    // 2db03976, e752e5588) count pool 0's re-registration too and add to what the map held
     def hardFork(build: ReferenceBuild) =
       HardFork.populateVRFKeyHashes(build, stale).vrfKeyHashes
-    assertEquals(hardFork(ReferenceBuild.Release11_2), counted.vrfKeyHashes)
+    assertEquals(hardFork(ReferenceBuild.Release11_2), hardFork(ReferenceBuild.Release11_1))
     assertEquals(hardFork(ReferenceBuild.Leios), hardFork(ReferenceBuild.Release11_1))
     assertEquals(
       hardFork(ReferenceBuild.Release11_1),
