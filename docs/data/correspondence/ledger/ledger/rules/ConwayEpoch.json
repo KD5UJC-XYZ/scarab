@@ -65,13 +65,13 @@
   },
   "def ledger.rules.HardFork.populateVRFKeyHashes": {
    "class": "Mirror",
-   "digest": "0e7a79ff7905d3d5",
+   "digest": "7ecf6fc21caf84d7",
    "evidence": [
     "ConwayGovernanceSuite",
     "ConwayLedgerSuite",
     "DijkstraTranslationSuite"
    ],
-   "note": "Release 11.1 and W49 add all registered and pending pools to the existing counts at major 11; release 11.2 recomputes distinct active and pending VRF uses into an empty map.",
+   "note": "Every build adds all registered and pending pools to the existing counts at major 11: release 11.1 (f649f975), release 11.2 at 11.2.4 (oldPopulateVRFKeyHashes of cardano-ledger-conway 1.24.0.2, which reverts 11.2.1's recount of distinct uses into an empty map) and W49.",
    "structure": "same",
    "upstream": [
     {
@@ -85,14 +85,14 @@
      "symbol": "populateVRFKeyHashes"
     },
     {
-     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/CertState.hs",
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/HardFork.hs",
      "lines": [
-      525,
-      535
+      105,
+      118
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
-     "symbol": "populateVRFKeyHashes"
+     "revision": "8af7a3a915a28ddfb091948dadc90b5609376a07",
+     "symbol": "oldPopulateVRFKeyHashes"
     },
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/HardFork.hs",
