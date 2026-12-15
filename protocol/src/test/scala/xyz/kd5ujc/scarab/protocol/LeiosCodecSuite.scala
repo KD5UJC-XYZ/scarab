@@ -261,9 +261,15 @@ class LeiosCodecSuite extends ScalaCheckSuite:
       bs(0x83, 0x58, 0x20) ++ v.announcingRbHash.bytes ++ bs(0x19, 0x00, 0x01, 0x58, 0x30) ++
         v.signature.bytes
     decodePrefix(State.Busy, bs(0x82, 0x07, 0x81) ++ wide) match
-      case Right((Message.Votes(Vector(decoded), Vector(raw)), _)) =>
+      case Right((message @ Message.Votes(Vector(decoded), Vector(raw)), _)) =>
         assertEquals(decoded, v)
         assertEquals(raw, wide)
+        // encoding writes the vote from its fields, the seat in one byte, as `encodeLeiosVote`
+        // does (ouroboros-consensus a65b396b `Leios/Types.hs:274-279`); the raw bytes are not sent
+        val minimal =
+          bs(0x83, 0x58, 0x20) ++ v.announcingRbHash.bytes ++ bs(0x01, 0x58, 0x30) ++
+            v.signature.bytes
+        assertEquals(encode(message), Right(bs(0x82, 0x07, 0x81) ++ minimal))
       case other => fail(other.toString)
     // the identity signature decodes, as `rawDecodeFixedSized` decodes it
     val identity = bs(0xc0) ++ Bytes.wrap(new Array[Byte](47))
