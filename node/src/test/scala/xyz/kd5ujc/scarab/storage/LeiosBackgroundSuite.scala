@@ -406,25 +406,27 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
       reached <- recovered.store.tip
     yield (selected, reached)
 
+  /** The first block the open's check cut, as the immutable store's open reports it. */
+  private def cutAt(events: Vector[StorageEvent]): Vector[Option[BlockRef]] =
+    events.collect { case StorageEvent.ImmutableOpened(report) => report.incomplete }
+
   Vector(
     (
       "an endorser block held at its announcer's slot, whose certifier was copied without " +
-        "promoting it, is promoted at the next open, so a collection past it keeps it",
+        "promoting it: the next open cuts the certifier, and a collection keeps the endorser block",
       certified,
       Vector(unvetoed, later),
-      // the one nothing certifies is collected, and the one after the promoted slot stays
-      Held(Vector(later), Vector(true, false, true), Vector(true, false, true)),
-      Vector()
+      // the one nothing certifies is collected; the certified one is not older than the new tip
+      Held(Vector(certified, later), Vector(true, false, true), Vector(true, false, true))
     ),
     (
       "an endorser block held at a later announcement only, whose certifier was copied without " +
-        "promoting it, is not one held at the certified point: the next open reports it",
+        "promoting it, is not one held at the certified point: the next open cuts the certifier",
       reannounced,
       Vector(later),
-      Held(Vector(later, reannounced), Vector(false, false, true), Vector(false, false, true)),
-      Vector(StorageEvent.EndorserBlocksIncomplete(NonEmptyVector.one(certified)))
+      Held(Vector(later, reannounced), Vector(false, false, true), Vector(false, false, true))
     )
-  ).foreach { (name, at, others, expected, reported) =>
+  ).foreach { (name, at, others, expected) =>
     test(name) {
       StorageTestKit.tempDir.use { dir =>
         for
@@ -434,28 +436,28 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           _ <- typed(opened(dir, None).use(r => bothAged(r) *> r.copied))
           _ <- snapshotsDropped(dir)
           seen <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
-          // the next run opens both stores again, then the store is collected past the certifier
+          // the next run opens both stores again, then the store is collected
           reopened <- leiosStore(dir).use { leios =>
             typed(opened(dir, Some(leios), e => seen.update(_ :+ e)).use(_.store.tip)).flatMap(
-              tip => stored(leios.garbageCollect) *> held(leios).map(tip -> _)
+              tip =>
+                stored(leios.garbageCollect) *>
+                  (held(leios), stored(leios.chainMark)).mapN((h, m) => (tip, h, m))
             )
           }
           events <- seen.get
         yield
-          assertEquals(reopened._1, Some(certifierRef), "the certifier was copied")
-          // the certified endorser block's body and closure are in the immutable partition
+          // the certifier is cut, to be fetched and promoted again (`certifiesPromotedEb`)
+          assertEquals(reopened._1, Some(announcerRef))
+          assertEquals(cutAt(events), Vector(Some(certifierRef)))
           assertEquals(reopened._2, expected)
-          assertEquals(
-            events.collect { case e: StorageEvent.EndorserBlocksIncomplete => e },
-            reported
-          )
+          assertEquals(reopened._3, LeiosStore.ChainMark.Checked)
       }
     }
   }
 
   test(
-    "the open reports a certified endorser block the store does not hold whole, and promotes the " +
-      "others"
+    "the open cuts the first block whose certified endorser block the store does not hold whole, " +
+      "and every block after it"
   ) {
     StorageTestKit.tempDir.use { dir =>
       for
@@ -474,8 +476,8 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
             stored(
               Vector(certified, certifiedNext).traverse(leios.lookupEbClosure(_).map(_.isDefined))
             ),
-            // promotion passed the incomplete one's point: a write there is dropped, and a
-            // collection takes what the volatile partition held of it
+            // the promoted slot is the new tip's, which the incomplete one's point is not older
+            // than: its missing transaction is still written, and a collection keeps both
             stored(
               leios.writeTxs(certified, SortedMap(1 -> tx(1))) *>
                 leios.stored(RocksLeiosStore.Partition.Volatile, certified).map(_.map(_._2))
@@ -485,14 +487,32 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
         )
         events <- seen.get
       yield
-        assertEquals(tip, Some(nextCertifierRef))
-        assertEquals(
-          events.collect { case e: StorageEvent.EndorserBlocksIncomplete => e },
-          Vector(StorageEvent.EndorserBlocksIncomplete(NonEmptyVector.one(certified)))
-        )
+        assertEquals(tip, Some(announcerRef))
+        assertEquals(cutAt(events), Vector(Some(certifierRef)))
         assertEquals(closures, Vector(false, true))
-        assertEquals(left, Some(SortedMap(0 -> tx(0))))
-        assertEquals(points, Vector.empty)
+        assertEquals(left, Some(SortedMap(0 -> tx(0), 1 -> tx(1))))
+        assertEquals(points, Vector(certified, certifiedNext))
+    }
+  }
+
+  test("an open with the mark checks the newest chunk alone, and keeps the mark") {
+    StorageTestKit.tempDir.use { dir =>
+      for
+        _ <- leiosStore(dir).use(wholeAt(_, Vector(certified)))
+        _ <- typed(opened(dir, None).use(r => bothAged(r) *> r.copied))
+        _ <- snapshotsDropped(dir)
+        // the mark claims a check this chain never had: the newest chunk is still checked
+        _ <- leiosStore(dir).use(l => stored(l.markChain(LeiosStore.ChainMark.Checked)))
+        seen <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
+        (tip, mark) <- leiosStore(dir).use(leios =>
+          typed(opened(dir, Some(leios), e => seen.update(_ :+ e)).use(_.store.tip))
+            .product(stored(leios.chainMark))
+        )
+        events <- seen.get
+      yield
+        assertEquals(tip, Some(announcerRef))
+        assertEquals(cutAt(events), Vector(Some(certifierRef)))
+        assertEquals(mark, LeiosStore.ChainMark.Checked)
     }
   }
 

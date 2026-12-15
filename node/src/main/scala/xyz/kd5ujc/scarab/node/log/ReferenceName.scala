@@ -113,7 +113,7 @@ object ReferenceName:
         EventKind.FormatMigrated | EventKind.ImmutableOpened | EventKind.VolatileOpened |
         EventKind.ReceivedOpened | EventKind.ReceivedTruncated |
         EventKind.ReceivedInvalidFileNames | EventKind.ReceivedBlockAlreadyHere |
-        EventKind.ScheduledGC | EventKind.PerformedGC | EventKind.EndorserBlocksIncomplete |
+        EventKind.ScheduledGC | EventKind.PerformedGC | EventKind.ImmutableIncomplete |
         EventKind.ChainSelStarvationEvent | EventKind.ReceivedBlockDiscarded |
         EventKind.VolatileResumed | EventKind.NetworkRecorded | EventKind.SnapshotSkipped |
         EventKind.SnapshotDeleted | EventKind.SnapshotNotDeleted | EventKind.CheckpointNotDeleted |

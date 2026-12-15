@@ -147,11 +147,13 @@ enum StorageEvent:
     */
   case PerformedGC(slot: BigInt)
 
-  /** Endorser blocks that immutable blocks certify and that the Leios store holds whole in neither
-    * partition, found by the open's promotion ([[ChainStorage.open]]): they are left out of it, and
-    * cannot be served or applied again from this database.
+  /** The immutable store's open cut the chain before `cut`, a block whose certified endorser block
+    * the Leios store's immutable partition does not hold, and every block after it
+    * ([[ImmutableStore.Completeness]]), as the reference's ImmutableDB traces `InvalidChunkFile`
+    * with `ChunkErrIncomplete` (ouroboros-consensus d6856cd1 `Storage/ImmutableDB/Impl/
+    * Validation.hs:453`, `Impl/Types.hs:112`). The blocks are fetched again.
     */
-  case EndorserBlocksIncomplete(points: cats.data.NonEmptyVector[EbPoint])
+  case ImmutableIncomplete(cut: BlockRef)
 
   /** The volatile chain was rebuilt from the log: `resumed` blocks applied on top of the immutable
     * state, `dropped` logged blocks after the immutable tip that were not (they do not apply, or
@@ -519,12 +521,27 @@ object ChainStorage:
           )
         )
       )
-      opened <- FileImmutableStore.open[F](dir / "immutable", config.chunkSlots)
+      // the mark says how far the immutable store's open checks its blocks against the Leios store
+      // ([[LeiosStore.ChainMark]]); with no Leios store, the newest chunk's checksums alone
+      mark <- Resource.eval(leios.traverse(chainMarkOf(_)))
+      opened <- FileImmutableStore.open[F](
+        dir / "immutable",
+        config.chunkSlots,
+        (leios, mark).tupled.fold(ImmutableStore.Validation.Newest[F]()) { (eb, m) =>
+          val complete = certifiesPromotedEb(eb, config.byronEpochSlots, config.referenceBuild)
+          m match
+            case LeiosStore.ChainMark.Checked => ImmutableStore.Validation.NewestComplete(complete)
+            case LeiosStore.ChainMark.Unchecked => ImmutableStore.Validation.Every(complete)
+        }
+      )
       (store, report) = opened
       _ <- Resource.eval(
         report.migrated.traverse_(m => events.emit(StorageEvent.FormatMigrated(m)))
       )
       _ <- Resource.eval(events.emit(StorageEvent.ImmutableOpened(report)))
+      _ <- Resource.eval(
+        report.incomplete.traverse_(c => events.emit(StorageEvent.ImmutableIncomplete(c)))
+      )
       _ <- Resource.eval(
         config.identity.traverse_(identity =>
           F.whenA(admission != NetworkIdentityFile.Admission.Unchanged)(
@@ -544,6 +561,14 @@ object ChainStorage:
       )
       // before anything reads the Leios store, whose reads go by the slot this sets
       _ <- Resource.eval(leios.traverse_(truncatedToTip(store, _)))
+      // once the check of every block and any cut it made are on disk, the cut of the Leios store
+      // with them, as the mark's own write forces every write before it
+      _ <- Resource.eval(
+        (leios, mark).tupled.traverse_ {
+          case (eb, LeiosStore.ChainMark.Unchecked) => markedChecked(eb)
+          case (_, LeiosStore.ChainMark.Checked)    => F.unit
+        }
+      )
       volatileOpened <- VolatileStore.open[F](dir / "volatile", config.volatileFileBlocks)
       (volatile, logged) = volatileOpened
       _ <- Resource.eval(events.emit(StorageEvent.VolatileOpened(logged.report)))
@@ -670,20 +695,6 @@ object ChainStorage:
       )
       // Released before the stores: a graceful stop leaves a snapshot at the immutable tip.
       _ <- Resource.onFinalize(persistence.shutdownSnapshot)
-      // the endorser blocks that immutable blocks certify are promoted before any collection can
-      // run, so that one whose promotion an earlier run did not reach is not collected
-      _ <- Resource.eval(
-        leios.traverse_(
-          reconciled(
-            store,
-            _,
-            config.byronEpochSlots,
-            logged.chain.headOption.map(_._1.slot),
-            config.referenceBuild,
-            events
-          )
-        )
-      )
       // the received log's collections, run on their schedule until one fails: the failure is
       // raised by the next block the persistence stores, in the follower's own fiber. Whatever ends
       // the runner, a collection's failure or an exception anywhere in it, ends it with a value
@@ -758,6 +769,50 @@ object ChainStorage:
         )
     )
 
+  /** The mark of `eb` ([[LeiosStore.chainMark]]), its error raised as the chain database's. */
+  private def chainMarkOf[F[_]](eb: LeiosStore[F])(using
+      Raise[F, StorageError]
+  ): F[LeiosStore.ChainMark] =
+    given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
+    eb.chainMark
+
+  /** Record in `eb` that every block of the immutable chain was checked against it. */
+  private def markedChecked[F[_]](eb: LeiosStore[F])(using
+      Raise[F, StorageError]
+  ): F[Unit] =
+    given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
+    eb.markChain(LeiosStore.ChainMark.Checked)
+
+  /** Whether `block` certifies an endorser block that the immutable partition of `eb` holds, given
+    * its predecessor `parent` (`certifiesPromotedEb`, ouroboros-consensus d6856cd1
+    * `Storage/ChainDB/Impl/Leios.hs:234-246`, the ImmutableDB's external check at the chain
+    * database's open, `Storage/ChainDB/Impl.hs:178-184`). A block with no certificate passes; one
+    * whose predecessor announces nothing fails, as it cannot be valid. The endorser block is the
+    * one the predecessor announced, at the predecessor's slot ([[LeiosBackground.certifiedEb]]).
+    */
+  private[scarab] def certifiesPromotedEb[F[_]: Async](
+      eb: LeiosStore[F],
+      byronEpochSlots: BigInt,
+      referenceBuild: Option[ReferenceBuild]
+  )(using Raise[F, StorageError], Raise[F, ChainError]): ImmutableStore.Completeness[F] =
+    val F = Async[F]
+    given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
+    def info(raw: Bytes): F[LeiosBackground.Info] =
+      LeiosBackground.Info
+        .of(byronEpochSlots, referenceBuild)(raw)
+        .fold(_.raise[F, LeiosBackground.Info], F.pure)
+    (parent, block) =>
+      info(block).flatMap(b =>
+        b.leios.cert match
+          case LeiosCert.Absent => F.pure(true)
+          case LeiosCert.Carried =>
+            info(parent).flatMap(p =>
+              p.leios.announced
+                .flatMap(hash => Word64.from(p.slot).toOption.map(EbPoint(_, hash)))
+                .fold(F.pure(false))(eb.isImmutable)
+            )
+      )
+
   /** The immutable endorser blocks of `eb` cut at the slot of the immutable tip, 0 without one
     * (`leiosDbTruncateImmutable`, `Storage/ChainDB/Impl.hs:190-192` at ouroboros-consensus
     * d6856cd1), so that they do not run ahead of the chain. A tip outside a `Word64` is no block's.
@@ -789,82 +844,6 @@ object ChainStorage:
       points: Vector[EbPoint]
   )(using Raise[F, LeiosStoreError]): F[Unit] =
     Word64.from(last.slot).toOption.traverse_(eb.promoteToImmutable(_, points))
-
-  /** Promote in `eb` the endorser blocks that the immutable blocks certify, for a database an
-    * earlier build left with one not promoted: its copies appended their blocks before they
-    * promoted, so a run that stopped in between, or whose promotion failed, left a certifying block
-    * immutable and its endorser block unpinned, for the next collection to delete. A copy now
-    * promotes first ([[Persistence]]), as the reference's does. This step is an Improvement on the
-    * reference of ouroboros-consensus 2416493b, which had the window and nothing at its open to
-    * close it (the decisions register, docs/decisions.md, 2026-11-21, #830).
-    *
-    * One the store does not hold whole at its point cannot be promoted: it is reported
-    * ([[StorageEvent.EndorserBlocksIncomplete]]), and the others are promoted without it. What the
-    * store holds of it is then collected, and is not fetched again: its point is older than the
-    * promoted slot. The reference instead cuts its ImmutableDB before the block that certifies such
-    * a one (`immCheckExternalCompleteness`, `ChainDB/Impl.hs` 179-193 at d6856cd1) and syncs it
-    * again, which this open does not do yet (#1690).
-    *
-    * The blocks walked are the immutable blocks at or after the slot of the oldest block the
-    * selected-chain log holds (`floor`), with the predecessor of the first. Each block is logged by
-    * the extension that applies it, before any copy of it ([[Persistence]]), and the log is
-    * collected only below the immutable tip of a copy whose promotion returned, after it returned.
-    * Every block of a copy whose promotion did not return is above the tip before that copy, so it
-    * is still logged, and walked, however many blocks the copy held and whatever slot its endorser
-    * block is held at: the walk is bounded by what an interrupted copy could have appended, not by
-    * the slots of the store's points. Promotion changes nothing for an endorser block the immutable
-    * partition holds whole. An empty log walks nothing.
-    */
-  private def reconciled[F[_]: Async](
-      store: ImmutableStore[F],
-      eb: LeiosStore[F],
-      byronEpochSlots: BigInt,
-      floor: Option[BigInt],
-      referenceBuild: Option[ReferenceBuild],
-      events: StorageEvents[F]
-  )(using Raise[F, StorageError], Raise[F, ChainError]): F[Unit] =
-    val F = Async[F]
-    def info(raw: Bytes): F[LeiosBackground.Info] =
-      LeiosBackground.Info
-        .of(byronEpochSlots, referenceBuild)(raw)
-        .fold(_.raise[F, LeiosBackground.Info], F.pure)
-    // the endorser block `next` certifies, with `previous` as its lookup's predecessor
-    def certified(previous: Option[LeiosBackground.Info], next: LeiosBackground.Info) =
-      LeiosBackground.certifiedEb(
-        (previous.toVector :+ next).map(i => i.hash -> i).toMap.get
-      )(next.hash)
-    for
-      first <- floor.flatTraverse(store.pointAtOrAfterSlot)
-      found <- first.traverse { ref =>
-        val walked = fs2.Stream.evalSeq(store.get(ref.point).map(_.toVector)) ++
-          store.stream(ref.point).map(_.raw)
-        for
-          before <- ref.blockNo.some
-            .filter(_ > 0)
-            .flatTraverse(n => store.byBlockNo(n - 1))
-            .flatMap(_.traverse(s => info(s.raw)))
-          (tip, points) <- walked
-            .evalMap(info)
-            .evalScan((before, Option.empty[EbPoint])) { case ((previous, _), next) =>
-              F.pure((Some(next), certified(previous, next)))
-            }
-            .compile
-            .fold((before, Vector.empty[EbPoint])) { case ((_, points), (last, point)) =>
-              (last, points ++ point)
-            }
-        yield tip.map(_ -> points)
-      }
-      _ <- found.flatten.traverse_((tip, points) =>
-        Handle
-          .allow[LeiosStoreError](promoting(eb, tip, points))
-          .rescue {
-            case LeiosStoreError.IncompleteClosures(lacking) =>
-              events.emit(StorageEvent.EndorserBlocksIncomplete(lacking)) *>
-                promotedTo(eb, tip, points.filterNot(lacking.toVector.contains))
-            case other => StorageError.LeiosStore(other).raise[F, Unit]
-          }
-      )
-    yield ()
 
   /** Rebuild the volatile chain from the log: apply the logged blocks after the immutable tip, in
     * order, on top of the recovered state. Blocks that do not connect or that the rules refuse end

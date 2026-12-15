@@ -356,12 +356,8 @@ object Traced:
       EventKind.ScheduledGC.line("slot" -> slot.asJson, "dueMillis" -> at.toMillis.asJson)
     case StorageEvent.PerformedGC(slot) =>
       EventKind.PerformedGC.line("slot" -> slot.asJson)
-    case StorageEvent.EndorserBlocksIncomplete(points) =>
-      EventKind.EndorserBlocksIncomplete.line(
-        "points" -> points.toVector
-          .map(p => Json.obj("slot" -> p.slot.toBigInt.asJson, "hash" -> p.hash.bytes.hex.asJson))
-          .asJson
-      )
+    case StorageEvent.ImmutableIncomplete(cut) =>
+      EventKind.ImmutableIncomplete.line("block" -> block(cut))
     case StorageEvent.VolatileResumed(resumed, dropped, millis) =>
       EventKind.VolatileResumed.line(
         "resumed" -> resumed.asJson,
