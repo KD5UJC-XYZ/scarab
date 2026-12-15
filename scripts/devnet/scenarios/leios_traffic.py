@@ -496,6 +496,13 @@ def immutable_tip(events):
     return tip.get("blockNo")
 
 
+def immutable_slot(events):
+    """The slot of the immutable tip a run's last copy to the immutable store left (`scheduledGC`, which follows each
+    copy with its new tip's slot), or None if it copied nothing."""
+    slots = [e["slot"] for e in events if e.get("event") == "scheduledGC" and e.get("slot") is not None]
+    return max(slots) if slots else None
+
+
 def restart_verdict(events, store, restart, reference):
     """What the follower's restart with its endorser-block store removed showed. `events` is its log after the
     restart, `store` its endorser-block store at the end, `restart` what the harness recorded (`logged`: the chain the
@@ -517,6 +524,7 @@ def restart_verdict(events, store, restart, reference):
     opened_hash = ((next((e for e in events if e.get("event") == "immutableOpened"), None) or {}).get("tip")
                    or {}).get("hash")
     logged, targets = restart["logged"], restart["targets"]
+    before = restart.get("immutable_slot")
     above = [b for b in logged if opened is not None and b["blockNo"] > opened]
     dropped = (resumed or {}).get("dropped", 0)
     suffix = above[len(above) - dropped:] if dropped else []
@@ -528,9 +536,11 @@ def restart_verdict(events, store, restart, reference):
         problems.append(f"the restart logged no volatileResumed or immutableOpened ({resumed}, {opened})")
     elif at_opened is not None and opened_hash != at_opened["hash"]:
         problems.append(f"the start opened at {opened_hash}, not at block {opened} of its chain ({at_opened['hash']})")
-    elif cut is None and any(certifies(b) for b in logged if b["blockNo"] <= opened):
-        problems.append(f"the start kept a certifying block in the immutable chain up to block {opened}, whose "
-                        f"endorser block the removed store lacks, and cut nothing")
+    elif cut is None and any(certifies(b) for b in logged if b["blockNo"] <= opened
+                             or (before is not None and b["slot"] <= before)):
+        problems.append(f"the start cut nothing, though the immutable chain (to block {opened} as it opened, to slot "
+                        f"{before} as the first run left it) holds a certifying block whose endorser block the "
+                        f"removed store lacks")
     elif cut is not None:
         # every certifying block fails against an empty store, so the cut is at the first of the logged chain, and
         # the start opened at the block before it
@@ -1164,7 +1174,8 @@ def _restart_follower(args, root, follower, severities, log):
         return follower, None, "the follower's certifying block left its last k blocks before it stopped"
     shutil.rmtree(SINGLE_FOLLOWER.directory(root, "db") / "leios")
     log({"followerRestart": {"tip": logged[-1], "targets": targets, "stopped": status}})
-    return leios_follow.start(args), {"from": len(events), "logged": logged, "targets": targets}, None
+    return leios_follow.start(args), {"from": len(events), "logged": logged, "targets": targets,
+                                      "immutable_slot": immutable_slot(events)}, None
 
 
 def _follow_end(args, root, follower, severities, deep, failure, log, deadline):

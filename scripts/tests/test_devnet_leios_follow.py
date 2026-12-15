@@ -269,7 +269,15 @@ class RestartTest(unittest.TestCase):
                    {"event": "volatileResumed", "resumed": 0, "dropped": 3, "millis": 5},
                    {"event": "forgotLeiosCertBlocks", "count": 1}] + [extended(b) for b in r[4:]]
         problems = lt.restart_verdict(skipped, store, restart, r)["problems"]
-        self.assertTrue(any("and cut nothing" in p for p in problems), problems)
+        self.assertTrue(any("the start cut nothing" in p for p in problems), problems)
+        # no cut, opened below the certifying h2 that the first run had made immutable
+        unreported = [e for e in after if e["event"] != "immutableIncomplete"]
+        unreported = [e | {"dropped": 5} if e["event"] == "volatileResumed" else e for e in unreported]
+        problems = lt.restart_verdict(unreported, store, restart | {"immutable_slot": 30}, r)["problems"]
+        self.assertTrue(any("the start cut nothing" in p for p in problems), problems)
+        self.assertEqual(lt.immutable_slot([{"event": "scheduledGC", "slot": 20}, {"event": "scheduledGC", "slot": 30},
+                                            {"event": "extended"}]), 30)
+        self.assertIsNone(lt.immutable_slot([]))
         # the cut's height, another hash
         other = [e | {"tip": {"slot": 10, "blockNo": 1, "hash": "x1"}} if e["event"] == "immutableOpened" else e
                  for e in after]
