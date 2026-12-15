@@ -42,7 +42,7 @@ format refused the state, nothing was written) and, the first time an older data
 `sync` (before every snapshot, at chunk roll-over and on close) forces both and the directory.
 On open the newest chunk is validated entry by entry (contiguous offsets, data in bounds, CRC) and
 both files are truncated to the last good entry; a chunk left with no good entry is removed, and
-data files without an index are deleted. Older chunks were synced at roll-over and are trusted.
+data files without an index are deleted. Older chunks were synced at roll-over and are trusted, unless the Leios store holds no mark that the chain was checked against it: then every chunk is checked, oldest first, and the chain cut before the first block that fails, each later chunk removed and forced to disk before the next (see the Leios store below).
 
 **Haskell ImmutableDB reader** (`storage/.../haskell/`, reader only; our store keeps its own
 format, and writing the Haskell layout is not implemented: it belongs to the Haskell-format adoption of M11). `HaskellImmutableDb.scala` holds the pure parts: the opaque `ChunkNo`,

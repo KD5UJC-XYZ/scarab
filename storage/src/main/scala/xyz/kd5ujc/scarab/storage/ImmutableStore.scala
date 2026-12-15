@@ -786,6 +786,8 @@ object FileImmutableStore:
           else
             examine(chunks(i), parent, Some(complete)).flatMap { x =>
               if x.whole then F.pure(Left((i + 1, x.last.orElse(parent), entries, bytes)))
+              // bytes after the last block listed may be a block whose entry was lost, which the
+              // next chunk's first block may name: the chain is cut there, not trimmed
               else if x.kept.nonEmpty && x.kept.sizeCompare(x.all) == 0 && x.incomplete.isEmpty &&
                 x.badBytes == 0
               then repair(x).as(Left((i + 1, x.last.orElse(parent), entries + x.badEntries, bytes)))
@@ -842,6 +844,8 @@ object FileImmutableStore:
         // crash in between leaves every file whole at one version and the next open finishes.
         migratedIndexes <- Migrate(indexMigration[F], numbered.map(indexPath).toList)
         migratedFormat <- Migrate(format, if present then List(formatFile) else Nil)
+        // removals an interrupted recovery left are forced to disk before this one cuts anything
+        _ <- syncDir
         recovered <- validation match
           case ImmutableStore.Validation.Newest() => recoverNewest(numbered, 0, 0L, None, None)
           case ImmutableStore.Validation.NewestComplete(complete) =>
