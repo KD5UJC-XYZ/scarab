@@ -370,25 +370,36 @@ class Chain:
 
 
 def chain(build: str, baseline: dict[str, str], current: dict[str, str], inventories: list[Inventory]) -> Chain:
+    """The inventories from `baseline` to `current`, each an edge from its old pins to its new. An inventory written
+    before a slot joined the build does not record it: it leads from every position that agrees on the slots it
+    records, and leaves the others where they are, so a slot added at the revision in force (`check_baselines`) keeps
+    the earlier re-pins on the chain."""
     slots = tuple(current)
     own = [i for i in inventories if i.build == build]
-    # Breadth first from the baseline over the inventories, each an edge from its old pins to its new.
+
+    def step(position: tuple, inventory: Inventory) -> tuple | None:
+        old, new = inventory.pins('from', slots), inventory.pins('to', slots)
+        here = dict(position)
+        if not old or set(old) != set(new) or any(here.get(slot) != revision for slot, revision in old.items()):
+            return None
+        return tuple(sorted({**here, **new}.items()))
+
+    # Breadth first from the baseline over the inventories.
     paths: dict[tuple, tuple[Inventory, ...]] = {tuple(sorted(baseline.items())): ()}
     frontier = [tuple(sorted(baseline.items()))]
     while frontier:
         nxt = []
         for position in frontier:
             for inventory in own:
-                if tuple(sorted(inventory.pins('from', slots).items())) == position:
-                    target = tuple(sorted(inventory.pins('to', slots).items()))
-                    if target not in paths:
-                        paths[target] = paths[position] + (inventory,)
-                        nxt.append(target)
+                target = step(position, inventory)
+                if target is not None and target not in paths:
+                    paths[target] = paths[position] + (inventory,)
+                    nxt.append(target)
         frontier = nxt
     end = tuple(sorted(current.items()))
     reached = end in paths
     binding = paths.get(end, ())
-    pending = tuple(i for i in own if i not in binding and tuple(sorted(i.pins('from', slots).items())) == end)
+    pending = tuple(i for i in own if i not in binding and step(end, i) is not None)
     orphans = tuple(i for i in own if i not in binding and i not in pending)
     return Chain(build, current, binding, pending, orphans, reached)
 

@@ -303,6 +303,22 @@ class ReviewFindingsTest(Fixture):
         # a base whose registry did not resolve the release name yet: its first resolution is no movement
         self.assertEqual(check.check_movement({'Leios': dict(baseline, node='11.2.1')}, found, []), [])
 
+    def test_a_slot_added_later_keeps_the_earlier_re_pins_on_the_chain(self):
+        a, b = OLD_PINS, dict(OLD_PINS, node=NEW)
+        ab = self.edge('Leios-a-b', a, b)
+        # the conway slot joins at the ledger's revision in force, after A->B, which does not record it
+        added = dict(b, conway=LEDGER)
+        found = ri.chain('Leios', dict(a, conway=LEDGER), added, [ab])
+        self.assertEqual((found.binding, found.orphans, found.reached), ((ab,), (), True))
+        # its own re-pin then moves it, from the revision it joined at
+        moved = dict(added, conway='7' * 40)
+        bc = self.edge('Leios-b-c', added, moved)
+        found = ri.chain('Leios', dict(a, conway=LEDGER), moved, [ab, bc])
+        self.assertEqual((found.binding, found.orphans), ((ab, bc), ()))
+        # a re-pin that names the slot at another revision does not lead from that position
+        stray = self.edge('Leios-b-d', dict(b, conway='8' * 40), dict(b, conway='9' * 40))
+        self.assertEqual(ri.chain('Leios', dict(a, conway=LEDGER), added, [ab, stray]).orphans, (stray,))
+
     def test_a_rollback_is_refused(self):
         a, b, c = OLD_PINS, dict(OLD_PINS, node=NEW), dict(OLD_PINS, node='6' * 40)
         ab, bc, cb = self.edge('Leios-a-b', a, b), self.edge('Leios-b-c', b, c), self.edge('Leios-c-b', c, b)
@@ -894,6 +910,31 @@ class BaselineTest(unittest.TestCase):
         slot = sorted(SCOPE['builds']['Leios']['baseline'])[0]
         del dropped['builds']['Leios']['baseline'][slot]
         self.assertEqual(len(check.check_baselines(dropped, SCOPE)), 1, "a slot of the baseline is never dropped")
+
+    def test_a_slot_split_from_another_starts_at_that_slots_revision_in_force(self):
+        in_force = {'Leios': {**OLD_PINS, 'ledger': 'b' * 40}}
+
+        def split(revision):
+            scope = json.loads(json.dumps(SCOPE))
+            leios = scope['builds']['Leios']
+            leios['slots']['ledger']['excludePaths'] = ['libs/binary/**', 'eras/conway/**']
+            leios['slots']['conway'] = {'repository': 'IntersectMBO/cardano-ledger', 'from': 'scope',
+                                        'paths': ['eras/conway/**']}
+            leios['baseline']['conway'] = revision
+            return scope
+
+        # the paths the ledger slot watched at the base: from the ledger's revision in force there
+        self.assertEqual(check.check_baselines(split('b' * 40), SCOPE, in_force), [])
+        # from any other, the re-pin of those paths would have no inventory
+        problems = check.check_baselines(split('c' * 40), SCOPE, in_force)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('takes over paths slot ledger', problems[0])
+        # a slot of a repository the build did not watch has no revision to check against
+        fresh = json.loads(json.dumps(SCOPE))
+        fresh['repositories']['IntersectMBO/cardano-base'] = {'watch': ['**/*.hs'], 'tests': [], 'rules': []}
+        fresh['builds']['Leios']['slots']['base'] = {'repository': 'IntersectMBO/cardano-base', 'from': 'scope'}
+        fresh['builds']['Leios']['baseline']['base'] = 'd' * 40
+        self.assertEqual(check.check_baselines(fresh, SCOPE, in_force), [])
 
 
 class WatchTest(unittest.TestCase):
