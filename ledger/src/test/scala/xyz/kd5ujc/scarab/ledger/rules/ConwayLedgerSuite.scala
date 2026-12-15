@@ -1015,7 +1015,9 @@ class ConwayLedgerSuite extends FunSuite:
     // pools to it (`HardFork.hs:107-125`, cardano-ledger f649f975; `oldPopulateVRFKeyHashes`,
     // `HardFork.hs:105-118` at 2db03976, e752e5588, and at 8af7a3a9, cardano-ledger-conway
     // 1.24.0.2 of 11.2.4, e0bdd8d3, where 11.2.1 counted them again from nothing)
-    ReferenceBuild.values.foreach(build => assertEquals(counted(build, before), Some(3L), build.name))
+    ReferenceBuild.values.foreach(build =>
+      assertEquals(counted(build, before), Some(3L), build.name)
+    )
   }
 
   test("under 11.1 HARDFORK keeps a count at the largest word where adding one would wrap") {

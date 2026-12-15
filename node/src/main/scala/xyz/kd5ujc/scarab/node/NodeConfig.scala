@@ -169,15 +169,15 @@ final case class ConfigSettings(
     * (`cardanoProtocolVersion`, `Cardano.Node.Protocol.Cardano`: lines 182-184 at cardano-node
     * 11.1.3, 192-194 at b004fe0c and 11.2.4): 12.0 with `ExperimentalHardForksEnabled` in every
     * build; without it 11.2 in the 11.1 build (cardano-node 11.1.3), 11.6 in the 11.2 build
-    * (cardano-node 11.2.4) and 11.0 in the Leios build (cardano-node b004fe0c). Forged headers carry it in every Shelley-based era: the block configs of every era
-    * take it (ouroboros-consensus 82ecba32 `Cardano/Node.hs:703-830`; 2416493b
-    * `Cardano/Node.hs:605-737`, Dijkstra's at 732-737) and `forgeShelleyBlock` writes
-    * `shelleyProtocolVersion` of the block config (82ecba32 `Shelley/Ledger/Forge.hs:83`; 2416493b
-    * `Shelley/Ledger/Forge.hs:144`). A Praos header holds it as `hbProtVer`; a Leios header,
-    * Dijkstra's under the Leios build, as its version info, the major as the highest supported one
-    * and the minor as the software tag (2416493b `Shelley/Protocol/Praos.hs:184, 275-300`). Only
-    * the major reaches a header and the ledger's bound: the minor a header carries is the producer
-    * signal (`ProducerSignal`, #1348).
+    * (cardano-node 11.2.4) and 11.0 in the Leios build (cardano-node b004fe0c). Forged headers
+    * carry it in every Shelley-based era: the block configs of every era take it
+    * (ouroboros-consensus 82ecba32 `Cardano/Node.hs:703-830`; 2416493b `Cardano/Node.hs:605-737`,
+    * Dijkstra's at 732-737) and `forgeShelleyBlock` writes `shelleyProtocolVersion` of the block
+    * config (82ecba32 `Shelley/Ledger/Forge.hs:83`; 2416493b `Shelley/Ledger/Forge.hs:144`). A
+    * Praos header holds it as `hbProtVer`; a Leios header, Dijkstra's under the Leios build, as its
+    * version info, the major as the highest supported one and the minor as the software tag
+    * (2416493b `Shelley/Protocol/Praos.hs:184, 275-300`). Only the major reaches a header and the
+    * ledger's bound: the minor a header carries is the producer signal (`ProducerSignal`, #1348).
     */
   def protocolVersion(build: ReferenceBuild): (BigInt, BigInt) =
     if experimentalHardForksEnabled then (BigInt(12), BigInt(0))

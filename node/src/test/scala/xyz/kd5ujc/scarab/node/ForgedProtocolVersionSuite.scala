@@ -69,7 +69,9 @@ class ForgedProtocolVersionSuite extends FunSuite:
   private def forged(build: ReferenceBuild, experimental: Boolean): (BigInt, BigInt) =
     ConfigSettings(experimentalHardForksEnabled = experimental).protocolVersion(build)
 
-  test("12.0 with ExperimentalHardForksEnabled; without it 11.0 under Leios, 11.2 and 11.6 by release") {
+  test(
+    "12.0 with ExperimentalHardForksEnabled; without it 11.0 under Leios, 11.2 and 11.6 by release"
+  ) {
     val v12 = (BigInt(12), BigInt(0))
     // each release build its release's value: 11.1.3's and 11.2.4's
     assertEquals(

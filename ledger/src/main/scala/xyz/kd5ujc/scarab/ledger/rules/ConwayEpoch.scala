@@ -77,10 +77,10 @@ object HardFork:
     * registered pool and one more for each re-registration waiting for the boundary, added to the
     * counts the map already has (11.1, cardano-ledger f649f975, `Conway/Rules/HardFork.hs:107-125`;
     * the Leios build, `oldPopulateVRFKeyHashes`, `Conway/Rules/HardFork.hs:105-118` at
-    * cardano-ledger 2db03976, which reverts to it, e752e5588; 11.2 at 11.2.4,
-    * cardano-ledger-conway 1.24.0.2, `oldPopulateVRFKeyHashes`, `Conway/Rules/HardFork.hs:76,105-118`
-    * at 8af7a3a9, which reverts 11.2.1's recount from nothing, e0bdd8d3). The map is empty until the
-    * first version of 11 (POOL keeps it only from 11, `hardforkConwayDisallowDuplicatedVRFKeys`,
+    * cardano-ledger 2db03976, which reverts to it, e752e5588; 11.2 at 11.2.4, cardano-ledger-conway
+    * 1.24.0.2, `oldPopulateVRFKeyHashes`, `Conway/Rules/HardFork.hs:76,105-118` at 8af7a3a9, which
+    * reverts 11.2.1's recount from nothing, e0bdd8d3). The map is empty until the first version of
+    * 11 (POOL keeps it only from 11, `hardforkConwayDisallowDuplicatedVRFKeys`,
     * `Shelley/Era.hs:259-262`; the genesis registers none), so that first change counts each pool
     * once; each later change at 11 counts every registered pool once more, and POOLREAP takes only
     * one count for a pool that retires (`Shelley/Rules/PoolReap.hs:224-237`), leaving its key hash
