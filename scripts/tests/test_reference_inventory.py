@@ -886,6 +886,15 @@ class BaselineTest(unittest.TestCase):
         self.assertEqual(len(check.check_baselines(moved, SCOPE)), 1)
         self.assertEqual(check.check_baselines(moved, {'builds': {}}), [])
 
+    def test_a_slot_added_to_a_build_joins_its_baseline_and_the_others_stay(self):
+        grown = json.loads(json.dumps(SCOPE))
+        grown['builds']['Leios']['baseline'] = {**SCOPE['builds']['Leios']['baseline'], 'added': 'a' * 40}
+        self.assertEqual(check.check_baselines(grown, SCOPE), [])
+        dropped = json.loads(json.dumps(SCOPE))
+        slot = sorted(SCOPE['builds']['Leios']['baseline'])[0]
+        del dropped['builds']['Leios']['baseline'][slot]
+        self.assertEqual(len(check.check_baselines(dropped, SCOPE)), 1, "a slot of the baseline is never dropped")
+
 
 class WatchTest(unittest.TestCase):
     def test_one_issue_created_then_updated_reopened_and_closed(self):
