@@ -18,7 +18,7 @@ refused (`LeiosStoreError.UnknownFormat`) and left as it is, and nothing migrate
 endorser block under a slot it was not certified at. It is made again by `import-haskell-db` or by a sync. No ledger
 snapshot holds any of it, and a release build opens no such store.
 
-With it go two gaps that [the Leios page](ouroboros-leios.md) still lists: one body and one closure per hash, and the scan
+With it went two gaps of [the Leios page](ouroboros-leios.md): one body and one closure per hash, and the scan
 of complete endorser blocks, which now lists the volatile points from the promoted slot on and the immutable ones before
 it. So does the read of `lookupEbClosure` from the immutable partition while the volatile one held a closure in part, an
 Improvement over an earlier revision: the point's slot alone now decides which partition answers, in both. An imported

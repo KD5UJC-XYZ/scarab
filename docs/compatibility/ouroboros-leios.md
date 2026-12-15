@@ -83,12 +83,6 @@ which run a whole node against a simulated peer, are not ported.
 
 Gaps:
 
-- The store still holds one body and one closure per hash (#1688). So a body written at one point finds held the
-  transactions another point of its hash holds; after a restart, a point whose body is held is taken as whole where
-  another point of its hash is; an endorser block in the immutable partition is served at any slot asked for, where the
-  reference serves only a point it holds and disconnects a peer that asks for one it does not; and one the chain was
-  promoted past without certifying it is served until it is collected, where the reference refuses it from its
-  promotion.
 - The client sends a newly queued request only between answers, where the reference's pipelined client sends it at once
   (#1688).
 - Every peer has the byte cap of an ordinary peer, also a big-ledger one, whose cap is larger in the reference, and the
@@ -98,10 +92,6 @@ Gaps:
   own pace (#1678).
 - An announcement whose election is pruned while it is validated is still relayed, where the reference checks the pruned
   slot before it relays (#1678). The fetch refuses its point.
-- The store's scan of the complete endorser blocks lists the volatile points only, whatever their slot. The reference's
-  lists the volatile ones from the promoted slot on and the immutable ones before it (#1688). At a start both list
-  the volatile points only: the reference drops the immutable rows from its tip on and scans from there
-  (`Storage/ChainDB/Impl.hs:192`, `:252-260` at `d6856cd1`).
 - What the client receives is not traced as the reference traces it (#1573).
 
 ## Copying to the immutable store
@@ -112,7 +102,7 @@ then appends the blocks, as rc-2026w49 does (ouroboros-consensus `d6856cd1` `Sto
 before any block is appended. The open checks each immutable block that carries a certificate against the immutable
 partition and cuts the chain before the first whose endorser block it lacks (`certifiesPromotedEb`,
 `Storage/ChainDB/Impl/Leios.hs:234-246`); the cut blocks are fetched again. `LeiosBackgroundSuite` stops a copy before each of its steps, reopens the database and finds
-each certifying block's endorser block; `LeiosStoreSuite` covers the refusals and the partial copies of earlier builds.
+each certifying block's endorser block; `LeiosStoreSuite` covers the refusals and the copies of a promotion cut short.
 
 Gaps:
 
