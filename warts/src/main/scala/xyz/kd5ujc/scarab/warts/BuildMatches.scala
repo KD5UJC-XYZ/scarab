@@ -201,9 +201,11 @@ object BuildMatches extends WartTraverser:
         }
 
       /** Every reading of a call, at its complete application: an extension method's `r.m(a)`,
-        * which is `m(r)(a)`; a member's `r.m(a)`, with its first explicit list; and the application
-        * of what an extension method returns (`r.m(a)` where `m` gives a function, a set or a map),
-        * read both as that value's `apply` and as the extension method's call.
+        * which is `m(r)(a)`; a member's `r.m(a)(b)`, with all its explicit lists; and the
+        * application of what an extension method given only its receiver returns (`r.m(a)` where
+        * `m` gives a function, a set or a map), read both as that value's `apply` and as the
+        * extension method's call. An extension call with arguments of its own is read where it
+        * stands, and not again at the `apply` of what it returns.
         */
       private def call(t: Term): List[Call] =
         if !complete(t) then Nil
@@ -211,13 +213,14 @@ object BuildMatches extends WartTraverser:
           applied(t).toList.flatMap { (m, lists) =>
             val explicit = explicitLists(lists)
             val member = m match
-              case Select(receiver, name) if !extension(m) =>
-                explicit.headOption.map(Call(name, receiver, _)).toList
+              case Select(receiver, name) if !extension(m) && explicit.nonEmpty =>
+                List(Call(name, receiver, explicit.flatten))
               case _ => Nil
             val returned = m match
               case Select(inner, "apply") =>
                 extensionCall(inner)
-                  .map(c => c.copy(explicit = c.explicit ++ explicit.flatten))
+                  .filter(_.explicit.isEmpty)
+                  .map(_.copy(explicit = explicit.flatten))
                   .toList
               case _ => Nil
             extensionCall(t).toList ++ member ++ returned
