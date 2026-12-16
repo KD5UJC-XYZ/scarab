@@ -223,7 +223,7 @@
   },
   "enum ledger.era.rules.DijkstraBbodyPredFailure": {
    "class": "Mirror",
-   "digest": "9357a0244f9b1b80",
+   "digest": "ec8d513aa28f59ea",
    "evidence": [
     "DijkstraBbodySuite",
     "DijkstraRulesOracleSuite"
@@ -234,11 +234,11 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs",
      "lines": [
-      107,
-      119
+      109,
+      121
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
+     "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
      "symbol": "DijkstraBbodyPredFailure"
     }
    ]

@@ -109,30 +109,29 @@ object DijkstraBbody:
   def mkDijkstraBlockEnv(nes: NewEpochState[Dijkstra]): DijkstraBbodyEnv =
     DijkstraBbodyEnv.of(nes.es.ls.utxo.gov.cgsCurPParams, nes.es.chainAccount, setCommittee(nes))
 
-  /** `dijkstraBbodyTransition` (`Dijkstra/Rules/Bbody.hs:402-483`, cardano-ledger cf400247), every
+  /** `dijkstraBbodyTransition` (`Dijkstra/Rules/Bbody.hs:404-494`, cardano-ledger df9c5805), every
     * failure recorded and injected into BBODY's ([[InjectBbodyFailure]]), in the reference's order:
-    *   - the body's size and hash against its header's (`:410-412`);
+    *   - the body's size and hash against its header's (`:412-414`);
     *   - the header's highest supported major version at least the parameters' major
-    *     (`HeaderProtVerTooLow`, `:414-424`);
-    *   - a Peras certificate, against the header's previous nonce (`:426-431`);
-    *   - the Leios certificate (`:433-458`, cardano-ledger 295d9c750, 835d2863b, f332c8262): none
-    *     where the header says the body holds none (`LeiosCertMissing`); with one, no transaction
-    *     beside it (`LeiosCertBlockBodyHasTxs`), then, only if nothing was recorded so far, the
-    *     announcement of the ledger state before LEDGERS (`LeiosCertWithoutEbAnnouncement`), its
-    *     endorser block applied (`LeiosCertEbNotApplied`) and LEIOSCERT on it
+    *     (`HeaderProtVerTooLow`, `:416-426`);
+    *   - a Peras certificate, against the header's previous nonce (`:430-434`);
+    *   - the Leios certificate (`:436-466`, cardano-ledger 835d2863b, f332c8262, ledger #6336): the
+    *     header's flag and the body agree, either way (`LeiosCertBlockHeaderFlagMismatch`); with a
+    *     certificate, an announcement in the ledger state before LEDGERS
+    *     (`LeiosCertWithoutEbAnnouncement`) and no transaction beside it
+    *     (`LeiosCertBlockBodyHasTxs`), then, with the announcement, its endorser block applied
+    *     (`LeiosCertEbNotApplied`) and, only if nothing was recorded so far, LEIOSCERT on it
     *     ([[DijkstraLeiosCert.leiosCertTransition]]), its failures embedded (`LeiosCertFailure`);
-    *   - LEDGERS last (`:460-467`, d2f3a10505), with the header's slot and its epoch
-    *     (`slotToEpochBoundary`, `Slot.hs:93-97`), the parameters and the chain's account, on the
-    *     ledger state and the proposals, its failures and events embedded
-    *     ([[EmbedLedgersInBbody]]): it checks the block's execution units and reference scripts
-    *     after each transaction and stops at the first failure
-    *     ([[DijkstraLedgers.ledgersTransition]], 24a556573b and e818d77ecb), and, as a sub-rule
-    *     inherits its caller's failing flag (`Extended.hs:730-732`), applies no transaction of a
-    *     block one of the checks above refused;
+    *   - LEDGERS last and only if nothing was recorded so far (`:470-479`,
+    *     `whenFailureFreeDefault`), with the header's slot and its epoch (`slotToEpochBoundary`,
+    *     `Slot.hs:93-97`), the parameters and the chain's account, on the ledger state and the
+    *     proposals, its failures and events embedded ([[EmbedLedgersInBbody]]): it checks the
+    *     block's execution units and reference scripts after each transaction and stops at the
+    *     first failure ([[DijkstraLedgers.ledgersTransition]], 24a556573b and e818d77ecb);
     *
     * then, on the state LEDGERS left, the announcement the header makes recorded, unapplied, with
-    * the header's slot and hash, none where it makes none (`lsLastEbAnnouncementL`, `:469-481`,
-    * e30fe1606), and the block counted for its issuer (`incrBlocks`, `:483`).
+    * the header's slot and hash, none where it makes none (`lsLastEbAnnouncementL`, `:480-492`,
+    * e30fe1606), and the block counted for its issuer (`incrBlocks`, `:494`).
     *
     * The signal is the reference's `LeiosBbodySignal`: a block whose header `H` has the two header
     * classes. The epoch of the slot is `Globals` ' geometry's; one outside `EpochNo` is raised
@@ -197,87 +196,96 @@ object DijkstraBbody:
         }
       before <- state.get
       ls = before.ls
-      _ <- bb.leiosCertBlockBody(blockBody) match
-        case None =>
-          test(
+      leiosCert = bb.leiosCertBlockBody(blockBody)
+      headerFlag = l.blockBodyContainsLeiosCertBlockHeader(block)
+      _ <- test(
+        Test.failureUnless(
+          headerFlag == leiosCert.isDefined,
+          new DijkstraBbodyPredFailure.LeiosCertBlockHeaderFlagMismatch[Dijkstra](
+            Mismatch[Relation.RelEQ, Boolean](leiosCert.isDefined, headerFlag)
+          )
+        )
+      )
+      _ <- leiosCert.fold(Monad[F].unit) { cert =>
+        for
+          _ <- test(
             Test.failureUnless(
-              !l.blockBodyContainsLeiosCertBlockHeader(block),
-              DijkstraBbodyPredFailure.LeiosCertMissing[Dijkstra]()
+              ls.lastEbAnnouncement.isDefined,
+              DijkstraBbodyPredFailure.LeiosCertWithoutEbAnnouncement[Dijkstra]()
             )
           )
-        case Some(cert) =>
-          for
-            _ <- test(
-              Test.failureUnless(
-                txs.isEmpty,
-                DijkstraBbodyPredFailure.LeiosCertBlockBodyHasTxs[Dijkstra]()
+          _ <- test(
+            Test.failureUnless(
+              txs.isEmpty,
+              DijkstraBbodyPredFailure.LeiosCertBlockBodyHasTxs[Dijkstra]()
+            )
+          )
+          _ <- ls.lastEbAnnouncement.fold(Monad[F].unit) { announcement =>
+            for
+              _ <- test(
+                Test.failureUnless(
+                  announcement.isApplied,
+                  DijkstraBbodyPredFailure.LeiosCertEbNotApplied[Dijkstra]()
+                )
               )
-            )
-            _ <- Sts.whenFailureFree[F, BbodyPredFailure[Dijkstra]](
-              ls.lastEbAnnouncement match
-                case None =>
-                  Sts.failBecause[F, BbodyPredFailure[Dijkstra]](
-                    DijkstraBbodyPredFailure.LeiosCertWithoutEbAnnouncement[Dijkstra]()
+              _ <- Sts.whenFailureFree[F, BbodyPredFailure[Dijkstra]](
+                judge.nest(
+                  DijkstraLeiosCert.leiosCertTransition[F](
+                    LeiosCertEnv(
+                      bhSlot,
+                      announcement.slotNo,
+                      announcement.announcedInBlockHeader,
+                      env.leiosCommittee,
+                      leiosQuorumStakeThreshold(pp),
+                      leiosAnnouncementPeriodLength(pp),
+                      leiosVotePeriodLength(pp),
+                      leiosDiffusionPeriodLength(pp)
+                    ),
+                    cert.certificate
+                  )(using
+                    summon[Monad[F]],
+                    ask,
+                    judge.contramap(InjectBbodyFailure.dijkstraLeiosCert.injectFailure),
+                    leiosDefect
                   )
-                case Some(announcement) =>
-                  for
-                    _ <- test(
-                      Test.failureUnless(
-                        announcement.isApplied,
-                        DijkstraBbodyPredFailure.LeiosCertEbNotApplied[Dijkstra]()
-                      )
-                    )
-                    _ <- judge.nest(
-                      DijkstraLeiosCert.leiosCertTransition[F](
-                        LeiosCertEnv(
-                          bhSlot,
-                          announcement.slotNo,
-                          announcement.announcedInBlockHeader,
-                          env.leiosCommittee,
-                          leiosQuorumStakeThreshold(pp),
-                          leiosAnnouncementPeriodLength(pp),
-                          leiosVotePeriodLength(pp),
-                          leiosDiffusionPeriodLength(pp)
-                        ),
-                        cert.certificate
-                      )(using
-                        summon[Monad[F]],
-                        ask,
-                        judge.contramap(InjectBbodyFailure.dijkstraLeiosCert.injectFailure),
-                        leiosDefect
-                      )
-                    )
-                  yield ()
-            )
-          yield ()
+                )
+              )
+            yield ()
+          }
+        yield ()
+      }
       globals <- ask.ask[Globals]
       epoch = globals.epochOf(bhSlot.toBigInt)
       firstSlot = globals.firstSlot(epoch)
       curEpoch <- Sts.lift[F, LedgerDefect, EpochNo](
         EpochNo.fromBigInt(epoch).leftMap(LedgerFailure.Vocab(_))
       )
-      _ <- judge.nest(
-        DijkstraLedgers.ledgersTransition[F](
-          LedgersEnv[Dijkstra](bhSlot.toBigInt, curEpoch, pp, env.bbodyAccount),
-          txs,
-          context,
-          verdicts,
-          decoder,
-          slotToPOSIXTime
-        )(using
-          summon[Monad[F]],
-          ask,
-          state.focus(ShelleyBbodyState.ls[Dijkstra]),
-          proposals,
-          judge.contramap(embed.wrapFailed),
-          told(events)(embed.wrapEvent),
-          evaluator,
-          unavailable,
-          stateDefect,
-          defect,
-          poolDefect,
-          govDefect,
-          deferral
+      // nothing of a block refused above is applied: LEDGERS runs only on a block no check refused
+      // (`whenFailureFreeDefault ls`, `:472-479`); the state it would have left is the one before it
+      _ <- Sts.whenFailureFree[F, BbodyPredFailure[Dijkstra]](
+        judge.nest(
+          DijkstraLedgers.ledgersTransition[F](
+            LedgersEnv[Dijkstra](bhSlot.toBigInt, curEpoch, pp, env.bbodyAccount),
+            txs,
+            context,
+            verdicts,
+            decoder,
+            slotToPOSIXTime
+          )(using
+            summon[Monad[F]],
+            ask,
+            state.focus(ShelleyBbodyState.ls[Dijkstra]),
+            proposals,
+            judge.contramap(embed.wrapFailed),
+            told(events)(embed.wrapEvent),
+            evaluator,
+            unavailable,
+            stateDefect,
+            defect,
+            poolDefect,
+            govDefect,
+            deferral
+          )
         )
       )
       // a block that announces nothing removes any announcement before it

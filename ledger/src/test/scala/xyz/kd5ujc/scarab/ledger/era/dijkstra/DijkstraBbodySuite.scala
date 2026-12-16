@@ -50,12 +50,12 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *   - the injections into BBODY on built values against the reference's compositions, the 24 the
   *     reference lists, and none for the constructor the reference calls impossible or a failure
   *     LEDGERS has none for: they do not compile;
-  *   - the Leios certificate on crafted blocks (cardano-ledger 2db03976, `BbodySpec` 's cases): the
-  *     announcement recorded, replaced and cleared; `LeiosCertMissing`, `LeiosCertBlockBodyHasTxs`,
-  *     `LeiosCertWithoutEbAnnouncement` and `LeiosCertEbNotApplied`, nothing checked after a
-  *     failure, LEDGERS last and none of the block's transactions applied after one (cardano-ledger
-  *     cf400247, d2f3a10505); LEIOSCERT's failures embedded and a certificate accepted
-  *     (`DijkstraLeiosCertSuite` has LEIOSCERT's own cases).
+  *   - the Leios certificate on crafted blocks (cardano-ledger df9c5805, `BbodySpec` 's cases): the
+  *     announcement recorded, replaced and cleared; `LeiosCertBlockHeaderFlagMismatch` either way,
+  *     `LeiosCertWithoutEbAnnouncement` and `LeiosCertBlockBodyHasTxs` both recorded,
+  *     `LeiosCertEbNotApplied`, LEIOSCERT only on a block nothing refused so far, and LEDGERS last
+  *     and only on a block nothing refused (`whenFailureFreeDefault`); LEIOSCERT's failures
+  *     embedded and a certificate accepted (`DijkstraLeiosCertSuite` has LEIOSCERT's own cases).
   *
   * The reference's verdicts on whole blocks are `DijkstraRulesOracleSuite` 's (node), on the 15
   * `bbody` cases of `fixtures/reference/dijkstra-rules`, byte for byte through the flat form; the
@@ -1151,10 +1151,35 @@ class DijkstraBbodySuite extends FunSuite:
     )
   }
 
-  test("LeiosCertMissing: the header says the body holds a certificate, and it holds none") {
+  private def flagMismatch(supplied: Boolean, expected: Boolean) =
+    DijkstraBbodyPredFailure.LeiosCertBlockHeaderFlagMismatch[Dijkstra](
+      Mismatch[RelEQ, Boolean](supplied, expected)
+    )
+
+  test(
+    "LeiosCertBlockHeaderFlagMismatch: the header says the body holds a certificate, and it holds none"
+  ) {
     assertEquals(
-      leiosRefused(leiosBlock(flag = true, None, None), None),
-      Vector[DijkstraBbodyPredFailure[Dijkstra]](DijkstraBbodyPredFailure.LeiosCertMissing())
+      leiosRefused(
+        leiosBlock(flag = true, None, None),
+        Some(announcement(hash(4), applied = true))
+      ),
+      Vector[DijkstraBbodyPredFailure[Dijkstra]](flagMismatch(supplied = false, expected = true))
+    )
+  }
+
+  test(
+    "LeiosCertBlockHeaderFlagMismatch: the body holds a certificate, and the header says it holds none"
+  ) {
+    // the certificate of the applied endorser block, which a header of flag true would carry: the
+    // flag alone refuses it (cardano-ledger df9c5805, ledger #6336; at 7e72138b it was applied),
+    // and LEIOSCERT, after a failure, does not run
+    assertEquals(
+      leiosRefused(
+        leiosBlock(flag = false, None, Some(leiosCertOver(hash(4)))),
+        Some(announcement(hash(4), applied = true))
+      ),
+      Vector[DijkstraBbodyPredFailure[Dijkstra]](flagMismatch(supplied = true, expected = false))
     )
   }
 
@@ -1219,22 +1244,56 @@ class DijkstraBbodySuite extends FunSuite:
     )
   }
 
-  test("LeiosCertBlockBodyHasTxs, and no announcement checked after it (whenFailureFree)") {
-    val withTxs = devnetBlocks
-      .map(_._2)
-      .find(raw => flatBlock(raw).transactions.nonEmpty)
-      .getOrElse(fail("no devnet block with transactions"))
-    val raw = crafted(withTxs)(
-      parts => parts.updated(1, leiosCertOver(hash(4)).encode),
+  private lazy val withTxs = devnetBlocks
+    .map(_._2)
+    .find(raw => flatBlock(raw).transactions.nonEmpty)
+    .getOrElse(fail("no devnet block with transactions"))
+
+  /** [[withTxs]] with a certificate over `over` and a header that says so. */
+  private def certifyingWithTxs(over: xyz.kd5ujc.scarab.ledger.state.Hash32) =
+    crafted(withTxs)(
+      parts => parts.updated(1, leiosCertOver(over).encode),
       (fields, body) => committing(fields, body).updated(10, encoded(Value.Bool(true)))
     )
-    // the Leios checks come before LEDGERS (`Dijkstra/Rules/Bbody.hs:433-467`, cardano-ledger
-    // cf400247, d2f3a10505), and LEDGERS, failing already, applies none of the transactions
-    // (`whenFailureFreeDefault`, `Conway/Rules/Ledgers.hs:216`): the refusal is that alone
+
+  test("LeiosCertBlockBodyHasTxs, and neither LEIOSCERT nor LEDGERS after it (whenFailureFree)") {
+    // the Leios checks come before LEDGERS (`Dijkstra/Rules/Bbody.hs:436-479`, cardano-ledger
+    // df9c5805), and LEDGERS runs only on a block nothing refused (`whenFailureFreeDefault`): the
+    // transactions, which spend nothing the empty state holds, are not applied nor refused
+    assertEquals(
+      leiosRefused(certifyingWithTxs(hash(4)), Some(announcement(hash(4), applied = true))),
+      Vector[DijkstraBbodyPredFailure[Dijkstra]](
+        DijkstraBbodyPredFailure.LeiosCertBlockBodyHasTxs[Dijkstra]()
+      )
+    )
+  }
+
+  test("LeiosCertWithoutEbAnnouncement and LeiosCertBlockBodyHasTxs are both recorded, in order") {
+    assertEquals(
+      leiosRefused(certifyingWithTxs(hash(4)), None),
+      Vector[DijkstraBbodyPredFailure[Dijkstra]](
+        DijkstraBbodyPredFailure.LeiosCertWithoutEbAnnouncement[Dijkstra](),
+        DijkstraBbodyPredFailure.LeiosCertBlockBodyHasTxs[Dijkstra]()
+      )
+    )
+  }
+
+  test("BBODY skips LEDGERS when the block is already invalid") {
+    // a body hash the header does not commit to, over transactions LEDGERS would refuse (they
+    // spend nothing the empty state holds): the refusal is the hash's alone (`BbodySpec`,
+    // cardano-ledger df9c5805)
+    val badHash = hash(9)
+    val raw = crafted(withTxs)(
+      identity,
+      (fields, _) => fields.updated(7, encoded(Value.ByteString(badHash.bytes)))
+    )
+    val original = flatBlock(withTxs)
     assertEquals(
       leiosRefused(raw, None),
       Vector[DijkstraBbodyPredFailure[Dijkstra]](
-        DijkstraBbodyPredFailure.LeiosCertBlockBodyHasTxs[Dijkstra]()
+        DijkstraBbodyPredFailure.InvalidBodyHashBBODY[Dijkstra](
+          Mismatch(ok(xyz.kd5ujc.scarab.ledger.state.Hash32.fromBytes(original.bodyHash)), badHash)
+        )
       )
     )
   }

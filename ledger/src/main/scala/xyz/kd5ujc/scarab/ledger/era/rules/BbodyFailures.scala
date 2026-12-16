@@ -58,11 +58,12 @@ enum ConwayBbodyPredFailure[E <: EraTag]:
   /** The header's protocol version (supplied) and the highest the node supports (expected). */
   case HeaderProtVerTooHigh(mismatch: Mismatch[RelLTEQ, Version])
 
-/** `data DijkstraBbodyPredFailure era` (`Dijkstra/Rules/Bbody.hs:107-119`, cardano-ledger
-  * cf400247), its constructors in the order of their tags (0 to 9, `:157-167`): the block's
+/** `data DijkstraBbodyPredFailure era` (`Dijkstra/Rules/Bbody.hs:109-121`, cardano-ledger
+  * df9c5805), its constructors in the order of their tags (0 to 9, `:159-169`): the block's
   * execution units and reference scripts are LEDGERS's failures since 24a556573b
   * ([[ConwayLedgersPredFailure]]); the five Leios certificate failures, 5 to 9, are cardano-ledger
-  * 835d2863b's and f332c8262's.
+  * 835d2863b's and f332c8262's, 5 `LeiosCertBlockHeaderFlagMismatch` since ledger #6336 (at
+  * 7e72138b it was `LeiosCertMissing`, without a field).
   */
 enum DijkstraBbodyPredFailure[E <: EraTag]:
   case WrongBlockBodySizeBBODY(mismatch: Mismatch[RelEQ, Long])
@@ -76,8 +77,10 @@ enum DijkstraBbodyPredFailure[E <: EraTag]:
     */
   case HeaderProtVerTooLow(mismatch: Mismatch[RelGTEQ, Unsigned[W32]])
 
-  /** The header says the body holds a Leios certificate, and it holds none. */
-  case LeiosCertMissing()
+  /** The header's flag says whether the body holds a Leios certificate, and the body disagrees:
+    * whether it holds one (supplied) and the header's flag (expected), either way.
+    */
+  case LeiosCertBlockHeaderFlagMismatch(mismatch: Mismatch[RelEQ, Boolean])
 
   /** The body holds a Leios certificate and transactions. */
   case LeiosCertBlockBodyHasTxs()
