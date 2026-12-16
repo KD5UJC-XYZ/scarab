@@ -15,7 +15,7 @@
  "entries": {
   "def network.IngressLimits.directional": {
    "class": "Mirror",
-   "digest": "ff142381f18ee180",
+   "digest": "69b18af65f9294c1",
    "evidence": [
     "IngressLimitsSuite"
    ],

@@ -17,11 +17,11 @@ import xyz.kd5ujc.scarab.protocol.Mux as WireMux
   * their explicit bounds below.
   *
   * The `11.2` build has the limits of cardano-node 11.2.4 (ouroboros-network f4bf3dd0, network-mux
-  * 1.2.0.0, cardano-diffusion 1.4.1.0): each mini-protocol has a limit for the side that sends
-  * requests (the initiator) and one for the side that answers them (the responder), each message is
-  * budgeted with the SDU headers it takes (`framedSize`), and the multiplexer counts each SDU's
-  * header toward the limit ([[Accounting.Framed]]). The `11.1` and Leios builds keep the limits
-  * above, the same for both sides, whose count is of payload bytes only.
+  * 1.2.0.0, cardano-diffusion 1.4.1.0): each mini-protocol has one limit for what the local
+  * initiator receives and one for what the local responder receives, each message is budgeted with
+  * the SDU headers it takes (`framedSize`), and the multiplexer counts each SDU's header toward the
+  * limit ([[Accounting.Framed]]). The `11.1` and Leios builds keep the limits above, the same for
+  * both sides, whose count is of payload bytes only.
   */
 object IngressLimits:
   /** The parameters the limits are derived from (`defaultMiniProtocolParameters`).
@@ -130,8 +130,10 @@ object IngressLimits:
   private def divRoundUp(n: Long, d: Long): Long = (n + d - 1) / d
 
   /** The limits of cardano-node 11.2.4 by mini-protocol and side (`chainSyncProtocolLimits` and its
-    * neighbours, `cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:357-505`, ouroboros-network
-    * f4bf3dd0). The initiator's limit bounds the answers it is sent, the responder's the requests.
+    * neighbours, `cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:338-516`, ouroboros-network
+    * f4bf3dd0), by the local side that receives: the initiator's limit bounds what the peer's
+    * responder sends it, the responder's what the peer's initiator sends it (in TxSubmission2 the
+    * responder asks and the initiator answers).
     */
   def directional(parameters: Parameters = Parameters()): (Int, Mux.Role) => Long =
     (protocol, role) =>
@@ -141,12 +143,14 @@ object IngressLimits:
       protocol match
         case Protocols.Handshake => Handshake.MaxMessageBytes.toLong
         case Protocols.ChainSync =>
+          // the server receives one whole MsgFindIntersect, which also covers 300 separately
+          // framed MsgRequestNext
+          val requests = withMargin(framedSize(SmallByteLimit))
           bySide(
             withMargin(
               parameters.chainSyncPipeliningHighMark.toLong * framedSize(ChainSyncHeaderBytes)
             ),
-            // one whole MsgFindIntersect, which also covers 300 separately framed MsgRequestNext
-            withMargin(framedSize(SmallByteLimit))
+            requests
           )
         case Protocols.BlockFetch =>
           // MsgStartBatch, MsgBlock and MsgBatchDone may each come in an SDU of its own
@@ -173,13 +177,12 @@ object IngressLimits:
             divRoundUp(SmallByteLimit, requests.sum),
             parameters.maxUnacknowledgedTxIds.toLong
           )
-          bySide(
-            withMargin(window * requests.map(framedSize).sum),
-            // every id in a singleton reply of 48 bytes, and every body of `max_TX_SIZE`
-            withMargin(
-              parameters.maxUnacknowledgedTxIds.toLong * (framedSize(48) + framedSize(TxBytes))
-            )
+          // the inbound side receives every id in a singleton reply of 48 bytes, and every body
+          // of `max_TX_SIZE`
+          val replies = withMargin(
+            parameters.maxUnacknowledgedTxIds.toLong * (framedSize(48) + framedSize(TxBytes))
           )
+          bySide(withMargin(window * requests.map(framedSize).sum), replies)
         case Protocols.KeepAlive => withMargin(framedSize(KeepAliveBytes))
         // four 1,440-byte TCP segments for a reply; one segment for a request
         case Protocols.PeerSharing => bySide(4L * 1440L, withMargin(1440L))

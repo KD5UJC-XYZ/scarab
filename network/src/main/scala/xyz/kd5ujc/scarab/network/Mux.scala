@@ -599,13 +599,15 @@ object Mux:
           .traverse { key =>
             SignallingRef.of[F, IngressState](IngressState.empty).map { st =>
               val rawHandshake = key == (Protocols.Handshake -> config.role)
+              // the reference reads the handshake from the bearer, not through an ingress queue
+              // (`bearerAsChannel`, `Network/Mux/Types.hs:507-518` at f4bf3dd0): no header counts
+              val perSdu =
+                if handshake && rawHandshake then 0L else config.ingress.accounting.perSdu
               key -> new Ingress[F](
                 st,
                 if handshake && rawHandshake then WireMux.WireMaxPayloadBytes
                 else config.ingress.limit(key._1, key._2),
-                // the reference reads the handshake from the bearer, not through an ingress queue
-                // (`bearerAsChannel`, `Network/Mux/Types.hs:507-518` at f4bf3dd0): no header counts
-                if handshake && rawHandshake then 0L else config.ingress.accounting.perSdu
+                perSdu
               )
             }
           }
