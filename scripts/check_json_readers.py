@@ -14,9 +14,13 @@ comments and the text of string literals removed first (`check_imperative.code`)
 - `parser` or `jawn` among the selectors of an import from `io.circe` (`import io.circe.{Json, parser}`), or brought
   in by a wildcard import of `io.circe`, and each use of the name it binds (`parser.parse(text)`); a `parser` that
   no such import binds is someone else's and does not count;
-- each call of a member imported from `io.circe.parser` or `io.circe.jawn` (`import io.circe.parser.decode`, then
-  `decode[A](text)`), by its name or the name it was imported as; a wildcard import of either counts the calls of
-  every member they define that reads text.
+- each use of a member imported from `io.circe.parser` or `io.circe.jawn` (`import io.circe.parser.decode`, then
+  `decode[A](text)`), by its name or the name it was imported as. A wildcard import of either counts the use of any
+  name that starts with `parse`, `decode` or `finishDecode`, and of `parser`, `JawnParser` and `CirceSupportParser`.
+  A prefix, not a list, so that a reader the list missed fails closed: circe-jawn 0.14.16's public readers are
+  `parse`, `decode` and `decodeAccumulating` with the `ByteBuffer`, `ByteArray`, `CharSequence`, `File`, `Path` and
+  `Channel` forms of each (`JawnParser.scala` and the JVM's `JawnParserPlatform.scala` at circe v0.14.16), and
+  `io.circe.parser`'s are `parse`, `decode`, `decodeAccumulating` and `parser`.
 
 The guard reads imports, not scopes: a local name that shadows an imported `parser` still counts. That errs towards
 a failure, which the change resolves by renaming the local name.
@@ -51,12 +55,9 @@ ALLOWLIST = 'docs/data/json-readers.json'
 REASONS = ('yaml', 'not-reference', 'gap')
 IDENT = r'[A-Za-z_][A-Za-z0-9_]*'
 MODULES = ('parser', 'jawn')
-# the members of `io.circe.parser` and `io.circe.jawn` that read text, for a wildcard import of either
-MEMBERS = ('parse', 'decode', 'decodeAccumulating', 'parseByteBuffer', 'decodeByteBuffer',
-           'decodeByteBufferAccumulating', 'parseByteArray', 'decodeByteArray', 'decodeByteArrayAccumulating',
-           'parseFile', 'decodeFile', 'decodeFileAccumulating', 'parseChannel', 'decodeChannel',
-           'decodeChannelAccumulating', 'parseCharSequence', 'decodeCharSequence', 'parseUnsafe', 'JawnParser',
-           'CirceSupportParser')
+# the names a wildcard import of `io.circe.parser` or `io.circe.jawn` brings in that read text: every reader's name
+# starts with one of these prefixes, or is one of these names
+WILDCARD = r'(?:parse|decode|finishDecode)[A-Za-z0-9_]*|parser|JawnParser|CirceSupportParser'
 IMPORT = re.compile(r'\bimport\s+((?:[^\n{]|\{[^}]*\})+)')
 RENAME = re.compile(rf'^({IDENT})\s*(?:as|=>)\s*({IDENT})$')
 
@@ -116,10 +117,14 @@ def count(text: str) -> int:
     # a member imported from a parser module, named through `io.circe` or through a name the module was imported as
     paths = {f'{c}.{m}' for c in circe for m in MODULES} | modules
     members: set[str] = set()
+    wildcard = False
     for path, sel in imports:
         if path in paths:
             for name, bound in sel:
-                members.update(MEMBERS if name in ('*', '_') else (bound,))
+                if name in ('*', '_'):
+                    wildcard = True
+                else:
+                    members.add(bound)
     body = IMPORT.sub('', source)
     prefixes = '|'.join(re.escape(c).replace(r'\.', r'\s*\.\s*') for c in sorted(circe))
     qualified = re.compile(rf'(?<![\w.])(?:{prefixes})\s*\.\s*(?:parser|jawn)\b')
@@ -127,8 +132,10 @@ def count(text: str) -> int:
     if modules:
         uses = re.compile(rf'(?<![\w.])(?:{"|".join(map(re.escape, sorted(modules)))})\s*\.\s*{IDENT}')
         total += len(uses.findall(body))
-    if members:
-        calls = re.compile(rf'(?<![\w.])(?<!def )(?:{"|".join(map(re.escape, sorted(members)))})\s*[\[(]')
+    names = [re.escape(m) for m in sorted(members)] + ([WILDCARD] if wildcard else [])
+    if names:
+        # a call (`decode[A](text)`, `parse(text)`) or a member of the value it names (`parser.parse(text)`)
+        calls = re.compile(rf'(?<![\w.])(?<!def )(?:{"|".join(names)})(?!\w)\s*[\[(.]')
         total += len(calls.findall(body))
     return total
 

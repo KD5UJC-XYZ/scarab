@@ -59,6 +59,21 @@ class JsonReadersTest(unittest.TestCase):
         self.assertEqual(readers.count('import io.circe.parser as p\nimport p.decode\ndecode[A](t); decode[B](u)\n'), 3)
         self.assertEqual(readers.count('import io.circe.jawn.*\nparseCharSequence(t)\n'), 1)
 
+    def test_a_wildcard_import_counts_every_reader_and_fails_closed(self):
+        # circe-jawn 0.14.16's character-sequence and path readers, by a wildcard import of either module
+        for reader in ('decodeCharSequenceAccumulating[A](t)', 'parsePath(p)', 'decodePath[A](p)',
+                       'decodePathAccumulating[A](p)', 'parseByteArray(b)', 'finishDecode[A](e)'):
+            for module in ('jawn', 'parser'):
+                with self.subTest(reader=reader, module=module):
+                    self.assertEqual(readers.count(f'import io.circe.{module}.*\nval a = {reader}\n'), 1)
+        # a reader that no list names yet counts by its prefix, and `parser` by the value it names
+        self.assertEqual(readers.count('import io.circe.jawn._\nparseSomethingNew(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.*\nparser.parse(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.jawn.*\nJawnParser.apply(false)\n'), 1)
+        # a name with the prefix and no wildcard import of a parser module is someone else's
+        self.assertEqual(readers.count('import foo.*\nparsePath(p); decodeCharSequenceAccumulating(t)\n'), 0)
+        self.assertEqual(readers.count('import io.circe.jawn.*\nval parsed = 1\nobj.parse(t)\n'), 0)
+
     def test_comments_literals_and_other_names_do_not_count(self):
         self.assertEqual(readers.count('// io.circe.parser.parse(t)\n/* parser.parse */\nval s = "parser.parse"\n'), 0)
         self.assertEqual(readers.count('val myparser = 1\nobj.parser.parse(x)\nAesonFile.read(bytes)\n'), 0)
