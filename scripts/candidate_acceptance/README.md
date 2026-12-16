@@ -17,10 +17,11 @@ worker handoff. Original expected results were not regenerated. The input tree u
 and read-only mounts rather than a second bulk copy; its complete per-file inventory is verified
 before and after execution.
 
-These inputs are not published. The suites that need them are not scheduled in any workflow, where
-they could only skip: a maintainer runs them locally or through this controller, and provides the
-inputs on request ([process decision of 2026-12-16](../../docs/decisions/process.md)). Publishing them
-for public verification is [#1841](https://github.com/KD5UJC-XYZ/scarab/issues/1841).
+These inputs are not published. No nightly workflow runs the suites that need them, since there they
+could only skip (ordinary CI reports them as allowed skips): a maintainer runs them locally, or
+through this controller with a reviewed input manifest, and provides the inputs on request
+([process decision of 2026-12-16](../../docs/decisions/process.md)). Publishing them for public
+verification is [#1841](https://github.com/KD5UJC-XYZ/scarab/issues/1841).
 
 The untouched original Mithril bootstrap was reconstructed offline through production import using
 its original artifact/certificates/digests and official pinned client. It restores slot 125660129,
