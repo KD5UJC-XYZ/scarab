@@ -12,9 +12,9 @@
   version 12 its body is read as a record (`RecD`), so a populated indefinite-length header body is refused, as
   under 11.1.
 - Without `ExperimentalHardForksEnabled`, the Leios build's configured protocol version is 11.6, as rc-2026w50's
-  node's (it was 11.0); with it, 12.0 as before, and the Leios testnet runs with it. A forged header takes only the
-  major of it, beside the producer signal's minor (a Deviation already approved), so what the node forges is
-  unchanged.
+  node's (Scarab's was 11.0, where rc-2026w49's node had 11.5); with it, 12.0 as before, and the Leios testnet runs
+  with it. A forged header takes only the major of it, beside the producer signal's minor (a Deviation already
+  approved), so what the node forges is unchanged.
 - The devnet's Leios clusters run the rc-2026w50 image.
 - What rc-2026w50 changes beyond that is not yet mirrored, each tracked on its own issue: Dijkstra BBODY's header
   flag (#1802), the BLS compression flag (#1803), Dijkstra EPOCH, POOLREAP and POOLUPDATE (#1804), Dijkstra's

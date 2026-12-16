@@ -165,7 +165,7 @@
    "repository": "IntersectMBO/cardano-node",
    "revision": "abef1282d116c90edf22b16b859412eb19dc345d",
    "urlPattern": "https://github.com/IntersectMBO/cardano-node/commit/{revision}",
-   "role": "Leios testnet release rc-2026w50 of 2026-12-15 (#1799): cardano-node 11.3.0 on branch leios-main-compat, the node of the image the Leios devnet runs (digest 509b2798), which pins cardano-ledger df9c5805 and ouroboros-consensus e77b540d; the reference build `leios-rc-2026w50`. No respin: it follows the chain rc-2026w49's nodes made.",
+   "role": "Leios testnet release rc-2026w50 of 2026-12-15 (#1799): cardano-node 11.3.0.164 on branch leios-main-compat, the node of the image the Leios devnet runs (digest 509b2798), which pins cardano-ledger df9c5805 and ouroboros-consensus e77b540d; the reference build `leios-rc-2026w50`. No respin: it follows the chain rc-2026w49's nodes made.",
    "dependents": [
     "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala",
     "scripts/devnet/dijkstra.py"

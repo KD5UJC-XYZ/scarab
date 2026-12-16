@@ -73,6 +73,7 @@ nodes' logs (`LeiosVoted`) and from the certificate's signer bits. Adaptive endo
 while every seat votes the margin is kept and the EB capacity is not scaled
 (`LeiosAdaptiveEndorsements.hs:129-152, 252-279`).
 """
+import decimal
 import json
 import math
 import pathlib
@@ -140,9 +141,11 @@ def dijkstra_spec(image_dijkstra, image_slot_length, slot_length):
 
 def certification_gap(spec, slot_length):
     """Slots from an announcement to the first block that may certify it: `3 announcement + vote + diffusion`,
-    rounded up to whole slots (`certificationGapOfPeriods`, LeiosDemoTypes.hs:2843-2852)."""
+    rounded up to whole slots of the slot length's whole milliseconds, as `minCertificationSlot` takes them
+    (ouroboros-consensus e77b540d `Leios/Types.hs:593-611`; `slotLengthToMillisec` truncates, cardano-base 0e095885
+    `cardano-slotting/src/Cardano/Slotting/Time.hs:156-165`), of the decimal the genesis file holds."""
     announcement, vote, diffusion = (spec[k] for k in LEIOS_PERIODS)
-    slot_ms = round(slot_length * 1000)
+    slot_ms = int(decimal.Decimal(str(slot_length)) * 1000)
     return -(-(3 * announcement + vote + diffusion) // slot_ms)
 
 
@@ -392,11 +395,12 @@ def judge(chains, closures=None, kinds=None, certificates=1):
             "certificateSigners": sum(c["signers"] for c in certified)}
 
 
-def trace_kinds(lines):
+def trace_kinds(lines, translating):
     """{kind: count} of the Leios traces among the node's JSON log lines (`data.kind`), and the reasons of
-    `LeiosNotVoted`; lines that are not JSON objects are skipped."""
+    `LeiosNotVoted`, rc-2026w50's read as rc-2026w49's where `translating` (`leios_traces.translates`); lines that are
+    not JSON objects are skipped."""
     kinds, reasons = {}, {}
-    for _, data in leios_traces.events(lines):
+    for _, data in leios_traces.events(lines, translating):
         kind = data.get("kind")
         if kind in TRACE_KINDS:
             kinds[kind] = kinds.get(kind, 0) + 1
@@ -413,15 +417,16 @@ def trace_kinds(lines):
 CERTIFIED_COMMAND = "grep -h '\"LeiosBlockCertified\"\\|\"certifiedEndorserBlock\"' /work/node*.log || true"
 
 
-def eb_outcomes(lines):
+def eb_outcomes(lines, translating):
     """{(ebSlot, ebHash): outcome} of a reference node's traces of each endorser block, by its point
     (`EB_TRACE_KINDS`), as the same body may be announced again at another slot: `acquired` and `txsAcquired`, its
     body and its closure acquired; `validated`, its closure validated; `votedFor`, the announcing blocks it voted for
     the endorser block of (`vote.rbHash`); `notVoted`, the constructors of the reasons it gave for no vote
     (`REFERENCE_REASONS`); and `certifiable`, whether a sample of the adaptive endorsements found the next block late
-    enough to certify it. Lines that are not JSON objects are skipped."""
+    enough to certify it. rc-2026w50's traces are read as rc-2026w49's where `translating`. Lines that are not JSON
+    objects are skipped."""
     outcomes = {}
-    for _, data in leios_traces.events(lines):
+    for _, data in leios_traces.events(lines, translating):
         if data.get("kind") not in EB_TRACE_KINDS or "ebHash" not in data:
             continue
         o = outcomes.setdefault((data.get("ebSlot"), data["ebHash"]),
@@ -470,9 +475,10 @@ def eb_problems(block, outcomes, voters):
     return problems
 
 
-def certified_blocks(lines):
+def certified_blocks(lines, translating):
     """{atSlot: ebHash} of the reference nodes' `LeiosBlockCertified` lines, wherever in a line's object the trace's
-    fields are, and of rc-2026w50's certifying forges (`leios_traces`). `lines` is a sequence, read twice."""
+    fields are, and, where `translating`, of rc-2026w50's certifying forges (`leios_traces`). `lines` is a sequence,
+    read twice."""
     def find(value):
         if isinstance(value, dict):
             if value.get("kind") == "LeiosBlockCertified" and "atSlot" in value:
@@ -488,7 +494,7 @@ def certified_blocks(lines):
         if trace is not None:
             found[int(trace["atSlot"])] = trace.get("ebHash")
     # rc-2026w50's certifying forge (`TraceForgedBlock` with `certifiedEndorserBlock`), in rc-2026w49's rendering
-    for _, data in leios_traces.events(lines):
+    for _, data in leios_traces.events(lines, translating):
         if data.get("kind") == "LeiosBlockCertified" and data.get("atSlot") is not None:
             found[int(data["atSlot"])] = data.get("ebHash")
     return found
@@ -624,11 +630,11 @@ def follower_votes(events):
             if e.get("event") == "leiosVoted" and "rbHash" in e and "seat" in e}
 
 
-def acquired_votes(lines, votes):
+def acquired_votes(lines, votes, translating):
     """How many of `votes` ({(rbHash, voterId)}) a reference node's log shows counted (`LeiosVoteAcquired`, which
     the node traces once per vote it counts, ouroboros-consensus 2416493b `NodeToNode.hs:745-766`)."""
     seen = set()
-    for _, data in leios_traces.events(lines):
+    for _, data in leios_traces.events(lines, translating):
         if data.get("kind") == "LeiosVoteAcquired" and isinstance(data.get("vote"), dict):
             key = (data["vote"].get("rbHash"), data["vote"].get("voterId"))
             if key in votes:
@@ -694,7 +700,7 @@ def forging_severities(kinds):
     return {**kinds, "didntAdoptBlock": "Warning"}
 
 
-def forging_verdict(chains, closures, events, outcomes, voters=None, gap=None):
+def forging_verdict(chains, closures, events, outcomes, voters=None, gap=None, epoch_length=None):
     """The verdict on a forging follower: its ranking blocks (`forged` lines, by hash), the endorser blocks it forged
     (`leiosBlockForged`, by hash) and its certifying blocks, on the chain every reference node holds
     (`common_chain`). None forged of a kind is incomplete (CNF-2); forged and none on every node's chain fails. Each
@@ -704,9 +710,9 @@ def forging_verdict(chains, closures, events, outcomes, voters=None, gap=None):
     in every reference node's LeiosDB (`closures`, {node: EB hashes}), which keeps no uncertified one's. None of them
     certified is incomplete where no reference node found one certifiable, or where no voter held a seat to vote
     for it (`NO_COMMITTEE_REASONS`), and fails where one was. Whether one was certifiable is the reference nodes'
-    samples of the adaptive endorsements, or, given the certification `gap` in slots for a build that traces none
-    (`samples_adaptive_endorsements`), the chain's (`leios_traces.certifiable_by_chain`). Its votes are judged by
-    `voting_verdict`."""
+    samples of the adaptive endorsements, or, given the certification `gap` in slots and the `epoch_length` for a build
+    that traces none (`samples_adaptive_endorsements`), the chain's (`leios_traces.certifiable_by_chain`). Its votes
+    are judged by `voting_verdict`."""
     voters = set(outcomes) if voters is None else set(voters)
     common = common_chain(chains)
     ours = {e["hash"]: e["slot"] for e in events if e.get("event") == "forged" and "hash" in e}
@@ -727,7 +733,7 @@ def forging_verdict(chains, closures, events, outcomes, voters=None, gap=None):
                                                  any(r not in NO_COMMITTEE_REASONS for r in o[point]["notVoted"]))
                    for n, o in outcomes.items() if n in voters)
     # certifiable where a sample, or the chain, found the next block late enough, and a committee could vote
-    by_chain = set() if gap is None else leios_traces.certifiable_by_chain(common, gap)
+    by_chain = set() if gap is None else leios_traces.certifiable_by_chain(common, gap, epoch_length)
     certifiable = sorted({b["announces"] for b in announcing
                           if ((b["slot"], b["announces"]) in by_chain or
                               any(o.get((b["slot"], b["announces"]), {}).get("certifiable")
@@ -771,15 +777,18 @@ def forging_verdict(chains, closures, events, outcomes, voters=None, gap=None):
                             "signers": b["signers"]} for b in certifying]}
 
 
-def kind_counts(text):
-    """{kind: count} from the `uniq -c` lines of `KIND_COUNT_COMMAND` (`   3 "kind":"LeiosVoted"`), rc-2026w50's
-    matches counted as the rc-2026w49 kind they are (`W50_KIND_COUNTED`)."""
+def kind_counts(text, translating):
+    """{kind: count} from the `uniq -c` lines of `KIND_COUNT_COMMAND` (`   3 "kind":"LeiosVoted"`): where
+    `translating`, rc-2026w50's matches counted as the rc-2026w49 kind they are (`W50_KIND_COUNTED`); otherwise
+    passed over, as an rc-2026w49 node traces some of them beside its own kinds."""
     counts = {}
     for line in text.splitlines():
         count, _, kind = line.strip().partition(" ")
         if not count.isdigit():
             continue
         if kind in W50_KIND_COUNTED:
+            if not translating:
+                continue
             counts[W50_KIND_COUNTED[kind]] = counts.get(W50_KIND_COUNTED[kind], 0) + int(count)
         elif kind.startswith('"kind":"'):
             counts[kind[len('"kind":"'):-1]] = counts.get(kind[len('"kind":"'):-1], 0) + int(count)
@@ -973,6 +982,7 @@ def _drive(args, root, started):
     included = wait_for("the BLS registrations' inclusion", lambda t: t if tx_spent(args.name, address, txin) else None)
     _, revision = running_reference(args.name)
     seated = included["epoch"] + committee_delay(revision)
+    translating = leios_traces.translates(revision)
     pools_state = in_ref(args.name, f"{CLI} query pool-state --all-stake-pools {net} --output-json", check=False)
     log({"registered": register_txid, "includedByEpoch": included["epoch"], "committeeEpoch": seated,
          "poolState": (pools_state.stdout or pools_state.stderr).strip()[:3000]})
@@ -1030,12 +1040,12 @@ def _drive(args, root, started):
             for f, error in failed.items():
                 log({"rejected": f, "error": error})
         if restarting and restart is None and follower_failure is None:
-            follower, restart, follower_failure = _restart_follower(args, root, follower, severities, log)
+            follower, restart, follower_failure = _restart_follower(args, root, follower, severities, log, translating)
             if follower_failure:
                 log({"followerFailed": follower_failure})
                 break
         if time.monotonic() - last_check > args.check_seconds:
-            counts = kind_counts(in_ref(args.name, KIND_COUNT_COMMAND, check=False).stdout)
+            counts = kind_counts(in_ref(args.name, KIND_COUNT_COMMAND, check=False).stdout, translating)
             log({"submitted": submitted, "left": len(left), **window, "traces": counts})
             window = {"passes": 0, "waves": 0, "mempoolMin": None, "mempoolMax": 0}
             last_check = time.monotonic()
@@ -1080,11 +1090,11 @@ def _drive(args, root, started):
     for n in ports:
         lines = subprocess.run(["docker", "exec", ref(args.name), "cat", f"/work/node{n}.log"],
                                capture_output=True, text=True, check=True).stdout.splitlines()
-        kinds[n], reasons[n] = trace_kinds(lines)
-        outcomes[n] = eb_outcomes(lines)
-        refused[n] = leios_follow.refused_requests(lines, ports.values())
-        certified |= leios_follow.certified_points(lines)
-        counts |= leios_follow.forged_counts(lines)
+        kinds[n], reasons[n] = trace_kinds(lines, translating)
+        outcomes[n] = eb_outcomes(lines, translating)
+        refused[n] = leios_follow.refused_requests(lines, ports.values(), translating)
+        certified |= leios_follow.certified_points(lines, translating)
+        counts |= leios_follow.forged_counts(lines, translating)
     verdict = judge(chains, closures, kinds, certificates=args.certificates)
     # the certifying blocks the reference nodes forged, apart from the follower's: those on the chain may be all
     # a forging follower's
@@ -1125,7 +1135,7 @@ def _drive(args, root, started):
             for n in ports:
                 lines = subprocess.run(["docker", "exec", ref(args.name), "cat", f"/work/node{n}.log"],
                                        capture_output=True, text=True, check=True).stdout.splitlines()
-                acquired[n] = acquired_votes(lines, cast)
+                acquired[n] = acquired_votes(lines, cast, translating)
             seats = sorted({v for _, v in cast})
             certificates = sum(1 for b in common if b.get("certifies"))
             with_seat = certified_with(common, seats)
@@ -1135,7 +1145,8 @@ def _drive(args, root, started):
                                 "certificates": certificates, **voted}
             if forging is not None:
                 forged = forging_verdict(chains, closures, events, outcomes, sorted(set(ports) - quiet),
-                                         None if samples_adaptive_endorsements(revision) else gap)
+                                         None if samples_adaptive_endorsements(revision) else gap,
+                                         args.epoch_length)
                 follow["forging"] = {"pool": forging, **forged}
                 if forged["verdict"] == "failed":
                     voted = {"verdict": "failed", "problems": voted["problems"] + forged["problems"]}
@@ -1147,7 +1158,8 @@ def _drive(args, root, started):
             elif voted["verdict"] == "incomplete" and judged["verdict"] == "passed":
                 judged["incomplete"] = judged["incomplete"] + voted["problems"]
                 judged["verdict"] = "incomplete"
-    summary = {"referenceOnly": True, "image": LEIOS_IMAGE, "seconds": round(time.monotonic() - started),
+    summary = {"referenceOnly": follow is None, "image": LEIOS_IMAGE, "nodeRevision": revision,
+               "seconds": round(time.monotonic() - started),
                "verdict": verdict, "referenceCertifying": reference, "follower": follow, "traces": kinds,
                "notVotedReasons": reasons,
                "loadSubmitted": submitted, "loadRejected": rejected,
@@ -1178,7 +1190,7 @@ def _reference_block(name, timeout):
         return None
 
 
-def _restart_follower(args, root, follower, severities, log):
+def _restart_follower(args, root, follower, severities, log, translating):
     """`--follow-restart`: once a certifying block a reference node forged is on the follower's chain within `k`
     blocks of its tip (`restart_target`), the follower is stopped, and only once it has stopped its endorser-block
     store is removed and the follower started again on its database, so that the start resumes a chain whose
@@ -1189,7 +1201,7 @@ def _restart_follower(args, root, follower, severities, log):
     failure = leios_follow.problem(root, follower, severities)
     if failure:
         return follower, None, failure
-    certified = certified_blocks(in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout.splitlines())
+    certified = certified_blocks(in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout.splitlines(), translating)
     if not restart_target(leios_follow.selected_chain(read_log(SINGLE_FOLLOWER.log(root))[0]), certified,
                           args.security_param):
         return follower, None, None
@@ -1203,7 +1215,7 @@ def _restart_follower(args, root, follower, severities, log):
     events = read_log(SINGLE_FOLLOWER.log(root))[0]
     logged = leios_follow.selected_chain(events)
     # the traces again, so a certifying block forged while the follower stopped is a target too
-    certified = certified_blocks(in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout.splitlines())
+    certified = certified_blocks(in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout.splitlines(), translating)
     targets = restart_target(logged, certified, args.security_param + 1)
     if not targets:
         return follower, None, "the follower's certifying block left its last k blocks before it stopped"

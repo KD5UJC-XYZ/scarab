@@ -287,7 +287,7 @@ def _slot(data, *keys):
     return None
 
 
-def reference_log(text):
+def reference_log(text, translating):
     """What a reference node's log (`text`, None when there is none) shows of its forging: its forged RBs ({slot,
     block, mempoolBytes, mode, line}), each with the size its mempool last reported (`mempoolSize.bytes` of any line)
     when the forge's path was traced (`FORGE_MODES`): the prepared forge selected its transactions before
@@ -318,8 +318,9 @@ def reference_log(text):
             unparsed.append(line[:300])
             continue
         count += 1
-        # an rc-2026w50 trace in rc-2026w49's rendering (`leios_traces`), each rendering a record of the line
-        for data in leios_traces.translate(obj.get("ns"), data, certifying) or [data]:
+        # an rc-2026w50 trace in rc-2026w49's rendering where `translating` (`leios_traces.translates`), each
+        # rendering a record of the line
+        for data in (leios_traces.translate(obj.get("ns"), data, certifying) if translating else []) or [data]:
             kind = data.get("kind")
             fields = dict(REFERENCE_FIELDS.get(kind, {}))
             if "mempoolSize" in data:
@@ -628,15 +629,16 @@ def node_chain(name, node=1):
 
 # ---------------------------------------------------------------- a finished run
 
-def read_producers(root, nodes, *, prepared_forging=False):
+def read_producers(root, nodes, translating, *, prepared_forging=False):
     """{name: parsed log} of the reference nodes `nodes` (`<root>/node<n>.log`) and of Scarab (`follower.jsonl`) a
-    finished run left in `root`; a log that is not there is read as missing."""
+    finished run left in `root`, rc-2026w50's reference logs read where `translating`; a log that is not there is
+    read as missing."""
     producers = {}
     for n in nodes:
         path = root / f"node{n}.log"
         try:
             producers[f"reference node {n}"] = reference_log(path.read_text(errors="replace") if path.exists()
-                                                              else None)
+                                                              else None, translating)
         except OSError as error:
             producers[f"reference node {n}"] = unreadable(error, REFERENCE_RECORDS)
     path = SINGLE_FOLLOWER.log(root)
@@ -650,14 +652,16 @@ def read_producers(root, nodes, *, prepared_forging=False):
     return producers
 
 
-def judge_run(root, waves, cluster, chain, observed=(), *, seating_delay, adaptive_enabled=False):
+def judge_run(root, waves, cluster, chain, observed=(), *, seating_delay, translating, adaptive_enabled=False):
     """The verdict on the logs a finished run left in `root`, with the epoch regimes from `waves` ({label: {pools,
     txid, slot, epoch}}, the epochs of the registrations' blocks) and `cluster` (the run's `cluster` summary), and
     `chain` the blocks of node 1's immutable chain that announce an EB ([{slot, announces}], None when the run kept
     none). `observed` are the failures the live run saw that its files do not hold (`observed_failures`): each fails
-    the verdict, whatever the logs show. Returns (verdict, regimes, adaptive samples)."""
+    the verdict, whatever the logs show; the reference logs are rc-2026w50's, translated, where `translating`. Returns
+    (verdict, regimes, adaptive samples)."""
     nodes = [n for n in range(1, cluster["pools"] + 1) if n != cluster["forger"]]
-    producers = read_producers(root, nodes, prepared_forging=cluster.get("scarabPreparedForging", False))
+    producers = read_producers(root, nodes, translating,
+                               prepared_forging=cluster.get("scarabPreparedForging", False))
     last_slot = max([b["slot"] for b in chain or ()] + [f["slot"] for p in producers.values() for f in p["forged"]]
                     + [0])
     regimes = epoch_regimes(cluster["dijkstraEpoch"], last_slot // cluster["epochLength"],
@@ -704,6 +708,7 @@ def rejudge(args):
     setting = summary.get("adaptiveEndorsements")
     verdict, regimes, adaptive = judge_run(root, summary["waves"], summary["cluster"], chain, observed,
                                           seating_delay=lt.committee_delay(summary.get("nodeRevision")),
+                                          translating=leios_traces.translates(summary.get("nodeRevision")),
                                           adaptive_enabled=isinstance(setting, dict) and setting.get("Enabled") is True)
     print(json.dumps({"verdict": verdict, "regimes": regimes, "adaptiveEndorsements": setting, "adaptiveSamples": adaptive,
                       "chainWitness": chain is not None, "observedFailures": observed}), flush=True)
@@ -809,6 +814,7 @@ def _drive(args, root, started, early, late):
         raise SystemExit(f"the nodes' configuration has LeiosAdaptiveEndorsements {written}, not {adaptive}")
     image, revision = running_reference(args.name)
     seating_delay = lt.committee_delay(revision)
+    translating = leios_traces.translates(revision)
     log({"image": image, "nodeRevision": revision, "threshold": str(threshold), "keyedEarly": early, "keyedLate": late,
          "adaptiveEndorsements": written})
     for n in range(1, args.pools + 1):
@@ -942,7 +948,7 @@ def _drive(args, root, started, early, late):
                 log({"scarabFailed": failure})
                 break
             scarab_seen = scarab_log(read_log(SINGLE_FOLLOWER.log(root))[0], prepared_forging=True)
-            reference_seen = reference_log(in_ref(args.name, ANNOUNCED_COMMAND, check=False).stdout)
+            reference_seen = reference_log(in_ref(args.name, ANNOUNCED_COMMAND, check=False).stdout, translating)
             counts = {"scarabForged": len(scarab_seen["forged"]), "scarabAnnounced": len(scarab_seen["announced"]),
                       "referenceAnnounced": len(reference_seen["announced"])}
             log({"submitted": submitted, "left": len(left), **window, **counts, "tip": now})
@@ -956,7 +962,8 @@ def _drive(args, root, started, early, late):
             # announcing block, which the judge requires of the EBs it judges
             if announced_both is not None and settled_at is None:
                 ours = {a["rbHash"] for a in scarab_seen["announced"] if a["slot"] >= quorate_from}
-                certified = reference_log(in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout)["certified"]
+                certified = reference_log(in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout,
+                                          translating)["certified"]
                 if ours & certified or time.monotonic() - announced_both > args.diffusion_seconds:
                     settled_at = (now or {}).get("block", 0) + args.security_param + 1
                     log({"scarabCertified": sorted(ours & certified), "stopAtBlock": settled_at})
@@ -985,6 +992,7 @@ def _drive(args, root, started, early, late):
     observed = ([f"Scarab failed: {failure}"] if failure else []) + (
         [f"Scarab ended with {status}"] if status not in (0, 143) else [])
     verdict, regimes, adaptive_samples = judge_run(root, waves, cluster, chain, observed, seating_delay=seating_delay,
+                                                 translating=translating,
                                                  adaptive_enabled=adaptive)
     try:
         other = read_final_log(SINGLE_FOLLOWER.log(root))[1] if SINGLE_FOLLOWER.log(root).exists() else []

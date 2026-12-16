@@ -275,23 +275,24 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
             "certifying": certifying, "errorLines": len(errors), "warnings": warnings, "ledger": ledger}
 
 
-def node_traces(lines, kind):
-    """The (`at`, `data`) of a reference node's JSON log lines of the trace `kind`, in rc-2026w49's rendering: an
-    rc-2026w50 line is read into it (`leios_traces`)."""
-    wanted = (line for line in lines if kind in line or any(ns in line for ns in leios_traces.NAMESPACES))
-    for at, data in leios_traces.events(wanted):
+def node_traces(lines, kind, translating):
+    """The (`at`, `data`) of a reference node's JSON log lines of the trace `kind`, in rc-2026w49's rendering: where
+    `translating` (`leios_traces.translates`), an rc-2026w50 line is read into it."""
+    wanted = (line for line in lines
+              if kind in line or (translating and any(ns in line for ns in leios_traces.NAMESPACES)))
+    for at, data in leios_traces.events(wanted, translating):
         if data.get("kind") == kind:
             yield at, data
 
 
-def refused_requests(lines, ports):
+def refused_requests(lines, ports, translating):
     """The requests of the follower's that a reference node refused, from its JSON log lines: [{at, request, slot,
     ebHash}], with the `offsets` the node lacked for a request of transactions; `request` is the exception's
     constructor, or None with the trace's `error` where the trace names no peer or no point this reads. A refusal of
     another reference node is left out: those connect from the ports they listen on (`ports`), the follower from
-    another."""
+    another. rc-2026w50's refusals are read where `translating`."""
     refused = []
-    for at, data in node_traces(lines, "LeiosInvalidRequest"):
+    for at, data in node_traces(lines, "LeiosInvalidRequest", translating):
         peer = data.get("peer")
         remote = re.fullmatch(r"\S+ \S+:(\d+)", str(peer.get("connectionId")) if isinstance(peer, dict) else "")
         if remote and int(remote[1]) in set(ports):
@@ -305,15 +306,18 @@ def refused_requests(lines, ports):
     return refused
 
 
-def certified_points(lines):
+def certified_points(lines, translating):
     """{(ebSlot, ebHash)} of the endorser blocks the certifying blocks a reference node forged certify, from its
-    `LeiosBlockCertified` lines: those of a block that a fork left behind are among them."""
-    return {(data.get("ebSlot"), data.get("ebHash")) for _, data in node_traces(lines, "LeiosBlockCertified")}
+    `LeiosBlockCertified` lines, and rc-2026w50's certifying forges where `translating`: those of a block that a fork
+    left behind are among them."""
+    return {(data.get("ebSlot"), data.get("ebHash"))
+            for _, data in node_traces(lines, "LeiosBlockCertified", translating)}
 
 
-def forged_counts(lines):
-    """{ebHash: transactions} of the endorser blocks a reference node forged, from its `LeiosBlockForged` lines."""
-    return {data["hash"]: data["numTxs"] for _, data in node_traces(lines, "LeiosBlockForged")}
+def forged_counts(lines, translating):
+    """{ebHash: transactions} of the endorser blocks a reference node forged, from its `LeiosBlockForged` lines, and
+    rc-2026w50's forges where `translating`."""
+    return {data["hash"]: data["numTxs"] for _, data in node_traces(lines, "LeiosBlockForged", translating)}
 
 
 def forged_by_follower(events):

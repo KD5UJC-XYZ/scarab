@@ -23,6 +23,8 @@ from devnet.scenarios import leios_elections as le  # noqa: E402
 
 BASE = datetime(2026, 12, 6, 1, 0, tzinfo=timezone.utc)
 CLOCK = itertools.count()
+# the cardano-node revision of rc-2026w49, whose logs these are
+W49_REVISION = "2d43d1c55d653dcdea665f638d24bc5a5349391a"
 
 
 def at():
@@ -84,8 +86,8 @@ def scarab(extra=()):
 
 
 def producers(n1=None, n3=None, s=None):
-    return {"reference node 1": le.reference_log(node1() if n1 is None else n1),
-            "reference node 3": le.reference_log(node3() if n3 is None else n3),
+    return {"reference node 1": le.reference_log(node1() if n1 is None else n1, False),
+            "reference node 3": le.reference_log(node3() if n3 is None else n3, False),
             le.SCARAB: le.scarab_log(scarab() if s is None else s)}
 
 
@@ -146,7 +148,7 @@ class AbsenceOfEvidenceTest(unittest.TestCase):
 
     def test_a_missing_log_is_incomplete(self):
         ps = producers()
-        ps["reference node 3"] = le.reference_log(None)
+        ps["reference node 3"] = le.reference_log(None, False)
         self.assertIncomplete(le.judge(ps, EXPECTED), "reference node 3: missing")
         del ps["reference node 3"]
         self.assertIncomplete(le.judge(ps, EXPECTED), "reference node 3: no log read")
@@ -217,10 +219,23 @@ class RunTest(unittest.TestCase):
             (root / "node1.log").write_text(node1())
             (root / "node3.log").write_text(node3())
             (root / "follower.jsonl").write_text("".join(json.dumps(e) + "\n" for e in scarab()))
+            (root / "leios.json").write_text(json.dumps({"nodeRevision": W49_REVISION}))
             v = le.judge_run(root, 3, 2)
             self.assertEqual(v["verdict"], "passed", v)
             (root / "node3.log").unlink()
             self.assertEqual(le.judge_run(root, 3, 2)["verdict"], "incomplete")
+
+    def test_a_run_that_names_no_node_revision_is_no_verdict(self):
+        # its logs cannot be read without knowing which build wrote them (`leios_traces.translates`)
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "node1.log").write_text(node1())
+            for summary in (None, {}):
+                if summary is not None:
+                    (root / "leios.json").write_text(json.dumps(summary))
+                with self.assertRaises(SystemExit) as stopped:
+                    le.judge_run(root, 3, 2)
+                self.assertTrue(str(stopped.exception.code).startswith("INCOMPLETE"))
 
     def test_the_command_is_a_run_and_rejudges_a_run_directory(self):
         self.assertIn("leios-elections", cli.RUNS)

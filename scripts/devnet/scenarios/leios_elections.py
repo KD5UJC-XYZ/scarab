@@ -70,9 +70,10 @@ def _vote(record):
     return (None, gaps) if gaps else ((vote["rbHash"], vote["voterId"]), [])
 
 
-def reference_log(text):
+def reference_log(text, translating):
     """What a reference node's log (`text`, None when there is none) shows: its own votes ({rbHash, seat, slot}), the
-    votes it acquired ({rbHash, seat}), its announcements ({rbHash, slot}), and the log's `usability`."""
+    votes it acquired ({rbHash, seat}), its announcements ({rbHash, slot}), and the log's `usability`; rc-2026w50's
+    traces read as rc-2026w49's where `translating` (`leios_traces.translates`)."""
     empty = {"voted": [], "acquired": [], "announced": [], "secondVotes": []}
     if text is None:
         return {**empty, "usability": usability(False, 0, [], False, set(), REFERENCE_RECORDS)}
@@ -95,7 +96,7 @@ def reference_log(text):
             continue
         count += 1
         # an rc-2026w50 trace in rc-2026w49's rendering (`leios_traces`)
-        for data in leios_traces.translate(obj.get("ns"), data, certifying) or [data]:
+        for data in (leios_traces.translate(obj.get("ns"), data, certifying) if translating else []) or [data]:
             kind = data.get("kind")
             seen.add(kind)
             if kind not in REFERENCE_FIELDS:
@@ -205,7 +206,7 @@ def judge(producers, expected=()):
             "votes": sum(len(rbs) for rbs in votes.values()), "seats": sorted({seat for seat, _ in votes})}
 
 
-def read_producers(root, nodes):
+def read_producers(root, nodes, translating):
     """{name: parsed log} of the reference nodes `nodes` (`<root>/node<n>.log`) and of Scarab (the follower's log) a
     finished run left in `root`."""
     producers = {}
@@ -213,7 +214,7 @@ def read_producers(root, nodes):
         path = root / f"node{n}.log"
         try:
             producers[f"reference node {n}"] = reference_log(path.read_text(errors="replace") if path.exists()
-                                                              else None)
+                                                              else None, translating)
         except OSError as error:
             producers[f"reference node {n}"] = {**unreadable(error, REFERENCE_RECORDS), "voted": [], "acquired": [],
                                                 "secondVotes": []}
@@ -228,9 +229,15 @@ def read_producers(root, nodes):
 
 def judge_run(root, pools, forger):
     """The verdict on the logs a finished run left in `root`: reference nodes 1..`pools` but the `forger`'s, and
-    Scarab as pool `forger`."""
+    Scarab as pool `forger`. The reference node's revision, which says how its logs read, is the run's `leios.json`'s
+    (`leios_traces.translates`); a run without one is no verdict."""
     nodes = [n for n in range(1, pools + 1) if n != forger]
-    return judge(read_producers(root, nodes), expected=[*(f"reference node {n}" for n in nodes), SCARAB])
+    try:
+        revision = json.loads((root / "leios.json").read_text()).get("nodeRevision")
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"INCOMPLETE: leios-elections: the run's leios.json cannot be read: {error!r}")
+    return judge(read_producers(root, nodes, leios_traces.translates(revision)),
+                 expected=[*(f"reference node {n}" for n in nodes), SCARAB])
 
 
 def _exit_on(verdict):
