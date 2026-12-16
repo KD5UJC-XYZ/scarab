@@ -33,8 +33,11 @@ including TPraos decentralisation and entropy. Envelope checks use those forecas
 at epoch boundaries as well.
 
 Every production session uses `HeaderCheck.forNodeChain`, in Praos and Genesis mode and under
-every reference build: the reference has no block-only mode, so Scarab has none either (#1577
-removed the `--header-first` flag that chose one).
+every reference build: the reference has no block-only mode, as its ChainSync client validates every
+header it receives before the header joins the candidate, and disconnects on a refusal, with no setting
+that skips it (`checkValid`, ouroboros-consensus `82ecba329`,
+`Ouroboros/Consensus/MiniProtocol/ChainSync/Client.hs:1512-1513, 1908-1926`). So Scarab has none either
+(#1577 removed the `--header-first` flag that chose one).
 A missing forecast waits for ledger progress, however long the chain stands still, with the
 Limit-on-Patience bucket paused for the whole wait, as the reference's ChainSync client waits
 until our chain and the intersection have advanced (ouroboros-consensus `82ecba329`,
