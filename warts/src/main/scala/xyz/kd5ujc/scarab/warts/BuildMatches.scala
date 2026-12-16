@@ -8,30 +8,40 @@ import org.wartremover.{WartTraverser, WartUniverse}
   * a union of them, by type and not by name: a value bound to a case, an alias of the enum and an
   * import under another name are builds as well. The sites, each message starting with its kind:
   *   - `build-equality`: an equality (`==`, `!=`, `equals`, `eq`, `ne`, the cats `===`, `=!=`,
-  *     `eqv` and `neqv`) with a build, or with a value whose type holds one as a type argument
-  *     (`Option[ReferenceBuild]`, a tuple of a build and an era);
-  *   - `build-membership`: a build looked up in a collection or an `Option`: `contains`, `indexOf`,
-  *     `lastIndexOf`, and a `get`, `getOrElse`, `apply` or `isDefinedAt` of a map or set keyed by
-  *     builds, all of which take the builds left out as one;
+  *     `eqv` and `neqv`, as a method, an extension method or through a syntax conversion) with a
+  *     build, or with a value whose type holds one as a type argument (`Option[ReferenceBuild]`, a
+  *     tuple of a build and an era);
+  *   - `build-membership`: a build, or a value holding one, looked up in a collection, an array or
+  *     an `Option` of such values (`contains`, `indexOf`, `lastIndexOf`), or in a map or set keyed
+  *     by them (`get`, `getOrElse`, `apply`, `isDefinedAt`), all of which take the builds left out
+  *     as one;
   *   - `build-ordinal`: a build's `ordinal`, which decides by the order of the enum's cases;
-  *   - `build-wildcard`: in a match that names a build in an arm, a wildcard, a binder of one or a
-  *     type test where a build is matched, at the top or inside a tuple, a case class or an
-  *     extractor (`case (_, era) =>` after `case (ReferenceBuild.Leios, era) =>`): it takes the
-  *     builds the arms leave out as one. A match that names no build does not decide between
-  *     builds, and its binders and wildcards are not sites;
+  *   - `build-wildcard`: in a match, a wildcard, a binder of one or a type test that a build can
+  *     pass, wherever it covers a part of the scrutinee where another arm names a build: at that
+  *     part (`case (_, era) =>` after `case (ReferenceBuild.Leios, era) =>`) or around it (`case _
+  *     =>` after `case Some(ReferenceBuild.Leios) =>`). It takes the builds the arms leave out as
+  *     one. A part where no arm names a build is not decided on, so a wildcard there is not a
+  *     site (`case (ReferenceBuild.Leios, _) =>` over two builds), nor is any binder of a match
+  *     that names no build;
   *   - `build-unchecked`: a match that names a build in an arm and that the compiler does not check
-  *     names them all: one whose scrutinee is marked `@unchecked`, and a partial function literal
-  *     (`collect { case ReferenceBuild.Leios => ... }`).
+  *     names them all: one whose scrutinee is marked `@unchecked`, whatever other annotations it
+  *     carries, and a partial function literal (`collect { case ReferenceBuild.Leios => ... }`).
+  *
+  * A build is named by a stable pattern of a build type (`ReferenceBuild.Leios`, a value bound to
+  * a case) or by a type test of one case's singleton type (`_: ReferenceBuild.Leios.type`), in a
+  * scrutinee of any type.
   *
   * Not sites: asking whether a value is `ReferenceBuild.Default` (REF-9's exception: the default
-  * chooses no behaviour); a function of a build that is not a collection (`ReferenceBuild =>
-  * Layout`); a build's fields (`build.name`, `build.pins`), which STR-3 covers where they are
-  * Strings.
+  * chooses no behaviour), as an equality in any form, a lookup, or an arm `case
+  * ReferenceBuild.Default =>`; asking whether a value holding builds is empty (`opt == None`); a
+  * function of a build that is not a collection (`ReferenceBuild => Layout`); a build's fields
+  * (`build.name`, `build.pins`), which STR-3 covers where they are Strings.
   *
   * Not seen: a decision on a value that carries a build inside a type with no type argument for it
   * (`layout == other` where `ReferenceLayout` holds the build); a decision on a field derived from
-  * the build (`build.stability match`); and an extractor whose parts the wart cannot type (one that
-  * is neither a tuple, a case class nor an `Option` of them). Review catches them.
+  * the build (`build.stability match`); a comparison inside a generic helper (`inline def same[A](x:
+  * A, y: A) = x == y`), whose own operands are no builds; a collection passed as a predicate
+  * (`builds.filter(Set(ReferenceBuild.Leios))`). Review catches them.
   *
   * A definition that carries the wart's full name in `@SuppressWarnings` is skipped with all it
   * holds; a call to it is checked as any other, its arguments too.
@@ -44,8 +54,15 @@ object BuildMatches extends WartTraverser:
   private val catsSyntax = Set("===", "=!=")
   private val searches = Set("contains", "indexOf", "lastIndexOf")
   private val lookups = Set("get", "getOrElse", "apply", "isDefinedAt")
-  private val collections = Set("scala.collection.IterableOnce", "scala.Option")
+  private val collections =
+    Set("scala.collection.IterableOnce", "scala.Option", "scala.collection.ArrayOps")
   private val keyed = Set("scala.collection.Map", "scala.collection.Set")
+  private val containers = Set("scala.collection.IterableOnce", "scala.Option")
+
+  /** Where in a scrutinee a pattern stands: the extractor and index of each part taken apart,
+    * outermost first (`Some(_)` and `Right(_)` take different parts).
+    */
+  private type Path = List[(String, Int)]
 
   def apply(u: WartUniverse): u.Traverser =
     new u.Traverser(this):
@@ -88,62 +105,62 @@ object BuildMatches extends WartTraverser:
               case _                    => Nil
           )
 
-      private def isDefault(t: Term): Boolean =
-        Trees.strip(t) match
-          case r: Ref => Trees.plainName(r.symbol) == default
-          case _      => false
+      private def isDefault(t: Tree): Boolean =
+        t match
+          case term: Term =>
+            Trees.strip(term) match
+              case r: Ref => Trees.plainName(r.symbol) == default
+              case _      => false
+          case _ => false
 
-      /** The value a syntax conversion wraps (`catsSyntaxEq(b)(eq)` is `b`). */
+      /** An empty container (`None`, `Nil`): its elements are `Nothing`, so it holds no build. */
+      private def empty(t: Term): Boolean =
+        val elements = argumentsAs(t.tpe, containers)
+        elements.nonEmpty && elements.forall(e => plain(e) =:= TypeRepr.of[Nothing])
+
+      /** The value a syntax conversion wraps (`catsSyntaxEq(b)(eq)` is `b`): its first argument
+        * that is not a given instance.
+        */
       @scala.annotation.tailrec
       private def wrapped(t: Term): Term = t match
-        case Apply(_, List(a)) if holdsBuild(a.tpe) => a
-        case Apply(f, _)                            => wrapped(f)
-        case TypeApply(f, _)                        => wrapped(f)
-        case other                                  => other
+        case Apply(f, List(a)) if holdsBuild(a.tpe) && !usingList(f) => a
+        case Apply(f, _)                                             => wrapped(f)
+        case TypeApply(f, _)                                         => wrapped(f)
+        case other                                                   => other
 
-      /** The name, receiver and first arguments of a call `r.m(a)` or `r.m[T](a)`. */
+      /** Whether `f`'s next argument list is a `using` (or `implicit`) one. */
+      private def usingList(f: Term): Boolean =
+        f.tpe.widen match
+          case m: MethodType => m.isImplicit
+          case _             => false
+
+      private def isExtension(f: Term): Boolean =
+        Trees.callee(f).exists(_.symbol.flags.is(Flags.ExtensionMethod))
+
+      /** The name, receiver and first arguments of a call: `r.m(a)`, `r.m[T](a)`, and an extension
+        * method's `r.m(a)`, which is `m(r)(a)`.
+        */
       private def call(t: Term): Option[(String, Term, List[Term])] = t match
+        case Apply(Apply(f, List(r)), args) if isExtension(f) =>
+          Trees.callee(f).map(c => (c.symbol.name, r, args))
         case Apply(TypeApply(Select(r, m), _), args) => Some((m, r, args))
         case Apply(Select(r, m), args)               => Some((m, r, args))
         case _                                       => None
 
       private def equality(name: String, receiver: Term, args: List[Term]): Boolean =
-        val operands = (if catsSyntax(name) then wrapped(receiver) else receiver) :: args
-        equalities(name) && operands.exists(o => holdsBuild(o.tpe)) && !operands.exists(isDefault)
+        val operand = if catsSyntax(name) then wrapped(Trees.strip(receiver)) else receiver
+        val operands = operand :: args
+        equalities(name) && operands.exists(o => holdsBuild(o.tpe)) &&
+        !operands.exists(isDefault) && !operands.exists(empty)
 
       private def membership(name: String, receiver: Term, args: List[Term]): Boolean =
-        args.exists(a => isBuild(a.tpe)) && (
-          (searches(name) && derivesFrom(receiver.tpe, collections) &&
-            argumentsAs(receiver.tpe, collections).exists(holdsBuild)) ||
-            (lookups(name) && argumentsAs(receiver.tpe, keyed).headOption.exists(isBuild))
+        args.exists(a => holdsBuild(a.tpe)) && !args.exists(isDefault) && (
+          (searches(name) && argumentsAs(receiver.tpe, collections).exists(holdsBuild)) ||
+            (lookups(name) && argumentsAs(receiver.tpe, keyed).headOption.exists(holdsBuild))
         )
 
-      /** The types of the parts an extractor takes a value apart into, if it can tell. */
-      private def parts(fun: Term, count: Int): Option[List[TypeRepr]] =
-        val result = fun.tpe.widen match
-          case m: MethodType => m.resType.widen.dealias
-          case other         => other.widen.dealias
-        def product(t: TypeRepr): Option[List[TypeRepr]] =
-          val tuple = t.baseClasses.find(c => Trees.plainName(c).matches("scala\\.Tuple[0-9]+"))
-          val fromTuple = tuple.flatMap(c =>
-            t.baseType(c) match
-              case AppliedType(_, args) if args.size == count => Some(args)
-              case _                                          => None
-          )
-          val cls = t.classSymbol
-          fromTuple.orElse(
-            cls
-              .filter(_.flags.is(Flags.Case))
-              .map(c => c.caseFields.map(t.memberType))
-              .filter(_.size == count)
-          )
-        argumentsAs(result, Set("scala.Option")) match
-          case List(inner) if count == 1 => Some(List(inner))
-          case List(inner)               => product(inner.widen.dealias)
-          case _                         => product(result)
-
-      /** Whether the scrutinee is marked `@unchecked`: the compiler does not check it is
-        * exhaustive.
+      /** Whether the scrutinee is marked `@unchecked`, among any other annotations: the compiler
+        * does not check that the match is exhaustive.
         */
       private def unchecked(selector: Term): Boolean =
         def marked(t: TypeRepr): Boolean = t match
@@ -151,34 +168,69 @@ object BuildMatches extends WartTraverser:
             Trees.plainName(annotation.tpe.typeSymbol) == "scala.unchecked" || marked(underlying)
           case _ => false
         selector match
-          case Typed(_, Annotated(_, annotation)) =>
-            Trees.plainName(annotation.tpe.typeSymbol) == "scala.unchecked"
+          case Typed(_, tpt)        => marked(tpt.tpe) || marked(selector.tpe)
           case Inlined(_, _, inner) => unchecked(inner)
           case other                => marked(other.tpe)
 
-      /** In `pattern`: whether it names a build where a build is matched, and the wildcards,
-        * binders of one and type tests there.
+      /** What a pattern does with the parts of the scrutinee: the parts where it names a build,
+        * with the build's type, and the wildcards it has, each with its part, position, and the
+        * type a type test requires of it (none for a wildcard, which takes anything).
         */
-      private def arms(pattern: Tree, expected: TypeRepr): (Boolean, List[Position]) =
-        def all(found: List[(Boolean, List[Position])]): (Boolean, List[Position]) =
-          (found.exists(_._1), found.flatMap(_._2))
-        pattern match
-          case Bind(_, inner)         => arms(inner, expected)
-          case Alternatives(patterns) => all(patterns.map(arms(_, expected)))
-          case Wildcard() | Typed(Wildcard(), _) | TypedOrTest(Wildcard(), _) =>
-            (false, if isBuild(expected) then List(pattern.pos) else Nil)
-          case Typed(inner, tpt)       => arms(inner, tpt.tpe)
-          case TypedOrTest(inner, tpt) => arms(inner, tpt.tpe)
-          case Unapply(fun, _, patterns) =>
-            parts(fun, patterns.size).fold((false, Nil))(types =>
-              all(patterns.zip(types).map(arms(_, _)))
-            )
-          case _: Term => (isBuild(expected), Nil)
-          case _       => (false, Nil)
+      private final case class Arms(
+          named: List[(Path, TypeRepr)],
+          wildcards: List[(Path, Position, Option[TypeRepr])]
+      ):
+        def ++(other: Arms): Arms = Arms(named ++ other.named, wildcards ++ other.wildcards)
 
-      /** Whether a match names a build where a build is matched. */
+      private val none = Arms(Nil, Nil)
+
+      /** A type test of one build's singleton type (`_: ReferenceBuild.Leios.type`) names it. */
+      private def singleton(t: TypeRepr): Boolean =
+        t.dealias match
+          case _: TermRef => isBuild(t)
+          case _          => false
+
+      private def arms(pattern: Tree, path: Path): Arms =
+        pattern match
+          case Bind(_, inner)               => arms(inner, path)
+          case Alternatives(patterns)       => patterns.map(arms(_, path)).foldLeft(none)(_ ++ _)
+          case Wildcard()                   => Arms(Nil, List((path, pattern.pos, None)))
+          case Typed(Wildcard(), tpt)       => tested(pattern, tpt.tpe, path)
+          case TypedOrTest(Wildcard(), tpt) => tested(pattern, tpt.tpe, path)
+          case Typed(inner, _)              => arms(inner, path)
+          case TypedOrTest(inner, _)        => arms(inner, path)
+          case Unapply(fun, _, patterns) =>
+            val extractor = Trees.callee(fun).fold("")(c => Trees.plainName(c.symbol))
+            patterns.zipWithIndex
+              .map((p, i) => arms(p, path :+ (extractor -> i)))
+              .foldLeft(none)(_ ++ _)
+          case t: Term if isBuild(t.tpe) && !isDefault(t) => Arms(List(path -> plain(t.tpe)), Nil)
+          case _                                          => none
+
+      private def tested(pattern: Tree, required: TypeRepr, path: Path): Arms =
+        if singleton(required) then Arms(List(path -> plain(required)), Nil)
+        else Arms(Nil, List((path, pattern.pos, Some(required))))
+
+      /** The wildcards of a match that take builds its arms leave out: each covers a part where an
+        * arm names a build, at that part or around it. A type test there is one if a build of that
+        * type passes it, and around it unless it tests for one value (`_: None.type`).
+        */
+      private def covering(found: Arms): List[Position] =
+        def stable(t: TypeRepr): Boolean = t.dealias match
+          case _: TermRef => true
+          case _          => false
+        found.wildcards.collect {
+          case (at, pos, required)
+              if found.named.exists((part, build) =>
+                part.startsWith(at) && required
+                  .forall(r => if at == part then build <:< r else !stable(r))
+              ) =>
+            pos
+        }
+
+      /** Whether a match names a build somewhere in its arms. */
       private def names(m: Match): Boolean =
-        m.cases.exists(c => arms(c.pattern, m.scrutinee.tpe)._1)
+        m.cases.exists(c => arms(c.pattern, Nil).named.nonEmpty)
 
       /** The match a partial function literal holds: the body of the method its closure, typed as a
         * `PartialFunction`, refers to. The compiler checks no such match for exhaustiveness.
@@ -200,12 +252,10 @@ object BuildMatches extends WartTraverser:
               error(tree.pos, s"build-unchecked: ${Rules.Ref9}")
             super.traverseTree(tree)(owner)
           case Match(selector, cases) =>
-            val (named, wildcards) =
-              val found = cases.map(c => arms(c.pattern, selector.tpe))
-              (found.exists(_._1), found.flatMap(_._2))
-            if named then
-              wildcards.foreach(pos => error(pos, s"build-wildcard: ${Rules.Ref9}"))
-              if unchecked(selector) then error(selector.pos, s"build-unchecked: ${Rules.Ref9}")
+            val found = cases.map(c => arms(c.pattern, Nil)).foldLeft(none)(_ ++ _)
+            covering(found).foreach(pos => error(pos, s"build-wildcard: ${Rules.Ref9}"))
+            if found.named.nonEmpty && unchecked(selector) then
+              error(selector.pos, s"build-unchecked: ${Rules.Ref9}")
             super.traverseTree(tree)(owner)
           case Select(qualifier, "ordinal") if isBuild(qualifier.tpe) =>
             error(tree.pos, s"build-ordinal: ${Rules.Ref9}")
