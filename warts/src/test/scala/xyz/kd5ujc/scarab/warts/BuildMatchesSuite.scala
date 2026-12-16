@@ -17,6 +17,11 @@ final class Mark extends scala.annotation.StaticAnnotation
 object Generic:
   extension [A](x: A) def eqv(y: A): Boolean = x.equals(y)
 
+/** An extension method named as an equality, with a `using` list after its argument. */
+object Contextual:
+  extension (x: ReferenceBuild)
+    def eqv(y: ReferenceBuild)(using DummyImplicit): Boolean = x.equals(y)
+
 /** Each kind of site of the wart, and what it does not report. A fixture is typed when the suite
   * compiles and never runs; its builds are the stand-in of this module's tests, which has the
   * node's full name.
@@ -74,19 +79,32 @@ class BuildMatchesSuite extends munit.FunSuite:
     }
     assertEquals(kinds(r), List("build-equality"))
 
+  test("an equality through an extension method with a using list, the default no site"):
+    val r = WartTestTraverser(BuildMatches) { (b: ReferenceBuild) =>
+      import Contextual.eqv
+      (ReferenceBuild.Default.eqv(b), b.eqv(ReferenceBuild.Leios))
+    }
+    assertEquals(kinds(r), List("build-equality"))
+
   test("asking whether a build is the default is not a site, in any form or order"):
     val r = WartTestTraverser(BuildMatches) { (b: ReferenceBuild, o: Option[ReferenceBuild]) =>
       given Eq[ReferenceBuild] = Eq.fromUniversalEquals
       val arm = b match
         case ReferenceBuild.Default => true
         case _                      => false
+      val tested = b match
+        case _: ReferenceBuild.Default.type => true
+        case _                              => false
+      val table = Map(ReferenceBuild.Leios -> 1)
       (
         b == ReferenceBuild.Default,
         ReferenceBuild.Default != b,
         b === ReferenceBuild.Default,
         ReferenceBuild.Default === b,
         o.contains(ReferenceBuild.Default),
-        arm
+        table.get(ReferenceBuild.Default),
+        arm,
+        tested
       )
     }
     assertEquals(r.errors, Nil)
@@ -95,6 +113,7 @@ class BuildMatchesSuite extends munit.FunSuite:
     val r = WartTestTraverser(BuildMatches) { (b: ReferenceBuild, o: Option[ReferenceBuild]) =>
       val some = Set(ReferenceBuild.Leios, ReferenceBuild.Release11_2)
       val table = Map(ReferenceBuild.Leios -> 1)
+      val builds = Map[ReferenceBuild, ReferenceBuild](ReferenceBuild.Leios -> ReferenceBuild.Leios)
       (
         some.contains(b),
         List(ReferenceBuild.Leios).indexOf(b),
@@ -105,10 +124,11 @@ class BuildMatchesSuite extends munit.FunSuite:
         table.getOrElse(b, 0),
         table.isDefinedAt(b),
         Array[ReferenceBuild](ReferenceBuild.Leios).contains(b),
-        Map((ReferenceBuild.Leios, 1) -> 1).get((b, 1))
+        Map((ReferenceBuild.Leios, 1) -> 1).get((b, 1)),
+        builds.getOrElse(b, ReferenceBuild.Default)
       )
     }
-    assertEquals(kinds(r), List.fill(10)("build-membership"))
+    assertEquals(kinds(r), List.fill(11)("build-membership"))
 
   test("a function of a build, the enum's values and a collection of other values are not sites"):
     val r = WartTestTraverser(BuildMatches) { (b: ReferenceBuild, f: ReferenceBuild => Int) =>
@@ -160,20 +180,28 @@ class BuildMatchesSuite extends munit.FunSuite:
     assertEquals(kinds(r), List.fill(3)("build-wildcard"))
 
   test("a wildcard around a part where a build is named"):
-    val r = WartTestTraverser(BuildMatches) { (b: ReferenceBuild) =>
-      val option = Option(b) match
-        case Some(ReferenceBuild.Leios) => true
-        case _                          => false
-      val product = Layout(b, 1) match
-        case Layout(ReferenceBuild.Leios, _) => 1
-        case other                           => other.era
-      val tested = Option(b) match
-        case Some(ReferenceBuild.Leios) => 1
-        case _: Some[?]                 => 2
-        case _: None.type               => 3
-      (option, product, tested)
+    val r = WartTestTraverser(BuildMatches) {
+      (b: ReferenceBuild, flag: Boolean, e: Either[Int, ReferenceBuild]) =>
+        val option = Option(b) match
+          case Some(ReferenceBuild.Leios) => true
+          case _                          => false
+        val product = Layout(b, 1) match
+          case Layout(ReferenceBuild.Leios, _) => 1
+          case other                           => other.era
+        val tested = Option(b) match
+          case Some(ReferenceBuild.Leios) => 1
+          case _: Some[?]                 => 2
+          case _: None.type               => 3
+        val gated = (flag, b) match
+          case (true, ReferenceBuild.Leios) => 1
+          case _                            => 2
+        val sided = e match
+          case Right(ReferenceBuild.Leios) => 1
+          case _: Right[?, ?]              => 2
+          case Left(_)                     => 3
+        (option, product, tested, gated, sided)
     }
-    assertEquals(kinds(r), List.fill(3)("build-wildcard"))
+    assertEquals(kinds(r), List.fill(5)("build-wildcard"))
 
   test("a build named by a singleton type test, or in a scrutinee that is not only builds"):
     val r = WartTestTraverser(BuildMatches) { (b: ReferenceBuild, mixed: ReferenceBuild | Int) =>
@@ -189,26 +217,35 @@ class BuildMatchesSuite extends munit.FunSuite:
     assertEquals(kinds(r), List.fill(2)("build-wildcard"))
 
   test("a match that names every build, and a match that names none, are not sites"):
-    val r = WartTestTraverser(BuildMatches) { (b: ReferenceBuild) =>
-      val named = b match
-        case ReferenceBuild.Release11_1                        => 1
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => 2
-      val bound = b match
-        case x @ (ReferenceBuild.Leios | ReferenceBuild.Release11_2) => x.toString
-        case ReferenceBuild.Release11_1                              => ""
-      val other = (b, 1) match
-        case (ReferenceBuild.Leios, _)                                    => 1
-        case (ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2, n) => n
-      val first = (b, ReferenceBuild.Leios) match
-        case (ReferenceBuild.Leios, _)       => 1
-        case (ReferenceBuild.Release11_1, _) => 2
-        case (ReferenceBuild.Release11_2, _) => 3
-      val era = Layout(b, 1) match
-        case Layout(build, 1) => build.toString
-        case Layout(_, _)     => ""
-      val any = b match
-        case _: ReferenceBuild => 1
-      (named, bound, other, first, era, any)
+    val r = WartTestTraverser(BuildMatches) {
+      (b: ReferenceBuild, flag: Boolean, e: Either[Int, ReferenceBuild]) =>
+        val named = b match
+          case ReferenceBuild.Release11_1                        => 1
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => 2
+        val bound = b match
+          case x @ (ReferenceBuild.Leios | ReferenceBuild.Release11_2) => x.toString
+          case ReferenceBuild.Release11_1                              => ""
+        val other = (b, 1) match
+          case (ReferenceBuild.Leios, _)                                    => 1
+          case (ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2, n) => n
+        val first = (b, ReferenceBuild.Leios) match
+          case (ReferenceBuild.Leios, _)       => 1
+          case (ReferenceBuild.Release11_1, _) => 2
+          case (ReferenceBuild.Release11_2, _) => 3
+        val era = Layout(b, 1) match
+          case Layout(build, 1) => build.toString
+          case Layout(_, _)     => ""
+        val any = b match
+          case _: ReferenceBuild => 1
+        val gated = (flag, b) match
+          case (true, ReferenceBuild.Leios)                                    => 1
+          case (true, ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2) => 2
+          case (false, _)                                                      => 3
+        val sided = e match
+          case Right(ReferenceBuild.Leios)                                    => 1
+          case Right(ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2) => 2
+          case _: Left[?, ?]                                                  => 3
+        (named, bound, other, first, era, any, gated, sided)
     }
     assertEquals(r.errors, Nil)
 
