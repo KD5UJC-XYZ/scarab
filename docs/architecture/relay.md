@@ -23,7 +23,10 @@ holds no error capability: `send`, `recv` and the clients over it (`ChainSyncCli
 `KeepAliveClient`) raise through the `Raise` of the fiber that calls them. The reader routes each SDU into the
 ingress queue of its mini-protocol and side, counted in bytes with the limit of the reference
 (`IngressLimits`: ChainSync 462,000, BlockFetch 23,068,694, TxSubmission2 721,424, KeepAlive 1,408, from
-`Cardano.Network.NodeToNode` of ouroboros-network 1.2.0.0); it never waits for a slow protocol, and a peer past
+`Cardano.Network.NodeToNode` of ouroboros-network 1.2.0.0, under the `11.1` and Leios builds; under the `11.2`
+build each side has the limit of cardano-node 11.2.4, `IngressLimits.directional`: ChainSync 464,640 to the client
+and 72,141 to the server, BlockFetch 23,083,962 and 78,586, TxSubmission2 101,926 to the outbound and 722,084 to
+the inbound, from ouroboros-network f4bf3dd0); it never waits for a slow protocol, and a peer past
 the limit ends the connection with `NetworkError.IngressLimit`, the reference's `IngressQueueOverRun`. The
 writer's queue is bounded in messages and `send` waits for room. `Mux.closed` is the typed reason the
 connection ended with (a closed bearer, a framing error, an overrun, a limit of the protocol), and every
@@ -40,7 +43,8 @@ of an item, the elements of a list, a handshake's terms, a query's detached reco
 verdict on a prefix is its codec's `decodePrefix` on it, and `BaseDifferentialSuite` compares those verdicts with
 the decoders' before they resumed. The Leios clients, which only the hand-run Leios probe uses, read each prefix
 from its start. The ingress queue counts payload bytes against its limit as the reference's does
-(`Network/Mux/Ingress.hs:119-133`, both pins); the heap a queued SDU takes beside its payload is not measured
+(`Network/Mux/Ingress.hs:119-133`, both pins), and under the `11.2` build each SDU's 8-byte header too, as
+network-mux 1.2.0.0 does (`Network/Mux/Ingress.hs:148` at f4bf3dd0); the heap a queued SDU takes beside its payload is not measured
 against the reference's.
 
 **Handshake** (`HandshakeServer`). Reads the proposal, answers through the pure
