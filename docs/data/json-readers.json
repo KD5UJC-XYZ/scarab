@@ -17,7 +17,7 @@
    "count": 3,
    "reason": "gap",
    "issue": 1830,
-   "note": "the forging key files; the reference reads the bulk credentials and BLS key files with aeson's eitherDecodeStrict'"
+   "note": "the forging key files: a single text envelope (the reference reads it through cardano-api, not checked at its pin) and the Leios build's BLS key file, which the reference reads with aeson's eitherDecodeStrict'"
   },
   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/SnapshotMeta.scala": {
    "count": 1,

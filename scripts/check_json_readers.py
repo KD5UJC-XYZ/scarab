@@ -9,10 +9,14 @@ with aeson is read through `AesonFile` (ledger), aeson's grammar, instead. This 
 of every module but `tools` (which follows the rules of tests, TOOL-2), the uses of circe's text parsers, with
 comments and the text of string literals removed first (`check_imperative.code`):
 
-- a reference to `io.circe.parser` or `io.circe.jawn`, in an import or a qualified call;
-- `parser` or `jawn` among the selectors of an `import io.circe.{...}`;
-- a call `parser.parse...` or `parser.decode...` (or `jawn.`) on a name imported that way, not counted again when it
-  is written `io.circe.parser.parse`.
+- a reference to `io.circe.parser` or `io.circe.jawn`, in an import or a qualified call, with `io.circe` written out or
+  through a name it was imported as (`import io.circe as c`, then `c.parser`);
+- `parser` or `jawn` among the selectors of an import from `io.circe` (`import io.circe.{Json, parser}`), or brought
+  in by a wildcard import of `io.circe`, and each use of the name it binds (`parser.parse(text)`); a `parser` that
+  no such import binds is someone else's and does not count;
+- each call of a member imported from `io.circe.parser` or `io.circe.jawn` (`import io.circe.parser.decode`, then
+  `decode[A](text)`), by its name or the name it was imported as; a wildcard import of either counts the calls of
+  every member they define that reads text.
 
 The counts are compared with the allowlist `docs/data/json-readers.json`, where each file that may use circe's parser
 has its count and its reason, one of:
@@ -42,17 +46,84 @@ from check_imperative import code  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST = 'docs/data/json-readers.json'
 REASONS = ('yaml', 'not-reference', 'gap')
-QUALIFIED = re.compile(r'\bio\s*\.\s*circe\s*\.\s*(?:parser|jawn)\b')
-SELECTORS = re.compile(r'\bimport\s+io\s*\.\s*circe\s*\.\s*\{([^}]*)\}')
-SELECTED = re.compile(r'\b(?:parser|jawn)\b')
-CALL = re.compile(r'(?<![.\w])(?:parser|jawn)\s*\.\s*(?:parse|decode)\w*')
+IDENT = r'[A-Za-z_][A-Za-z0-9_]*'
+MODULES = ('parser', 'jawn')
+# the members of `io.circe.parser` and `io.circe.jawn` that read text, for a wildcard import of either
+MEMBERS = ('parse', 'decode', 'decodeAccumulating', 'parseByteBuffer', 'decodeByteBuffer',
+           'decodeByteBufferAccumulating', 'parseByteArray', 'decodeByteArray', 'decodeByteArrayAccumulating',
+           'parseFile', 'decodeFile', 'decodeFileAccumulating', 'parseChannel', 'decodeChannel',
+           'decodeChannelAccumulating', 'JawnParser', 'CirceSupportParser')
+IMPORT = re.compile(r'\bimport\s+((?:[^\n{]|\{[^}]*\})+)')
+RENAME = re.compile(rf'^({IDENT})\s*(?:as|=>)\s*({IDENT})$')
+
+
+def dotted(path: str) -> str:
+    return re.sub(r'\s', '', path)
+
+
+def selectors(text: str) -> list[tuple[str, str]]:
+    """The selectors of one import clause's braces or last segment, each with the name it binds."""
+    found = []
+    for item in text.split(','):
+        item = item.strip()
+        rename = RENAME.match(item)
+        if rename:
+            found.append((rename.group(1), rename.group(2)))
+        elif re.fullmatch(IDENT, item) or item in ('*', '_'):
+            found.append((item, item))
+    return found
+
+
+def clauses(source: str) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Each imported clause as (the path before its last segment, its selectors)."""
+    found = []
+    for match in IMPORT.finditer(source):
+        # one import may list clauses separated by commas outside braces
+        for clause in re.split(r',(?![^{]*\})', match.group(1)):
+            clause = dotted(clause)
+            if '{' in clause:
+                path, _, rest = clause.partition('.{')
+                found.append((path, selectors(rest.rstrip('}'))))
+            elif '.' in clause:
+                path, _, last = clause.rpartition('.')
+                found.append((path, selectors(re.sub(r'(as|=>)', r' \1 ', last))))
+            else:
+                found.append(('', selectors(re.sub(r'(as|=>)', r' \1 ', clause))))
+    return found
 
 
 def count(text: str) -> int:
     """The uses of circe's text parsers in a Scala source."""
     source = code(text)
-    selected = sum(len(SELECTED.findall(m.group(1))) for m in SELECTORS.finditer(source))
-    return len(QUALIFIED.findall(source)) + selected + len(CALL.findall(source))
+    imports = clauses(source)
+    # the names `io.circe` goes by: written out, or as imported (`import io.circe as c`, `import io.{circe as c}`)
+    circe = {'io.circe'} | {bound for path, sel in imports if path == 'io' for name, bound in sel
+                            if name == 'circe' and bound != 'circe'}
+    total = 0
+    modules: set[str] = set()
+    members: set[str] = set()
+    for path, sel in imports:
+        if path in circe:
+            for name, bound in sel:
+                if name in MODULES:
+                    total += 1
+                    modules.add(bound)
+                elif name in ('*', '_'):
+                    modules.update(MODULES)
+        elif any(path == f'{c}.{m}' for c in circe for m in MODULES):
+            for name, bound in sel:
+                members.update(MEMBERS if name in ('*', '_') else (bound,))
+    body = IMPORT.sub('', source)
+    prefixes = '|'.join(re.escape(c).replace(r'\.', r'\s*\.\s*') for c in sorted(circe))
+    qualified = re.compile(rf'(?<![\w.])(?:{prefixes})\s*\.\s*(?:parser|jawn)\b')
+    total += len(qualified.findall(body))
+    if modules:
+        uses = re.compile(rf'(?<![\w.])(?:{"|".join(map(re.escape, sorted(modules)))})\s*\.\s*{IDENT}')
+        total += len(uses.findall(body))
+    if members:
+        calls = re.compile(rf'(?<![\w.])(?<!def )(?:{"|".join(map(re.escape, sorted(members)))})\s*[\[(]')
+        total += len(calls.findall(body))
+    return total
 
 
 def main_sources(root: Path) -> list[str]:

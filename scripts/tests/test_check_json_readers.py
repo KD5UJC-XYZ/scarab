@@ -46,11 +46,23 @@ class JsonReadersTest(unittest.TestCase):
         self.assertEqual(readers.count('import io.circe.parser.*\nparse(t)\n'), 1)
         self.assertEqual(readers.count('io.circe.jawn\n  .JawnParser(allowDuplicateKeys = false)\n  .parse(t)\n'), 1)
         self.assertEqual(readers.count('import io.circe.{jawn, parser as p}\n'), 2)
+        # through a name `io.circe` was imported as, and through a wildcard import of it
+        self.assertEqual(readers.count('import io.circe as c\nval j = c.parser.parse(text)\n'), 1)
+        self.assertEqual(readers.count('import io.{circe => c}\nc.jawn.JawnParser(false).parse(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.*\nparser.parse(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.{Json, parser as p}\np.parse(t)\np.decode[A](u)\n'), 3)
+        # each call of an imported member counts, so a second call is a new use
+        self.assertEqual(readers.count('import io.circe.parser.decode\nval a = decode[A](t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.decode\nval a = decode[A](t); val b = decode[B](u)\n'), 2)
+        self.assertEqual(readers.count('import io.circe.jawn.{JawnParser as JP}\nJP(false).parse(t)\n'), 1)
 
     def test_comments_literals_and_other_names_do_not_count(self):
         self.assertEqual(readers.count('// io.circe.parser.parse(t)\n/* parser.parse */\nval s = "parser.parse"\n'), 0)
         self.assertEqual(readers.count('val myparser = 1\nobj.parser.parse(x)\nAesonFile.read(bytes)\n'), 0)
         self.assertEqual(readers.count('import io.circe.{Json, ParsingFailure}\n'), 0)
+        # a `parser` no import binds to circe's is another
+        self.assertEqual(readers.count('def read(parser: MyParser) = parser.parse(text)\n'), 0)
+        self.assertEqual(readers.count('import foo.parser\nparser.parse(text)\n'), 0)
 
     def test_a_use_outside_the_list_fails_in_main_only(self):
         self.write(MAIN, 'object A { io.circe.parser.parse(t) }\n')

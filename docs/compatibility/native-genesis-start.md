@@ -78,17 +78,21 @@ pinned reference image. JVM hash values are consistent with equality but are not
 values, an owner decision recorded in [#474](https://github.com/KD5UJC-XYZ/scarab/issues/474#issuecomment-6452723958)
 (2026-10-27).
 
-Every JSON file the reference reads with aeson's `eitherDecodeStrict` or `eitherDecode` is read from its
-bytes through `AesonFile` (ledger): `NativeJson`'s value, handed to the typed readers as a circe `Json`, then the
-check for input after the value once the file's typed reader has read it, as the reference checks after
-`ifromJSON`. Those files are the Shelley, Alonzo, Conway and Dijkstra genesis (`readGenesisAny`,
+Seven of the JSON files the reference reads with aeson's `eitherDecodeStrict` or `eitherDecode` are read from
+their bytes through `AesonFile` (ledger): `NativeJson`'s value, handed to the typed readers as a circe `Json`, then the
+check for input after the value once the file's typed readers have read it, as the reference checks after
+`ifromJSON` (for the genesis files, after the injections' entries and extra cost models too; Scarab's own refusals
+of a value the reference reads, such as a slot length that is not whole milliseconds, still come before it,
+[#1832](https://github.com/KD5UJC-XYZ/scarab/issues/1832)). Those files are the Shelley, Alonzo, Conway and Dijkstra genesis (`readGenesisAny`,
 `Cardano/Node/Protocol/Shelley.hs:141` at cardano-node 11.1.3, `:137` at 11.2.4, `:139` at 2d43d1c5), the
 checkpoints file (`Checkpoints.hs:73-75`), the topology (`TopologyP2P.hs:58-61`, `eitherDecode`, the same grammar
 over a lazy `ByteString`) and the peer snapshot (`TopologyP2P.hs:153-156`), the last three at the same lines in the
 three builds. A refusal is `ConfigProblem.AesonSyntax` (`PeerSnapshotError.NotJson` for the snapshot) and keeps
 `NativeJson`'s typed error, whose text is the reference's. The value handed to circe keeps each number's coefficient
 and exponent (`AesonFile.numberText` writes a text that reads back to both), and its objects' keys are in the
-`KeyMap`'s key order, so a reader that walks an object meets its keys in the reference's order.
+`KeyMap`'s key order, so a reader that walks an object meets its keys in the reference's order. Such a value may nest
+without a limit, so a diagnostic that shows one shows its first 80 characters, written with an explicit stack
+(`JsonPreview`), never with circe's printers, which recurse once per level.
 
 circe's parser is not used for those files because it reads them otherwise. Its differences, each shown on
 circe's parser by `AesonFileSuite` and found by running both over the [native JSON corpus](../../fixtures/reference/native-json/README.md):
