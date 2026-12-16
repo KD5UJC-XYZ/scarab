@@ -69,37 +69,68 @@ class IncompleteTest(unittest.TestCase):
 
 
 class WorkflowLintTest(unittest.TestCase):
+    MIRROR = "mirror.gcr.io/"
+
+    def lint(self, tmp, pull_status=0):
+        """Preflight in a private linked worktree with a `docker` whose `pull` exits `pull_status`: the repository, the
+        worktree, the result and every Docker call that names actionlint."""
+        root = pathlib.Path(tmp) / "repo"
+        root.mkdir(mode=0o700)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                        "commit", "--allow-empty", "-qm", "initial"], check=True)
+        work = pathlib.Path(tmp) / "work"
+        subprocess.run(["git", "-C", str(root), "worktree", "add", "-qb", "test", str(work)], check=True)
+        (work / "scripts").mkdir()
+        (work / "scripts/preflight").write_text(PREFLIGHT.read_text())
+        binaries = pathlib.Path(tmp) / "bin"
+        binaries.mkdir()
+        log = pathlib.Path(tmp) / "calls.jsonl"
+        docker = binaries / "docker"
+        docker.write_text(f"#!{sys.executable}\nimport json, sys\nwith open({str(log)!r}, 'a') as f: "
+                          "f.write(json.dumps(sys.argv[1:])+'\\n')\n"
+                          f"sys.exit({pull_status} if sys.argv[1:2] == ['pull'] else 0)\n")
+        docker.chmod(0o755)
+        for name, code in (("python3", 0), ("gh", 1)):
+            path = binaries / name
+            path.write_text(f"#!/bin/sh\nexit {code}\n")
+            path.chmod(0o755)
+        env = dict(os.environ, PATH=str(binaries)+os.pathsep+os.environ["PATH"],
+                   SCARAB_PREFLIGHT_DOCKER=str(docker))
+        result = subprocess.run(["bash", str(work / "scripts/preflight")], env=env,
+                                text=True, capture_output=True, timeout=30)
+        calls = [json.loads(line) for line in log.read_text().splitlines()]
+        return root, work, result, [args for args in calls if any("rhysd/actionlint" in arg for arg in args)]
+
+    def image(self, args):
+        return next(arg for arg in args if "rhysd/actionlint" in arg)
+
     def test_private_linked_worktree_uses_owner_and_shared_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp) / "repo"
-            root.mkdir(mode=0o700)
-            subprocess.run(["git", "init", "-q", str(root)], check=True)
-            subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.com",
-                            "commit", "--allow-empty", "-qm", "initial"], check=True)
-            work = pathlib.Path(tmp) / "work"
-            subprocess.run(["git", "-C", str(root), "worktree", "add", "-qb", "test", str(work)], check=True)
-            (work / "scripts").mkdir()
-            (work / "scripts/preflight").write_text(PREFLIGHT.read_text())
-            binaries = pathlib.Path(tmp) / "bin"
-            binaries.mkdir()
-            log = pathlib.Path(tmp) / "calls.jsonl"
-            docker = binaries / "docker"
-            docker.write_text(f"#!{sys.executable}\nimport json, sys\nwith open({str(log)!r}, 'a') as f: f.write(json.dumps(sys.argv[1:])+'\\n')\n")
-            docker.chmod(0o755)
-            for name, code in (("python3", 0), ("gh", 1)):
-                path = binaries / name
-                path.write_text(f"#!/bin/sh\nexit {code}\n")
-                path.chmod(0o755)
-            env = dict(os.environ, PATH=str(binaries)+os.pathsep+os.environ["PATH"],
-                       SCARAB_PREFLIGHT_DOCKER=str(docker))
-            result = subprocess.run(["bash", str(work / "scripts/preflight")], env=env,
-                                    text=True, capture_output=True, timeout=30)
+            root, work, result, calls = self.lint(tmp)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-            calls = [json.loads(line) for line in log.read_text().splitlines()]
-            lint = next(args for args in calls if any("rhysd/actionlint" in arg for arg in args))
+            lint = next(args for args in calls if args[0] == "run")
             self.assertEqual(lint[lint.index("--user")+1], f"{os.getuid()}:{os.getgid()}")
             self.assertIn(f"{root / '.git'}:{root / '.git'}:ro", lint)
             self.assertIn(f"{work}:/repo:ro", lint)
+
+    def test_the_mirror_serves_the_image_when_its_pull_succeeds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, _, result, calls = self.lint(tmp)
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            self.assertEqual([args[0] for args in calls], ["pull", "run"], "one pull of the mirror, then one run")
+            self.assertTrue(self.image(calls[0]).startswith(self.MIRROR), calls[0])
+            self.assertEqual(self.image(calls[1]), self.image(calls[0]), "the run uses the image the mirror served")
+            self.assertIn("@sha256:", self.image(calls[1]), "the image stays pinned by digest")
+
+    def test_docker_hub_serves_the_same_digest_when_the_mirror_pull_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, _, result, calls = self.lint(tmp, pull_status=1)
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            self.assertEqual([args[0] for args in calls], ["pull", "run"], "a failed pull falls back once, to a run")
+            self.assertEqual(self.image(calls[1]), self.image(calls[0]).removeprefix(self.MIRROR),
+                             "the run names Docker Hub's reference at the mirror's digest")
+            self.assertFalse(self.image(calls[1]).startswith(self.MIRROR), calls[1])
 
 
 class ArgumentsTest(unittest.TestCase):

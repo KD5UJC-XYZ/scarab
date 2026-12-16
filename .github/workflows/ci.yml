@@ -438,7 +438,12 @@ jobs:
         with:
           persist-credentials: false
       - name: actionlint (pinned container)
-        run: docker run --rm --network none -v "$PWD":/repo -w /repo mirror.gcr.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+        # Google's Docker Hub mirror, or Docker Hub when the mirror has dropped the image; the digest fixes the
+        # bytes either way, and only a failed pull falls back, never a failed lint.
+        run: |
+          image=rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          if docker pull -q "mirror.gcr.io/$image"; then image="mirror.gcr.io/$image"; fi
+          docker run --rm --network none -v "$PWD":/repo -w /repo "$image" -color
 
   secrets:
     name: secret scan (gitleaks, full history)
