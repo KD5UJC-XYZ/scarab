@@ -1745,7 +1745,7 @@
       "id": "persistence-leios-state-layout",
       "component": "Persistence: the Leios build's `state` layout",
       "status": "partial",
-      "summary": "The `state` file of the Leios build (`--reference-build leios-rc-2026w50`: cardano-ledger 7e72138b, ouroboros-consensus d6856cd1) is read and written in every Shelley-based era, Dijkstra among them, byte for byte on captured states, and imported and exported; each record that differs from 11.1 holds a part per layout. Future pool parameters, their BLS key included, and a proposal's Dijkstra parameter update are read and written as the reference's; the codec refuses a Peras epoch context with a Dijkstra voting committee",
+      "summary": "The `state` file of the Leios build (`--reference-build leios-rc-2026w50`: cardano-ledger df9c5805, ouroboros-consensus e77b540d) is read and written in every Shelley-based era, Dijkstra among them, byte for byte on captured states, and imported and exported; each record that differs from 11.1 holds a part per layout. Future pool parameters, their BLS key included, and a proposal's Dijkstra parameter update are read and written as the reference's; the codec refuses a Peras epoch context with a Dijkstra voting committee",
       "evidence": {
         "suites": [
           "LeiosLayoutSuite",

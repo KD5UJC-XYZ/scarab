@@ -1210,13 +1210,17 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       .fromNtN(NtNHeader(Era.Dijkstra, leiosOnlyHeader, None), BigInt(21600), ReferenceBuild.Leios)
       .fold(e => fail(e.message), identity)
     val ref = BlockRef(announced.slot, announced.hash, announced.blockNo, announced.isBoundary)
-    val rel11_1Refusal = Header
-      .fromNtN(
+    // the release builds read a Dijkstra header as Praos's 10 fields; the Leios header has 12
+    val rel11_1Refusal: ChainError =
+      ChainError.Decode(DecodeField.Header, LedgerDecodeError.ArrayLength(DecodeField.Header, 10, 12))
+    assertEquals(
+      Header.fromNtN(
         NtNHeader(Era.Dijkstra, leiosOnlyHeader, None),
         BigInt(21600),
         ReferenceBuild.Release11_1
-      )
-      .fold(identity, h => fail(s"Release11_1 read the Leios testnet's header: $h"))
+      ),
+      Left(rel11_1Refusal)
+    )
 
     val setup = NodeSetup
       .fromDirectory(ReferenceBuild.Release11_1)(Path.of("fixtures/eras/genesis"))
@@ -1426,13 +1430,17 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       .fromNtN(NtNHeader(Era.Dijkstra, leiosOnlyHeader, None), BigInt(21600), ReferenceBuild.Leios)
       .fold(e => fail(e.message), identity)
     val ref = BlockRef(announced.slot, announced.hash, announced.blockNo, announced.isBoundary)
-    val rel11_1Refusal = Header
-      .fromNtN(
+    // the release builds read a Dijkstra header as Praos's 10 fields; the Leios header has 12
+    val rel11_1Refusal: ChainError =
+      ChainError.Decode(DecodeField.Header, LedgerDecodeError.ArrayLength(DecodeField.Header, 10, 12))
+    assertEquals(
+      Header.fromNtN(
         NtNHeader(Era.Dijkstra, leiosOnlyHeader, None),
         BigInt(21600),
         ReferenceBuild.Release11_1
-      )
-      .fold(identity, h => fail(s"Release11_1 read the Leios testnet's header: $h"))
+      ),
+      Left(rel11_1Refusal)
+    )
 
     assertEquals(
       LeiosBackground.Info
