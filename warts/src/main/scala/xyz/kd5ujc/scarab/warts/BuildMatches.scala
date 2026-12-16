@@ -55,9 +55,13 @@ import org.wartremover.{WartTraverser, WartUniverse}
   * `table.indexOf(using b)`), which the wart reads as evidence, never as an operand or a key; a
   * method named as an equality whose arguments stand in more than one explicit list
   * (`c.eqv(0)(a, b)`, `c.eqv(a, b)(tag)`), whose compared values the wart cannot tell from its
-  * other arguments; and two extractors that take the same build from
-  * a value (`case Extract(ReferenceBuild.Leios) =>` beside `case Layout(_, _) =>`, where both read
-  * the layout's build), whose parts the wart cannot tell are one. Review catches them.
+  * other arguments; the value an extension method returns, applied, beyond the two shapes read
+  * (`eqv(a)(b)` after a receiver alone, a comparator's `r.eqv(0)(a, b)`): after an empty list
+  * (`a.eqv()(b)`), or a lookup through an `apply` that is no map's or set's
+  * (`registry.contains(0)(b)` where `contains(0)` gives a collection with an `apply` of its own);
+  * and two extractors that take the same build from a value (`case Extract(ReferenceBuild.Leios)
+  * =>` beside `case Layout(_, _) =>`, where both read the layout's build), whose parts the wart
+  * cannot tell are one. Review catches them.
   *
   * A definition that carries the wart's full name in `@SuppressWarnings` is skipped with all it
   * holds; a call to it is checked as any other, its arguments too.
