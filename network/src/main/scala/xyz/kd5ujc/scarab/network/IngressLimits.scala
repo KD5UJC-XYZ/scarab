@@ -38,6 +38,13 @@ object IngressLimits:
       maxUnacknowledgedTxIds: Int = 10
   )
 
+  object Parameters:
+    /** The parameters of a node whose ChainSync client keeps up to `requests` requests in flight:
+      * the reference's high mark of 300, or more when the window asks for more.
+      */
+    def window(requests: Int): Parameters =
+      Parameters(chainSyncPipeliningHighMark = requests.max(300))
+
   /** `addSafetyMargin`: ten percent more. */
   def withMargin(x: Long): Long = x + x / 10
 
@@ -214,9 +221,17 @@ object IngressLimits:
 
   /** Node-to-client: every queue is as large as the field can say (`maximumMiniProtocolLimits`,
     * `0xffffffff`). The peer is a local process, not a network peer. Counted in payload bytes under
-    * every build: at this limit the header count of network-mux 1.2.0.0 ([[Accounting.Framed]])
-    * moves the point of refusal by less than a thousandth, and no local client queues 4 GiB.
+    * every build.
     */
   val nodeToClient: Int => Long = _ => NodeToClientBytes
+
+  /** The limits of a connection the node accepts. A duplex connection's initiator may run on it
+    * ([[NodeToNode.attach]]), so under the `11.2` build they are those of an outbound connection
+    * with the same parameters, the node's ChainSync window among them. Under `11.1` and Leios an
+    * accepted connection keeps the default parameters, as it did before.
+    */
+  def accepted(build: ReferenceBuild, parameters: Parameters): Ingress = build match
+    case ReferenceBuild.Release11_2                        => nodeToNode(build, parameters)
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => nodeToNode(build)
 
   val NodeToClientBytes = 0xffffffffL

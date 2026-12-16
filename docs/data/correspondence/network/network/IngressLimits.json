@@ -182,6 +182,14 @@
     "val network.IngressLimits.SduPayloadBytes"
    ],
    "reason": "Scala plumbing of the per-build limits: the limit and its accounting carried together to the multiplexer's configuration, the same limit for both sides, the bytes an SDU's header adds, and framedSize's 12,288 named; and the choice of a build's limits (REF-9)"
+  },
+  {
+   "definitions": [
+    "def network.IngressLimits.Parameters.window",
+    "def network.IngressLimits.accepted",
+    "object network.IngressLimits.Parameters"
+   ],
+   "reason": "Scarab plumbing of the node's ChainSync window into the limits: the reference's parameters with the high mark raised to the window, shared by outbound and accepted connections, and the choice of an accepted connection's limits by build (REF-9)"
   }
  ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/IngressLimits.scala"

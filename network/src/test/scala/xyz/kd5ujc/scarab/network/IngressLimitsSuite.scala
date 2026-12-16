@@ -56,12 +56,29 @@ class IngressLimitsSuite extends FunSuite:
     }
 
   /** cardano-node 11.2.4's limits (`chainSyncProtocolLimits` and its neighbours,
-    * `cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:357-505`, ouroboros-network f4bf3dd0),
+    * `cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:338-516`, ouroboros-network f4bf3dd0),
     * worked out by hand from the default parameters: `framedSize p = p + ceil(p / 12288) * 8`.
     */
   private val release11_2 = IngressLimits.nodeToNode(ReferenceBuild.Release11_2)
   private def at(p: Int) =
     (release11_2.limit(p, Mux.Role.Initiator), release11_2.limit(p, Mux.Role.Responder))
+
+  test(
+    "an accepted connection under 11.2 follows the ChainSync window; under 11.1 and Leios it keeps the default"
+  ):
+    val window = IngressLimits.Parameters.window(600)
+    assertEquals(
+      IngressLimits
+        .accepted(ReferenceBuild.Release11_2, window)
+        .limit(Protocols.ChainSync, Mux.Role.Initiator),
+      929280L
+    )
+    for build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Leios) do
+      assertEquals(
+        IngressLimits.accepted(build, window).limit(Protocols.ChainSync, Mux.Role.Initiator),
+        IngressLimits.release11_1()(Protocols.ChainSync),
+        build.name
+      )
 
   test("11.2: SDU headers count toward the limit"):
     assertEquals(release11_2.accounting, IngressLimits.Accounting.Framed)

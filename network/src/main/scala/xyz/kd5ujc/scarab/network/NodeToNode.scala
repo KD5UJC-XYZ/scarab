@@ -374,10 +374,7 @@ object NodeToNode:
       copy(
         chainSync = chainSync.copy(pipelineCapacity = requests.max(1)),
         mux = mux.copy(ingress =
-          IngressLimits.nodeToNode(
-            build,
-            IngressLimits.Parameters(chainSyncPipeliningHighMark = requests.max(300))
-          )
+          IngressLimits.nodeToNode(build, IngressLimits.Parameters.window(requests))
         )
       )
 

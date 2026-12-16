@@ -7,6 +7,7 @@ import fs2.Chunk
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
 import xyz.kd5ujc.scarab.protocol.Mux as WireMux
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import munit.{CatsEffectSuite, ScalaCheckSuite}
 import org.scalacheck.{Gen, Prop}
 import org.scalacheck.Prop.forAll
@@ -675,6 +676,24 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         }
       }.map(result => assertEquals(result, Right(())))
     }
+
+  test("a raw handshake SDU of the wire's maximum is read whole under framed accounting"):
+    typed {
+      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        val config = Mux.Config(ingress = IngressLimits.nodeToNode(ReferenceBuild.Release11_2))
+        Mux.handshakeResource(ours, Set(Protocols.Handshake), config).use { mux =>
+          val input = payload(65535)
+          val sdu = WireMux
+            .encode(WireMux.Sdu(0, Protocols.Handshake, WireMux.Direction.Initiator, input))
+            .fold(error => fail(error.message), identity)
+          for
+            channel <- mux.channel(Protocols.Handshake)
+            _ <- raw.write(Chunk.array(sdu.toArray))
+            decoded <- channel.recvPrefix(65535)(exactly(65535))
+          yield assertEquals(decoded, input)
+        }
+      }
+    }.map(result => assertEquals(result, Right(())))
 
   test("MuxChannel.recv turns actual byte-limit overruns into IngressLimit and keeps eager Decode"):
     import xyz.kd5ujc.scarab.protocol.{
