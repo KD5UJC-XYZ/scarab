@@ -207,4 +207,11 @@ class AesonFileSuite extends ScalaCheckSuite:
       JsonPreview.of(Json.obj("\"" * 100 -> Json.True), 30),
       Json.obj("\"" * 100 -> Json.True).noSpaces.take(30)
     )
+    // a number of a million digits, as a file read as aeson reads it holds it: its text is cut
+    // to the room the preview has left
+    val digits = "1" * 1000000
+    val number = file(bytes(s"[$digits,2]")).fold(e => fail(e.message), identity)
+    assertEquals(JsonPreview.of(number), "[" + digits.take(JsonPreview.Limit - 1))
+    val exponent = file(bytes(s"{\"n\":-${digits}e-7}")).fold(e => fail(e.message), identity)
+    assertEquals(JsonPreview.of(exponent, 12), "{\"n\":-" + "1" * 6)
   }

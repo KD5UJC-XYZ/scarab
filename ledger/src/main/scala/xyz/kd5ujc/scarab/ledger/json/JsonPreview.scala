@@ -39,12 +39,16 @@ object JsonPreview:
       a => List(Work.Text("["), Work.Items(LazyList.from(a)), Work.Text("]")),
       o => List(Work.Text("{"), Work.Fields(o, LazyList.from(o.keys)), Work.Text("}"))
     )
+    // each text is cut to what the preview has room for before it is kept, so a long number's
+    // digits past the limit are never copied
     @tailrec def loop(todo: List[Work], written: Vector[String], length: Int): String =
-      if length >= limit then written.mkString.take(limit)
+      if length >= limit then written.mkString
       else
         todo match
-          case Nil                     => written.mkString
-          case Work.Text(text) :: rest => loop(rest, written :+ text, length + text.length)
+          case Nil => written.mkString
+          case Work.Text(text) :: rest =>
+            val kept = text.take(limit - length)
+            loop(rest, written :+ kept, length + kept.length)
           case Work.Items(items) :: rest =>
             items match
               case item #:: others =>
