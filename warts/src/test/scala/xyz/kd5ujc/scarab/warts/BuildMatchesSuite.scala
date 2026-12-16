@@ -39,6 +39,35 @@ object ByValue:
 object Context:
   extension [A](x: A) def eqv(using y: A): Boolean = x.equals(y)
 
+/** Extension methods that return a set and a map of builds. */
+object Views:
+  extension (layout: Layout)
+    def enabled: Set[ReferenceBuild] = Set(layout.build)
+    def table: Map[ReferenceBuild, Int] = Map(layout.build -> 1)
+
+/** An extension equality with `using` lists before its receiver. */
+object Leading:
+  extension [A](using @scala.annotation.unused d: DummyImplicit, e: Eq[A])(x: A)
+    def eqv(y: A): Boolean = e.eqv(x, y)
+
+/** An extension lookup with a `using` list between its receiver and its key. */
+object Methods:
+  extension (m: Map[ReferenceBuild, Int])(using DummyImplicit)
+    def indexOf(b: ReferenceBuild): Int = m.getOrElse(b, -1)
+
+/** An extension equality whose `using` list takes a container. */
+object Helpers:
+  extension [A](x: A)
+    def eqv(y: A)(using @scala.annotation.unused allowed: List[String]): Boolean = x.equals(y)
+
+/** An extension equality that returns a function, after a `using` list. */
+object ByValueUsing:
+  extension [A](x: A) def eqv(using DummyImplicit): A => Boolean = y => x.equals(y)
+
+/** A member equality whose explicit operand follows a `using` list. */
+final class Members:
+  def eqv(using DummyImplicit)(x: ReferenceBuild): Boolean = x.ordinal == 0
+
 /** A value no build is, in two cases. */
 enum Network derives CanEqual:
   case Mainnet, Testnet
@@ -128,6 +157,39 @@ class BuildMatchesSuite extends munit.FunSuite:
       (returned, contextual)
     }
     assertEquals(kinds(r), List.fill(2)("build-equality"))
+
+  test("a call read past its using lists, wherever they stand"):
+    val r = WartTestTraverser(BuildMatches) {
+      (a: ReferenceBuild, b: ReferenceBuild, m: Members, table: Map[ReferenceBuild, Int]) =>
+        given Eq[ReferenceBuild] = Eq.fromUniversalEquals
+        val leading =
+          import Leading.eqv
+          (a.eqv(b), ReferenceBuild.Default.eqv(b))
+        val keyed = Methods.indexOf(table)(using summon[DummyImplicit])(b)
+        val empty = Helpers.eqv(a)(b)(using Nil)
+        val returned =
+          import ByValueUsing.eqv
+          (eqv(a)(b), eqv(a)(ReferenceBuild.Default))
+        val member = m.eqv(using summon[DummyImplicit])(b)
+        (leading, keyed, empty, returned, member)
+    }
+    assertEquals(
+      kinds(r),
+      List(
+        "build-equality",
+        "build-membership",
+        "build-equality",
+        "build-equality",
+        "build-equality"
+      )
+    )
+
+  test("a lookup in a set or map an extension method returns"):
+    val r = WartTestTraverser(BuildMatches) { (layout: Layout, b: ReferenceBuild) =>
+      import Views.*
+      (layout.enabled(b), layout.table(b))
+    }
+    assertEquals(kinds(r), List.fill(2)("build-membership"))
 
   test("an equality through an extension method with a type parameter of its own"):
     val r = WartTestTraverser(BuildMatches) { (a: ReferenceBuild, b: ReferenceBuild) =>

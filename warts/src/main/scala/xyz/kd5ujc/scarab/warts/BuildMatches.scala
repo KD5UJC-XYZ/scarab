@@ -8,13 +8,15 @@ import org.wartremover.{WartTraverser, WartUniverse}
   * a union of them, by type and not by name: a value bound to a case, an alias of the enum and an
   * import under another name are builds as well. The sites, each message starting with its kind:
   *   - `build-equality`: an equality (`==`, `!=`, `equals`, `eq`, `ne`, the cats `===`, `=!=`,
-  *     `eqv` and `neqv`, as a method, an extension method or through a syntax conversion) with a
-  *     build, or with a value whose type holds one as a type argument (`Option[ReferenceBuild]`, a
-  *     tuple of a build and an era);
+  *     `eqv` and `neqv`, as a method, an extension method, a function an extension method returns
+  *     or through a syntax conversion) with a build, or with a value whose type holds one as a
+  *     type argument (`Option[ReferenceBuild]`, a tuple of a build and an era). A call is read
+  *     once, where every list its method takes is given, whatever `using` lists stand before or
+  *     after its receiver; a `using` argument that holds a build is an operand;
   *   - `build-membership`: a build, or a value holding one, looked up in a collection, an array or
   *     an `Option` of such values (`contains`, `indexOf`, `lastIndexOf`), or in a map or set keyed
-  *     by them (`get`, `getOrElse`, `apply`, `isDefinedAt`), all of which take the builds left out
-  *     as one;
+  *     by them (`get`, `getOrElse`, `apply`, `isDefinedAt`), an extension method's set or map
+  *     too (`layout.enabled(b)`), all of which take the builds left out as one;
   *   - `build-ordinal`: a build's `ordinal`, which decides by the order of the enum's cases;
   *   - `build-wildcard`: in a match, a wildcard, a binder of one or a type test that a build can
   *     pass, wherever it covers a part of the scrutinee where another arm names a build: at that
@@ -39,7 +41,8 @@ import org.wartremover.{WartTraverser, WartUniverse}
   * Not sites: asking whether a value is `ReferenceBuild.Default` (REF-9's exception: the default
   * chooses no behaviour), as an equality in any form, a lookup of it (`table.getOrElse(b,
   * ReferenceBuild.Default)` still looks up `b`), or an arm `case ReferenceBuild.Default =>` or
-  * `case _: ReferenceBuild.Default.type =>`; asking whether a value holding builds is empty (`opt == None`); a
+  * `case _: ReferenceBuild.Default.type =>`; asking whether a value holding builds is empty (`opt == None`,
+  * where the empty value is the receiver or an explicit argument, not a `using` one); a
   * function of a build that is not a collection (`ReferenceBuild => Layout`); a build's fields
   * (`build.name`, `build.pins`), which STR-3 covers where they are Strings.
   *
@@ -154,13 +157,16 @@ object BuildMatches extends WartTraverser:
           .flatMap(_.headOption)
           .exists(p => p.flags.is(Flags.Given) || p.flags.is(Flags.Implicit))
 
-      /** The method an application calls and every list of terms it gives it, `using` lists too,
-        * innermost first, leaving out type arguments.
+      /** The method an application calls and every list of terms it gives it, innermost first, each
+        * marked whether it is a `using` list, leaving out type arguments.
         */
-      private def applied(t: Term): Option[(Ref, List[List[Term]])] =
+      private def applied(t: Term): Option[(Ref, List[(Boolean, List[Term])])] =
         @scala.annotation.tailrec
-        def go(t: Term, lists: List[List[Term]]): Option[(Ref, List[List[Term]])] = t match
-          case Apply(f, args)     => go(f, args :: lists)
+        def go(
+            t: Term,
+            lists: List[(Boolean, List[Term])]
+        ): Option[(Ref, List[(Boolean, List[Term])])] = t match
+          case Apply(f, args)     => go(f, (usingList(f), args) :: lists)
           case TypeApply(f, _)    => go(f, lists)
           case Inlined(_, Nil, e) => go(e, lists)
           case r: Ref             => Some((r, lists))
@@ -175,42 +181,81 @@ object BuildMatches extends WartTraverser:
 
       private def extension(m: Ref): Boolean = m.symbol.flags.is(Flags.ExtensionMethod)
 
-      /** The name, receiver and arguments of a call, read at its complete application: `r.m(a)`,
-        * `r.m[T](a)`, an extension method's `r.m(a)`, which is `m(r)(a)`, with the arguments of
-        * every list after the receiver (`using` lists too), and the application of a function an
-        * extension method returns (`r.m(a)` where `m` gives `A => Boolean`), read as that method's.
+      /** A reading of a call: its name, receiver, the arguments it is given explicitly, in order,
+        * and those of its `using` lists.
         */
-      private def call(t: Term): Option[(String, Term, List[Term])] =
-        def extended(inner: Term, more: List[Term]): Option[(String, Term, List[Term])] =
-          applied(inner).collect {
-            case (m, (receiver :: Nil) :: rest) if extension(m) && complete(inner) =>
-              (m.symbol.name, receiver, rest.flatten ++ more)
-          }
-        if !complete(t) then None
-        else
-          applied(t).flatMap {
-            case (m, (receiver :: Nil) :: rest) if extension(m) && rest.flatten.nonEmpty =>
-              Some((m.symbol.name, receiver, rest.flatten))
-            case (Select(inner, "apply"), lists) if extended(inner, lists.flatten).nonEmpty =>
-              extended(inner, lists.flatten)
-            case (m @ Select(receiver, name), arguments :: _) if !extension(m) =>
-              Some((name, receiver, arguments))
+      private final case class Call(
+          name: String,
+          receiver: Term,
+          explicit: List[Term],
+          contextual: List[Term]
+      )
+
+      /** A complete extension method call, its receiver the one argument of its first explicit
+        * list, whatever `using` lists stand before or after it.
+        */
+      private def extensionCall(t: Term): Option[Call] =
+        applied(t).filter((m, _) => extension(m) && complete(t)).flatMap { (m, lists) =>
+          lists.collect { case (false, args) => args } match
+            case (receiver :: Nil) :: rest =>
+              Some(
+                Call(
+                  m.symbol.name,
+                  receiver,
+                  rest.flatten,
+                  lists.collect { case (true, a) => a }.flatten
+                )
+              )
             case _ => None
+        }
+
+      /** Every reading of a call, at its complete application: an extension method's `r.m(a)`,
+        * which is `m(r)(a)`; a member's `r.m(a)`, with its first explicit list; and the application
+        * of what an extension method returns (`r.m(a)` where `m` gives a function, a set or a map),
+        * read both as that value's `apply` and as the extension method's call.
+        */
+      private def call(t: Term): List[Call] =
+        if !complete(t) then Nil
+        else
+          applied(t).toList.flatMap { (m, lists) =>
+            val explicit = lists.collect { case (false, args) => args }
+            val contextual = lists.collect { case (true, args) => args }.flatten
+            val member = m match
+              case Select(receiver, name) if !extension(m) =>
+                explicit.headOption.map(Call(name, receiver, _, contextual)).toList
+              case _ => Nil
+            val returned = m match
+              case Select(inner, "apply") =>
+                extensionCall(inner)
+                  .map(c =>
+                    c.copy(
+                      explicit = c.explicit ++ explicit.flatten,
+                      contextual = c.contextual ++ contextual
+                    )
+                  )
+                  .toList
+              case _ => Nil
+            extensionCall(t).toList ++ member ++ returned
           }
 
-      private def equality(name: String, receiver: Term, args: List[Term]): Boolean =
-        val operand = if catsSyntax(name) then wrapped(Trees.strip(receiver)) else receiver
-        val operands = operand :: args
-        equalities(name) && operands.exists(o => holdsBuild(o.tpe)) &&
-        !operands.exists(isDefault) && !operands.exists(empty)
-
-      /** A lookup of a build: the element or key it looks up (`table.getOrElse(b, Default)` looks
-        * up `b`) holds a build that is not the default.
+      /** An equality: two operands or more, the receiver, the explicit arguments and any `using`
+        * argument that holds a build, one of them a build or holding one, none the default, and no
+        * explicit operand an empty container (`opt == None`).
         */
-      private def membership(name: String, receiver: Term, args: List[Term]): Boolean =
-        args.headOption.exists(key => holdsBuild(key.tpe) && !isDefault(key)) && (
-          (searches(name) && argumentsAs(receiver.tpe, collections).exists(holdsBuild)) ||
-            (lookups(name) && argumentsAs(receiver.tpe, keyed).headOption.exists(holdsBuild))
+      private def equality(c: Call): Boolean =
+        val receiver = if catsSyntax(c.name) then wrapped(Trees.strip(c.receiver)) else c.receiver
+        val stated = receiver :: c.explicit
+        val operands = stated ++ c.contextual.filter(a => holdsBuild(a.tpe))
+        equalities(c.name) && operands.sizeIs >= 2 && operands.exists(o => holdsBuild(o.tpe)) &&
+        !operands.exists(isDefault) && !stated.exists(empty)
+
+      /** A lookup of a build: the element or key it looks up, its first explicit argument
+        * (`table.getOrElse(b, Default)` looks up `b`), holds a build that is not the default.
+        */
+      private def membership(c: Call): Boolean =
+        c.explicit.headOption.exists(key => holdsBuild(key.tpe) && !isDefault(key)) && (
+          (searches(c.name) && argumentsAs(c.receiver.tpe, collections).exists(holdsBuild)) ||
+            (lookups(c.name) && argumentsAs(c.receiver.tpe, keyed).headOption.exists(holdsBuild))
         )
 
       /** Whether the scrutinee is marked `@unchecked`, among any other annotations: the compiler
@@ -319,11 +364,9 @@ object BuildMatches extends WartTraverser:
             error(tree.pos, s"build-ordinal: ${Rules.Ref9}")
             super.traverseTree(tree)(owner)
           case t: Term =>
-            call(t) match
-              case Some((name, receiver, args)) if equality(name, receiver, args) =>
-                error(t.pos, s"build-equality: ${Rules.Ref9}")
-              case Some((name, receiver, args)) if membership(name, receiver, args) =>
-                error(t.pos, s"build-membership: ${Rules.Ref9}")
-              case _ => ()
+            val readings = call(t)
+            if readings.exists(equality) then error(t.pos, s"build-equality: ${Rules.Ref9}")
+            else if readings.exists(membership) then
+              error(t.pos, s"build-membership: ${Rules.Ref9}")
             super.traverseTree(tree)(owner)
           case _ => super.traverseTree(tree)(owner)
