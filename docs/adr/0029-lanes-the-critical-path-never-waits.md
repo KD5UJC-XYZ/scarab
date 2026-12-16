@@ -80,8 +80,10 @@ given depend on its lane.
     operator sees.
   - Their evidence is what REF-6 asks of an Optimisation: the suites the components already have against the
     reference, kept and still run, and, for each component moved, an equivalence test in which the same inputs
-    through the wiring before and after the move give the same results while no edge between lanes is full. The
-    non-waiting laws come on top of that; they show timing, not results.
+    through the wiring before and after the move give the same results, both while no edge between lanes is full and
+    with each edge saturated and then released, comparing the eventual outcomes. A difference at a saturated edge
+    is allowed only where that edge's own decision approved it, and the test asserts that difference for that edge
+    alone. The non-waiting laws come on top of that; they show timing, not results.
   - An edge whose policy changes observable behaviour is not part of this Optimisation. [ADR 0028](0028-logging-never-waits.md)'s
     log drops are its own approved Deviation. Any later one is classified under [REF-4](../design-rules.md#ref-4)
     and approved one at a time.
@@ -99,7 +101,7 @@ given depend on its lane.
      thread waits for its block's adoption, and its slot watcher runs `forge` inline, so a held chain database also
      delays the next slot there (ouroboros-consensus d6856cd1 `NodeKernel.hs` 1011-1028, `Forge.hs` 657-659). A
      test with storage held comes only with a decision on that edge.
-  3. The node-to-node servers and `ChainSelection`, with their must-deliver edges listed and each decision taken.
+  3. The node-to-node servers and `BlockSelection`, with their must-deliver edges listed and each decision taken.
   4. The `Serving` and `Background` components, which mostly gain a type and no new constraint.
 - **What it rules out:** code on a deadline that takes a lock, a queue or a resource shared with work that can wait
   on the outside, unless that resource is non-waiting.

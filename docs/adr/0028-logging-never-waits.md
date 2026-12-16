@@ -56,7 +56,8 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
     stalls fills only its own queue, and the other sinks keep every line, where today one sink holds them all.
 - **A line that does not fit is dropped and counted.**
   - When a sink's queue is full, `tell` drops the line for that sink and counts it.
-  - When the queue takes lines again, a line saying how many were dropped goes into it ahead of the next line. It
+  - The count rides on the next line the sink's queue accepts, and its writer writes a line saying how many were
+    dropped just before that line. The notice never takes a slot of its own, so it can never displace a line. It
     is a new event of ADR 0014's catalogue, written under `Scarab.*` in the `cardano` format.
   - A counter, by sink, shows the drops while they happen.
   - A failing sink's reports keep their own path (`SinkReports`, #1395), so a sink both failing and full is
@@ -64,22 +65,25 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
 - **The fatal line, then the halt, as now.** `FatalReporter.report` keeps its order: the `fatal` line, then the halt
   signal, under `uncancelable`. Offering the line no longer waits, so a stalled log can no longer keep the node from
   stopping, and the line is in every sink whose queue had room before the halt can cancel anything.
-- **A bounded flush at release, with acknowledged writes.**
-  - Each writer counts the lines it has finished writing.
-  - When the log closes, it waits, for at most a bound, until every writer has finished every line it took, not
-    only until the queues are empty. A line taken but still being written counts as unfinished.
-  - At the bound it abandons the writers, as `SinkReports.end` abandons a write blocked on stderr, and reports by
-    sink how many lines were not confirmed written. That report goes to stderr, best effort: if stderr is itself the
-    stalled sink, the report may not appear, and the process exits anyway.
-  - So the last lines of a run (`shutdownSnapshot`, `finished`, `error`) are out before the process exits whenever
-    the sinks take them within the bound, and are counted when they do not.
+- **Release waits for acknowledged writes. Whether it gives up at a bound is not decided here.**
+  - Each writer counts the lines it has finished writing. When the log closes, it waits until every writer has
+    finished every line it took, not only until the queues are empty. A line taken but still being written counts
+    as unfinished.
+  - Giving up at a bound would lose a line that no queue refused: a line accepted into a queue with room, whose
+    write then stalls. The approval of this ADR covers a full queue only. So a bounded release is an open question
+    for the owner, to be classified against the reference first. Until then the release waits for every
+    acknowledged write, as it waits today, and the last lines of a run are out before the process exits.
+  - If a bound is approved, it reports by sink the lines not confirmed written, on stderr, best effort: stderr may
+    itself be the stalled sink.
 - **A caller that must know asks for the outcome, by type.**
   - `Log[F]` stays ADR 0014's `Tell[F, Line]` and returns `Unit`. Every caller gets that, and the type promises it
     never waits.
   - The few callers whose next step depends on whether the log took the line get `Log.Accounted[F]`. Its `offer`
     takes a handler for each outcome:
-    `offer[A](line: Line)(queued: => F[A], dropped: Dropped => F[A]): F[A]`.
-    The call site states what a drop means. There is no returned value to throw away with `*>`.
+    `offer[A](line: Line)(queued: A, dropped: Dropped => A): F[A]`.
+    The call site states what a drop means. There is no returned value to throw away with `*>`. The handlers are
+    pure values, not effects, so the certified operation ends when it produces the outcome. What the caller does
+    next is checked by the capabilities it is given, not by the log.
   - `Dropped` names the sinks whose queues were full, a non-empty list. A line some sinks took and others refused
     is `Dropped` for those others. The caller learns this when `offer` returns, without waiting for any write.
 
@@ -89,7 +93,7 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
   - When a sink's queue has room, Scarab mirrors the reference: the line goes to a bounded queue and a writer of its
     own writes it.
   - When a sink's queue is full, the reference's caller waits, and Scarab drops the line for that sink, counts it and
-    says so. That is the only case in which Scarab loses a line, and only for that sink.
+    says so. That is the only case in which a line is refused when it is emitted, and only for that sink.
   - The count line and the counter are Scarab's own.
   - The owner approved this Deviation in the chat session doing the work of #1147: asked 2026-12-16T18:32:14Z
     whether to drop log lines when a sink's queue is full rather than wait, a Deviation from trace-dispatcher's
@@ -106,11 +110,16 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
 - **Tests:**
   - Under `TestControl`, a sink whose write never returns: `tell` completes in no virtual time, the other sinks get
     every line in the same order, and the count line follows once the sink takes lines again.
-  - A fatal error with stdout stalled: the node stops, the `fatal` line reaches every other sink, and it is counted as
-    dropped for stdout. Cancelling the reporter at each step of `report` still stops the node.
-  - Release with a writer stalled in its last write: the release ends within its bound and reports that line as not
-    confirmed written.
+  - A fatal error with stdout's queue filled first: the node stops, the `fatal` line reaches every other sink, and it
+    is counted as dropped for stdout.
+  - Cancellation at each step of `report` after the fault is claimed: the node stops, and the `fatal` line is in
+    every admitting sink whose queue had room. `report` offers the line inside the `uncancelable` region, outside
+    `poll`, since offering can no longer wait.
+  - A sink whose writer has room but stalls on a write: the release waits for it, and `tell` meanwhile still never
+    waits.
   - A law for every `Log[F]` interpreter: `tell` completes while its sinks are stalled. ADR
     [0029](0029-lanes-the-critical-path-never-waits.md) relies on it.
+- **Open question** (for the owner): may the release give up on a stalled write at a bound, losing a line that no
+  queue refused? It is to be classified against the reference first; until then the release waits.
 - **Revisit** if a reference build drops instead of waiting (then this becomes a Mirror), or if an operator needs a
   log that never loses a line at the cost of waiting.

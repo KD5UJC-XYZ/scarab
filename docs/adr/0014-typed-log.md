@@ -52,7 +52,7 @@ per namespace a severity filter, backends and a frequency limit, looked up from 
   code) takes the same route as a `Node.CpuStarvation` event.
 - **Writes are serialised.** ~~One lock over all sinks, a line written before `tell` returns, as `println` was:~~
   ([amended 2026-12-16](#amendment-2026-12-16-logging-never-waits)) lines
-  are whole and in the same order everywhere~~, and the last lines of a run are out before the process exits~~.
+  are whole and in the same order everywhere, ~~and the last lines of a run are out before the process exits~~.
 
 ## Consequences
 
@@ -109,8 +109,8 @@ that the reference's format becomes the node's own, starting with an opt-in form
 ## Amendment (2026-12-16): logging never waits
 
 The serialised write above let one stalled sink stop every fiber that logs. It did so to pool1 on 2026-11-27
-(#1147). [ADR 0028](0028-logging-never-waits.md) replaces it. `tell` hands the line to a bounded queue and never
-waits. One dispatcher keeps the lines in the same order in every sink. Each sink has its own queue and writer. A
-line a full queue cannot take is dropped and counted. The last lines of a run go out if the sinks take them within a
-bounded flush when the log closes, and are counted when they do not. Lines stay whole, in the same order in every
-sink, and keep the time they were emitted.
+(#1147). [ADR 0028](0028-logging-never-waits.md) replaces it. `tell` offers the line to each sink's own bounded
+queue and never waits on a sink. The offers are made under a lock held only for them, which keeps the lines in the
+same order in every sink. Each sink has its own writer. A line a full queue cannot take is dropped for that sink and
+counted. The release waits for the writes it has acknowledged; whether it gives up at a bound is an open question
+there. Lines stay whole and keep the time they were emitted.
