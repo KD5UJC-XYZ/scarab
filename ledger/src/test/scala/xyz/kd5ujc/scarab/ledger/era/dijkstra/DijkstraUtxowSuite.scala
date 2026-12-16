@@ -55,8 +55,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *     Dijkstra's own `validateOutsideForecast` (cardano-ledger df9c5805, ledger #6350) is checked
   *     here on a chain transaction against histories built for it, after `UtxoSpec` 's cases, the
   *     horizon one slot after the end and at it; the chain's own runs take a history that ends far
-  *     after the chain. `SubUtxoSpec` 's are not ported: no chain sub-transaction with redeemers has
-  *     an end (#1799);
+  *     after the chain. `SubUtxoSpec` 's are not ported: no chain sub-transaction with redeemers
+  *     has an end (#1799);
   *   - a refusal by the reference of a guard (`MissingRequiredGuards`, `MalformedGuardDatums`; the
   *     rules' own on a built transaction are above), of the legacy mode's value
   *     (`ValueNotConservedInLegacyMode`), of a pointer in the collateral return, of an input a
@@ -1068,7 +1068,8 @@ class DijkstraUtxowSuite extends FunSuite:
     // (`Dijkstra/Imp/UtxoSpec.hs:802-815`, cardano-ledger df9c5805): Dijkstra's own check, then the
     // script context's `TimeTranslationPastHorizon`, which alone refused it at 7e72138b
     val (_, end) = redeemedWithEnd
-    judgedWithHorizon(horizonAfter(end - 11)) match
+    val ei = horizonAfter(end - 11)
+    judgedWithHorizon(ei) match
       case Right(Left(fs)) =>
         fs.toChain.toVector match
           case Vector(
@@ -1085,14 +1086,17 @@ class DijkstraUtxowSuite extends FunSuite:
                         xyz.kd5ujc.scarab.ledger.era.conway.ConwayContextError.BabbageContextError(
                           BabbageContextError.AlonzoContextError(
                             AlonzoContextError.TimeTranslationPastHorizon(
-                              xyz.kd5ujc.scarab.ledger.TranslationError.PastHorizon(at, _)
+                              xyz.kd5ujc.scarab.ledger.TranslationError.PastHorizon(at, horizon)
                             )
                           )
                         )
                       )
                     )
                   ) =>
+                // the slot and the era history the translation was given, as the reference
+                // compares the whole conversion error
                 assertEquals(at, end)
+                assertEquals(horizon, ei)
               case other => fail(other.toString)
           case other => fail(other.toString)
       case other => fail(s"not refused: $other")
