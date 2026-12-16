@@ -99,7 +99,7 @@ object IngressLimits:
       case Framed  => WireMux.HeaderBytes.toLong
 
   /** What the demuxer does with data for an initiator, which a node starts eagerly, while it is not
-    * running: before its first message, or after its run ended.
+    * running: before it is started (its channel taken), or after its run ended.
     */
   enum IdleInitiator:
     /** Queued for its next run, up to its limit: network-mux 0.11.0.0 queues every SDU of a known

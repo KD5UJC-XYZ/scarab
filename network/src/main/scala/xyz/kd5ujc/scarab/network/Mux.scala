@@ -256,7 +256,7 @@ object Mux:
     val empty: IngressState =
       IngressState(Chain.empty, Chain.empty, 0L, 0L, 0L, 0L, BigInt(0), BigInt(0), Run.Idle)
 
-  /** Whether an initiator is between its first message and the end of its run (`StatusRunning` and
+  /** Whether an initiator is between its start and the end of its run (`StatusRunning` and
     * `StatusIdle` of network-mux 1.2.0.0); read only under [[IngressLimits.IdleInitiator.Refused]].
     */
   private enum Run:
