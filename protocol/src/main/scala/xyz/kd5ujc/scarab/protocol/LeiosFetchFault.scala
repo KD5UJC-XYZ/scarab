@@ -41,6 +41,13 @@ enum LeiosFetchFault:
     */
   case ClosureTooBig(point: EbPoint, referenced: Long, bound: Word32)
 
+  /** `ExnLeiosTxDefinitelyTooBig` (ouroboros-consensus e77b540d `Client/Replies.hs:326-334`): the
+    * largest transaction the body references is larger than `maxTxSize` allows even with the one
+    * percent the bound adds, so it must fail the ledger's size check; the bound is a `Word64` below
+    * 2^39, held in a `Long`.
+    */
+  case TxDefinitelyTooBig(point: EbPoint, largest: Long, bound: Long)
+
   def message: String = this match
     case BodyHashMismatch(p, h) =>
       s"the body sent for ${LeiosFetchFault.text(p)} hashes to ${h.bytes.hex}"
@@ -58,6 +65,8 @@ enum LeiosFetchFault:
       s"the body of ${LeiosFetchFault.text(p)} is ${sent.toLong} bytes, offered at ${offered.toLong}"
     case ClosureTooBig(p, referenced, bound) =>
       s"the body of ${LeiosFetchFault.text(p)} references $referenced bytes, more than ${bound.toLong}"
+    case TxDefinitelyTooBig(p, largest, bound) =>
+      s"the body of ${LeiosFetchFault.text(p)} references a transaction of $largest bytes, more than $bound"
 
 object LeiosFetchFault:
   private def text(p: EbPoint): String = s"${p.hash.bytes.hex} at slot ${p.slot.toBigInt}"

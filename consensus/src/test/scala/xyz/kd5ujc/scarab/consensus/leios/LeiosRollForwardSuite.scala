@@ -129,11 +129,14 @@ class LeiosRollForwardSuite extends munit.FunSuite:
     val fields =
       AnnouncementFields(ElId(Word64.clamped(40), bytes(28, 2)), eb(1), BytesSize.wrap(9))
     val offer =
-      LeiosRollForward.certRbOffer(fields, EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000)))
+      LeiosRollForward.certRbOffer(
+        fields,
+        EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000), 16547L)
+      )
     assertEquals(
       offer,
       PeerOffer(
-        Some(EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000))),
+        Some(EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000), 16547L)),
         OfferedHalves.BodyAndClosure(BytesSize.wrap(9))
       )
     )

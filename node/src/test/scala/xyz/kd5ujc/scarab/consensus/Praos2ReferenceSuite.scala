@@ -71,6 +71,7 @@ class Praos2ReferenceSuite extends munit.FunSuite:
     word32(7000),
     word32(40000),
     word32(260000),
+    word32(16384),
     Praos2.CommitteeSeats.Seated(xyz.kd5ujc.scarab.ledger.state.LeiosCommittee.empty),
     xyz.kd5ujc.scarab.codec.Rational.zero
   )

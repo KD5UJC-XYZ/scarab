@@ -174,7 +174,7 @@ class LeiosFetchBookkeepingSuite extends ScalaCheckSuite:
       case Step.Decide =>
         val d = LeiosFetchLogic.iteration[Pid, Unit](
           env,
-          _ => Right(EbBounds(size(0xffffffffL), size(0xffffffffL))),
+          _ => Right(EbBounds(size(0xffffffffL), size(0xffffffffL), Long.MaxValue)),
           Some(LeiosVotingHorizon(slot(0), slot(10))),
           sim.offers,
           bigLedgerPeers,

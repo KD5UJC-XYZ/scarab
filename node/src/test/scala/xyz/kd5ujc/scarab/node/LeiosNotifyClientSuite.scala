@@ -514,7 +514,9 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
               .kernel[Unit](
                 IO.pure(Some(p.slot)),
                 IO.pure(
-                  LeiosFetchRig.bounded(EbBounds(BytesSize.wrap(40000L), BytesSize.wrap(260000L)))
+                  LeiosFetchRig.bounded(
+                    EbBounds(BytesSize.wrap(40000L), BytesSize.wrap(260000L), 16547L)
+                  )
                 ),
                 Stream.empty,
                 IO.raiseError
@@ -553,7 +555,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
             LeiosFetchRequest.Block(
               p,
               size,
-              EbBounds(BytesSize.wrap(40000L), BytesSize.wrap(260000L))
+              EbBounds(BytesSize.wrap(40000L), BytesSize.wrap(260000L), 16547L)
             )
           )
         )

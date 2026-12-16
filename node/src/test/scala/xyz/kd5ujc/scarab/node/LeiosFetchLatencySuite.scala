@@ -123,7 +123,7 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
         central,
         env,
         IO.pure(Some(point.slot)),
-        IO.pure(LeiosFetchRig.bounded(EbBounds(bodySize, bound))),
+        IO.pure(LeiosFetchRig.bounded(EbBounds(bodySize, bound, Long.MaxValue))),
         Stream.empty,
         forgedEbs,
         _ => IO.unit,

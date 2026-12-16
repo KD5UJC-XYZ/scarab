@@ -97,7 +97,7 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
     IO.pure((h: Bytes) => Option.when(h == announcer || h == offSelection)(fields))
   private def view(seats: LeiosCommittee): LeiosView =
     LeiosView.Of(
-      EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000)),
+      EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000), 16547L),
       Praos2.CommitteeSeats.Seated(seats),
       quorum
     )

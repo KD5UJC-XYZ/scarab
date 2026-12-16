@@ -321,8 +321,10 @@ object LeiosFetchArrival:
     /** Wanted, with where the transaction cache knows its transactions to be. */
     case ToWrite(eb: LeiosEb, located: SortedMap[Int, TxLocation])
 
-  /** `checkedEb` (`Client/Replies.hs:376-386` at d6856cd1): the body held to its point's bound,
-    * then decoded, then the transactions it lists held to the closure's.
+  /** `validateLeiosBlock` (`Client/Replies.hs:468-490` at e77b540d): the body held to its point's
+    * bound, then decoded, then the transactions it lists held to the closure's, then its largest
+    * reference to the bound `maxTxSize` gives (`ExnLeiosTxDefinitelyTooBig`), all before the body
+    * is cached or any job made.
     */
   private def checkedEb(
       request: LeiosFetchRequest.Block,
@@ -337,11 +339,13 @@ object LeiosFetchArrival:
       LeiosEb.decode(bytes).leftMap(LeiosFetchFault.BlockUndecodable(point, _)).flatMap { eb =>
         // a `Word64` sum of at most `maxTxsPerEndorserBlock` 32-bit sizes, so it never wraps
         val closure = eb.transactions.foldLeft(0L)(_ + _._2.toLong)
-        Either.cond(
-          closure <= bounds.txs.toLong,
-          eb,
-          LeiosFetchFault.ClosureTooBig(point, closure, word32(bounds.txs))
-        )
+        // `lebMaxSizeOfReferencedTx` of the body: its largest reference, zero for none
+        val largest = eb.transactions.foldLeft(0L)((m, ref) => m.max(ref._2.toLong))
+        if closure > bounds.txs.toLong then
+          Left(LeiosFetchFault.ClosureTooBig(point, closure, word32(bounds.txs)))
+        else if largest > bounds.referencedTx then
+          Left(LeiosFetchFault.TxDefinitelyTooBig(point, largest, bounds.referencedTx))
+        else Right(eb)
       }
 
   private def txsFault(point: EbPoint, cause: LeiosTxsReplyFault): LeiosFetchFault = cause match

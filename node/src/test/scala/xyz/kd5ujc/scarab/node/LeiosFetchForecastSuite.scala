@@ -55,8 +55,16 @@ class LeiosFetchForecastSuite extends FailsOnUncaught:
   private def forecast(slot: Long, build: ReferenceBuild = ReferenceBuild.Leios) =
     LeiosFetchNode.forecast(rules(build), immutable, Word64.clamped(slot))
 
-  test("a Dijkstra slot has the genesis body and closure limits") {
-    assertEquals(forecast(202), Right(EbBounds(BytesSize.wrap(40000L), BytesSize.wrap(260000L))))
+  test(
+    "a Dijkstra slot has the genesis body and closure limits, and Conway's maxTxSize carried across"
+  ) {
+    // the reference carries the source ledger's forecast `maxTxSize` through the translation, so
+    // the bound on a referenced transaction holds from the first Dijkstra slot (ouroboros-consensus
+    // e77b540d `Shelley/ShelleyHFC.hs`, dc3fe614): 16,384 bytes in the genesis, and 1% above it
+    assertEquals(
+      forecast(202),
+      Right(EbBounds(BytesSize.wrap(40000L), BytesSize.wrap(260000L), 16547L))
+    )
   }
 
   test("a slot still in Conway has a view without the bound, which answers 0") {

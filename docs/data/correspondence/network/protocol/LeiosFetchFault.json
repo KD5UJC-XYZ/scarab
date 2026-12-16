@@ -2,7 +2,7 @@
  "entries": {
   "enum protocol.LeiosFetchFault": {
    "class": "Mirror",
-   "digest": "050163016b54366e",
+   "digest": "3d29648f211afa59",
    "evidence": [
     "LeiosFetchArrivalSuite"
    ],
@@ -12,21 +12,21 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      171,
-      213
+      295,
+      350
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "e77b540d075d2876ab73eabf35e51c44f4f221b6",
      "symbol": "ExnLeiosFetchInvalidReply"
     },
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      218,
-      219
+      370,
+      371
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "e77b540d075d2876ab73eabf35e51c44f4f221b6",
      "symbol": "JobMismatch"
     }
    ]

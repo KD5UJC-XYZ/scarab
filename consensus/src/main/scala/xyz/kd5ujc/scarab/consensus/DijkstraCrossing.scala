@@ -257,10 +257,12 @@ object DijkstraCrossing:
       word32(pp.leiosVotePeriodLength),
       word32(pp.leiosDiffusionPeriodLength),
       word32(pp.maxEndorserBlockReferencesSize),
-      word32(pp.maxEndorserBlockTxsSize)
+      word32(pp.maxEndorserBlockTxsSize),
+      word32(pp.maxTxSize)
     ).mapN(
       Praos2.LedgerView(
         pools.distribution.unsorted.map((id, p) => id -> Praos2.PoolStake(p.stake, p.vrf)),
+        _,
         _,
         _,
         _,

@@ -51,7 +51,7 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
   private val offered = BytesSize.wrap(1000)
   private val noForecast = IO.pure(LeiosFetchRig.unbounded)
 
-  private val bounds = EbBounds(offered, BytesSize.wrap(100000))
+  private val bounds = EbBounds(offered, BytesSize.wrap(100000), Long.MaxValue)
   private val offer = PeerOffer(Some(bounds), OfferedHalves.BodyAndClosure(offered))
 
   /** Endorser block `i` announced at slot `s` and focused by its election. */

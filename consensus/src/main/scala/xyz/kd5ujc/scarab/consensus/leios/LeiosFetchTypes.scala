@@ -115,17 +115,26 @@ enum OfferedHalves derives CanEqual:
     case (BodyAndClosure(size), _)                 => BodyAndClosure(size)
 
 /** The serialized EB body and transaction closure bounds acquired together for its slot
-  * (ouroboros-consensus d6856cd1, `LeiosEbByteSizes SizeLimit` in `Leios/Types.hs`).
+  * (`LeiosEbByteSizes SizeLimit`, ouroboros-consensus e77b540d `Leios/Types.hs:537-563`): the
+  * body's size, the total of the transactions it references, and the largest one it may reference
+  * (`lebMaxSizeOfReferencedTx`, a `Word64` the reference computes from a `Word32`, so below 2^39
+  * and held in a `Long`).
   */
-final case class EbBounds(body: BytesSize, txs: BytesSize) derives CanEqual
+final case class EbBounds(body: BytesSize, txs: BytesSize, referencedTx: Long) derives CanEqual
 
 object EbBounds:
-  val zero: EbBounds = EbBounds(BytesSize.zero, BytesSize.zero)
+  val zero: EbBounds = EbBounds(BytesSize.zero, BytesSize.zero, 0L)
 
+  /** `leiosEbByteSizeBounds` (ouroboros-consensus e77b540d `Leios/Protocol.hs:164-174`): the
+    * ledger's bounds, a referenced transaction allowed one percent above `maxTxSize` for the
+    * difference between the size an endorser block lists and the bytes the ledger's check reads,
+    * widened before the multiplication and rounded down.
+    */
   def fromView(view: xyz.kd5ujc.scarab.consensus.Praos2.LedgerView): EbBounds =
     EbBounds(
       BytesSize.wrap(view.maxEbReferencesSize.toLong),
-      BytesSize.wrap(view.maxEbTxsSize.toLong)
+      BytesSize.wrap(view.maxEbTxsSize.toLong),
+      view.maxTxSize.toLong * 101 / 100
     )
 
 /** What one peer has offered for one point (`PeerOffer`, `Decision.hs:179-189` at d6856cd1): the
