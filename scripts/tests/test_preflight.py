@@ -71,9 +71,10 @@ class IncompleteTest(unittest.TestCase):
 class WorkflowLintTest(unittest.TestCase):
     MIRROR = "mirror.gcr.io/"
 
-    def lint(self, tmp, pull_status=0):
-        """Preflight in a private linked worktree with a `docker` whose `pull` exits `pull_status`: the repository, the
-        worktree, the result and every Docker call that names actionlint."""
+    def lint(self, tmp, pull_status=0, cached=False):
+        """Preflight in a private linked worktree with a `docker` whose `pull` exits `pull_status` and whose `image
+        inspect` finds the image only when `cached`: the repository, the worktree, the result and every Docker call
+        that names actionlint."""
         root = pathlib.Path(tmp) / "repo"
         root.mkdir(mode=0o700)
         subprocess.run(["git", "init", "-q", str(root)], check=True)
@@ -89,7 +90,8 @@ class WorkflowLintTest(unittest.TestCase):
         docker = binaries / "docker"
         docker.write_text(f"#!{sys.executable}\nimport json, sys\nwith open({str(log)!r}, 'a') as f: "
                           "f.write(json.dumps(sys.argv[1:])+'\\n')\n"
-                          f"sys.exit({pull_status} if sys.argv[1:2] == ['pull'] else 0)\n")
+                          f"sys.exit({pull_status} if sys.argv[1:2] == ['pull'] "
+                          f"else {0 if cached else 1} if sys.argv[1:2] == ['image'] else 0)\n")
         docker.chmod(0o755)
         for name, code in (("python3", 0), ("gh", 1)):
             path = binaries / name
@@ -118,19 +120,29 @@ class WorkflowLintTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             _, _, result, calls = self.lint(tmp)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-            self.assertEqual([args[0] for args in calls], ["pull", "run"], "one pull of the mirror, then one run")
-            self.assertTrue(self.image(calls[0]).startswith(self.MIRROR), calls[0])
-            self.assertEqual(self.image(calls[1]), self.image(calls[0]), "the run uses the image the mirror served")
-            self.assertIn("@sha256:", self.image(calls[1]), "the image stays pinned by digest")
+            self.assertEqual([args[0] for args in calls], ["image", "pull", "run"],
+                             "a look for a local copy, one pull of the mirror, then one run")
+            self.assertTrue(self.image(calls[1]).startswith(self.MIRROR), calls[1])
+            self.assertEqual(self.image(calls[2]), self.image(calls[1]), "the run uses the image the mirror served")
+            self.assertIn("@sha256:", self.image(calls[2]), "the image stays pinned by digest")
 
     def test_docker_hub_serves_the_same_digest_when_the_mirror_pull_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             _, _, result, calls = self.lint(tmp, pull_status=1)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-            self.assertEqual([args[0] for args in calls], ["pull", "run"], "a failed pull falls back once, to a run")
-            self.assertEqual(self.image(calls[1]), self.image(calls[0]).removeprefix(self.MIRROR),
+            self.assertEqual([args[0] for args in calls], ["image", "pull", "run"],
+                             "a failed pull falls back once, to a run")
+            self.assertEqual(self.image(calls[2]), self.image(calls[1]).removeprefix(self.MIRROR),
                              "the run names Docker Hub's reference at the mirror's digest")
-            self.assertFalse(self.image(calls[1]).startswith(self.MIRROR), calls[1])
+            self.assertTrue(self.image(calls[2]).startswith("rhysd/actionlint:"),
+                            f"Docker Hub's own reference, no other registry: {calls[2]}")
+
+    def test_a_local_copy_of_the_mirror_image_is_used_without_a_pull(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, _, result, calls = self.lint(tmp, pull_status=1, cached=True)
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            self.assertEqual([args[0] for args in calls], ["image", "run"], "no pull when the image is here")
+            self.assertTrue(self.image(calls[1]).startswith(self.MIRROR), calls[1])
 
 
 class ArgumentsTest(unittest.TestCase):

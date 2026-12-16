@@ -49,11 +49,14 @@ step "secret scan (gitleaks, full history)" \
     git /repo --log-opts="--full-history HEAD" --config /repo/.gitleaks.toml --no-banner --redact --exit-code 1
 step "secret scan controls" python3 scripts/check_secret_scan.py
 step "secret scan history controls" python3 scripts/check_secret_scan_history.py
-# actionlint comes from Google's Docker Hub mirror, or from Docker Hub when the mirror has dropped it; the digest
-# fixes the bytes either way, and only a failed pull falls back, never a failed lint.
+# actionlint comes from Google's Docker Hub mirror (a copy already here is used without a pull), or from Docker Hub
+# when the mirror has dropped it; the digest fixes the bytes either way, and only a failed pull falls back, never a
+# failed lint.
 workflow_lint() {
-  local image=$actionlint
-  if "$docker" pull -q "mirror.gcr.io/$image" > /dev/null; then image=mirror.gcr.io/$image; fi
+  local image=$actionlint mirror=mirror.gcr.io/$actionlint
+  if "$docker" image inspect "$mirror" > /dev/null 2>&1 || "$docker" pull -q "$mirror" > /dev/null; then
+    image=$mirror
+  fi
   "$docker" run --rm --network none --user "$(id -u):$(id -g)" \
     -v "$common":"$common":ro -v "$root":/repo:ro -w /repo "$image" -color
 }
