@@ -271,11 +271,25 @@ class VotingTest(unittest.TestCase):
     """`--follow-vote`: the follower's own votes, the reference nodes that counted them, and the verdict."""
 
     events = [{"event": "leiosVoted", "ebHash": "ea", "ebSlot": 10, "rbHash": "aa", "seat": 4},
+              {"event": "leiosVoteAcquired", "connection": None, "rbHash": "aa", "seat": 4},
               {"event": "leiosVoted", "ebHash": "eb", "ebSlot": 11, "rbHash": "bb", "seat": 4},
+              {"event": "leiosVoteAcquired", "connection": None, "rbHash": "bb", "seat": 4},
+              # a peer's vote the follower counted
+              {"event": "leiosVoteAcquired", "connection": 3, "rbHash": "aa", "seat": 1},
+              # decided, then not added: never relayed
+              {"event": "leiosVoted", "ebHash": "ed", "ebSlot": 12, "rbHash": "dd", "seat": 4},
+              {"event": "leiosNotVoted", "ebHash": "ed", "ebSlot": 12, "reason": "VoteNotAdded ArrivedTooLate"},
               {"event": "leiosNotVoted", "ebHash": "cc", "ebSlot": 3, "reason": "tooLate"}]
 
-    def test_the_followers_votes_are_its_voted_lines(self):
+    def test_the_followers_votes_are_those_its_vote_state_counted(self):
         self.assertEqual(lt.follower_votes(self.events), {("aa", 4), ("bb", 4)})
+
+    def test_a_vote_decided_and_not_added_is_no_vote_to_relay(self):
+        refused = [{"event": "leiosVoted", "ebHash": "ed", "ebSlot": 12, "rbHash": "dd", "seat": 4},
+                   {"event": "leiosNotVoted", "ebHash": "ed", "ebSlot": 12, "reason": "VoteNotAdded ArrivedTooLate"}]
+        cast = lt.follower_votes(refused)
+        self.assertEqual(cast, set())
+        self.assertEqual(lt.voting_verdict(cast, {1: 0, 2: 0})["verdict"], "incomplete")
 
     def test_a_reference_node_counted_only_the_votes_it_acquired_of_the_follower(self):
         def line(rb, voter, kind="LeiosVoteAcquired"):
