@@ -46,36 +46,50 @@ class RenderSuite extends ScalaCheckSuite:
     assert(!rendered.exists(c => c == '\n' || c == '\u001b'), rendered)
   }
 
-  /** Strings, and what base's `show` writes for each; the human format writes the shown form of
-    * those with a control character in them.
-    */
-  private val shown = List(
+  /** Control characters with a named escape, and what base's `show` writes for each. */
+  private val named = List(
     "a\nb" -> """"a\nb"""",
     "real\rforged" -> """"real\rforged"""",
     "a\tb" -> """"a\tb"""",
     "\u0007\b\f\u000b" -> """"\a\b\f\v"""",
     "\u0000\u0001\u001f" -> """"\NUL\SOH\US"""",
     "\u001b[31mred\u001b[0m" -> """"\ESC[31mred\ESC[0m"""",
-    "a\u007fb" -> """"a\DELb"""",
-    // a C1 control is above DEL, so a decimal escape; `\&` keeps a digit after it apart
+    "a\u007fb" -> """"a\DELb""""
+  )
+
+  /** A C1 control is above DEL, so a decimal escape, and `\&` keeps a digit after it apart; `\SO`
+    * before `H` would read as `\SOH`, so `\&` keeps them apart too; a C0 control is never written
+    * as a number, so a digit after one needs no `\&`.
+    */
+  private val separated = List(
     "a\u0085b" -> """"a\133b"""",
     "\u009b2J" -> """"\155\&2J"""",
-    // `\SO` before `H` would read as `\SOH`
     "\u000eH\u000eI" -> """"\SO\&H\SOI"""",
-    // a numeric escape of C0 is never written, so a digit after one needs no `\&`
-    "\u00011" -> """"\SOH1"""",
-    // non-ASCII printable characters are escaped too, in a value that is quoted
+    "\u00011" -> """"\SOH1""""
+  )
+
+  /** In a quoted value, non-ASCII printable characters are escaped too, and so are quotes and
+    * backslashes.
+    */
+  private val others = List(
     "é\n" -> """"\233\n"""",
     "é1\n" -> """"\233\&1\n"""",
     "😀\n" -> """"\128512\n"""",
-    // quotes and backslashes in a quoted value
-    "\u001b \"q\" \\" -> """"\ESC \"q\" \\"""",
-    // printed by GHC 9.10.3 (`JsonValueSuite`, `bytesShown` and `valuesShown`)
+    "\u001b \"q\" \\" -> """"\ESC \"q\" \\""""
+  )
+
+  /** As GHC 9.10.3 printed them (`JsonValueSuite`, `bytesShown` and `valuesShown`). */
+  private val printed = List(
     "\u00e51\u000eH\u000eI\"\\'" -> """"\229\&1\SO\&H\SOI\"\\'"""",
     "\u00c81" -> """"\200\&1"""",
     "\uffff9" -> """"\65535\&9"""",
     "\t\n\r\u0007\b\f\u000b" -> """"\t\n\r\a\b\f\v""""
   )
+
+  /** Strings, and what base's `show` writes for each; the human format writes the shown form of
+    * those with a control character in them.
+    */
+  private val shown = named ++ separated ++ others ++ printed
 
   test("HaskellShow.text is base's show, and a value with a control character is written so") {
     shown.foreach { (value, expected) =>
