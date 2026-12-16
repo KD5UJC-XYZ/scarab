@@ -5,8 +5,9 @@
   first value is kept, not the last; invalid UTF-8 and an escaped unpaired surrogate are refused with the
   reference's message; nesting of any depth is read; a number keeps its coefficient and exponent as aeson reads
   them. A file that is not JSON is reported in the reference's words (`... is not JSON: <aeson's message>`; for
-  the peer snapshot, `Cardano.Node.Configuration.TopologyP2P.readPeerSnapshotFile: <aeson's message>`), and a
-  value refused anywhere in these files is shown by its first 80 characters, however deep it nests.
+  the peer snapshot's ignored-snapshot warning, `Cardano.Node.Configuration.TopologyP2P.readPeerSnapshotFile:
+  <aeson's message>`), and a refusal that shows the JSON value it refused shows its first 80 characters, however
+  deep or wide the value is.
 - An Alonzo genesis cost-model key is read as aeson's `FromJSONKey Word8` reads it: `09`, `+9`, `9.0` and
   `0e-3000000000` are keys like `9` and `0`, and of two keys that read as one language the first in key order is
   kept.

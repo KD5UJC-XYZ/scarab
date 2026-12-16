@@ -234,8 +234,8 @@ class JsonFilesAsAesonSuite extends FunSuite:
     // the injections are read by the files' `FromJSON` instances too, before the trailing check
     List(
       "shelley-genesis.json" -> """"extraConfig": {"stakePools": false}""",
-      "conway-genesis.json" -> """"delegs": 5""",
-      "conway-genesis.json" -> """"initialDReps": 5"""
+      "conway-genesis.json" -> """"delegs": {"x": 5}""",
+      "conway-genesis.json" -> """"initialDReps": {"x": 5}"""
     ).foreach { (name, member) =>
       val refused = first(bytesOf(devnet, name), member)
       val alone = devnetStart(name, refused)
