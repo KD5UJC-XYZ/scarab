@@ -12,7 +12,9 @@ import org.wartremover.{WartTraverser, WartUniverse}
   *     or through a syntax conversion) with a build, or with a value whose type holds one as a
   *     type argument (`Option[ReferenceBuild]`, a tuple of a build and an era). A call is read
   *     once, where every list its method takes is given, whatever `using` lists stand before or
-  *     after its receiver, and its operands are the receiver and the explicit arguments;
+  *     after its receiver. The values it compares are the receiver and the one argument of its
+  *     one explicit list (`a == b`), or the two arguments of that list (`Eq[A].eqv(a, b)`, a
+  *     comparator's `apply(a, b)`);
   *   - `build-membership`: a build, or a value holding one, looked up in a collection, an array or
   *     an `Option` of such values (`contains`, `indexOf`, `lastIndexOf`), or in a map or set keyed
   *     by them (`get`, `getOrElse`, `apply`, `isDefinedAt`), an extension method's set or map
@@ -50,8 +52,10 @@ import org.wartremover.{WartTraverser, WartUniverse}
   * the build (`build.stability match`); a comparison inside a generic helper (`inline def same[A](x:
   * A, y: A) = x == y`), whose own operands are no builds; a collection passed as a predicate
   * (`builds.filter(Set(ReferenceBuild.Leios))`); a build given in a `using` list (`m.eqv(using b)`,
-  * `table.indexOf(using b)`), which the wart reads as evidence, never as an operand or a key; and
-  * two extractors that take the same build from
+  * `table.indexOf(using b)`), which the wart reads as evidence, never as an operand or a key; a
+  * method named as an equality whose arguments stand in more than one explicit list
+  * (`c.eqv(0)(a, b)`, `c.eqv(a, b)(tag)`), whose compared values the wart cannot tell from its
+  * other arguments; and two extractors that take the same build from
   * a value (`case Extract(ReferenceBuild.Leios) =>` beside `case Layout(_, _) =>`, where both read
   * the layout's build), whose parts the wart cannot tell are one. Review catches them.
   *
@@ -182,10 +186,10 @@ object BuildMatches extends WartTraverser:
 
       private def extension(m: Ref): Boolean = m.symbol.flags.is(Flags.ExtensionMethod)
 
-      /** A reading of a call: its name, receiver and the arguments it is given explicitly, in
-        * order. Its `using` arguments are evidence, never operands or keys.
+      /** A reading of a call: its name, receiver and the lists of arguments it is given explicitly,
+        * in order. Its `using` arguments are evidence, never operands or keys.
         */
-      private final case class Call(name: String, receiver: Term, explicit: List[Term])
+      private final case class Call(name: String, receiver: Term, explicit: List[List[Term]])
 
       private def explicitLists(lists: List[(Boolean, List[Term])]): List[List[Term]] =
         lists.collect { case (false, args) => args }
@@ -196,16 +200,15 @@ object BuildMatches extends WartTraverser:
       private def extensionCall(t: Term): Option[Call] =
         applied(t).filter((m, _) => extension(m) && complete(t)).flatMap { (m, lists) =>
           explicitLists(lists) match
-            case (receiver :: Nil) :: rest => Some(Call(m.symbol.name, receiver, rest.flatten))
+            case (receiver :: Nil) :: rest => Some(Call(m.symbol.name, receiver, rest))
             case _                         => None
         }
 
       /** Every reading of a call, at its complete application: an extension method's `r.m(a)`,
-        * which is `m(r)(a)`; a member's `r.m(a)(b)`, with all its explicit lists; and the
-        * application of what an extension method given only its receiver returns (`r.m(a)` where
-        * `m` gives a function, a set or a map), read both as that value's `apply` and as the
-        * extension method's call. An extension call with arguments of its own is read where it
-        * stands, and not again at the `apply` of what it returns.
+        * which is `m(r)(a)`; a member's `r.m(a)`; and the `apply` of what an extension method
+        * returns, read as that method's call: on its receiver when the method was given its
+        * receiver alone (`r.m(a)` where `m` gives a function), and on the value it returns
+        * otherwise (`r.m(0)(a, b)` where `m(0)` gives a comparator).
         */
       private def call(t: Term): List[Call] =
         if !complete(t) then Nil
@@ -213,33 +216,46 @@ object BuildMatches extends WartTraverser:
           applied(t).toList.flatMap { (m, lists) =>
             val explicit = explicitLists(lists)
             val member = m match
-              case Select(receiver, name) if !extension(m) && explicit.nonEmpty =>
-                List(Call(name, receiver, explicit.flatten))
-              case _ => Nil
+              case Select(receiver, name) if !extension(m) => List(Call(name, receiver, explicit))
+              case _                                       => Nil
             val returned = m match
               case Select(inner, "apply") =>
-                extensionCall(inner)
-                  .filter(_.explicit.isEmpty)
-                  .map(_.copy(explicit = explicit.flatten))
-                  .toList
+                extensionCall(inner).map { c =>
+                  if c.explicit.isEmpty then c.copy(explicit = explicit)
+                  else Call(c.name, inner, explicit)
+                }.toList
               case _ => Nil
             extensionCall(t).toList ++ member ++ returned
           }
 
-      /** An equality: two operands or more, the receiver and the explicit arguments, one of them a
-        * build or holding one, none the default and none an empty container (`opt == None`).
+      /** The values an equality compares: the receiver and the one argument of its one explicit
+        * list (`a == b`, `a.eqv(b)`), or the two arguments of that list (`Eq[A].eqv(a, b)`). A call
+        * with other explicit lists is not read, as which of its arguments it compares is the
+        * method's own business.
+        */
+      private def operands(c: Call): List[Term] =
+        val receiver = if catsSyntax(c.name) then wrapped(Trees.strip(c.receiver)) else c.receiver
+        c.explicit match
+          case List(List(x))    => List(receiver, x)
+          case List(List(x, y)) => List(x, y)
+          case _                => Nil
+
+      /** An equality: one of its values a build or holding one, none the default and none an empty
+        * container (`opt == None`).
         */
       private def equality(c: Call): Boolean =
-        val receiver = if catsSyntax(c.name) then wrapped(Trees.strip(c.receiver)) else c.receiver
-        val operands = receiver :: c.explicit
-        equalities(c.name) && operands.sizeIs >= 2 && operands.exists(o => holdsBuild(o.tpe)) &&
-        !operands.exists(isDefault) && !operands.exists(empty)
+        val compared = operands(c)
+        equalities(c.name) && compared.exists(o => holdsBuild(o.tpe)) &&
+        !compared.exists(isDefault) && !compared.exists(empty)
 
-      /** A lookup of a build: the element or key it looks up, its first explicit argument
-        * (`table.getOrElse(b, Default)` looks up `b`), holds a build that is not the default.
+      /** A lookup of a build: the element or key it looks up, the first argument of its first
+        * explicit list (`table.getOrElse(b, Default)` looks up `b`), holds a build that is not the
+        * default.
         */
       private def membership(c: Call): Boolean =
-        c.explicit.headOption.exists(key => holdsBuild(key.tpe) && !isDefault(key)) && (
+        c.explicit.headOption
+          .flatMap(_.headOption)
+          .exists(key => holdsBuild(key.tpe) && !isDefault(key)) && (
           (searches(c.name) && argumentsAs(c.receiver.tpe, collections).exists(holdsBuild)) ||
             (lookups(c.name) && argumentsAs(c.receiver.tpe, keyed).headOption.exists(holdsBuild))
         )

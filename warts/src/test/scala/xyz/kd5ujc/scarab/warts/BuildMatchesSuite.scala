@@ -77,9 +77,17 @@ object ByValueUsing:
 final class Members:
   def eqv(using DummyImplicit)(x: ReferenceBuild): Boolean = x.ordinal == 0
 
-/** A curried member equality whose operands follow a first list of their own. */
-final class Tagged:
-  def eqv[A](@scala.annotation.unused tag: Int)(x: A, y: A)(using e: Eq[A]): Boolean = e.eqv(x, y)
+/** A member named as an equality that compares integers and takes a build as a tag. */
+final class Tag:
+  def eqv(x: Int, y: Int)(@scala.annotation.unused tag: ReferenceBuild): Boolean = x == y
+
+/** A value an extension method turns into a comparator of builds. */
+final class Comparators
+
+object Comparators:
+  extension (r: Comparators)
+    def eqv(@scala.annotation.unused i: Int): (ReferenceBuild, ReferenceBuild) => Boolean =
+      (x, y) => x.equals(y)
 
 /** What a staged comparison returns, applied with evidence. */
 final class Verdict(value: Boolean):
@@ -174,12 +182,19 @@ class BuildMatchesSuite extends munit.FunSuite:
     }
     assertEquals(kinds(r), List("build-equality"))
 
-  test("a curried member's operands, in every explicit list"):
-    val r = WartTestTraverser(BuildMatches) { (a: ReferenceBuild, b: ReferenceBuild, c: Tagged) =>
-      given Eq[ReferenceBuild] = Eq.fromUniversalEquals
-      c.eqv(0)(a, b)
+  test("a comparator an extension method returns, applied to two builds"):
+    val r = WartTestTraverser(BuildMatches) {
+      (c: Comparators, a: ReferenceBuild, b: ReferenceBuild) =>
+        import Comparators.eqv
+        c.eqv(0)(a, b)
     }
     assertEquals(kinds(r), List("build-equality"))
+
+  test("a method named as an equality that takes a build beside the values it compares"):
+    val r = WartTestTraverser(BuildMatches) { (c: Tag, b: ReferenceBuild) =>
+      c.eqv(1, 2)(b)
+    }
+    assertEquals(r.errors, Nil)
 
   test("a comparison read once, not again through the value it returns"):
     val r = WartTestTraverser(BuildMatches) { (a: ReferenceBuild, b: ReferenceBuild) =>
