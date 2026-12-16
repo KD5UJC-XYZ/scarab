@@ -345,9 +345,9 @@ object Header:
       if era.usesTPraos then array
       else
         build match
-          case ReferenceBuild.Release11_1 => record
+          case ReferenceBuild.Release11_1                                                => record
           case ReferenceBuild.Release11_2 | ReferenceBuild.Leios if !version.atLeast(12) => record
-          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => array
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios                         => array
     for
       outer <- list(root, 2)
       kes <- bytes(outer(1), 448, strings)

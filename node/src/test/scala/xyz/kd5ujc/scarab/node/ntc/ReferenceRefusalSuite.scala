@@ -117,7 +117,9 @@ class ReferenceRefusalSuite extends FunSuite:
     assert(!recordedBy(ReferenceBuild.Leios, current, leiosNode, w44))
     // a corpus recorded under a former name names the commit that name stood for, not the current pin
     val w49 = Some("leios-rc-2026w49")
-    assert(recordedBy(ReferenceBuild.Leios, w49, leiosNode, "2d43d1c55d653dcdea665f638d24bc5a5349391a"))
+    assert(
+      recordedBy(ReferenceBuild.Leios, w49, leiosNode, "2d43d1c55d653dcdea665f638d24bc5a5349391a")
+    )
     assert(!recordedBy(ReferenceBuild.Leios, w49, leiosNode, leiosRevision))
     // every former name has its commit (#1799)
     assertEquals(formerCommits.keySet, ReferenceBuild.renamed.keySet)

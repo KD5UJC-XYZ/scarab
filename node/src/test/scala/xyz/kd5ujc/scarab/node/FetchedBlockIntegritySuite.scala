@@ -91,7 +91,6 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
     if item.original == Bytes(Vector(0x80.toByte)) then Bytes(Vector(0x9f.toByte, 0xff.toByte))
     else Bytes(Vector(0x80.toByte))
 
-
   /** A block only the Leios build reads: a Dijkstra block of the public Leios testnet, whose
     * 12-field header the release builds refuse, and that header. Since rc-2026w50 no Babbage or
     * Conway block tells the builds apart: below version 12 each reads a Praos header with `RecD`
@@ -421,22 +420,23 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
     ).foreach { case (era, detachedBlock, indefBlock) =>
       // `RecD` records below version 12 in release 11.1, in 11.2 at 11.2.4 (cardano-protocol
       // 0.2.0.3, 526942ec) and in the Leios build (cardano-ledger df9c5805)
-      List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
-        val detachedNtn = Header
-          .fromNtN(NtNHeader(era, detachedHeader, None), BigInt(21600), build)
-          .fold(e => fail(e.message), identity)
-        assert(
-          FetchedBlockIntegrity.check(detachedNtn, detachedBlock, build).isRight,
-          s"$build rejected matching detached $era block"
-        )
-        assert(
-          Header.fromNtN(NtNHeader(era, indefHeader, None), BigInt(21600), build).isLeft,
-          s"$build read a non-empty indefinite-list $era header"
-        )
-        assert(
-          ChainServer.headerOfBlock(BigInt(21600), build)(indefBlock).isLeft,
-          s"$build read the header of a block with a non-empty indefinite-list $era header"
-        )
+      List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach {
+        build =>
+          val detachedNtn = Header
+            .fromNtN(NtNHeader(era, detachedHeader, None), BigInt(21600), build)
+            .fold(e => fail(e.message), identity)
+          assert(
+            FetchedBlockIntegrity.check(detachedNtn, detachedBlock, build).isRight,
+            s"$build rejected matching detached $era block"
+          )
+          assert(
+            Header.fromNtN(NtNHeader(era, indefHeader, None), BigInt(21600), build).isLeft,
+            s"$build read a non-empty indefinite-list $era header"
+          )
+          assert(
+            ChainServer.headerOfBlock(BigInt(21600), build)(indefBlock).isLeft,
+            s"$build read the header of a block with a non-empty indefinite-list $era header"
+          )
       }
     }
   }
@@ -1212,7 +1212,10 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
     val ref = BlockRef(announced.slot, announced.hash, announced.blockNo, announced.isBoundary)
     // the release builds read a Dijkstra header as Praos's 10 fields; the Leios header has 12
     val rel11_1Refusal: ChainError =
-      ChainError.Decode(DecodeField.Header, LedgerDecodeError.ArrayLength(DecodeField.Header, 10, 12))
+      ChainError.Decode(
+        DecodeField.Header,
+        LedgerDecodeError.ArrayLength(DecodeField.Header, 10, 12)
+      )
     assertEquals(
       Header.fromNtN(
         NtNHeader(Era.Dijkstra, leiosOnlyHeader, None),
@@ -1432,7 +1435,10 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
     val ref = BlockRef(announced.slot, announced.hash, announced.blockNo, announced.isBoundary)
     // the release builds read a Dijkstra header as Praos's 10 fields; the Leios header has 12
     val rel11_1Refusal: ChainError =
-      ChainError.Decode(DecodeField.Header, LedgerDecodeError.ArrayLength(DecodeField.Header, 10, 12))
+      ChainError.Decode(
+        DecodeField.Header,
+        LedgerDecodeError.ArrayLength(DecodeField.Header, 10, 12)
+      )
     assertEquals(
       Header.fromNtN(
         NtNHeader(Era.Dijkstra, leiosOnlyHeader, None),

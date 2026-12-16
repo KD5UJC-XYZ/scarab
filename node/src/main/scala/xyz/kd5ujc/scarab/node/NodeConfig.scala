@@ -169,8 +169,8 @@ final case class ConfigSettings(
     * (`cardanoProtocolVersion`, `Cardano.Node.Protocol.Cardano`: lines 182-184 at cardano-node
     * 11.1.3, 192-194 at b004fe0c and 11.2.4): 12.0 with `ExperimentalHardForksEnabled` in every
     * build; without it 11.2 in the 11.1 build (cardano-node 11.1.3), 11.6 in the 11.2 build
-    * (cardano-node 11.2.4) and in the Leios build (cardano-node abef1282, lines 192-194). Forged headers
-    * carry it in every Shelley-based era: the block configs of every era take it
+    * (cardano-node 11.2.4) and in the Leios build (cardano-node abef1282, lines 192-194). Forged
+    * headers carry it in every Shelley-based era: the block configs of every era take it
     * (ouroboros-consensus 82ecba32 `Cardano/Node.hs:703-830`; 2416493b `Cardano/Node.hs:605-737`,
     * Dijkstra's at 732-737) and `forgeShelleyBlock` writes `shelleyProtocolVersion` of the block
     * config (82ecba32 `Shelley/Ledger/Forge.hs:83`; 2416493b `Shelley/Ledger/Forge.hs:144`). A
