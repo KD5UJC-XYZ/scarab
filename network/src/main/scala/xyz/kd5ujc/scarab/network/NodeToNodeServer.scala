@@ -155,8 +155,11 @@ object NodeToNodeServer:
     def episode(temperature: Temperature, trigger: F[Unit], channel: MuxChannel[F])(run: F[Unit])(
         using Raise[F, NetworkError]
     ): F[Unit] =
+      // a responder runs from its trigger, its own byte or, for `StartOnDemandAny`, another's
       val finished = run *> finish(channel)
-      responders.fold(finished)(counted => trigger *> counted.running(temperature)(finished))
+      responders.fold(finished)(counted =>
+        trigger *> mux.responderStarted(channel.protocol) *> counted.running(temperature)(finished)
+      )
     // `StartOnDemand`: the first byte of its mini-protocol starts a responder; `started` counts
     // the starts, for `StartOnDemandAny`. Both triggers raise in the scope of the responder's fiber
     def onDemand(started: SignallingRef[F, Long])(protocol: Int)(using
@@ -210,7 +213,7 @@ object NodeToNodeServer:
       // 429-451)
       _ <- guarded("keep-alive", Protocols.KeepAlive)(
         responders.fold(
-          mux.awaitResponderActivity *> KeepAliveServer
+          mux.awaitResponderActivity *> mux.responderStarted(Protocols.KeepAlive) *> KeepAliveServer
             .run(keepAlive, settings.keepAlive)
             .void *> finish(keepAlive)
         )(_ =>

@@ -152,6 +152,20 @@ trait Mux[F[_]]:
       error: NetworkError
   ): F[Unit] = abort(error)
 
+  /** The handshake, run on this connection's own handshake channel, agreed: from here its end is
+    * counted, as the reference's mux starts after its handshake (`ConnectionHandler.hs` 429-474 at
+    * f4bf3dd0). A mux whose handshake input is raw ([[Mux.handshakeResource]]) starts counting when
+    * its application is installed instead.
+    */
+  def applicationStarted(using @scala.annotation.unused F: cats.Applicative[F]): F[Unit] = F.unit
+
+  /** `protocol` 's responder started without a byte of its own, as a `StartOnDemandAny` responder
+    * starts with another's (`Network/Mux.hs` 747-786 at f4bf3dd0): it runs until it finishes.
+    */
+  private[network] def responderStarted(@scala.annotation.unused protocol: Int)(using
+      @scala.annotation.unused F: cats.Applicative[F]
+  ): F[Unit] = F.unit
+
 object Mux:
   type Role = NetworkError.ConnectionRole
   val Role = NetworkError.ConnectionRole
@@ -445,6 +459,12 @@ object Mux:
       */
     def running: F[Boolean] = state.get.map(_.run == Run.Running)
 
+    /** Wait until the mini-protocol behind this queue is not running. */
+    def awaitNotRunning: F[Unit] = state.waitUntil(_.run != Run.Running).void
+
+    /** A responder started by another's byte ([[Mux.responderStarted]]). */
+    def startRun: F[Unit] = state.update(_.copy(run = Run.Running))
+
     def clearHandshakeSuffix: F[Unit] =
       state.update { st =>
         st.pending.uncons match
@@ -511,11 +531,18 @@ object Mux:
   ):
     def get: F[NetworkError] = cause.get.map(_.cause)
     def tryGet: F[Option[NetworkError]] = cause.tryGet.map(_.map(_.cause))
+
+    /** End the connection `how`, if nothing has ended it yet; either way, return once its end is
+      * published, so that a later caller never sees the connection without its cause.
+      */
     def end(how: MuxCounters.End): F[Unit] =
-      Async[F].uncancelable(_ =>
+      Async[F].uncancelable(poll =>
         claimed
           .getAndSet(true)
-          .ifM(Async[F].unit, Async[F].guarantee(counted(how), cause.complete(how).void))
+          .ifM(
+            poll(cause.get).void,
+            Async[F].guarantee(counted(how), cause.complete(how).void)
+          )
       )
   private final case class DispatchState(
       application: Option[Set[Key]],
@@ -691,7 +718,9 @@ object Mux:
 
     val setup = for
       connectionIdentity <- Resource.eval(transport.connectionId.sequence)
-      done <- Resource.eval((Ref.of[F, Boolean](false), Deferred[F, MuxCounters.End]).tupled)
+      done <- Resource.eval(
+        (Ref.of[F, Boolean](false), Deferred[F, MuxCounters.End], Deferred[F, Unit]).tupled
+      )
       handshakeInput <- Resource.eval(
         Option
           .when(handshake)(())
@@ -782,20 +811,32 @@ object Mux:
       val (done, inbound, queues, transportId, dispatch, handshakeInput, raw, (bearer, writable)) =
         opened
       val outbound: MuxEgress.Output[F] = queues.fold(identity, _._1)
+      val (claimed, cause, started) = done
+      // whether a mini-protocol runs when the connection ends: on a peer's close read between
+      // SDUs, once each has had a second to finish, as the reference's socket bearer waits a
+      // second before it reports that close, for an orderly shutdown (`bearerClosed`,
+      // `Bearer/Socket.hs` 448-457 at f4bf3dd0), and its monitor reads the statuses after
+      val running = (how: MuxCounters.End) =>
+        val now = inbound.values.toList.existsM(_.running)
+        how match
+          case MuxCounters.End.Reader(NetworkError.BearerClosed(NetworkError.Closure.PeerClosed)) =>
+            F.timeoutTo(inbound.values.toList.traverse_(_.awaitNotRunning), 1.second, F.unit) *>
+              now
+          case _ => now
       // The end is counted once the application runs: the reference's mux, and its counters,
-      // start after the handshake, which it runs on the bearer before (`ConnectionHandler.hs`
-      // 335-381 at f4bf3dd0)
+      // start after the handshake (`ConnectionHandler.hs` 429-474 at f4bf3dd0), on the bearer
+      // before the mux for a raw handshake, else on the mux's own handshake channel
+      // ([[Mux.applicationStarted]])
       val ending = new Ending[F](
-        done._1,
-        done._2,
+        claimed,
+        cause,
         how =>
           counters.traverse_ { set =>
             handshakeInput
-              .fold(F.pure(true))(_ => dispatch.installed.tryGet.map(_.isDefined))
+              .fold(started.tryGet)(_ => dispatch.installed.tryGet)
+              .map(_.isDefined)
               .ifM(
-                inbound.values.toList
-                  .existsM(_.running)
-                  .flatMap(running => MuxCounters.classify(how, running).traverse_(set.count)),
+                running(how).flatMap(r => MuxCounters.classify(how, r).traverse_(set.count)),
                 F.unit
               )
           }
@@ -1235,6 +1276,9 @@ object Mux:
         def abort(reason: NetworkError) = ending.end(MuxCounters.End.Released(reason))
         override def miniProtocolFailed(protocol: Int, role: Role, error: NetworkError) =
           ending.end(MuxCounters.End.MiniProtocol(protocol, role, error))
+        override def applicationStarted(using cats.Applicative[F]) = started.complete(()).void
+        private[network] override def responderStarted(protocol: Int)(using cats.Applicative[F]) =
+          inbound.get(protocol -> Role.Responder).traverse_(_.startRun)
     }
 
   /** A queued payload, else the connection's closure, else nothing yet. The reader queues every SDU

@@ -4,7 +4,14 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.IO
 import cats.effect.testkit.TestControl
 import xyz.kd5ujc.scarab.network.{Mux, MuxCounters, NodeToNodeServer, Protocols}
-import xyz.kd5ujc.scarab.node.metrics.{Family, GaugeDef, Metrics, MuxCountersGauges}
+import xyz.kd5ujc.scarab.node.metrics.{
+  Catalogue,
+  Exposition,
+  Family,
+  GaugeDef,
+  Metrics,
+  MuxCountersGauges
+}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The node's mux counters: kept by the 11.2 build alone, and set into their gauges every
@@ -49,7 +56,7 @@ class NodeMuxCountersSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   test("the gauges are set an interval after the start, a mini-protocol's once it has failed"):
     val side = MuxCountersGauges.remote
     for
-      metrics <- Metrics.create[IO](MuxCountersGauges.all)
+      metrics <- Metrics.create[IO](Catalogue.registered)
       remote <- MuxCounters.make[IO]
       _ <- remote.count(MuxCounters.Failure.PeerClosed)
       _ <- remote.count(MuxCounters.Failure.MiniProtocol(Protocols.ChainSync, Mux.Role.Initiator))
@@ -58,6 +65,7 @@ class NodeMuxCountersSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       )
       _ <- control.tick
       before <- value(metrics, side.peerClosed)
+      scrapedBefore <- metrics.snapshot.map(Exposition.render)
       _ <- control.advanceAndTick(NodeMuxCounters.Interval)
       peerClosed <- value(metrics, side.peerClosed)
       readErrors <- value(metrics, side.readErrors)
@@ -65,7 +73,12 @@ class NodeMuxCountersSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       chainSync <- value(metrics, side.miniProtocols((Protocols.ChainSync, Mux.Role.Initiator)))
       blockFetch <- value(metrics, side.miniProtocols((Protocols.BlockFetch, Mux.Role.Initiator)))
       local <- value(metrics, MuxCountersGauges.local.peerClosed)
+      scraped <- metrics.snapshot.map(Exposition.render)
     yield
+      // no mux name is scraped before the first snapshot, nor a local one without a local set
+      assert(!scrapedBefore.contains("_mux_") && !scrapedBefore.contains("localMux"), scrapedBefore)
+      assert(scraped.contains("cardano_node_metrics_mux_peerClosed_int 1"), scraped)
+      assert(!scraped.contains("localMux"), scraped)
       assertEquals(before, None)
       assertEquals(peerClosed, Some(1.0))
       assertEquals(readErrors, Some(0.0))

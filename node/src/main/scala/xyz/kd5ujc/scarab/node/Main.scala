@@ -1951,7 +1951,7 @@ object Main extends IOApp:
     import run.{options, scheduling}
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
     // The measurements: every event goes to the log and to the metrics ([[EventSink]]).
-    Metrics.create[IO](Catalogue.all).flatMap { metrics =>
+    Metrics.create[IO](Catalogue.registered).flatMap { metrics =>
       given Metrics[IO] = metrics
       for
         headersLogged <- Ref.of[IO, Long](0L)
