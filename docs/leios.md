@@ -438,12 +438,12 @@ confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; pre-releas
   `Signature` and `ProofOfPossession` (G1). A signature is 48 bytes compressed; its strict decoder
   requires the exact length, the compression flag, a valid point and the prime-order subgroup, and
   rejects the identity. Since #1573 a key (192 bytes) and a proof (96) are uncompressed and decoded
-  as cardano-base 3446787a decodes them (`rawDecodeFixedSized`,
+  as cardano-base 0e095885 decodes them (`rawDecodeFixedSized`,
   `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:471-480, 654-665`): blst's
-  `deserialize`, a point on the curve other than the identity, the subgroup left to verification.
-  With the compression flag set, blst reads the compressed form in the first half and ignores the
-  rest, so a key or proof has more than one accepted encoding; each is kept as its point's own
-  uncompressed encoding. Opaque types: `Seed`, `SeatId` (16 bits), `RbHash`, `Signers` (bitfield,
+  `deserialize` of the uncompressed form only, a point on the curve other than the identity, the
+  subgroup left to verification. Since rc-2026w50 (#1803) a buffer with the compression flag is
+  refused, where cardano-base 3446787a let blst read the compressed form in its first half and
+  ignore the rest; each key or proof is kept as its point's own uncompressed encoding. Opaque types: `Seed`, `SeatId` (16 bits), `RbHash`, `Signers` (bitfield,
   at most 8192 bytes as the Dijkstra block body's CDDL bounds it; `Signers.fromBytesUnbounded`
   reads release 11.1's certificates, whose bitfield has no bound), `Weight` (an exact `Rational`,
   the reference's `type Weight = Rational`).
@@ -508,9 +508,9 @@ bytes for 900 seats; the property draws up to 2,000 seats, which give 4 or 5); c
 equals a model sort. A test shows a rogue-key aggregate verifying when keys are aggregated without
 proofs and stopped by the committee (`SignerWithoutKey`). Keys and proofs are checked by two
 exhaustive sweeps (deterministic tests, not ScalaCheck properties) over one seat of each sign flag:
-every one-bit flip of a key or a proof is refused at decode (`MalformedPoint`), except the
-compression flag, which reads the first half as a compressed point: the original when its sign flag
-is clear, and when it is set the negation, which decodes and does not verify.
+every one-bit flip of a key or a proof is refused at decode (`MalformedPoint`), the compression flag
+included; a compressed key or proof padded to the uncompressed size is refused too, as cardano-base
+0e095885's own test has it.
 
 ### Benchmark: 900 seats
 
