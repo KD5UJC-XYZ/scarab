@@ -46,13 +46,12 @@ class BackgroundSuite extends FailsOnUncaught:
   }
 
   test("a loop that runs until its release reports nothing to the fatal sink") {
-    TestControl.executeEmbed(
-      for
-        reported <- Deferred[IO, Fatal]
-        _ <- Main
-          .lasting(fault => reported.complete(fault).void)(IO.never[Nothing])
-          .use(_ => IO.sleep(1.hour))
-        left <- reported.tryGet
-      yield assertEquals(left, None)
-    )
+    for
+      started <- Deferred[IO, Unit]
+      reported <- Deferred[IO, Fatal]
+      _ <- Main
+        .lasting(fault => reported.complete(fault).void)(started.complete(()) *> IO.never[Nothing])
+        .use(_ => started.get.timeout(10.seconds))
+      left <- reported.tryGet
+    yield assertEquals(left, None)
   }
