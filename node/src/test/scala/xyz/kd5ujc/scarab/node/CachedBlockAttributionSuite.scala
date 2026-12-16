@@ -16,15 +16,15 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
   private val block = Bytes.wrap(Array[Byte](1, 2, 3))
 
   /** A pool with its expiry worker, as the node runs it; a failure of the worker fails the test at
-    * the release, read without a race.
+    * the release, read once the worker is released (cancelled and joined), so without a race.
     */
   private def pooled(attribution: BlockPool.AttributionPolicy): Resource[IO, BlockPool[IO]] =
     Resource
       .eval(BlockPool.create[IO](BlockPool.FetchPolicy(), attribution))
-      .flatTap(
-        _.maintenance.flatMap(ended =>
-          Resource.onFinalize(ended.tryGet.map(failed => assertEquals(failed, None)))
-        )
+      .flatTap(pool =>
+        Resource.make(pool.maintenance.allocated) { (ended, release) =>
+          release *> ended.tryGet.map(failed => assertEquals(failed, None))
+        }
       )
 
   private val refusal = ValidationError(ChainSync.Point.Origin, BlockFailure.HeaderDiffers)

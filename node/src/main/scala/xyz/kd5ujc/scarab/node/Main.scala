@@ -1913,31 +1913,32 @@ object Main extends IOApp:
           .flatTap(i => hangup.events.set(forgeEvents(i.measured)))
           .flatMap { instruments =>
             given Metrics[IO] = instruments.metrics
-            ruled(run).flatMap { rules =>
-              // The mirror's environment as the snapshots ask for it: the configuration, and the eras this
-              // node has seen begin so far.
-              given Ask[IO, ConsensusMirrorEnv] = setup.mirrorAsk(instruments.eraStarts.get)
-              // A restored state no chain of the build reaches is refused (`StateAdmission`).
-              given SnapshotFormat[IO, MirrorState] =
-                SnapshotV10
-                  .format[IO](options.snapshotCheck, layout)
-                  .admitting(StateAdmission.restored(layout.build))
-              // What a scrape reads besides the counters the events keep: each source answers for itself
-              // and is added when it exists, so the endpoint can listen before the stores are opened (a
-              // collector that is not there yet leaves its gauges absent).
-              val exposed = options.metricsListen.fold(Resource.unit[IO])(address =>
-                MetricsServer.resource[IO](address, instruments.collectors.scrape).void
-              )
-              // the timer monitor, which runs from before the database is opened, stops the node
-              // if it fails, from here on (FIB-2)
-              val monitored = Main.raised(instruments.fatalSink)(run.scheduling.stopped)
-              (exposed *> monitored)
-                .surround(
-                  storage(run, instruments, rules, backing)
-                    .use(following(run, instruments, rules, _))
+            // the timer monitor, which runs from before the database is opened, stops the node
+            // if it fails, from as soon as the fatal sink exists (FIB-2)
+            Main
+              .raised(instruments.fatalSink)(run.scheduling.stopped)
+              .surround(ruled(run).flatMap { rules =>
+                // The mirror's environment as the snapshots ask for it: the configuration, and the eras this
+                // node has seen begin so far.
+                given Ask[IO, ConsensusMirrorEnv] = setup.mirrorAsk(instruments.eraStarts.get)
+                // A restored state no chain of the build reaches is refused (`StateAdmission`).
+                given SnapshotFormat[IO, MirrorState] =
+                  SnapshotV10
+                    .format[IO](options.snapshotCheck, layout)
+                    .admitting(StateAdmission.restored(layout.build))
+                // What a scrape reads besides the counters the events keep: each source answers for itself
+                // and is added when it exists, so the endpoint can listen before the stores are opened (a
+                // collector that is not there yet leaves its gauges absent).
+                val exposed = options.metricsListen.fold(Resource.unit[IO])(address =>
+                  MetricsServer.resource[IO](address, instruments.collectors.scrape).void
                 )
-                .map(exitCode)
-            }
+                exposed
+                  .surround(
+                    storage(run, instruments, rules, backing)
+                      .use(following(run, instruments, rules, _))
+                  )
+                  .map(exitCode)
+              })
           }
       }
 
