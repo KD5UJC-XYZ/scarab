@@ -1995,17 +1995,19 @@
     {
       "module": "warts",
       "path": "warts",
-      "responsibility": "SystemTimeAndUnsafeRun (EFF-5, EFF-6, ERR-4), StringControlFlow (STR-3) and FloatingPointInLedger (ARI-1), errors in main sources; `Rules`, the rule each message names",
+      "responsibility": "SystemTimeAndUnsafeRun (EFF-5, EFF-6, ERR-4), StringControlFlow (STR-3), FloatingPointInLedger (ARI-1) and BuildMatches (REF-9), errors in main sources; `Rules`, the rule each message names",
       "entryPoints": [
         "SystemTimeAndUnsafeRun",
         "StringControlFlow",
         "FloatingPointInLedger",
+        "BuildMatches",
         "Rules"
       ],
       "suites": [
         "SystemTimeAndUnsafeRunSuite",
         "StringControlFlowSuite",
         "FloatingPointInLedgerSuite",
+        "BuildMatchesSuite",
         "DisallowedWartsSuite"
       ],
       "docs": [
