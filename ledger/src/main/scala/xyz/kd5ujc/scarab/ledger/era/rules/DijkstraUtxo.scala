@@ -5,7 +5,7 @@ import cats.Monad
 import cats.data.{Chain, NonEmptyList, NonEmptyMap, NonEmptySet}
 import cats.mtl.{Raise, Stateful, Tell}
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.ledger.{Address, Horizon, SystemStart, TxEnv, TxIn, Unsigned}
+import xyz.kd5ujc.scarab.ledger.{Address, Horizon, PosixClock, SystemStart, TxEnv, TxIn, Unsigned}
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W16
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
@@ -327,6 +327,30 @@ object DijkstraUtxo:
       )
     )
 
+  /** `validateOutsideForecast` (`Dijkstra/Rules/Utxo.hs:305-323`, cardano-ledger df9c5805, ledger
+    * #6350), which UTXO and SUBUTXO run in place of Alonzo's: the end of the validity interval of a
+    * transaction with redeemers translates to a time through the epoch information `ei` as it is
+    * (the era history at the ledger's tip, from the ledger's system start `sysSt`), with no linear
+    * extension from the current slot ([[xyz.kd5ujc.scarab.ledger.PosixClock.Forecast]]), so an end
+    * past the forecast horizon is refused. At cardano-ledger 7e72138b Dijkstra ran Alonzo's
+    * ([[AlonzoUtxo.validateOutsideForecast]]), under which it never is.
+    */
+  def validateOutsideForecast[E <: EraTag, L <: TxLevel](
+      ei: Horizon,
+      sysSt: SystemStart,
+      tx: Tx[L, E]
+  )(using
+      t: AlonzoEraTx[E],
+      l: t.bodyOf.Level[L]
+  ): Test[DijkstraUtxoPredFailure.OutsideForecast[E]] =
+    t.bodyOf.vldt(t.body(tx)).invalidHereafter match
+      case Some(ifj) if t.witsOf.rdmrsTxWits(t.wits(tx)).entries.nonEmpty =>
+        Test.failureUnless(
+          PosixClock.Forecast(sysSt, ei).posix(ifj).isRight,
+          new DijkstraUtxoPredFailure.OutsideForecast[E](ifj)
+        )
+      case _ => Test.pass
+
   private def valueConserved(
       consumedValue: Value[Dijkstra],
       producedValue: Value[Dijkstra]
@@ -385,12 +409,7 @@ object DijkstraUtxo:
         AllegraUtxo.validateOutsideValidityIntervalUTxO[Dijkstra, TxLevel.Top](env.slot, txBody)
       ),
       injected(
-        AlonzoUtxo.validateOutsideForecast[Dijkstra, TxLevel.Top](
-          context.epochInfo,
-          env.slot,
-          context.systemStart,
-          tx
-        )
+        validateOutsideForecast[Dijkstra, TxLevel.Top](context.epochInfo, context.systemStart, tx)
       ),
       context.onSignal(
         injected(ShelleyUtxo.validateInputSetEmptyUTxO[Dijkstra, TxLevel.Top](txBody))

@@ -126,7 +126,7 @@
   },
   "def ledger.era.rules.DijkstraUtxo.dijkstraUtxoValidation": {
    "class": "Mirror",
-   "digest": "afc5466300b7583f",
+   "digest": "16dff6e8b35b0c94",
    "evidence": [
     "DijkstraRulesOracleSuite",
     "DijkstraUtxowSuite"
@@ -137,11 +137,11 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Utxo.hs",
      "lines": [
-      326,
-      418
+      350,
+      442
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
      "symbol": "dijkstraUtxoTransition"
     }
    ]
@@ -209,6 +209,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "validateNoPtrInCollateralReturn"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraUtxo.validateOutsideForecast": {
+   "class": "Mirror",
+   "digest": "6a651a04e9463c7f",
+   "evidence": [
+    "DijkstraUtxowSuite"
+   ],
+   "note": "the end's time through the era history at the tip as it is (PosixClock.Forecast), no linear extension",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Utxo.hs",
+     "lines": [
+      305,
+      323
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
+     "symbol": "validateOutsideForecast"
     }
    ]
   },
