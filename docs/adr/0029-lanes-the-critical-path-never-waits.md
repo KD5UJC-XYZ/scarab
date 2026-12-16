@@ -130,8 +130,8 @@ The three open questions above are settled. The owner decided the adoption of th
 enforcement in the chat session doing the work of #1147. The lane of the node-to-client protocols is a classification
 under the lane typing already approved. Each record is in its section below. The reference claims were checked at
 ouroboros-consensus d6856cd1 (the Leios build's consensus) and ouroboros-network 7732e7ec (its network layer). The
-chain database's queue was also checked at ouroboros-consensus 5.5.0.0 88ae3dbc (the 11.2 build's), where it is the
-same.
+chain database's queue is the same at ouroboros-consensus 82ecba32 (release 4.2.1.0, which Scarab cites for the 11.1
+build's queue: `Types.hs` 554, 610-631 and 684-696, `Args.hs` 122) and at 5.5.0.0 88ae3dbc (the 11.2 build's).
 
 ### The node's own forged block
 
@@ -147,7 +147,9 @@ same.
 
 **2. A wait past a threshold is never silent: a Deviation, approved.**
 - **The threshold** is the onset of the slot after the forged block's slot. From then on, a wait in the reference
-  holds back the next slot's check. The owner set no number; this choice is this amendment's.
+  holds back the next slot's check. The owner set no number; this choice is this amendment's. With one-second slots
+  it can fire on a block whose adoption is slow for a known reason, such as the first block a cold JVM adopts (the
+  devnet allows that one 5 seconds); the event says so, and it is still a wait that held the next slot.
 - **The event.** If the verdict has not come at the threshold, the node emits one typed event for that block, in the
   `Scarab.*` namespace at `Warning`, with the block's slot and hash and how long it has waited. It updates two
   metrics:
@@ -198,10 +200,11 @@ same.
 - **What Scarab does, as built.** `Follower.submitForged` hands the forged block to chain selection directly, under
   the selection lock. It does not use the admission queue (`BlockAdmissions`, 10 entries) that network blocks and
   reprocessing go through ([the Genesis design](../design/genesis.md)).
-  - So the forged block waits only for the selection in progress: never for the entries queued, and never for room in
-    the queue.
+  - The selection worker takes that lock for one queued entry at a time and releases it after each
+    (`BlockSelection`'s `consume`). So the forged block waits for the lock, held for the entry in progress, and not
+    behind the entries queued, nor for room in the queue.
   - Until now that order was not classified. This decision approves it; it is not new work.
-  - The selection in progress is not pre-empted. The queued entries keep their first-in, first-out order among
+  - The entry in progress is not pre-empted. The queued entries keep their first-in, first-out order among
     themselves.
 - **What it changes, observably.** Chain selection switches only to a strictly preferred chain. Between chains of
   equal length, the Praos tiebreak decides; where it does not, the chain selected first stays (`comparePraos`,
@@ -212,8 +215,16 @@ same.
   87-93). So, when a network block at the forged block's height is queued ahead of it:
   - **The final chain can differ.** From Conway, with the two blocks more than 5 slots apart, the reference keeps the
     network block and reports `didntAdoptBlock`. Scarab keeps its own block, and the network block is the one not
-    selected. Within 5 slots, or before Conway, the VRF tiebreak decides, and the final chain is the same in both (but for
-    two blocks of one issuer, slot and certificate issue number, whose VRFs are equal).
+    selected. This is the case the restricted tiebreak is written for: a block more than the maximum delay later
+    than another of its height should not win over it, since its issuer should have built on the earlier one, and
+    pools that fall behind should not take blocks from those that do not (`VRFTiebreakerFlavor`'s comment,
+    `Common.hs` 109-133). Here Scarab is that later issuer: its node had fetched the earlier block and not yet
+    selected it. The reference keeps the earlier block by the order of its queue; Scarab keeps its own, later one, and
+    the network, which has the earlier block, is likely to keep that one, so Scarab's block is likely to be orphaned
+    and its node to switch once the network's chain grows longer.
+  - **Otherwise the final chain is the same.** Within 5 slots, or before Conway, the VRF tiebreak decides, and the
+    final chain is the same in both (but for two blocks of one issuer, slot and certificate issue number, whose VRFs
+    are equal).
   - **The way there can differ.** Where the network block wins the tiebreak, or a longer network chain is queued too,
     Scarab first adopts and announces its own block and then switches away. Its followers see a roll forward and a
     rollback of one block that the reference's would not. Its forge trace is `adoptedBlock` where the reference's is
@@ -243,8 +254,8 @@ same.
     classification.
 - **How the reference runs them.**
   - Each mini-protocol of a connection runs in a thread of its own: the mux forks `miniProtocolJob` for it
-    (ouroboros-network 7732e7ec `network-mux/src/Network/Mux.hs` 505-507, 759-770 and 869-873). GHC's runtime schedules those threads
-    preemptively.
+    (ouroboros-network 7732e7ec `network-mux/src/Network/Mux.hs` 505-507, 759-770 and 869-873). GHC's runtime
+    schedules those threads preemptively.
   - The node-to-client handlers are the chain database's block server, the mempool's submission and monitor servers,
     and the state query server on a read-only forker (ouroboros-consensus d6856cd1
     `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToClient.hs`

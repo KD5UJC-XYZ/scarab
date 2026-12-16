@@ -169,8 +169,10 @@ What is left at the deadline is dropped and counted. The owner decided it in the
 - **What is lost is counted and said.**
   - At the deadline the release counts, by sink, the lines the sink accepted that its writer has not acknowledged:
     those still queued and the one in flight.
-  - It writes one summary of those counts to stderr from a fiber it starts and does not join, so the release never
-    waits for it.
+  - It writes one summary of those counts to stderr, under a bound of its own of 1 second, in
+    `StallDiagnostics.bounded`'s form: the release waits for the write and gives up at the bound, never cancelling or
+    joining it. With a working stderr the summary is out before the process exits; the release never waits longer
+    than the bound for it.
   - If stderr is the stalled sink, that summary is lost too, and nothing else reports those counts. This ADR accepts
     that: the process must end, and no sink is left that can take the summary.
 - **Where nothing stalls, nothing is lost.** Every line a sink accepted is written before the process exits, provided
@@ -194,11 +196,15 @@ What is left at the deadline is dropped and counted. The owner decided it in the
 
 **Tests.** These replace the two tests above that waited for this decision.
 - **A stalled stdout at a stall exit gives exit code 4.** A child JVM runs the node into a stall exit with its stdout
-  a pipe the test never reads, filled first. The process exits with code 4 within the deadline plus a margin, and its
-  stderr holds the summary, with stdout's count. This test runs a real process, since `TestControl` cannot show a
-  process ending.
+  a pipe the test never reads, filled first. The process exits with code 4 within the deadline, the summary's bound
+  and a margin, and its stderr holds the summary, with stdout's count. This test runs a real process, since
+  `TestControl` cannot show a process ending.
 - **The fatal path ends too.** The same child-process form, with a fatal error in place of the stall: the process exits
-  within the deadline with the fault's own exit code. The fatal test above keeps its assertion on the halt signal.
+  within the same bound with the fault's own exit code. The fatal test above keeps its assertion on the halt signal.
+- **A run that ends with code 0 ends too.** The same child-process form, for a run that ends with code 0, such as one
+  that reaches `--shutdown-on-slot-synced`: the process exits within the same bound with code 0. A JVM that ends with
+  code 0 can be held open by a thread that is not a daemon, so this is the test that shows the abandoned writer's
+  thread does not keep the process alive.
 - **The count of lost lines.** Under `TestControl`, a sink whose write never returns, with `n` lines queued behind the
   one in flight: the release completes at the deadline in virtual time and counts `n + 1` for that sink. The other
   sinks write every line and count 0.
