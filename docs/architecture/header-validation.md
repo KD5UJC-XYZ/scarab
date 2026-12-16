@@ -32,7 +32,9 @@ The next-epoch view uses the newest stake snapshot and parameters the boundary w
 including TPraos decentralisation and entropy. Envelope checks use those forecast parameters
 at epoch boundaries as well.
 
-Every production session with header-first validation enabled uses `HeaderCheck.forNodeChain`.
+Every production session uses `HeaderCheck.forNodeChain`, in Praos and Genesis mode and under
+every reference build: the reference has no block-only mode, so Scarab has none either (#1577
+removed the `--header-first` flag that chose one).
 A missing forecast waits for ledger progress, however long the chain stands still, with the
 Limit-on-Patience bucket paused for the whole wait, as the reference's ChainSync client waits
 until our chain and the intersection have advanced (ouroboros-consensus `82ecba329`,
@@ -42,9 +44,7 @@ the reference's `applyHelper` re-runs `validateHeader` (`Ledger/Extended.hs` 189
 restarts, and one that is no longer preferred beyond the forecast horizon is refused as the
 native ChainSync client does. Streaming publication lets already accepted headers' bodies
 advance the ledger while a later header waits. The shared canonical path applies in Praos
-and Genesis; GSM, GDD, LoE and ChainSync jumping remain Genesis policies. The explicit
-`--header-first off` setting retains block-only validation in Praos mode; Genesis requires
-the canonical header path.
+and Genesis; GSM, GDD, LoE and ChainSync jumping remain Genesis policies.
 
 **Cost.** The signatures are verified once. The gate's view of the `VerificationCache`
 (`forHeaders`) computes a verdict if it is not there and keeps it; the block's own validation, later,
@@ -93,8 +93,8 @@ header to the peer's candidate chain. References are to ouroboros-consensus 4.2.
   (What Genesis adds is the historicity check, `HistoricityCheck`, which rejects messages that are too old; it
   is part of the Genesis stage, G3.)
 
-**What Scarab does.** `HeaderClock.clocked` wraps the `HeaderCheck` of a live session, so it applies with
-`--header-first on` and `off` alike; a session made without a `HeaderCheck` (offline replay, `--db` replay,
+**What Scarab does.** `HeaderClock.grafting` wraps the `HeaderCheck` of every live session (`HeaderClock.clocked`
+wraps any other check, as tests and tools build); a session made without a `HeaderCheck` (offline replay, `--db` replay,
 tools, a node restored from a snapshot, which only sees headers of its peers) never meets it. For each
 batch of ChainSync updates:
 

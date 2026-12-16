@@ -27,10 +27,10 @@ selection is retriggered, and how upstream work and disconnections are coordinat
 ## Shared early-header validation (#318)
 
 `NodeHeaderRules` and `HeaderCheck.forNodeChain` implement the same canonical all-era
-header path for Genesis and header-first-enabled Praos sessions. This enables Byron
+header path for every Genesis and Praos session. This enables Byron
 PBFT checks, the initial Shelley forecast and parameter-dependent epoch-boundary
-envelopes in Praos without enabling GSM, LoE, GDD, LoP or jumping. Praos retains the
-explicit `--header-first off` setting.
+envelopes in Praos without enabling GSM, LoE, GDD, LoP or jumping. Praos has no
+block-only mode, as the reference has none (#1577 removed `--header-first off`).
 
 At the consensus pin above, `MiniProtocol/ChainSync/Client.hs:1498–1510` obtains the
 intersection-ledger time forecast before validating the header;

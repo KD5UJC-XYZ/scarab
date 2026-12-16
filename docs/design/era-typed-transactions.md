@@ -4479,8 +4479,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     - the checks before the body refuse a declared body size or hash that differs from the body's
       (`BlockFailure.BodyCommitment`) before BBODY runs, where the reference's BBODY records the size's and the
       hash's failures and then LEDGERS's (`Shelley/Rules/Bbody.hs:218-236`, cardano-ledger f649f975);
-    - with header-first validation off, the header's TPraos checks run before BBODY, where the reference applies the
-      ledger first and validates the header after it (`applyHelper`, `Ledger/Extended.hs:189-204`,
+    - for a block whose header was not validated first (one the received log kept from an earlier build's run with
+      `--header-first off`, a flag #1577 removed), the header's TPraos checks run before BBODY, where the reference
+      applies the ledger first and validates the header after it (`applyHelper`, `Ledger/Extended.hs:189-204`,
       ouroboros-consensus 82ecba32);
     - a block delivered by BlockFetch (`BlockTransport.check`) or read back from the received log is decoded by the
       flat block decoder first, so a block with two faults the era's reader would name in the reference's order can
