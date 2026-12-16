@@ -1180,9 +1180,10 @@ object Follower:
     * the block's: the rules accepted the block, and its header is not the next of the chain it is
     * applied to by its block number or its slot ([[VolatileChain.extend]]). Header-first validation
     * refuses such a header before its block is fetched ([[NodeHeaderRules]]). Block application
-    * meets one where no header was validated first (`--header-first off`), and in a block the
-    * received log kept from such a run. The reference runs the envelope on every block it applies
-    * (ouroboros-consensus 82ecba32 `validateEnvelope`,
+    * meets one only where no header was validated first: in a block the received log kept from a
+    * run of an earlier build without header-first validation (its `--header-first off`), or in a
+    * session made without a header check (tests, tools). The reference runs the envelope on every
+    * block it applies (ouroboros-consensus 82ecba32 `validateEnvelope`,
     * `Ouroboros/Consensus/HeaderValidation.hs:364-376`, from `Ledger/Extended.hs:189-211`), so the
     * block is invalid, as one its rules refuse is.
     *

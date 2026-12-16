@@ -119,8 +119,8 @@ object HeaderClock:
     * [[PeerError.InvalidHeader]] with [[HeaderError.FarFuture]]; otherwise delay once to its onset
     * before continuing to the next header and eventually offering the batch to `inner`.
     *
-    * It is a wrapper, so it applies whether or not header-first validation is on, and sessions made
-    * without it (snapshot restore, `--db` replay, tools) never meet it.
+    * It is a wrapper, so it applies to a check with header-first validation or without it (tests,
+    * tools), and sessions made without it (snapshot restore, `--db` replay, tools) never meet it.
     */
   def clocked[F[_]: Temporal](
       clock: SlotClock[F],

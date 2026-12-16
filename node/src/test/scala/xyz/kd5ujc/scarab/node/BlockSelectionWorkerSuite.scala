@@ -686,8 +686,9 @@ class BlockSelectionWorkerSuite extends FailsOnUncaught:
       else HeaderStructureProblem.BlockNumber(base.blockNo + ahead, base.blockNo + 1)
     )
 
-  // #1403: block application meets a header that no header-first validation saw. This harness has
-  // none, as a node run with `--header-first off`. The rules accept the block, and its header is
+  // #1403: block application meets a header that no header-first validation saw, as in a block
+  // the received log kept from an earlier build's run with `--header-first off` (a flag #1577
+  // removed); this harness has no header check. The rules accept the block, and its header is
   // not the next of the chain by its block number or its slot: an invalid block, as the envelope
   // the reference runs on every block it applies makes it (ouroboros-consensus 82ecba32
   // `validateEnvelope`, `Ouroboros/Consensus/HeaderValidation.hs:364-376`), and no stop of the

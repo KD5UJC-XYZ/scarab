@@ -245,13 +245,9 @@ class MainArgsSuite extends munit.FunSuite:
     })
   }
 
-  test(
-    "--header-first and --max-inbound have defaults and refuse bad values; --inbound-sync is gone"
-  ) {
+  test("--max-inbound has a default and refuses bad values; --inbound-sync is gone") {
     val defaults = Main.parse(base).toOption.get
-    assert(defaults.headerFirst)
     assertEquals(defaults.maxInbound, None)
-    assert(!Main.parse(base ++ List("--header-first", "off")).toOption.get.headerFirst)
     // our clients run only where the outbound governor promotes a peer (issue 854)
     assert(Main.parse(base ++ List("--inbound-sync", "on")) match {
       case Left(
@@ -265,14 +261,6 @@ class MainArgsSuite extends munit.FunSuite:
       Main.parse(base ++ List("--max-inbound", "5")).toOption.get.maxInbound.map(_.toLong),
       Some(5L)
     )
-    assert(Main.parse(base ++ List("--header-first", "maybe")) match {
-      case Left(
-            xyz.kd5ujc.scarab.ledger
-              .ConfigError(ConfigProblem.WithUsage(ConfigProblem.FlagValue(_, _), _))
-          ) =>
-        true
-      case _ => false
-    })
     assert(Main.parse(base ++ List("--max-inbound", "0")) match {
       case Left(
             xyz.kd5ujc.scarab.ledger
