@@ -164,10 +164,10 @@ import scala.concurrent.duration.*
   * [--plutus-cases <dir>] [--db <dir>] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N]
   * [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb]
   * [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N]
-  * [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--header-first on|off]
-  * [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--dump-state <dir>
-  * [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]]
-  * [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file>]`
+  * [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--max-inbound N] [--max-outbound N]
+  * [--cpu-threads N] [--plutus-workers N] [--dump-state <dir> [--dump-state-at
+  * <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket
+  * <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file>]`
   *
   * With `--config` the node reads the Haskell node's `config.json` as `cardano-node run` does (the
   * genesis files it names, relative to it, with every hash it lists verified, the hard-fork epochs,
@@ -699,8 +699,6 @@ object Main extends IOApp:
     *   `--start-as-non-producing-node`, or its hidden, deprecated alias `--non-producing-node`
     *   (cardano-node 11.1.3 `Parsers.hs` 414-436): start with forging disabled even though
     *   credentials are given (see [[startsNonProducing]]).
-    * @param headerFirst
-    *   Validate the headers a peer announces before the blocks are fetched (G6).
     * @param maxInbound
     *   `--max-inbound`: overrides the hard limit of accepted connections (G2), the `hardLimit` of
     *   the configuration's `AcceptedConnectionsLimit` (default 512, with soft 384 and delay 5 s:
@@ -756,7 +754,6 @@ object Main extends IOApp:
       cpuThreads: Int = math.max(1, Runtime.getRuntime.availableProcessors()),
       dumpState: Option[(Path, StateDump.Targets)] = None,
       dumpStateFull: Boolean = false,
-      headerFirst: Boolean = true,
       maxInbound: Option[Word32] = None,
       log: LogSettings = LogSettings.default,
       roots: Option[PeerNetwork.Roots] = None,
@@ -1820,7 +1817,6 @@ object Main extends IOApp:
   /** How the sessions check headers, and what they observe. */
   private final case class Headers(
       nodeChain: HeaderCheck.Grafting[IO],
-      check: Option[HeaderCheck[IO]],
       observePeer: Peer.Observation => IO[Unit],
       slotClock: SlotClock[IO],
       rules: NodeHeaderRules[MirrorState]
@@ -2420,9 +2416,10 @@ object Main extends IOApp:
     import run.{cache, genesis, options, scheduling, setup}
     import instruments.{headersLogged, measured, rounds}
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
-    // header-first validation (G6): signatures are verified through the cache's keeping
-    // view, so the block's own validation does not repeat them. Every live session also
-    // holds its headers to the node's clock (AUD-01, #153), with or without header-first.
+    // header-first validation (G6), in every session, as the reference has no block-only
+    // mode: signatures are verified through the cache's keeping view, so the block's own
+    // validation does not repeat them. Every live session also holds its headers to the node's
+    // clock (AUD-01, #153).
     val slotClock = SlotClock.system[IO](chain.ref.get.map(_.state.geometry(genesis.geometry)))
     val headerRules = {
       given HeaderTimeRead[MirrorState] = HeaderTimeRead.mirror(setup.byronHistory)
@@ -2433,7 +2430,8 @@ object Main extends IOApp:
         setup.handOver
       )
     }
-    // the node's own check: a Genesis node is built with it, as its gates can graft
+    // the node's own check, which every session uses; a Genesis node is built with it, as its
+    // gates can graft
     val nodeChain = HeaderClock.grafting[IO](
       slotClock,
       HeaderCheck.forNodeChain[IO, MirrorState](
@@ -2461,12 +2459,6 @@ object Main extends IOApp:
         added = Some(measured.headers),
         changes = Some(chain.follower.headerChanges)
       )
-    )
-    val headerCheck = Some(
-      if options.headerFirst || setup.config.settings.consensusMode ==
-          xyz.kd5ujc.scarab.network.selection.ConsensusMode.GenesisMode
-      then nodeChain
-      else HeaderClock.clocked[IO](slotClock, HeaderCheck.none[IO])
     )
     // how long the ChainSync pipeline's rounds take (D3), summarised every 200 rounds
     val observeRounds = (requested: Int, received: Int, millis: Long) =>
@@ -2527,7 +2519,7 @@ object Main extends IOApp:
         case Peer.Observation.HeaderReceived | Peer.Observation.HeadersArrived(_, _) |
             Peer.Observation.BlocksArrived(_, _) | Peer.Observation.Intersected(_) =>
           IO.unit)
-    Headers(nodeChain, headerCheck, observePeer, slotClock, headerRules)
+    Headers(nodeChain, observePeer, slotClock, headerRules)
 
   /** The blocks fetched ahead, shared by the sessions of all peers (one peer fetches each block),
     * seeded from the received log, and the Genesis runtime in Genesis mode.
@@ -3033,7 +3025,7 @@ object Main extends IOApp:
         ),
         follow = (peer, track) => scheduling.compute.within(follower.session(peer, track)),
         heightSnapshot = chainSyncHeights,
-        headers = headers.check,
+        headers = Some(headers.nodeChain),
         transactions = Some(mempool.source),
         observe = Some(headers.observePeer),
         pool = blockPool,
@@ -3933,7 +3925,7 @@ object Main extends IOApp:
       values.find(r => argument == s"--${r.flag}")
 
   private val Usage =
-    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--header-first on|off] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--assertions-file <path>] [--shutdown-on-slot-synced SLOT | --shutdown-on-block-synced BLOCK] " + LogSettings.Usage +
+    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--assertions-file <path>] [--shutdown-on-slot-synced SLOT | --shutdown-on-block-synced BLOCK] " + LogSettings.Usage +
       "\n" + ReferenceBuildFlag.Help
 
   private val RunUsage =
@@ -3974,7 +3966,6 @@ object Main extends IOApp:
     "read-ahead",
     "chain-sync-low",
     "chain-sync-high",
-    "header-first",
     "max-inbound",
     "max-outbound",
     "cpu-threads",
@@ -4065,8 +4056,14 @@ object Main extends IOApp:
             bad(ConfigProblem.UnknownFlag(flag))
           else if acc.contains(name) then bad(ConfigProblem.DuplicateFlag(flag))
           else go(tail, acc.updated(name, List(value)))
-        case flag :: Nil if flag.startsWith("--") => bad(ConfigProblem.MissingFlagValue(flag))
-        case other :: _                           => bad(ConfigProblem.UnexpectedArgument(other))
+        // a final flag that takes no value here is unknown, as the reference's parser says an option it
+        // does not know is invalid before it asks for an argument
+        case flag :: Nil if flag.startsWith("--") =>
+          val name = flag.drop(2)
+          if ValueFlags.contains(name) || RepeatedFlags(name) || command.adds(name) then
+            bad(ConfigProblem.MissingFlagValue(flag))
+          else bad(ConfigProblem.UnknownFlag(flag))
+        case other :: _ => bad(ConfigProblem.UnexpectedArgument(other))
     go(rest, acc)
 
   /** The options the flags give to `command`, whose usage is `usage`. */
@@ -4213,11 +4210,6 @@ object Main extends IOApp:
       chainSyncWindow <- xyz.kd5ujc.scarab.network.ChainSyncPipelineDecision.Window
         .checked(chainSyncLow, chainSyncHigh)
         .leftMap(_ => invalid("chain-sync-low/chain-sync-high"))
-      headerFirst <- flags
-        .get("header-first")
-        .fold(Right(true))(v =>
-          Map("on" -> true, "off" -> false).get(v).toRight(invalid("header-first"))
-        )
       keyLock <- flags
         .get("key-lock")
         .fold(Right(true))(v =>
@@ -4298,9 +4290,6 @@ object Main extends IOApp:
             .map(Some(_))
             .toRight(invalid(ShutdownOn.BlockFlag))
         case (None, None) => Right(None)
-      _ <- ReferenceBuildFlag
-        .headerFirst(referenceBuild, headerFirst)
-        .leftMap(e => ConfigError(ConfigProblem.WithUsage(e.problem, usage)))
     yield Options(
       dir,
       peers,
@@ -4327,7 +4316,6 @@ object Main extends IOApp:
       cpuThreads,
       dump,
       flags.contains("dump-state-full"),
-      headerFirst,
       maxInbound,
       log
     ).copy(

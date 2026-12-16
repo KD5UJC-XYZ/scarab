@@ -28,19 +28,37 @@ class ConfigErrorCaseSuite extends FunSuite:
     )
   }
 
-  // #54: the Leios build's ChainSync client fetches endorser blocks from the headers it validates,
-  // and the reference has no block-only mode
-  test("--header-first off is refused under the Leios build, and kept under a release build") {
+  // #1577: every session validates headers first, as the reference has no block-only mode, so
+  // the flag that chose between the two is gone, `on` with `off`
+  test("--header-first is an unknown flag of follow and run under every reference build") {
     val follow = List("follow", "--config", "config.json", "--peer", "127.0.0.1:3001")
-    val leios = List("--reference-build", "leios-rc-2026w49")
-    val off = List("--header-first", "off")
-    assertEquals(
-      problem((follow ++ leios ++ off)*),
-      ConfigProblem.HeaderFirstRequired(ReferenceBuild.Leios)
+    for
+      build <- ReferenceBuild.values.toList
+      value <- List("on", "off")
+      command <- List(follow, List("run"))
+    do
+      val chosen = command ++ List("--reference-build", build.name)
+      assertEquals(
+        problem((chosen ++ List("--header-first", value))*),
+        ConfigProblem.UnknownFlag("--header-first"),
+        s"${command.head} ${build.name}: --header-first $value"
+      )
+    // a final flag follow does not know is unknown, not a flag missing its value: alone, and in
+    // the attached form, which follow does not split
+    List("--header-first", "--header-first=off").foreach(flag =>
+      assertEquals(problem((follow :+ flag)*), ConfigProblem.UnknownFlag(flag), flag)
     )
-    assert(Main.parse(follow ++ leios).map(_.headerFirst) == Right(true))
-    assert(Main.parse(follow ++ leios ++ List("--header-first", "on")).isRight)
-    assert(Main.parse(follow ++ off).map(_.headerFirst) == Right(false))
+    assertEquals(
+      problem((follow :+ "--read-ahead")*),
+      ConfigProblem.MissingFlagValue("--read-ahead")
+    )
+    // run takes a value attached to its flag, as the reference's parser does
+    List("on", "off").foreach(value =>
+      assertEquals(
+        problem("run", s"--header-first=$value"),
+        ConfigProblem.UnknownFlag(s"--header-first=$value")
+      )
+    )
   }
 
   test("a configuration that is valid JSON but has the wrong shape is distinguished") {

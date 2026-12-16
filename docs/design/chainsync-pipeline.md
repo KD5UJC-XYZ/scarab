@@ -60,8 +60,9 @@ intersection points and their heights come from one captured fragment before Fin
 concurrent local tip change cannot erase or substitute their metadata. Missing required metadata is
 a typed local invariant failure, not a peer refusal.
 
-Header-first-disabled sessions use an explicitly captured selected-fragment height service. The
-production connection factory provides the rolling pipeline; legacy facade methods remain for
+Every node session validates headers first and takes its heights from the header gate's captured
+fragment. A session made without a header check (tests, tools) uses an explicitly captured
+selected-fragment height service instead. The production connection factory provides the rolling pipeline; legacy facade methods remain for
 existing callers and mock profiles. The node does not silently substitute a fixed batch for a
 production rolling session.
 

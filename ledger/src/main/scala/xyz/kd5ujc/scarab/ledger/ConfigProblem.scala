@@ -166,12 +166,6 @@ enum ConfigProblem:
   /** A `--reference-build` value that names a build not implemented yet (#826). */
   case ReferenceBuildNotYet(cause: xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet)
 
-  /** `--header-first off` under a build whose ChainSync client counts and fetches endorser blocks
-    * from the headers it validates (#54): the reference has no block-only mode, so without
-    * header-first validation that build would not fetch them.
-    */
-  case HeaderFirstRequired(build: xyz.kd5ujc.scarab.protocol.ReferenceBuild)
-
   /** `follow` under a build whose certifying ranking blocks are applied from its endorser-block
     * store, with no store to open (#54): this build has the on-disk store only, so chain selection
     * would park a certifying block for a closure nothing can acquire.
@@ -234,9 +228,6 @@ enum ConfigProblem:
       s"--db: the build ${build.name} applies a certifying block from its endorser-block store, " +
         "which this build keeps in the database directory; give one with --db or the " +
         "configuration's DatabasePath"
-    case HeaderFirstRequired(build) =>
-      s"--header-first off: the build ${build.name} fetches endorser blocks from the headers it " +
-        "validates, and has no block-only mode"
     case MempoolCapacity(actual) =>
       s"configuration MempoolCapacityBytesOverride: ${actual.noSpaces} is neither a number of bytes from 0 to 4294967295 nor NoOverride"
     case MempoolTimeouts(_)            => "Mempool timeouts must be either all set or all unset"

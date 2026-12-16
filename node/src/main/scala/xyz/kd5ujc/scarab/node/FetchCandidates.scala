@@ -40,8 +40,8 @@ private[node] object FetchCandidates:
     case Point.Origin         => None
 
   /** Whether a candidate's header slots never decrease, as every candidate that passed the header
-    * gate's slot check has them, or nothing is known of their order (a candidate the gate did not
-    * check, `--header-first off`).
+    * gate's slot check has them, or nothing is known of their order (a candidate no header gate
+    * checked: a session made without one, in tests and tools).
     */
   enum SlotOrder:
     case NonDecreasing, Unchecked
