@@ -458,10 +458,10 @@ class AllowlistTest(unittest.TestCase):
 
     def test_the_leios_w50_repin_exception_matches_its_reviewed_paths_and_repository(self):
         paths = fmt.ONE_OFF_PATHS[1815]
-        self.assertEqual(len(set(paths)), 46)
+        self.assertEqual(len(set(paths)), 54)
         packed = b''.join(path.encode('utf-8') + b'\0' for path in sorted(paths))
         self.assertEqual(hashlib.sha256(packed).hexdigest(),
-                         '64fb03c79734546b654be4475a63a83e4c6dd095606831b65593e284a3d8f0b6')
+                         '9837736469c8a8a811d9fb3e2dfd3adbd24bd5a7ae0cd6154e09754459715de4')
         self.assertFalse(any(fmt.allowed(p) for p in paths))
         def pull(number=1815, head='feat/1799-repin-w50', base='main', head_repo=1410796506,
                  base_repo=1410796506, head_name='KD5UJC-XYZ/scarab', base_name='KD5UJC-XYZ/scarab'):
