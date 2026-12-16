@@ -193,7 +193,8 @@ class MinSigVectorSuite extends munit.FunSuite:
   // cardano-base 0e095885's "deserialization rejects a compressed point padded to the serialized
   // size" (`cardano-crypto-class/testlib/Test/Crypto/EllipticCurve.hs:137-145`): a buffer of the
   // uncompressed size with the compression flag is refused (`BLST_BAD_ENCODING`), where cardano-base
-  // 3446787a gave blst its first half, a key or a proof that verifies
+  // 3446787a passed the whole buffer to blst, which read the compressed point at its start and
+  // ignored the rest: a key or a proof that verifies. `BlsPaddedPointSuite` ports the property itself
   test(
     "a 192-byte key with the compression flag is refused, whatever follows its compressed form"
   ) {
