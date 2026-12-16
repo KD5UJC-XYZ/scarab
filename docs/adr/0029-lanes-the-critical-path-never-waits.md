@@ -28,24 +28,34 @@ Every long-running component belongs to one of three lanes. The lane is a type, 
 given depend on its lane.
 
 - **The lanes.** This is the initial classification. Each migration PR below confirms it for the components it moves.
-  - **Critical:** forging (`Forger`), Leios voting (`LeiosVoteRounds`), the consensus decisions forging and voting
-    depend on (`ChainSelection`), and the node-to-node replies with protocol deadlines (`ChainSyncServer`,
-    `BlockFetchServer`, `KeepAliveServer`).
+  - **Critical:** forging (`Forger`'s loop), Leios voting (the keeper and voter loops of `LeiosVotingRun`, with their
+    effectful dependencies), the selection of the chain forging and voting extend (`BlockSelection`), and the
+    node-to-node replies with protocol deadlines (`ChainSyncServer`, `BlockFetchServer`, `KeepAliveServer`). A lane
+    types the fiber that runs and the capabilities it is given, not a pure value it computes with.
   - **Serving:** the mempool and transaction diffusion (`Mempool`, `TxSubmissionClient`), and the node-to-client
     protocols (`LocalStateQueryServer`, `LocalTxSubmissionServer`).
   - **Background:** storage writes and snapshots, the log's sinks (`LogRouter`), metrics and the HTTP endpoints,
     and the maintenance loops (`BlockPool`'s expiry, `StallWatchdog`, the memory and resource reports).
-- **Lanes are types, and given instances enforce them.**
+- **Lanes are types, and the evidence is bound to the interpreter, not to the capability's type.**
   - `Lane` is a closed hierarchy of phantom types: `Critical`, `Serving` and `Background`.
-  - A component in lane `L` takes its capabilities through `using` clauses as capabilities in `L`.
-  - The given that puts a capability in `Critical` requires evidence, a `NonWaiting` instance, that no interpreter
-    of that capability waits on anything outside the node's own memory: a pipe, a disk, a socket, a client, or a
-    fiber of a lower lane. `Serving` and `Background` take any capability.
+  - A component in lane `L` takes its capabilities through `using` clauses as capabilities in `L`. `Serving` and
+    `Background` take any capability.
+  - A capability in `Critical` is a nominal type of its own, not an alias of an open trait (`Log[F]` is
+    `Tell[F, Line]`, which a stalled test logger also is). Its constructors are private to the package of the
+    certified interpreter, so the only values of it are interpreters that passed the non-waiting law. A test double
+    is one more constructor, in the test sources, and passes the same law in its suite.
+  - It exposes only the operations certified not to wait: a queue's `tryOffer`, never the whole `Queue` with its
+    `offer`; the log's `tell`, and the `offer` of [ADR 0028](0028-logging-never-waits.md)'s `Log.Accounted[F]`.
+  - Not waiting means not waiting on anything outside the node's own memory: a pipe, a disk, a socket, a client, or
+    a fiber of a lower lane. A lock held only while other fibers make the same constant, in-memory steps, such as
+    [ADR 0028](0028-logging-never-waits.md)'s lock around its `tryOffer` calls, is allowed, and each such lock is
+    named in the catalogue below.
   - So a critical component that asks for a capability that can wait does not compile, and nothing at run time has
-    to remember the rule.
+    to remember the rule. A compile-negative test (`compileErrors`) shows that a critical component given a waiting
+    logger or a whole queue does not compile.
 - **What can be non-waiting.**
   - `Ref` and atomic updates, completing a `Deferred`, `tryOffer` on a bounded queue, the clock, pure functions.
-  - The log of [ADR 0028](0028-logging-never-waits.md), whose `tell` never waits.
+  - The log of [ADR 0028](0028-logging-never-waits.md), whose `tell` never waits on a sink.
   - The evidence is a law, run for every interpreter in its suite: under `TestControl`, with every outside resource
     stalled, the operation completes in no virtual time. An interpreter without that law gives no evidence.
 - **Edges between lanes.** Every place where a higher lane hands work to a lower one is one of three kinds:
@@ -68,8 +78,10 @@ given depend on its lane.
 - **Classification: an Optimisation, approved** ([REF-6](../design-rules.md#ref-6)).
   - The lane types are internal structure the reference does not have. They change nothing a peer, client or
     operator sees.
-  - Their evidence is the suites the components already have against the reference, kept and still run, plus the
-    non-waiting laws.
+  - Their evidence is what REF-6 asks of an Optimisation: the suites the components already have against the
+    reference, kept and still run, and, for each component moved, an equivalence test in which the same inputs
+    through the wiring before and after the move give the same results while no edge between lanes is full. The
+    non-waiting laws come on top of that; they show timing, not results.
   - An edge whose policy changes observable behaviour is not part of this Optimisation. [ADR 0028](0028-logging-never-waits.md)'s
     log drops are its own approved Deviation. Any later one is classified under [REF-4](../design-rules.md#ref-4)
     and approved one at a time.
@@ -81,9 +93,12 @@ given depend on its lane.
   scope (main), and the compiler as its enforcement through the `NonWaiting` given.
 - **The order of the work:**
   1. [ADR 0028](0028-logging-never-waits.md)'s log, the first non-waiting capability, with its law.
-  2. `Lane`, `NonWaiting` and the given instances, with forging and Leios voting moved to `Critical`, and the
-     acceptance test: under `TestControl`, with the log's stdout stalled and the storage writer held, forging and
-     voting still decide every slot and election on time.
+  2. `Lane`, `NonWaiting` and the given instances, with forging and Leios voting moved to `Critical`, their
+     equivalence tests, and the acceptance test: under `TestControl`, with the log's stdout stalled, forging and
+     voting still decide every slot and election on time. The test does not hold storage: the reference's forging
+     thread waits for its block's adoption, and its slot watcher runs `forge` inline, so a held chain database also
+     delays the next slot there (ouroboros-consensus d6856cd1 `NodeKernel.hs` 1011-1028, `Forge.hs` 657-659). A
+     test with storage held comes only with a decision on that edge.
   3. The node-to-node servers and `ChainSelection`, with their must-deliver edges listed and each decision taken.
   4. The `Serving` and `Background` components, which mostly gain a type and no new constraint.
 - **What it rules out:** code on a deadline that takes a lock, a queue or a resource shared with work that can wait
