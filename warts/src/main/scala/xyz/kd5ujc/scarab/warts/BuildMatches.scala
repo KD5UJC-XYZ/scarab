@@ -207,8 +207,9 @@ object BuildMatches extends WartTraverser:
       /** Every reading of a call, at its complete application: an extension method's `r.m(a)`,
         * which is `m(r)(a)`; a member's `r.m(a)`; and the `apply` of what an extension method
         * returns, read as that method's call: on its receiver when the method was given its
-        * receiver alone (`r.m(a)` where `m` gives a function), and on the value it returns
-        * otherwise (`r.m(0)(a, b)` where `m(0)` gives a comparator).
+        * receiver alone (`r.m(a)` where `m` gives a function), and otherwise only as a comparator's
+        * `apply` of two values (`r.m(0)(a, b)`). One value given to what a call with arguments of
+        * its own returns (`x.eqv(y)(build)`) selects; it is not compared.
         */
       private def call(t: Term): List[Call] =
         if !complete(t) then Nil
@@ -220,10 +221,13 @@ object BuildMatches extends WartTraverser:
               case _                                       => Nil
             val returned = m match
               case Select(inner, "apply") =>
-                extensionCall(inner).map { c =>
-                  if c.explicit.isEmpty then c.copy(explicit = explicit)
-                  else Call(c.name, inner, explicit)
-                }.toList
+                extensionCall(inner).toList.flatMap { c =>
+                  if c.explicit.isEmpty then List(c.copy(explicit = explicit))
+                  else
+                    explicit match
+                      case List(List(_, _)) => List(Call(c.name, inner, explicit))
+                      case _                => Nil
+                }
               case _ => Nil
             extensionCall(t).toList ++ member ++ returned
           }

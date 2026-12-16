@@ -97,6 +97,13 @@ final class Verdict(value: Boolean):
 object Staged:
   extension [A](x: A) def eqv(y: A): Verdict = Verdict(x.equals(y))
 
+/** A comparison of two snapshots whose answer depends on a build it is then given. */
+final class Snapshot(digest: Int):
+  def at(@scala.annotation.unused b: ReferenceBuild): Int = digest
+
+object Snapshot:
+  extension (x: Snapshot) def eqv(y: Snapshot): ReferenceBuild => Boolean = b => x.at(b) == y.at(b)
+
 /** A value no build is, in two cases. */
 enum Network derives CanEqual:
   case Mainnet, Testnet
@@ -193,6 +200,13 @@ class BuildMatchesSuite extends munit.FunSuite:
   test("a method named as an equality that takes a build beside the values it compares"):
     val r = WartTestTraverser(BuildMatches) { (c: Tag, b: ReferenceBuild) =>
       c.eqv(1, 2)(b)
+    }
+    assertEquals(r.errors, Nil)
+
+  test("a build given to what a comparison returns selects, and is not compared"):
+    val r = WartTestTraverser(BuildMatches) { (x: Snapshot, y: Snapshot, b: ReferenceBuild) =>
+      import Snapshot.eqv
+      x.eqv(y).apply(b)
     }
     assertEquals(r.errors, Nil)
 
