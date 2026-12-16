@@ -1800,7 +1800,7 @@ final class Forger[F[_]: Async, S](
         case None =>
           globals.referenceBuild match
             case ReferenceBuild.Leios => hold.say(ForgeTrace.ForgeUnprepared(slot))
-            case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
+            case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => proceed(())
       ticked <- looked.fold(perform(forgingLedger(context.base, slot, crossed)))(p =>
         proceed(p.ledger)
       )
@@ -1819,7 +1819,7 @@ final class Forger[F[_]: Async, S](
         )
       )
       releaseSnapshot <- globals.referenceBuild match
-        case ReferenceBuild.Leios => F.pure(None)
+        case ReferenceBuild.Leios => proceed(None)
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
           perform(mempool.snapshot).map(Some(_))
       selected <- looked match
