@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import io.circe.{Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.DomainError
-import xyz.kd5ujc.scarab.ledger.json.FromJson
+import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKey, Scientific}
 import xyz.kd5ujc.scarab.plutus.ParamNames
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
@@ -343,21 +343,26 @@ object GenesisCostModels:
 
   /** The `Unknown` models of a lenient parse and `mkCostModelsLenient` (`CostModels.hs` lines
     * 421-436, cardano-ledger f649f975): the models of a language the ledger knows count as valid,
-    * the others as unknown.
+    * the others as unknown. The map is aeson's `FromJSON (Map Word8 [Int64])`
+    * (`src/Data/Aeson/Types/FromJSON.hs:2026-2029`, aeson v2.2.5.0, and `:2021-2024`, aeson
+    * v2.2.5.1): its keys read in the `KeyMap` 's key order, the first failure reported, and of two
+    * keys that read as one `Word8` (`4` and `04`) the first in that order kept (`M.insert` of each
+    * key into the map of the keys after it).
     */
   private def unknownModels(o: JsonObject): Either[CostModelProblem, Models] =
     present(o, "Unknown").fold(Right(Models.empty)) { raw =>
       for
         entries <- raw.asObject.toRight(CostModelProblem.NotObject(raw))
-        parsed <- entries.toVector.traverse { (key, value) =>
+        inKeyOrder = entries.toVector.sortBy((key, _) => JsonKey.fromString(key))
+        parsed <- inKeyOrder.traverse { (key, value) =>
           for
-            tag <- word8(key).toRight(CostModelProblem.UnknownKey(key))
+            tag <- word8Key(key).toRight(CostModelProblem.UnknownKey(key))
             array <- value.asArray.toRight(CostModelProblem.NotArray(value))
             values <- array.traverse(int64(None, _))
           yield tag -> values
         }
       yield
-        val (unknown, known) = parsed.toMap.toVector.partitionMap { (tag, values) =>
+        val (unknown, known) = parsed.reverse.toMap.toVector.partitionMap { (tag, values) =>
           CostModelLanguage.values.find(_.tag == tag).map(_ -> values).toRight(tag -> values)
         }
         Models(known.toMap, unknown.toMap)
@@ -372,14 +377,31 @@ object GenesisCostModels:
   ): Either[CostModelProblem, Long] =
     FromJson.int64(value).left.map(_ => CostModelProblem.NotInt64(language, value))
 
-  /** A key of a `Word8` map: a number literal (`scientific` of attoparsec) that is a whole number
-    * from 0 to 255, also written `04`, `+4`, `4.0` or `4e0`.
+  /** `parseScientificText` (`src/Data/Aeson/Types/FromJSON.hs:214-217`, aeson v2.2.5.0 and
+    * v2.2.5.1): the whole text read by `scanScientific`
+    * (`src/Data/Aeson/Internal/Scientific.hs:18-113` in both), a grammar of its own, not the JSON
+    * number's: a `+` or `-` sign, leading zeros, then an optional fraction and exponent, each with
+    * at least one digit. The exponent's digits are read into the machine `Int` (`fromInteger`) and
+    * added to the fraction's, both wrapping as a signed 64-bit integer does. `None` for any other
+    * text, which the reference refuses.
     */
-  private def word8(key: String): Option[Int] =
-    Option
-      .when(literal.matches(key))(scala.util.Try(BigDecimal(key)).toOption)
-      .flatten
-      .filter(n => n.signum == 0 || (n.precision - n.scale <= 3 && n.isWhole && n >= 0 && n <= 255))
-      .map(_.toInt)
+  private def scientificText(text: String): Option[Scientific] =
+    text match
+      case ScientificText(sign, whole, fraction, expSign, expDigits) =>
+        val places = Option(fraction).fold(0)(_.length)
+        val magnitude = BigInt(whole + Option(fraction).getOrElse(""))
+        val written = Option(expDigits).fold(0L)(d => BigInt(d).toLong)
+        val exponent = if expSign == "-" then -places.toLong - written else -places.toLong + written
+        Some(Scientific(if sign == "-" then -magnitude else magnitude, exponent))
+      case _ => None
 
-  private val literal = raw"[+-]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?".r
+  private val ScientificText = raw"([+-]?)([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?)([0-9]+))?".r
+
+  /** `FromJSONKey Word8` (`parseBoundedIntegralText "Word8"`,
+    * `src/Data/Aeson/Types/FromJSON.hs:229-232` and `:1799-1800`, aeson v2.2.5.0, and `:229-232`
+    * and `:1794-1795`, aeson v2.2.5.1): the key's [[scientificText]] by `toBoundedInteger` within
+    * `0 .. 255`, with no bound on the exponent, so `04`, `+4`, `4.0`, `0.4e1` and `0e-3000000000`
+    * are keys, and `256` or `0.5` are not.
+    */
+  private def word8Key(key: String): Option[Int] =
+    scientificText(key).flatMap(_.toBoundedInteger(0, 255)).map(_.toInt)
