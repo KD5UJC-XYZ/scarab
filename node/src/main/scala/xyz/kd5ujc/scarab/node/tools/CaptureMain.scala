@@ -5,6 +5,7 @@ import cats.effect.{Deferred, ExitCode, IO, IOApp}
 import cats.mtl.{Handle, Raise}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.network.{IngressLimits, Mux, NodeToNode}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
 import xyz.kd5ujc.scarab.ledger.{ByronSpan, ChainError, ChainSyncInternalProblem, Header, NodeError}
 import xyz.kd5ujc.scarab.node.{Peer, SyncEvent}
@@ -33,8 +34,16 @@ object CaptureMain extends IOApp:
       epochSlots: BigInt,
       referenceBuild: Option[ReferenceBuild]
   ):
+    /** The peer, dialled with the ingress limits of the build it names, or of the default one. */
     def peerSettings: Peer.Settings =
-      Peer.Settings(peer, magic, byronEpochSlots = epochSlots, referenceBuild = referenceBuild)
+      val ingress = IngressLimits.nodeToNode(referenceBuild.getOrElse(ReferenceBuild.Default))
+      Peer.Settings(
+        peer,
+        magic,
+        network = NodeToNode.Settings(mux = Mux.Config(ingress = ingress)),
+        byronEpochSlots = epochSlots,
+        referenceBuild = referenceBuild
+      )
 
   private[node] def parseOptions(args: List[String]): Option[Options] =
     val flags = args.drop(1).grouped(2).collect { case List(k, v) => k.drop(2) -> v }.toMap
