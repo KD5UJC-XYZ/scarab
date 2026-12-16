@@ -26,6 +26,12 @@ object CountedReads:
 
         def range(path: Path, from: Long, until: Long): IO[Array[Byte]] =
           files.range(path, from, until).flatTap(recorded(path, from))
-      opened <- FileImmutableStore.open[IO](dir, chunkSlots, cacheEntries, counted)
+      opened <- FileImmutableStore.open[IO](
+        dir,
+        chunkSlots,
+        cacheEntries,
+        counted,
+        ImmutableStore.Validation.Newest[IO]()
+      )
       _ <- Resource.eval(log.set(Vector.empty))
     yield (opened._1, log)

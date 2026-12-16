@@ -496,6 +496,13 @@ def immutable_tip(events):
     return tip.get("blockNo")
 
 
+def immutable_slot(events):
+    """The slot of the immutable tip a run's last copy to the immutable store left (`scheduledGC`, which follows each
+    copy with its new tip's slot), or None if it copied nothing."""
+    slots = [e["slot"] for e in events if e.get("event") == "scheduledGC" and e.get("slot") is not None]
+    return max(slots) if slots else None
+
+
 def restart_verdict(events, store, restart, reference):
     """What the follower's restart with its endorser-block store removed showed. `events` is its log after the
     restart, `store` its endorser-block store at the end, `restart` what the harness recorded (`logged`: the chain the
@@ -504,27 +511,64 @@ def restart_verdict(events, store, restart, reference):
     `dropped` suffix of the logged chain above the immutable tip the start opened at, and `resumed + dropped` is that
     suffix's length), be selected again after the restart (an `extended` line of its hash), and certify an endorser
     block on the reference chain whose closure the store holds again, which only a fetch after the restart puts there;
-    and the start must have forgotten a certifying block (`forgotLeiosCertBlocks`)."""
+    and the start must have forgotten a certifying block (`forgotLeiosCertBlocks`). The store removed holds no mark
+    that the chain was checked against it, so the start checks every immutable block that carries a certificate and
+    cuts the chain before the first whose endorser block the store lacks (`immutableIncomplete`), when the immutable
+    chain holds one: that block must certify on the reference chain, and the selected-chain log, which starts above the
+    immutable tip of the first run, then resumes nothing."""
     problems = []
     resumed = next((e for e in events if e.get("event") == "volatileResumed"), None)
     forgot = next((e for e in events if e.get("event") == "forgotLeiosCertBlocks"), None)
+    cut = next((e for e in events if e.get("event") == "immutableIncomplete"), None)
     opened = immutable_tip(events)
+    opened_tip = (next((e for e in events if e.get("event") == "immutableOpened"), None) or {}).get("tip") or {}
+    opened_hash, opened_slot = opened_tip.get("hash"), opened_tip.get("slot")
     logged, targets = restart["logged"], restart["targets"]
+    before = restart.get("immutable_slot")
     above = [b for b in logged if opened is not None and b["blockNo"] > opened]
     dropped = (resumed or {}).get("dropped", 0)
     suffix = above[len(above) - dropped:] if dropped else []
     parked = {b["hash"] for b in suffix}
+    position = {b["hash"]: i for i, b in enumerate(reference)}
+    certifies = lambda b: position.get(b["hash"]) is not None and reference[position[b["hash"]]]["certifies"]
+    at_opened = next((b for b in logged if opened is not None and b["blockNo"] == opened), None)
     if resumed is None or opened is None:
         problems.append(f"the restart logged no volatileResumed or immutableOpened ({resumed}, {opened})")
+    elif at_opened is not None and opened_hash != at_opened["hash"]:
+        problems.append(f"the start opened at {opened_hash}, not at block {opened} of its chain ({at_opened['hash']})")
+    elif cut is None and any(certifies(b) for b in logged if b["blockNo"] <= opened
+                             or (before is not None and b["slot"] <= before)):
+        problems.append(f"the start cut nothing, though the immutable chain (to block {opened} as it opened, to slot "
+                        f"{before} as the first run left it) holds a certifying block whose endorser block the "
+                        f"removed store lacks")
+    elif cut is None and before is not None and (opened_slot is None or opened_slot < before):
+        problems.append(f"the start opened at slot {opened_slot}, below the immutable tip the first run left at slot "
+                        f"{before}, and cut nothing")
+    elif cut is not None:
+        # every certifying block fails against an empty store, so the cut is at the first of the logged chain, and
+        # the start opened at the block before it
+        block = cut.get("block") or {}
+        first_certifying = next((b for b in logged if certifies(b)), None)
+        if first_certifying is None or block.get("hash") != first_certifying["hash"]:
+            problems.append(f"the start cut the immutable chain at {block}, not at the first certifying block of "
+                            f"its chain ({first_certifying})")
+        if block.get("blockNo") is None or opened != block["blockNo"] - 1:
+            problems.append(f"the start opened at block {opened}, not at the one before its cut {block}")
+        # the log holds at least every block the first run logged above its immutable tip
+        least = len([b for b in logged if b["slot"] > before]) if before is not None else 1
+        if resumed.get("resumed", 0) != 0 or not max(1, least) <= dropped <= len(above):
+            problems.append(f"after its cut the restart resumed {resumed.get('resumed')} and dropped {dropped} "
+                            f"blocks, of the {len(above)} its first run logged above the immutable tip {opened} "
+                            f"({least} of them above the first run's at slot {before})")
     elif resumed.get("resumed", 0) + dropped != len(above):
         problems.append(f"the restart resumed {resumed.get('resumed')} and dropped {dropped} blocks of the "
                         f"{len(above)} its first run logged above the immutable tip {opened}")
     if not forgot or forgot.get("count", 0) == 0:
         problems.append(f"the restart forgot no certifying block (forgotLeiosCertBlocks {forgot})")
     again = {e["block"]["hash"] for e in events if e.get("event") == "extended"}
-    position = {b["hash"]: i for i, b in enumerate(reference)}
-    # the replay stops at the first block whose closure is missing: the first dropped block is a certifying one
-    first = suffix[0] if suffix else None
+    # the replay stops at the first block whose closure is missing: the first dropped block is a certifying one,
+    # unless the start cut the immutable chain, when the first dropped block is the first of the log
+    first = suffix[0] if suffix and cut is None else None
     if first is not None and not (position.get(first["hash"]) is not None
                                   and reference[position[first["hash"]]]["certifies"]):
         problems.append(f"the start dropped from block {first['blockNo']} ({first['hash'][:16]}), which certifies "
@@ -546,7 +590,7 @@ def restart_verdict(events, store, restart, reference):
             problems.append(f"the closure of {parent['announces']}, which target block {target['blockNo']} "
                             f"certifies, is not in the store after the restart")
     return {"verdict": "failed" if problems else "passed", "problems": problems, "resumed": resumed,
-            "forgot": forgot, "immutableAt": opened}
+            "forgot": forgot, "immutableAt": opened, "cut": (cut or {}).get("block")}
 
 
 KIND_COUNT_COMMAND = ("grep -ho '\"kind\":\"Leios\\(BlockForged\\|BlockCertified\\|Voted\\)\"' /work/node*.log "
@@ -1136,7 +1180,8 @@ def _restart_follower(args, root, follower, severities, log):
         return follower, None, "the follower's certifying block left its last k blocks before it stopped"
     shutil.rmtree(SINGLE_FOLLOWER.directory(root, "db") / "leios")
     log({"followerRestart": {"tip": logged[-1], "targets": targets, "stopped": status}})
-    return leios_follow.start(args), {"from": len(events), "logged": logged, "targets": targets}, None
+    return leios_follow.start(args), {"from": len(events), "logged": logged, "targets": targets,
+                                      "immutable_slot": immutable_slot(events)}, None
 
 
 def _follow_end(args, root, follower, severities, deep, failure, log, deadline):

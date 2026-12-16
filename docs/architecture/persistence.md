@@ -42,7 +42,7 @@ format refused the state, nothing was written) and, the first time an older data
 `sync` (before every snapshot, at chunk roll-over and on close) forces both and the directory.
 On open the newest chunk is validated entry by entry (contiguous offsets, data in bounds, CRC) and
 both files are truncated to the last good entry; a chunk left with no good entry is removed, and
-data files without an index are deleted. Older chunks were synced at roll-over and are trusted.
+data files without an index are deleted. Older chunks were synced at roll-over and are trusted, unless the Leios store holds no mark that the chain was checked against it: then every chunk is checked, oldest first, and the chain cut before the first block that fails, each later chunk removed and forced to disk before the next (see the Leios store below).
 
 **Haskell ImmutableDB reader** (`storage/.../haskell/`, reader only; our store keeps its own
 format, and writing the Haskell layout is not implemented: it belongs to the Haskell-format adoption of M11). `HaskellImmutableDb.scala` holds the pure parts: the opaque `ChunkNo`,
@@ -219,7 +219,7 @@ all of the layout):
 | Family | Key | Value |
 |---|---|---|
 | `meta` | `format` | the magic `SCRBLEIO`, then the version as a 32-bit big-endian integer (2) |
-| `meta` | `chainChecked` | empty: present once every block of the immutable chain was checked against this store. No build writes or reads it yet (#1690) |
+| `meta` | `chainChecked` | empty: present once every block of the immutable chain was checked against this store: written by the chain database's open after it checked every chunk, removed by an import before it appends a block and by the block rules before the node stops for a certified endorser block the store lacks (`LeiosStore.ChainMark`) |
 | `vol.ebs`, `imm.ebs` | slot (u64 big-endian), endorser-block hash (32 bytes) | the body's encoding (`encodeLeiosEb`: a map of each transaction hash to its size) |
 | `vol.txs`, `imm.txs` | slot, hash, transaction offset (u32 big-endian) | the bytes of a transaction written there |
 
@@ -275,26 +275,32 @@ endorser block each of them certifies: the one its predecessor announced, at the
 read from the blocks to copy and the immutable tip (`copyToImmutableDB` and `certifiedEbs`, 221-302).
 So a ranking block is in the immutable store only with its endorser block promoted, a promotion that
 fails appends nothing, and a run that stops in between copies the same blocks again, once the volatile
-partition lists their endorser blocks whole. The next open first drops the immutable rows from the
-immutable tip on, as the reference's does (`truncateImmutable`; `ChainDB/Impl.hs:192` at d6856cd1), so an
-endorser block whose volatile row was lost with the last writes is fetched again. Each collection of
-the received log then collects the store (`garbageCollectBlocks`; both
-`LeiosBackgroundSuite`). The in-memory LeiosTxCache is pruned
-apart from it, with the fetch state, as the ledger's immutable tip moves (`pruneLeiosFetchToImmTip`,
+partition lists their endorser blocks whole. A promotion that copies anything is forced to disk before
+it returns, so a block appended after it never outlives its endorser block on disk.
+
+The open checks the immutable store against the Leios store before anything reads either, as the
+reference's does (`certifiesPromotedEb`, `ChainDB/Impl/Leios.hs:234-246`; `ChainDB/Impl.hs:178-193` at
+d6856cd1): each block that carries a certificate must find the endorser block its predecessor announced
+whole in the immutable partition, at the predecessor's slot, and a block whose predecessor announced
+nothing fails. The immutable store is cut before the first block that fails, with every block after it,
+and logged (`immutableIncomplete`); those blocks are fetched and promoted again. How far the check reaches
+is Scarab's own, as it keeps no clean-stop marker ([decisions register](../decisions.md#genesis-storage-and-keys),
+2026-11-15 and 2026-12-13): a Leios store without the mark that the chain was checked against it has
+every chunk checked, oldest first, and records the mark once that check and its cut are on disk; with the
+mark only the newest chunk is checked, its first block against the last of the chunk before, since every
+promotion reached the disk before its blocks were appended (`ImmutableStoreSuite`,
+`LeiosBackgroundSuite`). A block's application that finds the endorser block a block of the
+chain certifies missing removes the mark before the node stops, so the next open checks every chunk, as the reference's
+next start does after `ChainDbMissingEndorserBlock` (`MirrorRules`; `ChainDB/Impl/Query.hs:562-576`). The open then drops the immutable rows from the immutable tip on
+(`truncateImmutable`; `ChainDB/Impl.hs:192`), so an endorser block whose volatile row was lost with the
+last writes is fetched again. Each collection of the received log then collects the store
+(`garbageCollectBlocks`; `LeiosBackgroundSuite`). The in-memory LeiosTxCache is pruned apart from it,
+with the fetch state, as the ledger's immutable tip moves (`pruneLeiosFetchToImmTip`,
 `MiniProtocol/LeiosFetch/Kernel.hs` 643-670 at d6856cd1). A failure of either stops the node, as the
 collection's failure does. The copies of earlier builds appended before they promoted, as the
-reference's did at 2416493b, so one that stopped in between left a certifying block immutable and its
-endorser block for the next collection to delete. Scarab's open closes that window, an Improvement
-([decisions register](../decisions.md#genesis-storage-and-keys), 2026-11-21): before any collection can
-run it promotes what the immutable blocks certify, walking those at or after the slot of the oldest
-block of the selected-chain log, with the predecessor of the first. What the store does not hold whole
-it reports (`endorserBlocksIncomplete`) and cannot repair: what the volatile partition has of it is collected, and
-writes at its point are dropped. The reference cuts its immutable chain before the block that certifies it
-and syncs that again ([#1690](https://github.com/KD5UJC-XYZ/scarab/issues/1690)). Version 1 kept such a part until the rest was written
-([decisions register](../decisions.md#genesis-storage-and-keys), 2026-12-14). Each block is logged by the extension that applies it, before its copy, and the log is
-collected only below the tip of a copy whose promotion returned, so every block of a copy whose
-promotion did not return is still logged, whatever slot its endorser block is held at
-(`LeiosBackgroundSuite`).
+reference's did at 2416493b; the open's promotion of what the immutable blocks certify, which closed that
+window from 2026-11-21, is withdrawn, as the check cuts such a block instead
+([decisions register](../decisions.md#genesis-storage-and-keys), 2026-12-13).
 
 `import-haskell-db` reads a Leios node's `leios.imm.db` and `leios.vol.db` in the W49 schema, when
 the database has them, into this store before it imports the blocks (`leiosPoints`, `leiosBodies` and

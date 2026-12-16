@@ -231,7 +231,8 @@ final class MirrorRules[F[_]: Monad](
           )
       applied
         .flatMap {
-          case Left(stop)           => MirrorRules.raised[F, MirrorState](header, Left(stop))
+          case Left(stop) =>
+            unmarked(stop) *> MirrorRules.raised[F, MirrorState](header, Left(stop))
           case Right(Left(failure)) => MirrorRules.raised[F, MirrorState](header, Right(failure))
           case Right(Right(accepted)) =>
             MirrorRules.DijkstraCrossing
@@ -290,6 +291,38 @@ final class MirrorRules[F[_]: Monad](
           )
         }
       case _ => run(state, None, MirrorDijkstra.Read.none)
+
+  /** Before the node stops for a certified endorser block that the store does not hold whole, the
+    * store's mark that the chain was checked against it is removed, on disk
+    * ([[xyz.kd5ujc.scarab.storage.LeiosStore.ChainMark]]), so that the next open checks every
+    * chunk. The reference's resolver throws `ChainDbMissingEndorserBlock` there
+    * (`getKnownEndorserBlock`, ouroboros-consensus d6856cd1
+    * `Storage/ChainDB/Impl/Query.hs:562-576`), which stops the node as database corruption, with no
+    * clean-stop marker left (`Node/Exit.hs:113-116`, `Node/Recovery.hs:66-74,93-143` in
+    * ouroboros-consensus-diffusion), so that its next start checks every chunk.
+    */
+  private def unmarked(stop: xyz.kd5ujc.scarab.ledger.ChainError)(using
+      Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]
+  ): F[Unit] =
+    import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect as D
+    given Raise[F, LeiosStoreError] =
+      summon[Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]]
+        .contramap(xyz.kd5ujc.scarab.ledger.StorageError.LeiosStore(_))
+    val removed =
+      leios.traverse_(_.store.markChain(xyz.kd5ujc.scarab.storage.LeiosStore.ChainMark.Unchecked))
+    stop match
+      case xyz.kd5ujc.scarab.ledger.ChainError.DijkstraBlock(
+            _,
+            xyz.kd5ujc.scarab.ledger.DijkstraBlockDefect.Closure(defect)
+          ) =>
+        defect match
+          case D.Missing(_) | D.ReferencesMissing(_) => removed
+          // bytes the store holds that do not decode, or a closure that does not apply: the check
+          // at open reads neither, so a full check would find nothing to cut
+          case D.TxUndecodable(_, _, _) | D.ReferencesUndecodable(_, _) | D.InvalidReferences(_) |
+              D.NotSupported(_) =>
+            ().pure[F]
+      case _ => ().pure[F]
 
   /** The scripts of the queued block `raw` as the speculator evaluates them ahead on `state`, the
     * selected chain at the worker's tip ([[ScriptsAhead]], [[ScriptsAheadEras]]): none for a Byron

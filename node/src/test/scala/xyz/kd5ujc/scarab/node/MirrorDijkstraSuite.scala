@@ -1047,6 +1047,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       def applied(state: MirrorState, claims: LeiosValidClaims = LeiosValidClaims.empty) =
         for
           asked <- cats.effect.Ref.of[IO, Vector[EbPoint]](Vector.empty)
+          marks <- cats.effect.Ref
+            .of[IO, Vector[xyz.kd5ujc.scarab.storage.LeiosStore.ChainMark]](Vector.empty)
           committees <- cats.effect.Ref
             .of[IO, MirrorRules.SeatedCommittees](MirrorRules.SeatedCommittees.empty)
           utxo <- MemoryUtxoStore[IO]
@@ -1060,7 +1062,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
             utxoStore = Some(utxo),
             leios = Some(
               MirrorRules.Leios(
-                new MirrorDijkstraSuite.Recording(asked),
+                new MirrorDijkstraSuite.Recording(asked, marks),
                 committees,
                 IO.pure(claims)
               )
@@ -1070,15 +1072,21 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
             .allow[NodeError](rules(state, block._1, block._2).map(_ => None))
             .rescue(e => IO.pure(Some(e)))
           read <- asked.get
-        yield (read, result)
+          marked <- marks.get
+        yield (read, result, marked)
       for
         announcedRun <- applied(parent, held)
         judgedRun <- applied(parent)
         unannouncedRun <- applied(announcing(states.last, devnetChain.last._1, None), held)
       yield
         // the claim held established: the certificate is not judged again; the store holds none
-        // of the endorser block, and the node stops, as `ResolveEndorserBlock` says it must exist
+        // of the endorser block, and the node stops, as `ResolveEndorserBlock` says it must exist,
+        // once the mark that the chain was checked is removed, so that the next open checks it all
         assertEquals(announcedRun._1, Vector(announcedAt))
+        assertEquals(
+          announcedRun._3,
+          Vector(xyz.kd5ujc.scarab.storage.LeiosStore.ChainMark.Unchecked)
+        )
         announcedRun._2 match
           case Some(
                 ChainError.DijkstraBlock(
@@ -1092,6 +1100,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
         // predecessor's committee before the endorser block is applied, and refuses the block as
         // chain selection's check refuses it
         assertEquals(judgedRun._1, Vector(announcedAt))
+        assertEquals(judgedRun._3, Vector.empty, "a refused block leaves the mark")
         judgedRun._2 match
           case Some(
                 xyz.kd5ujc.scarab.ledger.ValidationError(
@@ -1253,26 +1262,32 @@ object MirrorDijkstraSuite:
   import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
   import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, UnexpectedLeiosStore}
 
-  /** An endorser-block store that records each closure asked for and holds none; nothing else of it
-    * is read.
+  /** An endorser-block store that records each closure asked for, and each mark of its chain
+    * written, and holds none; nothing else of it is read.
     */
-  final class Recording(asked: cats.effect.Ref[IO, Vector[EbPoint]])
-      extends UnexpectedLeiosStore("not read by the block rules"):
+  final class Recording(
+      asked: cats.effect.Ref[IO, Vector[EbPoint]],
+      marks: cats.effect.Ref[IO, Vector[xyz.kd5ujc.scarab.storage.LeiosStore.ChainMark]]
+  ) extends UnexpectedLeiosStore("not read by the block rules"):
     override def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) = IO.pure(None)
     override def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       asked.update(_ :+ point).as(None)
+    override def markChain(mark: xyz.kd5ujc.scarab.storage.LeiosStore.ChainMark)(using
+        Raise[IO, LeiosStoreError]
+    ) = marks.update(_ :+ mark)
 
-  /** An endorser-block store whose closures, downloaded and applied alike, are `closures`; nothing
-    * else of it is read.
+  /** An endorser-block store whose closures are `closures`; nothing else of it is read, and the
+    * mark the block rules remove before they stop for a closure it lacks is not kept.
     */
   final class Holding(closures: Map[EbPoint, Vector[(LeiosTxHash, Bytes)]])
       extends UnexpectedLeiosStore("not read by the certifier"):
+    override def markChain(mark: xyz.kd5ujc.scarab.storage.LeiosStore.ChainMark)(using
+        Raise[IO, LeiosStoreError]
+    ) = IO.unit
     // the body as the store writes one of the closure's transactions (`LeiosEb.encode`)
     override def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       IO.pure(
         closures.get(point).map(c => LeiosEb.encode(c.map((t, b) => t -> Word32.wrap(b.size))))
       )
     override def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
-      IO.pure(closures.get(point))
-    override def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       IO.pure(closures.get(point))

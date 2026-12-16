@@ -80,6 +80,9 @@ final class RocksLeiosStore[F[_]] private (
 
   private val writeOptions = new WriteOptions()
 
+  // a write that is on disk once it returns, with every write before it
+  private val syncedOptions = new WriteOptions().setSync(true)
+
   // what a write reads: the latest state, since the writes of a partition are serialised
   private val latest = new ReadOptions()
 
@@ -183,14 +186,19 @@ final class RocksLeiosStore[F[_]] private (
       result
     }
 
-  private def commit(ops: Vector[Op]): Unit =
+  private def commit(ops: Vector[Op]): Unit = commitWith(writeOptions, ops)
+
+  /** [[commit]], on disk with every write before it once it returns. */
+  private def commitSynced(ops: Vector[Op]): Unit = commitWith(syncedOptions, ops)
+
+  private def commitWith(options: WriteOptions, ops: Vector[Op]): Unit =
     Using.resource(new WriteBatch()) { batch =>
       ops.foreach {
         case Op.Put(family, key, value)        => batch.put(families(family), key, value)
         case Op.Delete(family, key)            => batch.delete(families(family), key)
         case Op.DeleteRange(family, from, end) => batch.deleteRange(families(family), from, end)
       }
-      db.write(writeOptions, batch)
+      db.write(options, batch)
     }
 
   /** The points of a partition from `slot` on and older than `end`, by slot and at most `most`,
@@ -402,8 +410,8 @@ final class RocksLeiosStore[F[_]] private (
       .flatMap((ops, lacking) =>
         NonEmptyVector
           .fromVector(lacking)
-          .fold[Either[LeiosStoreError, Unit]](Right(commit(ops)))(lacking =>
-            Left(LeiosStoreError.IncompleteClosures(lacking))
+          .fold[Either[LeiosStoreError, Unit]](Right(if ops.nonEmpty then commitSynced(ops)))(
+            lacking => Left(LeiosStoreError.IncompleteClosures(lacking))
           )
       )
 
@@ -412,8 +420,10 @@ final class RocksLeiosStore[F[_]] private (
       run {
         given ReadOptions = latest
         pointsIn(Partition.Immutable, slot, None, most = 1).map(found =>
+          // forced to disk, as the open that cuts here may be followed by a chain that grows
+          // past these slots with no other forced write
           if found.nonEmpty then
-            commit(
+            commitSynced(
               Vector(Family.ImmEbs, Family.ImmTxs).map(Op.DeleteRange(_, slotKey(slot), endKey))
             )
         )
@@ -458,10 +468,6 @@ final class RocksLeiosStore[F[_]] private (
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]] =
     viewing(lookupEbClosureIn(_, point))
-
-  def lookupDownloadedEbClosure(point: EbPoint)(using
-      Raise[F, LeiosStoreError]
-  ): F[Option[Vector[(LeiosTxHash, Bytes)]]] = lookupEbClosure(point)
 
   private[storage] def lookupEbClosureIn(view: View, point: EbPoint)(using
       Raise[F, LeiosStoreError]
@@ -563,9 +569,42 @@ final class RocksLeiosStore[F[_]] private (
       )
     )
 
+  def isImmutable(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Boolean] =
+    opened(run {
+      given ReadOptions = latest
+      PointKey
+        .of(point)
+        .flatMap(key =>
+          body(Partition.Immutable, point, key).flatMap(
+            _.fold(Right(false))(eb =>
+              // the offsets the body lists, each of them, as `lookupEbClosure` reads them
+              offsets(Partition.Immutable, key).map(_ == SortedSet.from(0 until eb.size))
+            )
+          )
+        )
+    })
+
+  def chainMark(using Raise[F, LeiosStoreError]): F[LeiosStore.ChainMark] =
+    opened(run {
+      given ReadOptions = latest
+      Right(
+        if has(Family.Meta, chainCheckedKey) then LeiosStore.ChainMark.Checked
+        else LeiosStore.ChainMark.Unchecked
+      )
+    })
+
+  def markChain(mark: LeiosStore.ChainMark)(using Raise[F, LeiosStoreError]): F[Unit] =
+    writing(_ =>
+      Right(commitSynced(Vector(mark match
+        case LeiosStore.ChainMark.Checked =>
+          Op.Put(Family.Meta, chainCheckedKey, chainCheckedValue)
+        case LeiosStore.ChainMark.Unchecked => Op.Delete(Family.Meta, chainCheckedKey))))
+    )
+
   private def closeOptions(): Unit =
     latest.close()
     writeOptions.close()
+    syncedOptions.close()
 
 object RocksLeiosStore:
   import LeiosStoreLayout.{Family, FormatRecord, PointKey, formatKey}
@@ -857,7 +896,19 @@ object RocksLeiosStore:
         .map(_.getOrElse(Vector.empty))
         .flatMap(_.traverse_(stage => bestEffort(RocksUtxoStore.deleteTree(stage))))
         *> bestEffort(discardRoot(nio))
-    locked.surround(prepared *> tidied *> open)
+    // An import's directory that holds anything without its marker, as an import interrupted while
+    // it put its store in place leaves it, is refused before a store is made: the store it moved
+    // away may be the only copy. An import publishes under this lock, its own marker removed only
+    // after this check.
+    val interrupted: F[Unit] =
+      val root = importRoot(nio)
+      io(
+        Files.exists(root, NOFOLLOW_LINKS) &&
+          !Files.isRegularFile(root.resolve(ImportMarker), NOFOLLOW_LINKS) &&
+          (!Files.isDirectory(root, NOFOLLOW_LINKS) ||
+            Using.resource(Files.list(root))(_.iterator.hasNext))
+      ).flatMap(F.whenA(_)(fail[Unit](LeiosStoreError.StageOccupied(Path.fromNioPath(root)))))
+    locked.surround(interrupted *> prepared *> tidied *> open)
 
   // The first and the longest pause between two attempts of a first open at its lock.
   private val LockPauseMin: FiniteDuration = 10.millis
@@ -1025,13 +1076,20 @@ object RocksLeiosStore:
       gate <- Resource.eval(Semaphore[F](Permits))
       released <- Resource.eval(Ref.of[F, Boolean](false))
       promotedSlot <- Resource.eval(Ref.of[F, Word64](promoted))
+      // released once no call runs, its last writes forced to disk before the database closes, so
+      // that a stop leaves no promotion the immutable store might outlive
       store <- Resource.make(
         F.pure(
           new RocksLeiosStore[F](db, families, writes, promotions, gate, released, promotedSlot)
         )
       )(store =>
-        gate.acquireN(Permits) *> released.set(true) *> F.blocking(store.closeOptions()) *>
+        F.guarantee(
+          F.guarantee(
+            gate.acquireN(Permits) *> released.set(true) *> F.blocking(db.syncWal()),
+            F.blocking(store.closeOptions())
+          ),
           gate.releaseN(Permits)
+        )
       )
     yield store
 

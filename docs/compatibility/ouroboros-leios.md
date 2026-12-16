@@ -83,12 +83,6 @@ which run a whole node against a simulated peer, are not ported.
 
 Gaps:
 
-- The store still holds one body and one closure per hash (#1688). So a body written at one point finds held the
-  transactions another point of its hash holds; after a restart, a point whose body is held is taken as whole where
-  another point of its hash is; an endorser block in the immutable partition is served at any slot asked for, where the
-  reference serves only a point it holds and disconnects a peer that asks for one it does not; and one the chain was
-  promoted past without certifying it is served until it is collected, where the reference refuses it from its
-  promotion.
 - The client sends a newly queued request only between answers, where the reference's pipelined client sends it at once
   (#1688).
 - Every peer has the byte cap of an ordinary peer, also a big-ledger one, whose cap is larger in the reference, and the
@@ -98,10 +92,6 @@ Gaps:
   own pace (#1678).
 - An announcement whose election is pruned while it is validated is still relayed, where the reference checks the pruned
   slot before it relays (#1678). The fetch refuses its point.
-- The store's scan of the complete endorser blocks lists the volatile points only, whatever their slot. The reference's
-  lists the volatile ones from the promoted slot on and the immutable ones before it (#1688). At a start both list
-  the volatile points only: the reference drops the immutable rows from its tip on and scans from there
-  (`Storage/ChainDB/Impl.hs:192`, `:252-260` at `d6856cd1`).
 - What the client receives is not traced as the reference traces it (#1573).
 
 ## Copying to the immutable store
@@ -109,16 +99,17 @@ Gaps:
 A copy of ranking blocks to the immutable store first promotes the endorser blocks they certify, all of them or none, and
 then appends the blocks, as rc-2026w49 does (ouroboros-consensus `d6856cd1` `Storage/ChainDB/Impl/Background.hs:221-268`,
 `Storage/LeiosDB/Impl/SQLite/Maintenance.hs:104-168`). An endorser block the store does not hold whole stops the node
-before any block is appended. `LeiosBackgroundSuite` stops a copy before each of its steps, reopens the database and finds
-each certifying block's endorser block; `LeiosStoreSuite` covers the refusals and the partial copies of earlier builds.
+before any block is appended. The open checks each immutable block that carries a certificate against the immutable
+partition and cuts the chain before the first whose endorser block it lacks (`certifiesPromotedEb`,
+`Storage/ChainDB/Impl/Leios.hs:234-246`); the cut blocks are fetched again. `LeiosBackgroundSuite` stops a copy before each of its steps, reopens the database and finds
+each certifying block's endorser block; `LeiosStoreSuite` covers the refusals and the copies of a promotion cut short.
 
 Gaps:
 
-- The open does not cut the immutable store before a block whose endorser block is missing, as the reference's does
-  (`Storage/ChainDB/Impl.hs:179-193`). It promotes what an earlier build left unpromoted, logs what it cannot, and
-  keeps what it holds of that until the rest is written. So if a power loss keeps a copied block and loses its endorser
-  block's promotion, the block stays (#1688). And if an earlier build copied only part of a closure and the rest has been
-  collected, fetching it whole again does not complete that copy.
+- How far the open checks is Scarab's own: every chunk once for a Leios store without the mark that the chain was
+  checked against it, then the newest chunk at each open, as Scarab keeps no clean-stop marker
+  ([persistence](../architecture/persistence.md)). A certified endorser block that a block's application finds missing removes the mark before the node stops, so the next open checks every chunk, as the reference's
+  next start does after that stop.
 
 ## Status as recorded (2026-10-16)
 

@@ -878,6 +878,80 @@ class LeiosStoreSuite extends CatsEffectSuite:
   private def txsOf(n: Int): SortedMap[Int, Bytes] =
     SortedMap.from((0 until n).map(o => o -> tx(o)))
 
+  dirs.test("the immutable partition holds an endorser block whole at its point, and no other") {
+    dir =>
+      store(dir / "leios").use { s =>
+        ok(for
+          _ <- s.writeEbBody(point(1, 1), body(2), Vector.empty, txsOf(2))
+          before <- s.isImmutable(point(1, 1))
+          _ <- s.promoteToImmutable(slot(2), Vector(point(1, 1)))
+          after <- s.isImmutable(point(1, 1))
+          elsewhere <- Vector(point(1, 2), point(3, 1)).traverse(s.isImmutable)
+          // a body whose transactions the partition does not all hold, as only an import writes
+          _ <- s.importEb(Immutable, point(0, 3), body(2), txsOf(1))
+          partly <- s.isImmutable(point(0, 3))
+          // as many transactions as the body lists, one of them at an offset it does not list
+          _ <- s.importEb(Immutable, point(0, 4), body(2), SortedMap(0 -> tx(0), 2 -> tx(2)))
+          astray <- s.isImmutable(point(0, 4))
+          _ <- s.truncateImmutable(slot(1))
+          cut <- s.isImmutable(point(1, 1))
+        yield
+          assertEquals((before, after), (false, true))
+          assertEquals(elsewhere, Vector(false, false))
+          assertEquals(partly, false)
+          assertEquals(astray, false)
+          assertEquals(cut, false))
+      }
+  }
+
+  dirs.test("the mark that the chain was checked is kept across opens until it is removed") { dir =>
+    val leios = dir / "leios"
+    ok(
+      for
+        fresh <- store(leios).use(_.chainMark)
+        _ <- store(leios).use(_.markChain(LeiosStore.ChainMark.Checked))
+        kept <- store(leios).use(_.chainMark)
+        _ <- store(leios).use(_.markChain(LeiosStore.ChainMark.Unchecked))
+        removed <- store(leios).use(_.chainMark)
+      yield assertEquals(
+        Vector(fresh, kept, removed),
+        Vector(
+          LeiosStore.ChainMark.Unchecked,
+          LeiosStore.ChainMark.Checked,
+          LeiosStore.ChainMark.Unchecked
+        )
+      )
+    )
+  }
+
+  dirs.test("an open refuses an import's directory that an import left without its marker") { dir =>
+    val leios = dir / "leios"
+    val root = RocksLeiosStore.importRoot(leios.toNioPath)
+    val previous = root.resolve("previous")
+    for
+      _ <- store(leios).use(s => ok(s.writeEbBody(point(1, 1), body(2), Vector.empty, txsOf(2))))
+      // an import interrupted while it put its store in place: the old one moved away, no marker
+      _ <- IO.blocking {
+        java.nio.file.Files.createDirectories(root)
+        java.nio.file.Files.move(leios.toNioPath, previous)
+      }
+      refused <- attemptOpen(leios)
+      made <- IO.blocking(java.nio.file.Files.exists(leios.toNioPath))
+      // moved back, and the import's directory left empty or with its marker, the store opens
+      _ <- IO.blocking(java.nio.file.Files.move(previous, leios.toNioPath))
+      empty <- attemptOpen(leios)
+      _ <- IO.blocking(
+        java.nio.file.Files.write(root.resolve(RocksLeiosStore.ImportMarker), Array.emptyByteArray)
+      )
+      marked <- attemptOpen(leios)
+      body <- store(leios).use(s => ok(s.lookupEbClosure(point(1, 1))))
+    yield
+      assertEquals(refused, Left(LeiosStoreError.StageOccupied(Path.fromNioPath(root))))
+      assert(!made, "no store is made in place of the one moved away")
+      assertEquals((empty, marked), (Right(()), Right(())))
+      assertEquals(body.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
+  }
+
   dirs.test("a read that began before the last transaction and a promotion overtook is whole") {
     dir =>
       val at = point(5, 1)

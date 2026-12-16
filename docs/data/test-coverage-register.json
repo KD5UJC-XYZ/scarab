@@ -2244,6 +2244,22 @@
         "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/W49ConsensusGoldenSuite.scala"
       ],
       "candidateRequired": false
+    },
+    {
+      "id": "leios-db-reference-cases",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "The Leios endorser-block store (RocksLeiosStore, layout version 2) against the reference's own LeiosDB test suite at ouroboros-consensus d6856cd1ef9bf303cd73798f5aff6032f555c5d6 (ouroboros-consensus/test/leios-storage-test/Test/Ouroboros/Storage/LeiosDB.hs): every case but three about SQLite's files, and that suite's in-memory implementation as the model a property holds the store to. Not the reference's SQLite implementation itself.",
+      "assertion": "LeiosDbCasesSuite runs each ported case under its name and in its order against the store, and requires the store and the model (LeiosDbModel) to give equal answers over generated sequences of writes, promotions, collections, truncations and reads, with one hash at several slots among them.",
+      "rationale": "The store keeps endorser blocks by point as the reference's LeiosDB does; the reference's suite is the statement of what that database answers.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
+      "resolution": "Ported with the store by point (#1788); the three SQLite file cases have no counterpart, and LeiosStoreSuite covers the store's own first open.",
+      "evidence": [
+        "storage/src/test/scala/xyz/kd5ujc/scarab/storage/LeiosDbCasesSuite.scala",
+        "docs/compatibility/persistence-leios-store.md"
+      ],
+      "candidateRequired": false
     }
   ]
 }

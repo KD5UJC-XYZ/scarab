@@ -91,8 +91,39 @@ object ImmutableStore:
       chunks: Int,
       truncatedEntries: Int,
       truncatedBytes: Long,
-      migrated: List[Migrated] = Nil
+      migrated: List[Migrated] = Nil,
+      incomplete: Option[BlockRef] = None
   )
+
+  /** Whether a block is complete outside the store, given its predecessor's bytes: the reference's
+    * `immCheckExternalCompleteness` (ouroboros-consensus d6856cd1
+    * `Storage/ImmutableDB/Impl/Parser.hs` `checkExternalCompleteness` 226), which the chain
+    * database sets to whether the block's certified endorser block is in the Leios store's
+    * immutable partition (`certifiesPromotedEb`, `Storage/ChainDB/Impl/Leios.hs:234-246`).
+    */
+  trait Completeness[F[_]]:
+    def apply(parent: Bytes, block: Bytes): F[Boolean]
+
+  /** How far the open checks the blocks it holds. Each check stops at the first block that fails,
+    * and the store is cut before it: the chunk that holds it ends there and every newer chunk goes.
+    * A block with no predecessor in the store passes the completeness check, as the reference's
+    * first does.
+    */
+  enum Validation[F[_]]:
+    /** The newest chunk's checksums, as a store with no Leios store beside it is opened. */
+    case Newest()
+
+    /** The newest chunk's checksums and the completeness of each of its blocks, the first's
+      * predecessor read from the chunk before. A chunk left with no block is removed and the one
+      * before it is checked so (the reference's `validateMostRecentChunk`, `Impl/Validation.hs`
+      * 281, which passes the chunk's first block).
+      */
+    case NewestComplete(complete: Completeness[F])
+
+    /** Every chunk, oldest first: checksums and completeness (the reference's `validateAllChunks`,
+      * with its external check).
+      */
+    case Every(complete: Completeness[F])
 
 /** The reads [[FileImmutableStore]] makes of its files: the whole of a file, and a range of one.
   * The store reads through [[ImmutableReads.files]]; a suite swaps in an interpreter that counts
@@ -526,10 +557,14 @@ object FileImmutableStore:
     */
   val DefaultChunkSlots: Long = 21_600L
 
-  def open[F[_]: Async](dir: Path, chunkSlots: Long = DefaultChunkSlots)(using
+  def open[F[_]: Async](
+      dir: Path,
+      chunkSlots: Long = DefaultChunkSlots,
+      validation: ImmutableStore.Validation[F] = ImmutableStore.Validation.Newest[F]()
+  )(using
       Raise[F, StorageError]
   ): Resource[F, (ImmutableStore[F], ImmutableStore.OpenReport)] =
-    open(dir, chunkSlots, IndexCacheEntries, ImmutableReads.files[F])
+    open(dir, chunkSlots, IndexCacheEntries, ImmutableReads.files[F], validation)
 
   /** [[open]], holding at most `cacheEntries` index entries of sealed chunks and reading the
     * store's files through `reads`.
@@ -538,7 +573,8 @@ object FileImmutableStore:
       dir: Path,
       chunkSlots: Long,
       cacheEntries: Int,
-      reads: ImmutableReads[F]
+      reads: ImmutableReads[F],
+      validation: ImmutableStore.Validation[F]
   )(using Raise[F, StorageError]): Resource[F, (ImmutableStore[F], ImmutableStore.OpenReport)] =
     val F = Async[F]
     val files = Files.forAsync[F]
@@ -579,8 +615,35 @@ object FileImmutableStore:
         yield new Current[F](c, dataH._1, indexH._1, dataH._2 *> indexH._2, dataSize, appended)
       }
 
-    /** Validate the newest chunk; truncate it to its good prefix. */
-    def recoverChunk(c: Int): F[(Option[Entry], Int, Long, Int)] =
+    /** What chunk `c` holds, read whole: its index, its data, its entries, and those kept, the
+      * prefix that passes its checksums and, with `complete`, its completeness, the first block's
+      * predecessor being `parent`; with the first block that failed completeness.
+      */
+    final case class Examined(
+        c: Int,
+        index: Array[Byte],
+        data: Array[Byte],
+        all: Vector[Entry],
+        kept: Vector[Entry],
+        incomplete: Option[BlockRef]
+    ):
+      def keptEnd: Long = kept.lastOption.fold(0L)(_.end)
+      def badEntries: Int =
+        (all.size - kept.size) + (if (index.length - HeaderSize).max(0) % EntrySize != 0 then 1
+                                  else 0)
+      def badBytes: Long = (data.length - keptEnd).max(0L)
+      def whole: Boolean =
+        badEntries == 0 && badBytes == 0 && index.length == HeaderSize + kept.size * EntrySize
+      def last: Option[Bytes] = kept.lastOption.map(bytesOf(data, _))
+
+    def bytesOf(data: Array[Byte], e: Entry): Bytes =
+      Bytes.wrap(java.util.Arrays.copyOfRange(data, e.offset.toInt, e.end.toInt))
+
+    def examine(
+        c: Int,
+        parent: Option[Bytes],
+        complete: Option[ImmutableStore.Completeness[F]]
+    ): F[Examined] =
       for
         index <- readAll(indexPath(c))
         data <- files.exists(dataPath(c)).ifM(readAll(dataPath(c)), F.pure(Array.empty[Byte]))
@@ -591,20 +654,57 @@ object FileImmutableStore:
           else F.unit
         all = entries(index)
         good = validPrefix(c, all, data)
-        goodEnd = good.lastOption.fold(0L)(_.end)
-        badEntries =
-          (all.size - good.size) + (if (index.length - HeaderSize).max(0) % EntrySize != 0 then 1
-                                    else 0)
-        badBytes = (data.length - goodEnd).max(0L)
-        _ <-
-          if good.isEmpty then
-            files.deleteIfExists(indexPath(c)) *> files.deleteIfExists(dataPath(c)).void
-          else if badEntries > 0 || badBytes > 0 || index.length != HeaderSize + good.size * EntrySize
-          then
-            truncate(indexPath(c), HeaderSize + good.size.toLong * EntrySize) *>
-              truncate(dataPath(c), goodEnd)
-          else F.unit
-      yield (good.lastOption, good.size, badBytes, badEntries)
+        checked <- complete.fold(F.pure((good, Option.empty[BlockRef])))(
+          completePrefix(data, good, parent, _)
+        )
+      yield Examined(c, index, data, all, checked._1, checked._2)
+
+    /** The prefix of `good` whose blocks pass `complete`, each given its predecessor, the first
+      * `parent`; with the first that does not.
+      */
+    def completePrefix(
+        data: Array[Byte],
+        good: Vector[Entry],
+        parent: Option[Bytes],
+        complete: ImmutableStore.Completeness[F]
+    ): F[(Vector[Entry], Option[BlockRef])] =
+      (0, parent).tailRecM { (i, previous) =>
+        if i == good.size then F.pure(Right((good, None)))
+        else
+          val e = good(i)
+          val block = bytesOf(data, e)
+          previous
+            .fold(F.pure(true))(complete(_, block))
+            .map(if _ then Left((i + 1, Some(block))) else Right((good.take(i), Some(e.ref))))
+      }
+
+    /** Cut chunk `c` to what `x` kept; remove it if that is nothing. */
+    def repair(x: Examined): F[(Option[Entry], Int, Long, Int)] =
+      val c = x.c
+      (if x.kept.isEmpty then
+         files.deleteIfExists(indexPath(c)) *> files.deleteIfExists(dataPath(c)).void
+       else if !x.whole then
+         truncate(indexPath(c), HeaderSize + x.kept.size.toLong * EntrySize) *>
+           truncate(dataPath(c), x.keptEnd)
+       else F.unit) .as((x.kept.lastOption, x.kept.size, x.badBytes, x.badEntries))
+
+    /** Validate the newest chunk; truncate it to its good prefix. */
+    def recoverChunk(
+        c: Int,
+        parent: Option[Bytes],
+        complete: Option[ImmutableStore.Completeness[F]]
+    ): F[(Option[Entry], Int, Long, Int, Option[BlockRef])] =
+      examine(c, parent, complete).flatMap(x =>
+        repair(x).map((last, count, bytes, entries) => (last, count, bytes, entries, x.incomplete))
+      )
+
+    /** The bytes of the last block chunk `c`'s index lists, if it lists one. */
+    def lastBlockOf(c: Int): F[Option[Bytes]] =
+      readAll(indexPath(c)).flatMap(index =>
+        entries(index).lastOption.traverse(e =>
+          guard(dataPath(c).toString)(reads.range(dataPath(c), e.offset, e.end)).map(Bytes.wrap)
+        )
+      )
 
     def truncate(path: Path, size: Long): F[Unit] =
       guard(path.toString)(
@@ -630,19 +730,93 @@ object FileImmutableStore:
             if ok then go(more, e.end, Some(e.ref), good :+ e) else good
       go(all.toList, 0L, None, Vector.empty)
 
-    /** Drop newest chunks that hold no valid block; returns the surviving chunk numbers. */
+    /** Drop newest chunks that hold no valid block; returns the surviving chunk numbers. With
+      * `complete`, a block that fails it is not valid, the first block of a chunk taking the last
+      * of the chunk before as its predecessor.
+      */
     def recoverNewest(
         chunks: Vector[Int],
         entries: Int,
-        bytes: Long
-    ): F[(Vector[Int], Option[Entry], Int, Long)] =
+        bytes: Long,
+        complete: Option[ImmutableStore.Completeness[F]],
+        incomplete: Option[BlockRef]
+    ): F[(Vector[Int], Option[Entry], Int, Long, Option[BlockRef])] =
       chunks match
         case older :+ c =>
-          recoverChunk(c).flatMap { case (last, goodCount, badBytes, badEntries) =>
-            if goodCount == 0 then recoverNewest(older, entries + badEntries, bytes + badBytes)
-            else F.pure((chunks, last, entries + badEntries, bytes + badBytes))
-          }
-        case _ => F.pure((Vector.empty, None, entries, bytes))
+          complete
+            .flatTraverse(_ => older.lastOption.flatTraverse(lastBlockOf))
+            .flatMap(recoverChunk(c, _, complete))
+            .flatMap { case (last, goodCount, badBytes, badEntries, cut) =>
+              val found = cut.orElse(incomplete)
+              // a chunk removed is gone from the directory before the chunk before it is cut, so
+              // that a crash in between leaves a prefix of the chain
+              if goodCount == 0 then
+                syncDir *>
+                  recoverNewest(older, entries + badEntries, bytes + badBytes, complete, found)
+              else F.pure((chunks, last, entries + badEntries, bytes + badBytes, found))
+            }
+        case _ => F.pure((Vector.empty, None, entries, bytes, incomplete))
+
+    /** Check every chunk, oldest first, and cut before the first block that fails: the chunks after
+      * its own are removed, newest first, each removal forced to disk before the next and its own
+      * cut, so that a crash in between leaves a prefix of the chain. A chunk whose index ends in
+      * part of an entry, every block it lists passing and no byte after them, has its index trimmed
+      * and the check goes on, as the reference rebuilds a damaged index from its chunk
+      * (`Storage/ImmutableDB/Impl/Validation.hs:456-497`, ouroboros-consensus d6856cd1). Then the
+      * newest chunks are recovered as at every open. What the removed chunks held is counted with
+      * what was cut.
+      */
+    def recoverAll(
+        chunks: Vector[Int],
+        complete: ImmutableStore.Completeness[F]
+    ): F[(Vector[Int], Option[Entry], Int, Long, Option[BlockRef])] =
+      // the entries of a chunk, part of one at the end counted as one, as `repair` counts them
+      def held(c: Int): F[(Int, Long)] =
+        (
+          readAll(indexPath(c)).map(i =>
+            entries(i).size + (if (i.length - HeaderSize).max(0) % EntrySize != 0 then 1 else 0)
+          ),
+          files
+            .exists(dataPath(c))
+            .ifM(guard(dataPath(c).toString)(files.size(dataPath(c))), F.pure(0L))
+        ).tupled
+      (0, Option.empty[Bytes], 0, 0L)
+        .tailRecM[F, (Vector[Int], Int, Long, Option[BlockRef])] { (i, parent, entries, bytes) =>
+          if i == chunks.size then F.pure(Right((chunks, entries, bytes, None)))
+          else
+            examine(chunks(i), parent, Some(complete)).flatMap { x =>
+              if x.whole then F.pure(Left((i + 1, x.last.orElse(parent), entries, bytes)))
+              // bytes after the last block listed may be a block whose entry was lost, which the
+              // next chunk's first block may name: the chain is cut there, not trimmed
+              else if x.kept.nonEmpty && x.kept.sizeCompare(x.all) == 0 && x.incomplete.isEmpty &&
+                x.badBytes == 0
+              then repair(x).as(Left((i + 1, x.last.orElse(parent), entries + x.badEntries, bytes)))
+              else
+                val later = chunks.drop(i + 1)
+                for
+                  removed <- later.traverse(held)
+                  // each removal forced before the next, as a directory may keep its changes out
+                  // of order
+                  _ <- later.reverse.traverse_(c =>
+                    files.deleteIfExists(indexPath(c)) *> files.deleteIfExists(
+                      dataPath(c)
+                    ) *> syncDir
+                  )
+                  repaired <- repair(x)
+                  _ <- syncDir
+                yield Right(
+                  (
+                    chunks.take(if repaired._2 == 0 then i else i + 1),
+                    entries + repaired._4 + removed.map(_._1).sum,
+                    bytes + repaired._3 + removed.map(_._2).sum,
+                    x.incomplete
+                  )
+                )
+            }
+        }
+        .flatMap((kept, entries, bytes, incomplete) =>
+          recoverNewest(kept, entries, bytes, None, incomplete)
+        )
 
     val setup: F[(Vector[Int], Option[BlockRef], ImmutableStore.OpenReport, Option[Current[F]])] =
       for
@@ -670,8 +844,16 @@ object FileImmutableStore:
         // crash in between leaves every file whole at one version and the next open finishes.
         migratedIndexes <- Migrate(indexMigration[F], numbered.map(indexPath).toList)
         migratedFormat <- Migrate(format, if present then List(formatFile) else Nil)
-        recovered <- recoverNewest(numbered, 0, 0L)
-        (chunks, lastEntry, truncEntries, truncBytes) = recovered
+        // removals an interrupted recovery left are forced to disk before this one cuts anything
+        _ <- syncDir
+        recovered <- validation match
+          case ImmutableStore.Validation.Newest() => recoverNewest(numbered, 0, 0L, None, None)
+          case ImmutableStore.Validation.NewestComplete(complete) =>
+            recoverNewest(numbered, 0, 0L, Some(complete), None)
+          case ImmutableStore.Validation.Every(complete) => recoverAll(numbered, complete)
+        (chunks, lastEntry, truncEntries, truncBytes, incomplete) = recovered
+        // a chunk recovery removed is gone from the directory before anything is appended
+        _ <- F.whenA(chunks != numbered)(syncDir)
         total <- chunks
           .traverse(c =>
             readAll(indexPath(c)).map(i => ((i.length - HeaderSize).max(0) / EntrySize).toLong)
@@ -691,7 +873,8 @@ object FileImmutableStore:
           chunks.size,
           truncEntries,
           truncBytes,
-          migratedIndexes ++ migratedFormat
+          migratedIndexes ++ migratedFormat,
+          incomplete
         ),
         current
       )

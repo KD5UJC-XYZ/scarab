@@ -44,6 +44,27 @@
     }
    ]
   },
+  "def storage.ChainStorage.certifiesPromotedEb": {
+   "class": "Mirror",
+   "digest": "d046220802f1c0e8",
+   "evidence": [
+    "LeiosBackgroundSuite"
+   ],
+   "note": "reads the certificate flag and the announcement from the header, as leiosHeaderInfo does; a block or a predecessor that does not decode fails, where the reference's parser has already ended the chunk's valid prefix before such a block",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/Leios.hs",
+     "lines": [
+      234,
+      246
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "certifiesPromotedEb"
+    }
+   ]
+  },
   "def storage.ChainStorage.fieldsOf": {
    "class": "Mirror",
    "digest": "4fd68baa8f098977",

@@ -18,7 +18,7 @@ import xyz.kd5ujc.scarab.storage.{
   FileImmutableStore,
   NetworkIdentityFile
 }
-import xyz.kd5ujc.scarab.storage.{LeiosStoreError, LeiosStoreLocks, RocksLeiosStore}
+import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError, LeiosStoreLocks, RocksLeiosStore}
 import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
 import scala.concurrent.duration.FiniteDuration
 
@@ -211,15 +211,30 @@ object HaskellImport:
       * are imported, so a source the target's chain is not in leaves the target's endorser blocks
       * as they were.
       */
+    given Raise[F, LeiosStoreError] = new Raise[F, LeiosStoreError]:
+      def functor: Functor[F] = F
+      def raise[E2 <: LeiosStoreError, A](e: E2): F[A] =
+        outer.raise(HaskellImportError.Leios(LeiosReferenceDb.Error.Store(e)))
+
+    /** The mark that the target's chain was checked against its Leios store removed, on disk,
+      * before the first block is appended ([[LeiosStore.ChainMark]]), with Leios files in the
+      * source or without: the blocks appended are checked against the store only at the next open,
+      * which checks them all once the mark is gone. A store that replaces it carries no mark.
+      */
+    def unmarked: F[Unit] = targetStore(_.markChain(LeiosStore.ChainMark.Unchecked))
+
+    /** The target's store opened, if it has one, and nothing written. */
+    def admittedStore: F[Unit] = targetStore(_ => F.unit)
+
+    def targetStore(use: RocksLeiosStore[F] => F[Unit]): F[Unit] =
+      val target = config.db / "leios"
+      files.exists(target).ifM(RocksLeiosStore.resource[F](target, leiosLocks).use(use), F.unit)
+
     val importLeios: Resource[F, Option[RocksLeiosStore.Staged[F, LeiosReferenceDb.Counts]]] =
       given Raise[F, LeiosReferenceDb.Error] = new Raise[F, LeiosReferenceDb.Error]:
         def functor: Functor[F] = F
         def raise[E2 <: LeiosReferenceDb.Error, A](e: E2): F[A] =
           outer.raise(HaskellImportError.Leios(e))
-      given Raise[F, LeiosStoreError] = new Raise[F, LeiosStoreError]:
-        def functor: Functor[F] = F
-        def raise[E2 <: LeiosStoreError, A](e: E2): F[A] =
-          outer.raise(HaskellImportError.Leios(LeiosReferenceDb.Error.Store(e)))
       // a database of another schema is refused here, before anything is staged
       Resource
         .eval(LeiosReferenceDb.found[F](config.haskellDb))
@@ -253,6 +268,9 @@ object HaskellImport:
       _ <- DatabaseOwnership.resource[F](config.db)
       began <- Resource.eval(admitted)
       leios <- importLeios
+      // a target store this build cannot open is refused before the source is read, also when
+      // the import has no block to append
+      _ <- Resource.eval(admittedStore)
     yield (began, leios)
     source.use { (began, leios) =>
       val reader =
@@ -295,6 +313,9 @@ object HaskellImport:
                       )
                   for
                     _ <- link
+                    // the mark goes before the first block is appended, once nothing the source
+                    // holds was refused before it
+                    _ <- F.whenA(st.appended == 0)(unmarked)
                     _ <- store.append(ref, b.bytes)
                     n = st.appended + 1
                     _ <- F.whenA(n % config.batch == 0)(

@@ -295,3 +295,169 @@ class ImmutableStoreSuite extends CatsEffectSuite:
       }
     }
   }
+
+  // ---------------------------------------------------------------- completeness at open
+
+  /** A check that fails the blocks numbered in `missing` (a block's first byte is its number),
+    * recording each block checked with its predecessor's number.
+    */
+  private def failing(missing: Set[Int], seen: cats.effect.Ref[IO, Vector[(Int, Int)]]) =
+    new ImmutableStore.Completeness[IO]:
+      def apply(parent: Bytes, block: Bytes): IO[Boolean] =
+        val (p, b) = (parent.toArray.head.toInt, block.toArray.head.toInt)
+        seen.update(_ :+ (p -> b)).as(!missing.contains(b))
+
+  /** Write 35 blocks (chunks 0..3), then open with `validation` built from a check that fails the
+    * blocks in `missing`.
+    */
+  private def checked(
+      missing: Set[Int],
+      validation: ImmutableStore.Completeness[IO] => ImmutableStore.Validation[IO]
+  )(
+      check: (
+          ImmutableStore.OpenReport,
+          ImmutableStore[IO],
+          Vector[(Int, Int)],
+          Path
+      ) => cats.mtl.Raise[IO, StorageError] ?=> IO[Unit]
+  ) =
+    tempDir.use { dir =>
+      ok {
+        for
+          _ <- open(dir).use((s, _) => fill(s, 0 until 35))
+          seen <- cats.effect.Ref.of[IO, Vector[(Int, Int)]](Vector.empty)
+          _ <- FileImmutableStore
+            .open[IO](dir, chunkSlots, validation(failing(missing, seen)))
+            .use((store, report) => seen.get.flatMap(check(report, store, _, dir)))
+        yield ()
+      }
+    }
+
+  private val newest = ImmutableStore.Validation.NewestComplete[IO](_)
+  private val every = ImmutableStore.Validation.Every[IO](_)
+
+  test("the newest chunk's check cuts before its first incomplete block, and the cut stays") {
+    checked(Set(32), newest) { (report, store, seen, dir) =>
+      for
+        _ <- IO {
+          assertEquals(report.tip.map(_.blockNo), Some(BigInt(31)))
+          assertEquals(report.incomplete, Some(block(32)._1))
+          assertEquals(report.truncatedEntries, 3)
+          // the chunk's first block is checked against the last of the chunk before
+          assertEquals(seen, Vector(29 -> 30, 30 -> 31, 31 -> 32))
+        }
+        all <- store.stream(ChainSync.Point.Origin).compile.toList
+        _ <- IO(assertEquals(all.map(_.ref), (0 to 31).map(block(_)._1).toList))
+        again <- open(dir).use((_, r) => IO.pure(r.tip))
+        _ <- IO(assertEquals(again.map(_.blockNo), Some(BigInt(31))))
+      yield ()
+    }
+  }
+
+  test("the newest chunk's check leaves the older chunks as they are") {
+    checked(Set(5, 25), newest) { (report, _, seen, _) =>
+      IO {
+        assertEquals(report.tip.map(_.blockNo), Some(BigInt(34)))
+        assertEquals(report.incomplete, None)
+        assertEquals(seen.map(_._2), (30 to 34).toVector)
+      }
+    }
+  }
+
+  test("a newest chunk the check empties goes, and the chunk before is checked in its place") {
+    checked(Set(30, 25), newest) { (report, _, seen, dir) =>
+      for
+        _ <- IO {
+          assertEquals(report.tip.map(_.blockNo), Some(BigInt(24)))
+          assertEquals(report.incomplete, Some(block(25)._1))
+          assertEquals(report.chunks, 3)
+          assertEquals(seen, Vector(29 -> 30, 19 -> 20) ++ (20 to 24).map(i => i -> (i + 1)))
+        }
+        gone <- files.exists(indexFile(dir, 3))
+        _ <- IO(assert(!gone))
+      yield ()
+    }
+  }
+
+  test("the check of every chunk cuts in an older chunk and removes the newer chunks") {
+    checked(Set(15, 32), every) { (report, store, seen, dir) =>
+      for
+        _ <- IO {
+          assertEquals(report.tip.map(_.blockNo), Some(BigInt(14)))
+          assertEquals(report.incomplete, Some(block(15)._1))
+          assertEquals(report.chunks, 2)
+          // the blocks cut from the chunk and those of the chunks removed after it
+          assertEquals(report.truncatedEntries, 20)
+          // the first block has no predecessor and is not checked
+          assertEquals(seen, (0 until 15).toVector.map(i => i -> (i + 1)))
+        }
+        left <- (2 to 3).toList.traverse(c => files.exists(indexFile(dir, c)))
+        _ <- IO(assertEquals(left, List(false, false)))
+        _ <- fill(store, 15 until 18)
+      yield ()
+    }
+  }
+
+  test("the check of every chunk trims part of an entry at the end of an older chunk's index") {
+    tempDir.use { dir =>
+      ok {
+        for
+          _ <- open(dir).use((s, _) => fill(s, 0 until 35))
+          index = indexFile(dir, 1).toNioPath
+          before <- IO.blocking(java.nio.file.Files.size(index))
+          _ <- IO.blocking(
+            java.nio.file.Files
+              .write(index, Array[Byte](7), java.nio.file.StandardOpenOption.APPEND)
+          )
+          seen <- cats.effect.Ref.of[IO, Vector[(Int, Int)]](Vector.empty)
+          report <- FileImmutableStore
+            .open[IO](dir, chunkSlots, every(failing(Set.empty, seen)))
+            .use((_, report) => IO.pure(report))
+          after <- IO.blocking(java.nio.file.Files.size(index))
+        yield
+          // every block stays, and the index is as it was
+          assertEquals(report.tip.map(_.blockNo), Some(BigInt(34)))
+          assertEquals((report.chunks, report.incomplete, report.truncatedEntries), (4, None, 1))
+          assertEquals(after, before)
+      }
+    }
+  }
+
+  test("the check of every chunk removes a newest chunk left empty by a crash as it was made") {
+    tempDir.use { dir =>
+      ok {
+        for
+          _ <- open(dir).use((s, _) => fill(s, 0 until 35))
+          _ <- IO.blocking(java.nio.file.Files.createFile(indexFile(dir, 4).toNioPath))
+          seen <- cats.effect.Ref.of[IO, Vector[(Int, Int)]](Vector.empty)
+          report <- FileImmutableStore
+            .open[IO](dir, chunkSlots, every(failing(Set.empty, seen)))
+            .use((_, report) => IO.pure(report))
+          left <- files.exists(indexFile(dir, 4))
+        yield
+          assertEquals(report.tip.map(_.blockNo), Some(BigInt(34)))
+          assertEquals((report.chunks, report.incomplete), (4, None))
+          assert(!left)
+      }
+    }
+  }
+
+  test("the check of every chunk removes a chunk whose first block fails") {
+    checked(Set(10), every) { (report, _, _, _) =>
+      IO {
+        assertEquals(report.tip.map(_.blockNo), Some(BigInt(9)))
+        assertEquals(report.incomplete, Some(block(10)._1))
+        assertEquals(report.chunks, 1)
+      }
+    }
+  }
+
+  test("the check of every chunk keeps a chain whose blocks all pass") {
+    checked(Set.empty, every) { (report, _, seen, _) =>
+      IO {
+        assertEquals(report.tip.map(_.blockNo), Some(BigInt(34)))
+        assertEquals(report.incomplete, None)
+        assertEquals(seen.map(_._2), (1 to 34).toVector)
+      }
+    }
+  }

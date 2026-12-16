@@ -62,6 +62,29 @@
     }
    ]
   },
+  "def storage.RocksLeiosStore#chainMark": {
+   "class": "Deviation",
+   "digest": "8a6acbfbcf6829e8",
+   "evidence": [
+    "LeiosStoreSuite",
+    "LeiosBackgroundSuite"
+   ],
+   "note": "the reference keeps a clean-stop marker and checks every chunk after an unclean stop; Scarab keeps none (the 2026-11-15 row of #346) and holds instead a mark in the Leios store that every block of the immutable chain was checked against it: every chunk is checked while the mark is absent, the newest chunk while it is there, and each promotion is forced to disk before its blocks are appended",
+   "record": "docs/decisions/genesis-storage-and-keys.md",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Node.hs",
+     "lines": [
+      563,
+      569
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "maybeValidateAll"
+    }
+   ]
+  },
   "def storage.RocksLeiosStore#collectBatch": {
    "class": "Mirror",
    "digest": "0599f2670cca60c7",
@@ -103,44 +126,24 @@
     }
    ]
   },
-  "def storage.RocksLeiosStore#lookupDownloadedEbClosure": {
+  "def storage.RocksLeiosStore#isImmutable": {
    "class": "Mirror",
-   "digest": "47234112d71e4eed",
+   "digest": "44b040a029e349a8",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "the same read as lookupEbClosure; a name the layout by hash needed, which goes with the check at open (#1690)",
+   "note": "reads the body and the keys of its transactions in the immutable partition, whatever the promoted slot, and requires each offset the body lists; the reference selects the body's row, which its promotion writes in one transaction with the transactions",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
      "lines": [
-      178,
-      180
+      166,
+      174
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "sqlLookupEbClosure"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
-     "lines": [
-      186,
-      203
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "completeClosureAt"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
-     "lines": [
-      123,
-      139
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "readPartition"
+     "symbol": "sqlIsImmutable"
     }
    ]
   },
@@ -288,6 +291,29 @@
     }
    ]
   },
+  "def storage.RocksLeiosStore#markChain": {
+   "class": "Deviation",
+   "digest": "fae662a29046c45b",
+   "evidence": [
+    "LeiosStoreSuite",
+    "LeiosBackgroundSuite"
+   ],
+   "note": "the reference keeps a clean-stop marker and checks every chunk after an unclean stop; Scarab keeps none (the 2026-11-15 row of #346) and holds instead a mark in the Leios store that every block of the immutable chain was checked against it: every chunk is checked while the mark is absent, the newest chunk while it is there, and each promotion is forced to disk before its blocks are appended",
+   "record": "docs/decisions/genesis-storage-and-keys.md",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Node.hs",
+     "lines": [
+      563,
+      569
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "maybeValidateAll"
+    }
+   ]
+  },
   "def storage.RocksLeiosStore#promoteToImmutable": {
    "class": "Mirror",
    "digest": "f267cf8bfbdae798",
@@ -374,11 +400,11 @@
   },
   "def storage.RocksLeiosStore#truncateImmutable": {
    "class": "Mirror",
-   "digest": "542672b44fc0fa3f",
+   "digest": "0473228166694259",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "the rows deleted are not counted, where the reference traces their number",
+   "note": "the rows deleted are not counted, where the reference traces their number; the deletion is forced to disk, which the reference's is not, so that a chain that grows past the cut slots with no other forced write cannot bring the rows back (the synced writes of the 2026-12-13 deviation, docs/decisions/genesis-storage-and-keys.md)",
    "structure": "differs",
    "upstream": [
     {

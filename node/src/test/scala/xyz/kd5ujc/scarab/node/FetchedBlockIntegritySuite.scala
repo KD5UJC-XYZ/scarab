@@ -5,6 +5,7 @@ import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import cats.effect.{IO, Ref}
 import cats.mtl.{Ask, Handle, Raise}
+import cats.syntax.traverse.*
 import fs2.io.file.Files as Fs2Files
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
@@ -1444,7 +1445,8 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
   }
 
   test(
-    "LeiosBackground reconciled and promoted preserve active ReferenceBuild across ChainStorage"
+    "the copy's promotion, the open and its check preserve the active ReferenceBuild across " +
+      "ChainStorage"
   ) {
     val conwayHex = Files
       .readAllLines(Path.of("fixtures/preview/conway.hex"))
@@ -1502,12 +1504,11 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       byronEpochSlots = BigInt(21600),
       referenceBuild = Some(ReferenceBuild.Leios)
     )
-    val relConfig = leiosConfig.copy(referenceBuild = Some(ReferenceBuild.Release11_1))
 
     Fs2Files.forAsync[IO].tempDirectory.use { dir =>
       for
         eventsPromoted <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
-        // 1. Copy promotion (`promoted`) and reopen reconciliation (`reconciled`) succeed under Leios.
+        // 1. The copy's promotion (`promoted`) and the reopen succeed under Leios.
         promoted <- LeiosStoreLocks
           .resource[IO]
           .flatMap(locks =>
@@ -1554,7 +1555,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
           )
         )
         _ <- Fs2Files.forAsync[IO].deleteRecursively(dir / "snapshots")
-        reconciledLeios <- LeiosStoreLocks
+        reopenedLeios <- LeiosStoreLocks
           .resource[IO]
           .flatMap(locks =>
             LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
@@ -1577,49 +1578,32 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
               )
               .rescue(e => IO.pure(Left(e)))
           }
-        _ <- IO(assertEquals(reconciledLeios, Right(Some(ref))))
+        _ <- IO(assertEquals(reopenedLeios, Right(Some(ref))))
         _ <- Fs2Files.forAsync[IO].deleteRecursively(dir / "snapshots")
-        eventsRel <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
-        // 2. Reopen reconciliation under Release11_1 fails with the block-decoding error rather than succeeding.
-        reconciledRel <- LeiosStoreLocks
+        // 2. The open's check of each immutable block against the Leios store reads the block
+        // under the active build: under Leios it reads this one, which carries no certificate,
+        // and under Release11_1 it does not decode, so the block fails and the store is cut there
+        checks <- LeiosStoreLocks
           .resource[IO]
           .flatMap(locks =>
             LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
           )
           .use { leios =>
-            Handle
-              .allow[NodeError](
-                ChainStorage
-                  .open[IO, Unit](
-                    dir,
-                    relConfig,
-                    rules,
-                    (),
-                    e => eventsRel.update(_ :+ e),
-                    StateBacking.none[IO, Unit],
-                    _ => IO.unit,
-                    leios = Some(leios)
-                  )(ReceivedBlockRecovery.startUp(BigInt(21600), ReferenceBuild.Release11_1))
-                  .use(_ => IO.pure(Right(())))
-              )
-              .rescue(e => IO.pure(Left(e)))
+            Vector(ReferenceBuild.Leios, ReferenceBuild.Release11_1).traverse(build =>
+              Handle
+                .allow[NodeError](
+                  ChainStorage
+                    .certifiesPromotedEb[IO](leios, BigInt(21600), Some(build))
+                    .apply(conwayIndefBlock, conwayIndefBlock)
+                    .map(Right(_))
+                )
+                .rescue(e => IO.pure(Left(e)))
+            )
           }
-        relEvents <- eventsRel.get
-        _ <- IO(
-          assert(
-            !relEvents.exists(_.isInstanceOf[StorageEvent.ReplayStarted]),
-            s"expected reconciliation to fail before ReplayStarted, got $relEvents"
-          )
-        )
         _ <- IO(
           assertEquals(
-            reconciledRel,
-            Left(
-              ChainError.Decode(
-                DecodeField.Header,
-                LedgerDecodeError.IndefiniteLength(DecodeField.Header)
-              )
-            )
+            checks,
+            Vector(Right(true), Right(false))
           )
         )
       yield ()

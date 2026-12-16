@@ -352,6 +352,9 @@ class HaskellImportSuite extends CatsEffectSuite:
         }
         refused <- run
         after <- IO.blocking(fingerprint(native))
+        closure <- leiosStore(fsPath(native)).use(s =>
+          leiosOk(s.lookupEbClosure(w49Point(body(2))))
+        )
         left <- IO.blocking(JFiles.exists(stage) || JFiles.exists(RocksLeiosStore.lockFile(stage)))
         // staging removes what is at the stage first, so this survives only if it never began
         _ <- IO.blocking {
@@ -360,9 +363,6 @@ class HaskellImportSuite extends CatsEffectSuite:
         }
         again <- run
         kept <- IO.blocking(JFiles.exists(sentinel))
-        closure <- leiosStore(fsPath(native)).use(s =>
-          leiosOk(s.lookupEbClosure(w49Point(body(2))))
-        )
       yield
         val unsupported = HaskellImportError.Leios(
           LeiosReferenceDb.Error.UnsupportedSchema(LeiosReferenceDb.Partition.Volatile)
@@ -535,11 +535,15 @@ class HaskellImportSuite extends CatsEffectSuite:
           write(older, previewSetup.identity.magic, previewChunk, items)
         }
         _ <- IO.blocking(w49Db(older, body(1)))
+        _ <- leiosStore(fsPath(db.resolve("leios"))).use(s =>
+          leiosOk(s.markChain(xyz.kd5ujc.scarab.storage.LeiosStore.ChainMark.Checked))
+        )
         retry <- attempt(importing(config(older, db, previewSetup, previewChunk), _ => IO.unit))
         kept <- leiosStore(fsPath(db.resolve("leios"))).use(s =>
           (
             leiosOk(s.lookupEbClosure(w49Point(body(2)))),
-            leiosOk(s.lookupEbClosure(w49Point(body(1))))
+            leiosOk(s.lookupEbClosure(w49Point(body(1)))),
+            leiosOk(s.chainMark)
           ).tupled
         )
       yield
@@ -547,6 +551,8 @@ class HaskellImportSuite extends CatsEffectSuite:
         retry match
           case Left(HaskellImportError.TargetNotInSource(_, _)) => ()
           case other => fail(s"expected TargetNotInSource, got $other")
+        // nothing was appended, so the chain stays checked
+        assertEquals(kept._3, xyz.kd5ujc.scarab.storage.LeiosStore.ChainMark.Checked)
         // the target's endorser blocks as they were, the backup's not published
         assertEquals(kept._1.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
         assertEquals(kept._2, None)
@@ -584,6 +590,72 @@ class HaskellImportSuite extends CatsEffectSuite:
           case other => fail(s"expected the store's version to be refused, got $other")
         assert(before.nonEmpty && before.size < golden.size, before.size)
         assertEquals(after.map(_.ref), before.map(_.ref))
+    }
+  }
+
+  test(
+    "an endorser-block store of another version is refused by an import with no block to store"
+  ) {
+    import xyz.kd5ujc.scarab.storage.LeiosStoreError
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.rewriteFormat
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
+    tempDir.use { dir =>
+      val haskell = dir.toNioPath.resolve("haskell")
+      val db = dir.toNioPath.resolve("scala-db")
+      val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 9))
+      val run = config(haskell, db, previewSetup, previewChunk)
+      copyDir(previewRoot, haskell)
+      for
+        first <- attempt(importing(run, _ => IO.unit))
+        _ <- leiosStore(fsPath(db.resolve("leios"))).use_
+        _ <- IO.blocking(rewriteFormat(fsPath(db.resolve("leios")), record))
+        refused <- attempt(importing(run, _ => IO.unit))
+      yield
+        assertEquals(first.map(_.appended), Right(golden.size.toLong))
+        refused match
+          case Left(
+                HaskellImportError.Leios(
+                  LeiosReferenceDb.Error.Store(LeiosStoreError.UnknownFormat(found))
+                )
+              ) =>
+            assertEquals(found, record)
+          case other => fail(s"expected the store's version to be refused, got $other")
+    }
+  }
+
+  Vector(false, true).foreach { withLeios =>
+    val source = if withLeios then "with a Leios database" else "without one"
+    test(
+      s"an import removes the mark that the chain was checked before it stores a block, $source"
+    ) {
+      import xyz.kd5ujc.scarab.storage.LeiosStore
+      import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, ok as leiosOk}
+      tempDir.use { dir =>
+        val haskell = dir.toNioPath.resolve("haskell")
+        val db = dir.toNioPath.resolve("scala-db")
+        val native = fsPath(db.resolve("leios"))
+        val run = config(haskell, db, previewSetup, previewChunk)
+        def mark = leiosStore(native).use(s => leiosOk(s.chainMark))
+        for
+          _ <- IO.blocking {
+            copyDir(previewRoot, haskell)
+            if withLeios then w49Db(haskell, body(2))
+          }
+          _ <- attempt(importing(run.copy(stopSlot = Some(golden(9).slot)), _ => IO.unit))
+          _ <- leiosStore(native).use(s => leiosOk(s.markChain(LeiosStore.ChainMark.Checked)))
+          // what the store holds each time the import reports the blocks it stored
+          seen <- cats.effect.Ref.of[IO, Vector[LeiosStore.ChainMark]](Vector.empty)
+          imported <- attempt(
+            importing(run.copy(batch = 1), _ => mark.flatMap(m => seen.update(_ :+ m)))
+          )
+          marks <- seen.get
+          after <- mark
+        yield
+          assertEquals(imported.map(_.leios.isDefined), Right(withLeios))
+          assert(marks.nonEmpty)
+          assertEquals(marks.distinct, Vector(LeiosStore.ChainMark.Unchecked))
+          assertEquals(after, LeiosStore.ChainMark.Unchecked)
+      }
     }
   }
 

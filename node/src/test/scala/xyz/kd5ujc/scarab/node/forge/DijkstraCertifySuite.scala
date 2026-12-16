@@ -87,9 +87,7 @@ import xyz.kd5ujc.scarab.protocol.{
   ReferenceBuild
 }
 import xyz.kd5ujc.scarab.storage.{
-  ForwardingLeiosStore,
   LeiosStore,
-  LeiosStoreError,
   LeiosStoreLocks,
   LeiosStoreSuite,
   RocksLeiosStore,
@@ -673,14 +671,13 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         case other => fail(s"not a Dijkstra body: $other")
   }
 
-  // the reference's forge takes the transactions of the endorser block it certifies only on a
-  // closure its store's reader gives (`certifying`, ouroboros-consensus a65b396b
-  // `NodeKernel/Forge.hs:477-492`), which gives none while the volatile partition holds the body
-  // and not its whole closure (`Missing`, `Impl/SQLite.hs:226-239` at 2416493b), even though the
-  // immutable partition holds it whole. Which reads the store gives is `LeiosStoreSuite`'s
+  // the reference's forge takes the transactions of the endorser block it certifies on the closure
+  // its store's reader gives (`lookupEbClosure`, ouroboros-consensus d6856cd1
+  // `NodeKernel/Forge.hs:344-360`), which the store gives from the partition the point's slot
+  // selects: here the immutable one, after a promotion and a collection
   test(
-    "a closure the store holds and does not read as downloaded: the block certifies without it, " +
-      "and block application applies it"
+    "a closure the store holds only in its immutable partition: the block certifies with it, " +
+      "and applies it as block application does"
   ) {
     StorageTestKit.tempDir.use { dir =>
       LeiosStoreLocks
@@ -699,14 +696,6 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             slot = forged.slot + gap
             parent = parentOf(after, refOf(forged.header), slot)
             certifying = storeCertifier(store, all)
-            undownloaded = storeCertifier(
-              new ForwardingLeiosStore(store):
-                override def lookupDownloadedEbClosure(point: EbPoint)(using
-                    Raise[IO, LeiosStoreError]
-                ): IO[Option[Vector[(LeiosTxHash, Bytes)]]] = IO.none
-              ,
-              all
-            )
             // downloaded whole, copied to the immutable partition, and swept from the volatile one
             _ <- LeiosStoreSuite.ok(
               LeiosFetchRig.write(
@@ -717,10 +706,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               )
             ) *> LeiosStoreSuite.promotedAlone(store, point)
             evicted <- decide(parent, slot, certifying)
-            missing <- decide(parent, slot, undownloaded)
-            // the closure the certifier applies is the one block application reads, the immutable
-            // partition's: as a certifier that holds the closure applies it
-            applied <- undownloaded.closed(parent.chain, parent.tip, parent.unticked, point, slot)
+            applied <- certifying.closed(parent.chain, parent.tip, parent.unticked, point, slot)
             held <- certifier(closureOf(endorsing), all)
               .closed(parent.chain, parent.tip, parent.unticked, point, slot)
           yield
@@ -730,7 +716,6 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               CertifyDecision.Certify(certificate, point),
               "held only immutably"
             )
-            assertEquals(missing, CertifyDecision.CertifyWithoutClosure(certificate, point))
             assert(held.isRight, held.toString)
             assertEquals(applied, held)
         }

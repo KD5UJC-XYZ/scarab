@@ -286,7 +286,7 @@
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Storage.ReadmittedForgottenBlock","data":{"blockId":"abababababababababababababababababababababababababababababababab"},"sev":"Debug","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Storage.ScheduledGC","data":{"slot":1234,"dueMillis":70000},"sev":"Debug","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Storage.PerformedGC","data":{"slot":1234},"sev":"Debug","thread":"1","host":"golden"}
-{"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Storage.EndorserBlocksIncomplete","data":{"points":[{"slot":4200,"hash":"abababababababababababababababababababababababababababababababab"}]},"sev":"Warning","thread":"1","host":"golden"}
+{"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Storage.ImmutableIncomplete","data":{"block":{"slot":4200,"blockNo":17,"hash":"abababababababababababababababababababababababababababababababab"}},"sev":"Warning","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Storage.VolatileResumed","data":{"resumed":10,"dropped":1,"millis":300},"sev":"Info","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Storage.ShutdownSnapshot","data":{"anchor":{"slot":4200,"blockNo":17,"hash":"abababababababababababababababababababababababababababababababab"},"written":true},"sev":"Info","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.Finished","data":{"tip":{"origin":true},"retained":0},"sev":"Notice","thread":"1","host":"golden"}

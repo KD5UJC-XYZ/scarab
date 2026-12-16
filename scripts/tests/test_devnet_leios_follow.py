@@ -237,6 +237,97 @@ class RestartTest(unittest.TestCase):
         problems = lt.restart_verdict(early, {(20, "e2"): {"closureTxs": 4}}, restart, r)["problems"]
         self.assertTrue(any("which certifies nothing" in p for p in problems), problems)
 
+    def _cut(self):
+        # e1 announced by h1, certified by h2, immutable in the first run; e4 announced by h4, certified by h5, the
+        # target. The store removed, the start cuts the immutable chain before h2, and the log h4..h6 resumes nothing
+        r = reference((None, False), ("e1", False), (None, True), (None, False), ("e4", False), (None, True),
+                      (None, False))
+        logged = [extended(b)["block"] for b in r]
+        restart = {"logged": logged, "targets": [logged[5]]}
+        after = [{"event": "immutableOpened", "tip": {"slot": 10, "blockNo": 1, "hash": "h1"}},
+                 {"event": "immutableIncomplete", "block": {"slot": 20, "blockNo": 2, "hash": "h2"}},
+                 {"event": "volatileResumed", "resumed": 0, "dropped": 3, "millis": 5},
+                 {"event": "forgotLeiosCertBlocks", "count": 1}] + [extended(b) for b in r[2:]]
+        return r, restart, after
+
+    def test_a_restart_that_cut_the_immutable_chain_at_a_certifying_block_passes(self):
+        r, restart, after = self._cut()
+        verdict = lt.restart_verdict(after, {(40, "e4"): {"closureTxs": 4}}, restart, r)
+        self.assertEqual(verdict["problems"], [])
+        self.assertEqual(verdict["cut"]["hash"], "h2")
+
+    def test_the_log_of_a_restart_that_cut_its_immutable_chain_is_read_whole(self):
+        r, restart, after = self._cut()
+        first = [extended(b) for b in r]
+        self.assertEqual([b["hash"] for b in lf.selected_chain(first + after)], [b["hash"] for b in r])
+
+    def test_blocks_resumed_after_a_cut_stay_in_the_log(self):
+        r, restart, after = self._cut()
+        first = [extended(b) for b in r[:4]]
+        resumed = [{"event": "immutableIncomplete", "block": {"slot": 20, "blockNo": 2, "hash": "h2"}},
+                   {"event": "volatileResumed", "resumed": 2, "dropped": 0, "millis": 5}, extended(r[4])]
+        self.assertEqual([b["hash"] for b in lf.selected_chain(first + resumed)], ["h0", "h1", "h2", "h3", "h4"])
+
+    def test_a_restart_that_lost_an_immutable_block_or_dropped_too_few_after_its_cut_fails(self):
+        r, restart, after = self._restart()
+        store = {(20, "e2"): {"closureTxs": 4}}
+        # the first run made h2 immutable; the start opened at h1 with no cut and resumed h2 from its log
+        lost = [{"event": "immutableOpened", "tip": {"slot": 10, "blockNo": 1, "hash": "h1"}},
+                {"event": "volatileResumed", "resumed": 1, "dropped": 2, "millis": 5},
+                {"event": "forgotLeiosCertBlocks", "count": 1}, extended(r[3]), extended(r[4])]
+        problems = lt.restart_verdict(lost, store, restart | {"immutable_slot": 20}, r)["problems"]
+        self.assertTrue(any("below the immutable tip the first run left" in p for p in problems), problems)
+        r, restart, after = self._cut()
+        fewer = [e | {"dropped": 2} if e["event"] == "volatileResumed" else e for e in after]
+        problems = lt.restart_verdict(fewer, {(40, "e4"): {"closureTxs": 4}}, restart | {"immutable_slot": 30},
+                                      r)["problems"]
+        self.assertTrue(any("after its cut the restart resumed 0 and dropped 2" in p for p in problems), problems)
+        self.assertEqual(lt.restart_verdict(after, {(40, "e4"): {"closureTxs": 4}}, restart | {"immutable_slot": 30},
+                                            r)["problems"], [])
+
+    def test_a_restart_that_skipped_the_cut_or_opened_elsewhere_fails(self):
+        r, restart, after = self._cut()
+        store = {(40, "e4"): {"closureTxs": 4}}
+        # no cut, though the immutable chain up to h3 holds the certifying h2
+        skipped = [{"event": "immutableOpened", "tip": {"slot": 30, "blockNo": 3, "hash": "h3"}},
+                   {"event": "volatileResumed", "resumed": 0, "dropped": 3, "millis": 5},
+                   {"event": "forgotLeiosCertBlocks", "count": 1}] + [extended(b) for b in r[4:]]
+        problems = lt.restart_verdict(skipped, store, restart, r)["problems"]
+        self.assertTrue(any("the start cut nothing" in p for p in problems), problems)
+        # no cut, opened below the certifying h2 that the first run had made immutable
+        unreported = [e for e in after if e["event"] != "immutableIncomplete"]
+        unreported = [e | {"dropped": 5} if e["event"] == "volatileResumed" else e for e in unreported]
+        problems = lt.restart_verdict(unreported, store, restart | {"immutable_slot": 30}, r)["problems"]
+        self.assertTrue(any("the start cut nothing" in p for p in problems), problems)
+        self.assertEqual(lt.immutable_slot([{"event": "scheduledGC", "slot": 20}, {"event": "scheduledGC", "slot": 30},
+                                            {"event": "extended"}]), 30)
+        self.assertIsNone(lt.immutable_slot([]))
+        # the cut's height, another hash
+        other = [e | {"tip": {"slot": 10, "blockNo": 1, "hash": "x1"}} if e["event"] == "immutableOpened" else e
+                 for e in after]
+        problems = lt.restart_verdict(other, store, restart, r)["problems"]
+        self.assertTrue(any("the start opened at x1" in p for p in problems), problems)
+
+    def test_a_cut_at_a_block_that_certifies_nothing_or_a_resume_after_it_fails(self):
+        r, restart, after = self._cut()
+        store = {(40, "e4"): {"closureTxs": 4}}
+        elsewhere = [e | {"block": {"slot": 30, "blockNo": 3, "hash": "h3"}}
+                     if e["event"] == "immutableIncomplete" else e for e in after]
+        problems = lt.restart_verdict(elsewhere, store, restart, r)["problems"]
+        self.assertTrue(any("not at the first certifying block" in p for p in problems), problems)
+        # a later certifying block, or a tip that is not the block before the cut
+        later = [e | {"block": {"slot": 50, "blockNo": 5, "hash": "h5"}}
+                 if e["event"] == "immutableIncomplete" else e for e in after]
+        problems = lt.restart_verdict(later, store, restart, r)["problems"]
+        self.assertTrue(any("not at the first certifying block" in p for p in problems), problems)
+        lower = [e | {"tip": {"slot": 0, "blockNo": 0, "hash": "h0"}} if e["event"] == "immutableOpened" else e
+                 for e in after]
+        problems = lt.restart_verdict(lower, store, restart, r)["problems"]
+        self.assertTrue(any("not at the one before its cut" in p for p in problems), problems)
+        resumed = [e | {"resumed": 1, "dropped": 2} if e["event"] == "volatileResumed" else e for e in after]
+        problems = lt.restart_verdict(resumed, store, restart, r)["problems"]
+        self.assertTrue(any("after its cut the restart resumed 1" in p for p in problems), problems)
+
     def test_a_tip_is_a_target_when_k_is_one(self):
         chain = [{"slot": 10 * n, "blockNo": n, "hash": f"h{n}"} for n in range(3)]
         self.assertEqual([b["hash"] for b in lt.restart_target(chain, {20: "eb"}, 1)], ["h2"])
