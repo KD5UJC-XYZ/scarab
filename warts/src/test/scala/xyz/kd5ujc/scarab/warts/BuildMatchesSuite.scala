@@ -35,9 +35,18 @@ object Widening:
 object ByValue:
   extension [A](x: A) def eqv: A => Boolean = y => x.equals(y)
 
-/** An extension method named as an equality whose other operand is contextual. */
-object Context:
-  extension [A](x: A) def eqv(using y: A): Boolean = x.equals(y)
+/** A member equality with a `using` list that takes a build as evidence. */
+final class Evidence:
+  def eqv[A](x: A, y: A)(using @scala.annotation.unused d: ReferenceBuild): Boolean = x.equals(y)
+
+/** An extension equality on integers, with `using` lists that hold a build's evidence. */
+object Ints:
+  extension (using
+      @scala.annotation.unused d: DummyImplicit,
+      @scala.annotation.unused e: Eq[ReferenceBuild]
+  )(
+      x: Int
+  ) def eqv: Int => Boolean = y => x == y
 
 /** Extension methods that return a set and a map of builds. */
 object Views:
@@ -146,17 +155,24 @@ class BuildMatchesSuite extends munit.FunSuite:
     }
     assertEquals(kinds(r), List.fill(2)("build-equality"))
 
-  test("an equality through a function an extension method returns, or a using list"):
+  test("an equality through a function an extension method returns"):
     val r = WartTestTraverser(BuildMatches) { (a: ReferenceBuild, b: ReferenceBuild) =>
-      val returned =
-        import ByValue.eqv
-        (eqv(a)(b), eqv(ReferenceBuild.Default)(b))
-      val contextual =
-        import Context.eqv
-        eqv(a)(using b)
-      (returned, contextual)
+      import ByValue.eqv
+      (eqv(a)(b), eqv(ReferenceBuild.Default)(b))
     }
-    assertEquals(kinds(r), List.fill(2)("build-equality"))
+    assertEquals(kinds(r), List("build-equality"))
+
+  test("a using argument is evidence: no operand, and no default that exempts the operands"):
+    val r = WartTestTraverser(BuildMatches) { (a: ReferenceBuild, b: ReferenceBuild, c: Evidence) =>
+      given Eq[ReferenceBuild] = Eq.fromUniversalEquals
+      val exempted = c.eqv(a, b)(using ReferenceBuild.Default)
+      val integers = c.eqv(1, 2)(using b)
+      val returned =
+        import Ints.eqv
+        1.eqv(2)
+      (exempted, integers, returned)
+    }
+    assertEquals(kinds(r), List("build-equality"))
 
   test("a call read past its using lists, wherever they stand"):
     val r = WartTestTraverser(BuildMatches) {

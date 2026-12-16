@@ -12,7 +12,7 @@ import org.wartremover.{WartTraverser, WartUniverse}
   *     or through a syntax conversion) with a build, or with a value whose type holds one as a
   *     type argument (`Option[ReferenceBuild]`, a tuple of a build and an era). A call is read
   *     once, where every list its method takes is given, whatever `using` lists stand before or
-  *     after its receiver; a `using` argument that holds a build is an operand;
+  *     after its receiver, and its operands are the receiver and the explicit arguments;
   *   - `build-membership`: a build, or a value holding one, looked up in a collection, an array or
   *     an `Option` of such values (`contains`, `indexOf`, `lastIndexOf`), or in a map or set keyed
   *     by them (`get`, `getOrElse`, `apply`, `isDefinedAt`), an extension method's set or map
@@ -41,8 +41,7 @@ import org.wartremover.{WartTraverser, WartUniverse}
   * Not sites: asking whether a value is `ReferenceBuild.Default` (REF-9's exception: the default
   * chooses no behaviour), as an equality in any form, a lookup of it (`table.getOrElse(b,
   * ReferenceBuild.Default)` still looks up `b`), or an arm `case ReferenceBuild.Default =>` or
-  * `case _: ReferenceBuild.Default.type =>`; asking whether a value holding builds is empty (`opt == None`,
-  * where the empty value is the receiver or an explicit argument, not a `using` one); a
+  * `case _: ReferenceBuild.Default.type =>`; asking whether a value holding builds is empty (`opt == None`); a
   * function of a build that is not a collection (`ReferenceBuild => Layout`); a build's fields
   * (`build.name`, `build.pins`), which STR-3 covers where they are Strings.
   *
@@ -50,7 +49,9 @@ import org.wartremover.{WartTraverser, WartUniverse}
   * (`layout == other` where `ReferenceLayout` holds the build); a decision on a field derived from
   * the build (`build.stability match`); a comparison inside a generic helper (`inline def same[A](x:
   * A, y: A) = x == y`), whose own operands are no builds; a collection passed as a predicate
-  * (`builds.filter(Set(ReferenceBuild.Leios))`); and two extractors that take the same build from
+  * (`builds.filter(Set(ReferenceBuild.Leios))`); a build given in a `using` list (`m.eqv(using b)`,
+  * `table.indexOf(using b)`), which the wart reads as evidence, never as an operand or a key; and
+  * two extractors that take the same build from
   * a value (`case Extract(ReferenceBuild.Leios) =>` beside `case Layout(_, _) =>`, where both read
   * the layout's build), whose parts the wart cannot tell are one. Review catches them.
   *
@@ -181,32 +182,22 @@ object BuildMatches extends WartTraverser:
 
       private def extension(m: Ref): Boolean = m.symbol.flags.is(Flags.ExtensionMethod)
 
-      /** A reading of a call: its name, receiver, the arguments it is given explicitly, in order,
-        * and those of its `using` lists.
+      /** A reading of a call: its name, receiver and the arguments it is given explicitly, in
+        * order. Its `using` arguments are evidence, never operands or keys.
         */
-      private final case class Call(
-          name: String,
-          receiver: Term,
-          explicit: List[Term],
-          contextual: List[Term]
-      )
+      private final case class Call(name: String, receiver: Term, explicit: List[Term])
+
+      private def explicitLists(lists: List[(Boolean, List[Term])]): List[List[Term]] =
+        lists.collect { case (false, args) => args }
 
       /** A complete extension method call, its receiver the one argument of its first explicit
         * list, whatever `using` lists stand before or after it.
         */
       private def extensionCall(t: Term): Option[Call] =
         applied(t).filter((m, _) => extension(m) && complete(t)).flatMap { (m, lists) =>
-          lists.collect { case (false, args) => args } match
-            case (receiver :: Nil) :: rest =>
-              Some(
-                Call(
-                  m.symbol.name,
-                  receiver,
-                  rest.flatten,
-                  lists.collect { case (true, a) => a }.flatten
-                )
-              )
-            case _ => None
+          explicitLists(lists) match
+            case (receiver :: Nil) :: rest => Some(Call(m.symbol.name, receiver, rest.flatten))
+            case _                         => None
         }
 
       /** Every reading of a call, at its complete application: an extension method's `r.m(a)`,
@@ -218,36 +209,28 @@ object BuildMatches extends WartTraverser:
         if !complete(t) then Nil
         else
           applied(t).toList.flatMap { (m, lists) =>
-            val explicit = lists.collect { case (false, args) => args }
-            val contextual = lists.collect { case (true, args) => args }.flatten
+            val explicit = explicitLists(lists)
             val member = m match
               case Select(receiver, name) if !extension(m) =>
-                explicit.headOption.map(Call(name, receiver, _, contextual)).toList
+                explicit.headOption.map(Call(name, receiver, _)).toList
               case _ => Nil
             val returned = m match
               case Select(inner, "apply") =>
                 extensionCall(inner)
-                  .map(c =>
-                    c.copy(
-                      explicit = c.explicit ++ explicit.flatten,
-                      contextual = c.contextual ++ contextual
-                    )
-                  )
+                  .map(c => c.copy(explicit = c.explicit ++ explicit.flatten))
                   .toList
               case _ => Nil
             extensionCall(t).toList ++ member ++ returned
           }
 
-      /** An equality: two operands or more, the receiver, the explicit arguments and any `using`
-        * argument that holds a build, one of them a build or holding one, none the default, and no
-        * explicit operand an empty container (`opt == None`).
+      /** An equality: two operands or more, the receiver and the explicit arguments, one of them a
+        * build or holding one, none the default and none an empty container (`opt == None`).
         */
       private def equality(c: Call): Boolean =
         val receiver = if catsSyntax(c.name) then wrapped(Trees.strip(c.receiver)) else c.receiver
-        val stated = receiver :: c.explicit
-        val operands = stated ++ c.contextual.filter(a => holdsBuild(a.tpe))
+        val operands = receiver :: c.explicit
         equalities(c.name) && operands.sizeIs >= 2 && operands.exists(o => holdsBuild(o.tpe)) &&
-        !operands.exists(isDefault) && !stated.exists(empty)
+        !operands.exists(isDefault) && !operands.exists(empty)
 
       /** A lookup of a build: the element or key it looks up, its first explicit argument
         * (`table.getOrElse(b, Default)` looks up `b`), holds a build that is not the default.
