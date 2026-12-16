@@ -200,7 +200,8 @@ final class OutboundPeers[F[_]: Async, A] private (
                       serve,
                       announced =
                         handle => hot.inboundGovernor.traverse_(_(remote, handle.peerSharing)),
-                      egress = hot.egress.map(_(connection))
+                      egress = hot.egress.map(_(connection)),
+                      counters = hot.muxCounters
                     )
                     .use { handle =>
                       ready.complete(Right((connection, handle))) *>
@@ -1314,7 +1315,8 @@ object OutboundPeers:
       inboundGovernor: Option[(SocketAddress[IpAddress], Boolean) => Resource[F, Unit]] = None,
       leios: Option[LeiosFetchNode[F]] = None,
       leiosNotify: Option[LeiosNotifyContext[F]] = None,
-      egress: Option[W49NodeEgress.ForConnection[F]] = None
+      egress: Option[W49NodeEgress.ForConnection[F]] = None,
+      muxCounters: Option[MuxCounters[F]] = None
   ):
     /** The LeiosNotify client of `connection` 's activation, where the build runs one. */
     def notifyInitiator(connection: Long): Option[LeiosNotifyInitiator[F]] =

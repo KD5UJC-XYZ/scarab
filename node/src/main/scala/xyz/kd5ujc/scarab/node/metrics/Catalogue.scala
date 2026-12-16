@@ -1481,4 +1481,4 @@ object Catalogue:
     processResident,
     processOpenFds,
     processStart
-  ) ++ peerSelectionGauges.map(_._1) ++ churnDurations
+  ) ++ peerSelectionGauges.map(_._1) ++ churnDurations ++ MuxCountersGauges.all
