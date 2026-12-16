@@ -4029,8 +4029,14 @@ object Main extends IOApp:
             bad(ConfigProblem.UnknownFlag(flag))
           else if acc.contains(name) then bad(ConfigProblem.DuplicateFlag(flag))
           else go(tail, acc.updated(name, List(value)))
-        case flag :: Nil if flag.startsWith("--") => bad(ConfigProblem.MissingFlagValue(flag))
-        case other :: _                           => bad(ConfigProblem.UnexpectedArgument(other))
+        // a final flag that takes no value here is unknown, as the reference's parser says an option it
+        // does not know is invalid before it asks for an argument
+        case flag :: Nil if flag.startsWith("--") =>
+          val name = flag.drop(2)
+          if ValueFlags.contains(name) || RepeatedFlags(name) || command.adds(name) then
+            bad(ConfigProblem.MissingFlagValue(flag))
+          else bad(ConfigProblem.UnknownFlag(flag))
+        case other :: _ => bad(ConfigProblem.UnexpectedArgument(other))
     go(rest, acc)
 
   /** The options the flags give to `command`, whose usage is `usage`. */

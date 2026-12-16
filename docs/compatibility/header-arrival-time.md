@@ -13,4 +13,4 @@ implemented (AUD-01, #153): a header whose slot begins within 2 s of its arrival
 
 ## Explicitly unchecked or unconfirmed
 
-arrival is read once per batch, not per header; the headers before a waiting one are released with it (at most 2 s later); while the Byron span is derived a Shelley header is not judged; no scenario with a skewed producer (needs a test-only forger flag); the Genesis historicity check is G3
+arrival is read per header as it reaches the gate, after its decoding (the live wrapper `HeaderClock.grafting`; `HeaderClock.clocked`, which tests and tools use, reads it once per batch, and there the headers before a waiting one are released with it, at most 2 s later); while the Byron span is derived a Shelley header is not judged; no scenario with a skewed producer (needs a test-only forger flag); the Genesis historicity check is G3

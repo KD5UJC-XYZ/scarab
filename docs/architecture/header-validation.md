@@ -34,8 +34,8 @@ at epoch boundaries as well.
 
 Every production session uses `HeaderCheck.forNodeChain`, in Praos and Genesis mode and under
 every reference build: the reference has no block-only mode, as its ChainSync client validates every
-header it receives before the header joins the candidate, and disconnects on a refusal, with no setting
-that skips it (`checkValid`, ouroboros-consensus `82ecba329`,
+header it adds to the candidate before adding it, and disconnects on a refusal, with no setting that
+skips it (`checkValid`, ouroboros-consensus `82ecba329`,
 `Ouroboros/Consensus/MiniProtocol/ChainSync/Client.hs:1512-1513, 1908-1926`). So Scarab has none either
 (#1577 removed the `--header-first` flag that chose one).
 A missing forecast waits for ledger progress, however long the chain stands still, with the
@@ -98,11 +98,12 @@ header to the peer's candidate chain. References are to ouroboros-consensus 4.2.
 
 **What Scarab does.** `HeaderClock.grafting` wraps the `HeaderCheck` of every live session (`HeaderClock.clocked`
 wraps any other check, as tests and tools build); a session made without a `HeaderCheck` (offline replay, `--db` replay,
-tools, a node restored from a snapshot, which only sees headers of its peers) never meets it. For each
-batch of ChainSync updates:
+tools, a node restored from a snapshot, which only sees headers of its peers) never meets it. The live
+pipeline hands the gate one ChainSync update at a time, and for each header:
 
-1. The arrival time is read once, as the batch reaches the gate. It lags the reference's per-header arrival by the
-   decode time of the batch.
+1. The arrival time is read as the header reaches the gate, before its forecast, as the reference's
+   `recordHeaderArrival` runs before its history query; it lags the reference's arrival by the header's decode
+   time. (`HeaderClock.clocked`, which tests and tools use, reads it once per batch instead.)
 2. `HeaderEligibility.judge` places each header's slot with the era history of the node's chain
    (`SlotClock`: the wall clock, and `EpochGeometry` as the chain knows it now) and returns `Eligible` (the
    slot has begun), `WaitUntil(onset)` (it begins within the skew) or `FarFuture` (strictly beyond it). The

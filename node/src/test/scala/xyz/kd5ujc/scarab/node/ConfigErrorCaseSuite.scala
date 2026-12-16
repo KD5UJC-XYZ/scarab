@@ -43,6 +43,15 @@ class ConfigErrorCaseSuite extends FunSuite:
         ConfigProblem.UnknownFlag("--header-first"),
         s"${command.head} ${build.name}: --header-first $value"
       )
+    // a final flag follow does not know is unknown, not a flag missing its value: alone, and in
+    // the attached form, which follow does not split
+    List("--header-first", "--header-first=off").foreach(flag =>
+      assertEquals(problem((follow :+ flag)*), ConfigProblem.UnknownFlag(flag), flag)
+    )
+    assertEquals(
+      problem((follow :+ "--read-ahead")*),
+      ConfigProblem.MissingFlagValue("--read-ahead")
+    )
     // run takes a value attached to its flag, as the reference's parser does
     List("on", "off").foreach(value =>
       assertEquals(
