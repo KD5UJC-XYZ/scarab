@@ -92,7 +92,7 @@
     "DijkstraEpochReferenceSuite",
     "DijkstraEraEpochGovSuite"
    ],
-   "note": "the state is the node's epoch state with the era's governance state beside it (EpochGovState), until the ledger state holds the era's record (#85); POOLREAP, HARDFORK, SNAP and POOLUPDATE are the node's rules, the fresh pulser started before POOLUPDATE, SNAP given the era's current parameters as SnapEnv holds them; no event is kept, as the node's EPOCH keeps none; a succ or compactCoinOrError the reference calls error on is a VocabError",
+   "note": "the state is the node's epoch state with the era's governance state beside it (EpochGovState), until the ledger state holds the era's record (#85); POOLREAP, HARDFORK, SNAP and POOLUPDATE are the node's rules, the fresh pulser started before POOLUPDATE, SNAP given the era's current parameters as SnapEnv holds them; no event is kept, as the node's EPOCH keeps none; a succ or compactCoinOrError the reference calls error on is a VocabError The evidence suites' cases pass under rc-2026w49's order too (none changes a reward account a pool's pending parameters hold); the pulser-before-POOLUPDATE order is told apart by DijkstraEpochPoolUpdateSuite's case of a new reward account, against no reference run: a w50 fixture that tells the orders apart is #1799's.",
    "structure": "differs",
    "upstream": [
     {

@@ -35,11 +35,11 @@ object DijkstraPoolReap:
       futureKey: StakePoolParams => K
   ): Vector[K] =
     ps0.stakePools.iterator.flatMap { (id, sps) =>
-      val active = activeKey(sps)
+      // a pool neither retiring nor with future parameters releases nothing: its key is not read
       ps0.future.get(id) match
-        case None => Option.when(retired(id))(active).toVector
+        case None => Option.when(retired(id))(activeKey(sps)).toVector
         case Some(params) =>
-          val future = futureKey(params)
+          val (active, future) = (activeKey(sps), futureKey(params))
           Option.when(active != future)(active).toVector ++ Option.when(retired(id))(future)
     }.toVector
 

@@ -25,10 +25,11 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
   *
   * The state is the empty one of the testnet's parameters with three pools, each with a delegator
   * whose account balance is its stake, and their reward accounts registered. One boundary takes the
-  * mark snapshot; then pool 1 re-registers as `changeParams` makes it (`EpochSpec.hs:150-167`:
-  * another VRF key hash and voting key, pledge and cost one more, margin one half, one more owner;
-  * the reward account is kept), its VRF and BLS key hash references recomputed as the reference's
-  * POOL keeps them, and Dijkstra's EPOCH runs at three boundaries in a row.
+  * mark snapshot; then pool 1 re-registers much as `changeParams` makes it (`EpochSpec.hs:154-170`,
+  * cardano-ledger df9c5805: another VRF key hash and voting key, pledge and cost one more, margin
+  * one half, one more owner), but for its reward account, which is kept here where the reference
+  * registers a new one, its VRF and BLS key hash references recomputed as the reference's POOL
+  * keeps them, and Dijkstra's EPOCH runs at three boundaries in a row.
   *
   * The running pulser's `dpStakePools` is not held: the node's pulser completes at the boundary
   * ([[xyz.kd5ujc.scarab.ledger.era.DRepPulsingState]]). It is observed through what ratification

@@ -2,7 +2,7 @@
  "entries": {
   "def ledger.rules.DijkstraPoolReap.releasedKeys": {
    "class": "Mirror",
-   "digest": "e970f6b78b331ec1",
+   "digest": "6ddce6b994f9ea22",
    "evidence": [
     "DijkstraPoolReapSuite",
     "DijkstraEpochPoolUpdateSuite"
