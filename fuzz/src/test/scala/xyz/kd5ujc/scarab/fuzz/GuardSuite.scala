@@ -423,7 +423,15 @@ class GuardSuite extends ScalaCheckSuite:
           case ReferenceCorpus.Kind.Transaction =>
             Option.unless(seeded(r.raw.toArray))(s"$name: ${r.id}")
           case ReferenceCorpus.Kind.Witnesses => None
-      )
+      ) ++
+        Corpus
+          .referenceCases(era, Corpus.CaseKind.Body)
+          .flatMap(c =>
+            Option.unless(seeded(Corpus.aroundBody(era)(c.bytes)))(s"$name: ${c.name}")
+          ) ++
+        Corpus
+          .referenceCases(era, Corpus.CaseKind.Transaction)
+          .flatMap(c => Option.unless(seeded(c.bytes))(s"$name: ${c.name}"))
       val accepted =
         rows
           .filter(r => r.accepted && r.kind == ReferenceCorpus.Kind.Transaction)
@@ -446,10 +454,14 @@ class GuardSuite extends ScalaCheckSuite:
   test("the Dijkstra block-tx-verdict target reads a seed with the block decoder of every build") {
     val name = "block-tx-verdict-dijkstra"
     val target = Targets.all.find(_.name == name).getOrElse(fail(s"missing $name"))
+    val builds = xyz.kd5ujc.scarab.protocol.ReferenceBuild.values.toVector
+    // the counters are the process's, so a fuzz run before this test may have moved them already
+    def read(build: xyz.kd5ujc.scarab.protocol.ReferenceBuild): Long =
+      Option(Targets.accepted.get(s"$name $build")).fold(0L)(_.sum())
+    val before = builds.map(b => b -> read(b)).toMap
     target.corpus().foreach(seed => target.check(new Input(seed)))
-    xyz.kd5ujc.scarab.protocol.ReferenceBuild.values.foreach { build =>
-      val read = Option(Targets.accepted.get(s"$name $build")).fold(0L)(_.sum())
-      assert(read > 0, s"$name: no seed is read by the block decoder of $build")
+    builds.foreach { build =>
+      assert(read(build) > before(build), s"$name: no seed is read by the block decoder of $build")
     }
   }
 

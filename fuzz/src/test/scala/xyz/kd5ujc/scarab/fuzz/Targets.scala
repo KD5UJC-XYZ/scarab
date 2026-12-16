@@ -3256,7 +3256,7 @@ object Targets:
     * own ([[EraTxError.isProjection]]), which the block decoder defers (`LeiosBlock.Unread`) and
     * block application withholds without a verdict. Each input is read in the form of each build: a
     * list of three without the flag, of four with it last; a mempool form's flag, third, moves
-    * last.
+    * last. Both are read without the default 1 MiB bound, as the block decoder reads a block.
     */
   private def blockTxVerdictDijkstra: Target =
     import xyz.kd5ujc.scarab.codec.{Node, Value}
@@ -3290,25 +3290,26 @@ object Targets:
           Corpus.sampled("dijkstra:mempool_transaction", 40) ++ Corpus.tricky,
       in =>
         Probe.run(name, in, perByte = 4000L) {
-          Cbor.decode(raw(in)).toOption.flatMap(forms).foreach { (withoutFlag, withFlag) =>
-            val reads = ReferenceBuild.values.toVector.flatMap { build =>
-              val form = build match
-                case ReferenceBuild.Release11_1                        => withoutFlag
-                case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => withFlag
-              val decoded = Cbor.decode(form)
-              req(decoded.isRight, s"$name ($build): the build's form ${form.hex} is no item")
-              decoded.toOption.map(n => build -> DijkstraCorpus.blockTransactionReader(build)(n))
-            }
-            reads.foreach((build, read) =>
-              read.left.foreach(e =>
-                req(
-                  !EraTxError.isProjection(e),
-                  s"$name ($build): a transaction withheld without a verdict: $e"
+          Cbor.decode(raw(in), Cbor.Limits.Unbounded).toOption.flatMap(forms).foreach {
+            (withoutFlag, withFlag) =>
+              val reads = ReferenceBuild.values.toVector.flatMap { build =>
+                val form = build match
+                  case ReferenceBuild.Release11_1                        => withoutFlag
+                  case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => withFlag
+                val decoded = Cbor.decode(form, Cbor.Limits.Unbounded)
+                req(decoded.isRight, s"$name ($build): the build's form ${form.hex} is no item")
+                decoded.toOption.map(n => build -> DijkstraCorpus.blockTransactionReader(build)(n))
+              }
+              reads.foreach((build, read) =>
+                read.left.foreach(e =>
+                  req(
+                    !EraTxError.isProjection(e),
+                    s"$name ($build): a transaction withheld without a verdict: $e"
+                  )
                 )
+                seen(s"$name $build", read.isRight)
               )
-              seen(s"$name $build", read.isRight)
-            )
-            seen(name, reads.exists(_._2.isRight))
+              seen(name, reads.exists(_._2.isRight))
           }
         }
     )
