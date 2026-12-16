@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.json
 
-import io.circe.{DecodingFailure, Json}
+import io.circe.{DecodingFailure, Json, JsonObject}
 import scala.annotation.tailrec
 
 /** A value read from a file, shown in a diagnostic: the start of its compact text, written with an
@@ -13,47 +13,56 @@ object JsonPreview:
   /** The length of a preview, as the diagnostics that show a value have cut it. */
   val Limit: Int = 80
 
-  // the work of [[of]]: text to write, a value to write, or the members of a container left
+  // the work of [[of]]: text to write, a value to write, or the members of a container left, read
+  // lazily so that a wide container costs only the members written
   private enum Work:
     case Text(text: String)
     case Value(value: Json)
-    case Items(items: List[Json])
-    case Fields(fields: List[(String, Json)])
+    case Items(items: LazyList[Json])
+    case Fields(fields: JsonObject, keys: LazyList[String])
 
   /** The first `limit` characters of `json` 's compact text (circe's `noSpaces`): the whole text
-    * when it is shorter. The walk stops once it has `limit` characters, so a long or deep value
-    * costs no more than its first characters.
+    * when it is shorter. The walk stops once it has `limit` characters, and a string is escaped
+    * only as far as its first `limit` characters, so a long, wide or deep value costs no more than
+    * its first characters.
     */
   def of(json: Json, limit: Int = Limit): String =
-    def quoted(text: String) = Json.fromString(text).noSpaces
+    // the first `limit` characters of a string's escaped text are those of its first `limit`
+    // characters': each character escapes to one or more
+    def quoted(text: String) = Json.fromString(text.take(limit)).noSpaces
     // a value's text, or its container's brackets around the members left to write
     def expand(value: Json): List[Work] = value.fold(
       List(Work.Text("null")),
       b => List(Work.Text(b.toString)),
       n => List(Work.Text(n.toString)),
       s => List(Work.Text(quoted(s))),
-      a => List(Work.Text("["), Work.Items(a.toList), Work.Text("]")),
-      o => List(Work.Text("{"), Work.Fields(o.toList), Work.Text("}"))
+      a => List(Work.Text("["), Work.Items(LazyList.from(a)), Work.Text("]")),
+      o => List(Work.Text("{"), Work.Fields(o, LazyList.from(o.keys)), Work.Text("}"))
     )
     @tailrec def loop(todo: List[Work], written: Vector[String], length: Int): String =
       if length >= limit then written.mkString.take(limit)
       else
         todo match
-          case Nil                      => written.mkString
-          case Work.Text(text) :: rest  => loop(rest, written :+ text, length + text.length)
-          case Work.Items(Nil) :: rest  => loop(rest, written, length)
-          case Work.Fields(Nil) :: rest => loop(rest, written, length)
-          case Work.Items(item :: items) :: rest =>
-            val comma = Option.when(items.nonEmpty)(Work.Text(",")).toList
-            loop(Work.Value(item) :: comma ::: Work.Items(items) :: rest, written, length)
-          case Work.Fields((key, value) :: fields) :: rest =>
-            val comma = Option.when(fields.nonEmpty)(Work.Text(",")).toList
-            loop(
-              Work.Text(quoted(key) + ":") :: Work.Value(value) :: comma ::: Work.Fields(fields) ::
-                rest,
-              written,
-              length
-            )
+          case Nil                     => written.mkString
+          case Work.Text(text) :: rest => loop(rest, written :+ text, length + text.length)
+          case Work.Items(items) :: rest =>
+            items match
+              case item #:: others =>
+                val comma = Option.when(others.nonEmpty)(Work.Text(",")).toList
+                loop(Work.Value(item) :: comma ::: Work.Items(others) :: rest, written, length)
+              case _ => loop(rest, written, length)
+          case Work.Fields(fields, keys) :: rest =>
+            keys match
+              case key #:: others =>
+                val comma = Option.when(others.nonEmpty)(Work.Text(",")).toList
+                val value = fields(key).map(Work.Value(_)).toList
+                loop(
+                  Work.Text(quoted(key) + ":") :: value ::: comma ::: Work.Fields(fields, others) ::
+                    rest,
+                  written,
+                  length
+                )
+              case _ => loop(rest, written, length)
           case Work.Value(value) :: rest =>
             loop(expand(value) ::: rest, written, length)
     loop(List(Work.Value(json)), Vector.empty, 0)

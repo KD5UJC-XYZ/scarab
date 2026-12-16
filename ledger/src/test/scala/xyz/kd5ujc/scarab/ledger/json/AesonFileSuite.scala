@@ -195,3 +195,16 @@ class AesonFileSuite extends ScalaCheckSuite:
     )
     assert(PreprodDeepTx.onSmallStack(JsonPreview.failure(failure)).startsWith("Got value '[[["))
   }
+
+  test("a preview of a wide or long value is its start") {
+    val wide = Json.fromValues(Vector.fill(1000000)(Json.fromInt(7)))
+    assertEquals(JsonPreview.of(wide, 9), "[7,7,7,7,")
+    val keys = Json.fromFields((1 to 100000).map(i => s"k$i" -> Json.True))
+    assertEquals(JsonPreview.of(keys, 12), keys.noSpaces.take(12))
+    val long = Json.fromString("\"" * 1000000)
+    assertEquals(JsonPreview.of(long, 7), long.noSpaces.take(7))
+    assertEquals(
+      JsonPreview.of(Json.obj("\"" * 100 -> Json.True), 30),
+      Json.obj("\"" * 100 -> Json.True).noSpaces.take(30)
+    )
+  }
