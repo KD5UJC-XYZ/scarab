@@ -2,8 +2,12 @@
 """The scenarios of node-diversity-conformance that Scarab reports: the tool that writes each report, its inputs
 and arguments, and the checks a report must pass beyond the scenario's schema before it is named for publication.
 
-The tools are the `tools` module's entry points; their Scaladoc documents the arguments used here. The Plutus
-scenarios report Scarab's Plutus evaluator, its own (`uplc`).
+The tools are the `tools` module's entry points; their Scaladoc documents the arguments used here.
+
+A scenario of Plutus evaluation can be run with each of the evaluators it lists (`EVALUATORS`). The node's
+production evaluator (`PRODUCTION`, its own `uplc`) gives the reports the site reads, under the plain names; another
+evaluator's report carries `.<evaluator>` after its label, so that both can be published side by side and compared
+with the reference's expectations and with each other.
 """
 from __future__ import annotations
 
@@ -38,6 +42,22 @@ FIXTURE_ID = re.compile(r"^(\d{5})-")
 
 
 @dataclass(frozen=True)
+class Evaluator:
+    """A Plutus evaluator a scenario's tool can run: its name in report names and provenance, what it is, and the
+    arguments that select it, appended to the tool's own."""
+    id: str
+    description: str
+    flags: tuple[str, ...]
+
+
+EVALUATORS: dict[str, Evaluator] = {evaluator.id: evaluator for evaluator in (
+    Evaluator("scarab", "Scarab's own Plutus evaluator (`uplc`)", ()),
+)}
+# The evaluator the node runs in production: its reports keep the plain names the site reads.
+PRODUCTION = "scarab"
+
+
+@dataclass(frozen=True)
 class Context:
     """What a scenario's arguments and checks read: the Scarab commit, and each input's directory on the host
     (`host`) and in the tool's container (`mounted`)."""
@@ -60,6 +80,8 @@ class Scenario:
     checks: Callable[[dict, Context, str | None], list[str]]
     # For a report of timings, the one CPU its published reports are measured on; None for a report of none.
     reference_cpu: str | None = None
+    # The evaluators it can be run with (`EVALUATORS`), the production one first.
+    evaluators: tuple[str, ...] = (PRODUCTION,)
 
     @property
     def schema(self) -> str:
@@ -211,21 +233,31 @@ SCENARIOS: dict[str, Scenario] = {scenario.id: scenario for scenario in (
              _cbor_arguments, lambda report: len(report.get("results", {})), _cbor_checks),
 )}
 
-def label(scenario: str, era: str | None) -> str:
-    """`<scenario>[-<era>]`: what a report name says after its date, and the name of the tool's work directory."""
-    return scenario + (f"-{era}" if era else "")
+def label(scenario: str, era: str | None, evaluator: str = PRODUCTION) -> str:
+    """`<scenario>[-<era>][.<evaluator>]`, the evaluator only when it is not the production one: what a report name
+    says after its date, the name of its file in `latest/`, and the name of the tool's work directory."""
+    return scenario + (f"-{era}" if era else "") + ("" if evaluator == PRODUCTION else f".{evaluator}")
 
 
-# The report names: one per scenario and era, dated by the report's `generated_at` in UTC.
-NAME = re.compile(r"^scarab-(?P<date>\d{8})-(?P<label>"
-                  + "|".join(re.escape(label(s.id, era)) for s in SCENARIOS.values() for era in s.eras)
-                  + r")\.json\.gz$")
+def labels(scenarios: dict[str, Scenario]) -> dict[str, tuple[Scenario, str | None, str]]:
+    """Each label a report of `scenarios` can carry, with its scenario, era and evaluator."""
+    return {label(s.id, era, evaluator): (s, era, evaluator)
+            for s in scenarios.values() for era in s.eras for evaluator in s.evaluators}
 
 
-def report_name(date: str, scenario: str, era: str | None) -> str:
+def name_pattern(labels: dict[str, Any]) -> re.Pattern:
+    """The report names of `labels`, dated by the report's `generated_at` in UTC."""
+    return re.compile(r"^scarab-(?P<date>\d{8})-(?P<label>" + "|".join(map(re.escape, labels)) + r")\.json\.gz$")
+
+
+LABELS = labels(SCENARIOS)
+NAME = name_pattern(LABELS)
+
+
+def report_name(date: str, scenario: str, era: str | None, evaluator: str = PRODUCTION) -> str:
     if not re.fullmatch(r"\d{8}", date):
         raise ValueError(f"not a YYYYMMDD date: {date!r}")
-    name = f"scarab-{date}-{label(scenario, era)}.json.gz"
+    name = f"scarab-{date}-{label(scenario, era, evaluator)}.json.gz"
     if NAME.match(name) is None:
         raise ValueError(f"{name} is not a report name")
     return name

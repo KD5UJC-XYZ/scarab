@@ -2,14 +2,17 @@
 """A synthetic checkout of pragma-org's node-diversity-conformance site, holding only what
 `scripts/conformance/score.py` and `evidence.py` read from it, synthetic reports, and reports written with a provenance
 as `run.py` writes them (`write_pair`), for the conformance tests."""
+import contextlib
+import dataclasses
 import gzip
 import hashlib
 import json
+from contextlib import ExitStack
 from pathlib import Path
+from unittest import mock
 
-from conformance import inputs
-from conformance.evidence import LABELS
-from conformance.scenarios import NAME, TURBO_REFERENCE_CPU, compressed_bytes, provenance_name
+from conformance import evidence, inputs, publish, run, scenarios, score
+from conformance.scenarios import TURBO_REFERENCE_CPU, compressed_bytes, provenance_name
 
 # A ledger-rules fixture without an `expected` field, which the site reads as `Pass`.
 ABSENT = object()
@@ -62,9 +65,9 @@ CPU = {"model": TURBO_REFERENCE_CPU, "logical_cpus": 4, "available_cpus": 3, "qu
 def provenance(name, data, raw, report, **changes):
     """The provenance `run.py` writes for the report file `name`: `data` its bytes, `raw` its JSON's, `report` the
     report; `changes` replace whole fields."""
-    scenario, era = LABELS[NAME.match(name)["label"]]
+    scenario, era, evaluator = scenarios.LABELS[scenarios.NAME.match(name)["label"]]
     record = {
-        "schemaVersion": 1, "scenario": scenario.id, "era": era,
+        "schemaVersion": 1, "scenario": scenario.id, "era": era, "evaluator": evaluator,
         "scarab": {"repository": "KD5UJC-XYZ/scarab", "commit": COMMIT, "dirty": False},
         "tool": {"main": scenario.main, "arguments": ["/out/report.json"], "jvm": list(scenario.jvm),
                  "exit_status": 0},
@@ -84,7 +87,7 @@ def provenance(name, data, raw, report, **changes):
 
 def report_of(name):
     """A small report of the scenario and era `name` is of, generated on its date."""
-    scenario, era = LABELS[NAME.match(name)["label"]]
+    scenario, era, _ = scenarios.LABELS[scenarios.NAME.match(name)["label"]]
     if scenario.id == "cbor-decoding":
         report = cbor_report({"r/valid/1": True}, "12.0" if era == "dijkstra" else "10.0")
     elif scenario.id == "ledger-rules":
@@ -100,7 +103,7 @@ def write_pair(directory, name, report=None, cpu=None, **changes):
     """The report file `name` in `directory`, `report` (by default a small one of its scenario) dated by the name and
     gzipped as `run.py` writes it, with its provenance beside it; for uplc-turbo the report and the provenance name
     the CPU `cpu`, the reference by default. `changes` replace whole fields of the provenance."""
-    date = NAME.match(name)["date"]
+    date = scenarios.NAME.match(name)["date"]
     report = dict(report if report is not None else report_of(name))
     report["generated_at"] = f"{date[:4]}-{date[4:6]}-{date[6:]}T12:00:00Z"
     cpu = dict(CPU, **(cpu or {}))
@@ -160,3 +163,25 @@ def benchmark(bench, budget_cpu=None, budget_mem=None, cpu_us=None, mem_bytes=No
     fields = {"budget_cpu": budget_cpu, "budget_mem": budget_mem, "cpu_us": cpu_us, "mem_bytes": mem_bytes}
     return {"bench": bench, "plutus_version": "V3", "protocol_version": "10.0",
             **{key: value for key, value in fields.items() if value is not None}}
+
+
+SECOND = "other"
+
+
+@contextlib.contextmanager
+def second_evaluator(flags=("--backend", SECOND)):
+    """The scenarios as a second Plutus evaluator, `SECOND`, would make them once added: listed in `EVALUATORS`, and
+    by the two uplc scenarios after the production one. Every module that took the tables at import sees them."""
+    evaluators = {**scenarios.EVALUATORS, SECOND: scenarios.Evaluator(SECOND, "a second evaluator", flags)}
+    table = {key: dataclasses.replace(s, evaluators=(*s.evaluators, SECOND)) if key.startswith("uplc-") else s
+             for key, s in scenarios.SCENARIOS.items()}
+    labels = scenarios.labels(table)
+    name = scenarios.name_pattern(labels)
+    with ExitStack() as stack:
+        for module, names in ((scenarios, ("EVALUATORS", "SCENARIOS", "LABELS", "NAME")), (evidence, ("LABELS", "NAME")),
+                              (publish, ("EVALUATORS", "LABELS", "NAME")), (score, ("LABELS", "SCENARIOS")),
+                              (run, ("EVALUATORS", "SCENARIOS"))):
+            values = {"EVALUATORS": evaluators, "SCENARIOS": table, "LABELS": labels, "NAME": name}
+            for attribute in names:
+                stack.enter_context(mock.patch.object(module, attribute, values[attribute]))
+        yield

@@ -25,12 +25,9 @@ from pathlib import Path
 from typing import Any
 
 from conformance import provenance, score
-from conformance.scenarios import NAME, SCENARIOS, Scenario, label, report_date
+from conformance.scenarios import LABELS, NAME, PRODUCTION, Scenario, report_date
 from conformance.schema import UnsupportedSchema, loads, validate
 
-# Each report name's `<scenario>[-<era>]`, with its scenario and era.
-LABELS: dict[str, tuple[Scenario, str | None]] = {label(scenario.id, era): (scenario, era)
-                                                   for scenario in SCENARIOS.values() for era in scenario.eras}
 # A date no report name carries, for a `generated_at` that names none.
 NO_DATE = datetime(1, 1, 1, tzinfo=timezone.utc)
 
@@ -82,8 +79,8 @@ def problems(name: str, data: bytes, record: Any, pinned: Pinned | None = None) 
     writes them; against the site too when `pinned` is given. Empty when they are one."""
     match = NAME.match(name)
     if match is None:
-        return ["it is not a report name (scarab-YYYYMMDD-<scenario>[-<era>].json.gz)"]
-    scenario, era = LABELS[match["label"]]
+        return ["it is not a report name (scarab-YYYYMMDD-<scenario>[-<era>][.<evaluator>].json.gz)"]
+    scenario, era, evaluator = LABELS[match["label"]]
     shape = provenance.problems(record)
     if shape:
         return [f"its provenance is not one run.py writes: {'; '.join(shape[:5])}"]
@@ -92,6 +89,9 @@ def problems(name: str, data: bytes, record: Any, pinned: Pinned | None = None) 
         found.append(f"its provenance is of {record['report']!r}")
     if (record["scenario"], record["era"]) != (scenario.id, era):
         found.append(f"its provenance is of the scenario {record['scenario']!r} and era {record['era']!r}")
+    # A provenance written before evaluators were recorded is of the production one, the only one there was.
+    if record.get("evaluator", PRODUCTION) != evaluator:
+        found.append(f"its provenance is of the evaluator {record.get('evaluator')!r}, its name of {evaluator!r}")
     if record["bytes"] != len(data) or record["sha256"] != sha256(data):
         found.append("its size or sha256 is not the one its provenance records")
     if record["validation"]["valid"] is not True:
