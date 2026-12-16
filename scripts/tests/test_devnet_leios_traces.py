@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests of `devnet.leios_traces`: rc-2026w50's Leios traces read into rc-2026w49's rendering. The rc-2026w50 lines
 are as rc-2026w50 nodes logged them: the relay's from the public Leios testnet, the producers' from a devnet of
-rc-2026w50 pools."""
+rc-2026w50 pools; the cases neither showed are constructed."""
 
 import json
 import pathlib
@@ -60,7 +60,49 @@ class RelayLines(unittest.TestCase):
         self.assertEqual(data_of(["cardano-config: x", "[1,2]", '{"data": 3}']), [])
 
 
+EB = "9ae1e3d5df0354b990cb16b2b4539d9685d6bc5bcabc8fb42f7d4962391a797f"
+ANNOUNCING = "43e9376aeed1a827933df6c0c6cbdb44c2bd764875e5a5a2c2a5abfaa1c9779c"
+DEVNET_FORGED_EB = (
+    '{"at":"2026-12-16T18:58:52.502732011Z","ns":"Forge.Loop.ForgedEndorserBlock","data":{"endorserBlock":{"hash":'
+    f'"{EB}","references":4,"size":149}},"kind":"TraceForgedEndorserBlock","measure":{{"exUnitsMemory":0,'
+    f'"exUnitsSteps":0,"refScriptsSizeBytes":0,"txSizeBytes":55384}},"rankingBlock":"{ANNOUNCING}","slot":3275,'
+    '"txReferencesSize":148},"sev":"Info","thread":"78","host":"de250f4a9817"}')
+DEVNET_CERTIFYING = (
+    '{"at":"2026-12-16T18:58:56.504224653Z","ns":"Forge.Loop.Certifying","data":{"endorserBlock":'
+    f'"{EB}","kind":"TraceCertifying","slot":3275}},"sev":"Info","thread":"78","host":"de250f4a9817"}}')
+DEVNET_CERTIFYING_BLOCK = (
+    '{"at":"2026-12-16T18:58:56.602385752Z","ns":"Forge.Loop.ForgedBlock","data":{"block":'
+    '"5c00666ab664e810ed2250da97a546b2833b15ce1209ea199c815611051d8033","blockNo":153,'
+    f'"blockPrev":"{ANNOUNCING}","certifiedEndorserBlock":"{EB}","kind":"TraceForgedBlock","measure":'
+    '{"exUnitsMemory":0,"exUnitsSteps":0,"refScriptsSizeBytes":0,"txSizeBytes":0},"slot":3316},"sev":"Info",'
+    '"thread":"78","host":"de250f4a9817"}')
+DEVNET_VOTED = (
+    f'{{"at":"2026-12-16T18:58:52.800472328Z","ns":"Leios.Voting.Voted","data":{{"ebHash":"{EB}","kind":"Voted",'
+    f'"rbHash":"{ANNOUNCING}","seat":2,"slot":3275}},"sev":"Info","thread":"81","host":"de250f4a9817"}}')
+DEVNET_EB_VALIDATED = (
+    '{"at":"2026-12-16T18:58:52.533163912Z","ns":"Leios.Voting.EbValidated","data":{"duration":1.182522e-3,'
+    f'"ebHash":"{EB}","kind":"EbValidated","reapplied":4,"slot":3275,"validated":0}},"sev":"Info","thread":"81",'
+    '"host":"de250f4a9817"}')
+
+
+class DevnetProducerLines(unittest.TestCase):
+    """Lines of the pools of an rc-2026w50 devnet (`leios-traffic`): one endorser block forged, voted for, validated,
+    and certified by the next block its forger made."""
+
+    def test_the_forge_the_vote_and_the_certificate_of_one_endorser_block(self):
+        self.assertEqual(data_of([DEVNET_FORGED_EB, DEVNET_EB_VALIDATED, DEVNET_VOTED, DEVNET_CERTIFYING,
+                                  DEVNET_CERTIFYING_BLOCK]), [
+            {"kind": "LeiosBlockForged", "slot": 3275, "hash": EB, "numTxs": 4, "ebSize": 149},
+            {"kind": "LeiosBlockAnnounced", "rbHash": ANNOUNCING, "ebSlot": 3275, "ebHash": EB},
+            {"kind": "LeiosEbValidated", "ebSlot": 3275, "ebHash": EB, "reapplied": 4, "applied": 0},
+            {"kind": "LeiosVoted", "ebSlot": 3275, "ebHash": EB, "vote": {"rbHash": ANNOUNCING, "voterId": 2}},
+            {"kind": "TraceCertifying", "endorserBlock": EB, "slot": 3275},
+            {"kind": "LeiosBlockCertified", "atSlot": 3316, "ebSlot": 3275, "ebHash": EB}])
+
+
 class ProducerLines(unittest.TestCase):
+    """Constructed lines: the cases a devnet did not show (a vote declined, a refused request), and the edges."""
+
     def line(self, ns, data):
         return json.dumps({"at": "t", "ns": ns, "data": data})
 
