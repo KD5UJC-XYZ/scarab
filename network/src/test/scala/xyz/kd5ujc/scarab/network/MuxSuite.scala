@@ -759,7 +759,7 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
   test(
     "a running initiator cancelled as its connection is torn down leaves the connection's cause"
   ):
-    // Scarab cancels a running mini-protocol only when its connection is released, which the
+    // Scarab's node cancels a running mini-protocol only when its connection is released, which the
     // reference's multiplexer does not count as a kill (6e16532b): a sibling's failure stays the
     // connection's cause under the 11.2 build, and the cancelled run ends cancelled
     typed {

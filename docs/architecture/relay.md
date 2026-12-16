@@ -48,6 +48,9 @@ client ends, its ChainSync client is killed if it has not ended by then (`unregi
 - after a second when BlockFetch failed;
 - after `deactivateTimeout` when BlockFetch ended cleanly.
 
+The KeepAlive registry likewise kills a BlockFetch client still running when the connection's KeepAlive exits,
+for any reason, a clean `Terminate` included (`unregister`, `KeepAlive/Registry.hs:64-95` at f4bf3dd0).
+
 The node has no such kill, so Scarab ports no killed status. Every fiber of the node that runs a mini-protocol
 belongs to its connection's resources and is cancelled only when the connection is released. The hot clients end
 on the governor's `Terminate`, and a demotion that times out closes the connection (`OutboundPeers.deactivate`);
@@ -55,16 +58,20 @@ the workers of ChainSync, BlockFetch and TxSubmission2 and the responders stop w
 development tool `LeiosProbe` cancels a client whose multiplexer stays open while it prints its tally; it never
 uses the connection again.)
 
-Where the reference kills, Scarab's connection ends too, on its own route:
+Where the reference kills, Scarab's connection ends on its own route, with one exception (the last below):
 - A failure of BlockFetch or KeepAlive ends the connection with that failure in both. The reference keeps the
-  synchronous failure over the kill. In Scarab the failure is the protocol's result and is recorded in
-  `Mux.closed`; a node-to-client responder's failure is raised to the connection's owner instead.
-- A clean demotion whose ChainSync does not end in time fails the reference's multiplexer with
-  `MiniProtocolAsyncException` for ChainSync. Scarab closes the connection on the governor's deactivation
-  timeout instead.
+  synchronous failure over the kill. In Scarab the failure is the protocol's result; `Mux.closed` holds
+  whichever abort lands first, the protocol's own or the connection's release (`BearerClosed(Aborted)`). A
+  node-to-client responder's failure is raised to the connection's owner instead.
+- A clean demotion whose ChainSync does not end in time: if the reference's multiplexer handles the registry's
+  kill before the governor's own timeout stops it, it fails with `MiniProtocolAsyncException` for ChainSync and
+  traces `Net.Mux.*.MiniProtocolKilled`. Scarab closes the connection on the governor's deactivation timeout.
+- A KeepAlive that ends while BlockFetch still runs, as when the governor closes a connection: in the reference
+  the kill ends the whole connection. On a duplex connection Scarab can release only its outbound use and keep
+  the peer's side.
 
-In each case the reference also traces `Net.Mux.*.MiniProtocolKilled`, which Scarab does not write: it writes no
-`Net.Mux` lines yet. These differences are tracked on #1002. A trace configuration that names that namespace is
+Where a kill is handled, the reference traces `Net.Mux.*.MiniProtocolKilled`, which Scarab does not write: it
+writes no `Net.Mux` lines yet. These differences are tracked on #1002. A trace configuration that names that namespace is
 still read, since the options accept every namespace (`TraceOptions`). A change that cancels a running
 mini-protocol while its connection lives must bring the killed status of 6e16532b with it.
 
