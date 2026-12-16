@@ -123,6 +123,7 @@ class WorkflowLintTest(unittest.TestCase):
             self.assertEqual([args[0] for args in calls], ["image", "pull", "run"],
                              "a look for a local copy, one pull of the mirror, then one run")
             self.assertTrue(self.image(calls[1]).startswith(self.MIRROR), calls[1])
+            self.assertEqual(calls[0], ["image", "inspect", self.image(calls[1])], "the look is for the mirror's copy")
             self.assertEqual(self.image(calls[2]), self.image(calls[1]), "the run uses the image the mirror served")
             self.assertIn("@sha256:", self.image(calls[2]), "the image stays pinned by digest")
 
@@ -143,6 +144,8 @@ class WorkflowLintTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
             self.assertEqual([args[0] for args in calls], ["image", "run"], "no pull when the image is here")
             self.assertTrue(self.image(calls[1]).startswith(self.MIRROR), calls[1])
+            self.assertEqual(calls[0], ["image", "inspect", self.image(calls[1])],
+                             "the copy found is the mirror's, the one the run names")
 
 
 class ArgumentsTest(unittest.TestCase):
