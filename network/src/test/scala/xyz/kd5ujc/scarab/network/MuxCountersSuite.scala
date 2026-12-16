@@ -9,7 +9,7 @@ import fs2.Chunk
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
 import xyz.kd5ujc.scarab.protocol.Mux as WireMux
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.protocol.{Handshake, LocalTxSubmission, ReferenceBuild}
 
 import Peers.*
 
@@ -190,6 +190,106 @@ class MuxCountersSuite extends FailsOnUncaught:
             case other => fail(s"the program did not end with a value: $other")
       }
     }
+
+  /** A responder on protocol 2, counting in `counters`, that has taken a byte, and its peer gone;
+    * then, once `go` is completed, `after`; the connection's failure, read after the use.
+    */
+  private def inGrace(counters: MuxCounters[IO], go: Deferred[IO, Unit])(
+      after: Mux[IO] => IO[Unit]
+  ): IO[Either[NetworkError, Option[NetworkError]]] =
+    typed {
+      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        val config = Mux.Config(ingress = release11_2, role = Mux.Role.Responder)
+        Mux.resource(ours, Set(2), config, counters = Some(counters)).use { mux =>
+          for
+            _ <- mux.applicationStarted
+            channel <- mux.channel(2)
+            _ <- raw.write(sdu(2, WireMux.Direction.Initiator))
+            _ <- channel.recvPrefix(5)(exactly(5))
+            _ <- raw.close
+            _ <- go.get
+            _ <- after(mux)
+            seen <- mux.failure
+          yield seen
+        }
+      }
+    }
+
+  test("a responder's failure within the second a peer's close waits is counted, not the close"):
+    val own = NetworkError.Timeout(2, "StIdle")
+    for
+      counters <- MuxCounters.make[IO]
+      go <- Deferred[IO, Unit]
+      control <- TestControl.execute(
+        inGrace(counters, go)(_.miniProtocolFailed(2, Mux.Role.Responder, own))
+      )
+      // the reader has read the close and waits for the responder, which runs
+      _ <- control.tick
+      _ <- go.complete(())
+      _ <- control.tick
+      ended <- control.results
+      counted <- counters.failures
+    yield
+      ended match
+        case Some(Outcome.Succeeded(seen)) => assertEquals(seen, Right(Some(own)))
+        case other                         => fail(s"the program did not end with a value: $other")
+      assertEquals(counted, Failures.none.counted(Failure.MiniProtocol(2, Mux.Role.Responder)))
+
+  test("a connection released while a peer's close waits is released at once, counting nothing"):
+    for
+      counters <- MuxCounters.make[IO]
+      go <- Deferred[IO, Unit]
+      control <- TestControl.execute(inGrace(counters, go)(_ => IO.unit))
+      _ <- control.tick
+      _ <- go.complete(())
+      _ <- control.tick
+      ended <- control.results
+      counted <- counters.failures
+    yield
+      assert(ended.isDefined, "the release waited for the second to pass")
+      assertEquals(counted, Failures.none)
+
+  test("a local client's first data after the handshake is counted, the handshake agreed first"):
+    val magic = 42L
+    for
+      counters <- MuxCounters.make[IO]
+      ended <- typed {
+        Bearer.inMemory[IO]().flatMap { (clientEnd, serverEnd) =>
+          val server = Handle
+            .allow[NetworkError](
+              NodeToClientServer
+                .acceptBackend[IO, Nothing](
+                  serverEnd,
+                  magic,
+                  _ => IO.pure(LocalTxSubmissionServer.Response.Accepted),
+                  LocalTxSubmission.TxReader.whole,
+                  stateQuery = None,
+                  openMux = NodeToClientServer.MuxFactory.counted[IO](counters)
+                )
+                .void
+            )
+            .rescue(_ => IO.unit)
+          server.background.use { joined =>
+            Mux.resource(clientEnd, Set(Protocols.Handshake, 99), Mux.Config()).use { mux =>
+              for
+                hs <- mux.channel(Protocols.Handshake)
+                _ <- HandshakeClient.run(
+                  hs,
+                  Vector(23 -> Handshake.Data(magic)),
+                  suite = Handshake.Suite.NodeToClient
+                )
+                unknown <- mux.channel(99)
+                _ <- unknown.send(input) *> unknown.flush
+                _ <- joined
+              yield ()
+            }
+          }
+        }
+      }
+      counted <- counters.failures
+    yield
+      assertEquals(ended, Right(()))
+      assertEquals(counted, Failures.none.counted(Failure.ProtocolError))
 
   test("a peer that closes with nothing running is not counted"):
     counting(Mux.Role.Responder)((_, raw) => raw.close).map(assertEquals(_, Failures.none))

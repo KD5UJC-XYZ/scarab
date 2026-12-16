@@ -812,17 +812,6 @@ object Mux:
         opened
       val outbound: MuxEgress.Output[F] = queues.fold(identity, _._1)
       val (claimed, cause, started) = done
-      // whether a mini-protocol runs when the connection ends: on a peer's close read between
-      // SDUs, once each has had a second to finish, as the reference's socket bearer waits a
-      // second before it reports that close, for an orderly shutdown (`bearerClosed`,
-      // `Bearer/Socket.hs` 448-457 at f4bf3dd0), and its monitor reads the statuses after
-      val running = (how: MuxCounters.End) =>
-        val now = inbound.values.toList.existsM(_.running)
-        how match
-          case MuxCounters.End.Reader(NetworkError.BearerClosed(NetworkError.Closure.PeerClosed)) =>
-            F.timeoutTo(inbound.values.toList.traverse_(_.awaitNotRunning), 1.second, F.unit) *>
-              now
-          case _ => now
       // The end is counted once the application runs: the reference's mux, and its counters,
       // start after the handshake (`ConnectionHandler.hs` 429-474 at f4bf3dd0), on the bearer
       // before the mux for a raw handshake, else on the mux's own handshake channel
@@ -836,11 +825,24 @@ object Mux:
               .fold(started.tryGet)(_ => dispatch.installed.tryGet)
               .map(_.isDefined)
               .ifM(
-                running(how).flatMap(r => MuxCounters.classify(how, r).traverse_(set.count)),
+                inbound.values.toList
+                  .existsM(_.running)
+                  .flatMap(running => MuxCounters.classify(how, running).traverse_(set.count)),
                 F.unit
               )
           }
       )
+      // A peer's close read between SDUs is reported, where the connection counts, once each
+      // running mini-protocol has had a second to finish, as the reference's socket bearer waits a
+      // second before it reports that close, for an orderly shutdown (`bearerClosed`,
+      // `Bearer/Socket.hs` 448-457 at f4bf3dd0): another end may come first meanwhile, and the
+      // wait is cancelled with the reader. A close within an SDU is reported at once.
+      def reported(error: NetworkError): F[Unit] =
+        val grace = error match
+          case NetworkError.BearerClosed(NetworkError.Closure.PeerClosed) if counters.isDefined =>
+            F.timeoutTo(inbound.values.toList.traverse_(_.awaitNotRunning), 1.second, F.unit)
+          case _ => F.unit
+        grace *> ending.end(MuxCounters.End.Reader(error))
       def routeApplication(sdu: WireMux.Sdu): F[Option[NetworkError]] =
         if !protocols.contains(sdu.protocol) then
           F.pure(
@@ -1157,7 +1159,7 @@ object Mux:
         raw.fold(applicationWriter)(q => F.race(legacyWriter(q), applicationWriter).map(_.merge))
 
       for
-        _ <- F.background(reader.flatMap(e => ending.end(MuxCounters.End.Reader(e))))
+        _ <- F.background(reader.flatMap(reported))
         _ <- F.background(writer.flatMap(e => ending.end(MuxCounters.End.Writer(e))))
         channels <- Resource.eval(
           inbound.toList

@@ -132,7 +132,9 @@ object NodeToClientServer:
             _,
             HandshakeServer.localOffers(magic),
             timeout = ProtocolDeadline.Unbounded,
-            suite = xyz.kd5ujc.scarab.protocol.Handshake.Suite.NodeToClient
+            suite = xyz.kd5ujc.scarab.protocol.Handshake.Suite.NodeToClient,
+            // from the agreement the connection's end is counted
+            accepting = Some(mux.applicationStarted)
           )
         )
       version <- NtcVersion
@@ -145,8 +147,6 @@ object NodeToClientServer:
             )
             .raise[F, NtcVersion]
         )(Async[F].pure)
-      // the handshake agreed: from here the connection's end is counted
-      _ <- mux.applicationStarted
       unavailable <- Deferred[F, LocalTxSubmissionServer.Unavailable]
       backendFailure <- Deferred[F, E]
       submission <- mux.channel(Protocols.LocalTxSubmission)
