@@ -133,11 +133,16 @@ object NodeToNodeServer:
       initiators: Boolean = false,
       responders: Option[Responders[F]] = None
   )(using Raise[F, NetworkError]): Resource[F, Unit] =
-    // each server fiber runs in an error scope of its own and ends the connection with the reason
-    def guarded(name: String)(program: Handle[F, NetworkError] ?=> F[Unit]): F[Unit] =
+    // each server fiber runs in an error scope of its own and ends the connection with the reason,
+    // counted as the failure of `protocol` 's responder
+    def guarded(name: String, protocol: Int)(
+        program: Handle[F, NetworkError] ?=> F[Unit]
+    ): F[Unit] =
       Fibers
         .scoped[F, NetworkError, Unit](t => NetworkError.fromThrowable(name, t))(program)
-        .flatMap(_.fold(mux.abort, _ => Async[F].unit))
+        .flatMap(
+          _.fold(mux.miniProtocolFailed(protocol, Mux.Role.Responder, _), _ => Async[F].unit)
+        )
     def channel(protocol: Int) = Resource.eval(mux.channel(protocol, Mux.Role.Responder))
     val installed = applicationProtocols(peerSharing, settings.bundle)
     val diffusion = handlers.diffusion.map(_.of(mux.connectionId))
@@ -177,19 +182,19 @@ object NodeToNodeServer:
       blockFetch <- channel(Protocols.BlockFetch)
       txs <- channel(Protocols.TxSubmission2)
       keepAlive <- channel(Protocols.KeepAlive)
-      _ <- guarded("chain-sync")(
+      _ <- guarded("chain-sync", Protocols.ChainSync)(
         episode(Temperature.Hot, onDemand(started)(Protocols.ChainSync), chainSync)(
           handlers.chainSync
             .use(ChainSyncServer.run(chainSync, handlers.codec, _, settings.chainSync, diffusion))
             .void
         ).foreverM[Unit]
       ).background
-      _ <- guarded("block-fetch")(
+      _ <- guarded("block-fetch", Protocols.BlockFetch)(
         episode(Temperature.Hot, onDemand(started)(Protocols.BlockFetch), blockFetch)(
           BlockFetchServer.run(blockFetch, handlers.blocks, settings.blockFetch, diffusion).void
         ).foreverM[Unit]
       ).background
-      _ <- guarded("tx-submission")(
+      _ <- guarded("tx-submission", Protocols.TxSubmission2)(
         episode(Temperature.Hot, onDemand(started)(Protocols.TxSubmission2), txs)(
           TxSubmissionServer
             .run(txs, handlers.transactions, settings.transactions, diffusion)
@@ -203,7 +208,7 @@ object NodeToNodeServer:
       // 4646039f the inbound governor starts every responder in one transaction,
       // `InboundGovernor.hs` 345-388, and the mux takes its commands before ingress, `Mux.hs`
       // 429-451)
-      _ <- guarded("keep-alive")(
+      _ <- guarded("keep-alive", Protocols.KeepAlive)(
         responders.fold(
           mux.awaitResponderActivity *> KeepAliveServer
             .run(keepAlive, settings.keepAlive)
@@ -225,7 +230,7 @@ object NodeToNodeServer:
         )
         .traverse_ { replies =>
           channel(Protocols.LeiosNotify).flatMap { notify =>
-            guarded("leios-notify")(
+            guarded("leios-notify", Protocols.LeiosNotify)(
               episode(Temperature.Hot, onDemand(started)(Protocols.LeiosNotify), notify)(
                 replies.use(LeiosNotifyServer.run(notify, _))
               ).foreverM[Unit]
@@ -238,7 +243,7 @@ object NodeToNodeServer:
         .filter(_ => settings.bundle == HotBundle.Leios)
         .traverse_ { handler =>
           channel(Protocols.LeiosFetch).flatMap { fetch =>
-            guarded("leios-fetch")(
+            guarded("leios-fetch", Protocols.LeiosFetch)(
               episode(Temperature.Hot, onDemand(started)(Protocols.LeiosFetch), fetch)(
                 LeiosFetchServer.run(fetch, handler)
               ).foreverM[Unit]
@@ -249,7 +254,7 @@ object NodeToNodeServer:
         .when(peerSharing)(handlers.peerSharing.getOrElse(PeerSharingServer.empty[F]))
         .traverse_ { source =>
           channel(Protocols.PeerSharing).flatMap { shared =>
-            guarded("peer-sharing")(
+            guarded("peer-sharing", Protocols.PeerSharing)(
               episode(Temperature.Established, onDemand(started)(Protocols.PeerSharing), shared)(
                 PeerSharingServer.run(shared, source, settings.peerSharing).void
               ).foreverM[Unit]
@@ -497,7 +502,8 @@ object NodeToNodeServer:
       settings: Settings = Settings(),
       negotiated: (HandshakeClient.Agreed, Mux[F]) => Resource[F, Unit] = (_, _: Mux[F]) =>
         Resource.unit[F],
-      egress: Option[NegotiatedEgress.Writer[F]] = None
+      egress: Option[NegotiatedEgress.Writer[F]] = None,
+      counters: Option[MuxCounters[F]] = None
   )(using Raise[F, NetworkError]): F[ConnectionEnd] =
     val config = settings.mux.copy(role = Mux.Role.Responder, duplex = settings.duplex)
     val opening = for
@@ -506,7 +512,8 @@ object NodeToNodeServer:
         bearer,
         protocols(settings.bundle),
         config,
-        scheduling = writer.map(_.scheduling)
+        scheduling = writer.map(_.scheduling),
+        counters = counters
       )
     yield (writer, mux)
     val served = opening.use { case (writer, mux) =>

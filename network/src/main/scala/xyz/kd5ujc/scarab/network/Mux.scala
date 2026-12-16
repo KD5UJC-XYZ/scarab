@@ -136,9 +136,21 @@ trait Mux[F[_]]:
   def failure: F[Option[NetworkError]]
 
   /** Close the connection locally for `reason`: every pending and later operation of a channel
-    * raises it. The first reason wins.
+    * raises it. The first reason wins. The connection's owner lets it go: its counters, if it has
+    * them, count nothing.
     */
   def abort(reason: NetworkError): F[Unit]
+
+  /** End the connection because the `role` side of `protocol` failed with `error`: as [[abort]],
+    * and, if this is the connection's end, its counters count it as that mini-protocol's failure
+    * ([[MuxCounters.classify]]), as the reference's monitor counts the exception a mini-protocol's
+    * thread died of (`Network/Mux.hs` 610-618 at f4bf3dd0).
+    */
+  def miniProtocolFailed(
+      @scala.annotation.unused protocol: Int,
+      @scala.annotation.unused role: Mux.Role,
+      error: NetworkError
+  ): F[Unit] = abort(error)
 
 object Mux:
   type Role = NetworkError.ConnectionRole
@@ -263,6 +275,14 @@ object Mux:
     case Idle
     case Running
 
+  /** How a run of the mini-protocol behind an ingress queue starts: a responder's with the first
+    * byte for it, as the reference starts its responders on demand; an initiator's when its channel
+    * is taken ([[Ingress.beginRun]]); the handshake's never, as it is no application protocol and
+    * the reference runs it before its mux.
+    */
+  private enum Start:
+    case OnData, OnChannel, Never
+
   /** What became of an SDU offered to an ingress queue. */
   private enum Offered:
     case Queued
@@ -294,7 +314,8 @@ object Mux:
       state: SignallingRef[F, IngressState],
       val limit: Long,
       perSdu: Long,
-      val idle: IngressLimits.IdleInitiator
+      val idle: IngressLimits.IdleInitiator,
+      start: Start
   ):
     /** Queue a payload, or refuse it: when it would take the charged bytes (queued, and an idle
       * responder's unread suffix) past [[limit]], with the size it would have had, and when it is
@@ -317,7 +338,10 @@ object Mux:
                 frames = st.frames.append(PendingFrame.Whole(sequence, payload)),
                 bytes = st.bytes + payload.size,
                 headerBytes = st.headerBytes + perSdu,
-                received = sequence
+                received = sequence,
+                run = start match
+                  case Start.OnData                  => Run.Running
+                  case Start.OnChannel | Start.Never => st.run
               ),
               Offered.Queued
             )
@@ -402,15 +426,24 @@ object Mux:
       * already in its buffer stay in place and regain their ingress charge until recv.
       */
     def markIdle(bufBytes: Long): F[Unit] =
-      state.update(st =>
+      state.update { st =>
+        val frames = st.pending ++ st.frames
         st.copy(
-          frames = st.pending ++ st.frames,
+          frames = frames,
           bytes = st.bytes + st.pendingBytes,
           pending = Chain.empty,
           pendingBytes = 0L,
-          idleBufferBytes = bufBytes
+          idleBufferBytes = bufBytes,
+          // a responder left with bytes unread is started again at once, so it runs on
+          run = if frames.nonEmpty || bufBytes > 0 then st.run else Run.Idle
         )
-      )
+      }
+
+    /** Whether the mini-protocol behind this queue is running: a responder from its first byte to
+      * its finish, an initiator under [[IngressLimits.IdleInitiator.Refused]] through its run
+      * (`StatusRunning`, `Network/Mux.hs` 521-522 at f4bf3dd0).
+      */
+    def running: F[Boolean] = state.get.map(_.run == Run.Running)
 
     def clearHandshakeSuffix: F[Unit] =
       state.update { st =>
@@ -466,6 +499,24 @@ object Mux:
         }
 
   private type Key = (Int, Role)
+
+  /** How the connection ended, once it has: the first [[MuxCounters.End]] to claim it wins, is
+    * counted by `counted`, and only then published, all in one uncancelable step; so a mux is
+    * counted once, by its end, and whoever sees the end sees it counted.
+    */
+  private final class Ending[F[_]: Async](
+      claimed: Ref[F, Boolean],
+      cause: Deferred[F, MuxCounters.End],
+      counted: MuxCounters.End => F[Unit]
+  ):
+    def get: F[NetworkError] = cause.get.map(_.cause)
+    def tryGet: F[Option[NetworkError]] = cause.tryGet.map(_.map(_.cause))
+    def end(how: MuxCounters.End): F[Unit] =
+      Async[F].uncancelable(_ =>
+        claimed
+          .getAndSet(true)
+          .ifM(Async[F].unit, Async[F].guarantee(counted(how), cause.complete(how).void))
+      )
   private final case class DispatchState(
       application: Option[Set[Key]],
       early: Vector[(Key, Boolean)]
@@ -590,11 +641,12 @@ object Mux:
       bearer: Bearer[F],
       protocols: Set[Int],
       config: Config = Config(),
-      scheduling: Option[BatchPolicy[F]] = None
+      scheduling: Option[BatchPolicy[F]] = None,
+      counters: Option[MuxCounters[F]] = None
   )(using
       Raise[F, NetworkError]
   ): Resource[F, Mux[F]] =
-    open(bearer, protocols, config, handshake = false, scheduling = scheduling)
+    open(bearer, protocols, config, handshake = false, scheduling = scheduling, counters)
 
   /** Native ConnectionHandler.hs:335–381 (ouroboros-network c45735a5): raw handshake SDUs precede
     * application dispatch.
@@ -603,10 +655,11 @@ object Mux:
       bearer: Bearer[F],
       protocols: Set[Int],
       config: Config,
-      scheduling: Option[BatchPolicy[F]] = None
+      scheduling: Option[BatchPolicy[F]] = None,
+      counters: Option[MuxCounters[F]] = None
   )(using Raise[F, NetworkError]): Resource[F, Mux[F]] =
     if protocols(Protocols.Handshake) then
-      open(bearer, protocols, config, handshake = true, scheduling = scheduling)
+      open(bearer, protocols, config, handshake = true, scheduling = scheduling, counters)
     else
       Resource.eval(
         NetworkError
@@ -622,7 +675,8 @@ object Mux:
       protocols: Set[Int],
       config: Config,
       handshake: Boolean,
-      scheduling: Option[BatchPolicy[F]]
+      scheduling: Option[BatchPolicy[F]],
+      counters: Option[MuxCounters[F]]
   )(using Raise[F, NetworkError]): Resource[F, Mux[F]] =
     val F = Async[F]
     val roles: List[Role] =
@@ -637,7 +691,7 @@ object Mux:
 
     val setup = for
       connectionIdentity <- Resource.eval(transport.connectionId.sequence)
-      done <- Resource.eval(Deferred[F, NetworkError])
+      done <- Resource.eval((Ref.of[F, Boolean](false), Deferred[F, MuxCounters.End]).tupled)
       handshakeInput <- Resource.eval(
         Option
           .when(handshake)(())
@@ -669,12 +723,19 @@ object Mux:
                 if key._2 == Role.Initiator && key._1 != Protocols.Handshake then
                   config.ingress.idleInitiator
                 else IngressLimits.IdleInitiator.Queued
+              val start =
+                if key._1 == Protocols.Handshake then Start.Never
+                else
+                  key._2 match
+                    case Role.Initiator => Start.OnChannel
+                    case Role.Responder => Start.OnData
               key -> new Ingress[F](
                 st,
                 if handshake && rawHandshake then WireMux.WireMaxPayloadBytes
                 else config.ingress.limit(key._1, key._2),
                 perSdu,
-                idle
+                idle,
+                start
               )
             }
           }
@@ -721,6 +782,24 @@ object Mux:
       val (done, inbound, queues, transportId, dispatch, handshakeInput, raw, (bearer, writable)) =
         opened
       val outbound: MuxEgress.Output[F] = queues.fold(identity, _._1)
+      // The end is counted once the application runs: the reference's mux, and its counters,
+      // start after the handshake, which it runs on the bearer before (`ConnectionHandler.hs`
+      // 335-381 at f4bf3dd0)
+      val ending = new Ending[F](
+        done._1,
+        done._2,
+        how =>
+          counters.traverse_ { set =>
+            handshakeInput
+              .fold(F.pure(true))(_ => dispatch.installed.tryGet.map(_.isDefined))
+              .ifM(
+                inbound.values.toList
+                  .existsM(_.running)
+                  .flatMap(running => MuxCounters.classify(how, running).traverse_(set.count)),
+                F.unit
+              )
+          }
+      )
       def routeApplication(sdu: WireMux.Sdu): F[Option[NetworkError]] =
         if !protocols.contains(sdu.protocol) then
           F.pure(
@@ -1037,8 +1116,8 @@ object Mux:
         raw.fold(applicationWriter)(q => F.race(legacyWriter(q), applicationWriter).map(_.merge))
 
       for
-        _ <- F.background(reader.flatMap(done.complete))
-        _ <- F.background(writer.flatMap(done.complete))
+        _ <- F.background(reader.flatMap(e => ending.end(MuxCounters.End.Reader(e))))
+        _ <- F.background(writer.flatMap(e => ending.end(MuxCounters.End.Writer(e))))
         channels <- Resource.eval(
           inbound.toList
             .traverse { case (key @ (protocol, role), ingress) =>
@@ -1052,7 +1131,7 @@ object Mux:
                   ingress,
                   if protocol == Protocols.Handshake then raw.getOrElse(outbound) else outbound,
                   scheduling.nonEmpty,
-                  done,
+                  ending,
                   buffer,
                   lock,
                   config,
@@ -1069,7 +1148,7 @@ object Mux:
       yield new Mux[F]:
         override val connectionId = transportId
         def awaitResponderActivity(using Raise[F, NetworkError]): F[Unit] =
-          F.race(done.get, dispatch.active.get).flatMap(_.fold(_.raise[F, Unit], F.pure))
+          F.race(ending.get, dispatch.active.get).flatMap(_.fold(_.raise[F, Unit], F.pure))
         private[network] override def finishResponder(protocol: Int)(using
             @scala.annotation.unused A: cats.Applicative[F]
         ): F[Unit] =
@@ -1082,14 +1161,14 @@ object Mux:
         override def awaitResponderInput(protocol: Int)(using Raise[F, NetworkError]): F[Unit] =
           val key = protocol -> Role.Responder
           (inbound.get(key), channels.get(key)).tupled.fold(F.never[Unit]) { case (ingress, _) =>
-            done.tryGet.flatMap {
+            ending.tryGet.flatMap {
               case Some(reason) => reason.raise[F, Unit]
               case None         =>
                 // Any bytes left in the channel buffer stay in place and are counted in ingress
                 // so a restarted responder advances over them linearly (`Network/Mux.hs:334-351`,
                 // ouroboros-network c45735a5).
                 finishResponder(protocol) *> F
-                  .race(done.get, ingress.awaitResponderBytes)
+                  .race(ending.get, ingress.awaitResponderBytes)
                   .flatMap(_.fold(_.raise[F, Unit], F.pure))
             }
           }
@@ -1120,15 +1199,18 @@ object Mux:
             )
           }
           handshakeInput.traverse_(input =>
-            F.race(done.get, input.finished.get).flatMap(_.fold(_.raise[F, Unit], F.pure))
+            F.race(ending.get, input.finished.get).flatMap(_.fold(_.raise[F, Unit], F.pure))
           ) *> F
-            .race(done.get, raw.fold(outbound.flush)(_.flush))
+            .race(ending.get, raw.fold(outbound.flush)(_.flush))
             .flatMap(
               _.fold(
                 _.raise[F, Unit],
                 _ =>
                   validation.flatMap(
-                    _.fold(error => done.complete(error).void *> error.raise[F, Unit], F.pure)
+                    _.fold(
+                      error => ending.end(MuxCounters.End.Refused(error)) *> error.raise[F, Unit],
+                      F.pure
+                    )
                   )
               )
             )
@@ -1148,9 +1230,11 @@ object Mux:
                     )
                     .raise[F, MuxChannel[F]]
           }
-        def closed = done.get
-        def failure = done.tryGet
-        def abort(reason: NetworkError) = done.complete(reason).void
+        def closed = ending.get
+        def failure = ending.tryGet
+        def abort(reason: NetworkError) = ending.end(MuxCounters.End.Released(reason))
+        override def miniProtocolFailed(protocol: Int, role: Role, error: NetworkError) =
+          ending.end(MuxCounters.End.MiniProtocol(protocol, role, error))
     }
 
   /** A queued payload, else the connection's closure, else nothing yet. The reader queues every SDU
@@ -1178,7 +1262,7 @@ object Mux:
       ingress: Ingress[F],
       outbound: MuxEgress.Output[F],
       batched: Boolean,
-      closed: Deferred[F, NetworkError],
+      closed: Ending[F],
       buffer: ReceiveBuffer,
       lock: Mutex[F],
       config: Config,
@@ -1226,7 +1310,8 @@ object Mux:
         .flatMap(_.fold(_.raise[F, Unit], F.pure))
       val unexpected = NetworkError.UnexpectedIngress(id)
       // the cause the mux records, which is an earlier one when the connection had already ended
-      val fail = closed.complete(unexpected) *> closed.get.flatMap(_.raise[F, Unit])
+      val fail = closed.end(MuxCounters.End.MiniProtocol(id, role, unexpected)) *> closed.get
+        .flatMap(_.raise[F, Unit])
       def buffered = F.delay(buffer.size.toLong)
       ingress.idle match
         case IngressLimits.IdleInitiator.Queued => if batched then lane else ordinary

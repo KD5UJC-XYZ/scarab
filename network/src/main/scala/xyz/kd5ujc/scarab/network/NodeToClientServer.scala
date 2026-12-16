@@ -71,6 +71,14 @@ object NodeToClientServer:
           Raise[F, NetworkError]
       ): Resource[F, Mux[F]] = Mux.resource(bearer, protocols, Mux.Config.nodeToClient)
 
+    /** The node's own, its muxes counting in `counters` ([[MuxCounters]]). */
+    def counted[F[_]](counters: MuxCounters[F]): MuxFactory[F] = new MuxFactory[F]:
+      def open(bearer: Bearer[F], protocols: Set[Int])(using
+          Async[F],
+          Raise[F, NetworkError]
+      ): Resource[F, Mux[F]] =
+        Mux.resource(bearer, protocols, Mux.Config.nodeToClient, counters = Some(counters))
+
   /** The mini-protocols a connection serves: the handshake and submission always, the others when
     * their source is given. A multiplexer handed to [[acceptOn]] is opened for these.
     */
@@ -105,6 +113,16 @@ object NodeToClientServer:
       Fibers.scoped[F, NetworkError, Unit](t => NetworkError.fromThrowable("node-to-client", t))(
         program
       )
+    // a responder's end, told to the mux: a failure ends the connection counted as that
+    // responder's, and a clean end leaves it no longer running, as the reference's responder job
+    // ends (`Network/Mux.hs` 366-387 at f4bf3dd0)
+    def ended(protocol: Int)(
+        run: F[Either[NetworkError, Unit]]
+    ): F[Either[NetworkError, Unit]] =
+      run.flatTap {
+        case Left(error) => mux.miniProtocolFailed(protocol, Mux.Role.Responder, error)
+        case Right(())   => mux.finishResponder(protocol)
+      }
     for
       agreed <- mux
         .channel(Protocols.Handshake)
@@ -137,25 +155,31 @@ object NodeToClientServer:
         .traverse(source => mux.channel(Protocols.LocalTxMonitor).map(_ -> source))
       served = Fibers.failFast[F, NetworkError](
         List(
-          child(LocalTxSubmissionServer.run(submission, submit, txs).flatMap {
-            case None        => Async[F].unit
-            case Some(error) => unavailable.complete(error).void *> Async[F].never[Unit]
-          }),
-          querying.fold(Async[F].pure(Right(()): Either[NetworkError, Unit])) { (c, source) =>
-            Fibers
-              .scoped[F, NetworkError, Either[E, Unit]](t =>
-                NetworkError.fromThrowable("local-state-query", t)
-              )(
-                LocalStateQueryServer.run(c, source.forVersion(version))
-              )
-              .flatMap {
-                case Left(error) => Async[F].pure(Left(error))
-                case Right(Left(error)) =>
-                  backendFailure.complete(error) *> Async[F].never[Either[NetworkError, Unit]]
-                case Right(Right(())) => Async[F].pure(Right(()))
-              }
-          },
-          child(following.fold(Async[F].unit) { (c, source) =>
+          ended(Protocols.LocalTxSubmission)(
+            child(LocalTxSubmissionServer.run(submission, submit, txs).flatMap {
+              case None        => Async[F].unit
+              case Some(error) => unavailable.complete(error).void *> Async[F].never[Unit]
+            })
+          ),
+          ended(Protocols.LocalStateQuery)(
+            querying.fold(
+              Async[F].pure(Right(()): Either[NetworkError, Unit])
+            ) { (c, source) =>
+              Fibers
+                .scoped[F, NetworkError, Either[E, Unit]](t =>
+                  NetworkError.fromThrowable("local-state-query", t)
+                )(
+                  LocalStateQueryServer.run(c, source.forVersion(version))
+                )
+                .flatMap {
+                  case Left(error) => Async[F].pure(Left(error))
+                  case Right(Left(error)) =>
+                    backendFailure.complete(error) *> Async[F].never[Either[NetworkError, Unit]]
+                  case Right(Right(())) => Async[F].pure(Right(()))
+                }
+            }
+          ),
+          ended(Protocols.LocalChainSync)(child(following.fold(Async[F].unit) { (c, source) =>
             source.use(
               ChainSyncServer.run(
                 c,
@@ -164,11 +188,11 @@ object NodeToClientServer:
                 ChainSyncServer.NodeToClient
               )
             )
-          }),
-          child(monitoring.fold(Async[F].unit) { (c, source) =>
+          })),
+          ended(Protocols.LocalTxMonitor)(child(monitoring.fold(Async[F].unit) { (c, source) =>
             LocalTxMonitorServer
               .run(c, source)
-          })
+          }))
         )
       )
       ended <- Async[F].race(

@@ -143,9 +143,16 @@ object TxSubmissionClient:
                 )
               )
           )
+          // the connection ends, counted as this client's failure, before its result is published:
+          // whoever the result releases then finds the connection ended by it
+          .flatTap(
+            _.fold(
+              mux.miniProtocolFailed(Protocols.TxSubmission2, Mux.Role.Initiator, _),
+              _ => F.unit
+            )
+          )
           .flatTap(result => completed.traverse_(_(result)))
           .flatTap(result => ended.complete(result))
-          .flatMap(_.fold(mux.abort, _ => F.unit))
           .void
         program.background.as(
           new Running[F]:

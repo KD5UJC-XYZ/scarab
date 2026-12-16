@@ -191,9 +191,9 @@ final class WarmConnection[F[_], P, A] private[network] (
         .flatMap {
           case Right(_) => result.complete(Right(noInitiatorResult))
           case Left(error) =>
-            NodeToNode
+            mux.miniProtocolFailed(protocol, Mux.Role.Initiator, error) *> NodeToNode
               .protocolEnd(mux, error)
-              .flatMap(cause => result.complete(Left(cause))) *> mux.abort(error)
+              .flatMap(cause => result.complete(Left(cause)))
         }
       // told to stop, the client is let finish: it collects its answers and sends `MsgDone`, so its
       // result is in before the activation is gone; otherwise it ends with the activation
@@ -252,21 +252,22 @@ final class WarmConnection[F[_], P, A] private[network] (
       }
       chainSyncChannel <- Resource.eval(mux.channel(Protocols.ChainSync, role))
       blockFetchChannel <- Resource.eval(mux.channel(Protocols.BlockFetch, role))
-      ended = (result: ProtocolResults.Run[F, A]) =>
+      // the connection ends, counted as the client's failure, before its result is published
+      ended = (protocol: Int, result: ProtocolResults.Run[F, A]) =>
         (error: NetworkError) =>
-          NodeToNode
+          mux.miniProtocolFailed(protocol, Mux.Role.Initiator, error) *> NodeToNode
             .protocolEnd(mux, error)
-            .flatMap(cause => result.complete(Left(cause))) *> mux.abort(error)
+            .flatMap(cause => result.complete(Left(cause)))
       chainSync <- ChainSyncClient.resource(
         chainSyncChannel,
         codec,
-        ended(results.chainSync),
+        ended(Protocols.ChainSync, results.chainSync),
         settings.chainSync.withPeerTrust(peerTrust),
         maxOutstanding = settings.chainSync.pipelineCapacity
       )
       blockFetch <- BlockFetchClient.resource(
         blockFetchChannel,
-        ended(results.blockFetch),
+        ended(Protocols.BlockFetch, results.blockFetch),
         settings.blockFetch,
         completed = Some(results.blockFetch.complete(Right(noInitiatorResult)))
       )
@@ -510,7 +511,8 @@ object NodeToNode:
       serve: Option[ServerHandlers[F, P]] = None,
       server: NodeToNodeServer.Settings = NodeToNodeServer.Settings(),
       announced: Negotiated[F] => Resource[F, Unit] = (_: Negotiated[F]) => Resource.unit[F],
-      egress: Option[NegotiatedEgress.Writer[F]] = None
+      egress: Option[NegotiatedEgress.Writer[F]] = None,
+      counters: Option[MuxCounters[F]] = None
   )(using Raise[F, NetworkError]): Resource[F, Negotiated[F]] =
     val offers = Handshake.nodeToNodeOffers(
       settings.maxVersion,
@@ -526,7 +528,8 @@ object NodeToNode:
         bearer,
         NodeToNodeServer.protocols(settings.bundle),
         settings.mux.copy(duplex = serve.isDefined),
-        scheduling = writer.map(_.scheduling)
+        scheduling = writer.map(_.scheduling),
+        counters = counters
       )
       agreed <- Resource.eval(
         mux
@@ -666,8 +669,13 @@ object NodeToNode:
                           .flatMap {
                             case Right(answer) => Async[F].pure(answer)
                             case Left(error) =>
-                              result.complete(Left(error)) *> mux.abort(error) *> error
-                                .raise[F, PeerSharingController.Result]
+                              mux.miniProtocolFailed(
+                                Protocols.PeerSharing,
+                                Mux.Role.Initiator,
+                                error
+                              ) *>
+                                result.complete(Left(error)) *> error
+                                  .raise[F, PeerSharingController.Result]
                           }
                       def done(using Raise[F, NetworkError]) =
                         client.done *> result.complete(Right(noInitiatorResult))
