@@ -113,15 +113,16 @@ object NodeToClientServer:
       Fibers.scoped[F, NetworkError, Unit](t => NetworkError.fromThrowable("node-to-client", t))(
         program
       )
-    // a responder's end, told to the mux: a failure ends the connection counted as that
-    // responder's, and a clean end leaves it no longer running, as the reference's responder job
-    // ends (`Network/Mux.hs` 366-387 at f4bf3dd0)
-    def ended(protocol: Int)(
+    // a responder's end: a clean one leaves it no longer running, as the reference's responder job
+    // ends (`Network/Mux.hs` 366-387 at f4bf3dd0); a failure names its protocol in `failed`, the
+    // first one kept, so that the connection's end is counted as that responder's once the first
+    // failure has ended the session below, which tells the end apart from the mux closing
+    def ended(failed: Deferred[F, Int], protocol: Int)(
         run: F[Either[NetworkError, Unit]]
     ): F[Either[NetworkError, Unit]] =
       run.flatTap {
-        case Left(error) => mux.miniProtocolFailed(protocol, Mux.Role.Responder, error)
-        case Right(())   => mux.finishResponder(protocol)
+        case Left(_)   => failed.complete(protocol).void
+        case Right(()) => mux.finishResponder(protocol)
       }
     for
       agreed <- mux
@@ -146,6 +147,7 @@ object NodeToClientServer:
         )(Async[F].pure)
       unavailable <- Deferred[F, LocalTxSubmissionServer.Unavailable]
       backendFailure <- Deferred[F, E]
+      failing <- Deferred[F, Int]
       submission <- mux.channel(Protocols.LocalTxSubmission)
       querying <- stateQuery
         .traverse(source => mux.channel(Protocols.LocalStateQuery).map(_ -> source))
@@ -155,13 +157,13 @@ object NodeToClientServer:
         .traverse(source => mux.channel(Protocols.LocalTxMonitor).map(_ -> source))
       served = Fibers.failFast[F, NetworkError](
         List(
-          ended(Protocols.LocalTxSubmission)(
+          ended(failing, Protocols.LocalTxSubmission)(
             child(LocalTxSubmissionServer.run(submission, submit, txs).flatMap {
               case None        => Async[F].unit
               case Some(error) => unavailable.complete(error).void *> Async[F].never[Unit]
             })
           ),
-          ended(Protocols.LocalStateQuery)(
+          ended(failing, Protocols.LocalStateQuery)(
             querying.fold(
               Async[F].pure(Right(()): Either[NetworkError, Unit])
             ) { (c, source) =>
@@ -179,19 +181,21 @@ object NodeToClientServer:
                 }
             }
           ),
-          ended(Protocols.LocalChainSync)(child(following.fold(Async[F].unit) { (c, source) =>
-            source.use(
-              ChainSyncServer.run(
-                c,
-                CardanoBlockFetch.payloadCodec(),
-                _,
-                ChainSyncServer.NodeToClient
+          ended(failing, Protocols.LocalChainSync)(child(following.fold(Async[F].unit) {
+            (c, source) =>
+              source.use(
+                ChainSyncServer.run(
+                  c,
+                  CardanoBlockFetch.payloadCodec(),
+                  _,
+                  ChainSyncServer.NodeToClient
+                )
               )
-            )
           })),
-          ended(Protocols.LocalTxMonitor)(child(monitoring.fold(Async[F].unit) { (c, source) =>
-            LocalTxMonitorServer
-              .run(c, source)
+          ended(failing, Protocols.LocalTxMonitor)(child(monitoring.fold(Async[F].unit) {
+            (c, source) =>
+              LocalTxMonitorServer
+                .run(c, source)
           }))
         )
       )
@@ -204,7 +208,11 @@ object NodeToClientServer:
         case Left(Right(error)) =>
           Async[F].pure(Right(LocalTxSubmissionServer.End.ServiceUnavailable(error)))
         case Left(Left(Left(result))) =>
-          Fibers
+          result.left.toOption.traverse_(error =>
+            failing.tryGet.flatMap(
+              _.traverse_(mux.miniProtocolFailed(_, Mux.Role.Responder, error))
+            )
+          ) *> Fibers
             .land[F, NetworkError, Unit](result)
             .as(
               Right(LocalTxSubmissionServer.End.ClientFinished)

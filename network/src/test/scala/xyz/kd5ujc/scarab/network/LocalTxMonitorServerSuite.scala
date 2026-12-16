@@ -336,8 +336,12 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
     }
   }
 
-  test("an id the snapshot refuses ends the connection with the protocol's decode error") {
-    val refusal = ProtocolError.UndecodableTxId(LocalTxMonitorServerSuite.ToyRefusal.NotAnId)
+  /** A server whose snapshot refuses an id, its muxes opened by `openMux`: whether the client was
+    * acquired, and how the server's connection ended.
+    */
+  private def refusedId(
+      openMux: NodeToClientServer.MuxFactory[IO]
+  ): IO[(Message, Either[NetworkError, LocalTxSubmissionServer.End])] = {
     val refusing = snapshot(7, Vector(1)).copy(has = _ => Left(refusal))
     val source = new LocalTxMonitorServer.Source[IO]:
       def acquire = IO.pure(refusing)
@@ -348,14 +352,18 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
       Handle
         .allow[NetworkError](
           NodeToClientServer
-            .accept(
+            .acceptBackend[IO, Nothing](
               serverEnd,
               magic,
               _ => IO.pure(LocalTxSubmissionServer.Response.Accepted),
               LocalTxSubmission.TxReader.whole,
-              txMonitor = Some(source)
+              stateQuery = None,
+              txMonitor = Some(source),
+              openMux = openMux
             )
-            .map(Right(_): Either[NetworkError, LocalTxSubmissionServer.End])
+            .map(end =>
+              Right(end.fold(identity, identity)): Either[NetworkError, LocalTxSubmissionServer.End]
+            )
         )
         .rescue(e => IO.pure(Left(e)))
         .background
@@ -391,10 +399,32 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
           }
         }
         .rescue(e => IO.raiseError(RuntimeException(e.message)))
-        .map { (acquired, ended) =>
-          assertEquals(acquired, Message.Acquired(7))
+    }
+  }
+
+  private val refusal =
+    ProtocolError.UndecodableTxId(LocalTxMonitorServerSuite.ToyRefusal.NotAnId)
+
+  test("an id the snapshot refuses ends the connection with the protocol's decode error") {
+    refusedId(NodeToClientServer.MuxFactory.nodeToClient[IO]).map { (acquired, ended) =>
+      assertEquals(acquired, Message.Acquired(7))
+      assertEquals(ended, Left(NetworkError.Decode(Protocols.LocalTxMonitor, refusal)))
+    }
+  }
+
+  test("under counters, that end counts as LocalTxMonitor's responder failing, once") {
+    MuxCounters.make[IO].flatMap { counters =>
+      refusedId(NodeToClientServer.MuxFactory.counted[IO](counters)).flatMap { (_, ended) =>
+        counters.failures.map { counted =>
           assertEquals(ended, Left(NetworkError.Decode(Protocols.LocalTxMonitor, refusal)))
+          assertEquals(
+            counted,
+            MuxCounters.Failures.none.counted(
+              MuxCounters.Failure.MiniProtocol(Protocols.LocalTxMonitor, Mux.Role.Responder)
+            )
+          )
         }
+      }
     }
   }
 
