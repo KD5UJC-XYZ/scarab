@@ -1,6 +1,6 @@
 # 0014. A typed log: Tell of lines built from typed events, routed by namespace and severity
 
-- **Status**: Accepted
+- **Status**: Accepted; amended 2026-12-10 and 2026-12-16
 - **Date**: 2026-10-16
 - **Issue**: #92
 
@@ -50,7 +50,8 @@ per namespace a severity filter, backends and a frequency limit, looked up from 
   `AtomicReference` that `LogRouter.resource` sets and clears: the only global state of the log, and documented
   there. The cats-effect runtime's CPU starvation warning (`IOApp.onCpuStarvationWarn`, also called from static
   code) takes the same route as a `Node.CpuStarvation` event.
-- **Writes are serialised.** One lock over all sinks, a line written before `tell` returns, as `println` was: lines
+- **Writes are serialised.** ~~One lock over all sinks, a line written before `tell` returns, as `println` was:~~
+  ([amended 2026-12-16](#amendment-2026-12-16-logging-never-waits)) lines
   are whole and in the same order everywhere, and the last lines of a run are out before the process exits.
 
 ## Consequences
@@ -104,3 +105,11 @@ that the reference's format becomes the node's own, starting with an opt-in form
   - the missing forwarder to `cardano-tracer`.
 
   #1742 tracks each.
+
+## Amendment (2026-12-16): logging never waits
+
+The serialised write above let one stalled sink stop every fiber that logs. It did so to pool1 on 2026-11-27
+(#1147). [ADR 0028](0028-logging-never-waits.md) replaces it. `tell` hands the line to a bounded queue and never
+waits. One dispatcher keeps the lines in the same order in every sink. Each sink has its own queue and writer. A
+line a full queue cannot take is dropped and counted. The last lines of a run go out within a bounded flush when the
+log closes. Lines stay whole and keep the time they were emitted.

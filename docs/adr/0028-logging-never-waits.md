@@ -1,0 +1,106 @@
+# 0028. Logging never waits: a bounded queue per sink, and a line that does not fit is dropped and counted
+
+- **Status**: Accepted
+- **Date**: 2026-12-16
+- **Issue**: #1147
+
+## Context
+
+[ADR 0014](0014-typed-log.md) serialises the writes: one lock over every sink, a line written before `tell`
+returns. `LogRouter.tell` holds that lock while each admitted sink writes, and the stdout sink's write is a blocking
+`println` (`LogRouter.scala`, `tell` and `output`). A sink that stops taking lines therefore stops every fiber that
+logs, and `FatalReporter.report` signals the halt only after the `fatal` line has been written
+(`poll(log(fault)).guarantee(halt(fault))`), so a stalled log also holds back the node's stop.
+
+That happened on 2026-11-27 to pool1 on the Leios testnet. Docker Desktop's engine hung, and the container shim
+stopped reading the node's stdout. At 16:06:35Z the 64 KiB pipe filled. One thread blocked in
+`System.out.println` and 103 threads waited on the log's lock. The node did nothing more: 0% CPU, no allocation, no
+GC. It missed every vote and a leader slot until the pipe drained
+([#1147](https://github.com/KD5UJC-XYZ/scarab/issues/1147#issuecomment-7226327698)). Part 1 of #1147, a failed
+write raising into the fiber that logged, was fixed in #1395. A sink that can no longer write now drops the line
+and reports it through `SinkReports`. A sink that only stalls is part 2, this ADR.
+
+The reference does not write on the caller's thread either. trace-dispatcher's stdout backend hands each formatted
+message to a bounded channel, and a thread of its own (`StdoutTrace`) writes it. The reference's backends are
+stdout, the forwarder to `cardano-tracer`, EKG, datapoints and Prometheus. It has no file backend (hermod-tracing
+3d7aeb85, trace-dispatcher 2.13.0, `trace-dispatcher/src/Cardano/Logging/Types.hs` 372-378).
+- `standardTracer`'s `output` calls `writeChan` on the channel (`trace-dispatcher/src/Cardano/Logging/Tracer/Standard.hs`
+  45-54).
+- `startStdoutThread` creates the channel with `newChan 2048`, starts the writer under `async` and `link`s it
+  (`Standard.hs` 66-71).
+- `stdoutThread` takes each message, writes it with `putStrLn` and flushes (`Standard.hs` 75-81).
+- The channel is unagi-chan's `Control.Concurrent.Chan.Unagi.Bounded`. Its `writeChan`, as its documentation
+  states, may block once the channel holds `size` elements and blocks from `2 × size`, `size` being the argument
+  rounded up to a power of two. Here that is from 2048 to 4096 lines.
+
+`Standard.hs` is the same at trace-dispatcher 2.13.1, the Leios build's.
+
+So under a stalled stdout the reference also stops, after 2048 to 4096 buffered lines. That gives it seconds to
+minutes of headroom on a slow or briefly stalled reader, where Scarab stops at once. Neither keeps forging or voting
+through a stall that lasts.
+
+## Decision
+
+Logging never waits on a sink. Nothing that logs waits for a line to be written, whatever the sinks do.
+
+- **An ingress queue and one dispatcher.**
+  - `tell` reads the line's time and thread where it is emitted, as now (ADR 0014, amendment of 2026-12-10), and
+    hands the line to a bounded ingress queue with `tryOffer`. It never waits.
+  - One dispatcher fiber takes the lines in order, renders each once per format, and hands each admitted sink its
+    text, again with `tryOffer`.
+  - One dispatcher keeps ADR 0014's guarantee that the lines kept are in the same order in every sink. Rendering
+    leaves the fiber that logs.
+- **A writer fiber per sink, with a bounded queue.**
+  - Each sink (stdout, stderr, the file) has its own queue of 2048 lines, the reference's channel size, and its own
+    writer fiber, which writes with `Sync[F].blocking` as now.
+  - A sink that stalls fills only its own queue. The other sinks keep writing, where today one sink holds them all.
+- **A line that does not fit is dropped and counted.**
+  - When a sink's queue is full, the dispatcher drops the line for that sink and counts it. When the ingress queue
+    is full, `tell` drops the line and counts it.
+  - When the queue takes lines again, the dispatcher puts a line saying how many were dropped, a new event of ADR
+    0014's catalogue written under `Scarab.*` in the `cardano` format, ahead of the next line.
+  - A counter, `scarab_log_lines_dropped_total`, by sink, shows the drops while they happen.
+  - A failing sink's reports keep their own path (`SinkReports`, #1395), so a sink both failing and full is
+    reported once for each cause.
+- **The fatal halt comes first.** `FatalReporter.report` signals the halt, then offers the `fatal` line. A stalled
+  log can no longer keep the node from stopping.
+- **A bounded flush at release.** When the log closes, it waits for its queues to drain for at most a bound. Then it
+  abandons the writers, as `SinkReports.end` abandons a write blocked on stderr. Any line still queued is counted in
+  the last report on stderr. The last lines of a run (`shutdownSnapshot`, `finished`, `error`) are out before the
+  process exits whenever the sinks take them.
+- **A caller that must know asks for the outcome, by type.**
+  - `Log[F]` stays ADR 0014's `Tell[F, Line]` and returns `Unit`. Every caller gets that, and the type promises it
+    never waits.
+  - The few callers whose next step depends on whether the log took the line get `Log.Accounted[F]`. Its `offer`
+    takes a handler for each outcome:
+    `offer[A](line: Line)(queued: => F[A], dropped: Dropped => F[A]): F[A]`.
+    The call site states what a drop means. There is no returned value to throw away with `*>`.
+  - `Dropped` is the ingress refusing the line. A sink's own drops come later, in the dispatcher, and go to the
+    count. A caller learns only what it can learn without waiting.
+
+## Consequences
+
+- **Classification (REF-4): a Deviation, approved.**
+  - When a sink's queue has room, Scarab mirrors the reference: the line goes to a bounded queue and a writer of its
+    own writes it.
+  - When the queue is full, the reference's caller waits and Scarab drops the line, counts it and says so.
+  - The count line and the counter are Scarab's own.
+  - The owner approved this Deviation in the chat session doing the work of #1147: asked 2026-12-16T18:32:14Z
+    whether to drop log lines when a sink's queue is full rather than wait, a Deviation from trace-dispatcher's
+    blocking queue, answered 2026-12-16T18:45:34Z: approved, to be written as an ADR
+    ([decisions register](../decisions/reference-fidelity.md)).
+- **What is lost:** lines that a stalled or too-slow sink cannot take. They are counted, never silently lost, and
+  only the lines of the sink that could not take them are lost.
+- **What is kept:** the order of the kept lines in every sink; the time each line is stamped with; and every line
+  while the sinks keep up. Under no backpressure each sink's bytes are what they are today, held by
+  `fixtures/log/golden.jsonl` and `fixtures/log/golden-cardano.jsonl`.
+- **What changes for a reader:** `tell` returning no longer means the line was written. Under no backpressure, a
+  line comes out a little after `tell` returns, as it does in the reference.
+- **Amends [ADR 0014](0014-typed-log.md):** its decision "Writes are serialised" (amendment of 2026-12-16 there).
+- **Tests:**
+  - Under `TestControl`, a sink whose write never returns: `tell` completes in no virtual time, the other sinks get
+    every line, the count line follows once the sink takes lines again, and a fatal error stops the node.
+  - A law for every `Log[F]` interpreter: `tell` completes while its sinks are stalled. ADR
+    [0029](0029-lanes-the-critical-path-never-waits.md) relies on it.
+- **Revisit** if a reference build drops instead of waiting (then this becomes a Mirror), or if an operator needs a
+  log that never loses a line at the cost of waiting.

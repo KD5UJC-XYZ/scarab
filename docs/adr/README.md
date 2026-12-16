@@ -19,7 +19,7 @@ one says so. New records copy [the template](template.md) and take the next numb
 | [0011](0011-stack-safety.md) | Recursion over data from outside is stack safe | Accepted | 2026-10-16 |
 | [0012](0012-portable-blst.md) | One portable libblst for every x86-64 CPU, shipped where blst-java loads it | Superseded by 0025 (Plutus part earlier by 0020) | 2026-10-16 |
 | [0013](0013-cbor-documents-are-an-index-over-the-input.md) | CBOR documents are an index over the input | Accepted | 2026-10-16 |
-| [0014](0014-typed-log.md) | A typed log: `Tell` of lines built from typed events, routed by namespace and severity | Accepted | 2026-10-16 |
+| [0014](0014-typed-log.md) | A typed log: `Tell` of lines built from typed events, routed by namespace and severity | Accepted; amended 2026-12-10, and 2026-12-16: writes no longer serialised on the caller, by [0028](0028-logging-never-waits.md) | 2026-10-16 |
 | [0015](0015-kes-key-written-back-and-checked-reload.md) | The evolved KES key is written back, and credentials are reloaded on SIGHUP only after a check | Accepted | 2026-10-17 |
 | [0016](0016-peer-states-and-the-governor.md) | Peer states carry the in-progress transitions, and the governor is a pure decision function under a thin loop | Accepted | 2026-10-17 |
 | [0017](0017-fibers-end-with-values.md) | A fiber ends with a value; a typed error does not cross a fiber as an exception | Accepted | 2026-10-17 |
@@ -33,3 +33,5 @@ one says so. New records copy [the template](template.md) and take the next numb
 | [0025](0025-jblst.md) | BLS12-381 through jblst, the maintained Java binding of blst | Accepted | 2026-10-30 |
 | [0026](0026-scala-3-9.md) | Scala 3.9 | Accepted | 2026-10-30 |
 | [0027](0027-own-uplc-evaluator-as-a-correctness-backend.md) | Scarab's own UPLC evaluator, an opt-in correctness backend with no Scalus in it | Accepted; amended 2026-11-15: the node's only Plutus evaluator, superseding 0003 and 0020 | 2026-11-12 |
+| [0028](0028-logging-never-waits.md) | Logging never waits: a bounded queue per sink, and a line that does not fit is dropped and counted | Accepted | 2026-12-16 |
+| [0029](0029-lanes-the-critical-path-never-waits.md) | Lanes: the critical path never waits, checked by the capabilities a component is given | Accepted | 2026-12-16 |
