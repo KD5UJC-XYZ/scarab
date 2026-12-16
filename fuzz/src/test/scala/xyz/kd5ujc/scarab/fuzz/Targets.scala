@@ -3203,6 +3203,117 @@ object Targets:
       )
     }
 
+  /** A block's transaction as the block decoder reads it (`BlockTransport.decodeEraTx`, in every
+    * [[StateLayout]], #1733): refused only by the era's decoder ([[EraTxError.Decode]]) or as
+    * outside the era ([[EraTxError.NotInEra]]), each a verdict on the block, and never by a
+    * projection of the node's own ([[EraTxError.isProjection]]), which lets the block through
+    * transport and withholds it without a verdict when it is applied. A whole transaction is split
+    * as the node splits a submitted one ([[Corpus.blockTransaction]]). Every projection the era's
+    * decoders make is of the body, so the reference's recorded bodies and the sampled ones are read
+    * too, each in a transaction of its own.
+    */
+  private val blockTxVerdict: Vector[Target] =
+    import xyz.kd5ujc.scarab.ledger.ReferenceCorpus.Kind
+    import xyz.kd5ujc.scarab.ledger.era.EraTxError
+    shelleyEras.map { era =>
+      val tag = era.toString.toLowerCase
+      val name = s"block-tx-verdict-$tag"
+      def bodies: Vector[Array[Byte]] =
+        Corpus.referenceCases(era, Corpus.CaseKind.Body).map(_.bytes) ++
+          Corpus.typedCases(era, Kind.Body).map(_.raw.toArray) ++
+          Corpus.sampled(s"$tag:transaction_body", 40)
+      Target(
+        name,
+        () =>
+          Corpus.transactionsOf(era) ++ Corpus.recordedTransactions(era) ++
+            Corpus.auxiliaryTransactions(era) ++
+            Corpus.referenceCases(era, Corpus.CaseKind.Transaction).map(_.bytes) ++
+            Corpus.typedCases(era, Kind.Transaction).map(_.raw.toArray) ++
+            bodies.map(Corpus.aroundBody(era)) ++ Corpus.sampled(s"$tag:transaction", 40) ++
+            Corpus.tricky,
+        in =>
+          Probe.run(name, in, perByte = 1000L * StateLayout.values.length) {
+            Corpus.blockTransaction(raw(in), era).foreach { t =>
+              val reads =
+                StateLayout.values.toVector.map(l => l -> BlockTransport.decodeEraTx(t, era, l))
+              reads.foreach((layout, read) =>
+                read.left.foreach(e =>
+                  req(
+                    !EraTxError.isProjection(e),
+                    s"$name ($layout): transaction ${t.id.hex} withheld without a verdict: $e"
+                  )
+                )
+              )
+              seen(name, reads.exists(_._2.isRight))
+            }
+          }
+      )
+    } :+ blockTxVerdictDijkstra
+
+  /** A Dijkstra block's transaction as the block decoder of each [[ReferenceBuild]] reads it
+    * (`DijkstraCorpus.blockTransactionReader`: release 11.1's without the validity flag, release
+    * 11.2's and the Leios build's with it last), #1733: never refused by a projection of the node's
+    * own ([[EraTxError.isProjection]]), which the block decoder defers (`LeiosBlock.Unread`) and
+    * block application withholds without a verdict. Each input is read in the form of each build: a
+    * list of three without the flag, of four with it last; a mempool form's flag, third, moves
+    * last. Both are read without the default 1 MiB bound, as the block decoder reads a block.
+    */
+  private def blockTxVerdictDijkstra: Target =
+    import xyz.kd5ujc.scarab.codec.{Node, Value}
+    import xyz.kd5ujc.scarab.ledger.era.EraTxError
+    import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus
+    val name = "block-tx-verdict-dijkstra"
+    def list(items: Bytes*): Bytes =
+      items.foldLeft(Bytes.fromArray(Array((0x80 + items.size).toByte)))(_ ++ _)
+    val valid = Bytes.fromArray(Array(0xf5.toByte))
+    // the transaction without the validity flag and with it last, when it is a list of its parts
+    def forms(n: Node): Option[(Bytes, Bytes)] = n.value match
+      case Value.Arr(Vector(b, w, a)) =>
+        Some((n.original, list(b.original, w.original, a.original, valid)))
+      case Value.Arr(Vector(b, w, x, y)) =>
+        x.value match
+          // the mempool form, its flag third
+          case Value.Bool(_) =>
+            Some(
+              (
+                list(b.original, w.original, y.original),
+                list(b.original, w.original, y.original, x.original)
+              )
+            )
+          case _ => Some((list(b.original, w.original, x.original), n.original))
+      case _ => None
+    Target(
+      name,
+      () =>
+        Corpus.dijkstraSubmitted ++ Corpus.dijkstraRecorded ++
+          Corpus.sampled("dijkstra:block_transaction", 40) ++
+          Corpus.sampled("dijkstra:mempool_transaction", 40) ++ Corpus.tricky,
+      in =>
+        Probe.run(name, in, perByte = 4000L) {
+          Cbor.decode(raw(in), Cbor.Limits.Unbounded).toOption.flatMap(forms).foreach {
+            (withoutFlag, withFlag) =>
+              val reads = ReferenceBuild.values.toVector.flatMap { build =>
+                val form = build match
+                  case ReferenceBuild.Release11_1                        => withoutFlag
+                  case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => withFlag
+                val decoded = Cbor.decode(form, Cbor.Limits.Unbounded)
+                req(decoded.isRight, s"$name ($build): the build's form ${form.hex} is no item")
+                decoded.toOption.map(n => build -> DijkstraCorpus.blockTransactionReader(build)(n))
+              }
+              reads.foreach((build, read) =>
+                read.left.foreach(e =>
+                  req(
+                    !EraTxError.isProjection(e),
+                    s"$name ($build): a transaction withheld without a verdict: $e"
+                  )
+                )
+                seen(s"$name $build", read.isRight)
+              )
+              seen(name, reads.exists(_._2.isRight))
+          }
+        }
+    )
+
   /** What the node reads and writes again as the reference does
     * ([[xyz.kd5ujc.scarab.storage.haskell.state.ConwayCodecs]]): a metadatum read at Conway's
     * decoder version, and a Shelley-based block, whose writing is its header and the body segments
@@ -4367,7 +4478,7 @@ object Targets:
     )
 
   val all: Vector[Target] =
-    network ++ node ++ dijkstra ++ shelley ++ allegra ++ mary ++ reencoded ++ ledgerPeers ++ mempackTxOut ++ snapshotMeta ++
+    network ++ node ++ dijkstra ++ shelley ++ allegra ++ mary ++ blockTxVerdict ++ reencoded ++ ledgerPeers ++ mempackTxOut ++ snapshotMeta ++
       snapshotTables ++
       leiosState ++ sclsFraming ++
       Vector(

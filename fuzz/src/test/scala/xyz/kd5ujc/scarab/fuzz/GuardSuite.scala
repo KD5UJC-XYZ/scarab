@@ -401,6 +401,70 @@ class GuardSuite extends ScalaCheckSuite:
       }
   }
 
+  test(
+    "the block-tx-verdict targets seed every body and whole transaction of the reference's corpora, and read each whole one the reference accepts"
+  ) {
+    import cats.syntax.all.*
+    import xyz.kd5ujc.scarab.ledger.ReferenceCorpus
+    // the ledger's inventory, loaded apart from the seeds
+    val typed = ReferenceCorpus.Corpus.values.toVector
+      .flatTraverse(ReferenceCorpus.load)
+      .fold(e => fail(e.toString), identity)
+    val eras = Vector(Era.Shelley, Era.Allegra, Era.Mary, Era.Alonzo, Era.Babbage, Era.Conway)
+    val (unseeded, unread) = eras.foldMap { era =>
+      val name = s"block-tx-verdict-${era.toString.toLowerCase}"
+      val seeds = corpusOf(name)
+      def seeded(bytes: Array[Byte]) = seeds.exists(_.sameElements(bytes))
+      val rows = typed.filter(_.era == era)
+      val unseeded = rows.flatMap(r =>
+        r.kind match
+          case ReferenceCorpus.Kind.Body =>
+            Option.unless(seeded(Corpus.aroundBody(era)(r.raw.toArray)))(s"$name: ${r.id}")
+          case ReferenceCorpus.Kind.Transaction =>
+            Option.unless(seeded(r.raw.toArray))(s"$name: ${r.id}")
+          case ReferenceCorpus.Kind.Witnesses => None
+      ) ++
+        Corpus
+          .referenceCases(era, Corpus.CaseKind.Body)
+          .flatMap(c =>
+            Option.unless(seeded(Corpus.aroundBody(era)(c.bytes)))(s"$name: ${c.name}")
+          ) ++
+        Corpus
+          .referenceCases(era, Corpus.CaseKind.Transaction)
+          .flatMap(c => Option.unless(seeded(c.bytes))(s"$name: ${c.name}"))
+      val accepted =
+        rows
+          .filter(r => r.accepted && r.kind == ReferenceCorpus.Kind.Transaction)
+          .map(r => r.id -> r.raw.toArray) ++
+          Corpus
+            .referenceCases(era, Corpus.CaseKind.Transaction)
+            .filter(_.accepted)
+            .map(c => c.name -> c.bytes)
+      val unread = accepted.collect { case (id, bytes) if !accepts(name, bytes) => s"$name: $id" }
+      (unseeded, unread)
+    }
+    assertEquals(unseeded, Vector.empty[String], "rows of the corpora that are no seed")
+    assertEquals(
+      unread,
+      Vector.empty[String],
+      "transactions the reference accepts that are not read"
+    )
+  }
+
+  test("the Dijkstra block-tx-verdict target reads a seed with the block decoder of every build") {
+    val name = "block-tx-verdict-dijkstra"
+    val target = Targets.all.find(_.name == name).getOrElse(fail(s"missing $name"))
+    val builds = xyz.kd5ujc.scarab.protocol.ReferenceBuild.values.toVector
+    // the counters are the process's, so a fuzz run before this test may have moved them already
+    def read(build: xyz.kd5ujc.scarab.protocol.ReferenceBuild): Long =
+      Option(Targets.accepted.get(s"$name $build")).fold(0L)(_.sum())
+    val before = builds.map(b => b -> read(b)).toMap
+    target.corpus().foreach(seed => target.check(new Input(seed)))
+    builds.foreach { build =>
+      assert(read(build) > before(build), s"$name: no seed is read by the block decoder of $build")
+    }
+  }
+
   test("each early era's block target has an accepted block with transactions, and detached ones") {
     for (era, tag) <- Vector(Era.Shelley -> 0x02, Era.Allegra -> 0x03, Era.Mary -> 0x04) do
       val name = s"${era.toString.toLowerCase}-block-body"

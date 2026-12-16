@@ -5,7 +5,7 @@ import cats.syntax.all.*
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.protocol.{Era, NtNHeader, StateLayout}
-import xyz.kd5ujc.scarab.ledger.{Block, TxEnvelope}
+import xyz.kd5ujc.scarab.ledger.{Block, DetachedRecords, ReferenceCorpus, TxEnvelope}
 import xyz.kd5ujc.scarab.ledger.byron.ByronBody
 import xyz.kd5ujc.scarab.ledger.era.EraTxBody
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxBody
@@ -142,6 +142,23 @@ object Corpus extends munit.Assertions:
       )
       .flatMap(m => Bytes.fromHex(m.group(1)).toOption.map(_.toArray))
       .toVector ++ dijkstraInBlock
+
+  /** The Dijkstra transactions of the reference's corpora: every transaction of the Leios build's
+    * verdicts (`fixtures/reference/leios-testnet-blocks`, of either verdict), the transactions of
+    * the reference's rule cases (`fixtures/reference/dijkstra-rules`), the crossing corpus's
+    * mempool forms and the upstream example transaction (`fixtures/reference/dijkstra-tx-w49`).
+    */
+  lazy val dijkstraRecorded: Vector[Array[Byte]] =
+    import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus as D
+    val testnet = D.leiosCorpusRecorded
+      .filter(_.hcursor.get[String]("kind").contains("tx"))
+      .flatMap(_.hcursor.get[String]("bytes").toOption)
+    val rules = D
+      .jsonLines("fixtures/reference/dijkstra-rules/cases.jsonl")
+      .flatMap(_.hcursor.get[String]("tx").toOption)
+    val example =
+      Files.readAllBytes(Path.of("fixtures", "reference", "dijkstra-tx-w49", "tx.cbor"))
+    ((testnet ++ rules).map(D.hex) ++ D.crossingFormsRecorded).map(_.toArray) :+ example
 
   /** The bodies and the witness sets of those transactions. */
   def dijkstraParts(index: Int): Vector[Array[Byte]] =
@@ -351,6 +368,13 @@ object Corpus extends munit.Assertions:
           asTransaction(Bytes.fromArray(bytes), era).exists(_.auxiliaryData.nonEmpty)
         )
 
+  /** The whole transaction of `era` around `body`: no witnesses, no auxiliary data, valid. */
+  def aroundBody(era: Era)(body: Array[Byte]): Array[Byte] =
+    wholeTx(
+      Block.Transaction(Bytes.fromArray(body), Bytes.fromArray(Array(0xa0.toByte)), None, true),
+      era
+    )
+
   private def wholeTx(t: Block.Transaction, era: Era): Array[Byte] =
     val aux = t.auxiliaryData.fold(Array(0xf6.toByte))(_.toArray)
     val head = Array((if era.hasInvalidTransactions then 0x84 else 0x83).toByte)
@@ -378,6 +402,19 @@ object Corpus extends munit.Assertions:
         )
         .flatten
     )
+
+  /** A whole transaction of `era` split into the parts a block holds, as the node splits a
+    * submitted one ([[TxEnvelope.parts]] over [[DetachedRecords.Shapes.transaction]]: every era's
+    * envelope, the three-field one from Alonzo on among them, and detached records in every era),
+    * else as [[asTransaction]] splits it.
+    */
+  def blockTransaction(b: Bytes, era: Era): Option[Block.Transaction] =
+    DetachedRecords
+      .read(b, Cbor.Limits.Unbounded, DetachedRecords.Shapes.transaction(era))(_ => ())(n =>
+        TxEnvelope.parts(n, era).left.map(_ => ())
+      )
+      .toOption
+      .orElse(asTransaction(b, era))
 
   private def plainTransaction(b: Bytes, era: Era): Option[Block.Transaction] =
     def transaction(body: Node, wit: Node, aux: Node, valid: Boolean): Block.Transaction =
@@ -568,6 +605,18 @@ object Corpus extends munit.Assertions:
           case Value.Arr(xs) => xs.lift(index).map(_.original.toArray)
           case _             => None)
     )
+
+  /** Every row of every corpus the ledger's typed loader knows (`ReferenceCorpus.Corpus`), with the
+    * reference's verdict, so that the seeds follow its inventory.
+    */
+  lazy val typedRows: Vector[ReferenceCorpus.Case] =
+    ReferenceCorpus.Corpus.values.toVector
+      .flatTraverse(ReferenceCorpus.load)
+      .fold(e => fail(e.toString), identity)
+
+  /** The rows of `era` and `kind` of [[typedRows]], whatever the reference's verdict. */
+  def typedCases(era: Era, kind: ReferenceCorpus.Kind): Vector[ReferenceCorpus.Case] =
+    typedRows.filter(r => r.era == era && r.kind == kind)
 
   // the reference's corpora of rows with a verdict that the typed loader does not read
   private val referenceCaseFiles = Vector(
