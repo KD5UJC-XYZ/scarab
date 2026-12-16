@@ -98,22 +98,45 @@ object IngressLimits:
       case Payload => 0L
       case Framed  => WireMux.HeaderBytes.toLong
 
-  /** The ingress limits of one connection: the most bytes a mini-protocol may have queued, by its
-    * number and the side that receives them ([[Mux.Role]]), and how they are counted.
+  /** What the demuxer does with data for an initiator, which a node starts eagerly, while it is not
+    * running: before its first message, or after its run ended.
     */
-  final case class Ingress(limit: (Int, Mux.Role) => Long, accounting: Accounting)
+  enum IdleInitiator:
+    /** Queued for its next run, up to its limit: network-mux 0.11.0.0 queues every SDU of a known
+      * mini-protocol (`Network/Mux/Ingress.hs`, `demuxer`, ouroboros-network c45735a5).
+      */
+    case Queued
+
+    /** Refused with [[NetworkError.UnexpectedIngress]], which ends the connection, and so are bytes
+      * left unread when a run ends: network-mux 1.2.0.0 (`Network/Mux/Ingress.hs:138-143` and
+      * `Network/Mux.hs:375-380`, ouroboros-network f4bf3dd0, from e7d41c0c). A run that does not
+      * end, cancelled from outside, keeps its status (the killed status of 6e16532b is not yet
+      * mirrored).
+      */
+    case Refused
+
+  /** The ingress limits of one connection: the most bytes a mini-protocol may have queued, by its
+    * number and the side that receives them ([[Mux.Role]]), how they are counted, and what an
+    * initiator that is not running does with data.
+    */
+  final case class Ingress(
+      limit: (Int, Mux.Role) => Long,
+      accounting: Accounting,
+      idleInitiator: IdleInitiator
+  )
 
   object Ingress:
-    /** The same limit for both sides, counted in payload bytes. */
+    /** The same limit for both sides, counted in payload bytes, everything queued. */
     def symmetric(limit: Int => Long): Ingress =
-      Ingress((protocol, _) => limit(protocol), Accounting.Payload)
+      Ingress((protocol, _) => limit(protocol), Accounting.Payload, IdleInitiator.Queued)
 
   /** The node-to-node limits of `build`. */
   def nodeToNode(build: ReferenceBuild, parameters: Parameters = Parameters()): Ingress =
     build match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
         Ingress.symmetric(release11_1(parameters))
-      case ReferenceBuild.Release11_2 => Ingress(directional(parameters), Accounting.Framed)
+      case ReferenceBuild.Release11_2 =>
+        Ingress(directional(parameters), Accounting.Framed, IdleInitiator.Refused)
 
   /** `smallByteLimit` (`Ouroboros/Network/Protocol/Limits.hs:109`, ouroboros-network f4bf3dd0). */
   val SmallByteLimit = 0xffffL

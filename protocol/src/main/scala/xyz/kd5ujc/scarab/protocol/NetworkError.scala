@@ -18,6 +18,11 @@ enum NetworkError extends DomainError:
   case HandshakeRefused(reason: NetworkError.HandshakeFailure)
   case VersionMismatch(offered: Vector[Int], supported: Vector[Int])
   case IngressLimit(protocol: Int, bytes: Long)
+
+  /** Data for the node's initiator of `protocol` while it was not running, or left unread when its
+    * run ended: `UnexpectedIngress` of network-mux 1.2.0.0, which ends the connection.
+    */
+  case UnexpectedIngress(protocol: Int)
   case Decode(protocol: Int, cause: ProtocolError)
   case IllegalTransition(protocol: Int, cause: NetworkError.Violation)
 
@@ -121,8 +126,9 @@ enum NetworkError extends DomainError:
     case HandshakeRefused(r) => s"handshake refused: ${r.message}"
     case VersionMismatch(o, s) =>
       s"no common version (offered ${o.mkString(",")}, peer supports ${s.mkString(",")})"
-    case IngressLimit(p, b) => s"${Protocols.name(p)} exceeded the ingress limit at $b bytes"
-    case Decode(p, r)       => s"${Protocols.name(p)} decode: ${r.message}"
+    case IngressLimit(p, b)   => s"${Protocols.name(p)} exceeded the ingress limit at $b bytes"
+    case UnexpectedIngress(p) => s"${Protocols.name(p)} initiator received data while not running"
+    case Decode(p, r)         => s"${Protocols.name(p)} decode: ${r.message}"
     case IllegalTransition(p, d) =>
       s"${Protocols.name(p)} protocol violation: ${NetworkError.violationMessage(d)}"
     case LeiosFetchRefused(r) =>

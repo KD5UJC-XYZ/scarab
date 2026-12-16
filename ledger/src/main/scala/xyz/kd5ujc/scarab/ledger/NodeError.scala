@@ -295,8 +295,8 @@ object PeerError:
       case FetchedBlock(point) => s"the fetched block ${Points.show(point)}"
 
   type ProtocolFailure = ProtocolError | ProtocolProblem | NetworkError.IngressLimit |
-    NetworkError.Decode | NetworkError.IllegalTransition | NetworkError.QueryRefused |
-    NetworkError.TxSubmission
+    NetworkError.UnexpectedIngress | NetworkError.Decode | NetworkError.IllegalTransition |
+    NetworkError.QueryRefused | NetworkError.TxSubmission
   enum ProtocolProblem:
     case HeaderDecode(cause: ChainError)
     case FetchedBlockIntegrity(cause: BlockTransportError)
