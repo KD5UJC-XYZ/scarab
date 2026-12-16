@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, PreprodDeepTx}
 import xyz.kd5ujc.scarab.ledger.json.{AesonFile, NativeJson}
 import xyz.kd5ujc.scarab.node.FileText.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -111,6 +111,78 @@ class JsonFilesAsAesonSuite extends FunSuite:
         devnetStart(name, first(original, s""""$key": {"bogus": []}""")).left.map(_.problem)
       )
     }
+  }
+
+  // an array 20,000 deep, past circe's parser's depth limit; aeson reads it
+  private val deep: String = "[" * 20000 + "]" * 20000
+
+  private def isTyped(result: Either[ConfigError, ?]): Boolean =
+    result.left.exists(e =>
+      e.problem match
+        case ConfigProblem.AesonSyntax(_, _) => false
+        case _                               => true
+    )
+
+  genesisKeys.foreach { (name, key) =>
+    test(s"$name: a deep value is read on a small stack, under a key read or not") {
+      val original = bytesOf(devnet, name)
+      PreprodDeepTx.onSmallStack {
+        assertEquals(
+          devnetStart(name, last(original, s""""note": $deep""")).map(_.ledgerConfig),
+          Right(devnetBase.ledgerConfig)
+        )
+        val read = devnetStart(name, first(original, s""""$key": $deep"""))
+        assert(isTyped(read), s"${read.left.map(_.problem.getClass)}")
+      }
+    }
+  }
+
+  test(
+    "the topology, the checkpoints file and the peer snapshot read a deep value on a small stack"
+  ) {
+    given ReferenceBuild = ReferenceBuild.Leios
+    val topology = """{"localRoots": [], "publicRoots": []}""".getBytes(UTF_8)
+    val checkpoints = bytesOf(Path.of("fixtures/mainnet/genesis"), "checkpoints.json")
+    val snapshot = bytesOf(leios, "peer-snapshot.json")
+    PreprodDeepTx.onSmallStack {
+      assert(Topology.parse(Bytes.fromArray(last(topology, s""""note": $deep"""))).isRight)
+      assert(isTyped(Topology.parse(Bytes.fromArray(first(topology, s""""localRoots": $deep""")))))
+      assert(
+        CheckpointsFile.parse("checkpoints.json", last(checkpoints, s""""note": $deep""")).isRight
+      )
+      assert(
+        isTyped(
+          CheckpointsFile.parse("checkpoints.json", first(checkpoints, s""""checkpoints": $deep"""))
+        )
+      )
+      assert(PeerSnapshot.decode(Bytes.fromArray(last(snapshot, s""""note": $deep"""))).isRight)
+      val read =
+        PeerSnapshot.decode(Bytes.fromArray(first(snapshot, s""""bigLedgerPools": $deep""")))
+      assert(
+        read.left.exists {
+          case PeerSnapshotError.NotJson(_) => false
+          case _                            => true
+        },
+        s"$read"
+      )
+    }
+  }
+
+  test(
+    "alonzo-genesis.json: a cost-model key refused and input after the value: the key's refusal"
+  ) {
+    val name = "alonzo-genesis.json"
+    val original = bytesOf(devnet, name)
+    val unknown = last(original, """"costModels": {"Unknown": {"256": [1]}}""")
+    // the first `costModels` is the file's own: put the refused one first instead
+    val refused = first(original, """"costModels": {"PlutusV1": [], "Unknown": {"256": [1]}}""")
+    assert(devnetStart(name, unknown).isRight)
+    val alone = devnetStart(name, refused)
+    assert(isTyped(alone), s"${alone.left.map(_.problem)}")
+    assertEquals(
+      devnetStart(name, trailing(refused)).left.map(_.problem),
+      alone.left.map(_.problem)
+    )
   }
 
   test("dijkstra-genesis.json: a repeated key is read as its first value; invalid UTF-8 refused") {
