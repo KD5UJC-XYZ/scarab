@@ -28,8 +28,8 @@ build each side has the limit of cardano-node 11.2.4, `IngressLimits.directional
 and 72,141 to the server, BlockFetch 23,083,962 and 78,586, TxSubmission2 101,926 to the outbound and 722,084 to
 the inbound, from ouroboros-network f4bf3dd0); it never waits for a slow protocol, and a peer past
 the limit ends the connection with `NetworkError.IngressLimit`, the reference's `IngressQueueOverRun`. Under the
-`11.2` build an initiator, which the node starts eagerly, may receive data only while it runs, from its first
-message to its `drain`: data before, or bytes it leaves unread, end the connection with
+`11.2` build an initiator, which the node starts eagerly, may receive data only while it runs, from the taking
+of its channel to its `drain`: data before, or bytes it leaves unread, end the connection with
 `NetworkError.UnexpectedIngress`, as network-mux 1.2.0.0 does (`Network/Mux/Ingress.hs:133-143` at f4bf3dd0). The
 writer's queue is bounded in messages and `send` waits for room. `Mux.closed` is the typed reason the
 connection ended with (a closed bearer, a framing error, an overrun, a limit of the protocol), and every
