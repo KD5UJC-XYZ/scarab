@@ -37,6 +37,23 @@ pending operation raises it. Each fiber the connection starts (the KeepAlive pin
 the four server fibers) runs in an error scope of its own (`Fibers.scoped`) and, when it fails, aborts the
 multiplexer with the error as a value.
 
+network-mux 1.2.0.0 also ends a connection when one of its mini-protocols is killed from outside the
+multiplexer while it runs: the protocol is marked killed, later data for it is dropped, and the connection fails
+with `MiniProtocolAsyncException` unless another protocol failed first (6e16532b; `Network/Mux.hs:395-445,
+515-580` and `Network/Mux/Ingress.hs:139-157` at f4bf3dd0). A kill the multiplexer makes itself, when it shuts
+down, is ignored. Scarab has no counterpart because nothing in it can make such a kill: every fiber that runs a
+mini-protocol belongs to its connection's resources and is cancelled only when the connection is released.
+- The hot clients end on the governor's `Terminate`; a demotion waits for them and closes the connection when they
+  do not end in time (`OutboundPeers.deactivate`).
+- The workers of ChainSync, BlockFetch and TxSubmission2 and the responders stop with their resources.
+- A protocol that fails records its cause in `Mux.closed` before anything else is cancelled, so the first
+  failure is the connection's, as the reference prefers.
+
+So under the `11.2` build the connection ends as the reference's does, and no line is written under the
+reference's `Net.Mux.*.MiniProtocolKilled` namespace. A trace configuration that names that namespace is still
+read, since the options accept every namespace (`TraceOptions`). A change that cancels a running mini-protocol
+while its connection lives must bring the killed status of 6e16532b with it.
+
 A channel's `recv` takes the message's decoder as an `IncrementalDecoder`: while a message has not all arrived
 the decoder is resumed from its cursor on each longer prefix, after every SDU when the queue runs dry, as the
 reference's driver feeds each chunk to its decoder's continuation (`runDecoderWithLimit`,
