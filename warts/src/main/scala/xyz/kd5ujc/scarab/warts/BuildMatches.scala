@@ -22,13 +22,12 @@ import org.wartremover.{WartTraverser, WartUniverse}
   *     =>` after `case Some(ReferenceBuild.Leios) =>`). It takes the builds the arms leave out as
   *     one. A part where no arm names a build is not decided on, so a wildcard there is not a
   *     site (`case (ReferenceBuild.Leios, _) =>` over two builds), nor is any binder of a match
-  *     that names no build. Nor is a wildcard in an arm that provably no value matches along with
-  *     the arms that name a build: one that fixes a part to another literal of its type (`case
-  *     (false, _) =>` beside `case (true, ReferenceBuild.Leios) =>`), to another case of an enum,
-  *     or to an instance of a final class the other's class is not (`case _: Left[?, ?] =>` or
-  *     `case None =>` beside `case Right(ReferenceBuild.Leios) =>` or `Some(...)`, where an
-  *     extractor's class is the type it takes). Two other stable values prove nothing, as two names
-  *     may hold one value;
+  *     that names no build, nor a test for one value that is no build (`_: None.type`). A
+  *     wildcard is a site even in an arm that shares no value with the arms naming builds (`case
+  *     (false, _) =>` beside `case (true, ReferenceBuild.Leios) =>`): the wart does not try to
+  *     prove arms apart, as equal values can hide behind different patterns. Name the builds in
+  *     that arm too (`case (false, ReferenceBuild.Leios | ...) =>`), as REF-9 asks, or split the
+  *     match;
   *   - `build-unchecked`: a match that names a build in an arm and that the compiler does not check
   *     names them all: one whose scrutinee is marked `@unchecked`, whatever other annotations it
   *     carries, and a partial function literal (`collect { case ReferenceBuild.Leios => ... }`).
@@ -137,51 +136,67 @@ object BuildMatches extends WartTraverser:
         case TypeApply(f, _)                                         => wrapped(f)
         case other                                                   => other
 
+      /** How many lists of arguments, types and terms, an application gives its method. */
+      @scala.annotation.tailrec
+      private def filled(t: Term, count: Int): Int = t match
+        case Apply(g, _)        => filled(g, count + 1)
+        case TypeApply(g, _)    => filled(g, count + 1)
+        case Inlined(_, Nil, e) => filled(e, count)
+        case _                  => count
+
       /** Whether `f` 's next argument list is a `using` (or `implicit`) one: the parameter list of
         * its method that so many applications (of types and of terms) have filled before.
         */
       private def usingList(f: Term): Boolean =
-        @scala.annotation.tailrec
-        def filled(t: Term, count: Int): Int = t match
-          case Apply(g, _)     => filled(g, count + 1)
-          case TypeApply(g, _) => filled(g, count + 1)
-          case _               => count
         Trees
           .callee(f)
           .flatMap(c => c.symbol.paramSymss.lift(filled(f, 0)))
           .flatMap(_.headOption)
           .exists(p => p.flags.is(Flags.Given) || p.flags.is(Flags.Implicit))
 
-      /** The method an application calls and the lists of terms it gives it, innermost first,
-        * leaving out its `using` lists and type arguments.
+      /** The method an application calls and every list of terms it gives it, `using` lists too,
+        * innermost first, leaving out type arguments.
         */
       private def applied(t: Term): Option[(Ref, List[List[Term]])] =
         @scala.annotation.tailrec
         def go(t: Term, lists: List[List[Term]]): Option[(Ref, List[List[Term]])] = t match
-          case Apply(f, args)     => go(f, if usingList(f) then lists else args :: lists)
+          case Apply(f, args)     => go(f, args :: lists)
           case TypeApply(f, _)    => go(f, lists)
           case Inlined(_, Nil, e) => go(e, lists)
           case r: Ref             => Some((r, lists))
           case _                  => None
         go(t, Nil)
 
-      /** The name, receiver and arguments of a call: `r.m(a)`, `r.m[T](a)`, and an extension
-        * method's `r.m(a)`, which is `m(r)(a)`, whatever `using` lists and type arguments stand
-        * between. The call is read at the application of its arguments; the application of a
-        * `using` list, or of a receiver alone, is no call of its own.
+      /** Whether an application gives its method every list it takes, types and terms: the call is
+        * read there, once, and not at the applications inside it.
         */
-      private def call(t: Term): Option[(String, Term, List[Term])] = t match
-        case Apply(f, _) if usingList(f) => None
-        case Apply(_, _) =>
+      private def complete(t: Term): Boolean =
+        Trees.callee(t).exists(c => filled(t, 0) >= c.symbol.paramSymss.size)
+
+      private def extension(m: Ref): Boolean = m.symbol.flags.is(Flags.ExtensionMethod)
+
+      /** The name, receiver and arguments of a call, read at its complete application: `r.m(a)`,
+        * `r.m[T](a)`, an extension method's `r.m(a)`, which is `m(r)(a)`, with the arguments of
+        * every list after the receiver (`using` lists too), and the application of a function an
+        * extension method returns (`r.m(a)` where `m` gives `A => Boolean`), read as that method's.
+        */
+      private def call(t: Term): Option[(String, Term, List[Term])] =
+        def extended(inner: Term, more: List[Term]): Option[(String, Term, List[Term])] =
+          applied(inner).collect {
+            case (m, (receiver :: Nil) :: rest) if extension(m) && complete(inner) =>
+              (m.symbol.name, receiver, rest.flatten ++ more)
+          }
+        if !complete(t) then None
+        else
           applied(t).flatMap {
-            case (m, List(List(receiver), arguments)) if m.symbol.flags.is(Flags.ExtensionMethod) =>
-              Some((m.symbol.name, receiver, arguments))
-            case (Select(receiver, name), List(arguments))
-                if !Trees.callee(t).exists(_.symbol.flags.is(Flags.ExtensionMethod)) =>
+            case (m, (receiver :: Nil) :: rest) if extension(m) && rest.flatten.nonEmpty =>
+              Some((m.symbol.name, receiver, rest.flatten))
+            case (Select(inner, "apply"), lists) if extended(inner, lists.flatten).nonEmpty =>
+              extended(inner, lists.flatten)
+            case (m @ Select(receiver, name), arguments :: _) if !extension(m) =>
               Some((name, receiver, arguments))
             case _ => None
           }
-        case _ => None
 
       private def equality(name: String, receiver: Term, args: List[Term]): Boolean =
         val operand = if catsSyntax(name) then wrapped(Trees.strip(receiver)) else receiver
@@ -211,47 +226,17 @@ object BuildMatches extends WartTraverser:
           case Inlined(_, _, inner) => unchecked(inner)
           case other                => marked(other.tpe)
 
-      /** What an arm requires of a part of the scrutinee beside builds, where it can prove two arms
-        * apart; a stable value that is neither a literal nor an enum's case proves nothing.
-        */
-      private sealed trait Fixed
-
-      /** A literal of a type, or a case of an enum that is not the build: two of one kind with
-        * different keys are different values.
-        */
-      private final case class Value(kind: String, key: String) extends Fixed
-
-      /** An instance of a class: a type test's, an extractor's input or an object's. */
-      private final case class Instance(cls: Symbol) extends Fixed
-
       /** What a pattern does with the parts of the scrutinee: the parts where it names a build,
-        * with the build's type; the wildcards it has, each with its part, position, and the type a
-        * type test requires of it (none for a wildcard, which takes anything); and what it fixes.
+        * with the build's type, and the wildcards it has, each with its part, position, and the
+        * type a type test requires of it (none for a wildcard, which takes anything).
         */
       private final case class Arms(
           named: List[(Path, TypeRepr)],
-          wildcards: List[(Path, Position, Option[TypeRepr])],
-          fixed: List[(Path, Fixed)]
+          wildcards: List[(Path, Position, Option[TypeRepr])]
       ):
-        def ++(other: Arms): Arms =
-          Arms(named ++ other.named, wildcards ++ other.wildcards, fixed ++ other.fixed)
+        def ++(other: Arms): Arms = Arms(named ++ other.named, wildcards ++ other.wildcards)
 
-        /** Whether no value matches both arms: they fix one part to different values of one kind,
-          * or to an instance of a final class and of a class it does not extend.
-          */
-        def disjoint(other: Arms): Boolean =
-          def excludes(c: Symbol, d: Symbol): Boolean =
-            (c.flags.is(Flags.Final) || c.flags.is(Flags.Module)) && !c.typeRef.derivesFrom(d)
-          def apart(a: Fixed, b: Fixed): Boolean = (a, b) match
-            case (Value(k, x), Value(l, y)) => k == l && x != y
-            case (Instance(c), Instance(d)) => excludes(c, d) || excludes(d, c)
-            case (Value(_, _), Instance(_)) => false
-            case (Instance(_), Value(_, _)) => false
-          fixed.exists((at, a) => other.fixed.exists((part, b) => at == part && apart(a, b)))
-
-      private val none = Arms(Nil, Nil, Nil)
-
-      private def fixing(path: Path, fixed: Fixed): Arms = Arms(Nil, Nil, List(path -> fixed))
+      private val none = Arms(Nil, Nil)
 
       /** A type test of one build's singleton type (`_: ReferenceBuild.Leios.type`) names it. */
       private def singleton(t: TypeRepr): Boolean =
@@ -261,73 +246,45 @@ object BuildMatches extends WartTraverser:
 
       private def arms(pattern: Tree, path: Path): Arms =
         pattern match
-          case Bind(_, inner) => arms(inner, path)
-          // an alternative fixes nothing for certain
-          case Alternatives(patterns) =>
-            patterns.map(arms(_, path)).foldLeft(none)(_ ++ _).copy(fixed = Nil)
-          case Wildcard()                   => Arms(Nil, List((path, pattern.pos, None)), Nil)
+          case Bind(_, inner)               => arms(inner, path)
+          case Alternatives(patterns)       => patterns.map(arms(_, path)).foldLeft(none)(_ ++ _)
+          case Wildcard()                   => Arms(Nil, List((path, pattern.pos, None)))
           case Typed(Wildcard(), tpt)       => tested(pattern, tpt.tpe, path)
           case TypedOrTest(Wildcard(), tpt) => tested(pattern, tpt.tpe, path)
-          case Typed(inner, tpt)            => arms(inner, path) ++ shape(tpt.tpe, path)
-          case TypedOrTest(inner, tpt)      => arms(inner, path) ++ shape(tpt.tpe, path)
+          case Typed(inner, _)              => arms(inner, path)
+          case TypedOrTest(inner, _)        => arms(inner, path)
           case Unapply(fun, _, patterns) =>
             val extractor = Trees.callee(fun).fold("")(c => Trees.plainName(c.symbol))
             patterns.zipWithIndex
               .map((p, i) => arms(p, path :+ (extractor -> i)))
-              .foldLeft(input(fun).fold(none)(shape(_, path)))(_ ++ _)
-          case t: Term if isBuild(t.tpe) =>
-            if isDefault(t) then none else Arms(List(path -> plain(t.tpe)), Nil, Nil)
-          case t: Literal => fixing(path, Value(t.tpe.widen.show, t.constant.show))
-          case t: Ref     => stable(t.symbol).fold(none)(fixing(path, _))
-          case _          => none
+              .foldLeft(none)(_ ++ _)
+          case t: Term if isBuild(t.tpe) && !isDefault(t) => Arms(List(path -> plain(t.tpe)), Nil)
+          case _                                          => none
 
-      /** What a stable pattern proves: an object is an instance of its class, an enum's case one
-        * value of its enum; any other value proves nothing, as two names may hold one value.
+      /** A type test: one of a build's singleton type names it; one of another value's singleton
+        * type (`_: None.type`) tests for that one value and is no wildcard; any other is a wildcard
+        * that takes what passes it.
         */
-      private def stable(s: Symbol): Option[Fixed] =
-        if s.flags.is(Flags.Module) then Some(Instance(s.moduleClass))
-        else if s.flags.is(Flags.Enum) && !s.isClassDef then
-          Some(Value(Trees.plainName(s.owner), s.name))
-        else None
-
-      /** The type an extractor takes: the type of its first parameter. */
-      private def input(fun: Term): Option[TypeRepr] =
-        fun.tpe.widen match
-          case m: MethodType => m.paramTypes.headOption
-          case p: PolyType =>
-            p.resType match
-              case m: MethodType => m.paramTypes.headOption
-              case _             => None
-          case _ => None
-
-      /** The class a type test requires of a part, as what the arm fixes there. */
-      private def shape(required: TypeRepr, path: Path): Arms =
-        required.classSymbol.fold(none)(c => fixing(path, Instance(c)))
-
       private def tested(pattern: Tree, required: TypeRepr, path: Path): Arms =
         required.dealias match
           case t: TermRef if Trees.plainName(t.termSymbol) == default => none
-          case _: TermRef if singleton(required) => Arms(List(path -> plain(required)), Nil, Nil)
-          case t: TermRef                        => stable(t.termSymbol).fold(none)(fixing(path, _))
-          case _ =>
-            Arms(Nil, List((path, pattern.pos, Some(required))), Nil) ++ shape(required, path)
+          case _: TermRef if singleton(required) => Arms(List(path -> plain(required)), Nil)
+          case _: TermRef                        => none
+          case _ => Arms(Nil, List((path, pattern.pos, Some(required))))
 
       /** The wildcards of a match that take builds its arms leave out: each covers a part where an
-        * arm that some value matches along with its own names a build, at that part or around it. A
-        * type test at that part is one if a build of that type passes it.
+        * arm names a build, at that part or around it, whatever else the arms fix; REF-9 asks every
+        * arm to name its builds. A type test at that part is one if a build of that type passes it.
         */
       private def covering(all: List[Arms]): List[Position] =
-        all.flatMap(arm =>
-          arm.wildcards.collect {
-            case (at, pos, required)
-                if all.exists(other =>
-                  !arm.disjoint(other) && other.named.exists((part, build) =>
-                    part.startsWith(at) && required.forall(r => at != part || build <:< r)
-                  )
-                ) =>
-              pos
-          }
-        )
+        val named = all.flatMap(_.named)
+        all.flatMap(_.wildcards).collect {
+          case (at, pos, required)
+              if named.exists((part, build) =>
+                part.startsWith(at) && required.forall(r => at != part || build <:< r)
+              ) =>
+            pos
+        }
 
       /** Whether a match names a build somewhere in its arms. */
       private def names(m: Match): Boolean =
