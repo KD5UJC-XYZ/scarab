@@ -128,10 +128,10 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
     write, so it does not bound the drain.
   - (b) **A write that fails is a terminal, accounted outcome** (a full disk, a failed rotation). It counts as
     finished and is reported (`SinkReports`, #1395), never as pending.
-  - (c) **The reference does not wait**
-    ([amended 2026-12-16](#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort): for its tracer's
-    channel; its top-level handler flushes stdout before it reports an error). It starts and `link`s its writer and
-    never joins it (hermod-tracing 3d7aeb85 `Standard.hs` 66-81; cardano-node 11.1.3 938cba99
+  - (c) ~~**The reference does not wait.**~~
+    ([amended 2026-12-16](#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort): **The reference does
+    not wait for its tracer's channel**; its top-level handler flushes stdout before it reports an error.) It starts
+    and `link`s its writer and never joins it (hermod-tracing 3d7aeb85 `Standard.hs` 66-81; cardano-node 11.1.3 938cba99
     `cardano-node/src/Cardano/Node/Run.hs` 235-257),
     so lines still queued can be lost when it exits. Whether Scarab waits at all, bounded or not, is therefore a
     classification question.
@@ -151,7 +151,9 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
 ## Amendment (2026-12-16): the drain at shutdown, bounded best effort
 
 The open question above is settled. When the log closes, each sink gets one deadline to write the lines it accepted.
-What is left at the deadline is dropped and counted. The owner decided it in the chat session doing the work of
+At the deadline, the lines still queued are discarded and counted, and a write still in flight is counted as
+unconfirmed. Every line a sink accepted thus ends in one of four outcomes: written, failed (terminal, reported),
+discarded (counted) or unconfirmed (counted). The owner decided it in the chat session doing the work of
 #1147; the record is under "Classification" below.
 
 - **One deadline per sink, for the whole drain.** The sinks drain at the same time, each under its own deadline,
@@ -163,9 +165,12 @@ What is left at the deadline is dropped and counted. The owner decided it in the
   that fails (a full disk, a failed rotation) is acknowledged as done: a terminal outcome, counted and reported through
   `SinkReports` (#1395), never pending, as constraint (b) asks.
   - A `PrintStream` does not throw: `println` on stdout or stderr returns even when the stream failed, and only sets
-    an error flag. So the stdout and stderr writers check that flag (`checkError`) after each write, and a set flag is
-    a failed write, reported through `SinkReports` like the file's. A returned write with no error is what an
-    acknowledgement certifies: the bytes were handed to the operating system, not that a reader took them.
+    an error flag, which stays set and so cannot say which write failed. So the stdout and stderr writers do not
+    write through `System.out` and `System.err`: each writes the encoded line to a `FileOutputStream` on the
+    descriptor (the `FileDescriptor` of stdout or of stderr), whose `write` throws an `IOException` for that write.
+    A throw is a failed write, reported through `SinkReports` like the file's, and the next write that returns is a
+    success again, as `LogRouter` reports a sink's recovery today. A write that returns is what an acknowledgement
+    certifies: the bytes were handed to the operating system, not that a reader took them.
 - **A stalled writer is abandoned, not cancelled.**
   - A write blocked in the operating system, such as a `println` into a full pipe nobody reads, cannot be cancelled
     on the JVM. `Sync[F].blocking` is not cancelable, so cancelling or joining the writer's fiber would wait for the
@@ -188,10 +193,11 @@ What is left at the deadline is dropped and counted. The owner decided it in the
     than the bound for it.
   - If stderr is the stalled sink, that summary is lost too, and nothing else reports those counts. This ADR accepts
     that: the process must end, and no sink is left that can take the summary.
-- **Where every sink keeps up, nothing is lost.** Every line a sink accepted is written before the process exits,
-  provided each sink finishes within its deadline. A sink that is making progress but does not finish in time loses
-  the rest, counted. A line a full queue refused when it was emitted is counted, not written, as
-  the decision above says.
+- **Where every sink keeps up and no write fails, nothing is lost.** Every line a sink accepted is written before
+  the process exits, provided each sink finishes within its deadline. A failed write is reported, as at any time. A
+  sink that is making progress but does not finish in time has its queued lines discarded and its write in flight
+  unconfirmed, both counted; that write may still complete before the process ends. A line a full queue refused
+  when it was emitted is counted, not written, as the decision above says.
 
 **Classification (REF-4): a Deviation, approved.**
 - The reference has no drain of its tracer's channel. It starts its stdout writer under `async`, `link`s it and never
@@ -212,8 +218,9 @@ What is left at the deadline is dropped and counted. The owner decided it in the
 
 **Tests.** These replace the two tests above that waited for this decision.
 - **A stalled stdout at a stall exit gives exit code 4.** A child JVM runs the node into a stall exit with its stdout
-  a pipe the test never reads, filled first. The process exits with code 4 within the deadline, the summary's bound
-  and a margin, and its stderr holds the summary, with stdout's count. This test runs a real process, since
+  a pipe the test never reads, filled first. The process exits with code 4 within the bound "What the bound covers"
+  gives, measured from the trigger, and its stderr holds the summary, with stdout's counts. This test runs a real
+  process, since
   `TestControl` cannot show a process ending.
 - **The fatal path ends too.** The same child-process form, with a fatal error in place of the stall: the process exits
   within the same bound with the fault's own exit code. The fatal test above keeps its assertion on the halt signal.
@@ -229,8 +236,13 @@ What is left at the deadline is dropped and counted. The owner decided it in the
 - **A failed write counts as done.** A sink whose writes fail, as `LogSinkFailureSuite`'s full disk, and stdout
   writing into a closed pipe: the release does not wait for the deadline on it, and the failed lines are reported
   through `SinkReports`, not counted as discarded.
+- **One failure, then a success.** On the same stream, a write that fails and then one that succeeds: the first is
+  reported failed, the second acknowledged as written, and the sink's recovery reported.
 - **A stalled stderr.** The release still returns, at the deadline and the summary's bound; that the summary is lost
   is the expected outcome, not an error.
-- **What the bound covers.** The deadline bounds the sinks' drain only. The log's other finalizers (`SinkReports`'
-  release, the file's close) keep their own behaviour; the child-process tests synchronise on a write actually in
-  flight before they start the clock.
+- **What the bound covers.** The deadline and the summary's bound bound the sinks' drain only, not the process's
+  exit. The log's other finalizers keep their own behaviour: `SinkReports`' release waits at most 1 second, and the
+  file's close is a blocking call with no bound of its own, which a stalled file sink could hold. A daemon writer
+  cannot keep the JVM alive, but a finalizer that waits can. The child-process tests stall stdout only, establish
+  the blocked write first, then trigger the shutdown, and measure from the trigger: the exit must come within the
+  drain's deadline, the summary's bound, `SinkReports`' release and a margin.

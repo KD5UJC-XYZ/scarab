@@ -68,8 +68,10 @@ per namespace a severity filter, backends and a frequency limit, looked up from 
   the limiter are what is mirrored.
 - Not mirrored: deeper namespaces, detail levels, privacy, the forwarder to `cardano-tracer`, EKG, ~~the Haskell
   node's JSON shape (`ns`, `sev`, `data`)~~ ([amended 2026-12-10](#amendment-2026-12-10-the-references-line-format-to-become-the-nodes-own): written as the format `cardano`) and its
-  configuration keys. A sink that cannot be written (a full disk)
-  fails the run as `println` did. Revisit when a tool that reads the Haskell node's trace format must read ours, or
+  configuration keys. ~~A sink that cannot be written (a full disk)
+  fails the run as `println` did.~~ (Since #1395 a sink that cannot be written drops the line and reports it through
+  `SinkReports`, as [ADR 0028](0028-logging-never-waits.md)'s context says.) Revisit when a tool that reads the
+  Haskell node's trace format must read ours, or
   when per-event detail levels are needed.
 
 ## Amendment (2026-12-10): the reference's line format, to become the node's own
@@ -113,7 +115,8 @@ The serialised write above let one stalled sink stop every fiber that logs. It d
 queue and never waits on a sink. The offers are made under a lock held only for them, which keeps the lines in the
 same order in every sink. Each sink has its own writer. A line a full queue cannot take is dropped for that sink and
 counted. ~~What the log does with lines still queued or being written at shutdown is undecided, an open question
-for the owner in ADR 0028.~~ At shutdown each sink has one deadline to write the lines it accepted, and what is left
-then is dropped and counted ([ADR 0028, amendment of
-2026-12-16](0028-logging-never-waits.md#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort)). Lines stay
-whole and keep the time they were emitted.
+for the owner in ADR 0028.~~ At shutdown each sink has one deadline to write the lines it accepted. At the deadline
+the lines still queued are discarded and counted, and a write still in flight is counted as unconfirmed
+([ADR 0028, amendment of
+2026-12-16](0028-logging-never-waits.md#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort)). Lines keep
+the time they were emitted, and are whole unless the process exits while one is being written.

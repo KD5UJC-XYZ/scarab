@@ -46,15 +46,18 @@ given depend on its lane.
     `Tell[F, Line]`, which a stalled test logger also is). Its constructors are private to the package of the
     certified interpreter, so the only values of it are interpreters that passed the non-waiting law. A test double
     is one more constructor, in the test sources, and passes the same law in its suite.
+    ([Amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): the capability of a catalogued
+    must-deliver edge is the one kind that waits; it passes no non-waiting law and is listed in the catalogue.)
   - It exposes only the operations certified not to wait: a queue's `tryOffer`, never the whole `Queue` with its
     `offer`; the log's `tell`, and the `offer` of [ADR 0028](0028-logging-never-waits.md)'s `Log.Accounted[F]`.
   - Not waiting means not waiting on anything outside the node's own memory: a pipe, a disk, a socket, a client, or
     a fiber of a lower lane. A lock held only while other fibers make the same constant, in-memory steps, such as
     [ADR 0028](0028-logging-never-waits.md)'s lock around its `tryOffer` calls, is allowed, and each such lock is
     named in the catalogue below.
-  - So a critical component that asks for a capability that can wait does not compile, and nothing at run time has
-    to remember the rule ([amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): except through
-    the nominal capability of a catalogued must-deliver edge, such as the forged block's verdict). A compile-negative
+  - So ~~a critical component that asks for a capability that can wait does not compile~~
+    ([amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): a critical component that asks for
+    a capability that can wait, other than the nominal capability of a catalogued must-deliver edge such as the forged
+    block's verdict, does not compile), and nothing at run time has to remember the rule. A compile-negative
     test (`compileErrors`) shows that a critical component given a waiting logger or a whole queue does not compile.
 - **What can be non-waiting.**
   - `Ref` and atomic updates, completing a `Deferred`, `tryOffer` on a bounded queue, the clock, pure functions.
@@ -115,9 +118,9 @@ given depend on its lane.
   3. The node-to-node servers and `BlockSelection`, with their must-deliver edges listed and each decision taken.
   4. The `Serving` and `Background` components, which mostly gain a type and no new constraint.
 - **What it rules out:** code on a deadline that takes a lock, a queue or a resource shared with work that can wait
-  on the outside, unless that resource is non-waiting
-  ([amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): or it is a catalogued must-deliver
-  edge, reached through its own nominal capability).
+  on the outside, ~~unless that resource is non-waiting~~
+  ([amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): unless that resource is non-waiting
+  or is a catalogued must-deliver edge, reached through its own nominal capability).
 - ~~**Open questions** (for the owner):~~
   ([Amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): all three are answered.)
   - ~~Should the must-deliver edge of a forged block's adoption get a deadline? That is a Deviation from `Forge.hs`
@@ -166,9 +169,15 @@ build's queue: `Types.hs` 554, 610-631 and 684-696, `Args.hs` 122) and at 5.5.0.
   (`adoptedBlock`, `didntAdoptBlock`, `forgedInvalidBlock`) and a selection that ended without a verdict
   (`Follower.Adoption.NoVerdict`). The gauge returns to 0 on each. The new event means that no outcome has come yet;
   it is not `didntAdoptBlock`, which is a verdict.
-- **Once per block, whichever comes first.** The crossing is recorded by one atomic update of the block's state, from
-  waiting to crossed, and the outcome by one from waiting to done. Only the update that finds the state waiting acts,
-  so a timer that wakes as the outcome arrives records nothing once the outcome is in, and no block is counted twice.
+- **Once per block, whichever comes first.** The block's state is waiting, crossed or done, changed only by atomic
+  updates:
+  - the timer moves it from waiting to crossed, and only then counts the block, sets the gauge and offers the line;
+  - the outcome moves it from waiting or from crossed to done, and sets the gauge to 0 from either;
+  - each update and its metric changes run in one uncancelable step, so a cancellation cannot fall between them; the
+    line is offered after, never waiting.
+  - So a timer that runs only after the outcome finds the state done and records nothing: what is counted is a wait
+    still pending when the timer ran, not every wait that reached the threshold. No block is counted twice, and the
+    gauge is never left set.
 - **It changes nothing the forge does.** The event comes from a timer beside the wait, never from the waiting fiber,
   which is blocked. The wait's end cancels the timer. The timer writes through [ADR 0028](0028-logging-never-waits.md)'s
   log and in-memory metrics, so it adds no wait to the critical lane. The log may drop the line where a sink's queue
@@ -196,8 +205,8 @@ build's queue: `Types.hs` 554, 610-631 and 684-696, `Args.hs` 122) and at 5.5.0.
     forging fiber is still waiting, and the node does not stop.
   - Once selection is released, the verdict's trace follows and the gauge returns to 0.
   - A verdict before the threshold emits no event.
-  - A selection that ends without a verdict retires the timer and the gauge as a verdict does.
-  - A timer that wakes at the threshold as the outcome arrives: the block is counted at most once, and the gauge ends
+  - A crossing followed by each outcome (adopted, not adopted, invalid, no verdict): the gauge ends at 0 every time.
+  - A timer runnable at the threshold that runs only after a later verdict: nothing is counted, and the gauge stays
     at 0.
 
 **3. It goes ahead of network blocks: a Deviation, its trade-offs awaiting the owner's confirmation.**
@@ -253,8 +262,9 @@ build's queue: `Types.hs` 554, 610-631 and 684-696, `Args.hs` 122) and at 5.5.0.
     reference's is `didntAdoptBlock`.
   - **The timing differs** whenever anything is queued: the forged block is adopted and announced sooner, and the
     queued entries, a reprocessing of parked blocks included, wait one selection longer.
-  - The changes of outcome need a network block at the same height that has been fetched but not yet selected, so
-    they arise when chain selection falls behind.
+  - The changes of outcome need competing work queued ahead of the forged block: a fetched network block at the same
+    height not yet selected, or a queued reselection that would activate a competing branch already stored. So they
+    arise when chain selection falls behind.
 - **Approval record:** asked 2026-12-16T19:46:06Z whether the adoption of the node's own forged block gets a deadline;
   the answer of 2026-12-16T19:49:55Z also put the node's own forged block ahead of network blocks in chain selection
   ([decisions register](../decisions/reference-fidelity.md)). The effects above were set out after that answer and
@@ -268,8 +278,9 @@ build's queue: `Types.hs` 554, 610-631 and 684-696, `Args.hs` 122) and at 5.5.0.
     the queue, establishes that the forged block's submission is waiting for the lock, then releases the worker: the
     forged block is selected next, before the queued entries, and its submission never waited for room in the queue.
   - With the same set-up, from Conway, a network block at the same height and more than 5 slots earlier is queued:
-    Scarab keeps its own block, where first-in, first-out order keeps the network block. Within 5 slots and before
-    Conway, the final chains are equal.
+    Scarab keeps its own block, where first-in, first-out order keeps the network block.
+  - Within 5 slots, and before Conway, with a fixture whose tiebreak has a strict winner, the final chains are equal.
+    A fixture whose tiebreak finds the two equal asserts, apart, that each order keeps the block it selected first.
 
 ### The node-to-client protocols are in `Serving`
 
@@ -344,6 +355,8 @@ Edge by edge:
 | The log's drain at shutdown ([ADR 0028](0028-logging-never-waits.md#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort)) | not an edge | Tests, a child-process test among them for the exit. |
 
 The order of the work above stands, with these additions:
-- step 2 brings the catalogue, the guard, and the forged block's pending event and tests;
-- step 3 records the priority's tests with `BlockSelection`;
+- step 2 brings the catalogue and the guard, and the forged block's pending event and its tests once the owner has
+  confirmed its form;
+- step 3 records the priority's tests with `BlockSelection`, once the owner has confirmed the order (otherwise it
+  puts the forged block back into the admission queue);
 - step 4 brings the node-to-client budget and its tests, once the owner has approved it.
