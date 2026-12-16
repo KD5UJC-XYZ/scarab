@@ -1,0 +1,14 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.json.JsonPreview.failure",
+    "def ledger.json.JsonPreview.of",
+    "object ledger.json.JsonPreview",
+    "val ledger.json.JsonPreview.Limit"
+   ],
+   "reason": "how a diagnostic shows a value read from a file: the start of its compact text, written with an explicit stack, because a value read as aeson reads it nests without a limit and circe's printers recurse once per level (#1572); the reference shows no such value, so the preview has no counterpart"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/json/JsonPreview.scala"
+}

@@ -135,3 +135,63 @@ class AesonFileSuite extends ScalaCheckSuite:
         assertEquals(AesonFile.numberText(n), text)
       }
   }
+
+  // a value of every kind, nested and with text to escape
+  private val jsonValues: Gen[Json] =
+    val leaf = Gen.oneOf(
+      Gen.const(Json.Null),
+      Gen.oneOf(true, false).map(Json.fromBoolean),
+      Gen.choose(Long.MinValue, Long.MaxValue).map(Json.fromLong),
+      Gen.oneOf("1.50", "-0.0577", "15e2", "577e-1025").map(t => parser.parse(t).toOption.get),
+      Gen.asciiStr.map(Json.fromString),
+      Gen.oneOf("é", "\"\\\n", "😀").map(Json.fromString)
+    )
+    def tree(depth: Int): Gen[Json] =
+      if depth == 0 then leaf
+      else
+        Gen.frequency(
+          2 -> leaf,
+          1 -> Gen.listOfN(3, tree(depth - 1)).map(Json.fromValues),
+          1 -> Gen
+            .listOfN(3, Gen.zip(Gen.alphaStr, tree(depth - 1)))
+            .map(Json.fromFields)
+        )
+    tree(4)
+
+  property("a preview is the start of circe's compact text") {
+    Prop.forAll(jsonValues, Gen.choose(0, 200)) { (json, limit) =>
+      assertEquals(JsonPreview.of(json, limit), json.noSpaces.take(limit))
+    }
+  }
+
+  property("a DecodingFailure is shown as circe shows it, but for the value's length") {
+    Prop.forAll(jsonValues) { json =>
+      val failures = List(
+        json.as[Int].swap.toOption,
+        json.as[String].swap.toOption,
+        json.hcursor.downField("absent").as[Int].swap.toOption,
+        json.as[Vector[Boolean]].swap.toOption
+      ).flatten
+      failures.foreach { e =>
+        val text = JsonPreview.failure(e)
+        e.reason match
+          case io.circe.DecodingFailure.Reason.WrongTypeExpectation(expected, value) =>
+            assertEquals(
+              text,
+              s"Got value '${value.noSpaces.take(JsonPreview.Limit)}' with wrong type, expecting $expected"
+            )
+            if value.noSpaces.length <= JsonPreview.Limit then assertEquals(text, e.message)
+          case _ => assertEquals(text, e.message)
+      }
+    }
+  }
+
+  test("a preview of a deep value is written on a small stack") {
+    val deep = file(bytes("[" * 20000 + "]" * 20000)).fold(e => fail(e.message), identity)
+    assertEquals(PreprodDeepTx.onSmallStack(JsonPreview.of(deep)), "[" * JsonPreview.Limit)
+    val failure = io.circe.DecodingFailure(
+      io.circe.DecodingFailure.Reason.WrongTypeExpectation("string", deep),
+      Nil
+    )
+    assert(PreprodDeepTx.onSmallStack(JsonPreview.failure(failure)).startsWith("Got value '[[["))
+  }

@@ -194,10 +194,12 @@ enum ConfigProblem:
         "node does not read yet; give it the flat configuration, with every key at the top level"
     case CanonicalJsonSyntax(context, cause) =>
       s"$context is not canonical JSON: unexpected input at byte ${cause.offset}"
-    case JsonField(context, field, cause) => s"$context $field: ${cause.message}"
-    case MissingField(context, field)     => s"$context: missing required field $field"
-    case FileMissing(role, file)          => s"missing $role file $file"
-    case FileRead(file, cause)            => s"cannot read $file: ${cause.getMessage}"
+    case JsonField(context, field, cause) => s"$context $field: ${json.JsonPreview.failure(cause)}"
+    case ExpectedObject(context, actual) =>
+      s"$context: expected an object, got ${json.JsonPreview.of(actual)}"
+    case MissingField(context, field) => s"$context: missing required field $field"
+    case FileMissing(role, file)      => s"missing $role file $file"
+    case FileRead(file, cause)        => s"cannot read $file: ${cause.getMessage}"
     case InvalidPath(value, cause: java.nio.file.InvalidPathException) =>
       s"cannot name the file $value: ${cause.getReason}"
     case InvalidPath(value, cause) => s"cannot name the file $value: ${cause.getMessage}"

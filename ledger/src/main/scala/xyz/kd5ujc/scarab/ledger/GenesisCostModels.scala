@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import io.circe.{Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.DomainError
-import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKey, Scientific}
+import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKey, JsonPreview, Scientific}
 import xyz.kd5ujc.scarab.plutus.ParamNames
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
@@ -66,11 +66,11 @@ enum CostModelProblem extends DomainError:
   case MissingField(field: String)
 
   def message: String = this match
-    case NotObject(actual)      => s"expected an object, got ${actual.noSpaces.take(80)}"
+    case NotObject(actual)      => s"expected an object, got ${JsonPreview.of(actual)}"
     case NotObjectOrArray(l, _) => s"${l.key} cost model is neither an array nor an object"
-    case NotArray(actual)       => s"expected an array, got ${actual.noSpaces.take(80)}"
+    case NotArray(actual)       => s"expected an array, got ${JsonPreview.of(actual)}"
     case NotInt64(l, actual) =>
-      s"${l.fold("cost model")(_.key)} parameter ${actual.noSpaces.take(80)} is not an Int64"
+      s"${l.fold("cost model")(_.key)} parameter ${JsonPreview.of(actual)} is not an Int64"
     case MissingParameters(l, n) => s"${l.key} cost model lacks parameters: ${n.mkString(", ")}"
     case ParameterCount(l, supplied, expected) =>
       s"${l.key} cost model has $supplied parameters, expected $expected"
