@@ -6,6 +6,9 @@ package xyz.kd5ujc.scarab.codec
   * `showLitString` 392-401, `protectEsc` 425-428, `asciiTab` 431-437, `Show Char` 191-195), text
   * 2.1.3 `Show Text` (`Data/Text/Show.hs:48-49`, a `String` of the code points) and bytestring
   * 0.12.2.0 `Show ByteString` (`Data/ByteString/Internal/Type.hs:330-331`, one `Char` per byte).
+  * base 4.18.3.0 of GHC 9.6.7, the 11.2 reference build's compiler (cardano-node 11.2.4
+  * `nix/haskell.nix:26`), has the same definitions at the same lines of `GHC/Show.hs`; the human
+  * log format writes a text with a control character in it through [[text]] (#1153).
   */
 private[scarab] object HaskellShow:
   private val asciiTab =

@@ -340,6 +340,25 @@ class LogGoldenSuite extends CatsEffectSuite:
     }
   }
 
+  test(
+    "every sample without a control character renders in the human format as it did before #1153"
+  ) {
+    def control(json: io.circe.Json): Boolean = json.asString.exists(_.exists(_.isControl))
+    def before(line: Line): String =
+      val fields = line.fields.map { (key, value) =>
+        val name =
+          if key.exists(_.isWhitespace) then io.circe.Json.fromString(key).noSpaces else key
+        s"$name=${value.asString.getOrElse(value.noSpaces)}"
+      }
+      (s"[$at][${line.kind.namespace}](${line.severity}) ${line.kind.name}" :: fields).mkString(" ")
+    logged.map { lines =>
+      val plain =
+        lines.filterNot(_.fields.exists((key, value) => key.exists(_.isControl) || control(value)))
+      assert(plain.sizeIs > 100, plain.size)
+      plain.foreach(line => assertEquals(Render.human(line, at), before(line)))
+    }
+  }
+
   test("a line of the reference's format is trace-dispatcher's envelope and nothing more") {
     // cardano-node 2d43d1c5 bench/trace-schemas/TraceMessage.schema.json: these six keys, required,
     // and no other; `data` an object
