@@ -25,8 +25,8 @@
     {
      "file": "cardano-diffusion/lib/Cardano/Network/NodeToNode.hs",
      "lines": [
-      357,
-      505
+      338,
+      516
      ],
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
@@ -68,7 +68,7 @@
      "file": "cardano-diffusion/lib/Cardano/Network/NodeToNode.hs",
      "lines": [
       327,
-      450
+      453
      ],
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "c5117705f6d5f8ea57ce3e772b6f9c35bfdb9167",
