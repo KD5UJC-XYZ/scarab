@@ -399,7 +399,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
     assertEquals((Protocols.LeiosFetch, LeiosFetch.MiniProtocolId), (19, 19))
     assertEquals(LeiosNotifyPipelined.PipelineDepth, 1000)
     assertEquals(LeiosFetchPipelined.Settings().depth, 150)
-    val limits = IngressLimits.nodeToNode()
+    val limits = IngressLimits.release11_1()
     assertEquals(limits(Protocols.LeiosNotify), 1536000L + 153600L)
     assertEquals(limits(Protocols.LeiosFetch), 60000000L + 6000000L)
   }

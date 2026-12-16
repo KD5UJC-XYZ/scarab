@@ -10,7 +10,7 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ChainSyncFixtures, NetworkError}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ChainSyncFixtures, NetworkError, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.ChainSync.{DecodeResult, Message, State}
 
 import Peers.*
@@ -423,7 +423,7 @@ class ChainSyncPipelineSuite extends FailsOnUncaught:
     List(2, 300, 512).traverse_ { maximum =>
       typed {
         script.flatMap { s =>
-          val configured = NodeToNode.Settings().pipelining(maximum)
+          val configured = NodeToNode.Settings().pipelining(ReferenceBuild.Release11_1, maximum)
           ChainSyncClient
             .resource(
               s.channel,

@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.ledger.{Header, PeerError}
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.network.genesis.{LeakyBucket, LimitOnPatience}
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
-import xyz.kd5ujc.scarab.protocol.{ChainSync, NtNHeader}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, NtNHeader, ReferenceBuild}
 import scala.concurrent.duration.*
 
 /** A session's candidate follows the header gate's history as it is trimmed to our chain's anchor
@@ -600,7 +600,7 @@ class PeerCandidateTrimSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                   ours,
                   magic,
                   NtNHeader.codec,
-                  NodeToNode.Settings().pipelining(pipelineWindow.high)
+                  NodeToNode.Settings().pipelining(ReferenceBuild.Release11_1, pipelineWindow.high)
                 )
                 .use { connection =>
                   Peer

@@ -474,7 +474,10 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       .executeEmbed(typed {
         linked(
           protocols = Set(4),
-          server = Mux.Config(role = Mux.Role.Responder, ingressLimit = _ => 4000000L)
+          server = Mux.Config(
+            role = Mux.Role.Responder,
+            ingress = IngressLimits.Ingress.symmetric(_ => 4000000L)
+          )
         ).use { (client, server) =>
           for
             c <- client.channel(4)

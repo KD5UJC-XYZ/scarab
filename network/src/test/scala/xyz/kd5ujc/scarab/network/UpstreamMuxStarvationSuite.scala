@@ -130,7 +130,7 @@ class UpstreamMuxStarvationSuite extends FailsOnUncaught:
           config = Mux.Config(
             sduSize = 1280,
             maxMessageBytes = 3000000,
-            ingressLimit = _ => 3000000L
+            ingress = IngressLimits.Ingress.symmetric(_ => 3000000L)
           )
           result <- (
             Mux.resource(a, Set(2, 3), config),
