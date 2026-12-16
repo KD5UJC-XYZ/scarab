@@ -441,6 +441,23 @@ class RejudgeTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "INCOMPLETE: unknown committee seating order"):
                     lr.rejudge(SimpleNamespace(rejudge=str(root)))
 
+    def test_a_run_kept_before_it_recorded_its_revision_is_judged_by_its_image(self):
+        # the rc-2026w49 image as re-cut on 2026-12-04, which reports EARLIER_NODE (`leios_traces.IMAGE_REVISIONS`)
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            write_run(root)
+            recorded = rejudged(root)
+            summary = json.loads((root / "regimes.json").read_text())
+            del summary["nodeRevision"]
+            image = "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:" \
+                    "eb2296ddbfad5a59ab7dff9c288bfc88ef2c6021b93e119dba181ee0eb32ff3f"
+            (root / "regimes.json").write_text(json.dumps({**summary, "image": image}))
+            self.assertEqual(rejudged(root), recorded)
+            self.assertEqual(recorded[1]["verdict"], "passed")
+            (root / "regimes.json").write_text(json.dumps({**summary, "image": "x@sha256:" + "0" * 64}))
+            with self.assertRaisesRegex(SystemExit, "INCOMPLETE"):
+                lr.rejudge(SimpleNamespace(rejudge=str(root)))
+
     def test_a_run_with_the_controller_disabled_needs_no_adaptive_samples(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)

@@ -706,9 +706,11 @@ def rejudge(args):
     chain = (summary.get("chain") or {}).get("announcing")
     observed = observed_failures(summary)
     setting = summary.get("adaptiveEndorsements")
+    # its recorded revision, or that of the image it names, for both what the revision decides
+    revision = leios_traces.summary_revision(summary)
     verdict, regimes, adaptive = judge_run(root, summary["waves"], summary["cluster"], chain, observed,
-                                          seating_delay=lt.committee_delay(summary.get("nodeRevision")),
-                                          translating=leios_traces.translates(leios_traces.summary_revision(summary)),
+                                          seating_delay=lt.committee_delay(revision),
+                                          translating=leios_traces.translates(revision),
                                           adaptive_enabled=isinstance(setting, dict) and setting.get("Enabled") is True)
     print(json.dumps({"verdict": verdict, "regimes": regimes, "adaptiveEndorsements": setting, "adaptiveSamples": adaptive,
                       "chainWitness": chain is not None, "observedFailures": observed}), flush=True)
