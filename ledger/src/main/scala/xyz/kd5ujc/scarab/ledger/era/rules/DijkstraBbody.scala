@@ -115,7 +115,7 @@ object DijkstraBbody:
     *   - the header's highest supported major version at least the parameters' major
     *     (`HeaderProtVerTooLow`, `:416-426`);
     *   - a Peras certificate, against the header's previous nonce (`:430-434`);
-    *   - the Leios certificate (`:436-466`, cardano-ledger 835d2863b, f332c8262, ledger #6336): the
+    *   - the Leios certificate (`:436-468`, cardano-ledger 835d2863b, f332c8262, ledger #6336): the
     *     header's flag and the body agree, either way (`LeiosCertBlockHeaderFlagMismatch`); with a
     *     certificate, an announcement in the ledger state before LEDGERS
     *     (`LeiosCertWithoutEbAnnouncement`) and no transaction beside it
