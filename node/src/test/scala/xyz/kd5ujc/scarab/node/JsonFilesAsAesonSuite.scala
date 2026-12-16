@@ -123,8 +123,12 @@ class JsonFilesAsAesonSuite extends FunSuite:
         case _                               => true
     )
 
+  /** The refusal's text, as the node's start shows it: written on the small stack too. */
+  private def shown(result: Either[ConfigError, ?]): Option[String] =
+    result.left.toOption.map(_.message)
+
   genesisKeys.foreach { (name, key) =>
-    test(s"$name: a deep value is read on a small stack, under a key read or not") {
+    test(s"$name: a deep value is read, and a refusal of it shown, on a small stack") {
       val original = bytesOf(devnet, name)
       PreprodDeepTx.onSmallStack {
         assertEquals(
@@ -133,12 +137,28 @@ class JsonFilesAsAesonSuite extends FunSuite:
         )
         val read = devnetStart(name, first(original, s""""$key": $deep"""))
         assert(isTyped(read), s"${read.left.map(_.problem.getClass)}")
+        assert(shown(read).exists(_.nonEmpty))
+        // the whole file a deep array
+        assert(shown(devnetStart(name, deep.getBytes(UTF_8))).isDefined)
       }
     }
   }
 
+  test("alonzo-genesis.json: a deep cost model's refusal is shown on a small stack") {
+    val name = "alonzo-genesis.json"
+    val original = bytesOf(devnet, name)
+    PreprodDeepTx.onSmallStack {
+      val models = devnetStart(name, first(original, s""""costModels": $deep"""))
+      assert(isTyped(models))
+      assert(shown(models).exists(_.length < 200), s"${shown(models)}")
+      val extra = devnetStart(name, first(original, s""""extraConfig": {"costModels": $deep}"""))
+      assert(isTyped(extra))
+      assert(shown(extra).exists(_.length < 200), s"${shown(extra)}")
+    }
+  }
+
   test(
-    "the topology, the checkpoints file and the peer snapshot read a deep value on a small stack"
+    "the topology, the checkpoints file and the peer snapshot read a deep value, and show a refusal of it, on a small stack"
   ) {
     given ReferenceBuild = ReferenceBuild.Leios
     val topology = """{"localRoots": [], "publicRoots": []}""".getBytes(UTF_8)
@@ -146,15 +166,26 @@ class JsonFilesAsAesonSuite extends FunSuite:
     val snapshot = bytesOf(leios, "peer-snapshot.json")
     PreprodDeepTx.onSmallStack {
       assert(Topology.parse(Bytes.fromArray(last(topology, s""""note": $deep"""))).isRight)
-      assert(isTyped(Topology.parse(Bytes.fromArray(first(topology, s""""localRoots": $deep""")))))
+      val roots = Topology.parse(Bytes.fromArray(first(topology, s""""localRoots": $deep""")))
+      assert(isTyped(roots))
+      assert(shown(roots).exists(_.length < 200), s"${shown(roots)}")
+      val whole = Topology.parse(Bytes.fromArray(deep.getBytes(UTF_8)))
+      assert(isTyped(whole))
+      assert(shown(whole).exists(_.length < 200), s"${shown(whole)}")
       assert(
         CheckpointsFile.parse("checkpoints.json", last(checkpoints, s""""note": $deep""")).isRight
       )
-      assert(
-        isTyped(
-          CheckpointsFile.parse("checkpoints.json", first(checkpoints, s""""checkpoints": $deep"""))
-        )
+      val list =
+        CheckpointsFile.parse("checkpoints.json", first(checkpoints, s""""checkpoints": $deep"""))
+      assert(isTyped(list))
+      assert(shown(list).exists(_.length < 200), s"${shown(list)}")
+      // a checkpoint's hash of the wrong type: circe's failure, its value shown by its start
+      val hash = CheckpointsFile.parse(
+        "checkpoints.json",
+        s"""{"checkpoints": [{"blockNo": 1, "hash": $deep}]}""".getBytes(UTF_8)
       )
+      assert(isTyped(hash))
+      assert(shown(hash).exists(_.length < 200), s"${shown(hash)}")
       assert(PeerSnapshot.decode(Bytes.fromArray(last(snapshot, s""""note": $deep"""))).isRight)
       val read =
         PeerSnapshot.decode(Bytes.fromArray(first(snapshot, s""""bigLedgerPools": $deep""")))
@@ -165,24 +196,56 @@ class JsonFilesAsAesonSuite extends FunSuite:
         },
         s"$read"
       )
+      assert(read.left.map(_.message).left.exists(_.nonEmpty))
     }
   }
 
   test(
-    "alonzo-genesis.json: a cost-model key refused and input after the value: the key's refusal"
+    "a peer snapshot that is not JSON is shown with aeson's message, as the reference shows it"
   ) {
+    given ReferenceBuild = ReferenceBuild.Leios
+    val snapshot = bytesOf(leios, "peer-snapshot.json")
+    assertEquals(
+      PeerSnapshot.decode(Bytes.fromArray(trailing(snapshot))).left.map(_.message),
+      Left("Cardano.Node.Configuration.TopologyP2P.readPeerSnapshotFile: Trailing garbage")
+    )
+    assertEquals(
+      PeerSnapshotRefusal
+        .UnreadableSnapshot(PeerSnapshotError.NotJson(NativeJson.DecodeError.TrailingGarbage))
+        .message,
+      "the Genesis peer snapshot could not be read: " +
+        "Cardano.Node.Configuration.TopologyP2P.readPeerSnapshotFile: Trailing garbage"
+    )
+  }
+
+  test("alonzo-genesis.json: a cost-model key refused, with or without input after the value") {
     val name = "alonzo-genesis.json"
     val original = bytesOf(devnet, name)
-    val unknown = last(original, """"costModels": {"Unknown": {"256": [1]}}""")
-    // the first `costModels` is the file's own: put the refused one first instead
-    val refused = first(original, """"costModels": {"PlutusV1": [], "Unknown": {"256": [1]}}""")
-    assert(devnetStart(name, unknown).isRight)
-    val alone = devnetStart(name, refused)
-    assert(isTyped(alone), s"${alone.left.map(_.problem)}")
-    assertEquals(
-      devnetStart(name, trailing(refused)).left.map(_.problem),
-      alone.left.map(_.problem)
+    // the file's own models stay; the first `extraConfig` is the one with the refused key
+    val refused = first(original, """"extraConfig": {"costModels": {"Unknown": {"256": [1]}}}""")
+    val expected = Left(
+      ConfigProblem.GenesisCostModel(xyz.kd5ujc.scarab.ledger.CostModelProblem.UnknownKey("256"))
     )
+    assertEquals(devnetStart(name, refused).left.map(_.problem), expected)
+    assertEquals(devnetStart(name, trailing(refused)).left.map(_.problem), expected)
+  }
+
+  test("an injection's entry refused and input after the value: the entry's refusal") {
+    // the injections are read by the files' `FromJSON` instances too, before the trailing check
+    List(
+      "shelley-genesis.json" -> """"extraConfig": {"stakePools": false}""",
+      "conway-genesis.json" -> """"delegs": 5""",
+      "conway-genesis.json" -> """"initialDReps": 5"""
+    ).foreach { (name, member) =>
+      val refused = first(bytesOf(devnet, name), member)
+      val alone = devnetStart(name, refused)
+      assert(isTyped(alone), s"$name $member: ${alone.left.map(_.problem)}")
+      assertEquals(
+        devnetStart(name, trailing(refused)).left.map(_.problem),
+        alone.left.map(_.problem),
+        s"$name $member"
+      )
+    }
   }
 
   test("dijkstra-genesis.json: a repeated key is read as its first value; invalid UTF-8 refused") {

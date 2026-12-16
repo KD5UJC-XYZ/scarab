@@ -48,6 +48,15 @@ enum PeerSnapshotError extends DomainError:
   /** Pool `index` has no relay (the reference reads `relays` as a `NonEmpty`). */
   case NoRelays(index: Int)
 
+  /** The refusal as the node shows it: [[NotJson]] as `readPeerSnapshotFile` 's `handler` shows
+    * aeson's message (`TopologyP2P.hs:158-164` at cardano-node 11.1.3, 11.2.4 and 2d43d1c5), the
+    * others by their case.
+    */
+  def message: String = this match
+    case NotJson(cause) =>
+      s"Cardano.Node.Configuration.TopologyP2P.readPeerSnapshotFile: ${cause.message}"
+    case other => other.toString
+
 /** Why the node does not start with the peer snapshot it was given (`updateLedgerPeerSnapshot`,
   * `cardano-node/src/Cardano/Node/Run.hs` 705-760, at startup: the reference stops with each of
   * these). At a runtime reload only [[TooOld]] is refused; the others drop the snapshot
@@ -78,7 +87,7 @@ enum PeerSnapshotRefusal extends DomainError:
     case TooOld(after, snapshot) =>
       s"the peer snapshot slot $snapshot is older than useLedgerAfterSlot $after: update the file"
     case UnreadableSnapshot(error) =>
-      s"the Genesis peer snapshot could not be read: ${error.toString}"
+      s"the Genesis peer snapshot could not be read: ${error.message}"
 
 /** What the node does with the peer snapshot file of its topology. */
 enum SnapshotUse:

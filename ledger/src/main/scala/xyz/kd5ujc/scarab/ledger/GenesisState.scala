@@ -245,7 +245,8 @@ object GenesisState:
       .leftMap(e => ConfigError(ConfigProblem.JsonField("genesis injection", name, e)))
 
   /** `ListMap` decodes ordered JSON keys, each key before its value (`Data/ListMap.hs:109-125`,
-    * cardano-ledger f649f975).
+    * cardano-ledger f649f975): in the `KeyMap` 's order, aeson's `Text` order ([[json.JsonKey]]),
+    * not the order of a `String` 's UTF-16 code units.
     */
   def entries[K, V](
       cursor: ACursor,
@@ -260,7 +261,7 @@ object GenesisState:
         cursor
           .as[JsonObject]
           .leftMap(e => ConfigError(ConfigProblem.JsonField("genesis injection", name, e)))
-    fields.flatMap(_.toVector.sortBy(_._1).traverse { (k, v) =>
+    fields.flatMap(_.toVector.sortBy((k, _) => json.JsonKey.fromString(k)).traverse { (k, v) =>
       key(k).flatMap(parsed => value(parsed, v).map(parsed -> _))
     })
 

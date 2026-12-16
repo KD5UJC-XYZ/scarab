@@ -421,11 +421,8 @@ object NodeSetup:
       )
       // each file as the reference node reads it at start-up, before any reader of ours
       _ <- GenesisSchema.shelley(files.shelley)
-      _ <- finished(names.shelley, shelleyRead)
       _ <- GenesisSchema.alonzo(files.alonzo)
-      _ <- finished(names.alonzo, alonzoRead)
       _ <- GenesisSchema.conway(files.conway)
-      _ <- finished(names.conway, conwayRead)
       // the Dijkstra genesis, read after the others as the reference reads it (cardano-node
       // b004fe0c `Protocol/Cardano.hs:137-144`); its hash was checked with theirs
       dijkstraBytes <- names.dijkstra.traverse(required("Dijkstra", _))
@@ -440,6 +437,12 @@ object NodeSetup:
         .of(build)
         .leftMap(e => ConfigError(ConfigProblem.ReferenceBuildNotYet(e)))
       injections <- GenesisInjections.read(layout)(files)
+      // the injections' entries and the extra cost models are read by the files' `FromJSON`
+      // instances too (`extraConfig`, Shelley's `staking`, Conway's `delegs` and `initialDReps`),
+      // so the check for input after each value follows them
+      _ <- finished(names.shelley, shelleyRead)
+      _ <- finished(names.alonzo, alonzoRead)
+      _ <- finished(names.conway, conwayRead)
       globals <- GenesisState
         .globals(files, genesis)
         .map(_.copy(dijkstra = dijkstra, referenceBuild = build))

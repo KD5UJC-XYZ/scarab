@@ -14,9 +14,11 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 object FileText:
   def utf8(text: String): Bytes = Bytes.fromArray(text.getBytes(UTF_8))
 
-  /** A genesis file's value as the node reads it ([[AesonFile]]), or the refusal. */
+  /** A genesis file's value as the node reads it ([[AesonFile]]), or the refusal, input after the
+    * value included.
+    */
   def genesisJson(path: Path): Either[NativeJson.DecodeError, Json] =
-    AesonFile.read(Bytes.fromArray(Files.readAllBytes(path))).map(_.json)
+    AesonFile.read(Bytes.fromArray(Files.readAllBytes(path))).flatMap(r => r.finish(r.json))
 
   def parseTopology(text: String): Either[ConfigError, Topology] = Topology.parse(utf8(text))
 

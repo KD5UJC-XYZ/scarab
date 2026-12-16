@@ -21,7 +21,8 @@ class EraConsensusConfigSuite extends ScalaCheckSuite:
   private def genesisJson(path: java.nio.file.Path): io.circe.Json =
     xyz.kd5ujc.scarab.ledger.json.AesonFile
       .read(xyz.kd5ujc.scarab.codec.Bytes.fromArray(java.nio.file.Files.readAllBytes(path)))
-      .fold(e => fail(e.message), _.json)
+      .flatMap(r => r.finish(r.json))
+      .fold(e => fail(e.message), identity)
 
   private given ReferenceBuild = ReferenceBuild.Release11_1
   private val start = Instant.parse("2026-01-01T00:00:00Z")

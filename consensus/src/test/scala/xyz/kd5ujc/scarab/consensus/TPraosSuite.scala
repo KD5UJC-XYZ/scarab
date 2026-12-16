@@ -26,7 +26,12 @@ class TPraosSuite extends FunSuite:
   private val genesisFile = Path.of("fixtures/preview/genesis/shelley-genesis.json")
   private val genesisBytes = Files.readAllBytes(genesisFile)
   private val genesis = Genesis
-    .shelley(AesonFile.read(Bytes.fromArray(genesisBytes)).fold(e => fail(e.message), _.json))
+    .shelley(
+      AesonFile
+        .read(Bytes.fromArray(genesisBytes))
+        .flatMap(r => r.finish(r.json))
+        .fold(e => fail(e.message), identity)
+    )
     .fold(e => fail(e.message), identity)
   private val genDelegs = GenesisState.genDelegs(genesis.raw).fold(e => fail(e.message), identity)
 
