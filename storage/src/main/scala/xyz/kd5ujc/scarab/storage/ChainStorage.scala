@@ -594,9 +594,10 @@ object ChainStorage:
       (received, recovery) = receivedOpened
       _ <- Resource.eval(events.emit(StorageEvent.ReceivedOpened(recovery.report)))
       _ <- Resource.eval(
-        F.whenA(config.referenceBuild.contains(ReferenceBuild.Leios))(
-          tipReceived(store, received, receivedCheck)
-        )
+        config.referenceBuild.traverse_ {
+          case ReferenceBuild.Leios => tipReceived(store, received, receivedCheck)
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
+        }
       )
       migratedSnapshots <- Resource.eval(
         snapshotMigration.fold(F.pure(SnapshotMigration.Report.empty))(_.run(dir / "snapshots"))
