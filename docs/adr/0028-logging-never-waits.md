@@ -33,7 +33,7 @@ stdout, the forwarder to `cardano-tracer`, EKG, datapoints and Prometheus. It ha
   states, may block once the channel holds `size` elements and blocks from `2 × size`, `size` being the argument
   rounded up to a power of two. Here that is from 2048 to 4096 lines.
 
-`Standard.hs` is the same at trace-dispatcher 2.13.1, the Leios build's.
+`Standard.hs` is byte-identical at the next trace-dispatcher patch release, which the #1147 incident analysis cited.
 
 So under a stalled stdout the reference also stops, after 2048 to 4096 buffered lines. That gives it seconds to
 minutes of headroom on a slow or briefly stalled reader, where Scarab stops at once. Neither keeps forging or voting
