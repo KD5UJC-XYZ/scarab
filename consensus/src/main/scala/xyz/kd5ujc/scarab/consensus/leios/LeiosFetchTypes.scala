@@ -117,13 +117,12 @@ enum OfferedHalves derives CanEqual:
 /** The serialized EB body and transaction closure bounds acquired together for its slot
   * (`LeiosEbByteSizes SizeLimit`, ouroboros-consensus e77b540d `Leios/Types.hs:537-563`): the
   * body's size, the total of the transactions it references, and the largest one it may reference
-  * (`lebMaxSizeOfReferencedTx`, a `Word64` the reference computes from a `Word32`, so below 2^39
-  * and held in a `Long`).
+  * (`lebMaxSizeOfReferencedTx`, a `Word64` the reference computes from a `Word32`, so below 2^39).
   */
-final case class EbBounds(body: BytesSize, txs: BytesSize, referencedTx: Long) derives CanEqual
+final case class EbBounds(body: BytesSize, txs: BytesSize, referencedTx: Word64) derives CanEqual
 
 object EbBounds:
-  val zero: EbBounds = EbBounds(BytesSize.zero, BytesSize.zero, 0L)
+  val zero: EbBounds = EbBounds(BytesSize.zero, BytesSize.zero, Word64.fromUnsigned(0L))
 
   /** `leiosEbByteSizeBounds` (ouroboros-consensus e77b540d `Leios/Protocol.hs:164-174`): the
     * ledger's bounds, a referenced transaction allowed one percent above `maxTxSize` for the
@@ -134,7 +133,8 @@ object EbBounds:
     EbBounds(
       BytesSize.wrap(view.maxEbReferencesSize.toLong),
       BytesSize.wrap(view.maxEbTxsSize.toLong),
-      view.maxTxSize.toLong * 101 / 100
+      // below 2^39: a `Word32` times 101 does not overflow a `Long`
+      Word64.fromUnsigned(view.maxTxSize.toLong * 101 / 100)
     )
 
 /** What one peer has offered for one point (`PeerOffer`, `Decision.hs:179-189` at d6856cd1): the

@@ -13,7 +13,11 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 object LeiosViews:
   def bounded(maxEbTxsSize: Word32): LeiosView =
     LeiosView.Of(
-      EbBounds(BytesSize.wrap(40000), BytesSize.wrap(maxEbTxsSize.toLong), 16547L),
+      EbBounds(
+        BytesSize.wrap(40000),
+        BytesSize.wrap(maxEbTxsSize.toLong),
+        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(16547L)
+      ),
       Praos2.CommitteeSeats.Seated(LeiosCommittee.empty),
       Rational.zero
     )

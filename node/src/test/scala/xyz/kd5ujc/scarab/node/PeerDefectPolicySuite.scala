@@ -179,7 +179,11 @@ class PeerDefectPolicySuite extends FailsOnUncaught:
       LeiosFetchFault.JobCommitmentMismatch(point, 0),
       LeiosFetchFault.BlockWrongSize(point, size, size),
       LeiosFetchFault.ClosureTooBig(point, 11L, size),
-      LeiosFetchFault.TxDefinitelyTooBig(point, 12L, 11L)
+      LeiosFetchFault.TxDefinitelyTooBig(
+        point,
+        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(12L),
+        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(11L)
+      )
     ).foreach { fault =>
       val refused = NetworkError.LeiosFetchInvalidReply(fault)
       Peer.networkFault(refused) match

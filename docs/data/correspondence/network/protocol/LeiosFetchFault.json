@@ -2,7 +2,7 @@
  "entries": {
   "enum protocol.LeiosFetchFault": {
    "class": "Mirror",
-   "digest": "3d29648f211afa59",
+   "digest": "59d681eb8796a235",
    "evidence": [
     "LeiosFetchArrivalSuite"
    ],

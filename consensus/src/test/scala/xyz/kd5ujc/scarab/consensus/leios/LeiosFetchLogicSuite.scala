@@ -35,7 +35,7 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
   private def empty: LeiosOutstanding[Pid] = LeiosOutstanding.empty[Pid](StdGen.mk(0), slot(0))
   private val maxSize = size(0xffffffffL)
   private val anyBounds: Word64 => Either[Unit, EbBounds] = _ =>
-    Right(EbBounds(maxSize, maxSize, Long.MaxValue))
+    Right(EbBounds(maxSize, maxSize, xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(-1L)))
 
   /** The horizon of these tests: `priorityWindow` slots before `current`. */
   private def horizon(current: Long): Option[LeiosVotingHorizon] =
@@ -244,7 +244,17 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     val reqs = base
       .copy(outstanding = base.outstanding.acquireEbBody(p, LeiosJobPool.empty))
       .offersBody(peerA, p)
-      .runAt(0, _ => Right(EbBounds(size(1024), size(5000), Long.MaxValue)))
+      .runAt(
+        0,
+        _ =>
+          Right(
+            EbBounds(
+              size(1024),
+              size(5000),
+              xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(-1L)
+            )
+          )
+      )
     assertEquals(reqs.keySet, Set.empty[Pid])
   }
 
@@ -269,12 +279,14 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
       decide(o, SortedMap(p -> PeerOffer(brought, halves)), forecast = forecast).requests
         .get(peerA)
         .map(_.toVector)
-    val ofSlot3 = EbBounds(size(51), size(9), 52L)
+    val ofSlot3 =
+      EbBounds(size(51), size(9), xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(52L))
     assertEquals(
       asked(None, at => Either.cond(at == slot(3), ofSlot3, ())),
       Some(Vector(LeiosFetchRequest.Block(p, size(50), ofSlot3)))
     )
-    val brought = EbBounds(size(73), size(11), 74L)
+    val brought =
+      EbBounds(size(73), size(11), xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(74L))
     assertEquals(
       asked(Some(brought), _ => Left(())),
       Some(Vector(LeiosFetchRequest.Block(p, size(50), brought)))
@@ -865,7 +877,9 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
       (BodyAndClosure(two), BodyAndClosure(one), BodyAndClosure(two))
     )
     cases.foreach((newer, older, both) => assertEquals(newer.combine(older), both))
-    val bounds = Some(EbBounds(size(41), size(9), 42L))
+    val bounds = Some(
+      EbBounds(size(41), size(9), xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(42L))
+    )
     assertEquals(PeerOffer(None, Closure).combine(PeerOffer(bounds, Closure)).ebBounds, bounds)
     assertEquals(PeerOffer(bounds, Closure).combine(PeerOffer(None, Closure)).ebBounds, bounds)
   }

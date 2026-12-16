@@ -62,7 +62,7 @@ object Praos2:
     * `llvMaxTxSize`, the bound on a transaction the fetch holds each reference to
     * (ouroboros-consensus e77b540d `Leios/Protocol.hs:143-144`, the ledger's `maxTxSizeForecastL`,
     * cardano-ledger df9c5805 `Dijkstra/Forecast.hs:108, 132`), and the committee and its quorum
-    * (`plvCommittee`, `plvQuorumStakeThreshold`, Praos/Views.hs:79-80), which no header predicate
+    * (`plvCommittee`, `plvQuorumStakeThreshold`, Praos/Views.hs:79-81), which no header predicate
     * consults: the certificate precheck reads them from the view its certifying block's predecessor
     * was validated against (`getLeiosCommitteeFromView`, `Shelley/Ledger/Ledger.hs:980-993`;
     * `precheckLeiosCert`, `ChainDB/Impl/ChainSel.hs:762-835`).

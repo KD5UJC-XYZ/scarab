@@ -31,7 +31,7 @@ import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetchFault, LeiosTxHash, TxLocation}
-import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError, LocalFill}
 
 /** What the node does with a LeiosFetch answer, and with an endorser block it forged
@@ -340,10 +340,11 @@ object LeiosFetchArrival:
         // a `Word64` sum of at most `maxTxsPerEndorserBlock` 32-bit sizes, so it never wraps
         val closure = eb.transactions.foldLeft(0L)(_ + _._2.toLong)
         // `lebMaxSizeOfReferencedTx` of the body: its largest reference, zero for none
-        val largest = eb.transactions.foldLeft(0L)((m, ref) => m.max(ref._2.toLong))
+        val largest =
+          Word64.fromUnsigned(eb.transactions.foldLeft(0L)((m, ref) => m.max(ref._2.toLong)))
         if closure > bounds.txs.toLong then
           Left(LeiosFetchFault.ClosureTooBig(point, closure, word32(bounds.txs)))
-        else if largest > bounds.referencedTx then
+        else if largest.toBigInt > bounds.referencedTx.toBigInt then
           Left(LeiosFetchFault.TxDefinitelyTooBig(point, largest, bounds.referencedTx))
         else Right(eb)
       }

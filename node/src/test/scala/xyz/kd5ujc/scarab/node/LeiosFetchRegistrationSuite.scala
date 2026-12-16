@@ -210,7 +210,13 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                                 vars,
                                 p,
                                 PeerOffer(
-                                  Some(EbBounds(size, closure, Long.MaxValue)),
+                                  Some(
+                                    EbBounds(
+                                      size,
+                                      closure,
+                                      xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(-1L)
+                                    )
+                                  ),
                                   OfferedHalves.BodyAndClosure(size)
                                 )
                               ) *> acquired.next

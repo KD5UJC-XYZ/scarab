@@ -61,9 +61,17 @@ class LeiosFetchForecastSuite extends FailsOnUncaught:
     // the reference carries the source ledger's forecast `maxTxSize` through the translation, so
     // the bound on a referenced transaction holds from the first Dijkstra slot (ouroboros-consensus
     // e77b540d `Shelley/ShelleyHFC.hs`, dc3fe614): 16,384 bytes in the genesis, and 1% above it
+    // slot 200 is the first of Dijkstra, 202 its first block's
+    assertEquals(forecast(200), forecast(202))
     assertEquals(
       forecast(202),
-      Right(EbBounds(BytesSize.wrap(40000L), BytesSize.wrap(260000L), 16547L))
+      Right(
+        EbBounds(
+          BytesSize.wrap(40000L),
+          BytesSize.wrap(260000L),
+          xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(16547L)
+        )
+      )
     )
   }
 

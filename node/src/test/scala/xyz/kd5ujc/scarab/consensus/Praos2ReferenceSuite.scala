@@ -464,6 +464,22 @@ class Praos2ReferenceSuite extends munit.FunSuite:
       }
     }
 
+  test("the transaction byte bound allows one percent without overflowing Word32") {
+    // `prop_txByteSizeBound` (`Test/Consensus/Protocol/Praos2.hs:89-101`, ouroboros-consensus
+    // e77b540d): unbounded arithmetic the oracle, at any `maxTxSize` and at the largest, where
+    // multiplying before widening would overflow
+    def bound(n: Long): BigInt =
+      xyz.kd5ujc.scarab.consensus.leios.EbBounds
+        .fromView(view.copy(maxTxSize = word32(n)))
+        .referencedTx
+        .toBigInt
+    val prop = org.scalacheck.Prop.forAll(org.scalacheck.Gen.choose(0L, 0xffffffffL)) { n =>
+      bound(n) == BigInt(n) * 101 / 100
+    }
+    assert(org.scalacheck.Test.check(org.scalacheck.Test.Parameters.default, prop).passed)
+    assertEquals(bound(0xffffffffL), BigInt(4337916967L))
+  }
+
   test("tick asks only the old epoch forecast when entering the next epoch") {
     val old = EpochNo.fromUnsigned(0)
     val first = SlotNo.fromUnsigned(0)

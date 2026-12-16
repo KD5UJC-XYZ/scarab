@@ -22,12 +22,12 @@
   },
   "class consensus.leios.EbBounds": {
    "class": "Mirror",
-   "digest": "ba044dbf2954434f",
+   "digest": "93a5f47372d9d7d4",
    "evidence": [
     "LeiosFetchForecastSuite",
     "LeiosFetchArrivalSuite"
    ],
-   "note": "The three limits come from the same ledger view: the body's and the closure's 32-bit parameters, and the largest referenced transaction's, maxTxSize widened and allowed one percent (a Word64 below 2^39, a Long here); a non-Leios view contributes zeros. The reference orders the fields body, largest reference, total; Scarab body, total, largest reference, which nothing observes. The actual referenced transaction bytes are summed at 64-bit width.",
+   "note": "The three limits come from the same ledger view: the body's and the closure's 32-bit parameters, and the largest referenced transaction's, maxTxSize widened and allowed one percent (a Word64 below 2^39); a non-Leios view contributes zeros. The reference orders the fields body, largest reference, total; Scarab body, total, largest reference, which nothing observes. The actual referenced transaction bytes are summed at 64-bit width.",
    "structure": "same",
    "upstream": [
     {
@@ -167,12 +167,12 @@
   },
   "def consensus.leios.EbBounds.fromView": {
    "class": "Mirror",
-   "digest": "c5bab4697888d453",
+   "digest": "e748498a113d84a7",
    "evidence": [
     "LeiosFetchForecastSuite",
     "LeiosFetchArrivalSuite"
    ],
-   "note": "The three limits come from the same ledger view: the body's and the closure's 32-bit parameters, and the largest referenced transaction's, maxTxSize widened and allowed one percent (a Word64 below 2^39, a Long here); a non-Leios view contributes zeros. The reference orders the fields body, largest reference, total; Scarab body, total, largest reference, which nothing observes. The actual referenced transaction bytes are summed at 64-bit width.",
+   "note": "The three limits come from the same ledger view: the body's and the closure's 32-bit parameters, and the largest referenced transaction's, maxTxSize widened and allowed one percent (a Word64 below 2^39); a non-Leios view contributes zeros. The reference orders the fields body, largest reference, total; Scarab body, total, largest reference, which nothing observes. The actual referenced transaction bytes are summed at 64-bit width.",
    "structure": "same",
    "upstream": [
     {
@@ -475,12 +475,12 @@
   },
   "val consensus.leios.EbBounds.zero": {
    "class": "Mirror",
-   "digest": "98385535bfe41ad9",
+   "digest": "108feef2cc85098a",
    "evidence": [
     "LeiosFetchForecastSuite",
     "LeiosFetchArrivalSuite"
    ],
-   "note": "The three limits come from the same ledger view: the body's and the closure's 32-bit parameters, and the largest referenced transaction's, maxTxSize widened and allowed one percent (a Word64 below 2^39, a Long here); a non-Leios view contributes zeros. The reference orders the fields body, largest reference, total; Scarab body, total, largest reference, which nothing observes. The actual referenced transaction bytes are summed at 64-bit width.",
+   "note": "The three limits come from the same ledger view: the body's and the closure's 32-bit parameters, and the largest referenced transaction's, maxTxSize widened and allowed one percent (a Word64 below 2^39); a non-Leios view contributes zeros. The reference orders the fields body, largest reference, total; Scarab body, total, largest reference, which nothing observes. The actual referenced transaction bytes are summed at 64-bit width.",
    "structure": "same",
    "upstream": [
     {

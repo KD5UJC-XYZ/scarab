@@ -132,7 +132,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       from: LeiosOutstanding[Id] = LeiosOutstanding.empty[Id](StdGen.mk(4), slot(0)),
       at: Long = 10,
       bodyBound: BytesSize = BytesSize.wrap(0xffffffffL),
-      referencedTx: Long = Long.MaxValue,
+      referencedTx: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64 =
+        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(-1L),
       onset: Option[FiniteDuration] = None
   ): (LeiosOutstanding[Id], LeiosFetchRequest.Block) =
     val p = pointOf(raw, at)
@@ -707,12 +708,15 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   // closure fits, and only the size of one reference is out of bounds
   private def largestReference(eb: LeiosEb): Long = eb.transactions.toVector.map(_._2.toLong).max
 
+  private def word64(n: Long) = xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(n)
+
   dirs.test(
     "the client rejects a body referencing an oversized transaction before writing or caching it"
   ) { dir =>
     val eb = body(Vector.tabulate(3)(tx))
     val largest = largestReference(eb)
-    val (asking, request) = asked(eb.encoded, size(eb), closure(eb), referencedTx = largest - 1)
+    val (asking, request) =
+      asked(eb.encoded, size(eb), closure(eb), referencedTx = word64(largest - 1))
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
@@ -725,7 +729,13 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       yield
         assertEquals(
           result,
-          fault(LeiosFetchFault.TxDefinitelyTooBig(request.point, largest, largest - 1))
+          fault(
+            LeiosFetchFault.TxDefinitelyTooBig(
+              request.point,
+              word64(largest),
+              word64(largest - 1)
+            )
+          )
         )
         assertEquals(body, None)
         assertEquals(cacheAfter, cacheBefore)
@@ -738,17 +748,20 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     dir =>
       val eb = body(Vector.tabulate(3)(tx))
       val (asking, request) =
-        asked(eb.encoded, size(eb), closure(eb), referencedTx = largestReference(eb))
+        asked(eb.encoded, size(eb), closure(eb), referencedTx = word64(largestReference(eb)))
       stored(dir / "leios").use { store =>
         for
           r <- rig(store, asking)
           result <- typed(r.arrival.block(peer, request, eb.encoded))
+          after <- r.shared.outstanding.get
           body <- ok(store.lookupEbBody(request.point))
           acquired <- r.acquired
         yield
           assertEquals(result, Right(()))
           assertEquals(body, Some(eb.encoded))
-          assertEquals(acquired.size, 1)
+          // the body's acquisition at its point, and its closure still to fetch
+          assertEquals(acquired, Vector(bodyOf(request.point, eb)))
+          assertJobsLeft(after, request.point)
       }
   }
 
