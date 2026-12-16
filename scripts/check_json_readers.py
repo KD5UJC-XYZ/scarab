@@ -18,6 +18,9 @@ comments and the text of string literals removed first (`check_imperative.code`)
   `decode[A](text)`), by its name or the name it was imported as; a wildcard import of either counts the calls of
   every member they define that reads text.
 
+The guard reads imports, not scopes: a local name that shadows an imported `parser` still counts. That errs towards
+a failure, which the change resolves by renaming the local name.
+
 The counts are compared with the allowlist `docs/data/json-readers.json`, where each file that may use circe's parser
 has its count and its reason, one of:
 
@@ -52,7 +55,8 @@ MODULES = ('parser', 'jawn')
 MEMBERS = ('parse', 'decode', 'decodeAccumulating', 'parseByteBuffer', 'decodeByteBuffer',
            'decodeByteBufferAccumulating', 'parseByteArray', 'decodeByteArray', 'decodeByteArrayAccumulating',
            'parseFile', 'decodeFile', 'decodeFileAccumulating', 'parseChannel', 'decodeChannel',
-           'decodeChannelAccumulating', 'JawnParser', 'CirceSupportParser')
+           'decodeChannelAccumulating', 'parseCharSequence', 'decodeCharSequence', 'parseUnsafe', 'JawnParser',
+           'CirceSupportParser')
 IMPORT = re.compile(r'\bimport\s+((?:[^\n{]|\{[^}]*\})+)')
 RENAME = re.compile(rf'^({IDENT})\s*(?:as|=>)\s*({IDENT})$')
 
@@ -98,10 +102,9 @@ def count(text: str) -> int:
     imports = clauses(source)
     # the names `io.circe` goes by: written out, or as imported (`import io.circe as c`, `import io.{circe as c}`)
     circe = {'io.circe'} | {bound for path, sel in imports if path == 'io' for name, bound in sel
-                            if name == 'circe' and bound != 'circe'}
+                            if name == 'circe'}
     total = 0
     modules: set[str] = set()
-    members: set[str] = set()
     for path, sel in imports:
         if path in circe:
             for name, bound in sel:
@@ -110,7 +113,11 @@ def count(text: str) -> int:
                     modules.add(bound)
                 elif name in ('*', '_'):
                     modules.update(MODULES)
-        elif any(path == f'{c}.{m}' for c in circe for m in MODULES):
+    # a member imported from a parser module, named through `io.circe` or through a name the module was imported as
+    paths = {f'{c}.{m}' for c in circe for m in MODULES} | modules
+    members: set[str] = set()
+    for path, sel in imports:
+        if path in paths:
             for name, bound in sel:
                 members.update(MEMBERS if name in ('*', '_') else (bound,))
     body = IMPORT.sub('', source)

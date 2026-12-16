@@ -55,6 +55,9 @@ class JsonReadersTest(unittest.TestCase):
         self.assertEqual(readers.count('import io.circe.parser.decode\nval a = decode[A](t)\n'), 1)
         self.assertEqual(readers.count('import io.circe.parser.decode\nval a = decode[A](t); val b = decode[B](u)\n'), 2)
         self.assertEqual(readers.count('import io.circe.jawn.{JawnParser as JP}\nJP(false).parse(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe\nval j = circe.parser.parse(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser as p\nimport p.decode\ndecode[A](t); decode[B](u)\n'), 3)
+        self.assertEqual(readers.count('import io.circe.jawn.*\nparseCharSequence(t)\n'), 1)
 
     def test_comments_literals_and_other_names_do_not_count(self):
         self.assertEqual(readers.count('// io.circe.parser.parse(t)\n/* parser.parse */\nval s = "parser.parse"\n'), 0)
