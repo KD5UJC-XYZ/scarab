@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.effect.{Async, Deferred, Ref, Resource}
+import cats.effect.kernel.DeferredSource
 import cats.Functor
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -497,7 +498,7 @@ final class BlockPool[F[_]: Async] private (
     * value is the failure the expiry worker ended with ([[Background.ending]]), for the node to
     * raise (FIB-2).
     */
-  def maintenance: Resource[F, F[Throwable]] =
+  def maintenance: Resource[F, DeferredSource[F, Throwable]] =
     Resource.make(F.unit)(_ => clear).flatMap { _ =>
       Background.ending((F.sleep(attribution.lifetime.min(1.minute)) *> reap).foreverM[Nothing])
     }

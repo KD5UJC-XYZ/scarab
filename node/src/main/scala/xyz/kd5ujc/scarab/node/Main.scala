@@ -1000,6 +1000,16 @@ object Main extends IOApp:
   ): IO[FatalReporter[IO]] =
     FatalReporter.create[IO](log, fault => stopped(fault).guarantee(faulted.complete(fault).void))
 
+  /** A failure a loop beside the node ended with ([[Background.ending]]) stops the node: it goes to
+    * `fatal`, the fatal sink, from a fiber of the resource's life (FIB-2).
+    */
+  private[node] def raised(fatal: Fatal => IO[Unit])(stopped: IO[Throwable]): Resource[IO, Unit] =
+    stopped.flatMap(cause => fatal(Fatal.Defect(cause))).background.void
+
+  /** `body`, a loop beside the node, for the life of the resource; its failure stops the node. */
+  private[node] def lasting(fatal: Fatal => IO[Unit])(body: IO[Nothing]): Resource[IO, Unit] =
+    Background.ending(body).flatMap(ended => raised(fatal)(ended.get))
+
   /** What the assertion of a stop reports: the fault, as the `fatal` line gives it. */
   private final case class Stop(fault: Fatal)
 
@@ -1918,7 +1928,10 @@ object Main extends IOApp:
               val exposed = options.metricsListen.fold(Resource.unit[IO])(address =>
                 MetricsServer.resource[IO](address, instruments.collectors.scrape).void
               )
-              exposed
+              // the timer monitor, which runs from before the database is opened, stops the node
+              // if it fails, from here on (FIB-2)
+              val monitored = Main.raised(instruments.fatalSink)(run.scheduling.stopped)
+              (exposed *> monitored)
                 .surround(
                   storage(run, instruments, rules, backing)
                     .use(following(run, instruments, rules, _))
@@ -3270,14 +3283,11 @@ object Main extends IOApp:
       Stateful[IO, VolatileChain[MirrorState]],
       Assertions[IO]
   ): IO[Services] =
-    import run.{credentials, genesis, options, scheduling, setup, store}
+    import run.{credentials, genesis, options, setup, store}
     import instruments.{collectors, fatalSink, measured, watchdog}
     import chain.{chainGate, follower, mempool, ref, server}
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
-    // a failure a loop beside the node ended with stops the node, raised here (FIB-2)
-    def raised(stopped: IO[Throwable]): Resource[IO, Unit] =
-      stopped.flatMap(cause => fatalSink(Fatal.Defect(cause))).background.void
-    def lasting(body: IO[Nothing]): Resource[IO, Unit] = Background.ending(body).flatMap(raised)
+    def lasting(body: IO[Nothing]): Resource[IO, Unit] = Main.lasting(fatalSink)(body)
     val byronGenesis = setup.byronParams
     val ledgerConfig = LedgerConfig.answer(setup.ledgerConfig)
     val queryEnv = instruments.eraStarts.get.map(observed =>
@@ -3499,7 +3509,7 @@ object Main extends IOApp:
             .void
       )
       val watching =
-        limited *> raised(scheduling.stopped) *>
+        limited *>
           (if options.stallMinutes <= 0 then Resource.unit[IO]
            else
              val period = (options.stallMinutes.minutes / 10).max(1.second).min(30.seconds)
@@ -3634,11 +3644,7 @@ object Main extends IOApp:
     val running = (raise: Raise[IO, DiffusionFailure]) =>
       decisionMaintenance
         // the expiry worker's failure stops the node, raised here (FIB-2)
-        .flatMap(_ =>
-          blockPool.maintenance.flatMap(
-            _.flatMap(cause => fatalSink(Fatal.Defect(cause))).background.void
-          )
-        )
+        .flatMap(_ => blockPool.maintenance.flatMap(ended => Main.raised(fatalSink)(ended.get)))
         // the mempool's watcher, forked before anything adopts, as `openMempool` forks it
         .flatMap(_ => chain.synchronization)
         .flatMap(_ =>

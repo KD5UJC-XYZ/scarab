@@ -8,7 +8,7 @@ import xyz.kd5ujc.scarab.consensus.Background
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 
 /** The loops beside the node end with a value (FIB-2, #1160): a failure is handed to the owner, not
-  * lost with the fiber.
+  * lost with the fiber, and a release is no failure.
   */
 class BackgroundSuite extends FailsOnUncaught:
   private case object Boom extends RuntimeException("boom")
@@ -16,27 +16,43 @@ class BackgroundSuite extends FailsOnUncaught:
   test("a loop that fails gives its failure to its owner") {
     Background
       .ending(IO.raiseError[Nothing](Boom))
-      .use(_.timeout(10.seconds))
+      .use(_.get.timeout(10.seconds))
       .map(cause => assertEquals(cause, Boom))
   }
 
-  test("the release cancels the loop, which is no failure") {
+  test("the release cancels the loop and leaves no failure") {
     for
       started <- Deferred[IO, Unit]
       cancelled <- Deferred[IO, Unit]
-      _ <- Background
+      ended <- Background
         .ending((started.complete(()) *> IO.never[Nothing]).onCancel(cancelled.complete(()).void))
-        .use(_ => started.get.timeout(10.seconds))
+        .use(ended => started.get.timeout(10.seconds).as(ended))
       _ <- cancelled.get.timeout(10.seconds)
-    yield ()
+      left <- ended.tryGet
+    yield assertEquals(left, None)
   }
 
-  test("a stall watchdog whose report fails ends its loop with that failure, not unseen") {
+  test("a stall watchdog whose report fails reaches the fatal sink as a defect") {
     TestControl.executeEmbed(
       for
         dog <- StallWatchdog.create[IO](BigInt(100), 10.minutes, None, _ => IO.raiseError(Boom))
         _ <- dog.announced(BigInt(5000))
-        cause <- Background.ending(dog.run(1.minute)).use(identity)
-      yield assertEquals(cause, Boom)
+        reported <- Deferred[IO, Fatal]
+        fatal <- Main
+          .lasting(fault => reported.complete(fault).void)(dog.run(1.minute))
+          .use(_ => reported.get)
+      yield assertEquals(fatal, Fatal.Defect(Boom))
+    )
+  }
+
+  test("a loop that runs until its release reports nothing to the fatal sink") {
+    TestControl.executeEmbed(
+      for
+        reported <- Deferred[IO, Fatal]
+        _ <- Main
+          .lasting(fault => reported.complete(fault).void)(IO.never[Nothing])
+          .use(_ => IO.sleep(1.hour))
+        left <- reported.tryGet
+      yield assertEquals(left, None)
     )
   }

@@ -226,7 +226,7 @@ object Scheduling:
       woke <- Clock[F].monotonic
       _ <- stats.timer(((woke - began) - period).toMillis.max(0))
     yield ()
-    Background.ending(tick.foreverM[Nothing])
+    Background.ending(tick.foreverM[Nothing]).map(_.get)
 
   /** The CPU pool (`cpuThreads` threads; 0: none, the steps run on the compute pool), the timer
     * monitor and the statistics, for the life of the resource.

@@ -15,14 +15,18 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
   private def hash(n: Int): Bytes = Bytes.wrap(Array(n.toByte))
   private val block = Bytes.wrap(Array[Byte](1, 2, 3))
 
-  /** A pool with its expiry worker, as the node runs it; the worker's failure fails the test. */
+  /** A pool with its expiry worker, as the node runs it; a failure of the worker fails the test at
+    * the release, read without a race.
+    */
   private def pooled(attribution: BlockPool.AttributionPolicy): Resource[IO, BlockPool[IO]] =
     Resource
       .eval(BlockPool.create[IO](BlockPool.FetchPolicy(), attribution))
-      .flatTap(pool =>
-        pool.maintenance
-          .flatMap(_.flatMap(cause => IO(fail("the expiry worker failed", cause))).background)
+      .flatTap(
+        _.maintenance.flatMap(ended =>
+          Resource.onFinalize(ended.tryGet.map(failed => assertEquals(failed, None)))
+        )
       )
+
   private val refusal = ValidationError(ChainSync.Point.Origin, BlockFailure.HeaderDiffers)
 
   private def fill(claims: BlockPool.Claims[IO], n: Int): IO[Unit] =
