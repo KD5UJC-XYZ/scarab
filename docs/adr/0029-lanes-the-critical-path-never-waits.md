@@ -154,14 +154,15 @@ build's queue: `Types.hs` 554, 610-631 and 684-696, `Args.hs` 122) and at 5.5.0.
 - As the reference's slot watcher runs `forge` inline (`NodeKernel.hs` 1011-1028), a long wait there also delays the
   next slot's leadership check.
 
-**2. A wait past a threshold is never silent: a Deviation, approved.**
+**2. A wait still pending at a threshold is never silent: a Deviation, approved.**
 - **The threshold** is the onset of the slot after the forged block's slot. From then on, a wait in the reference
-  holds back the next slot's check. The owner set no number; this choice is this amendment's. With one-second slots
-  it can fire on a block whose adoption is slow for a known reason, such as the first block a cold JVM adopts (the
-  devnet allows that one 5 seconds); the event says so, and it is still a wait that held the next slot.
-- **The event.** If the verdict has not come at the threshold, the node emits one typed event for that block, in the
-  `Scarab.*` namespace at `Warning`, with the block's slot and hash and how long it has waited. It updates two
-  metrics:
+  holds back the next slot's check. This amendment chose it, and the owner confirmed it (record below). With
+  one-second slots it can fire on a block whose adoption is slow for a known reason, such as the first block a cold
+  JVM adopts (the devnet allows that one 5 seconds); the event says so, and it is still a wait that held the next
+  slot.
+- **The event.** If the wait is still pending when the timer runs at the threshold, the node offers one typed event
+  for that block, in the `Scarab.*` namespace at `Warning`, with the block's slot and hash and how long it has waited.
+  It updates two metrics:
   - a counter, `scarab_forge_adoption_pending_total`, of forged blocks whose wait was still pending when the timer ran
     at the threshold (a wait whose outcome came first is not counted, even if it reached the threshold);
   - a gauge, `scarab_forge_adoption_pending_seconds`, of how long the forged block now waiting has waited, 0 when none
@@ -170,8 +171,10 @@ build's queue: `Types.hs` 554, 610-631 and 684-696, `Args.hs` 122) and at 5.5.0.
   (`adoptedBlock`, `didntAdoptBlock`, `forgedInvalidBlock`) and a selection that ended without a verdict
   (`Follower.Adoption.NoVerdict`). The gauge returns to 0 on each. The new event means that no outcome has come yet;
   it is not `didntAdoptBlock`, which is a verdict.
-- **Once per block, whichever comes first.** One `Ref` holds, together, the block's state (waiting, crossed or done),
-  the crossing count and the gauge's source (the wait's start while crossed, none otherwise). The counter and the
+- **Once per block, whichever comes first.** One `Ref` per forging node holds, together, the state of the block now
+  waiting (its slot and hash, and waiting, crossed or done), the running crossing count and the gauge's source (the
+  wait's start while crossed, none otherwise). A timer or an outcome acts only on the block it names, so it cannot
+  touch another block's wait. The counter and the
   gauge are read from that `Ref` when they are scraped, so state and metrics change in one `Ref.modify` and can never
   disagree:
   - the timer's `modify` moves waiting to crossed, adding one to the count and setting the gauge's source, and
@@ -300,12 +303,13 @@ build's queue: `Types.hs` 554, 610-631 and 684-696, `Args.hs` 122) and at 5.5.0.
   - This changes nothing observable, so it is part of the lane typing the owner approved as an Optimisation (record
     above). The owner confirmed `Serving` for these protocols: asked 2026-12-16T20:41:25Z, confirmed in the answer
     read at 2026-12-16T20:45:25Z.
-- **Local clients: trusted more than peers, never able to crash the node.** The owner's confirmation set this
-  requirement:
+- **Local clients: trusted more than peers, unable to crash the node where possible.** The owner's confirmation set
+  this requirement:
   - a local client is trusted more than a network peer: nothing it sends earns it a peer's penalty;
-  - where that is possible, a local client cannot crash the node or exhaust the process: what one local client and
-    one query may use (memory, a share of the compute threads) is bounded;
-  - how those bounds are set is part of the open design item below. A bound that refused, cut short or timed out a
+  - where that is possible, a local client cannot crash the node.
+  - This amendment's means towards the second, not part of the owner's answer: what one local client and one query
+    may use (memory, a share of the compute threads) is bounded, so that a local client cannot exhaust the process.
+    How those bounds are set is part of the open design item below. A bound that refused, cut short or timed out a
     query would change its answer, so it would be a Deviation, put to the owner as a question first.
 - **How the reference runs them.**
   - Each mini-protocol of a connection runs in a thread of its own: the mux forks `miniProtocolJob` for it
@@ -364,7 +368,7 @@ Edge by edge:
 |---|---|---|
 | A critical component's log (`Log`, `Log.Accounted[F]`), metrics and traces | lossy | The compiler. Each is a nominal critical capability, constructed only in its certified interpreter's package, exposing only `tell`, `offer` and in-memory updates. A compile-negative test (`compileErrors`) gives a critical component a waiting logger and a whole queue. |
 | A hand-off from a critical component to a lower lane | bounded, with a typed `Full` | The compiler. The capability exposes `tryOffer` and its typed result only, and the compile-negative test tries `offer`. |
-| Forging to chain selection: the verdict on the node's own block | must-deliver; waits without a bound (Mirror); first in line (Deviation); event past the threshold (Deviation) | The compiler confines the wait. The edge is one nominal capability that only the node's wiring constructs, so no other critical code can wait on chain selection. The guard checks the edge's entry: its decisions and the suites of section 1 to 3 above. |
+| Forging to chain selection: the verdict on the node's own block | must-deliver; waits without a bound (Mirror); first in line (Deviation); event if still pending at the threshold (Deviation) | The compiler confines the wait. The edge is one nominal capability that only the node's wiring constructs, so no other critical code can wait on chain selection. The guard checks the edge's entry: its decisions and the suites of section 1 to 3 above. |
 | Any other must-deliver edge | must-deliver | The compiler, as above: each its own nominal capability. The guard checks that every such capability type in the sources has an entry, with a decision or a Gap's issue. The types cannot show that an edge was decided. |
 | A certified interpreter's evidence | — | The guard. Each certified interpreter's entry names its non-waiting law suite, and the suite must exist. The types cannot show that a law ran. |
 | General effect constraints in a critical component (`Async[F]`, `Sync[F]` and `Concurrent[F]` give `blocking`, `Queue.offer`, `Deferred.get` and locks) | — | The guard, lexically. In the critical components' sources, it refuses such a call unless the catalogue lists it as an edge or an allowed lock. Review covers what a lexical check misses. The types cannot remove these operations from a constraint a component needs. |
