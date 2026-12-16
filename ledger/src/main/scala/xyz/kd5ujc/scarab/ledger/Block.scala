@@ -321,8 +321,9 @@ object Block:
       version,
       n,
       build,
-      if build == ReferenceBuild.Release11_1 then era.dijkstra.DijkstraTx.inRelease11_1Block
-      else era.dijkstra.DijkstraTx.inBlock
+      build match
+        case ReferenceBuild.Release11_1 => era.dijkstra.DijkstraTx.inRelease11_1Block
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => era.dijkstra.DijkstraTx.inBlock
     )
 
   private[ledger] def dijkstraReleaseWith(

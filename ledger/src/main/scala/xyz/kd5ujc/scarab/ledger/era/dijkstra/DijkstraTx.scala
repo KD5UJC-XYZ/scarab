@@ -206,7 +206,9 @@ object DijkstraTx:
               LedgerDecodeError.DuplicateElement(
                 DecodeSite.Within(DecodeField.RequiredTopLevelGuards, DecodeSite.Qualifier.Key)
               ) =>
-            build == ReferenceBuild.Leios
+            build match
+              case ReferenceBuild.Leios                                    => true
+              case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => false
           case _ => false
 
     def field[A](

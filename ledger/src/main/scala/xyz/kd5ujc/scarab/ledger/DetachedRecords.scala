@@ -770,7 +770,9 @@ object DetachedRecords:
           e != Era.Byron &&
           (e != Era.Dijkstra) &&
           (recorded(version(e)) || allegraAuxiliary(e) ||
-            (Header.defaultBuildFor(e) == ReferenceBuild.Release11_1 && since(e, Era.Babbage)))
+            (since(e, Era.Babbage) && (Header.defaultBuildFor(e) match
+              case ReferenceBuild.Release11_1                        => true
+              case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => false)))
         } match
         case Some(era) =>
           List(

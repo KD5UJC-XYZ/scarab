@@ -147,11 +147,11 @@ object DijkstraPoolParams:
     * (`9df9f98c` `StakePool.hs:746-772`) read the optional list-or-null voting-key slot at v12.
     */
   def flat(xs: Vector[Node], build: ReferenceBuild): Result[(Int, DijkstraPoolParams)] =
-    val slot =
-      if build == ReferenceBuild.Release11_1 then None
-      else xs.lift(2).filter(x => V12.isList(x) || x.value == xyz.kd5ujc.scarab.codec.Value.Null)
+    val (slot, expected) = build match
+      case ReferenceBuild.Release11_1 => (None, 9)
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        (xs.lift(2).filter(x => V12.isList(x) || x.value == xyz.kd5ujc.scarab.codec.Value.Null), 10)
     val extra = if slot.isDefined then 1 else 0
-    val expected = if build == ReferenceBuild.Release11_1 then 9 else 10
     def at(i: Int): Result[Node] =
       xs.lift(i).toRight(LedgerDecodeError.ArrayLength(DecodeField.Certificate, expected, xs.size))
     for

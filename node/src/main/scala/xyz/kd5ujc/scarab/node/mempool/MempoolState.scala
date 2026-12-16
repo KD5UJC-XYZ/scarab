@@ -666,10 +666,12 @@ final case class MempoolState private (
               .admit(measured.ledger, in, env, tipSlot + 1, source)
               .map { (next, held) =>
                 val recorded =
-                  if env.globals.referenceBuild == ReferenceBuild.Leios &&
-                    env.leiosPreparation == LeiosPreparation.W49
-                  then held.admittedBetween(measured.ledger.utxo, next.utxo)
-                  else held
+                  env.globals.referenceBuild match
+                    case ReferenceBuild.Leios if env.leiosPreparation == LeiosPreparation.W49 =>
+                      held.admittedBetween(measured.ledger.utxo, next.utxo)
+                    case ReferenceBuild.Leios | ReferenceBuild.Release11_1 |
+                        ReferenceBuild.Release11_2 =>
+                      held
                 MempoolState.Admitted(next, recorded, refScriptBytes)
               }
           yield admitted

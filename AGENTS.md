@@ -134,7 +134,8 @@ tests), exceptions and how a kept site is marked, enforcement and reason. Read t
   default, cite it at its pin, and differ internally only with differential evidence or as an Optimisation the
   owner approved (internal, for speed, memory or disk use, nothing observable changing);
   [REF-7](docs/design-rules.md#ref-7) how a pull request records each class; [REF-8](docs/design-rules.md#ref-8)
-  settled Deviations.
+  settled Deviations; [REF-9](docs/design-rules.md#ref-9) a decision between reference builds is an exhaustive
+  match.
 - [Persisted formats and fixtures](docs/design-rules.md#fmt): [FMT-1](docs/design-rules.md#fmt-1) persisted formats
   are frozen until Scarab leaves pre-release: nothing changes without the owner's approval in the chat session doing
   the work, and an approved change is a pull request of its own; [FMT-2](docs/design-rules.md#fmt-2) native snapshot

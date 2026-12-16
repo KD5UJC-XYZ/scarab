@@ -482,7 +482,9 @@ object Header:
       version: DecoderVersion,
       build: ReferenceBuild
   ): Either[ChainError, VrfCert] =
-    val useVersion12Record = version.atLeast(12) && build != ReferenceBuild.Release11_1
+    val useVersion12Record = version.atLeast(12) && (build match
+      case ReferenceBuild.Release11_1                        => false
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => true)
     for
       xs <-
         if useVersion12Record then array(n, 2)
