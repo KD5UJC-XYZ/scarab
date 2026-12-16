@@ -1044,6 +1044,26 @@ builds' arms stay as they are.
 - **Why:** a re-pin of one build must not move another's behaviour unseen (owner's decision, 2026-12-15,
   [#1002](https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7753945434); [decisions register](decisions.md#reference-fidelity)).
 
+<a id="ref-10"></a>
+### REF-10. A JSON file the reference reads with aeson is read with aeson's grammar
+
+A JSON file the reference reads with aeson's `eitherDecodeStrict`, `eitherDecodeStrict'` or `eitherDecode` is
+read from its bytes through `AesonFile` (ledger), which reads them with `NativeJson`, aeson's grammar, and checks
+for input after the value once the typed reader has read it; the typed reader may then be written on circe's `Json`.
+circe's text parser (`io.circe.parser`, `io.circe.jawn`) reads such a file otherwise: a repeated key's last value,
+invalid UTF-8 read as U+FFFD, a refusal of deep nesting, among others
+([the list](compatibility/native-genesis-start.md#json-files-read-as-aeson-reads-them-497-1572)).
+
+- **Scope:** main, every module but `tools`.
+- **Exceptions:** a file the reference reads with another parser (the node configuration, read with the `yaml`
+  package), a document no reference node reads (Mithril's), and a file not moved yet, with the open issue that
+  tracks it. Each is an entry of `docs/data/json-readers.json` with its count of uses and its reason.
+- **Enforcement:** `scripts/check_json_readers.py` counts the uses of circe's text parser in each main source and
+  fails on one outside the list or on a count that differs from its entry.
+- **Why:** the node must read the files it starts from as the reference reads them, or refuse what the reference
+  refuses (owner's decision, 2026-12-16, [#1572](https://github.com/KD5UJC-XYZ/scarab/issues/1572#issuecomment-7781416306);
+  [decisions register](decisions.md#reference-fidelity)).
+
 <a id="fmt"></a>
 ## Persisted formats and fixtures
 
