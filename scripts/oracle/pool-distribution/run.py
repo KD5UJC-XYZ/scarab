@@ -24,6 +24,9 @@ BUILDS = {
 # under the name its build has now, every input and native result still compared. rc-2026w50 kept rc-2026w49's layout
 # (#1799); the corpus was recorded with the rc-2026w49 image and ledger, which the entry above still names.
 RENAMED = {"leios-rc-2026w49": "leios-rc-2026w50"}
+# The build that produces a build's rows here, by the image and ledger it names: a recorded row names that one, so a
+# record of the rc-2026w49 image never enters the corpus under rc-2026w50's name.
+PRODUCED_BY = {now: former for former, now in RENAMED.items()}
 
 
 def head(major, n):
@@ -116,11 +119,12 @@ def main():
     path = FIXTURE / "cases.jsonl"
     if args.record:
         FIXTURE.mkdir(parents=True, exist_ok=True)
-        path.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows))
+        recorded = [dict(row, build=PRODUCED_BY.get(row["build"], row["build"])) for row in rows]
+        path.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in recorded))
         provenance = {"schemaVersion": 1, "capturedAt": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
                       "scope": "Native calculatePoolDistr and IndividualPoolStake decoding/encoding at protocol 12; exact accepted bytes and acceptance parity, not ledger transitions or committee selection.",
                       "ledgerSourceCommit": BUILDS["11.1"][1], "cases": len(rows),
-                      "builds": {build: {"image": image, "ledger": pin,
+                      "builds": {PRODUCED_BY.get(build, build): {"image": image, "ledger": pin,
                                  "imageId": subprocess.check_output(["docker", "image", "inspect", image,
                                                                     "--format", "{{.Id}}"], text=True).strip()}
                                  for build, (image, pin) in BUILDS.items()},

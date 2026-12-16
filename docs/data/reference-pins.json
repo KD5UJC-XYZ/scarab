@@ -712,6 +712,16 @@
    ]
   },
   {
+   "name": "cardano-base",
+   "repository": "IntersectMBO/cardano-base",
+   "revision": "0e09588551fc519720cba17d1016c2f25666aff6",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-base/commit/{revision}",
+   "role": "Leios testnet reference: cardano-base of release rc-2026w50 (cardano-node abef1282, #1799): cardano-crypto-class and cardano-crypto-leios, whose BLS12-381 keys and proofs the build `leios-rc-2026w50` reads and keeps uncompressed.",
+   "dependents": [
+    "docs/leios.md"
+   ]
+  },
+  {
    "name": "jblst",
    "repository": "Consensys-Incorporated/jblst",
    "version": "0.3.18",

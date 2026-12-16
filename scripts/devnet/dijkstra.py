@@ -41,7 +41,10 @@ SHELLEY_ERAS = ("shelley", "allegra", "mary", "alonzo", "babbage", "conway", "di
 BLOCK_TAG_ERA = {7: "conway", 8: "dijkstra"}
 TX_DIR = "/work/tx"
 BASE_PORT = 3001
-DEFAULT_FIXTURE = REPO / "fixtures/dijkstra-devnet-w49"
+# where a capture from the pinned build goes: rc-2026w50's own directory, so a capture never writes over the tracked
+# rc-2026w49 chain (`fixtures/dijkstra-devnet-w49`), whose manifest names the node that made it and which the suites
+# that read it require (`DijkstraRelayCapture`)
+DEFAULT_FIXTURE = REPO / "fixtures/dijkstra-devnet-w50"
 # the Conway blocks `up-dijkstra --conway-only` waits for: the pools forge and node 1 answers queries
 CONWAY_ONLY_BLOCKS = 3
 
