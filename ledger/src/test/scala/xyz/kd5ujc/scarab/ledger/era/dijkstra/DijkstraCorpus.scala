@@ -14,8 +14,9 @@ import xyz.kd5ujc.scarab.ledger.dijkstra.{
   DijkstraVoter,
   V12
 }
-import xyz.kd5ujc.scarab.ledger.era.AsIxItem
+import xyz.kd5ujc.scarab.ledger.era.{AsIxItem, EraTxError, TxLevel}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The Dijkstra transactions the repository holds, as the era-type suites read them: the corpus of
   * the Leios build's verdicts (`fixtures/reference/leios-testnet-blocks`, its transactions alone
@@ -141,6 +142,18 @@ object DijkstraCorpus extends Assertions:
         items(root).lift(1).toVector.flatMap(items(_).lift(1)).flatMap(items(_).headOption)
       )
       .flatMap(items(_).map(_.original))
+
+  /** The block decoder's reader of a Dijkstra block's transaction under `build`, as
+    * `Block.dijkstraRelease` chooses it: release 11.1's, without the validity flag
+    * ([[DijkstraTx.inRelease11_1Block]]), and release 11.2's and the Leios build's, with it last
+    * ([[DijkstraTx.inBlock]]).
+    */
+  def blockTransactionReader(
+      build: ReferenceBuild
+  ): Node => Either[EraTxError, DijkstraTx[TxLevel.Top]] =
+    build match
+      case ReferenceBuild.Release11_1                        => DijkstraTx.inRelease11_1Block
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => DijkstraTx.inBlock
 
   /** The bytes of a transaction's outputs as its bodies hold them: the top level's outputs and
     * collateral return, then each sub-transaction's outputs, in order.

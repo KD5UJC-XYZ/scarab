@@ -443,6 +443,16 @@ class GuardSuite extends ScalaCheckSuite:
     )
   }
 
+  test("the Dijkstra block-tx-verdict target reads a seed with the block decoder of every build") {
+    val name = "block-tx-verdict-dijkstra"
+    val target = Targets.all.find(_.name == name).getOrElse(fail(s"missing $name"))
+    target.corpus().foreach(seed => target.check(new Input(seed)))
+    xyz.kd5ujc.scarab.protocol.ReferenceBuild.values.foreach { build =>
+      val read = Option(Targets.accepted.get(s"$name $build")).fold(0L)(_.sum())
+      assert(read > 0, s"$name: no seed is read by the block decoder of $build")
+    }
+  }
+
   test("each early era's block target has an accepted block with transactions, and detached ones") {
     for (era, tag) <- Vector(Era.Shelley -> 0x02, Era.Allegra -> 0x03, Era.Mary -> 0x04) do
       val name = s"${era.toString.toLowerCase}-block-body"

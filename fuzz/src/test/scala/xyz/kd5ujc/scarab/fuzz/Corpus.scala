@@ -143,6 +143,23 @@ object Corpus extends munit.Assertions:
       .flatMap(m => Bytes.fromHex(m.group(1)).toOption.map(_.toArray))
       .toVector ++ dijkstraInBlock
 
+  /** The Dijkstra transactions of the reference's corpora: every transaction of the Leios build's
+    * verdicts (`fixtures/reference/leios-testnet-blocks`, of either verdict), the transactions of
+    * the reference's rule cases (`fixtures/reference/dijkstra-rules`), the crossing corpus's
+    * mempool forms and the upstream example transaction (`fixtures/reference/dijkstra-tx-w49`).
+    */
+  lazy val dijkstraRecorded: Vector[Array[Byte]] =
+    import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus as D
+    val testnet = D.leiosCorpusRecorded
+      .filter(_.hcursor.get[String]("kind").contains("tx"))
+      .flatMap(_.hcursor.get[String]("bytes").toOption)
+    val rules = D
+      .jsonLines("fixtures/reference/dijkstra-rules/cases.jsonl")
+      .flatMap(_.hcursor.get[String]("tx").toOption)
+    val example =
+      Files.readAllBytes(Path.of("fixtures", "reference", "dijkstra-tx-w49", "tx.cbor"))
+    ((testnet ++ rules).map(D.hex) ++ D.crossingFormsRecorded).map(_.toArray) :+ example
+
   /** The bodies and the witness sets of those transactions. */
   def dijkstraParts(index: Int): Vector[Array[Byte]] =
     dijkstraInBlock.flatMap(t =>
