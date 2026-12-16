@@ -27,7 +27,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VotingKey,
   WhetherContinue
 }
-import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.{RbHash, SeatId, Vote}
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
@@ -382,15 +382,17 @@ object LeiosVotingRun:
       env.announcements.get.flatMap { ann =>
         if ann.isEquivocated(c.announcing) then notVoted(c, LeiosNotVotedReason.Equivocated)
         else
-          signed(c).flatMap { votes =>
-            current
-              .modify {
-                case Some(now) if now.key == c.key && now.voted.isEmpty =>
-                  (Some(now.copy(voted = Some(true))), true)
-                case other => (other, false)
-              }
-              .ifM(votes.traverse_(castVote(env, trace, c, _)), F.unit)
-          }
+          current
+            .modify {
+              case Some(now) if now.key == c.key && now.voted.isEmpty =>
+                (Some(now.copy(voted = Some(true))), true)
+              case other => (other, false)
+            }
+            .ifM(
+              c.election.seats
+                .traverse_((key, seat) => signed(c, key, seat).flatMap(castVote(env, trace, c, _))),
+              F.unit
+            )
       }
     // `voteIn` (`:372-406`)
     def voteIn(c: CurrentRound): F[Unit] =
@@ -428,20 +430,20 @@ object LeiosVotingRun:
         }
     awaitCurrent.flatMap(_.traverse_(voteIn)).foreverM[Unit]
 
-  /** One vote per seat the node's keys hold in the round's election, each signed over the hash of
-    * the block that announced it (`votes`, ouroboros-consensus e77b540d `Voting.hs:477-478`),
-    * before any is decided on: a key that cannot sign is a defect of this node.
+  /** The vote of one seat the node's keys hold in the round's election, signed over the hash of the
+    * block that announced it (`votes`, ouroboros-consensus e77b540d `Voting.hs:477-478`). The
+    * reference decides on the list while the round is current and signs each vote as it is cast,
+    * the list being lazy; so the round is claimed first and each vote signed just before its
+    * `castVote`. A key that cannot sign is a defect of this node.
     */
-  private def signed[F[_]](c: CurrentRound)(using
+  private def signed[F[_]](c: CurrentRound, key: VotingKey, seat: SeatId)(using
       F: Temporal[F],
       defect: Raise[F, LeiosVotingDefect]
-  ): F[NonEmptyVector[Vote]] =
-    c.election.seats.traverse { (key, seat) =>
-      Vote.sign(key.secret, seat, c.announcing) match
-        case Left(cause) =>
-          defect.raise[LeiosVotingDefect, Vote](LeiosVotingDefect.Signing(seat, cause))
-        case Right(vote) => F.pure(vote)
-    }
+  ): F[Vote] =
+    Vote.sign(key.secret, seat, c.announcing) match
+      case Left(cause) =>
+        defect.raise[LeiosVotingDefect, Vote](LeiosVotingDefect.Signing(seat, cause))
+      case Right(vote) => F.pure(vote)
 
   /** `castVote` (ouroboros-consensus e77b540d `Voting.hs:397-406`): the vote traced, then added
     * with its election slot, committee and window (`acceptVote`, `:668-677`); added, it is
