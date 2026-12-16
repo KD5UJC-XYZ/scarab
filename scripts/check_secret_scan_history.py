@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def workflow_command():
     source = (ROOT / ".github/workflows/ci.yml").read_text()
-    images = re.findall(r"(?m)^\s+(zricethezav/gitleaks:[^\s\\]+)\s*\\$", source)
+    images = re.findall(r"(?m)^\s+(ghcr\.io/gitleaks/gitleaks:[^\s\\]+)\s*\\$", source)
     commands = re.findall(r"(?m)^\s+(git /repo [^\n]+)$", source)
     assert len(images) == len(commands) == 1, "expected one pinned CI history scanner"
     return images[0], shlex.split(commands[0])

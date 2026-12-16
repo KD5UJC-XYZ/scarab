@@ -14,7 +14,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 common=$(git rev-parse --path-format=absolute --git-common-dir)
-gitleaks=zricethezav/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055
+gitleaks=ghcr.io/gitleaks/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055
 actionlint=rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 docker=${SCARAB_PREFLIGHT_DOCKER:-docker}
 incomplete=3
@@ -49,8 +49,18 @@ step "secret scan (gitleaks, full history)" \
     git /repo --log-opts="--full-history HEAD" --config /repo/.gitleaks.toml --no-banner --redact --exit-code 1
 step "secret scan controls" python3 scripts/check_secret_scan.py
 step "secret scan history controls" python3 scripts/check_secret_scan_history.py
-step "workflow lint" "$docker" run --rm --network none --user "$(id -u):$(id -g)" \
-  -v "$common":"$common":ro -v "$root":/repo:ro -w /repo "$actionlint" -color
+# actionlint comes from Google's Docker Hub mirror (a copy already here is used without a pull), or from Docker Hub
+# when the mirror has dropped it; the digest fixes the bytes either way, and only a failed pull falls back, never a
+# failed lint.
+workflow_lint() {
+  local image=$actionlint mirror=mirror.gcr.io/$actionlint
+  if "$docker" image inspect "$mirror" > /dev/null 2>&1 || "$docker" pull -q "$mirror" > /dev/null; then
+    image=$mirror
+  fi
+  "$docker" run --rm --network none --user "$(id -u):$(id -g)" \
+    -v "$common":"$common":ro -v "$root":/repo:ro -w /repo "$image" -color
+}
+step "workflow lint" workflow_lint
 # The Python guards are registered once, in scripts/guards.json, which CI's scripts job runs too; each is a step.
 # The list is read on a descriptor of its own, so a guard that reads its standard input cannot consume it.
 if guards=$(python3 scripts/guards.py --list); then
