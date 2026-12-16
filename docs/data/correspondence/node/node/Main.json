@@ -68,5 +68,14 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.Main.lasting",
+    "def node.Main.raised"
+   ],
+   "reason": "How the node raises the failure a loop beside it ended with (consensus.Background.ending) through its fatal sink (FIB-2, ADR 0017, #1160). The reference links such a thread to its parent (async and link, as cardano-node 2d43d1c5 starts its resource-stats thread in cardano-node/src/Cardano/Node/Tracing/Tracers/Resources.hs:24-26), which has no definition of its own to map."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala"
 }

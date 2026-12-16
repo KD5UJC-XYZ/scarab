@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.consensus
 import xyz.kd5ujc.scarab.consensus.{
   Anchor,
+  Background,
   BlockRef,
   FollowerEvent,
   FollowerEvents,
@@ -999,6 +1000,16 @@ object Main extends IOApp:
   ): IO[FatalReporter[IO]] =
     FatalReporter.create[IO](log, fault => stopped(fault).guarantee(faulted.complete(fault).void))
 
+  /** A failure a loop beside the node ended with ([[Background.ending]]) stops the node: it goes to
+    * `fatal`, the fatal sink, from a fiber of the resource's life (FIB-2).
+    */
+  private[node] def raised(fatal: Fatal => IO[Unit])(stopped: IO[Throwable]): Resource[IO, Unit] =
+    stopped.flatMap(cause => fatal(Fatal.Defect(cause))).background.void
+
+  /** `body`, a loop beside the node, for the life of the resource; its failure stops the node. */
+  private[node] def lasting(fatal: Fatal => IO[Unit])(body: IO[Nothing]): Resource[IO, Unit] =
+    Background.ending(body).flatMap(ended => raised(fatal)(ended.get))
+
   /** What the assertion of a stop reports: the fault, as the `fatal` line gives it. */
   private final case class Stop(fault: Fatal)
 
@@ -1902,28 +1913,32 @@ object Main extends IOApp:
           .flatTap(i => hangup.events.set(forgeEvents(i.measured)))
           .flatMap { instruments =>
             given Metrics[IO] = instruments.metrics
-            ruled(run).flatMap { rules =>
-              // The mirror's environment as the snapshots ask for it: the configuration, and the eras this
-              // node has seen begin so far.
-              given Ask[IO, ConsensusMirrorEnv] = setup.mirrorAsk(instruments.eraStarts.get)
-              // A restored state no chain of the build reaches is refused (`StateAdmission`).
-              given SnapshotFormat[IO, MirrorState] =
-                SnapshotV10
-                  .format[IO](options.snapshotCheck, layout)
-                  .admitting(StateAdmission.restored(layout.build))
-              // What a scrape reads besides the counters the events keep: each source answers for itself
-              // and is added when it exists, so the endpoint can listen before the stores are opened (a
-              // collector that is not there yet leaves its gauges absent).
-              val exposed = options.metricsListen.fold(Resource.unit[IO])(address =>
-                MetricsServer.resource[IO](address, instruments.collectors.scrape).void
-              )
-              exposed
-                .surround(
-                  storage(run, instruments, rules, backing)
-                    .use(following(run, instruments, rules, _))
+            // the timer monitor, which runs from before the database is opened, stops the node
+            // if it fails, from as soon as the fatal sink exists (FIB-2)
+            Main
+              .raised(instruments.fatalSink)(run.scheduling.stopped)
+              .surround(ruled(run).flatMap { rules =>
+                // The mirror's environment as the snapshots ask for it: the configuration, and the eras this
+                // node has seen begin so far.
+                given Ask[IO, ConsensusMirrorEnv] = setup.mirrorAsk(instruments.eraStarts.get)
+                // A restored state no chain of the build reaches is refused (`StateAdmission`).
+                given SnapshotFormat[IO, MirrorState] =
+                  SnapshotV10
+                    .format[IO](options.snapshotCheck, layout)
+                    .admitting(StateAdmission.restored(layout.build))
+                // What a scrape reads besides the counters the events keep: each source answers for itself
+                // and is added when it exists, so the endpoint can listen before the stores are opened (a
+                // collector that is not there yet leaves its gauges absent).
+                val exposed = options.metricsListen.fold(Resource.unit[IO])(address =>
+                  MetricsServer.resource[IO](address, instruments.collectors.scrape).void
                 )
-                .map(exitCode)
-            }
+                exposed
+                  .surround(
+                    storage(run, instruments, rules, backing)
+                      .use(following(run, instruments, rules, _))
+                  )
+                  .map(exitCode)
+              })
           }
       }
 
@@ -3281,6 +3296,7 @@ object Main extends IOApp:
     import instruments.{collectors, fatalSink, measured, watchdog}
     import chain.{chainGate, follower, mempool, ref, server}
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
+    def lasting(body: IO[Nothing]): Resource[IO, Unit] = Main.lasting(fatalSink)(body)
     val byronGenesis = setup.byronParams
     val ledgerConfig = LedgerConfig.answer(setup.ledgerConfig)
     val queryEnv = instruments.eraStarts.get.map(observed =>
@@ -3502,36 +3518,38 @@ object Main extends IOApp:
             .void
       )
       val watching =
-        limited *> (if options.stallMinutes <= 0 then Resource.unit[IO]
-                    else
-                      val period =
-                        (options.stallMinutes.minutes / 10).max(1.second).min(30.seconds)
-                      watchdog.run(period).background.void)
+        limited *>
+          (if options.stallMinutes <= 0 then Resource.unit[IO]
+           else
+             val period = (options.stallMinutes.minutes / 10).max(1.second).min(30.seconds)
+             lasting(watchdog.run(period)))
       val reporting =
         if options.memoryReportSeconds <= 0 then Resource.unit[IO]
         else
           val stores = Handle
             .allow[NodeError](store.memory)
             .rescue(_ => IO.pure(Map.empty[String, Long]))
-          (IO.sleep(options.memoryReportSeconds.seconds) *>
-            MemoryReport
-              .sample(stores)
-              .flatMap(sample => logged(NodeEvent.Memory(sample)))).foreverM.background.void
+          lasting(
+            (IO.sleep(options.memoryReportSeconds.seconds) *>
+              MemoryReport
+                .sample(stores)
+                .flatMap(sample => logged(NodeEvent.Memory(sample)))).foreverM
+          )
       val sampling =
         if !options.log.admits(EventKind.ResourceStats) then Resource.unit[IO]
         else
           Resource
             .eval(ResourceStats.Sampler.create[IO])
             .flatMap(sampler =>
-              fs2.Stream
-                .fixedRateStartImmediately[IO](1.second)
-                .evalMap(_ =>
-                  sampler.sample.flatMap(_.traverse_(s => logged(NodeEvent.Resources(s))))
-                )
-                .compile
-                .drain
-                .background
-                .void
+              lasting(
+                fs2.Stream
+                  .fixedRateStartImmediately[IO](1.second)
+                  .evalMap(_ =>
+                    sampler.sample.flatMap(_.traverse_(s => logged(NodeEvent.Resources(s))))
+                  )
+                  .compile
+                  .drain *> IO.never
+              )
             )
       // The clock is acquired within the fiber, as the reference's metrics thread runs apart from
       // the node's start (`async ledgerMetricsThread`, cardano-node 938cba99 `LedgerMetrics.hs`
@@ -3634,7 +3652,8 @@ object Main extends IOApp:
       }
     val running = (raise: Raise[IO, DiffusionFailure]) =>
       decisionMaintenance
-        .flatMap(_ => blockPool.maintenance)
+        // the expiry worker's failure stops the node, raised here (FIB-2)
+        .flatMap(_ => blockPool.maintenance.flatMap(ended => Main.raised(fatalSink)(ended.get)))
         // the mempool's watcher, forked before anything adopts, as `openMempool` forks it
         .flatMap(_ => chain.synchronization)
         .flatMap(_ =>

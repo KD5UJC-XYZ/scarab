@@ -54,7 +54,6 @@
   "def node.BlockPool.Predecessor.matched": null,
   "def node.BlockPool.Rejection#origin": null,
   "def node.BlockPool.create": null,
-  "def node.BlockPool.resource": null,
   "enum node.BlockPool.Diffusion": null,
   "enum node.BlockPool.Predecessor": [
    {

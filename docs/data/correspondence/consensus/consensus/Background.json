@@ -1,0 +1,12 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.Background.ending",
+    "object consensus.Background"
+   ],
+   "reason": "The effect runtime's way for a loop beside the node to end with a value (FIB-2, ADR 0017, #1160): the failure it ended with, for its owner to raise through the fatal sink. The reference links such a thread to its parent (async and link, as cardano-node 2d43d1c5 starts its resource-stats thread in cardano-node/src/Cardano/Node/Tracing/Tracers/Resources.hs:24-26), which has no definition of its own to map."
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/Background.scala"
+}

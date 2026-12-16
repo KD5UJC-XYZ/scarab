@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.effect.{Async, Deferred, Ref, Resource}
-import cats.effect.syntax.all.*
+import cats.effect.kernel.DeferredSource
 import cats.Functor
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -18,7 +18,7 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.consensus.genesis.DiffusionPunishment
-import xyz.kd5ujc.scarab.consensus.{ChainSelection, HeaderChain, LeiosBlockInfo}
+import xyz.kd5ujc.scarab.consensus.{Background, ChainSelection, HeaderChain, LeiosBlockInfo}
 import xyz.kd5ujc.scarab.network.selection.{BlockFetchPolicy, Fetched, FetchMode}
 import scala.concurrent.duration.*
 
@@ -494,10 +494,13 @@ final class BlockPool[F[_]: Async] private (
         case _                        => F.unit
       })
 
-  /** Keep released provenance bounded while idle, then clear it after all sessions finish. */
-  def maintenance: Resource[F, Unit] =
+  /** Keep released provenance bounded while idle, then clear it after all sessions finish. The
+    * value is the failure the expiry worker ended with ([[Background.ending]]), for the node to
+    * raise (FIB-2).
+    */
+  def maintenance: Resource[F, DeferredSource[F, Throwable]] =
     Resource.make(F.unit)(_ => clear).flatMap { _ =>
-      (F.sleep(attribution.lifetime.min(1.minute)) *> reap).foreverM.background.void
+      Background.ending((F.sleep(attribution.lifetime.min(1.minute)) *> reap).foreverM[Nothing])
     }
 
   /** Retained released sources (tests); active sessions keep their own live notification. */
@@ -1072,16 +1075,6 @@ object BlockPool:
               )
           )
       }
-
-  /** The node owns the expiry worker; release removes callbacks and wakes any remaining waiters. */
-  def resource[F[_]: Async](policy: FetchPolicy): Resource[F, BlockPool[F]] =
-    resource(policy, AttributionPolicy())
-
-  private[node] def resource[F[_]: Async](
-      policy: FetchPolicy,
-      attribution: AttributionPolicy
-  ): Resource[F, BlockPool[F]] =
-    Resource.eval(create[F](policy, attribution)).flatTap(_.maintenance)
 
   private enum Slot[F[_]]:
     case Pending(done: Deferred[F, Option[Filled]], seq: Long, owners: Set[Long])

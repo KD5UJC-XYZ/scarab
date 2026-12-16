@@ -202,24 +202,31 @@ object Compute:
           def timedF[A](label: A => String)(step: => F[A]): F[A] = timeEffect(stats, label, step)
       }
 
-/** The node's scheduling facilities: the CPU pool and the timer monitor. */
-final case class Scheduling[F[_]](stats: SchedulingStats[F], compute: Compute[F])
+/** The node's scheduling facilities: the CPU pool and the timer monitor, and the failure the
+  * monitor ended with (`stopped`, completed only if it fails), for the node to raise (FIB-2).
+  */
+final case class Scheduling[F[_]](
+    stats: SchedulingStats[F],
+    compute: Compute[F],
+    stopped: F[Throwable]
+)
 
 object Scheduling:
   /** A fiber that sleeps `period` over and over and records how late it wakes: the lateness of
     * every timer on the compute pool, which is what the cats-effect starvation check warns about.
+    * The value is the failure it ended with ([[Background.ending]]).
     */
   def monitor[F[_]: Temporal](
       stats: SchedulingStats[F],
       period: FiniteDuration
-  ): Resource[F, Unit] =
+  ): Resource[F, F[Throwable]] =
     val tick = for
       began <- Clock[F].monotonic
       _ <- Temporal[F].sleep(period)
       woke <- Clock[F].monotonic
       _ <- stats.timer(((woke - began) - period).toMillis.max(0))
     yield ()
-    tick.foreverM[Unit].background.void
+    Background.ending(tick.foreverM[Nothing]).map(_.get)
 
   /** The CPU pool (`cpuThreads` threads; 0: none, the steps run on the compute pool), the timer
     * monitor and the statistics, for the life of the resource.
@@ -230,9 +237,11 @@ object Scheduling:
       compute <-
         if cpuThreads <= 0 then Resource.pure[F, Compute[F]](Compute.measured[F](stats))
         else Compute.pool[F](cpuThreads, stats)
-      _ <- monitor[F](stats, 20.millis)
-    yield Scheduling(stats, compute)
+      stopped <- monitor[F](stats, 20.millis)
+    yield Scheduling(stats, compute, stopped)
 
-  /** Same facilities without a pool or a monitor (tests). */
-  def inline[F[_]: Sync]: F[Scheduling[F]] =
-    SchedulingStats.create[F].map(s => Scheduling(s, Compute.inline[F](using Sync[F])))
+  /** Same facilities without a pool or a monitor (tests): nothing to stop. */
+  def inline[F[_]: Async]: F[Scheduling[F]] =
+    SchedulingStats
+      .create[F]
+      .map(s => Scheduling(s, Compute.inline[F](using Sync[F]), Async[F].never[Throwable]))
