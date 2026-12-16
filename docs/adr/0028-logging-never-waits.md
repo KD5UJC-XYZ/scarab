@@ -213,8 +213,9 @@ discarded (counted) or unconfirmed (counted). The owner decided it in the chat s
 - The owner approved it in the chat session doing the work of #1147: asked 2026-12-16T19:46:06Z what the log does
   with the lines a sink accepted but has not written when the log closes (the open question above, with its three
   options), answered 2026-12-16T19:49:55Z: write them as a best effort, and drop what cannot be written
-  ([decisions register](../decisions/reference-fidelity.md)). The 5-second deadline and the mechanism above are this
-  amendment's design under that decision; the answer did not set them.
+  ([decisions register](../decisions/reference-fidelity.md)). The details were then put to the owner and confirmed:
+  the 5-second deadline per sink, abandoning a stalled writer, the four outcomes and the 1-second summary;
+  asked 2026-12-16T20:41:25Z, confirmed in the answer read at 2026-12-16T20:45:25Z.
 
 **Tests.** These replace the two tests above that waited for this decision.
 - **A stalled stdout at a stall exit gives exit code 4.** A child JVM runs the node into a stall exit with its stdout
