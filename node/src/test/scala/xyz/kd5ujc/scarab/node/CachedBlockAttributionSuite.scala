@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{Deferred, IO, Ref}
+import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.testkit.TestControl
 import xyz.kd5ujc.scarab.network.Settled
 import cats.syntax.all.*
@@ -14,6 +14,15 @@ import xyz.kd5ujc.scarab.protocol.ChainSync
 class CachedBlockAttributionSuite extends FailsOnUncaught:
   private def hash(n: Int): Bytes = Bytes.wrap(Array(n.toByte))
   private val block = Bytes.wrap(Array[Byte](1, 2, 3))
+
+  /** A pool with its expiry worker, as the node runs it; the worker's failure fails the test. */
+  private def pooled(attribution: BlockPool.AttributionPolicy): Resource[IO, BlockPool[IO]] =
+    Resource
+      .eval(BlockPool.create[IO](BlockPool.FetchPolicy(), attribution))
+      .flatTap(pool =>
+        pool.maintenance
+          .flatMap(_.flatMap(cause => IO(fail("the expiry worker failed", cause))).background)
+      )
   private val refusal = ValidationError(ChainSync.Point.Origin, BlockFailure.HeaderDiffers)
 
   private def fill(claims: BlockPool.Claims[IO], n: Int): IO[Unit] =
@@ -172,8 +181,7 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
 
   test("idle resource expiry removes callbacks and untaken blocks without a pool access") {
     TestControl.executeEmbed {
-      BlockPool
-        .resource[IO](BlockPool.FetchPolicy(), BlockPool.AttributionPolicy(lifetime = 1.second))
+      pooled(BlockPool.AttributionPolicy(lifetime = 1.second))
         .use { pool =>
           for
             _ <- pool.session.use(fill(_, 1))
@@ -193,8 +201,7 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
     TestControl.executeEmbed {
       for
         reports <- Ref.of[IO, Int](0)
-        _ <- BlockPool
-          .resource[IO](BlockPool.FetchPolicy(), BlockPool.AttributionPolicy(lifetime = 1.second))
+        _ <- pooled(BlockPool.AttributionPolicy(lifetime = 1.second))
           .use { pool =>
             for
               _ <- pool.session(Some(_ => reports.update(_ + 1))).use(fill(_, 1))
@@ -243,7 +250,7 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
 
   test("pool resource release clears sources and releases any remaining pending waiter") {
     for
-      resource <- BlockPool.resource[IO](BlockPool.FetchPolicy()).allocated
+      resource <- pooled(BlockPool.AttributionPolicy()).allocated
       (pool, close) = resource
       source <- pool.session.allocated
       _ <- source._1.claim(Vector(hash(1)))

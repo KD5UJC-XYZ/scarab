@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.consensus
 import xyz.kd5ujc.scarab.consensus.{
   Anchor,
+  Background,
   BlockRef,
   FollowerEvent,
   FollowerEvents,
@@ -3269,10 +3270,14 @@ object Main extends IOApp:
       Stateful[IO, VolatileChain[MirrorState]],
       Assertions[IO]
   ): IO[Services] =
-    import run.{credentials, genesis, options, setup, store}
+    import run.{credentials, genesis, options, scheduling, setup, store}
     import instruments.{collectors, fatalSink, measured, watchdog}
     import chain.{chainGate, follower, mempool, ref, server}
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
+    // a failure a loop beside the node ended with stops the node, raised here (FIB-2)
+    def raised(stopped: IO[Throwable]): Resource[IO, Unit] =
+      stopped.flatMap(cause => fatalSink(Fatal.Defect(cause))).background.void
+    def lasting(body: IO[Nothing]): Resource[IO, Unit] = Background.ending(body).flatMap(raised)
     val byronGenesis = setup.byronParams
     val ledgerConfig = LedgerConfig.answer(setup.ledgerConfig)
     val queryEnv = instruments.eraStarts.get.map(observed =>
@@ -3494,36 +3499,38 @@ object Main extends IOApp:
             .void
       )
       val watching =
-        limited *> (if options.stallMinutes <= 0 then Resource.unit[IO]
-                    else
-                      val period =
-                        (options.stallMinutes.minutes / 10).max(1.second).min(30.seconds)
-                      watchdog.run(period).background.void)
+        limited *> raised(scheduling.stopped) *>
+          (if options.stallMinutes <= 0 then Resource.unit[IO]
+           else
+             val period = (options.stallMinutes.minutes / 10).max(1.second).min(30.seconds)
+             lasting(watchdog.run(period)))
       val reporting =
         if options.memoryReportSeconds <= 0 then Resource.unit[IO]
         else
           val stores = Handle
             .allow[NodeError](store.memory)
             .rescue(_ => IO.pure(Map.empty[String, Long]))
-          (IO.sleep(options.memoryReportSeconds.seconds) *>
-            MemoryReport
-              .sample(stores)
-              .flatMap(sample => logged(NodeEvent.Memory(sample)))).foreverM.background.void
+          lasting(
+            (IO.sleep(options.memoryReportSeconds.seconds) *>
+              MemoryReport
+                .sample(stores)
+                .flatMap(sample => logged(NodeEvent.Memory(sample)))).foreverM
+          )
       val sampling =
         if !options.log.admits(EventKind.ResourceStats) then Resource.unit[IO]
         else
           Resource
             .eval(ResourceStats.Sampler.create[IO])
             .flatMap(sampler =>
-              fs2.Stream
-                .fixedRateStartImmediately[IO](1.second)
-                .evalMap(_ =>
-                  sampler.sample.flatMap(_.traverse_(s => logged(NodeEvent.Resources(s))))
-                )
-                .compile
-                .drain
-                .background
-                .void
+              lasting(
+                fs2.Stream
+                  .fixedRateStartImmediately[IO](1.second)
+                  .evalMap(_ =>
+                    sampler.sample.flatMap(_.traverse_(s => logged(NodeEvent.Resources(s))))
+                  )
+                  .compile
+                  .drain *> IO.never
+              )
             )
       // The clock is acquired within the fiber, as the reference's metrics thread runs apart from
       // the node's start (`async ledgerMetricsThread`, cardano-node 938cba99 `LedgerMetrics.hs`
@@ -3626,7 +3633,12 @@ object Main extends IOApp:
       }
     val running = (raise: Raise[IO, DiffusionFailure]) =>
       decisionMaintenance
-        .flatMap(_ => blockPool.maintenance)
+        // the expiry worker's failure stops the node, raised here (FIB-2)
+        .flatMap(_ =>
+          blockPool.maintenance.flatMap(
+            _.flatMap(cause => fatalSink(Fatal.Defect(cause))).background.void
+          )
+        )
         // the mempool's watcher, forked before anything adopts, as `openMempool` forks it
         .flatMap(_ => chain.synchronization)
         .flatMap(_ =>
