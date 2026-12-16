@@ -37,7 +37,7 @@ import shutil
 import subprocess
 import sys
 import time
-from .. import compare, ledgercompare
+from .. import compare, ledgercompare, leios_traces
 from ..cluster import class_sources, database_mounts, freeze_classes, scala_container
 from ..follower import given_classes
 from ..util import ENTRY, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log
@@ -276,17 +276,12 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
 
 
 def node_traces(lines, kind):
-    """The (`at`, `data`) of a reference node's JSON log lines of the trace `kind`."""
-    for line in lines:
-        if kind not in line:
-            continue
-        try:
-            trace = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        data = trace.get("data") if isinstance(trace, dict) else None
-        if isinstance(data, dict) and data.get("kind") == kind:
-            yield trace.get("at"), data
+    """The (`at`, `data`) of a reference node's JSON log lines of the trace `kind`, in rc-2026w49's rendering: an
+    rc-2026w50 line is read into it (`leios_traces`)."""
+    wanted = (line for line in lines if kind in line or any(ns in line for ns in leios_traces.NAMESPACES))
+    for at, data in leios_traces.events(wanted):
+        if data.get("kind") == kind:
+            yield at, data
 
 
 def refused_requests(lines, ports):

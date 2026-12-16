@@ -95,6 +95,7 @@ from ..dijkstra import (IMAGE_CONFIG, dijkstra_plan, describe_block, make_networ
 from ..load import submission_outcomes, submit_all_script
 from ..util import (ENV, MAGIC, SINGLE_FOLLOWER, data_root, in_ref, put_file, read_final_log, read_json, read_log,
                     ref)
+from .. import leios_traces
 from . import leios_follow
 from . import leios_traffic as lt
 
@@ -138,9 +139,12 @@ SCARAB_FIELDS = {**{kind: {"slot": int} for kind in SCARAB_FORGE_MODES}, "forged
                  "leiosBlockForged": {"slot": int}, "mempoolAdded": {"tx": str, "size": int, "bytes": int},
                  "mempoolSynced": {"bytes": int}, **{kind: {"tx": str} for kind in SCARAB_REMOVALS}}
 # the announcements of every reference node, read while the load runs
-ANNOUNCED_COMMAND = f"grep -h '\"kind\":\"{REFERENCE_ANNOUNCED}\"' /work/node*.log || true"
+# (rc-2026w50's: its forged endorser blocks', `leios_traces`)
+ANNOUNCED_COMMAND = (f"grep -h '\"kind\":\"{REFERENCE_ANNOUNCED}\"\\|\"ns\":\"{leios_traces.FORGED_EB}\"' "
+                     "/work/node*.log || true")
 # the certificates every reference node's vote state assembled, read once both sides announced while quorate
-CERTIFIED_COMMAND = f"grep -h '\"kind\":\"{REFERENCE_CERTIFIED}\"' /work/node*.log || true"
+CERTIFIED_COMMAND = (f"grep -h '\"kind\":\"{REFERENCE_CERTIFIED}\"\\|\"ns\":\"{leios_traces.CERTIFIED}\"' "
+                     "/work/node*.log || true")
 EXAMPLES = 3
 SCARAB = "scarab"
 
@@ -301,6 +305,7 @@ def reference_log(text):
     if not truncated:
         lines = lines[:-1]
     records, unparsed, unplaced, count = [], [], [], 0
+    certifying = {}
     for line in lines:
         if not line.strip() or (not line.startswith("{") and line.startswith(REFERENCE_PREAMBLE)):
             continue
@@ -313,17 +318,19 @@ def reference_log(text):
             unparsed.append(line[:300])
             continue
         count += 1
-        kind = data.get("kind")
-        fields = dict(REFERENCE_FIELDS.get(kind, {}))
-        if "mempoolSize" in data:
-            fields["mempoolSize"] = dict
-        gaps = lacking(data, obj.get("at"), fields) if fields else []
-        if not gaps and "mempoolSize" in data and not isinstance(data["mempoolSize"].get("bytes"), int):
-            gaps = ["mempoolSize.bytes"]
-        if gaps:
-            unplaced.append(f"{kind}: {', '.join(gaps)}")
-            continue
-        records.append((obj.get("at"), (data, line.strip())))
+        # an rc-2026w50 trace in rc-2026w49's rendering (`leios_traces`), each rendering a record of the line
+        for data in leios_traces.translate(obj.get("ns"), data, certifying) or [data]:
+            kind = data.get("kind")
+            fields = dict(REFERENCE_FIELDS.get(kind, {}))
+            if "mempoolSize" in data:
+                fields["mempoolSize"] = dict
+            gaps = lacking(data, obj.get("at"), fields) if fields else []
+            if not gaps and "mempoolSize" in data and not isinstance(data["mempoolSize"].get("bytes"), int):
+                gaps = ["mempoolSize.bytes"]
+            if gaps:
+                unplaced.append(f"{kind}: {', '.join(gaps)}")
+                continue
+            records.append((obj.get("at"), (data, line.strip())))
     size, selected, modes, forged, ebs, announced, adaptive, seen = None, {}, {}, [], {}, [], [], set()
     diffusion = nothing_taken_in()
     for data, line in in_time_order(records):

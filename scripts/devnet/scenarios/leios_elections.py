@@ -39,6 +39,7 @@ import json
 import pathlib
 from collections import defaultdict
 from types import SimpleNamespace
+from .. import leios_traces
 from ..util import SINGLE_FOLLOWER, data_root, read_final_log
 from . import leios_traffic as lt
 from .leios_regimes import (EXAMPLES, REFERENCE_PREAMBLE, REFERENCE_RECORDS, SCARAB_RECORDS, lacking, log_problems,
@@ -80,6 +81,7 @@ def reference_log(text):
     if not truncated:
         lines = lines[:-1]
     out, unparsed, unplaced, seen, count = {k: [] for k in empty}, [], [], set(), 0
+    certifying = {}
     for line in lines:
         if not line.strip() or (not line.startswith("{") and line.startswith(REFERENCE_PREAMBLE)):
             continue
@@ -92,24 +94,26 @@ def reference_log(text):
             unparsed.append(line[:300])
             continue
         count += 1
-        kind = data.get("kind")
-        seen.add(kind)
-        if kind not in REFERENCE_FIELDS:
-            continue
-        gaps = lacking(data, obj.get("at"), REFERENCE_FIELDS[kind])
-        with_vote = kind in (REFERENCE_VOTED, REFERENCE_ACQUIRED)
-        vote, vote_gaps = _vote(data) if with_vote and not gaps else (None, [])
-        if gaps or vote_gaps:
-            unplaced.append(f"{kind}: {', '.join(gaps + [f'vote.{g}' for g in vote_gaps])}")
-            continue
-        if kind == REFERENCE_VOTED:
-            out["voted"].append({"rbHash": vote[0], "seat": vote[1], "slot": data["ebSlot"]})
-        elif kind == REFERENCE_ACQUIRED:
-            out["acquired"].append({"rbHash": vote[0], "seat": vote[1]})
-        elif kind == REFERENCE_ANNOUNCED:
-            out["announced"].append({"rbHash": data["rbHash"], "slot": data["ebSlot"]})
-        elif data["reason"] in SECOND_VOTE_REASONS:
-            out["secondVotes"].append({"slot": data["ebSlot"], "reason": data["reason"]})
+        # an rc-2026w50 trace in rc-2026w49's rendering (`leios_traces`)
+        for data in leios_traces.translate(obj.get("ns"), data, certifying) or [data]:
+            kind = data.get("kind")
+            seen.add(kind)
+            if kind not in REFERENCE_FIELDS:
+                continue
+            gaps = lacking(data, obj.get("at"), REFERENCE_FIELDS[kind])
+            with_vote = kind in (REFERENCE_VOTED, REFERENCE_ACQUIRED)
+            vote, vote_gaps = _vote(data) if with_vote and not gaps else (None, [])
+            if gaps or vote_gaps:
+                unplaced.append(f"{kind}: {', '.join(gaps + [f'vote.{g}' for g in vote_gaps])}")
+                continue
+            if kind == REFERENCE_VOTED:
+                out["voted"].append({"rbHash": vote[0], "seat": vote[1], "slot": data["ebSlot"]})
+            elif kind == REFERENCE_ACQUIRED:
+                out["acquired"].append({"rbHash": vote[0], "seat": vote[1]})
+            elif kind == REFERENCE_ANNOUNCED:
+                out["announced"].append({"rbHash": data["rbHash"], "slot": data["ebSlot"]})
+            elif data["reason"] in SECOND_VOTE_REASONS:
+                out["secondVotes"].append({"slot": data["ebSlot"], "reason": data["reason"]})
     return {**out, "usability": usability(True, count, unparsed, truncated, seen, REFERENCE_RECORDS, unplaced)}
 
 

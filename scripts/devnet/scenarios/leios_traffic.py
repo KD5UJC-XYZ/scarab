@@ -87,6 +87,7 @@ from ..dijkstra import (BASE_PORT, BLOCK_TAG_ERA, IMAGE_CONFIG, LEIOS_IMAGE, bla
                         start_reference, tip, tx_spent)
 from ..load import submission_outcomes, submit_all_script
 from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, in_ref, put_file, read_json, read_log, ref
+from .. import leios_traces
 from . import leios_follow
 
 CLI = "cardano-cli dijkstra"
@@ -154,7 +155,8 @@ def certifiable_share(active_slots_coeff, gap):
 # The cardano-node revisions of the devnet images and their pinned Dijkstra EPOCH order.
 # Before ledger 7e72138b the non-retiring pools adopt future parameters before SNAP
 # (e.g. fa5547e6 Dijkstra/Rules/Epoch.hs:169-171,234-239). Final W49 runs POOLUPDATE after SNAP
-# (7e72138b Epoch.hs:257-271). SNAP rotates the previous mark into set (Dijkstra/Rules/Snap.hs:140-146).
+# (7e72138b Epoch.hs:257-271), and so does rc-2026w50 (df9c5805 Epoch.hs:234-257). SNAP rotates the previous
+# mark into set (Dijkstra/Rules/Snap.hs:140-146).
 REGISTRATION_TO_COMMITTEE = {
     "b004fe0c50913dcdaa827a98e68a43d0ccce152a": 2,
     "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13": 2,
@@ -162,7 +164,23 @@ REGISTRATION_TO_COMMITTEE = {
     "2570ee812fa2b9b604d09c09d0b75f2257ea2ae8": 2,
     "78843ec2cf0b43fd323387224c60df66acc636c5": 2,
     "2d43d1c55d653dcdea665f638d24bc5a5349391a": 3,
+    "abef1282d116c90edf22b16b859412eb19dc345d": 3,
 }
+
+
+# Whether the reference node of a revision traces the adaptive endorsements' samples (`LeiosAdaptiveEb`), which say
+# whether a block came late enough to certify the endorser block its parent announced. rc-2026w50 (abef1282) wires a
+# null tracer there (`Cardano/Node/Tracing/Tracers.hs:492-493`); the judge then reads that from the chain
+# (`leios_traces.certifiable_by_chain`), by the same rule.
+SAMPLES_ADAPTIVE_ENDORSEMENTS = {revision: revision != "abef1282d116c90edf22b16b859412eb19dc345d"
+                                 for revision in REGISTRATION_TO_COMMITTEE}
+
+
+def samples_adaptive_endorsements(revision):
+    """Whether the reference node of `revision` traces `LeiosAdaptiveEb` (`SAMPLES_ADAPTIVE_ENDORSEMENTS`)."""
+    if not isinstance(revision, str) or revision not in SAMPLES_ADAPTIVE_ENDORSEMENTS:
+        raise SystemExit(f"INCOMPLETE: unknown adaptive-endorsement tracing of reference node revision {revision!r}")
+    return SAMPLES_ADAPTIVE_ENDORSEMENTS[revision]
 
 
 def committee_delay(revision):
@@ -378,12 +396,8 @@ def trace_kinds(lines):
     """{kind: count} of the Leios traces among the node's JSON log lines (`data.kind`), and the reasons of
     `LeiosNotVoted`; lines that are not JSON objects are skipped."""
     kinds, reasons = {}, {}
-    for line in lines:
-        try:
-            data = json.loads(line).get("data", {})
-        except (json.JSONDecodeError, AttributeError):
-            continue
-        kind = data.get("kind") if isinstance(data, dict) else None
+    for _, data in leios_traces.events(lines):
+        kind = data.get("kind")
         if kind in TRACE_KINDS:
             kinds[kind] = kinds.get(kind, 0) + 1
             if kind == "LeiosNotVoted":
@@ -394,8 +408,9 @@ def trace_kinds(lines):
 
 # one pass over every node's log for the kinds that show progress, as `uniq -c` lines
 # the reference nodes' `TraceLeiosBlockCertified` lines (`LeiosDemoTypes.hs:1660, 2042-2048` at ouroboros-consensus
-# 2416493b): the slot of each certifying block a node forged, and the endorser block it certifies
-CERTIFIED_COMMAND = "grep -h '\"LeiosBlockCertified\"' /work/node*.log || true"
+# 2416493b): the slot of each certifying block a node forged, and the endorser block it certifies; rc-2026w50's
+# certifying forges (`certifiedEndorserBlock` of `TraceForgedBlock`, `leios_traces`)
+CERTIFIED_COMMAND = "grep -h '\"LeiosBlockCertified\"\\|\"certifiedEndorserBlock\"' /work/node*.log || true"
 
 
 def eb_outcomes(lines):
@@ -406,12 +421,8 @@ def eb_outcomes(lines):
     (`REFERENCE_REASONS`); and `certifiable`, whether a sample of the adaptive endorsements found the next block late
     enough to certify it. Lines that are not JSON objects are skipped."""
     outcomes = {}
-    for line in lines:
-        try:
-            data = json.loads(line).get("data", {})
-        except (json.JSONDecodeError, AttributeError):
-            continue
-        if not isinstance(data, dict) or data.get("kind") not in EB_TRACE_KINDS or "ebHash" not in data:
+    for _, data in leios_traces.events(lines):
+        if data.get("kind") not in EB_TRACE_KINDS or "ebHash" not in data:
             continue
         o = outcomes.setdefault((data.get("ebSlot"), data["ebHash"]),
                                 {"acquired": False, "txsAcquired": False, "validated": False, "votedFor": set(),
@@ -461,7 +472,7 @@ def eb_problems(block, outcomes, voters):
 
 def certified_blocks(lines):
     """{atSlot: ebHash} of the reference nodes' `LeiosBlockCertified` lines, wherever in a line's object the trace's
-    fields are."""
+    fields are, and of rc-2026w50's certifying forges (`leios_traces`). `lines` is a sequence, read twice."""
     def find(value):
         if isinstance(value, dict):
             if value.get("kind") == "LeiosBlockCertified" and "atSlot" in value:
@@ -476,6 +487,10 @@ def certified_blocks(lines):
             continue
         if trace is not None:
             found[int(trace["atSlot"])] = trace.get("ebHash")
+    # rc-2026w50's certifying forge (`TraceForgedBlock` with `certifiedEndorserBlock`), in rc-2026w49's rendering
+    for _, data in leios_traces.events(lines):
+        if data.get("kind") == "LeiosBlockCertified" and data.get("atSlot") is not None:
+            found[int(data["atSlot"])] = data.get("ebHash")
     return found
 
 
@@ -593,8 +608,14 @@ def restart_verdict(events, store, restart, reference):
             "forgot": forgot, "immutableAt": opened, "cut": (cut or {}).get("block")}
 
 
-KIND_COUNT_COMMAND = ("grep -ho '\"kind\":\"Leios\\(BlockForged\\|BlockCertified\\|Voted\\)\"' /work/node*.log "
+# rc-2026w49's kinds, and rc-2026w50's of the same events (`leios_traces`): an endorser block forged, a certifying
+# block forged (the field only such a `TraceForgedBlock` has) and a vote cast
+KIND_COUNT_COMMAND = ("grep -ho '\"kind\":\"Leios\\(BlockForged\\|BlockCertified\\|Voted\\)\"\\|"
+                      "\"kind\":\"\\(TraceForgedEndorserBlock\\|Voted\\)\"\\|\"certifiedEndorserBlock\"' /work/node*.log "
                       "| sort | uniq -c")
+# rc-2026w50's counted matches by the rc-2026w49 kind they are
+W50_KIND_COUNTED = {'"kind":"TraceForgedEndorserBlock"': "LeiosBlockForged",
+                    '"certifiedEndorserBlock"': "LeiosBlockCertified", '"kind":"Voted"': "LeiosVoted"}
 
 
 def follower_votes(events):
@@ -607,12 +628,8 @@ def acquired_votes(lines, votes):
     """How many of `votes` ({(rbHash, voterId)}) a reference node's log shows counted (`LeiosVoteAcquired`, which
     the node traces once per vote it counts, ouroboros-consensus 2416493b `NodeToNode.hs:745-766`)."""
     seen = set()
-    for line in lines:
-        try:
-            data = json.loads(line).get("data", {})
-        except (json.JSONDecodeError, AttributeError):
-            continue
-        if isinstance(data, dict) and data.get("kind") == "LeiosVoteAcquired" and isinstance(data.get("vote"), dict):
+    for _, data in leios_traces.events(lines):
+        if data.get("kind") == "LeiosVoteAcquired" and isinstance(data.get("vote"), dict):
             key = (data["vote"].get("rbHash"), data["vote"].get("voterId"))
             if key in votes:
                 seen.add(key)
@@ -677,7 +694,7 @@ def forging_severities(kinds):
     return {**kinds, "didntAdoptBlock": "Warning"}
 
 
-def forging_verdict(chains, closures, events, outcomes, voters=None):
+def forging_verdict(chains, closures, events, outcomes, voters=None, gap=None):
     """The verdict on a forging follower: its ranking blocks (`forged` lines, by hash), the endorser blocks it forged
     (`leiosBlockForged`, by hash) and its certifying blocks, on the chain every reference node holds
     (`common_chain`). None forged of a kind is incomplete (CNF-2); forged and none on every node's chain fails. Each
@@ -686,7 +703,10 @@ def forging_verdict(chains, closures, events, outcomes, voters=None):
     closure of each of them a certifying block of the chain certifies, as the child of its announcing block, must be
     in every reference node's LeiosDB (`closures`, {node: EB hashes}), which keeps no uncertified one's. None of them
     certified is incomplete where no reference node found one certifiable, or where no voter held a seat to vote
-    for it (`NO_COMMITTEE_REASONS`), and fails where one was. Its votes are judged by `voting_verdict`."""
+    for it (`NO_COMMITTEE_REASONS`), and fails where one was. Whether one was certifiable is the reference nodes'
+    samples of the adaptive endorsements, or, given the certification `gap` in slots for a build that traces none
+    (`samples_adaptive_endorsements`), the chain's (`leios_traces.certifiable_by_chain`). Its votes are judged by
+    `voting_verdict`."""
     voters = set(outcomes) if voters is None else set(voters)
     common = common_chain(chains)
     ours = {e["hash"]: e["slot"] for e in events if e.get("event") == "forged" and "hash" in e}
@@ -706,9 +726,12 @@ def forging_verdict(chains, closures, events, outcomes, voters=None):
         return any(o.get(point) is not None and (o[point]["votedFor"] or
                                                  any(r not in NO_COMMITTEE_REASONS for r in o[point]["notVoted"]))
                    for n, o in outcomes.items() if n in voters)
-    # certifiable where a sample found the next block late enough, and a committee could vote
+    # certifiable where a sample, or the chain, found the next block late enough, and a committee could vote
+    by_chain = set() if gap is None else leios_traces.certifiable_by_chain(common, gap)
     certifiable = sorted({b["announces"] for b in announcing
-                          if any(o.get((b["slot"], b["announces"]), {}).get("certifiable") for o in outcomes.values())
+                          if ((b["slot"], b["announces"]) in by_chain or
+                              any(o.get((b["slot"], b["announces"]), {}).get("certifiable")
+                                  for o in outcomes.values()))
                           and seated((b["slot"], b["announces"]))})
     certifying = [b for b in on_chain if b["certifies"]]
     first = min((b["slot"] for b in common if b["era"] == "dijkstra"), default=None)
@@ -749,12 +772,17 @@ def forging_verdict(chains, closures, events, outcomes, voters=None):
 
 
 def kind_counts(text):
-    """{kind: count} from the `uniq -c` lines of `KIND_COUNT_COMMAND` (`   3 "kind":"LeiosVoted"`)."""
+    """{kind: count} from the `uniq -c` lines of `KIND_COUNT_COMMAND` (`   3 "kind":"LeiosVoted"`), rc-2026w50's
+    matches counted as the rc-2026w49 kind they are (`W50_KIND_COUNTED`)."""
     counts = {}
     for line in text.splitlines():
         count, _, kind = line.strip().partition(" ")
-        if count.isdigit() and kind.startswith('"kind":"'):
-            counts[kind[len('"kind":"'):-1]] = int(count)
+        if not count.isdigit():
+            continue
+        if kind in W50_KIND_COUNTED:
+            counts[W50_KIND_COUNTED[kind]] = counts.get(W50_KIND_COUNTED[kind], 0) + int(count)
+        elif kind.startswith('"kind":"'):
+            counts[kind[len('"kind":"'):-1]] = counts.get(kind[len('"kind":"'):-1], 0) + int(count)
     return counts
 
 
@@ -1106,7 +1134,8 @@ def _drive(args, root, started):
                                 "acquiredByNode": acquired, "certificatesWithSeat": with_seat,
                                 "certificates": certificates, **voted}
             if forging is not None:
-                forged = forging_verdict(chains, closures, events, outcomes, sorted(set(ports) - quiet))
+                forged = forging_verdict(chains, closures, events, outcomes, sorted(set(ports) - quiet),
+                                         None if samples_adaptive_endorsements(revision) else gap)
                 follow["forging"] = {"pool": forging, **forged}
                 if forged["verdict"] == "failed":
                     voted = {"verdict": "failed", "problems": voted["problems"] + forged["problems"]}
