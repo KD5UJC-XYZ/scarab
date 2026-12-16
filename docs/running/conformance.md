@@ -8,7 +8,13 @@ the reports that independent Cardano nodes publish for four scenarios: `ledger-r
 `uplc-turbo` and `cbor-decoding` (one report per era, `conway` and `dijkstra`). The site runs nothing itself: it
 downloads each node's newest report when it is built. Scarab writes its reports with the `tools` entry points
 named in [the code map](../codemap.md). The CBOR detector and `uplc-turbo` run nightly; publication stays on demand.
-The Plutus scenarios report Scarab's Plutus evaluator, its own (`uplc`).
+
+The Plutus scenarios can run with each Plutus evaluator Scarab has (`EVALUATORS` in `scripts/conformance/scenarios.py`;
+today one, its own `uplc`, named `scarab`). `run.py --evaluator NAME` selects one; the default is the production
+evaluator, whose reports the site reads. Another evaluator's reports are published beside them under names of their
+own, and scored by the same rules, so that each evaluator is compared with the reference's expectations and the
+evaluators with each other. Adding an evaluator is an entry in `EVALUATORS`, with the arguments that select it in
+the tools, and its id in the `evaluators` of each scenario that can run it.
 
 ## Running a scenario locally
 
@@ -143,14 +149,20 @@ below); otherwise the page says **INCOMPLETE**. On another CPU it says **NOT MEA
 ## Names and the reports repository
 
 A report is `scarab-YYYYMMDD-<scenario>.json.gz`, or `scarab-YYYYMMDD-cbor-decoding-<era>.json.gz`, dated by its
-`generated_at` in UTC, with `scarab-YYYYMMDD-<scenario>[-<era>].provenance.json` beside it.
+`generated_at` in UTC, with `scarab-YYYYMMDD-<scenario>[-<era>].provenance.json` beside it. A report of an evaluator
+other than the production one carries `.<evaluator>` after the scenario, as in
+`scarab-YYYYMMDD-uplc-conformance.<evaluator>.json.gz`, and its provenance records the evaluator; a provenance
+without one is of the production evaluator.
 
 Reports are published to the public repository `KD5UJC-XYZ/scarab-conformance`, which holds nothing else:
 
-- `reports/<scenario>/scarab-YYYYMMDD-<scenario>[-<era>].json.gz`: every published report, with its provenance;
-- `latest/<scenario>[-<era>].json.gz`: the newest report of each scenario and era, with its provenance;
+- `reports/<scenario>/scarab-YYYYMMDD-<scenario>[-<era>][.<evaluator>].json.gz`: every published report, with its
+  provenance;
+- `latest/<scenario>[-<era>][.<evaluator>].json.gz`: the newest report of each scenario, era and evaluator, with its
+  provenance;
 - `README.md`, which `publish.py` writes from `latest/`: a Results section with the met, total and ratio of each
-  report and the overall score, as the site computes them, and the provenance of each report.
+  production report and the overall score, as the site computes them; a section scoring the other evaluators'
+  reports by the same rules, when there are any; and the provenance and evaluator of each report.
 
 Pragma reads Scarab’s five fixed report URLs from its
 [Scarab registration](https://github.com/pragma-org/node-diversity-conformance/blob/628006278309c02a1c3e49dce00e43595d925c2e/nodes/scarab/metadata.json).

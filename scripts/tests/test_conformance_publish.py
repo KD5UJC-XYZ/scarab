@@ -17,7 +17,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from conformance import evidence, inputs, publish, scenarios  # noqa: E402
-from conformance_site import (ABSENT, COMMIT, CPU, cbor_report, ledger_report, turbo_report,  # noqa: E402
+from conformance_site import (ABSENT, COMMIT, CPU, SECOND, cbor_report, ledger_report, second_evaluator, turbo_report,  # noqa: E402
                               verify, write_pair, write_site)
 
 LEDGER = "scarab-20261114-ledger-rules.json.gz"
@@ -142,6 +142,41 @@ class CollectTest(unittest.TestCase):
             write_report(tmp)
             write_report(tmp, "scarab-20261115-ledger-rules.json.gz")
             publish.collect([Path(tmp)])
+
+
+class EvaluatorTest(unittest.TestCase):
+    def test_a_provenance_of_another_evaluator_than_its_name_is_refused(self):
+        with second_evaluator():
+            for name, evaluator in ((LEDGER, SECOND), (f"scarab-20261114-uplc-conformance.{SECOND}.json.gz", "scarab"),
+                                    ("scarab-20261114-uplc-conformance.json.gz", SECOND)):
+                with tempfile.TemporaryDirectory() as tmp, self.assertRaises(publish.PublishError, msg=name):
+                    write_report(tmp, name, evaluator=evaluator)
+                    publish.collect([Path(tmp)])
+
+    def test_a_provenance_without_an_evaluator_is_of_the_production_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_report(tmp)
+            record_path = Path(tmp, scenarios.provenance_name(LEDGER))
+            record = json.loads(record_path.read_text())
+            del record["evaluator"]
+            record_path.write_text(json.dumps(record))
+            self.assertEqual([r.path.name for r in publish.collect([Path(tmp)])], [LEDGER])
+        with second_evaluator(), tempfile.TemporaryDirectory() as tmp, self.assertRaises(publish.PublishError):
+            name = f"scarab-20261114-uplc-conformance.{SECOND}.json.gz"
+            write_report(tmp, name)
+            record_path = Path(tmp, scenarios.provenance_name(name))
+            record = json.loads(record_path.read_text())
+            del record["evaluator"]
+            record_path.write_text(json.dumps(record))
+            publish.collect([Path(tmp)])
+
+    def test_another_evaluator_s_report_has_its_own_latest(self):
+        with second_evaluator(), tempfile.TemporaryDirectory() as tmp:
+            name = f"scarab-20261114-uplc-turbo.{SECOND}.json.gz"
+            write_report(tmp, name)
+            report = publish.collect([Path(tmp)])[0]
+            self.assertEqual(report.dated, f"reports/uplc-turbo/{name}")
+            self.assertEqual(report.latest, f"latest/uplc-turbo.{SECOND}.json.gz")
 
 
 TURBO = "scarab-20261114-uplc-turbo.json.gz"
@@ -363,7 +398,7 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(files[f"reports/ledger-rules/{LEDGER}"], body)
         self.assertEqual(files["latest/ledger-rules.json.gz"], body)
         readme = files["README.md"].decode()
-        self.assertIn("[`ledger-rules`](latest/ledger-rules.json.gz) | 2026-11-14 |", readme)
+        self.assertIn("[`ledger-rules`](latest/ledger-rules.json.gz) | `scarab` | 2026-11-14 |", readme)
         self.assertIn(f"https://github.com/KD5UJC-XYZ/scarab/commit/{COMMIT}", readme)
         add = next(call for call in runner.calls if "add" in call)
         self.assertEqual(set(add[add.index("--") + 1:]), ledger_files() | {"README.md"}, "exactly what it wrote")
@@ -384,7 +419,32 @@ class ApplyTest(unittest.TestCase):
         self.assertIn("| `uplc-conformance` | | | no report | yes |", readme)
         self.assertIn("| `cbor-decoding`, Dijkstra | | | no report | no |", readme)
         self.assertIn("| **Overall** | | | **12.50%** | |", readme)
-        self.assertIn("| [`ledger-rules`](latest/ledger-rules.json.gz) | 2026-11-14 |", readme)
+        self.assertIn("| [`ledger-rules`](latest/ledger-rules.json.gz) | `scarab` | 2026-11-14 |", readme)
+
+    def test_another_evaluator_s_report_is_published_beside_the_production_one(self):
+        remote = Remote(self.root)
+        with second_evaluator():
+            write_report(self.out, "scarab-20261114-uplc-conformance.json.gz")
+            write_report(self.out, f"scarab-20261114-uplc-conformance.{SECOND}.json.gz")
+            code, said = self.publish(remote, Runner())
+        self.assertEqual(code, 0, said)
+        files = remote.files()
+        self.assertIn("latest/uplc-conformance.json.gz", files, "the site's path keeps the production report")
+        self.assertIn(f"latest/uplc-conformance.{SECOND}.json.gz", files)
+        self.assertIn(f"reports/uplc-conformance/scarab-20261114-uplc-conformance.{SECOND}.json.gz", files)
+        readme = files["README.md"].decode()
+        self.assertIn("| `uplc-conformance` | 0 | 1 | 0.00% | yes |", readme, "the site's table scores production only")
+        self.assertIn("## Results by other evaluators", readme)
+        self.assertIn(f"| `uplc-conformance` | `{SECOND}` | 0 | 1 | 0.00% |", readme)
+        self.assertIn(f"| [`uplc-conformance.{SECOND}`](latest/uplc-conformance.{SECOND}.json.gz) | `{SECOND}` |",
+                      readme)
+
+    def test_with_the_production_evaluator_alone_the_readme_has_no_other_results(self):
+        remote = Remote(self.root)
+        write_report(self.out)
+        code, said = self.publish(remote, Runner())
+        self.assertEqual(code, 0, said)
+        self.assertNotIn("Results by other evaluators", remote.files()["README.md"].decode())
 
     def test_a_site_that_cannot_be_fetched_publishes_nothing(self):
         remote, runner = Remote(self.root), Runner()

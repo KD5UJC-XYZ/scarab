@@ -19,6 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from conformance import inputs, provenance, publish, run, scenarios  # noqa: E402
+from conformance_site import SECOND, second_evaluator  # noqa: E402
 from conformance.schema import NonStandardJson, UnsupportedSchema, date_time, loads, validate  # noqa: E402
 
 COMMIT = "a" * 40
@@ -104,6 +105,19 @@ class NamingTest(unittest.TestCase):
             scenarios.report_name("2026111", "ledger-rules", None)
         self.assertIsNone(scenarios.NAME.match("scarab-20261114-ledger-rules.json"))
         self.assertIsNone(scenarios.NAME.match("scarab-20261114-uplc-turbo-conway.json.gz"))
+
+    def test_another_evaluator_s_names_carry_it_and_the_production_names_do_not(self):
+        production = self.emitted("20261114")
+        with second_evaluator():
+            self.assertEqual(scenarios.report_name("20261114", "uplc-conformance", None, SECOND),
+                             f"scarab-20261114-uplc-conformance.{SECOND}.json.gz")
+            self.assertEqual(scenarios.label("uplc-turbo", None, SECOND), f"uplc-turbo.{SECOND}")
+            self.assertEqual(self.emitted("20261114"), production, "the production names do not move")
+            with self.assertRaises(ValueError):
+                scenarios.report_name("20261114", "ledger-rules", None, SECOND)
+            self.assertIsNone(scenarios.NAME.match(f"scarab-20261114-uplc-turbo.{SECOND}.provenance.json"))
+        with self.assertRaises(ValueError):
+            scenarios.report_name("20261114", "uplc-conformance", None, SECOND)
 
     def test_report_date(self):
         self.assertEqual(scenarios.report_date("2026-11-14T23:59:59.123456789Z", FALLBACK), "20261114")
@@ -355,7 +369,7 @@ def checkout(root):
 def before_finish():
     """The provenance run.py has built when it hands a report to `finish`, which adds the report's fields."""
     return {
-        "schemaVersion": 1, "scenario": "ledger-rules", "era": None,
+        "schemaVersion": 1, "scenario": "ledger-rules", "era": None, "evaluator": "scarab",
         "scarab": {"repository": "KD5UJC-XYZ/scarab", "commit": COMMIT, "dirty": False},
         "tool": {"main": "m", "arguments": [], "jvm": [], "exit_status": 0}, "inputs": [],
         "environment": {"image": "i", "image_id": None, "java": None, "docker": None, "python": "3",
@@ -632,6 +646,26 @@ class RunTest(unittest.TestCase):
                 mock.patch("sys.stderr", new=io.StringIO()):
             Path(tmp, "scarab-20261114-ledger-rules.json.gz").write_bytes(b"")
             self.assertEqual(run.main(["ledger-rules", "--out", tmp]), 2)
+
+    def test_the_evaluator_is_one_the_scenarios_list(self):
+        self.assertEqual(run.arguments(["ledger-rules", "--out", "/x"]).evaluator, scenarios.PRODUCTION)
+        with mock.patch("sys.stderr", new=io.StringIO()), self.assertRaises(SystemExit):
+            run.arguments(["uplc-conformance", "--out", "/x", "--evaluator", SECOND])
+        with second_evaluator():
+            self.assertEqual(run.arguments(["uplc-conformance", "uplc-turbo", "--out", "/x", "--evaluator", SECOND])
+                             .evaluator, SECOND)
+            with mock.patch("sys.stderr", new=io.StringIO()) as err, self.assertRaises(SystemExit):
+                run.arguments(["uplc-conformance", "ledger-rules", "--out", "/x", "--evaluator", SECOND])
+            self.assertIn(f"ledger-rules cannot be run with the evaluator {SECOND}", err.getvalue())
+
+    def test_the_evaluator_s_flags_follow_the_scenario_s_arguments(self):
+        ctx = scenarios.Context(COMMIT, {}, {}, {"uplc-turbo-corpus": "/inputs/corpus"})
+        turbo = scenarios.SCENARIOS["uplc-turbo"]
+        self.assertEqual(run.tool_arguments(turbo, None, ctx, scenarios.PRODUCTION),
+                         ["/inputs/corpus", "/out/report.json"])
+        with second_evaluator():
+            self.assertEqual(run.tool_arguments(scenarios.SCENARIOS["uplc-turbo"], None, ctx, SECOND),
+                             ["/inputs/corpus", "/out/report.json", "--backend", SECOND])
 
     def test_owner_label_is_checked(self):
         with mock.patch("sys.stderr", new=io.StringIO()), self.assertRaises(SystemExit):

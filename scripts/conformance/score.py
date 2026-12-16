@@ -24,7 +24,7 @@ from functools import reduce
 from pathlib import Path
 from typing import Any
 
-from conformance.scenarios import PROTOCOL_ERAS, SCENARIOS, label
+from conformance.scenarios import LABELS, PRODUCTION, PROTOCOL_ERAS, SCENARIOS, label
 
 SITE_REPOSITORY = "pragma-org/node-diversity-conformance"
 # The commit whose scoring this module mirrors. A change of the site's pin in pins.json needs its scoring read
@@ -530,8 +530,8 @@ class Results:
     overall: float
 
 
-def _row(latest: Path, scenario: str, era: str | None, site: Site) -> Row:
-    path = latest / f"{label(scenario, era)}.json.gz"
+def _row(latest: Path, scenario: str, era: str | None, site: Site, evaluator: str = PRODUCTION) -> Row:
+    path = latest / f"{label(scenario, era, evaluator)}.json.gz"
     if not path.is_file():
         return Row(scenario, era, None, "no report", False)
     try:
@@ -613,4 +613,29 @@ Ratios are shown as the site shows them, cut to two decimals.
   a benchmark that is not reported fails.
   The times depend on the machine that took them, which the report's provenance names.
   The site also fails a benchmark whose budget disagrees with the other nodes' reports, which this count leaves out.
+"""
+
+
+def evaluators_markdown(latest: Path, site: Site) -> str:
+    """The README's section on the reports of `latest/` by an evaluator other than the production one, each scored
+    by the same rules; none when there is no such report. The site reads none of them."""
+    rows = [(name, evaluator, _row(latest, scenario.id, era, site, evaluator))
+            for name, (scenario, era, evaluator) in LABELS.items()
+            if evaluator != PRODUCTION and (latest / f"{name}.json.gz").is_file()]
+    if not rows:
+        return ""
+    lines = [_table_row([f"`{row.scenario}`" + (f", {row.era.capitalize()}" if row.era else ""), f"`{evaluator}`",
+                         *([f"{row.score.met:,}", f"{row.score.total:,}", percent(row.score.ratio)]
+                           if row.score is not None else ["", "", str(row.absence)])])
+             for name, evaluator, row in rows]
+    return f"""
+## Results by other evaluators
+
+The reports in `latest/` of Scarab's other Plutus evaluators, scored by the same rules as above against the same
+expectations. The site does not read them, and they count toward no overall score. Comparing them with the
+production evaluator's row of the same scenario shows where the evaluators differ.
+
+| Scenario | Evaluator | Met | Total | Ratio |
+|---|---|--:|--:|--:|
+{chr(10).join(lines)}
 """

@@ -12,11 +12,13 @@ For the scenarios given (ledger-rules, uplc-conformance, uplc-turbo, cbor-decodi
      off its reference CPU ends after the probe (below);
   2. fetches the scenario's pinned inputs (`pins.json`) into a directory of their own (`--inputs`) and verifies them;
   3. runs the tool in a fresh container of the image: no network, the checkout, the dependency cache and the inputs
-     read-only, only its own work directory writable. The Plutus scenarios use Scarab's own evaluator;
+     read-only, only its own work directory writable. The Plutus scenarios run with the evaluator `--evaluator`
+     names (`scenarios.EVALUATORS`), by default the production one, Scarab's own;
   4. checks the report against the scenario's `schema.json` at the pinned site commit, and that it covers the
      corpus (every fixture or vector has a result); with `implementation_commit` in the schema, it must be this
      checkout's commit;
-  5. writes `scarab-YYYYMMDD-<scenario>[-<era>].json.gz`, dated by the report's `generated_at` in UTC, and beside it
+  5. writes `scarab-YYYYMMDD-<scenario>[-<era>][.<evaluator>].json.gz` (the evaluator only when it is not the
+     production one), dated by the report's `generated_at` in UTC, and beside it
      `...provenance.json`: the Scarab commit, the inputs and their pins, the tool and its arguments, the image, the
      CPU a tool container sees and its limits (`--cpus`, `--memory`), the checks and the time each phase took, in
      the shape `provenance.py` gives, which is checked before anything is written. No host name, user or host path
@@ -55,8 +57,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from conformance import inputs as fetching, provenance  # noqa: E402
-from conformance.scenarios import (SCENARIOS, Context, Scenario, compressed_bytes, label,  # noqa: E402
-                                   provenance_name, report_date, report_name)
+from conformance.scenarios import (EVALUATORS, PRODUCTION, SCENARIOS, Context, Scenario,  # noqa: E402
+                                   compressed_bytes, label, provenance_name, report_date, report_name)
 from conformance.schema import UnsupportedSchema, loads, validate  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -88,6 +90,7 @@ class Outcome:
     report: str | None = None
     entries: int | None = None
     checks: list[str] = field(default_factory=list)
+    evaluator: str = PRODUCTION
 
     def summary(self) -> dict:
         return {key: value for key, value in self.__dict__.items() if value not in (None, "", [])}
@@ -159,14 +162,20 @@ def has_class(classpath: list[str], main: str, checkout: Checkout) -> bool:
     return False
 
 
+def tool_arguments(scenario: Scenario, era: str | None, context: Context, evaluator: str) -> list[str]:
+    """The tool's arguments: the scenario's, then those that select the evaluator."""
+    return [*scenario.arguments(context, era, "/out"), *EVALUATORS[evaluator].flags]
+
+
 def tool_command(scenario: Scenario, era: str | None, checkout: Checkout, context: Context, classpath: str,
-                 inputs_root: Path, work: Path, image: str, owner: str, cpus: str, memory: str) -> list[str]:
+                 inputs_root: Path, work: Path, image: str, owner: str, cpus: str, memory: str,
+                 evaluator: str = PRODUCTION) -> list[str]:
     """The tool in a container of its own: no network, everything read-only but its work directory."""
     return ["docker", "run", "--rm", "--network", "none", "--user", f"{os.getuid()}:{os.getgid()}",
             "--cpus", cpus, "--memory", memory, *labels("conformance", owner),
             "-v", f"{checkout.root}:/work:ro", "-v", f"{checkout.cache}:/work/.cache:ro",
             "-v", f"{inputs_root}:/inputs:ro", "-v", f"{work}:/out", "-e", "HOME=/tmp", "-w", "/work", image,
-            "java", *scenario.jvm, "-cp", classpath, scenario.main, *scenario.arguments(context, era, "/out")]
+            "java", *scenario.jvm, "-cp", classpath, scenario.main, *tool_arguments(scenario, era, context, evaluator)]
 
 
 # Printed in a tool container, one labelled line each: the machine's logical CPUs, the CPUs `nproc` reports (the
@@ -315,7 +324,7 @@ def finish(scenario: Scenario, era: str | None, raw: Path, context: Context, out
         outcome.detail = f"{len(errors)} schema errors, {len(checks)} failed checks"
         return outcome
     data = raw.read_bytes()
-    name = report_name(report_date(report.get("generated_at"), now()), scenario.id, era)
+    name = report_name(report_date(report.get("generated_at"), now()), scenario.id, era, record["evaluator"])
     compressed = compressed_bytes(data)
     record.update({"report": name, "sha256": sha256_bytes(compressed), "bytes": len(compressed),
                    "json_sha256": sha256_bytes(data), "generated_at": report.get("generated_at")})
@@ -351,10 +360,11 @@ def plan(args: argparse.Namespace, checkout: Checkout, selected: list[Scenario],
             where = pin.spec.get("url") or f"https://github.com/{pin.spec['repository']} at {pin.spec['commit']}"
             print(f"# {scenario.id}: input {name} from {where} into {args.inputs / pin.directory}")
         for era in scenario.eras:
-            work = args.out / "work" / label(scenario.id, era)
+            work = args.out / "work" / label(scenario.id, era, args.evaluator)
             print(shlex.join(tool_command(scenario, era, checkout, context, "<classpath>", args.inputs, work,
-                                          args.image, args.owner, args.cpus, args.memory)))
-            print(f"# writes {args.out}/scarab-<date>-{label(scenario.id, era)}.json.gz and its .provenance.json")
+                                          args.image, args.owner, args.cpus, args.memory, args.evaluator)))
+            print(f"# writes {args.out}/scarab-<date>-{label(scenario.id, era, args.evaluator)}.json.gz and its "
+                  ".provenance.json")
 
 
 def run_one(args: argparse.Namespace, checkout: Checkout, scenario: Scenario, pins: dict, classpath: list[str],
@@ -368,26 +378,26 @@ def run_one(args: argparse.Namespace, checkout: Checkout, scenario: Scenario, pi
     fetch_seconds = time.monotonic() - clock
     outcomes = []
     for era in scenario.eras:
-        work = args.out / "work" / label(scenario.id, era)
+        work = args.out / "work" / label(scenario.id, era, args.evaluator)
         work.mkdir(parents=True, exist_ok=True)
         raw = work / (f"report-{era}.json" if era else "report.json")
         raw.unlink(missing_ok=True)
         command = tool_command(scenario, era, checkout, context, ":".join(classpath), args.inputs, work,
-                               args.image, args.owner, args.cpus, args.memory)
-        print(f"running {label(scenario.id, era)}", file=sys.stderr)
+                               args.image, args.owner, args.cpus, args.memory, args.evaluator)
+        print(f"running {label(scenario.id, era, args.evaluator)}", file=sys.stderr)
         clock = time.monotonic()
         tool = subprocess.run(command, text=True, capture_output=True)
         run_seconds = time.monotonic() - clock
         (work / "tool.log").write_text(tool.stdout + tool.stderr, encoding="utf-8")
         if tool.returncode != 0 or not raw.is_file():
             outcomes.append(Outcome(scenario.id, era, "failed",
-                                    f"the tool exited {tool.returncode}; see work/{label(scenario.id, era)}/tool.log"))
+                                    f"the tool exited {tool.returncode}; see work/{label(scenario.id, era, args.evaluator)}/tool.log"))
             continue
         record = {
-            "schemaVersion": 1, "scenario": scenario.id, "era": era,
+            "schemaVersion": 1, "scenario": scenario.id, "era": era, "evaluator": args.evaluator,
             "scarab": {"repository": os.environ.get("GITHUB_REPOSITORY", REPOSITORY),
                        "commit": checkout.commit, "dirty": checkout.dirty},
-            "tool": {"main": scenario.main, "arguments": scenario.arguments(context, era, "/out"),
+            "tool": {"main": scenario.main, "arguments": tool_arguments(scenario, era, context, args.evaluator),
                      "jvm": list(scenario.jvm), "exit_status": tool.returncode},
             "inputs": [pins[name].record() for name in scenario.inputs],
             "environment": env,
@@ -472,8 +482,15 @@ def arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--any-cpu", action="store_true",
                         help="on GitHub Actions, measure a timing scenario on whatever CPU the runner has, not only "
                         "on its reference CPU (publish.py refuses a report of another CPU)")
+    parser.add_argument("--evaluator", choices=sorted(EVALUATORS), default=PRODUCTION,
+                        help="the Plutus evaluator the scenarios run with: "
+                        + "; ".join(f"{e.id}, {e.description}" for e in EVALUATORS.values())
+                        + " (default: %(default)s, the production one, whose reports the site reads)")
     parser.add_argument("--dry-run", action="store_true", help="print the plan, run nothing")
     args = parser.parse_args(argv)
+    without = [name for name in args.scenarios if args.evaluator not in SCENARIOS[name].evaluators]
+    if without:
+        parser.error(f"{', '.join(without)} cannot be run with the evaluator {args.evaluator}")
     if not OWNER.match(args.owner):
         parser.error(f"--owner must match {OWNER.pattern}")
     args.out = args.out.resolve()
@@ -501,12 +518,15 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     args.inputs.mkdir(parents=True, exist_ok=True)
     outcomes = run_scenarios(args, checkout, selected, pins)
+    for outcome in outcomes:
+        outcome.evaluator = args.evaluator
     summary = {"scarab_commit": checkout.commit, "dirty": checkout.dirty,
                "requested": [scenario.id for scenario in selected],
                "outcomes": [outcome.summary() for outcome in outcomes]}
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     for outcome in outcomes:
-        label = outcome.scenario + (f" {outcome.era}" if outcome.era else "")
+        label = outcome.scenario + (f" {outcome.era}" if outcome.era else "") + (
+            "" if outcome.evaluator == PRODUCTION else f" ({outcome.evaluator})")
         print(f"{outcome.status:8} {label}: {outcome.report or outcome.detail}"
               + (f" ({outcome.entries} entries)" if outcome.entries is not None else ""))
         for check in outcome.checks:

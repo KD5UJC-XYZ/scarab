@@ -6,7 +6,8 @@ before it writes it, and `publish.py` before it stages it, with the checker of `
 the machine's logical CPUs (`/proc/cpuinfo`), the CPUs `nproc` in the container reports (the image's `nproc`
 counts the container's `--cpus` quota) and that quota as the container's cgroup states it (`cpu.max`; none when it
 sets no limit or cannot be read). `failure`, present only then, says why the probe gave no CPU count.
-`environment.limits` are the container's `--cpus` and `--memory`.
+`environment.limits` are the container's `--cpus` and `--memory`. `evaluator` names the Plutus evaluator the tool ran
+(`scenarios.EVALUATORS`); a record without it, written before it was recorded, is of the production evaluator.
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ SCHEMA: dict[str, Any] = {
         "schemaVersion": {"const": 1},
         "scenario": {"type": "string"},
         "era": TEXT_OR_NULL,
+        "evaluator": {"type": "string"},
         "scarab": {
             "type": "object", "required": ["repository", "commit", "dirty"], "additionalProperties": False,
             "properties": {"repository": {"type": "string"}, "commit": {"type": "string", "pattern": COMMIT},

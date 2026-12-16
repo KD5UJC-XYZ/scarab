@@ -8,11 +8,12 @@ node-diversity-conformance site reads them.
 
 The repository holds
 
-  * `reports/<scenario>/scarab-YYYYMMDD-<scenario>[-<era>].json.gz`, every published report, with its
-    `.provenance.json` beside it;
-  * `latest/<scenario>[-<era>].json.gz` and its `.provenance.json`: the newest report of each scenario and era,
-    which the site reads at a fixed URL (`https://raw.githubusercontent.com/KD5UJC-XYZ/scarab-conformance/main/latest/
-    <scenario>[-<era>].json.gz`; it decompresses a `.gz` it downloads);
+  * `reports/<scenario>/scarab-YYYYMMDD-<scenario>[-<era>][.<evaluator>].json.gz`, every published report, with its
+    `.provenance.json` beside it (`.<evaluator>` only for an evaluator other than the production one);
+  * `latest/<scenario>[-<era>][.<evaluator>].json.gz` and its `.provenance.json`: the newest report of each scenario,
+    era and evaluator; the site reads the production evaluator's at a fixed URL
+    (`https://raw.githubusercontent.com/KD5UJC-XYZ/scarab-conformance/main/latest/<scenario>[-<era>].json.gz`; it
+    decompresses a `.gz` it downloads);
   * `README.md`, written by this script from what `latest/` holds: the scores of its reports as the site computes
     them (`score.py`), and their provenance.
 
@@ -64,7 +65,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from conformance import evidence, inputs, provenance, score  # noqa: E402
-from conformance.scenarios import NAME, SCENARIOS, label, provenance_name  # noqa: E402
+from conformance.scenarios import EVALUATORS, LABELS, NAME, PRODUCTION, label, provenance_name  # noqa: E402
 from conformance.schema import loads  # noqa: E402
 
 SCARAB = "KD5UJC-XYZ/scarab"
@@ -74,7 +75,6 @@ REPOSITORY_URL = f"https://github.com/{REPOSITORY}.git"
 RAW = f"https://raw.githubusercontent.com/{REPOSITORY}/{BRANCH}"
 SITE = "https://pragma-org.github.io/node-diversity-conformance/"
 IDENTITY = re.compile(r"^(?P<name>[^<>\n]+?) <(?P<email>[^<>\s]+)>$")
-LABELS = {label(scenario.id, era): scenario.id for scenario in SCENARIOS.values() for era in scenario.eras}
 
 
 class PublishError(ValueError):
@@ -93,7 +93,7 @@ class Report:
 
     @property
     def label(self) -> str:
-        """`<scenario>[-<era>]`."""
+        """`<scenario>[-<era>][.<evaluator>]`."""
         return NAME.match(self.path.name).group("label")
 
     @property
@@ -103,11 +103,12 @@ class Report:
     @property
     def dated(self) -> str:
         """Where the report is archived in the reports repository."""
-        return f"reports/{LABELS[self.label]}/{self.path.name}"
+        return f"reports/{LABELS[self.label][0].id}/{self.path.name}"
 
     @property
     def latest(self) -> str:
-        """The fixed path the site reads the newest report of this scenario and era from."""
+        """The fixed path of the newest report of this scenario, era and evaluator: the site reads the production
+        evaluator's."""
         return f"latest/{self.label}.json.gz"
 
 
@@ -115,7 +116,7 @@ def policy(name: str, record: dict) -> list[str]:
     """What publication asks beyond a consistent pair (`evidence.problems`): a clean checkout, and a report of
     timings measured on its scenario's reference CPU. A CPU the provenance does not name is never the reference."""
     found = [] if record["scarab"]["dirty"] is False else ["it was written from a checkout with uncommitted changes"]
-    reference = SCENARIOS[LABELS[NAME.match(name)["label"]]].reference_cpu
+    reference = LABELS[NAME.match(name)["label"]][0].reference_cpu
     model = provenance.cpu_model(record)
     if reference is not None and model != reference:
         found.append(f"it is a timing report measured on {model or 'a CPU its provenance does not name'}, not on the "
@@ -172,7 +173,8 @@ def unpublished(paths: Sequence[Path]) -> list[str]:
             continue
         for item in run["outcomes"]:
             if isinstance(item, dict) and item.get("status") != "report":
-                what = label(str(item.get("scenario")), item.get("era") if isinstance(item.get("era"), str) else None)
+                what = label(str(item.get("scenario")), item.get("era") if isinstance(item.get("era"), str) else None,
+                             str(item.get("evaluator", PRODUCTION)))
                 lines.append(f"not published: {what} ({item.get('status')}: {item.get('detail', 'no detail')}); "
                              f"latest/{what} is left as it is")
     return lines
@@ -213,24 +215,38 @@ def readme(clone: Path, site: score.Site) -> str:
         match = NAME.match(str(record.get("report", "")))
         date = f"{match.group('date')[:4]}-{match.group('date')[4:6]}-{match.group('date')[6:]}" if match else "?"
         commit = str(record.get("scarab", {}).get("commit", ""))
-        rows.append(f"| [`{name}`](latest/{name}.json.gz) | {date} | "
+        evaluator = str(record.get("evaluator", PRODUCTION))
+        rows.append(f"| [`{name}`](latest/{name}.json.gz) | `{evaluator}` | {date} | "
                     f"[`{commit[:9]}`](https://github.com/{SCARAB}/commit/{commit}) | "
                     f"`{str(record.get('sha256', ''))[:16]}` |")
-    table = "\n".join(["| Report | Date (UTC) | Scarab commit | sha256 of the file |", "|---|---|---|---|", *rows])
+    table = "\n".join(["| Report | Evaluator | Date (UTC) | Scarab commit | sha256 of the file |",
+                       "|---|---|---|---|---|", *rows])
+    evaluators = "\n".join(f"- `{e.id}`: {e.description}" + (", the production one" if e.id == PRODUCTION else "")
+                           for e in EVALUATORS.values())
     return f"""# Scarab conformance reports
 
 Generated reports of [Scarab](https://github.com/{SCARAB}), a Cardano node in Scala, for pragma-org's
 [node-diversity-conformance]({SITE}) site. They are written by `scripts/conformance/run.py` and published on
 demand by `scripts/conformance/publish.py` of the Scarab repository (`docs/running/conformance.md` there), which
-also writes this file: do not edit it by hand. Scarab's Plutus evaluator is its own (`uplc`).
+also writes this file: do not edit it by hand.
 
-- `latest/<scenario>[-<era>].json.gz`: the newest report of each scenario and era, which the site reads from
-  `{RAW}/latest/`, with its `.provenance.json` beside it.
-- `reports/<scenario>/scarab-YYYYMMDD-<scenario>[-<era>].json.gz`: every published report, dated (UTC) by its
-  `generated_at`, with its `.provenance.json`: the Scarab commit, the pinned inputs and their checksums, the tool, its
-  arguments, where it ran (the runner, and the CPU and limits of its container) and the checks the report passed.
+The Plutus scenarios can be run with each of Scarab's Plutus evaluators:
 
-{score.markdown(score.results(clone / "latest", site))}
+{evaluators}
+
+The production evaluator's reports carry the plain names, and those are the ones the site reads and scores. Another
+evaluator's report carries `.<evaluator>` after its name, so that each evaluator is compared with the reference's
+expectations, by the same rules, and the evaluators with each other.
+
+- `latest/<scenario>[-<era>][.<evaluator>].json.gz`: the newest report of each scenario, era and evaluator, with its
+  `.provenance.json` beside it. The site reads the production evaluator's from
+  `{RAW}/latest/`.
+- `reports/<scenario>/scarab-YYYYMMDD-<scenario>[-<era>][.<evaluator>].json.gz`: every published report, dated
+  (UTC) by its `generated_at`, with its `.provenance.json`: the Scarab commit, the pinned inputs and their
+  checksums, the tool, its arguments, where it ran (the runner, and the CPU and limits of its container) and the
+  checks the report passed.
+
+{score.markdown(score.results(clone / "latest", site))}{score.evaluators_markdown(clone / "latest", site)}
 ## Reports in `latest/`
 
 {table}
