@@ -912,7 +912,7 @@ class HaskellImportSuite extends CatsEffectSuite:
       .map(hex => Bytes.fromHex(hex).fold(e => fail(e.message), identity))
 
   test(
-    "under leios-rc-2026w49 a chain into Dijkstra is stored whole, its Dijkstra blocks checked and kept as they are"
+    "under leios-rc-2026w50 a chain into Dijkstra is stored whole, its Dijkstra blocks checked and kept as they are"
   ) {
     val items = dijkstraRaw.map { raw =>
       val h = Block
@@ -969,7 +969,9 @@ class HaskellImportSuite extends CatsEffectSuite:
     }
   }
 
-  test("importing a Leios indefinite Conway block uses config.build") {
+  // a Praos header below version 12 is `RecD` under every build, rc-2026w50's Leios build among them
+  // (`Cardano/Protocol/Praos/BlockHeader.hs:207-248`, cardano-ledger df9c5805): indefinite, it is refused alike
+  test("importing an indefinite Conway header is refused under every build") {
     import xyz.kd5ujc.scarab.codec.{Cbor, Value}
     import xyz.kd5ujc.scarab.ledger.{ChainError, DecodeField, LedgerDecodeError}
     val conwayHex = JFiles
@@ -1004,48 +1006,45 @@ class HaskellImportSuite extends CatsEffectSuite:
     assert(headerStart >= 0)
     val conwayIndef = Bytes.wrap(slice.take(headerStart)) ++ indefHeader ++
       Bytes.wrap(slice.drop(headerStart + headerBytes.length))
-    val block = Block
-      .decode(conwayIndef, previewSetup.geometry.byron.epochSlots, ReferenceBuild.Leios)
+    // no build decodes the block, so its header's identity is taken from the bytes: the slot
+    // written above, the hash of the header as written and the original's predecessor
+    val original = Block
+      .decode(conwayRaw, previewSetup.geometry.byron.epochSlots)
       .fold(e => fail(e.message), identity)
-    val h = block.header
+      .header
     val item = Item(
-      BlockPosition.Regular(h.slot.toLong),
+      BlockPosition.Regular(10L),
       conwayIndef.toArray,
-      h.hash,
-      conwayIndef.toArray.indexOfSlice(h.raw.toArray),
-      h.raw.size
+      xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(indefHeader),
+      conwayIndef.toArray.indexOfSlice(indefHeader.toArray),
+      indefHeader.size
     )
     tempDir.use { dir =>
       val haskell = dir.toNioPath.resolve("haskell")
       write(haskell, previewSetup.identity.magic, previewChunk, Vector(item))
       val base = config(haskell, dir.toNioPath.resolve("db-leios"), previewSetup, previewChunk)
-        .copy(identity = previewSetup.identity.copy(byronGenesis = h.prevHash))
-      for
-        okRes <- attempt(importing(base.copy(build = ReferenceBuild.Leios), _ => IO.unit))
-        report = okRes.fold(e => fail(e.message), identity)
-        _ = assertEquals(report.appended, 1L)
-        out <- stored(dir.toNioPath.resolve("db-leios"))
-        _ = assertEquals(out.map(_.raw), Vector(conwayIndef))
-        badRes <- attempt(
+        .copy(identity = previewSetup.identity.copy(byronGenesis = original.prevHash))
+      ReferenceBuild.values.toVector.traverse_ { build =>
+        attempt(
           importing(
-            base.copy(
-              db = fsPath(dir.toNioPath.resolve("db-rel")),
-              build = ReferenceBuild.Release11_1
-            ),
+            base.copy(db = fsPath(dir.toNioPath.resolve(s"db-$build")), build = build),
             _ => IO.unit
           )
-        )
-      yield assertEquals(
-        badRes,
-        Left(
-          HaskellImportError.Undecodable(
-            h.slot.toLong,
-            ChainError.Decode(
-              DecodeField.Header,
-              LedgerDecodeError.IndefiniteLength(DecodeField.Header)
-            )
+        ).map(r =>
+          assertEquals(
+            r,
+            Left(
+              HaskellImportError.Undecodable(
+                10L,
+                ChainError.Decode(
+                  DecodeField.Header,
+                  LedgerDecodeError.IndefiniteLength(DecodeField.Header)
+                )
+              )
+            ),
+            s"$build"
           )
         )
-      )
+      }
     }
   }

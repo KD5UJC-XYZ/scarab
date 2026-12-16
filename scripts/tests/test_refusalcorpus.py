@@ -109,19 +109,22 @@ class RecordedCorpus(unittest.TestCase):
 
 class Builds(unittest.TestCase):
     ELEVEN = ("cardano-node 11.1.3 - linux-x86_64 - ghc-9.6", "938cba990357ae7c4b7f95c8f75dd9d31174bbeb")
-    LEIOS = ("cardano-node 11.3.0.164 - linux-x86_64 - ghc-9.6", "2d43d1c55d653dcdea665f638d24bc5a5349391a")
+    LEIOS = ("cardano-node 11.3.0.164 - linux-x86_64 - ghc-9.6", "abef1282d116c90edf22b16b859412eb19dc345d")
+    W49 = ("cardano-node 11.3.0.164 - linux-x86_64 - ghc-9.6", "2d43d1c55d653dcdea665f638d24bc5a5349391a")
 
     def test_the_release_line_by_version_and_the_leios_build_by_commit(self):
         self.assertTrue(refusalcorpus.is_build("11.1", *self.ELEVEN))
         self.assertFalse(refusalcorpus.is_build("11.1", *self.LEIOS))
-        self.assertTrue(refusalcorpus.is_build("leios-rc-2026w49", *self.LEIOS))
-        self.assertFalse(refusalcorpus.is_build("leios-rc-2026w49", *self.ELEVEN))
-        self.assertFalse(refusalcorpus.is_build("leios-rc-2026w49", self.LEIOS[0], "2d43d1c5" + "0" * 32))
-        # no former name is read since rc-2026w49 changed the layout (#1573)
-        self.assertEqual(refusalcorpus.RENAMED, {})
+        self.assertTrue(refusalcorpus.is_build("leios-rc-2026w50", *self.LEIOS))
+        self.assertFalse(refusalcorpus.is_build("leios-rc-2026w50", *self.ELEVEN))
+        self.assertFalse(refusalcorpus.is_build("leios-rc-2026w50", self.LEIOS[0], "abef1282" + "0" * 32))
+        # a former name of the same layout, by the commit it stood for (#1799); none before rc-2026w49 (#1573)
+        self.assertEqual(refusalcorpus.RENAMED, {"leios-rc-2026w49": self.W49[1]})
+        self.assertTrue(refusalcorpus.is_build("leios-rc-2026w49", *self.W49))
+        self.assertFalse(refusalcorpus.is_build("leios-rc-2026w49", *self.LEIOS))
 
     def test_the_leios_cluster_files_are_its_genesis_and_config_json(self):
-        files = refusalcorpus.BUILDS["leios-rc-2026w49"]["files"]
+        files = refusalcorpus.BUILDS["leios-rc-2026w50"]["files"]
         self.assertIn("dijkstra-genesis.json", files)
         self.assertIn("config.json", files)
         self.assertEqual(refusalcorpus.BUILDS["11.1"]["files"], refusalcorpus.GENESIS)

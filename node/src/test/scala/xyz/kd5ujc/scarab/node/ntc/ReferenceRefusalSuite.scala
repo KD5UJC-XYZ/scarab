@@ -82,9 +82,11 @@ class ReferenceRefusalSuite extends FunSuite:
 
   test("a corpus that names no build is 11.1's, and its node must be of the 11.1 line") {
     assertEquals(recordedBuild(None), Right(ReferenceBuild.Release11_1))
+    assertEquals(recordedBuild(Some("leios-rc-2026w50")), Right(ReferenceBuild.Leios))
+    // a former name of the same layout, which the active corpus was recorded under (#1799)
     assertEquals(recordedBuild(Some("leios-rc-2026w49")), Right(ReferenceBuild.Leios))
-    // the Leios build's former names, which corpora recorded under them carry (#1365): rc-2026w49
-    // changed the layout (#1573), so no build reads them
+    // the Leios build's former names before rc-2026w49 (#1365): rc-2026w49 changed the layout
+    // (#1573), so no build reads them
     Vector("leios-b004fe0c", "leios-rc-2026w47").foreach(name =>
       assertEquals(recordedBuild(Some(name)), Left(UnknownReferenceBuild(name)))
     )
@@ -113,7 +115,13 @@ class ReferenceRefusalSuite extends FunSuite:
     // a corpus names its node by the name it was recorded under: the current name the current
     // pin's commit in full, never a former build's
     assert(!recordedBy(ReferenceBuild.Leios, current, leiosNode, w44))
-    // every former name has its commit; the Leios build has none since rc-2026w49 (#1573)
+    // a corpus recorded under a former name names the commit that name stood for, not the current pin
+    val w49 = Some("leios-rc-2026w49")
+    assert(
+      recordedBy(ReferenceBuild.Leios, w49, leiosNode, "2d43d1c55d653dcdea665f638d24bc5a5349391a")
+    )
+    assert(!recordedBy(ReferenceBuild.Leios, w49, leiosNode, leiosRevision))
+    // every former name has its commit (#1799)
     assertEquals(formerCommits.keySet, ReferenceBuild.renamed.keySet)
   }
 
@@ -419,10 +427,12 @@ object ReferenceRefusalSuite:
     named.fold(Right(ReferenceBuild.Release11_1))(ReferenceBuild.recorded)
 
   /** The node commit each former name of a build stood for (`ReferenceBuild.renamed`), as the
-    * corpora recorded under it name it in full (`refusalcorpus.RENAMED`). Empty: the Leios build's
-    * former names are of the layout before rc-2026w49's, which no build reads (#1573).
+    * corpora recorded under it name it in full (`refusalcorpus.RENAMED`): rc-2026w49's node, whose
+    * layout rc-2026w50 kept (#1799). The names before it are of the layout before rc-2026w49's,
+    * which no build reads (#1573).
     */
-  val formerCommits: Map[String, String] = Map.empty
+  val formerCommits: Map[String, String] =
+    Map("leios-rc-2026w49" -> "2d43d1c55d653dcdea665f638d24bc5a5349391a")
 
   /** The active W49 recording of the bootstrap-attribute case. */
   final val W49Bootstrap = "conway-bootstrap-attributes-leios-w49"

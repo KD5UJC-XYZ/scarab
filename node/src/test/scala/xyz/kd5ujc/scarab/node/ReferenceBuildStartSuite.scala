@@ -47,7 +47,7 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
   // without a database directory the Leios build has no endorser-block store, so a certifying
   // block could never be applied: refused at start, before any store opens (#54)
   test(
-    "leios-rc-2026w49 without --db or DatabasePath is refused at start, before any store opens"
+    "leios-rc-2026w50 without --db or DatabasePath is refused at start, before any store opens"
   ) {
     Main
       .run(
@@ -60,7 +60,7 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
           "--seconds",
           "5",
           "--reference-build",
-          "leios-rc-2026w49"
+          "leios-rc-2026w50"
         )
       )
       .map(assertEquals(_, ExitCode(1)))
@@ -68,7 +68,7 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
 
   // the database directory the configuration names is the run's (`DatabasePath`, completed into
   // the options before the store is admitted and opened there)
-  test("leios-rc-2026w49 with DatabasePath from --config and no --db opens its store there") {
+  test("leios-rc-2026w50 with DatabasePath from --config and no --db opens its store there") {
     StorageTestKit.tempDir.use { dir =>
       val genesis =
         java.nio.file.Path.of("fixtures", "dijkstra-devnet-w49", "genesis").toAbsolutePath
@@ -103,7 +103,7 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
             "--seconds",
             "2",
             "--reference-build",
-            "leios-rc-2026w49"
+            "leios-rc-2026w50"
           )
         )
         opened <- cats.effect.IO.blocking(Files.isDirectory((dir / "db" / "leios").toNioPath))

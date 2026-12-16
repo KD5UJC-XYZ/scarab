@@ -39,6 +39,7 @@ import json
 import pathlib
 from collections import defaultdict
 from types import SimpleNamespace
+from .. import leios_traces
 from ..util import SINGLE_FOLLOWER, data_root, read_final_log
 from . import leios_traffic as lt
 from .leios_regimes import (EXAMPLES, REFERENCE_PREAMBLE, REFERENCE_RECORDS, SCARAB_RECORDS, lacking, log_problems,
@@ -69,9 +70,10 @@ def _vote(record):
     return (None, gaps) if gaps else ((vote["rbHash"], vote["voterId"]), [])
 
 
-def reference_log(text):
+def reference_log(text, translating):
     """What a reference node's log (`text`, None when there is none) shows: its own votes ({rbHash, seat, slot}), the
-    votes it acquired ({rbHash, seat}), its announcements ({rbHash, slot}), and the log's `usability`."""
+    votes it acquired ({rbHash, seat}), its announcements ({rbHash, slot}), and the log's `usability`; rc-2026w50's
+    traces read as rc-2026w49's where `translating` (`leios_traces.translates`)."""
     empty = {"voted": [], "acquired": [], "announced": [], "secondVotes": []}
     if text is None:
         return {**empty, "usability": usability(False, 0, [], False, set(), REFERENCE_RECORDS)}
@@ -80,6 +82,7 @@ def reference_log(text):
     if not truncated:
         lines = lines[:-1]
     out, unparsed, unplaced, seen, count = {k: [] for k in empty}, [], [], set(), 0
+    certifying = {}
     for line in lines:
         if not line.strip() or (not line.startswith("{") and line.startswith(REFERENCE_PREAMBLE)):
             continue
@@ -92,24 +95,26 @@ def reference_log(text):
             unparsed.append(line[:300])
             continue
         count += 1
-        kind = data.get("kind")
-        seen.add(kind)
-        if kind not in REFERENCE_FIELDS:
-            continue
-        gaps = lacking(data, obj.get("at"), REFERENCE_FIELDS[kind])
-        with_vote = kind in (REFERENCE_VOTED, REFERENCE_ACQUIRED)
-        vote, vote_gaps = _vote(data) if with_vote and not gaps else (None, [])
-        if gaps or vote_gaps:
-            unplaced.append(f"{kind}: {', '.join(gaps + [f'vote.{g}' for g in vote_gaps])}")
-            continue
-        if kind == REFERENCE_VOTED:
-            out["voted"].append({"rbHash": vote[0], "seat": vote[1], "slot": data["ebSlot"]})
-        elif kind == REFERENCE_ACQUIRED:
-            out["acquired"].append({"rbHash": vote[0], "seat": vote[1]})
-        elif kind == REFERENCE_ANNOUNCED:
-            out["announced"].append({"rbHash": data["rbHash"], "slot": data["ebSlot"]})
-        elif data["reason"] in SECOND_VOTE_REASONS:
-            out["secondVotes"].append({"slot": data["ebSlot"], "reason": data["reason"]})
+        # an rc-2026w50 trace in rc-2026w49's rendering (`leios_traces`)
+        for data in (leios_traces.translate(obj.get("ns"), data, certifying) if translating else []) or [data]:
+            kind = data.get("kind")
+            seen.add(kind)
+            if kind not in REFERENCE_FIELDS:
+                continue
+            gaps = lacking(data, obj.get("at"), REFERENCE_FIELDS[kind])
+            with_vote = kind in (REFERENCE_VOTED, REFERENCE_ACQUIRED)
+            vote, vote_gaps = _vote(data) if with_vote and not gaps else (None, [])
+            if gaps or vote_gaps:
+                unplaced.append(f"{kind}: {', '.join(gaps + [f'vote.{g}' for g in vote_gaps])}")
+                continue
+            if kind == REFERENCE_VOTED:
+                out["voted"].append({"rbHash": vote[0], "seat": vote[1], "slot": data["ebSlot"]})
+            elif kind == REFERENCE_ACQUIRED:
+                out["acquired"].append({"rbHash": vote[0], "seat": vote[1]})
+            elif kind == REFERENCE_ANNOUNCED:
+                out["announced"].append({"rbHash": data["rbHash"], "slot": data["ebSlot"]})
+            elif data["reason"] in SECOND_VOTE_REASONS:
+                out["secondVotes"].append({"slot": data["ebSlot"], "reason": data["reason"]})
     return {**out, "usability": usability(True, count, unparsed, truncated, seen, REFERENCE_RECORDS, unplaced)}
 
 
@@ -201,7 +206,7 @@ def judge(producers, expected=()):
             "votes": sum(len(rbs) for rbs in votes.values()), "seats": sorted({seat for seat, _ in votes})}
 
 
-def read_producers(root, nodes):
+def read_producers(root, nodes, translating):
     """{name: parsed log} of the reference nodes `nodes` (`<root>/node<n>.log`) and of Scarab (the follower's log) a
     finished run left in `root`."""
     producers = {}
@@ -209,7 +214,7 @@ def read_producers(root, nodes):
         path = root / f"node{n}.log"
         try:
             producers[f"reference node {n}"] = reference_log(path.read_text(errors="replace") if path.exists()
-                                                              else None)
+                                                              else None, translating)
         except OSError as error:
             producers[f"reference node {n}"] = {**unreadable(error, REFERENCE_RECORDS), "voted": [], "acquired": [],
                                                 "secondVotes": []}
@@ -224,9 +229,16 @@ def read_producers(root, nodes):
 
 def judge_run(root, pools, forger):
     """The verdict on the logs a finished run left in `root`: reference nodes 1..`pools` but the `forger`'s, and
-    Scarab as pool `forger`."""
+    Scarab as pool `forger`. The reference node's revision, which says how its logs read (`leios_traces.translates`),
+    is the run's `leios.json`'s, or that of the image it names (`leios_traces.summary_revision`); a run with
+    neither is no verdict."""
     nodes = [n for n in range(1, pools + 1) if n != forger]
-    return judge(read_producers(root, nodes), expected=[*(f"reference node {n}" for n in nodes), SCARAB])
+    try:
+        revision = leios_traces.summary_revision(json.loads((root / "leios.json").read_text()))
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"INCOMPLETE: leios-elections: the run's leios.json cannot be read: {error!r}")
+    return judge(read_producers(root, nodes, leios_traces.translates(revision)),
+                 expected=[*(f"reference node {n}" for n in nodes), SCARAB])
 
 
 def _exit_on(verdict):

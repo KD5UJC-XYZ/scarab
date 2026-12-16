@@ -5,11 +5,11 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "asked_at": "2026-12-13T23:55:54Z",
-  "decided_at": "2026-12-14T19:49:16Z",
-  "decision": "The owner approved version 2 of the Leios endorser-block store's format as described, with no migration from version 1, in a pull request of its own. Switching a running pool to it is a separate question.",
-  "question": "Storage format change (FMT-1, #1688, stage B2): What changes: only the Leios endorser-block store, the leios/ directory inside a Leios testnet node's database, whose own version number goes from 1 to 2. New layout: each endorser block's body and transactions are stored under its slot and hash, as the reference does; today they are stored under the hash alone. What goes: the status byte, the completeness and closure markers, and the stored size, all of which can be worked out from the data itself. One new record: a mark that the whole chain has been checked against this store; the code that writes and uses the mark comes in stage B3. No migration: an old store can hold an endorser block under the wrong slot, so converting it is not safe. The new build refuses an old store and leaves it untouched, and the store is rebuilt by importing a reference node's database or by syncing. This waives the migration, and the test of reading the previous version, that the format rule normally requires. Format guard: the same pull request adds this layout to the format check, which today only covers the store's identifier. Not affected: ledger snapshots, and any mainnet, preprod or preview database. The running pool stays on its current database and a build from before B2 until B3 is also merged; the new database is built beside the old one, which stays as the rollback, and switching the pool over is asked separately. May I change the Leios endorser-block store's format to version 2 as described above, with no migration from version 1, in a pull request of its own?",
-  "surface_sha256": "da445c2e6be6a478a429a4cbf763495de06970a4e8e343bfc2b9959e846f595e"
+  "asked_at": "2026-12-16T16:18:31Z",
+  "decided_at": "2026-12-16T16:19:29Z",
+  "decision": "The owner approved re-pinning the Leios reference build from leios-rc-2026w49 to leios-rc-2026w50 with the same state layout, the former name read as the re-pinned build, in a pull request of its own with the one-off path exception landing first.",
+  "question": "Storage format change (FMT-1, #1799): the Leios reference build's name, which V10 snapshots record, goes from leios-rc-2026w49 to leios-rc-2026w50, with rc-2026w50's pins (cardano-node abef1282, cardano-ledger df9c5805, ouroboros-consensus e77b540d). The state layout stays StateLayout.Leios: no ledger-state encoder changed in cardano-ledger 7e72138b..df9c5805 or ouroboros-consensus d6856cd1..e77b540d, and the LeiosDB SQLite schema is unchanged; a state file a w50 node wrote is checked in the pull request. The former name goes into ReferenceBuild.renamed, so snapshots and corpora recorded under leios-rc-2026w49 are read as the re-pinned build with no import. One Leios value, re-pinned in place, as the playbook says. May I re-pin the Leios build from leios-rc-2026w49 to leios-rc-2026w50, keeping the same state layout so the pool's w49 snapshots still load under the new name, in a pull request of its own with the one-off path exception landing first?",
+  "surface_sha256": "16665a43b3678868426658f5df650c1a6dc47a9cc4f635987d1ad061decd6241"
  },
  "surface": {
   "fixtures": {
@@ -257,7 +257,7 @@
   },
   "goldens": {
    "node/src/test/scala/xyz/kd5ujc/scarab/storage/CodecSuite.scala": {
-    "code_sha256": "8f2ca3f970e63bd94b20937400f5dd3b009266e27b0e112077c830e38f980360",
+    "code_sha256": "3ad48c90c37c4b6172b15a441c97a6c16a0af3c8e7ba5048cc6304c409a23b4b",
     "literals": [
      "",
      " ",
@@ -294,7 +294,7 @@
      "0431312e31",
      "0431312e32",
      "06",
-     "106c65696f732d72632d32303236773439",
+     "106c65696f732d72632d32303236773530",
      "20",
      "31718eaf81232a77",
      "404c9ad6acb477adf63fa1ca450c4e116761663b9dabe1f19f276f530933db5b",
@@ -655,7 +655,7 @@
   },
   "previous_version_suites": {
    "node/src/test/scala/xyz/kd5ujc/scarab/storage/NetworkIdentityV9Suite.scala": "49b14bec11130a92faf00540155bf843ca78da7dde004f0154a9075bc6b2afb6",
-   "node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotV10MigrationSuite.scala": "9eb6aa15ab01ab2a29c0d8558fdbc0d419d3d88f67d4b1a728bdc327147851c4",
+   "node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotV10MigrationSuite.scala": "78bb3762962e1d0303e5103adf08013b1736a90ae74260f7ce55ee31592f96f8",
    "node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotV8MigrationSuite.scala": "fbfdb32f862e52bed704e62e1ab651190087cfafc01814e21e9ab518d0e19323",
    "node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotV9MigrationSuite.scala": "077465edba5d29f00efc9371a0ce4bcd44eb3d2016def5a5fc24fb9c0dbf508d",
    "storage/src/test/scala/xyz/kd5ujc/scarab/storage/FormatMigrationSuite.scala": "6f3da29eae04425b0312d9013f0825208b5def3988640e5220b0572ce0a997ec"

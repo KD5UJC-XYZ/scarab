@@ -118,7 +118,7 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
       )
       .rescue(e => IO.pure(Left(e)))
 
-  test("slot 197 imports under leios-rc-2026w49 and exports its state byte for byte") {
+  test("slot 197 imports under leios-rc-2026w50 and exports its state byte for byte") {
     tempDir.use { root =>
       for
         input <- source(root)
@@ -189,7 +189,7 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
   }
 
   test(
-    "slot 207, the first Dijkstra state, imports under leios-rc-2026w49 and exports byte for byte"
+    "slot 207, the first Dijkstra state, imports under leios-rc-2026w50 and exports byte for byte"
   ) {
     val files = LeiosStateFixture.firstFiles
     tempDir.use { root =>

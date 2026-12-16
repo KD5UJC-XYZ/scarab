@@ -18,6 +18,10 @@ private[mempool] object DijkstraRelayCapture extends munit.Assertions:
       (Path.of("fixtures/dijkstra-devnet"), "b004fe0c50913dcdaa827a98e68a43d0ccce152a")
     case "2d43d1c55d653dcdea665f638d24bc5a5349391a" =>
       (Path.of("fixtures/dijkstra-devnet-w49"), ReferenceBuild.Leios.pins.node)
+    // W50 uses the W49 capture: no block or transaction encoder changed between their ledgers
+    // (cardano-ledger 7e72138b to df9c5805), so its blocks and payment are W50's bytes too.
+    case "abef1282d116c90edf22b16b859412eb19dc345d" =>
+      (Path.of("fixtures/dijkstra-devnet-w49"), "2d43d1c55d653dcdea665f638d24bc5a5349391a")
     case other => fail(s"No Dijkstra relay capture for Leios node $other")
 
   private def readJson(name: String) =

@@ -120,7 +120,7 @@ class SnapshotV10MigrationSuite extends CatsEffectSuite:
         sidecar,
         Bytes.wrap(Array(0xff.toByte))
       )
-    assertEquals(SnapshotV10.recordedOf(leios), Right("leios-rc-2026w49"))
+    assertEquals(SnapshotV10.recordedOf(leios), Right("leios-rc-2026w50"))
     assertEquals(
       SnapshotV10.decode(env, ReferenceLayout.Release11_1, leios).map(_.anchor),
       Left(

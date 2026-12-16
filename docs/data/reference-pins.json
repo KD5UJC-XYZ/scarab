@@ -154,10 +154,41 @@
    "repository": "IntersectMBO/cardano-node",
    "revision": "2d43d1c55d653dcdea665f638d24bc5a5349391a",
    "urlPattern": "https://github.com/IntersectMBO/cardano-node/commit/{revision}",
-   "role": "Leios testnet release rc-2026w49 as re-tagged on 2026-12-04 (#1573): the node of the image the Leios devnet runs (digest 40f490ff), which pins cardano-ledger 7e72138b (ledger#6310) and ouroboros-consensus d6856cd1 in place of the re-cut 78843ec2's fa5547e6 and 34a515b8.",
+   "role": "Leios testnet release rc-2026w49 as re-tagged on 2026-12-04 (#1573): the node of the image the Leios devnet ran until the re-pin to rc-2026w50 (digest 40f490ff), now the former name `leios-rc-2026w49`'s commit (#1799), which pins cardano-ledger 7e72138b (ledger#6310) and ouroboros-consensus d6856cd1 in place of the re-cut 78843ec2's fa5547e6 and 34a515b8.",
+   "dependents": [
+    "docs/compatibility/persistence-leios-state-layout.md",
+    "scripts/devnet/refusalcorpus.py"
+   ]
+  },
+  {
+   "name": "cardano-node",
+   "repository": "IntersectMBO/cardano-node",
+   "revision": "abef1282d116c90edf22b16b859412eb19dc345d",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-node/commit/{revision}",
+   "role": "Leios testnet release rc-2026w50 of 2026-12-15 (#1799): cardano-node 11.3.0.164 on branch leios-main-compat, the node of the image the Leios devnet runs (digest 509b2798), which pins cardano-ledger df9c5805 and ouroboros-consensus e77b540d; the reference build `leios-rc-2026w50`. No respin: it follows the chain rc-2026w49's nodes made.",
    "dependents": [
     "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala",
     "scripts/devnet/dijkstra.py"
+   ]
+  },
+  {
+   "name": "cardano-ledger",
+   "repository": "IntersectMBO/cardano-ledger",
+   "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
+   "role": "Leios testnet reference: the ledger (and cardano-ledger-binary) of rc-2026w50 (cardano-node abef1282, #1799), the reference build `leios-rc-2026w50`'s ledger pin.",
+   "dependents": [
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
+   "name": "ouroboros-consensus",
+   "repository": "IntersectMBO/ouroboros-consensus",
+   "revision": "e77b540d075d2876ab73eabf35e51c44f4f221b6",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
+   "role": "Leios testnet reference: the consensus of rc-2026w50 (cardano-node abef1282, #1799), the reference build `leios-rc-2026w50`'s consensus pin.",
+   "dependents": [
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
    ]
   },
   {
@@ -577,7 +608,6 @@
    "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
    "role": "Leios testnet reference: the ledger of rc-2026w49 as re-tagged on 2026-12-04 (cardano-node 2d43d1c5, ledger#6310), whose Dijkstra EPOCH runs POOLUPDATE after SNAP (#1573).",
    "dependents": [
-    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala",
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/Epoch.scala",
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/DijkstraPoolReap.scala",
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/DijkstraPoolUpdate.scala",
@@ -614,9 +644,10 @@
    "repository": "IntersectMBO/ouroboros-consensus",
    "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
    "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
-   "role": "Leios testnet reference: the consensus of rc-2026w49 as re-tagged on 2026-12-04 (cardano-node 2d43d1c5), the reference build `leios-rc-2026w49`'s consensus pin: the re-cut's 34a515b8 with cardano-ledger pinned at 7e72138b (ledger#6310) and its goldens regenerated (#1573).",
+   "role": "Leios testnet reference: the consensus of rc-2026w49 as re-tagged on 2026-12-04 (cardano-node 2d43d1c5), the consensus pin of the reference build `leios-rc-2026w49` until the re-pin to rc-2026w50 (#1799), which the Leios code still cites where it mirrors it: the re-cut's 34a515b8 with cardano-ledger pinned at 7e72138b (ledger#6310) and its goldens regenerated (#1573).",
    "dependents": [
-    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+    "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosFetchLogic.scala",
+    "docs/compatibility/persistence-leios-state-layout.md"
    ]
   },
   {
@@ -677,6 +708,16 @@
    "dependents": [
     "crypto/src/main/scala/xyz/kd5ujc/scarab/crypto/bls/MinSig.scala",
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisPoolFields.scala",
+    "docs/leios.md"
+   ]
+  },
+  {
+   "name": "cardano-base",
+   "repository": "IntersectMBO/cardano-base",
+   "revision": "0e09588551fc519720cba17d1016c2f25666aff6",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-base/commit/{revision}",
+   "role": "Leios testnet reference: cardano-base of release rc-2026w50 (cardano-node abef1282, #1799): cardano-crypto-class and cardano-crypto-leios, whose BLS12-381 keys and proofs the build `leios-rc-2026w50` reads and keeps uncompressed.",
+   "dependents": [
     "docs/leios.md"
    ]
   },
@@ -994,6 +1035,16 @@
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/HostName.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogRouter.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Render.scala"
+   ]
+  },
+  {
+   "name": "ouroboros-network",
+   "repository": "IntersectMBO/ouroboros-network",
+   "revision": "610b560d8fb2a7c299c6d49ace3b22f6c2253e0a",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-network/commit/{revision}",
+   "role": "Leios testnet reference: the network layer (3.0, branch leios-main) of release rc-2026w50 (cardano-node abef1282), the build `leios-rc-2026w50` (#1799). Scarab's network stack still mirrors rc-2026w49's 7732e7ec; what 3.0 changes is #1813.",
+   "dependents": [
+    "docs/leios.md"
    ]
   }
  ]

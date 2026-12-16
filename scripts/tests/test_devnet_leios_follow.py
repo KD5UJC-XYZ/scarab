@@ -190,7 +190,7 @@ class RestartTest(unittest.TestCase):
         lines = ['{"at":"t","data":{"kind":"LeiosBlockCertified","atSlot":120,"ebSlot":100,"ebHash":"eb1"}}',
                  '{"data":{"kind":"LeiosVoted"}}', "not json",
                  '{"kind":"LeiosBlockCertified","atSlot":"130","ebHash":"eb2"}']
-        self.assertEqual(lt.certified_blocks(lines), {120: "eb1", 130: "eb2"})
+        self.assertEqual(lt.certified_blocks(lines, False), {120: "eb1", 130: "eb2"})
 
     def test_the_target_is_a_certifying_block_within_k_of_the_tip(self):
         chain = [{"slot": 10 * n, "blockNo": n, "hash": f"h{n}"} for n in range(10)]
@@ -636,7 +636,7 @@ class RefusedRequestsTest(unittest.TestCase):
 
     def judge(self, line, events, certifies=False, certified=frozenset(), counts=None, one_peer=True):
         ref = reference((None, False), (self.EB, False), (None, certifies))
-        return lf.refused_verdict({1: lf.refused_requests([line], [3001, 3002])}, [self.STARTED, *events], ref,
+        return lf.refused_verdict({1: lf.refused_requests([line], [3001, 3002], False)}, [self.STARTED, *events], ref,
                                   certified, counts, one_peer)
 
     def outcome(self, *args, **kw):
@@ -647,7 +647,7 @@ class RefusedRequestsTest(unittest.TestCase):
 
     def test_the_followers_refusals_are_read_and_another_nodes_left_out(self):
         got = lf.refused_requests([self.line(), self.line(port=3002), self.line(kind="LeiosBlockRequested"), "noise",
-                                   "LeiosInvalidRequest cut off", self.txs("[0,3]")], [3001, 3002])
+                                   "LeiosInvalidRequest cut off", self.txs("[0,3]")], [3001, 3002], False)
         block = {"at": self.AT, "slot": 10, "ebHash": self.EB}
         self.assertEqual(got, [{**block, "request": "ExnLeiosUnknownBlockRequested"},
                                {**block, "request": "ExnLeiosUnknownTxsRequested", "offsets": [0, 3]}])
@@ -692,15 +692,28 @@ class RefusedRequestsTest(unittest.TestCase):
     def test_an_offset_the_endorser_block_does_not_have_is_a_problem(self):
         counts = lf.forged_counts([json.dumps({"at": self.AT, "ns": "Consensus.LeiosKernel.BlockForged", "data": {
             "closureSize": 55372, "ebSize": 149, "hash": self.EB, "kind": "LeiosBlockForged", "numTxs": 4,
-            "slot": 10}})])
+            "slot": 10}})], False)
         self.assertEqual(counts, {self.EB: 4})
         events = [self.announced(), self.offer(part="closure")]
         self.assertEqual(self.outcome(self.txs("[3]"), events, counts=counts), "explained")
         self.assertEqual(self.outcome(self.txs("[3,4]"), events, counts=counts), "problems")
 
+    def test_an_rc_2026w50_block_certified_after_a_cut_short_on_a_fork_is_incomplete(self):
+        # the certified point named by `EndorserBlockCutShort` (`leios_traces.CUT_SHORT`), not `Certifying`; the
+        # lines compact, as the node writes them
+        cut = json.dumps({"at": self.AT, "ns": "Forge.Loop.EndorserBlockCutShort", "data": {
+            "kind": "TraceEndorserBlockCutShort", "slot": 10, "endorserBlock": self.EB}}, separators=(",", ":"))
+        forged = json.dumps({"at": self.AT, "ns": "Forge.Loop.ForgedBlock", "data": {
+            "kind": "TraceForgedBlock", "slot": 30, "block": "b30", "certifiedEndorserBlock": self.EB}},
+            separators=(",", ":"))
+        certified = lf.certified_points([cut, forged], True)
+        self.assertEqual(certified, {(10, self.EB)})
+        self.assertEqual(lf.certified_points([cut, forged], False), set())
+        self.assertEqual(self.outcome(self.line(), [], certified=certified), "incomplete")
+
     def test_a_block_certified_on_a_fork_without_an_offer_is_incomplete(self):
         certified = lf.certified_points([json.dumps({"data": {"kind": "LeiosBlockCertified", "atSlot": 30, "ebSlot": 10,
-                                                              "ebHash": self.EB}}), "noise LeiosBlockCertified"])
+                                                              "ebHash": self.EB}}), "noise LeiosBlockCertified"], False)
         self.assertEqual(certified, {(10, self.EB)})
         self.assertEqual(self.outcome(self.line(), [], certified=certified), "incomplete")
         self.assertEqual(self.outcome(self.line(), [self.announced(), self.offer()], certified=certified), "explained")
@@ -755,7 +768,7 @@ class CliTest(unittest.TestCase):
     def test_the_follower_runs_the_leios_build_with_its_store_and_socket(self):
         command = lf.follower_command("n", 2, 2)
         self.assertEqual(command[2:5], ["--name", "n", "follow"])
-        for flag in (["--reference-build", "leios-rc-2026w49"], ["--db"], ["--local-socket"], ["--node", "2"]):
+        for flag in (["--reference-build", "leios-rc-2026w50"], ["--db"], ["--local-socket"], ["--node", "2"]):
             self.assertTrue(any(command[i:i + len(flag)] == flag for i in range(len(command))), flag)
 
     def test_a_voting_follower_listens_and_is_given_the_pools_keys(self):

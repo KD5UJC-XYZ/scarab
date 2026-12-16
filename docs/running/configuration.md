@@ -18,7 +18,7 @@ reads. cardano-node 11.2.1 also reads a second form, the cardano-config envelope
 it as an empty configuration:
 
 - in a `--genesis-dir` directory, under every `--reference-build`, with `ConfigError` `CardanoConfigEnvelope`;
-- with `--config`, as the selected build's node tells the file apart: `11.2` and `leios-rc-2026w49` refuse it
+- with `--config`, as the selected build's node tells the file apart: `11.2` and `leios-rc-2026w50` refuse it
   with `CardanoConfigEnvelope`; `11.1`, the default, reads the file flat as cardano-node 11.1.3 does, and
   refuses it, as 11.1.3 does, for its missing `ByronGenesisFile`.
 
@@ -88,7 +88,7 @@ Its other fields are still checked when `Enabled` is false. Optional `null` valu
 flat snapshot fields inside `LedgerDB`. A nested snapshot interval or count takes precedence over
 the deprecated top-level value; both values must parse. A named policy uses its complete defaults.
 The selected `--reference-build` supplies the default delay range: 300–600 seconds for `11.1`
-and 300–21600 seconds for `11.2` and `leios-rc-2026w49`, following `mithrilSnapshotPolicyArgs` in
+and 300–21600 seconds for `11.2` and `leios-rc-2026w50`, following `mithrilSnapshotPolicyArgs` in
 [release consensus](https://github.com/IntersectMBO/ouroboros-consensus/blob/82ecba329d7d054340bf707d44fe6e9ac27cec40/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Snapshots.hs#L673),
 [11.2 consensus](https://github.com/IntersectMBO/ouroboros-consensus/blob/808e400545729b1246ba4393c69326ec4a04a730/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Snapshots.hs#L672)
 and [Leios consensus](https://github.com/IntersectMBO/ouroboros-consensus/blob/34a515b82439260f08513b6a4655a32e0caf634b/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Snapshots.hs#L646).

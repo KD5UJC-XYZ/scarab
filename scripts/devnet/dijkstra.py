@@ -29,10 +29,10 @@ from cleanup import container_labels
 from . import cborspan
 from .util import ENV, MAGIC, REPO, USER, data_root, docker, in_ref, put_file, read_json, ref, without_resource_statistics
 
-LEIOS_TAG = "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w49"
-LEIOS_DIGEST = "sha256:40f490ff4620b437f104ec26690720bcb636883ffcbcb1a305e6e3ceb90f1be4"
+LEIOS_TAG = "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w50"
+LEIOS_DIGEST = "sha256:509b2798ee7235889c18361d95560524cf43933ff084671cd5b6dc3633932d38"
 LEIOS_IMAGE = f"{LEIOS_TAG.rsplit(':', 1)[0]}@{LEIOS_DIGEST}"
-LEIOS_NODE_REVISION = "2d43d1c55d653dcdea665f638d24bc5a5349391a"
+LEIOS_NODE_REVISION = "abef1282d116c90edf22b16b859412eb19dc345d"
 IMAGE_CONFIG = "/app/config"
 GENESIS_FILES = ("byron-genesis.json", "shelley-genesis.json", "alonzo-genesis.json", "conway-genesis.json",
                  "dijkstra-genesis.json")
@@ -41,7 +41,10 @@ SHELLEY_ERAS = ("shelley", "allegra", "mary", "alonzo", "babbage", "conway", "di
 BLOCK_TAG_ERA = {7: "conway", 8: "dijkstra"}
 TX_DIR = "/work/tx"
 BASE_PORT = 3001
-DEFAULT_FIXTURE = REPO / "fixtures/dijkstra-devnet-w49"
+# where a capture from the pinned build goes: rc-2026w50's own directory, so a capture never writes over the tracked
+# rc-2026w49 chain (`fixtures/dijkstra-devnet-w49`), whose manifest names the node that made it and which the suites
+# that read it require (`DijkstraRelayCapture`)
+DEFAULT_FIXTURE = REPO / "fixtures/dijkstra-devnet-w50"
 # the Conway blocks `up-dijkstra --conway-only` waits for: the pools forge and node 1 answers queries
 CONWAY_ONLY_BLOCKS = 3
 
@@ -75,9 +78,11 @@ def node_config(image_config, genesis_hashes, dijkstra_epoch):
     """The node configuration: the testnet's, with every Shelley-based era from epoch 0 but Dijkstra at
     `dijkstra_epoch`, the genesis hashes of this network, no `MinNodeVersion` (the image's names an older build),
     and tracing to stdout only: the testnet's Prometheus port and forwarder would collide between nodes. A vote a
-    node counted is traced as `Consensus.LeiosPeer` `LeiosVoteAcquired` at Debug (`TraceLeiosNotifyClientVoteAdded`,
-    ouroboros-consensus a65b396b `NodeToNode/LeiosNotify.hs:165`), which the testnet's Info hides, so that namespace
-    is at Debug: the judges count those votes."""
+    node counted is traced at Debug, which the testnet's Info hides, so its namespace is at Debug: the judges count
+    those votes. rc-2026w49 traces it as `Consensus.LeiosPeer` `LeiosVoteAcquired` (`TraceLeiosNotifyClientVoteAdded`,
+    ouroboros-consensus a65b396b `NodeToNode/LeiosNotify.hs:165`), rc-2026w50 as `Leios.VoteState` `VoteAdded`
+    (ouroboros-consensus e77b540d `tracing/Ouroboros/Consensus/Tracing/LeiosVoteState.hs:26-33, 102`); each build
+    ignores the other's namespace."""
     config = {k: v for k, v in image_config.items() if k != "MinNodeVersion"}
     for era in SHELLEY_ERAS:
         config[f"Test{era.capitalize()}HardForkAtEpoch"] = dijkstra_epoch if era == "dijkstra" else 0
@@ -89,7 +94,8 @@ def node_config(image_config, genesis_hashes, dijkstra_epoch):
         config[f"{era}GenesisHash"] = genesis_hashes[file]
     options = dict(config.get("TraceOptions", {}))
     options[""] = {**options.get("", {}), "backends": ["Stdout MachineFormat"]}
-    options["Consensus.LeiosPeer"] = {**options.get("Consensus.LeiosPeer", {}), "severity": "Debug"}
+    for namespace in ("Consensus.LeiosPeer", "Leios.VoteState"):
+        options[namespace] = {**options.get(namespace, {}), "severity": "Debug"}
     config["TraceOptions"] = options
     return config
 

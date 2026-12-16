@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from devnet import cli, dijkstra  # noqa: E402
+from devnet import cli, dijkstra, leios_traces  # noqa: E402
 from devnet.scenarios import leios_regimes as lr  # noqa: E402
 
 THRESHOLD = Fraction(3, 4)
@@ -164,7 +164,7 @@ class LogTest(unittest.TestCase):
         lines = (reference_forge(900, 150_000) + reference_forge(950, 150_000, mode="TraceForgeUnprepared")
                  + reference_forge(3300, 150_000, eb="e1") + [ref_line("LeiosAdaptiveEb", ebSlot=3300,
                                                                        ebCapacityScale=0.8)])
-        seen = lr.reference_log(ref_text(lines))
+        seen = lr.reference_log(ref_text(lines), False)
         self.assertEqual(lr.log_problems(seen["usability"]), [], "the text before the first record is no record")
         self.assertEqual([(f["slot"], f["mempoolBytes"], f["mode"]) for f in seen["forged"]],
                          [(900, 150_000, "prepared"), (950, 150_000, "unprepared"), (3300, 150_000, "prepared")])
@@ -207,7 +207,7 @@ class JudgeTest(unittest.TestCase):
                      + reference_forge(3300, 150_000, eb=reference_quorate_eb) + took_in("s4", "s3400"))
         scarab = scarab_forge(2500, no_quorum_size, eb=scarab_no_quorum_eb) + scarab_forge(3400, 150_000,
                                                                                          eb=scarab_quorate_eb)
-        return {"reference node 1": lr.reference_log(ref_text(reference)),
+        return {"reference node 1": lr.reference_log(ref_text(reference), False),
                 lr.SCARAB: lr.scarab_log(scarab_events(scarab))}
 
     def test_no_announcement_without_a_quorum_and_both_sides_once_quorate_pass(self):
@@ -257,7 +257,7 @@ class JudgeTest(unittest.TestCase):
         lines = [ref_line("LeiosAdaptiveEb", ebSlot=1700, ebCapacityScale=0.8),
                  ref_line("LeiosAdaptiveEb", ebSlot=1800, ebCapacityScale=0.64),
                  ref_line("LeiosAdaptiveEb", ebSlot=3300, ebCapacityScale=0.66)]
-        summary = lr.adaptive_summary({"reference node 1": lr.reference_log(ref_text(lines))}, REGIMES, EPOCH)
+        summary = lr.adaptive_summary({"reference node 1": lr.reference_log(ref_text(lines), False)}, REGIMES, EPOCH)
         self.assertEqual(summary["reference node 1"]["noQuorum"]["leastScale"], 0.64)
         self.assertEqual(summary["reference node 1"]["quorate"]["samples"], 1)
 
@@ -279,7 +279,8 @@ class UsabilityTest(unittest.TestCase):
 
     def producers(self, node3):
         quiet = reference_forge(1700, 150_000) + reference_forge(3300, 150_000, eb="r4") + took_in("s4", "s3400")
-        return {"reference node 1": lr.reference_log(ref_text(quiet)), "reference node 3": lr.reference_log(node3),
+        return {"reference node 1": lr.reference_log(ref_text(quiet), False),
+                "reference node 3": lr.reference_log(node3, False),
                 lr.SCARAB: lr.scarab_log(scarab_events(scarab_forge(2500, 150_000) + scarab_forge(3400, 150_000,
                                                                                                     eb="s4")))}
 
@@ -382,15 +383,27 @@ class SelectionTimeTest(unittest.TestCase):
         def forge(before, after):
             lines = [mempool(before, 1.0), ref_line("TraceForgePrepared", 1.1, slot=900, txs=6), mempool(after, 1.2),
                      ref_line("TraceForgedBlock", 1.3, slot=900, block="rb")]
-            return lr.reference_log(ref_text(lines))["forged"][0]
+            return lr.reference_log(ref_text(lines), False)["forged"][0]
         self.assertEqual(forge(150_000, 60_000)["mempoolBytes"], 150_000)
         self.assertEqual(forge(60_000, 150_000)["mempoolBytes"], 60_000)
         self.assertFalse(lr.overflowed(forge(60_000, 150_000), CAPACITY, reference=True))
 
+    def test_an_rc_2026w50_certifying_block_is_a_forge_of_its_own(self):
+        # its `TraceForgedBlock` is read beside the certificate it renders (`leios_traces.translate`)
+        def w50(ns, **fields):
+            return json.dumps({"at": auto_time(), "ns": ns, "data": fields, "sev": "Info"})
+        lines = [mempool(60_000), ref_line("TraceForgePrepared", slot=880, txs=0),
+                 w50(leios_traces.CERTIFYING, kind="TraceCertifying", slot=860, endorserBlock="e1"),
+                 w50(leios_traces.FORGED_BLOCK, kind="TraceForgedBlock", slot=880, block="rb880",
+                     certifiedEndorserBlock="e1"),
+                 ref_line("TraceForgePrepared", slot=900, txs=6),
+                 w50(leios_traces.FORGED_BLOCK, kind="TraceForgedBlock", slot=900, block="rb900")]
+        self.assertEqual([f["block"] for f in lr.reference_log(ref_text(lines), True)["forged"]], ["rb880", "rb900"])
+
     def test_a_reference_mempool_line_written_after_its_prepared_trace_but_timed_before_it_counts(self):
         lines = [mempool(60_000, 1.0), ref_line("TraceForgePrepared", 1.2, slot=900, txs=6),
                  mempool(150_000, 1.1), ref_line("TraceForgedBlock", 1.3, slot=900, block="rb")]
-        self.assertEqual(lr.reference_log(ref_text(lines))["forged"][0]["mempoolBytes"], 150_000)
+        self.assertEqual(lr.reference_log(ref_text(lines), False)["forged"][0]["mempoolBytes"], 150_000)
 
     def test_times_with_micro_and_nanoseconds_compare(self):
         self.assertLess(lr.event_time("2026-12-05T19:45:17.156348Z"), lr.event_time("2026-12-05T19:45:17.1563481Z"))
@@ -428,6 +441,23 @@ class RejudgeTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "INCOMPLETE: unknown committee seating order"):
                     lr.rejudge(SimpleNamespace(rejudge=str(root)))
 
+    def test_a_run_kept_before_it_recorded_its_revision_is_judged_by_its_image(self):
+        # the rc-2026w49 image as re-cut on 2026-12-04, which reports EARLIER_NODE (`leios_traces.IMAGE_REVISIONS`)
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            write_run(root)
+            recorded = rejudged(root)
+            summary = json.loads((root / "regimes.json").read_text())
+            del summary["nodeRevision"]
+            image = "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:" \
+                    "eb2296ddbfad5a59ab7dff9c288bfc88ef2c6021b93e119dba181ee0eb32ff3f"
+            (root / "regimes.json").write_text(json.dumps({**summary, "image": image}))
+            self.assertEqual(rejudged(root), recorded)
+            self.assertEqual(recorded[1]["verdict"], "passed")
+            (root / "regimes.json").write_text(json.dumps({**summary, "image": "x@sha256:" + "0" * 64}))
+            with self.assertRaisesRegex(SystemExit, "INCOMPLETE"):
+                lr.rejudge(SimpleNamespace(rejudge=str(root)))
+
     def test_a_run_with_the_controller_disabled_needs_no_adaptive_samples(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
@@ -449,7 +479,8 @@ class RejudgeTest(unittest.TestCase):
                                                             + took_in("s4", "s3400")))
             (root / "follower.jsonl").write_text("".join(json.dumps(e) + "\n" for e in scarab_events(
                 scarab_forge(2500, 150_000) + scarab_forge(3400, 150_000, eb="s4"))))
-            verdict, regimes, _ = lr.judge_run(root, waves, cluster, SCARAB_ON_CHAIN, seating_delay=EARLIER_DELAY)
+            verdict, regimes, _ = lr.judge_run(root, waves, cluster, SCARAB_ON_CHAIN, seating_delay=EARLIER_DELAY,
+                                                  translating=False)
             self.assertEqual(verdict["verdict"], "passed", verdict)
             self.assertEqual(verdict["noQuorum"]["epochs"], [2, 3])
             (root / "node3.log").write_text("")
@@ -513,7 +544,7 @@ class FieldTest(unittest.TestCase):
     def test_a_reference_forge_traced_without_a_time_never_overflows(self):
         lines = [mempool(150_000, 1.0), json.dumps({"at": "t", "data": {"kind": "TraceForgePrepared", "slot": 900}}),
                  ref_line("TraceForgedBlock", 1.3, slot=900, block="rb")]
-        seen = lr.reference_log(ref_text(lines))
+        seen = lr.reference_log(ref_text(lines), False)
         self.assertFalse(lr.overflowed(seen["forged"][0], CAPACITY, reference=True))
         self.assertTrue(any("TraceForgePrepared: at" in p for p in lr.log_problems(seen["usability"])))
 
@@ -524,7 +555,7 @@ class AbsenceTest(unittest.TestCase):
     def test_no_quorate_announcement_in_a_cut_reference_log_is_incomplete_not_a_failure(self):
         # the reference node's overflowing quorate forge is in its log, which ends before its announcement could
         cut = ref_text(reference_forge(1700, 150_000) + reference_forge(3300, 150_000), end=False)
-        producers = {"reference node 1": lr.reference_log(cut),
+        producers = {"reference node 1": lr.reference_log(cut, False),
                      lr.SCARAB: lr.scarab_log(scarab_events(scarab_forge(2500, 150_000)
                                                             + scarab_forge(3400, 150_000, eb="s4")))}
         verdict = lr.judge(producers, REGIMES, EPOCH, CAPACITY, expected=["reference node 1", lr.SCARAB])
@@ -533,7 +564,7 @@ class AbsenceTest(unittest.TestCase):
 
     def test_no_quorate_announcement_in_a_cut_scarab_log_is_incomplete_not_a_failure(self):
         producers = {"reference node 1": lr.reference_log(ref_text(reference_forge(1700, 150_000)
-                                                                   + reference_forge(3300, 150_000, eb="r4"))),
+                                                                   + reference_forge(3300, 150_000, eb="r4")), False),
                      lr.SCARAB: lr.scarab_log(scarab_events(scarab_forge(2500, 150_000) + scarab_forge(3400, 150_000),
                                                             end=False))}
         verdict = lr.judge(producers, REGIMES, EPOCH, CAPACITY, expected=["reference node 1", lr.SCARAB])
@@ -541,7 +572,7 @@ class AbsenceTest(unittest.TestCase):
 
     def test_with_every_log_whole_no_quorate_announcement_still_fails(self):
         producers = {"reference node 1": lr.reference_log(ref_text(reference_forge(1700, 150_000)
-                                                                   + reference_forge(3300, 150_000))),
+                                                                   + reference_forge(3300, 150_000)), False),
                      lr.SCARAB: lr.scarab_log(scarab_events(scarab_forge(2500, 150_000)
                                                             + scarab_forge(3400, 150_000, eb="s4")))}
         verdict = lr.judge(producers, REGIMES, EPOCH, CAPACITY, expected=["reference node 1", lr.SCARAB])
@@ -562,7 +593,8 @@ class ReadErrorTest(unittest.TestCase):
             root = pathlib.Path(directory)
             write_run(root)
             with unittest.mock.patch.object(pathlib.Path, "read_text", refusing):
-                verdict, _, _ = lr.judge_run(root, RUN_WAVES, RUN_CLUSTER, None, seating_delay=EARLIER_DELAY)
+                verdict, _, _ = lr.judge_run(root, RUN_WAVES, RUN_CLUSTER, None, seating_delay=EARLIER_DELAY,
+                                             translating=False)
         self.assertEqual(verdict["verdict"], "incomplete")
         self.assertTrue(any("reference node 3" in i and "unreadable (PermissionError)" in i
                             for i in verdict["incomplete"]), verdict["incomplete"])
@@ -572,7 +604,8 @@ class ReadErrorTest(unittest.TestCase):
             root = pathlib.Path(directory)
             write_run(root)
             with unittest.mock.patch.object(lr, "read_final_log", side_effect=PermissionError(13, "denied")):
-                verdict, _, _ = lr.judge_run(root, RUN_WAVES, RUN_CLUSTER, None, seating_delay=EARLIER_DELAY)
+                verdict, _, _ = lr.judge_run(root, RUN_WAVES, RUN_CLUSTER, None, seating_delay=EARLIER_DELAY,
+                                             translating=False)
         self.assertEqual(verdict["verdict"], "incomplete")
         self.assertTrue(any("scarab" in i and "unreadable" in i for i in verdict["incomplete"]))
 
@@ -613,8 +646,8 @@ class DiffusionTest(unittest.TestCase):
         def text(lines):
             return lines if lines is None or isinstance(lines, str) else ref_text(
                 reference_forge(1700, 150_000) + reference_forge(3300, 150_000, eb="r4") + lines)
-        producers = {"reference node 1": lr.reference_log(text(node1)),
-                     "reference node 3": lr.reference_log(text(node3)),
+        producers = {"reference node 1": lr.reference_log(text(node1), False),
+                     "reference node 3": lr.reference_log(text(node3), False),
                      lr.SCARAB: lr.scarab_log(scarab_events(scarab_forge(2500, 150_000)
                                                             + scarab_forge(3400, 150_000, eb="s4"), end=scarab_end))}
         return lr.judge(producers, REGIMES, EPOCH, CAPACITY, chain=chain, expected=self.EXPECTED)

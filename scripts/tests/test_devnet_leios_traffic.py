@@ -66,6 +66,10 @@ class TimingTest(unittest.TestCase):
     def test_the_gap_rounds_a_part_slot_up(self):
         self.assertEqual(lt.certification_gap(TESTNET_DIJKSTRA, 1.5), 10, "14,000 ms in 1,500 ms slots")
 
+    def test_the_slot_length_is_whole_milliseconds_cut_down(self):
+        # 1,509 ms of periods in slots of 100 ms, not 101 (`slotLengthToMillisec` truncates)
+        self.assertEqual(lt.certification_gap(lt.dijkstra_spec(TESTNET_DIJKSTRA, 1, 0.1006), 0.1006), 15)
+
     def test_half_the_announcements_are_certifiable_at_the_testnets_f(self):
         self.assertAlmostEqual(lt.certifiable_share(0.05, 14), 0.513, places=3)
         self.assertLess(lt.certifiable_share(0.2, 140), 1e-12, "up-dijkstra's f with the testnet's periods")
@@ -213,7 +217,7 @@ class TraceTest(unittest.TestCase):
                  json.dumps({"ns": "Consensus.LeiosKernel", "data": {"kind": "LeiosVoted"}}),
                  json.dumps({"data": {"kind": "LeiosNotVoted", "reason": "TooLate"}}),
                  json.dumps({"data": {"kind": "TraceAddBlockEvent"}}), "not json", "[]"]
-        kinds, reasons = lt.trace_kinds(lines)
+        kinds, reasons = lt.trace_kinds(lines, False)
         self.assertEqual(kinds, {"LeiosVoted": 2, "LeiosNotVoted": 1})
         self.assertEqual(reasons, {"TooLate": 1})
 
@@ -235,7 +239,7 @@ class EbOutcomeTest(unittest.TestCase):
 
     def test_each_endorser_blocks_traces_are_gathered(self):
         lines = [json.dumps({"ns": "Consensus.LeiosKernel", "data": d}) for d in self.LINES] + ["not json", "[]"]
-        out = lt.eb_outcomes(lines)
+        out = lt.eb_outcomes(lines, False)
         self.assertEqual(out[(3209, "aa")], {"acquired": True, "txsAcquired": True, "validated": True,
                                              "votedFor": set(), "notVoted": ["TipDoesNotAnnounce"],
                                              "certifiable": False})
@@ -247,8 +251,15 @@ class EbOutcomeTest(unittest.TestCase):
 class ProgressTest(unittest.TestCase):
     def test_the_uniq_counts_of_the_logs_are_read(self):
         text = '      7 "kind":"LeiosBlockCertified"\n     35 "kind":"LeiosVoted"\n'
-        self.assertEqual(lt.kind_counts(text), {"LeiosBlockCertified": 7, "LeiosVoted": 35})
-        self.assertEqual(lt.kind_counts(""), {})
+        self.assertEqual(lt.kind_counts(text, False), {"LeiosBlockCertified": 7, "LeiosVoted": 35})
+        self.assertEqual(lt.kind_counts("", False), {})
+
+    def test_rc_2026w50s_matches_count_as_their_kinds_only_for_its_revision(self):
+        # an rc-2026w49 node traces `Forge.Loop.ForgedEndorserBlock` and a `Voted` beside its own kinds
+        text = ('      2 "kind":"LeiosBlockForged"\n      2 "kind":"TraceForgedEndorserBlock"\n'
+                '      9 "kind":"Voted"\n      1 "certifiedEndorserBlock"\n')
+        self.assertEqual(lt.kind_counts(text, False), {"LeiosBlockForged": 2})
+        self.assertEqual(lt.kind_counts(text, True), {"LeiosBlockForged": 4, "LeiosVoted": 9, "LeiosBlockCertified": 1})
 
     def test_the_command_counts_the_three_progress_kinds_of_every_log(self):
         self.assertIn("/work/node*.log", lt.KIND_COUNT_COMMAND)
@@ -270,7 +281,7 @@ class VotingTest(unittest.TestCase):
         def line(rb, voter, kind="LeiosVoteAcquired"):
             return json.dumps({"data": {"kind": kind, "vote": {"rbHash": rb, "voterId": voter}}})
         lines = [line("aa", 4), line("aa", 4), line("aa", 1), line("bb", 4, kind="LeiosVoted"), "not json"]
-        self.assertEqual(lt.acquired_votes(lines, {("aa", 4), ("bb", 4)}), 1)
+        self.assertEqual(lt.acquired_votes(lines, {("aa", 4), ("bb", 4)}, False), 1)
 
     def test_no_vote_is_incomplete_and_no_vote_acquired_fails(self):
         self.assertEqual(lt.voting_verdict(set(), {1: 0})["verdict"], "incomplete")
