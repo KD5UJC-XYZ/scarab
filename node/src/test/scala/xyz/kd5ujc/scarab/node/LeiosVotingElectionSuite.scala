@@ -195,7 +195,9 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     * test's world: every election seated with both keys, every closure valid, checked at once. At
     * each instant the keeper does what is ready in its transaction's order (`roundConcluded`,
     * `windowEnded`, an acquisition, `currentRoundChanged`, `:259-264`) before the voter takes its
-    * next step (`voteIn`, `:372-406`; `castVotes`, `:477-508`), until neither has anything to do.
+    * next step (`voteIn`, `:372-406`), until neither has anything to do. The votes are cast as
+    * rc-2026w50 casts them (ouroboros-consensus e77b540d `attemptToVote`, `castVote`,
+    * `Voting.hs:389-406, 471-482`).
     */
   private object Reference:
     /** Where the voter is in its current round: waiting for one, for the announcement to be
@@ -329,11 +331,12 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
         case Phase.Opening(t) if !isCurrent(t) =>
           Some(w.copy(node = Some(n.copy(phase = Phase.Idle))))
         case Phase.Opening(t) if w.now < opens(t) => None
+        // once the window opens (ouroboros-consensus e77b540d `Voting.hs:471-482`): no look at the
+        // tip, which only the round's being current stands for; the votes decided on conclude the
+        // round whatever the vote state answers, and each vote not added is a `VoteNotAdded`
+        // (`castVote`, `:397-406`)
         case Phase.Opening(t) =>
-          if !announces(w).contains(t) then
-            Some(notVoted(t, LeiosNotVotedReason.TipDoesNotAnnounce))
-          else if equivocated(n, t, equivocates) then
-            Some(notVoted(t, LeiosNotVotedReason.Equivocated))
+          if equivocated(n, t, equivocates) then Some(notVoted(t, LeiosNotVotedReason.Equivocated))
           else
             // `addVote` of each seat's vote (ouroboros-consensus a65b396b `VoteState.hs:246-259`)
             val (votes, results) = Vector(0, 1).foldLeft((n.votes, Vector.empty[AddVoteResult])) {
@@ -350,11 +353,14 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
                     )
                   )
             }
-            Some(
-              if results.exists { case AddVoteResult.Added(_, _) => true; case _ => false } then
-                concluded(t, true, Outcome.Voted, n.copy(votes = votes))
-              else notVoted(t, LeiosNotVotedReason.VoteNotAdded(results.head))
-            )
+            val notAdded = results.collect {
+              case r @ (AddVoteResult.NoCommittee | AddVoteResult.Invalid(_) |
+                  AddVoteResult.AlreadyKnown | AddVoteResult.NotVotable |
+                  AddVoteResult.ArrivedTooLate | AddVoteResult.NotAnnounced) =>
+                (n.inc, t, Outcome.NotVoted(LeiosNotVotedReason.VoteNotAdded(r)))
+            }
+            val voted = concluded(t, true, Outcome.Voted, n.copy(votes = votes))
+            Some(voted.copy(outcomes = voted.outcomes ++ notAdded))
 
     /** Every step, the keeper's first, until neither has one. */
     private def settled(w: World, equivocates: Boolean): World =
@@ -436,7 +442,7 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     /** What became of each vote round, by incarnation and block: a vote, or the reason none. */
     def outcomes: Vector[(Int, Tip, Outcome)] =
       traces.collect {
-        case (i, LeiosKernelEvent.Voted(v, _)) => (i, tipOf(v.announcingRbHash), Outcome.Voted)
+        case (i, LeiosKernelEvent.Voted(_, v)) => (i, tipOf(v.announcingRbHash), Outcome.Voted)
         case (i, LeiosKernelEvent.NotVoted(p, r)) =>
           (
             i,

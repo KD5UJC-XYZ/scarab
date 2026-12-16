@@ -138,8 +138,11 @@ final case class CurrentRound(
 final case class LeiosVoteRounds(rounds: SortedMap[EbPoint, VoteRound], floor: Word64):
   def has(point: EbPoint): Boolean = rounds.contains(point)
 
-  /** `RoundConcluded point voted` (`Voting.hs:266-270` at a65b396b): the round concluded, and the
-    * floor past its slot if the node voted in it: no other vote in this election.
+  /** The round concluded, and the floor past its slot if the node `voted` in it: no other vote in
+    * this election. At ouroboros-consensus e77b540d the node votes once it decides on its votes,
+    * whatever its vote state answers (`RoundConcluded point`, `Voting.hs:274, 297-305, 475-482`); a
+    * round it declined is concluded with the floor where it was (`Decline`, `:392-394`, an empty
+    * put that `roundConcluded` passes over and `currentRoundChanged` ends).
     */
   def concluded(point: EbPoint, voted: Boolean): LeiosVoteRounds =
     LeiosVoteRounds(

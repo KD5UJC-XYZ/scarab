@@ -33,13 +33,13 @@ import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
-/** The voting thread as rc-2026w49 runs it (`runLeiosVoting`, ouroboros-consensus a65b396b
-  * `Ouroboros/Consensus/Leios/Voting.hs:212-512`) on the virtual clock: a round kept per acquired
-  * closure until its window ends, made current while the tip announces its block, its block
-  * validated as soon as it is current and the node accepted its announcement, and its votes cast
-  * once its window opens; each reason the node does not vote met on both sides. One-second slots
-  * from the epoch, the testnet's periods: a slot's window opens 3 s after its onset, the vote ends
-  * 4 s later. Keys are throwaway keys made here.
+/** The voting thread (`runLeiosVoting`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/Voting.hs:212-512`, its votes cast as e77b540d casts them) on the
+  * virtual clock: a round kept per acquired closure until its window ends, made current while the
+  * tip announces its block, its block validated as soon as it is current and the node accepted its
+  * announcement, and its votes cast once its window opens; each reason the node does not vote met
+  * on both sides. One-second slots from the epoch, the testnet's periods: a slot's window opens 3 s
+  * after its onset, the vote ends 4 s later. Keys are throwaway keys made here.
   */
 class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private lazy val keys = Vector.tabulate(4)(i => key(800 + i))
@@ -88,7 +88,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       applied: Queue[IO, Unit]
   ):
     def voted: IO[Vector[Vote]] =
-      traces.get.map(_.collect { case LeiosKernelEvent.Voted(v, _) => v })
+      traces.get.map(_.collect { case LeiosKernelEvent.Voted(_, v) => v })
     def notVoted: IO[Vector[(EbPoint, LeiosNotVotedReason[String])]] =
       traces.get.map(_.collect { case LeiosKernelEvent.NotVoted(p, r) => p -> r })
     def accept(rb: RbHash, at: FiniteDuration, pool: Int = 1, of: Word64 = point.slot): IO[Unit] =
@@ -533,14 +533,23 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         .rescue(e => IO.raiseError(new AssertionError(e.toString)))
     }
 
-  test("every seat's vote known already is one VoteNotAdded; one seat's alone, the other's vote") {
+  test(
+    "each vote not added is traced, then a VoteNotAdded; the round is concluded all the same"
+  ) {
     for
       run <- created
       _ <- known(run, Vector(0, 1))
       control <- TestControl.execute(thread(run, ours))
       _ <- control.tick *> advance(control, 100500.millis)
-      _ <- usual(run) *> control.tick *> advance(control, 10.seconds)
+      _ <- usual(run) *> control.tick *> advance(control, 3.seconds)
+      voted <- run.voted
+      // another endorser block of the same slot, announced by another block the tip now is: the
+      // floor is past the slot, though neither vote was added
+      other = point.copy(hash = EbHash.fromBytes(rbHash(36).bytes))
+      _ <- run.accept(rival, 100600.millis, pool = 2) *> run.announces(other, rival)
+      _ <- run.acquire(other) *> control.tick *> advance(control, 10.seconds)
       reasons <- run.notVoted
+      validated <- run.validated.get
       partial <- created
       _ <- known(partial, Vector(0))
       control2 <- TestControl.execute(thread(partial, ours))
@@ -549,14 +558,46 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       partialReasons <- partial.notVoted
       partialVoted <- partial.voted
     yield
-      reasons match
-        // told once, with the first answer (`castVotes`, `Voting.hs:504-508` at a65b396b)
-        case Vector((p, LeiosNotVotedReason.VoteNotAdded(answer))) =>
-          assertEquals((p, answer), (point, AddVoteResult.AlreadyKnown))
-        case other => fail(s"not the refusal of known votes: $other")
-      // one vote added: only it is told, and the round is no refusal
-      assertEquals(partialReasons, Vector.empty)
-      assertEquals(partialVoted.map(_.voter.index), Vector(1))
+      // traced before the vote state is asked (ouroboros-consensus e77b540d `castVote`,
+      // `Voting.hs:397-406`); at rc-2026w49 neither was, and one `VoteNotAdded` told it
+      assertEquals(voted.map(_.voter.index), Vector(0, 1))
+      assertEquals(
+        reasons,
+        Vector(
+          point -> LeiosNotVotedReason.VoteNotAdded(AddVoteResult.AlreadyKnown),
+          point -> LeiosNotVotedReason.VoteNotAdded(AddVoteResult.AlreadyKnown),
+          other -> LeiosNotVotedReason.Superseded(Word64.fromUnsigned(slot + 1))
+        )
+      )
+      // the competing block never became current, so it was never checked
+      assertEquals(validated, 1)
+      assertEquals(partialVoted.map(_.voter.index), Vector(0, 1))
+      assertEquals(
+        partialReasons,
+        Vector(point -> LeiosNotVotedReason.VoteNotAdded(AddVoteResult.AlreadyKnown))
+      )
+  }
+
+  test("a round no longer current when its window opens: no vote, and its end says why") {
+    for
+      run <- created
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- usual(run) *> control.tick
+      validated <- run.validated.get
+      // validated, waiting for the window; the tip moves off just before it opens
+      _ <- advance(control, opens - 100500.millis - 1.nano) *> run.tip.set(None)
+      _ <- advance(control, 1.nano)
+      atOpening <- run.notVoted
+      _ <- advance(control, 10.seconds)
+      reasons <- run.notVoted
+      voted <- run.voted
+    yield
+      assertEquals(validated, 1)
+      // nothing when the window opens; the reason comes with the round's end (`endedReason`)
+      assertEquals(atOpening, Vector.empty)
+      assertEquals(voted, Vector.empty)
+      assertEquals(reasons, Vector(point -> LeiosNotVotedReason.TipDoesNotAnnounce))
   }
 
   test("without voting keys the thread says it is disabled and ends, and nothing is voted") {
