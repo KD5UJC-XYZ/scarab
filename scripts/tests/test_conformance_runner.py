@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from conformance import inputs, provenance, publish, run, scenarios  # noqa: E402
 from conformance_site import SECOND, second_evaluator  # noqa: E402
 from conformance.schema import NonStandardJson, UnsupportedSchema, date_time, loads, validate  # noqa: E402

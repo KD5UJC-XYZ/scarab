@@ -17,7 +17,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from conformance import evidence, inputs, publish, scenarios  # noqa: E402
-from conformance_site import (ABSENT, COMMIT, CPU, SECOND, cbor_report, ledger_report, second_evaluator, turbo_report,  # noqa: E402
+from conformance_site import (ABSENT, COMMIT, CPU, SECOND, cbor_report, ledger_report, second_evaluator, uplc_report, vector, turbo_report,  # noqa: E402
                               verify, write_pair, write_site)
 
 LEDGER = "scarab-20261114-ledger-rules.json.gz"
@@ -425,7 +425,10 @@ class ApplyTest(unittest.TestCase):
         remote = Remote(self.root)
         with second_evaluator():
             write_report(self.out, "scarab-20261114-uplc-conformance.json.gz")
-            write_report(self.out, f"scarab-20261114-uplc-conformance.{SECOND}.json.gz")
+            # The other evaluator meets the site's one vector and production does not, so a README row that read
+            # the other's report would show.
+            write_report(self.out, f"scarab-20261114-uplc-conformance.{SECOND}.json.gz",
+                         uplc_report([vector("v", "ok", None)]))
             code, said = self.publish(remote, Runner())
         self.assertEqual(code, 0, said)
         files = remote.files()
@@ -435,7 +438,8 @@ class ApplyTest(unittest.TestCase):
         readme = files["README.md"].decode()
         self.assertIn("| `uplc-conformance` | 0 | 1 | 0.00% | yes |", readme, "the site's table scores production only")
         self.assertIn("## Results by other evaluators", readme)
-        self.assertIn(f"| `uplc-conformance` | `{SECOND}` | 0 | 1 | 0.00% |", readme)
+        self.assertIn(f"| `uplc-conformance` | `{SECOND}` | 1 | 1 | 100% |", readme)
+        self.assertIn("| **Overall** | | | **0.00%** | |", readme, "the overall score is production's alone")
         self.assertIn(f"| [`uplc-conformance.{SECOND}`](latest/uplc-conformance.{SECOND}.json.gz) | `{SECOND}` |",
                       readme)
 

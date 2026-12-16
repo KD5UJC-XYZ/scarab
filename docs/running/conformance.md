@@ -13,8 +13,9 @@ The Plutus scenarios can run with each Plutus evaluator Scarab has (`EVALUATORS`
 today one, its own `uplc`, named `scarab`). `run.py --evaluator NAME` selects one; the default is the production
 evaluator, whose reports the site reads. Another evaluator's reports are published beside them under names of their
 own, and scored by the same rules, so that each evaluator is compared with the reference's expectations and the
-evaluators with each other. Adding an evaluator is an entry in `EVALUATORS`, with the arguments that select it in
-the tools, and its id in the `evaluators` of each scenario that can run it.
+evaluators with each other. Adding an evaluator needs, first, each participating tool to take an argument that
+selects it (`UplcConformanceMain` and `UplcTurboMain` today run Scarab's own evaluator and take no such argument);
+then an entry in `EVALUATORS` with those arguments, and its id in the `evaluators` of each scenario that can run it.
 
 ## Running a scenario locally
 
