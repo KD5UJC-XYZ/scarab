@@ -294,7 +294,7 @@ object Mux:
       state: SignallingRef[F, IngressState],
       val limit: Long,
       perSdu: Long,
-      idle: IngressLimits.IdleInitiator
+      val idle: IngressLimits.IdleInitiator
   ):
     /** Queue a payload, or refuse it: when it would take the charged bytes (queued, and an idle
       * responder's unread suffix) past [[limit]], with the size it would have had, and when it is
@@ -324,7 +324,16 @@ object Mux:
           else (st.copy(received = sequence), Offered.Overrun(grown))
       }
 
-    /** The initiator's first message of a run is about to be sent. */
+    /** Whether bytes are left unread: queued, captured, or in the channel's buffer (`buffered`). */
+    def unread(buffered: Long): F[Boolean] =
+      state.get.map(st => buffered > 0 || st.frames.nonEmpty || st.pending.nonEmpty)
+
+    /** Completes once the reader queues bytes for this side. */
+    def awaitQueued: F[Unit] = state.waitUntil(st => st.frames.nonEmpty || st.pending.nonEmpty)
+
+    /** The initiator is started: its run begins, as `runMiniProtocolSTM` marks an eager start
+      * `StatusRunning` (`Network/Mux.hs:960-975`, f4bf3dd0).
+      */
     def beginRun: F[Unit] = idle match
       case IngressLimits.IdleInitiator.Queued => Async[F].unit
       case IngressLimits.IdleInitiator.Refused =>
@@ -1129,7 +1138,8 @@ object Mux:
             case Some(error) => error.raise[F, MuxChannel[F]]
             case None =>
               channels.get((protocol, role)) match
-                case Some((c, _, _)) => F.pure(c)
+                case Some((c, _, _)) =>
+                  inbound.get((protocol, role)).traverse_(_.beginRun).as(c)
                 case None =>
                   NetworkError
                     .IllegalTransition(
@@ -1204,24 +1214,35 @@ object Mux:
          closed.tryGet.flatMap {
            case Some(reason) => reason.raise[F, Unit]
            case None =>
-             ingress.beginRun *> outbound
+             outbound
                .send(id, role, message, closed.get, receipt)
                .flatMap(_.fold(_.raise[F, Unit], F.pure))
          })
 
     def flush: F[Unit] = F.race(closed.get, outbound.flush).void
     override def drain(ordinary: => F[Unit])(using Raise[F, NetworkError]): F[Unit] =
-      val written =
-        if batched then
-          F.race(closed.get, outbound.drain(MuxEgress.Lane(id, role)))
-            .flatMap(_.fold(_.raise[F, Unit], F.pure))
-        else ordinary
-      // the run ends once its last message is written; bytes it left unread then end the
-      // connection under IdleInitiator.Refused (`Network/Mux.hs:375-387`, f4bf3dd0)
-      written *> F.delay(buffer.size.toLong).flatMap(ingress.endRun).flatMap { idle =>
-        val unexpected = NetworkError.UnexpectedIngress(id)
-        F.unlessA(idle)(closed.complete(unexpected).void *> unexpected.raise[F, Unit])
-      }
+      val lane = F
+        .race(closed.get, outbound.drain(MuxEgress.Lane(id, role)))
+        .flatMap(_.fold(_.raise[F, Unit], F.pure))
+      val unexpected = NetworkError.UnexpectedIngress(id)
+      val fail = closed.complete(unexpected).void *> unexpected.raise[F, Unit]
+      def buffered = F.delay(buffer.size.toLong)
+      ingress.idle match
+        case IngressLimits.IdleInitiator.Queued => if batched then lane else ordinary
+        // as the reference's job ends (`Network/Mux.hs:366-387`, f4bf3dd0): bytes left unread
+        // fail it at once, and bytes that arrive while its own last messages are written; once
+        // they are, the run goes idle in the step that finds nothing unread
+        case IngressLimits.IdleInitiator.Refused =>
+          buffered
+            .flatMap(ingress.unread)
+            .ifM(
+              fail,
+              F.race(ingress.awaitQueued, lane).flatMap {
+                case Left(_) => fail
+                case Right(_) =>
+                  buffered.flatMap(ingress.endRun).flatMap(idle => F.unlessA(idle)(fail))
+              }
+            )
 
     def recv[A](maxBytes: Int)(decoder: IncrementalDecoder[A])(using
         Raise[F, NetworkError]

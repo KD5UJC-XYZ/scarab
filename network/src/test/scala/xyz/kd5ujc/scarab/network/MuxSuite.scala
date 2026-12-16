@@ -728,6 +728,16 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       assertEquals(refused, Right(NetworkError.UnexpectedIngress(2)))
       assertEquals(queued, Right(payload(3)))
 
+  test("an initiator whose channel is taken is running before it sends: its data is queued"):
+    idleMux(IngressLimits.IdleInitiator.Refused)((mux, reply) =>
+      for
+        c <- mux.channel(2)
+        _ <- reply(payload(3))
+        got <- c.recvPrefix(3)(exactly(3))
+        ended <- mux.failure
+      yield (got, ended)
+    ).map(r => assertEquals(r, Right((payload(3), None))))
+
   test("a run that ends with bytes unread ends the connection when refused, and not else"):
     def run(idle: IngressLimits.IdleInitiator) = idleMux(idle)((mux, reply) =>
       for
