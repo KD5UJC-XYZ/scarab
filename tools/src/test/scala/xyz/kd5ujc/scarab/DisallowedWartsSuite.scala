@@ -4,7 +4,8 @@ package xyz.kd5ujc.scarab
 import org.wartremover.WartTraverser
 import org.wartremover.test.WartTestTraverser
 import org.wartremover.warts
-import xyz.kd5ujc.scarab.warts.{StringControlFlow, SystemTimeAndUnsafeRun}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.warts.{BuildMatches, StringControlFlow, SystemTimeAndUnsafeRun}
 
 /** The parent the `LeakingSealed` probe leaks. */
 private sealed trait ProbeShape
@@ -121,6 +122,10 @@ class DisallowedWartsSuite extends munit.FunSuite:
       WartTestTraverser(SystemTimeAndUnsafeRun)(() => java.time.Instant.now())
     ),
     Probe(StringControlFlow, WartTestTraverser(StringControlFlow)((s: String) => s == "x")),
+    Probe(
+      BuildMatches,
+      WartTestTraverser(BuildMatches)((b: ReferenceBuild) => b == ReferenceBuild.Leios)
+    ),
     Probe(ledger.FloatingPointProbe.wart, ledger.FloatingPointProbe.result)
   )
 
