@@ -68,8 +68,9 @@ enum LeiosNotVotedReason[+E]:
   /** The window to vote closed before the node was ready to (`TooLate`). */
   case TooLate
 
-  /** The node's vote state did not add the node's own vote, the answer to its first seat's
-    * (`VoteNotAdded`).
+  /** The node's vote state did not add one of the node's own votes, with its answer to that seat's
+    * vote (`VoteNotAdded`, ouroboros-consensus e77b540d `Voting.hs:403-406`): one for each such
+    * seat, each after its vote's `Voted`.
     */
   case VoteNotAdded(result: AddVoteResult)
 
