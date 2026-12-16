@@ -356,6 +356,7 @@ ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {
         'node/src/test/scala/xyz/kd5ujc/scarab/node/ReferenceBuildStartSuite.scala',
         'node/src/test/scala/xyz/kd5ujc/scarab/node/ReferenceBuildSuite.scala',
         'node/src/test/scala/xyz/kd5ujc/scarab/node/forge/DijkstraForgeSuite.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/mempool/DijkstraRelayCapture.scala',
         'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ReferenceRefusalSuite.scala',
         'node/src/test/scala/xyz/kd5ujc/scarab/node/tools/HaskellImportCommandSuite.scala',
         'node/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/HaskellImportSuite.scala',
