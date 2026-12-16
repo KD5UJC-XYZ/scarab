@@ -32,7 +32,7 @@ The design rules' own WartRemover warts, compiled against this Scala version's W
 
 | Package | Responsibility | Entry points | Suites | Decisions |
 |---|---|---|---|---|
-| warts | SystemTimeAndUnsafeRun (EFF-5, EFF-6, ERR-4), StringControlFlow (STR-3) and FloatingPointInLedger (ARI-1), errors in main sources; `Rules`, the rule each message names | `SystemTimeAndUnsafeRun`, `StringControlFlow`, `FloatingPointInLedger`, `Rules` | `SystemTimeAndUnsafeRunSuite`, `StringControlFlowSuite`, `FloatingPointInLedgerSuite`, `DisallowedWartsSuite` | [design-rules](design-rules.md) |
+| warts | SystemTimeAndUnsafeRun (EFF-5, EFF-6, ERR-4), StringControlFlow (STR-3), FloatingPointInLedger (ARI-1) and BuildMatches (REF-9), errors in main sources; `Rules`, the rule each message names | `SystemTimeAndUnsafeRun`, `StringControlFlow`, `FloatingPointInLedger`, `BuildMatches`, `Rules` | `SystemTimeAndUnsafeRunSuite`, `StringControlFlowSuite`, `FloatingPointInLedgerSuite`, `BuildMatchesSuite`, `DisallowedWartsSuite` | [design-rules](design-rules.md) |
 
 ## codec
 

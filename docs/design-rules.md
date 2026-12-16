@@ -71,7 +71,7 @@ account, and not the person an agent works for unless that person holds the role
 | Scala compiler | `build.sbt`, `ThisBuild / scalacOptions` | main, tools, tests | every warning, through `-Werror`; the warnings on are `-deprecation`, `-feature`, `-unchecked`, `-Wunused:imports`, `privates`, `locals`, `explicits`, `implicits`, `patvars` and `nowarn`, `-Wshadow:all`, `-Winfer-union` ([ERR-1](#err-1)), `-Wimplausible-patterns`, `-Wrecurse-with-default`, `-Wwrong-arrow` and `-Wenum-comment-discard`, plus Scala 3's own (a match that is not exhaustive among them). Generated sources are silent |
 | `-Wsafe-init` | `build.sbt`, `scarab(...)` | main | a field read before it is initialised |
 | WartRemover | `build.sbt`, `disallowedWarts` | main; not `tools`, not generated code | the 15 warts listed under [FUN-1](#fun-1); `Wart.LeakingSealed` ([ERR-1](#err-1)) and `Wart.Enumeration` ([TYP-6](#typ-6)); and `Wart.ArrayEquals`, `Wart.SynchronizedValueBasedClasses`, `Wart.StringPlusAny`, `Wart.Product`, `Wart.RedundantConversions` and `Wart.SizeIs`, which no rule names. `DisallowedWartsSuite` (tools tests) shows that each fires, except `Wart.ThreadSleep`, whose probe `scripts/check_test_sleeps.py` would count as a sleep |
-| The design rules' own warts | `warts/` (a project of the build), `ruleWarts` in `build.sbt` | main; not `tools`, not generated code | `SystemTimeAndUnsafeRun` ([EFF-5](#eff-5), [EFF-6](#eff-6), [ERR-4](#err-4)) and `FloatingPointInLedger` ([ARI-1](#ari-1)), as errors; `StringControlFlow` ([STR-3](#str-3)), as a warning that `-Werror` makes an error, outside the parsers of `project/StringParsers.scala` ([STR-2](#str-2)), where `-Wconf` silences it. Each message names its rule. Each wart's Scaladoc says what it reports and what it does not see; its suite in `warts/src/test` shows each kind, and `DisallowedWartsSuite` that each fires in the build |
+| The design rules' own warts | `warts/` (a project of the build), `ruleWarts` in `build.sbt` | main; not `tools`, not generated code | `SystemTimeAndUnsafeRun` ([EFF-5](#eff-5), [EFF-6](#eff-6), [ERR-4](#err-4)), `FloatingPointInLedger` ([ARI-1](#ari-1)) and `BuildMatches` ([REF-9](#ref-9)), as errors; `StringControlFlow` ([STR-3](#str-3)), as a warning that `-Werror` makes an error, outside the parsers of `project/StringParsers.scala` ([STR-2](#str-2)), where `-Wconf` silences it. Each message names its rule. Each wart's Scaladoc says what it reports and what it does not see; its suite in `warts/src/test` shows each kind, and `DisallowedWartsSuite` that each fires in the build |
 | `@tailrec` | at the definition | all | a call to itself that is not in tail position |
 | scalafmt | `.scalafmt.conf`, `scalafmtCheckAll` in `check` | all | a file not formatted |
 | scalafix | `.scalafix.conf`, `scalafixAll --check` in `check` | all | imports not laid out as `OrganizeImports` is configured: one group, the order as written, unused imports not removed. It is the only rule configured |
@@ -1036,8 +1036,11 @@ builds' arms stay as they are.
 
 - **Scope:** main.
 - **Exceptions:** asking whether a value is `ReferenceBuild.Default`, which chooses no behaviour.
-- **Enforcement:** `scripts/check_build_matches.py` refuses an equality test with a case of
-  `ReferenceBuild`; a wildcard arm, an arm's split and a re-pin's reading of its build's arms are review only.
+- **Enforcement:** the wart `BuildMatches` refuses, by type, an equality test with a build, a lookup of a build in a
+  collection or an option, a build's `ordinal`, a wildcard arm in a match that names a build, and a match that names a
+  build where the compiler does not check that it names them all (a partial function, an `@unchecked` scrutinee); its
+  docstring lists what it does not see. An arm's split and a re-pin's reading of its build's arms are review only. A
+  kept site carries `@SuppressWarnings(Array("xyz.kd5ujc.scarab.warts.BuildMatches"))` on its smallest definition.
 - **Why:** a re-pin of one build must not move another's behaviour unseen (owner's decision, 2026-12-15,
   [#1002](https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7753945434); [decisions register](decisions.md#reference-fidelity)).
 

@@ -20,6 +20,9 @@ object Rules:
   val Ari1: String =
     "ARI-1, exact arithmetic in ledger and consensus; floating point only where the reference computes in it, " +
       "cited at the site (docs/design-rules.md#ari-1)"
+  val Ref9: String =
+    "REF-9, a decision between reference builds is a match on the build that names every build in its arms: " +
+      "no equality, lookup, ordinal, wildcard arm or unchecked match (docs/design-rules.md#ref-9)"
 
 /** Tree helpers shared by the warts. */
 object Trees:
