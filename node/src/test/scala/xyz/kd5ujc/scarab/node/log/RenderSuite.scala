@@ -5,7 +5,7 @@ import java.time.Instant
 import io.circe.Json
 import io.circe.syntax.*
 import munit.ScalaCheckSuite
-import org.scalacheck.{Arbitrary, Gen, Prop}
+import org.scalacheck.{Gen, Prop}
 import xyz.kd5ujc.scarab.codec.HaskellShow
 import xyz.kd5ujc.scarab.consensus.FollowerEvent
 import xyz.kd5ujc.scarab.ledger.PeerError
@@ -213,39 +213,50 @@ class RenderSuite extends ScalaCheckSuite:
           body(rest.drop(Character.charCount(c)), out.appendAll(Character.toChars(c)))
     Option.when(literal.startsWith("\""))(literal.drop(1)).flatMap(body(_, StringBuilder()))
 
-  /** Text with control characters, digits, `H` and non-ASCII characters in it often. */
-  private val text: Gen[String] =
+  /** Unicode scalar values, with control characters, digits, `H` and non-ASCII characters among
+    * them often, non-BMP ones included.
+    */
+  private val scalars: Gen[String] =
     Gen
       .listOf(
         Gen.frequency(
-          3 -> Gen.choose('\u0000', 'ÿ').map(_.toString),
+          3 -> Gen.choose('\u0000', '\u00ff').map(_.toString),
           2 -> Gen.oneOf("\u000e", "H", "1", "\"", "\\", " ", "="),
           1 -> Gen
             .choose(0x100, 0x10ffff)
             .filter(c => c < 0xd800 || c > 0xdfff)
-            .map(c => String(Character.toChars(c))),
-          1 -> Arbitrary.arbitrary[Char].map(_.toString)
+            .map(c => String(Character.toChars(c)))
         )
       )
+      .map(_.mkString)
+
+  /** Any JVM string: scalar values and, now and then, a lone surrogate. */
+  private val text: Gen[String] =
+    Gen
+      .listOf(Gen.frequency(4 -> scalars, 1 -> Gen.choose('\ud800', '\udfff').map(_.toString)))
       .map(_.mkString)
 
   property("HaskellShow.text is base's show of the string") {
     Prop.forAll(text)(value => HaskellShow.text(value) == show(value))
   }
 
-  property("read of show is the string, for any text without a lone surrogate") {
-    Prop.forAll(text.map(_.filterNot(_.isSurrogate))) { value =>
-      read(HaskellShow.text(value)).contains(value)
-    }
+  test("a lone surrogate is shown by its code, as a Char of that code is") {
+    assertEquals(HaskellShow.text("\ud8001\udc00"), "\"\\55296\\&1\\56320\"")
+  }
+
+  property("read of show is the string, for any text of Unicode scalar values") {
+    Prop.forAll(scalars)(value => read(HaskellShow.text(value)).contains(value))
   }
 
   property(
-    "a rendered line holds no raw control character, and a value is shown or written as it is"
+    "a rendered line is its keys and values shown or as they are, with no raw control character"
   ) {
     Prop.forAll(text, text) { (key, value) =>
       val rendered = human("reason" -> value.asJson, key -> value.asJson)
-      val first = rendered.stripPrefix(s"$prefix reason=")
-      val written = if value.exists(_.isControl) then show(value) else value
-      !rendered.exists(_.isControl) && first.startsWith(s"$written ")
+      def written(s: String, splits: Char => Boolean) = if s.exists(splits) then show(s) else s
+      val shownValue = written(value, _.isControl)
+      val shownKey = written(key, c => c.isWhitespace || c.isControl)
+      !rendered.exists(_.isControl) &&
+      rendered == s"$prefix reason=$shownValue $shownKey=$shownValue"
     }
   }
