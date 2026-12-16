@@ -1022,6 +1022,23 @@ the owner's approval first ([REF-5](#ref-5)). The other approved Deviations are 
 - **Enforcement:** review only.
 - **Why:** [#953](https://github.com/KD5UJC-XYZ/scarab/issues/953#issuecomment-6874230519).
 
+<a id="ref-9"></a>
+### REF-9. A decision between reference builds is an exhaustive match
+
+Where Scarab behaves differently under different `--reference-build` values, the code matches on the
+`ReferenceBuild` and names every case in its arms (`case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>`),
+never tests it for equality (`build == ReferenceBuild.Release11_1`) and never takes a wildcard arm. A build
+added, or one whose pin moves, is then a compile error at each place where it must choose
+([TYP-6](#typ-6)). A change for one build adds or moves only that build's arm: an arm it shares with
+another build is split first, in a change that changes nothing, so the other builds' arms stay as they are.
+
+- **Scope:** main.
+- **Exceptions:** asking whether a value is `ReferenceBuild.Default`, which chooses no behaviour.
+- **Enforcement:** `scripts/check_build_matches.py` refuses an equality test with a case of
+  `ReferenceBuild`; a wildcard arm, and an arm's split, are review only.
+- **Why:** a re-pin of one build must not move another's behaviour unseen (owner's decision, 2026-12-15,
+  [#1002](https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7753945434); [decisions register](decisions.md#reference-fidelity)).
+
 <a id="fmt"></a>
 ## Persisted formats and fixtures
 
