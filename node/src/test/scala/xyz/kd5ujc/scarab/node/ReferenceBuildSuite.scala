@@ -79,7 +79,7 @@ class ReferenceBuildSuite extends FunSuite:
       ReferenceBuild.values.map(_.name).toVector,
       Vector("11.1", "11.2", "leios-rc-2026w50")
     )
-    // none of these is a flag value; nor are the Leios build's former names: leios-rc-2026w50, read
+    // none of these is a flag value; nor are the Leios build's former names: leios-rc-2026w49, read
     // from files as the build it became (#1799), and leios-b004fe0c and leios-rc-2026w47, whose
     // layout no build reads since rc-2026w49 (#1365, #1573)
     Vector(
@@ -96,7 +96,7 @@ class ReferenceBuildSuite extends FunSuite:
       "leios-b9c1dbea",
       "leios-b004fe0c",
       "leios-rc-2026w47",
-      "leios-rc-2026w50"
+      "leios-rc-2026w49"
     )
       .foreach(text => assertEquals(ReferenceBuild.parse(text), Left(UnknownReferenceBuild(text))))
     assertEquals(ReferenceBuild.Default, ReferenceBuild.Release11_1)
@@ -104,11 +104,11 @@ class ReferenceBuildSuite extends FunSuite:
 
   test("a name a file records is a current name or a former one, read as the value it became") {
     ReferenceBuild.values.foreach(b => assertEquals(ReferenceBuild.recorded(b.name), Right(b)))
-    // rc-2026w50 kept rc-2026w49's layout (#1799), so its name is read as the Leios build;
+    // rc-2026w50 kept rc-2026w49's layout (#1799), so the former name is read as the Leios build;
     // rc-2026w49 changed the layout before it (#1573), so the names before that are unknown, never
     // read in the new layout
-    assertEquals(ReferenceBuild.renamed, Map("leios-rc-2026w50" -> ReferenceBuild.Leios))
-    assertEquals(ReferenceBuild.recorded("leios-rc-2026w50"), Right(ReferenceBuild.Leios))
+    assertEquals(ReferenceBuild.renamed, Map("leios-rc-2026w49" -> ReferenceBuild.Leios))
+    assertEquals(ReferenceBuild.recorded("leios-rc-2026w49"), Right(ReferenceBuild.Leios))
     Vector("leios-b004fe0c", "leios-rc-2026w47", "leios-0123abcd").foreach(text =>
       assertEquals(ReferenceBuild.recorded(text), Left(UnknownReferenceBuild(text)))
     )

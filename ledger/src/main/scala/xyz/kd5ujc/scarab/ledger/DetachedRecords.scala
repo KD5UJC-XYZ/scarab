@@ -736,16 +736,17 @@ object DetachedRecords:
 
     /** [[header]] at `version` and `build`: release 11.1 uses `RecD` unconditionally for all Praos
       * eras (`Cardano/Protocol/Praos/BlockHeader.hs:203-229`, cardano-ledger f649f975); release
-      * 11.2 at 11.2.4 (cardano-protocol 0.2.0.3) uses it below version 12 and `decodeRecordNamed`
-      * (`Item`) from 12 (`ifDecoderVersionAtLeast (natVersion @12)`, `BlockHeader.hs:207-248` at
-      * 526942ec, which brings the coders back, 97ec473d); Leios uses `decodeRecordNamed`
-      * unconditionally (`BlockHeader.hs:204-226` at 9df9f98c).
+      * 11.2 at 11.2.4 (cardano-protocol 0.2.0.3) and the Leios build use it below version 12 and
+      * `decodeRecordNamed` (`Item`) from 12 (`ifDecoderVersionAtLeast (natVersion @12)`,
+      * `BlockHeader.hs:207-248` at 526942ec, which brings the coders back, 97ec473d;
+      * `BlockHeader.hs:207-236` at df9c5805, fd2e188f9).
       */
     def header(era: Era, version: DecoderVersion, build: ReferenceBuild): Shape =
       val recordD = Record(List(Record(List.fill(10)(Item)), Item))
       build match
         case ReferenceBuild.Release11_1 if since(era, Era.Babbage) => recordD
-        case ReferenceBuild.Release11_2 if since(era, Era.Babbage) && !version.atLeast(12) =>
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios
+            if since(era, Era.Babbage) && !version.atLeast(12) =>
           recordD
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Item
 

@@ -91,6 +91,23 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
     if item.original == Bytes(Vector(0x80.toByte)) then Bytes(Vector(0x9f.toByte, 0xff.toByte))
     else Bytes(Vector(0x80.toByte))
 
+
+  /** A block only the Leios build reads: a Dijkstra block of the public Leios testnet, whose
+    * 12-field header the release builds refuse, and that header. Since rc-2026w50 no Babbage or
+    * Conway block tells the builds apart: below version 12 each reads a Praos header with `RecD`
+    * (cardano-ledger df9c5805 `Cardano/Protocol/Praos/BlockHeader.hs:207-236`, #1799).
+    */
+  private def leiosOnly: (Bytes, Bytes) =
+    val raw = Files
+      .readAllLines(Path.of("fixtures/leios/testnet/blocks-rc-2026w44.tsv"))
+      .asScala
+      .toVector
+      .map(_.split('\t'))
+      .find(_(0) == "block-8562")
+      .map(row => Bytes.fromHex(row(5)).fold(e => fail(e.message), identity))
+      .getOrElse(fail("no block-8562 in the Leios testnet's blocks"))
+    val block = array(array(Cbor.decode(raw).fold(e => fail(e.message), identity))(1))
+    (raw, block(0).original)
   test("all 731 reference-adopted original bodies satisfy their exact announced headers") {
     assertEquals(originals.size, 731)
     // the node does not enter Dijkstra (#54)
@@ -402,9 +419,9 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       (Era.Babbage, babbageDetachedBlock, babbageIndefBlock),
       (Era.Conway, conwayDetachedBlock, conwayIndefBlock)
     ).foreach { case (era, detachedBlock, indefBlock) =>
-      // `RecD` records below version 12 in release 11.1 and in 11.2 at 11.2.4 (cardano-protocol
-      // 0.2.0.3, 526942ec), `decodeRecordNamed` in the Leios build
-      List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+      // `RecD` records below version 12 in release 11.1, in 11.2 at 11.2.4 (cardano-protocol
+      // 0.2.0.3, 526942ec) and in the Leios build (cardano-ledger df9c5805)
+      List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
         val detachedNtn = Header
           .fromNtN(NtNHeader(era, detachedHeader, None), BigInt(21600), build)
           .fold(e => fail(e.message), identity)
@@ -416,39 +433,11 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
           Header.fromNtN(NtNHeader(era, indefHeader, None), BigInt(21600), build).isLeft,
           s"$build read a non-empty indefinite-list $era header"
         )
+        assert(
+          ChainServer.headerOfBlock(BigInt(21600), build)(indefBlock).isLeft,
+          s"$build read the header of a block with a non-empty indefinite-list $era header"
+        )
       }
-      val leiosIndef = Header
-        .fromNtN(NtNHeader(era, indefHeader, None), BigInt(21600), ReferenceBuild.Leios)
-        .fold(e => fail(e.message), identity)
-      assert(
-        FetchedBlockIntegrity.check(leiosIndef, indefBlock, ReferenceBuild.Leios).isRight,
-        s"Leios rejected matching indefinite-list $era block"
-      )
-      // a header read under 11.1 and a block fetched under another build: the block is decoded as
-      // that build reads it
-      val detachedNtn = Header
-        .fromNtN(NtNHeader(era, detachedHeader, None), BigInt(21600), ReferenceBuild.Release11_1)
-        .fold(e => fail(e.message), identity)
-      assert(
-        FetchedBlockIntegrity.check(leiosIndef, indefBlock, ReferenceBuild.Release11_1) match
-          case Left(
-                PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))
-              ) =>
-            true
-          case _ => false
-        ,
-        s"Release11_1 did not fail decode on matching indefinite-list $era block"
-      )
-      assert(
-        FetchedBlockIntegrity.check(detachedNtn, detachedBlock, ReferenceBuild.Leios) match
-          case Left(
-                PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))
-              ) =>
-            true
-          case _ => false
-        ,
-        s"Leios did not fail decode on matching detached 9f ff $era block"
-      )
     }
   }
 
@@ -596,7 +585,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
   }
 
   test(
-    "Leios indefinite-outer-list Conway block survives fetch, preparation, ledger read, relay, and reopen recovery"
+    "an indefinite-outer-list Conway header is refused under Leios as under 11.1: by ChainSync, preparation, ledger read, relay and recovery"
   ) {
     val conwayHex = Files
       .readAllLines(Path.of("fixtures/preview/conway.hex"))
@@ -615,49 +604,27 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       indefStart ++ indefStart ++ bodyItems ++ indefBreak ++ kesBytes ++ indefBreak
     val conwayIndefBlock = replace(conwayRaw, headerNode, indefHeader)
 
-    val announced = Header
-      .fromNtN(NtNHeader(Era.Conway, indefHeader, None), BigInt(21600), ReferenceBuild.Leios)
-      .fold(e => fail(e.message), identity)
-    val ref = BlockRef(announced.slot, announced.hash, announced.blockNo, announced.isBoundary)
-
-    // 1. BlockFetch transport check
-    assert(FetchedBlockIntegrity.check(announced, conwayIndefBlock, ReferenceBuild.Leios).isRight)
-
-    // 2. Ledger preparation (`Prepared.decode`)
-    val prepared = Prepared.decode(conwayIndefBlock, StateLayout.Leios)
-    assertEquals(prepared.map(_.envelope.header.hash), Some(announced.hash))
-
-    // 3. Fallback ledger block read (`ConwayBlock.read`)
-    val conwayRead = ConwayBlock.read(conwayIndefBlock, StateLayout.Leios)
-    assert(conwayRead.exists(_.exists(_.envelope.header.hash == announced.hash)))
-
-    // 4. ChainServer relay header
-    assertEquals(
-      ChainServer.headerOfBlock(BigInt(21600), ReferenceBuild.Leios)(conwayIndefBlock),
-      Right(NtNHeader(Era.Conway, indefHeader, None))
-    )
-
-    // 5. Reopen recovery (`ReceivedBlockRecovery`)
-    assertEquals(
-      ReceivedBlockRecovery.startUp(BigInt(21600), ReferenceBuild.Leios)(ref, conwayIndefBlock),
-      Right(())
-    )
-    assert(
-      ReceivedBlockRecovery
-        .checked(ref, conwayIndefBlock, BigInt(21600), ReferenceBuild.Leios)
-        .isRight
-    )
-    assert(
-      ReceivedBlockRecovery.seeded(conwayIndefBlock, BigInt(21600), ReferenceBuild.Leios).isRight
-    )
-
-    // And under Release11_1 / Node11_1, the populated indefinite Conway header is rejected consistently
-    assert(ConwayBlock.read(conwayIndefBlock, StateLayout.Node11_1).isLeft)
-    assert(
-      ReceivedBlockRecovery
-        .checked(ref, conwayIndefBlock, BigInt(21600), ReferenceBuild.Release11_1)
-        .isLeft
-    )
+    // below version 12 the Leios build reads a Praos header body with `RecD`, as the release
+    // builds do (cardano-ledger df9c5805 `Cardano/Protocol/Praos/BlockHeader.hs:207-236`)
+    List(
+      ReferenceBuild.Release11_1 -> StateLayout.Node11_1,
+      ReferenceBuild.Leios -> StateLayout.Leios
+    ).foreach { case (build, layout) =>
+      assert(
+        Header.fromNtN(NtNHeader(Era.Conway, indefHeader, None), BigInt(21600), build).isLeft,
+        s"$build: ChainSync"
+      )
+      assert(Prepared.decode(conwayIndefBlock, layout).isEmpty, s"$build: preparation")
+      assert(ConwayBlock.read(conwayIndefBlock, layout).isLeft, s"$build: ledger read")
+      assert(
+        ChainServer.headerOfBlock(BigInt(21600), build)(conwayIndefBlock).isLeft,
+        s"$build: relay"
+      )
+      assert(
+        ReceivedBlockRecovery.seeded(conwayIndefBlock, BigInt(21600), build).isLeft,
+        s"$build: recovery"
+      )
+    }
   }
 
   test(
@@ -1236,29 +1203,20 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
   }
 
   test(
-    "Leios indefinite-outer-list Conway block survives MempoolSync target, volatile resume, and immutable replay"
+    "a block only the Leios build reads survives MempoolSync target, volatile resume and immutable replay"
   ) {
-    val conwayHex = Files
-      .readAllLines(Path.of("fixtures/preview/conway.hex"))
-      .asScala
-      .find(_.nonEmpty)
-      .getOrElse(fail("missing conway fixture line"))
-    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
-    val blockParts = parts(conwayRaw)
-    val headerNode = blockParts(0)
-    val headerOuter = array(headerNode)
-    val bodyItems = array(headerOuter(0)).map(_.original).foldLeft(Bytes.empty)(_ ++ _)
-    val kesBytes = headerOuter(1).original
-    val indefStart = Bytes.wrap(Array(0x9f.toByte))
-    val indefBreak = Bytes.wrap(Array(0xff.toByte))
-    val indefHeader =
-      indefStart ++ indefStart ++ bodyItems ++ indefBreak ++ kesBytes ++ indefBreak
-    val conwayIndefBlock = replace(conwayRaw, headerNode, indefHeader)
-
+    val (leiosOnlyBlock, leiosOnlyHeader) = leiosOnly
     val announced = Header
-      .fromNtN(NtNHeader(Era.Conway, indefHeader, None), BigInt(21600), ReferenceBuild.Leios)
+      .fromNtN(NtNHeader(Era.Dijkstra, leiosOnlyHeader, None), BigInt(21600), ReferenceBuild.Leios)
       .fold(e => fail(e.message), identity)
     val ref = BlockRef(announced.slot, announced.hash, announced.blockNo, announced.isBoundary)
+    val rel11_1Refusal = Header
+      .fromNtN(
+        NtNHeader(Era.Dijkstra, leiosOnlyHeader, None),
+        BigInt(21600),
+        ReferenceBuild.Release11_1
+      )
+      .fold(identity, h => fail(s"Release11_1 read the Leios testnet's header: $h"))
 
     val setup = NodeSetup
       .fromDirectory(ReferenceBuild.Release11_1)(Path.of("fixtures/eras/genesis"))
@@ -1311,7 +1269,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
         scheduling,
         BigInt(21600),
         transition,
-        h => IO.pure(Option.when(h == ref.hash)(conwayIndefBlock)),
+        h => IO.pure(Option.when(h == ref.hash)(leiosOnlyBlock)),
         synced
       )(using Ask.const[IO, MempoolEnv](leiosEnv))
       leiosResult <- Handle
@@ -1326,7 +1284,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
         scheduling,
         BigInt(21600),
         transition,
-        h => IO.pure(Option.when(h == ref.hash)(conwayIndefBlock)),
+        h => IO.pure(Option.when(h == ref.hash)(leiosOnlyBlock)),
         syncedRel
       )(using Ask.const[IO, MempoolEnv](rel11_1Env))
       relResult <- Handle
@@ -1335,12 +1293,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       _ <- IO(
         assertEquals(
           relResult,
-          Left(
-            ChainError.Decode(
-              DecodeField.Header,
-              LedgerDecodeError.IndefiniteLength(DecodeField.Header)
-            )
-          )
+          Left(rel11_1Refusal)
         )
       )
 
@@ -1351,7 +1304,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
             .allow[NodeError](
               VolatileStore
                 .open[IO](dir / "volatile", leiosConfig.volatileFileBlocks)
-                .use(_._1.append(ref, conwayIndefBlock))
+                .use(_._1.append(ref, leiosOnlyBlock))
             )
             .rescue(e => IO(fail(e.message)))
           replayedVol <- Ref.of[IO, Vector[Bytes]](Vector.empty)
@@ -1369,7 +1322,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
                 )(ReceivedBlockRecovery.startUp(BigInt(21600), ReferenceBuild.Leios))
                 .use { recovered =>
                   for
-                    _ <- recovered.received.put(ref, conwayIndefBlock)
+                    _ <- recovered.received.put(ref, leiosOnlyBlock)
                     resumedLeios <- ChainStorage.resume[IO, Unit](
                       recovered,
                       10,
@@ -1412,7 +1365,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
             .allow[NodeError](
               FileImmutableStore
                 .open[IO](dir / "immutable", leiosConfig.chunkSlots)
-                .use(_._1.append(ref, conwayIndefBlock))
+                .use(_._1.append(ref, leiosOnlyBlock))
             )
             .rescue(e => IO(fail(e.message)))
           replayedLeios <- Ref.of[IO, Vector[Bytes]](Vector.empty)
@@ -1456,12 +1409,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
           _ <- IO(
             assertEquals(
               badRes,
-              Left(
-                ChainError.Decode(
-                  DecodeField.Header,
-                  LedgerDecodeError.IndefiniteLength(DecodeField.Header)
-                )
-              )
+              Left(rel11_1Refusal)
             )
           )
         yield ()
@@ -1473,41 +1421,28 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
     "the copy's promotion, the open and its check preserve the active ReferenceBuild across " +
       "ChainStorage"
   ) {
-    val conwayHex = Files
-      .readAllLines(Path.of("fixtures/preview/conway.hex"))
-      .asScala
-      .find(_.nonEmpty)
-      .getOrElse(fail("missing conway fixture line"))
-    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
-    val blockParts = parts(conwayRaw)
-    val headerNode = blockParts(0)
-    val headerOuter = array(headerNode)
-    val bodyItems = array(headerOuter(0)).map(_.original).foldLeft(Bytes.empty)(_ ++ _)
-    val kesBytes = headerOuter(1).original
-    val indefStart = Bytes.wrap(Array(0x9f.toByte))
-    val indefBreak = Bytes.wrap(Array(0xff.toByte))
-    val indefHeader =
-      indefStart ++ indefStart ++ bodyItems ++ indefBreak ++ kesBytes ++ indefBreak
-    val conwayIndefBlock = replace(conwayRaw, headerNode, indefHeader)
+    val (leiosOnlyBlock, leiosOnlyHeader) = leiosOnly
     val announced = Header
-      .fromNtN(NtNHeader(Era.Conway, indefHeader, None), BigInt(21600), ReferenceBuild.Leios)
+      .fromNtN(NtNHeader(Era.Dijkstra, leiosOnlyHeader, None), BigInt(21600), ReferenceBuild.Leios)
       .fold(e => fail(e.message), identity)
     val ref = BlockRef(announced.slot, announced.hash, announced.blockNo, announced.isBoundary)
+    val rel11_1Refusal = Header
+      .fromNtN(
+        NtNHeader(Era.Dijkstra, leiosOnlyHeader, None),
+        BigInt(21600),
+        ReferenceBuild.Release11_1
+      )
+      .fold(identity, h => fail(s"Release11_1 read the Leios testnet's header: $h"))
 
     assertEquals(
       LeiosBackground.Info
-        .of(BigInt(21600), Some(ReferenceBuild.Leios))(conwayIndefBlock)
+        .of(BigInt(21600), Some(ReferenceBuild.Leios))(leiosOnlyBlock)
         .map(_.hash),
       Right(ref.hash)
     )
     assertEquals(
-      LeiosBackground.Info.of(BigInt(21600), Some(ReferenceBuild.Release11_1))(conwayIndefBlock),
-      Left(
-        ChainError.Decode(
-          DecodeField.Header,
-          LedgerDecodeError.IndefiniteLength(DecodeField.Header)
-        )
-      )
+      LeiosBackground.Info.of(BigInt(21600), Some(ReferenceBuild.Release11_1))(leiosOnlyBlock),
+      Left(rel11_1Refusal)
     )
 
     given SnapshotFormat[IO, Unit] = new SnapshotFormat[IO, Unit]:
@@ -1557,9 +1492,9 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
                     for
                       _ <- VolatileStore
                         .open[IO](dir / "volatile", leiosConfig.volatileFileBlocks)
-                        .use(_._1.append(ref, conwayIndefBlock))
+                        .use(_._1.append(ref, leiosOnlyBlock))
                       _ <- recovered.persistence
-                        .extended(ref, conwayIndefBlock, Vector(ref), Anchor(Some(ref), ()))
+                        .extended(ref, leiosOnlyBlock, Vector(ref), Anchor(Some(ref), ()))
                       _ <- recovered.persistence.published
                       _ <- recovered.copied
                     yield ()
@@ -1619,7 +1554,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
                 .allow[NodeError](
                   ChainStorage
                     .certifiesPromotedEb[IO](leios, BigInt(21600), Some(build))
-                    .apply(conwayIndefBlock, conwayIndefBlock)
+                    .apply(leiosOnlyBlock, leiosOnlyBlock)
                     .map(Right(_))
                 )
                 .rescue(e => IO.pure(Left(e)))
