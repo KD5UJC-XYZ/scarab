@@ -21,13 +21,15 @@ queued has been written, used so that a handshake refusal is not lost when the c
 The multiplexer's fibers and its channels follow [ADR 0017](../adr/0017-fibers-end-with-values.md). A channel
 holds no error capability: `send`, `recv` and the clients over it (`ChainSyncClient`, `BlockFetchClient`,
 `KeepAliveClient`) raise through the `Raise` of the fiber that calls them. The reader routes each SDU into the
-ingress queue of its mini-protocol and side, counted in bytes with the limit of the reference
-(`IngressLimits`: ChainSync 462,000, BlockFetch 23,068,694, TxSubmission2 721,424, KeepAlive 1,408, from
-`Cardano.Network.NodeToNode` of ouroboros-network 1.2.0.0, under the `11.1` and Leios builds; under the `11.2`
-build each side has the limit of cardano-node 11.2.4, `IngressLimits.directional`: ChainSync 464,640 to the client
-and 72,141 to the server, BlockFetch 23,083,962 and 78,586, TxSubmission2 101,926 to the outbound and 722,084 to
-the inbound, from ouroboros-network f4bf3dd0); it never waits for a slow protocol, and a peer past
-the limit ends the connection with `NetworkError.IngressLimit`, the reference's `IngressQueueOverRun`. Under the
+ingress queue of its mini-protocol and side, counted in bytes against a limit (`IngressLimits`); it never waits
+for a slow protocol, and a peer past the limit ends the connection with `NetworkError.IngressLimit`, the
+reference's `IngressQueueOverRun`. Under the `11.1` and Leios builds the limit is one per protocol, ChainSync
+462,000, BlockFetch 23,068,694, TxSubmission2 721,424 and KeepAlive 1,408 (`Cardano.Network.NodeToNode` of
+ouroboros-network 1.2.0.0). Under the `11.2` build each side has the limit of cardano-node 11.2.4
+(`IngressLimits.directional`, ouroboros-network f4bf3dd0): ChainSync 464,640 to the client and 72,141 to the
+server, BlockFetch 23,083,962 and 78,586, TxSubmission2 101,926 to the outbound and 722,084 to the inbound. The
+Leios build's limits are still rc-2026w49's: rc-2026w50's ouroboros-network 610b560d has limits per direction and
+the idle initiator's rule below, as 11.2 does, and a w50 peer holds what this node sends to them (#1813). Under the
 `11.2` build an initiator, which the node starts eagerly, may receive data only while it runs, from the taking
 of its channel to its `drain`: data before, or bytes it leaves unread, end the connection with
 `NetworkError.UnexpectedIngress`, as network-mux 1.2.0.0 does (`Network/Mux/Ingress.hs:133-143` at f4bf3dd0). The
