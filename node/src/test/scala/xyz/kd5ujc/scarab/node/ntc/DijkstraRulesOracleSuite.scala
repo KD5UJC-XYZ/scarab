@@ -213,6 +213,24 @@ class DijkstraRulesOracleSuite extends FunSuite:
   private def written(r: DijkstraEraFailureCbor.Result[Bytes]): Bytes =
     r.fold(u => fail(s"no encoding: $u"), identity)
 
+  test("BBODY's certificate flag mismatch is written as tag 5 with the body's then the header's") {
+    // `EncCBOR (DijkstraBbodyPredFailure era)` (`Dijkstra/Rules/Bbody.hs:165`) and `Mismatch`'s
+    // supplied then expected (`BaseTypes.hs:861-866`), cardano-ledger df9c5805; no oracle case
+    // holds this constructor, which df9c5805 added
+    import xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ
+    import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraBbodyPredFailure
+    def flag(supplied: Boolean, expected: Boolean): String =
+      written(
+        DijkstraEraFailureCbor.bbody(
+          DijkstraBbodyPredFailure.LeiosCertBlockHeaderFlagMismatch[Dijkstra](
+            xyz.kd5ujc.scarab.ledger.era.Mismatch[RelEQ, Boolean](supplied, expected)
+          )
+        )
+      ).hex
+    assertEquals(flag(supplied = false, expected = true), "820582f4f5")
+    assertEquals(flag(supplied = true, expected = false), "820582f5f4")
+  }
+
   private def eraBytes(f: xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraUtxoRun.Rec): Bytes =
     written(DijkstraEraFailureCbor.utxow(f))
 

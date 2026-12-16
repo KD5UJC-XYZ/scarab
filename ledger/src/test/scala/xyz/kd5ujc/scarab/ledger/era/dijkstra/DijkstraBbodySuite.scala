@@ -1278,6 +1278,19 @@ class DijkstraBbodySuite extends FunSuite:
     )
   }
 
+  test("LeiosCertBlockBodyHasTxs, then LeiosCertEbNotApplied: the application is checked anyway") {
+    // only LEIOSCERT and LEDGERS wait for a block nothing refused (`whenFailureFree`); the
+    // announced block's application is recorded after the transactions' failure
+    // (`Dijkstra/Rules/Bbody.hs:446-454`, cardano-ledger df9c5805)
+    assertEquals(
+      leiosRefused(certifyingWithTxs(hash(4)), Some(announcement(hash(4), applied = false))),
+      Vector[DijkstraBbodyPredFailure[Dijkstra]](
+        DijkstraBbodyPredFailure.LeiosCertBlockBodyHasTxs[Dijkstra](),
+        DijkstraBbodyPredFailure.LeiosCertEbNotApplied[Dijkstra]()
+      )
+    )
+  }
+
   test("BBODY skips LEDGERS when the block is already invalid") {
     // a body hash the header does not commit to, over transactions LEDGERS would refuse (they
     // spend nothing the empty state holds): the refusal is the hash's alone (`BbodySpec`,
