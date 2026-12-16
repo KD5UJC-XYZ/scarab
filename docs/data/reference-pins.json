@@ -163,6 +163,37 @@
   {
    "name": "cardano-node",
    "repository": "IntersectMBO/cardano-node",
+   "revision": "abef1282d116c90edf22b16b859412eb19dc345d",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-node/commit/{revision}",
+   "role": "Leios testnet release rc-2026w50 of 2026-12-15 (#1799): cardano-node 11.3.0 on branch leios-main-compat, the node of the image the Leios devnet runs (digest 509b2798), which pins cardano-ledger df9c5805 and ouroboros-consensus e77b540d; the reference build `leios-rc-2026w50`. No respin: it follows the chain rc-2026w49's nodes made.",
+   "dependents": [
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala",
+    "scripts/devnet/dijkstra.py"
+   ]
+  },
+  {
+   "name": "cardano-ledger",
+   "repository": "IntersectMBO/cardano-ledger",
+   "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
+   "role": "Leios testnet reference: the ledger (and cardano-ledger-binary) of rc-2026w50 (cardano-node abef1282, #1799), the reference build `leios-rc-2026w50`'s ledger pin.",
+   "dependents": [
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
+   "name": "ouroboros-consensus",
+   "repository": "IntersectMBO/ouroboros-consensus",
+   "revision": "e77b540d075d2876ab73eabf35e51c44f4f221b6",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
+   "role": "Leios testnet reference: the consensus of rc-2026w50 (cardano-node abef1282, #1799), the reference build `leios-rc-2026w50`'s consensus pin.",
+   "dependents": [
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
+   "name": "cardano-node",
+   "repository": "IntersectMBO/cardano-node",
    "revision": "e03416909feecf583004640c7b914b40f780f95c",
    "urlPattern": "https://github.com/IntersectMBO/cardano-node/commit/{revision}",
    "role": "The rc-2026w49a release build of the CLI used for the two v23 local-state query comparisons against W49 servers.",
@@ -577,7 +608,6 @@
    "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
    "role": "Leios testnet reference: the ledger of rc-2026w49 as re-tagged on 2026-12-04 (cardano-node 2d43d1c5, ledger#6310), whose Dijkstra EPOCH runs POOLUPDATE after SNAP (#1573).",
    "dependents": [
-    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala",
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/Epoch.scala",
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/DijkstraPoolReap.scala",
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/DijkstraPoolUpdate.scala",

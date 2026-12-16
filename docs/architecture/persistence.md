@@ -260,7 +260,7 @@ between. An open takes the slot after the newest immutable point, and the chain 
 `truncateImmutable` with its immutable tip's slot, which deletes the immutable rows at or after that slot
 and sets the promoted slot to it.
 
-Under `--reference-build leios-rc-2026w49`, the node opens its persistent endorser-block store after
+Under `--reference-build leios-rc-2026w50`, the node opens its persistent endorser-block store after
 checking database ownership and network identity and releases it after the run. The pinned reference
 opens its two SQLite files directly (`Ouroboros/Consensus/Node.hs:1315-1321`, ouroboros-consensus
 d6856cd1). The former `LeiosDbConfig` selector has no effect. A release build opens no endorser-block

@@ -34,7 +34,7 @@ class HaskellImportCommandSuite extends FunSuite:
     assertEquals(HaskellImportCommand.parse(base).map(_.build), Right(ReferenceBuild.Release11_1))
     assertEquals(
       HaskellImportCommand
-        .parse(base ++ List("--reference-build", "leios-rc-2026w49"))
+        .parse(base ++ List("--reference-build", "leios-rc-2026w50"))
         .map(_.build),
       Right(ReferenceBuild.Leios)
     )
@@ -62,7 +62,7 @@ class HaskellImportCommandSuite extends FunSuite:
           "--stop-slot",
           "1943999",
           "--reference-build",
-          "leios-rc-2026w49"
+          "leios-rc-2026w50"
         )
       )
       .fold(e => fail(e.message), identity)

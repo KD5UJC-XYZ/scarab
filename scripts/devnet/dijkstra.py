@@ -29,10 +29,10 @@ from cleanup import container_labels
 from . import cborspan
 from .util import ENV, MAGIC, REPO, USER, data_root, docker, in_ref, put_file, read_json, ref, without_resource_statistics
 
-LEIOS_TAG = "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w49"
-LEIOS_DIGEST = "sha256:40f490ff4620b437f104ec26690720bcb636883ffcbcb1a305e6e3ceb90f1be4"
+LEIOS_TAG = "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w50"
+LEIOS_DIGEST = "sha256:509b2798ee7235889c18361d95560524cf43933ff084671cd5b6dc3633932d38"
 LEIOS_IMAGE = f"{LEIOS_TAG.rsplit(':', 1)[0]}@{LEIOS_DIGEST}"
-LEIOS_NODE_REVISION = "2d43d1c55d653dcdea665f638d24bc5a5349391a"
+LEIOS_NODE_REVISION = "abef1282d116c90edf22b16b859412eb19dc345d"
 IMAGE_CONFIG = "/app/config"
 GENESIS_FILES = ("byron-genesis.json", "shelley-genesis.json", "alonzo-genesis.json", "conway-genesis.json",
                  "dijkstra-genesis.json")

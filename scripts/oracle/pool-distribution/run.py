@@ -18,8 +18,12 @@ HERE = Path(__file__).resolve().parent
 FIXTURE = ROOT / "fixtures/reference/pool-distribution-w49"
 BUILDS = {
     "11.1": ("scarab-plutus176-context-reference:local", "f649f9751074d2ab3de033fc3912f29c9862c1f5"),
-    "leios-rc-2026w49": ("scarab-leios-testnet-w49:local", "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f"),
+    "leios-rc-2026w50": ("scarab-leios-testnet-w49:local", "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f"),
 }
+# Former names of a build, which the recorded corpus may carry (`ReferenceBuild.renamed`): a recorded row is compared
+# under the name its build has now, every input and native result still compared. rc-2026w50 kept rc-2026w49's layout
+# (#1799); the corpus was recorded with the rc-2026w49 image and ledger, which the entry above still names.
+RENAMED = {"leios-rc-2026w49": "leios-rc-2026w50"}
 
 
 def head(major, n):
@@ -125,6 +129,7 @@ def main():
         (FIXTURE / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
     else:
         expected = [json.loads(line) for line in path.read_text().splitlines()]
+        expected = [dict(row, build=RENAMED.get(row["build"], row["build"])) for row in expected]
         if rows != expected:
             raise SystemExit("native pool distributions differ from the recorded corpus")
     print(f"Compared {len(rows)} native pool-distribution results across both builds")
