@@ -187,6 +187,27 @@ class Rc2026w49Logs(unittest.TestCase):
             self.assertTrue(str(stopped.exception.code).startswith("INCOMPLETE"))
 
 
+class SummaryRevision(unittest.TestCase):
+    W49 = "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:" \
+          "eb2296ddbfad5a59ab7dff9c288bfc88ef2c6021b93e119dba181ee0eb32ff3f"
+
+    def test_a_recorded_revision_comes_first(self):
+        self.assertEqual(leios_traces.summary_revision({"nodeRevision": "abc", "image": self.W49}), "abc")
+
+    def test_without_one_the_images_digest_names_it(self):
+        self.assertEqual(leios_traces.summary_revision({"image": self.W49}),
+                         "78843ec2cf0b43fd323387224c60df66acc636c5")
+        self.assertFalse(leios_traces.translates(leios_traces.summary_revision({"image": self.W49})))
+
+    def test_an_image_of_no_known_digest_or_none_names_no_revision(self):
+        for summary in ({"image": "x@sha256:" + "0" * 64}, {"image": "x:rc-2026w49"}, {}, None, []):
+            self.assertIsNone(leios_traces.summary_revision(summary))
+
+    def test_every_known_image_is_of_a_known_rendering(self):
+        for revision in leios_traces.IMAGE_REVISIONS.values():
+            self.assertIn(revision, leios_traces.TRANSLATED)
+
+
 class CertifiableByChain(unittest.TestCase):
     def test_the_successor_at_the_gap_or_later_certifies_and_one_earlier_does_not(self):
         blocks = [{"slot": 10, "announces": "a"}, {"slot": 13, "announces": "b"}, {"slot": 15, "announces": None},

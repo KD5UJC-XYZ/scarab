@@ -225,12 +225,28 @@ class RunTest(unittest.TestCase):
             (root / "node3.log").unlink()
             self.assertEqual(le.judge_run(root, 3, 2)["verdict"], "incomplete")
 
+    def test_a_run_kept_before_it_recorded_its_revision_is_judged_by_its_image(self):
+        # the rc-2026w49 image as re-cut on 2026-12-04, which reports cardano-node 78843ec2
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "node1.log").write_text(node1())
+            (root / "node3.log").write_text(node3())
+            (root / "follower.jsonl").write_text("".join(json.dumps(e) + "\n" for e in scarab()))
+            (root / "leios.json").write_text(json.dumps({"image": "ghcr.io/input-output-hk/ouroboros-leios/cardano-"
+                                                                  "node-testnet@sha256:eb2296ddbfad5a59ab7dff9c288bfc88"
+                                                                  "ef2c6021b93e119dba181ee0eb32ff3f"}))
+            self.assertEqual(le.judge_run(root, 3, 2)["verdict"], "passed")
+
     def test_a_run_that_names_no_node_revision_is_no_verdict(self):
         # its logs cannot be read without knowing which build wrote them (`leios_traces.translates`)
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
             (root / "node1.log").write_text(node1())
-            for summary in (None, {}):
+            unknown_image = {"image": "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:" + "0" * 64}
+            # a revision recorded as unknown stays unknown, whatever image is named beside it
+            known_image = "x@sha256:eb2296ddbfad5a59ab7dff9c288bfc88ef2c6021b93e119dba181ee0eb32ff3f"
+            for summary in (None, {}, unknown_image, {"nodeRevision": "0" * 40, **unknown_image},
+                            {"nodeRevision": None, "image": known_image}):
                 if summary is not None:
                     (root / "leios.json").write_text(json.dumps(summary))
                 with self.assertRaises(SystemExit) as stopped:

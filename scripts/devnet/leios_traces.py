@@ -54,6 +54,35 @@ TRANSLATED = {
 }
 
 
+# The reference node revision each Leios devnet image reports, by its digest: for a run's summary written before it
+# recorded `nodeRevision`, whose `image` names the digest (`docs/leios.md`, section 12, where each image's
+# `--version` is recorded)
+IMAGE_REVISIONS = {
+    "sha256:70439665b4b93c58ecaa8f73c8919ac7b358f938dd262b6644cd515270773fca":
+        "b004fe0c50913dcdaa827a98e68a43d0ccce152a",
+    "sha256:9f10c52796370fc5a0aaceb81d7ffe492d9ac371970c8ea33ecfba1bae2c16cd":
+        "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13",
+    "sha256:eb2296ddbfad5a59ab7dff9c288bfc88ef2c6021b93e119dba181ee0eb32ff3f":
+        "78843ec2cf0b43fd323387224c60df66acc636c5",
+    "sha256:40f490ff4620b437f104ec26690720bcb636883ffcbcb1a305e6e3ceb90f1be4":
+        "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+    "sha256:509b2798ee7235889c18361d95560524cf43933ff084671cd5b6dc3633932d38":
+        "abef1282d116c90edf22b16b859412eb19dc345d",
+}
+
+
+def summary_revision(summary):
+    """The reference node revision of a run's summary: its `nodeRevision`, or else the revision of the image digest
+    its `image` names (`IMAGE_REVISIONS`); None where it records neither, or an image of no known digest."""
+    if not isinstance(summary, dict):
+        return None
+    if "nodeRevision" in summary:
+        return summary["nodeRevision"]
+    image = summary.get("image")
+    _, at, digest = image.partition("@") if isinstance(image, str) else ("", "", "")
+    return IMAGE_REVISIONS.get(digest) if at else None
+
+
 def translates(revision):
     """Whether a log of the reference node of `revision` is translated (`TRANSLATED`); an unknown revision is no
     verdict."""

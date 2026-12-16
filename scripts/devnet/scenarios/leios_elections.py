@@ -229,11 +229,12 @@ def read_producers(root, nodes, translating):
 
 def judge_run(root, pools, forger):
     """The verdict on the logs a finished run left in `root`: reference nodes 1..`pools` but the `forger`'s, and
-    Scarab as pool `forger`. The reference node's revision, which says how its logs read, is the run's `leios.json`'s
-    (`leios_traces.translates`); a run without one is no verdict."""
+    Scarab as pool `forger`. The reference node's revision, which says how its logs read (`leios_traces.translates`),
+    is the run's `leios.json`'s, or that of the image it names (`leios_traces.summary_revision`); a run with
+    neither is no verdict."""
     nodes = [n for n in range(1, pools + 1) if n != forger]
     try:
-        revision = json.loads((root / "leios.json").read_text()).get("nodeRevision")
+        revision = leios_traces.summary_revision(json.loads((root / "leios.json").read_text()))
     except (OSError, ValueError) as error:
         raise SystemExit(f"INCOMPLETE: leios-elections: the run's leios.json cannot be read: {error!r}")
     return judge(read_producers(root, nodes, leios_traces.translates(revision)),

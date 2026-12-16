@@ -698,6 +698,19 @@ class RefusedRequestsTest(unittest.TestCase):
         self.assertEqual(self.outcome(self.txs("[3]"), events, counts=counts), "explained")
         self.assertEqual(self.outcome(self.txs("[3,4]"), events, counts=counts), "problems")
 
+    def test_an_rc_2026w50_block_certified_after_a_cut_short_on_a_fork_is_incomplete(self):
+        # the certified point named by `EndorserBlockCutShort` (`leios_traces.CUT_SHORT`), not `Certifying`; the
+        # lines compact, as the node writes them
+        cut = json.dumps({"at": self.AT, "ns": "Forge.Loop.EndorserBlockCutShort", "data": {
+            "kind": "TraceEndorserBlockCutShort", "slot": 10, "endorserBlock": self.EB}}, separators=(",", ":"))
+        forged = json.dumps({"at": self.AT, "ns": "Forge.Loop.ForgedBlock", "data": {
+            "kind": "TraceForgedBlock", "slot": 30, "block": "b30", "certifiedEndorserBlock": self.EB}},
+            separators=(",", ":"))
+        certified = lf.certified_points([cut, forged], True)
+        self.assertEqual(certified, {(10, self.EB)})
+        self.assertEqual(lf.certified_points([cut, forged], False), set())
+        self.assertEqual(self.outcome(self.line(), [], certified=certified), "incomplete")
+
     def test_a_block_certified_on_a_fork_without_an_offer_is_incomplete(self):
         certified = lf.certified_points([json.dumps({"data": {"kind": "LeiosBlockCertified", "atSlot": 30, "ebSlot": 10,
                                                               "ebHash": self.EB}}), "noise LeiosBlockCertified"], False)
