@@ -409,7 +409,9 @@ final class Forger[F[_]: Async, S](
         F.both(scheduling, clocked(None)),
         F.both(
           F.both(forging(BigInt(-1), BigInt(-1)), driving(None)),
-          warming.unlessA(globals.referenceBuild == ReferenceBuild.Leios)
+          globals.referenceBuild match
+            case ReferenceBuild.Leios                                    => F.unit
+            case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => warming
         )
       )
     yield ()
@@ -573,10 +575,11 @@ final class Forger[F[_]: Async, S](
               case _ => F.pure(None)
             }
       }
-    if leadSlots == 0 || globals.referenceBuild != ReferenceBuild.Leios then F.unit
-    else
-      lookedAhead.update(_.filter((s, _) => s > currentSlot)) *>
-        look.flatMap(_.traverse_(p => lookedAhead.update(_.updated(p.slot, p))))
+    globals.referenceBuild match
+      case ReferenceBuild.Leios if leadSlots != 0 =>
+        lookedAhead.update(_.filter((s, _) => s > currentSlot)) *>
+          look.flatMap(_.traverse_(p => lookedAhead.update(_.updated(p.slot, p))))
+      case ReferenceBuild.Leios | ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
 
   /** The certified closure applied off the forging path: on every tip the selection publishes, the
     * closure of the endorser block the tip announces, once the store holds it, applied to the tip's
@@ -1207,44 +1210,45 @@ final class Forger[F[_]: Async, S](
         claims.handedAfter(forged) match
           case Some((t, result, admitted)) =>
             forgeNow(t, Some(admitted)).flatMap(result.complete).as((t.max(last), t))
-          case None if globals.referenceBuild == ReferenceBuild.Leios =>
-            changeOf(None, claims, schedules) *> waiting
           case None =>
-            scheduled match
-              case None => changeOf(None, claims, schedules) *> waiting
-              case Some(t) =>
-                val wake = geometry.slotStart(t).minusNanos(Forger.WakeMargin.toNanos)
-                if t <= claims.mark then passed(claims.mark)
-                else if claims.owned.contains(t) then passed(t)
-                // its time has passed and no one has claimed it: passed over, as the reference
-                // passes over a slot that passes while its forging thread is busy (C1); should
-                // the slot driver still hand it over, it is forged then
-                else if !at.isBefore(geometry.slotStart(t + 1)) then passed(t)
-                else if claims.mark < t - 1 || at.isBefore(wake) then
-                  changeOf(
-                    Option.when(at.isBefore(wake))(Forger.between(at, wake)),
-                    claims,
-                    schedules
-                  ) *> waiting
-                // a slot of a KES period the clock has not reached, in practice a period's first
-                // slot, is not forged ahead: its attempt would need the key moved into that period,
-                // which no attempt does before it is admitted at the slot (§5.5), and would end
-                // with a discard line; this only saves that attempt, the safety is in `HotKeys`. At the onset the slot driver, after its update of the
-                // period, hands it over, and it is forged then, as the per-slot loop forges it
-                else if kesPeriodOf(t) > kesPeriodOf(geometry.slotAt(at)) then passed(t)
-                else
-                  // a slot is forged only while forging is enabled, and only in a slot the clock
-                  // can know, as the reference's watcher hands it only known slots
-                  (hot.enabled, chain.get.map(horizon(_, t))).flatMapN { (on, known) =>
-                    if !on then passed(t)
-                    else if !known then changeOf(None, claims, schedules) *> waiting
+            globals.referenceBuild match
+              case ReferenceBuild.Leios => changeOf(None, claims, schedules) *> waiting
+              case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+                scheduled match
+                  case None => changeOf(None, claims, schedules) *> waiting
+                  case Some(t) =>
+                    val wake = geometry.slotStart(t).minusNanos(Forger.WakeMargin.toNanos)
+                    if t <= claims.mark then passed(claims.mark)
+                    else if claims.owned.contains(t) then passed(t)
+                    // its time has passed and no one has claimed it: passed over, as the reference
+                    // passes over a slot that passes while its forging thread is busy (C1); should
+                    // the slot driver still hand it over, it is forged then
+                    else if !at.isBefore(geometry.slotStart(t + 1)) then passed(t)
+                    else if claims.mark < t - 1 || at.isBefore(wake) then
+                      changeOf(
+                        Option.when(at.isBefore(wake))(Forger.between(at, wake)),
+                        claims,
+                        schedules
+                      ) *> waiting
+                    // a slot of a KES period the clock has not reached, in practice a period's first
+                    // slot, is not forged ahead: its attempt would need the key moved into that period,
+                    // which no attempt does before it is admitted at the slot (§5.5), and would end
+                    // with a discard line; this only saves that attempt, the safety is in `HotKeys`. At the onset the slot driver, after its update of the
+                    // period, hands it over, and it is forged then, as the per-slot loop forges it
+                    else if kesPeriodOf(t) > kesPeriodOf(geometry.slotAt(at)) then passed(t)
                     else
-                      pause(Forger.Point.Waking(t)) *> Deferred[F, Final[F]].flatMap { result =>
-                        shared.claims.modify(_.forging(t, result)).flatMap { claimed =>
-                          if claimed then early(t, result).as((t, t)) else waiting
-                        }
+                      // a slot is forged only while forging is enabled, and only in a slot the clock
+                      // can know, as the reference's watcher hands it only known slots
+                      (hot.enabled, chain.get.map(horizon(_, t))).flatMapN { (on, known) =>
+                        if !on then passed(t)
+                        else if !known then changeOf(None, claims, schedules) *> waiting
+                        else
+                          pause(Forger.Point.Waking(t)) *> Deferred[F, Final[F]].flatMap { result =>
+                            shared.claims.modify(_.forging(t, result)).flatMap { claimed =>
+                              if claimed then early(t, result).as((t, t)) else waiting
+                            }
+                          }
                       }
-                  }
       }
       .flatMap(forging(_, _))
 
@@ -1794,9 +1798,9 @@ final class Forger[F[_]: Async, S](
             case PreparedForging.Filled.Empty      => proceed(())
             case PreparedForging.Filled.AtOnset(_) => hold.say(ForgeTrace.ForgeUnprepared(slot))
         case None =>
-          hold
-            .say(ForgeTrace.ForgeUnprepared(slot))
-            .whenA(globals.referenceBuild == ReferenceBuild.Leios)
+          globals.referenceBuild match
+            case ReferenceBuild.Leios => hold.say(ForgeTrace.ForgeUnprepared(slot))
+            case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
       ticked <- looked.fold(perform(forgingLedger(context.base, slot, crossed)))(p =>
         proceed(p.ledger)
       )
@@ -1814,9 +1818,10 @@ final class Forger[F[_]: Async, S](
           )
         )
       )
-      releaseSnapshot <- Option
-        .when(globals.referenceBuild != ReferenceBuild.Leios)(perform(mempool.snapshot))
-        .sequence
+      releaseSnapshot <- globals.referenceBuild match
+        case ReferenceBuild.Leios => F.pure(None)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+          perform(mempool.snapshot).map(Some(_))
       selected <- looked match
         case Some(p) =>
           p.selection.decision.toVector

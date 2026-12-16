@@ -178,8 +178,9 @@ object DijkstraParamUpdate:
     * 38–56 (`maxPledgeLeverage`, `minPoolMargin`, Leios and Peras parameters).
     */
   def decode(n: Node, build: ReferenceBuild): Result[DijkstraParamUpdate] =
-    val decoders =
-      if build == ReferenceBuild.Release11_1 then release11_1Decoders else fieldDecoders
+    val decoders = build match
+      case ReferenceBuild.Release11_1                        => release11_1Decoders
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => fieldDecoders
     Sparse
       .read(n, what, required = Set.empty)(decoders.keySet)
       .flatMap(

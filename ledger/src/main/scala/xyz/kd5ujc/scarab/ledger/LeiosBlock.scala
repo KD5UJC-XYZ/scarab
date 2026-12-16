@@ -696,12 +696,12 @@ object LeiosBlock:
     for
       xs <- array(n, 2)
       signerBytes <- CborRead.bytes(xs(0), DecodeField.LeiosCertificate).leftMap(fail)
-      signers <- (
-        if build != ReferenceBuild.Release11_1 then
+      signers <- (build match
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
           Signers
             .fromBytes(signerBytes)
             .toRight(BlsError.MalformedCbor(CborFault.SignersTooLong(signerBytes.size)))
-        else Right(Signers.fromBytesUnbounded(signerBytes))
+        case ReferenceBuild.Release11_1 => Right(Signers.fromBytesUnbounded(signerBytes))
       ).leftMap(e => fail(LedgerDecodeError.LeiosCertificate(e)))
       signatureBytes <- CborRead.bytes(xs(1), DecodeField.LeiosCertificate).leftMap(fail)
       signature <- Signature

@@ -90,7 +90,9 @@ private[ledger] object V12:
     * `Decoder.hs:1614-1616`), while release 11.2 and Leios accept chunked text at version 12.
     */
   def text(n: Node, what: DecodeSite, build: ReferenceBuild): Result[String] =
-    if build == ReferenceBuild.Release11_1 then CborRead.text(n, what) else text(n, what)
+    build match
+      case ReferenceBuild.Release11_1                        => CborRead.text(n, what)
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => text(n, what)
 
   /** `textSizeN limit` (`BaseTypes.hs:644-661`): a text of at most `limit` bytes of UTF-8. */
   def textMax(n: Node, what: DecodeSite, limit: Int): Result[String] =

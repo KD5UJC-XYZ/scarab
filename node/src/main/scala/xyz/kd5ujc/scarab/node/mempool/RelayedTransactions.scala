@@ -138,8 +138,10 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
     */
   private def readDijkstra(build: ReferenceBuild, original: Bytes): Either[ProtocolError, Bytes] =
     val root = Cbor.decodePrefix(original, limits) match
-      case Left(Cbor.Error.InvalidStringChunk) if build == ReferenceBuild.Release11_1 =>
-        DijkstraMetadata11.prefix(original, limits)
+      case verdict @ Left(Cbor.Error.InvalidStringChunk) =>
+        build match
+          case ReferenceBuild.Release11_1 => DijkstraMetadata11.prefix(original, limits)
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => verdict
       case verdict => verdict
     root
       .leftMap(ProtocolError.Codec(_))
