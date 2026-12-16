@@ -14,8 +14,8 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 common=$(git rev-parse --path-format=absolute --git-common-dir)
-gitleaks=zricethezav/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055
-actionlint=rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+gitleaks=ghcr.io/gitleaks/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055
+actionlint=mirror.gcr.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 docker=${SCARAB_PREFLIGHT_DOCKER:-docker}
 incomplete=3
 failed=()
