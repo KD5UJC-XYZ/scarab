@@ -17,26 +17,27 @@ import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** Dijkstra's EPOCH for a pool that re-registers, ported from the reference's "Stake pools that
-  * re-register" cases (cardano-ledger 7e72138b
-  * `eras/dijkstra/impl/testlib/Test/Cardano/Ledger/Dijkstra/Imp/EpochSpec.hs:53-125`): POOLREAP
-  * leaves the future parameters of a pool that does not retire pending, SNAP takes the mark
-  * snapshot with the pool's old parameters, and POOLUPDATE adopts the new ones after it, before the
-  * fresh DRep pulser takes its copy of the pools (`Dijkstra/Rules/Epoch.hs:178-187, 256-276`).
+  * re-register" cases (cardano-ledger df9c5805
+  * `eras/dijkstra/impl/testlib/Test/Cardano/Ledger/Dijkstra/Imp/EpochSpec.hs:38-81`, ledger #6310):
+  * POOLREAP leaves the future parameters pending, SNAP takes the mark snapshot with the pool's old
+  * parameters, the fresh DRep pulser takes its copy of the pools, and POOLUPDATE adopts the new
+  * parameters last (`Dijkstra/Rules/Epoch.hs:234-258`).
   *
   * The state is the empty one of the testnet's parameters with three pools, each with a delegator
   * whose account balance is its stake, and their reward accounts registered. One boundary takes the
-  * mark snapshot; then pool 1 re-registers as `changeParams` makes it (`EpochSpec.hs:337-352`:
+  * mark snapshot; then pool 1 re-registers as `changeParams` makes it (`EpochSpec.hs:150-167`:
   * another VRF key hash and voting key, pledge and cost one more, margin one half, one more owner;
   * the reward account is kept), its VRF and BLS key hash references recomputed as the reference's
   * POOL keeps them, and Dijkstra's EPOCH runs at three boundaries in a row.
   *
-  * The running pulser's `dpStakePools` (`EpochSpec.hs:85-95`) is not held: the node's pulser
-  * completes at the boundary ([[xyz.kd5ujc.scarab.ledger.era.DRepPulsingState]]). It is observed
-  * through what ratification uses the pools for: a pool that did not vote votes as its reward
+  * The running pulser's `dpStakePools` is not held: the node's pulser completes at the boundary
+  * ([[xyz.kd5ujc.scarab.ledger.era.DRepPulsingState]]). It is observed through what ratification
+  * uses the pools for (`EpochSpec.hs:63-81`): a pool that did not vote votes as its reward
   * account's DRep makes it (`defaultStakePoolVote`, from `reStakePools`). A motion of no confidence
-  * that only pool 1's default vote can carry is ratified at the boundary exactly when the reward
-  * account of the parameters POOLUPDATE adopted there delegates to the always-no-confidence DRep,
-  * whatever the old one's does. Not ported: the cases on owners and on rewards with the old margin.
+  * that only pool 1's default vote can carry is ratified by the pulser started at the boundary that
+  * adopts the new parameters exactly when the old reward account delegates to the
+  * always-no-confidence DRep, and by the one started at the boundary after exactly when the new one
+  * does. Not ported: the cases on owners and on rewards with the old margin.
   */
 class DijkstraEpochPoolUpdateSuite extends FunSuite:
   private given ShelleyBasedEra[Dijkstra] = ShelleyBasedEra.SDijkstra
@@ -186,7 +187,7 @@ class DijkstraEpochPoolUpdateSuite extends FunSuite:
   }
 
   test("a new voting key is registered at the epoch after the boundary that adopts it") {
-    // `mkStakePoolState (succ e)`, `Dijkstra/Rules/PoolUpdate.hs:112-115`, cardano-ledger 7e72138b
+    // `mkStakePoolState (succ e)`, `Dijkstra/Rules/PoolUpdate.hs:76-88`, cardano-ledger df9c5805
     assertEquals(
       pState(b1).stakePools(poolId(1)).blsKey,
       PoolBlsKey.Leios(Some(BlsKeyState(newBlsKey.key, e3)))
@@ -268,22 +269,35 @@ class DijkstraEpochPoolUpdateSuite extends FunSuite:
       .rsEnacted
       .exists(_.gasId == motionId)
 
-  test("are seen with their new parameters by the DRep pulser started at the epoch boundary") {
-    // the fresh pulser takes its copy of the stake pools after POOLUPDATE
-    // (`Dijkstra/Rules/Epoch.hs:263-276`, cardano-ledger 7e72138b; `EpochSpec.hs:85-95`)
+  /** Whether the pulser started at the boundary after the next ratifies the motion. */
+  private def ratifiedAfter(s: EpochGovState[Dijkstra]): Boolean =
+    DRepPulsingState
+      .extractDRepPulsingState(epoch(epoch(s, e2), e3).gov.cgsDRepPulsingState)
+      .rsEnacted
+      .exists(_.gasId == motionId)
+
+  test(
+    "vote by default according to their new reward account from the epoch boundary after the next one"
+  ) {
+    // the fresh pulser takes its copy of the stake pools before POOLUPDATE (`rotateSnapshots`,
+    // `Dijkstra/Rules/Epoch.hs:234-245`, cardano-ledger df9c5805; `EpochSpec.hs:63-81`); at
+    // 7e72138b it took it after
     val motion = withMotion(start)
     val oldVotesNoConfidence = withAccounts(motion)(votesNoConfidence(rewardAccount(1)))
     // the old reward account carries the motion while the pool keeps it, and only it
     assert(!ratified(motion))
     assert(ratified(oldVotesNoConfidence))
-    // re-registered with an unregistered reward account, which votes no by default: not carried
+    // re-registered with an unregistered reward account, which votes no by default: the pulser of
+    // the boundary that adopts it still sees the old account, which carries the motion
     val unregistered = FlatCredential.Key(bytes(28, 0x6e))
-    assert(!ratified(reregister(oldVotesNoConfidence, unregistered)))
-    // re-registered with a reward account delegated to the always-no-confidence DRep: carried
+    assert(ratified(reregister(oldVotesNoConfidence, unregistered)))
+    // re-registered with a reward account delegated to the always-no-confidence DRep: not carried
+    // at the boundary that adopts it, carried at the one after
     val other = FlatCredential.Key(bytes(28, 0x6f))
     val otherVotesNoConfidence = withAccounts(motion)(a =>
       votesNoConfidence(credential(0x6f))(registered(credential(0x6f), 0L, None)(a))
     )
     assert(!ratified(otherVotesNoConfidence))
-    assert(ratified(reregister(otherVotesNoConfidence, other)))
+    assert(!ratified(reregister(otherVotesNoConfidence, other)))
+    assert(ratifiedAfter(reregister(otherVotesNoConfidence, other)))
   }

@@ -5,60 +5,59 @@ import cats.Monad
 import cats.mtl.{Ask, Raise, Stateful}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.ledger.state.*
+import xyz.kd5ujc.scarab.protocol.DijkstraNotYet
 
-/** Dijkstra's POOLUPDATE (cardano-ledger 7e72138b `Dijkstra/Rules/PoolUpdate.hs:46-146`,
-  * `poolUpdateTransition`), which Dijkstra's EPOCH runs after SNAP
-  * (`Dijkstra/Rules/Epoch.hs:263-275`): the pools that do not retire adopt their future parameters
-  * only after the mark snapshot is taken, which gives their delegators an entire epoch to respond
-  * to the changes. POOLREAP has already retired the pools retiring at the epoch, with their future
-  * parameters ([[DijkstraPoolReap.step]]), so every future parameter it adopts belongs to a pool
-  * that stays registered.
+/** Dijkstra's POOLUPDATE (cardano-ledger df9c5805 `Dijkstra/Rules/PoolUpdate.hs:69-91`,
+  * `poolUpdateTransition`, ledger #6310), which Dijkstra's EPOCH runs last, after SNAP and the
+  * fresh pulser (`Dijkstra/Rules/Epoch.hs:249-258`): the pools adopt their future parameters only
+  * after the mark snapshot is taken, which gives their delegators an entire epoch to respond to the
+  * changes. POOLREAP has retired the pools retiring at the epoch in the state they were in
+  * ([[DijkstraPoolReap.step]]); their future parameters are dropped here with those of any other
+  * pool not registered (`Map.merge dropMissing preserveMissing`).
   *
-  * Each pool with future parameters takes them (`mkStakePoolState (succ e) (currentState ^.
-  * spsBlsKeyL) (spsDeposit) (spsDelegators)`, `:105-126`): a voting key new to the pool is
-  * registered at the next epoch, whose boundary first puts the new parameters in the mark snapshot,
-  * one it already holds keeps its registration epoch ([[DijkstraPoolReap.adopt]]). The future
-  * parameters are emptied. Each pool whose future parameters switch its VRF key hash releases one
-  * reference to its active one (`releasedKeys spsVrf sppVrf`, each `removeVRFKeyHashOccurrence`,
-  * `:91-102, 131-135`), and the BLS key hashes pools stop using in the same way are removed
-  * (`:136-142`, [[DijkstraPoolReap.releaseBls]] with no retiring pool).
+  * Each registered pool with future parameters takes them (`mkStakePoolState (succ e)
+  * (stakePoolState ^. spsBlsKeyStateL) (spsDeposit) (spsDelegators)`, `:76-88`): a voting key new
+  * to the pool is registered at the next epoch, whose boundary first puts the new parameters in the
+  * mark snapshot, one it already holds keeps its registration epoch ([[adopt]]). The future
+  * parameters are emptied. The key hashes the pools stop using were released by POOLREAP
+  * ([[DijkstraPoolReap.releasedKeys]]); at cardano-ledger 7e72138b this rule released them.
   *
   * The rule has no failure (`Void`); what it raises is a [[TickFailure]]: the next epoch past
   * `EpochNo` 's range, where `succ` is the reference's `error`, or a pool or parameters of the 11.1
-  * layout ([[DijkstraPoolReap.adopt]]).
+  * layout ([[adopt]]).
   */
 object DijkstraPoolUpdate:
+  /** `registerBlsKey <$> mbNewBlsKey` of `mkStakePoolState e (currentState ^. spsBlsKeyStateL)`
+    * (`State/StakePool.hs:316-351`, cardano-ledger df9c5805), the new key the parameters' as POOL
+    * proved it ([[BlsKeyState.register]]).
+    */
+  val adopt: PoolReap.Adopt = (current, params, epoch) =>
+    (current.blsKey, params.blsKey) match
+      case (PoolBlsKey.Leios(held), PoolParamsBlsKey.Leios(key)) =>
+        Right(PoolBlsKey.Leios(key.map(BlsKeyState.register(epoch, held))))
+      case (PoolBlsKey.Node11_1, _) | (_, PoolParamsBlsKey.Node11_1) =>
+        Left(TickFailure.NotYet(DijkstraNotYet.LedgerState))
+
   def step(epoch: EpochNo, ps0: PState): Either[TickFailure, PState] =
     for
       next <- EpochNo.fromBigInt(epoch.toBigInt + 1).leftMap(TickFailure.Vocab(_))
-      // the active VRF key hash of each pool whose future parameters switch to another
-      superseded = ps0.stakePools.iterator.flatMap { (id, sps) =>
-        ps0.future.get(id).filter(_.vrf != sps.vrf).as(sps.vrf)
-      }.toVector
       // `Map.merge dropMissing preserveMissing (zipWithMatched ...)`: future parameters of a pool
       // not registered dropped, pools without future parameters kept
       pools <- ps0.future.toList.foldM(ps0.stakePools) { case (pools, (id, params)) =>
         pools.get(id) match
           case None => Right(pools)
           case Some(current) =>
-            DijkstraPoolReap
-              .adopt(current, params, next)
+            adopt(current, params, next)
               .flatMap(blsKey =>
                 Convert
                   .poolState(params, blsKey, current.deposit, current.delegators)
                   .bimap(TickFailure.Vocab(_), pools.updated(id, _))
               )
       }
-    yield ps0.copy(
-      vrfKeyHashes = PoolReap.removeOccurrences(ps0.vrfKeyHashes, superseded),
-      stakePools = pools,
-      future = Sorted.empty,
-      blsKeyHashes = DijkstraPoolReap.releaseBls(ps0, Sorted.empty)
-    )
+    yield ps0.copy(stakePools = pools, future = ps0.future.empty)
 
-  /** POOLUPDATE on a pool state, which Dijkstra's EPOCH gives it from its ledger state (`TRC ((),
-    * epochState2 ^. esLStateL . lsCertStateL . certPStateL, eNo)`,
-    * `Dijkstra/Rules/Epoch.hs:267-269`, cardano-ledger 7e72138b).
+  /** POOLUPDATE on a pool state, which Dijkstra's EPOCH gives it from its ledger state (`esLStateL
+    * . lsCertStateL . certPStateL`, `Dijkstra/Rules/Epoch.hs:249-252`, cardano-ledger df9c5805).
     */
   val sts: Sts[Unit, PState, EpochNo, TickFailure] =
     new Sts[Unit, PState, EpochNo, TickFailure]:

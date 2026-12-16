@@ -118,8 +118,7 @@ object PoolReap:
       adopt: Adopt,
       releaseBls: ReleaseBls
   )(using ShelleyBasedEra[E]): Either[TickFailure, PoolreapState[E]] =
-    val ls0 = LedgerState[E](st.cert, st.utxo, None)
-    val ps0 = EraLedger.pState(ls0)
+    val ps0 = EraLedger.pState(LedgerState[E](st.cert, st.utxo, None))
     // the active VRF key hash of each pool re-registered with another key, in pool order
     val superseded: Vector[VRFVerKeyHash] =
       ps0.stakePools.iterator.flatMap { (id, sps) =>
@@ -140,33 +139,59 @@ object PoolReap:
                   .bimap(TickFailure.Vocab(_), pools.updated(id, _))
               )
         }
-    activated.map { pools =>
-      val retired: Set[KeyHash[StakePool]] =
-        ps0.retiring.iterator.collect { case (id, e) if e == epoch => id }.toSet
-      val retiring = pools.filter((id, _) => retired(id))
-      val refundsByAccount: Map[Credential[Staking], CompactCoin] =
-        retiring.valuesIterator.toVector
-          .groupMapReduce(_.accountId)(_.deposit)((a, b) => a.add(b))
-      val (refunds, unclaimedDeposits) =
-        refundsByAccount.partition((c, _) => EraLedger.isRegistered(ls0, c))
-      val refunded = CompactCoin.sum(refunds.values)
-      val unclaimed = CompactCoin.sum(unclaimedDeposits.values)
-      val clear = retiring.valuesIterator.flatMap(_.delegators).toVector
-      val vrfs = release(ps0.vrfKeyHashes, superseded, retiring.valuesIterator.map(_.vrf).toVector)
-      val ps = ps0.copy(
-        vrfKeyHashes = vrfs,
-        stakePools = pools.filter((id, _) => !retired(id)),
-        future = Sorted.empty,
-        retiring = ps0.retiring.filter((id, _) => !retired(id)),
-        blsKeyHashes = releaseBls(ps0, retiring)
+    activated.map(pools =>
+      reap(epoch, st, pools, ps0.future.empty) { retiring =>
+        (
+          release(ps0.vrfKeyHashes, superseded, retiring.valuesIterator.map(_.vrf).toVector),
+          releaseBls(ps0, retiring)
+        )
+      }
+    )
+
+  /** The reap of `pools`, the pool states the rule retires from: the pools among them that retire
+    * at `epoch` (by the retirements of the state before the reap) are removed, with their
+    * retirements and their delegators' delegations, their deposits refunded to the accounts still
+    * registered and the rest given to the treasury; `future` becomes the future parameters, and
+    * `keys`, of the retiring pools, gives the VRF and BLS key hashes left.
+    */
+  def reap[E <: EraTag](
+      epoch: EpochNo,
+      st: PoolreapState[E],
+      pools: SortedMap[KeyHash[StakePool], StakePoolState],
+      future: SortedMap[KeyHash[StakePool], StakePoolParams]
+  )(
+      keys: SortedMap[KeyHash[StakePool], StakePoolState] => (
+          SortedMap[VRFVerKeyHash, NonZero[Word64]],
+          SortedSet[BlsVerKeyHash]
       )
-      val credited = EraLedger.credit(ls0, refunds)
-      val cleared = EraLedger.clearPoolDelegations(credited, clear)
-      val deposited = Coin(st.utxo.deposited.value - unclaimed.add(refunded).toBigInt)
-      val treasury = Coin(st.chainAccount.treasury.value + unclaimed.toBigInt)
-      PoolreapState[E](
-        st.utxo.copy(deposited = deposited),
-        st.chainAccount.copy(treasury = treasury),
-        EraLedger.withPState(cleared, ps).cert
-      )
-    }
+  )(using ShelleyBasedEra[E]): PoolreapState[E] =
+    val ls0 = LedgerState[E](st.cert, st.utxo, None)
+    val ps0 = EraLedger.pState(ls0)
+    val retired: Set[KeyHash[StakePool]] =
+      ps0.retiring.iterator.collect { case (id, e) if e == epoch => id }.toSet
+    val retiring = pools.filter((id, _) => retired(id))
+    val refundsByAccount: Map[Credential[Staking], CompactCoin] =
+      retiring.valuesIterator.toVector
+        .groupMapReduce(_.accountId)(_.deposit)((a, b) => a.add(b))
+    val (refunds, unclaimedDeposits) =
+      refundsByAccount.partition((c, _) => EraLedger.isRegistered(ls0, c))
+    val refunded = CompactCoin.sum(refunds.values)
+    val unclaimed = CompactCoin.sum(unclaimedDeposits.values)
+    val clear = retiring.valuesIterator.flatMap(_.delegators).toVector
+    val (vrfs, blsKeyHashes) = keys(retiring)
+    val ps = ps0.copy(
+      vrfKeyHashes = vrfs,
+      stakePools = pools.filter((id, _) => !retired(id)),
+      future = future,
+      retiring = ps0.retiring.filter((id, _) => !retired(id)),
+      blsKeyHashes = blsKeyHashes
+    )
+    val credited = EraLedger.credit(ls0, refunds)
+    val cleared = EraLedger.clearPoolDelegations(credited, clear)
+    val deposited = Coin(st.utxo.deposited.value - unclaimed.add(refunded).toBigInt)
+    val treasury = Coin(st.chainAccount.treasury.value + unclaimed.toBigInt)
+    PoolreapState[E](
+      st.utxo.copy(deposited = deposited),
+      st.chainAccount.copy(treasury = treasury),
+      EraLedger.withPState(cleared, ps).cert
+    )
