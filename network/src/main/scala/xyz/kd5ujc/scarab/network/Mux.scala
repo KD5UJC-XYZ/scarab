@@ -239,7 +239,8 @@ object Mux:
       headerBytes: Long,
       idleBufferBytes: Long,
       received: BigInt,
-      consumed: BigInt
+      consumed: BigInt,
+      run: Run
   ):
     def takeBatch: IngressState =
       copy(
@@ -253,7 +254,32 @@ object Mux:
 
   private object IngressState:
     val empty: IngressState =
-      IngressState(Chain.empty, Chain.empty, 0L, 0L, 0L, 0L, BigInt(0), BigInt(0))
+      IngressState(Chain.empty, Chain.empty, 0L, 0L, 0L, 0L, BigInt(0), BigInt(0), Run.Idle)
+
+  /** Whether an initiator is between its start and the end of its run (`StatusRunning` and
+    * `StatusIdle` of network-mux 1.2.0.0); read only under [[IngressLimits.IdleInitiator.Refused]].
+    */
+  private enum Run:
+    case Idle
+    case Running
+
+  /** What became of an SDU offered to an ingress queue. */
+  private enum Offered:
+    case Queued
+
+    /** Refused: it would take the charged bytes past the limit, to the size given. */
+    case Overrun(bytes: Long)
+
+    /** Refused: it is for an initiator that is not running
+      * ([[IngressLimits.IdleInitiator.Refused]]).
+      */
+    case Unexpected
+
+    /** The error that ends the connection over it, for `protocol`. */
+    def error(protocol: Int): Option[NetworkError] = this match
+      case Queued         => None
+      case Overrun(bytes) => Some(NetworkError.IngressLimit(protocol, bytes))
+      case Unexpected     => Some(NetworkError.UnexpectedIngress(protocol))
 
   /** The unread bytes of one mini-protocol and side charged against its ingress limit: the payloads
     * the reader has queued and no receive has taken yet, plus, while the responder is idle, the
@@ -267,16 +293,22 @@ object Mux:
   private final class Ingress[F[_]: Async](
       state: SignallingRef[F, IngressState],
       val limit: Long,
-      perSdu: Long
+      perSdu: Long,
+      val idle: IngressLimits.IdleInitiator
   ):
-    /** Queue a payload; `Some(bytes)` instead when it would take the charged bytes (queued, and an
-      * idle responder's unread suffix) past [[limit]], with the size it would have had.
+    /** Queue a payload, or refuse it: when it would take the charged bytes (queued, and an idle
+      * responder's unread suffix) past [[limit]], with the size it would have had, and when it is
+      * for an initiator that is not running and `idle` refuses that.
       */
-    def offer(payload: Bytes): F[Option[Long]] =
+    def offer(payload: Bytes): F[Offered] =
       state.modify { st =>
         val sequence = st.received + 1
+        val unexpected = idle match
+          case IngressLimits.IdleInitiator.Queued  => false
+          case IngressLimits.IdleInitiator.Refused => st.run == Run.Idle
+        if unexpected then (st.copy(received = sequence), Offered.Unexpected)
         // Native ingress counts bytes. Empty SDUs do not create unbounded queue items.
-        if payload.size == 0 then (st.copy(received = sequence), None)
+        else if payload.size == 0 then (st.copy(received = sequence), Offered.Queued)
         else
           val grown = st.bytes + st.headerBytes + perSdu + st.idleBufferBytes + payload.size
           if grown <= limit then
@@ -287,10 +319,38 @@ object Mux:
                 headerBytes = st.headerBytes + perSdu,
                 received = sequence
               ),
-              None
+              Offered.Queued
             )
-          else (st.copy(received = sequence), Some(grown))
+          else (st.copy(received = sequence), Offered.Overrun(grown))
       }
+
+    /** Whether bytes are left unread: queued, captured, or in the channel's buffer (`buffered`). */
+    def unread(buffered: Long): F[Boolean] =
+      state.get.map(st => buffered > 0 || st.frames.nonEmpty || st.pending.nonEmpty)
+
+    /** Completes once the reader queues bytes for this side. */
+    def awaitQueued: F[Unit] = state.waitUntil(st => st.frames.nonEmpty || st.pending.nonEmpty)
+
+    /** The initiator is started: its run begins, as `runMiniProtocolSTM` marks an eager start
+      * `StatusRunning` (`Network/Mux.hs:960-975`, f4bf3dd0).
+      */
+    def beginRun: F[Unit] = idle match
+      case IngressLimits.IdleInitiator.Queued => Async[F].unit
+      case IngressLimits.IdleInitiator.Refused =>
+        state.get.flatMap(st => state.update(_.copy(run = Run.Running)).whenA(st.run == Run.Idle))
+
+    /** The run ended, its last message written: idle again if nothing is left unread, the channel's
+      * buffer (`buffered`) included, else false, as the reference's job checks its queue and the
+      * remainder in the transaction that marks it idle (`Network/Mux.hs:375-387`, f4bf3dd0).
+      */
+    def endRun(buffered: Long): F[Boolean] = idle match
+      case IngressLimits.IdleInitiator.Queued => Async[F].pure(true)
+      case IngressLimits.IdleInitiator.Refused =>
+        state.modify { st =>
+          if buffered == 0 && st.frames.isEmpty && st.pending.isEmpty then
+            (st.copy(run = Run.Idle), true)
+          else (st, false)
+        }
 
     def capturePending(single: Boolean): F[Option[Unit]] =
       state.modify { st =>
@@ -392,15 +452,15 @@ object Mux:
         .flatMap(_.traverse_(_.complete(()).void))
     )
     def complete: F[Unit] = F.uncancelable(_ => finished.complete(()).void *> continue)
-    def feed(payload: Bytes)(enqueue: F[Option[Long]]): F[Option[NetworkError]] =
+    def feed(payload: Bytes)(enqueue: F[Offered]): F[Option[NetworkError]] =
       if payload.size == 0 then F.pure(None)
       else
         Deferred[F, Unit].flatMap { ack =>
           F.uncancelable { poll =>
-            pending.set(Some(ack -> false)) *> enqueue.flatMap {
-              case Some(bytes) =>
-                F.pure(Some(NetworkError.IngressLimit(Protocols.Handshake, bytes)))
-              case None => poll(ack.get).as(None)
+            pending.set(Some(ack -> false)) *> enqueue.flatMap { offered =>
+              offered.error(Protocols.Handshake) match
+                case Some(error) => F.pure(Some(error))
+                case None        => poll(ack.get).as(None)
             }
           }
         }
@@ -436,15 +496,15 @@ object Mux:
               case Some(err) => WaitChoice.Denied(err)
               case None      => WaitChoice.Configured
       }
-    def route(key: Key, payload: Bytes)(enqueue: F[Option[Long]]): F[Option[NetworkError]] =
+    def route(key: Key, payload: Bytes)(enqueue: F[Offered]): F[Option[NetworkError]] =
       lock.lock.surround(
         F.uncancelable(_ =>
           state.get.flatMap { current =>
             current.application.flatMap(denied(_, key)) match
               case Some(error) => F.pure(Some(error))
               case None =>
-                enqueue.flatMap {
-                  case Some(bytes) => F.pure(Some(NetworkError.IngressLimit(key._1, bytes)))
+                enqueue.map(_.error(key._1)).flatMap {
+                  case Some(error) => F.pure(Some(error))
                   case None =>
                     val responder = key._2 == Role.Responder && key._1 != Protocols.Handshake
                     current.application match
@@ -603,11 +663,18 @@ object Mux:
               // (`bearerAsChannel`, `Network/Mux/Types.hs:507-518` at f4bf3dd0): no header counts
               val perSdu =
                 if handshake && rawHandshake then 0L else config.ingress.accounting.perSdu
+              // a node starts its initiators eagerly and its responders on demand; the handshake is
+              // no application protocol
+              val idle =
+                if key._2 == Role.Initiator && key._1 != Protocols.Handshake then
+                  config.ingress.idleInitiator
+                else IngressLimits.IdleInitiator.Queued
               key -> new Ingress[F](
                 st,
                 if handshake && rawHandshake then WireMux.WireMaxPayloadBytes
                 else config.ingress.limit(key._1, key._2),
-                perSdu
+                perSdu,
+                idle
               )
             }
           }
@@ -1071,7 +1138,8 @@ object Mux:
             case Some(error) => error.raise[F, MuxChannel[F]]
             case None =>
               channels.get((protocol, role)) match
-                case Some((c, _, _)) => F.pure(c)
+                case Some((c, _, _)) =>
+                  inbound.get((protocol, role)).traverse_(_.beginRun).as(c)
                 case None =>
                   NetworkError
                     .IllegalTransition(
@@ -1153,10 +1221,29 @@ object Mux:
 
     def flush: F[Unit] = F.race(closed.get, outbound.flush).void
     override def drain(ordinary: => F[Unit])(using Raise[F, NetworkError]): F[Unit] =
-      if batched then
-        F.race(closed.get, outbound.drain(MuxEgress.Lane(id, role)))
-          .flatMap(_.fold(_.raise[F, Unit], F.pure))
-      else ordinary
+      val lane = F
+        .race(closed.get, outbound.drain(MuxEgress.Lane(id, role)))
+        .flatMap(_.fold(_.raise[F, Unit], F.pure))
+      val unexpected = NetworkError.UnexpectedIngress(id)
+      // the cause the mux records, which is an earlier one when the connection had already ended
+      val fail = closed.complete(unexpected) *> closed.get.flatMap(_.raise[F, Unit])
+      def buffered = F.delay(buffer.size.toLong)
+      ingress.idle match
+        case IngressLimits.IdleInitiator.Queued => if batched then lane else ordinary
+        // as the reference's job ends (`Network/Mux.hs:366-387`, f4bf3dd0): bytes left unread
+        // fail it at once, and bytes that arrive while its own last messages are written; once
+        // they are, the run goes idle in the step that finds nothing unread
+        case IngressLimits.IdleInitiator.Refused =>
+          buffered
+            .flatMap(ingress.unread)
+            .ifM(
+              fail,
+              F.race(ingress.awaitQueued, lane).flatMap {
+                case Left(_) => fail
+                case Right(_) =>
+                  buffered.flatMap(ingress.endRun).flatMap(idle => F.unlessA(idle)(fail))
+              }
+            )
 
     def recv[A](maxBytes: Int)(decoder: IncrementalDecoder[A])(using
         Raise[F, NetworkError]

@@ -491,8 +491,8 @@ object Peer:
       Fault.Failed(PeerError.LeiosNotifyExcessiveRequests(cause))
     case cause: (NetworkError.HandshakeRefused | NetworkError.VersionMismatch) =>
       Fault.Failed(PeerError.Handshake(cause))
-    case cause: (NetworkError.IngressLimit | NetworkError.Decode | NetworkError.IllegalTransition |
-          NetworkError.QueryRefused | NetworkError.TxSubmission) =>
+    case cause: (NetworkError.IngressLimit | NetworkError.UnexpectedIngress | NetworkError.Decode |
+          NetworkError.IllegalTransition | NetworkError.QueryRefused | NetworkError.TxSubmission) =>
       Fault.Failed(PeerError.Protocol(cause))
     case failure: NetworkError.StateAcquireFailure =>
       Fault.Defect(new NetworkError.InternalFailure(failure))

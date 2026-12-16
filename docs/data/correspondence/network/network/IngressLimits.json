@@ -97,6 +97,37 @@
     }
    ]
   },
+  "enum network.IngressLimits.IdleInitiator": {
+   "class": "Mirror",
+   "digest": "913aea8c24fbf24a",
+   "evidence": [
+    "MuxSuite"
+   ],
+   "note": "the demuxer's check of an eagerly started mini-protocol's status (StartEagerly: data while not StatusRunning is UnexpectedIngress) and the job's check of its queue and remainder as it goes idle, under 11.2; Queued is network-mux 0.11.0.0, which queues every SDU. The StatusKilled branch (6e16532b) is not mirrored yet",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Ingress.hs",
+     "lines": [
+      133,
+      143
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "demuxer"
+    },
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      366,
+      387
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "jobAction"
+    }
+   ]
+  },
   "val network.IngressLimits.LeiosFetchBytes": {
    "class": "Mirror",
    "digest": "f5cd395b487fc56a",

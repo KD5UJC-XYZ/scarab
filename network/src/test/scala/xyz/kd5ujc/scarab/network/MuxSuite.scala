@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.network
 
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.syntax.all.*
+import cats.mtl.Handle
 import fs2.Chunk
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
@@ -694,6 +695,114 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         }
       }
     }.map(result => assertEquals(result, Right(())))
+
+  /** A mux whose initiators `idle` governs, fed raw SDUs from the peer's responder. */
+  private def idleMux[A](idle: IngressLimits.IdleInitiator)(
+      body: (Mux[IO], Bytes => IO[Unit]) => Handle[IO, NetworkError] ?=> IO[A]
+  ): IO[Either[NetworkError, A]] =
+    typed {
+      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        val config = Mux.Config(ingress =
+          IngressLimits.Ingress((_, _) => 100000L, IngressLimits.Accounting.Payload, idle)
+        )
+        Mux.resource(ours, Set(2), config).use { mux =>
+          def reply(input: Bytes) = WireMux
+            .encode(WireMux.Sdu(0, 2, WireMux.Direction.Responder, input))
+            .fold(error => fail(error.message), bytes => raw.write(Chunk.array(bytes.toArray)))
+          body(mux, reply)
+        }
+      }
+    }
+
+  test(
+    "data for an initiator that has not sent ends the connection when refused, and is queued else"
+  ):
+    for
+      refused <- idleMux(IngressLimits.IdleInitiator.Refused)((mux, reply) =>
+        reply(payload(3)) *> mux.closed
+      )
+      queued <- idleMux(IngressLimits.IdleInitiator.Queued)((mux, reply) =>
+        mux.channel(2).flatMap(c => reply(payload(3)) *> c.recvPrefix(3)(exactly(3)))
+      )
+    yield
+      assertEquals(refused, Right(NetworkError.UnexpectedIngress(2)))
+      assertEquals(queued, Right(payload(3)))
+
+  test("an initiator whose channel is taken is running before it sends: its data is queued"):
+    idleMux(IngressLimits.IdleInitiator.Refused)((mux, reply) =>
+      for
+        c <- mux.channel(2)
+        _ <- reply(payload(3))
+        got <- c.recvPrefix(3)(exactly(3))
+        ended <- mux.failure
+      yield (got, ended)
+    ).map(r => assertEquals(r, Right((payload(3), None))))
+
+  test("a run that ends with bytes unread ends the connection when refused, and not else"):
+    def run(idle: IngressLimits.IdleInitiator) = idleMux(idle)((mux, reply) =>
+      for
+        c <- mux.channel(2)
+        _ <- c.send(payload(4))
+        _ <- reply(payload(5))
+        got <- c.recvPrefix(5)(exactly(3))
+        _ <- c.drain(IO.unit)
+        ended <- mux.failure
+      yield (got, ended)
+    )
+    for
+      refused <- run(IngressLimits.IdleInitiator.Refused)
+      queued <- run(IngressLimits.IdleInitiator.Queued)
+    yield
+      assertEquals(refused, Left(NetworkError.UnexpectedIngress(2)))
+      assertEquals(queued, Right((Bytes(payload(5).value.take(3)), None)))
+
+  test("a run that ends with bytes unread after the connection ended reports the mux's own cause"):
+    typed {
+      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        val config = Mux.Config(ingress =
+          IngressLimits.Ingress(
+            (_, _) => 100000L,
+            IngressLimits.Accounting.Payload,
+            IngressLimits.IdleInitiator.Refused
+          )
+        )
+        Mux.resource(ours, Set(2), config).use { mux =>
+          val reply = WireMux
+            .encode(WireMux.Sdu(0, 2, WireMux.Direction.Responder, payload(5)))
+            .fold(error => fail(error.message), bytes => raw.write(Chunk.array(bytes.toArray)))
+          for
+            c <- mux.channel(2)
+            _ <- c.send(payload(4))
+            _ <- reply
+            _ <- c.recvPrefix(5)(exactly(3))
+            _ <- raw.close
+            cause <- mux.closed
+            drained <- Handle[IO, NetworkError].attempt(c.drain(IO.unit))
+          yield (cause, drained)
+        }
+      }
+    }.map {
+      case Right((cause, drained)) =>
+        assert(cause.isInstanceOf[NetworkError.BearerClosed], cause.toString)
+        assertEquals(drained, Left(cause))
+      case other => fail(other.toString)
+    }
+
+  test(
+    "after a run ends with nothing unread, the initiator's next data ends the connection when refused"
+  ):
+    for refused <- idleMux(IngressLimits.IdleInitiator.Refused)((mux, reply) =>
+        for
+          c <- mux.channel(2)
+          _ <- c.send(payload(4))
+          _ <- reply(payload(3))
+          _ <- c.recvPrefix(3)(exactly(3))
+          _ <- c.drain(IO.unit)
+          _ <- reply(payload(2))
+          ended <- mux.closed
+        yield ended
+      )
+    yield assertEquals(refused, Right(NetworkError.UnexpectedIngress(2)))
 
   test("MuxChannel.recv turns actual byte-limit overruns into IngressLimit and keeps eager Decode"):
     import xyz.kd5ujc.scarab.protocol.{
@@ -1429,7 +1538,8 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
           case Mux.Role.Responder => 20L
           case Mux.Role.Initiator => 1L
       ,
-      accounting
+      accounting,
+      IngressLimits.IdleInitiator.Queued
     )
     def run(accounting: IngressLimits.Accounting) = typed {
       linked(
