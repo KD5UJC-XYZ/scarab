@@ -756,6 +756,24 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       assertEquals(refused, Left(NetworkError.UnexpectedIngress(2)))
       assertEquals(queued, Right((Bytes(payload(5).value.take(3)), None)))
 
+  test(
+    "a running initiator cancelled as its connection is torn down leaves the connection's cause"
+  ):
+    // Scarab cancels a running mini-protocol only when its connection is released, which the
+    // reference's multiplexer does not count as a kill (6e16532b): the first cause stays the
+    // connection's, under the 11.2 build too
+    val cause = NetworkError.IngressLimit(3, 99L)
+    idleMux(IngressLimits.IdleInitiator.Refused)((mux, reply) =>
+      for
+        c <- mux.channel(2)
+        reading <- typed(c.recvPrefix(3)(exactly(3))).start
+        _ <- mux.abort(cause)
+        _ <- reading.cancel
+        _ <- reply(payload(3))
+        ended <- mux.failure
+      yield ended
+    ).map(r => assertEquals(r, Right(Some(cause))))
+
   test("a run that ends with bytes unread after the connection ended reports the mux's own cause"):
     typed {
       Bearer.inMemory[IO]().flatMap { (ours, raw) =>
