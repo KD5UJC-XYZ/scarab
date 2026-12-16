@@ -40,10 +40,11 @@ class BuildMatchesTest(unittest.TestCase):
                 'val d = build eq ReferenceBuild.Leios\n'
                 'val e = build ne\n  ReferenceBuild . Leios\n'
                 'val f = ReferenceBuild.Leios.equals(build)\n'
-                'val g = build.eq(ReferenceBuild.Release11_1)\n')
+                'val g = build.eq(ReferenceBuild.Release11_1)\n'
+                'val h = build == xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios\n')
         self.assertEqual(matches.findings(text, CASES),
                          [(1, 'Release11_1'), (2, 'Leios'), (3, 'Release11_2'), (4, 'Leios'), (5, 'Leios'),
-                          (7, 'Leios'), (8, 'Release11_1')])
+                          (7, 'Leios'), (8, 'Release11_1'), (9, 'Leios')])
 
     def test_a_case_imported_by_name_is_found_under_that_name(self):
         self.assertEqual(matches.findings('import xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios\n'
@@ -53,6 +54,14 @@ class BuildMatchesTest(unittest.TestCase):
         self.assertEqual(matches.findings('import ReferenceBuild.*\nval x = b != Release11_2\n', CASES),
                          [(2, 'Release11_2')])
         self.assertEqual(matches.findings('val x = b == Leios\nval y = q.Leios == 3\n', CASES), [])
+        self.assertEqual(matches.findings('import ReferenceBuild.Leios as L\nval x = build == L\n', CASES),
+                         [(2, 'Leios')])
+        self.assertEqual(matches.findings('import ReferenceBuild.{Leios as L, Release11_2}\n'
+                                          'val x = L.equals(build)\nval y = b != Release11_2\n', CASES),
+                         [(2, 'Leios'), (3, 'Release11_2')])
+        self.assertEqual(matches.findings('import ReferenceBuild.{Leios as _, *}\nimport StateLayout.Leios\n'
+                                          'val x = layout == Leios\nval y = b == Release11_1\n', CASES),
+                         [(4, 'Release11_1')])
 
     def test_matches_other_members_the_default_comments_and_strings_pass(self):
         text = ('build match\n  case ReferenceBuild.Leios => 1\n  case ReferenceBuild.Release11_1 | '

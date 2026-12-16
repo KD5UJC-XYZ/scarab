@@ -14,7 +14,9 @@ A case is written `ReferenceBuild.<case>`, or by its name alone in a file that i
 ReferenceBuild.Leios`, `ReferenceBuild.{Leios, ...}` or `ReferenceBuild.*`). The cases are read from the enum's
 source (`CASES_SOURCE`), so another member of the companion, such as `ReferenceBuild.Pins` or
 `ReferenceBuild.Default`, is not one. Comments and the text of string literals are removed first
-(`check_imperative.code`). A wildcard arm (`case _`) in a match on the build is not seen; review catches it.
+(`check_imperative.code`). The guard reads text, not types: a wildcard arm (`case _`) in a match on the build, a
+comparison through a collection or a helper (`Set(ReferenceBuild.Leios).contains(build)`) and one through a value
+bound to a case are not seen; review catches them.
 
     python3 scripts/check_build_matches.py
 
@@ -52,16 +54,20 @@ def build_cases(root: Path = ROOT) -> tuple[str, ...]:
 
 
 def imported(source: str, cases: tuple[str, ...]) -> dict[str, str]:
-    """The names `source` gives the cases it imports from `ReferenceBuild` (a renamed case under its new name),
-    each with its case; every case under its own name for a wildcard import."""
+    """The names `source` gives the cases it imports from `ReferenceBuild` (a case renamed with `as` or `=>`
+    under its new name), each with its case; for a wildcard import every case not otherwise selected in the same
+    import, under its own name."""
     names: dict[str, str] = {}
-    for m in re.finditer(r'\bimport\s+[\w.]*\bReferenceBuild\s*\.\s*(\{[^}]*\}|\*|_|[A-Z]\w*)', source):
-        for part in m.group(1).strip('{}').split(','):
-            original, _, alias = (s.strip() for s in part.partition('=>'))
-            if original in ('*', '_'):
-                names.update({case: case for case in cases})
+    pattern = r'\bimport\s+[\w.]*\bReferenceBuild\s*\.\s*(\{[^}]*\}|\*|_|[A-Z]\w*(?:\s+as\s+\w+)?)'
+    for m in re.finditer(pattern, source):
+        selectors = [re.split(r'\s*(?:=>|\bas\b)\s*', s.strip()) for s in m.group(1).strip('{}').split(',')]
+        selected = {parts[0] for parts in selectors}
+        for parts in selectors:
+            original, alias = parts[0], (parts[1] if len(parts) > 1 else parts[0])
+            if original in ('*', '_', 'given'):
+                names.update({case: case for case in cases if case not in selected})
             elif original in cases and alias != '_':
-                names[alias or original] = original
+                names[alias] = original
     return names
 
 
@@ -70,7 +76,7 @@ def findings(text: str, cases: tuple[str, ...] | None = None) -> list[tuple[int,
     cases = cases if cases is not None else build_cases()
     source = code(text)
     names = imported(source, cases)
-    qualified = r'\bReferenceBuild\s*\.\s*(?P<{g}>' + '|'.join(map(re.escape, cases)) + r')\b'
+    qualified = r'(?:\b[a-z]\w*\s*\.\s*)*\bReferenceBuild\s*\.\s*(?P<{g}>' + '|'.join(map(re.escape, cases)) + r')\b'
     bare = (r'|(?<![\w.])(?P<{g}b>' + '|'.join(map(re.escape, sorted(names, key=len, reverse=True))) + r')\b'
             if names else '')
     case = '(?:' + qualified + bare + ')'
@@ -93,7 +99,7 @@ def main_sources(root: Path) -> list[str]:
 
 def main(argv: list[str] | None = None, root: Path = ROOT, cases: tuple[str, ...] | None = None) -> int:
     del argv
-    cases = cases if cases is not None else build_cases()
+    cases = cases if cases is not None else build_cases(root)
     found = [f'{path}:{line}: compares the build with ReferenceBuild.{case}'
              for path in main_sources(root)
              for line, case in findings((root / path).read_text(encoding='utf-8'), cases)]
