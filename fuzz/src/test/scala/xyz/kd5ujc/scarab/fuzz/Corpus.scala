@@ -351,6 +351,13 @@ object Corpus extends munit.Assertions:
           asTransaction(Bytes.fromArray(bytes), era).exists(_.auxiliaryData.nonEmpty)
         )
 
+  /** The whole transaction of `era` around `body`: no witnesses, no auxiliary data, valid. */
+  def aroundBody(era: Era)(body: Array[Byte]): Array[Byte] =
+    wholeTx(
+      Block.Transaction(Bytes.fromArray(body), Bytes.fromArray(Array(0xa0.toByte)), None, true),
+      era
+    )
+
   private def wholeTx(t: Block.Transaction, era: Era): Array[Byte] =
     val aux = t.auxiliaryData.fold(Array(0xf6.toByte))(_.toArray)
     val head = Array((if era.hasInvalidTransactions then 0x84 else 0x83).toByte)
@@ -568,6 +575,40 @@ object Corpus extends munit.Assertions:
           case Value.Arr(xs) => xs.lift(index).map(_.original.toArray)
           case _             => None)
     )
+
+  // the reference's corpora of rows with a verdict that the ledger's typed loader reads
+  // (`ReferenceCorpus.Corpus`): an array of cases, or one case a line
+  private val typedCaseFiles = Vector(
+    "fixtures/reference/conway-decoding/cases.json",
+    "fixtures/reference/pre-conway-sets/cases.json"
+  )
+  private val typedCaseLineFiles = Vector(
+    "era-forms",
+    "pool-relays",
+    "url-length",
+    "update-values",
+    "recd-records",
+    "map-heads",
+    "mir-amounts"
+  ).map(d => s"fixtures/reference/$d/cases.jsonl")
+
+  /** The bytes of every row of `era` and `kind` of the corpora the ledger's typed loader reads,
+    * whatever the reference's verdict.
+    */
+  def typedCases(era: Era, kind: CaseKind): Vector[Array[Byte]] =
+    def parse(f: String, text: String) =
+      io.circe.parser.parse(text).fold(e => fail(s"$f: ${e.message}"), identity)
+    val arrays = typedCaseFiles.flatMap(f =>
+      parse(f, Files.readString(Path.of(f))).asArray.getOrElse(fail(s"$f: not an array"))
+    )
+    val lines = typedCaseLineFiles.flatMap(f =>
+      Files.readAllLines(Path.of(f)).asScala.toVector.filter(_.trim.nonEmpty).map(parse(f, _))
+    )
+    (arrays ++ lines)
+      .filter(j => j.hcursor.get[String]("era").toOption.contains(era.toString.toLowerCase))
+      .filter(j => j.hcursor.get[String]("kind").toOption.contains(kind.wire))
+      .map(j => j.hcursor.get[String]("bytes").fold(e => fail(e.message), identity))
+      .map(h => Bytes.fromHex(h).fold(e => fail(e.toString), _.toArray))
 
   // the reference's corpora of rows with a verdict that the typed loader does not read
   private val referenceCaseFiles = Vector(

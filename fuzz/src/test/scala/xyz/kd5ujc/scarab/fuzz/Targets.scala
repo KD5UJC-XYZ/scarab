@@ -3203,6 +3203,51 @@ object Targets:
       )
     }
 
+  /** A block's transaction as the block decoder reads it (`BlockTransport.decodeEraTx`, in every
+    * [[StateLayout]], #1733): refused only by the era's decoder ([[EraTxError.Decode]]) or as
+    * outside the era ([[EraTxError.NotInEra]]), each a verdict on the block, and never by a
+    * projection of the node's own ([[EraTxError.isProjection]]), which lets the block through
+    * transport and withholds it without a verdict when it is applied. Every projection the era's
+    * decoders make is of the body, so the reference's recorded bodies and the sampled ones are read
+    * too, each in a transaction of its own.
+    */
+  private val blockTxVerdict: Vector[Target] =
+    import xyz.kd5ujc.scarab.ledger.era.EraTxError
+    shelleyEras.map { era =>
+      val tag = era.toString.toLowerCase
+      val name = s"block-tx-verdict-$tag"
+      def bodies: Vector[Array[Byte]] =
+        Corpus.referenceCases(era, Corpus.CaseKind.Body).map(_.bytes) ++
+          Corpus.typedCases(era, Corpus.CaseKind.Body) ++
+          Corpus.sampled(s"$tag:transaction_body", 40)
+      Target(
+        name,
+        () =>
+          Corpus.transactionsOf(era) ++ Corpus.recordedTransactions(era) ++
+            Corpus.auxiliaryTransactions(era) ++
+            Corpus.referenceCases(era, Corpus.CaseKind.Transaction).map(_.bytes) ++
+            Corpus.typedCases(era, Corpus.CaseKind.Transaction) ++
+            bodies.map(Corpus.aroundBody(era)) ++ Corpus.sampled(s"$tag:transaction", 40) ++
+            Corpus.tricky,
+        in =>
+          Probe.run(name, in, perByte = 1000L * StateLayout.values.length) {
+            Corpus.asTransaction(raw(in), era).foreach { t =>
+              val reads =
+                StateLayout.values.toVector.map(l => l -> BlockTransport.decodeEraTx(t, era, l))
+              reads.foreach((layout, read) =>
+                read.left.foreach(e =>
+                  req(
+                    !EraTxError.isProjection(e),
+                    s"$name ($layout): transaction ${t.id.hex} withheld without a verdict: $e"
+                  )
+                )
+              )
+              seen(name, reads.exists(_._2.isRight))
+            }
+          }
+      )
+    }
+
   /** What the node reads and writes again as the reference does
     * ([[xyz.kd5ujc.scarab.storage.haskell.state.ConwayCodecs]]): a metadatum read at Conway's
     * decoder version, and a Shelley-based block, whose writing is its header and the body segments
@@ -4367,7 +4412,7 @@ object Targets:
     )
 
   val all: Vector[Target] =
-    network ++ node ++ dijkstra ++ shelley ++ allegra ++ mary ++ reencoded ++ ledgerPeers ++ mempackTxOut ++ snapshotMeta ++
+    network ++ node ++ dijkstra ++ shelley ++ allegra ++ mary ++ blockTxVerdict ++ reencoded ++ ledgerPeers ++ mempackTxOut ++ snapshotMeta ++
       snapshotTables ++
       leiosState ++ sclsFraming ++
       Vector(
