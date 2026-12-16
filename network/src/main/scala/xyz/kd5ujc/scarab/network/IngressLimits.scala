@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import xyz.kd5ujc.scarab.protocol.Handshake
+import xyz.kd5ujc.scarab.protocol.{Handshake, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.Mux as WireMux
 
 /** How many bytes a peer may have sent on one mini-protocol that the protocol has not read yet (the
   * multiplexer's ingress queue limit). The multiplexer never waits for a slow reader: a peer that
@@ -14,6 +15,13 @@ import xyz.kd5ujc.scarab.protocol.Handshake
   * 0.11.0.0; the same functions are in 1.3.0.0). Derived queue budgets hold `x + x / 10`
   * (`addSafetyMargin`) of the worst case; handshake, discovery and local-interface budgets use
   * their explicit bounds below.
+  *
+  * The `11.2` build has the limits of cardano-node 11.2.4 (ouroboros-network f4bf3dd0, network-mux
+  * 1.2.0.0, cardano-diffusion 1.4.1.0): each mini-protocol has one limit for what the local
+  * initiator receives and one for what the local responder receives, each message is budgeted with
+  * the SDU headers it takes (`framedSize`), and the multiplexer counts each SDU's header toward the
+  * limit ([[Accounting.Framed]]). The `11.1` and Leios builds keep the limits above, the same for
+  * both sides, whose count is of payload bytes only.
   */
 object IngressLimits:
   /** The parameters the limits are derived from (`defaultMiniProtocolParameters`).
@@ -29,6 +37,13 @@ object IngressLimits:
       blockFetchPipeliningMax: Int = 100,
       maxUnacknowledgedTxIds: Int = 10
   )
+
+  object Parameters:
+    /** The parameters of a node whose ChainSync client keeps up to `requests` requests in flight:
+      * the reference's high mark of 300, or more when the window asks for more.
+      */
+    def window(requests: Int): Parameters =
+      Parameters(chainSyncPipeliningHighMark = requests.max(300))
 
   /** `addSafetyMargin`: ten percent more. */
   def withMargin(x: Long): Long = x + x / 10
@@ -65,11 +80,125 @@ object IngressLimits:
     LeiosNotifyServer.PipelineDepth.toLong * xyz.kd5ujc.scarab.protocol.LeiosNotify.MaxReplyBytes
   val LeiosFetchBytes: Long = 5L * 12L * 1000L * 1000L
 
-  /** Byte budgets by mini-protocol number, with a small fallback for protocols without a dedicated
-    * formula. This function does not register protocols: [[Mux]] separately rejects SDUs for
-    * channels that the connection has not opened.
+  /** How a mini-protocol's queued bytes are counted against its limit. */
+  enum Accounting:
+    /** The payloads only: network-mux 0.11.0.0 adds each SDU's payload to the queue's count
+      * (`Network/Mux/Ingress.hs`, `demuxer`, ouroboros-network c45735a5).
+      */
+    case Payload
+
+    /** The payloads and each SDU's 8-byte header: network-mux 1.2.0.0 adds `msHeaderLength` to the
+      * count of every SDU (`Network/Mux/Ingress.hs:148`, ouroboros-network f4bf3dd0, from
+      * f824fb8a).
+      */
+    case Framed
+
+    /** The bytes one SDU adds to the count beside its payload. */
+    def perSdu: Long = this match
+      case Payload => 0L
+      case Framed  => WireMux.HeaderBytes.toLong
+
+  /** The ingress limits of one connection: the most bytes a mini-protocol may have queued, by its
+    * number and the side that receives them ([[Mux.Role]]), and how they are counted.
     */
-  def nodeToNode(parameters: Parameters = Parameters()): Int => Long = {
+  final case class Ingress(limit: (Int, Mux.Role) => Long, accounting: Accounting)
+
+  object Ingress:
+    /** The same limit for both sides, counted in payload bytes. */
+    def symmetric(limit: Int => Long): Ingress =
+      Ingress((protocol, _) => limit(protocol), Accounting.Payload)
+
+  /** The node-to-node limits of `build`. */
+  def nodeToNode(build: ReferenceBuild, parameters: Parameters = Parameters()): Ingress =
+    build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
+        Ingress.symmetric(release11_1(parameters))
+      case ReferenceBuild.Release11_2 => Ingress(directional(parameters), Accounting.Framed)
+
+  /** `smallByteLimit` (`Ouroboros/Network/Protocol/Limits.hs:109`, ouroboros-network f4bf3dd0). */
+  val SmallByteLimit = 0xffffL
+
+  /** The largest SDU payload a node-to-node socket bearer sends (`framedSize`'s 12,288). */
+  val SduPayloadBytes = 12288L
+
+  /** `framedSize`: `payload` with the header of every SDU it takes when sent alone
+    * (`cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:350-352`, ouroboros-network f4bf3dd0).
+    */
+  def framedSize(payload: Long): Long =
+    payload + divRoundUp(payload, SduPayloadBytes) * WireMux.HeaderBytes.toLong
+
+  private def divRoundUp(n: Long, d: Long): Long = (n + d - 1) / d
+
+  /** The limits of cardano-node 11.2.4 by mini-protocol and side (`chainSyncProtocolLimits` and its
+    * neighbours, `cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:338-516`, ouroboros-network
+    * f4bf3dd0), by the local side that receives: the initiator's limit bounds what the peer's
+    * responder sends it, the responder's what the peer's initiator sends it (in TxSubmission2 the
+    * responder asks and the initiator answers).
+    */
+  def directional(parameters: Parameters = Parameters()): (Int, Mux.Role) => Long =
+    (protocol, role) =>
+      def bySide(initiator: => Long, responder: => Long): Long = role match
+        case Mux.Role.Initiator => initiator
+        case Mux.Role.Responder => responder
+      protocol match
+        case Protocols.Handshake => Handshake.MaxMessageBytes.toLong
+        case Protocols.ChainSync =>
+          // the server receives one whole MsgFindIntersect, which also covers 300 separately
+          // framed MsgRequestNext
+          val requests = withMargin(framedSize(SmallByteLimit))
+          bySide(
+            withMargin(
+              parameters.chainSyncPipeliningHighMark.toLong * framedSize(ChainSyncHeaderBytes)
+            ),
+            requests
+          )
+        case Protocols.BlockFetch =>
+          // MsgStartBatch, MsgBlock and MsgBatchDone may each come in an SDU of its own
+          def blockInBatch(size: Long) = framedSize(2) + framedSize(size) + framedSize(2)
+          val rangeSize = 90L
+          val rangeRequests =
+            math.max(
+              divRoundUp(SmallByteLimit, rangeSize),
+              parameters.blockFetchPipeliningMax.toLong
+            )
+          bySide(
+            withMargin(
+              math.max(
+                10L * blockInBatch(2097154L),
+                parameters.blockFetchPipeliningMax.toLong * blockInBatch(BlockFetchBlockBytes)
+              )
+            ),
+            withMargin(rangeRequests * framedSize(rangeSize))
+          )
+        case Protocols.TxSubmission2 =>
+          // a body request, an acknowledgement and a replacement request per window entry
+          val requests = List(4L + 44L, 5L, 5L)
+          val window = math.max(
+            divRoundUp(SmallByteLimit, requests.sum),
+            parameters.maxUnacknowledgedTxIds.toLong
+          )
+          // the inbound side receives every id in a singleton reply of 48 bytes, and every body
+          // of `max_TX_SIZE`
+          val replies = withMargin(
+            parameters.maxUnacknowledgedTxIds.toLong * (framedSize(48) + framedSize(TxBytes))
+          )
+          bySide(withMargin(window * requests.map(framedSize).sum), replies)
+        case Protocols.KeepAlive => withMargin(framedSize(KeepAliveBytes))
+        // four 1,440-byte TCP segments for a reply; one segment for a request
+        case Protocols.PeerSharing => bySide(4L * 1440L, withMargin(1440L))
+        case Protocols.LeiosNotify => withMargin(LeiosNotifyBytes)
+        case Protocols.LeiosFetch  => withMargin(LeiosFetchBytes)
+        case Protocols.LocalChainSync | Protocols.LocalTxSubmission | Protocols.LocalStateQuery |
+            Protocols.LocalTxMonitor =>
+          NodeToClientBytes
+        case _ => 4L * 1440L
+
+  /** The limits of cardano-node 11.1.3, the same for both sides: byte budgets by mini-protocol
+    * number, with a small fallback for protocols without a dedicated formula. This function does
+    * not register protocols: [[Mux]] separately rejects SDUs for channels that the connection has
+    * not opened.
+    */
+  def release11_1(parameters: Parameters = Parameters()): Int => Long = {
     case Protocols.Handshake => Handshake.MaxMessageBytes.toLong
     case Protocols.ChainSync =>
       withMargin(parameters.chainSyncPipeliningHighMark.toLong * ChainSyncHeaderBytes)
@@ -94,8 +223,18 @@ object IngressLimits:
   }
 
   /** Node-to-client: every queue is as large as the field can say (`maximumMiniProtocolLimits`,
-    * `0xffffffff`). The peer is a local process, not a network peer.
+    * `0xffffffff`). The peer is a local process, not a network peer. Counted in payload bytes under
+    * every build.
     */
   val nodeToClient: Int => Long = _ => NodeToClientBytes
+
+  /** The limits of a connection the node accepts. A duplex connection's initiator may run on it
+    * ([[NodeToNode.attach]]), so under the `11.2` build they are those of an outbound connection
+    * with the same parameters, the node's ChainSync window among them. Under `11.1` and Leios an
+    * accepted connection keeps the default parameters, as it did before.
+    */
+  def accepted(build: ReferenceBuild, parameters: Parameters): Ingress = build match
+    case ReferenceBuild.Release11_2                        => nodeToNode(build, parameters)
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => nodeToNode(build)
 
   val NodeToClientBytes = 0xffffffffL

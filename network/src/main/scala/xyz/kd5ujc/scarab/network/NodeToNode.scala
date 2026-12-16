@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.protocol.{
   ConnectionState,
   Handshake,
   NtnVersion,
+  ReferenceBuild,
   TxSubmissionPolicy
 }
 import xyz.kd5ujc.scarab.network.selection.FetchGsv
@@ -365,17 +366,15 @@ object NodeToNode:
       peerSharing: PeerSharingClient.Settings = PeerSharingClient.Settings(),
       bundle: HotBundle = HotBundle.Release
   ):
-    /** The ingress limits for a ChainSync client that pipelines `requests` requests at once: the
-      * reference's high mark of 300 (`chainSyncPipeliningHighMark`) is the least, since the limit
-      * of the ChainSync queue is derived from how many replies a peer may have in flight.
+    /** The ingress limits of `build` for a ChainSync client that pipelines `requests` requests at
+      * once: the reference's high mark of 300 (`chainSyncPipeliningHighMark`) is the least, since
+      * the limit of the ChainSync queue is derived from how many replies a peer may have in flight.
       */
-    def pipelining(requests: Int): Settings =
+    def pipelining(build: ReferenceBuild, requests: Int): Settings =
       copy(
         chainSync = chainSync.copy(pipelineCapacity = requests.max(1)),
-        mux = mux.copy(ingressLimit =
-          IngressLimits.nodeToNode(
-            IngressLimits.Parameters(chainSyncPipeliningHighMark = requests.max(300))
-          )
+        mux = mux.copy(ingress =
+          IngressLimits.nodeToNode(build, IngressLimits.Parameters.window(requests))
         )
       )
 

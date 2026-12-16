@@ -61,8 +61,10 @@ Source locations at the pin:
 
 `IngressLimits` already derives byte budgets from the reference's maximum in-flight work, with 10%
 safety margin. Defaults: ChainSync 462000, BlockFetch 23068694, TxSubmission 721424,
-KeepAlive 1408, handshake/PeerSharing 5760 bytes. Raising read-ahead above 300 increases the ChainSync
-budget. Each direction/mini-protocol has its own counter; a slow consumer never blocks the demux.
+KeepAlive 1408, handshake/PeerSharing 5760 bytes. Under the `11.2` build the budgets are cardano-node 11.2.4's,
+one per side, and count each SDU's header (`IngressLimits.directional`, `IngressLimits.Accounting.Framed`). Raising
+`--chain-sync-high` above 300 increases the ChainSync budget, on accepted connections too under the `11.2`
+build. Each direction/mini-protocol has its own counter; a slow consumer never blocks the demux.
 On overrun, the connection ends with `NetworkError.IngressLimit`. Zero-byte SDUs are rejected by
 the framing codec, so counting positive payload bytes also bounds the number of queued SDUs.
 

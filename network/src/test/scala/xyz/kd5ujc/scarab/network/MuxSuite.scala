@@ -7,6 +7,7 @@ import fs2.Chunk
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
 import xyz.kd5ujc.scarab.protocol.Mux as WireMux
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import munit.{CatsEffectSuite, ScalaCheckSuite}
 import org.scalacheck.{Gen, Prop}
 import org.scalacheck.Prop.forAll
@@ -166,7 +167,7 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         server = Mux.Config(
           role = Mux.Role.Responder,
           sduSize = 10,
-          ingressLimit = _ => limit
+          ingress = IngressLimits.Ingress.symmetric(_ => limit)
         )
       ).use { (client, server) =>
         for
@@ -205,7 +206,7 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
           server = Mux.Config(
             role = Mux.Role.Responder,
             sduSize = 10,
-            ingressLimit = _ => 100L
+            ingress = IngressLimits.Ingress.symmetric(_ => 100L)
           )
         ).use { (client, server) =>
           for
@@ -676,6 +677,24 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       }.map(result => assertEquals(result, Right(())))
     }
 
+  test("a raw handshake SDU of the wire's maximum is read whole under framed accounting"):
+    typed {
+      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        val config = Mux.Config(ingress = IngressLimits.nodeToNode(ReferenceBuild.Release11_2))
+        Mux.handshakeResource(ours, Set(Protocols.Handshake), config).use { mux =>
+          val input = payload(65535)
+          val sdu = WireMux
+            .encode(WireMux.Sdu(0, Protocols.Handshake, WireMux.Direction.Initiator, input))
+            .fold(error => fail(error.message), identity)
+          for
+            channel <- mux.channel(Protocols.Handshake)
+            _ <- raw.write(Chunk.array(sdu.toArray))
+            decoded <- channel.recvPrefix(65535)(exactly(65535))
+          yield assertEquals(decoded, input)
+        }
+      }
+    }.map(result => assertEquals(result, Right(())))
+
   test("MuxChannel.recv turns actual byte-limit overruns into IngressLimit and keeps eager Decode"):
     import xyz.kd5ujc.scarab.protocol.{
       ChainSync,
@@ -764,7 +783,7 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         server = Mux.Config(
           role = Mux.Role.Responder,
           sduSize = 65535,
-          ingressLimit = _ => 3000000L
+          ingress = IngressLimits.Ingress.symmetric(_ => 3000000L)
         )
       ).use { (client, server) =>
         for
@@ -885,7 +904,7 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         server = Mux.Config(
           role = Mux.Role.Responder,
           sduSize = 65535,
-          ingressLimit = _ => 3000000L
+          ingress = IngressLimits.Ingress.symmetric(_ => 3000000L)
         )
       ).use { (client, server) =>
         for
@@ -1308,7 +1327,11 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       linked(
         protocols = Set(1, 2),
         client = Mux.Config(sduSize = 10),
-        server = Mux.Config(role = Mux.Role.Responder, sduSize = 10, ingressLimit = _ => 5L)
+        server = Mux.Config(
+          role = Mux.Role.Responder,
+          sduSize = 10,
+          ingress = IngressLimits.Ingress.symmetric(_ => 5L)
+        )
       ).use { (client, server) =>
         for
           c1 <- client.channel(1)
@@ -1330,7 +1353,11 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       linked(
         protocols = Set(1, 2),
         client = Mux.Config(sduSize = 2),
-        server = Mux.Config(role = Mux.Role.Responder, sduSize = 2, ingressLimit = _ => 5L)
+        server = Mux.Config(
+          role = Mux.Role.Responder,
+          sduSize = 2,
+          ingress = IngressLimits.Ingress.symmetric(_ => 5L)
+        )
       ).use { (client, server) =>
         for
           c1 <- client.channel(1)
@@ -1362,7 +1389,11 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       linked(
         protocols = Set(1, 2),
         client = Mux.Config(sduSize = 2),
-        server = Mux.Config(role = Mux.Role.Responder, sduSize = 2, ingressLimit = _ => 4L)
+        server = Mux.Config(
+          role = Mux.Role.Responder,
+          sduSize = 2,
+          ingress = IngressLimits.Ingress.symmetric(_ => 4L)
+        )
       ).use { (client, server) =>
         for
           c1 <- client.channel(1)
@@ -1386,6 +1417,43 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       }
     }.map(res => assertEquals(res, Right((hex("0102"), hex("0304"), hex("050607"), None))))
 
+  test("each queued SDU charges its 8-byte header under framed accounting, and none under payload"):
+    // network-mux 1.2.0.0 adds `msHeaderLength` to the count of every SDU it queues
+    // (`Network/Mux/Ingress.hs:148`, ouroboros-network f4bf3dd0): one message cut into SDUs of 4
+    // and 1 bytes charges 12 + 9 = 21 bytes there, past a limit of 20, and 5 bytes under 0.11.0.0.
+    // The limit is the responder's: the initiator's would refuse the first SDU.
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    def bySide(accounting: IngressLimits.Accounting) = IngressLimits.Ingress(
+      (_, role) =>
+        role match
+          case Mux.Role.Responder => 20L
+          case Mux.Role.Initiator => 1L
+      ,
+      accounting
+    )
+    def run(accounting: IngressLimits.Accounting) = typed {
+      linked(
+        protocols = Set(1, 2),
+        client = Mux.Config(sduSize = 4),
+        server = Mux.Config(role = Mux.Role.Responder, ingress = bySide(accounting))
+      ).use { (client, server) =>
+        for
+          c1 <- client.channel(1)
+          c2 <- client.channel(2)
+          s2 <- server.channel(2)
+          _ <- c1.send(hex("0102030405"))
+          failure <- accounting match
+            case IngressLimits.Accounting.Framed => server.closed.map(Some(_))
+            // the second protocol's byte, sent after both SDUs, shows they have been read
+            case IngressLimits.Accounting.Payload =>
+              c1.flush *> c2.send(hex("aa")) *> s2.recvPrefix(10)(exactly(1)) *> server.failure
+        yield failure
+      }
+    }
+    run(IngressLimits.Accounting.Framed).map(r =>
+      assertEquals(r, Right(Some(NetworkError.IngressLimit(1, 21L))))
+    ) *> run(IngressLimits.Accounting.Payload).map(r => assertEquals(r, Right(None)))
+
   test("a restarted responder receives the restored suffix and newly queued frames as one batch"):
     def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
     Vector(2, 4).traverse_ { sdu =>
@@ -1393,7 +1461,10 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         linked(
           protocols = Set(1, 2),
           client = Mux.Config(sduSize = sdu),
-          server = Mux.Config(role = Mux.Role.Responder, ingressLimit = _ => 4L)
+          server = Mux.Config(
+            role = Mux.Role.Responder,
+            ingress = IngressLimits.Ingress.symmetric(_ => 4L)
+          )
         ).use { (client, server) =>
           for
             c1 <- client.channel(1)
@@ -1457,7 +1528,8 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
           val installed = NodeToNodeServer.applicationProtocols(false)
           val limitCfg = Mux.Config(
             role = Mux.Role.Responder,
-            ingressLimit = p => if p == Protocols.ChainSync then 5L else 65536L
+            ingress =
+              IngressLimits.Ingress.symmetric(p => if p == Protocols.ChainSync then 5L else 65536L)
           )
           for
             pair <- linked(protocols = NodeToNodeServer.Protocol, server = limitCfg)

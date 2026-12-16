@@ -10,7 +10,7 @@ import com.comcast.ip4s.*
 import xyz.kd5ujc.scarab.ledger.PeerError
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
-import xyz.kd5ujc.scarab.protocol.{ChainSync, NtNHeader}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, NtNHeader, ReferenceBuild}
 import scala.concurrent.duration.*
 
 /** Body publication has bounded credit independently of the native rolling request window. Real
@@ -174,7 +174,7 @@ class PipelineBackpressureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
                   ours,
                   magic,
                   NtNHeader.codec,
-                  NodeToNode.Settings().pipelining(pipelineWindow.high)
+                  NodeToNode.Settings().pipelining(ReferenceBuild.Release11_1, pipelineWindow.high)
                 )
                 .use { connection =>
                   // observe: each block's download completes in the fetch client's receive path

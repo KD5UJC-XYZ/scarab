@@ -144,7 +144,7 @@ import xyz.kd5ujc.scarab.network.ConnectionEvent
 import xyz.kd5ujc.scarab.node.ntc.{EraHistory, LedgerConfig, QueryEnv, StateQuerySource}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.TxClock
-import xyz.kd5ujc.scarab.network.{HotBundle, NodeToNode}
+import xyz.kd5ujc.scarab.network.{HotBundle, IngressLimits, Mux, NodeToNode}
 import xyz.kd5ujc.scarab.network.selection.{
   DiffusionMode,
   Churn,
@@ -2964,6 +2964,13 @@ object Main extends IOApp:
         InboundGovernor.Config(
           genesis.networkMagic,
           NodeToNodeServer.Settings(
+            mux = Mux.Config(
+              role = Mux.Role.Responder,
+              ingress = IngressLimits.accepted(
+                options.referenceBuild,
+                IngressLimits.Parameters.window(options.chainSyncWindow.high)
+              )
+            ),
             offerPeerSharing = peerSharing,
             maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
             bundle = bundle
@@ -2998,12 +3005,13 @@ object Main extends IOApp:
             maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
             bundle = bundle
           )
-          .pipelining(options.chainSyncWindow.high),
+          .pipelining(options.referenceBuild, options.chainSyncWindow.high),
         peer = Peer.Settings(
           SocketAddress.Wildcard,
           genesis.networkMagic,
           readAhead = options.readAhead,
-          network = NodeToNode.Settings().pipelining(options.chainSyncWindow.high),
+          network =
+            NodeToNode.Settings().pipelining(options.referenceBuild, options.chainSyncWindow.high),
           byronEpochSlots = genesis.geometry.byron.epochSlots,
           pipelineWindow = options.chainSyncWindow,
           referenceBuild = Some(options.referenceBuild)

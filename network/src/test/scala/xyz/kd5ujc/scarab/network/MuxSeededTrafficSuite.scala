@@ -124,7 +124,7 @@ class MuxSeededTrafficSuite extends FailsOnUncaught:
     val config = Mux.Config(
       duplex = true,
       sduSize = value.sdu,
-      ingressLimit = _ => (maxMessage * rounds).toLong,
+      ingress = IngressLimits.Ingress.symmetric(_ => (maxMessage * rounds).toLong),
       egressBufferBytes = 2L * maxMessage
     )
     for

@@ -11,6 +11,7 @@ import cats.syntax.all.*
 import fs2.{Chunk, Pull, Stream}
 import fs2.concurrent.SignallingRef
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.network.egress.{EgressGrants, EgressLane}
 import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
 import xyz.kd5ujc.scarab.protocol.{IncrementalDecoder, ProtocolError}
@@ -148,9 +149,10 @@ object Mux:
     * bearer: SDUs carry the mode bit of the sending side, so a client and a server instance of the
     * same protocol number never see each other's traffic.
     *
-    * @param ingressLimit
-    *   The most unread bytes a mini-protocol may have queued, by protocol number (the node-to-node
-    *   limits of the reference by default, [[IngressLimits]]).
+    * @param ingress
+    *   The most unread bytes a mini-protocol may have queued, by protocol number and the side that
+    *   receives them, and how they are counted ([[IngressLimits]]; the node-to-node limits of the
+    *   default build by default).
     * @param egressBufferBytes
     *   The soft per-channel limit of bytes awaiting write: the reference's `egressSoftBufferLimit`
     *   (network-mux `Network/Mux.hs`, `muxChannel`, ouroboros-network c45735a5).
@@ -179,7 +181,7 @@ object Mux:
       maxSduPayload: Int = WireMux.WireMaxPayloadBytes,
       sduSize: Int = 12288,
       readChunkBytes: Int = 16384,
-      ingressLimit: Int => Long = IngressLimits.nodeToNode(),
+      ingress: IngressLimits.Ingress = IngressLimits.nodeToNode(ReferenceBuild.Default),
       egressBufferBytes: Long = 0x3ffff,
       maxMessageBytes: Int = 2500000,
       sduTimeout: FiniteDuration = 30.seconds,
@@ -204,7 +206,7 @@ object Mux:
       */
     val nodeToClient: Config = Config(
       role = Role.Responder,
-      ingressLimit = IngressLimits.nodeToClient,
+      ingress = IngressLimits.Ingress.symmetric(IngressLimits.nodeToClient),
       maxMessageBytes = xyz.kd5ujc.scarab.protocol.LocalStateQuery.MaxResultBytes
     )
 
@@ -234,6 +236,7 @@ object Mux:
       pending: Chain[PendingFrame],
       pendingBytes: Long,
       bytes: Long,
+      headerBytes: Long,
       idleBufferBytes: Long,
       received: BigInt,
       consumed: BigInt
@@ -244,12 +247,13 @@ object Mux:
         pending = pending ++ frames,
         pendingBytes = pendingBytes + bytes,
         bytes = 0L,
+        headerBytes = 0L,
         idleBufferBytes = 0L
       )
 
   private object IngressState:
     val empty: IngressState =
-      IngressState(Chain.empty, Chain.empty, 0L, 0L, 0L, BigInt(0), BigInt(0))
+      IngressState(Chain.empty, Chain.empty, 0L, 0L, 0L, 0L, BigInt(0), BigInt(0))
 
   /** The unread bytes of one mini-protocol and side charged against its ingress limit: the payloads
     * the reader has queued and no receive has taken yet, plus, while the responder is idle, the
@@ -257,11 +261,13 @@ object Mux:
     * that captures the queued batch takes its charge with it, as the reference's `recv` empties the
     * ingress queue and resets its byte count in one step (`Network/Mux.hs:712-723`,
     * ouroboros-network c45735a5); a responder that ends cleanly charges what it left unread again
-    * (`Network/Mux.hs:334-351`).
+    * (`Network/Mux.hs:334-351`). Each queued SDU also charges `perSdu` bytes for its header, which
+    * the receive that takes it releases and nothing charges again ([[IngressLimits.Accounting]]).
     */
   private final class Ingress[F[_]: Async](
       state: SignallingRef[F, IngressState],
-      val limit: Long
+      val limit: Long,
+      perSdu: Long
   ):
     /** Queue a payload; `Some(bytes)` instead when it would take the charged bytes (queued, and an
       * idle responder's unread suffix) past [[limit]], with the size it would have had.
@@ -272,12 +278,13 @@ object Mux:
         // Native ingress counts bytes. Empty SDUs do not create unbounded queue items.
         if payload.size == 0 then (st.copy(received = sequence), None)
         else
-          val grown = st.bytes + st.idleBufferBytes + payload.size
+          val grown = st.bytes + st.headerBytes + perSdu + st.idleBufferBytes + payload.size
           if grown <= limit then
             (
               st.copy(
                 frames = st.frames.append(PendingFrame.Whole(sequence, payload)),
                 bytes = st.bytes + payload.size,
+                headerBytes = st.headerBytes + perSdu,
                 received = sequence
               ),
               None
@@ -299,7 +306,8 @@ object Mux:
                   frames = remaining,
                   pending = Chain.one(frame),
                   pendingBytes = size,
-                  bytes = st.bytes - size
+                  bytes = st.bytes - size,
+                  headerBytes = st.headerBytes - perSdu
                 ),
                 Some(())
               )
@@ -367,7 +375,7 @@ object Mux:
       state.waitUntil(st => st.frames.nonEmpty || st.pending.nonEmpty || st.idleBufferBytes > 0)
 
     /** The bytes queued now (tests). */
-    def held: F[Long] = state.get.map(st => st.bytes + st.idleBufferBytes)
+    def held: F[Long] = state.get.map(st => st.bytes + st.headerBytes + st.idleBufferBytes)
 
   private final class HandshakeInput[F[_]: Async](
       pending: Ref[F, Option[(Deferred[F, Unit], Boolean)]],
@@ -591,10 +599,15 @@ object Mux:
           .traverse { key =>
             SignallingRef.of[F, IngressState](IngressState.empty).map { st =>
               val rawHandshake = key == (Protocols.Handshake -> config.role)
+              // the reference reads the handshake from the bearer, not through an ingress queue
+              // (`bearerAsChannel`, `Network/Mux/Types.hs:507-518` at f4bf3dd0): no header counts
+              val perSdu =
+                if handshake && rawHandshake then 0L else config.ingress.accounting.perSdu
               key -> new Ingress[F](
                 st,
                 if handshake && rawHandshake then WireMux.WireMaxPayloadBytes
-                else config.ingressLimit(key._1)
+                else config.ingress.limit(key._1, key._2),
+                perSdu
               )
             }
           }

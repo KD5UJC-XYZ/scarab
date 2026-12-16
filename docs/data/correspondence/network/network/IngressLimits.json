@@ -1,7 +1,6 @@
 {
  "baseline": {
   "class network.IngressLimits.Parameters": null,
-  "def network.IngressLimits.nodeToNode": null,
   "def network.IngressLimits.withMargin": null,
   "object network.IngressLimits": null,
   "val network.IngressLimits.BlockFetchBlockBytes": null,
@@ -14,6 +13,90 @@
   "val network.IngressLimits.nodeToClient": null
  },
  "entries": {
+  "def network.IngressLimits.directional": {
+   "class": "Mirror",
+   "digest": "69b18af65f9294c1",
+   "evidence": [
+    "IngressLimitsSuite"
+   ],
+   "note": "the 11.2 build's limits: chainSyncProtocolLimits, blockFetchProtocolLimits, txSubmissionProtocolLimits, keepAliveProtocolLimits and peerSharingProtocolLimits as DirectionalLimits, the initiator's and the responder's by the side that receives; the Peras protocols are not run, and the Leios and node-to-client numbers keep the other builds' limits",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/lib/Cardano/Network/NodeToNode.hs",
+     "lines": [
+      338,
+      516
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "chainSyncProtocolLimits"
+    }
+   ]
+  },
+  "def network.IngressLimits.framedSize": {
+   "class": "Mirror",
+   "digest": "0814a9ae6cee42a6",
+   "evidence": [
+    "IngressLimitsSuite"
+   ],
+   "note": "framedSize: the payload with the 8-byte header of every SDU of at most 12,288 bytes it takes",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/lib/Cardano/Network/NodeToNode.hs",
+     "lines": [
+      350,
+      355
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "framedSize"
+    }
+   ]
+  },
+  "def network.IngressLimits.release11_1": {
+   "class": "Mirror",
+   "digest": "a0deeee30b508528",
+   "evidence": [
+    "IngressLimitsSuite"
+   ],
+   "note": "the 11.1 and Leios builds' limits: chainSyncProtocolLimits and its neighbours as cardano-node 11.1.3 links them, one MiniProtocolLimits for both sides, with the Leios protocols' limits and node-to-client's maximumMiniProtocolLimits beside them",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/lib/Cardano/Network/NodeToNode.hs",
+     "lines": [
+      327,
+      453
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c5117705f6d5f8ea57ce3e772b6f9c35bfdb9167",
+     "symbol": "chainSyncProtocolLimits"
+    }
+   ]
+  },
+  "enum network.IngressLimits.Accounting": {
+   "class": "Mirror",
+   "digest": "54d556bbaade5c74",
+   "evidence": [
+    "MuxSuite"
+   ],
+   "note": "whether the demuxer adds msHeaderLength to a queue's count for each SDU: Framed as network-mux 1.2.0.0 does (f824fb8a), Payload as 0.11.0.0 did",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Ingress.hs",
+     "lines": [
+      145,
+      149
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "demuxer"
+    }
+   ]
+  },
   "val network.IngressLimits.LeiosFetchBytes": {
    "class": "Mirror",
    "digest": "f5cd395b487fc56a",
@@ -65,7 +148,49 @@
      "symbol": "leiosNotifyProtocolLimits"
     }
    ]
+  },
+  "val network.IngressLimits.SmallByteLimit": {
+   "class": "Mirror",
+   "digest": "328d596e9b2fc110",
+   "evidence": [
+    "IngressLimitsSuite"
+   ],
+   "note": "smallByteLimit, 0xffff",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/api/lib/Ouroboros/Network/Protocol/Limits.hs",
+     "lines": [
+      108,
+      109
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "smallByteLimit"
+    }
+   ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "class network.IngressLimits.Ingress",
+    "def network.IngressLimits.Accounting#perSdu",
+    "def network.IngressLimits.Ingress.symmetric",
+    "def network.IngressLimits.nodeToNode",
+    "object network.IngressLimits.Ingress",
+    "val network.IngressLimits.SduPayloadBytes"
+   ],
+   "reason": "Scala plumbing of the per-build limits: the limit and its accounting carried together to the multiplexer's configuration, the same limit for both sides, the bytes an SDU's header adds, and framedSize's 12,288 named; and the choice of a build's limits (REF-9)"
+  },
+  {
+   "definitions": [
+    "def network.IngressLimits.Parameters.window",
+    "def network.IngressLimits.accepted",
+    "object network.IngressLimits.Parameters"
+   ],
+   "reason": "Scarab plumbing of the node's ChainSync window into the limits: the reference's parameters with the high mark raised to the window, shared by outbound and accepted connections, and the choice of an accepted connection's limits by build (REF-9)"
+  }
+ ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/IngressLimits.scala"
 }

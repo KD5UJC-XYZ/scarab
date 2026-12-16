@@ -588,7 +588,10 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
           .fold(e => fail(e.message), identity)
       def ping(n: Int) = message(KeepAlive.Message.Request(cookie(n)))
       val config =
-        Mux.Config(role = Mux.Role.Responder, ingressLimit = p => if p == id then 8L else 65536L)
+        Mux.Config(
+          role = Mux.Role.Responder,
+          ingress = IngressLimits.Ingress.symmetric(p => if p == id then 8L else 65536L)
+        )
       Settled
         .timed { settle =>
           typed {
