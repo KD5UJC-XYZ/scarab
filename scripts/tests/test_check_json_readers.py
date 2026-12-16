@@ -74,6 +74,21 @@ class JsonReadersTest(unittest.TestCase):
         self.assertEqual(readers.count('import foo.*\nparsePath(p); decodeCharSequenceAccumulating(t)\n'), 0)
         self.assertEqual(readers.count('import io.circe.jawn.*\nval parsed = 1\nobj.parse(t)\n'), 0)
 
+    def test_a_reader_passed_as_a_function_counts(self):
+        self.assertEqual(readers.count('import io.circe.jawn.*\npaths.map(parsePath)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.jawn.*\npaths.map(p => parsePath(p))\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.decode\ntexts.traverse(decode[A])\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.{parse as p}\ntexts.map(p)\n'), 1)
+        # a definition of the name is not a use
+        self.assertEqual(readers.count('import io.circe.jawn.*\ndef parseLine(t: String) = t\nval decoded = 1\n'), 0)
+
+    def test_a_use_that_several_imports_reach_counts_once(self):
+        self.assertEqual(readers.count('import io.circe.*\nparser.parse(text)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.*\nimport io.circe.jawn.*\nparser.parse(text)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.*\nimport io.circe.parser.parse\nparse(t)\n'), 1)
+        both = 'import io.circe.*\nimport io.circe.jawn.*\n'
+        self.assertEqual(readers.count(both + 'parser.parse(a)\nparser.parse(b)\n'), 2)
+
     def test_comments_literals_and_other_names_do_not_count(self):
         self.assertEqual(readers.count('// io.circe.parser.parse(t)\n/* parser.parse */\nval s = "parser.parse"\n'), 0)
         self.assertEqual(readers.count('val myparser = 1\nobj.parser.parse(x)\nAesonFile.read(bytes)\n'), 0)

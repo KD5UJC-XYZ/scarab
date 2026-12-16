@@ -15,15 +15,17 @@ comments and the text of string literals removed first (`check_imperative.code`)
   in by a wildcard import of `io.circe`, and each use of the name it binds (`parser.parse(text)`); a `parser` that
   no such import binds is someone else's and does not count;
 - each use of a member imported from `io.circe.parser` or `io.circe.jawn` (`import io.circe.parser.decode`, then
-  `decode[A](text)`), by its name or the name it was imported as. A wildcard import of either counts the use of any
+  `decode[A](text)`, or `paths.map(decode[A])` that passes it as a function), by its name or the name it was
+  imported as. A wildcard import of either counts the use of any
   name that starts with `parse`, `decode` or `finishDecode`, and of `parser`, `JawnParser` and `CirceSupportParser`.
   A prefix, not a list, so that a reader the list missed fails closed: circe-jawn 0.14.16's public readers are
   `parse`, `decode` and `decodeAccumulating` with the `ByteBuffer`, `ByteArray`, `CharSequence`, `File`, `Path` and
   `Channel` forms of each (`JawnParser.scala` and the JVM's `JawnParserPlatform.scala` at circe v0.14.16), and
   `io.circe.parser`'s are `parse`, `decode`, `decodeAccumulating` and `parser`.
 
-The guard reads imports, not scopes: a local name that shadows an imported `parser` still counts. That errs towards
-a failure, which the change resolves by renaming the local name.
+A use matched by more than one of these counts once. The guard reads imports, not scopes: a local name that shadows
+an imported `parser`, or a name of a wildcard import's prefixes, still counts. That errs towards a failure, which the
+change resolves by renaming the local name.
 
 The counts are compared with the allowlist `docs/data/json-readers.json`, where each file that may use circe's parser
 has its count and its reason, one of:
@@ -126,17 +128,22 @@ def count(text: str) -> int:
                 else:
                     members.add(bound)
     body = IMPORT.sub('', source)
+    # each use counts once, where it starts, however many of the patterns below match it
+    starts: set[int] = set()
     prefixes = '|'.join(re.escape(c).replace(r'\.', r'\s*\.\s*') for c in sorted(circe))
     qualified = re.compile(rf'(?<![\w.])(?:{prefixes})\s*\.\s*(?:parser|jawn)\b')
-    total += len(qualified.findall(body))
+    starts.update(m.start() for m in qualified.finditer(body))
     if modules:
         uses = re.compile(rf'(?<![\w.])(?:{"|".join(map(re.escape, sorted(modules)))})\s*\.\s*{IDENT}')
-        total += len(uses.findall(body))
+        starts.update(m.start() for m in uses.finditer(body))
     names = [re.escape(m) for m in sorted(members)] + ([WILDCARD] if wildcard else [])
     if names:
-        # a call (`decode[A](text)`, `parse(text)`) or a member of the value it names (`parser.parse(text)`)
-        calls = re.compile(rf'(?<![\w.])(?<!def )(?:{"|".join(names)})(?!\w)\s*[\[(.]')
-        total += len(calls.findall(body))
+        # any reference to an imported reader: a call (`decode[A](text)`), a member of the value it names
+        # (`parser.parse(text)`) or the reader passed as a function (`paths.map(parsePath)`); a definition of the
+        # name is not a use
+        refs = re.compile(rf'(?<![\w.])(?<!def )(?<!val )(?<!var )(?:{"|".join(names)})(?!\w)')
+        starts.update(m.start() for m in refs.finditer(body))
+    total += len(starts)
     return total
 
 
