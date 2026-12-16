@@ -94,8 +94,10 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
     whether to drop log lines when a sink's queue is full rather than wait, a Deviation from trace-dispatcher's
     blocking queue, answered 2026-12-16T18:45:34Z: approved, to be written as an ADR
     ([decisions register](../decisions/reference-fidelity.md)).
-- **What is lost:** lines that a stalled or too-slow sink cannot take. They are counted, never silently lost, and
-  only the lines of the sink that could not take them are lost.
+- **What is lost:** lines that a stalled or too-slow sink cannot take. They are counted, ~~never silently lost,~~
+  ([amended 2026-12-16](#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort): at shutdown the
+  count's own summary is lost when stderr is the stalled sink) and only the lines of the sink that could not take them
+  are lost.
 - **What is kept:** the order of the kept lines in every sink; the time each line is stamped with; and every line
   while the sinks keep up. Under no backpressure each sink's bytes are what they are today, held by
   `fixtures/log/golden.jsonl` and `fixtures/log/golden-cardano.jsonl`.
@@ -126,8 +128,11 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
     write, so it does not bound the drain.
   - (b) **A write that fails is a terminal, accounted outcome** (a full disk, a failed rotation). It counts as
     finished and is reported (`SinkReports`, #1395), never as pending.
-  - (c) **The reference does not wait.** It starts and `link`s its writer and never joins it (hermod-tracing
-    3d7aeb85 `Standard.hs` 66-81; cardano-node 11.1.3 938cba99 `cardano-node/src/Cardano/Node/Run.hs` 235-257),
+  - (c) **The reference does not wait**
+    ([amended 2026-12-16](#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort): for its tracer's
+    channel; its top-level handler flushes stdout before it reports an error). It starts and `link`s its writer and
+    never joins it (hermod-tracing 3d7aeb85 `Standard.hs` 66-81; cardano-node 11.1.3 938cba99
+    `cardano-node/src/Cardano/Node/Run.hs` 235-257),
     so lines still queued can be lost when it exits. Whether Scarab waits at all, bounded or not, is therefore a
     classification question.
 
@@ -157,36 +162,47 @@ What is left at the deadline is dropped and counted. The owner decided it in the
 - **Done means written or failed.** The release waits for the writers' acknowledgements, not for empty queues. A write
   that fails (a full disk, a failed rotation) is acknowledged as done: a terminal outcome, counted and reported through
   `SinkReports` (#1395), never pending, as constraint (b) asks.
+  - A `PrintStream` does not throw: `println` on stdout or stderr returns even when the stream failed, and only sets
+    an error flag. So the stdout and stderr writers check that flag (`checkError`) after each write, and a set flag is
+    a failed write, reported through `SinkReports` like the file's. A returned write with no error is what an
+    acknowledgement certifies: the bytes were handed to the operating system, not that a reader took them.
 - **A stalled writer is abandoned, not cancelled.**
   - A write blocked in the operating system, such as a `println` into a full pipe nobody reads, cannot be cancelled
     on the JVM. `Sync[F].blocking` is not cancelable, so cancelling or joining the writer's fiber would wait for the
     write to return.
   - At the deadline the release therefore neither cancels nor joins that sink's writer: it leaves it, as
     `StallDiagnostics.bounded` leaves its fiber.
+  - **The cutoff is one atomic step.** At the deadline the sink is closed in one update of its state: from then on
+    it accepts no offer, and its writer takes no further line from its queue, even if the write in flight later
+    returns. The lines still queued at the cutoff are discarded.
   - Each sink's writer writes on a daemon thread, so a writer left blocked cannot keep the process alive. The node
     exits with the exit code of how the run ended: 4 for a stall exit, a fatal error's own code (`FaultExitCode`),
     0 for a normal stop.
 - **What is lost is counted and said.**
-  - At the deadline the release counts, by sink, the lines the sink accepted that its writer has not acknowledged:
-    those still queued and the one in flight.
+  - At the cutoff the release counts, by sink, two things apart: the lines discarded from the queue, which were not
+    written, and whether a write was in flight. The in-flight line's fate is unknown: it may have been written in
+    part or in whole, or may still complete after the cutoff. The summary names it as unconfirmed, not as lost.
   - It writes one summary of those counts to stderr, under a bound of its own of 1 second, in
     `StallDiagnostics.bounded`'s form: the release waits for the write and gives up at the bound, never cancelling or
     joining it. With a working stderr the summary is out before the process exits; the release never waits longer
     than the bound for it.
   - If stderr is the stalled sink, that summary is lost too, and nothing else reports those counts. This ADR accepts
     that: the process must end, and no sink is left that can take the summary.
-- **Where nothing stalls, nothing is lost.** Every line a sink accepted is written before the process exits, provided
-  each sink finishes within its deadline. A line a full queue refused when it was emitted is counted, not written, as
+- **Where every sink keeps up, nothing is lost.** Every line a sink accepted is written before the process exits,
+  provided each sink finishes within its deadline. A sink that is making progress but does not finish in time loses
+  the rest, counted. A line a full queue refused when it was emitted is counted, not written, as
   the decision above says.
 
 **Classification (REF-4): a Deviation, approved.**
-- The reference waits for nothing at shutdown. It starts its stdout writer under `async`, `link`s it and never joins
-  it (hermod-tracing 3d7aeb85 `trace-dispatcher/src/Cardano/Logging/Tracer/Standard.hs` 66-81), and nothing in the
-  node's run waits for that writer before the process ends (cardano-node 11.1.3 938cba99
+- The reference has no drain of its tracer's channel. It starts its stdout writer under `async`, `link`s it and never
+  joins it (hermod-tracing 3d7aeb85 `trace-dispatcher/src/Cardano/Logging/Tracer/Standard.hs` 66-81), and nothing in
+  the node's run waits for that writer before the process ends (cardano-node 11.1.3 938cba99
   `cardano-node/src/Cardano/Node/Run.hs` 235-257). Lines still in its channel when the process ends are lost, and
-  not counted.
+  not counted. It does flush stdout, without a bound, before its top-level handler reports an error and exits with 1
+  (`cardano-node/src/Cardano/Node/Handlers/TopLevel.hs` 189-195 at the same commit); that flushes the handle's
+  buffer, not the channel.
 - Scarab waits up to the deadline. Where the reference ends with lines unwritten, Scarab keeps writing them until
-  each sink's deadline, so a sink that is slow but not stalled loses nothing, and it counts and reports what it does
+  each sink's deadline, so a slow sink that finishes in time loses nothing, and it counts and reports what it does
   lose. Option 1 above would have been the Mirror; this is option 2.
 - The owner approved it in the chat session doing the work of #1147: asked 2026-12-16T19:46:06Z what the log does
   with the lines a sink accepted but has not written when the log closes (the open question above, with its three
@@ -206,10 +222,15 @@ What is left at the deadline is dropped and counted. The owner decided it in the
   code 0 can be held open by a thread that is not a daemon, so this is the test that shows the abandoned writer's
   thread does not keep the process alive.
 - **The count of lost lines.** Under `TestControl`, a sink whose write never returns, with `n` lines queued behind the
-  one in flight: the release completes at the deadline in virtual time and counts `n + 1` for that sink. The other
-  sinks write every line and count 0.
-- **A failed write counts as done.** A sink whose writes fail, as `LogSinkFailureSuite`'s full disk: the release does
-  not wait for the deadline on it, and the failed lines are reported through `SinkReports`, not counted as
-  undelivered.
-- **A stalled stderr.** The release still returns at the deadline; that the summary is lost is the expected outcome,
-  not an error.
+  one in flight: the release completes at the deadline, measured from the log's closing, in virtual time, and counts
+  `n` discarded and one unconfirmed for that sink. The other sinks write every line and count 0.
+- **A write that returns after the cutoff.** The same, but the stalled write is released after the deadline: it
+  completes, the writer takes no further line, and the counts stay as they were at the cutoff.
+- **A failed write counts as done.** A sink whose writes fail, as `LogSinkFailureSuite`'s full disk, and stdout
+  writing into a closed pipe: the release does not wait for the deadline on it, and the failed lines are reported
+  through `SinkReports`, not counted as discarded.
+- **A stalled stderr.** The release still returns, at the deadline and the summary's bound; that the summary is lost
+  is the expected outcome, not an error.
+- **What the bound covers.** The deadline bounds the sinks' drain only. The log's other finalizers (`SinkReports`'
+  release, the file's close) keep their own behaviour; the child-process tests synchronise on a write actually in
+  flight before they start the clock.
