@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
-import java.nio.file.{Files, Path}
+import java.nio.file.Path
 import java.time.Instant
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
@@ -16,6 +16,13 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
   * windows of [[EpochGeometry]].
   */
 class EraConsensusConfigSuite extends ScalaCheckSuite:
+
+  // a genesis file's value as the node reads it (`AesonFile`)
+  private def genesisJson(path: java.nio.file.Path): io.circe.Json =
+    xyz.kd5ujc.scarab.ledger.json.AesonFile
+      .read(xyz.kd5ujc.scarab.codec.Bytes.fromArray(java.nio.file.Files.readAllBytes(path)))
+      .fold(e => fail(e.message), _.json)
+
   private given ReferenceBuild = ReferenceBuild.Release11_1
   private val start = Instant.parse("2026-01-01T00:00:00Z")
 
@@ -83,7 +90,7 @@ class EraConsensusConfigSuite extends ScalaCheckSuite:
   ) {
     Vector("mainnet", "preprod", "preview").foreach { network =>
       val g = Genesis
-        .shelley(Files.readString(Path.of(s"fixtures/$network/genesis/shelley-genesis.json")))
+        .shelley(genesisJson(Path.of(s"fixtures/$network/genesis/shelley-genesis.json")))
         .fold(e => fail(e.message), _.geometry)
       assertEquivalenceForAllEras(g)
     }

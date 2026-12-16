@@ -160,7 +160,7 @@ class GenesisExponentBoundsSuite extends FunSuite:
     // the first reader of `slotLength` at start, before the check (`NodeSetup.assemble`)
     val file = preview("shelley")
     def read(slotLength: Json)(using ReferenceBuild) =
-      Genesis.shelley(edit(file, List("slotLength"), slotLength).noSpaces).map(_.geometry)
+      Genesis.shelley(edit(file, List("slotLength"), slotLength)).map(_.geometry)
     val plain = read(parse("1"))(using earlier)
     assert(plain.isRight, s"$plain")
     ReferenceBuild.values.foreach { build =>

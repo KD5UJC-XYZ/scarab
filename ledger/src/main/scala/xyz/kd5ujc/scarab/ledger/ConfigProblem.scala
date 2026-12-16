@@ -17,6 +17,11 @@ enum ConfigProblem:
   case RemovedFlag(flag: String)
   case JsonSyntax(context: String, cause: ParsingFailure)
 
+  /** A file the reference reads with aeson's `eitherDecodeStrict` or `eitherDecode` that it refuses
+    * before any typed decoder, or for input after its value ([[json.AesonFile]]).
+    */
+  case AesonSyntax(context: String, cause: json.NativeJson.DecodeError)
+
   /** A file the reference reads with `parseCanonicalJSON` that it refuses (#730). */
   case CanonicalJsonSyntax(context: String, cause: json.CanonicalJson.ParseError)
 
@@ -182,7 +187,8 @@ enum ConfigProblem:
     case SecurityParamBeyondStorage(k) =>
       s"genesis securityParam $k: the chain store counts at most ${Int.MaxValue} blocks"
     case SecurityParamZero => "Byron genesis protocolConsts.k 0: the security parameter is not zero"
-    case JsonSyntax(context, cause) => s"$context is not JSON: ${cause.message}"
+    case JsonSyntax(context, cause)  => s"$context is not JSON: ${cause.message}"
+    case AesonSyntax(context, cause) => s"$context is not JSON: ${cause.message}"
     case CardanoConfigEnvelope =>
       "configuration: a cardano-config envelope (a top-level Configuration key), a dialect this " +
         "node does not read yet; give it the flat configuration, with every key at the top level"

@@ -3398,12 +3398,11 @@ object Targets:
             )
           ) ++ Corpus.tricky,
         probe("peer-snapshot") { b =>
-          val text = new String(b.toArray, java.nio.charset.StandardCharsets.UTF_8)
           // the stakes are read with each build's aeson (#1547)
           ReferenceBuild.values.foreach(build =>
             seen(
               "peer-snapshot",
-              xyz.kd5ujc.scarab.node.PeerSnapshot.decode(text)(using build).isRight
+              xyz.kd5ujc.scarab.node.PeerSnapshot.decode(b)(using build).isRight
             )
           )
         }
@@ -4163,7 +4162,6 @@ object Targets:
     * it builds the roots from those same two groups.
     */
   private val nodeTopologyFile: Vector[Target] =
-    import java.nio.charset.StandardCharsets.UTF_8
     import xyz.kd5ujc.scarab.node.Topology
     val paths = Vector("mainnet", "preprod", "preview")
       .map(network => s"fixtures/$network/genesis/topology.json") :+
@@ -4175,8 +4173,9 @@ object Targets:
       points.count(_.hcursor.downField("address").as[String].isRight)
     def pointsIn(c: io.circe.HCursor, name: String): Vector[io.circe.Json] =
       c.downField(name).as[Vector[io.circe.Json]].getOrElse(Vector.empty)
-    def declaredCounts(text: String): Option[(Int, Int, Int)] =
-      io.circe.parser.parse(text).toOption.map { json =>
+    // the file's value as the node reads it, a repeated key's first value kept
+    def declaredCounts(bytes: Bytes): Option[(Int, Int, Int)] =
+      xyz.kd5ujc.scarab.ledger.json.AesonFile.read(bytes).toOption.map(_.json).map { json =>
         val c = json.hcursor
         val local =
           pointsIn(c, "localRoots").flatMap(root => pointsIn(root.hcursor, "accessPoints"))
@@ -4190,13 +4189,12 @@ object Targets:
         "node-topology",
         () => topologies ++ Corpus.tricky,
         probe("node-topology") { bytes =>
-          val text = new String(bytes.toArray, UTF_8)
-          Topology.parse(text).foreach { topology =>
+          Topology.parse(bytes).foreach { topology =>
             hit("node-topology")
             val local = topology.localRoots.map(_.accessPoints.size).sum
             val bootstrap = topology.bootstrapPeers.getOrElse(Vector.empty).size
             val public = topology.publicRoots.map(_.accessPoints.size).sum
-            declaredCounts(text).foreach {
+            declaredCounts(bytes).foreach {
               case (declaredLocal, declaredBootstrap, declaredPublic) =>
                 req(
                   (local, bootstrap, public) == (declaredLocal, declaredBootstrap, declaredPublic),

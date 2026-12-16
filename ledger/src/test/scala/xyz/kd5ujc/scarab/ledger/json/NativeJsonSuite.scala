@@ -74,3 +74,60 @@ class NativeJsonSuite extends FunSuite:
         case Left(error)   => assertEquals(error.message, field[String](native, "error"))
     }
   }
+
+  private enum CirceWork:
+    case Visit(value: Json)
+    case Key(value: String)
+
+  /** The events of `valueEvents` from a circe value that [[AesonFile.toCirce]] built: a number's
+    * coefficient and exponent are those its text reads back to, as [[FromJson.scientific]] reads
+    * them, and an object's keys are in the order circe holds them. circe's printer recurses, so the
+    * walk keeps its own stack.
+    */
+  private def circeEvents(value: Json): Vector[Json] =
+    def row(tag: String, values: Json*): Json = Json.arr((Json.fromString(tag) +: values)*)
+    @tailrec def walk(todo: List[CirceWork], acc: List[Json]): Vector[Json] = todo match
+      case Nil                        => acc.reverse.toVector
+      case CirceWork.Key(key) :: rest => walk(rest, row("key", Json.fromString(key)) :: acc)
+      case CirceWork.Visit(v) :: rest =>
+        val (event, children) = v.fold(
+          (row("null"), Nil),
+          b => (row("bool", Json.fromBoolean(b)), Nil),
+          n =>
+            FromJson.scientific(Json.fromJsonNumber(n)) match
+              case Right(s) =>
+                val shown = (s.coefficient.toString, s.base10Exponent.toString)
+                (row("number", Json.fromString(shown._1), Json.fromString(shown._2)), Nil)
+              case Left(e) => fail(e.message)
+          ,
+          text => (row("string", Json.fromString(text)), Nil),
+          items =>
+            (row("array", Json.fromInt(items.size)), items.toList.map(CirceWork.Visit.apply)),
+          fields =>
+            (
+              row("object", Json.fromInt(fields.size)),
+              fields.toList.flatMap((k, x) => List(CirceWork.Key(k), CirceWork.Visit(x)))
+            )
+        )
+        walk(children ::: rest, event :: acc)
+    walk(List(CirceWork.Visit(value)), Nil)
+
+  // Every case read as a file is read ([[AesonFile]]): accepted and refused as the reference does,
+  // and an accepted value handed to circe with every coefficient, exponent and key order kept; on
+  // a small stack, as the deep cases need.
+  cases.foreach { c =>
+    test(s"${field[String](c, "name")} as a file") {
+      val raw = Bytes.fromHex(field[String](c, "inputHex")).fold(e => fail(e.toString), identity)
+      val native = field[Json](c, "native")
+      val result = PreprodDeepTx.onSmallStack(
+        AesonFile.read(raw).flatMap(r => r.finish(r.json)).map(circeEvents)
+      )
+      result match
+        case Right(events) =>
+          assert(field[Boolean](native, "accepted"))
+          assertEquals(events, field[Vector[Json]](native, "events"))
+        case Left(error) =>
+          assert(!field[Boolean](native, "accepted"))
+          assertEquals(error.message, field[String](native, "error"))
+    }
+  }
