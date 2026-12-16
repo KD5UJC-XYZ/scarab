@@ -48,7 +48,7 @@ Genesis stake pools follow the reference `StakePoolParams` reader in every field
 ## JSON files read as aeson reads them (#497, #1572)
 
 `NativeJson` mirrors installed Aeson 2.2.5.0's strict byte-to-Value boundary (the parser is the same in 2.2.5.1,
-which cardano-node 11.2.4 and the Leios builds link; the two differ only in `Types/FromJSON.hs`):
+which cardano-node 11.2.4 and the Leios builds link; of their library sources only `src/Data/Aeson/Types/FromJSON.hs` differs):
 `bsToTokens` (`Decoding/ByteString.hs:32-126,132-166,182-273`), read into a Value as
 `Decoding/Conversion.hs:48-94` does, then `eitherDecodeStrict`'s trailing-input check
 (`Decoding.hs:48-53`). `parse` returns the value and where it ends, and `onlySpace` is the separate
@@ -96,7 +96,7 @@ circe's parser by `AesonFileSuite` and found by running both over the [native JS
 | Input | aeson (the reference) | circe's parser |
 |---|---|---|
 | A repeated key, at any depth | the first value | the last value |
-| Invalid UTF-8 in a string (overlong, truncated, a surrogate's bytes, ISO-8859-1) | refused: `Invalid UTF-8 stream` | read after the bytes are decoded to a `String`, each bad sequence U+FFFD |
+| Invalid UTF-8 in a string (overlong, truncated, a surrogate's bytes, ISO-8859-1) | refused: `Cannot decode input: Data.Text.Internal.Encoding.decodeUtf8: Invalid UTF-8 stream` | read after the bytes are decoded to a `String`, each bad sequence U+FFFD |
 | An escaped unpaired surrogate (`"\ud800"`) | refused, as invalid UTF-8 | kept in the string |
 | Nesting deeper than circe's limit (an array 4,097 deep fails) | read | refused (`max depth exceeded`) |
 | `-0` | the number 0 (a `Scientific` has no negative zero) | kept as `-0` |

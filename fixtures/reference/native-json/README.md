@@ -29,8 +29,9 @@ oracle; Scala's closed typed errors render the same text, and the suite compares
 `Scientific` normalization at parse failed 22 of the 356 cases; exact source restoration passes all
 356. No original input is excluded or relabeled.
 
-This is an unused byte-to-Value primitive for [#497](https://github.com/KD5UJC-XYZ/scarab/issues/497),
-not completed genesis parsing. Loader wiring, raw-file hash/parse ordering, required fields,
-field-level decoders and multi-file error ordering remain separate work. It is also separate from
+The node reads every JSON file the reference reads with aeson through this primitive (`AesonFile`,
+[#1572](https://github.com/KD5UJC-XYZ/scarab/issues/1572)); the
+[compatibility page](../../../docs/compatibility/native-genesis-start.md#json-files-read-as-aeson-reads-them-497-1572)
+lists the files and where circe's parser would read them otherwise. It is separate from
 json-stream's permissive incremental `InjectionFromFile` mechanism. Fuzzing checks crashes and
 termination, not differential native conformance. [Replay instructions](../../../scripts/oracle/native-json/README.md).
