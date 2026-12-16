@@ -23,7 +23,9 @@ object AesonFile:
     * a typed fault and trailing input is refused for the typed fault. [[finish]] is that check.
     */
   final class Read private[AesonFile] (val json: Json, input: Bytes, end: Int):
-    /** `bsSpace` (`Decoding.hs:51-52`): `a`, when only JSON whitespace follows the value. */
+    /** `bsSpace` (`Decoding.hs:51-52`, aeson 2.2.5.0 and 2.2.5.1): `a`, when only JSON whitespace
+      * follows the value.
+      */
     def finish[A](a: A): Either[NativeJson.DecodeError, A] =
       Either.cond(NativeJson.onlySpace(input, end), a, NativeJson.DecodeError.TrailingGarbage)
 
