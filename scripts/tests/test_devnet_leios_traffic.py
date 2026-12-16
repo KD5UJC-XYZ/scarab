@@ -270,8 +270,8 @@ class ProgressTest(unittest.TestCase):
 class VotingTest(unittest.TestCase):
     """`--follow-vote`: the follower's own votes, the reference nodes that counted them, and the verdict."""
 
-    events = [{"event": "leiosVoted", "rbHash": "aa", "seat": 4, "weight": "1/5"},
-              {"event": "leiosVoted", "rbHash": "bb", "seat": 4, "weight": "1/5"},
+    events = [{"event": "leiosVoted", "ebHash": "ea", "ebSlot": 10, "rbHash": "aa", "seat": 4},
+              {"event": "leiosVoted", "ebHash": "eb", "ebSlot": 11, "rbHash": "bb", "seat": 4},
               {"event": "leiosNotVoted", "ebHash": "cc", "ebSlot": 3, "reason": "tooLate"}]
 
     def test_the_followers_votes_are_its_voted_lines(self):
