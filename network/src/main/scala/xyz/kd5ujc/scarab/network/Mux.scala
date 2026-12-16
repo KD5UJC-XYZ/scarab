@@ -1225,7 +1225,8 @@ object Mux:
         .race(closed.get, outbound.drain(MuxEgress.Lane(id, role)))
         .flatMap(_.fold(_.raise[F, Unit], F.pure))
       val unexpected = NetworkError.UnexpectedIngress(id)
-      val fail = closed.complete(unexpected).void *> unexpected.raise[F, Unit]
+      // the cause the mux records, which is an earlier one when the connection had already ended
+      val fail = closed.complete(unexpected) *> closed.get.flatMap(_.raise[F, Unit])
       def buffered = F.delay(buffer.size.toLong)
       ingress.idle match
         case IngressLimits.IdleInitiator.Queued => if batched then lane else ordinary

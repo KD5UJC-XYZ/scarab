@@ -126,9 +126,10 @@ enum NetworkError extends DomainError:
     case HandshakeRefused(r) => s"handshake refused: ${r.message}"
     case VersionMismatch(o, s) =>
       s"no common version (offered ${o.mkString(",")}, peer supports ${s.mkString(",")})"
-    case IngressLimit(p, b)   => s"${Protocols.name(p)} exceeded the ingress limit at $b bytes"
-    case UnexpectedIngress(p) => s"${Protocols.name(p)} initiator received data while not running"
-    case Decode(p, r)         => s"${Protocols.name(p)} decode: ${r.message}"
+    case IngressLimit(p, b) => s"${Protocols.name(p)} exceeded the ingress limit at $b bytes"
+    case UnexpectedIngress(p) =>
+      s"unexpected ingress for eager mini-protocol ${Protocols.name(p)} initiator (data received while idle or left unread at exit)"
+    case Decode(p, r) => s"${Protocols.name(p)} decode: ${r.message}"
     case IllegalTransition(p, d) =>
       s"${Protocols.name(p)} protocol violation: ${NetworkError.violationMessage(d)}"
     case LeiosFetchRefused(r) =>

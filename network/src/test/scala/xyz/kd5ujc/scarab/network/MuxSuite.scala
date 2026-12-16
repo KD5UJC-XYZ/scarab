@@ -756,6 +756,38 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       assertEquals(refused, Left(NetworkError.UnexpectedIngress(2)))
       assertEquals(queued, Right((Bytes(payload(5).value.take(3)), None)))
 
+  test("a run that ends with bytes unread after the connection ended reports the mux's own cause"):
+    typed {
+      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        val config = Mux.Config(ingress =
+          IngressLimits.Ingress(
+            (_, _) => 100000L,
+            IngressLimits.Accounting.Payload,
+            IngressLimits.IdleInitiator.Refused
+          )
+        )
+        Mux.resource(ours, Set(2), config).use { mux =>
+          val reply = WireMux
+            .encode(WireMux.Sdu(0, 2, WireMux.Direction.Responder, payload(5)))
+            .fold(error => fail(error.message), bytes => raw.write(Chunk.array(bytes.toArray)))
+          for
+            c <- mux.channel(2)
+            _ <- c.send(payload(4))
+            _ <- reply
+            _ <- c.recvPrefix(5)(exactly(3))
+            _ <- raw.close
+            cause <- mux.closed
+            drained <- Handle[IO, NetworkError].attempt(c.drain(IO.unit))
+          yield (cause, drained)
+        }
+      }
+    }.map {
+      case Right((cause, drained)) =>
+        assert(cause.isInstanceOf[NetworkError.BearerClosed], cause.toString)
+        assertEquals(drained, Left(cause))
+      case other => fail(other.toString)
+    }
+
   test(
     "after a run ends with nothing unread, the initiator's next data ends the connection when refused"
   ):
