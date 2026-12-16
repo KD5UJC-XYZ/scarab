@@ -65,21 +65,31 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
 - **The fatal line, then the halt, as now.** `FatalReporter.report` keeps its order: the `fatal` line, then the halt
   signal, under `uncancelable`. Offering the line no longer waits, so a stalled log can no longer keep the node from
   stopping, and the line is in every sink whose queue had room before the halt can cancel anything.
-- **Release waits for acknowledged writes. Whether it gives up at a bound is not decided here.**
+- **Release waits for acknowledged writes, except on the stall exit, whose bound stays.**
   - Each writer counts the lines it has finished writing. When the log closes, it waits until every writer has
     finished every line it took, not only until the queues are empty. A line taken but still being written counts
     as unfinished.
-  - Giving up at a bound would lose a line that no queue refused: a line accepted into a queue with room, whose
-    write then stalls. The approval of this ADR covers a full queue only. So a bounded release is an open question
-    for the owner, to be classified against the reference first. Until then the release waits for every
-    acknowledged write, as it waits today, and the last lines of a run are out before the process exits.
-  - If a bound is approved, it reports by sink the lines not confirmed written, on stderr, best effort: stderr may
-    itself be the stalled sink.
+  - The one bound that exists today stays as it is. On a stall exit, the final `finished` line is written under
+    `StallDiagnostics.bounded` with a limit of 5 seconds (`Main.finishedLine`), so `--stall-exit-after` still ends
+    the process with exit code 4 when the log is stalled.
+  - The reference does not wait for its writer at shutdown. trace-dispatcher starts the stdout writer under `async`
+    and `link`s it, and never joins it (`Standard.hs` 66-81). cardano-node starts the tracers in `initTraceDispatcher`
+    and runs `handleSimpleNode` last, and nothing in `Run.hs` waits for the writer after it (cardano-node 11.1.3
+    938cba99 `cardano-node/src/Cardano/Node/Run.hs` 235-257). Lines still in its channel when the node ends are not
+    waited for.
+  - Giving up at a bound anywhere else would lose a line that no queue refused: a line accepted into a queue with
+    room, whose write then stalls. The approval of this ADR covers a full queue only. So a bounded release beyond
+    the stall exit is an open question for the owner, to be classified against the reference first. Until then the
+    release waits for every acknowledged write there, as it does today.
+  - The guarantee, scoped: every line a sink accepted is written before the process exits, except a line still
+    unwritten when the stall exit's 5 seconds run out. A line a full queue refused is counted, not written.
+  - If a wider bound is approved, it reports by sink the lines not confirmed written, on stderr, best effort:
+    stderr may itself be the stalled sink.
 - **A caller that must know asks for the outcome, by type.**
   - `Log[F]` stays ADR 0014's `Tell[F, Line]` and returns `Unit`. Every caller gets that, and the type promises it
     never waits.
   - The few callers whose next step depends on whether the log took the line get `Log.Accounted[F]`. Its `offer`
-    takes a handler for each outcome:
+    takes a pure value for each outcome:
     `offer[A](line: Line)(queued: A, dropped: Dropped => A): F[A]`.
     The call site states what a drop means. There is no returned value to throw away with `*>`. The handlers are
     pure values, not effects, so the certified operation ends when it produces the outcome. What the caller does
@@ -110,16 +120,21 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
 - **Tests:**
   - Under `TestControl`, a sink whose write never returns: `tell` completes in no virtual time, the other sinks get
     every line in the same order, and the count line follows once the sink takes lines again.
-  - A fatal error with stdout's queue filled first: the node stops, the `fatal` line reaches every other sink, and it
-    is counted as dropped for stdout.
-  - Cancellation at each step of `report` after the fault is claimed: the node stops, and the `fatal` line is in
+  - A fatal error with stdout's queue filled first: the halt is signalled (the fault is reported to the run's owner)
+    at once, the `fatal` line reaches every other sink, and it is counted as dropped for stdout. Signalling the halt
+    and the process exiting are asserted apart. The process exits once stdout's writer finishes the lines it
+    accepted. While that writer stays stalled, the release waits, under the open question below.
+  - Cancellation at each step of `report` after the fault is claimed: the halt is signalled, and the `fatal` line is in
     every admitting sink whose queue had room. `report` offers the line inside the `uncancelable` region, outside
     `poll`, since offering can no longer wait.
   - A sink whose writer has room but stalls on a write: the release waits for it, and `tell` meanwhile still never
     waits.
   - A law for every `Log[F]` interpreter: `tell` completes while its sinks are stalled. ADR
     [0029](0029-lanes-the-critical-path-never-waits.md) relies on it.
-- **Open question** (for the owner): may the release give up on a stalled write at a bound, losing a line that no
-  queue refused? It is to be classified against the reference first; until then the release waits.
+- **Open question** (for the owner): beyond the stall exit's existing 5-second bound, may the release give up on a
+  stalled write at a bound, losing a line that a sink accepted? This includes the fatal path, where the halt is
+  signalled at once but the process exits only when the stalled write finishes. The reference does not join its
+  writer at shutdown (`Standard.hs` 66-81, `Run.hs` 235-257). It is to be classified against the reference first;
+  until then the release waits.
 - **Revisit** if a reference build drops instead of waiting (then this becomes a Mirror), or if an operator needs a
   log that never loses a line at the cost of waiting.

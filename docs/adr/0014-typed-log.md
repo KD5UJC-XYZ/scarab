@@ -112,5 +112,5 @@ The serialised write above let one stalled sink stop every fiber that logs. It d
 (#1147). [ADR 0028](0028-logging-never-waits.md) replaces it. `tell` offers the line to each sink's own bounded
 queue and never waits on a sink. The offers are made under a lock held only for them, which keeps the lines in the
 same order in every sink. Each sink has its own writer. A line a full queue cannot take is dropped for that sink and
-counted. The release waits for the writes it has acknowledged; whether it gives up at a bound is an open question
-there. Lines stay whole and keep the time they were emitted.
+counted. The release waits for the writes it has acknowledged, except on the stall exit, whose 5-second bound
+stays; whether it gives up at a bound elsewhere is an open question there. Lines stay whole and keep the time they were emitted.
