@@ -756,6 +756,48 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       assertEquals(refused, Left(NetworkError.UnexpectedIngress(2)))
       assertEquals(queued, Right((Bytes(payload(5).value.take(3)), None)))
 
+  test(
+    "a running initiator cancelled as its connection is torn down leaves the connection's cause"
+  ):
+    // Scarab's node cancels a running mini-protocol only when its connection is released, which the
+    // reference's multiplexer does not count as a kill (6e16532b): a sibling's failure stays the
+    // connection's cause under the 11.2 build, and the cancelled run ends cancelled
+    typed {
+      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        val config = Mux.Config(ingress =
+          IngressLimits.Ingress(
+            (_, _) => 100000L,
+            IngressLimits.Accounting.Payload,
+            IngressLimits.IdleInitiator.Refused
+          )
+        )
+        Mux.resource(ours, Set(2, 3), config).use { mux =>
+          // data for protocol 2, whose initiator has not started: the 11.2 demuxer's own failure
+          val failure = WireMux
+            .encode(WireMux.Sdu(0, 2, WireMux.Direction.Responder, payload(3)))
+            .fold(error => fail(error.message), bytes => raw.write(Chunk.array(bytes.toArray)))
+          for
+            taken <- Deferred[IO, Unit]
+            // a run of protocol 3, busy elsewhere than on its channel when the connection ends
+            sibling <- (mux.channel(3) *> taken.complete(()) *> IO.never[Unit]).start
+            _ <- taken.get
+            _ <- failure
+            cause <- mux.closed
+            _ <- sibling.cancel
+            outcome <- sibling.join
+            kept <- mux.failure
+          yield (cause, outcome.isCanceled, kept)
+        }
+      }
+    }.map(r =>
+      assertEquals(
+        r,
+        Right(
+          (NetworkError.UnexpectedIngress(2), true, Some(NetworkError.UnexpectedIngress(2)))
+        )
+      )
+    )
+
   test("a run that ends with bytes unread after the connection ended reports the mux's own cause"):
     typed {
       Bearer.inMemory[IO]().flatMap { (ours, raw) =>
