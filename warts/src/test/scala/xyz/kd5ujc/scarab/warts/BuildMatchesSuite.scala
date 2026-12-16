@@ -22,6 +22,24 @@ object Contextual:
   extension (x: ReferenceBuild)
     def eqv(y: ReferenceBuild)(using DummyImplicit): Boolean = x.equals(y)
 
+/** An extension method named as an equality, with a `using` list after its receiver. */
+object Receiver:
+  extension (x: ReferenceBuild)(using DummyImplicit)
+    def eqv(y: ReferenceBuild): Boolean = x.equals(y)
+
+/** A widening equality helper, with a type parameter of its own. */
+object Widening:
+  extension [A](x: A) def eqv[B >: A](y: B)(using e: Eq[B]): Boolean = e.eqv(x, y)
+
+/** A value no build is, in two cases. */
+enum Network derives CanEqual:
+  case Mainnet, Testnet
+
+/** An extractor whose companion class is not the type it takes. */
+final class BuildView
+object BuildView:
+  def unapply(layout: Layout): Some[ReferenceBuild] = Some(layout.build)
+
 /** Each kind of site of the wart, and what it does not report. A fixture is typed when the suite
   * compiles and never runs; its builds are the stand-in of this module's tests, which has the
   * node's full name.
@@ -81,8 +99,21 @@ class BuildMatchesSuite extends munit.FunSuite:
 
   test("an equality through an extension method with a using list, the default no site"):
     val r = WartTestTraverser(BuildMatches) { (b: ReferenceBuild) =>
-      import Contextual.eqv
-      (ReferenceBuild.Default.eqv(b), b.eqv(ReferenceBuild.Leios))
+      val after =
+        import Contextual.eqv
+        (ReferenceBuild.Default.eqv(b), b.eqv(ReferenceBuild.Leios))
+      val before =
+        import Receiver.eqv
+        (ReferenceBuild.Default.eqv(b), b.eqv(ReferenceBuild.Leios))
+      (after, before)
+    }
+    assertEquals(kinds(r), List.fill(2)("build-equality"))
+
+  test("an equality through an extension method with a type parameter of its own"):
+    val r = WartTestTraverser(BuildMatches) { (a: ReferenceBuild, b: ReferenceBuild) =>
+      given Eq[ReferenceBuild] = Eq.fromUniversalEquals
+      import Widening.eqv
+      a.eqv(b)
     }
     assertEquals(kinds(r), List("build-equality"))
 
@@ -181,7 +212,14 @@ class BuildMatchesSuite extends munit.FunSuite:
 
   test("a wildcard around a part where a build is named"):
     val r = WartTestTraverser(BuildMatches) {
-      (b: ReferenceBuild, flag: Boolean, e: Either[Int, ReferenceBuild]) =>
+      (
+          b: ReferenceBuild,
+          flag: Boolean,
+          e: Either[Int, ReferenceBuild],
+          net: Network,
+          selected: Network,
+          v: Layout | String
+      ) =>
         val option = Option(b) match
           case Some(ReferenceBuild.Leios) => true
           case _                          => false
@@ -199,9 +237,19 @@ class BuildMatchesSuite extends munit.FunSuite:
           case Right(ReferenceBuild.Leios) => 1
           case _: Right[?, ?]              => 2
           case Left(_)                     => 3
-        (option, product, tested, gated, sided)
+        // two names may hold one value, so `selected` proves nothing
+        val chosen = (net, b) match
+          case (`selected`, ReferenceBuild.Leios) => 1
+          case (Network.Mainnet, _)               => 2
+          case (Network.Testnet, _)               => 3
+        // the extractor takes a layout, whatever its companion is
+        val viewed = v match
+          case BuildView(ReferenceBuild.Leios) => 1
+          case _: Layout                       => 2
+          case _: String                       => 3
+        (option, product, tested, gated, sided, chosen, viewed)
     }
-    assertEquals(kinds(r), List.fill(5)("build-wildcard"))
+    assertEquals(kinds(r), List.fill(8)("build-wildcard"))
 
   test("a build named by a singleton type test, or in a scrutinee that is not only builds"):
     val r = WartTestTraverser(BuildMatches) { (b: ReferenceBuild, mixed: ReferenceBuild | Int) =>
@@ -218,7 +266,13 @@ class BuildMatchesSuite extends munit.FunSuite:
 
   test("a match that names every build, and a match that names none, are not sites"):
     val r = WartTestTraverser(BuildMatches) {
-      (b: ReferenceBuild, flag: Boolean, e: Either[Int, ReferenceBuild]) =>
+      (
+          b: ReferenceBuild,
+          flag: Boolean,
+          e: Either[Int, ReferenceBuild],
+          net: Network,
+          o: Option[Int]
+      ) =>
         val named = b match
           case ReferenceBuild.Release11_1                        => 1
           case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => 2
@@ -245,7 +299,15 @@ class BuildMatchesSuite extends munit.FunSuite:
           case Right(ReferenceBuild.Leios)                                    => 1
           case Right(ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2) => 2
           case _: Left[?, ?]                                                  => 3
-        (named, bound, other, first, era, any, gated, sided)
+        val networks = (net, b) match
+          case (Network.Mainnet, ReferenceBuild.Leios)                                    => 1
+          case (Network.Mainnet, ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2) => 2
+          case (Network.Testnet, _)                                                       => 3
+        val optional = (o, b) match
+          case (Some(_), ReferenceBuild.Leios)                                    => 1
+          case (Some(_), ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2) => 2
+          case (None, _)                                                          => 3
+        (named, bound, other, first, era, any, gated, sided, networks, optional)
     }
     assertEquals(r.errors, Nil)
 

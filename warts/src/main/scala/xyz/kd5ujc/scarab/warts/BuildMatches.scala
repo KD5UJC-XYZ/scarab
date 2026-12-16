@@ -22,11 +22,13 @@ import org.wartremover.{WartTraverser, WartUniverse}
   *     =>` after `case Some(ReferenceBuild.Leios) =>`). It takes the builds the arms leave out as
   *     one. A part where no arm names a build is not decided on, so a wildcard there is not a
   *     site (`case (ReferenceBuild.Leios, _) =>` over two builds), nor is any binder of a match
-  *     that names no build. Nor is a wildcard in an arm no value matches along with the arms that
-  *     name a build: one that fixes a part to another value (`case (false, _) =>` beside `case
-  *     (true, ReferenceBuild.Leios) =>`; two stable values are taken to differ) or to an instance
-  *     of an unrelated class (`case _: Left[?, ?] =>` beside `case Right(ReferenceBuild.Leios)
-  *     =>`). A test for one value that is no build (`_: None.type`) is no wildcard;
+  *     that names no build. Nor is a wildcard in an arm that provably no value matches along with
+  *     the arms that name a build: one that fixes a part to another literal of its type (`case
+  *     (false, _) =>` beside `case (true, ReferenceBuild.Leios) =>`), to another case of an enum,
+  *     or to an instance of a final class the other's class is not (`case _: Left[?, ?] =>` or
+  *     `case None =>` beside `case Right(ReferenceBuild.Leios) =>` or `Some(...)`, where an
+  *     extractor's class is the type it takes). Two other stable values prove nothing, as two names
+  *     may hold one value;
   *   - `build-unchecked`: a match that names a build in an arm and that the compiler does not check
   *     names them all: one whose scrutinee is marked `@unchecked`, whatever other annotations it
   *     carries, and a partial function literal (`collect { case ReferenceBuild.Leios => ... }`).
@@ -150,20 +152,36 @@ object BuildMatches extends WartTraverser:
           .flatMap(_.headOption)
           .exists(p => p.flags.is(Flags.Given) || p.flags.is(Flags.Implicit))
 
-      private def isExtension(f: Term): Boolean =
-        Trees.callee(f).exists(_.symbol.flags.is(Flags.ExtensionMethod))
+      /** The method an application calls and the lists of terms it gives it, innermost first,
+        * leaving out its `using` lists and type arguments.
+        */
+      private def applied(t: Term): Option[(Ref, List[List[Term]])] =
+        @scala.annotation.tailrec
+        def go(t: Term, lists: List[List[Term]]): Option[(Ref, List[List[Term]])] = t match
+          case Apply(f, args)     => go(f, if usingList(f) then lists else args :: lists)
+          case TypeApply(f, _)    => go(f, lists)
+          case Inlined(_, Nil, e) => go(e, lists)
+          case r: Ref             => Some((r, lists))
+          case _                  => None
+        go(t, Nil)
 
-      /** The name, receiver and first arguments of a call: `r.m(a)`, `r.m[T](a)`, and an extension
-        * method's `r.m(a)`, which is `m(r)(a)`. The application of a `using` list after them is no
-        * call of its own: the call is read where its arguments are given.
+      /** The name, receiver and arguments of a call: `r.m(a)`, `r.m[T](a)`, and an extension
+        * method's `r.m(a)`, which is `m(r)(a)`, whatever `using` lists and type arguments stand
+        * between. The call is read at the application of its arguments; the application of a
+        * `using` list, or of a receiver alone, is no call of its own.
         */
       private def call(t: Term): Option[(String, Term, List[Term])] = t match
         case Apply(f, _) if usingList(f) => None
-        case Apply(Apply(f, List(r)), args) if isExtension(f) =>
-          Trees.callee(f).map(c => (c.symbol.name, r, args))
-        case Apply(TypeApply(Select(r, m), _), args) => Some((m, r, args))
-        case Apply(Select(r, m), args)               => Some((m, r, args))
-        case _                                       => None
+        case Apply(_, _) =>
+          applied(t).flatMap {
+            case (m, List(List(receiver), arguments)) if m.symbol.flags.is(Flags.ExtensionMethod) =>
+              Some((m.symbol.name, receiver, arguments))
+            case (Select(receiver, name), List(arguments))
+                if !Trees.callee(t).exists(_.symbol.flags.is(Flags.ExtensionMethod)) =>
+              Some((name, receiver, arguments))
+            case _ => None
+          }
+        case _ => None
 
       private def equality(name: String, receiver: Term, args: List[Term]): Boolean =
         val operand = if catsSyntax(name) then wrapped(Trees.strip(receiver)) else receiver
@@ -193,11 +211,18 @@ object BuildMatches extends WartTraverser:
           case Inlined(_, _, inner) => unchecked(inner)
           case other                => marked(other.tpe)
 
-      /** What an arm requires of a part of the scrutinee beside builds: one value (`Left`: a
-        * literal, or a stable value that is no build, by its full name) or an instance of a class
-        * (`Right`: an extractor's, or a type test's).
+      /** What an arm requires of a part of the scrutinee beside builds, where it can prove two arms
+        * apart; a stable value that is neither a literal nor an enum's case proves nothing.
         */
-      private type Fixed = Either[String, Symbol]
+      private sealed trait Fixed
+
+      /** A literal of a type, or a case of an enum that is not the build: two of one kind with
+        * different keys are different values.
+        */
+      private final case class Value(kind: String, key: String) extends Fixed
+
+      /** An instance of a class: a type test's, an extractor's input or an object's. */
+      private final case class Instance(cls: Symbol) extends Fixed
 
       /** What a pattern does with the parts of the scrutinee: the parts where it names a build,
         * with the build's type; the wildcards it has, each with its part, position, and the type a
@@ -211,16 +236,17 @@ object BuildMatches extends WartTraverser:
         def ++(other: Arms): Arms =
           Arms(named ++ other.named, wildcards ++ other.wildcards, fixed ++ other.fixed)
 
-        /** Whether no value matches both arms: they fix one part to different values, or to
-          * instances of classes no class extends both of.
+        /** Whether no value matches both arms: they fix one part to different values of one kind,
+          * or to an instance of a final class and of a class it does not extend.
           */
         def disjoint(other: Arms): Boolean =
+          def excludes(c: Symbol, d: Symbol): Boolean =
+            (c.flags.is(Flags.Final) || c.flags.is(Flags.Module)) && !c.typeRef.derivesFrom(d)
           def apart(a: Fixed, b: Fixed): Boolean = (a, b) match
-            case (Left(x), Left(y)) => x != y
-            case (Right(c), Right(d)) =>
-              !c.flags.is(Flags.Trait) && !d.flags.is(Flags.Trait) &&
-              !c.typeRef.derivesFrom(d) && !d.typeRef.derivesFrom(c)
-            case _ => false
+            case (Value(k, x), Value(l, y)) => k == l && x != y
+            case (Instance(c), Instance(d)) => excludes(c, d) || excludes(d, c)
+            case (Value(_, _), Instance(_)) => false
+            case (Instance(_), Value(_, _)) => false
           fixed.exists((at, a) => other.fixed.exists((part, b) => at == part && apart(a, b)))
 
       private val none = Arms(Nil, Nil, Nil)
@@ -245,27 +271,44 @@ object BuildMatches extends WartTraverser:
           case Typed(inner, tpt)            => arms(inner, path) ++ shape(tpt.tpe, path)
           case TypedOrTest(inner, tpt)      => arms(inner, path) ++ shape(tpt.tpe, path)
           case Unapply(fun, _, patterns) =>
-            val callee = Trees.callee(fun)
-            val extractor = callee.fold("")(c => Trees.plainName(c.symbol))
-            val cls = callee.map(_.symbol.owner.companionClass).filterNot(_.isNoSymbol)
+            val extractor = Trees.callee(fun).fold("")(c => Trees.plainName(c.symbol))
             patterns.zipWithIndex
               .map((p, i) => arms(p, path :+ (extractor -> i)))
-              .foldLeft(cls.fold(none)(c => fixing(path, Right(c))))(_ ++ _)
+              .foldLeft(input(fun).fold(none)(shape(_, path)))(_ ++ _)
           case t: Term if isBuild(t.tpe) =>
             if isDefault(t) then none else Arms(List(path -> plain(t.tpe)), Nil, Nil)
-          case t: Literal => fixing(path, Left(t.show))
-          case t: Ref     => fixing(path, Left(Trees.plainName(t.symbol)))
+          case t: Literal => fixing(path, Value(t.tpe.widen.show, t.constant.show))
+          case t: Ref     => stable(t.symbol).fold(none)(fixing(path, _))
           case _          => none
+
+      /** What a stable pattern proves: an object is an instance of its class, an enum's case one
+        * value of its enum; any other value proves nothing, as two names may hold one value.
+        */
+      private def stable(s: Symbol): Option[Fixed] =
+        if s.flags.is(Flags.Module) then Some(Instance(s.moduleClass))
+        else if s.flags.is(Flags.Enum) && !s.isClassDef then
+          Some(Value(Trees.plainName(s.owner), s.name))
+        else None
+
+      /** The type an extractor takes: the type of its first parameter. */
+      private def input(fun: Term): Option[TypeRepr] =
+        fun.tpe.widen match
+          case m: MethodType => m.paramTypes.headOption
+          case p: PolyType =>
+            p.resType match
+              case m: MethodType => m.paramTypes.headOption
+              case _             => None
+          case _ => None
 
       /** The class a type test requires of a part, as what the arm fixes there. */
       private def shape(required: TypeRepr, path: Path): Arms =
-        required.classSymbol.fold(none)(c => fixing(path, Right(c)))
+        required.classSymbol.fold(none)(c => fixing(path, Instance(c)))
 
       private def tested(pattern: Tree, required: TypeRepr, path: Path): Arms =
         required.dealias match
           case t: TermRef if Trees.plainName(t.termSymbol) == default => none
           case _: TermRef if singleton(required) => Arms(List(path -> plain(required)), Nil, Nil)
-          case t: TermRef => fixing(path, Left(Trees.plainName(t.termSymbol)))
+          case t: TermRef                        => stable(t.termSymbol).fold(none)(fixing(path, _))
           case _ =>
             Arms(Nil, List((path, pattern.pos, Some(required))), Nil) ++ shape(required, path)
 
