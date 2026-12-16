@@ -5,7 +5,7 @@ import cats.syntax.all.*
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.protocol.{Era, NtNHeader, StateLayout}
-import xyz.kd5ujc.scarab.ledger.{Block, TxEnvelope}
+import xyz.kd5ujc.scarab.ledger.{Block, DetachedRecords, ReferenceCorpus, TxEnvelope}
 import xyz.kd5ujc.scarab.ledger.byron.ByronBody
 import xyz.kd5ujc.scarab.ledger.era.EraTxBody
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxBody
@@ -386,6 +386,19 @@ object Corpus extends munit.Assertions:
         .flatten
     )
 
+  /** A whole transaction of `era` split into the parts a block holds, as the node splits a
+    * submitted one ([[TxEnvelope.parts]] over [[DetachedRecords.Shapes.transaction]]: every era's
+    * envelope, the three-field one from Alonzo on among them, and detached records in every era),
+    * else as [[asTransaction]] splits it.
+    */
+  def blockTransaction(b: Bytes, era: Era): Option[Block.Transaction] =
+    DetachedRecords
+      .read(b, Cbor.Limits.Unbounded, DetachedRecords.Shapes.transaction(era))(_ => ())(n =>
+        TxEnvelope.parts(n, era).left.map(_ => ())
+      )
+      .toOption
+      .orElse(asTransaction(b, era))
+
   private def plainTransaction(b: Bytes, era: Era): Option[Block.Transaction] =
     def transaction(body: Node, wit: Node, aux: Node, valid: Boolean): Block.Transaction =
       Block.Transaction(
@@ -576,39 +589,17 @@ object Corpus extends munit.Assertions:
           case _             => None)
     )
 
-  // the reference's corpora of rows with a verdict that the ledger's typed loader reads
-  // (`ReferenceCorpus.Corpus`): an array of cases, or one case a line
-  private val typedCaseFiles = Vector(
-    "fixtures/reference/conway-decoding/cases.json",
-    "fixtures/reference/pre-conway-sets/cases.json"
-  )
-  private val typedCaseLineFiles = Vector(
-    "era-forms",
-    "pool-relays",
-    "url-length",
-    "update-values",
-    "recd-records",
-    "map-heads",
-    "mir-amounts"
-  ).map(d => s"fixtures/reference/$d/cases.jsonl")
-
-  /** The bytes of every row of `era` and `kind` of the corpora the ledger's typed loader reads,
-    * whatever the reference's verdict.
+  /** Every row of every corpus the ledger's typed loader knows (`ReferenceCorpus.Corpus`), with the
+    * reference's verdict, so that the seeds follow its inventory.
     */
-  def typedCases(era: Era, kind: CaseKind): Vector[Array[Byte]] =
-    def parse(f: String, text: String) =
-      io.circe.parser.parse(text).fold(e => fail(s"$f: ${e.message}"), identity)
-    val arrays = typedCaseFiles.flatMap(f =>
-      parse(f, Files.readString(Path.of(f))).asArray.getOrElse(fail(s"$f: not an array"))
-    )
-    val lines = typedCaseLineFiles.flatMap(f =>
-      Files.readAllLines(Path.of(f)).asScala.toVector.filter(_.trim.nonEmpty).map(parse(f, _))
-    )
-    (arrays ++ lines)
-      .filter(j => j.hcursor.get[String]("era").toOption.contains(era.toString.toLowerCase))
-      .filter(j => j.hcursor.get[String]("kind").toOption.contains(kind.wire))
-      .map(j => j.hcursor.get[String]("bytes").fold(e => fail(e.message), identity))
-      .map(h => Bytes.fromHex(h).fold(e => fail(e.toString), _.toArray))
+  lazy val typedRows: Vector[ReferenceCorpus.Case] =
+    ReferenceCorpus.Corpus.values.toVector
+      .flatTraverse(ReferenceCorpus.load)
+      .fold(e => fail(e.toString), identity)
+
+  /** The rows of `era` and `kind` of [[typedRows]], whatever the reference's verdict. */
+  def typedCases(era: Era, kind: ReferenceCorpus.Kind): Vector[ReferenceCorpus.Case] =
+    typedRows.filter(r => r.era == era && r.kind == kind)
 
   // the reference's corpora of rows with a verdict that the typed loader does not read
   private val referenceCaseFiles = Vector(

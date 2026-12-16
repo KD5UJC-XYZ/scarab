@@ -16,7 +16,7 @@ import xyz.kd5ujc.scarab.protocol.Era
   * the load with a [[ReferenceCorpus.Error]], so the suites that replay a corpus branch on enums
   * and never on text.
   */
-private[ledger] object ReferenceCorpus:
+private[scarab] object ReferenceCorpus:
 
   /** A recorded corpus: the directory of `fixtures/reference` that holds it. */
   enum Corpus(val directory: String, val layout: Layout):

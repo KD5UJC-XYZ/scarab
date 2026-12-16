@@ -401,6 +401,48 @@ class GuardSuite extends ScalaCheckSuite:
       }
   }
 
+  test(
+    "the block-tx-verdict targets seed every body and whole transaction of the reference's corpora, and read each whole one the reference accepts"
+  ) {
+    import cats.syntax.all.*
+    import xyz.kd5ujc.scarab.ledger.ReferenceCorpus
+    // the ledger's inventory, loaded apart from the seeds
+    val typed = ReferenceCorpus.Corpus.values.toVector
+      .flatTraverse(ReferenceCorpus.load)
+      .fold(e => fail(e.toString), identity)
+    val eras = Vector(Era.Shelley, Era.Allegra, Era.Mary, Era.Alonzo, Era.Babbage, Era.Conway)
+    val (unseeded, unread) = eras.foldMap { era =>
+      val name = s"block-tx-verdict-${era.toString.toLowerCase}"
+      val seeds = corpusOf(name)
+      def seeded(bytes: Array[Byte]) = seeds.exists(_.sameElements(bytes))
+      val rows = typed.filter(_.era == era)
+      val unseeded = rows.flatMap(r =>
+        r.kind match
+          case ReferenceCorpus.Kind.Body =>
+            Option.unless(seeded(Corpus.aroundBody(era)(r.raw.toArray)))(s"$name: ${r.id}")
+          case ReferenceCorpus.Kind.Transaction =>
+            Option.unless(seeded(r.raw.toArray))(s"$name: ${r.id}")
+          case ReferenceCorpus.Kind.Witnesses => None
+      )
+      val accepted =
+        rows
+          .filter(r => r.accepted && r.kind == ReferenceCorpus.Kind.Transaction)
+          .map(r => r.id -> r.raw.toArray) ++
+          Corpus
+            .referenceCases(era, Corpus.CaseKind.Transaction)
+            .filter(_.accepted)
+            .map(c => c.name -> c.bytes)
+      val unread = accepted.collect { case (id, bytes) if !accepts(name, bytes) => s"$name: $id" }
+      (unseeded, unread)
+    }
+    assertEquals(unseeded, Vector.empty[String], "rows of the corpora that are no seed")
+    assertEquals(
+      unread,
+      Vector.empty[String],
+      "transactions the reference accepts that are not read"
+    )
+  }
+
   test("each early era's block target has an accepted block with transactions, and detached ones") {
     for (era, tag) <- Vector(Era.Shelley -> 0x02, Era.Allegra -> 0x03, Era.Mary -> 0x04) do
       val name = s"${era.toString.toLowerCase}-block-body"
