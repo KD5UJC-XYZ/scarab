@@ -154,7 +154,7 @@ build's queue: `Types.hs` 554, 610-631 and 684-696, `Args.hs` 122) and at 5.5.0.
 - As the reference's slot watcher runs `forge` inline (`NodeKernel.hs` 1011-1028), a long wait there also delays the
   next slot's leadership check.
 
-**2. A wait still pending at a threshold is never silent: a Deviation, approved.**
+**2. A wait still pending when the threshold's timer runs is never silent: a Deviation, approved.**
 - **The threshold** is the onset of the slot after the forged block's slot. From then on, a wait in the reference
   holds back the next slot's check. This amendment chose it, and the owner confirmed it (record below). With
   one-second slots it can fire on a block whose adoption is slow for a known reason, such as the first block a cold
@@ -368,7 +368,7 @@ Edge by edge:
 |---|---|---|
 | A critical component's log (`Log`, `Log.Accounted[F]`), metrics and traces | lossy | The compiler. Each is a nominal critical capability, constructed only in its certified interpreter's package, exposing only `tell`, `offer` and in-memory updates. A compile-negative test (`compileErrors`) gives a critical component a waiting logger and a whole queue. |
 | A hand-off from a critical component to a lower lane | bounded, with a typed `Full` | The compiler. The capability exposes `tryOffer` and its typed result only, and the compile-negative test tries `offer`. |
-| Forging to chain selection: the verdict on the node's own block | must-deliver; waits without a bound (Mirror); first in line (Deviation); event if still pending at the threshold (Deviation) | The compiler confines the wait. The edge is one nominal capability that only the node's wiring constructs, so no other critical code can wait on chain selection. The guard checks the edge's entry: its decisions and the suites of section 1 to 3 above. |
+| Forging to chain selection: the verdict on the node's own block | must-deliver; waits without a bound (Mirror); first in line (Deviation); event if still pending when the threshold's timer runs (Deviation) | The compiler confines the wait. The edge is one nominal capability that only the node's wiring constructs, so no other critical code can wait on chain selection. The guard checks the edge's entry: its decisions and the suites of section 1 to 3 above. |
 | Any other must-deliver edge | must-deliver | The compiler, as above: each its own nominal capability. The guard checks that every such capability type in the sources has an entry, with a decision or a Gap's issue. The types cannot show that an edge was decided. |
 | A certified interpreter's evidence | — | The guard. Each certified interpreter's entry names its non-waiting law suite, and the suite must exist. The types cannot show that a law ran. |
 | General effect constraints in a critical component (`Async[F]`, `Sync[F]` and `Concurrent[F]` give `blocking`, `Queue.offer`, `Deferred.get` and locks) | — | The guard, lexically. In the critical components' sources, it refuses such a call unless the catalogue lists it as an edge or an allowed lock. Review covers what a lexical check misses. The types cannot remove these operations from a constraint a component needs. |
