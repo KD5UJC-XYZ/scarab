@@ -112,5 +112,8 @@ The serialised write above let one stalled sink stop every fiber that logs. It d
 (#1147). [ADR 0028](0028-logging-never-waits.md) replaces it. `tell` offers the line to each sink's own bounded
 queue and never waits on a sink. The offers are made under a lock held only for them, which keeps the lines in the
 same order in every sink. Each sink has its own writer. A line a full queue cannot take is dropped for that sink and
-counted. What the log does with lines still queued or being written at shutdown is undecided, an open question
-for the owner in ADR 0028. Lines stay whole and keep the time they were emitted.
+counted. ~~What the log does with lines still queued or being written at shutdown is undecided, an open question
+for the owner in ADR 0028.~~ At shutdown each sink has one deadline to write the lines it accepted, and what is left
+then is dropped and counted ([ADR 0028, amendment of
+2026-12-16](0028-logging-never-waits.md#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort)). Lines stay
+whole and keep the time they were emitted.

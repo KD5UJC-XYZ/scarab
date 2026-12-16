@@ -1,6 +1,6 @@
 # 0028. Logging never waits: a bounded queue per sink, and a line that does not fit is dropped and counted
 
-- **Status**: Accepted
+- **Status**: Accepted; amended 2026-12-16
 - **Date**: 2026-12-16
 - **Issue**: #1147
 
@@ -65,9 +65,11 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
 - **The fatal line, then the halt, as now.** `FatalReporter.report` keeps its order: the `fatal` line, then the halt
   signal, under `uncancelable`. Offering the line no longer waits, so a stalled log can no longer keep the node from
   stopping, and the line is in every sink whose queue had room before the halt can cancel anything.
-- **The drain at shutdown is not decided by this ADR.** What happens to lines still queued or being written when
+- ~~**The drain at shutdown is not decided by this ADR.** What happens to lines still queued or being written when
   the log closes is one open question for the owner (below). This ADR promises no delivery at shutdown, and no
-  implementation of it lands before the owner's decision.
+  implementation of it lands before the owner's decision.~~
+  ([amended 2026-12-16](#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort): one deadline per sink, then
+  what is left is dropped and counted.)
 - **A caller that must know asks for the outcome, by type.**
   - `Log[F]` stays ADR 0014's `Tell[F, Line]` and returns `Unit`. Every caller gets that, and the type promises it
     never waits.
@@ -104,17 +106,20 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
   - Under `TestControl`, a sink whose write never returns: `tell` completes in no virtual time, the other sinks get
     every line in the same order, and the count line follows once the sink takes lines again.
   - A fatal error with stdout's queue filled first: the halt is signalled (the fault is reported to the run's owner)
-    at once, the `fatal` line reaches every other sink's queue, and it is counted as dropped for stdout. The test
-    asserts the halt signal only; when the process exits depends on the drain decision below.
+    at once, the `fatal` line reaches every other sink's queue, and it is counted as dropped for stdout. ~~The test
+    asserts the halt signal only; when the process exits depends on the drain decision below.~~
+    ([amended 2026-12-16](#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort): a test of a real process
+    also asserts its exit.)
   - Cancellation at each step of `report` after the fault is claimed: the halt is signalled, and the `fatal` line is in
     every admitting sink whose queue had room. `report` offers the line inside the `uncancelable` region, outside
     `poll`, since offering can no longer wait.
-  - A sink whose writer has room but stalls on a write: `tell` still never waits. What the release does with that
-    sink is tested once the drain is decided.
+  - A sink whose writer has room but stalls on a write: `tell` still never waits. ~~What the release does with that
+    sink is tested once the drain is decided.~~
+    ([amended 2026-12-16](#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort): the release's tests.)
   - A law for every `Log[F]` interpreter: `tell` completes while its sinks are stalled. ADR
     [0029](0029-lanes-the-critical-path-never-waits.md) relies on it.
-- **Open question, undecided** (for the owner): the drain at shutdown. What does the log do, when it closes, with
-  lines a sink accepted but has not finished writing? Any decision must meet three constraints:
+- ~~**Open question, undecided** (for the owner): the drain at shutdown. What does the log do, when it closes, with
+  lines a sink accepted but has not finished writing? Any decision must meet three constraints:~~
   - (a) **The stall exit still ends with exit code 4.** So any deadline must cover the drain itself, a write in
     flight that never returns included. The 5-second bound that `Main.finishedLine` puts on the stall exit's
     `finished` line (`StallDiagnostics.bounded`) times only the enqueue once `tell` enqueues; it does not time the
@@ -126,11 +131,79 @@ Logging never waits on a sink. Nothing that logs waits for a line to be written,
     so lines still queued can be lost when it exits. Whether Scarab waits at all, bounded or not, is therefore a
     classification question.
 
-  The options:
-  1. **Do not wait:** a Mirror. Lines still queued or being written can be lost at exit.
-  2. **Wait with a deadline that covers the drain**, in-flight writes included: a Deviation. Lines left at the
-     deadline are lost, and counted where a sink can still report.
-  3. **Wait without a bound:** a Deviation. A stalled sink can hang shutdown, the stall exit included, so it
-     conflicts with (a).
+  ~~The options:~~
+  1. ~~**Do not wait:** a Mirror. Lines still queued or being written can be lost at exit.~~
+  2. ~~**Wait with a deadline that covers the drain**, in-flight writes included: a Deviation. Lines left at the
+     deadline are lost, and counted where a sink can still report.~~
+  3. ~~**Wait without a bound:** a Deviation. A stalled sink can hang shutdown, the stall exit included, so it
+     conflicts with (a).~~
+
+  ([Amended 2026-12-16](#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort): settled as option 2, a
+  deadline that covers the drain, within constraints (a) to (c).)
 - **Revisit** if a reference build drops instead of waiting (then this becomes a Mirror), or if an operator needs a
   log that never loses a line at the cost of waiting.
+
+## Amendment (2026-12-16): the drain at shutdown, bounded best effort
+
+The open question above is settled. When the log closes, each sink gets one deadline to write the lines it accepted.
+What is left at the deadline is dropped and counted. The owner decided it in the chat session doing the work of
+#1147; the record is under "Classification" below.
+
+- **One deadline per sink, for the whole drain.** The sinks drain at the same time, each under its own deadline,
+  started when the log closes. A sink's deadline covers the lines still in its queue and the write in flight. The
+  default is 5 seconds, the bound `Main.finishedLine` already puts on a stall exit's `finished` line
+  (`StallDiagnostics.bounded`). The drain itself is now bounded, as constraint (a) asks, so a stall exit with a
+  stalled sink still ends with exit code 4.
+- **Done means written or failed.** The release waits for the writers' acknowledgements, not for empty queues. A write
+  that fails (a full disk, a failed rotation) is acknowledged as done: a terminal outcome, counted and reported through
+  `SinkReports` (#1395), never pending, as constraint (b) asks.
+- **A stalled writer is abandoned, not cancelled.**
+  - A write blocked in the operating system, such as a `println` into a full pipe nobody reads, cannot be cancelled
+    on the JVM. `Sync[F].blocking` is not cancelable, so cancelling or joining the writer's fiber would wait for the
+    write to return.
+  - At the deadline the release therefore neither cancels nor joins that sink's writer: it leaves it, as
+    `StallDiagnostics.bounded` leaves its fiber.
+  - Each sink's writer writes on a daemon thread, so a writer left blocked cannot keep the process alive. The node
+    exits with the exit code of how the run ended: 4 for a stall exit, a fatal error's own code (`FaultExitCode`),
+    0 for a normal stop.
+- **What is lost is counted and said.**
+  - At the deadline the release counts, by sink, the lines the sink accepted that its writer has not acknowledged:
+    those still queued and the one in flight.
+  - It writes one summary of those counts to stderr from a fiber it starts and does not join, so the release never
+    waits for it.
+  - If stderr is the stalled sink, that summary is lost too, and nothing else reports those counts. This ADR accepts
+    that: the process must end, and no sink is left that can take the summary.
+- **Where nothing stalls, nothing is lost.** Every line a sink accepted is written before the process exits, provided
+  each sink finishes within its deadline. A line a full queue refused when it was emitted is counted, not written, as
+  the decision above says.
+
+**Classification (REF-4): a Deviation, approved.**
+- The reference waits for nothing at shutdown. It starts its stdout writer under `async`, `link`s it and never joins
+  it (hermod-tracing 3d7aeb85 `trace-dispatcher/src/Cardano/Logging/Tracer/Standard.hs` 66-81), and nothing in the
+  node's run waits for that writer before the process ends (cardano-node 11.1.3 938cba99
+  `cardano-node/src/Cardano/Node/Run.hs` 235-257). Lines still in its channel when the process ends are lost, and
+  not counted.
+- Scarab waits up to the deadline. Where the reference ends with lines unwritten, Scarab keeps writing them until
+  each sink's deadline, so a sink that is slow but not stalled loses nothing, and it counts and reports what it does
+  lose. Option 1 above would have been the Mirror; this is option 2.
+- The owner approved it in the chat session doing the work of #1147: asked 2026-12-16T19:46:06Z what the log does
+  with the lines a sink accepted but has not written when the log closes (the open question above, with its three
+  options), answered 2026-12-16T19:49:55Z: write them as a best effort, and drop what cannot be written
+  ([decisions register](../decisions/reference-fidelity.md)). The 5-second deadline and the mechanism above are this
+  amendment's design under that decision; the answer did not set them.
+
+**Tests.** These replace the two tests above that waited for this decision.
+- **A stalled stdout at a stall exit gives exit code 4.** A child JVM runs the node into a stall exit with its stdout
+  a pipe the test never reads, filled first. The process exits with code 4 within the deadline plus a margin, and its
+  stderr holds the summary, with stdout's count. This test runs a real process, since `TestControl` cannot show a
+  process ending.
+- **The fatal path ends too.** The same child-process form, with a fatal error in place of the stall: the process exits
+  within the deadline with the fault's own exit code. The fatal test above keeps its assertion on the halt signal.
+- **The count of lost lines.** Under `TestControl`, a sink whose write never returns, with `n` lines queued behind the
+  one in flight: the release completes at the deadline in virtual time and counts `n + 1` for that sink. The other
+  sinks write every line and count 0.
+- **A failed write counts as done.** A sink whose writes fail, as `LogSinkFailureSuite`'s full disk: the release does
+  not wait for the deadline on it, and the failed lines are reported through `SinkReports`, not counted as
+  undelivered.
+- **A stalled stderr.** The release still returns at the deadline; that the summary is lost is the expected outcome,
+  not an error.

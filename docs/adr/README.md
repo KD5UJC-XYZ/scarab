@@ -33,5 +33,5 @@ one says so. New records copy [the template](template.md) and take the next numb
 | [0025](0025-jblst.md) | BLS12-381 through jblst, the maintained Java binding of blst | Accepted | 2026-10-30 |
 | [0026](0026-scala-3-9.md) | Scala 3.9 | Accepted | 2026-10-30 |
 | [0027](0027-own-uplc-evaluator-as-a-correctness-backend.md) | Scarab's own UPLC evaluator, an opt-in correctness backend with no Scalus in it | Accepted; amended 2026-11-15: the node's only Plutus evaluator, superseding 0003 and 0020 | 2026-11-12 |
-| [0028](0028-logging-never-waits.md) | Logging never waits: a bounded queue per sink, and a line that does not fit is dropped and counted | Accepted | 2026-12-16 |
-| [0029](0029-lanes-the-critical-path-never-waits.md) | Lanes: the critical path never waits, checked by the capabilities a component is given | Accepted | 2026-12-16 |
+| [0028](0028-logging-never-waits.md) | Logging never waits: a bounded queue per sink, and a line that does not fit is dropped and counted | Accepted; amended 2026-12-16: the drain at shutdown has one deadline per sink, then drops and counts | 2026-12-16 |
+| [0029](0029-lanes-the-critical-path-never-waits.md) | Lanes: the critical path never waits, checked by the capabilities a component is given | Accepted; amended 2026-12-16: the node's own forged block waits, goes first and is reported past a threshold; node-to-client protocols in `Serving`; the compiler, then a guard | 2026-12-16 |

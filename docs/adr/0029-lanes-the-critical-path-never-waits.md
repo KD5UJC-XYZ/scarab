@@ -1,6 +1,6 @@
 # 0029. Lanes: the critical path never waits, checked by the capabilities a component is given
 
-- **Status**: Accepted
+- **Status**: Accepted; amended 2026-12-16
 - **Date**: 2026-12-16
 - **Issue**: #1147
 
@@ -34,6 +34,8 @@ given depend on its lane.
     types the fiber that runs and the capabilities it is given, not a pure value it computes with.
   - **Serving:** the mempool and transaction diffusion (`Mempool`, `TxSubmissionClient`), and the node-to-client
     protocols (`LocalStateQueryServer`, `LocalTxSubmissionServer`).
+    ([Amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): the node-to-client protocols, the
+    transaction monitor and local chain sync included, are settled in `Serving`.)
   - **Background:** storage writes and snapshots, the log's sinks (`LogRouter`), metrics and the HTTP endpoints,
     and the maintenance loops (`BlockPool`'s expiry, `StallWatchdog`, the memory and resource reports).
 - **Lanes are types, and the evidence is bound to the interpreter, not to the capability's type.**
@@ -66,8 +68,12 @@ given depend on its lane.
     the chain database. Such an edge is named in the catalogue below. Whether it gets a deadline is decided edge by
     edge: the reference waits without a bound there (`Forge.hs` 657-659), so a deadline that changes what the node
     does is a Deviation. It needs the owner's approval first, like any other ([REF-5](../design-rules.md#ref-5)).
+    ([Amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): the forged block's adoption keeps the
+    reference's wait.)
 - **The catalogue.** The migration PRs keep a table of every edge between lanes, with its kind and the suite that
-  holds it, in the design document of the first lanes PR. A must-deliver edge without a decision is a Gap with an
+  holds it, ~~in the design document of the first lanes PR~~
+  ([amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): in a data file that a guard reads). A
+  must-deliver edge without a decision is a Gap with an
   issue.
 - **Threads.** The lanes share the cats-effect runtime. A dedicated pool for `Critical` is added only if a
   measurement shows that pool contention, not host contention, delays it. The pool1 late votes measured so far were
@@ -92,23 +98,210 @@ given depend on its lane.
     internal structure the reference lacks, an Optimisation under REF-6, answered 2026-12-16T18:45:34Z: approved,
     to be written as an ADR ([decisions register](../decisions/reference-fidelity.md)).
 - **The rule enters [the design rules](../design-rules.md) with its enforcement,** in the first lanes PR: an ID, its
-  scope (main), and the compiler as its enforcement through the `NonWaiting` given.
+  scope (main), and ~~the compiler as its enforcement through the `NonWaiting` given~~
+  ([amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): the compiler wherever types can express
+  an edge, and a guard over the catalogue for what they cannot) as its enforcement.
 - **The order of the work:**
   1. [ADR 0028](0028-logging-never-waits.md)'s log, the first non-waiting capability, with its law.
   2. `Lane`, `NonWaiting` and the given instances, with forging and Leios voting moved to `Critical`, their
      equivalence tests, and the acceptance test: under `TestControl`, with the log's stdout stalled, forging and
      voting still decide every slot and election on time. The test does not hold storage: the reference's forging
      thread waits for its block's adoption, and its slot watcher runs `forge` inline, so a held chain database also
-     delays the next slot there (ouroboros-consensus d6856cd1 `NodeKernel.hs` 1011-1028, `Forge.hs` 657-659). A
-     test with storage held comes only with a decision on that edge.
+     delays the next slot there (ouroboros-consensus d6856cd1 `NodeKernel.hs` 1011-1028, `Forge.hs` 657-659). ~~A
+     test with storage held comes only with a decision on that edge.~~
+     ([Amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): the edge is decided, and its tests are
+     there.)
   3. The node-to-node servers and `BlockSelection`, with their must-deliver edges listed and each decision taken.
   4. The `Serving` and `Background` components, which mostly gain a type and no new constraint.
 - **What it rules out:** code on a deadline that takes a lock, a queue or a resource shared with work that can wait
   on the outside, unless that resource is non-waiting.
-- **Open questions** (for the owner):
-  - Should the must-deliver edge of a forged block's adoption get a deadline? That is a Deviation from `Forge.hs`
-    657-659 and needs its own approval.
-  - Do the node-to-client protocols belong in `Serving` or in `Background`?
-  - Should the catalogue of edges, beyond the compiler's check, become a guard over a data file?
+- ~~**Open questions** (for the owner):~~
+  ([Amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): all three are settled.)
+  - ~~Should the must-deliver edge of a forged block's adoption get a deadline? That is a Deviation from `Forge.hs`
+    657-659 and needs its own approval.~~
+  - ~~Do the node-to-client protocols belong in `Serving` or in `Background`?~~
+  - ~~Should the catalogue of edges, beyond the compiler's check, become a guard over a data file?~~
 - **Revisit** if a lane's constraint blocks a Mirror the reference requires, or if measurements show that the
   lanes need threads of their own.
+
+## Amendment (2026-12-16): the open questions settled
+
+The three open questions above are settled. The owner decided the adoption of the node's own forged block and the
+enforcement in the chat session doing the work of #1147. The lane of the node-to-client protocols is a classification
+under the lane typing already approved. Each record is in its section below. The reference claims were checked at
+ouroboros-consensus d6856cd1 (the Leios build's consensus) and ouroboros-network 7732e7ec (its network layer). The
+chain database's queue was also checked at ouroboros-consensus 5.5.0.0 88ae3dbc (the 11.2 build's), where it is the
+same.
+
+### The node's own forged block
+
+**1. It waits for chain selection, without a deadline: a Mirror.**
+- The forging fiber waits for chain selection's verdict on its block without a bound, as the reference's forging
+  thread waits on `blockProcessed` (`Forge.hs` 657-659). Nothing ends or abandons that wait, and a long wait does not
+  stop the node.
+- Not adopting the node's own block is not a protocol violation. The reference traces a block that chain selection
+  processed and did not adopt as `TraceDidntAdoptBlock` and goes on (`Forge.hs` 662-670); Scarab mirrors that trace
+  (`didntAdoptBlock`).
+- As the reference's slot watcher runs `forge` inline (`NodeKernel.hs` 1011-1028), a long wait there also delays the
+  next slot's leadership check.
+
+**2. A wait past a threshold is never silent: a Deviation, approved.**
+- **The threshold** is the onset of the slot after the forged block's slot. From then on, a wait in the reference
+  holds back the next slot's check. The owner set no number; this choice is this amendment's.
+- **The event.** If the verdict has not come at the threshold, the node emits one typed event for that block, in the
+  `Scarab.*` namespace at `Warning`, with the block's slot and hash and how long it has waited. It updates two
+  metrics:
+  - a counter, `scarab_forge_adoption_pending_total`, of forged blocks whose wait passed the threshold;
+  - a gauge, `scarab_forge_adoption_pending_seconds`, of how long the forged block now waiting has waited, 0 when none
+    waits.
+- **It ends with the verdict.** The existing traces report the verdict (`adoptedBlock`, `didntAdoptBlock` or
+  `forgedInvalidBlock`), and the gauge returns to 0. The new event means that no verdict has come yet; it is not
+  `didntAdoptBlock`, which is a verdict.
+- **It changes nothing the forge does.** The event comes from a timer beside the wait, never from the waiting fiber,
+  which is blocked. The wait's end cancels the timer. The timer writes through [ADR 0028](0028-logging-never-waits.md)'s
+  log and in-memory metrics, so it adds no wait to the critical lane.
+- **Classification: a Deviation, approved, not an Improvement.**
+  - An Improvement needs a reference defect shown at the pin ([REF-2](../design-rules.md#ref-2)). The reference's
+    silent wait is none of (a) to (e): it waits on its own chain selection, does not crash or call `error`, and
+    upstream has not changed it.
+  - So the event and its metrics are an extension that operators see, which [REF-4](../design-rules.md#ref-4) makes a
+    Deviation. The leader schedule's gauges and line (#1101) and ADR 0028's count line and counter were recorded the
+    same way.
+- **Approval record:** asked 2026-12-16T19:46:06Z whether the adoption of the node's own forged block gets a deadline,
+  answered 2026-12-16T19:49:55Z. The answer:
+  - no deadline that stops the node;
+  - a block not adopted is not a protocol violation, but the node must never pass over it silently;
+  - the node logs it and signals it in its metrics, so that how it got into that state can be investigated
+  ([decisions register](../decisions/reference-fidelity.md)).
+- **Tests:**
+  - Under `TestControl`, with chain selection held: the event, the counter and the gauge appear at the threshold, the
+    forging fiber is still waiting, and the node does not stop.
+  - Once selection is released, the verdict's trace follows and the gauge returns to 0.
+  - A verdict before the threshold emits no event.
+
+**3. It goes ahead of network blocks: a Deviation, approved.**
+- **The reference has one queue, first in, first out.**
+  - The chain database adds every block through one bounded queue of messages, read in order by one background thread.
+    See ouroboros-consensus d6856cd1, under
+    `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/`:
+    - `Types.hs` 605-616: the queue, "FIFO";
+    - `Types.hs` 667-690: `addBlockToAdd`, `writeTBQueue`, which "can block when the queue is full";
+    - `Types.hs` 751-765: `getChainSelMessage` takes the oldest message;
+    - `Args.hs` 148: `cdbsBlocksToAddSize = 10`;
+    - `Background.hs` 126-128 and 766-780: the one `addBlockRunner` thread.
+  - A forged block and a fetched block enter that queue the same way, through `addBlockAsync` (`ChainSel.hs` 312-321).
+    The forge calls it at `Forge.hs` 657. BlockFetch calls it at
+    `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/BlockFetch/ClientInterface.hs`
+    255-259.
+  - The queue also carries the reprocessing of blocks parked on the Limit on Eagerness or on an endorser block, and
+    Peras certificates (`Types.hs` 640-654).
+- **What Scarab does, as built.** `Follower.submitForged` hands the forged block to chain selection directly, under
+  the selection lock. It does not use the admission queue (`BlockAdmissions`, 10 entries) that network blocks and
+  reprocessing go through ([the Genesis design](../design/genesis.md)).
+  - So the forged block waits only for the selection in progress: never for the entries queued, and never for room in
+    the queue.
+  - Until now that order was not classified. This decision approves it; it is not new work.
+  - The selection in progress is not pre-empted. The queued entries keep their first-in, first-out order among
+    themselves.
+- **What it changes, observably.** Chain selection switches only to a strictly preferred chain. Between chains of
+  equal length, the Praos tiebreak decides; where it does not, the chain selected first stays (`comparePraos`,
+  ouroboros-consensus d6856cd1
+  `ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/Praos/Common.hs` 143-163).
+  From Conway, the VRF tiebreak applies only to tips at most 5 slots apart (`vrfArmed`, `Common.hs` 172-175;
+  `RestrictedVRFTiebreaker 5`, `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Config.hs`
+  87-93). So, when a network block at the forged block's height is queued ahead of it:
+  - **The final chain can differ.** From Conway, with the two blocks more than 5 slots apart, the reference keeps the
+    network block and reports `didntAdoptBlock`. Scarab keeps its own block, and the network block is the one not
+    selected. Within 5 slots, or before Conway, the VRF tiebreak decides, and the final chain is the same in both (but for
+    two blocks of one issuer, slot and certificate issue number, whose VRFs are equal).
+  - **The way there can differ.** Where the network block wins the tiebreak, or a longer network chain is queued too,
+    Scarab first adopts and announces its own block and then switches away. Its followers see a roll forward and a
+    rollback of one block that the reference's would not. Its forge trace is `adoptedBlock` where the reference's is
+    `didntAdoptBlock`.
+  - **The timing differs.** The forged block is adopted and announced sooner, and the queued entries wait one
+    selection longer. That includes a queued reprocessing of parked blocks.
+  - These cases need a network block at the same height that has been fetched but not yet selected, so they arise
+    when chain selection falls behind.
+- **Approval record:** asked 2026-12-16T19:46:06Z whether the adoption of the node's own forged block gets a deadline;
+  the answer of 2026-12-16T19:49:55Z also put the node's own forged block ahead of network blocks in chain selection
+  ([decisions register](../decisions/reference-fidelity.md)). The effects above were set out after that answer.
+- **Tests:**
+  - With network blocks filling the admission queue, the forged block is selected before them, and its submission
+    does not wait for room in the queue.
+  - REF-6's saturated-edge equivalence test (above) asserts this difference for this edge alone. From Conway, with a
+    network block more than 5 slots earlier queued at the same height, Scarab keeps its own block, where FIFO order
+    keeps the network block. Within 5 slots and before Conway, the final chains are equal.
+
+### The node-to-client protocols are in `Serving`
+
+- **The lane.** Local transaction submission, the transaction monitor (with the mempool), local chain sync and local
+  state query are `Serving`.
+  - A lane belongs to the fiber that runs a protocol, not to its code. `ChainSyncServer` serving a peer is `Critical`;
+    the same server serving a local client through `NodeToClientServer` is `Serving`.
+  - This changes nothing observable, so it is part of the lane typing the owner approved as an Optimisation (record
+    above). The owner asked where these protocols belong and gave no other answer; `Serving` is this amendment's
+    classification.
+- **How the reference runs them.**
+  - Each mini-protocol of a connection runs in a thread of its own: the mux forks `miniProtocolJob` for it
+    (ouroboros-network 7732e7ec `network-mux/src/Network/Mux.hs` 505-507, 759-770 and 869-873). GHC's runtime schedules those threads
+    preemptively.
+  - The node-to-client handlers are the chain database's block server, the mempool's submission and monitor servers,
+    and the state query server on a read-only forker (ouroboros-consensus d6856cd1
+    `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToClient.hs`
+    141-160).
+  - Local connections have no limit: `AcceptedConnectionsLimit maxBound maxBound 0` (ouroboros-network 7732e7ec
+    `ouroboros-network/lib/Ouroboros/Network/Diffusion.hs` 384).
+  - A state query is answered in full (`handleQuery`,
+    `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LocalStateQuery/Server.hs` 79-81).
+    `GetUTxOWhole` and `GetUTxOByAddress` read the UTxO in batches until its end
+    (`ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs` 1126-1128 and 1155-1162),
+    100,000 keys a batch by default
+    (`ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Args.hs` 109-115).
+  - The reference bounds no query's cost.
+- **Why Scarab needs a bound.** Fibers yield only at their own steps, on a fixed pool of compute threads. A traversal of
+  the whole UTxO that does not yield holds a compute thread for its length, and a few at once can starve the rest of
+  `Serving`.
+- **The budget: when the work runs, never what it answers.**
+  - Heavy queries (the traversals of the UTxO, and any other query whose cost grows with the ledger) read in batches,
+    as the reference does, and yield between batches.
+  - At most a bounded number of them run at once; the others wait their turn. The implementing PR sets that number
+    from a measurement.
+  - A heavy query is never refused, cut short or timed out, so every query gets the reference's answer.
+  - That keeps the budget internal: an Optimisation under the lane typing's approval. Its equivalence test gives the
+    same queries the same answers with and without the budget, heavy queries running at once included.
+  - A test under load shows that another `Serving` protocol, such as the transaction monitor, still answers while
+    heavy queries run.
+  - A budget that refused, cut or timed out a query would change answers. That is a Deviation, and it would go to the
+    owner as a question first; none is proposed.
+
+### Enforcement: the compiler first, then a guard
+
+Approval record: asked 2026-12-16T19:46:06Z whether the catalogue of lane edges is enforced by a check, answered
+2026-12-16T19:49:55Z: by the compiler wherever types can express it, and by the next best check where they cannot
+([decisions register](../decisions/code.md)).
+
+- **The catalogue is a data file** under docs/data, provisionally lane-edges.json. It holds every edge between lanes
+  and every allowed in-memory lock. Each entry has its kind, its decision (or a Gap's issue) and the suites that hold
+  it.
+- **The guard** is a script of preflight's, provisionally check_lanes.py. It reads the catalogue and fails preflight on
+  what the compiler cannot check. Neither exists yet: both come with step 2's PR, and until then nothing checks the
+  catalogue.
+
+Edge by edge:
+
+| Edge or rule | Kind | Enforced by |
+|---|---|---|
+| A critical component's log (`Log`, `Log.Accounted[F]`), metrics and traces | lossy | The compiler. Each is a nominal critical capability, constructed only in its certified interpreter's package, exposing only `tell`, `offer` and in-memory updates. A compile-negative test (`compileErrors`) gives a critical component a waiting logger and a whole queue. |
+| A hand-off from a critical component to a lower lane | bounded, with a typed `Full` | The compiler. The capability exposes `tryOffer` and its typed result only, and the compile-negative test tries `offer`. |
+| Forging to chain selection: the verdict on the node's own block | must-deliver; waits without a bound (Mirror); first in line (Deviation); event past the threshold (Deviation) | The compiler confines the wait. The edge is one nominal capability that only the node's wiring constructs, so no other critical code can wait on chain selection. The guard checks the edge's entry: its decisions and the suites of section 1 to 3 above. |
+| Any other must-deliver edge | must-deliver | The compiler, as above: each its own nominal capability. The guard checks that every such capability type in the sources has an entry, with a decision or a Gap's issue. The types cannot show that an edge was decided. |
+| A certified interpreter's evidence | — | The guard. Each certified interpreter's entry names its non-waiting law suite, and the suite must exist. The types cannot show that a law ran. |
+| General effect constraints in a critical component (`Async[F]`, `Sync[F]` and `Concurrent[F]` give `blocking`, `Queue.offer`, `Deferred.get` and locks) | — | The guard, lexically. In the critical components' sources, it refuses such a call unless the catalogue lists it as an edge or an allowed lock. Review covers what a lexical check misses. The types cannot remove these operations from a constraint a component needs. |
+| An allowed in-memory lock (ADR 0028's lock around its offers) | allowed wait | The guard: listed in the catalogue, with the suite that shows it is held only for in-memory steps. |
+| A heavy state query's budget (`Serving`) | not an edge | Tests: the equivalence of answers and the progress of other `Serving` protocols under load. The guard checks that each traversing query of the state query's type has an entry naming its suite. |
+| The log's drain at shutdown ([ADR 0028](0028-logging-never-waits.md#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort)) | not an edge | Tests, a child-process test among them for the exit. |
+
+The order of the work above stands, with these additions:
+- step 2 brings the catalogue, the guard, and the forged block's pending event and tests;
+- step 3 records the priority's tests with `BlockSelection`;
+- step 4 brings the node-to-client budget and its tests.
