@@ -119,4 +119,6 @@ for the owner in ADR 0028.~~ At shutdown each sink has one deadline to write the
 the lines still queued are discarded and counted, and a write still in flight is counted as unconfirmed
 ([ADR 0028, amendment of
 2026-12-16](0028-logging-never-waits.md#amendment-2026-12-16-the-drain-at-shutdown-bounded-best-effort)). Lines keep
-the time they were emitted, and are whole unless the process exits while one is being written.
+the time they were emitted, and are whole, except where the process exits while one is being written, or where a
+write fails after part of the line was written (a file that fills during the write): that line is then `failed`, and
+reported.

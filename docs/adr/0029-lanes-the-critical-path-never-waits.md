@@ -162,22 +162,28 @@ build's queue: `Types.hs` 554, 610-631 and 684-696, `Args.hs` 122) and at 5.5.0.
 - **The event.** If the verdict has not come at the threshold, the node emits one typed event for that block, in the
   `Scarab.*` namespace at `Warning`, with the block's slot and hash and how long it has waited. It updates two
   metrics:
-  - a counter, `scarab_forge_adoption_pending_total`, of forged blocks whose wait passed the threshold;
+  - a counter, `scarab_forge_adoption_pending_total`, of forged blocks whose wait was still pending when the timer ran
+    at the threshold (a wait whose outcome came first is not counted, even if it reached the threshold);
   - a gauge, `scarab_forge_adoption_pending_seconds`, of how long the forged block now waiting has waited, 0 when none
     waits.
 - **It ends with the outcome.** Every outcome of the submission ends it: the verdicts the existing traces report
   (`adoptedBlock`, `didntAdoptBlock`, `forgedInvalidBlock`) and a selection that ended without a verdict
   (`Follower.Adoption.NoVerdict`). The gauge returns to 0 on each. The new event means that no outcome has come yet;
   it is not `didntAdoptBlock`, which is a verdict.
-- **Once per block, whichever comes first.** The block's state is waiting, crossed or done, changed only by atomic
-  updates:
-  - the timer moves it from waiting to crossed, and only then counts the block, sets the gauge and offers the line;
-  - the outcome moves it from waiting or from crossed to done, and sets the gauge to 0 from either;
-  - each update and its metric changes run in one uncancelable step, so a cancellation cannot fall between them; the
-    line is offered after, never waiting.
-  - So a timer that runs only after the outcome finds the state done and records nothing: what is counted is a wait
-    still pending when the timer ran, not every wait that reached the threshold. No block is counted twice, and the
-    gauge is never left set.
+- **Once per block, whichever comes first.** One `Ref` holds, together, the block's state (waiting, crossed or done),
+  the crossing count and the gauge's source (the wait's start while crossed, none otherwise). The counter and the
+  gauge are read from that `Ref` when they are scraped, so state and metrics change in one `Ref.modify` and can never
+  disagree:
+  - the timer's `modify` moves waiting to crossed, adding one to the count and setting the gauge's source, and
+    returns whether it won;
+  - the outcome's `modify` moves waiting or crossed to done and clears the gauge's source;
+  - only one of them finds the state it acts on, since each is one atomic update; a verdict that lands right after
+    the timer's update clears the gauge in its own, and none can come between a state change and its metrics;
+  - the timer runs its `modify` and, if it won, the offer of the line in one `uncancelable` region, so the outcome's
+    cancellation of the timer cannot fall between them. The offer never waits (ADR 0028), so that region is
+    bounded;
+  - so a timer that runs only after the outcome finds the state done and records nothing. No block is counted twice,
+    and the gauge is never left set.
 - **It changes nothing the forge does.** The event comes from a timer beside the wait, never from the waiting fiber,
   which is blocked. The wait's end cancels the timer. The timer writes through [ADR 0028](0028-logging-never-waits.md)'s
   log and in-memory metrics, so it adds no wait to the critical lane. The log may drop the line where a sink's queue
@@ -208,6 +214,9 @@ build's queue: `Types.hs` 554, 610-631 and 684-696, `Args.hs` 122) and at 5.5.0.
   - A crossing followed by each outcome (adopted, not adopted, invalid, no verdict): the gauge ends at 0 every time.
   - A timer runnable at the threshold that runs only after a later verdict: nothing is counted, and the gauge stays
     at 0.
+  - A forced interleaving: the timer is held, by a test hook, right after its `modify` and before its offer; the
+    verdict then lands, and the timer is released. The count is 1, the gauge is 0, and the line is offered exactly
+    once.
 
 **3. It goes ahead of network blocks: a Deviation, its trade-offs awaiting the owner's confirmation.**
 - **The reference has one queue, first in, first out.**
