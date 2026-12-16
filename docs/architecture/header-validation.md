@@ -97,29 +97,33 @@ header to the peer's candidate chain. References are to ouroboros-consensus 4.2.
   is part of the Genesis stage, G3.)
 
 **What Scarab does.** `HeaderClock.grafting` wraps the `HeaderCheck` of every live session (`HeaderClock.clocked`
-wraps any other check, as tests and tools build); a session made without a `HeaderCheck` (offline replay, `--db` replay,
-tools, a node restored from a snapshot, which only sees headers of its peers) never meets it. The live
-pipeline hands the gate one ChainSync update at a time, and for each header:
+wraps any other check, as tests and tools build); both hold each gate to the clock the same way (`Gated`). A session
+made without a `HeaderCheck` (offline replay, `--db` replay, tools, a node restored from a snapshot, which only sees
+headers of its peers) never meets it. For each header of a batch, in order:
 
-1. The arrival time is read as the header reaches the gate, before its forecast, as the reference's
-   `recordHeaderArrival` runs before its history query; it lags the reference's arrival by the header's decode
-   time. (`HeaderClock.clocked`, which tests and tools use, reads it once per batch instead.)
+1. The arrival time is read as the header reaches the gate, after the headers before it in the batch and before
+   its forecast. The reference records it as it handles the header, before its known-invalid check
+   (`recordHeaderArrival`, ouroboros-consensus `82ecba329`, `Client.hs:1491-1496`); here the header has by then
+   been decoded, checked against the known-invalid headers and passed to the session's receive callback
+   (`Peer.scala`), so the arrival lags the reference's by that work.
 2. `HeaderEligibility.judge` places each header's slot with the era history of the node's chain
    (`SlotClock`: the wall clock, and `EpochGeometry` as the chain knows it now) and returns `Eligible` (the
    slot has begun), `WaitUntil(onset)` (it begins within the skew) or `FarFuture` (strictly beyond it). The
    arithmetic is exact over the slot number the peer chose; it cannot overflow.
 3. A `FarFuture` header raises `PeerError.InvalidHeader(point, HeaderError.FarFuture(slot, aheadMillis,
    skewMillis))`; `FailurePolicy.classify` makes it `Misbehaved`, so the governor forgets the peer (owner
-   decision 8). Nothing of the batch is validated or fetched, and nothing waits first.
-4. Otherwise the batch waits until the latest onset among its headers, reading the wall clock again after each
-   sleep (a clock that stepped back is waited out), and then goes on to header-first validation. Block
-   selection never sees a header before its slot begins.
+   decision 8). Nothing of the batch is fetched; the headers before it in the batch have already waited.
+4. Otherwise the header waits once until its onset (`HeaderClock.delayOnce`: like the reference's single delay,
+   a step of the clock during it schedules no second wait), and is then prepared for header-first validation.
+   The batch goes on when its last header has passed, so a header that waited reaches block selection only
+   after its wait.
 
-**Deviations, with reasons.** (a) The reference adds the headers before a waiting header to the candidate at
-once; here the batch is released together at the latest onset, at most the skew later, because the gate hands a
-batch on as a unit (`Peer.scala`). (b) The reference decides the far-future header after the ones before it have been
-added; here a far-future header anywhere in a batch refuses the batch, which is stricter only for the headers
-that precede it in that batch. (c) While the Byron span is still derived (the Byron ledger has not yet seen the
+**Deviations, with reasons.** (a) The reference adds each header to the candidate once it passes; here, in a batch
+of several headers, the headers before a waiting one are released with it, because the gate hands a batch on as a
+unit (`Peer.scala`); each header waits for its own onset after the ones before it, so the waits of one batch add
+up. (b) The reference decides the far-future header after the ones before it have been added; here a far-future
+header anywhere in a batch refuses the batch, which is stricter only for the headers that precede it in that
+batch. (c) While the Byron span is still derived (the Byron ledger has not yet seen the
 transition to Shelley), a Shelley slot cannot be placed. Reading it as a Byron slot would put it years ahead, so
 the slot is placed with the shorter slot length: that is never later than the true onset, so no honest header is
 refused, at the price of not judging such a header until the ledger has caught up (the reference waits for the
