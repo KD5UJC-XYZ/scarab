@@ -15,6 +15,7 @@ import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.network.{
   Bearer,
   HandshakeClient,
+  IngressLimits,
   KeepAliveClient,
   Mux,
   NetworkError,
@@ -195,6 +196,7 @@ object TxSubmitPeer extends IOApp:
           submit(
             SocketAddress(h, p),
             m,
+            IngressLimits.nodeToNode(b),
             RelayedTransactions.of(b),
             e,
             s.seconds,
@@ -212,6 +214,7 @@ object TxSubmitPeer extends IOApp:
   private def submit(
       peer: SocketAddress[Host],
       magic: Long,
+      ingress: IngressLimits.Ingress,
       reader: TxSubmission2.TransactionReader,
       era: TxEra,
       limit: FiniteDuration,
@@ -225,7 +228,7 @@ object TxSubmitPeer extends IOApp:
         case Left(unreadable) => IO.println(unreadable.message).as(ExitCode.Error)
         case Right(batch) =>
           IO.monotonic.flatMap(start =>
-            offer(peer, magic, reader, era.era, limit, batch).flatMap(outcome =>
+            offer(peer, magic, ingress, reader, era.era, limit, batch).flatMap(outcome =>
               IO.monotonic.flatMap(end => report(batch, outcome, end - start)).as(outcome.exitCode)
             )
           )
@@ -249,6 +252,7 @@ object TxSubmitPeer extends IOApp:
   private def offer(
       peer: SocketAddress[Host],
       magic: Long,
+      ingress: IngressLimits.Ingress,
       reader: TxSubmission2.TransactionReader,
       era: Era,
       limit: FiniteDuration,
@@ -270,7 +274,7 @@ object TxSubmitPeer extends IOApp:
           .allow[NetworkError] {
             (for
               bearer <- Bearer.tcp[IO](peer, 10.seconds)
-              mux <- Mux.resource[IO](bearer, protocols)
+              mux <- Mux.resource[IO](bearer, protocols, Mux.Config(ingress = ingress))
             yield mux).use { mux =>
               for
                 hs <- mux.channel(Protocols.Handshake)
