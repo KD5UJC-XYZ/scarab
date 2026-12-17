@@ -61,7 +61,7 @@ MODULES = ('parser', 'jawn')
 # starts with one of these prefixes, or is one of these names
 WILDCARD = r'(?:parse|decode|finishDecode)[A-Za-z0-9_]*|parser|JawnParser|CirceSupportParser'
 IMPORT = re.compile(r'\bimport\s+((?:[^\n{]|\{[^}]*\})+)')
-RENAME = re.compile(rf'^({IDENT})\s*(?:as|=>)\s*({IDENT})$')
+RENAME = re.compile(rf'^({IDENT})=>({IDENT})$')
 
 
 def dotted(path: str) -> str:
@@ -87,15 +87,17 @@ def clauses(source: str) -> list[tuple[str, list[tuple[str, str]]]]:
     for match in IMPORT.finditer(source):
         # one import may list clauses separated by commas outside braces
         for clause in re.split(r',(?![^{]*\})', match.group(1)):
-            clause = dotted(clause)
+            # a rename (`parse as base`, `parse => base`) is read while its white space still sets `as` apart from a
+            # name that holds those letters (`base`)
+            clause = dotted(re.sub(r'\s+as\s+|\s*=>\s*', '=>', clause))
             if '{' in clause:
                 path, _, rest = clause.partition('.{')
                 found.append((path, selectors(rest.rstrip('}'))))
             elif '.' in clause:
                 path, _, last = clause.rpartition('.')
-                found.append((path, selectors(re.sub(r'(as|=>)', r' \1 ', last))))
+                found.append((path, selectors(last)))
             else:
-                found.append(('', selectors(re.sub(r'(as|=>)', r' \1 ', clause))))
+                found.append(('', selectors(clause)))
     return found
 
 

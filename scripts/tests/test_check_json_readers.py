@@ -58,6 +58,10 @@ class JsonReadersTest(unittest.TestCase):
         self.assertEqual(readers.count('import io.circe\nval j = circe.parser.parse(t)\n'), 1)
         self.assertEqual(readers.count('import io.circe.parser as p\nimport p.decode\ndecode[A](t); decode[B](u)\n'), 3)
         self.assertEqual(readers.count('import io.circe.jawn.*\nparseCharSequence(t)\n'), 1)
+        # a rename whose new name holds the letters of `as`
+        self.assertEqual(readers.count('import io.circe.parser.parse as base\nbase(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.{parse as base, decode as alias}\nbase(t)\nalias(u)\n'), 2)
+        self.assertEqual(readers.count('import io.circe.parser.{parse => base}\nbase(t)\n'), 1)
         # through the root package's name, in a call and in an import
         self.assertEqual(readers.count('val j = _root_.io.circe.parser.parse(t)\n'), 1)
         self.assertEqual(readers.count('import _root_.io.circe.parser.parse\nparse(t)\n'), 1)
