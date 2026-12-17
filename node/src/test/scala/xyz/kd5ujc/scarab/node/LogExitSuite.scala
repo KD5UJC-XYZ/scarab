@@ -108,7 +108,12 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             .start
         yield (process, lines, reader)
       )((process, _, reader) =>
-        IO.blocking(process.destroyForcibly().waitFor()) *> reader.joinWithNever
+        // the JVM under the wrapper first: killing the wrapper alone would leave it, and its
+        // stderr, open, and the reader with them
+        IO.blocking {
+          process.descendants().forEach(child => { child.destroyForcibly(); () })
+          process.destroyForcibly().waitFor()
+        } *> reader.joinWithNever
       )
       .map((process, lines, _) => Child(process, lines))
 

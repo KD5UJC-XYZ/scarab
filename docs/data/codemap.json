@@ -1499,10 +1499,13 @@
         "LogRouterSuite",
         "LogGoldenSuite",
         "LogDocsSuite",
-        "PeerSelectionLinesSuite"
+        "PeerSelectionLinesSuite",
+        "LogNeverWaitsSuite",
+        "LogExitSuite"
       ],
       "docs": [
-        "docs/adr/0014-typed-log.md"
+        "docs/adr/0014-typed-log.md",
+        "docs/adr/0028-logging-never-waits.md"
       ]
     },
     {

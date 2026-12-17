@@ -2,7 +2,7 @@
 - **Logging never waits on a sink.** Each log sink (stdout, stderr, the file) has a queue of its own, of 2048 lines,
   and a writer of its own; nothing that logs waits for a line to be written, so a stdout pipe nobody reads, a stalled
   terminal or a slow disk no longer stops the node, its forging or its fatal halt
-  ([ADR 0028](docs/adr/0028-logging-never-waits.md)). The lines kept are in the same order in every sink, and under
+  ([ADR 0028](https://github.com/KD5UJC-XYZ/scarab/blob/main/docs/adr/0028-logging-never-waits.md)). The lines kept are in the same order in every sink, and under
   no backpressure each sink writes the bytes it wrote before.
 - **A sink whose queue is full drops the line, and says how many.** Only that sink loses the line. The next line it
   takes is preceded there by a `logLinesDropped` line (`Scarab.Node.LogLinesDropped`) with the count, and the counter
