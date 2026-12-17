@@ -220,6 +220,41 @@ class K1OfflineMainSuite extends CatsEffectSuite:
         bytesScarab <- IO.blocking(JFiles.readAllBytes(dumpScarab.head))
         bytesScalus <- IO.blocking(JFiles.readAllBytes(dumpScalus.head))
         _ = assertEquals(Bytes.fromArray(bytesScarab), Bytes.fromArray(bytesScalus))
+
+        // Wrong-network DB is refused before writing `.plutus-vm-scalus` or opening RocksDB
+        wrongDb = root / "db-wrong-network"
+        wrongOut = root / "out-wrong-network"
+        wrongId = setup.identity.copy(magic = setup.identity.magic + 1L)
+        _ <- ok(NetworkIdentityFile.write[IO](wrongDb, wrongId))
+        _ <- ok(
+          FileImmutableStore.open[IO](wrongDb / "immutable").use { (store, _) =>
+            decoded
+              .zip(raws)
+              .traverse_ { case (block, raw) =>
+                val h = block.header
+                store.append(BlockRef(h.slot, h.hash, h.blockNo, h.isBoundary), raw)
+              } *> store.sync
+          }
+        )
+        wrongCode <- K1OfflineMain.run(
+          List(
+            "--plutus-vm",
+            "scalus",
+            wrongDb.toString,
+            preprodGenesis.toString,
+            indexFile.toString,
+            wrongOut.toString,
+            decoded.size.toString,
+            last.slot.toString,
+            last.hash.hex
+          )
+        )
+        _ = assertEquals(wrongCode, ExitCode.Error)
+        wrongMarked <- ok(PlutusVmDatabase.isScalusMarked[IO](wrongDb.toNioPath))
+        _ = assert(
+          !wrongMarked,
+          "wrong-network refusal must not mark database with .plutus-vm-scalus"
+        )
       yield ()
     }
   }

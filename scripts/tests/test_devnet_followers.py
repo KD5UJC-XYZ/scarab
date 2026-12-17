@@ -1468,17 +1468,20 @@ class PlutusVmOptionsTest(unittest.TestCase):
             self.assertTrue(unresolved and "timed out" in unresolved[0]["error"])
             self.assertTrue(site_dl.classes_dir(root_dl, "tok-dl").is_dir())
 
-    def test_followers_cross_check_uses_byron_security_param_when_genesis_k_values_differ(self):
+    def test_security_param_requires_matching_byron_and_shelley_k(self):
         from oracle import devnet as oracle_devnet
         sites = [FollowerSite("scarab"), FollowerSite("scalus")]
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d) / "unequal-k"
             (root / "genesis").mkdir(parents=True)
-            # Hard-fork consensus uses Byron's protocolConsts.k (2), NOT Shelley's securityParam (10).
             (root / "genesis" / "byron-genesis.json").write_text(json.dumps({"protocolConsts": {"k": 2}}))
             (root / "genesis" / "shelley-genesis.json").write_text(json.dumps({"securityParam": 10}))
+            with self.assertRaisesRegex(ValueError, "inconsistent genesis security parameter"):
+                oracle_devnet.security_param(root)
+            # When Byron and Shelley agree on k = 2, cross-check enforces k = 2.
+            (root / "genesis" / "shelley-genesis.json").write_text(json.dumps({"securityParam": 2}))
             self.assertEqual(oracle_devnet.security_param(root), 2)
-            # Followers diverge at block 1 and each extends 3 blocks past common block 0 (> Byron k=2, <= Shelley k=10).
+            # Followers diverge at block 1 and each extends 3 blocks past common block 0 (> k = 2).
             common = blocks([0])
             chain_a = common + blocks([1, 2, 3], fork=1)
             chain_b = common + blocks([1, 2, 3], fork=2)

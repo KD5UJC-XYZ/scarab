@@ -63,13 +63,24 @@ def reference_blocks(name, container=None):
 
 
 def security_param(root):
-    """Hard-fork consensus rollback bound `k`: Byron's `protocolConsts.k` (ouroboros-consensus `82ecba32`,
-    `Ouroboros/Consensus/Cardano/Node.hs:847-869`), falling back to Shelley's `securityParam` only when
-    `byron-genesis.json` is absent."""
+    """Hard-fork consensus rollback bound `k`: Byron's `protocolConsts.k` and Shelley's
+    `securityParam` must agree when both genesis files are present (ouroboros-consensus `82ecba32`,
+    `Ouroboros/Consensus/Cardano/Node.hs:847`, `k = assert (kByron == kShelley) kByron`)."""
     byron = root / "genesis" / "byron-genesis.json"
-    if byron.exists():
-        return json.loads(byron.read_text())["protocolConsts"]["k"]
-    return json.loads((root / "genesis" / "shelley-genesis.json").read_text())["securityParam"]
+    shelley = root / "genesis" / "shelley-genesis.json"
+    byron_k = json.loads(byron.read_text())["protocolConsts"]["k"] if byron.exists() else None
+    shelley_k = json.loads(shelley.read_text())["securityParam"] if shelley.exists() else None
+    if byron_k is not None and shelley_k is not None:
+        if byron_k != shelley_k:
+            raise ValueError(
+                f"inconsistent genesis security parameter k: byron={byron_k} != shelley={shelley_k}"
+            )
+        return byron_k
+    if byron_k is not None:
+        return byron_k
+    if shelley_k is not None:
+        return shelley_k
+    raise FileNotFoundError(f"neither byron-genesis.json nor shelley-genesis.json found under {root / 'genesis'}")
 
 
 def dumped_epoch(dump):

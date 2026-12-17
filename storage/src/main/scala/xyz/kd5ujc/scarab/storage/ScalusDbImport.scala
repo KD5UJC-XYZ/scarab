@@ -904,7 +904,12 @@ object ScalusDbImport:
     * `FileChannel` s, enforcing the format-derived index entry bound and releasing each payload
     * after downstream consumption without buffering the index or chunk in memory.
     */
-  private def streamChunk[F[_]: Async](immDir: Path, chunkNo: Int, stem: String)(using
+  private def streamChunk[F[_]: Async](
+      immDir: Path,
+      chunkNo: Int,
+      stem: String,
+      isNewestChunk: Boolean
+  )(using
       outer: Raise[F, ScalusDbImportError]
   ): Stream[F, ReadBlock] =
     val F = Async[F]
@@ -980,10 +985,11 @@ object ScalusDbImport:
         indexCh: FileChannel,
         dataCh: FileChannel,
         dataSize: Long,
-        idx: Long
-    ): F[ReadBlock] =
+        idx: Long,
+        expectedOffset: Long
+    ): F[(ReadBlock, Long)] =
       AtomicFile
-        .guard[F, Either[ScalusDbImportError, ReadBlock]](dataPath.toString) {
+        .guard[F, Either[ScalusDbImportError, (ReadBlock, Long)]](dataPath.toString) {
           val entryBuf = ByteBuffer.allocate(FileImmutableStore.EntrySize)
           if !readFully(indexCh, entryBuf, header + idx * width) then
             Left(
@@ -1002,7 +1008,8 @@ object ScalusDbImport:
                   ChunkCorruption.SlotOutsideChunk(idx, entry.ref.slot, chunkNo)
                 )
               )
-            else if entry.offset < 0 || entry.length <= 0 || entry.length > MaxBlockBytes ||
+            else if entry.offset != expectedOffset || entry.length <= 0 ||
+              entry.length > MaxBlockBytes ||
               entry.offset > Long.MaxValue - entry.length.toLong || entry.end > dataSize
             then
               Left(
@@ -1032,7 +1039,7 @@ object ScalusDbImport:
                       ChunkCorruption.CrcMismatch(idx, entry.crc, computedCrc)
                     )
                   )
-                else Right(ReadBlock(entry.ref, Bytes.fromArray(raw)))
+                else Right((ReadBlock(entry.ref, Bytes.fromArray(raw)), entry.end))
         }
         .flatMap(_.fold(outer.raise, F.pure))
 
@@ -1040,9 +1047,19 @@ object ScalusDbImport:
       Stream.resource(openReadOnly(indexPath).product(openReadOnly(dataPath))).flatMap {
         case (indexCh, dataCh) =>
           Stream.eval(checkIndexAndSizes(indexCh, dataCh)).flatMap { case (entryCount, dataSize) =>
-            Stream.unfoldEval(0L) { idx =>
-              if idx >= entryCount then F.pure(None)
-              else readEntryAt(indexCh, dataCh, dataSize, idx).map(b => Some((b, idx + 1L)))
+            Stream.unfoldEval((0L, 0L)) { case (idx, expectedOffset) =>
+              if idx >= entryCount then
+                if !isNewestChunk && expectedOffset != dataSize then
+                  outer.raise[ScalusDbImportError, Option[(ReadBlock, (Long, Long))]](
+                    ScalusDbImportError.CorruptChunk(
+                      dataPath.toString,
+                      ChunkCorruption.EntryOutOfBounds(idx, expectedOffset, 0, dataSize)
+                    )
+                  )
+                else F.pure(None)
+              else
+                readEntryAt(indexCh, dataCh, dataSize, idx, expectedOffset)
+                  .map { case (b, nextOffset) => Some((b, (idx + 1L, nextOffset))) }
             }
           }
       }
@@ -1620,9 +1637,11 @@ object ScalusDbImport:
                 0L
               )
               val blocks = Stream
-                .emits(chunks)
+                .emits(chunks.zipWithIndex)
                 .evalTap(_ => chunkCount.update(_ + 1))
-                .flatMap { case (chunkNo, stem) => streamChunk[F](immDir, chunkNo, stem) }
+                .flatMap { case ((chunkNo, stem), pos) =>
+                  streamChunk[F](immDir, chunkNo, stem, isNewestChunk = pos == chunks.size - 1)
+                }
               // Stream existing destination blocks from Origin in lockstep with their physical
               // chunk numbers (O(1) per block) and with the source, verifying replay order,
               // slot-to-chunk placement, block refs, raw bytes, and sealed-chunk CRCs before

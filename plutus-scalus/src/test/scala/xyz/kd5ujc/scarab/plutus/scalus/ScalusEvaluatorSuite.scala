@@ -384,6 +384,27 @@ final class ScalusEvaluatorSuite extends FunSuite:
         ()
       case other => fail(s"expected Unsupported(Defect), got $other")
 
+    // Bare IllegalArgumentException from Scalus's second decoder after wire admission succeeds ->
+    // Unavailable(Defect), never Malformed (must not cause false phase-1 ledger rejection)
+    val bareDecodeDisagreement = ScalusEvaluator.injected(decode =
+      _ => throw new IllegalArgumentException("decoder disagreed on admitted script")
+    )
+    assert(
+      bareDecodeDisagreement.validate(PlutusLanguage.V3, 10, req.script) match
+        case Left(ScriptDecodeFailure.Unavailable(BackendFailure.Defect(_))) => true
+        case _                                                               => false
+    )
+    assert(
+      bareDecodeDisagreement.evaluate(req) match
+        case EvalResult.Failure(
+              EvalFailure.Unsupported(BackendFailure.Defect(_)),
+              ExUnits.zero,
+              Vector()
+            ) =>
+          true
+        case _ => false
+    )
+
     // Decode IllegalArgumentException wrapping a defect -> Unavailable(Defect), never Malformed
     val wrappedDecodeDefect = ScalusEvaluator.injected(decode =
       _ => throw new IllegalArgumentException("bad", new AssertionError("decoder bug"))

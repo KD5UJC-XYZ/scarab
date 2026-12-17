@@ -1100,24 +1100,25 @@ class ScalusDbImportSuite extends CatsEffectSuite:
           )
         )
         _ = first.fold(e => fail(e.message), identity)
-        // Drop entry index 3 (strictly before targetDb's tip at <= 500) from the source index.
-        // Resuming must catch the broken link from origin rather than skipping blindly to the tip.
+        // Drop entry index 3 (strictly before targetDb's tip at <= 500) from the source chunk
+        // while keeping offsets contiguous, so resuming catches the broken link from origin.
         _ <- IO.blocking {
-          val indexPath = scalusDb.toNioPath.resolve("immutable/00000.index")
-          val bytes = JFiles.readAllBytes(indexPath)
-          val h = FileImmutableStore.HeaderSize
-          val w = FileImmutableStore.EntrySize
-          val dropIdx = 3
-          val trimmed = new Array[Byte](bytes.length - w)
-          System.arraycopy(bytes, 0, trimmed, 0, h + dropIdx * w)
-          System.arraycopy(
-            bytes,
-            h + (dropIdx + 1) * w,
-            trimmed,
-            h + dropIdx * w,
-            bytes.length - h - (dropIdx + 1) * w
-          )
-          JFiles.write(indexPath, trimmed)
+          val imm = scalusDb.toNioPath.resolve("immutable")
+          val indexPath = imm.resolve("00000.index")
+          val chunkPath = imm.resolve("00000.chunk")
+          val origEntries = FileImmutableStore.entries(JFiles.readAllBytes(indexPath))
+          val origData = JFiles.readAllBytes(chunkPath)
+          val kept = origEntries.patch(3, Nil, 1)
+          val outData = new java.io.ByteArrayOutputStream()
+          val outIdx = new java.io.ByteArrayOutputStream()
+          outIdx.write(FileImmutableStore.IndexMagic)
+          kept.foreach { e =>
+            val off = outData.size().toLong
+            outData.write(origData, e.offset.toInt, e.length)
+            outIdx.write(FileImmutableStore.encode(e.copy(offset = off)))
+          }
+          JFiles.write(chunkPath, outData.toByteArray)
+          JFiles.write(indexPath, outIdx.toByteArray)
         }
         resumed <- runImport(
           ScalusDbImport.Config(
@@ -2269,6 +2270,103 @@ class ScalusDbImportSuite extends CatsEffectSuite:
           case _ => false
         })
 
+        // 11. Newest-chunk recovery rejects an entry > Block.MaxInputBytes without allocating or
+        //     requesting a range larger than Block.MaxInputBytes.
+        newestOversizedDir = root / "newest-oversized"
+        _ <- IO.blocking {
+          val imm = newestOversizedDir.toNioPath
+          JFiles.createDirectories(imm)
+          val oversizedLen = Block.MaxInputBytes + 1
+          val chunkPath = imm.resolve("00000.chunk")
+          val ch = java.nio.channels.FileChannel.open(
+            chunkPath,
+            java.nio.file.StandardOpenOption.CREATE,
+            java.nio.file.StandardOpenOption.WRITE,
+            java.nio.file.StandardOpenOption.TRUNCATE_EXISTING
+          )
+          try
+            ch.position(oversizedLen.toLong - 1L)
+            ch.write(ByteBuffer.wrap(Array[Byte](0)))
+          finally ch.close()
+          val zeroBuf = new Array[Byte](65536)
+          val crc = new CRC32
+          var rem = oversizedLen
+          while rem > 0 do
+            val n = math.min(rem, zeroBuf.length)
+            crc.update(zeroBuf, 0, n)
+            rem -= n
+          val entry = FileImmutableStore.Entry(
+            offset = 0L,
+            length = oversizedLen,
+            crc = crc.getValue.toInt,
+            ref = BlockRef(BigInt(0), Bytes.fromArray(new Array[Byte](32)), BigInt(0), false)
+          )
+          JFiles.write(
+            imm.resolve("00000.index"),
+            FileImmutableStore.IndexMagic ++ FileImmutableStore.encode(entry)
+          )
+        }
+        maxRangeReq <- cats.effect.Ref.of[IO, Long](0L)
+        boundedReads = new ImmutableReads[IO]:
+          def all(path: Path): IO[Array[Byte]] = baseReads.all(path)
+          def range(path: Path, from: Long, until: Long): IO[Array[Byte]] =
+            maxRangeReq.update(prev => math.max(prev, until - from)) *>
+              baseReads.range(path, from, until)
+        newestRep <- ok(
+          FileImmutableStore
+            .open[IO](
+              newestOversizedDir,
+              FileImmutableStore.DefaultChunkSlots,
+              1024,
+              boundedReads,
+              ImmutableStore.Validation.Newest[IO]()
+            )
+            .use { case (_, rep) => IO.pure(rep) }
+        )
+        maxRequested <- maxRangeReq.get
+        _ = assertEquals(newestRep.blocks, 0L)
+        _ = assert(
+          maxRequested <= Block.MaxInputBytes.toLong,
+          s"recovery requested oversized range $maxRequested > ${Block.MaxInputBytes}"
+        )
+
+        // 12. Source chunk with an unreferenced gap before entry 0 (offset != expectedOffset) is refused.
+        gappedSrc = root / "gapped-src"
+        gappedDst = root / "gapped-dst"
+        _ <- IO.blocking {
+          val srcImm = scalusDb.toNioPath.resolve("immutable")
+          val dstImm = gappedSrc.toNioPath.resolve("immutable")
+          JFiles.createDirectories(dstImm)
+          JFiles.copy(
+            scalusDb.toNioPath.resolve(NetworkIdentityFile.FileName),
+            gappedSrc.toNioPath.resolve(NetworkIdentityFile.FileName)
+          )
+          val origChunk = JFiles.readAllBytes(srcImm.resolve("00000.chunk"))
+          val origIdx = JFiles.readAllBytes(srcImm.resolve("00000.index"))
+          // Prepend 1 garbage byte to the chunk and shift entry 0's offset from 0 to 1.
+          val shiftedChunk = Array[Byte](0x7f.toByte) ++ origChunk
+          JFiles.write(dstImm.resolve("00000.chunk"), shiftedChunk)
+          val idxBuf = ByteBuffer.wrap(origIdx.clone())
+          idxBuf.position(FileImmutableStore.HeaderSize)
+          idxBuf.putLong(1L)
+          JFiles.write(dstImm.resolve("00000.index"), idxBuf.array())
+        }
+        gappedRes <- runImport(
+          ScalusDbImport.Config(
+            gappedSrc,
+            gappedDst,
+            previewSetup.identity,
+            previewSetup.geometry.byron.epochSlots
+          )
+        )
+        _ = assert(gappedRes match {
+          case Left(
+                ScalusDbImportError.CorruptChunk(_, ChunkCorruption.EntryOutOfBounds(0L, 1L, _, _))
+              ) =>
+            true
+          case _ => false
+        })
+
         // 11. Out-of-range chunk numbers (`2147483648.index` / `.chunk`) must be refused before
         //     target admission rather than silently omitted from the import.
         overflowSrc = root / "db-overflow-chunk-src"
@@ -2436,27 +2534,28 @@ class ScalusDbImportSuite extends CatsEffectSuite:
       val targetDb = root / "db-scarab"
       for
         _ <- seedScalusDb(scalusDb)
-        // Find the first entry with slot > 500 and drop its immediate predecessor from 00000.index
-        // so the block right past --stop-slot has valid CRC/hash/slot/body but breaks chain linkage.
+        // Find the first entry with slot > 500 and drop its immediate predecessor from 00000
+        // (compacting .chunk so offsets remain contiguous) so the block right past --stop-slot has
+        // valid CRC/hash/slot/body/offset but breaks chain linkage.
         _ <- IO.blocking {
-          val indexPath = scalusDb.toNioPath.resolve("immutable/00000.index")
-          val bytes = JFiles.readAllBytes(indexPath)
-          val h = FileImmutableStore.HeaderSize
-          val w = FileImmutableStore.EntrySize
-          val entries = FileImmutableStore.entries(bytes)
+          val imm = scalusDb.toNioPath.resolve("immutable")
+          val indexPath = imm.resolve("00000.index")
+          val chunkPath = imm.resolve("00000.chunk")
+          val entries = FileImmutableStore.entries(JFiles.readAllBytes(indexPath))
+          val origData = JFiles.readAllBytes(chunkPath)
           val firstPast = entries.indexWhere(_.ref.slot > BigInt(500L))
           assert(firstPast >= 2, s"expected at least 2 entries before slot 500, found $firstPast")
-          val dropIdx = firstPast - 1
-          val trimmed = new Array[Byte](bytes.length - w)
-          System.arraycopy(bytes, 0, trimmed, 0, h + dropIdx * w)
-          System.arraycopy(
-            bytes,
-            h + (dropIdx + 1) * w,
-            trimmed,
-            h + dropIdx * w,
-            bytes.length - h - (dropIdx + 1) * w
-          )
-          JFiles.write(indexPath, trimmed)
+          val kept = entries.patch(firstPast - 1, Nil, 1)
+          val outData = new java.io.ByteArrayOutputStream()
+          val outIdx = new java.io.ByteArrayOutputStream()
+          outIdx.write(FileImmutableStore.IndexMagic)
+          kept.foreach { e =>
+            val off = outData.size().toLong
+            outData.write(origData, e.offset.toInt, e.length)
+            outIdx.write(FileImmutableStore.encode(e.copy(offset = off)))
+          }
+          JFiles.write(chunkPath, outData.toByteArray)
+          JFiles.write(indexPath, outIdx.toByteArray)
         }
         res <- runImport(
           ScalusDbImport.Config(

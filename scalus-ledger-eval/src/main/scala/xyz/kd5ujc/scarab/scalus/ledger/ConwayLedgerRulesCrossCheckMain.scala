@@ -175,7 +175,11 @@ object ConwayLedgerRulesCrossCheckMain extends IOApp:
                       s"scarab=${r.scarabResult.getOrElse("<none>")}, scalus=${r.scalusOutcome}"
                   )
                 }
-              yield ExitCode.Success
+              yield
+                if scUnjudged > 0 || scMatch != total || reached == 0 || execErrors > 0 ||
+                  ruleVerdictAgree != reached
+                then ExitCode.Error
+                else ExitCode.Success
           }
       }
     case _ =>

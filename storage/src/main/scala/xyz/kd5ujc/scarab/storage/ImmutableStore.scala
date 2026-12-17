@@ -671,7 +671,8 @@ object FileImmutableStore:
             val ordered =
               previous.forall(p => e.ref.slot > p.slot || (e.ref.slot == p.slot && p.boundary))
             val inBounds =
-              e.offset == expected && e.length >= 0 && e.offset <= dataSize - e.length.toLong
+              e.offset == expected && e.length >= 0 && e.length <= Block.MaxInputBytes &&
+                e.offset <= dataSize - e.length.toLong
             if !inChunk || !ordered || !inBounds then F.pure(Right(good))
             else
               crcMatches(dataFile, e.offset, e.length, e.crc).map {
@@ -745,11 +746,25 @@ object FileImmutableStore:
 
     /** The bytes of the last block chunk `c`'s index lists, if it lists one. */
     def lastBlockOf(c: Int): F[Option[Bytes]] =
-      readAll(indexPath(c)).flatMap(index =>
-        entries(index).lastOption.traverse(e =>
-          guard(dataPath(c).toString)(reads.range(dataPath(c), e.offset, e.end)).map(Bytes.wrap)
-        )
-      )
+      val dataFile = dataPath(c)
+      for
+        index <- readAll(indexPath(c))
+        dataExists <- guard(dataFile.toString)(files.exists(dataFile))
+        dataSize <-
+          if dataExists then guard(dataFile.toString)(files.size(dataFile)) else F.pure(0L)
+        last <- entries(index).lastOption.traverse { e =>
+          if e.offset < 0L || e.length < 0 || e.length > Block.MaxInputBytes ||
+            e.offset > dataSize - e.length.toLong
+          then
+            fail[Bytes](
+              StorageError.Corrupt(
+                dataFile.toString,
+                ImmutableReadError.BlockChecksum(e.offset)
+              )
+            )
+          else guard(dataFile.toString)(reads.range(dataFile, e.offset, e.end)).map(Bytes.wrap)
+        }
+      yield last
 
     def truncate(path: Path, size: Long): F[Unit] =
       guard(path.toString)(

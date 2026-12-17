@@ -262,6 +262,15 @@ object K1OfflineMain extends IOApp:
       _ <- DatabaseOwnership.resource[IO](resolvedDbFs).use { _ =>
         checkDbFresh *>
           PlutusVmDatabase.admit[IO](resolvedDb, c.plutusVm) *>
+          ChainStorage
+            .preflight[IO](
+              resolvedDbFs,
+              Some(loaded.identity),
+              confirmLegacy = false,
+              byronEpochSlots = loaded.geometry.byron.epochSlots,
+              referenceBuild = Some(ReferenceBuild.Default)
+            )
+            .flatMap(NetworkIdentityFile.admit[IO](resolvedDbFs, loaded.identity, _)) *>
           PlutusVmDatabase.mark[IO](resolvedDb, c.plutusVm) *>
           (
             RocksUtxoStore.resource[IO](FsPath.fromNioPath(resolvedDb.resolve("utxo/live"))),
@@ -359,7 +368,8 @@ object K1OfflineMain extends IOApp:
                           SnapshotPolicy.reference(setup.genesis.geometry.k),
                           keepSnapshots = 2,
                           byronEpochSlots = setup.geometry.byron.epochSlots,
-                          progressEvery = 10000
+                          progressEvery = 10000,
+                          identity = Some(setup.identity)
                         ),
                         rules,
                         setup.mirrorStart,

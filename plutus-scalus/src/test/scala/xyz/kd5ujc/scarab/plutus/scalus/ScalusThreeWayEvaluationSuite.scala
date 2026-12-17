@@ -664,9 +664,13 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
       println(s"  F22 transition: $k = $n")
     }
     sampleBudgetDiffs.result().take(5).foreach(d => println(s"  F22 budget diff: $d"))
-    // Non-blocking on extreme Int64 parameters; assert totality and meaningful non-extreme agreement
+    // Pin exact F22 baseline (5,155 exact, 506 extreme stage diffs, 0 backend failures) so any
+    // regression in agreement or backend totality fails immediately.
     assertEquals(exactMatches + stageMatchBudgetDiff + stageMismatchTotal, 5661)
-    assert(exactMatches >= 3000, s"unexpectedly low F22 exact matches: $exactMatches/5661")
+    assertEquals(otherUnsupportedCount, 0)
+    assertEquals(costModelInvalidCount, 0)
+    assertEquals(exactMatches, 5155)
+    assertEquals(stageMismatchTotal, 506)
   }
 
   // ---------------------------------------------------------------------------

@@ -1,4 +1,5 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+### Added (scalus-ledger-eval, tools, #43)
+
 - **Scalus NDC backend (`tools`) and isolated Conway ledger-rules evaluation (`scalus-ledger-eval`):**
   - Added `--backend scarab|scalus` (default `scarab`) to `UplcConformanceMain` and `UplcTurboMain`
     with an independent `ScalusNdcBackend` (Scalus Flat/text parsing, lazy Scarab term conversion
@@ -17,5 +18,5 @@
     Scarab; 236/236 verdict agreement — 75/75 accepted and 161/161 refused with 111/161 refusals
     containing the expected predicate — on transactions reaching Scalus rules plus 3/3 expected
     decode failures), while extending `checkUplcClasspath` and
-    `ScalusLedgerIsolationSuite` to keep `plutus-scalus` and `scalus-ledger-eval` off `node`'s
-    runtime classpath and release inventory (issue #43).
+    `ScalusLedgerIsolationSuite` to keep `scalus-ledger-eval` and `scalus-cardano-ledger` off
+    `node`'s runtime classpath and release inventory (issue #43).

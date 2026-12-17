@@ -25,7 +25,6 @@ import xyz.kd5ujc.scarab.plutus.{
   EvalRequest,
   EvalResult,
   ExUnits,
-  ExternalScriptProblem,
   Limits,
   PlutusBackend,
   PlutusData,
@@ -34,7 +33,6 @@ import xyz.kd5ujc.scarab.plutus.{
   ScriptDecodeFailure,
   ScriptDecoder,
   ScriptEvaluator,
-  ScriptProblem,
   Weight
 }
 import xyz.kd5ujc.scarab.uplc.PlutusRelease
@@ -327,10 +325,11 @@ object ScalusEvaluator:
             ScalusScriptBytes.unwrapDefiniteByteString(script.toArray) match
               case None =>
                 Left(
-                  ScriptDecodeFailure.Malformed(
-                    ScriptProblem.External(
-                      ExternalScriptProblem.CborByteStringExpected,
-                      "script does not start with a definite-length CBOR byte string"
+                  ScriptDecodeFailure.Unavailable(
+                    BackendFailure.Defect(
+                      new IllegalStateException(
+                        "Scalus byte-string unwrap disagreed after wire admission succeeded"
+                      )
                     )
                   )
                 )
@@ -338,20 +337,25 @@ object ScalusEvaluator:
                 val decoded = Either
                   .catchOnly[Throwable](rawDecode(flatBytes))
                   .leftMap { err =>
+                    // Wire admission already accepted the script bytes per the reference decoder,
+                    // so any failure in Scalus's second decoder is a backend disagreement rather
+                    // than a ledger-malformed script (never convert to false phase-1 rejection).
                     ScalusErrorClassification
                       .classifyDecodeError(err)
                       .fold(
                         ScriptDecodeFailure.Unavailable(_),
-                        ScriptDecodeFailure.Malformed(_)
+                        _ => ScriptDecodeFailure.Unavailable(BackendFailure.Defect(err))
                       )
                   }
                 decoded.flatMap { result =>
                   if result.remainder.nonEmpty then
                     Left(
-                      ScriptDecodeFailure.Malformed(
-                        ScriptProblem.External(
-                          ExternalScriptProblem.FlatDecode,
-                          s"${result.remainder.length} trailing bytes inside Flat payload"
+                      ScriptDecodeFailure.Unavailable(
+                        BackendFailure.Defect(
+                          new IllegalStateException(
+                            s"Scalus Flat decoder disagreed after wire admission: " +
+                              s"${result.remainder.length} trailing bytes"
+                          )
                         )
                       )
                     )
