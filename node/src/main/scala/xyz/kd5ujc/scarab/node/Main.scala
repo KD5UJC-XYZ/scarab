@@ -118,6 +118,7 @@ import xyz.kd5ujc.scarab.node.log.{
   LogSettings,
   NodeEvent,
   Severity,
+  Sink,
   Traced
 }
 import xyz.kd5ujc.scarab.node.metrics.EventSink.alongside
@@ -918,14 +919,17 @@ object Main extends IOApp:
         case Left(Refused.Configuration(error)) =>
           failedStart(error.message).as(ExitCode.Error)
         case Right(options) =>
-          LogRouter.resource[IO](options.log).use { case given Log[IO] =>
+          LogRouter.resource[IO](options.log).use { router =>
+            given Log[IO] = router
             def logged(event: NodeEvent) = Log[IO].emit(event)
             // released once the run is over, the start's failure included, so that what the node
             // asserted last is written
             assertions(options.assertionsFile).use { case given Assertions[IO] =>
               Handle
                 .allow[NodeError](
-                  official(options, OfficialNetwork.files[IO](_))(requested => follow(requested))
+                  official(options, OfficialNetwork.files[IO](_))(requested =>
+                    follow(requested, router.dropped)
+                  )
                 )
                 .rescue { error =>
                   val (event, code) = startupFailure(error)
@@ -1000,9 +1004,9 @@ object Main extends IOApp:
       Assertions[IO].unreachable(Property.Unreachable.StoppedOnFault, Stop(fault))
 
   /** The reporter of the faults that stop the node ([[FatalReporter]]): the first is logged (`log`,
-    * cancelable), then, in the step that runs once the fault is claimed whatever becomes of the
-    * log, asserted ([[stopped]]) and handed to `faulted`, which ends the run. A log that is
-    * cancelled or fails loses neither the assertion nor the stop.
+    * which offers the line and never waits for it to be written), then, in the step that runs once
+    * the fault is claimed whatever becomes of the log, asserted ([[stopped]]) and handed to
+    * `faulted`, which ends the run. A log that fails loses neither the assertion nor the stop.
     */
   private[node] def faultReporter(faulted: Deferred[IO, Fatal], log: Fatal => IO[Unit])(using
       Assertions[IO]
@@ -1503,7 +1507,7 @@ object Main extends IOApp:
     */
   private final case class Listening(address: SocketAddress[IpAddress], own: NodeAddresses)
 
-  private def follow(requested: Options)(using
+  private def follow(requested: Options, logDropped: IO[Map[Sink, Long]])(using
       Handle[IO, NodeError],
       Log[IO],
       Assertions[IO]
@@ -1567,7 +1571,8 @@ object Main extends IOApp:
                       pool,
                       layout,
                       listening,
-                      leiosStore
+                      leiosStore,
+                      logDropped
                     )
                   )
                 )
@@ -1626,7 +1631,8 @@ object Main extends IOApp:
       credentials: Option[PoolCredentials],
       layout: ReferenceLayout,
       listening: Option[Listening],
-      leiosStore: LeiosStorage.Plan
+      leiosStore: LeiosStorage.Plan,
+      logDropped: IO[Map[Sink, Long]]
   )(using Handle[IO, NodeError], Log[IO], Assertions[IO]): IO[ExitCode] =
     val ownership = options.db.fold(Resource.unit[IO])(db =>
       xyz.kd5ujc.scarab.storage.DatabaseOwnership.resource[IO](fs2.io.file.Path.fromNioPath(db))
@@ -1707,14 +1713,16 @@ object Main extends IOApp:
           credentials,
           layout,
           listening,
-          hup
+          hup,
+          logDropped
         )
     }
 
   /** What every phase of a run reads: the completed options and setup, and what was opened before
     * the run ([[started]]). `setup` is `loaded` with the verification cache as its verdicts.
     * `plutus` is the Plutus backend, one for the run: the rules, the mempool and the forger
-    * evaluate and admit scripts with it, and with nothing else (ADR 0027).
+    * evaluate and admit scripts with it, and with nothing else (ADR 0027). `logDropped` reads the
+    * lines each log sink's full queue dropped, for their counter.
     */
   private final case class Startup(
       options: Options,
@@ -1732,7 +1740,8 @@ object Main extends IOApp:
       listening: Option[Listening],
       hangup: StartupHangup,
       layout: ReferenceLayout,
-      plutus: PlutusBackend
+      plutus: PlutusBackend,
+      logDropped: IO[Map[Sink, Long]]
   ):
     def genesis: xyz.kd5ujc.scarab.ledger.ShelleyGenesis = setup.genesis
 
@@ -1885,7 +1894,8 @@ object Main extends IOApp:
       credentials: Option[PoolCredentials],
       layout: ReferenceLayout,
       listening: Option[Listening],
-      hangup: StartupHangup
+      hangup: StartupHangup,
+      logDropped: IO[Map[Sink, Long]]
   )(using
       handle: Handle[IO, NodeError],
       log: Log[IO],
@@ -1916,7 +1926,8 @@ object Main extends IOApp:
             listening,
             hangup,
             layout,
-            plutus
+            plutus,
+            logDropped
           )
         instrumented(run, background)
           .flatTap(i => hangup.events.set(forgeEvents(i.measured)))
@@ -1984,6 +1995,7 @@ object Main extends IOApp:
         )
         collectors <- Collectors.Registry.create[IO]
         _ <- collectors.add(Collectors.jvm[IO])
+        _ <- collectors.add(Collectors.logDropped(run.logDropped))
         _ <- collectors.add(Collectors.scheduling(scheduling.stats))
         _ <- collectors.add(Collectors.utxoReads(run.store, run.warm))
         // the build's mux counters, into their gauges and the log every interval

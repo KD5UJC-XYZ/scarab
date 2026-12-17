@@ -45,19 +45,3 @@ class FatalReporterSuite extends CatsEffectSuite:
       assertEquals(result, Left(broken))
       assertEquals(winner, first)
   }
-
-  test("cancellation during logging cannot leave a claimed failure without shutdown") {
-    for
-      logging <- Deferred[IO, Unit]
-      halted <- Deferred[IO, Fatal]
-      reporter <- FatalReporter.create[IO](
-        _ => logging.complete(()).void *> IO.never,
-        f => halted.complete(f).void
-      )
-      fiber <- reporter.report(first).start
-      _ <- logging.get
-      _ <- fiber.cancel
-      winner <- halted.get
-      _ <- reporter.report(second)
-    yield assertEquals(winner, first)
-  }

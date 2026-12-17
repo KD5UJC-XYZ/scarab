@@ -118,6 +118,11 @@ enum EventKind(val area: Area, val severity: Severity):
     */
   case LedgerMetrics extends EventKind(Area.Node, Severity.Info)
   case CpuStarvation extends EventKind(Area.Node, Severity.Warning)
+
+  /** A sink's queue was full and the sink dropped lines: written by that sink's writer just before
+    * the next line its queue took, in that sink alone ([[LogRouter]], ADR 0028).
+    */
+  case LogLinesDropped extends EventKind(Area.Node, Severity.Warning)
   case StateDump extends EventKind(Area.Node, Severity.Info)
   case StateDumpRefused extends EventKind(Area.Node, Severity.Warning)
   case PlutusCaseNotWritten extends EventKind(Area.Node, Severity.Warning)

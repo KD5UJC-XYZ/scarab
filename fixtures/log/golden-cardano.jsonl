@@ -361,3 +361,4 @@
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Chain.PeerStarvedUs","data":{"peer":{"localAddress":{"address":"::1","port":"40123"},"remoteAddress":{"address":"2001:db8::7","port":"6000"}}},"sev":"Info","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Storage.ChainSelStarvationEvent","data":{"kind":"ChainSelStarvation","risingEdge":true},"sev":"Debug","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Storage.ChainSelStarvationEvent","data":{"kind":"ChainSelStarvation","fallingEdge":{"kind":"Point","slot":4200,"hash":"abababababababababababababababababababababababababababababababab"}},"sev":"Debug","thread":"1","host":"golden"}
+{"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.LogLinesDropped","data":{"sink":"stdout","dropped":3},"sev":"Warning","thread":"1","host":"golden"}

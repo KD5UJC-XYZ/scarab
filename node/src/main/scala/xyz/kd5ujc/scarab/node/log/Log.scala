@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node.log
 
 import cats.{Applicative, Apply, Monad}
+import cats.data.NonEmptyList
 import cats.mtl.Tell
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.{FollowerEvent, FollowerEvents, SchedulingStats}
@@ -28,6 +29,17 @@ object Log:
   def none[F[_]: Applicative]: Log[F] = new Tell[F, Line]:
     def functor = Applicative[F]
     def tell(line: Line): F[Unit] = Applicative[F].unit
+
+  /** The log for a caller whose next step depends on whether the log took a line (ADR 0028). The
+    * call site states what a drop means: `offer` gives `queued` when every sink that admits the
+    * line took it into its queue (or none admits it), and `dropped` with the sinks whose queue was
+    * full otherwise. It never waits for a write: the outcome is known when the line is offered.
+    */
+  trait Accounted[F[_]]:
+    def offer[A](line: Line)(queued: A, dropped: Dropped => A): F[A]
+
+  /** The sinks whose queue was full when a line was offered: the line is not in them. */
+  final case class Dropped(sinks: NonEmptyList[Sink])
 
   /** Any of the node's event sinks (`StorageEvents`, `ForgeEvents`, `ConnectionEvents`, ...) as the
     * log of their events.

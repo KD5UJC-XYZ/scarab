@@ -22,6 +22,7 @@ import xyz.kd5ujc.scarab.node.{
 }
 import xyz.kd5ujc.scarab.node.forge.{ForgeStats, Forger}
 import xyz.kd5ujc.scarab.node.mempool.Mempool
+import xyz.kd5ujc.scarab.node.log.Sink
 import xyz.kd5ujc.scarab.storage.ReceivedBlocks
 
 /** What is measured when it is asked for, not when it happens: the state that already lives
@@ -86,6 +87,12 @@ object Collectors:
     )
 
   /** The received-block index: what it holds in memory, and what its body cache has done. */
+  /** The lines each log sink's full queue dropped, as the log counts them. */
+  def logDropped[F[_]: Monad](dropped: F[Map[Sink, Long]])(using metrics: Metrics[F]): F[Unit] =
+    dropped.flatMap(
+      _.toList.traverse_((sink, n) => metrics.advance(Catalogue.logDropped, sink, n.toDouble))
+    )
+
   def received[F[_]: Monad](blocks: ReceivedBlocks[F])(using metrics: Metrics[F]): F[Unit] =
     import Catalogue.*
     blocks.residency.flatMap(r =>

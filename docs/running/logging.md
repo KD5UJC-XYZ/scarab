@@ -9,11 +9,10 @@ Every line the node writes is a typed event (roadmap J3a, [#92](https://github.c
 [ADR 0014](../adr/0014-typed-log.md)): it has a kind, a **namespace** `Area.Kind` (`Chain.Extended`) and a
 **severity** (`Debug`, `Info`, `Notice`, `Warning`, `Error`, `Critical`, `Alert`, `Emergency`, the levels of the
 Haskell node's trace-dispatcher). The JSON line is `{"event": ..., "at": ..., <fields>}`, the `event` being the
-kind's name (`extended`); the catalogue below lists every kind. `at` is when the line is emitted, read before it waits for the log's lock as
-trace-dispatcher reads it, so a line emitted while another is being written can follow a line of a later time. The
-libraries' lines (`Library`) and `cpuStarvation` are the exception: they reach the log through one sequential
-`Dispatcher` and are stamped when it runs them, after the lines handed to it before them have been written, so a slow
-sink can still make them late (#1742). The lines of a slot the forger leads are held until the slot's outcome is final (#1101): each keeps the
+kind's name (`extended`); the catalogue below lists every kind. `at` is when the line is emitted, read where it is
+emitted, as trace-dispatcher reads it, so a line can follow a line of a later time. The libraries' lines (`Library`)
+and `cpuStarvation` are the exception: they reach the log through one sequential `Dispatcher` and are stamped when it
+runs them, after the lines handed to it before them have been offered (#1742). The lines of a slot the forger leads are held until the slot's outcome is final (#1101): each keeps the
 time it was made, and a slot's lines can follow lines of later times. Under the release builds the node builds a
 block it leads up to 50 ms before its slot and hands it over at the slot's onset ([block production](../architecture/block-production.md)):
 its lines, `startLeadershipCheck` to `forgedBlock` and Scarab's `forged`, come before the onset, at the times their
@@ -42,12 +41,13 @@ transitions and the warnings of `Chain`. This is how trace-dispatcher looks its 
 shorter prefix). A namespace that does not exist, a sink or severity that does not exist, or a file option without
 `--log-file` is refused at start with a `ConfigError`. A setting for a sink that is off does nothing.
 
-A sink that cannot take a line (a full disk, a log file that cannot be turned over) drops it, and the node goes on:
-logging never stops what logged. The first failure of a streak is written to stderr directly, with its cause, as
-`scarab: the log's file sink ...`, and when the sink takes a line again (or the log closes) another line there says
-how many lines it dropped. These reports are written by a writer of their own, so a stderr that blocks holds neither
-the node nor its shutdown: reports that cannot wait are counted, and the count is written after the next one. The file
-is opened again for the next line, so it recovers once the disk has room or the rotation can move its files.
+A sink that cannot take a line (a full disk, a log file that cannot be turned over, stdout a closed pipe) drops it,
+and the node goes on: logging never stops what logged. The first failure of a streak is written to stderr directly,
+with its cause, as `scarab: the log's file sink ...`, and when the sink takes a line again (or the log closes) another
+line there says how many lines it dropped. These reports are written by a writer of their own, so a stderr that blocks
+holds neither the node nor its shutdown: reports that cannot wait are counted, and the count is written after the next
+one. The file is opened again for the next line, so it recovers once the disk has room or the rotation can move its
+files. A sink that only stalls holds nothing up either ([logging never waits](#logging-never-waits)).
 
 The human format is `[time][namespace](Severity) event key=value ...` (trace-dispatcher's without the host and the
 thread):
@@ -106,6 +106,30 @@ launcher, which takes JVM options differently ([launcher.md](launcher.md)).
 
 `docker logs` (and the monitoring agent, [ops/monitoring](../../ops/monitoring/README.md)) then sees every line but
 999 of each 1000 `extended`, and `/data/sync.jsonl` with its rotated files holds everything.
+
+### Logging never waits
+
+Nothing that logs waits for a line to be written ([ADR 0028](../adr/0028-logging-never-waits.md), #1147). Each sink
+(stdout, stderr, the file) has a queue of its own, of 2048 lines (the size of the reference's channel), and a writer of
+its own that writes its lines in order; the lines a sink keeps are in the same order as in every other sink. A line
+comes out a little after it is logged, as in the reference.
+
+- **A sink that falls behind drops lines, and says how many.** When a sink's queue is full (stdout a pipe nobody reads,
+  a terminal that stalls), the sink drops the line, and only that sink: the others keep every line. In that sink, the
+  next line its queue takes is preceded by a `logLinesDropped` line with the count, whatever the sink's
+  `--log-severity` and `--log-every`. The counter `scarab_log_dropped_total{sink}` ([metrics](metrics.md)) shows the
+  drops while they happen. Where this node drops, the reference's caller waits for room in its channel.
+- **At the end of a run, each sink has 5 seconds to write the lines it took.** A sink that keeps up writes every one
+  of them before the process exits. At the deadline, a sink that has not finished is cut off: the lines still in its
+  queue are discarded, a line it was writing is left unconfirmed (it may have been written in part or in whole), and
+  its writer is left behind, so the process still exits with its exit code (4 after a stall exit, the fault's after a
+  fatal error). One line on stderr then says, by sink, what was left unwritten, waited for at most 1 second; nothing is
+  said when nothing was left. When stderr is itself the stalled sink, that line is lost too. A write that fails is
+  reported as any failure is, and does not hold the end up.
+
+```
+scarab: the log closed with lines unwritten: its stdout sink 2048 queued lines discarded, a line in flight unconfirmed
+```
 
 ### The reference's format
 
@@ -248,6 +272,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `resourceStats` | `Node.ResourceStats` | Info | `CentiCpu`, `CentiBlkIO` (hundredths of a second since the process began), `RSS`, `Threads`, `FsRd`, `FsWr` (the kernel's figures); `CentiGC`, `CentiMut`, `GcsMajor`, `GcsMinor`, `Alloc`, `Live`, `Heap` (the JVM's, see [resources](#resources)); `NetRd`, `NetWr` (0: not measured, as in the reference); once a second, and not taken unless a `--log-severity` admits `Info` |
 | `ledgerMetrics` | `Node.LedgerMetrics` | Info | `slot` (by the node's clock), `utxoSize`, `delegMapSize` (the credentials delegated to a registered pool), `chainDensity` (blocks per slot of the volatile chain): the ledger at the tip, 0.7 s after each slot begins; not taken unless a sink admits it (see [transactions and the ledger](#transactions-and-the-ledger)) |
 | `cpuStarvation` | `Node.CpuStarvation` | Warning | `clockDriftMs`, `threshold`, `intervalMs` |
+| `logLinesDropped` | `Node.LogLinesDropped` | Warning | `sink` (`stdout`, `stderr` or `file`), `dropped` (the lines that sink's full queue dropped since the line before this one it took): written by that sink alone, just before the next line its queue took, with that line's `at` (and `thread`), whatever the sink's `--log-severity` and `--log-every` (see [logging never waits](#logging-never-waits)) |
 | `stateDump` | `Node.StateDump` | Info | `slot`, `hash`, `epoch`, `millis` |
 | `stateDumpRefused` | `Node.StateDumpRefused` | Warning | `slot`, `hash`, `epoch`, `error` |
 | `plutusCaseNotWritten` | `Node.PlutusCaseNotWritten` | Warning | `file` (absent where the recorder itself failed), `error`; a case of `--plutus-cases` was not written, said after the next block the node applies, and the node goes on, every block judged as without the recorder |

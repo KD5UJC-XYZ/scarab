@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{DirectoryNotEmptyException, Files, Path}
 import scala.jdk.CollectionConverters.*
 import scala.concurrent.duration.*
-import cats.effect.{Deferred, IO, Outcome, Ref}
+import cats.effect.{Deferred, IO, Outcome, Ref, Resource}
 import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
@@ -63,22 +63,26 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       failingTook <- Ref.of[IO, Vector[String]](Vector.empty)
       otherTook <- Ref.of[IO, Vector[String]](Vector.empty)
       seen <- Queue.unbounded[IO, SinkReport]
-      // the failing sink first, so that its failure would stop the others if it escaped
+      written <- Queue.unbounded[IO, Unit]
+      // the failing sink first, so that its failure would stop the others if it escaped; each of
+      // its writes is signalled once it returns, so that the fault changes between lines
       failing = (text: String) =>
-        fault.get.ifM(
-          failure,
-          failingTook.update(_ :+ text).as(().asRight[SinkError])
-        )
+        fault.get
+          .ifM(
+            failure,
+            failingTook.update(_ :+ text).as(().asRight[SinkError])
+          )
+          .guarantee(written.offer(()))
       other = (text: String) => otherTook.update(_ :+ text).as(().asRight[SinkError])
       outputs = List((Sink.File, Format.Json, failing), (Sink.Stdout, Format.Json, other))
       _ <- LogRouter.routed[IO](settings, outputs, seen.offer, 64, 1.minute, HostName.Unknown).use {
         log =>
           for
-            _ <- emit(log, 0 until 3)
+            _ <- emit(log, 0 until 3) *> written.take.replicateA_(3)
             first <- seen.take
             _ = assertEquals(first, SinkReport.Failed(Sink.File, SinkError.Write(full)))
             _ <- fault.set(false)
-            _ <- emit(log, 3 until 5)
+            _ <- emit(log, 3 until 5) *> written.take.replicateA_(2)
             _ <- fault.set(true)
             _ <- emit(log, 5 until 7)
           yield ()
@@ -106,14 +110,14 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       file = dir.resolve("node.jsonl")
       _ <- IO.blocking(Files.createSymbolicLink(file, devFull))
       reports <- Ref.of[IO, Vector[SinkReport]](Vector.empty)
-      _ <- LogRouter.reporting[IO](fileSettings(file), r => reports.update(_ :+ r), 1.minute).use {
-        log =>
-          emit(log, 0 until 3) *>
-            IO.blocking {
-              Files.delete(file)
-              Files.createSymbolicLink(file, Files.createFile(dir.resolve("disk")))
-            } *>
-            emit(log, 3 until 5)
+      written <- Queue.unbounded[IO, Unit]
+      _ <- fileLog(file, r => reports.update(_ :+ r), written).use { log =>
+        emit(log, 0 until 3) *> written.take.replicateA_(3) *>
+          IO.blocking {
+            Files.delete(file)
+            Files.createSymbolicLink(file, Files.createFile(dir.resolve("disk")))
+          } *>
+          emit(log, 3 until 5)
       }
       reported <- reports.get
       written <- IO.blocking(slots(lines(dir.resolve("disk"))))
@@ -164,6 +168,29 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     file = Some(FileSink(file, Format.Json, maxBytes = 1024, keep = keep))
   )
 
+  /** The log of `file` alone, as [[LogRouter.reporting]] opens it, but with each of its writes
+    * signalled on `written` once it returns, so that a test can change the file between lines.
+    */
+  private def fileLog(
+      file: Path,
+      report: SinkReport => IO[Unit],
+      written: Queue[IO, Unit],
+      keep: Int = 1,
+      calls: FileCalls = FileCalls.real
+  ): Resource[IO, Log[IO]] =
+    RotatingFile
+      .resource[IO](FileSink(file, Format.Json, maxBytes = 1024, keep = keep), calls)
+      .flatMap(rotating =>
+        LogRouter.routed[IO](
+          fileSettings(file, keep),
+          List((Sink.File, Format.Json, text => rotating.write(text).guarantee(written.offer(())))),
+          report,
+          64,
+          1.minute,
+          HostName.Unknown
+        )
+      )
+
   private val at = java.time.Instant.parse("2026-11-24T12:00:00Z")
 
   /** The lines of `slots`, all made at one time, so that two runs of the same slots write the same
@@ -173,6 +200,10 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     slots.toList.traverse_(n =>
       log.tell(Traced[Traced.FollowerLine].line(extended(n)).copy(time = Some(at)))
     )
+
+  /** [[tellAll]], then each of their writes returned. */
+  private def tellWritten(log: Log[IO], written: Queue[IO, Unit], slots: Seq[Int]): IO[Unit] =
+    tellAll(log, slots) *> written.take.replicateA_(slots.size)
 
   /** The lines of `node.jsonl` and of each rotated file up to one past `keep`, when it exists. */
   private def contents(dir: Path, keep: Int): IO[List[Option[List[String]]]] = IO.blocking(
@@ -202,15 +233,15 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           else FileCalls.real.move(from, to)
         def open(sink: FileSink): RotatingFile.Open = FileCalls.real.open(sink)
       reports <- Ref.of[IO, Vector[SinkReport]](Vector.empty)
-      filled <- LogRouter
-        .reporting[IO](fileSettings(file, keep = 3), r => reports.update(_ :+ r), 1.minute, calls)
+      written <- Queue.unbounded[IO, Unit]
+      filled <- fileLog(file, r => reports.update(_ :+ r), written, keep = 3, calls)
         .use { log =>
           for
-            _ <- tellAll(log, 0 until 30)
+            _ <- tellWritten(log, written, 0 until 30)
             filled <- IO.blocking(Files.exists(dir.resolve("node.jsonl.3")))
-            _ <- IO(fault.set(true)) *> tellAll(log, 30 until 40)
+            _ <- IO(fault.set(true)) *> tellWritten(log, written, 30 until 40)
             // one line: the rotation it takes up, and no later one that would push its files out
-            _ <- IO(fault.set(false)) *> tellAll(log, 40 until 41)
+            _ <- IO(fault.set(false)) *> tellWritten(log, written, 40 until 41)
           yield filled
         }
       reported <- reports.get
@@ -236,15 +267,15 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       file = dir.resolve("node.jsonl")
       in <- blocked(dir)
       reports <- Ref.of[IO, Vector[SinkReport]](Vector.empty)
-      seen <- LogRouter
-        .reporting[IO](fileSettings(file), r => reports.update(_ :+ r), 1.minute)
+      written <- Queue.unbounded[IO, Unit]
+      seen <- fileLog(file, r => reports.update(_ :+ r), written)
         .use { log =>
           for
-            _ <- tellAll(log, 0 until 20)
+            _ <- tellWritten(log, written, 0 until 20)
             before <- IO.blocking(slots(lines(file)))
             _ <- cleared(in)
             // the rotation the fault held, then more of them
-            _ <- tellAll(log, 20 until 21)
+            _ <- tellWritten(log, written, 20 until 21)
             recovered <- contents(dir, 1)
             _ <- tellAll(log, 21 until 60)
           yield (before, recovered)
@@ -296,44 +327,40 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(size, 2048L)
   }
 
-  /** A route that fails while `fault` holds. */
-  private def faulty(fault: Ref[IO, Boolean]) =
+  /** A route that fails while `fault` holds; each write is signalled on `written` once it returns.
+    */
+  private def faulty(fault: Ref[IO, Boolean], written: Queue[IO, Unit]) =
     (
       Sink.File,
       Format.Json,
-      (_: String) => fault.get.map(on => Either.cond(!on, (), SinkError.Write(full)))
+      (_: String) =>
+        fault.get.map(on => Either.cond(!on, (), SinkError.Write(full))) <* written.offer(())
     )
 
-  test("a line is stamped when it is emitted, not when it gets the lock behind a slow sink") {
+  test("a line is stamped when it is emitted, not when its sink writes it") {
     // the first line's write is held; the clock moves a second before the second line is emitted,
-    // which waits for the lock, and nine more before the write is let go: the second line keeps
-    // the time it was emitted, as trace-dispatcher reads it (#1742), where a read under the lock
-    // would give 00:00:10. The controller moves the clock; the program never sleeps.
+    // and nine more before the write is let go: the second line keeps the time it was emitted, as
+    // trace-dispatcher reads it (#1742), where a time read by the writer would be 00:00:10. The
+    // controller moves the clock; the program never sleeps.
     def program(go: Deferred[IO, Unit], release: Deferred[IO, Unit]) =
       for
         writes <- Ref.of[IO, Vector[String]](Vector.empty)
         slow = (text: String) =>
           writes.get.flatMap(w => release.get.whenA(w.isEmpty)) *>
             writes.update(_ :+ text).as(().asRight[SinkError])
-        stamps <- LogRouter
+        _ <- LogRouter
           .routed[IO](
             settings,
             List((Sink.Stdout, Format.Json, slow)),
             _ => IO.unit,
             2,
             1.minute,
-            HostName.Unknown
+            HostName.Unknown,
+            deadline = 1.minute
           )
-          .use { log =>
-            for
-              first <- emit(log, 0 until 1).start
-              _ <- go.get
-              _ <- emit(log, 1 until 2)
-              _ <- first.joinWithNever
-              all <- writes.get
-            yield all.map(l => parse(l).toOption.flatMap(_.hcursor.get[String]("at").toOption))
-          }
-      yield stamps
+          .use(log => emit(log, 0 until 1) *> go.get *> emit(log, 1 until 2))
+        all <- writes.get
+      yield all.map(l => parse(l).toOption.flatMap(_.hcursor.get[String]("at").toOption))
     for
       go <- Deferred[IO, Unit]
       release <- Deferred[IO, Unit]
@@ -356,15 +383,12 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
   }
 
-  test("a line names the thread that emitted it, not the one it resumes on after the lock") {
-    // every task of `fresh` runs on a thread of its own, and `parked` counts the tasks that have
-    // returned: the second line's fiber reads its thread, finds the lock held by the first line's
-    // write and parks, which ends its first task; once the write is let go it resumes on another
-    // thread. trace-dispatcher reads `myThreadId` where the trace is emitted (#1742), so the line
-    // names the thread it was emitted on, where a read under the lock would name the other one.
-    val parked = new java.util.concurrent.Semaphore(0)
-    val fresh = scala.concurrent.ExecutionContext.fromExecutor(task =>
-      new Thread(() => { task.run(); parked.release() }).start()
+  test("a line names the thread that emitted it, not its sink's writer's") {
+    // the sink's first write is held while the second line is emitted on a thread of its own:
+    // trace-dispatcher reads `myThreadId` where the trace is emitted (#1742), so the line names
+    // that thread, where a read by the writer would name the writer's
+    val emitter = Resource.make(IO(java.util.concurrent.Executors.newSingleThreadExecutor()))(e =>
+      IO(e.shutdown())
     )
     for
       entered <- Deferred[IO, Unit]
@@ -373,30 +397,27 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       slow = (text: String) =>
         writes.get.flatMap(w => (entered.complete(()) *> release.get).whenA(w.isEmpty)) *>
           writes.update(_ :+ text).as(().asRight[SinkError])
-      result <- LogRouter
-        .routed[IO](
-          settings,
-          List((Sink.Stdout, Format.Cardano, slow)),
-          _ => IO.unit,
-          2,
-          1.minute,
-          HostName.Unknown
-        )
-        .use { log =>
-          for
-            first <- emit(log, 0 until 1).start
-            _ <- entered.get
-            second <- (IO(Thread.currentThread.threadId) <* emit(log, 1 until 2))
-              .evalOn(fresh)
-              .start
-            _ <- IO.blocking(parked.acquire())
-            _ <- release.complete(())
-            _ <- first.joinWithNever
-            emitted <- second.joinWithNever
-            all <- writes.get
-          yield (emitted, all)
-        }
-      (emitted, all) = result
+      emitted <- emitter.use { pool =>
+        LogRouter
+          .routed[IO](
+            settings,
+            List((Sink.Stdout, Format.Cardano, slow)),
+            _ => IO.unit,
+            2,
+            1.minute,
+            HostName.Unknown
+          )
+          .use { log =>
+            for
+              _ <- emit(log, 0 until 1)
+              _ <- entered.get
+              emitted <- (IO(Thread.currentThread.threadId) <* emit(log, 1 until 2))
+                .evalOn(scala.concurrent.ExecutionContext.fromExecutor(pool))
+              _ <- release.complete(())
+            yield emitted
+          }
+      }
+      all <- writes.get
       named = all
         .lift(1)
         .flatMap(l => parse(l).toOption.flatMap(_.hcursor.get[String]("thread").toOption))
@@ -408,12 +429,13 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     TestControl.executeEmbed(
       for
         fault <- Ref.of[IO, Boolean](false)
+        written <- Queue.unbounded[IO, Unit]
         stuck = (_: SinkReport) => IO.uncancelable(_ => IO.never[Unit])
         told <- LogRouter
-          .routed[IO](settings, List(faulty(fault)), stuck, 2, 1.second, HostName.Unknown)
+          .routed[IO](settings, List(faulty(fault, written)), stuck, 2, 1.second, HostName.Unknown)
           .use { log =>
             (0 until 10).toList
-              .traverse_(n => fault.set(n % 2 == 0) *> emit(log, n until n + 1))
+              .traverse_(n => fault.set(n % 2 == 0) *> emit(log, n until n + 1) *> written.take)
               .as(10)
           }
       yield assertEquals(told, 10)
@@ -426,19 +448,20 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       entered <- Deferred[IO, Unit]
       gate <- Deferred[IO, Unit]
       written <- Ref.of[IO, Vector[SinkReport]](Vector.empty)
+      lines <- Queue.unbounded[IO, Unit]
       // the first report holds the writer until the gate opens
       write = (r: SinkReport) =>
         written.update(_ :+ r) *> entered.complete(()) *> IO.uncancelable(_ => gate.get)
       _ <- LogRouter
-        .routed[IO](settings, List(faulty(fault)), write, 1, 1.minute, HostName.Unknown)
+        .routed[IO](settings, List(faulty(fault, lines)), write, 1, 1.minute, HostName.Unknown)
         .use { log =>
           for
             _ <- emit(log, 0 until 1)
             _ <- entered.get
             // queued: the recovery; lost: the next failure and recovery
-            _ <- fault.set(false) *> emit(log, 1 until 2)
-            _ <- fault.set(true) *> emit(log, 2 until 3)
-            _ <- fault.set(false) *> emit(log, 3 until 4)
+            _ <- fault.set(false) *> emit(log, 1 until 2) *> lines.take.replicateA_(2)
+            _ <- fault.set(true) *> emit(log, 2 until 3) *> lines.take
+            _ <- fault.set(false) *> emit(log, 3 until 4) *> lines.take
             _ <- gate.complete(())
           yield ()
         }
