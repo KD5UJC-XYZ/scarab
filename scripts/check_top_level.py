@@ -30,7 +30,7 @@ GITLINK = b'160000 '
 DIRECTORIES = frozenset({
     # the sbt modules of build.sbt, and the build's own definition
     'codec', 'consensus', 'crypto', 'fuzz', 'ledger', 'models', 'models-gen', 'network', 'node', 'plutus',
-    'plutus-scalus', 'protocol', 'storage', 'tools', 'uplc', 'warts', 'project',
+    'plutus-scalus', 'protocol', 'scalus-ledger-eval', 'storage', 'tools', 'uplc', 'warts', 'project',
     # workflows, images, scripts, release policy and operations
     '.github', '.semgrep', 'antithesis', 'docker', 'ops', 'release', 'scripts',
     # documents, changelog fragments, fixtures and licence texts

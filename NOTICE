@@ -234,6 +234,14 @@ Plutus evaluation in the shipped node runs in Scarab's own code (the uplc and pl
 The isolated non-node module plutus-scalus declares org.scalus:scalus_3 1.5.0 (Apache-2.0) for
 opt-in second-VM work under ADR 0027 (amendment of 2026-12-14); it is not on the node's runtime
 classpath and is not bundled in the node assembly JAR.
+The downstream evaluation-only module scalus-ledger-eval declares org.scalus:scalus-cardano-ledger_3
+1.5.0 (Apache-2.0) for Conway ledger cross-checks under ADR 0027 (amendment of 2026-12-14); it and
+its transitives (com.bloxbean.cardano:cardano-client-lib, com.outr:scribe_3,
+com.softwaremill.sttp.client4:core_3) are never on the node's runtime classpath or assembly JAR.
+
+Dugite Conway PV 11 conformance fixtures (fixtures/dugite-conway): sampled LEDGER (932 cases) and
+NEWEPOCH (533 cases) CBOR dumps from michaeljfazio/dugite release conformance-corpus-v20261101-084724
+(Apache-2.0; cardano-ledger commit a88b60bd), via scalus3/scalus commit 86b3bfa6b24e6023f8a36747617dbd0df2be8caf.
 
 Third-party runtime dependencies. None is redistributed in this repository: they are retrieved
 from Maven Central at build time and keep their own licenses (as declared in their POMs at the

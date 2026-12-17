@@ -7,7 +7,7 @@ package xyz.kd5ujc.scarab.plutus.scalus
   * type is refused before Flat decoding, and for V1/V2 before PV 9 trailing bytes after the outer
   * CBOR byte string are ignored while inside the byte string Flat remainder rules apply.
   */
-private[scalus] object ScalusScriptBytes:
+private[plutus] object ScalusScriptBytes:
   /** Returns `(flatBytes, trailingBytesAfterCborItem)` if `bytes` begins with a well-framed
     * definite-length CBOR byte string; `None` otherwise.
     */

@@ -46,7 +46,7 @@ import xyz.kd5ujc.scarab.plutus.{
   * `EvalFailure.Unsupported(BackendFailure.*)` whenever a cause is a JVM `Error`, provider defect,
   * unrecognized exception, ambiguous runtime lookup, or exceeds the inspection bound.
   */
-private[scalus] object ScalusErrorClassification:
+private[plutus] object ScalusErrorClassification:
   private val MaxCauseDepth = 16
 
   /** Control signal raised inside [[InterruptibleBudgetSpender]] when the worker thread is

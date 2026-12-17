@@ -21,5 +21,13 @@
     "version": "0.1.0",
     "repository": "https://repo.maven.apache.org/maven2",
     "jarSha256": "042b621f0e292713ef20f816cdd11c5037e80649c3e5c42a7308b071c7c1ceac"
+  },
+  "ledger": {
+    "artifact": "scalus-cardano-ledger_3",
+    "timestampedVersion": "1.5.0+339-86b3bfa6-20261214.141254-1",
+    "jarUrl": "https://central.sonatype.com/repository/maven-snapshots/org/scalus/scalus-cardano-ledger_3/1.5.0%2B339-86b3bfa6-SNAPSHOT/scalus-cardano-ledger_3-1.5.0%2B339-86b3bfa6-20261214.141254-1.jar",
+    "jarSha256": "255cb9219d9e8857a22871ff63414f4eb015bd835fb2c42c2eca861bb903934b",
+    "pomUrl": "https://central.sonatype.com/repository/maven-snapshots/org/scalus/scalus-cardano-ledger_3/1.5.0%2B339-86b3bfa6-SNAPSHOT/scalus-cardano-ledger_3-1.5.0%2B339-86b3bfa6-20261214.141254-1.pom",
+    "pomSha256": "1bafe272cca2cb2ee0230def5c0fb975faf9e1d49943761063919a0218d86a0d"
   }
 }

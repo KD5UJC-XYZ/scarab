@@ -7783,6 +7783,153 @@
     }
    ],
    "listings": []
+  },
+  {
+   "id": "perf-84",
+   "section": "78",
+   "heading": "78. NDC uplc-conformance and uplc-turbo: Scarab uplc vs Scalus (#43)",
+   "subject": "NDC uplc-conformance and uplc-turbo: Scarab uplc vs Scalus (#43)",
+   "date": "2026-12-15",
+   "dateSource": "text",
+   "issues": [
+    "#43"
+   ],
+   "commits": [],
+   "links": [],
+   "page": "rewards-and-evaluation",
+   "results": [
+    {
+     "id": "perf-84.t1",
+     "header": [
+      "Backend",
+      "uplc-conformance (1,064)",
+      "uplc-turbo passed limits (3,997)",
+      "Budget diffs vs Scarab",
+      "Total elapsed (ms)",
+      "Total allocated (GB)",
+      "Median mem/budget (B/u)"
+     ],
+     "separator": "|---|---:|---:|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "Scarab `uplc` (`OwnBackend`)",
+       "1,063 / 1,064 (99.90%)",
+       "3,996 / 3,997 (99.97%)",
+       "baseline",
+       "543.28",
+       "1.907",
+       "0.541"
+      ],
+      [
+       "Scalus `1.5.0` (`ScalusNdcBackend`)",
+       "1,059 / 1,064 (99.53%)",
+       "3,991 / 3,997 (99.84%)",
+       "0",
+       "652.47",
+       "3.014",
+       "0.431"
+      ],
+      [
+       "Scalus `1.5.0+339-86b3bfa6-SNAPSHOT` (`ScalusNdcBackend`)",
+       "1,063 / 1,064 (99.90%)",
+       "3,991 / 3,997 (99.84%)",
+       "0",
+       "625.35",
+       "3.033",
+       "0.440"
+      ]
+     ]
+    },
+    {
+     "id": "perf-84.t2",
+     "header": [
+      "Subset of uplc-turbo",
+      "Scarab elapsed (ms)",
+      "Scalus 1.5.0 elapsed (ms)",
+      "Scalus snapshot elapsed (ms)",
+      "Scarab alloc",
+      "Scalus 1.5.0 alloc",
+      "Scalus snapshot alloc"
+     ],
+     "separator": "|---|---:|---:|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "All 3,997 mainnet programs",
+       "543.28",
+       "652.47 (1.201×)",
+       "625.35 (1.151×)",
+       "1.907 GB",
+       "3.014 GB (1.581×)",
+       "3.033 GB (1.591×)"
+      ],
+      [
+       "Single large-multiply outlier (`8100C5F1…v2.flat`, perf-78)",
+       "128.93",
+       "335.24 (2.600×)",
+       "332.92 (2.582×)",
+       "288.45 MB",
+       "1,630.00 MB (5.651×)",
+       "1,630.00 MB (5.651×)"
+      ],
+      [
+       "Remaining 3,996 mainnet programs",
+       "414.35",
+       "317.23 (0.766×)",
+       "292.43 (0.706×)",
+       "1.618 GB",
+       "1.384 GB (0.855×)",
+       "1.403 GB (0.867×)"
+      ]
+     ]
+    },
+    {
+     "id": "perf-84.t3",
+     "header": [
+      "Per-program ratio across all 3,997 programs",
+      "p5",
+      "p25",
+      "Median (p50)",
+      "p75",
+      "p95"
+     ],
+     "separator": "|---|---:|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "Elapsed time: Scalus 1.5.0 / Scarab",
+       "0.550",
+       "0.647",
+       "0.738",
+       "0.826",
+       "0.941"
+      ],
+      [
+       "Elapsed time: Scalus snapshot / Scarab",
+       "0.523",
+       "0.601",
+       "0.680",
+       "0.757",
+       "0.855"
+      ],
+      [
+       "Allocation: Scalus 1.5.0 / Scarab",
+       "0.664",
+       "0.751",
+       "0.828",
+       "0.921",
+       "0.974"
+      ],
+      [
+       "Allocation: Scalus snapshot / Scarab",
+       "0.677",
+       "0.766",
+       "0.842",
+       "0.938",
+       "0.994"
+      ]
+     ]
+    }
+   ],
+   "listings": []
   }
  ]
 }

@@ -90,12 +90,17 @@ class ScalusSnapshotTests(unittest.TestCase):
     def test_available_snapshot_probes_both_artifact_urls_with_head(self):
         manifest = scalus_snapshot.load_manifest()
         ts = manifest["timestampedVersion"]
+        ledger = manifest["ledger"]
+        lts = ledger["timestampedVersion"]
         ok_xml = self._valid_metadata_xml(ts)
+        ok_ledger_xml = self._valid_metadata_xml(lts)
         seen: list[tuple[str, str]] = []
 
         def ok_fetcher(url: str, method: str = "GET") -> tuple[int, str]:
             seen.append((method, url))
-            return (200, ok_xml if method == "GET" else "")
+            if method == "GET":
+                return (200, ok_ledger_xml if ledger["artifact"] in url else ok_xml)
+            return (200, "")
 
         self.assertEqual(scalus_snapshot.check_remote(manifest, fetcher=ok_fetcher), ts)
         self.assertEqual(
@@ -104,13 +109,16 @@ class ScalusSnapshotTests(unittest.TestCase):
                 ("GET", scalus_snapshot.metadata_url(manifest)),
                 ("HEAD", manifest["jar"]["url"]),
                 ("HEAD", manifest["pom"]["url"]),
+                ("GET", scalus_snapshot.metadata_url(manifest, ledger["artifact"])),
+                ("HEAD", ledger["jarUrl"]),
+                ("HEAD", ledger["pomUrl"]),
             ],
         )
 
         # Metadata advertises both, but JAR URL returns 404 -> INCOMPLETE.
         def missing_jar(url: str, method: str = "GET") -> tuple[int, str]:
             if method == "GET":
-                return (200, ok_xml)
+                return (200, ok_ledger_xml if ledger["artifact"] in url else ok_xml)
             return (404, "") if url == manifest["jar"]["url"] else (200, "")
 
         with self.assertRaises(scalus_snapshot.SnapshotExpired):
@@ -119,11 +127,20 @@ class ScalusSnapshotTests(unittest.TestCase):
         # Metadata advertises both, JAR returns 200, but POM URL returns 404 -> INCOMPLETE.
         def missing_pom(url: str, method: str = "GET") -> tuple[int, str]:
             if method == "GET":
-                return (200, ok_xml)
+                return (200, ok_ledger_xml if ledger["artifact"] in url else ok_xml)
             return (404, "") if url == manifest["pom"]["url"] else (200, "")
 
         with self.assertRaises(scalus_snapshot.SnapshotExpired):
             scalus_snapshot.check_remote(manifest, fetcher=missing_pom)
+
+        # Ledger JAR URL returns 404 -> INCOMPLETE.
+        def missing_ledger_jar(url: str, method: str = "GET") -> tuple[int, str]:
+            if method == "GET":
+                return (200, ok_ledger_xml if ledger["artifact"] in url else ok_xml)
+            return (404, "") if url == ledger["jarUrl"] else (200, "")
+
+        with self.assertRaises(scalus_snapshot.SnapshotExpired):
+            scalus_snapshot.check_remote(manifest, fetcher=missing_ledger_jar)
 
     def test_cli_translates_read_timeout_and_incomplete_read_to_exit_3(self):
         class FailingResponse:

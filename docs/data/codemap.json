@@ -7,7 +7,8 @@
     "network": "Effectful bearer, multiplexer, connections, peer selection",
     "uplc": "Scarab's own UPLC evaluator, the node's default Plutus evaluator (ADR 0027)",
     "plutus": "Plutus evaluation algebra and Scarab's own evaluator interpreter",
-    "plutus-scalus": "Isolated optional Scalus Plutus VM backend, downstream of plutus and off node's runtime classpath until Phase 3 wiring (ADR 0027, ADR 0020)",
+    "plutus-scalus": "Isolated optional Scalus Plutus VM backend, downstream of plutus and off node's runtime classpath until Phase 4a wiring (ADR 0027, ADR 0020)",
+    "scalus-ledger-eval": "Isolated evaluation-only Conway ledger-rules cross-check module against scalus-cardano-ledger, off node's runtime classpath (issue #43)",
     "ledger": "Blocks, transactions, rules, native ledger state",
     "consensus": "Praos family, chain selection, hard fork, state mirror",
     "storage": "Stores, snapshots, migrations, Haskell formats, SCLS, Mithril",
@@ -1954,18 +1955,41 @@
     {
       "module": "tools",
       "path": "plutus/ndc",
-      "responsibility": "Hand-run writers of Scarab's reports for the uplc-conformance and uplc-turbo scenarios of pragma-org's node-diversity-conformance site, on the node's Plutus evaluator",
+      "responsibility": "Hand-run writers of Scarab's reports for the uplc-conformance and uplc-turbo scenarios of pragma-org's node-diversity-conformance site, on both Scarab's own evaluator (default) and the optional Scalus backend",
       "entryPoints": [
         "UplcConformanceMain",
         "UplcTurboMain",
-        "UplcBackend"
+        "UplcBackend",
+        "BackendChoice",
+        "ScalusNdcBackend"
       ],
       "suites": [
         "UplcConformanceMainSuite",
         "UplcTurboMainSuite"
       ],
       "docs": [
-        "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md"
+        "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md",
+        "docs/performance/rewards-and-evaluation.md"
+      ]
+    },
+    {
+      "module": "scalus-ledger-eval",
+      "path": "scalus/ledger",
+      "responsibility": "Evaluation-only three-way Conway ledger-rules, script-context, and Dugite PV 11 cross-checks comparing Scarab, scalus-cardano-ledger, and Haskell reference expectations",
+      "entryPoints": [
+        "ScalusLedgerBridge",
+        "ConwayLedgerRulesCrossCheckMain",
+        "TarGzReader"
+      ],
+      "suites": [
+        "ScalusLedgerIsolationSuite",
+        "ConwayLedgerRulesCrossCheckSuite",
+        "ConwayScriptContextCrossCheckSuite",
+        "DugiteConwayCrossCheckSuite"
+      ],
+      "docs": [
+        "docs/design/scalus-evaluation.md",
+        "docs/performance/rewards-and-evaluation.md"
       ]
     },
     {

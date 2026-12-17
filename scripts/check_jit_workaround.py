@@ -247,10 +247,11 @@ class Launcher:
 
 OWN = ("*jit_workaround.OPTIONS",)
 LAUNCHERS: dict[str, Launcher] = {
-    "build.sbt": Launcher(8, check_build_sbt,
-                          "the forked test JVMs (`ThisBuild / Test / javaOptions`, the heap-bound and "
-                          "`plutus-scalus` groups' `runJVMOptions`, fuzz's appended options) and `node / run`, all "
-                          "through jdk25Flags; only the groups of JIT_DEFAULT_GROUPS run on the JIT's defaults"),
+    "build.sbt": Launcher(12, check_build_sbt,
+                          "the forked test JVMs (`ThisBuild / Test / javaOptions`, the heap-bound, "
+                          "`plutus-scalus`, `tools` NDC and `scalus-ledger-eval` groups' `runJVMOptions`, fuzz's "
+                          "appended options), `node / run`, `tools / run` and `scalusLedgerEval / run`, all through "
+                          "jdk25Flags; only the groups of JIT_DEFAULT_GROUPS run on the JIT's defaults"),
     "scripts/sbtw": Launcher(1, check_sbtw, "the build JVM: compilation, the in-process test groups, `runMain`"),
     "scripts/scarab-jvm": Launcher(1, check_scarab_jvm, "the release image's and the Nix apps' node, in either mode"),
     "antithesis/pool/scarab/scarab-node.sh": Launcher(1, check_literal_launches, "the Antithesis trial's node"),

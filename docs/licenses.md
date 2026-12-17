@@ -151,6 +151,12 @@ therefore not listed in `## Runtime classpath` or `licenses/index.json`.
   and its sub-artifacts (MIT), and `com.github.plokhotnyuk.jsoniter-scala` (MIT). When `node` wires in
   `plutus-scalus` (ADR 0027 / ADR 0020 wiring phase), the full resolved closure will be regenerated into
   `## Runtime classpath`, `## Native libraries bundled in jars`, `licenses/index.json`, and `NOTICE`.
+- `scalus-ledger-eval` (downstream evaluation-only module under [ADR 0027, amendment of 2026-12-14](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm)):
+  declares `org.scalus:scalus-cardano-ledger_3` `1.5.0` (Apache-2.0) solely for Conway PV 11 ledger-rule,
+  Dugite vector, and script-context cross-checks. Its compile-scope transitives include
+  `com.bloxbean.cardano:cardano-client-lib` (MIT), `com.outr:scribe_3` (MIT), and
+  `com.softwaremill.sttp.client4:core_3` (Apache-2.0); `scalus-ledger-eval` and those transitives stay
+  permanently off `node`'s runtime classpath and the node's release inventory (`checkUplcClasspath`).
 
 ## curve25519-elisabeth provenance
 

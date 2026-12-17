@@ -17,7 +17,8 @@
   "modelsGen": 3.9,
   "models": 5.7,
   "fuzz": 86.1,
-  "tools": 7.6
+  "tools": 7.6,
+  "scalusLedgerEval": 25.0
  },
  "split": {
   "node": {

@@ -69,6 +69,9 @@ object Dependencies {
     // Opt-in compatible Plutus VM in `plutus-scalus` only (not on `uplc`, `plutus`, `ledger` or
     // `node` yet; ADR 0027, amendment of 2026-12-14).
     val scalus = "org.scalus" %% "scalus" % V.scalus
+    // Downstream evaluation-only Conway ledger cross-check in `scalus-ledger-eval` (never on
+    // `uplc`, `plutus`, `ledger` or `node`'s runtime classpath; ADR 0027, amendment of 2026-12-14).
+    val scalusCardanoLedger = "org.scalus" %% "scalus-cardano-ledger" % V.scalus
     // Declared by http4s-core but referenced by no class on the node's runtime classpath (#214);
     // http4s logs through log4cats, which stays (docs/licenses.md).
     val unusedLog4s = ExclusionRule("org.log4s", "log4s_3")

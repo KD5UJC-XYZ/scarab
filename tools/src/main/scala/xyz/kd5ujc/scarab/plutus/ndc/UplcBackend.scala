@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.plutus.ndc
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.plutus.{PlutusLanguage, UplcText}
+import xyz.kd5ujc.scarab.plutus.{BackendFailure, PlutusLanguage, UplcText}
 import xyz.kd5ujc.scarab.uplc.{PlutusRelease, Program, ProgramVersion, ProtocolMajor, Term}
 import xyz.kd5ujc.scarab.uplc.cek.{BudgetMode, CekError, CekResult}
 import xyz.kd5ujc.scarab.uplc.cost.ExBudget
@@ -44,12 +44,34 @@ enum Unanswered:
   /** The own evaluator's no-verdict ([[Unavailability]]). */
   case Own(reason: Unavailability)
 
+  /** The Scalus evaluator's no-verdict ([[BackendFailure]]). */
+  case Scalus(reason: BackendFailure)
+
+  /** A Scalus result term could not be converted to `uplc.Term` for textual reporting. */
+  case TermConversion(detail: String)
+
   /** The program could not be written in Flat for a reason other than its constants. */
   case Encoding(error: FlatEncodeError)
 
   def message: String = this match
-    case Own(reason)     => UplcText.unavailable(reason)
-    case Encoding(error) => s"the program could not be written in Flat: $error"
+    case Own(reason)            => UplcText.unavailable(reason)
+    case Scalus(reason)         => s"Scalus backend unavailable: $reason"
+    case TermConversion(detail) => s"Scalus result term conversion failed: $detail"
+    case Encoding(error)        => s"the program could not be written in Flat: $error"
+
+/** Which Plutus evaluator backend an NDC scenario runs. */
+enum BackendChoice(val flag: String, val implementationName: String) derives CanEqual:
+  case Scarab extends BackendChoice("scarab", NdcReport.implementation)
+  case Scalus extends BackendChoice("scalus", s"${NdcReport.implementation} (Scalus)")
+
+  def backend: UplcBackend = this match
+    case Scarab => OwnBackend
+    case Scalus => ScalusNdcBackend
+
+object BackendChoice:
+  val Default: BackendChoice = Scarab
+
+  def parse(text: String): Option[BackendChoice] = values.find(_.flag == text)
 
 /** A program decoded, admitted and closed for its language and protocol, with the machine of its
   * evaluation context: what remains is the pure CEK evaluation.

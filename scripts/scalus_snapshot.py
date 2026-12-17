@@ -93,6 +93,20 @@ def validate_manifest(data: object) -> None:
     native = data.get("nativeCrypto")
     if not isinstance(native, dict) or not SHA256_RE.match(str(native.get("jarSha256", ""))):
         raise SnapshotError("nativeCrypto.jarSha256 must be 64 lowercase hex digits")
+    ledger = data.get("ledger")
+    if not isinstance(ledger, dict):
+        raise SnapshotError("missing ledger object in manifest")
+    if ledger.get("artifact") != "scalus-cardano-ledger_3":
+        raise SnapshotError("ledger.artifact must be scalus-cardano-ledger_3")
+    if not isinstance(ledger.get("timestampedVersion"), str) or not ledger.get("timestampedVersion"):
+        raise SnapshotError("missing ledger.timestampedVersion in manifest")
+    for url_key, sha_key in (("jarUrl", "jarSha256"), ("pomUrl", "pomSha256")):
+        u = ledger.get(url_key, "")
+        s = ledger.get(sha_key, "")
+        if not isinstance(u, str) or not u.startswith(repo):
+            raise SnapshotError(f"ledger.{url_key} must sit under {repo!r}: {u!r}")
+        if not isinstance(s, str) or not SHA256_RE.match(s):
+            raise SnapshotError(f"ledger.{sha_key} must be 64 lowercase hex digits: {s!r}")
 
 
 def _frozen_identity_mode(root: Path) -> str | None:
@@ -147,10 +161,10 @@ def verify_files(manifest: dict, jar_path: Path, pom_path: Path) -> list[str]:
     return problems
 
 
-def metadata_url(manifest: dict) -> str:
+def metadata_url(manifest: dict, artifact: str | None = None) -> str:
     repo = manifest["repository"].rstrip("/")
     org_path = manifest["organization"].replace(".", "/")
-    art = manifest["artifact"]
+    art = artifact or manifest["artifact"]
     ver = quote(manifest["version"], safe="")
     return f"{repo}/{org_path}/{art}/{ver}/maven-metadata.xml"
 
@@ -208,6 +222,24 @@ def check_remote(manifest: dict, fetcher=None) -> str:
             raise SnapshotExpired(
                 f"pinned snapshot {key} returned HTTP {head_status} at {artifact_url} "
                 "(artifact no longer served by Sonatype snapshot storage)"
+            )
+    ledger = manifest["ledger"]
+    l_url = metadata_url(manifest, ledger["artifact"])
+    l_expected = ledger["timestampedVersion"]
+    l_status, l_body = fetcher(l_url, "GET")
+    if l_status != 200:
+        raise SnapshotExpired(f"ledger snapshot metadata check returned HTTP {l_status} at {l_url}")
+    l_present = _present_unclassified_extensions(l_body, l_expected)
+    l_missing = sorted({"jar", "pom"} - l_present)
+    if l_missing:
+        raise SnapshotExpired(
+            f"pinned ledger snapshot {manifest['version']} ({l_expected}) is missing {', '.join(l_missing)} in {l_url}"
+        )
+    for url_key in ("jarUrl", "pomUrl"):
+        head_status, _ = fetcher(ledger[url_key], "HEAD")
+        if head_status != 200:
+            raise SnapshotExpired(
+                f"pinned ledger snapshot {url_key} returned HTTP {head_status} at {ledger[url_key]}"
             )
     return expected
 

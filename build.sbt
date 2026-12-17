@@ -652,6 +652,7 @@ lazy val tools = scarab("tools")
     network % "compile->compile;compile->test",
     uplc % "compile->compile;compile->test",
     plutus % "compile->compile;compile->test",
+    plutusScalus % "compile->compile;compile->test",
     ledger % "compile->compile;compile->test",
     consensus % "compile->compile;compile->test",
     storage % "compile->compile;compile->test",
@@ -664,7 +665,26 @@ lazy val tools = scarab("tools")
     Compile / compile / wartremoverErrors := Nil,
     Compile / compile / wartremoverWarnings := Nil,
     publish / skip := true,
+    Compile / run / fork := true,
+    Compile / run / connectInput := true,
+    Compile / run / baseDirectory := (ThisBuild / baseDirectory).value,
+    Compile / run / javaOptions ++= jdk25Flags ++ Seq("--add-opens=java.base/jdk.internal.util=ALL-UNNAMED"),
     libraryDependencies += Libraries.wartremoverTest,
+    Test / testGrouping := {
+      // Fork the NDC suites so `ScalusNdcBackend` runs `ScalusNativeCrypto.verify` under the
+      // application class loader with `jdk.internal.util` opened, mirroring `plutus-scalus`.
+      val (ndc, others) = (Test / definedTests).value.partition(t =>
+        t.name.endsWith(".UplcConformanceMainSuite") || t.name.endsWith(".UplcTurboMainSuite")
+      )
+      val scalusOpens = Vector("--add-opens=java.base/jdk.internal.util=ALL-UNNAMED")
+      val fork = (Test / forkOptions).value
+        .withRunJVMOptions(jdk25Flags.toVector ++ scalusOpens)
+        .withWorkingDirectory((ThisBuild / baseDirectory).value)
+      Seq(
+        Tests.Group("tools", others, Tests.InProcess),
+        Tests.Group("tools-ndc", ndc, Tests.SubProcess(fork))
+      ).filter(_.tests.nonEmpty)
+    },
     Test / sourceGenerators += Def.task {
       val source = (Test / sourceManaged).value / "DisallowedWarts.scala"
       def quoted(names: Seq[String]): String = names.map(name => "\"" + name + "\"").mkString("List(", ", ", ")")
@@ -686,6 +706,58 @@ lazy val tools = scarab("tools")
       )
       Seq(source)
     }.taskValue
+  )
+
+// Downstream evaluation-only cross-checks against `org.scalus:scalus-cardano-ledger_3` (Conway PV
+// 11 ledger rules, 1,465 Dugite LEDGER/NEWEPOCH transitions, and recorded Conway script contexts;
+// ADR 0027, amendment of 2026-12-14). Never shipped and never on `node`'s runtime classpath or
+// `node/releaseInventory` (enforced by `checkUplcClasspath`). Uses the modules' test kits, so like
+// `tools` it follows the rules of test code (docs/design-rules.md, TOOL-2).
+lazy val scalusLedgerEval = scarab("scalusLedgerEval", "scalus-ledger-eval")
+  .dependsOn(
+    ledger % "compile->compile;test->test",
+    storage % "compile->compile;test->test",
+    plutusScalus % "compile->compile;test->test",
+    tools % "compile->compile;test->test"
+  )
+  .settings(
+    name := "scarab-scalus-ledger-eval",
+    Compile / scalacOptions -= "-Wsafe-init",
+    Compile / compile / wartremoverErrors := Nil,
+    Compile / compile / wartremoverWarnings := Nil,
+    publish / skip := true,
+    Compile / run / fork := true,
+    Compile / run / connectInput := true,
+    Compile / run / baseDirectory := (ThisBuild / baseDirectory).value,
+    Compile / run / javaOptions ++= jdk25Flags ++ Seq("--add-opens=java.base/jdk.internal.util=ALL-UNNAMED"),
+    libraryDependencies ++= Seq(
+      "org.scalus" %% "scalus-cardano-ledger" % (ThisBuild / scalusResolvedVersion).value
+    ),
+    verifyScalusSnapshot := {
+      val rootDir = (ThisBuild / baseDirectory).value
+      val cp = (Compile / dependencyClasspath).value.map(a => a.get(moduleID.key) -> a.data)
+      if (ScalusSnapshot.isEnabled(sys.props.toMap)) {
+        val manifest = ScalusSnapshot.loadManifest(rootDir / ScalusSnapshot.manifestRelativePath)
+        ScalusSnapshot.verifyLedgerResolved(manifest, cp)
+      }
+    },
+    Compile / compile := (Compile / compile).dependsOn(verifyScalusSnapshot).value,
+    Test / compile := (Test / compile).dependsOn(verifyScalusSnapshot).value,
+    Compile / fullClasspath := (Compile / fullClasspath).dependsOn(verifyScalusSnapshot).value,
+    Test / fullClasspath := (Test / fullClasspath).dependsOn(verifyScalusSnapshot).value,
+    Test / testGrouping := {
+      val inv = (node / releaseInventory).value
+      val scalusOpens = Vector("--add-opens=java.base/jdk.internal.util=ALL-UNNAMED")
+      val fork = (Test / forkOptions).value
+        .withRunJVMOptions(
+          Vector("-Xmx2g", s"-Dscarab.node.releaseInventory=${inv.getAbsolutePath}") ++
+            jdk25Flags ++ scalusOpens
+        )
+        .withWorkingDirectory((ThisBuild / baseDirectory).value)
+      Seq(
+        Tests.Group("scalus-ledger-eval", (Test / definedTests).value, Tests.SubProcess(fork))
+      ).filter(_.tests.nonEmpty)
+    }
   )
 
 // The modules whose main sources the design rules' own warts check, and for each the warts its compiler refuses
@@ -737,7 +809,8 @@ lazy val root = project
     modelsGen,
     models,
     fuzz,
-    tools
+    tools,
+    scalusLedgerEval
   )
   .settings(
     Compile / headerSources ++= sourcesOutsideModules.value,
@@ -754,8 +827,26 @@ lazy val root = project
           (byModule.map(m => s"${m.organization}:${m.name}") ++ byFile).map(hit => s"$mod -> $hit")
         }.distinct
       }
-      if (violations.nonEmpty) {
-        sys.error(s"Scalus artifact reached a Scalus-free module class path: ${violations.mkString(", ")}")
+      val rootDir = baseDirectory.value
+      val nodeCp =
+        (node / Compile / dependencyClasspath).value ++
+          (node / Runtime / dependencyClasspath).value ++
+          (node / Test / dependencyClasspath).value
+      val forbiddenOnNode =
+        Seq("scalus", "org.scalus", "plutus-scalus", "scalus-cardano-ledger", "bloxbean", "cardano-client-lib", "scribe", "sttp")
+      val nodeViolations = nodeCp.flatMap { entry =>
+        val modStr = entry.get(moduleID.key).map(m => s"${m.organization}:${m.name}").getOrElse("")
+        val relOrName = IO.relativize(rootDir, entry.data).getOrElse(entry.data.getName)
+        val lower = s"$modStr $relOrName".toLowerCase
+        forbiddenOnNode
+          .filter(lower.contains)
+          .map(tag => s"node -> ${if (modStr.nonEmpty) modStr else relOrName} (forbidden $tag)")
+      }.distinct
+      val allViolations = violations ++ nodeViolations
+      if (allViolations.nonEmpty) {
+        sys.error(
+          s"Isolated evaluation artifact reached a forbidden module class path: ${allViolations.mkString(", ")}"
+        )
       }
     },
     testSuiteInventory := {
@@ -824,7 +915,8 @@ val modules = Seq(
   "modelsGen",
   "models",
   "fuzz",
-  "tools"
+  "tools",
+  "scalusLedgerEval"
 )
 
 // `check` runs these in order: formatting, the SPDX headers, the Scalus class-path isolation guard

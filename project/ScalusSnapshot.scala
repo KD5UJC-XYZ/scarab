@@ -24,7 +24,10 @@ object ScalusSnapshot {
       timestampedVersion: String,
       jarSha256: String,
       pomSha256: String,
-      nativeJarSha256: String
+      nativeJarSha256: String,
+      ledgerTimestampedVersion: String,
+      ledgerJarSha256: String,
+      ledgerPomSha256: String
   )
 
   def isEnabled(props: Map[String, String]): Boolean =
@@ -42,6 +45,13 @@ object ScalusSnapshot {
         .map(_.group(1))
         .getOrElse(sys.error(s"${manifestFile.getName}: missing top-level string field $field"))
     }
+    def nestedField(section: String, key: String): String = {
+      val pattern = ("\"" + section + "\"\\s*:\\s*\\{[^{}]*\"" + key + "\"\\s*:\\s*\"([^\"]+)\"").r
+      pattern
+        .findFirstMatchIn(text)
+        .map(_.group(1))
+        .getOrElse(sys.error(s"${manifestFile.getName}: missing $section.$key"))
+    }
     def nestedSha256(section: String, key: String): String = {
       val pattern = ("\"" + section + "\"\\s*:\\s*\\{[^{}]*\"" + key + "\"\\s*:\\s*\"([0-9a-f]{64})\"").r
       pattern
@@ -57,14 +67,19 @@ object ScalusSnapshot {
     val jarSha = nestedSha256("jar", "sha256")
     val pomSha = nestedSha256("pom", "sha256")
     val nativeSha = nestedSha256("nativeCrypto", "jarSha256")
+    val ledgerTs = nestedField("ledger", "timestampedVersion")
+    val ledgerJarSha = nestedSha256("ledger", "jarSha256")
+    val ledgerPomSha = nestedSha256("ledger", "pomSha256")
     if (
       !sha256Pattern.pattern.matcher(jarSha).matches() ||
       !sha256Pattern.pattern.matcher(pomSha).matches() ||
-      !sha256Pattern.pattern.matcher(nativeSha).matches()
+      !sha256Pattern.pattern.matcher(nativeSha).matches() ||
+      !sha256Pattern.pattern.matcher(ledgerJarSha).matches() ||
+      !sha256Pattern.pattern.matcher(ledgerPomSha).matches()
     ) {
       sys.error(s"${manifestFile.getName}: invalid SHA-256 digest")
     }
-    Manifest(version, timestamped, jarSha, pomSha, nativeSha)
+    Manifest(version, timestamped, jarSha, pomSha, nativeSha, ledgerTs, ledgerJarSha, ledgerPomSha)
   }
 
   def selectVersion(
@@ -143,6 +158,49 @@ object ScalusSnapshot {
     }
   }
 
+  def verifyLedgerResolved(manifest: Manifest, cp: Seq[(Option[ModuleID], File)]): Unit = {
+    val jars = cp
+      .collect {
+        case (Some(m), file)
+            if m.organization == "org.scalus" &&
+              Set("scalus-cardano-ledger", "scalus-cardano-ledger_3").contains(m.name) =>
+          file
+      }
+      .distinct
+    if (jars.size != 1) {
+      sys.error(
+        s"expected exactly one org.scalus:scalus-cardano-ledger_3 JAR in snapshot mode, found: ${jars.mkString(", ")}"
+      )
+    }
+    val ledgerJar = jars.head
+    val decodedName = URLDecoder.decode(ledgerJar.getName, StandardCharsets.UTF_8.name())
+    val expectedJarName = s"scalus-cardano-ledger_3-${manifest.ledgerTimestampedVersion}.jar"
+    if (decodedName != expectedJarName) {
+      sys.error(
+        s"resolved scalus-cardano-ledger_3 snapshot JAR filename mismatch: got $decodedName, expected $expectedJarName (${ledgerJar.getPath})"
+      )
+    }
+    val actualJarSha = sha256(ledgerJar)
+    if (actualJarSha != manifest.ledgerJarSha256) {
+      sys.error(
+        s"resolved org.scalus:scalus-cardano-ledger_3 snapshot JAR SHA-256 mismatch: got $actualJarSha, expected ${manifest.ledgerJarSha256} (${ledgerJar.getPath})"
+      )
+    }
+    val siblingPom =
+      new File(ledgerJar.getParentFile, ledgerJar.getName.stripSuffix(".jar") + ".pom")
+    if (!siblingPom.isFile) {
+      sys.error(
+        s"resolved org.scalus:scalus-cardano-ledger_3 snapshot POM missing beside JAR: expected ${siblingPom.getPath}"
+      )
+    }
+    val actualPomSha = sha256(siblingPom)
+    if (actualPomSha != manifest.ledgerPomSha256) {
+      sys.error(
+        s"resolved org.scalus:scalus-cardano-ledger_3 snapshot POM SHA-256 mismatch: got $actualPomSha, expected ${manifest.ledgerPomSha256} (${siblingPom.getPath})"
+      )
+    }
+  }
+
   /** Fast regression check for the sbt-side snapshot controls (release-identity refusal before
     * resolution, timestamped filename enforcement, and POM-only / JNI-only tamper detection).
     */
@@ -172,21 +230,39 @@ object ScalusSnapshot {
       val jarFile = new File(tmpDir, encodedName + ".jar")
       val pomFile = new File(tmpDir, encodedName + ".pom")
       val jniFile = new File(tmpDir, "scalus-crypto-jni-0.1.0.jar")
+      val ledgerTs = "1.5.0+339-86b3bfa6-20261214.141254-1"
+      val ledgerEncoded = "scalus-cardano-ledger_3-1.5.0%2B339-86b3bfa6-20261214.141254-1"
+      val ledgerJar = new File(tmpDir, ledgerEncoded + ".jar")
+      val ledgerPom = new File(tmpDir, ledgerEncoded + ".pom")
       IO.write(jarFile, "jar-bytes")
       IO.write(pomFile, "pom-bytes")
       IO.write(jniFile, "jni-bytes")
+      IO.write(ledgerJar, "ledger-jar-bytes")
+      IO.write(ledgerPom, "ledger-pom-bytes")
       val manifest = Manifest(
         version = "1.5.0+339-86b3bfa6-SNAPSHOT",
         timestampedVersion = ts,
         jarSha256 = sha256(jarFile),
         pomSha256 = sha256(pomFile),
-        nativeJarSha256 = sha256(jniFile)
+        nativeJarSha256 = sha256(jniFile),
+        ledgerTimestampedVersion = ledgerTs,
+        ledgerJarSha256 = sha256(ledgerJar),
+        ledgerPomSha256 = sha256(ledgerPom)
       )
       val cp = Seq(
         Some(ModuleID("org.scalus", "scalus_3", manifest.version)) -> jarFile,
         Some(ModuleID("org.scalus", "scalus-crypto-jni", "0.1.0")) -> jniFile
       )
       verifyResolved(manifest, cp)
+      val ledgerCp = Seq(Some(ModuleID("org.scalus", "scalus-cardano-ledger_3", manifest.version)) -> ledgerJar)
+      verifyLedgerResolved(manifest, ledgerCp)
+
+      // Regression: ledger POM tamper while ledger JAR matches.
+      IO.write(ledgerPom, "tampered-ledger-pom")
+      assertFails("ledger POM-only tamper", "scalus-cardano-ledger_3 snapshot POM SHA-256 mismatch") {
+        verifyLedgerResolved(manifest, ledgerCp)
+      }
+      IO.write(ledgerPom, "ledger-pom-bytes")
 
       // Regression: only the POM differs while both JARs match.
       IO.write(pomFile, "tampered-pom-bytes")

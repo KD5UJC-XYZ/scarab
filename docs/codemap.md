@@ -9,22 +9,23 @@ A generated map of the code: which module depends on which, then each Scala pack
 Derived from `dependsOn` in `build.sbt`; an arrow points at what the module builds on.
 
 ```
-warts         -> (none)
-codec         -> (none)
-crypto        -> codec
-protocol      -> crypto
-network       -> protocol
-uplc          -> codec, crypto
-plutus        -> codec, uplc
-plutus-scalus -> plutus
-ledger        -> protocol, plutus
-consensus     -> ledger
-storage       -> consensus, models; test only: network
-node          -> storage, network
-models-gen    -> (none)
-models        -> codec, crypto; test only: models-gen, protocol, ledger
-fuzz          -> codec, protocol, node, models-gen
-tools         -> codec, crypto, protocol, network, uplc, plutus, ledger, consensus, storage, node, models; test only: warts
+warts              -> (none)
+codec              -> (none)
+crypto             -> codec
+protocol           -> crypto
+network            -> protocol
+uplc               -> codec, crypto
+plutus             -> codec, uplc
+plutus-scalus      -> plutus
+ledger             -> protocol, plutus
+consensus          -> ledger
+storage            -> consensus, models; test only: network
+node               -> storage, network
+models-gen         -> (none)
+models             -> codec, crypto; test only: models-gen, protocol, ledger
+fuzz               -> codec, protocol, node, models-gen
+tools              -> codec, crypto, protocol, network, uplc, plutus, plutus-scalus, ledger, consensus, storage, node, models; test only: warts
+scalus-ledger-eval -> ledger, storage, plutus-scalus, tools
 ```
 
 ## warts
@@ -105,7 +106,7 @@ Plutus evaluation algebra and Scarab's own evaluator interpreter.
 
 ## plutus-scalus
 
-Isolated optional Scalus Plutus VM backend, downstream of plutus and off node's runtime classpath until Phase 3 wiring (ADR 0027, ADR 0020).
+Isolated optional Scalus Plutus VM backend, downstream of plutus and off node's runtime classpath until Phase 4a wiring (ADR 0027, ADR 0020).
 
 | Package | Responsibility | Entry points | Suites | Decisions |
 |---|---|---|---|---|
@@ -229,8 +230,16 @@ Programs run by hand, never as tests and never shipped: benchmarks, probes again
 | node/read | Hand-run fixture and golden writers for the `node.read` package (its package, for its package-private access) | `ProjectionGoldenMain` |  |  |
 | node/tools | Hand-run benchmarks for the `node.tools` package (its package, for its package-private access) | `WarmBenchMain` |  |  |
 | plutus | Hand-run fixture and golden writers for the `plutus` package (its package, for its package-private access) | `BoundaryTransactionScriptsMain`, `BuiltinCostingCorpusMain`, `ConstrIndexCorpusMain`, `EqualsDataCorpusMain`, `FlatDecodeCorpusMain`, `PlutusBoundaryCorpusMain`, `SerialiseDataCorpusMain`, `SliceByteStringCorpusMain`, `UnliftingBoundsCorpusMain` |  |  |
-| plutus/ndc | Hand-run writers of Scarab's reports for the uplc-conformance and uplc-turbo scenarios of pragma-org's node-diversity-conformance site, on the node's Plutus evaluator | `UplcConformanceMain`, `UplcTurboMain`, `UplcBackend` | `UplcConformanceMainSuite`, `UplcTurboMainSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) |
+| plutus/ndc | Hand-run writers of Scarab's reports for the uplc-conformance and uplc-turbo scenarios of pragma-org's node-diversity-conformance site, on both Scarab's own evaluator (default) and the optional Scalus backend | `UplcConformanceMain`, `UplcTurboMain`, `UplcBackend`, `BackendChoice`, `ScalusNdcBackend` | `UplcConformanceMainSuite`, `UplcTurboMainSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md), [rewards-and-evaluation](performance/rewards-and-evaluation.md) |
 | protocol | Hand-run benchmarks for the `protocol` package (its package, for its package-private access) | `WireSkipBench` |  |  |
 | storage | Hand-run benchmarks, checks and comparisons, fixture and golden writers for the `storage` package (its package, for its package-private access) | `BenchCodecMain`, `InternDecodeBench`, `MemPackJoinMain`, `RewardSnapshotFixtureMain`, `SnapshotCodecBench`, `SnapshotV10FixtureMain`, `SnapshotV7FixtureMain`, `SnapshotV8FixtureMain`, `SnapshotV9FixtureMain`, `UtxoScanBench` |  |  |
 | storage/haskell/state | Hand-run benchmarks, checks and comparisons, fixture and golden writers for the `storage.haskell.state` package (its package, for its package-private access) | `HaskellStateDecodeBench`, `RealLedgerFileCheckMain`, `RewardLikelihoodCasesMain`, `RewardOracleCasesMain`, `RewardTimingCasesMain`, `SnapshotTablesBench` |  |  |
 | uplc | Hand-run benchmarks for the `uplc` package: the own CEK machine's throughput | `CekThroughputMain` |  |  |
+
+## scalus-ledger-eval
+
+Isolated evaluation-only Conway ledger-rules cross-check module against scalus-cardano-ledger, off node's runtime classpath (issue #43).
+
+| Package | Responsibility | Entry points | Suites | Decisions |
+|---|---|---|---|---|
+| scalus/ledger | Evaluation-only three-way Conway ledger-rules, script-context, and Dugite PV 11 cross-checks comparing Scarab, scalus-cardano-ledger, and Haskell reference expectations | `ScalusLedgerBridge`, `ConwayLedgerRulesCrossCheckMain`, `TarGzReader` | `ScalusLedgerIsolationSuite`, `ConwayLedgerRulesCrossCheckSuite`, `ConwayScriptContextCrossCheckSuite`, `DugiteConwayCrossCheckSuite` | [design scalus-evaluation](design/scalus-evaluation.md), [rewards-and-evaluation](performance/rewards-and-evaluation.md) |

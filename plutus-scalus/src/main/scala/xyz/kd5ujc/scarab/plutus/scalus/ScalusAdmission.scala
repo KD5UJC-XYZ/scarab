@@ -40,7 +40,7 @@ private[scalus] final case class WireAdmission(
   * metadata without retaining `uplc.Term`, while every evaluation still executes on unmodified
   * Scalus `PlutusVM`.
   */
-private[scalus] object ScalusAdmission:
+private[plutus] object ScalusAdmission:
 
   /** Total mapping from Scalus `DefaultFun` values to Scarab `uplc.DefaultFun` values, built once
     * from both enum declarations.
@@ -53,7 +53,7 @@ private[scalus] object ScalusAdmission:
       .flatMap(sf => uplcByName.get(FunKey(sf.productPrefix)).map(sf -> _))
       .toMap
 
-  private[scalus] def toUplcFun(fun: ScalusFun): Option[UplcFun] = toUplcFunMap.get(fun)
+  private[plutus] def toUplcFun(fun: ScalusFun): Option[UplcFun] = toUplcFunMap.get(fun)
 
   /** Flat type-header tag count matching `xyz.kd5ujc.scarab.uplc.DefaultUni.size`: every `Apply`
     * node and every leaf type contributes one tag.
@@ -207,7 +207,7 @@ private[scalus] object ScalusAdmission:
   /** Stack-safe scope traversal directly over a Scalus `Term`, used by the standalone Flat
     * conformance harness where programs are decoded without CBOR envelopes.
     */
-  private[scalus] def checkScope(mode: ScopeCheckMode, term: Term): Either[EvalFailure, Unit] =
+  private[plutus] def checkScope(mode: ScopeCheckMode, term: Term): Either[EvalFailure, Unit] =
     val traverseConstrCase = mode == ScopeCheckMode.Full
 
     @tailrec def loop(pending: List[(Term, Int)]): Either[EvalFailure, Unit] =
