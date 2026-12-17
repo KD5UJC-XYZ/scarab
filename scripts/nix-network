@@ -29,7 +29,18 @@ EOF
   exit 0
 fi
 
-node_args=("$@")
+node_args=()
+while (( $# > 0 )); do
+  case "$1" in
+    --plutus-vm=*)
+      node_args+=(--plutus-vm "${1#--plutus-vm=}")
+      ;;
+    *)
+      node_args+=("$1")
+      ;;
+  esac
+  shift
+done
 has_option() {
   local expected argument
   for expected in "$@"; do
@@ -40,6 +51,19 @@ has_option() {
     done
   done
   return 1
+}
+
+uses_scalus_vm() {
+  local vm="" i=0
+  while (( i < ${#node_args[@]} )); do
+    if [[ ${node_args[i]} == --plutus-vm ]] && (( i + 1 < ${#node_args[@]} )); then
+      vm=${node_args[i + 1]}
+      i=$((i + 2))
+      continue
+    fi
+    i=$((i + 1))
+  done
+  [[ $vm == scalus ]]
 }
 
 if [[ -n ${SCARAB_SOURCE_DIR:-} ]]; then
@@ -127,7 +151,13 @@ fi
 defaults=()
 has_option --config || defaults+=(--config "$config_dir/config.json")
 has_option --topology || defaults+=(--topology "$config_dir/topology.json")
-has_option --db || defaults+=(--db "$state_dir/db")
+if ! has_option --db; then
+  if uses_scalus_vm; then
+    defaults+=(--db "$state_dir/db-scalus")
+  else
+    defaults+=(--db "$state_dir/db")
+  fi
+fi
 has_option --local-socket || defaults+=(--local-socket "$state_dir/node.socket")
 has_option --query-listen --query-port || defaults+=(--query-listen "${SCARAB_QUERY_PORT:-$SCARAB_WRAPPER_QUERY_PORT}")
 
@@ -155,4 +185,5 @@ export SCARAB_HEAP_SIZE=${SCARAB_HEAP_SIZE:-3g} SCARAB_RUN_PROCESSORS=${SCARAB_R
 # environment, JAVA_TOOL_OPTIONS and the like included: it holds no keys.
 exec "$BASH" -p "$source_dir/scripts/scarab-jvm" "$JAVA_HOME/bin/java" \
   --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED \
+  --add-opens=java.base/jdk.internal.util=ALL-UNNAMED \
   -cp "$classpath" xyz.kd5ujc.scarab.node.Main follow "${defaults[@]}" "${node_args[@]}"

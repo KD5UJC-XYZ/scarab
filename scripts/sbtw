@@ -49,6 +49,16 @@ export XDG_RUNTIME_DIR="$runtime" SBT_GLOBAL_SERVER_DIR="$runtime/server"
 export COURSIER_CACHE="$cache/coursier"
 processors="${SCARAB_BUILD_PROCESSORS:-4}"
 repositories=project/repositories
+snapshot_options=()
+if [ "${SCARAB_SCALUS_SNAPSHOT:-0}" = "1" ]; then
+  if [ "${SCARAB_RELEASE_BUILD:-0}" = "1" ] || [[ "${GITHUB_REF:-}" == refs/heads/release/* ]] || [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+    echo "sbtw: SCARAB_SCALUS_SNAPSHOT=1 is refused on release builds" >&2
+    exit 1
+  fi
+  python3 scripts/scalus_snapshot.py --forbid-release --check-manifest --check-remote >&2
+  repositories=project/repositories.snapshots
+  snapshot_options=(-Dscarab.scalus.snapshot=true)
+fi
 # -Xmx is the build's heap: `check` compiles every module's tests in this JVM, and every suite but the forked
 # groups runs here too. 2 GiB ran out compiling the node tests (#1210).
 # -Xss is the compiler's thread stack: an incremental recompile of node's Main.scala overflows the
@@ -62,4 +72,4 @@ repositories=project/repositories
 # this copy to): the in-process test groups and `tools/runMain` run Scarab's code in this JVM.
 jvm_options=(--enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow
   -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges)
-exec java "${jvm_options[@]}" -Dsbt.server.autostart=false -Dsbt.server.forcestart=true -Dsbt.boot.directory="$cache/boot" -Dsbt.global.base="${SBT_GLOBAL_BASE:-$cache/global}" -Dsbt.ivy.home="$cache/ivy" -XX:ActiveProcessorCount="$processors" -Xms256m -Xmx4g -Xss8m -Dsbt.override.build.repos=true -Dsbt.repository.config="$repositories" -Dsbt.supershell=false -jar "$jar" "$@"
+exec java "${jvm_options[@]}" "${snapshot_options[@]}" -Dsbt.server.autostart=false -Dsbt.server.forcestart=true -Dsbt.boot.directory="$cache/boot" -Dsbt.global.base="${SBT_GLOBAL_BASE:-$cache/global}" -Dsbt.ivy.home="$cache/ivy" -XX:ActiveProcessorCount="$processors" -Xms256m -Xmx4g -Xss8m -Dsbt.override.build.repos=true -Dsbt.repository.config="$repositories" -Dsbt.supershell=false -jar "$jar" "$@"

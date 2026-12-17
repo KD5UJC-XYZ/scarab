@@ -1009,8 +1009,14 @@ enum NativeLibraryProblem:
     */
   case Bls(problem: BlstProblem)
 
+  /** The optional `scalus-crypto-jni` native library failed its lazy start-up verification under
+    * `--plutus-vm scalus` (ADR 0020, amendment of 2026-12-14).
+    */
+  case PlutusCrypto[E <: xyz.kd5ujc.scarab.codec.DomainError](problem: E)
+
   def message: String = this match
-    case Bls(problem) => problem.message
+    case Bls(problem)          => problem.message
+    case PlutusCrypto(problem) => s"$problem"
 
 /** A native library failed its start-up check. */
 final case class NativeLibraryError(problem: NativeLibraryProblem) extends NodeError:

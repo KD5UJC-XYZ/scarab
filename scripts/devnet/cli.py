@@ -105,7 +105,7 @@ from .scenarios.restart import restart
 from .scenarios.v1context import v1_context
 from .scenarios.soak import soak
 from .scenarios.solo import solo
-from .util import GIB, REPO, data_root, free_space_shortfall, human_bytes, tree_size
+from .util import GIB, PLUTUS_VMS, REPO, data_root, free_space_shortfall, human_bytes, tree_size, validate_run_name
 
 # the subcommands that start containers and fill a run directory: the free-space check and the size report apply
 RUNS = frozenset({"up", "up-eras", "capture-eras", "up-dijkstra", "capture-dijkstra", "leios-traffic", "leios-regimes", "leios-elections", "e2e", "follow", "soak", "relay", "peer-sharing", "peercut",
@@ -179,8 +179,12 @@ def main():
         return eras
     pe = sub.add_parser("pool-eras", parents=[eras_options(), scala_options],
                         help="start in Shelley and check Scala-forged blocks on a Haskell pool's chain by era")
-    pe.add_argument("--check-era", choices=["shelley", "allegra", "mary", "alonzo", "babbage"],
-                    action="append", help="require adopted blocks in this era (repeatable; default: all five)")
+    pe.add_argument("--check-era", choices=["shelley", "allegra", "mary", "alonzo", "babbage", "conway"],
+                    action="append", help="require adopted blocks in this era (repeatable; default: Shelley..Babbage)")
+    pe.add_argument("--plutus-vm", choices=PLUTUS_VMS,
+                    help="Plutus evaluator for the Scala pool (`--plutus-vm`); with `scalus`, first asserts "
+                         "that the shipping `Main` CLI refuses `--forge`, then runs the devnet-only test entry "
+                         "point `DevnetScalusForgeMain`")
     pe.set_defaults(run=pool_eras, byron_epochs=0)
     ue = sub.add_parser("up-eras", parents=[eras_options()],
                         help="start in Byron and walk Shelley..Conway (one epoch per era step)")
@@ -385,6 +389,9 @@ def main():
     e2.add_argument("--oracle", action="store_true",
                     help="the follower writes a state digest at every epoch boundary; afterwards db-analyser "
                          "states of the reference node are compared with them (needs a reference container still up)")
+    e2.add_argument("--plutus-vm", action="append", choices=PLUTUS_VMS, dest="plutus_vms",
+                    help="Plutus evaluator to run (`--plutus-vm` of the node); repeatable to run one follower per "
+                         "evaluator in the same cluster and cross-check them against each other")
     e2.set_defaults(run=e2e, shelley_epochs=3, min_utxo_value=1_000_000, pool_margin="0.1", cross_rewards=True)
     t = sub.add_parser("tip", help="print the reference tip as JSON")
     t.add_argument("--node", type=int, default=1, help="reference node 1..3")
@@ -399,6 +406,11 @@ def main():
     f.add_argument("--local-socket", action="store_true",
                    help="open a node-to-client socket in the run dir (`scala-sock/node.socket`), for same-point "
                         "ledger-state comparisons")
+    f.add_argument("--plutus-vm", choices=PLUTUS_VMS,
+                   help="Plutus evaluator passed to the node (`--plutus-vm`)")
+    f.add_argument("--instance", choices=PLUTUS_VMS,
+                   help="run as a keyed follower (`<name>-scala-<instance>`, ports and directories of its own) "
+                        "so several followers can share a cluster")
     f.add_argument("--db", action="store_true",
                    help="keep the follower's chain database in the run directory (<run dir>/db), snapshots at each "
                         "epoch boundary, so that a second `follow --db` restarts from the snapshot")
@@ -551,6 +563,10 @@ def main():
                              "scripts/prepare_reference_image.py, and a cardano-cli on the PATH that reads pool N's "
                              "socket runs IMAGE's; genesis, configuration, cardano-testnet and its own CARDANO_CLI stay "
                              "the reference image's, as with up --node-image (repeatable)")
+        pl.add_argument("--plutus-vm", choices=PLUTUS_VMS,
+                        help="Plutus evaluator for the Scala pool (`--plutus-vm`); with `scalus`, first asserts "
+                             "that the shipping `Main` CLI refuses `--forge`, then runs the devnet-only test entry "
+                             "point `DevnetScalusForgeMain`")
         pl.add_argument("--keep", action="store_true", help="leave the cluster running")
 
     pl = sub.add_parser("pool", parents=[scala_options], help="the Scala node as a block-producing pool among two Haskell pools")
@@ -664,5 +680,8 @@ def main():
         scenario.add_argument("--consensus-mode", choices=["PraosMode", "GenesisMode"],
                               help="Scala consensus mode; reference pools retain their original configuration")
     args = p.parse_args()
-    args.name = args.name or ("scarab-dijkstra" if args.command in ("up-dijkstra", "capture-dijkstra") else "scarab-leios" if args.command in ("leios-traffic", "leios-regimes", "leios-elections") else "scarab-eras" if args.command in ("up-eras", "capture-eras", "e2e", "sample-chain-dep", "assemble-chain-dep") else "scarab-pool-eras" if args.command == "pool-eras" else "scarab-pool" if args.command == "pool" else "scarab-solo" if args.command == "solo" else "scarab-kes-rotate" if args.command == "kes-rotate" else "scarab-dynamic-forging" if args.command == "dynamic-forging" else "scarab-devnet")
+    if args.name is None:
+        args.name = ("scarab-dijkstra" if args.command in ("up-dijkstra", "capture-dijkstra") else "scarab-leios" if args.command in ("leios-traffic", "leios-regimes", "leios-elections") else "scarab-eras" if args.command in ("up-eras", "capture-eras", "e2e", "sample-chain-dep", "assemble-chain-dep") else "scarab-pool-eras" if args.command == "pool-eras" else "scarab-pool" if args.command == "pool" else "scarab-solo" if args.command == "solo" else "scarab-kes-rotate" if args.command == "kes-rotate" else "scarab-dynamic-forging" if args.command == "dynamic-forging" else "scarab-devnet")
+    else:
+        validate_run_name(args.name)
     run(args)

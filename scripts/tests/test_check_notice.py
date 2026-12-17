@@ -68,6 +68,16 @@ class FindingsTest(unittest.TestCase):
         self.assertTrue(findings([dependency], notice.replace("abc123", "wrong"), notice))
         self.assertTrue(findings([dependency], "org.typelevel:kittens_3 3.5.0", notice))
 
+    def test_dynver_plus_snapshot_version_is_matched_whole(self):
+        from check_notice import Dependency
+        dependency = Dependency("scalus", "scalus", "1.5.0+339-86b3bfa6-SNAPSHOT", False)
+        notice = "org.scalus:scalus_3 1.5.0+339-86b3bfa6-SNAPSHOT"
+        table = "## Runtime classpath\n\n| org.scalus:scalus_3 | 1.5.0+339-86b3bfa6-SNAPSHOT | Apache-2.0 | direct |  |\n"
+        self.assertEqual(findings([dependency], notice, table), [])
+        self.assertEqual(runtime_table(table), {"org.scalus:scalus_3:1.5.0+339-86b3bfa6-SNAPSHOT"})
+        self.assertTrue(findings([dependency], "org.scalus:scalus_3 1.5.0", table))
+        self.assertTrue(findings([dependency], notice.replace("86b3bfa6", "00000000"), table))
+
     def test_suffixed_neighbours_and_licence_names_do_not_count_as_versions_or_artifacts(self):
         notice = "cats-core 2.13.0\nkittens-laws 0.6.0 Apache-2.0\nkittens_3 3.5.0\ndnsjava 3.6.5\nmunit 1.0.2\n"
         self.assertEqual(findings(self.deps(), notice, "cats-core 2.13.0\nkittens_3 3.5.0\ndnsjava 3.6.5\n"), [])

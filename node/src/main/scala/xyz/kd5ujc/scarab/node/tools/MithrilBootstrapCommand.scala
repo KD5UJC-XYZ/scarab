@@ -72,7 +72,7 @@ object MithrilBootstrapCommand:
       case flag :: _ => Left(Problem.NeedsValue(flag))
     def path(flag: String, text: String): Either[Problem, Path] =
       Either
-        .catchNonFatal(Path.of(text).toAbsolutePath.normalize())
+        .catchNonFatal(Path.of(text).toAbsolutePath)
         .leftMap(_ => Problem.InvalidPath(flag))
     for
       values <- loop(args, Map.empty)
@@ -194,11 +194,13 @@ object MithrilBootstrapCommand:
           given Ask[IO, ConsensusMirrorEnv] = setup.mirrorAsk(IO.pure(Map.empty))
           Handle
             .allow[MithrilBootstrap.Error] {
-              // the process's one instance: the command opens a Leios store nowhere else
-              LeiosStoreLocks
-                .make[IO]
-                .flatMap(MithrilBootstrap.run[IO](config, MithrilClient.official[IO], _))
-                .map(Some(_))
+              // the process's one instance of each lock table: the command opens stores nowhere else
+              for
+                leiosLocks <- LeiosStoreLocks.make[IO]
+                given xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO] <-
+                  xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks.make[IO]
+                report <- MithrilBootstrap.run[IO](config, MithrilClient.official[IO], leiosLocks)
+              yield Some(report)
             }
             .rescue(error => log("error", "message" -> Json.fromString(error.message)).as(None))
             .flatMap {

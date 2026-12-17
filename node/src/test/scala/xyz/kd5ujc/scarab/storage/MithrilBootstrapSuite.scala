@@ -26,6 +26,10 @@ import xyz.kd5ujc.scarab.storage.mithril.{MithrilBootstrap as Bootstrap, Mithril
 /** Stub clients exercise orchestration only; cryptographic acceptance uses the pinned real client.
   */
 class MithrilBootstrapSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
+  private val dbLocksFixture =
+    ResourceSuiteLocalFixture("db-locks", DatabaseOwnership.Locks.resource[IO])
+  override def munitFixtures: Seq[munit.AnyFixture[?]] = super.munitFixtures :+ dbLocksFixture
+  private given dbLocks(using DummyImplicit): DatabaseOwnership.Locks[IO] = dbLocksFixture()
   private val setup =
     NodeSetup
       .fromDirectory(ReferenceBuild.Default)(JPath.of("fixtures/eras/genesis"))
@@ -363,6 +367,42 @@ class MithrilBootstrapSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         assertEquals(result, Left(Bootstrap.Error.NetworkMismatch(1L, 2L)))
         assert(!touched)
         assertEquals(contents, 0L)
+    }
+  }
+
+  test("dangling destination symlink reached via link/.. is refused before verification") {
+    StorageTestKit.tempDir.use { root =>
+      val subDir = root.toNioPath.resolve("sub/dir")
+      val link = root.toNioPath.resolve("link")
+      val referent = root.toNioPath.resolve("nonexistent-referent")
+      val dangling = root.toNioPath.resolve("sub/dangling-db")
+      val aliased = Path.fromNioPath(link.resolve("../dangling-db"))
+      for
+        _ <- IO.blocking {
+          Files.createDirectories(subDir)
+          Files.createSymbolicLink(link, subDir)
+          Files.createSymbolicLink(dangling, referent)
+        }
+        invoked <- IO.ref(false)
+        requested = config(root, Client.Source.Download).copy(destination = aliased)
+        result <- attempt(bootstrap(requested, refusing(invoked.set(true))))
+        touched <- invoked.get
+        // A trailing `/.` on a dangling symlink (`dangling-db/.`) must also be refused before
+        // verification rather than expanding to the missing referent.
+        dotInvoked <- IO.ref(false)
+        dotRequested = config(root, Client.Source.Download)
+          .copy(destination = Path.fromNioPath(dangling.resolve(".")))
+        dotResult <- attempt(bootstrap(dotRequested, refusing(dotInvoked.set(true))))
+        dotTouched <- dotInvoked.get
+      yield
+        assertEquals(result, Left(Bootstrap.Error.DestinationExists(dangling.toString)))
+        assert(!touched)
+        assert(dotResult match {
+          case Left(Bootstrap.Error.Storage(StorageError.Io(_, _))) => true
+          case _                                                    => false
+        })
+        assert(!dotTouched)
+        assert(!Files.exists(referent))
     }
   }
 

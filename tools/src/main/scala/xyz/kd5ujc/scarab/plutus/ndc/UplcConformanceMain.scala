@@ -19,7 +19,7 @@ import xyz.kd5ujc.scarab.uplc.text.UplcPrinter
   * 9dc68a75).
   *
   * `tools/runMain xyz.kd5ujc.scarab.plutus.ndc.UplcConformanceMain <corpus-dir> <expectations.json>
-  * <report.json>`
+  * <report.json> [--backend scarab|scalus]`
   *
   * The scenarios come from the site's `expectations.json`, of which only the names and the versions
   * of each scenario are read (`id`, `title`, `group`, `plutus_version`, `protocol_version`), never
@@ -241,15 +241,31 @@ object UplcConformanceMain extends IOApp:
       }
       .map(_.flatten.sortBy(_._1).map(_._2))
 
-  def run(args: List[String]): IO[ExitCode] = args match
-    case List(corpusDir, expectationsFile, reportFile) =>
-      conform(Path.of(corpusDir), Path.of(expectationsFile), Path.of(reportFile))
-    case _ =>
-      IO.println("usage: UplcConformanceMain <corpus-dir> <expectations.json> <report.json>")
-        .as(ExitCode(2))
+  def options(rest: List[String]): Option[BackendChoice] = rest match
+    case Nil                        => Some(BackendChoice.Default)
+    case List("--backend", backend) => BackendChoice.parse(backend)
+    case _                          => None
 
-  private def conform(corpus: Path, expectations: Path, out: Path): IO[ExitCode] =
-    val backend = OwnBackend
+  def run(args: List[String]): IO[ExitCode] = args match
+    case corpusDir :: expectationsFile :: reportFile :: rest =>
+      options(rest).fold(usage)(choice =>
+        conform(Path.of(corpusDir), Path.of(expectationsFile), Path.of(reportFile), choice)
+      )
+    case _ => usage
+
+  private val usage: IO[ExitCode] =
+    IO.println(
+      "usage: UplcConformanceMain <corpus-dir> <expectations.json> <report.json> " +
+        "[--backend scarab|scalus]"
+    ).as(ExitCode(2))
+
+  private def conform(
+      corpus: Path,
+      expectations: Path,
+      out: Path,
+      choice: BackendChoice
+  ): IO[ExitCode] =
+    val backend = choice.backend
     NdcReport.bigStack.use { stack =>
       for
         read <- IO
@@ -270,7 +286,7 @@ object UplcConformanceMain extends IOApp:
                 NdcReport.header(
                   "uplc-conformance",
                   generated,
-                  Json.obj("name" -> Json.fromString(NdcReport.implementation))
+                  Json.obj("name" -> Json.fromString(choice.implementationName))
                 ) :+ ("scenarios" -> Json.fromValues(results))
               )
               written <- NdcReport.write(out, report).timed
@@ -282,8 +298,9 @@ object UplcConformanceMain extends IOApp:
                 .mapValues(_.size)
                 .toMap
               _ <- IO.println(
-                s"${results.size} scenarios $counts; routes $routes; read ${readTime.toMillis} ms, " +
-                  s"run ${runTime.toMillis} ms, write ${written._1.toMillis} ms"
+                s"${results.size} scenarios (${choice.flag}) $counts; routes $routes; " +
+                  s"read ${readTime.toMillis} ms, run ${runTime.toMillis} ms, " +
+                  s"write ${written._1.toMillis} ms"
               )
             yield ExitCode.Success
       yield code

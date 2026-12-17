@@ -1,0 +1,17 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def storage.PlutusVmDatabase.admit",
+    "def storage.PlutusVmDatabase.isScalusMarked",
+    "def storage.PlutusVmDatabase.mark",
+    "def storage.PlutusVmDatabase.markerPath",
+    "object storage.PlutusVmDatabase",
+    "val storage.PlutusVmDatabase.DefaultScalusDatabase",
+    "val storage.PlutusVmDatabase.ScalusMarkerName"
+   ],
+   "reason": "Scarab's operational database isolation guard for evaluation-only --plutus-vm scalus (ADR 0027 amendment of 2026-12-14); the Haskell reference has only one Plutus evaluator and no counterpart"
+  }
+ ],
+ "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/PlutusVmDatabase.scala"
+}

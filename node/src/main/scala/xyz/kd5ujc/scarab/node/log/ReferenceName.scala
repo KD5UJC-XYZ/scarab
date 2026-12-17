@@ -74,8 +74,8 @@ object ReferenceName:
       Mirrored("TxSubmission.TxInbound.Collected", "TraceTxSubmissionCollected")
     case EventKind.TxSubmissionProcessed =>
       Mirrored("TxSubmission.TxInbound.Processed", "TraceTxSubmissionProcessed")
-    case EventKind.Started | EventKind.Blst | EventKind.PraosSyncUntrusted |
-        EventKind.ReferenceBuild | EventKind.UnstableReferenceBuild |
+    case EventKind.Started | EventKind.Blst | EventKind.PlutusCrypto | EventKind.PlutusVm |
+        EventKind.PraosSyncUntrusted | EventKind.ReferenceBuild | EventKind.UnstableReferenceBuild |
         EventKind.OfficialConfiguration | EventKind.ConfigKeysIgnored | EventKind.Listening |
         EventKind.CreateSystemdSocketForSnocketPath | EventKind.CreatedLocalSocket |
         EventKind.ConfiguringLocalSocket | EventKind.InsecureLocalSocketPermissions |

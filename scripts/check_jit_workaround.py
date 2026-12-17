@@ -247,10 +247,12 @@ class Launcher:
 
 OWN = ("*jit_workaround.OPTIONS",)
 LAUNCHERS: dict[str, Launcher] = {
-    "build.sbt": Launcher(6, check_build_sbt,
-                          "the forked test JVMs (`ThisBuild / Test / javaOptions`, the heap-bound groups' "
-                          "`runJVMOptions`, fuzz's appended options) and `node / run`, all through jdk25Flags; only the "
-                          "groups of JIT_DEFAULT_GROUPS run on the JIT's defaults"),
+    "build.sbt": Launcher(14, check_build_sbt,
+                          "the forked test JVMs (`ThisBuild / Test / javaOptions`, the heap-bound, "
+                          "`plutus-scalus`, `node` Plutus VM startup/shadowed, `tools` NDC and `scalus-ledger-eval` "
+                          "groups' `runJVMOptions`, fuzz's appended options), `node / run`, `tools / run` and "
+                          "`scalusLedgerEval / run`, all through jdk25Flags; only the groups of JIT_DEFAULT_GROUPS "
+                          "run on the JIT's defaults"),
     "scripts/sbtw": Launcher(1, check_sbtw, "the build JVM: compilation, the in-process test groups, `runMain`"),
     "scripts/scarab-jvm": Launcher(1, check_scarab_jvm, "the release image's and the Nix apps' node, in either mode"),
     "antithesis/pool/scarab/scarab-node.sh": Launcher(1, check_literal_launches, "the Antithesis trial's node"),
@@ -271,7 +273,7 @@ LAUNCHERS: dict[str, Launcher] = {
                                                    markers=OWN),
     "scripts/reproducible_build.py": Launcher(3, check_python_launcher, "the fat JAR's resource, `--help` and native "
                                                                         "checks", markers=OWN),
-    "scripts/verify_published_release.py": Launcher(4, check_python_launcher, "the published JAR's and image's checks",
+    "scripts/verify_published_release.py": Launcher(7, check_python_launcher, "the published JAR's and image's checks",
                                                     markers=OWN),
     "scripts/preflight_doctor.py": Launcher(1, None, "exempt: the JDK image's `java -version`, which runs no Scarab "
                                                      "code", exempt=1),
@@ -281,6 +283,8 @@ LAUNCHERS: dict[str, Launcher] = {
                                          "it times key code and gives no ledger result", exempt=1),
     "models/src/test/scala/xyz/kd5ujc/scarab/models/RuntimeCauseSuite.scala": Launcher(
         1, check_quoted_options, "the terminal-depth probe's JVM"),
+    "plutus-scalus/src/test/scala/xyz/kd5ujc/scarab/plutus/scalus/ScalusNativeCryptoIsolationSuite.scala": Launcher(
+        1, check_quoted_options, "the shadowed-library native crypto isolation probe's JVM"),
 }
 # The Python launchers whose options come from jit_workaround, beyond those that start the JVM themselves.
 OPTION_SOURCES: dict[str, Callable[[str], list[str]]] = {"scripts/conformance/scenarios.py": check_python_launcher}

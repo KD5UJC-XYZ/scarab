@@ -82,7 +82,12 @@ object LedgerSnapshotExportCommand:
 
   private def exported(config: LedgerSnapshotExport.Config): IO[ExitCode] =
     Handle
-      .allow[LedgerSnapshotExport.Error](LedgerSnapshotExport.run[IO](config).map(Some(_)))
+      .allow[LedgerSnapshotExport.Error] {
+        xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks.make[IO].flatMap { dbLocks =>
+          given xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO] = dbLocks
+          LedgerSnapshotExport.run[IO](config).map(Some(_))
+        }
+      }
       .rescue(error => log("error", "message" -> Json.fromString(error.message)).as(None))
       .flatMap {
         case None => IO.pure(ExitCode(1))

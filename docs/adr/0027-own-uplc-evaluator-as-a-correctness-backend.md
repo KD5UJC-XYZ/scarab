@@ -1,6 +1,6 @@
 # 0027. Scarab's own UPLC evaluator, an opt-in correctness backend with no Scalus in it
 
-- **Status**: Accepted; amended 2026-11-15: the node's only Plutus evaluator, superseding [0003](0003-plutus-through-scalus.md) and [0020](0020-plutus-native-crypto-through-scalus-crypto-jni.md) ([amended 2026-11-15](#amendment-2026-11-15-the-own-evaluator-is-the-only-evaluator))
+- **Status**: Accepted; amended 2026-11-15 (sole evaluator, protocol 12), 2026-12-04 (release per build), and 2026-12-14 ([opt-in compatible Scalus VM](#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm))
 - **Date**: 2026-11-12
 - **Issue**: [#43](https://github.com/KD5UJC-XYZ/scarab/issues/43) (roadmap I2)
 
@@ -111,10 +111,12 @@ The owner decided on 2026-11-13 that the node may forge with the own evaluator: 
 
 ## Amendment (2026-11-15): the own evaluator is the only evaluator
 
-The owner decided on 2026-11-15 that Scarab keeps one Plutus evaluator, its own
-([decisions register](../decisions.md#reference-fidelity)). The Scalus backend and the `--plutus-vm` flag are
-removed, not kept as a check or a benchmark, and [ADR 0003](0003-plutus-through-scalus.md) and
-[ADR 0020](0020-plutus-native-crypto-through-scalus-crypto-jni.md) are superseded. The decision rests on the own
+The owner decided on 2026-11-15 that ~~Scarab keeps one Plutus evaluator, its own~~
+([decisions register](../decisions.md#reference-fidelity)). ~~The Scalus backend and the `--plutus-vm` flag are
+removed, not kept as a check or a benchmark, and~~ [ADR 0003](0003-plutus-through-scalus.md) ~~and
+[ADR 0020](0020-plutus-native-crypto-through-scalus-crypto-jni.md) are superseded~~ (ADR 0003 remains superseded;
+ADR 0020 is conditionally reactivated for `plutus-scalus` only —
+[amended 2026-12-14](#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm)). The decision rests on the own
 evaluator's recorded evidence ([the compatibility page](../compatibility/plutus-own-evaluator.md)): the upstream
 conformance corpus without exclusions, the costing oracle, generated scripts judged by the pinned Haskell
 evaluator, and the replays of Preview and preprod from genesis, whose ledger state matched the reference's at
@@ -131,8 +133,8 @@ two.
   decision, in their order, without the last. What the amendment of 2026-11-12 said a comparison of the backends
   could not show now holds for every check: a fault in the ledger code around evaluation (the script context, the
   cost-model lists, the redeemers, phase 1) is found only by tests against the reference and by the replays.
-- **No Scalus in the build.** With no Scalus artifact left, the guard that kept it out of `uplc`
-  (`checkUplcClasspath` and `NoScalusSuite`) is removed; `uplc` still does not depend on `plutus`. The suites that
+- ~~**No Scalus in the build.** With no Scalus artifact left, the guard that kept it out of `uplc`
+  (`checkUplcClasspath` and `NoScalusSuite`) is removed; `uplc` still does not depend on `plutus`.~~ ([amended 2026-12-14](#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm)) The suites that
   tested Scalus itself went with it, and the suites of shared behaviour run on the own evaluator. The start-up
   check of `libscalus_crypto` ([ADR 0020](0020-plutus-native-crypto-through-scalus-crypto-jni.md)) is removed; the
   start-up check of jblst's libraries ([ADR 0025](0025-jblst.md)) stays.
@@ -203,3 +205,49 @@ of the build the node mirrors.
   tabulates them.
 - **Oracles:** the authority list gains the conformance corpora of plutus 1.72.0.0 and 1.73.0.0 (results and
   budgets, text and Flat forms). The 1.70.0.0 and 1.71.0.0 corpora and oracles stay, and still pass.
+
+## Amendment (2026-12-14): re-adopting Scalus as an opt-in compatible second VM
+
+The owner decided on 2026-12-14 to re-adopt Scalus (`org.scalus:scalus_3`) as an **opt-in, compatible second
+Plutus VM** beside Scarab's own evaluator (`uplc`), for thorough three-way evaluation against `uplc` and the
+pinned Haskell references (plutus 1.70.0.0 to 1.73.0.0) and eventual node selection (`--plutus-vm scarab|scalus`,
+default `scarab`) ([decisions register](../decisions.md#reference-fidelity)). Scarab's own evaluator remains the
+default.
+
+- **Module isolation.** The Scalus interpreter lives in its own sbt module `plutus-scalus`, downstream of `plutus`,
+  never inside `plutus` or `uplc`. `uplc`, `plutus` and `ledger` carry no `org.scalus` artifact on their compile or
+  test class paths, enforced by `checkUplcClasspath` in both `check` and `checkBuild` and by `NoScalusSuite` in
+  `uplc`. Phase 1a adds the `plutus-scalus` module skeleton and build guards without adding `plutus-scalus` to
+  `node`'s runtime assembly; `node` integration arrives only after the three-way evaluator gates pass.
+- **No local patches.** Scarab consumes published upstream Scalus artifacts directly (`patches/scalus/` and the
+  patched build helper stay removed). Differences from the pinned Haskell references are recorded, triaged and
+  reported upstream to `scalus3/scalus`.
+- **Dependency policy (Option A).** `main` and `release/*` pin the latest immutable Maven Central release
+  (`org.scalus %% scalus`, starting at `1.5.0`, moving to `1.6.0` on release). An opt-in snapshot evaluation lane
+  (`project/repositories.snapshots`, `project/scalus-snapshot.json`, `SCARAB_SCALUS_SNAPSHOT=1`) resolves a
+  commit-pinned Sonatype Central Portal snapshot (`1.5.0+<commits>-<sha8>-SNAPSHOT`) with pinned JAR and POM
+  SHA-256 digests so post-release upstream fixes are evaluated continuously. Snapshot expiry reports `INCOMPLETE`
+  (CNF-2), and release builds refuse snapshot overrides.
+- **Release-aware support and per-artifact production eligibility.** Because the node selects a Plutus release per
+  `ReferenceBuild` (`PlutusReleases`: 1.71 for `11.1` and `11.2`, 1.73 for Leios `rc-2026w49`, with 1.72 retained),
+  eligibility is tracked per `(ReferenceBuild, PlutusRelease, language/PV, Scalus artifact)`. Each shipping Maven
+  Central artifact must earn production eligibility on its own merits: a snapshot pass does not qualify an older
+  release binary. In particular, Scalus `1.5.0` has known PV 11/12 divergences and stays evaluation-only; production
+  node eligibility waits for a Maven Central release (such as `1.6.0`) that passes the three-way gates for each
+  claimed configuration, including plutus 1.73.0.0 for Leios.
+- **Cryptography (Option 2b).** When `--plutus-vm scalus` is wired into the node, it uses Scalus's
+  `JVMPlatformSpecific` (`scalus-crypto-jni`: libsodium, libsecp256k1, blst 0.3.15), verified lazily at start-up
+  only when `scalus` is selected ([ADR 0020 amendment](0020-plutus-native-crypto-through-scalus-crypto-jni.md#amendment-2026-12-14-optional-native-crypto-for-the-opt-in-scalus-vm)).
+  Scarab's own `StrictEd25519`, Bouncy Castle and `jblst` ([ADR 0025](0025-jblst.md)) stay unchanged on consensus,
+  block/transaction witnesses and `--plutus-vm scarab`. A dedicated crypto cross-check suite compares both
+  implementations across the Wycheproof vectors, Ed25519, Schnorr and BLS12-381 binary-DST vectors.
+- **Extreme cost-model parameters (IN-84).** `ScalusEvaluator` keeps Scalus's `RestrictingBudgetSpender` untouched
+  rather than wrapping its budget arithmetic; extreme/negative cost-model observations (such as all-`Int64.MinValue`,
+  which no public network uses) remain tracked as a non-blocking evaluation finding reported upstream, while
+  `--plutus-vm scarab` remains the default and matches `SatInt` exactly.
+- **Forging.** `--forge` with `--plutus-vm scalus` stays refused by the shipping CLI until the shipping release
+  artifact passes the Level 4 genesis replays (Preview and preprod) and devnet `pool --plutus-load` gates, followed
+  by a separate owner decision.
+- **`scalus-cardano-ledger` scope.** Scalus's ledger rules (`scalus-cardano-ledger`) stay strictly out of `node`
+  and production assemblies; they are explored only in a downstream test/tools-only evaluation module for
+  three-way Conway PV 11 `ledger-rules` and Dugite `LEDGER`/`NEWEPOCH` cross-checks and modularization feedback.

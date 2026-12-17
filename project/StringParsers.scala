@@ -66,6 +66,7 @@ object StringParsers {
     "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Collectors.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/CaptureMain.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/HaskellImportCommand.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/ScalusDbImportCommand.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/LedgerSnapshotExportCommand.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/LedgerSnapshotImportCommand.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/LeiosCaptureMain.scala",
@@ -74,8 +75,9 @@ object StringParsers {
     "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/SclsCommand.scala"
   )
 
-  /** Plutus and uplc: builtin and cost-model parameter names, and the textual syntax of UPLC. */
+  /** Plutus and uplc: `--plutus-vm` names, builtin and cost-model parameter names, and the textual syntax of UPLC. */
   private val plutusAndUplc: Seq[String] = Seq(
+    "plutus/src/main/scala/xyz/kd5ujc/scarab/plutus/PlutusVm.scala",
     "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/DefaultFun.scala",
     "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/cost/EvaluationContext.scala",
     "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/text/UplcParser.scala"
@@ -90,6 +92,7 @@ object StringParsers {
     "storage/src/main/scala/xyz/kd5ujc/scarab/storage/LedgerSnapshotImport.scala",
     "storage/src/main/scala/xyz/kd5ujc/scarab/storage/LedgerSnapshots.scala",
     "storage/src/main/scala/xyz/kd5ujc/scarab/storage/RocksUtxoStore.scala",
+    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/ScalusDbImport.scala",
     "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotFormat.scala",
     "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotMigration.scala",
     "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotPoint.scala",

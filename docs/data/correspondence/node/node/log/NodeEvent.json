@@ -12,5 +12,13 @@
   "object node.log.NodeEvent.Build": null,
   "val node.log.NodeEvent.Build.current": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "enum node.log.PlutusVmSelection"
+   ],
+   "reason": "Scarab's typed log payload for --plutus-vm selection (ADR 0027 amendment of 2026-12-14); the Haskell reference has only one Plutus evaluator and no counterpart"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/NodeEvent.scala"
 }

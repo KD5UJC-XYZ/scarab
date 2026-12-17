@@ -61,6 +61,10 @@ import StorageTestKit.*
 class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private given Assertions[IO] = Assertions.noop[IO]
   override def munitIOTimeout: Duration = 3.minutes
+  private val dbLocksFixture =
+    ResourceSuiteLocalFixture("db-locks", DatabaseOwnership.Locks.resource[IO])
+  override def munitFixtures: Seq[munit.AnyFixture[?]] = super.munitFixtures :+ dbLocksFixture
+  private given dbLocks(using DummyImplicit): DatabaseOwnership.Locks[IO] = dbLocksFixture()
 
   private val fixtures = java.nio.file.Path.of("fixtures/eras")
   private val files = Files.forAsync[IO]

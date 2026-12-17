@@ -351,7 +351,8 @@ object LeiosReplayMain extends IOApp:
     * process's one instance ([[LeiosStoreLocks]]).
     */
   def stage(window: Window, setup: NodeSetup, endSlot: BigInt, locks: LeiosStoreLocks[IO])(using
-      Raise[IO, Error]
+      Raise[IO, Error],
+      DatabaseOwnership.Locks[IO]
   ): IO[LedgerSnapshotImport.Report] =
     val importOptions = HaskellImportCommand.Options(
       window.haskellDb,
@@ -406,7 +407,8 @@ object LeiosReplayMain extends IOApp:
 
   /** Step 2 alone: `options.ledger` into `options.db`, which already holds its point's block. */
   def importStart(options: LedgerSnapshotImportCommand.Options, setup: NodeSetup)(using
-      Raise[IO, Error]
+      Raise[IO, Error],
+      DatabaseOwnership.Locks[IO]
   ): IO[LedgerSnapshotImport.Report] =
     given Ask[IO, ConsensusMirrorEnv] = setup.mirrorAsk(IO.pure(Map.empty))
     lift(LedgerSnapshotImportCommand.inputs(options, setup).leftMap(Error.Config(_))).flatMap(
@@ -433,7 +435,7 @@ object LeiosReplayMain extends IOApp:
       from: BlockRef,
       locks: LeiosStoreLocks[IO],
       workers: ParallelPlutus.Workers
-  )(using Raise[IO, Error]): IO[Replayed] =
+  )(using Raise[IO, Error], DatabaseOwnership.Locks[IO]): IO[Replayed] =
     val dir = FsPath.fromNioPath(db)
     for
       codec <- lift(ReferenceBuildFlag.layout(Build).leftMap(Error.Config(_)))
@@ -557,7 +559,7 @@ object LeiosReplayMain extends IOApp:
       applied: Ref[IO, (Long, Option[Header])],
       locks: LeiosStoreLocks[IO],
       workers: ParallelPlutus.Workers
-  )(using Raise[IO, NodeError]): IO[Option[BlockRef]] =
+  )(using Raise[IO, NodeError], DatabaseOwnership.Locks[IO]): IO[Option[BlockRef]] =
     given Ask[IO, ConsensusMirrorEnv] = setup.mirrorAsk(IO.pure(Map.empty))
     given SnapshotFormat[IO, MirrorState] =
       SnapshotV10
@@ -617,7 +619,8 @@ object LeiosReplayMain extends IOApp:
 
   /** Step 4: the state at `end` exported to `out`. */
   def exported(db: Path, out: Path, end: BigInt)(using
-      Raise[IO, Error]
+      Raise[IO, Error],
+      DatabaseOwnership.Locks[IO]
   ): IO[LedgerSnapshotExport.Report] =
     for
       layout <- lift(ReferenceBuildFlag.layout(Build).leftMap(Error.Config(_)))
@@ -640,7 +643,7 @@ object LeiosReplayMain extends IOApp:
       endSlot: BigInt,
       expected: Reference,
       locks: LeiosStoreLocks[IO]
-  )(using Raise[IO, Error]): IO[Outcome] =
+  )(using Raise[IO, Error], DatabaseOwnership.Locks[IO]): IO[Outcome] =
     replay(window.db, setup, from, locks, window.plutusWorkers).flatMap {
       case Replayed.Stopped(outcome) => IO.pure(outcome)
       case Replayed.Reached(anchor, applied) =>
@@ -661,8 +664,9 @@ object LeiosReplayMain extends IOApp:
       _ <- fresh(window.db)
       setup <- setupOf(window.config)
       _ <- log("referenceBuild", ReferenceBuildFlag.fields(Build)*)
-      // the process's one instance: the window opens a Leios store nowhere else
+      // the process's one instance of each lock table: the window opens stores nowhere else
       locks <- LeiosStoreLocks.make[IO]
+      given DatabaseOwnership.Locks[IO] <- DatabaseOwnership.Locks.make[IO]
       started <- stage(window, setup, endSlot, locks)
       _ <- log(
         "started",

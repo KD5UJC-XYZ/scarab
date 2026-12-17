@@ -48,6 +48,10 @@ import xyz.kd5ujc.scarab.storage.scls.{
 
 class SclsBaseSuite extends CatsEffectSuite:
   import StorageTestKit.{ok, tempDir}
+  private val dbLocksFixture =
+    ResourceSuiteLocalFixture("db-locks", DatabaseOwnership.Locks.resource[IO])
+  override def munitFixtures: Seq[munit.AnyFixture[?]] = super.munitFixtures :+ dbLocksFixture
+  private given dbLocks(using DummyImplicit): DatabaseOwnership.Locks[IO] = dbLocksFixture()
   private val setup =
     NodeSetup
       .fromDirectory(ReferenceBuild.Default)(JPath.of("fixtures/eras/genesis"))

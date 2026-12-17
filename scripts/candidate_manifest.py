@@ -142,6 +142,16 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
         # the native pins and the jblst version, as frozen in the verified source
         native_sources = {name: archive.extractfile(name).read().decode()
                           for name in (check_native_identity.PINS, check_native_identity.DEPENDENCIES)}
+        if check_native_identity.SCALUS_PINS in expected_files:
+            native_sources[check_native_identity.SCALUS_PINS] = (
+                archive.extractfile(check_native_identity.SCALUS_PINS).read().decode()
+            )
+        expects_scalus = (
+            check_native_identity.LICENCE_INDEX in expected_files
+            and check_native_identity.expects_scalus_crypto(
+                archive.extractfile(check_native_identity.LICENCE_INDEX).read().decode()
+            )
+        )
         # the licence items the owner reviewed, as the verified source records them
         reviewed_licences = licence_reviews.register(archive)
     from reproducible_build import verify_output_identity
@@ -154,10 +164,14 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
         raise ValueError('reproducibility receipt source differs from candidate')
     native = read_json(records['native-identity'])
     jar = checked_file(root, jar_subject['file'])
-    # recomputed here, never taken from the receipt: every packaged blst library against the frozen
-    # pins, nothing unpinned, and the ADX/BMI2 check of the Linux/amd64 one (ADR 0025)
-    recomputed = check_native_identity.verify_texts(jar, native_sources[check_native_identity.PINS],
-                                                    native_sources[check_native_identity.DEPENDENCIES])
+    # recomputed here, never taken from the receipt: every packaged native library against the frozen
+    # pins, nothing unpinned, and the ADX/BMI2 check of the Linux/amd64 libraries (ADR 0020, ADR 0025)
+    scalus_pins_text = native_sources.get(check_native_identity.SCALUS_PINS)
+    recomputed = check_native_identity.verify_texts(
+        jar, native_sources[check_native_identity.PINS],
+        native_sources[check_native_identity.DEPENDENCIES],
+        scalus_pins_text=scalus_pins_text,
+        require_scalus=expects_scalus)
     if recomputed['status'] != 'passed' or native != recomputed:
         raise ValueError('native identity receipt differs from a check of the candidate JAR against its frozen pins')
     coverage = read_json(records['assembly-coverage'])
@@ -167,7 +181,7 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
     if resolution != {k: v for k, v in coverage.items() if k != 'entries'}:
         raise ValueError('JVM resolution and assembly coverage differ')
     import candidate_sbom
-    expected_jvm_bom, jvm_reviews = candidate_sbom.jvm(jar, coverage, identity, native)
+    expected_jvm_bom, jvm_reviews = candidate_sbom.jvm(jar, coverage, identity, native, require_scalus=expects_scalus)
     actual_jvm_bom = read_json(checked_file(root, jar_subject['bom']['file']))
     if actual_jvm_bom != expected_jvm_bom:
         raise ValueError('JVM SBOM differs from resolved/packaged component evidence')

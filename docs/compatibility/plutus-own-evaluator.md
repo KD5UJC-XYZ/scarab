@@ -6,13 +6,17 @@ Part of the [compatibility matrix](../compatibility.md); the register entry is `
 ## Status as recorded
 
 partial (I2, [#43](https://github.com/KD5UJC-XYZ/scarab/issues/43), [ADR 0027](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md)):
-the `uplc` module is the node's only Plutus evaluator
-([ADR 0027, amendment of 2026-11-15](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-11-15-the-own-evaluator-is-the-only-evaluator)). It
-evaluates phase 2 and admits scripts in the block rules, the mempool and the forger; the Scalus backend and
-the `--plutus-vm` flag are removed ([flags](../running/flags.md)). The node forges with it
-([ADR 0027, amendment of 2026-11-13](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-11-13-the-own-evaluator-forges)). It evaluates
-protocol 12 and later as plutus 1.71.0.0 does ([Plutus at protocol 12](plutus-v4-dijkstra.md), #1099). What each suite shows is
-in [the conformance profile](../plutus-conformance.md#scarabs-own-evaluator).
+the `uplc` module is the node's default and forging Plutus evaluator
+([ADR 0027, amendment of 2026-11-13](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-11-13-the-own-evaluator-forges)
+and [amendment of 2026-12-14](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm)).
+It evaluates phase 2 and admits scripts in the block rules, the mempool and the forger, and evaluates
+protocol 12 and later as plutus 1.71.0.0 does ([Plutus at protocol 12](plutus-v4-dijkstra.md), #1099).
+Unmodified upstream Scalus `1.5.0` (`plutus-scalus`) is available as an opt-in, evaluation-only second VM
+behind `--plutus-vm scalus` (`--plutus-vm scarab` is the default; [flags](../running/flags.md)). `--forge`
+with `--plutus-vm scalus` is refused until Level 4 genesis replays and forging gates pass, and reference builds
+whose Plutus release Scalus `1.5.0` does not support (such as Leios / plutus `1.73.0.0`) are refused at start.
+What each suite shows is in [the conformance profile](../plutus-conformance.md#scarabs-own-evaluator) and the
+three-way Scalus evaluation in [Scalus evaluation](../design/scalus-evaluation.md).
 
 ## Evidence
 
