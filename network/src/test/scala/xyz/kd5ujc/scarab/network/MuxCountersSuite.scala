@@ -414,18 +414,22 @@ class MuxCountersSuite extends FailsOnUncaught:
                     counters = Some(gated(counters, holding, gate))
                   )
                   .allocated
-                  .flatMap { (mux, release) =>
-                    for
-                      _ <- mux.applicationStarted
-                      channel <- mux.channel(2)
-                      _ <- channel.send(Bytes(Vector[Byte](1, 2, 3)))
-                      _ <- holding.get
-                      releasing <- release.start
-                      // the release has done all it can while the write's count is held
-                      _ <- settle
-                      _ <- gate.complete(())
-                      _ <- releasing.joinWithNever
-                    yield ()
+                  .flatMap { (mux, unreleased) =>
+                    // released once whatever happens, the gate opened first so that a write held
+                    // under the mask can end
+                    unreleased.memoize.flatMap(release =>
+                      (for
+                        _ <- mux.applicationStarted
+                        channel <- mux.channel(2)
+                        _ <- channel.send(Bytes(Vector[Byte](1, 2, 3)))
+                        _ <- holding.get
+                        releasing <- release.start
+                        // the release has done all it can while the write's count is held
+                        _ <- settle
+                        _ <- gate.complete(())
+                        _ <- releasing.joinWithNever
+                      yield ()).guarantee(gate.complete(()).void *> release)
+                    )
                   }
               }
             }
