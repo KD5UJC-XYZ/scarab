@@ -220,6 +220,12 @@ object DijkstraPOOL:
                   blsKeyUsedByAnotherPool(ps.blsKeyHashes, List(activeBlsKeyHash, futureBlsKeyHash))
                 )(blsKey => fail(DijkstraPoolPredFailure.BlsKeyAlreadyRegistered(sppId, blsKey)))
                 _ <- tell(PoolEvent.ReregisterPool(sppId))
+                // a build whose rules are not followed yet re-registers no pool either (#1002)
+                _ <- Sts.lift[F, LedgerDefect, StateLayout](
+                  StateLayout
+                    .followed(globals.ledger.referenceBuild)
+                    .leftMap(LedgerFailure.LayoutNotYet(_))
+                )
                 // the parameters wait in the layout of the pool's state
                 _ <- sameLayout[F](stakePoolParams, stakePoolState.blsKey.stateLayout)
               yield ps.copy(

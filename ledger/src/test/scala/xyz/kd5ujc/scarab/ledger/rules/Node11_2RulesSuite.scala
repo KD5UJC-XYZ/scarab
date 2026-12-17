@@ -47,6 +47,15 @@ class Node11_2RulesSuite extends FunSuite:
     )
   }
 
+  test("the hand-over from Byron refuses the 11.2 layout, as its build's layoutOf does") {
+    val context = FromByron(Map.empty, TestLedger.params(10), BigInt(45_000_000_000_000_000L))
+    assertEquals(
+      Handover.toShelley(context, epoch, Map.empty, StateLayout.Node11_2),
+      Left(TickFailure.LayoutNotYet(rulesNotYet))
+    )
+    assert(Handover.toShelley(context, epoch, Map.empty, StateLayout.Node11_1).isRight)
+  }
+
   test(
     "SNAP refuses the 11.2 layout: 11.2.4 records the mark's epoch (Snap.hs, SnapShots.hs:499-523)"
   ) {

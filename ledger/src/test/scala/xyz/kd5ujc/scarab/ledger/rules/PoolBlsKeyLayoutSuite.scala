@@ -32,7 +32,9 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
   /** Conway's POOL on the era types ([[xyz.kd5ujc.scarab.ledger.era.EraCertsRun.pool]]) under
     * `build`: a defect, the failures, or the pool state after.
     */
-  private def judged(build: ReferenceBuild) =
+  private def judged(build: ReferenceBuild) = judgedOn(build, initial)
+
+  private def judgedOn(build: ReferenceBuild, before: PState) =
     val globals =
       TestLedger.globals.copy(ledger = TestLedger.globals.ledger.copy(referenceBuild = build))
     val env = era.rules.PoolEnv[Conway](
@@ -45,7 +47,7 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
       case ReferenceBuild.Leios => PoolParamsBlsKey.Leios(None)
       case _                    => PoolParamsBlsKey.Node11_1
     era.EraCertsRun
-      .pool(globals, env, initial, era.PoolCert.RegPool(Build.stakePoolParams(params, layout)))
+      .pool(globals, env, before, era.PoolCert.RegPool(Build.stakePoolParams(params, layout)))
       .map(_.map(_._1))
 
   private def registered(build: ReferenceBuild): Vector[PoolBlsKey] =
@@ -66,6 +68,24 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
   ) {
     assertEquals(
       judged(ReferenceBuild.Release11_2).map(_.map(_.stakePools.size)),
+      Left(LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)))
+    )
+  }
+
+  test("a re-registration under a build whose rules are not followed yet is the same defect") {
+    // a pool of the 11.2 layout registered before, as an imported 11.2 state holds it
+    val pool = Convert
+      .poolState(
+        params,
+        PoolBlsKey.Node11_2,
+        CompactCoin.zero,
+        Sorted.emptySet[state.Credential[state.Staking]]
+      )
+      .fold(e => fail(s"$e"), identity)
+    val before =
+      initial.copy(stakePools = initial.stakePools.updated(Build.stakePoolParams(params).id, pool))
+    assertEquals(
+      judgedOn(ReferenceBuild.Release11_2, before).map(_.map(_.future.size)),
       Left(LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)))
     )
   }

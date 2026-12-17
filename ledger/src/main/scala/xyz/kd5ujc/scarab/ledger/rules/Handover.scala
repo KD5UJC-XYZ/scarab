@@ -7,7 +7,7 @@ import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.byron.{ByronAddress, ByronOut}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.given
-import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet, StateLayout}
 
 /** `FromByronTranslationContext` (`Shelley/Translation.hs:46`): what the Shelley genesis gives the
   * ledger state that the chain enters Shelley with: the genesis delegations, the protocol
@@ -41,7 +41,8 @@ object Handover:
 
   /** The state in `layout`, the layout of the build the node mirrors: in the Leios layout the empty
     * snapshots and the new-epoch state are that layout's (`emptySnapShots`, cardano-ledger 9df9f98c
-    * `Shelley/API/ByronTranslation.hs:148`; no `nesPd`, `:104-118`).
+    * `Shelley/API/ByronTranslation.hs:148`; no `nesPd`, `:104-118`). The 11.2 layout, whose build's
+    * rules are not followed yet, is refused ([[layoutOf]]'s refusal, #1002).
     */
   def toShelley(
       context: FromByron,
@@ -50,6 +51,10 @@ object Handover:
       layout: StateLayout
   ): Either[TickFailure, NewEpochState[Shelley]] =
     (for
+      _ <- layout match
+        case StateLayout.Node11_2 =>
+          Left(TickFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)))
+        case StateLayout.Node11_1 | StateLayout.Leios => Right(())
       outputs <- utxo.toVector
         .filter((_, out) => out.value != 0)
         .traverse((in, out) =>
