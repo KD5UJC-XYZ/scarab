@@ -912,16 +912,19 @@ own: 11.1's envelope version, chain-dependent state versions, `NewEpochState`, `
 `FreeVars`; the Leios build's three-part `ExtLedgerState`, four-item `Bound` and Peras state; and its own Shelley
 ledger state of three fields, `StakePoolState` and `StakePoolSnapShot` of eleven fields, `SnapShots` with the mark's
 epoch and the committee's size and seats, and `IndividualPoolStake` with an optional fourth item. Every place of a
-BLS key, which only Dijkstra fills and 11.2 refuses as 11.1 does, is read and written only empty; a present key, a
+BLS key is read and written only empty: Dijkstra's registrations fill them, which 11.2 refuses as 11.1 does, and so
+can a genesis pool's key, which the reference's genesis reader accepts and this build refuses. A present key, a
 committee of non-zero size or with a seat, and a fourth item that holds a key are refused at the read with
 `DijkstraNotYet.BlsKey`, `LeiosCommittee` or `PoolParamsBlsKey`. `StateLayout.of` gives the layout, so
 `import-ledger-snapshot`, `export-ledger-snapshot` and a native snapshot recorded as `11.2` read and write it.
 
 The rules are not followed yet. `StateLayout.followed` refuses `11.2` (`ReferenceBuildNotYet.Rules`), and `run` and
-`follow` refuse it at start, before the genesis is read. A rule whose 11.2.4 value differs from 11.1's for a state
+`follow` refuse it at start, before the genesis is read; POOL's registrations and re-registrations and the hand-over
+from Byron refuse the build or its layout too. A rule whose 11.2.4 value differs from 11.1's for a state
 of this layout refuses it: SNAP (the mark's epoch, `Snap.hs`), the genesis seeding of a chain that starts after
 Byron (`seedInitialStakeSnapshots`, consensus `Cardano/Node.hs:378-411`) and the node-to-client answers of the
 current parameters, the governance state and the Leios queries. A rule whose value is 11.1's shares 11.1's arm:
-the boundary's pool distribution, the reward minimums, the era history's bounds. The 11.2.4 `state` files of
+the boundary's pool distribution and the reward minimums; the era history's bounds carry the next Peras round, as
+the Leios build's. The 11.2.4 `state` files of
 `fixtures/haskell-state-11.2` are read and written byte for byte (`Node11_2LayoutSuite`), and
 `fixtures/snapshot-v10-bodies/node11_2-conway.cbor` is a V10 body recorded as `11.2`.

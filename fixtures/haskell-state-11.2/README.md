@@ -34,9 +34,10 @@ enacted, treasury withdrawals and a hard-fork initiation. All 283 snapshots it w
 byte in the 11.2 layout; these three were kept. Fresh runs make other keys and tips, so the files are reproducible
 in kind only.
 
-No 11.2.4 state of Conway holds a BLS key: every key place is empty (`[]`), the Leios committee has size 0 and no
-seat, and each pool's stake has three items. Only Dijkstra fills them, and the `11.2` build refuses Dijkstra as
-`11.1` does.
+None of these captures holds a BLS key: every key place is empty (`[]`), the Leios committee has size 0 and no
+seat, and each pool's stake has three items. Dijkstra's pool registrations fill them, which the `11.2` build refuses
+as `11.1` does; so could a genesis pool's `blsKey`, which the reference's genesis reader accepts and which this
+build refuses (`GenesisPoolFields`), as it refuses a state that holds a key.
 
 ## Test contract
 
