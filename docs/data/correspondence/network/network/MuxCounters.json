@@ -101,7 +101,7 @@
    "evidence": [
     "MuxCountersSuite"
    ],
-   "note": "the set read at once, then each running mux's cells, summed with the ended muxes' bytes",
+   "note": "the set read at once, then each running mux's cells one at a time, summed with the ended muxes' bytes, as the loop's snapshotCountersWith atomically reads them; readCounters, one transaction over the whole set, is the reference's for its tests",
    "structure": "same",
    "upstream": [
     {

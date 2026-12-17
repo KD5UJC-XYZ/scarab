@@ -43,7 +43,9 @@ object NodeMuxCounters:
 
   /** Every [[Interval]], a snapshot of each set into its gauges and to `traced`, for as long as it
     * runs, as the reference's loop traces each set's snapshot, which its metrics are set from
-    * (`countersLoop`, `Counters.hs` 405-424): the first after one interval, the remote set first.
+    * (`countersLoop`, `Counters.hs` 405-424): the first after one interval, the remote set first. A
+    * gauge is a `Double`, so a byte count past 2^53 (8 PiB) is exported rounded, where the
+    * reference's integer metric is exact; the line keeps the exact `Long`.
     */
   def gauging[F[_]: Temporal](
       counters: NodeMuxCounters[F],

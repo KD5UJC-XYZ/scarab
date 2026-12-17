@@ -17,9 +17,11 @@ trait MuxCounters[F[_]]:
   /** The failures counted so far. */
   def failures: F[MuxCounters.Failures]
 
-  /** The failures, and the bytes of every mux, ended or running (`snapshotCountersWith`): each
-    * running mux's cells are read after the set, and a mux's cells are left as they were when it
-    * ends, so a mux ending meanwhile is counted once, and a sum never goes down.
+  /** The failures, and the bytes of every mux, ended or running, as the reference's loop reads them
+    * (`snapshotCountersWith atomically`): the set at once, then each running mux's cells one at a
+    * time, not in one transaction (the reference's `readCounters`, for its tests); a mux's cells
+    * are left as they were when it ends, so a mux ending meanwhile is counted once, and a sum never
+    * goes down.
     */
   def snapshot: F[MuxCounters.Counts]
 
@@ -35,10 +37,10 @@ object MuxCounters:
     */
   type Key = (Int, Mux.Role)
 
-  /** One set's counts at an instant (`Counts`, `Counters.hs` 102-108). The bytes are those on the
-    * wire, SDU headers included, by mini-protocol and our side of it, the handshake's not; a
-    * mini-protocol appears once it has carried something. A count is a `Long`, the reference's a
-    * `Word64`: they part past 2^63 bytes, which a node does not move in its lifetime.
+  /** One set's counts as a snapshot reads them (`Counts`, `Counters.hs` 102-108). The bytes are
+    * those on the wire, SDU headers included, by mini-protocol and our side of it, the handshake's
+    * not; a mini-protocol appears once it has carried something. A count is a `Long`, the
+    * reference's a `Word64`: they part past 2^63 bytes, which a node does not move in its lifetime.
     */
   final case class Counts(failures: Failures, sent: Map[Key, Long], received: Map[Key, Long]):
     def bytesSent: Long = sent.values.sum

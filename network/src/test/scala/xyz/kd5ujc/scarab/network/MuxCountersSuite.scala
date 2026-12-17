@@ -112,19 +112,21 @@ class MuxCountersSuite extends FailsOnUncaught:
   ): IO[Failures] =
     counted(role, config, started)(body).map(_.failures)
 
-  /** What [[counting]] counted, the bytes with the failures; the mux writes as `scheduling` has it.
+  /** What [[counting]] counted, the bytes with the failures; the mux writes as `scheduling` has it,
+    * to a bearer that holds `capacity` writes the peer has not read.
     */
   private def counted(
       role: Mux.Role,
       config: Mux.Config = Mux.Config(ingress = release11_2),
       started: Boolean = true,
-      scheduling: Option[Mux.BatchPolicy[IO]] = None
+      scheduling: Option[Mux.BatchPolicy[IO]] = None,
+      capacity: Int = 64
   )(
       body: (Mux[IO], Bearer[IO]) => Handle[IO, NetworkError] ?=> IO[Unit]
   ): IO[MuxCounters.Counts] =
     TestControl.executeEmbed(MuxCounters.make[IO].flatMap { counters =>
       typed {
-        Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        Bearer.inMemory[IO](capacity).flatMap { (ours, raw) =>
           Mux
             .resource(
               ours,
@@ -309,10 +311,12 @@ class MuxCountersSuite extends FailsOnUncaught:
           }
         }
       }
-      counted <- counters.failures
+      counted <- counters.snapshot
     yield
       assertEquals(ended, Right(()))
-      assertEquals(counted, Failures.none.counted(Failure.ProtocolError))
+      assertEquals(counted.failures, Failures.none.counted(Failure.ProtocolError))
+      // the handshake's bytes, sent and read once the connection counts, are not among them
+      assertEquals(counted.sent.keySet ++ counted.received.keySet, Set.empty[MuxCounters.Key])
 
   test("a peer that closes with nothing running is not counted"):
     counting(Mux.Role.Responder)((_, raw) => raw.close).map(assertEquals(_, Failures.none))
@@ -348,6 +352,25 @@ class MuxCountersSuite extends FailsOnUncaught:
 
   private val responder2 = (2, Mux.Role.Responder)
 
+  /** `counters` whose cells, when they count sent bytes, first say so (`holding`) and then wait for
+    * `gate`.
+    */
+  private def gated(
+      counters: MuxCounters[IO],
+      holding: Deferred[IO, Unit],
+      gate: Deferred[IO, Unit]
+  ): MuxCounters[IO] =
+    new MuxCounters[IO]:
+      def count(failure: Failure) = counters.count(failure)
+      def failures = counters.failures
+      def snapshot = counters.snapshot
+      def cells = counters.cells.map(cell =>
+        new MuxCounters.Cells[IO]:
+          def sent(key: MuxCounters.Key, bytes: Long) =
+            holding.complete(()) *> gate.get *> cell.sent(key, bytes)
+          def received(key: MuxCounters.Key, bytes: Long) = cell.received(key, bytes)
+      )
+
   List(
     "one SDU at a time" -> None,
     "in batches" -> Some(Mux.Unscheduled[IO](Duration.Zero))
@@ -359,6 +382,60 @@ class MuxCountersSuite extends FailsOnUncaught:
         assertEquals(counts.sent, Map(responder2 -> (WireMux.HeaderBytes + 3L)))
         assertEquals(counts.received, Map(responder2 -> (WireMux.HeaderBytes + 5L)))
       }
+
+    test(s"a write that times out is not counted, the one before it is, writing $writing"):
+      // the peer reads nothing: the first write fills the bearer, the second waits out its timeout
+      counted(Mux.Role.Responder, scheduling = scheduling, capacity = 1) { (mux, _) =>
+        for
+          channel <- mux.channel(2)
+          _ <- channel.send(Bytes(Vector[Byte](1, 2, 3))) *> channel.flush
+          _ <- channel.send(Bytes(Vector[Byte](4, 5, 6, 7)))
+        yield ()
+      }.map { counts =>
+        assertEquals(counts.sent, Map(responder2 -> (WireMux.HeaderBytes + 3L)))
+        assertEquals(counts.failures, Failures.none.counted(Failure.WriteTimeout))
+      }
+
+    test(s"a write's bytes are counted though its mux is released as they are, writing $writing"):
+      Settled
+        .timed { settle =>
+          for
+            counters <- MuxCounters.make[IO]
+            holding <- Deferred[IO, Unit]
+            gate <- Deferred[IO, Unit]
+            released <- typed {
+              Bearer.inMemory[IO]().flatMap { (ours, _) =>
+                Mux
+                  .resource(
+                    ours,
+                    Set(2),
+                    Mux.Config(ingress = release11_2, role = Mux.Role.Responder),
+                    scheduling = scheduling,
+                    counters = Some(gated(counters, holding, gate))
+                  )
+                  .allocated
+                  .flatMap { (mux, release) =>
+                    for
+                      _ <- mux.applicationStarted
+                      channel <- mux.channel(2)
+                      _ <- channel.send(Bytes(Vector[Byte](1, 2, 3)))
+                      _ <- holding.get
+                      releasing <- release.start
+                      // the release has done all it can while the write's count is held
+                      _ <- settle
+                      _ <- gate.complete(())
+                      _ <- releasing.joinWithNever
+                    yield ()
+                  }
+              }
+            }
+            counts <- counters.snapshot
+          yield (released, counts)
+        }
+        .map { (released, counts) =>
+          assertEquals(released, Right(()))
+          assertEquals(counts.sent, Map(responder2 -> (WireMux.HeaderBytes + 3L)))
+        }
   }
 
   test("a connection's bytes are not counted before its handshake agrees"):

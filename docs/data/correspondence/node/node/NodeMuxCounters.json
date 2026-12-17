@@ -44,7 +44,7 @@
    "evidence": [
     "NodeMuxCountersSuite"
    ],
-   "note": "every interval, the remote set's snapshot and then the local one's traced, and their metrics set from them",
+   "note": "every interval, the remote set's snapshot and then the local one's traced, and their metrics set from them; a gauge is a Double, so a byte count past 2^53 is exported rounded where the reference's integer metric is exact (the line keeps the exact Long, which parts from the reference's Word64 past 2^63)",
    "structure": "same",
    "upstream": [
     {

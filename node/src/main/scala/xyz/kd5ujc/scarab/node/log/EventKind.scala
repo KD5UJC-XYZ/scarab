@@ -224,7 +224,8 @@ enum EventKind(val area: Area, val severity: Severity):
   /** The node-wide counters of the node-to-node muxes, and of the node-to-client ones, every seven
     * seconds under the 11.2 build: the reference's `Net.Mux.Counters.Remote` and
     * `Net.Mux.Counters.Local` (ouroboros-network f4bf3dd0 `tracing/Network/Mux/Tracing.hs`
-    * 667-750). Not written unless a `--log-severity` asks for them; their metrics are set anyway.
+    * 667-750). Not written unless a `--log-severity`, or under `run` the configuration's
+    * `TraceOptions`, admits them, as the reference's defaults do not; their metrics are set anyway.
     */
   case MuxCountersRemote extends EventKind(Area.Net, Severity.Info)
   case MuxCountersLocal extends EventKind(Area.Net, Severity.Info)
