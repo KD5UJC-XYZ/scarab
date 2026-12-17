@@ -323,10 +323,11 @@ class DijkstraCrossingSuite extends munit.FunSuite:
   }
 
   test("the view across the boundary carries the Conway state's own maxTxSize") {
-    // `translateLedgerView` keeps the source view's `maxTxSize` (ouroboros-consensus e77b540d
-    // `Protocol/Praos2.hs`, dc3fe614), as upstream's `prop_conwayToDijkstraForecast` checks
-    // against a generated Conway state: values the devnet's genesis (16,384) does not hold, in the
-    // current parameters and in a definite update adopted at the boundary
+    // `forecastAcrossShelley` reads `maxTxSize` from the forecast Conway state and hands it to
+    // `translateLedgerView` (ouroboros-consensus e77b540d `Shelley/ShelleyHFC.hs:331-356`,
+    // dc3fe614), as upstream's `prop_conwayToDijkstraForecast` checks against a generated Conway
+    // state: values the devnet's genesis (16,384) does not hold, in the current parameters and in a
+    // definite update adopted at the boundary
     def withMaxTx(current: Int, future: Option[Int]) =
       val ls = ledger.es.ls
       val gov = ls.utxo.gov
