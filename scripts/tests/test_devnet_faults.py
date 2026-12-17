@@ -304,7 +304,7 @@ class FakeScala:
         self.calls += 1
         return None if self.calls <= self.alive and not self.dead else self.returncode
 
-    def wait(self):
+    def wait(self, timeout=None):
         return self.returncode
 
 
@@ -360,7 +360,8 @@ class ExecutionTests(unittest.TestCase):
             run.scala = scala if len(starts) == 1 else FakeScala(alive=10**6)
 
         stubs = [patch.object(faults, "data_root", return_value=root),
-                 patch.object(faults, "start_reference", side_effect=start_reference or started),
+                 patch.object(faults, "start_reference",
+                              side_effect=start_reference or (lambda *a, **k: (started(*a), SimpleNamespace(stdout="cid-n-ref\n"))[1])),
                  patch.object(faults, "pool_environment", return_value=({2: 4002, 3: 4003}, GENESIS)),
                  patch.object(faults, "load_plan", return_value=plan),
                  patch.object(faults, "put_file"),
@@ -491,6 +492,8 @@ class ExecutionTests(unittest.TestCase):
         self.assertFalse(summary["passed"])
         self.assertFalse(summary["completed"])
         self.assertTrue(any("TimeoutExpired" in f for f in summary["failures"]), summary["failures"])
+        rm_calls = [c for c in faults.docker.call_args_list if c.args[:2] == ("rm", "-f")]
+        self.assertEqual(rm_calls, [], "refused/failed reference start must not remove any container by name")
 
     def test_setup_failure_survives_missing_pool_logs_and_completes_cleanup(self):
         args, root = self.execute(FakeScala(alive=10**6))
@@ -523,7 +526,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertIn("--seed 1", summary["replay"])
         self.assertEqual([p.read_text() for p in (root / "node2.log", root / "node3.log")], ["", ""])
         faults.netfaults.Shaper.return_value.remove.assert_called_once()
-        self.assertIn(["docker", "rm", "-f", "n-ref"], commands)
+        self.assertIn(["docker", "rm", "-f", "cid-n-ref"], commands)
 
 
 class ControlArmTests(unittest.TestCase):

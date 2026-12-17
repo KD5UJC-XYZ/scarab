@@ -8,14 +8,18 @@ also crashes and restarts the Scala node (from its database) and the Haskell poo
 from the nodes' own state: tips, the Scala node's event log and the Haskell nodes' logs. A failure prints the
 command that repeats the run.
 """
+import contextlib
 import gzip
 import json
 import shutil
 import subprocess
 import sys
 import time
+import uuid
 from .. import faultplan, netfaults
-from ..cluster import database_mounts, freeze_classes, scala_container, start_reference
+from ..cluster import (claim_run_dir, database_mounts, freeze_classes, freeze_classes_owned, owns_run_dir,
+                       prepare_owned_dirs, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
+                       start_reference, start_scala_container, teardown_lock, write_owned_bytes)
 from ..util import ENV, QUERY_PORT, data_root, docker, in_ref, put_file, read_log, ref
 from .pool import pool_environment
 from .relay import SCALA_PORT, log_counts, tip_at
@@ -90,34 +94,61 @@ class Run:
         self.ports = {}
         self.scala = None
         self.scala_command = None
+        self.scala_attempts = []
+        self.current_scala_cid = ""
+        self.ref_cid = ""
+        self.ref_launch = ""
+        self.classes_dir = None
         self.shaper = netfaults.Shaper(args.name, root / "tc")
         self.crashed = set()          # nodes down by the schedule (a node exiting otherwise is a failure)
         self.restarts = []            # the Scala restarts, for the rejoin check
         self.executed = []            # what actually ran, with the time
         self.problems = []            # a schedule action that could not be carried out
+        self.aborted = False          # True once a refused/unreaped kill ends the schedule early
+
+    def _ref_target(self):
+        return self.ref_cid or ref(self.name)
 
     # ------------------------------------------------------------ nodes
     def start_haskell(self, node, append=False):
         n = HASKELL[node]
-        in_ref(self.name, f"mkdir -p {ENV}/socket/node{n}; rm -f {ENV}/socket/node{n}/sock")
-        docker("exec", "-d", ref(self.name), "/bin/sh", "-c", node_script(self.name, n, self.ports[n], append))
+        target = self._ref_target()
+        if self.ref_cid:
+            docker("exec", target, "/bin/sh", "-c", f"mkdir -p {ENV}/socket/node{n}; rm -f {ENV}/socket/node{n}/sock")
+        else:
+            in_ref(self.name, f"mkdir -p {ENV}/socket/node{n}; rm -f {ENV}/socket/node{n}/sock")
+        docker("exec", "-d", target, "/bin/sh", "-c", node_script(self.name, n, self.ports[n], append))
 
     def haskell_alive(self, node):
         """Whether the pool's recorded pid is a live process (`kill -0`; a failure answers False, it does not raise)."""
-        done = docker("exec", ref(self.name), "/bin/sh", "-c", f"kill -0 $(cat /work/node{HASKELL[node]}.pid)", check=False)
+        done = docker("exec", self._ref_target(), "/bin/sh", "-c", f"kill -0 $(cat /work/node{HASKELL[node]}.pid)", check=False)
         return done.returncode == 0
 
     def start_scala(self):
+        if self.ref_launch and not owns_run_dir(self.root, "ref.launch", self.ref_launch):
+            raise SystemExit(f"{self.root} is no longer owned by launch {self.ref_launch}")
         log = (self.root / "follower.jsonl").open("a")
-        self.scala = subprocess.Popen(["docker", *self.scala_command], stdout=log, stderr=subprocess.STDOUT, text=True)
+        attempt = {"token": uuid.uuid4().hex, "cid": "", "cleaned": False}
+        self.scala_attempts.append(attempt)
+        self.scala, cid, _ = start_scala_container(
+            self.args, self.root, self.scala_command, stdout=log,
+            launch_id=attempt["token"], expected_launch=self.ref_launch or None,
+        )
+        self.current_scala_cid = cid or ""
+        if cid:
+            attempt["cid"] = cid
 
     def start_pool1(self, append=False):
         """Pool 1 in the control arm: the reference node on the Scala node's port, dialling its proxy ports."""
-        in_ref(self.name, f"mkdir -p {ENV}/socket/node{POOL}; rm -f {ENV}/socket/node{POOL}/sock")
-        docker("exec", "-d", ref(self.name), "/bin/sh", "-c", node_script(self.name, POOL, SCALA_PORT, append))
+        target = self._ref_target()
+        if self.ref_cid:
+            docker("exec", target, "/bin/sh", "-c", f"mkdir -p {ENV}/socket/node{POOL}; rm -f {ENV}/socket/node{POOL}/sock")
+        else:
+            in_ref(self.name, f"mkdir -p {ENV}/socket/node{POOL}; rm -f {ENV}/socket/node{POOL}/sock")
+        docker("exec", "-d", target, "/bin/sh", "-c", node_script(self.name, POOL, SCALA_PORT, append))
 
     def pool1_alive(self):
-        done = docker("exec", ref(self.name), "/bin/sh", "-c", f"kill -0 $(cat /work/node{POOL}.pid)", check=False)
+        done = docker("exec", self._ref_target(), "/bin/sh", "-c", f"kill -0 $(cat /work/node{POOL}.pid)", check=False)
         return done.returncode == 0
 
     # ------------------------------------------------------------ faults
@@ -129,21 +160,36 @@ class Run:
             self.shaper.heal([action["link"]])
         elif op == "kill" and action["node"] == "scala" and self.control:
             self.crashed.add("scala")
-            done = docker("exec", ref(self.name), "/bin/sh", "-c", f"kill -9 $(cat /work/node{POOL}.pid)", check=False)
+            done = docker("exec", self._ref_target(), "/bin/sh", "-c", f"kill -9 $(cat /work/node{POOL}.pid)", check=False)
             if done.returncode != 0:
                 self.problems.append(f"the crash of pool 1 at {round(t, 1)} s found no live process: {done.stderr.strip()[:200]}")
         elif op == "kill" and action["node"] == "scala":
             gone = self.scala.poll()
             if gone is not None:
                 self.problems.append(f"the Scala node had exited with {gone} before its scheduled crash at {round(t, 1)} s")
-            done = docker("kill", f"{self.name}-scala", check=False)
-            if gone is None and done.returncode != 0:
-                self.problems.append(f"the crash of the Scala node at {round(t, 1)} s was refused: {done.stderr.strip()[:200]}")
-            self.crashed.add("scala")
-            self.scala.wait()
+                self.crashed.add("scala")
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    self.scala.wait(timeout=5)
+            else:
+                target = self.current_scala_cid or ("" if self.scala_attempts else f"{self.name}-scala")
+                if not target:
+                    self.problems.append(f"the crash of the Scala node at {round(t, 1)} s was refused: no recorded CID")
+                    self.aborted = True
+                else:
+                    done = docker("kill", target, check=False)
+                    if done.returncode != 0:
+                        self.problems.append(f"the crash of the Scala node at {round(t, 1)} s was refused: {done.stderr.strip()[:200]}")
+                        self.aborted = True
+                    else:
+                        self.crashed.add("scala")
+                        try:
+                            self.scala.wait(timeout=30)
+                        except subprocess.TimeoutExpired:
+                            self.problems.append(f"the Scala node did not exit within 30 s of kill at {round(t, 1)} s")
+                            self.aborted = True
         elif op == "kill":
             self.crashed.add(action["node"])
-            done = docker("exec", ref(self.name), "/bin/sh", "-c", f"kill -9 $(cat /work/node{HASKELL[action['node']]}.pid)", check=False)
+            done = docker("exec", self._ref_target(), "/bin/sh", "-c", f"kill -9 $(cat /work/node{HASKELL[action['node']]}.pid)", check=False)
             if done.returncode != 0:
                 self.problems.append(f"the crash of {action['node']} at {round(t, 1)} s found no live process: {done.stderr.strip()[:200]}")
         elif op == "start" and action["node"] == "scala" and self.control:
@@ -151,8 +197,16 @@ class Run:
             self.start_pool1(append=True)
             self.crashed.discard("scala")
         elif op == "start" and action["node"] == "scala":
+            if self.ref_launch and not owns_run_dir(self.root, "ref.launch", self.ref_launch):
+                raise SystemExit(f"{self.root} is no longer owned by launch {self.ref_launch}")
             self.restarts.append({"at": round(t, 1), "eventsBefore": len(read_log(self.root / "follower.jsonl")[0])})
-            docker("rm", "-f", f"{self.name}-scala", check=False)
+            if self.scala_attempts:
+                prev = self.scala_attempts[-1]
+                ok, _ = remove_by_cid_or_launch(prev["cid"], prev["token"], docker_fn=docker)
+                if ok:
+                    prev["cleaned"] = True
+            else:
+                docker("rm", "-f", f"{self.name}-scala", check=False)
             self.start_scala()
             self.crashed.discard("scala")
         elif op == "start":
@@ -228,15 +282,23 @@ def genesis_problems(shelley, seconds):
     return problems
 
 
-def write_keys(root, name):
+def write_keys(root, name, container=None, expected_launch=None):
     """The Scala pool's keys, from the reference environment (the Haskell node of this pool is never started)."""
-    (root / "keys").mkdir(mode=0o700)
+    target = container or ref(name)
+    if expected_launch is not None:
+        prepare_owned_dirs(name, root, expected_launch, [(root / "keys", 0o700)])
+    else:
+        (root / "keys").mkdir(mode=0o700)
     for key in ("vrf.skey", "kes.skey", "opcert.cert"):
-        raw = subprocess.run(["docker", "exec", ref(name), "cat", f"{ENV}/pools-keys/pool{POOL}/{key}"],
+        raw = subprocess.run(["docker", "exec", target, "cat", f"{ENV}/pools-keys/pool{POOL}/{key}"],
                              capture_output=True, check=True).stdout
-        path = root / "keys" / key
-        path.write_bytes(raw)
-        path.chmod(0o600 if key == "kes.skey" else 0o400)   # the node writes the evolved KES key back
+        mode = 0o600 if key == "kes.skey" else 0o400   # the node writes the evolved KES key back
+        if expected_launch is not None:
+            write_owned_bytes(name, root, expected_launch, root / "keys" / key, raw, mode=mode)
+        else:
+            path = root / "keys" / key
+            path.write_bytes(raw)
+            path.chmod(mode)
 
 
 def load_plan(args, shelley):
@@ -272,18 +334,21 @@ def settle(run, seconds, before):
 def start_scala_pool(args, root, run):
     """Pool 1 as the Scala node: the frozen classes in the reference namespace, with pool 1's keys; returns once
     the cluster and the Scala node are running."""
-    classpath = freeze_classes(root)
+    classes_dir = root / f"classes-{uuid.uuid4().hex}"
+    run.classes_dir = classes_dir
+    classpath = freeze_classes_owned(
+        args.name, root, run.ref_launch, frozen=classes_dir, freeze_fn=freeze_classes
+    )
     db = root / "scala-db"
-    db.mkdir()
-    db.chmod(0o777)
+    db_mounts = prepare_owned_dirs(args.name, root, run.ref_launch, [(db, 0o777)], db=db)
     program = ["follow", "--genesis-dir", "/genesis", "--query-port", str(QUERY_PORT),
                "--listen", f"127.0.0.1:{SCALA_PORT}", "--db", "/db",
                "--forge", "--vrf-skey", "/keys/vrf.skey", "--kes-skey", "/keys/kes.skey", "--opcert", "/keys/opcert.cert"]
     for port in netfaults.peer_ports("scala").values():
         program += ["--peer", f"127.0.0.1:{port}"]
     run.scala_command = scala_container(args, root, classpath, "xyz.kd5ujc.scarab.node.Main", program,
-                                        mounts=[f"{root / 'genesis'}:/genesis:ro", *database_mounts(db), f"{root / 'keys'}:/keys"],
-                                        name=f"{args.name}-scala")
+                                        mounts=[f"{root / 'genesis'}:/genesis:ro", *db_mounts, f"{root / 'keys'}:/keys"],
+                                        name=f"{args.name}-scala", classes=classes_dir, ref_target=run.ref_cid or None)
     run.start_scala()
     log = root / "follower.jsonl"
     deadline = time.monotonic() + 180
@@ -305,37 +370,62 @@ def faults(args):
     root = data_root(args.name)
     if root.exists():
         raise SystemExit(f"{root} exists; run `devnet.py --name {args.name} down` first")
-    (root / "genesis").mkdir(parents=True)
-    (root / "proxy").mkdir()
-    (root / "proxy").chmod(0o777)
-    (root / "tc").mkdir()
+    ref_launch = claim_run_dir(
+        args.name, root, exist_message=f"{root} exists; run `devnet.py --name {args.name} down` first",
+        subdirs=("genesis", ("proxy", 0o777), "tc"),
+    )
     run = Run(args, root)
+    run.ref_launch = ref_launch
     failures, summary, plan = [], {}, None
     completed = False    # set only after every check has run; an aborted run never reports `passed`
     started = None
+    ref_attempt = {"token": ref_launch, "cid": "", "attempted": False}
+    proxy_attempt = {"token": "", "cid": "", "attempted": False, "cleaned": False}
     try:
-        start_reference(args.name)
-        run.ports, shelley = pool_environment(args)
+        ref_attempt["attempted"] = True
+        ref_started = start_reference(args.name, launch_id=ref_launch, expect_launch=True)
+        stdout = getattr(ref_started, "stdout", None)
+        ref_cid = stdout.strip() if isinstance(stdout, str) else ""
+        ref_attempt["cid"] = ref_cid
+        if ref_cid:
+            run.ref_cid = ref_cid
+            run.shaper.target = ref_cid
+        ref_target = ref_cid or ref(args.name)
+        run.ports, shelley = pool_environment(args, container=ref_cid) if ref_cid else pool_environment(args)
         problems = genesis_problems(shelley, args.start_delay + args.duration + args.settle)
         if problems:
             raise SystemExit("; ".join(problems))
-        (root / "ports.json").write_text(json.dumps(run.ports))
+        write_owned_bytes(args.name, root, ref_launch, root / "ports.json", json.dumps(run.ports))
         plan = load_plan(args, shelley)
-        (root / "fault-schedule.json").write_text(faultplan.render(plan))
+        write_owned_bytes(args.name, root, ref_launch, root / "fault-schedule.json", faultplan.render(plan))
         print(json.dumps({"seed": plan["seed"], "duration": plan["duration"], "episodes": len(plan["episodes"]),
                           "schedule": str(root / "fault-schedule.json"),
                           "replay": faultplan.replay_command(args.name, plan, args.schedule)}), flush=True)
         node_ports = {"p2": run.ports[2], "p3": run.ports[3]}
         for node, n in HASKELL.items():
-            put_file(args.name, f"{ENV}/node-data/node{n}/topology.json", json.dumps(topology(netfaults.peer_ports(node)), indent=2))
+            if ref_cid:
+                put_file(args.name, f"{ENV}/node-data/node{n}/topology.json",
+                         json.dumps(topology(netfaults.peer_ports(node)), indent=2), container=ref_cid)
+            else:
+                put_file(args.name, f"{ENV}/node-data/node{n}/topology.json",
+                         json.dumps(topology(netfaults.peer_ports(node)), indent=2))
         for f in ["shelley-genesis.json", "byron-genesis.json", "alonzo-genesis.json", "conway-genesis.json", "configuration.yaml"]:
-            raw = subprocess.run(["docker", "exec", ref(args.name), "cat", f"{ENV}/{f}"], capture_output=True, check=True).stdout
-            (root / "genesis" / f).write_bytes(raw)
+            raw = subprocess.run(["docker", "exec", ref_target, "cat", f"{ENV}/{f}"], capture_output=True, check=True).stdout
+            write_owned_bytes(args.name, root, ref_launch, root / "genesis" / f, raw)
             if f == "configuration.yaml":
-                put_file(args.name, POOL_CONFIG, pool_configuration(raw))
-        write_keys(root, args.name)
+                if ref_cid:
+                    put_file(args.name, POOL_CONFIG, pool_configuration(raw), container=ref_cid)
+                else:
+                    put_file(args.name, POOL_CONFIG, pool_configuration(raw))
+        write_keys(root, args.name, container=ref_target, expected_launch=ref_launch)
         run.shaper.install()
-        netfaults.start_proxies(args.name, root, node_ports)
+        proxy_attempt["token"] = uuid.uuid4().hex
+        proxy_attempt["attempted"] = True
+        proxy_cid = netfaults.start_proxies(
+            args.name, root, node_ports, launch_id=proxy_attempt["token"],
+            ref_target=run.ref_cid or None, expected_launch=ref_launch,
+        ) or ""
+        proxy_attempt["cid"] = proxy_cid
         for node in HASKELL:
             run.start_haskell(node)
         if run.control:
@@ -366,6 +456,8 @@ def faults(args):
                 action = pending.pop(0)
                 run.apply(action, t)
                 print(json.dumps({"t": round(t, 1), "do": action}), flush=True)
+                if run.aborted:
+                    raise SystemExit(run.problems[-1])
             if t >= next_sample:
                 next_sample = t + SAMPLE_EVERY
                 tips = run.tips()
@@ -425,36 +517,100 @@ def faults(args):
         failures.append(f"the run aborted before its checks finished: {type(e).__name__}: {e}")
         raise
     finally:
-        # guaranteed cleanup: the qdiscs first (a fault must not outlive its run), then the containers
+        # Outer guaranteed cleanup ensures lock contention (`SystemExit`) or diagnostic timeouts
+        # never skip CID/token removal for any enrolled container attempt.
+        wait_timed_out = False
         try:
-            run.shaper.remove()
-        except Exception as e:   # the namespace goes with its container anyway
-            print(f"tc cleanup failed: {e}", file=sys.stderr)
-        docker("rm", "-f", f"{args.name}-scala", f"{args.name}-proxy", check=False)
-        if run.scala is not None:
-            run.scala.wait()
-        if plan is not None and docker("inspect", ref(args.name), check=False).returncode == 0:
-            # Setup may fail before a pool creates its log. Diagnostic collection must not hide
-            # that failure or prevent the summary and remaining cleanup.
-            for n in [*HASKELL.values(), *([POOL] if run.control else [])]:
-                result = docker("exec", ref(args.name), "/bin/sh", "-c",
-                                f"tail -c 200000 /work/node{n}.log", check=False, timeout=60)
-                (root / f"node{n}.log").write_text(result.stdout)
-                # a failure keeps the whole log: the traces that explain it are seldom in the tail
-                if failures:
-                    whole = docker("exec", ref(args.name), "cat", f"/work/node{n}.log", check=False, timeout=300)
-                    with gzip.open(root / f"node{n}.log.gz", "wt") as out:
-                        out.write(whole.stdout)
-        summary["failures"] = failures
-        summary["completed"] = completed
-        summary["passed"] = completed and not failures
-        if plan is not None:
-            summary["replay"] = faultplan.replay_command(args.name, plan, args.schedule)
-        (root / "faults-summary.json").write_text(json.dumps(summary, indent=2))
-        print(json.dumps(summary, indent=2))
-        if failures and plan is not None:
-            print(f"FAILED; repeat with: {faultplan.replay_command(args.name, plan, args.schedule)}", file=sys.stderr)
-        if not args.keep:
-            docker("rm", "-f", ref(args.name), check=False)
-        shutil.rmtree(root / "classes", ignore_errors=True)
-    sys.exit(0 if not failures else 1)
+            if ref_attempt["cid"] and owns_run_dir(root, "ref.launch", ref_launch):
+                try:
+                    with teardown_lock(args.name, root):
+                        if owns_run_dir(root, "ref.launch", ref_launch):
+                            run.shaper.remove()
+                except (Exception, SystemExit) as e:   # the namespace goes with its container anyway
+                    print(f"tc cleanup failed: {e}", file=sys.stderr)
+            for attempt in run.scala_attempts:
+                if not attempt.get("cleaned"):
+                    ok, _ = remove_by_cid_or_launch(attempt["cid"], attempt["token"], docker_fn=docker)
+                    if ok:
+                        attempt["cleaned"] = True
+            if proxy_attempt["attempted"] and not proxy_attempt.get("cleaned"):
+                ok, _ = remove_by_cid_or_launch(proxy_attempt["cid"], proxy_attempt["token"], docker_fn=docker)
+                if ok:
+                    proxy_attempt["cleaned"] = True
+            if run.scala is not None:
+                try:
+                    run.scala.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    run.scala.kill()
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        run.scala.wait(timeout=5)
+                    wait_timed_out = True
+            ref_target = ref_attempt["cid"]
+            if plan is not None and ref_target and docker("inspect", ref_target, check=False).returncode == 0:
+                # Setup may fail before a pool creates its log. Diagnostic collection must not hide
+                # that failure or prevent the summary and remaining cleanup.
+                collected_logs = {}
+                for n in [*HASKELL.values(), *([POOL] if run.control else [])]:
+                    result = docker("exec", ref_target, "/bin/sh", "-c",
+                                    f"tail -c 200000 /work/node{n}.log", check=False, timeout=60)
+                    whole_text = None
+                    # a failure keeps the whole log: the traces that explain it are seldom in the tail
+                    if failures:
+                        whole = docker("exec", ref_target, "cat", f"/work/node{n}.log", check=False, timeout=300)
+                        whole_text = whole.stdout
+                    collected_logs[n] = (result.stdout, whole_text)
+                try:
+                    if owns_run_dir(root, "ref.launch", ref_launch):
+                        with teardown_lock(args.name, root):
+                            if owns_run_dir(root, "ref.launch", ref_launch):
+                                for n, (tail_text, whole_text) in collected_logs.items():
+                                    (root / f"node{n}.log").write_text(tail_text)
+                                    if whole_text is not None:
+                                        with gzip.open(root / f"node{n}.log.gz", "wt") as out:
+                                            out.write(whole_text)
+                except (Exception, SystemExit) as e:
+                    print(f"diagnostic log write skipped: {e}", file=sys.stderr)
+        finally:
+            unconfirmed = []
+            for attempt in run.scala_attempts:
+                if not attempt.get("cleaned"):
+                    ok, problem = remove_by_cid_or_launch(attempt["cid"], attempt["token"], docker_fn=docker)
+                    if ok:
+                        attempt["cleaned"] = True
+                    else:
+                        unconfirmed.append(f"scala {attempt['cid'] or attempt['token']} ({problem})")
+            if proxy_attempt["attempted"] and not proxy_attempt.get("cleaned"):
+                ok, problem = remove_by_cid_or_launch(proxy_attempt["cid"], proxy_attempt["token"], docker_fn=docker)
+                if ok:
+                    proxy_attempt["cleaned"] = True
+                else:
+                    unconfirmed.append(f"proxy {proxy_attempt['cid'] or proxy_attempt['token']} ({problem})")
+            if wait_timed_out:
+                unconfirmed.append("scala attach process timed out")
+            if not args.keep and ref_attempt["attempted"]:
+                ok, problem = remove_by_cid_or_launch(ref_attempt["cid"], ref_attempt["token"], docker_fn=docker)
+                if not ok:
+                    unconfirmed.append(f"reference {ref_attempt['cid'] or ref_attempt['token']} ({problem})")
+            if unconfirmed:
+                summary["unresolvedContainers"] = unconfirmed
+                for item in unconfirmed:
+                    failures.append(f"container cleanup unresolved: {item}")
+            summary["failures"] = failures
+            summary["completed"] = completed
+            summary["passed"] = completed and not failures
+            if plan is not None:
+                summary["replay"] = faultplan.replay_command(args.name, plan, args.schedule)
+            try:
+                if owns_run_dir(root, "ref.launch", ref_launch):
+                    with teardown_lock(args.name, root):
+                        if owns_run_dir(root, "ref.launch", ref_launch):
+                            (root / "faults-summary.json").write_text(json.dumps(summary, indent=2))
+                            if not args.keep and not unconfirmed and run.classes_dir is not None:
+                                for problem in safe_rmtree_subdir(run.classes_dir, docker_fn=docker):
+                                    print(f"warning: {problem}", file=sys.stderr)
+            except (Exception, SystemExit) as e:
+                print(f"summary/cleanup write skipped: {e}", file=sys.stderr)
+            print(json.dumps(summary, indent=2))
+            if failures and plan is not None:
+                print(f"FAILED; repeat with: {faultplan.replay_command(args.name, plan, args.schedule)}", file=sys.stderr)
+    sys.exit(0 if summary["passed"] else 1)

@@ -1049,6 +1049,26 @@ def create_scala_container(args, root, command, launch_id=None, site=SINGLE_FOLL
             os.close(site_fd)
 
 
+def start_scala_container(args, root, command, stdout=None, launch_id=None, site=SINGLE_FOLLOWER,
+                          stderr=subprocess.STDOUT, text=True, expected_launch=None, log_path=None):
+    """Create a Scala container under `teardown_lock` + site lock and start it attached, returning
+    `(Popen, cid, token)`. Prefer passing `log_path` over an already-opened `stdout` so the log
+    file is opened (in append mode) only after container creation succeeds."""
+    cid, token = create_scala_container(args, root, command, launch_id=launch_id, site=site,
+                                        expected_launch=expected_launch)
+    out = stdout
+    opened = None
+    if out is None and log_path is not None:
+        opened = pathlib.Path(log_path).open("a")
+        out = opened
+    try:
+        proc = subprocess.Popen(["docker", "start", "--attach", cid], stdout=out, stderr=stderr, text=text)
+    finally:
+        if opened is not None:
+            opened.close()
+    return proc, cid, token
+
+
 # ---------------------------------------------------------------- evidence a failed run keeps
 
 EVIDENCE_BYTES = 8_000_000  # each end of a native log a failed run keeps: a bootstrap stall is at its start
