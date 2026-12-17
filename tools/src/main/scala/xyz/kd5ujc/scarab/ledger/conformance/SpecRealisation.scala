@@ -86,11 +86,16 @@ import xyz.kd5ujc.scarab.ledger.state.{
   *     threshold 1/2, and no committee proposals (`committee`, `Certificates.hs:150`).
   *   - The certificates are mapped as the replay's `certificate` (`Certificates.hs:47-63`): a `Reg`
   *     of deposit 0 has no deposit, a `Delegate` of deposit 0 is a delegation and otherwise a
-  *     registration with delegation, a `Regdrep` of deposit 0 is an update, an anchor is dropped,
-  *     and a `Ccreghot` with no hot key is a resignation.
-  *   - The parameters are the replay's (`readParams`, `Common.hs:164-207`): the dataset's profile,
-  *     with cost models only as `[language, []]` for the three languages and the reference script
-  *     cost multiplier 6/5; the minimum pool cost, which the spec does not have, is 0 (the
+  *     registration with delegation, a `Regdrep` of deposit 0 is an update, and a `Ccreghot` with
+  *     no hot key is a resignation. The replay drops a `Regdrep` 's anchor; so that two different
+  *     certificates are never realised as one, only the anchor every DRep certificate of the
+  *     dataset at f8ee225f carries, [[FixtureAnchor]], is taken, and any other is unsupported.
+  *   - The parameters are the replay's (`readParams`, `Common.hs:167-174`, cardano-ledger-dataset
+  *     f8ee225f), whose pattern admits one profile and fails on any other: protocol version 10.0,
+  *     reference script limits 12 and 16 with the stride 5 and the multiplier 6/5, the minimum UTxO
+  *     value 0, and cost models only as `[language, []]` for the three languages. A parameter
+  *     record outside it is unsupported before it is converted, since Scarab's record has no place
+  *     for some of those fields. The minimum pool cost, which the spec does not have, is 0 (the
   *     parameters' default).
   */
 object SpecRealisation:
@@ -107,6 +112,9 @@ object SpecRealisation:
     case ScriptPoolVoter(credential: S.Credential)
     case CostModels(languages: Vector[BigInt])
     case RefScriptCostMultiplier(value: Rational)
+    case ProtocolVersion(major: BigInt, minor: BigInt)
+    case Profile(field: ProfileField, value: BigInt)
+    case DRepAnchor(anchor: S.Anchor)
     case Vocab(cause: VocabError)
     case Params(cause: PParamsError)
     case Thresholds(cause: LedgerDecodeError)
@@ -125,9 +133,33 @@ object SpecRealisation:
         s"cost models for the languages ${ls.mkString(", ")}, not the profile's 0, 1 and 2"
       case RefScriptCostMultiplier(v) =>
         s"the reference script cost multiplier $v, not the profile's 6/5"
+      case ProtocolVersion(major, minor) =>
+        s"the protocol version $major.$minor, not the profile's 10.0"
+      case Profile(field, v) => s"${field.label} $v, not the profile's ${field.profile}"
+      case DRepAnchor(a) =>
+        s"the DRep anchor (${a.url}, ${a.hash}), not the fixture's (${FixtureAnchor.url}, ${FixtureAnchor.hash})"
       case Vocab(cause)      => s"outside the vocabulary: $cause"
       case Params(cause)     => s"the parameters: $cause"
       case Thresholds(cause) => s"the voting thresholds: $cause"
+
+  /** A parameter the replay's profile fixes (`readParams`, `Common.hs:167-174`,
+    * cardano-ledger-dataset f8ee225f), and its value there.
+    */
+  enum ProfileField(val label: String, val profile: BigInt):
+    case MaxRefScriptSizePerTx
+        extends ProfileField("the reference script limit of a transaction", 12)
+    case MaxRefScriptSizePerBlock extends ProfileField("the reference script limit of a block", 16)
+    case RefScriptCostStride extends ProfileField("the reference script cost stride", 5)
+    case MinUTxOValue extends ProfileField("the minimum UTxO value", 0)
+
+    def of(p: S.ProtocolParameters): BigInt = this match
+      case MaxRefScriptSizePerTx    => p.maxRefScriptSizePerTx
+      case MaxRefScriptSizePerBlock => p.maxRefScriptSizePerBlock
+      case RefScriptCostStride      => p.refScriptCostStride
+      case MinUTxOValue             => p.minUTxOValue
+
+  /** The anchor of every `Regdrep` of the dataset at f8ee225f, which the replay drops. */
+  val FixtureAnchor: S.Anchor = S.Anchor("urn:fixture", 12)
 
   /** A Scarab value the spec has no place for: a hash that is no identifier's. */
   enum Unwritable extends DomainError:
@@ -171,7 +203,8 @@ object SpecRealisation:
     case Credential.KeyHashObj(h)    => identifier(h.bytes).map(S.Credential.KeyHashObj(_))
     case Credential.ScriptHashObj(h) => identifier(h.bytes).map(S.Credential.ScriptObj(_))
 
-  private def compact(n: BigInt): Realised[CompactCoin] =
+  /** A coin of the wire's `Word64`. */
+  def compact(n: BigInt): Realised[CompactCoin] =
     CompactCoin.fromBigInt(n).leftMap(_ => Unsupported.CoinRange(n))
 
   def epoch(n: BigInt): Realised[EpochNo] =
@@ -198,11 +231,19 @@ object SpecRealisation:
   // ---- parameters
 
   /** `readParams` (`Common.hs:164-207`, cardano-ledger-dataset f8ee225f) over Scarab's record of
-    * the parameters.
+    * the parameters, on the replay's profile only.
     */
   def pparams(p: S.ProtocolParameters): Realised[PParams[Conway]] =
     val languages = Vector(BigInt(0), BigInt(1), BigInt(2))
     for
+      _ <- Either.cond(
+        p.pv == S.ProtocolVersion(10, 0),
+        (),
+        Unsupported.ProtocolVersion(p.pv.major, p.pv.minor)
+      )
+      _ <- ProfileField.values.toList.traverse_(f =>
+        Either.cond(f.of(p) == f.profile, (), Unsupported.Profile(f, f.of(p)))
+      )
       _ <- Either.cond(
         p.costModelLanguages == languages,
         (),
@@ -562,12 +603,13 @@ object SpecRealisation:
       (keyHash[StakePool](id), epoch(e)).mapN((p, ep) =>
         ConwayTxCert.ConwayTxCertPool(PoolCert.RetirePool(p, ep))
       )
-    case S.Certificate.Regdrep(cred, d, _) =>
-      credential[DRepRole](cred).map(dc =>
-        ConwayTxCert.ConwayTxCertGov(
-          if d == 0 then ConwayGovCert.ConwayUpdateDRep(dc, None)
-          else ConwayGovCert.ConwayRegDRep(dc, Coin(d), None)
-        )
+    case S.Certificate.Regdrep(cred, d, a) =>
+      for
+        _ <- Either.cond(a == FixtureAnchor, (), Unsupported.DRepAnchor(a))
+        dc <- credential[DRepRole](cred)
+      yield ConwayTxCert.ConwayTxCertGov(
+        if d == 0 then ConwayGovCert.ConwayUpdateDRep(dc, None)
+        else ConwayGovCert.ConwayRegDRep(dc, Coin(d), None)
       )
     case S.Certificate.Deregdrep(cred, d) =>
       credential[DRepRole](cred).map(dc =>

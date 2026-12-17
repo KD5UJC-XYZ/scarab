@@ -156,6 +156,29 @@ class CertificateRulesSuite extends ScalaCheckSuite:
     )
   }
 
+  test("parameters outside the replay's profile are unsupported before they are converted") {
+    import SpecRealisation.ProfileField
+    def realised(i: Int, n: Node) =
+      S.item(enc(arr(pparamFields.updated(i, n)*)))
+        .flatMap(S.protocolParameters)
+        .fold(e => fail(e.message), SpecRealisation.pparams)
+    assertEquals(realised(7, arr(nat(11), nat(0))), Left(Unsupported.ProtocolVersion(11, 0)))
+    assertEquals(
+      realised(17, nat(13)),
+      Left(Unsupported.Profile(ProfileField.MaxRefScriptSizePerTx, 13))
+    )
+    assertEquals(
+      realised(18, nat(17)),
+      Left(Unsupported.Profile(ProfileField.MaxRefScriptSizePerBlock, 17))
+    )
+    assertEquals(
+      realised(19, nat(6)),
+      Left(Unsupported.Profile(ProfileField.RefScriptCostStride, 6))
+    )
+    assertEquals(realised(21, nat(1)), Left(Unsupported.Profile(ProfileField.MinUTxOValue, 1)))
+    assert(realised(0, nat(1000)).isRight)
+  }
+
   test("an integer past uint64 is a tag 2 bignum, read and written") {
     val big = (BigInt(1) << 64) + 1
     val bytes = hex("c2 49 010000000000000001")
@@ -257,9 +280,14 @@ class CertificateRulesSuite extends ScalaCheckSuite:
         true
       case _ => false)
     assertEquals(cert(S.Certificate.Delegate(one, None, None, 2)), Left(Unsupported.NoDelegatee))
-    assert(cert(S.Certificate.Regdrep(one, 0, S.Anchor("u", 1))) match
+    assert(cert(S.Certificate.Regdrep(one, 0, SpecRealisation.FixtureAnchor)) match
       case Right(ConwayTxCert.ConwayTxCertGov(ConwayGovCert.ConwayUpdateDRep(_, None))) => true
       case _                                                                            => false)
+    // the replay drops the anchor, so only the fixture's is taken
+    assertEquals(
+      cert(S.Certificate.Regdrep(one, 3, S.Anchor("urn:other", 12))),
+      Left(Unsupported.DRepAnchor(S.Anchor("urn:other", 12)))
+    )
     assert(cert(S.Certificate.Ccreghot(one, None)) match
       case Right(
             ConwayTxCert.ConwayTxCertGov(ConwayGovCert.ConwayResignCommitteeColdKey(_, None))
@@ -275,6 +303,7 @@ class CertificateRulesSuite extends ScalaCheckSuite:
   private def big(n: BigInt): Node =
     if n < (BigInt(1) << 64) then node(Value.UInt(n))
     else node(Value.Tag(2, node(Value.ByteString(Bytes.wrap(n.toByteArray.dropWhile(_ == 0))))))
+  private def text(t: String): Node = node(Value.Text(t))
   private def arr(xs: Node*): Node = node(Value.Arr(xs.toVector))
   private def frac(n: Int, d: Int): Node = node(Value.Tag(30, arr(nat(n), nat(d))))
   private def map(kvs: (Node, Node)*): Node = node(Value.Map(kvs.toVector))
@@ -322,8 +351,10 @@ class CertificateRulesSuite extends ScalaCheckSuite:
     nat(5)
   )
 
-  private def certEnv(withdrawals: (Node, Node)*): Bytes =
-    enc(arr(nat(2), pparams, arr(), map(withdrawals*), arr(arr(nat(0), nat(3)))))
+  private def certEnv(withdrawals: (Node, Node)*): Bytes = certEnvVoting(Vector.empty, withdrawals*)
+
+  private def certEnvVoting(votes: Vector[Node], withdrawals: (Node, Node)*): Bytes =
+    enc(arr(nat(2), pparams, arr(votes*), map(withdrawals*), arr(arr(nat(0), nat(3)))))
 
   private val emptyCertState = hex("83 83a0a0a0 83a0a0a0 82a0a0")
 
@@ -359,5 +390,52 @@ class CertificateRulesSuite extends ScalaCheckSuite:
     assertEquals(
       CertificateRules.run(Rule.GovCert, Inputs(certEnv(), emptyCertState, Some(reg))),
       Outcome.Skipped(CertificateRules.Unsupportable.OutsideRule(Rule.GovCert))
+    )
+  }
+
+  test("CERT and GOVCERT given votes or withdrawals are unsupported, not judged without them") {
+    val reg = enc(arr(nat(0), arr(nat(0), nat(1)), nat(2)))
+    val account = arr(nat(0), arr(nat(0), nat(1)))
+    assertEquals(
+      CertificateRules
+        .run(Rule.Cert, Inputs(certEnv(account -> nat(0)), emptyCertState, Some(reg))),
+      Outcome.Skipped(CertificateRules.Unsupportable.UnreadEnvironment(Rule.Cert))
+    )
+  }
+
+  test("a withdrawal past Word64 is unsupported, not an error") {
+    val registered = hex("83 83a0a0a1820001 07 83a0a0a0 82a0a0")
+    val account = arr(nat(0), arr(nat(0), nat(1)))
+    val huge = BigInt(1) << 64
+    assertEquals(
+      CertificateRules.run(Rule.PreCert, Inputs(certEnv(account -> big(huge)), registered, None)),
+      Outcome.Skipped(CertificateRules.Unsupportable.Realisation(Unsupported.CoinRange(huge)))
+    )
+  }
+
+  test("a vote with an anchor, and a second vote of a voter on an action, are unsupported") {
+    // DRep key 2 votes Yes on action (1, 0)
+    def vote(anchor: Node) =
+      arr(arr(nat(1), nat(0)), arr(nat(1), arr(nat(0), nat(2))), nat(1), anchor)
+    val plain = vote(node(Value.Null))
+    val anchored = vote(arr(text("urn:fixture"), nat(12)))
+    val spec = S.GovVote(
+      (BigInt(1), BigInt(0)),
+      S.Role.DRep,
+      S.Credential.KeyHashObj(2),
+      1,
+      Some(S.Anchor("urn:fixture", 12))
+    )
+    assertEquals(
+      CertificateRules
+        .run(Rule.PreCert, Inputs(certEnvVoting(Vector(anchored)), emptyCertState, None)),
+      Outcome.Skipped(CertificateRules.Unsupportable.BallotAnchor(spec))
+    )
+    assertEquals(
+      CertificateRules.run(
+        Rule.PreCert,
+        Inputs(certEnvVoting(Vector(plain, plain)), emptyCertState, None)
+      ),
+      Outcome.Skipped(CertificateRules.Unsupportable.RepeatedVote(spec.copy(anchor = None)))
     )
   }

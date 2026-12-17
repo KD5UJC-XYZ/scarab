@@ -88,12 +88,32 @@ object CertificateRules:
     /** The action index of a vote does not fit the `Word16` of a governance action id. */
     case ActionIndex(index: BigInt)
 
+    /** A vote with an anchor: the replay drops it (`votes`, `Common.hs:157-162`,
+      * cardano-ledger-dataset f8ee225f), and no vote of the dataset at that commit has one.
+      */
+    case BallotAnchor(vote: S.GovVote)
+
+    /** Two votes of one voter on one action: the replay keeps one, and no case of the dataset at
+      * f8ee225f has such a pair.
+      */
+    case RepeatedVote(vote: S.GovVote)
+
+    /** CERT or GOVCERT given votes or withdrawals: the replay's environments of both rules have no
+      * place for them (`runCert`, `Certificates.hs:139-141`, cardano-ledger-dataset f8ee225f), and
+      * no case of either rule of the dataset at that commit has any.
+      */
+    case UnreadEnvironment(rule: Rule)
+
     def message: String = this match
       case Realisation(cause) => cause.message
       case OutsideRule(rule)  => s"the certificate is not one ${rule.name} takes"
       case Lossy(rule) =>
         s"the input ${rule.stateType} does not survive its realisation in Scarab's types"
-      case ActionIndex(i) => s"the governance action index $i does not fit a Word16"
+      case ActionIndex(i)  => s"the governance action index $i does not fit a Word16"
+      case BallotAnchor(v) => s"the vote of ${v.voter} on ${v.action} has an anchor"
+      case RepeatedVote(v) => s"${v.voter} votes twice on ${v.action}"
+      case UnreadEnvironment(rule) =>
+        s"the environment's votes or withdrawals, which ${rule.name} does not read"
 
   /** A case that could not be judged: its input does not read, the rule ends with a defect, or the
     * successor has no spec form.
@@ -260,11 +280,15 @@ object CertificateRules:
     s => SpecRealisation.certStateBack(s).map(S.certStateNode)
 
   /** CERT and GOVCERT (`runCert`, `Certificates.hs:134-142`, cardano-ledger-dataset f8ee225f): the
-    * environment's votes and withdrawals are CERTS's, not theirs.
+    * environment's votes and withdrawals are CERTS's, not theirs, so a case that has any is
+    * unsupported rather than judged without them.
     */
   private def certRule(rule: Rule, inputs: Inputs): Step[Outcome] =
     for
       r <- certInputs(rule, inputs)
+      _ <-
+        if r.env.votes.isEmpty && r.env.withdrawals.isEmpty then Right(())
+        else skip[Unit](Unsupportable.UnreadEnvironment(rule))
       cert <- signal(rule, inputs).flatMap(b => decoded(b)(S.certificate))
       c <- realised(SpecRealisation.certificate(cert))
       out <- rule match
@@ -360,23 +384,31 @@ object CertificateRules:
 
   /** The transaction of CERTS's environment (`tx`, `Certificates.hs:155-157`,
     * cardano-ledger-dataset f8ee225f): a body with the environment's withdrawals (key 5) and votes
-    * (key 19, `votes`, `Common.hs:157-162`, where the first vote of a voter on an action is kept),
-    * no inputs, no outputs and no fee, read by Conway's own decoder in the 11.1 layout. The
-    * certificate rules read only its withdrawals and votes.
+    * (key 19, `votes`, `Common.hs:157-162`), no inputs, no outputs and no fee, read by Conway's own
+    * decoder in the 11.1 layout. The certificate rules read only its withdrawals and votes. What
+    * the replay's `votes` drops, an anchor or a second vote of a voter on an action, is
+    * unsupported, and so is a withdrawal past the wire's `Word64`.
     */
   def transaction(env: S.CertEnv): Step[ConwayTx] =
     for
-      withdrawals <- env.withdrawals.toVector.traverse((a, c) => rewardAccount(a).map(_ -> nat(c)))
-      votes <- env.votes.traverse(v => (voter(v), actionId(v)).tupled.map(_ -> v))
-      byVoter = votes.foldLeft(Vector.empty[(Node, Vector[(Node, Node)])]) {
+      withdrawals <- env.withdrawals.toVector.traverse((a, c) =>
+        (rewardAccount(a), realised(SpecRealisation.compact(c))).tupled.map((acc, _) =>
+          acc -> nat(c)
+        )
+      )
+      votes <- env.votes.traverse(v =>
+        if v.anchor.isDefined then skip(Unsupportable.BallotAnchor(v))
+        else (voter(v), actionId(v)).tupled.map(_ -> v)
+      )
+      byVoter <- votes.foldLeftM(Vector.empty[(Node, Vector[(Node, Node)])]) {
         case (acc, ((who, gid), v)) =>
           val procedure = arr(nat(v.vote), node(Value.Null))
           acc.indexWhere(_._1 == who) match
-            case -1 => acc :+ (who -> Vector(gid -> procedure))
+            case -1 => Right(acc :+ (who -> Vector(gid -> procedure)))
             case i =>
               val (w, entries) = acc(i)
-              if entries.exists(_._1 == gid) then acc
-              else acc.updated(i, (w, entries :+ (gid -> procedure)))
+              if entries.exists(_._1 == gid) then skip(Unsupportable.RepeatedVote(v))
+              else Right(acc.updated(i, (w, entries :+ (gid -> procedure))))
       }
       body = Vector(
         Some(nat(0) -> arr()),
