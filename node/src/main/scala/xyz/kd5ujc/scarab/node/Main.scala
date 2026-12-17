@@ -59,7 +59,7 @@ import cats.syntax.all.*
 import java.nio.file.{Files, InvalidPathException, Path}
 import java.time.Instant
 import com.comcast.ip4s.{Host, IpAddress, Port, SocketAddress}
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Era, PeerSharing, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 import xyz.kd5ujc.scarab.protocol.NtNHeader
 import xyz.kd5ujc.scarab.protocol.CardanoBlockFetch.RawNtNBlock
@@ -146,7 +146,14 @@ import xyz.kd5ujc.scarab.network.ConnectionEvent
 import xyz.kd5ujc.scarab.node.ntc.{EraHistory, LedgerConfig, QueryEnv, StateQuerySource}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.TxClock
-import xyz.kd5ujc.scarab.network.{HotBundle, IngressLimits, Mux, MuxCounters, NodeToNode}
+import xyz.kd5ujc.scarab.network.{
+  HotBundle,
+  IngressLimits,
+  Mux,
+  MuxCounters,
+  NodeToNode,
+  PeerSharingServer
+}
 import xyz.kd5ujc.scarab.network.selection.{
   DiffusionMode,
   Churn,
@@ -2999,6 +3006,7 @@ object Main extends IOApp:
             ),
             offerPeerSharing = peerSharing,
             maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
+            peerSharing = PeerSharingServer.Settings(PeerSharing.Limits.of(options.referenceBuild)),
             bundle = bundle
           )
         ),
@@ -3032,6 +3040,7 @@ object Main extends IOApp:
             maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
             bundle = bundle
           )
+          .sharing(options.referenceBuild)
           .pipelining(options.referenceBuild, options.chainSyncWindow.high)
           .offering(options.referenceBuild),
         peer = Peer.Settings(
@@ -3040,6 +3049,7 @@ object Main extends IOApp:
           readAhead = options.readAhead,
           network = NodeToNode
             .Settings()
+            .sharing(options.referenceBuild)
             .pipelining(options.referenceBuild, options.chainSyncWindow.high)
             .offering(options.referenceBuild),
           byronEpochSlots = genesis.geometry.byron.epochSlots,

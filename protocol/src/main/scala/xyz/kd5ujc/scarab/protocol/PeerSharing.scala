@@ -203,6 +203,17 @@ object PeerSharing:
   /** The ceiling of a message is the upstream one; a smaller local value is allowed. */
   final case class Limits(maxMessageBytes: Int = UpstreamMessageBytes)
 
+  object Limits:
+    /** The limit of a message under `build` (REF-9). ouroboros-network f4bf3dd0, which cardano-node
+      * 11.2.4 links, leaves room in the four segments for the header of the mux SDU that carries
+      * the message: `4 * 1440 - 8` (`maxTransmissionUnit`, `Codec.hs` 123-130, from df82ef54). The
+      * 11.1.3 build (c45735a5) and the Leios build (rc-2026w49, 7732e7ec) keep `4 * 1440`;
+      * rc-2026w50 (610b560d) has the smaller limit too.
+      */
+    def of(build: ReferenceBuild): Limits = build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => Limits()
+      case ReferenceBuild.Release11_2 => Limits(UpstreamMessageBytes - Mux.HeaderBytes)
+
   /** The decoding of one message from a prefix of the input. */
   enum Decoding[+A]:
     case NeedMore

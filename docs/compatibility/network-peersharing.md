@@ -5,7 +5,7 @@ Part of the [compatibility matrix](../compatibility.md); the register entry is `
 
 ## Status as recorded
 
-implemented (G1.4a/b): reference codec, 5760-byte/60-second wire limits, negotiated willingness, server publication of advertised successful zero-failure peers, 823-second salt and ten-peer cap; governor activation300/retry900/failure3600, at most two requests and objective-bounded 3/10-second completions; relay defaults on and producer defaults off, with explicit override
+implemented (G1.4a/b): reference codec, 5760-byte (5752 under the 11.2 build)/60-second wire limits, negotiated willingness, server publication of advertised successful zero-failure peers, 823-second salt and ten-peer cap; governor activation300/retry900/failure3600, at most two requests and objective-bounded 3/10-second completions; relay defaults on and producer defaults off, with explicit override
 
 ## Evidence
 

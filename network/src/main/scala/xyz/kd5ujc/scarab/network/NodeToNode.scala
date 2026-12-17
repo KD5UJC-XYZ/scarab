@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.protocol.{
   ConnectionState,
   Handshake,
   NtnVersion,
+  PeerSharing,
   ReferenceBuild,
   TxSubmissionPolicy
 }
@@ -371,6 +372,23 @@ object NodeToNode:
       bundle: HotBundle = HotBundle.Release,
       txBodies: TxSubmissionPolicy.BodiesRule = TxSubmissionPolicy.BodiesRule.Advertisement
   ):
+    /** The PeerSharing message limit of `build`, for our client and for the server of a duplex
+      * connection we dial ([[PeerSharing.Limits.of]]).
+      */
+    def sharing(build: ReferenceBuild): Settings =
+      copy(peerSharing = peerSharing.copy(limits = PeerSharing.Limits.of(build)))
+
+    /** The settings of the server of a duplex connection we dial: `base` with our hot bundle and
+      * our PeerSharing limit, so that the connection receives under one limit on both sides.
+      */
+    def serving(
+        base: NodeToNodeServer.Settings = NodeToNodeServer.Settings()
+    ): NodeToNodeServer.Settings =
+      base.copy(
+        peerSharing = base.peerSharing.copy(limits = peerSharing.limits),
+        bundle = bundle
+      )
+
     /** The rule of `build` for a peer's requests of transaction bodies
       * ([[TxSubmissionPolicy.BodiesRule.of]]).
       */
@@ -484,7 +502,7 @@ object NodeToNode:
           NodeToNodeServer.start(
             mux,
             handlers,
-            NodeToNodeServer.Settings(bundle = settings.bundle),
+            settings.serving(),
             peerSharing = agreed.data.peerSharing,
             initiators = true
           )
@@ -566,7 +584,7 @@ object NodeToNode:
             writer.traverse_(_.agreed(handle.dataFlow, responders.hot)) *> NodeToNodeServer.start(
               mux,
               handlers,
-              server.copy(bundle = settings.bundle),
+              settings.serving(server),
               peerSharing = agreed.data.peerSharing,
               initiators = true,
               responders = Some(responders)
