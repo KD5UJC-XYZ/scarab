@@ -307,20 +307,33 @@ object GenesisState:
 
   /** The genesis delegations of the Shelley genesis, `sgGenDelegs` (`Shelley/Genesis.hs:320, 510`,
     * f649f975): the delegate's key hash and its VRF key hash by genesis key hash.
+    *
+    * A pair is read as `FromJSON GenDelegPair` reads it (`Cardano/Ledger/Hashes.hs:295-300`,
+    * cardano-ledger f649f975): its `delegate` and `vrf` and no other member. The map is aeson's
+    * `FromJSON (Map k v)` of a key read by a parser (`src/Data/Aeson/Types/FromJSON.hs:2026-2029`,
+    * aeson v2.2.5.0): its keys in the `KeyMap` 's order, and of two spellings of one hash (`AB` and
+    * `ab`) the first in that order kept, as in [[GenesisCostModels]].
     */
   def genDelegs(shelley: Json): Either[ConfigError, Map[Bytes, GenDelegPair]] =
     def hex(h: String) = Bytes.fromHex(h).leftMap(e => ConfigError(ConfigProblem.Hex(e)))
-    def field(m: Map[String, String], name: String) =
-      m.get(name).toRight(ConfigError(ConfigProblem.MissingField("genDeleg", name))).flatMap(hex)
+    def malformed(e: io.circe.DecodingFailure) =
+      ConfigError(ConfigProblem.JsonField("genesis", "genDelegs", e))
+    def field(pair: JsonObject, name: String) =
+      pair(name)
+        .toRight(ConfigError(ConfigProblem.MissingField("genDeleg", name)))
+        .flatMap(_.as[String].leftMap(malformed))
+        .flatMap(hex)
     shelley.hcursor
       .downField("genDelegs")
-      .as[Map[String, Map[String, String]]]
-      .leftMap(e => ConfigError(ConfigProblem.JsonField("genesis", "genDelegs", e)))
-      .flatMap(_.toVector.traverse { case (g, m) =>
-        (hex(g), field(m, "delegate"), field(m, "vrf"))
-          .mapN((gk, dk, vk) => gk -> GenDelegPair(dk, vk))
-      })
-      .map(_.toMap)
+      .as[Map[String, JsonObject]]
+      .leftMap(malformed)
+      .flatMap(
+        _.toVector.sortBy((g, _) => json.JsonKey.fromString(g)).traverse { (g, pair) =>
+          (hex(g), field(pair, "delegate"), field(pair, "vrf"))
+            .mapN((gk, dk, vk) => gk -> GenDelegPair(dk, vk))
+        }
+      )
+      .map(_.reverse.toMap)
 
   def get[A: Decoder](c: ACursor, name: String): Either[ConfigError, A] =
     c.downField(name).as[A].leftMap(e => ConfigError(ConfigProblem.JsonField("genesis", name, e)))
