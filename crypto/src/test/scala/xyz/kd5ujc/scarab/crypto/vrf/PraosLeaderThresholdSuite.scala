@@ -20,6 +20,21 @@ class PraosLeaderThresholdSuite extends munit.FunSuite:
     assertNotEquals(expected, BigInt(1, Blake2b.hash256.hash(output).toArray))
     assertEquals(leaderValue(Bytes.empty), Left(Error.InvalidVrfOutputLength(0)))
   }
+  test(
+    "the 128-byte LaV output is range-extended as the 64-byte one; the raw value has no such form"
+  ) {
+    // `CheckLaVOutput`, gouroboros ab1345fcdf `consensus/eligibility.go:258-279`
+    val output = Bytes(Vector.tabulate(128)(_.toByte))
+    val expected =
+      BigInt(1, Blake2b.hash256.hash(Bytes(Vector(0x4c.toByte) ++ output.value)).toArray)
+    assertEquals(leaderValue(output), Right(expected))
+    assertEquals(rawLeaderValue(output), Left(Error.InvalidVrfOutputLength(128)))
+    for size <- Vector(127, 129) do
+      assertEquals(
+        leaderValue(Bytes(Vector.fill(size)(0.toByte))),
+        Left(Error.InvalidVrfOutputLength(size))
+      )
+  }
   test("zero/whole stake and the exact f=1 reference exception") {
     val f = fraction(1, 20)
     assertEquals(check(0, fraction(0, 1), f), Right(Decision.Ineligible))

@@ -5,6 +5,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.Sum6Kes
 import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
+import xyz.kd5ujc.scarab.crypto.pq.{PqAlgorithm, PqObject, PqRefused, PqShim, PqVerifier}
 
 /** Why an operational certificate (or its KES signature) is rejected. */
 enum OCertError:
@@ -17,6 +18,15 @@ enum OCertError:
   case CounterTooSmall(current: BigInt, got: BigInt)
   case CounterOutOfRange(current: BigInt, got: BigInt)
 
+  /** On a network of Dingo's post-quantum prototype: the hot key is not 32 bytes. */
+  case HotKeyLength(actual: Int)
+
+  /** On such a network: the cold key and the certificate's signature are refused. */
+  case OpCertPostQuantum(cause: PqRefused)
+
+  /** On such a network: the KES signature is refused. */
+  case KesPostQuantum(cause: PqRefused)
+
   def message: String = this match
     case KesPeriodOutsideWindow(p, s, e) =>
       s"KES period $p outside opcert window [$s, ${s + e})"
@@ -27,6 +37,9 @@ enum OCertError:
     case NoCounter(i) => s"no opcert counter for issuer ${i.hex} (not a pool or genesis delegate)"
     case CounterTooSmall(m, n)   => s"opcert counter $n below current $m"
     case CounterOutOfRange(m, n) => s"opcert counter $n not in [$m, ${m + 1}]"
+    case HotKeyLength(n)         => s"KES hot key of $n bytes, not 32"
+    case OpCertPostQuantum(e)    => s"opcert signature refused on a post-quantum network: $e"
+    case KesPostQuantum(e)       => s"KES signature refused on a post-quantum network: $e"
 
 /** The OCERT rule shared by TPraos and Praos headers. */
 object OCertRules:
@@ -69,21 +82,9 @@ object OCertRules:
           Bytes
       ) => Either[OperationalCertificate.Failure, OperationalCertificate.Result]
   ): Either[OCertError | ProviderDefect, Unit] =
-    val kesPeriod = header.slot / slotsPerKesPeriod
     val start = header.opCert.kesPeriod
-    // f649f975 TPraos/Rules/OCert.hs:84-90 refuses a Word64 end that wraps below start.
-    val end = start + maxKesEvolutions
     for
-      _ <- Either.cond(
-        start <= kesPeriod,
-        (),
-        OCertError.KesPeriodOutsideWindow(kesPeriod, start, maxKesEvolutions)
-      )
-      _ <- Either.cond(
-        end.bitLength <= 64 && kesPeriod < end,
-        (),
-        OCertError.KesPeriodOutsideWindow(kesPeriod, start, maxKesEvolutions)
-      )
+      relative <- kesWindow(header, slotsPerKesPeriod, maxKesEvolutions)
       oc <- ProviderDefect.opCert(
         certVerifier(
           header.issuerVkey,
@@ -104,7 +105,7 @@ object OCertRules:
       kes <- ProviderDefect.kes(
         kesVerifier(
           header.opCert.hotVkey,
-          (kesPeriod - start).min(BigInt(63)).toInt,
+          relative.min(BigInt(63)).toInt,
           header.signable,
           header.kesSignature
         )
@@ -115,6 +116,84 @@ object OCertRules:
         OCertError.KesSignatureRejected
       )
     yield ()
+
+  /** The KES period of the header's slot relative to the certificate's start, inside the
+    * certificate's window.
+    */
+  private def kesWindow(
+      header: Header.Shelley,
+      slotsPerKesPeriod: BigInt,
+      maxKesEvolutions: BigInt
+  ): Either[OCertError, BigInt] =
+    val kesPeriod = header.slot / slotsPerKesPeriod
+    val start = header.opCert.kesPeriod
+    // f649f975 TPraos/Rules/OCert.hs:84-90 refuses a Word64 end that wraps below start.
+    val end = start + maxKesEvolutions
+    Either.cond(
+      start <= kesPeriod && end.bitLength <= 64 && kesPeriod < end,
+      kesPeriod - start,
+      OCertError.KesPeriodOutsideWindow(kesPeriod, start, maxKesEvolutions)
+    )
+
+  private def word64(n: BigInt): Bytes =
+    Bytes.fromArray(Array.tabulate[Byte](8)(i => ((n >> (8 * (7 - i))) & 255).toByte))
+
+  /** [[verifySignatures]] on a network of Dingo's post-quantum prototype, the window first as
+    * there. The cold key and the certificate's signature are objects of one signature scheme, over
+    * `hot key || counter || start period` (`verifyOpCertSignaturePQ`, gouroboros ab1345fcdf
+    * `ledger/verify_opcert.go:192-226`; `OpCertSignableBytes`, `ledger/common/opcert.go:29-39`).
+    * The KES signature is an object of the network's scheme, Sum6KES over FN-DSA-512, over the
+    * header body as received, at the period relative to the certificate's start, which is not
+    * capped at the last leaf, under the 32-byte hot key (`verifyKesComponentsPQ`,
+    * `ledger/verify_kes.go:182-213`). A classical value is refused.
+    */
+  def verifyPostQuantum(verifier: PqVerifier)(
+      header: Header.Shelley,
+      slotsPerKesPeriod: BigInt,
+      maxKesEvolutions: BigInt
+  ): Either[OCertError | ProviderDefect, Unit] =
+    val cert = header.opCert
+    def verdict(refused: PqRefused => OCertError)(
+        answer: Either[PqShim.Failure, Boolean]
+    ): Either[OCertError | ProviderDefect, Unit] =
+      ProviderDefect.postQuantum(answer) match
+        case Left(defect)     => Left(defect)
+        case Right(Left(e))   => Left(refused(e))
+        case Right(Right(())) => Right(())
+    for
+      relative <- kesWindow(header, slotsPerKesPeriod, maxKesEvolutions)
+      _ <- Either.cond(
+        cert.hotVkey.size == Sum6HotKeySize,
+        (),
+        OCertError.HotKeyLength(cert.hotVkey.size)
+      )
+      _ <- PqObject
+        .signaturePublicKey(header.issuerVkey)
+        .zip(PqObject.signature(cert.sigma))
+        .toRight(OCertError.OpCertPostQuantum(PqRefused.NotTheObject))
+      _ <- verdict(OCertError.OpCertPostQuantum(_))(
+        verifier.verifyObject(
+          header.issuerVkey,
+          cert.hotVkey ++ word64(cert.sequence) ++ word64(cert.kesPeriod),
+          cert.sigma
+        )
+      )
+      _ <- PqObject
+        .kesSignature(header.kesSignature)
+        .filter(_.algorithm == PqAlgorithm.Sum6KesFnDsa512)
+        .toRight(OCertError.KesPostQuantum(PqRefused.NotTheObject))
+      _ <- verdict(OCertError.KesPostQuantum(_))(
+        verifier.kesVerifyObject(
+          cert.hotVkey,
+          relative.toLong,
+          header.signable,
+          header.kesSignature
+        )
+      )
+    yield ()
+
+  /** `kes.PublicKeySize` (gouroboros ab1345fcdf `kes/kes.go`), the root of either Sum6KES. */
+  private val Sum6HotKeySize = 32
 
   /** The counters are `Word64` in the reference, and Praos computes `m + 1` in that type
     * (ouroboros-consensus 82ecba32 `Ouroboros/Consensus/Protocol/Praos.hs` lines 646-647): the

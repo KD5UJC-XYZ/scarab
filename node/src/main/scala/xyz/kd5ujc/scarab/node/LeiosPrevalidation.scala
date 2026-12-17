@@ -11,7 +11,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.VolatileChain
 import xyz.kd5ujc.scarab.consensus.leios.{TxState, VersionWord16}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
-import xyz.kd5ujc.scarab.ledger.{StorageError, TxEnv, Verdicts}
+import xyz.kd5ujc.scarab.ledger.{StorageError, TxEnv}
 import xyz.kd5ujc.scarab.ledger.era.{Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.ledger.rules.TickFailure
@@ -53,11 +53,11 @@ import xyz.kd5ujc.scarab.storage.{UtxoReadView, UtxoStore}
   * verdict does not change, only which of its transactions it reapplies.
   *
   * Independent transactions share no state, so they are validated in parallel, each on the same
-  * immutable state. Their witness signatures are verified by the rules themselves
-  * ([[Verdicts.Direct]]), never through the node's signature cache: its permits and its take-once
-  * verdicts are the voter's and the block validation's. The work runs on one background fiber fed
-  * by a bounded queue that drops what does not fit, never in the vote's path: the closure check
-  * reads the cache when it decides its steps, and a tag that lands later goes unused.
+  * immutable state. Their witness signatures are verified by the rules themselves (the mempool
+  * environment's, uncached), never through the node's signature cache: its permits and its
+  * take-once verdicts are the voter's and the block validation's. The work runs on one background
+  * fiber fed by a bounded queue that drops what does not fit, never in the vote's path: the closure
+  * check reads the cache when it decides its steps, and a tag that lands later goes unused.
   *
   * A reply is offered once its write landed. A tag records the transaction's location too, and one
   * recorded before the write would take the place of an older one that holds the bytes, so that a
@@ -133,7 +133,7 @@ object LeiosPrevalidation:
           .of(pool, slot)
           .copy(
             clock = env.txClock.at(chain.state, Era.Dijkstra, slot),
-            verdicts = Verdicts.Direct
+            verdicts = pool.verdicts
           ),
         LeiosClosureCheck.protVerOf(at)
       )

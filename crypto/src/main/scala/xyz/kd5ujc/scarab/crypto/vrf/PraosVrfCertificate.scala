@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.crypto.vrf
 
 import xyz.kd5ujc.scarab.codec.Bytes
 import org.bouncycastle.crypto.digests.Blake2bDigest
+import xyz.kd5ujc.scarab.crypto.pq.{PqRefused, PqShim}
 import cats.syntax.either.*
 
 /** A header's VRF certificate: the draft-03 proof ([[StrictDraft03]]) over the era's input and the
@@ -56,6 +57,14 @@ object PraosVrfCertificate:
     case InternalFailure(cause: Throwable)
     case PrimitiveContractViolation(actual: Option[Int])
     case VerifiedCertificate(output: Bytes)
+
+    /** On a network of Dingo's post-quantum prototype: the certificate is not a LaV one, or the LaV
+      * verifier refuses it ([[xyz.kd5ujc.scarab.crypto.pq.PqRefused]]).
+      */
+    case PostQuantumRefused(cause: PqRefused)
+
+    /** The LaV verifier failed: no verdict. */
+    case PostQuantumDefect(failure: PqShim.Failure)
 
   private def protect[A](body: => Either[Failure, A]): Either[Failure, A] =
     Either.catchNonFatal(body).fold(e => Left(Failure.InternalFailure(e)), identity)

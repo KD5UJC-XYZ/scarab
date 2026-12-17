@@ -44,6 +44,8 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.byron.ByronLedger
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGenesis
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold
+import xyz.kd5ujc.scarab.crypto.pq.PqCrypto
+import xyz.kd5ujc.scarab.ledger.GenesisPqCrypto
 import xyz.kd5ujc.scarab.storage.SnapshotPolicy
 import xyz.kd5ujc.scarab.storage.haskell.ChunkSlots
 
@@ -79,7 +81,8 @@ final case class NodeSetup(
     byronConfig: Option[ByronRules.Config] = None,
     identity: NetworkIdentity,
     chainStoreK: ChainStoreK,
-    ledgerConfig: Either[xyz.kd5ujc.scarab.node.ntc.LedgerConfig.Error, Bytes]
+    ledgerConfig: Either[xyz.kd5ujc.scarab.node.ntc.LedgerConfig.Error, Bytes],
+    pqCrypto: PqCrypto = PqCrypto.Disabled
 ):
   def geometry: EpochGeometry = genesis.geometry
   def byronRules: Option[ByronRules.Config] = byronConfig
@@ -382,6 +385,10 @@ object NodeSetup:
       shelleyBytes <- required("Shelley", names.shelley)
       shelleyRead <- json(names.shelley, shelleyBytes)
       shelleyBase <- Genesis.shelley(shelleyRead.json)
+      // the post-quantum setting of Dingo's prototype, which no other build's genesis carries
+      pqCrypto <- build match
+        case ReferenceBuild.Leios => GenesisPqCrypto.read(shelleyRead.json)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(PqCrypto.Disabled)
       firstShelley = config.firstShelleyEpoch
       byronBytes <- required("Byron", names.byron)
       // The reference reads the whole Byron genesis whichever era the chain starts in
@@ -562,5 +569,6 @@ object NodeSetup:
       chainStoreK = chainStoreK,
       byronParams = Some(byronGenesis),
       byronConfig = byronRules.map(_._2),
-      ledgerConfig = ledgerConfig
+      ledgerConfig = ledgerConfig,
+      pqCrypto = pqCrypto
     )

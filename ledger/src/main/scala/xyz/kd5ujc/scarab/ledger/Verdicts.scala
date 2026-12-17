@@ -5,6 +5,8 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{OCertError, OCertRules}
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
 import xyz.kd5ujc.scarab.crypto.witness.StrictEd25519
+import xyz.kd5ujc.scarab.crypto.pq.{PqObject, PqRefused, PqShim, PqVerifier, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold
 
 /** One witness signature check the rules ask [[Verdicts.witness]] for: `signature` of `message` (a
   * body's hash) under `vkey`.
@@ -64,5 +66,58 @@ object Verdicts:
       Vrf.verifyAlpha(alpha, vkey, proof, output)
 
     def keyHash(vkey: Bytes): Bytes = xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(vkey)
+
+    def takePrepared(hash: Bytes): Option[Prepared] = None
+
+  /** The verdicts of a network whose post-quantum setting is on, as Dingo's prototype decides them:
+    * every key, signature and VRF certificate is an object and a classical one is refused
+    * (`ErrLegacyRejected`, gouroboros ab1345fcdf `pqcrypto/config.go:31-35`). On a network whose
+    * setting is off, [[Direct]] refuses every object as a value of the wrong size.
+    */
+  final class PostQuantum(verifier: PqVerifier, setup: VrfParamsSeed) extends Verdicts:
+    /** `ValidatePQWitnesses` (`ledger/common/pq.go:92-120`): both are objects, of any signature
+      * scheme, and the signature verifies. A bootstrap witness, which that function refuses whole,
+      * is refused here as a classical key.
+      */
+    def witness(vkey: Bytes, signature: Bytes, message: Bytes): Either[ProviderDefect, Boolean] =
+      PqObject
+        .signaturePublicKey(vkey)
+        .zip(PqObject.signature(signature))
+        .fold[Either[ProviderDefect, Boolean]](Right(false))(_ =>
+          ProviderDefect.postQuantum(verifier.verifyObject(vkey, message, signature)).map(_.isRight)
+        )
+
+    def opCert(
+        header: Header.Shelley,
+        slotsPerKesPeriod: BigInt,
+        maxKesEvolutions: BigInt
+    ): Either[OCertError | ProviderDefect, Unit] =
+      OCertRules.verifyPostQuantum(verifier)(header, slotsPerKesPeriod, maxKesEvolutions)
+
+    /** `verifyPQVrf` (`ledger/verify_block.go:894-923`): a LaV key object, a LaV proof object and
+      * an output of 128 bytes, verified over the alpha of Praos with the network's setup.
+      */
+    def praosVrf(input: Vrf.Input, vkey: Bytes, proof: Bytes, output: Bytes): Vrf.Result =
+      val lav = PqObject.vrfPublicKey(vkey).zip(PqObject.vrfProof(proof))
+      if lav.isEmpty || output.size != PraosLeaderThreshold.LaVOutputSize then
+        Vrf.Result.PostQuantumRefused(PqRefused.NotTheObject)
+      else
+        Vrf.alpha(input) match
+          case Left(Vrf.Failure.InternalFailure(cause)) => Vrf.Result.InternalFailure(cause)
+          case Left(error)                              => Vrf.Result.Malformed(error)
+          case Right(alpha) =>
+            verifier.vrfVerify(setup, vkey, alpha, output, proof) match
+              case Right(true)  => Vrf.Result.VerifiedCertificate(output)
+              case Right(false) => Vrf.Result.PostQuantumRefused(PqRefused.Rejected)
+              case Left(PqShim.Failure.Malformed) =>
+                Vrf.Result.PostQuantumRefused(PqRefused.Malformed)
+              case Left(f @ (PqShim.Failure.UnexpectedResult(_) | PqShim.Failure.Defect(_))) =>
+                Vrf.Result.PostQuantumDefect(f)
+
+    /** A TPraos header is refused (`verifyPQVrf`, `:901-905`). */
+    def tpraosVrf(alpha: Bytes, vkey: Bytes, proof: Bytes, output: Bytes): Vrf.Result =
+      Vrf.Result.PostQuantumRefused(PqRefused.NotTheObject)
+
+    def keyHash(vkey: Bytes): Bytes = Direct.keyHash(vkey)
 
     def takePrepared(hash: Bytes): Option[Prepared] = None

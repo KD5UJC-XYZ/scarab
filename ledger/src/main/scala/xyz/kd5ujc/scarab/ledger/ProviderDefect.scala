@@ -5,6 +5,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.bls.BlsError
 import xyz.kd5ujc.scarab.crypto.kes.Sum6Kes
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
+import xyz.kd5ujc.scarab.crypto.pq.{PqRefused, PqShim}
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as PraosVrf
 import xyz.kd5ujc.scarab.crypto.witness.{VerificationError, VerificationResult, WitnessInputError}
 
@@ -52,6 +53,9 @@ enum ProviderDefect:
     */
   case Bls(error: BlsError)
 
+  /** The library of Dingo's post-quantum schemes failed, or answered outside its contract. */
+  case PostQuantum(failure: PqShim.Failure)
+
   /** The original exception, where the provider threw one. */
   def cause: Option[Throwable] = this match
     case Ed25519(VerificationError.ImplementationFailure(e))                          => Some(e)
@@ -67,8 +71,12 @@ enum ProviderDefect:
           )
         ) =>
       Some(e)
-    case Bls(BlsError.Backend(e))                                                         => Some(e)
-    case Ed25519(_) | VrfVerifier(_) | VrfInput(_) | Kes(_) | OpCertSignature(_) | Bls(_) => None
+    case Bls(BlsError.Backend(e))                                                 => Some(e)
+    case VrfVerifier(PraosVrf.Result.PostQuantumDefect(PqShim.Failure.Defect(e))) => Some(e)
+    case PostQuantum(PqShim.Failure.Defect(e))                                    => Some(e)
+    case Ed25519(_) | VrfVerifier(_) | VrfInput(_) | Kes(_) | OpCertSignature(_) | Bls(_) |
+        PostQuantum(_) =>
+      None
 
   def message: String = this match
     case Ed25519(e)         => s"Ed25519 verifier defect: $e"
@@ -77,16 +85,31 @@ enum ProviderDefect:
     case Kes(f)             => s"KES verifier defect: $f"
     case OpCertSignature(f) => s"certificate signature verifier defect: ${f.message}"
     case Bls(e)             => s"BLS proof-of-possession verifier defect: $e"
+    case PostQuantum(f)     => s"post-quantum verifier defect: $f"
 
 object ProviderDefect:
   /** The defect a VRF answer records, if it records one. */
   def ofVrf(result: PraosVrf.Result): Option[ProviderDefect] = result match
     case _: PraosVrf.Result.InternalFailure | _: PraosVrf.Result.PrimitiveContractViolation |
-        PraosVrf.Result.Malformed(_: PraosVrf.Failure.InternalFailure) =>
+        PraosVrf.Result.Malformed(_: PraosVrf.Failure.InternalFailure) |
+        _: PraosVrf.Result.PostQuantumDefect =>
       Some(VrfVerifier(result))
     case PraosVrf.Result.Malformed(_) | PraosVrf.Result.ProofRejected(_) |
-        PraosVrf.Result.OutputMismatch | PraosVrf.Result.VerifiedCertificate(_) =>
+        PraosVrf.Result.OutputMismatch | PraosVrf.Result.VerifiedCertificate(_) |
+        PraosVrf.Result.PostQuantumRefused(_) =>
       None
+
+  /** A post-quantum verifier's answer: `Right(())` for yes, the refusal for no or for objects it
+    * takes as malformed, and its failure as the defect.
+    */
+  def postQuantum(
+      answer: Either[PqShim.Failure, Boolean]
+  ): Either[ProviderDefect, Either[PqRefused, Unit]] = answer match
+    case Right(true)                    => Right(Right(()))
+    case Right(false)                   => Right(Left(PqRefused.Rejected))
+    case Left(PqShim.Failure.Malformed) => Right(Left(PqRefused.Malformed))
+    case Left(f @ (PqShim.Failure.UnexpectedResult(_) | PqShim.Failure.Defect(_))) =>
+      Left(PostQuantum(f))
 
   /** The output of a verified VRF certificate; a provider defect as itself, and any other answer
     * (malformed, rejected, mismatched) as the refusal `refused` makes of it.

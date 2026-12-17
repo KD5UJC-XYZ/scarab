@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger
 
 import cats.syntax.show.*
 import xyz.kd5ujc.scarab.crypto.bls.BlstProblem
+import xyz.kd5ujc.scarab.crypto.pq.PqShim
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
@@ -1009,8 +1010,19 @@ enum NativeLibraryProblem:
     */
   case Bls(problem: BlstProblem)
 
+  /** The network's genesis turns on the post-quantum setting of Dingo's prototype, and the library
+    * of its schemes was not found, does not load or computes a wrong answer.
+    */
+  case PostQuantum(problem: PqShim.Unavailable)
+
+  /** As [[PostQuantum]], and no library was named (`SCARAB_PQSHIM`). */
+  case PostQuantumNotNamed
+
   def message: String = this match
-    case Bls(problem) => problem.message
+    case Bls(problem)         => problem.message
+    case PostQuantum(problem) => problem.message
+    case PostQuantumNotNamed =>
+      "the genesis enables pqCrypto and SCARAB_PQSHIM names no post-quantum library"
 
 /** A native library failed its start-up check. */
 final case class NativeLibraryError(problem: NativeLibraryProblem) extends NodeError:

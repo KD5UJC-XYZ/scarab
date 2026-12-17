@@ -58,7 +58,7 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
   */
 final class VerificationCache private (
     val parallelism: Int,
-    direct: Verdicts,
+    val direct: Verdicts,
     layout: StateLayout,
     private[node] val running: java.util.concurrent.Semaphore,
     bounds: VerificationCache.Bounds
@@ -567,13 +567,14 @@ object VerificationCache:
   /** A fresh, empty cache whose background pool is shut down when the resource is released. */
   def resource[F[_]: Sync](
       layout: StateLayout,
-      parallelism: Int = defaultParallelism
+      parallelism: Int = defaultParallelism,
+      direct: Verdicts = Verdicts.Direct
   ): Resource[F, VerificationCache] =
     Resource.make(
       Sync[F].delay(
         new VerificationCache(
           parallelism,
-          Verdicts.Direct,
+          direct,
           layout,
           new java.util.concurrent.Semaphore(parallelism),
           Bounds.Default

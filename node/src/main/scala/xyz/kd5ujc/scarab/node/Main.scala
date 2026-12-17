@@ -13,6 +13,8 @@ import xyz.kd5ujc.scarab.consensus.{
 }
 import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.crypto.bls.{Blst, BlstProblem, BlstReport}
+import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqShim}
+import xyz.kd5ujc.scarab.ledger.Verdicts
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
 import xyz.kd5ujc.scarab.ledger.{
   Block,
@@ -1463,6 +1465,32 @@ object Main extends IOApp:
       )
       .flatMap(report => Log[IO].emit[NodeEvent](NodeEvent.Blst(report)))
 
+  /** The signature verifiers of a network with the post-quantum setting `setting`: where it is on
+    * the library `SCARAB_PQSHIM` names is loaded and checked ([[PqShim.load]]), and the node
+    * refuses to start without it ([[NativeLibraryError]]).
+    */
+  private def signatureVerdicts(setting: PqCrypto)(using Handle[IO, NodeError]): IO[Verdicts] =
+    def refuse(problem: NativeLibraryProblem): IO[Verdicts] =
+      Handle[IO, NodeError].raise[NodeError, Verdicts](NativeLibraryError(problem))
+    setting match
+      case PqCrypto.Disabled => IO.pure(Verdicts.Direct)
+      case PqCrypto.Enabled(setup) =>
+        cats.effect.std
+          .Env[IO]
+          .get("SCARAB_PQSHIM")
+          .flatMap(
+            _.fold(refuse(NativeLibraryProblem.PostQuantumNotNamed))(name =>
+              PqShim
+                .loadEither[IO](java.nio.file.Path.of(name))
+                .flatMap(
+                  _.fold(
+                    problem => refuse(NativeLibraryProblem.PostQuantum(problem)),
+                    shim => IO.pure(new Verdicts.PostQuantum(shim, setup))
+                  )
+                )
+            )
+          )
+
   /** A start that fails says why on standard error as well as in the log, as the reference's
     * top-level handler does before it exits with 1 (cardano-node 11.1.3,
     * `cardano-node/src/Cardano/Node/Handlers/TopLevel.hs` 190-195).
@@ -1676,7 +1704,9 @@ object Main extends IOApp:
       ownership *> compatible *> (
         leios,
         utxoBacking(options),
-        VerificationCache.resource[IO](setup.layout),
+        Resource
+          .eval(signatureVerdicts(setup.pqCrypto))
+          .flatMap(direct => VerificationCache.resource[IO](setup.layout, direct = direct)),
         Scheduling.resource[IO](options.cpuThreads),
         Supervisor[IO](await = false)
       ).tupled
@@ -2337,7 +2367,8 @@ object Main extends IOApp:
               chain.state.geometry(genesis.geometry),
               run.plutus.interruptible,
               run.plutus.decoder,
-              clock = Some(clock)
+              clock = Some(clock),
+              verdicts = run.cache.direct
             ): E
           }
       mempoolLedger <- scheduling.compute
@@ -2352,7 +2383,8 @@ object Main extends IOApp:
                 globals,
                 current.geometry(genesis.geometry),
                 run.plutus.evaluator,
-                run.plutus.decoder
+                run.plutus.decoder,
+                verdicts = run.cache.direct
               ),
               setup.praos.forks.transition(genesis.geometry.k)
             )
@@ -2363,7 +2395,13 @@ object Main extends IOApp:
       mempool <- Mempool.create[IO](
         mempoolLedger,
         resumed.lastOption.map(_.ref).orElse(anchor).fold(BigInt(-1))(_.slot),
-        MempoolEnv(globals, geometry, run.plutus.interruptible, run.plutus.decoder),
+        MempoolEnv(
+          globals,
+          geometry,
+          run.plutus.interruptible,
+          run.plutus.decoder,
+          verdicts = run.cache.direct
+        ),
         options.mempoolBytes,
         Log.mempool[IO](options.log.admits).alongside(measured.mempool),
         utxoStore = Some(store),
@@ -2994,7 +3032,7 @@ object Main extends IOApp:
               role = Mux.Role.Responder,
               ingress = IngressLimits.accepted(
                 options.referenceBuild,
-                IngressLimits.Parameters.window(options.chainSyncWindow.high)
+                IngressLimits.Parameters.window(options.chainSyncWindow.high).sized(setup.pqCrypto)
               )
             ),
             offerPeerSharing = peerSharing,
@@ -3032,7 +3070,7 @@ object Main extends IOApp:
             maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
             bundle = bundle
           )
-          .pipelining(options.referenceBuild, options.chainSyncWindow.high)
+          .pipelining(options.referenceBuild, options.chainSyncWindow.high, setup.pqCrypto)
           .offering(options.referenceBuild),
         peer = Peer.Settings(
           SocketAddress.Wildcard,
@@ -3040,7 +3078,7 @@ object Main extends IOApp:
           readAhead = options.readAhead,
           network = NodeToNode
             .Settings()
-            .pipelining(options.referenceBuild, options.chainSyncWindow.high)
+            .pipelining(options.referenceBuild, options.chainSyncWindow.high, setup.pqCrypto)
             .offering(options.referenceBuild),
           byronEpochSlots = genesis.geometry.byron.epochSlots,
           pipelineWindow = options.chainSyncWindow,
@@ -3081,7 +3119,8 @@ object Main extends IOApp:
             ,
             headers.slotClock,
             event => logged(NodeEvent.LeiosNotify(event)),
-            AnnouncedHeaders(genesis.geometry.byron.epochSlots, options.referenceBuild)
+            AnnouncedHeaders(genesis.geometry.byron.epochSlots, options.referenceBuild),
+            replyBytes = IngressLimits.Parameters().sized(setup.pqCrypto).leiosNotifyReplyBytes
           )
         }
       )

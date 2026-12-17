@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.ledger
+
+import munit.CatsEffectSuite
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.pq.{PqRefused, PqShim, PqShimLibrary, PqVerifier, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
+import xyz.kd5ujc.scarab.ledger.era.TxLevel
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
+
+/** [[Verdicts.PostQuantum]] and [[Verdicts.Direct]] on the header and the transaction of
+  * [[PqFixtures]], which Dingo's nodes made and accepted: what a network with the post-quantum
+  * setting on takes and refuses, and what one with it off refuses. The tests that verify are
+  * skipped where the library of `native/pqshim` is not built ([[PqShimLibrary]]).
+  */
+class PqVerdictsSuite extends CatsEffectSuite:
+  private def get[E, A](e: Either[E, A]): A = e.fold(why => fail(why.toString), identity)
+
+  private val seed: VrfParamsSeed =
+    VrfParamsSeed
+      .fromBytes(get(Bytes.fromHex(PqFixtures.vrfParamsSeed)))
+      .getOrElse(fail("the seed is not 32 bytes"))
+
+  private def leios: LeiosHeader = PqFixtures.header.getOrElse(fail("the header does not read"))
+  private def header: Header.Shelley = leios.dijkstraView
+  private def tx: DijkstraTx[TxLevel.Top] = get(PqFixtures.transaction)
+  private def witness: WitnessCheck =
+    PqFixtures.witnessChecks(tx).headOption.getOrElse(fail("no witness"))
+
+  /** The VRF input of the header's slot in epoch 0, whose nonce is the genesis hash. */
+  private def input(slot: BigInt): Vrf.Input =
+    get(
+      for
+        nonce <- Vrf.Hash32.fromBytes(get(Bytes.fromHex(PqFixtures.genesisHash)))
+        at <- Vrf.Slot.fromBigInt(slot)
+        made <- Vrf.Input.create(at, nonce)
+      yield made
+    )
+
+  private def opCert(verdicts: Verdicts, h: Header.Shelley) =
+    verdicts.opCert(h, PqFixtures.slotsPerKesPeriod, PqFixtures.maxKesEvolutions)
+
+  private def vrf(verdicts: Verdicts, h: LeiosHeader, slot: BigInt): Vrf.Result =
+    verdicts.praosVrf(input(slot), h.vrfVkey, h.vrf.proof, h.vrf.output)
+
+  // the byte at `at` changed
+  private def changed(bytes: Bytes, at: Int): Bytes =
+    bytes.take(at) ++ Bytes(Vector((bytes.lift(at).fold(0)(_ ^ 1)).toByte)) ++ bytes.drop(at + 1)
+
+  private def withGate(name: String)(body: Verdicts => Unit)(using munit.Location): Unit =
+    test(name) {
+      assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
+      PqShimLibrary.loaded.map(
+        _.fold(why => fail(why.message), shim => body(new Verdicts.PostQuantum(shim, seed)))
+      )
+    }
+
+  /** A verifier that must not be asked. */
+  private val unasked: PqVerifier = new PqVerifier:
+    private def no = Left(PqShim.Failure.UnexpectedResult(-99))
+    def verifyObject(key: Bytes, message: Bytes, signature: Bytes) = no
+    def kesVerifyObject(root: Bytes, period: Long, message: Bytes, signature: Bytes) = no
+    def vrfVerify(setup: VrfParamsSeed, key: Bytes, message: Bytes, output: Bytes, proof: Bytes) =
+      no
+  private val gateUnasked: Verdicts = new Verdicts.PostQuantum(unasked, seed)
+
+  private val classicalKey = Bytes(Vector.fill(32)(1.toByte))
+  private val classicalSignature = Bytes(Vector.fill(64)(2.toByte))
+
+  withGate("the gate on: the header's certificate and KES signature verify") { gate =>
+    assertEquals(opCert(gate, header), Right(()))
+  }
+
+  withGate("the gate on: the header's VRF certificate verifies, with its 128-byte output") { gate =>
+    assertEquals(vrf(gate, leios, leios.slot), Vrf.Result.VerifiedCertificate(leios.vrf.output))
+    assertEquals(leios.vrf.output.size, 128)
+  }
+
+  withGate("the gate on: the transaction's witness verifies") { gate =>
+    assertEquals(gate.witness(witness.vkey, witness.signature, witness.message), Right(true))
+  }
+
+  withGate("the gate on: a changed KES signature, body or period is refused") { gate =>
+    val h = header
+    val signature = h.copy(kesSignature = changed(h.kesSignature, h.kesSignature.size - 1))
+    assertEquals(opCert(gate, signature), Left(OCertError.KesPostQuantum(PqRefused.Rejected)))
+    val body = h.copy(signable = changed(h.signable, 3))
+    assertEquals(opCert(gate, body), Left(OCertError.KesPostQuantum(PqRefused.Rejected)))
+    // the next KES period: the signature is of evolution 0
+    val later = h.copy(slot = h.slot + PqFixtures.slotsPerKesPeriod)
+    assertEquals(opCert(gate, later), Left(OCertError.KesPostQuantum(PqRefused.Rejected)))
+  }
+
+  withGate("the gate on: a changed certificate or another cold key is refused") { gate =>
+    val h = header
+    val counter = h.copy(opCert = h.opCert.copy(sequence = h.opCert.sequence + 1))
+    assertEquals(opCert(gate, counter), Left(OCertError.OpCertPostQuantum(PqRefused.Rejected)))
+    val sigma = h.copy(opCert = h.opCert.copy(sigma = changed(h.opCert.sigma, 40)))
+    assert(
+      Set[Either[OCertError | ProviderDefect, Unit]](
+        Left(OCertError.OpCertPostQuantum(PqRefused.Rejected)),
+        Left(OCertError.OpCertPostQuantum(PqRefused.Malformed))
+      ).contains(opCert(gate, sigma)),
+      opCert(gate, sigma).toString
+    )
+    // a key of another scheme than the signature's: the transaction's ML-DSA-44 key
+    val otherScheme = h.copy(issuerVkey = witness.vkey)
+    assertEquals(
+      opCert(gate, otherScheme),
+      Left(OCertError.OpCertPostQuantum(PqRefused.Malformed))
+    )
+  }
+
+  withGate("the gate on: a VRF certificate for another slot or under another setup is refused") {
+    gate =>
+      assertEquals(
+        vrf(gate, leios, leios.slot + 1),
+        Vrf.Result.PostQuantumRefused(PqRefused.Rejected)
+      )
+      val output = leios.copy(vrf = leios.vrf.copy(output = changed(leios.vrf.output, 0)))
+      assertEquals(vrf(gate, output, leios.slot), Vrf.Result.PostQuantumRefused(PqRefused.Rejected))
+  }
+
+  withGate("the gate on: a witness of another message or with a changed signature is refused") {
+    gate =>
+      val w = witness
+      assertEquals(gate.witness(w.vkey, w.signature, changed(w.message, 0)), Right(false))
+      assertEquals(
+        gate.witness(w.vkey, changed(w.signature, w.signature.size - 1), w.message),
+        Right(false)
+      )
+      // a key of another scheme than the signature's: the header's FN-DSA-512 key
+      assertEquals(gate.witness(leios.issuerVkey, w.signature, w.message), Right(false))
+  }
+
+  test("the gate on: classical values are refused without asking the verifier") {
+    val h = header
+    assertEquals(
+      opCert(gateUnasked, h.copy(issuerVkey = classicalKey)),
+      Left(OCertError.OpCertPostQuantum(PqRefused.NotTheObject))
+    )
+    assertEquals(
+      opCert(gateUnasked, h.copy(opCert = h.opCert.copy(sigma = classicalSignature))),
+      Left(OCertError.OpCertPostQuantum(PqRefused.NotTheObject))
+    )
+    assertEquals(
+      opCert(gateUnasked, h.copy(opCert = h.opCert.copy(hotVkey = h.issuerVkey))),
+      Left(OCertError.HotKeyLength(901))
+    )
+    assertEquals(
+      gateUnasked.witness(classicalKey, classicalSignature, witness.message),
+      Right(false)
+    )
+    assertEquals(
+      gateUnasked.witness(classicalKey, witness.signature, witness.message),
+      Right(false)
+    )
+    val refused = Vrf.Result.PostQuantumRefused(PqRefused.NotTheObject)
+    val in = input(leios.slot)
+    val v = leios.vrf
+    assertEquals(gateUnasked.praosVrf(in, classicalKey, v.proof, v.output), refused)
+    assertEquals(
+      gateUnasked.praosVrf(in, leios.vrfVkey, Bytes(Vector.fill(80)(3)), v.output),
+      refused
+    )
+    assertEquals(gateUnasked.praosVrf(in, leios.vrfVkey, v.proof, v.output.take(64)), refused)
+    assertEquals(gateUnasked.tpraosVrf(Bytes.empty, leios.vrfVkey, v.proof, v.output), refused)
+  }
+
+  test("the gate on: the verifier's failure is a defect, never a refusal") {
+    val defect = ProviderDefect.PostQuantum(PqShim.Failure.UnexpectedResult(-99))
+    assertEquals(opCert(gateUnasked, header), Left(defect))
+    assertEquals(
+      gateUnasked.witness(witness.vkey, witness.signature, witness.message),
+      Left(defect)
+    )
+    val result = vrf(gateUnasked, leios, leios.slot)
+    assertEquals(
+      result,
+      Vrf.Result.PostQuantumDefect(PqShim.Failure.UnexpectedResult(-99))
+    )
+    assertEquals(ProviderDefect.ofVrf(result), Some(ProviderDefect.VrfVerifier(result)))
+    assertEquals(
+      ProviderDefect.ofVrf(Vrf.Result.PostQuantumRefused(PqRefused.Rejected)),
+      None
+    )
+  }
+
+  test("the gate off: objects are refused as values of the wrong size, with no defect") {
+    val direct = Verdicts.Direct
+    opCert(direct, header) match
+      case Left(_: OCertError.OpCertFailure) => ()
+      case other => fail(s"expected the certificate refused, got $other")
+    val result = vrf(direct, leios, leios.slot)
+    result match
+      case Vrf.Result.Malformed(_) => assertEquals(ProviderDefect.ofVrf(result), None)
+      case other                   => fail(s"expected Malformed, got $other")
+    assertEquals(direct.witness(witness.vkey, witness.signature, witness.message), Right(false))
+  }

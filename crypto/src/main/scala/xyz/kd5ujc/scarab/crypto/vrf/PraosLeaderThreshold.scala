@@ -159,13 +159,21 @@ object PraosLeaderThreshold:
       Error.ActiveSlotLogOutsideDomain(f.numerator, f.denominator)
     )
 
+  /** The Praos leader value of a verified output: the 64 bytes of the ECVRF, or the 128 bytes of
+    * the LaV VRF of Dingo's post-quantum prototype, hashed alike (`CheckLaVOutput`,
+    * `VrfLeaderValue`, gouroboros ab1345fcdf `consensus/eligibility.go:258-300`).
+    */
   def leaderValue(verifiedOutput: Bytes): Either[Error, BigInt] =
     if verifiedOutput == null then Left(Error.MissingVrfOutput)
-    else if verifiedOutput.size != 64 then Left(Error.InvalidVrfOutputLength(verifiedOutput.size))
+    else if verifiedOutput.size != 64 && verifiedOutput.size != LaVOutputSize then
+      Left(Error.InvalidVrfOutputLength(verifiedOutput.size))
     else
       Right(
         BigInt(1, Blake2b.hash256.hash(Bytes(Vector(0x4c.toByte) ++ verifiedOutput.value)).toArray)
       )
+
+  /** `VRFOutputSize` (gouroboros ab1345fcdf `pqcrypto/vrf.go:26-27`). */
+  val LaVOutputSize: Int = 128
 
   /** Leader value as a natural over 2^512: the raw 64-byte certified output (TPraos, Shelley). */
   def rawLeaderValue(verifiedOutput: Bytes): Either[Error, BigInt] =
