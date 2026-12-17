@@ -12,7 +12,7 @@
      "file": "network-mux/src/Network/Mux/Counters.hs",
      "lines": [
       61,
-      98
+      96
      ],
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
@@ -21,12 +21,11 @@
    ]
   },
   "def network.MuxCounters#count": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "7c22ad0ee6c938d3",
-   "evidence": [
-    "MuxCountersSuite"
-   ],
-   "structure": "same",
+   "note": "an unconditional update of the set; whether a set and a failure are there, which countFailure decides, is decided where the mux's end is classified (Mux's Ending); no differential comparison yet",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "differs",
    "upstream": [
     {
      "file": "network-mux/src/Network/Mux/Counters.hs",
@@ -59,6 +58,83 @@
     }
    ]
   },
+  "def network.MuxCounters.Failures#counted": {
+   "class": "Gap",
+   "digest": "1fff2355e4ded6a4",
+   "note": "one increment by a typed kind for the reference's per-kind updates and its keyed insertWith; no differential comparison yet",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Counters.hs",
+     "lines": [
+      270,
+      277
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "muxerFailure"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Counters.hs",
+     "lines": [
+      283,
+      298
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "demuxerFailure"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Counters.hs",
+     "lines": [
+      301,
+      302
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "peerClosed"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Counters.hs",
+     "lines": [
+      305,
+      306
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "otherError"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Counters.hs",
+     "lines": [
+      378,
+      389
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "countMiniProtocolFailure"
+    }
+   ]
+  },
+  "def network.MuxCounters.Failures#miniProtocolFailures": {
+   "class": "Mirror",
+   "digest": "009d74b733563692",
+   "note": "the total of the per-protocol failures, the sum perProtocol exports",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
+     "lines": [
+      726,
+      732
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "perProtocol"
+    }
+   ]
+  },
   "def network.MuxCounters.classify": {
    "class": "Gap",
    "digest": "b04578f8e31ee207",
@@ -70,7 +146,7 @@
      "file": "network-mux/src/Network/Mux/Counters.hs",
      "lines": [
       270,
-      282
+      277
      ],
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
@@ -80,7 +156,7 @@
      "file": "network-mux/src/Network/Mux/Counters.hs",
      "lines": [
       283,
-      300
+      298
      ],
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
@@ -168,8 +244,6 @@
   {
    "definitions": [
     "def network.MuxCounters.End#cause",
-    "def network.MuxCounters.Failures#counted",
-    "def network.MuxCounters.Failures#miniProtocolFailures",
     "enum network.MuxCounters.End",
     "enum network.MuxCounters.Failure",
     "object network.MuxCounters",

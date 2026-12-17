@@ -19,6 +19,25 @@
     }
    ]
   },
+  "def node.NodeMuxCounters.forBuild": {
+   "class": "Gap",
+   "digest": "b00dc244a6d03ab7",
+   "note": "the remote set, and the local one with a local socket, under the 11.2 build only (REF-9: the other builds keep none); without the byte cells",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Counters.hs",
+     "lines": [
+      439,
+      446
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "withCounters"
+    }
+   ]
+  },
   "def node.NodeMuxCounters.gauging": {
    "class": "Gap",
    "digest": "14c0c9e221883286",
@@ -69,7 +88,6 @@
  "glue": [
   {
    "definitions": [
-    "def node.NodeMuxCounters.forBuild",
     "object node.NodeMuxCounters"
    ],
    "reason": "the counters of the build the node runs as (REF-9): the 11.2 build keeps them, the others none"
