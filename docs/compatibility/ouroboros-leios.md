@@ -54,7 +54,8 @@ supplies its predecessor's ledger view. For a LeiosNotify offer, the fetch decis
 immutable tip. The client checks the hash of the received EB bytes, then checks the serialized body against
 `maxEndorserBlockReferencesSize` before decoding. After decoding it sums the referenced transaction sizes and
 checks `maxEndorserBlockTxsSize`. Then it checks the largest single reference against `maxTxSize` plus one percent,
-rounded down: a larger transaction must fail the ledger's size check. Equality is allowed at every limit. A body
+rounded down: as long as `maxTxSize` is at least 1 kB, as the reference assumes, a larger transaction must fail
+the ledger's size check; the comparison itself applies at every value. Equality is allowed at every limit. A body
 one byte over the first limit yields `ExnLeiosBlockTooBig`, including when the peer also advertised the wrong size,
 and a reference over the third `ExnLeiosTxDefinitelyTooBig`. The body is never written or cached. Across the
 Conway-to-Dijkstra crossing, `maxTxSize` is Conway's forecast parameter, so the third limit holds from the first
