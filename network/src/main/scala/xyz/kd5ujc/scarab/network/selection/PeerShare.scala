@@ -179,15 +179,19 @@ object PeerShare:
       val candidates = applicable.flatMap {
         case (_, Result.Peers(peers)) => peers.filterNot(p => st.peers.contains(p) || bigLedger(p))
         case _                        => Vector.empty[A]
-      }.distinct
+      }
       // Socket hashes differ from Haskell's platform-dependent SockAddr hash. Only deterministic
       // salted ordering is required; the same explicit departure applies to the server policy.
-      val added = candidates
+      // As `takeNPeers` (`KnownPeers.hs` 283-286 and 314-345, ouroboros-network f4bf3dd0), the
+      // objective is taken from the answers' peers before they become a set, so a peer two answers
+      // name counts twice, and the next phase's objective is less the peers taken (393-398).
+      val taken = candidates
         .sortBy(p =>
           scala.util.hashing.MurmurHash3
             .stringHash(p.toString, (batch.salt ^ (batch.salt >>> 32)).toInt)
         )
         .take(batch.remaining.max(0))
+      val added = taken.distinct
       val retried = applicable.foldLeft(st.peers) {
         case (m, (peer, Result.Failed(_) | Result.TimedOut() | Result.Cancelled())) =>
           m.get(peer)
@@ -201,7 +205,7 @@ object PeerShare:
       )
       val remaining = batch.copy(
         pending = batch.pending -- applicable.map(_._1),
-        remaining = batch.remaining - added.size
+        remaining = batch.remaining - taken.size
       )
       val batches =
         if remaining.pending.isEmpty then st.sharing.batches - id
@@ -210,7 +214,7 @@ object PeerShare:
       Decision(
         st.copy(peers = peers, sharing = st.sharing.copy(batches = batches)),
         Nil,
-        Option.when(applicable.nonEmpty)(Trace.ShareResults(applicable, added)).toList
+        Option.when(applicable.nonEmpty)(Trace.ShareResults(applicable, taken)).toList
       )
     }
 

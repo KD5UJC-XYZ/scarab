@@ -43,7 +43,8 @@ import xyz.kd5ujc.scarab.storage.{StorageEvent, StorageEvents}
   * holds.
   */
 final class EventMetrics[F[_]: Sync] private (
-    immutableCount: Ref[F, Long]
+    immutableCount: Ref[F, Long],
+    demotions: HotDemotionGauges.Rule
 )(using metrics: Metrics[F]):
   import Catalogue.*
 
@@ -293,7 +294,24 @@ final class EventMetrics[F[_]: Sync] private (
         case Trace.ForgetBigLedger(_, _, peers) => count(PeerTransitionLabel.Forgotten, peers.size)
         case Trace.JudgementChanged(j) =>
           metrics.set(peerSensitive, flag(j == LedgerStateJudgement.TooOld))
+        case Trace.Demote(Temperature.Hot, picked, false, _, _, scores) =>
+          demoted(HotDemotionGauges.hot, picked, scores)
+        case Trace.DemoteBigLedger(Temperature.Hot, picked, _, _, scores) =>
+          demoted(HotDemotionGauges.bigLedger, picked, scores)
         case _ => Sync[F].unit
+
+  /** The gauges of a hot demotion decision, under a build whose network sets them: the decisions of
+    * `TraceDemoteHotPeers` (not the local roots', which have no scores) and of
+    * `TraceDemoteHotBigLedgerPeers`.
+    */
+  private def demoted(
+      family: HotDemotionGauges.Family,
+      picked: List[PeerNetwork.Addr],
+      scores: Map[PeerNetwork.Addr, Option[Long]]
+  ): F[Unit] = demotions match
+    case HotDemotionGauges.Rule.Unexported => Sync[F].unit
+    case HotDemotionGauges.Rule.Exported =>
+      family.values(picked.toSet, scores).traverse_((gauge, n) => metrics.set(gauge, n.toDouble))
 
   /** A step of the Genesis State Machine: which state it is in now. */
   def gsm(phase: Gsm.Phase): F[Unit] =
@@ -337,8 +355,12 @@ final class EventMetrics[F[_]: Sync] private (
       metrics.inc(headersWaited, (), added.waited.toDouble)
 
 object EventMetrics:
-  def create[F[_]: Sync](using Metrics[F]): F[EventMetrics[F]] =
+  /** @param demotions
+    *   Whether the build's network sets the gauges of a hot demotion
+    *   ([[HotDemotionGauges.Rule.of]]).
+    */
+  def create[F[_]: Sync](demotions: HotDemotionGauges.Rule)(using Metrics[F]): F[EventMetrics[F]] =
     Ref
       .of[F, Long](0L)
-      .map(new EventMetrics(_))
+      .map(new EventMetrics(_, demotions))
       .flatTap(_.phase(PhaseLabel.Restoring))

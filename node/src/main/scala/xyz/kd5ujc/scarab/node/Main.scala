@@ -125,6 +125,7 @@ import xyz.kd5ujc.scarab.node.metrics.{
   Catalogue,
   Collectors,
   EventMetrics,
+  HotDemotionGauges,
   MeteredRules,
   Metrics,
   PhaseLabel
@@ -1957,7 +1958,7 @@ object Main extends IOApp:
         headersLogged <- Ref.of[IO, Long](0L)
         rounds <- Ref.of[IO, (Long, Long, Long, Long, Int)]((0L, 0L, 0L, 0L, 0))
         eraStarts <- Ref.of[IO, Map[xyz.kd5ujc.scarab.protocol.Era, BigInt]](Map.empty)
-        measured <- EventMetrics.create[IO]
+        measured <- EventMetrics.create[IO](HotDemotionGauges.Rule.of(options.referenceBuild))
         // a follower that stops extending its chain while a peer has more says so (issue 130)
         // (and, from issue 371, where its report reads from once the block pool exists)
         stall <- StallDiagnostics.Watch.create[IO](options.stallDump, e => logged(e), background)
