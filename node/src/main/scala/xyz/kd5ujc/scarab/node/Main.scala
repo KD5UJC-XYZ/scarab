@@ -145,7 +145,7 @@ import xyz.kd5ujc.scarab.network.ConnectionEvent
 import xyz.kd5ujc.scarab.node.ntc.{EraHistory, LedgerConfig, QueryEnv, StateQuerySource}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.TxClock
-import xyz.kd5ujc.scarab.network.{HotBundle, IngressLimits, Mux, NodeToNode}
+import xyz.kd5ujc.scarab.network.{HotBundle, IngressLimits, Mux, MuxCounters, NodeToNode}
 import xyz.kd5ujc.scarab.network.selection.{
   DiffusionMode,
   Churn,
@@ -213,7 +213,8 @@ object Main extends IOApp:
       sockets: LocalSockets[IO],
       path: String,
       magic: Long,
-      logged: NodeEvent => IO[Unit]
+      logged: NodeEvent => IO[Unit],
+      counters: Option[MuxCounters[IO]] = None
   )(backends: (Fatal => IO[Unit]) => LocalBackends)(using
       Raise[IO, DiffusionFailure]
   ): Resource[IO, IO[DiffusionFailure]] =
@@ -235,7 +236,10 @@ object Main extends IOApp:
               GenTx.reader,
               serving.stateQuery,
               chainSync = serving.chainSync,
-              txMonitor = serving.txMonitor
+              txMonitor = serving.txMonitor,
+              openMux = counters.fold(NodeToClientServer.MuxFactory.nodeToClient[IO])(
+                NodeToClientServer.MuxFactory.counted[IO]
+              )
             )
           )
           logged(NodeEvent.Inbound(path, InboundEvent.Accepted)) *>
@@ -1780,7 +1784,8 @@ object Main extends IOApp:
       eraStarts: Ref[IO, Map[Era, BigInt]],
       followerEvents: FollowerEvents[IO],
       headersLogged: Ref[IO, Long],
-      rounds: Ref[IO, (Long, Long, Long, Long, Int)]
+      rounds: Ref[IO, (Long, Long, Long, Long, Int)],
+      muxCounters: Option[NodeMuxCounters[IO]]
   )
 
   /** The block rules, and the rule configuration the signature pre-verification reads. */
@@ -1946,7 +1951,7 @@ object Main extends IOApp:
     import run.{options, scheduling}
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
     // The measurements: every event goes to the log and to the metrics ([[EventSink]]).
-    Metrics.create[IO](Catalogue.all).flatMap { metrics =>
+    Metrics.create[IO](Catalogue.registered).flatMap { metrics =>
       given Metrics[IO] = metrics
       for
         headersLogged <- Ref.of[IO, Long](0L)
@@ -1973,6 +1978,11 @@ object Main extends IOApp:
         _ <- collectors.add(Collectors.jvm[IO])
         _ <- collectors.add(Collectors.scheduling(scheduling.stats))
         _ <- collectors.add(Collectors.utxoReads(run.store, run.warm))
+        // the build's mux counters, into their gauges every interval
+        muxCounters <- NodeMuxCounters
+          .forBuild[IO](options.referenceBuild, localSocket = options.localSocket.isDefined)
+        _ <- muxCounters
+          .traverse_(counters => background(NodeMuxCounters.gauging(counters, metrics)))
       yield
         val followerLog = Log.follower[IO](Some(scheduling.stats))
         // an adoption's line, whose views hash the issuer's key, is built only where a sink wants it
@@ -2004,7 +2014,8 @@ object Main extends IOApp:
           eraStarts,
           events.alongside(measured.follower),
           headersLogged,
-          rounds
+          rounds,
+          muxCounters
         )
     }
 
@@ -2986,7 +2997,8 @@ object Main extends IOApp:
         handlers,
         events = Some(Log.inbound[IO].alongside(measured.inbound)),
         sharing = Some(sharing),
-        egress = registerEgress
+        egress = registerEgress,
+        muxCounters = instruments.muxCounters.map(_.remote)
       )
       // The outbound peer network (G1): the governor chooses the peers, moves them between
       // temperatures and replaces the ones that fail; the Genesis State Machine tells it
@@ -3036,6 +3048,7 @@ object Main extends IOApp:
         genesis = genesisRuntime,
         inboundGovernor = inboundGovernor,
         egress = registerEgress,
+        muxCounters = instruments.muxCounters.map(_.remote),
         leios = leiosFetch,
         leiosNotify = (
           leiosVotes,
@@ -3322,7 +3335,13 @@ object Main extends IOApp:
     val local = (raise: Raise[IO, DiffusionFailure]) =>
       given Raise[IO, DiffusionFailure] = raise
       options.localSocket.fold(Resource.pure[IO, IO[DiffusionFailure]](IO.never))(path =>
-        localServer(LocalSockets.jdk[IO], path, genesis.networkMagic, logged) { ends =>
+        localServer(
+          LocalSockets.jdk[IO],
+          path,
+          genesis.networkMagic,
+          logged,
+          instruments.muxCounters.flatMap(_.local)
+        ) { ends =>
           // the Leios build sends a certifying block with its endorser block's transactions
           // (consensus#2566, [[ntc.CertifiedEbTxs]]); a release build sends blocks as stored
           val blocks = leiosStore.fold(server.blockSource(ends)) { leios =>

@@ -71,6 +71,14 @@ object NodeToClientServer:
           Raise[F, NetworkError]
       ): Resource[F, Mux[F]] = Mux.resource(bearer, protocols, Mux.Config.nodeToClient)
 
+    /** The node's own, its muxes counting in `counters` ([[MuxCounters]]). */
+    def counted[F[_]](counters: MuxCounters[F]): MuxFactory[F] = new MuxFactory[F]:
+      def open(bearer: Bearer[F], protocols: Set[Int])(using
+          Async[F],
+          Raise[F, NetworkError]
+      ): Resource[F, Mux[F]] =
+        Mux.resource(bearer, protocols, Mux.Config.nodeToClient, counters = Some(counters))
+
   /** The mini-protocols a connection serves: the handshake and submission always, the others when
     * their source is given. A multiplexer handed to [[acceptOn]] is opened for these.
     */
@@ -105,7 +113,19 @@ object NodeToClientServer:
       Fibers.scoped[F, NetworkError, Unit](t => NetworkError.fromThrowable("node-to-client", t))(
         program
       )
+    // a responder's end: a clean one leaves it no longer running, as the reference's responder job
+    // ends (`Network/Mux.hs` 366-387 at f4bf3dd0); a failure carries its protocol, so that once the
+    // first failure has ended the session below, which tells it apart from the mux closing, the
+    // connection's end is counted as that responder's failure, with that failure
+    def ended(protocol: Int)(
+        run: F[Either[NetworkError, Unit]]
+    ): F[Either[(Int, NetworkError), Unit]] =
+      run.flatMap {
+        case Left(error) => Async[F].pure(Left(protocol -> error))
+        case Right(())   => mux.finishResponder(protocol).as(Right(()))
+      }
     for
+      // from the agreement, before the acceptance is sent, the connection's end is counted
       agreed <- mux
         .channel(Protocols.Handshake)
         .flatMap(
@@ -113,7 +133,8 @@ object NodeToClientServer:
             _,
             HandshakeServer.localOffers(magic),
             timeout = ProtocolDeadline.Unbounded,
-            suite = xyz.kd5ujc.scarab.protocol.Handshake.Suite.NodeToClient
+            suite = xyz.kd5ujc.scarab.protocol.Handshake.Suite.NodeToClient,
+            accepting = Some(mux.applicationStarted)
           )
         )
       version <- NtcVersion
@@ -135,27 +156,33 @@ object NodeToClientServer:
         .traverse(source => mux.channel(Protocols.LocalChainSync).map(_ -> source))
       monitoring <- txMonitor
         .traverse(source => mux.channel(Protocols.LocalTxMonitor).map(_ -> source))
-      served = Fibers.failFast[F, NetworkError](
+      served = Fibers.failFast[F, (Int, NetworkError)](
         List(
-          child(LocalTxSubmissionServer.run(submission, submit, txs).flatMap {
-            case None        => Async[F].unit
-            case Some(error) => unavailable.complete(error).void *> Async[F].never[Unit]
-          }),
-          querying.fold(Async[F].pure(Right(()): Either[NetworkError, Unit])) { (c, source) =>
-            Fibers
-              .scoped[F, NetworkError, Either[E, Unit]](t =>
-                NetworkError.fromThrowable("local-state-query", t)
-              )(
-                LocalStateQueryServer.run(c, source.forVersion(version))
-              )
-              .flatMap {
-                case Left(error) => Async[F].pure(Left(error))
-                case Right(Left(error)) =>
-                  backendFailure.complete(error) *> Async[F].never[Either[NetworkError, Unit]]
-                case Right(Right(())) => Async[F].pure(Right(()))
-              }
-          },
-          child(following.fold(Async[F].unit) { (c, source) =>
+          ended(Protocols.LocalTxSubmission)(
+            child(LocalTxSubmissionServer.run(submission, submit, txs).flatMap {
+              case None        => Async[F].unit
+              case Some(error) => unavailable.complete(error).void *> Async[F].never[Unit]
+            })
+          ),
+          ended(Protocols.LocalStateQuery)(
+            querying.fold(
+              Async[F].pure(Right(()): Either[NetworkError, Unit])
+            ) { (c, source) =>
+              Fibers
+                .scoped[F, NetworkError, Either[E, Unit]](t =>
+                  NetworkError.fromThrowable("local-state-query", t)
+                )(
+                  LocalStateQueryServer.run(c, source.forVersion(version))
+                )
+                .flatMap {
+                  case Left(error) => Async[F].pure(Left(error))
+                  case Right(Left(error)) =>
+                    backendFailure.complete(error) *> Async[F].never[Either[NetworkError, Unit]]
+                  case Right(Right(())) => Async[F].pure(Right(()))
+                }
+            }
+          ),
+          ended(Protocols.LocalChainSync)(child(following.fold(Async[F].unit) { (c, source) =>
             source.use(
               ChainSyncServer.run(
                 c,
@@ -164,11 +191,11 @@ object NodeToClientServer:
                 ChainSyncServer.NodeToClient
               )
             )
-          }),
-          child(monitoring.fold(Async[F].unit) { (c, source) =>
+          })),
+          ended(Protocols.LocalTxMonitor)(child(monitoring.fold(Async[F].unit) { (c, source) =>
             LocalTxMonitorServer
               .run(c, source)
-          })
+          }))
         )
       )
       ended <- Async[F].race(
@@ -180,8 +207,10 @@ object NodeToClientServer:
         case Left(Right(error)) =>
           Async[F].pure(Right(LocalTxSubmissionServer.End.ServiceUnavailable(error)))
         case Left(Left(Left(result))) =>
-          Fibers
-            .land[F, NetworkError, Unit](result)
+          result.left.toOption.traverse_((protocol, error) =>
+            mux.miniProtocolFailed(protocol, Mux.Role.Responder, error)
+          ) *> Fibers
+            .land[F, NetworkError, Unit](result.leftMap(_._2))
             .as(
               Right(LocalTxSubmissionServer.End.ClientFinished)
             )

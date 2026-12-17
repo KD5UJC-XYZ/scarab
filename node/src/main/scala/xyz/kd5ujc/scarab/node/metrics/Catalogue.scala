@@ -1313,6 +1313,14 @@ object Catalogue:
     "Start of the process, in seconds since the epoch of 1970."
   )
 
+  /** The definitions the node's registry holds from its start: every one but the mux counters'
+    * gauges, which the reference writes only from its first snapshot and only under the 11.2 build
+    * (with a local socket for `localMux_*`), so they are registered when first set.
+    */
+  lazy val registered: List[MetricDef] =
+    val later: Set[MetricDef] = MuxCountersGauges.all.toSet
+    all.filterNot(later)
+
   /** Every definition above; the registry creates their counters and histograms at zero. A test
     * checks that no definition of this object is missing here and that no two share a name.
     */
@@ -1481,4 +1489,4 @@ object Catalogue:
     processResident,
     processOpenFds,
     processStart
-  ) ++ peerSelectionGauges.map(_._1) ++ churnDurations
+  ) ++ peerSelectionGauges.map(_._1) ++ churnDurations ++ MuxCountersGauges.all

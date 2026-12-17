@@ -1,0 +1,113 @@
+{
+ "entries": {
+  "def node.metrics.MuxCountersGauges.Side#values": {
+   "class": "Gap",
+   "digest": "efe86758a2523617",
+   "note": "the failure series of a snapshot, a keyed one only for a mini-protocol the side declares a gauge for; the byte series wait for the bytes",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
+     "lines": [
+      715,
+      732
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "asMetrics"
+    }
+   ]
+  },
+  "val node.metrics.MuxCountersGauges.local": {
+   "class": "Gap",
+   "digest": "ae5ecbcd4136f53e",
+   "note": "the failure metrics of the node-to-client side under the names cardano-node 11.2.4 exports; the byte metrics wait for the bytes",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
+     "lines": [
+      629,
+      660
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "failureCounts"
+    },
+    {
+     "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
+     "lines": [
+      711,
+      732
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "asMetrics"
+    },
+    {
+     "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
+     "lines": [
+      760,
+      779
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "metricsDoc"
+    }
+   ]
+  },
+  "val node.metrics.MuxCountersGauges.remote": {
+   "class": "Gap",
+   "digest": "7cd27f0355f10fa5",
+   "note": "the failure metrics of the node-to-node side under the names cardano-node 11.2.4 exports; the byte metrics wait for the bytes",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
+     "lines": [
+      629,
+      660
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "failureCounts"
+    },
+    {
+     "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
+     "lines": [
+      711,
+      732
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "asMetrics"
+    },
+    {
+     "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
+     "lines": [
+      760,
+      779
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "metricsDoc"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.metrics.MuxCountersGauges.Side",
+    "def node.metrics.MuxCountersGauges.Side#all",
+    "object node.metrics.MuxCountersGauges",
+    "val node.metrics.MuxCountersGauges.all"
+   ],
+   "reason": "the typed metric definitions of one side and their values from a snapshot, where the reference names its metrics as text in asMetrics"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/MuxCountersGauges.scala"
+}

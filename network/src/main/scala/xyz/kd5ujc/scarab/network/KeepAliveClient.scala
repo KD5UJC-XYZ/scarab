@@ -148,8 +148,15 @@ object KeepAliveClient:
               }
             }
           )
-          .flatTap(completed)
-          .flatMap(_.fold(mux.abort, _ => Temporal[F].unit))
+          // the connection ends, counted as this client's failure, before its result is published:
+          // whoever the result releases then finds the connection ended by it
+          .flatTap(
+            _.fold(
+              mux.miniProtocolFailed(Protocols.KeepAlive, Mux.Role.Initiator, _),
+              _ => Temporal[F].unit
+            )
+          )
+          .flatMap(completed)
       )
       .void
 
@@ -172,4 +179,9 @@ object KeepAliveClient:
               .sleep(settings.interval)).foreverM[Unit]
           )
       }
-      .flatMap(_.fold(mux.abort, _ => Temporal[F].unit))
+      .flatMap(
+        _.fold(
+          mux.miniProtocolFailed(Protocols.KeepAlive, Mux.Role.Initiator, _),
+          _ => Temporal[F].unit
+        )
+      )

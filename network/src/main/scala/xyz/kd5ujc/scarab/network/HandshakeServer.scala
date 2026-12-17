@@ -38,12 +38,17 @@ object HandshakeServer:
     *   ouroboros-network c45735a5); none in node-to-client (`noTimeLimitsHandshake`,
     *   `Codec.hs:91-99`, used by `Cardano/Network/NodeToClient.hs` for its
     *   `ctaHandshakeTimeLimits`).
+    * @param accepting
+    *   Run once a version is agreed, before the acceptance is sent: what the connection starts from
+    *   its agreement (its counting, [[Mux.applicationStarted]]) is in place before the peer can act
+    *   on it, as the reference starts its mux only after the handshake.
     */
   def run[F[_]: Temporal](
       channel: MuxChannel[F],
       supported: Vector[(Int, Handshake.Data)],
       timeout: ProtocolDeadline = ProtocolDeadline.After(Handshake.DefaultPhaseTimeout),
-      suite: Handshake.Suite = Handshake.Suite.NodeToNode
+      suite: Handshake.Suite = Handshake.Suite.NodeToNode,
+      accepting: Option[F[Unit]] = None
   )(using Raise[F, NetworkError]): F[HandshakeClient.Agreed] =
     def refuse[A](reason: ProtocolError | NetworkError.HandshakeFailure): F[A] = NetworkError
       .HandshakeRefused(reason match
@@ -62,6 +67,11 @@ object HandshakeServer:
       bytes <- Handshake
         .encode(suite, answer._1)
         .fold(refuse, Temporal[F].pure)
+      // what follows an acceptance runs before the peer can read it, so before any data it sends
+      // after it
+      _ <- accepting.sequence_.whenA(answer._2 match
+        case Handshake.Result.Negotiated(_, _)                              => true
+        case Handshake.Result.Rejected(_) | Handshake.Result.QueryResult(_) => false)
       _ <- channel.send(bytes) *> channel.flush
       agreed <- answer._2 match
         case Handshake.Result.Negotiated(version, data) =>

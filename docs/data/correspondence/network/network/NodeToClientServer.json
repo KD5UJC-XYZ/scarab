@@ -10,5 +10,13 @@
   "object network.NodeToClientServer.MuxFactory": null,
   "trait network.NodeToClientServer.MuxFactory": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def network.NodeToClientServer.MuxFactory.counted"
+   ],
+   "reason": "the node's node-to-client mux factory with its counters, wiring"
+  }
+ ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/NodeToClientServer.scala"
 }

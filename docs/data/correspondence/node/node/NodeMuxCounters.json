@@ -1,0 +1,97 @@
+{
+ "entries": {
+  "class node.NodeMuxCounters": {
+   "class": "Gap",
+   "digest": "ea92bddccccadd53",
+   "note": "the remote set and, with a local socket, the local one; the loop that reads them is gauging",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Counters.hs",
+     "lines": [
+      433,
+      446
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "withCounters"
+    }
+   ]
+  },
+  "def node.NodeMuxCounters.forBuild": {
+   "class": "Gap",
+   "digest": "b00dc244a6d03ab7",
+   "note": "the remote set, and the local one with a local socket, under the 11.2 build only (REF-9: the other builds keep none); without the byte cells",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Counters.hs",
+     "lines": [
+      439,
+      446
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "withCounters"
+    }
+   ]
+  },
+  "def node.NodeMuxCounters.gauging": {
+   "class": "Gap",
+   "digest": "14c0c9e221883286",
+   "note": "the gauges set from each snapshot; the Net.Mux.Counters trace the reference writes with them waits for the bytes",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Counters.hs",
+     "lines": [
+      405,
+      424
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "countersLoop"
+    },
+    {
+     "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
+     "lines": [
+      711,
+      732
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "asMetrics"
+    }
+   ]
+  },
+  "val node.NodeMuxCounters.Interval": {
+   "class": "Mirror",
+   "digest": "429d479d1e4ab1a2",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Counters.hs",
+     "lines": [
+      399,
+      400
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "countersInterval"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.NodeMuxCounters"
+   ],
+   "reason": "the counters of the build the node runs as (REF-9): the 11.2 build keeps them, the others none"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeMuxCounters.scala"
+}
