@@ -2,6 +2,7 @@
 """Select the Scala node's consensus mode without changing the reference pools."""
 import json
 import os
+from .util import SINGLE_FOLLOWER
 
 
 def write_whole(path, text):
@@ -25,7 +26,7 @@ def genesis_configuration(root):
     return found
 
 
-def configuration(root, mode, ports=()):
+def configuration(root, mode, ports=(), site=SINGLE_FOLLOWER):
     """Write a separate configuration only when a mode was explicitly requested."""
     if mode is None:
         return []
@@ -35,15 +36,15 @@ def configuration(root, mode, ports=()):
     # database with --db and starts no Unix listener; relay supplies an explicit mounted socket.
     for key in ("SocketPath", "DatabasePath"):
         config.pop(key, None)
-    path = root / "genesis" / "scala-consensus-configuration.json"
+    path = root / "genesis" / f"{site.named('scala-consensus-configuration')}.json"
     write_whole(path, json.dumps(config, indent=2))
     flags = ["--config", f"/genesis/{path.name}"]
     if mode == "GenesisMode":
-        flags += trusted_pools(root, ports)
+        flags += trusted_pools(root, ports, site=site)
     return flags
 
 
-def trusted_pools(root, ports):
+def trusted_pools(root, ports, site=SINGLE_FOLLOWER):
     """The private reference pools satisfy this run's honest-availability assumption.
 
     CLI peers are deliberately untrusted in Scarab. Genesis therefore needs an explicit
@@ -57,7 +58,7 @@ def trusted_pools(root, ports):
                                 "advertise": False, "behindFirewall": False, "trustable": True,
                                 "diffusionMode": "InitiatorAndResponder",
                                 "hotValency": len(ports), "warmValency": len(ports)}]}
-    path = root / "genesis" / "scala-consensus-topology.json"
+    path = root / "genesis" / f"{site.named('scala-consensus-topology')}.json"
     write_whole(path, json.dumps(topology, indent=2))
     return ["--topology", f"/genesis/{path.name}"]
 

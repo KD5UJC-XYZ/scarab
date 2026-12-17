@@ -25,6 +25,10 @@ import DecodeError.Kind
   */
 class LeiosLayoutImportSuite extends CatsEffectSuite:
   import StorageTestKit.{ok, tempDir}
+  private val dbLocksFixture =
+    ResourceSuiteLocalFixture("db-locks", DatabaseOwnership.Locks.resource[IO])
+  override def munitFixtures: Seq[munit.AnyFixture[?]] = super.munitFixtures :+ dbLocksFixture
+  private given dbLocks(using DummyImplicit): DatabaseOwnership.Locks[IO] = dbLocksFixture()
   private val fixture = JPath.of("fixtures/leios/state-w49")
   private val setup = LeiosStateFixture.setup
   private given Ask[IO, ConsensusMirrorEnv] = Ask.const(setup.mirrorEnv())

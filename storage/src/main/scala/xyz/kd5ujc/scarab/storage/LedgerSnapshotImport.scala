@@ -113,7 +113,8 @@ object LedgerSnapshotImport:
 
   def run[F[_]: Async](config: Config)(using
       outer: Handle[F, Error],
-      env: Ask[F, ConsensusMirrorEnv]
+      env: Ask[F, ConsensusMirrorEnv],
+      dbLocks: DatabaseOwnership.Locks[F]
   ): F[Report] = run(config, Async[F].unit)
 
   /** As [[run]], notifying `copied` after source bytes reach a staging file. The callback runs
@@ -121,7 +122,8 @@ object LedgerSnapshotImport:
     */
   private[storage] def run[F[_]: Async](config: Config, copied: F[Unit])(using
       outer: Handle[F, Error],
-      env: Ask[F, ConsensusMirrorEnv]
+      env: Ask[F, ConsensusMirrorEnv],
+      dbLocks: DatabaseOwnership.Locks[F]
   ): F[Report] =
     val F = Async[F]
     val files = Files.forAsync[F]

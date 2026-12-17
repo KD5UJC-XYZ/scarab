@@ -129,11 +129,13 @@ object HaskellImportCommand:
   private def imported(config: HaskellImport.Config): IO[ExitCode] =
     Handle
       .allow[HaskellImportError] {
-        // the process's one instance: the command opens a Leios store nowhere else
-        LeiosStoreLocks
-          .make[IO]
-          .flatMap(HaskellImport.run[IO](config, _, progress))
-          .map(Some(_))
+        // the process's one instance of each lock table: the command opens stores nowhere else
+        for
+          leiosLocks <- LeiosStoreLocks.make[IO]
+          given xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO] <-
+            xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks.make[IO]
+          report <- HaskellImport.run[IO](config, leiosLocks, progress)
+        yield Some(report)
       }
       .rescue(e => log("error", "message" -> Json.fromString(e.message)).as(None))
       .flatMap {

@@ -873,7 +873,20 @@ object Main extends IOApp:
   // `InvalidPathException` where the name is used, gives the same kind of line; the configuration's
   // own names are checked once `follow` has read its setup, so this catches the names read before
   // that or never checked (the genesis files read first, those of the import commands)
+  /** Whether `--forge` with `--plutus-vm scalus` is allowed. The shipping CLI (`Main.run` and
+    * `Main.parse`) always uses [[ForgingVmPolicy.Production]] and refuses Scalus forging until
+    * Level 4 genesis replays and an ADR 0027 amendment lift the gate; only the devnet-only test
+    * entry point in `tools` passes [[ForgingVmPolicy.DevnetTestOnly]] (ADR 0027, amendment of
+    * 2026-12-14).
+    */
+  private[scarab] enum ForgingVmPolicy:
+    case Production
+    case DevnetTestOnly
+
   def run(args: List[String]): IO[ExitCode] =
+    runWith(args, ForgingVmPolicy.Production)
+
+  private[scarab] def runWith(args: List[String], forgingVmPolicy: ForgingVmPolicy): IO[ExitCode] =
     CommandLine.utf8Output[IO] *> CommandLine
       .encoding[IO]
       .flatMap(encoding =>
@@ -881,7 +894,7 @@ object Main extends IOApp:
           .exact(args, encoding)
           .fold(
             refused,
-            dispatch(_).recoverWith { case refusal: InvalidPathException =>
+            dispatch(_, forgingVmPolicy).recoverWith { case refusal: InvalidPathException =>
               refused(NameError.of(refusal, encoding))
             }
           )
@@ -890,16 +903,21 @@ object Main extends IOApp:
   /** A name the rule for names refuses: said on standard error, and exit code 2. */
   private def refused(error: NameError): IO[ExitCode] = failedStart(error.message).as(ExitCode(2))
 
-  private def dispatch(args: List[String]): IO[ExitCode] = args match
-    case "export-scls" :: rest       => xyz.kd5ujc.scarab.node.tools.SclsCommand.runExport(rest)
-    case "import-scls" :: rest       => xyz.kd5ujc.scarab.node.tools.SclsCommand.runImport(rest)
-    case "import-haskell-db" :: rest => xyz.kd5ujc.scarab.node.tools.HaskellImportCommand.run(rest)
-    case "import-mithril" :: rest => xyz.kd5ujc.scarab.node.tools.MithrilBootstrapCommand.run(rest)
-    case "import-ledger-snapshot" :: rest =>
-      xyz.kd5ujc.scarab.node.tools.LedgerSnapshotImportCommand.run(rest)
-    case "export-ledger-snapshot" :: rest =>
-      xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand.run(rest)
-    case _ => runFollow(args)
+  private def dispatch(args: List[String], forgingVmPolicy: ForgingVmPolicy): IO[ExitCode] =
+    args match
+      case "export-scls" :: rest => xyz.kd5ujc.scarab.node.tools.SclsCommand.runExport(rest)
+      case "import-scls" :: rest => xyz.kd5ujc.scarab.node.tools.SclsCommand.runImport(rest)
+      case "import-haskell-db" :: rest =>
+        xyz.kd5ujc.scarab.node.tools.HaskellImportCommand.run(rest)
+      case "import-scalus-db" :: rest =>
+        xyz.kd5ujc.scarab.node.tools.ScalusDbImportCommand.run(rest)
+      case "import-mithril" :: rest =>
+        xyz.kd5ujc.scarab.node.tools.MithrilBootstrapCommand.run(rest)
+      case "import-ledger-snapshot" :: rest =>
+        xyz.kd5ujc.scarab.node.tools.LedgerSnapshotImportCommand.run(rest)
+      case "export-ledger-snapshot" :: rest =>
+        xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand.run(rest)
+      case _ => runFollow(args, forgingVmPolicy)
 
   /** Why the command line did not give a node to start: a flag (the usage, on stdout, exit 2), or
     * the configuration file's tracing options, which the reference reports as a configuration
@@ -909,9 +927,9 @@ object Main extends IOApp:
     case Usage(error: ConfigError)
     case Configuration(error: ConfigError)
 
-  private def runFollow(args: List[String]): IO[ExitCode] =
+  private def runFollow(args: List[String], forgingVmPolicy: ForgingVmPolicy): IO[ExitCode] =
     EitherT
-      .fromEither[IO](parse(args))
+      .fromEither[IO](parseWith(args, forgingVmPolicy))
       .leftMap(Refused.Usage(_))
       .flatMapF(options => traced(options).map(_.leftMap(Refused.Configuration(_))))
       .value
@@ -1577,26 +1595,35 @@ object Main extends IOApp:
             _ =>
               networkAtStart(requested, setup)
                 .flatMap(admitted)
-                .flatMap((options, setup, topology) =>
-                  // the endorser-block store a Leios build's rules read, in the database directory
-                  // the run opens (its `--db` or the configuration's), before any store opens
-                  admitted(
-                    LeiosStorage.follows(
-                      options.referenceBuild,
-                      options.db.map(fs2.io.file.Path.fromNioPath)
+                .flatMap((rawOptions, setup, topology) =>
+                  rawOptions.db
+                    .traverse(db =>
+                      xyz.kd5ujc.scarab.storage.DatabaseOwnership
+                        .resolve[IO](fs2.io.file.Path.fromNioPath(db))
                     )
-                  ).flatMap(leiosStore =>
-                    started(
-                      options,
-                      setup,
-                      topology,
-                      requested.peers,
-                      pool,
-                      layout,
-                      listening,
-                      leiosStore
-                    )
-                  )
+                    .flatMap { resolvedDb =>
+                      val options =
+                        resolvedDb.fold(rawOptions)(d => rawOptions.copy(db = Some(d.toNioPath)))
+                      // the endorser-block store a Leios build's rules read, in the database directory
+                      // the run opens (its `--db` or the configuration's), before any store opens
+                      admitted(
+                        LeiosStorage.follows(
+                          options.referenceBuild,
+                          options.db.map(fs2.io.file.Path.fromNioPath)
+                        )
+                      ).flatMap(leiosStore =>
+                        started(
+                          options,
+                          setup,
+                          topology,
+                          requested.peers,
+                          pool,
+                          layout,
+                          listening,
+                          leiosStore
+                        )
+                      )
+                    }
                 )
           )
         yield code
@@ -1656,37 +1683,45 @@ object Main extends IOApp:
     * (ADR 0027, amendment of 2026-12-14).
     */
   private[node] def databaseResources(options: Options, setup: NodeSetup)(using
-      Handle[IO, NodeError]
+      Handle[IO, NodeError],
+      xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
   ): Resource[IO, Unit] =
-    val ownership = options.db.fold(Resource.unit[IO])(db =>
-      xyz.kd5ujc.scarab.storage.DatabaseOwnership.resource[IO](fs2.io.file.Path.fromNioPath(db))
-    )
-    val admitVm = Resource.eval(
-      options.db.traverse_(db => PlutusVmDatabase.admit[IO](db, options.plutusVm))
-    )
-    val compatible = Resource.eval(
-      options.db.traverse_(db =>
-        ChainStorage
-          .preflight[IO](
-            fs2.io.file.Path.fromNioPath(db),
-            Some(setup.identity),
-            options.adoptLegacyNetworkIdentity,
-            setup.genesis.geometry.byron.epochSlots,
-            referenceBuild = Some(options.referenceBuild)
-          )
-          .flatMap(admission =>
-            NetworkIdentityFile.admit[IO](
-              fs2.io.file.Path.fromNioPath(db),
-              setup.identity,
-              admission
-            )
-          )
+    val resolvedDb = Resource.eval(
+      options.db.traverse(db =>
+        xyz.kd5ujc.scarab.storage.DatabaseOwnership.resolve[IO](fs2.io.file.Path.fromNioPath(db))
       )
     )
-    val markVm = Resource.eval(
-      options.db.traverse_(db => PlutusVmDatabase.mark[IO](db, options.plutusVm))
-    )
-    ownership *> admitVm *> compatible *> markVm
+    resolvedDb.flatMap { dbOpt =>
+      val ownership = dbOpt.fold(Resource.unit[IO])(db =>
+        xyz.kd5ujc.scarab.storage.DatabaseOwnership.resource[IO](db)
+      )
+      val admitVm = Resource.eval(
+        dbOpt.traverse_(db => PlutusVmDatabase.admit[IO](db.toNioPath, options.plutusVm))
+      )
+      val compatible = Resource.eval(
+        dbOpt.traverse_(db =>
+          ChainStorage
+            .preflight[IO](
+              db,
+              Some(setup.identity),
+              options.adoptLegacyNetworkIdentity,
+              setup.genesis.geometry.byron.epochSlots,
+              referenceBuild = Some(options.referenceBuild)
+            )
+            .flatMap(admission =>
+              NetworkIdentityFile.admit[IO](
+                db,
+                setup.identity,
+                admission
+              )
+            )
+        )
+      )
+      val markVm = Resource.eval(
+        dbOpt.traverse_(db => PlutusVmDatabase.mark[IO](db.toNioPath, options.plutusVm))
+      )
+      ownership *> admitVm *> compatible *> markVm
+    }
 
   /** The node from its completed options on: the database, the stores and the run. */
   private def started(
@@ -1699,67 +1734,77 @@ object Main extends IOApp:
       listening: Option[Listening],
       leiosStore: LeiosStorage.Plan
   )(using Handle[IO, NodeError], Log[IO], Assertions[IO]): IO[ExitCode] =
-    val database = databaseResources(options, setup)
-    // from here a SIGHUP is the reference's initial one until the run installs the full handler
-    val hangup = Resource
-      .eval(
-        (
-          Ref.of[IO, Option[NetworkConfig]](None),
-          Ref.of[IO, NetworkConfig](
-            NetworkConfig(
-              options.roots.getOrElse(
-                PeerNetwork.Roots(
-                  Nil,
-                  scala.collection.immutable.ListMap.empty,
-                  None,
-                  UseLedgerPeers.Disabled
+    options.db
+      .traverse(db =>
+        xyz.kd5ujc.scarab.storage.DatabaseOwnership.resolve[IO](fs2.io.file.Path.fromNioPath(db))
+      )
+      .flatMap { resolvedDb =>
+        val resolvedOptions = resolvedDb.fold(options)(d => options.copy(db = Some(d.toNioPath)))
+        // Process-owned database lease coordinator (EFF-4, mirroring LeiosStoreLocks).
+        val database = xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks
+          .resource[IO]
+          .flatMap(dbLocks => databaseResources(resolvedOptions, setup)(using summon, dbLocks))
+        // from here a SIGHUP is the reference's initial one until the run installs the full handler
+        val hangup = Resource
+          .eval(
+            (
+              Ref.of[IO, Option[NetworkConfig]](None),
+              Ref.of[IO, NetworkConfig](
+                NetworkConfig(
+                  resolvedOptions.roots.getOrElse(
+                    PeerNetwork.Roots(
+                      Nil,
+                      scala.collection.immutable.ListMap.empty,
+                      None,
+                      UseLedgerPeers.Disabled
+                    )
+                  ),
+                  resolvedOptions.snapshot.snapshot
                 )
               ),
-              options.snapshot.snapshot
+              Ref.of[IO, ForgeEvents[IO]](Log.sink[ForgeEvents, ForgeEvent, IO])
+            ).mapN(StartupHangup.apply)
+          )
+          .flatTap(h => Signals.hangup[IO](startupHangup(resolvedOptions, cliPeers, setup, h)))
+        // the endorser-block store once the database is ours and of this network, as the reference
+        // opens its LeiosDB once the database's marker is checked (`Run.hs:372-402` at b004fe0c); opened
+        // first and released last, after the chain database, as the reference closes it after the run
+        val leios = LeiosStoreLocks
+          .resource[IO]
+          .flatMap(LeiosStorage.resource[IO](leiosStore, _))
+        (
+          hangup,
+          database *> (
+            leios,
+            utxoBacking(resolvedOptions),
+            VerificationCache.resource[IO](setup.layout),
+            Scheduling.resource[IO](resolvedOptions.cpuThreads),
+            Supervisor[IO](await = false)
+          ).tupled
+        ).tupled.use {
+          case (
+                hup,
+                (leiosStore, (store, warm, checkpoints), cache, scheduling, supervisor)
+              ) =>
+            followWith(
+              resolvedOptions,
+              cliPeers,
+              setup,
+              topology,
+              store,
+              warm,
+              leiosStore,
+              backing(store, checkpoints),
+              cache,
+              scheduling,
+              StallDiagnostics.abandoning(supervisor),
+              credentials,
+              layout,
+              listening,
+              hup
             )
-          ),
-          Ref.of[IO, ForgeEvents[IO]](Log.sink[ForgeEvents, ForgeEvent, IO])
-        ).mapN(StartupHangup.apply)
-      )
-      .flatTap(h => Signals.hangup[IO](startupHangup(options, cliPeers, setup, h)))
-    // the endorser-block store once the database is ours and of this network, as the reference
-    // opens its LeiosDB once the database's marker is checked (`Run.hs:372-402` at b004fe0c); opened
-    // first and released last, after the chain database, as the reference closes it after the run
-    val leios = LeiosStoreLocks
-      .resource[IO]
-      .flatMap(LeiosStorage.resource[IO](leiosStore, _))
-    (
-      hangup,
-      database *> (
-        leios,
-        utxoBacking(options),
-        VerificationCache.resource[IO](setup.layout),
-        Scheduling.resource[IO](options.cpuThreads),
-        Supervisor[IO](await = false)
-      ).tupled
-    ).tupled.use {
-      case (
-            hup,
-            (leiosStore, (store, warm, checkpoints), cache, scheduling, supervisor)
-          ) =>
-        followWith(
-          options,
-          cliPeers,
-          setup,
-          topology,
-          store,
-          warm,
-          leiosStore,
-          backing(store, checkpoints),
-          cache,
-          scheduling,
-          StallDiagnostics.abandoning(supervisor),
-          credentials,
-          layout,
-          listening,
-          hup
-        )
-    }
+        }
+      }
 
   /** What every phase of a run reads: the completed options and setup, and what was opened before
     * the run ([[started]]). `setup` is `loaded` with the verification cache as its verdicts.
@@ -4082,13 +4127,21 @@ object Main extends IOApp:
   )
 
   private[node] def parse(args: List[String]): Either[ConfigError, Options] =
+    parseWith(args, ForgingVmPolicy.Production)
+
+  private[scarab] def parseWith(
+      args: List[String],
+      forgingVmPolicy: ForgingVmPolicy
+  ): Either[ConfigError, Options] =
     args match
       case "follow" :: rest =>
-        flags(Command.Follow, Usage)(rest, Map.empty).flatMap(optionsOf(_, Usage, Command.Follow))
+        flags(Command.Follow, Usage)(rest, Map.empty).flatMap(
+          optionsOf(_, Usage, Command.Follow, forgingVmPolicy)
+        )
       case "run" :: rest =>
         flags(Command.Run, RunUsage)(rest, Map.empty)
           .flatMap(RunFlags.resolve(_, RunUsage))
-          .flatMap(optionsOf(_, RunUsage, Command.Run))
+          .flatMap(optionsOf(_, RunUsage, Command.Run, forgingVmPolicy))
       case _ => Left(ConfigError(ConfigProblem.WithUsage(ConfigProblem.Usage("follow"), Usage)))
 
   /** The flags of `command`, each name with its values. */
@@ -4166,7 +4219,8 @@ object Main extends IOApp:
   private def optionsOf(
       multi: Map[String, List[String]],
       usage: String,
-      command: Command
+      command: Command,
+      forgingVmPolicy: ForgingVmPolicy
   ): Either[ConfigError, Options] =
     for
       // a flag given more than once (a repeated flag) reads its last value here
@@ -4260,7 +4314,8 @@ object Main extends IOApp:
             )
         )
       _ <- Either.cond(
-        !flags.contains("forge") || plutusVm != PlutusVm.Scalus,
+        forgingVmPolicy == ForgingVmPolicy.DevnetTestOnly || !flags.contains("forge") ||
+          plutusVm != PlutusVm.Scalus,
         (),
         ConfigError(
           ConfigProblem.WithUsage(ConfigProblem.PlutusVmForgingUnsupported(plutusVm), usage)

@@ -99,7 +99,8 @@ object SclsBase:
 
   def resource[F[_]: Async](config: Config)(using
       outer: Raise[F, Error],
-      env: Ask[F, ConsensusMirrorEnv]
+      env: Ask[F, ConsensusMirrorEnv],
+      dbLocks: DatabaseOwnership.Locks[F]
   ): Resource[F, Source[F]] =
     val F = Async[F]
     given Raise[F, StorageError] = new Raise[F, StorageError]:

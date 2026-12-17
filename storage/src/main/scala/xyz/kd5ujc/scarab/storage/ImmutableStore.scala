@@ -615,55 +615,97 @@ object FileImmutableStore:
         yield new Current[F](c, dataH._1, indexH._1, dataH._2 *> indexH._2, dataSize, appended)
       }
 
-    /** What chunk `c` holds, read whole: its index, its data, its entries, and those kept, the
-      * prefix that passes its checksums and, with `complete`, its completeness, the first block's
-      * predecessor being `parent`; with the first block that failed completeness.
+    /** What chunk `c` holds, examined without loading the full chunk data into memory: its index,
+      * its data size, its entries, those kept (the prefix that passes checksums and, with
+      * `complete`, completeness, the first block's predecessor being `parent`), the bytes of the
+      * last kept block (if any), and the first block that failed completeness.
       */
     final case class Examined(
         c: Int,
         index: Array[Byte],
-        data: Array[Byte],
+        dataSize: Long,
         all: Vector[Entry],
         kept: Vector[Entry],
+        last: Option[Bytes],
         incomplete: Option[BlockRef]
     ):
       def keptEnd: Long = kept.lastOption.fold(0L)(_.end)
       def badEntries: Int =
         (all.size - kept.size) + (if (index.length - HeaderSize).max(0) % EntrySize != 0 then 1
                                   else 0)
-      def badBytes: Long = (data.length - keptEnd).max(0L)
+      def badBytes: Long = (dataSize - keptEnd).max(0L)
       def whole: Boolean =
         badEntries == 0 && badBytes == 0 && index.length == HeaderSize + kept.size * EntrySize
-      def last: Option[Bytes] = kept.lastOption.map(bytesOf(data, _))
-
-    def bytesOf(data: Array[Byte], e: Entry): Bytes =
-      Bytes.wrap(java.util.Arrays.copyOfRange(data, e.offset.toInt, e.end.toInt))
 
     def examine(
         c: Int,
         parent: Option[Bytes],
         complete: Option[ImmutableStore.Completeness[F]]
     ): F[Examined] =
+      val sliceLimit = 256 * 1024
+
+      def crcMatches(path: Path, start: Long, length: Int, expectedCrc: Int): F[Boolean] =
+        val crc = new CRC32
+        F.tailRecM((start, length)) { (pos, remaining) =>
+          if remaining <= 0 then F.pure(Right(crc.getValue.toInt == expectedCrc))
+          else
+            val take = math.min(remaining, sliceLimit)
+            guard(path.toString)(reads.range(path, pos, pos + take.toLong)).map { chunk =>
+              if chunk.length != take then Right(false)
+              else
+                crc.update(chunk, 0, chunk.length)
+                Left((pos + take.toLong, remaining - take))
+            }
+        }
+
+      def validPrefixStreaming(
+          all: Vector[Entry],
+          dataFile: Path,
+          dataSize: Long
+      ): F[Vector[Entry]] =
+        // the entries up to the first that is out of place, out of order or fails its checksum
+        F.tailRecM((all.toList, 0L, Option.empty[BlockRef], Vector.empty[Entry])) {
+          case (Nil, _, _, good) => F.pure(Right(good))
+          case (e :: more, expected, previous, good) =>
+            val inChunk = e.ref.slot / chunkSlots == BigInt(c)
+            val ordered =
+              previous.forall(p => e.ref.slot > p.slot || (e.ref.slot == p.slot && p.boundary))
+            val inBounds =
+              e.offset == expected && e.length >= 0 && e.offset <= dataSize - e.length.toLong
+            if !inChunk || !ordered || !inBounds then F.pure(Right(good))
+            else
+              crcMatches(dataFile, e.offset, e.length, e.crc).map {
+                case true  => Left((more, e.end, Some(e.ref), good :+ e))
+                case false => Right(good)
+              }
+        }
+
       for
         index <- readAll(indexPath(c))
-        data <- files.exists(dataPath(c)).ifM(readAll(dataPath(c)), F.pure(Array.empty[Byte]))
+        dataFile = dataPath(c)
+        dataExists <- guard(dataFile.toString)(files.exists(dataFile))
+        dataSize <-
+          if dataExists then guard(dataFile.toString)(files.size(dataFile)) else F.pure(0L)
         _ <-
           if index.length >= HeaderSize && !java.util.Arrays
               .equals(index.take(HeaderSize), IndexMagic)
           then fail[Unit](StorageError.Corrupt(indexPath(c).toString, SnapshotReadError.IndexMagic))
           else F.unit
         all = entries(index)
-        good = validPrefix(c, all, data)
+        good <- validPrefixStreaming(all, dataFile, dataSize)
         checked <- complete.fold(F.pure((good, Option.empty[BlockRef])))(
-          completePrefix(data, good, parent, _)
+          completePrefix(dataFile, good, parent, _)
         )
-      yield Examined(c, index, data, all, checked._1, checked._2)
+        last <- checked._1.lastOption.traverse(e =>
+          guard(dataFile.toString)(reads.range(dataFile, e.offset, e.end)).map(Bytes.wrap)
+        )
+      yield Examined(c, index, dataSize, all, checked._1, last, checked._2)
 
     /** The prefix of `good` whose blocks pass `complete`, each given its predecessor, the first
       * `parent`; with the first that does not.
       */
     def completePrefix(
-        data: Array[Byte],
+        dataFile: Path,
         good: Vector[Entry],
         parent: Option[Bytes],
         complete: ImmutableStore.Completeness[F]
@@ -672,10 +714,13 @@ object FileImmutableStore:
         if i == good.size then F.pure(Right((good, None)))
         else
           val e = good(i)
-          val block = bytesOf(data, e)
-          previous
-            .fold(F.pure(true))(complete(_, block))
-            .map(if _ then Left((i + 1, Some(block))) else Right((good.take(i), Some(e.ref))))
+          guard(dataFile.toString)(reads.range(dataFile, e.offset, e.end))
+            .map(Bytes.wrap)
+            .flatMap(block =>
+              previous
+                .fold(F.pure(true))(complete(_, block))
+                .map(if _ then Left((i + 1, Some(block))) else Right((good.take(i), Some(e.ref))))
+            )
       }
 
     /** Cut chunk `c` to what `x` kept; remove it if that is nothing. */
@@ -710,25 +755,6 @@ object FileImmutableStore:
       guard(path.toString)(
         files.open(path, Flags(Flag.Write)).use(h => h.truncate(size) *> h.force(true))
       )
-
-    def validPrefix(c: Int, all: Vector[Entry], data: Array[Byte]): Vector[Entry] =
-      // the entries up to the first that is out of place, out of order or fails its checksum
-      @tailrec def go(
-          rest: List[Entry],
-          expected: Long,
-          previous: Option[BlockRef],
-          good: Vector[Entry]
-      ): Vector[Entry] =
-        rest match
-          case Nil => good
-          case e :: more =>
-            val inChunk = e.ref.slot / chunkSlots == BigInt(c)
-            val ordered =
-              previous.forall(p => e.ref.slot > p.slot || (e.ref.slot == p.slot && p.boundary))
-            val ok = e.offset == expected && e.length >= 0 && e.end <= data.length && inChunk &&
-              ordered && crcOf(data, e.offset.toInt, e.length) == e.crc
-            if ok then go(more, e.end, Some(e.ref), good :+ e) else good
-      go(all.toList, 0L, None, Vector.empty)
 
     /** Drop newest chunks that hold no valid block; returns the surviving chunk numbers. With
       * `complete`, a block that fails it is not valid, the first block of a chunk taking the last
@@ -992,15 +1018,23 @@ object FileImmutableStore:
 
           private def read(c: Int, e: Entry)(using cats.mtl.Raise[F, StorageError]): F[Bytes] =
             val path = dataPath(c)
-            guard(path.toString)(reads.range(path, e.offset, e.end)).flatMap { bytes =>
-              if bytes.length == e.length && crcOf(bytes, 0, bytes.length) == e.crc then
-                F.pure(Bytes.fromArray(bytes))
-              else
-                fail(
-                  StorageError
-                    .Corrupt(dataPath(c).toString, ImmutableReadError.BlockChecksum(e.offset))
-                )
-            }
+            if e.length < 0 || e.length > Block.MaxInputBytes || e.offset < 0 ||
+              e.offset > Long.MaxValue - e.length.toLong
+            then
+              fail(
+                StorageError
+                  .Corrupt(path.toString, ImmutableReadError.BlockChecksum(e.offset))
+              )
+            else
+              guard(path.toString)(reads.range(path, e.offset, e.end)).flatMap { bytes =>
+                if bytes.length == e.length && crcOf(bytes, 0, bytes.length) == e.crc then
+                  F.pure(Bytes.fromArray(bytes))
+                else
+                  fail(
+                    StorageError
+                      .Corrupt(dataPath(c).toString, ImmutableReadError.BlockChecksum(e.offset))
+                  )
+              }
 
           private def locate(point: ChainSync.Point.Block)(using
               cats.mtl.Raise[F, StorageError]

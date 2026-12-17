@@ -99,7 +99,8 @@ object SclsInterchange:
 
   def exportFile[F[_]: Async](config: ExportConfig)(using
       outer: Handle[F, Error],
-      env: Ask[F, ConsensusMirrorEnv]
+      env: Ask[F, ConsensusMirrorEnv],
+      dbLocks: DatabaseOwnership.Locks[F]
   ): F[Report] =
     val c = new Capabilities[F](outer)
     import c.*
@@ -162,7 +163,8 @@ object SclsInterchange:
 
   def importFile[F[_]: Async](config: ImportConfig)(using
       outer: Handle[F, Error],
-      env: Ask[F, ConsensusMirrorEnv]
+      env: Ask[F, ConsensusMirrorEnv],
+      dbLocks: DatabaseOwnership.Locks[F]
   ): F[Report] =
     val c = new Capabilities[F](outer)
     import c.*

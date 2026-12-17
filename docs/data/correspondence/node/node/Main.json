@@ -80,9 +80,12 @@
    "definitions": [
     "def node.Main.databaseResources",
     "def node.Main.nativeLibrary",
-    "def node.Main.plutusBackend"
+    "def node.Main.parseWith",
+    "def node.Main.plutusBackend",
+    "def node.Main.runWith",
+    "enum node.Main.ForgingVmPolicy"
    ],
-   "reason": "Scarab's JVM start-up verification of the packaged jblst native library (ADR 0012) and, lazily under --plutus-vm scalus, scalus-crypto-jni (ADR 0020 amendment of 2026-12-14), Plutus backend factory selection, and Scalus evaluation database isolation (ADR 0027); the Haskell reference links its native C libraries directly and has only one evaluator"
+   "reason": "Scarab's JVM start-up verification of the packaged jblst native library (ADR 0012) and, lazily under --plutus-vm scalus, scalus-crypto-jni (ADR 0020 amendment of 2026-12-14), Plutus backend factory selection, devnet-only Scalus forging gate delegation for tools, and Scalus evaluation database isolation (ADR 0027); the Haskell reference links its native C libraries directly and has only one evaluator"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala"

@@ -3,5 +3,20 @@
   "def storage.DatabaseOwnership.resource": null,
   "object storage.DatabaseOwnership": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "class storage.DatabaseOwnership.Locks",
+    "def storage.DatabaseOwnership.Locks#serialized",
+    "def storage.DatabaseOwnership.Locks.make",
+    "def storage.DatabaseOwnership.Locks.resource",
+    "def storage.DatabaseOwnership.leaseFile",
+    "def storage.DatabaseOwnership.resolve",
+    "enum storage.DatabaseOwnership.LeaseProblem",
+    "object storage.DatabaseOwnership.Locks"
+   ],
+   "reason": "POSIX left-to-right database path resolution and process-owned lease-inode coordinator (EFF-4, mirroring LeiosStoreLocks) shared by database leasing and storage entry points"
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/DatabaseOwnership.scala"
 }

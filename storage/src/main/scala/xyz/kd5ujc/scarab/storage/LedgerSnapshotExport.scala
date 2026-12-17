@@ -94,14 +94,18 @@ object LedgerSnapshotExport:
         s"database $path was used with evaluation-only --plutus-vm scalus and cannot be exported"
       case other => other.toString
 
-  def run[F[_]: Async](config: Config)(using errors: Handle[F, Error]): F[Report] =
+  def run[F[_]: Async](config: Config)(using
+      errors: Handle[F, Error],
+      dbLocks: DatabaseOwnership.Locks[F]
+  ): F[Report] =
     run(config, Async[F].unit)
 
   /** As [[run]], notifying `written` after table bytes reach the staging stream, while its files
     * and database ownership are still held. A test can hold the writer and cancel it there.
     */
   private[storage] def run[F[_]: Async](config: Config, written: F[Unit])(using
-      errors: Handle[F, Error]
+      errors: Handle[F, Error],
+      dbLocks: DatabaseOwnership.Locks[F]
   ): F[Report] =
     val F = Async[F]
     val files = Files.forAsync[F]

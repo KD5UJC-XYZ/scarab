@@ -21,43 +21,54 @@ DB = f"{WORK}/db"
 NODE_DB = f"{ENV}/node-data/node1/db"
 
 
-def in_ref(name, script, timeout=300):
-    return docker("exec", ref(name), "/bin/sh", "-c", script, timeout=timeout)
+def in_ref(name, script, timeout=300, container=None):
+    return docker("exec", container or ref(name), "/bin/sh", "-c", script, timeout=timeout)
 
 
-def copy_db(name):
-    in_ref(name, f"rm -rf {WORK}; mkdir -p {DB}/ledger {DB}/volatile && cp -r {NODE_DB}/immutable {DB}/immutable "
-                 f"&& cp {NODE_DB}/protocolMagicId {DB}/")
+def copy_db(name, container=None):
+    script = (f"rm -rf {WORK}; mkdir -p {DB}/ledger {DB}/volatile && cp -r {NODE_DB}/immutable {DB}/immutable "
+              f"&& cp {NODE_DB}/protocolMagicId {DB}/")
+    if container is None:
+        in_ref(name, script)
+    else:
+        in_ref(name, script, container=container)
 
 
-def immutable_tip_slot(name):
+def immutable_tip_slot(name, container=None):
     """Slot of the last block in the copied ImmutableDB (db-analyser --show-slot-block-no prints every block)."""
-    r = docker("exec", ref(name), "db-analyser", "--db", DB, "--config", f"{ENV}/configuration.yaml", "--in-mem",
-               "--count-blocks", "--threshold", "1", check=False, timeout=300)
+    r = docker("exec", container or ref(name), "db-analyser", "--db", DB, "--config", f"{ENV}/configuration.yaml",
+               "--in-mem", "--count-blocks", "--threshold", "1", check=False, timeout=300)
     for line in (r.stdout + r.stderr).splitlines():
         if line.startswith("ImmutableDB tip"):
             return int(line.split("SlotNo")[1].split(",")[0].strip().rstrip(")}"))
     return None
 
 
-def export_snapshot(name, slot, out):
+def export_snapshot(name, slot, out, container=None):
     out.mkdir(parents=True, exist_ok=True)
+    target = container or ref(name)
     for f in ("meta", "state", "tables"):
-        data = subprocess.run(["docker", "exec", ref(name), "cat", f"{DB}/ledger/{slot}_db-analyser/{f}"],
+        data = subprocess.run(["docker", "exec", target, "cat", f"{DB}/ledger/{slot}_db-analyser/{f}"],
                               capture_output=True, check=True).stdout
         (out / f).write_bytes(data)
 
 
-def reference_blocks(name):
+def reference_blocks(name, container=None):
     """The blocks of the copied ImmutableDB of reference node 1: the reference's final chain."""
-    r = docker("exec", ref(name), "db-analyser", "--db", DB, "--config", f"{ENV}/configuration.yaml", "--in-mem",
-               "--show-slot-block-no", "--threshold", "1", check=False, timeout=300)
+    r = docker("exec", container or ref(name), "db-analyser", "--db", DB, "--config", f"{ENV}/configuration.yaml",
+               "--in-mem", "--show-slot-block-no", "--threshold", "1", check=False, timeout=300)
     if r.returncode != 0:
         raise AnalyserError(f"db-analyser --show-slot-block-no failed ({r.returncode}): {(r.stdout + r.stderr)[-1500:]}")
     return finality.reference_chain(r.stdout + r.stderr)
 
 
 def security_param(root):
+    """Hard-fork consensus rollback bound `k`: Byron's `protocolConsts.k` (ouroboros-consensus `82ecba32`,
+    `Ouroboros/Consensus/Cardano/Node.hs:847-869`), falling back to Shelley's `securityParam` only when
+    `byron-genesis.json` is absent."""
+    byron = root / "genesis" / "byron-genesis.json"
+    if byron.exists():
+        return json.loads(byron.read_text())["protocolConsts"]["k"]
     return json.loads((root / "genesis" / "shelley-genesis.json").read_text())["securityParam"]
 
 
@@ -93,13 +104,13 @@ def follower_chain(root, site=SINGLE_FOLLOWER):
     return chain
 
 
-def follower_tip(name, site=SINGLE_FOLLOWER):
+def follower_tip(name, site=SINGLE_FOLLOWER, container=None):
     """The follower's tip ({slot, hash}) from its query server's `/tip` (of the follower `site`), or None when it
-    does not answer."""
+    does not answer. When `container` (a launch-scoped container ID) is supplied, execs that exact container."""
     url = f"http://127.0.0.1:{site.query_port}/tip"
     script = f"import urllib.request,sys;sys.stdout.write(urllib.request.urlopen('{url}',timeout=10).read().decode())"
     try:
-        r = docker("exec", site.container(name), "python3", "-c", script, check=False, timeout=30)
+        r = docker("exec", container or site.container(name), "python3", "-c", script, check=False, timeout=30)
     except subprocess.TimeoutExpired:
         return None
     try:
@@ -119,38 +130,41 @@ def is_node_run(args, database):
             and database in args + " ")
 
 
-def node_pid(name, node):
+def node_pid(name, node, container=None):
     """The PID, inside the reference container, of reference node `node`'s `cardano-node run` (by its database
     path), or None unless exactly one process matches."""
-    listing = in_ref(name, 'for p in /proc/[0-9]*; do echo "${p#/proc/} $(tr "\\0" " " < $p/cmdline 2>/dev/null)"; '
-                           'done', timeout=30)
+    script = 'for p in /proc/[0-9]*; do echo "${p#/proc/} $(tr "\\0" " " < $p/cmdline 2>/dev/null)"; done'
+    listing = (in_ref(name, script, timeout=30) if container is None
+               else in_ref(name, script, timeout=30, container=container))
     database = f"{NODE_DB.replace('node1', f'node{node}')} "
     rows = [line.split(None, 1) for line in listing.stdout.splitlines()]
     found = [int(pid) for pid, args in (row for row in rows if len(row) == 2) if is_node_run(args, database)]
     return found[0] if len(found) == 1 else None
 
 
-def signal_node(name, pid, sig):
+def signal_node(name, pid, sig, container=None):
     """Send `sig` (STOP, CONT) to `pid` in the reference container; True when docker confirms it."""
     try:
-        return docker("exec", ref(name), "/bin/sh", "-c", f"kill -{sig} {pid}", check=False,
+        return docker("exec", container or ref(name), "/bin/sh", "-c", f"kill -{sig} {pid}", check=False,
                       timeout=30).returncode == 0
     except subprocess.TimeoutExpired:
         return False
 
 
-def remove_follower(name, timeout=60):
+def remove_follower(name, timeout=60, container=None):
     """Remove the follower's container; True only when it is confirmed gone."""
-    container = f"{name}-scala"
+    target = container or f"{name}-scala"
+    ps_filter = f"id={container}" if container else f"name=^{target}$"
     try:
-        removed = docker("rm", "-f", container, check=False, timeout=timeout)
-        left = docker("ps", "-aq", "--filter", f"name=^{container}$", check=False, timeout=30)
+        removed = docker("rm", "-f", target, check=False, timeout=timeout)
+        left = docker("ps", "-aq", "--filter", ps_filter, check=False, timeout=30)
     except subprocess.TimeoutExpired:
         return False
     return removed.returncode == 0 and left.returncode == 0 and not left.stdout.strip()
 
 
-def stop_follower(name, root, settle_seconds=2, attempts=15, node=1, remove_timeout=60, resume_attempts=3):
+def stop_follower(name, root, settle_seconds=2, attempts=15, node=1, remove_timeout=60, resume_attempts=3,
+                  container=None, ref_container=None):
     """Stop the follower, recording its final tip in `root/follower-tip.json`.
 
     The follower's only peer, reference node `node`, is stopped (SIGSTOP, by PID; the other two nodes keep the
@@ -164,33 +178,40 @@ def stop_follower(name, root, settle_seconds=2, attempts=15, node=1, remove_time
     pid, tip, removed, resumed = None, None, False, True
     try:
         try:
-            pid = node_pid(name, node)
+            pid = (node_pid(name, node) if ref_container is None
+                   else node_pid(name, node, container=ref_container))
         except (subprocess.TimeoutExpired, SystemExit):
             pid = None
         if pid is not None:
             resumed = False  # from here a SIGSTOP may have been delivered, whatever docker reports
-            if signal_node(name, pid, "STOP"):
-                last = follower_tip(name)
+            stopped = (signal_node(name, pid, "STOP") if ref_container is None
+                       else signal_node(name, pid, "STOP", container=ref_container))
+            if stopped:
+                last = follower_tip(name, container=container)
                 for _ in range(attempts):
                     time.sleep(settle_seconds)
-                    now = follower_tip(name)
+                    now = follower_tip(name, container=container)
                     if now is not None and now == last:
                         tip = now
                         break
                     last = now
     finally:
-        removed = remove_follower(name, remove_timeout)
+        removed = remove_follower(name, remove_timeout, container=container)
         if pid is not None:
-            resumed = any(signal_node(name, pid, "CONT") for _ in range(resume_attempts))
+            resumed = any(
+                (signal_node(name, pid, "CONT") if ref_container is None
+                 else signal_node(name, pid, "CONT", container=ref_container))
+                for _ in range(resume_attempts)
+            )
     if not removed:
-        raise SystemExit(f"the follower container {name}-scala could not be confirmed removed")
+        raise SystemExit(f"the follower container {container or f'{name}-scala'} could not be confirmed removed")
     if not resumed:
         raise SystemExit(f"reference node {node} (pid {pid}) could not be confirmed continued after SIGSTOP")
     if tip is not None:
         recorded.write_text(json.dumps(tip))
 
 
-def run(name, root, log=print, wait_seconds=240):
+def run(name, root, log=print, wait_seconds=240, ref_container=None):
     """Compare every digest in `root/dump` whose block is on both final chains (`finality`); returns (summary
     dict, failures list). The summary counts the compared, matched and excluded digests and names the reason
     for each exclusion; `results` holds one row per digest."""
@@ -205,8 +226,12 @@ def run(name, root, log=print, wait_seconds=240):
     newest = max(d.slot for d in dumps)
     deadline = time.monotonic() + wait_seconds
     while True:
-        copy_db(name)
-        tip = immutable_tip_slot(name)
+        if ref_container is None:
+            copy_db(name)
+            tip = immutable_tip_slot(name)
+        else:
+            copy_db(name, container=ref_container)
+            tip = immutable_tip_slot(name, container=ref_container)
         if tip is not None and tip >= newest:
             break
         if time.monotonic() > deadline:
@@ -214,7 +239,7 @@ def run(name, root, log=print, wait_seconds=240):
             break
         time.sleep(10)
     try:
-        chain = reference_blocks(name)
+        chain = reference_blocks(name) if ref_container is None else reference_blocks(name, container=ref_container)
     except (AnalyserError, subprocess.SubprocessError) as e:
         return {"digests": len(dumps)}, [f"oracle: the reference's final chain cannot be listed: {e!r}"]
     try:
@@ -223,7 +248,8 @@ def run(name, root, log=print, wait_seconds=240):
         return {"digests": len(dumps)}, [f"oracle: the reference's ImmutableDB listing is not one chain: {e}"]
     reference = {b.hash: b for b in chain}
     agree = finality.final_chains_agree(chain, follower, k)
-    analyser = Analyser(lambda args: ["docker", "exec", ref(name), "db-analyser", *args], DB,
+    ref_target = ref_container or ref(name)
+    analyser = Analyser(lambda args: ["docker", "exec", ref_target, "db-analyser", *args], DB,
                         f"{ENV}/configuration.yaml", threshold=1)
     scratch = root / "oracle"
     results = []
@@ -234,7 +260,10 @@ def run(name, root, log=print, wait_seconds=240):
                  "followerDepth": follower.depth(dump.hash),
                  "referenceBlock": finality.first_reference_block(chain, dump.slot)}
         if verdict is finality.Verdict.COMPARE:
-            entry.update(compare_one(analyser, name, dump, previous, scratch))
+            if ref_container is None:
+                entry.update(compare_one(analyser, name, dump, previous, scratch))
+            else:
+                entry.update(compare_one(analyser, name, dump, previous, scratch, ref_container=ref_container))
             previous = entry.get("stored", previous)
         results.append(entry)
         log({"oracle": dump.slot, "hash": dump.hash[:16], "verdict": verdict.value, "epoch": entry.get("epoch"),
@@ -245,7 +274,7 @@ def run(name, root, log=print, wait_seconds=240):
     return summary, failures
 
 
-def compare_one(analyser, name, dump, previous, scratch):
+def compare_one(analyser, name, dump, previous, scratch, ref_container=None):
     """Store the reference state after the digest's block, project it and compare; returns the row's fields."""
     entry = {}
     try:
@@ -257,7 +286,10 @@ def compare_one(analyser, name, dump, previous, scratch):
             entry["error"] = f"db-analyser stored the state at slot {stored}, the digest is at {dump.slot}"
             return entry
         out = scratch / f"{dump.slot}-{dump.hash}"
-        export_snapshot(name, dump.slot, out)
+        if ref_container is None:
+            export_snapshot(name, dump.slot, out)
+        else:
+            export_snapshot(name, dump.slot, out, container=ref_container)
         reference = ledger.reduced(out)
         if reference["point"]["hash"] != dump.hash:
             entry["error"] = f"the reference state at slot {dump.slot} is after block {reference['point']['hash']}"

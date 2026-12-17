@@ -1264,7 +1264,9 @@
         "SnapshotV10",
         "Migrate",
         "LeiosStore",
-        "RocksLeiosStore"
+        "RocksLeiosStore",
+        "PlutusVmDatabase",
+        "ScalusDbImport"
       ],
       "suites": [
         "ChainStorageSuite",
@@ -1274,7 +1276,8 @@
         "LedgerSnapshotsSuite",
         "FormatMigrationSuite",
         "SnapshotV10Suite",
-        "LeiosStoreSuite"
+        "LeiosStoreSuite",
+        "ScalusDbImportSuite"
       ],
       "docs": [
         "docs/adr/0006-versioned-formats-migrate-on-open.md",
@@ -1650,6 +1653,7 @@
         "SclsCommand",
         "MithrilBootstrapCommand",
         "HaskellImportCommand",
+        "ScalusDbImportCommand",
         "CaptureMain",
         "BlstCheckMain",
         "LedgerSnapshotExportCommand"
@@ -2034,6 +2038,18 @@
         "SnapshotTablesBench"
       ],
       "suites": [],
+      "docs": []
+    },
+    {
+      "module": "tools",
+      "path": "tools",
+      "responsibility": "Devnet-only test entry points excluded from the shipping node assembly (`DevnetScalusForgeMain`)",
+      "entryPoints": [
+        "DevnetScalusForgeMain"
+      ],
+      "suites": [
+        "DevnetScalusForgeMainSuite"
+      ],
       "docs": []
     },
     {

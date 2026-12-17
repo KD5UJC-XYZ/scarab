@@ -192,7 +192,12 @@ object LedgerSnapshotImportCommand:
   private def imported(setup: NodeSetup, config: LedgerSnapshotImport.Config): IO[ExitCode] =
     given Ask[IO, ConsensusMirrorEnv] = setup.mirrorAsk(IO.pure(Map.empty))
     Handle
-      .allow[LedgerSnapshotImport.Error](LedgerSnapshotImport.run[IO](config).map(Some(_)))
+      .allow[LedgerSnapshotImport.Error] {
+        xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks.make[IO].flatMap { dbLocks =>
+          given xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO] = dbLocks
+          LedgerSnapshotImport.run[IO](config).map(Some(_))
+        }
+      }
       .rescue(error => log("error", "message" -> Json.fromString(error.message)).as(None))
       .flatMap {
         case None => IO.pure(ExitCode(1))

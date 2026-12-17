@@ -716,12 +716,19 @@ lazy val tools = scarab("tools")
     Compile / run / connectInput := true,
     Compile / run / baseDirectory := (ThisBuild / baseDirectory).value,
     Compile / run / javaOptions ++= jdk25Flags ++ Seq("--add-opens=java.base/jdk.internal.util=ALL-UNNAMED"),
+    runtimeClasspathFile := {
+      val output = target.value / "runtime-classpath.txt"
+      IO.write(output, (Runtime / fullClasspath).value.files.mkString(java.io.File.pathSeparator))
+      output
+    },
     libraryDependencies += Libraries.wartremoverTest,
     Test / testGrouping := {
       // Fork the NDC suites so `ScalusNdcBackend` runs `ScalusNativeCrypto.verify` under the
       // application class loader with `jdk.internal.util` opened, mirroring `plutus-scalus`.
       val (ndc, others) = (Test / definedTests).value.partition(t =>
-        t.name.endsWith(".UplcConformanceMainSuite") || t.name.endsWith(".UplcTurboMainSuite")
+        t.name.endsWith(".UplcConformanceMainSuite") ||
+          t.name.endsWith(".UplcTurboMainSuite") ||
+          t.name.endsWith(".K1OfflineMainSuite")
       )
       val scalusOpens = Vector("--add-opens=java.base/jdk.internal.util=ALL-UNNAMED")
       val fork = (Test / forkOptions).value

@@ -39,6 +39,10 @@ import xyz.kd5ujc.scarab.storage.scls.{
 
 class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   import StorageTestKit.{ok, tempDir}
+  private val dbLocksFixture =
+    ResourceSuiteLocalFixture("db-locks", DatabaseOwnership.Locks.resource[IO])
+  override def munitFixtures: Seq[munit.AnyFixture[?]] = super.munitFixtures :+ dbLocksFixture
+  private given dbLocks(using DummyImplicit): DatabaseOwnership.Locks[IO] = dbLocksFixture()
   import LedgerSnapshotImport.{Error, Evidence, Trust}
   private val fixture = JPath.of("fixtures/eras")
   private val setup =

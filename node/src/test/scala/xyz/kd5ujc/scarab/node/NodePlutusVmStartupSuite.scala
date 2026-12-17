@@ -35,6 +35,15 @@ import xyz.kd5ujc.scarab.uplc.text.UplcParser
   * and snapshot interchange/export commands (ADR 0027). Runs in its own forked JVM (`build.sbt`).
   */
 final class NodePlutusVmStartupSuite extends CatsEffectSuite:
+  private val dbLocksFixture = ResourceSuiteLocalFixture(
+    "db-locks",
+    xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks.resource[IO]
+  )
+  override def munitFixtures: Seq[munit.AnyFixture[?]] = super.munitFixtures :+ dbLocksFixture
+  private given dbLocks(using
+      DummyImplicit
+  ): xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO] =
+    dbLocksFixture()
   private def capture(vm: PlutusVm): IO[(Either[NodeError, Unit], Vector[Line])] =
     Ref.of[IO, Vector[Line]](Vector.empty).flatMap { lines =>
       given Log[IO] = new Tell[IO, Line]:
@@ -178,6 +187,31 @@ final class NodePlutusVmStartupSuite extends CatsEffectSuite:
           scarabFresh <- runStartupDb(baseFollow ++ List("--db", scarabDb.toString))
           _ = assertEquals(scarabFresh, Right(()))
           _ = assert(!Files.exists(PlutusVmDatabase.markerPath(scarabDb)))
+
+          // Holding the importer's lease on `sub/target-db` blocks the follower's
+          // `Main.databaseResources` when opened through `link/../target-db` (`link -> sub/dir`).
+          aliasSubDir = scratchRoot.resolve("sub/dir")
+          aliasLink = scratchRoot.resolve("link")
+          _ <- IO.blocking {
+            Files.createDirectories(aliasSubDir)
+            Files.createSymbolicLink(aliasLink, aliasSubDir)
+          }
+          canonicalDb = scratchRoot.resolve("sub/target-db")
+          aliasedDb = aliasLink.resolve("../target-db")
+          aliasBlocked <- Handle
+            .allow[StorageError](
+              xyz.kd5ujc.scarab.storage.DatabaseOwnership
+                .resource[IO](FsPath.fromNioPath(canonicalDb))
+                .use(_ => runStartupDb(baseFollow ++ List("--db", aliasedDb.toString)))
+            )
+            .rescue(err => IO.pure(Left(err)))
+          _ = assert(
+            aliasBlocked match
+              case Left(_: StorageError.DatabaseInUse) => true
+              case _                                   => false
+            ,
+            s"expected StorageError.DatabaseInUse through symlink/.. alias, got $aliasBlocked"
+          )
 
           // Scalus follower opens via Main.databaseResources and durably marks scalusDb.
           scalusFirst <- runStartupDb(
