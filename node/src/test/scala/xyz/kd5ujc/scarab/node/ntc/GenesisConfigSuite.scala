@@ -5,6 +5,7 @@ import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Cbor, Value}
+import xyz.kd5ujc.scarab.ledger.GenesisState
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** `GetGenesisConfig` on the public networks' Shelley genesis files. `cardano-cli query tip` asks
@@ -90,6 +91,21 @@ class GenesisConfigSuite extends FunSuite:
       case GenesisConfig.Error.InvalidHex("genesis key", _) => true
       case _                                                => false
     })
+  }
+
+  test("of two spellings of one genesis key, the one the ledger keeps is encoded") {
+    val valid = genesis("preview")
+    def pair(delegate: String) =
+      Json.obj("delegate" -> Json.fromString(delegate * 28), "vrf" -> Json.fromString("00" * 32))
+    val key = "ab" * 28
+    // "AB.." sorts before "ab.." in aeson's Text order, so its pair is kept
+    val both =
+      valid.mapObject(
+        _.add("genDelegs", Json.obj(key.toUpperCase -> pair("11"), key -> pair("22")))
+      )
+    val first = valid.mapObject(_.add("genDelegs", Json.obj(key -> pair("11"))))
+    assertEquals(GenesisConfig.encode(both), GenesisConfig.encode(first))
+    assertEquals(GenesisState.genDelegs(both), GenesisState.genDelegs(first))
   }
 
   test("the active slot coefficient is read as the reference's PositiveUnitInterval") {

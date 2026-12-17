@@ -12,7 +12,8 @@
   `0e-3000000000` are keys like `9` and `0`, and of two keys that read as one language the first in key order is
   kept.
 - A Shelley genesis delegation pair is read as `FromJSON GenDelegPair` reads it, its `delegate` and `vrf` and no
-  other member, and of two spellings of one genesis key hash (`AB..` and `ab..`) the first in aeson's key order is
-  kept.
+  other member. Of two spellings of one genesis key hash (`AB..` and `ab..`), or of one Conway genesis committee
+  member's credential, the first in aeson's key order is kept, in the ledger and in the node-to-client answers
+  alike.
 - A guard (`scripts/check_json_readers.py`, design rule REF-10) refuses circe's parser in main code outside a list
   of the files the reference does not read with aeson and of those not moved yet, each with its issue.
