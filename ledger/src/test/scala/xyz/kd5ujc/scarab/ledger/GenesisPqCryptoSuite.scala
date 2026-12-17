@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.ledger
+
+import io.circe.Json
+import io.circe.parser
+import munit.FunSuite
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, VrfParamsSeed}
+
+/** [[GenesisPqCrypto.read]] against the cases of dingo 91dbdeae33 `config/cardano/pq.go:66-125`.
+  * The seed is the one `pqnet` writes (`internal/test/devnet/pqnet/generate.go:44-45`),
+  * "dingo-pq-devnet-lav-params-v1" padded with zeros.
+  */
+class GenesisPqCryptoSuite extends FunSuite:
+  import GenesisPqCrypto.{Error, Setting}
+
+  private val seedHex = "64696e676f2d70712d6465766e65742d6c61762d706172616d732d7631000000"
+
+  private def genesis(pqCrypto: String): Json =
+    parser
+      .parse(s"""{"networkMagic": 42, "pqCrypto": $pqCrypto}""")
+      .fold(e => fail(e.message), identity)
+
+  private def refusal(pqCrypto: String): Either[ConfigProblem, PqCrypto] =
+    GenesisPqCrypto.read(genesis(pqCrypto)).left.map(_.problem)
+
+  private val enabled: PqCrypto =
+    Bytes
+      .fromHex(seedHex)
+      .toOption
+      .flatMap(VrfParamsSeed.fromBytes)
+      .fold(fail("seed"))(PqCrypto.Enabled(_))
+
+  test("no object, a null one and one not enabled are no gate") {
+    assertEquals(GenesisPqCrypto.read(Json.obj()), Right(PqCrypto.Disabled))
+    assertEquals(refusal("null"), Right(PqCrypto.Disabled))
+    assertEquals(refusal("{}"), Right(PqCrypto.Disabled))
+    assertEquals(
+      refusal(s"""{"enabled": false, "vrfParamsSeed": "$seedHex"}"""),
+      Right(PqCrypto.Disabled)
+    )
+    // the other fields of a gate that is off are not looked at
+    assertEquals(
+      refusal("""{"enabled": false, "vrfParamsSeed": "zz", "kes": "x", "opcertReuse": true}"""),
+      Right(PqCrypto.Disabled)
+    )
+  }
+
+  test("the gate pqnet writes, and its defaults written out") {
+    assertEquals(refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex"}"""), Right(enabled))
+    assertEquals(
+      refusal(
+        s"""{"enabled": true, "vrfParamsSeed": "${seedHex.toUpperCase}", "kes": "sum6-fn-dsa-512",
+           |"leiosVotes": "", "opcertReuse": false}""".stripMargin
+      ),
+      Right(enabled)
+    )
+  }
+
+  test("a seed that is not the hex of 32 bytes is refused") {
+    Vector("", "00", seedHex.drop(2), seedHex + "00", "zz" + seedHex.drop(2)).foreach { seed =>
+      assertEquals(
+        refusal(s"""{"enabled": true, "vrfParamsSeed": "$seed"}"""),
+        Left(ConfigProblem.GenesisPqCrypto(Error.VrfParamsSeed(seed))),
+        seed
+      )
+    }
+  }
+
+  test("a field of another JSON type is refused, the gate on or off") {
+    Vector(
+      """{"enabled": "yes"}""",
+      """{"enabled": false, "vrfParamsSeed": 7}""",
+      """{"enabled": false, "opcertReuse": "no"}"""
+    ).foreach { text =>
+      refusal(text) match
+        case Left(_: ConfigProblem.JsonField) => ()
+        case other                            => fail(s"$text: $other")
+    }
+  }
+
+  test("names Dingo does not know are refused as unknown") {
+    assertEquals(
+      refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex", "kes": "sum7"}"""),
+      Left(ConfigProblem.GenesisPqCrypto(Error.UnknownKes("sum7")))
+    )
+    assertEquals(
+      refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex", "leiosVotes": "bls"}"""),
+      Left(ConfigProblem.GenesisPqCrypto(Error.UnknownLeiosVotes("bls")))
+    )
+  }
+
+  test("the settings of Dingo's that this node does not follow are refused as unsupported") {
+    def gate(field: String): Either[ConfigProblem, PqCrypto] =
+      refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex", $field}""")
+    assertEquals(
+      gate(""""kes": "hashed-compact-sum6-fn-dsa-512""""),
+      Left(ConfigProblem.GenesisPqCrypto(Error.Unsupported(Setting.HashedCompactKes)))
+    )
+    assertEquals(
+      gate(""""leiosVotes": "fn-dsa-512""""),
+      Left(ConfigProblem.GenesisPqCrypto(Error.Unsupported(Setting.FnDsaLeiosVotes)))
+    )
+    assertEquals(
+      gate(""""opcertReuse": true"""),
+      Left(ConfigProblem.GenesisPqCrypto(Error.Unsupported(Setting.OpcertReuse)))
+    )
+  }

@@ -60,6 +60,9 @@ enum ConfigProblem:
     */
   case GenesisUnverifiable(cause: ProviderDefect)
   case GenesisPool(cause: GenesisPoolFields.Error)
+
+  /** The `pqCrypto` object of the Shelley genesis is refused ([[GenesisPqCrypto]]). */
+  case GenesisPqCrypto(cause: xyz.kd5ujc.scarab.ledger.GenesisPqCrypto.Error)
   case Credential(value: String)
   case DRep(value: String)
   case GenesisCostModel(cause: CostModelProblem)

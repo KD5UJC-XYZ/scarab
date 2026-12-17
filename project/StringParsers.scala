@@ -17,6 +17,7 @@ object StringParsers {
   private val ledger: Seq[String] = Seq(
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisCostModels.scala",
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisPoolFields.scala",
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisPqCrypto.scala",
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisState.scala",
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GovState.scala",
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/NetworkIdentity.scala",
