@@ -18,7 +18,6 @@ import xyz.kd5ujc.scarab.models.runtime.{
 import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, StateLayout}
 
 import DecodeError.Kind
-
 import Wire.*
 
 /** `StakePoolSnapShot` without the voting key: the ten fields of the 11.1 layout, in their order.
