@@ -1978,11 +1978,18 @@ object Main extends IOApp:
         _ <- collectors.add(Collectors.jvm[IO])
         _ <- collectors.add(Collectors.scheduling(scheduling.stats))
         _ <- collectors.add(Collectors.utxoReads(run.store, run.warm))
-        // the build's mux counters, into their gauges every interval
+        // the build's mux counters, into their gauges and the log every interval
         muxCounters <- NodeMuxCounters
           .forBuild[IO](options.referenceBuild, localSocket = options.localSocket.isDefined)
-        _ <- muxCounters
-          .traverse_(counters => background(NodeMuxCounters.gauging(counters, metrics)))
+        _ <- muxCounters.traverse_(counters =>
+          background(
+            NodeMuxCounters.gauging(
+              counters,
+              metrics,
+              (set, counts) => logged(NodeEvent.MuxCountersRead(set, counts))
+            )
+          )
+        )
       yield
         val followerLog = Log.follower[IO](Some(scheduling.stats))
         // an adoption's line, whose views hash the issuer's key, is built only where a sink wants it

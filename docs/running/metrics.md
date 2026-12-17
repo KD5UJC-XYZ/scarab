@@ -303,6 +303,28 @@ the operator's choice; a node whose metrics are public publishes its schedule.
 | `cardano_node_metrics_mux_miniProtocols_failures_8_responder_int` | gauge |  | The same, of our responder of KeepAlive; written once it is not zero. | same name; as `mux_peerClosed_int` |
 | `cardano_node_metrics_mux_miniProtocols_failures_10_initiator_int` | gauge |  | The same, of our initiator of PeerSharing; written once it is not zero. | same name; as `mux_peerClosed_int` |
 | `cardano_node_metrics_mux_miniProtocols_failures_10_responder_int` | gauge |  | The same, of our responder of PeerSharing; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_egress_bytes_int` | gauge |  | Bytes written by the node-to-node muxes, SDU headers included, the handshake's not, counted once the handshake agrees. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_egress_bytes_2_initiator_int` | gauge |  | The same, of our initiator of ChainSync; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_egress_bytes_2_responder_int` | gauge |  | The same, of our responder of ChainSync; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_egress_bytes_3_initiator_int` | gauge |  | The same, of our initiator of BlockFetch; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_egress_bytes_3_responder_int` | gauge |  | The same, of our responder of BlockFetch; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_egress_bytes_4_initiator_int` | gauge |  | The same, of our initiator of TxSubmission2; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_egress_bytes_4_responder_int` | gauge |  | The same, of our responder of TxSubmission2; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_egress_bytes_8_initiator_int` | gauge |  | The same, of our initiator of KeepAlive; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_egress_bytes_8_responder_int` | gauge |  | The same, of our responder of KeepAlive; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_egress_bytes_10_initiator_int` | gauge |  | The same, of our initiator of PeerSharing; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_egress_bytes_10_responder_int` | gauge |  | The same, of our responder of PeerSharing; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_ingress_bytes_int` | gauge |  | Bytes read by the node-to-node muxes, SDU headers included, the handshake's not, counted once the handshake agrees. An SDU over its mini-protocol's ingress limit is not counted. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_ingress_bytes_2_initiator_int` | gauge |  | The same, of our initiator of ChainSync; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_ingress_bytes_2_responder_int` | gauge |  | The same, of our responder of ChainSync; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_ingress_bytes_3_initiator_int` | gauge |  | The same, of our initiator of BlockFetch; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_ingress_bytes_3_responder_int` | gauge |  | The same, of our responder of BlockFetch; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_ingress_bytes_4_initiator_int` | gauge |  | The same, of our initiator of TxSubmission2; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_ingress_bytes_4_responder_int` | gauge |  | The same, of our responder of TxSubmission2; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_ingress_bytes_8_initiator_int` | gauge |  | The same, of our initiator of KeepAlive; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_ingress_bytes_8_responder_int` | gauge |  | The same, of our responder of KeepAlive; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_ingress_bytes_10_initiator_int` | gauge |  | The same, of our initiator of PeerSharing; written once it is not zero. | same name; as `mux_peerClosed_int` |
+| `cardano_node_metrics_mux_ingress_bytes_10_responder_int` | gauge |  | The same, of our responder of PeerSharing; written once it is not zero. | same name; as `mux_peerClosed_int` |
 | `cardano_node_metrics_localMux_peerClosed_int` | gauge |  | Node-to-client muxes dropped because the client closed the connection while a mini-protocol was running. Only with `--local-socket`. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
 | `cardano_node_metrics_localMux_egress_writeTimeouts_int` | gauge |  | Node-to-client muxes dropped because the client took nothing within the SDU timeout. Only with `--local-socket`. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
 | `cardano_node_metrics_localMux_egress_writeErrors_int` | gauge |  | Node-to-client muxes dropped because a write failed otherwise than by the client closing. Only with `--local-socket`. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
@@ -316,6 +338,16 @@ the operator's choice; a node whose metrics are public publishes its schedule.
 | `cardano_node_metrics_localMux_miniProtocols_failures_6_responder_int` | gauge |  | The same, of LocalTxSubmission; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
 | `cardano_node_metrics_localMux_miniProtocols_failures_7_responder_int` | gauge |  | The same, of LocalStateQuery; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
 | `cardano_node_metrics_localMux_miniProtocols_failures_9_responder_int` | gauge |  | The same, of LocalTxMonitor; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
+| `cardano_node_metrics_localMux_egress_bytes_int` | gauge |  | Bytes written by the node-to-client muxes, SDU headers included, the handshake's not, counted once the handshake agrees. Only with `--local-socket`. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
+| `cardano_node_metrics_localMux_egress_bytes_5_responder_int` | gauge |  | The same, of LocalChainSync; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
+| `cardano_node_metrics_localMux_egress_bytes_6_responder_int` | gauge |  | The same, of LocalTxSubmission; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
+| `cardano_node_metrics_localMux_egress_bytes_7_responder_int` | gauge |  | The same, of LocalStateQuery; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
+| `cardano_node_metrics_localMux_egress_bytes_9_responder_int` | gauge |  | The same, of LocalTxMonitor; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
+| `cardano_node_metrics_localMux_ingress_bytes_int` | gauge |  | Bytes read by the node-to-client muxes, SDU headers included, the handshake's not, counted once the handshake agrees. An SDU over its mini-protocol's ingress limit is not counted. Only with `--local-socket`. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
+| `cardano_node_metrics_localMux_ingress_bytes_5_responder_int` | gauge |  | The same, of LocalChainSync; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
+| `cardano_node_metrics_localMux_ingress_bytes_6_responder_int` | gauge |  | The same, of LocalTxSubmission; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
+| `cardano_node_metrics_localMux_ingress_bytes_7_responder_int` | gauge |  | The same, of LocalStateQuery; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
+| `cardano_node_metrics_localMux_ingress_bytes_9_responder_int` | gauge |  | The same, of LocalTxMonitor; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
 | `scarab_connections` | gauge | `state` | Connections the connection manager knows, by state. | none |
 | `scarab_connection_events_total` | counter | `event` | What the connection manager did. | none |
 | `scarab_inbound_events_total` | counter | `event` | What the inbound governor did on accepted connections. | none |

@@ -1,9 +1,28 @@
 {
  "entries": {
+  "def node.metrics.MuxCountersGauges.PerProtocol#values": {
+   "class": "Gap",
+   "digest": "0ada2d83982ed0c5",
+   "note": "the total and a series for each mini-protocol with a gauge declared, where the reference writes one for every key; no differential comparison yet",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
+     "lines": [
+      726,
+      732
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "perProtocol"
+    }
+   ]
+  },
   "def node.metrics.MuxCountersGauges.Side#values": {
    "class": "Gap",
-   "digest": "efe86758a2523617",
-   "note": "the failure series of a snapshot, a keyed one only for a mini-protocol the side declares a gauge for; the byte series wait for the bytes",
+   "digest": "9e2631cb21f97164",
+   "note": "every total of a snapshot, and a keyed series only for a mini-protocol the side declares a gauge for, where the reference writes one for every key; each mini-protocol a mux of the side runs has one (NodeMuxCountersSuite); no differential comparison yet",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
    "structure": "differs",
    "upstream": [
@@ -20,11 +39,13 @@
    ]
   },
   "val node.metrics.MuxCountersGauges.local": {
-   "class": "Gap",
-   "digest": "ae5ecbcd4136f53e",
-   "note": "the failure metrics of the node-to-client side under the names cardano-node 11.2.4 exports; the byte metrics wait for the bytes",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
-   "structure": "differs",
+   "class": "Mirror",
+   "digest": "d56773d4aa9ee491",
+   "evidence": [
+    "NodeMuxCountersSuite"
+   ],
+   "note": "the metrics of the node-to-client side under the names cardano-node 11.2.4 exports, with the reference's documentation of each",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
@@ -59,11 +80,13 @@
    ]
   },
   "val node.metrics.MuxCountersGauges.remote": {
-   "class": "Gap",
-   "digest": "7cd27f0355f10fa5",
-   "note": "the failure metrics of the node-to-node side under the names cardano-node 11.2.4 exports; the byte metrics wait for the bytes",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
-   "structure": "differs",
+   "class": "Mirror",
+   "digest": "b848eae5bc4a403c",
+   "evidence": [
+    "NodeMuxCountersSuite"
+   ],
+   "note": "the metrics of the node-to-node side under the names cardano-node 11.2.4 exports, with the reference's documentation of each",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
@@ -99,6 +122,13 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "class node.metrics.MuxCountersGauges.PerProtocol",
+    "def node.metrics.MuxCountersGauges.PerProtocol#all"
+   ],
+   "reason": "a total's gauge and its mini-protocols' gauges as typed definitions, where the reference names them as text in perProtocol"
+  },
   {
    "definitions": [
     "class node.metrics.MuxCountersGauges.Side",

@@ -658,6 +658,23 @@ object LogSamples:
     ReasonForSwitch.VRFTiebreak(bytes("3f29"), bytes("3e00"))
   )
 
+  /** A remote set's snapshot: a peer's close and a ChainSync initiator's failure counted, and bytes
+    * both ways, out of order in the maps as a snapshot may hold them.
+    */
+  val muxCounts: xyz.kd5ujc.scarab.network.MuxCounters.Counts =
+    import xyz.kd5ujc.scarab.network.{Mux, MuxCounters}
+    MuxCounters.Counts(
+      MuxCounters.Failures.none
+        .counted(MuxCounters.Failure.PeerClosed)
+        .counted(MuxCounters.Failure.MiniProtocol(2, Mux.Role.Initiator)),
+      Map(
+        (3, Mux.Role.Initiator) -> 120L,
+        (2, Mux.Role.Responder) -> 40L,
+        (2, Mux.Role.Initiator) -> 96L
+      ),
+      Map((2, Mux.Role.Initiator) -> 1520L, (3, Mux.Role.Initiator) -> 65536L)
+    )
+
   val resources: ResourceStats =
     ResourceStats(7912, 1212, 6700, 11, 3524, 94701592520L, 5630880536L, 9528410112L, 9599819776L,
       2, 4096, 8192, 41)

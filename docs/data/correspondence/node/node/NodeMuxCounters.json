@@ -3,7 +3,7 @@
   "class node.NodeMuxCounters": {
    "class": "Gap",
    "digest": "ea92bddccccadd53",
-   "note": "the remote set and, with a local socket, the local one; the loop that reads them is gauging",
+   "note": "the remote set and, with a local socket, the local one; forBuild makes them and gauging is the loop that reads them, where withCounters does both and races the loop with the node; no differential comparison yet",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
    "structure": "differs",
    "upstream": [
@@ -22,7 +22,7 @@
   "def node.NodeMuxCounters.forBuild": {
    "class": "Gap",
    "digest": "b00dc244a6d03ab7",
-   "note": "the remote set, and the local one with a local socket, under the 11.2 build only (REF-9: the other builds keep none); without the byte cells",
+   "note": "the remote set, and the local one with a local socket, under the 11.2 build only (REF-9: the other builds keep none); no differential comparison yet",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
    "structure": "differs",
    "upstream": [
@@ -39,11 +39,13 @@
    ]
   },
   "def node.NodeMuxCounters.gauging": {
-   "class": "Gap",
-   "digest": "14c0c9e221883286",
-   "note": "the gauges set from each snapshot; the Net.Mux.Counters trace the reference writes with them waits for the bytes",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
-   "structure": "differs",
+   "class": "Mirror",
+   "digest": "d211a93925be9829",
+   "evidence": [
+    "NodeMuxCountersSuite"
+   ],
+   "note": "every interval, the remote set's snapshot and then the local one's traced, and their metrics set from them",
+   "structure": "same",
    "upstream": [
     {
      "file": "network-mux/src/Network/Mux/Counters.hs",
@@ -64,6 +66,23 @@
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
      "symbol": "asMetrics"
+    }
+   ]
+  },
+  "enum node.MuxSet": {
+   "class": "Mirror",
+   "digest": "0821151ce2ff82ca",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
+     "lines": [
+      600,
+      600
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "Side"
     }
    ]
   },
