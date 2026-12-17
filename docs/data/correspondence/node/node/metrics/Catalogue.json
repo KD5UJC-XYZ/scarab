@@ -208,5 +208,13 @@
   "val node.metrics.Catalogue.validationErrors": null,
   "val node.metrics.Catalogue.volatileBlocks": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "val node.metrics.Catalogue.registered"
+   ],
+   "reason": "the definitions the node's registry is seeded with, the mux counters' gauges left to their first set"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Catalogue.scala"
 }

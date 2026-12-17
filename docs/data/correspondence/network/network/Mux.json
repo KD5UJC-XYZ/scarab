@@ -66,6 +66,35 @@
     }
    ]
   },
+  "def network.Mux#miniProtocolFailed": {
+   "class": "Gap",
+   "digest": "09f15ef9e6be01cd",
+   "note": "a mini-protocol's failure ends the connection and is counted under it; the node's own judgements of a peer are not routed here yet",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7788564333",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      609,
+      618
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "monitor"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Counters.hs",
+     "lines": [
+      372,
+      390
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "countMiniProtocolFailure"
+    }
+   ]
+  },
   "def network.Mux.Config#sendLimit": {
    "class": "Mirror",
    "digest": "43e19df212e76fc6",
@@ -129,6 +158,13 @@
     "def network.Mux#finishResponder"
    ],
    "reason": "records unread receive-buffer bytes in IngressState on normal responder completion across all NodeToNodeServer restart paths (network-mux Network/Mux.hs:334-351 at c45735a5)"
+  },
+  {
+   "definitions": [
+    "def network.Mux#applicationStarted",
+    "def network.Mux#responderStarted"
+   ],
+   "reason": "the start of the connection's counting and of a StartOnDemandAny responder, told to the mux by the code that decides them (the node-to-client handshake on the mux's own channel; NodeToNodeServer's episodes), where the reference's connection handler runs the handshake before its mux and its monitor starts the responders (ConnectionHandler.hs 429-474, Mux.hs 747-800 at f4bf3dd0)"
   }
  ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/Mux.scala"
