@@ -174,9 +174,10 @@ object Capacity:
     * Tx.hs:297-320`) plus [[PerTxOverhead]] (`txInBlockSize`, `:445-458`), and execution units,
     * `totExUnits`, which is `getTotalExUnits` and in Dijkstra counts the sub-transactions'
     * redeemers too (`Dijkstra/Tx.hs:417-422`); and `txMeasureRefScripts` 's `refScriptBytes`
-    * (`Mempool.hs:775-798`), the top-level body's only, which the pool reads at admission
-    * (`DijkstraState.refScriptsSize`). The checks of the three against `maxTxSize`, `maxTxExUnits`
-    * and `maxRefScriptSizePerTx` are admission's, with Dijkstra's failures, and are not here.
+    * (`Mempool.hs:772-796` at ouroboros-consensus e77b540d), the top level's and each
+    * sub-transaction's, which the pool reads at admission (`DijkstraState.refScriptsSize`). The
+    * checks of the three against `maxTxSize`, `maxTxExUnits` and `maxRefScriptSizePerTx` are
+    * admission's, with Dijkstra's failures, and are not here.
     */
   def dijkstraMeasure(tx: EraTx[TxLevel.Top, Dijkstra], refScriptBytes: Long): TxMeasure =
     val units = EraTxOf.dijkstra.getTotalExUnits[TxLevel.Top](tx)(using BothLevels.Top)

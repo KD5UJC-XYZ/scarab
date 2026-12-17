@@ -405,6 +405,12 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     * form's parts with the flag left out, and those outputs in the node's record.
     */
   private lazy val testnet: Vector[(DijkstraRead, Vector[(TxIn, TxOut)])] =
+    testnetEra.map((r, o, _) => (r, o))
+
+  /** [[testnet]] with the outputs also as Dijkstra's era outputs, as the ledger reads them. */
+  private lazy val testnetEra: Vector[
+    (DijkstraRead, Vector[(TxIn, TxOut)], xyz.kd5ujc.scarab.ledger.era.UTxO[Dijkstra])
+  ] =
     import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraCorpus, DijkstraTxOut}
     DijkstraCorpus.chainContextCases.map { c =>
       val parts =
@@ -423,10 +429,14 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             .fold(e => fail(e.toString), x => TxIn(x.id, BigInt(x.index)))
           val out = DijkstraTxOut
             .decode(DijkstraCorpus.node(DijkstraCorpus.hex(o)))
-            .fold(e => fail(e.toString), StoredTxOut.dijkstra.toStored)
+            .fold(e => fail(e.toString), identity)
           in -> out
         }
-      (read, outputs)
+      (
+        read,
+        outputs.map((i, o) => i -> StoredTxOut.dijkstra.toStored(o)),
+        xyz.kd5ujc.scarab.ledger.era.UTxO[Dijkstra](outputs.toMap)
+      )
     }
 
   private def unitsOf(read: DijkstraRead): ExUnits =
@@ -492,6 +502,53 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           )
         )
       )
+    }
+  }
+
+  test(
+    "maxRefScriptSizePerTx bounds the reference scripts of the whole batch, its sub-transactions' included"
+  ) {
+    // rc-2026w50 measures `batchNonDistinctRefScriptsSize` (ouroboros-consensus e77b540d
+    // `Shelley/Ledger/Mempool.hs:947`; cardano-ledger df9c5805
+    // `Dijkstra/UTxO.hs:371-384`), where rc-2026w49 measured the top level's alone: a limit between
+    // the two refuses the batch
+    states.map { s =>
+      val tip = tipOf(39)
+      def ledgerAt(limit: BigInt, outputs: Vector[(TxIn, TxOut)]) =
+        withParams(s(40), tip, ReferenceBuild.Leios)(
+          _.copy(maxRefScriptSizePerTx = limit)
+        ) match
+          case Right(Right(l: DijkstraLedger)) => l.withUtxo(l.utxo ++ outputs)
+          case other                           => fail(s"no Dijkstra ledger: $other")
+      given BothLevels[TxLevel.Top] = BothLevels.Top
+      val (read, outputs, batch, top) = testnetEra.iterator
+        .map { (r, o, u) =>
+          val top = xyz.kd5ujc.scarab.ledger.era.conway.ConwayUTxO
+            .txNonDistinctRefScriptsSize[Dijkstra, TxLevel.Top](u, r.tx)(using
+              EraTx.dijkstra,
+              EraTxBody.dijkstra
+            )
+          val batch =
+            xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraUTxO
+              .batchNonDistinctRefScriptsSize(u, r.tx)
+          (r, o, batch, top)
+        }
+        .find((_, _, batch, top) => batch > top)
+        .getOrElse(fail("no batch whose sub-transactions read a reference script"))
+      assertEquals(ledgerAt(BigInt(batch), outputs).phase2(read), Right(batch))
+      assertEquals(
+        ledgerAt(BigInt(batch - 1), outputs).phase2(read).left.map(refusedOf),
+        Left(
+          Vector(
+            DijkstraMempoolPredFailure.LedgerFailure[Dijkstra](
+              DijkstraLedgerPredFailure.DijkstraTxRefScriptsSizeTooBig[Dijkstra](
+                Mismatch(batch, batch - 1)
+              )
+            )
+          )
+        )
+      )
+      assert(top <= batch - 1, s"the top level's $top alone fits the limit")
     }
   }
 

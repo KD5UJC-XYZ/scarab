@@ -622,12 +622,12 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       .map(refused(t.id))
       .toLeft(TxMeasure(t.size + Capacity.PerTxOverhead, units.mem, units.steps, 0L))
 
-  /** `txMeasurePhase2` of Dijkstra (`txMeasureRefScripts`, `Shelley/Ledger/Mempool.hs:775-798`):
-    * the reference-script bytes of the top-level transaction's spent and reference inputs
-    * (`txNonDistinctRefScriptsSize`, cardano-ledger 9df9f98c `Conway/UTxO.hs:161-170`, not the
-    * sub-transactions', which LEDGER counts) in the state after the held transactions, at most
+  /** `txMeasurePhase2` of Dijkstra (`txMeasureRefScripts Dijkstra.batchNonDistinctRefScriptsSize`,
+    * ouroboros-consensus e77b540d `Shelley/Ledger/Mempool.hs:772-796, 947`): the reference-script
+    * bytes of the top-level transaction and of each of its sub-transactions, as LEDGER counts them
+    * ([[DijkstraState.refScriptsSize]]), in the state after the held transactions, at most
     * `maxRefScriptSizePerTx` of the parameters (`ppMaxRefScriptSizePerTxG`), or Dijkstra's
-    * `DijkstraTxRefScriptsSizeTooBig` (`:812-821`).
+    * `DijkstraTxRefScriptsSizeTooBig` (`:810-818`).
     */
   def phase2(t: DijkstraRead): Either[Rejection, Long] =
     val r = readable
@@ -863,14 +863,16 @@ object DijkstraState:
       case _ => false)
 
   private val t = EraTx.dijkstra
-  private val b = EraTxBody.dijkstra
   private given BothLevels[TxLevel.Top] = BothLevels.Top
 
-  /** `txNonDistinctRefScriptsSize` of the top-level transaction (`Conway/UTxO.hs:161-170`,
-    * cardano-ledger 9df9f98c), as `txMeasureRefScripts` reads it.
+  /** `batchNonDistinctRefScriptsSize` (cardano-ledger df9c5805 `Dijkstra/UTxO.hs:371-384`): the
+    * top-level transaction's reference-script bytes and each sub-transaction's, added up, as
+    * rc-2026w50's `txMeasureRefScripts` reads them (ouroboros-consensus e77b540d, #1811). Until
+    * rc-2026w49 the mempool counted only the top-level transaction's, which LEDGER does not, so a
+    * forged block or endorser block could exceed the block's limit.
     */
   private[mempool] def refScriptsSize(utxo: UTxO[Dijkstra], tx: ETx[TxLevel.Top, Dijkstra]): Long =
-    ConwayUTxO.txNonDistinctRefScriptsSize[Dijkstra, TxLevel.Top](utxo, tx)(using t, b)
+    xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraUTxO.batchNonDistinctRefScriptsSize(utxo, tx)
 
   /** The inputs at every level whose stored outputs a held transaction's rules read
     * (`getTransactionKeySets`, `allInputsTxBodyF`, ouroboros-consensus 2416493b

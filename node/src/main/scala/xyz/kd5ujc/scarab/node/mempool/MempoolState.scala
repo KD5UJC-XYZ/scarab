@@ -244,9 +244,10 @@ object Held:
 /** A held transaction ([[Held]]). `ticket` grows with arrival order and is how peers are given each
   * transaction once. `refScriptBytes` is the size of the reference scripts the transaction names
   * (the union of its spent and reference inputs, each output once, as the ledger's
-  * `txNonDistinctRefScriptsSize`), measured against the state it was added to from Conway, and zero
-  * before (the measure of those eras has no such component, [[Capacity]]); LocalTxMonitor reports
-  * it. `validation` is how long its admission's timed validation took
+  * `txNonDistinctRefScriptsSize`; in Dijkstra its sub-transactions' added, as
+  * `batchNonDistinctRefScriptsSize`), measured against the state it was added to from Conway, and
+  * zero before (the measure of those eras has no such component, [[Capacity]]); LocalTxMonitor
+  * reports it. `validation` is how long its admission's timed validation took
   * ([[MempoolState.validationTime]]), which the reference records with each held transaction and
   * keeps when the pool is validated again (ouroboros-consensus 82ecba32 `Mempool/Impl/Common.hs`
   * 368-376, 444-445); zero for a transaction held without a clock ([[MempoolState.add]]).
