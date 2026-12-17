@@ -709,14 +709,19 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         )
       )
 
-  /** A mempool whose first transaction left it and was added again under a fresh ticket, as the
-    * reference's test re-adds an announced one (`reAddAnnounced`, ouroboros-network f4bf3dd0
-    * `tests/lib/Test/Ouroboros/Network/TxSubmission/Outbound.hs` 351-401): it offers `id(0)` at
-    * ticket 1, `id(1)` at 2 and `id(0)` again at 3, and serves a body only for a ticket it still
-    * holds, as the node's mempool and the reference's `mempoolLookupTx` do.
+  /** A mempool whose transactions left it and were added again under fresh tickets, as the
+    * reference's test re-adds each announced one (`reAddAnnounced`, ouroboros-network f4bf3dd0
+    * `tests/lib/Test/Ouroboros/Network/TxSubmission/Outbound.hs` 351-401): it offers `id(n)` of
+    * `ids` in order, at tickets 1, 2, ..., and serves a body only for a ticket in `kept`, as the
+    * node's mempool and the reference's `mempoolLookupTx` do. The tickets it was asked for are
+    * recorded in `asked`.
     */
-  private val expiring: TxSubmissionClient.Source[IO] = new TxSubmissionClient.Source[IO]:
-    private val held = Vector(0, 1, 0).zipWithIndex.map { (n, at) =>
+  private def expiring(
+      ids: Vector[Int],
+      kept: Set[Long],
+      asked: Vector[(Bytes, Long)] => IO[Unit] = _ => IO.unit
+  ): TxSubmissionClient.Source[IO] = new TxSubmissionClient.Source[IO]:
+    private val held = ids.zipWithIndex.map { (n, at) =>
       TxSubmissionClient.Held(
         id(n),
         transaction.size,
@@ -724,12 +729,11 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         xyz.kd5ujc.scarab.protocol.Era.Conway
       )
     }
-    private val kept = Set(2L, 3L)
     def reader = TxSubmission2Fixtures.structural
     def after(ticket: Long, max: Int) = IO.pure(held.filter(_.ticket > ticket).take(max))
     def awaitAfter(ticket: Long) = IO.unit
     def bodies(requests: Vector[(Bytes, Long)]) =
-      IO.pure(requests.collect {
+      asked(requests).as(requests.collect {
         case (_, ticket) if kept(ticket) =>
           xyz.kd5ujc.scarab.protocol.TxSubmission2
             .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, transaction)
@@ -739,34 +743,52 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
   private def duplicate(n: Int) =
     Some(Left(NetworkError.TxSubmission(TxSubmissionPolicy.Violation.DuplicateTxIds(id(n)))))
 
-  test("under 11.2 a re-announced transaction is served from its newer entry, as f4bf3dd0"):
-    // `prop_reAnnouncedTxServed`: the older entry's transaction left the mempool, so the first
-    // request is answered with nothing, the second from the newer entry
-    converse(
-      expiring,
-      List(
-        Message.RequestIds(true, 0, 2),
-        Message.RequestIds(false, 0, 1),
-        Message.RequestTxs(Vector(id(0))),
-        Message.RequestTxs(Vector(id(0)))
-      ),
-      entries
-    ).map(result =>
-      assertEquals(
-        result,
-        Right(
-          (
-            Vector(
-              Message.ReplyIds(Vector(RelayOffer(id(0), 10), RelayOffer(id(1), 10))),
-              Message.ReplyIds(Vector(RelayOffer(id(0), 10))),
-              Message.ReplyTxs(Vector.empty),
-              served
-            ),
-            None
-          )
+  test("under 11.2 a re-announced batch is served from its newer entries, as f4bf3dd0"):
+    // `prop_reAnnouncedTxServed`, for every batch whose two announcements fit the window of 10: each
+    // transaction of the batch left the mempool and was added again, so the window holds each id
+    // twice; asked for the whole batch twice, the side serves nothing from the older entries, then
+    // every transaction from the newer ones
+    (1 to 5).toList.traverse_ { n =>
+      val batch = Vector.range(0, n)
+      val offers = Message.ReplyIds(batch.map(k => RelayOffer(id(k), 10)))
+      for
+        recorded <- IO.ref(Vector.empty[Vector[(Bytes, Long)]])
+        result <- converse(
+          expiring(batch ++ batch, Set.range(n + 1L, 2L * n + 1), r => recorded.update(_ :+ r)),
+          List(
+            Message.RequestIds(true, 0, n),
+            Message.RequestIds(false, 0, n),
+            Message.RequestTxs(batch.map(id)),
+            Message.RequestTxs(batch.map(id))
+          ),
+          entries
         )
-      )
-    )
+        tickets <- recorded.get
+      yield
+        assertEquals(
+          tickets.map(_.sortBy(_._2)),
+          Vector(
+            batch.map(k => (id(k), k + 1L)),
+            batch.map(k => (id(k), n + k + 1L))
+          ),
+          s"batch of $n"
+        )
+        assertEquals(
+          result,
+          Right(
+            (
+              Vector(
+                offers,
+                offers,
+                Message.ReplyTxs(Vector.empty),
+                Message.ReplyTxs(Vector.fill(n)(transaction))
+              ),
+              None
+            )
+          ),
+          s"batch of $n"
+        )
+    }
 
   test("under 11.2 a body asked for again is the reference's duplicate, as f4bf3dd0"):
     // `prop_duplicateRequestRejected`
@@ -789,7 +811,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     // `prop_ackOlderEntry`: asked for before and after it was offered again, the id has two entries
     // asked for; acknowledging the older leaves the newer, so a third request is refused
     converse(
-      expiring,
+      expiring(Vector(0, 1, 0), Set(2L, 3L)),
       List(
         Message.RequestIds(true, 0, 1),
         Message.RequestTxs(Vector(id(0))),

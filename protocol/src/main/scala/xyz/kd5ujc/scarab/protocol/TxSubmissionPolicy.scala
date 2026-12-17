@@ -126,9 +126,10 @@ object TxSubmissionPolicy:
 
   object BodiesRule:
     /** The rule of `build` 's network: 11.2.4's ouroboros-network f4bf3dd0 bounds the requests by
-      * entry (`requestedIdxs`); 11.1.3's c45735a5 does not, nor the Leios build's network at
-      * rc-2026w49 (7732e7ec), where Scarab keeps its approved rule. rc-2026w50's 610b560d bounds
-      * them as f4bf3dd0 does, which the Leios build takes with that network's re-pin (#1813).
+      * entry (`requestedIdxs`); 11.1.3's c45735a5 does not, and Scarab keeps its approved rule
+      * there. The Leios build's reference, rc-2026w50, bounds them as f4bf3dd0 does (610b560d), but
+      * Scarab's Leios network still mirrors rc-2026w49 (7732e7ec), which does not: it keeps the
+      * approved rule until it catches up with its reference (#1813).
       */
     def of(build: ReferenceBuild): BodiesRule = build match
       case ReferenceBuild.Release11_1 => Advertisement

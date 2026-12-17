@@ -356,9 +356,8 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
               retained ++ offered.map(Advertised(_)),
               failures
             )
-          case (r, s) =>
-            if r.left.toOption == s.left.toOption.flatMap(asReference) then failures
-            else failures :+ s"ids($blocking, $ack, $request, $version): $r against $s"
+          case (Left(r), Left(s)) if asReference(s).contains(r) => failures
+          case (r, s) => failures :+ s"ids($blocking, $ack, $request, $version): $r against $s"
       case Step.Txs(picks) :: tail =>
         val txids = picks.map(_.fold(n => reference.seq.lift(n).fold(id(200 + n))(_._1), id))
         val expected = Reference.requestTxsEntries(reference.seq, reference.requested, txids)
@@ -379,7 +378,12 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
     go(steps, Entries(Vector.empty, Set.empty, 0), Vector.empty, Vector.empty)
 
   property("under 11.2 each request for bodies is taken as the reference's outbound of f4bf3dd0"):
-    forAll(sequences) { steps =>
+    // the outbound of 11.2.4 knows only the shared window (`OutboundVersion.V1`)
+    val released = sequences.map(_.map {
+      case ids: Step.Ids => ids.copy(version = TxSubmissionPolicy.OutboundVersion.V1)
+      case other         => other
+    })
+    forAll(released) { steps =>
       val failures = runEntries(steps)
       Prop(failures.isEmpty) :| failures.mkString("\n")
     }
