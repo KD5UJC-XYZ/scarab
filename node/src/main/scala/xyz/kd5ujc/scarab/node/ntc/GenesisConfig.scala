@@ -201,13 +201,13 @@ object GenesisConfig:
         .flatMap(micros)
       quorum <- word(c, "updateQuorum", WordWidth.W64)
       supply <- word(c, "maxLovelaceSupply", WordWidth.W64)
+      // the delegates in aeson's key order, the first of two spellings of one key kept, as
+      // GenesisState.genDelegs reads them
       delegates <- c
         .downField("genDelegs")
         .as[Option[Map[String, Json]]]
         .leftMap(e => Error.InvalidField("genDelegs", e))
         .flatMap(
-          // in aeson's key order, the first of two spellings of one key kept, as
-          // GenesisState.genDelegs reads them
           _.getOrElse(Map.empty).toVector.sortBy((g, _) => JsonKey.fromString(g)).traverse {
             case (g, j) =>
               for
