@@ -65,3 +65,10 @@ class ConfigProblemSuite extends FunSuite:
       Right(BigInt(4))
     )
   }
+
+  test("a topology port refusal shows the refused number's first characters, however long it is") {
+    val written = "65536." + "0" * 100
+    val port = io.circe.JsonNumber.fromDecimalStringUnsafe(written)
+    val message = ConfigProblem.TopologyPort(io.circe.Json.fromJsonNumber(port)).message
+    assertEquals(message, s"TopologyPort(${written.take(json.JsonPreview.Limit)})")
+  }

@@ -245,7 +245,9 @@ enum ConfigProblem:
         s"connections the peer governor dials and uses at once ($established established, " +
         s"$establishedBig established big ledger; local roots are not counted)"
     case WithUsage(cause, usage) => s"${cause.message}\n$usage"
-    case _                       => toString
+    // the case's own shape, as `toString` writes it, with the value bounded as every refused value is
+    case TopologyPort(actual) => s"TopologyPort(${json.JsonPreview.of(actual)})"
+    case _                    => toString
 
 /** Why `fromAvvmVK` refuses an AVVM key (`AvvmVKError`,
   * `Cardano/Crypto/Signing/Redeem/VerificationKey.hs:94-98`, cardano-crypto-wrapper 1.7.0.0).
