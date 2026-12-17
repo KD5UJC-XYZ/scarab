@@ -83,17 +83,77 @@ class CertificateRulesSuite extends ScalaCheckSuite:
     assertEquals(cs.vState.dreps.values.map(_.delegators.isEmpty).toList, List(true))
   }
 
-  test("a map out of order and a non-minimal head are read, and written canonically") {
-    // rewards {[1,9]: 5, [0,1]: 0} with the second key first, and 5 written as 1805
-    val bytes = hex("83 a0 a0 a2 820109 1805 820001 00")
-    val d = read(bytes)(S.delegState)
-    assertEquals(enc(S.delegStateNode(d)).hex, "83a0a0a282000100820109" + "05")
+  private def malformed[A](h: String)(reader: Node => S.Read[A]): Either[S.Malformed, A] =
+    S.item(hex(h)).flatMap(reader)
+
+  test("what the dataset's reader refuses does not read, each for its own reason") {
+    import S.Malformed.*
+    // rewards {[0,1]: 5} with 5 written as 18 05
+    assertEquals(
+      malformed("83 a0 a0 a1 820001 1805")(S.delegState),
+      Left(NonMinimal("deleg-state"))
+    )
+    // an array length and a tag number written long
+    assertEquals(malformed("98 03 a0 a0 a0")(S.delegState), Left(NonMinimal("deleg-state")))
+    assertEquals(
+      malformed("d8 02 49 010000000000000001")(S.unsigned("t")),
+      Left(NonMinimal("t"))
+    )
+    // an indefinite record, and a bignum whose payload is an indefinite byte string
+    assertEquals(malformed("9f a0 a0 a0 ff")(S.delegState), Left(Indefinite("deleg-state")))
+    assertEquals(
+      malformed("c2 5f 49 010000000000000001 ff")(S.unsigned("t")),
+      Left(Indefinite("t"))
+    )
+    // rewards {[1,9]: 5, [0,1]: 0} with the larger key first, and {[0,1]: 0, [0,1]: 1}
+    assertEquals(
+      malformed("83 a0 a0 a2 820109 05 820001 00")(S.delegState),
+      Left(Unordered("deleg-state"))
+    )
+    assertEquals(
+      malformed("83 a0 a0 a2 820001 00 820001 01")(S.delegState),
+      Left(RepeatedKey("deleg-state"))
+    )
+    // pool owners [1, 1], and the fraction 2/4
+    assertEquals(
+      malformed("85 820101 01 d81e82010a 01 820001")(S.poolParameters),
+      Left(RepeatedMember("pool-parameters"))
+    )
+    assertEquals(malformed("d81e820204")(S.fraction("t")), Left(NotReduced("t")))
   }
 
-  test("a repeated key, a repeated member and an unreduced fraction do not read") {
-    assert(S.item(hex("83 a0 a0 a2 820001 00 820001 01")).flatMap(S.delegState).isLeft)
-    assert(S.item(hex("85 820101 01 d81e82010a 01 820001")).flatMap(S.poolParameters).isLeft)
-    assert(S.item(hex("d81e820204")).flatMap(S.fraction("t")).isLeft)
+  test("a set reads in any order, and is written in the order of its members' bytes") {
+    // pool 8 with the owners [2, 1]
+    val p = read(hex("83 a1 08 85 820201 01 d81e82010a 01 820001 a0 a0"))(S.poolState)
+    assertEquals(enc(S.poolStateNode(p)).hex, "83a1088582010201d81e82010a01820001a0a0")
+  }
+
+  test("a number outside its CDDL range does not read") {
+    import S.Malformed.*
+    val max64 = (BigInt(1) << 64) - 1
+    // Retirepool 8 at the epoch 2^64
+    assertEquals(
+      malformed("83 04 08 c2 49 010000000000000000")(S.certificate),
+      Left(Range("spec-certificate", max64 + 1, max64))
+    )
+    def withField(i: Int, n: Node) = enc(arr(pparamFields.updated(i, n)*))
+    def params(b: Bytes) = S.item(b).flatMap(S.protocolParameters)
+    assertEquals(
+      params(withField(5, arr(big(BigInt(1) << 63), nat(10)))),
+      Left(Range("execution-units", BigInt(1) << 63, (BigInt(1) << 63) - 1))
+    )
+    assertEquals(
+      params(withField(7, arr(nat(13), nat(0)))),
+      Left(Range("protocol-version", 13, 12))
+    )
+    assertEquals(
+      params(withField(7, arr(nat(10), big(BigInt(1) << 32)))),
+      Left(Range("protocol-version", BigInt(1) << 32, (BigInt(1) << 32) - 1))
+    )
+    assertEquals(
+      params(withField(26, arr(arr(arr(nat(3), arr()))))),
+      Left(UnknownConstructor("language", 3))
+    )
   }
 
   test("an integer past uint64 is a tag 2 bignum, read and written") {
@@ -212,6 +272,9 @@ class CertificateRulesSuite extends ScalaCheckSuite:
 
   private def node(v: Value): Node = Node(v, Bytes.empty)
   private def nat(n: Int): Node = node(Value.UInt(BigInt(n)))
+  private def big(n: BigInt): Node =
+    if n < (BigInt(1) << 64) then node(Value.UInt(n))
+    else node(Value.Tag(2, node(Value.ByteString(Bytes.wrap(n.toByteArray.dropWhile(_ == 0))))))
   private def arr(xs: Node*): Node = node(Value.Arr(xs.toVector))
   private def frac(n: Int, d: Int): Node = node(Value.Tag(30, arr(nat(n), nat(d))))
   private def map(kvs: (Node, Node)*): Node = node(Value.Map(kvs.toVector))
@@ -219,7 +282,9 @@ class CertificateRulesSuite extends ScalaCheckSuite:
   /** The dataset's parameter profile, written by hand: key deposit 2, pool deposit 5, DRep deposit
     * 3, DRep activity 4, eMax 10, protocol version 10.0.
     */
-  private val pparams: Node = arr(
+  private lazy val pparams: Node = arr(pparamFields*)
+
+  private lazy val pparamFields: Vector[Node] = Vector(
     nat(1000),
     nat(100),
     nat(100),

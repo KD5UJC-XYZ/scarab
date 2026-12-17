@@ -7,12 +7,17 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Node, Rational, Value}
 /** The values of the certificate rules of r2rationality/cardano-ledger-dataset as its CDDL writes
   * them (`cddl/conway/certificates.cddl`, `environments.cddl`, `primitives.cddl`,
   * `protocol-parameters.cddl` and `governance.cddl` 's `gov-vote`): spec-shaped, with numeric
-  * credentials, pool identifiers and coins. Each is read from its CBOR as the dataset's `typed.py`
-  * reads one (positional records, definite items, maps in any order without a repeated key, a set
-  * without a repeated member, a fraction reduced with a positive denominator), and the states are
-  * written in the dataset's canonical form (`scripts/cbor.py` and `typed.py` 's `normalized`): the
-  * shortest heads, an integer past `uint64` a tag 2 bignum, map entries sorted by their encoded key
-  * and set members by their encoded bytes, in unsigned lexicographic order.
+  * credentials, pool identifiers and coins. Each is read from its CBOR as the dataset's
+  * `typed.decode` reads an input (`scripts/cbor.py`'s `decode` and `typed.py` 's `normalized`,
+  * cardano-ledger-dataset f8ee225f): positional records; every head the shortest for its argument
+  * and every item definite, a tag 2 bignum's payload included; a map's keys in strictly ascending
+  * order of their encoded bytes; a set in any order without a repeated member; a fraction reduced
+  * with a positive denominator; and each number within its CDDL range (`uint` and `epoch` below
+  * 2^64, `execution-units` below 2^63, `protocol-version` at most 12 and 2^32 - 1, an enumeration
+  * among its constructors). The states are written in the dataset's canonical form
+  * (`scripts/cbor.py` and `typed.py` 's `normalized`): the shortest heads, an integer past `uint64`
+  * a tag 2 bignum, map entries sorted by their encoded key and set members by their encoded bytes,
+  * in unsigned lexicographic order.
   *
   * The readers follow the schema, so their depth is the schema's, never the input's.
   */
@@ -23,6 +28,10 @@ object SpecCertificates:
     */
   enum Malformed extends DomainError:
     case Syntax(cause: Cbor.Error)
+    case NonMinimal(at: String)
+    case Indefinite(at: String)
+    case Unordered(at: String)
+    case Range(at: String, value: BigInt, max: BigInt)
     case NotUnsigned(at: String)
     case NotText(at: String)
     case NotArray(at: String)
@@ -37,6 +46,10 @@ object SpecCertificates:
 
     def message: String = this match
       case Syntax(cause)               => s"not CBOR: $cause"
+      case NonMinimal(at)              => s"$at: a head longer than its argument needs"
+      case Indefinite(at)              => s"$at: an indefinite-length item"
+      case Unordered(at)               => s"$at: map keys not in ascending order of their bytes"
+      case Range(at, v, max)           => s"$at: $v is above $max"
       case NotUnsigned(at)             => s"$at: not an unsigned integer"
       case NotText(at)                 => s"$at: not a text string"
       case NotArray(at)                => s"$at: not a definite array"
@@ -205,25 +218,61 @@ object SpecCertificates:
 
   private val MaxUInt = (BigInt(1) << 64) - 1
 
-  /** `unsigned` (and `uint`, `epoch`, `spec-coin`): a native unsigned integer, or a tag 2 bignum
-    * past `uint64` (`cbor.py`'s `sequence`).
+  /** The least argument each long head may carry: `cbor.py` 's `sequence` refuses a head of 1, 2, 4
+    * or 8 bytes whose argument a shorter one holds.
     */
-  def unsigned(at: String)(n: Node): Read[BigInt] = n.value match
-    case Value.UInt(v) => Right(v)
-    case Value.Tag(t, inner) if t == 2 =>
-      inner.value match
-        case Value.ByteString(b) if b.size > 8 && b.headOption.exists(_ != 0) =>
-          Right(BigInt(1, b.toArray)).filterOrElse(_ > MaxUInt, Malformed.NotUnsigned(at))
-        case _ => Left(Malformed.NotUnsigned(at))
-    case _ => Left(Malformed.NotUnsigned(at))
+  private val minimumArgument = Vector(24L, 256L, 1L << 16, 1L << 32)
 
-  private def text(at: String)(n: Node): Read[String] = n.value match
-    case Value.Text(s) if !n.isIndefinite => Right(s)
-    case _                                => Left(Malformed.NotText(at))
+  /** `n` 's head is the shortest for its argument and `n` is definite. A node built by hand has no
+    * original bytes and was written so.
+    */
+  private def head(at: String)(n: Node): Read[Unit] =
+    val o = n.original
+    o.headOption.map(_ & 31) match
+      case Some(31) => Left(Malformed.Indefinite(at))
+      case Some(ai) if ai >= 24 && ai <= 27 =>
+        val width = 1 << (ai - 24)
+        o.bigEndian(1, width) match
+          case Some(arg) if java.lang.Long.compareUnsigned(arg, minimumArgument(ai - 24)) < 0 =>
+            Left(Malformed.NonMinimal(at))
+          case _ => Right(())
+      case _ => Right(())
 
-  private def array(at: String)(n: Node): Read[Vector[Node]] = n.value match
-    case Value.Arr(xs) if !n.isIndefinite => Right(xs)
-    case _                                => Left(Malformed.NotArray(at))
+  /** `unsigned` (and `spec-coin`): a native unsigned integer, or a tag 2 bignum of a definite byte
+    * string past `uint64` (`cbor.py`'s `sequence`).
+    */
+  def unsigned(at: String)(n: Node): Read[BigInt] =
+    head(at)(n) *> (n.value match
+      case Value.UInt(v) => Right(v)
+      case Value.Tag(t, inner) if t == 2 =>
+        head(at)(inner) *> (inner.value match
+          case Value.ByteString(b) if b.size > 8 && b.headOption.exists(_ != 0) =>
+            Right(BigInt(1, b.toArray)).filterOrElse(_ > MaxUInt, Malformed.NotUnsigned(at))
+          case _ => Left(Malformed.NotUnsigned(at)))
+      case _ => Left(Malformed.NotUnsigned(at)))
+
+  /** A CDDL range `0 .. max` (and `uint`, `epoch` and `slot`, `0 .. 2^64 - 1`). */
+  def upTo(at: String, max: BigInt)(n: Node): Read[BigInt] =
+    unsigned(at)(n).flatMap(v => Either.cond(v <= max, v, Malformed.Range(at, v, max)))
+
+  /** `uint` and `epoch`: below 2^64. */
+  def uint(at: String)(n: Node): Read[BigInt] = upTo(at, MaxUInt)(n)
+
+  /** An enumeration of `size` constructors. */
+  private def enumeration(at: String, size: Int)(n: Node): Read[Int] =
+    unsigned(at)(n).flatMap(v =>
+      Either.cond(v < size, v.toInt, Malformed.UnknownConstructor(at, v))
+    )
+
+  private def text(at: String)(n: Node): Read[String] =
+    head(at)(n) *> (n.value match
+      case Value.Text(s) => Right(s)
+      case _             => Left(Malformed.NotText(at)))
+
+  private def array(at: String)(n: Node): Read[Vector[Node]] =
+    head(at)(n) *> (n.value match
+      case Value.Arr(xs) => Right(xs)
+      case _             => Left(Malformed.NotArray(at)))
 
   private def record(at: String, size: Int)(n: Node): Read[Vector[Node]] =
     array(at)(n).flatMap(xs => Either.cond(xs.size == size, xs, Malformed.Arity(at, size, xs.size)))
@@ -232,20 +281,34 @@ object SpecCertificates:
     case Value.Null => true
     case _          => false
 
-  private def optional[A](read: Node => Read[A])(n: Node): Read[Option[A]] =
-    if isNull(n) then Right(None) else read(n).map(Some(_))
+  private def optional[A](at: String)(read: Node => Read[A])(n: Node): Read[Option[A]] =
+    if isNull(n) then head(at)(n).as(None) else read(n).map(Some(_))
 
-  /** `{* k => v}`: a definite map, its entries in any order, no key twice. */
+  /** The keys of a map in strictly ascending order of their encoded bytes, as `cbor.py` 's
+    * `sequence` requires of an input: an equal pair is a repeated key.
+    */
+  private def ordered(at: String)(keys: Vector[Node]): Read[Unit] =
+    keys
+      .zip(keys.drop(1))
+      .traverse_ { (a, b) =>
+        val c = a.original.compareTo(b.original)
+        if c < 0 then Right(())
+        else if c == 0 then Left(Malformed.RepeatedKey(at))
+        else Left(Malformed.Unordered(at))
+      }
+
+  /** `{* k => v}`: a definite map, its keys in ascending order of their bytes, none twice. */
   private def mapOf[K, V](at: String)(key: Node => Read[K], value: Node => Read[V])(
       n: Node
   ): Read[Map[K, V]] =
-    n.value match
-      case Value.Map(kvs) if !n.isIndefinite =>
-        kvs.traverse((k, v) => (key(k), value(v)).tupled).flatMap { pairs =>
-          val m = pairs.toMap
-          Either.cond(m.size == pairs.size, m, Malformed.RepeatedKey(at))
-        }
-      case _ => Left(Malformed.NotMap(at))
+    head(at)(n) *> (n.value match
+      case Value.Map(kvs) =>
+        ordered(at)(kvs.map(_._1)) *>
+          kvs.traverse((k, v) => (key(k), value(v)).tupled).flatMap { pairs =>
+            val m = pairs.toMap
+            Either.cond(m.size == pairs.size, m, Malformed.RepeatedKey(at))
+          }
+      case _ => Left(Malformed.NotMap(at)))
 
   /** `spec-set<a>`: an array, its members in any order, none twice. */
   private def setOf[A](at: String)(member: Node => Read[A])(n: Node): Read[Set[A]] =
@@ -257,15 +320,16 @@ object SpecCertificates:
   /** `fraction`: tag 30 over `[numerator, denominator]`, the numerator at least zero, the
     * denominator above zero, in lowest terms (`typed.py`'s `normalized`).
     */
-  def fraction(at: String)(n: Node): Read[Rational] = n.value match
-    case Value.Tag(t, inner) if t == 30 =>
-      record(at, 2)(inner).flatMap { xs =>
-        (unsigned(at)(xs(0)), unsigned(at)(xs(1))).tupled.flatMap { (num, den) =>
-          if den == 0 then Left(Malformed.NotFraction(at))
-          else Either.cond(num.gcd(den) == 1, Rational(num, den), Malformed.NotReduced(at))
+  def fraction(at: String)(n: Node): Read[Rational] =
+    head(at)(n) *> (n.value match
+      case Value.Tag(t, inner) if t == 30 =>
+        record(at, 2)(inner).flatMap { xs =>
+          (unsigned(at)(xs(0)), unsigned(at)(xs(1))).tupled.flatMap { (num, den) =>
+            if den == 0 then Left(Malformed.NotFraction(at))
+            else Either.cond(num.gcd(den) == 1, Rational(num, den), Malformed.NotReduced(at))
+          }
         }
-      }
-    case _ => Left(Malformed.NotFraction(at))
+      case _ => Left(Malformed.NotFraction(at)))
 
   /** The constructor tag of a variant and its fields. */
   private def variant(at: String)(n: Node): Read[(BigInt, Vector[Node])] =
@@ -325,14 +389,14 @@ object SpecCertificates:
           fields(at, 2)(xs).flatMap(fs => (credential(fs(0)), u(fs(1))).mapN(Certificate.Reg.apply))
         case 1 if tag == 1 =>
           fields(at, 2)(xs).flatMap(fs =>
-            (credential(fs(0)), optional(u)(fs(1))).mapN(Certificate.Dereg.apply)
+            (credential(fs(0)), optional(at)(u)(fs(1))).mapN(Certificate.Dereg.apply)
           )
         case 2 if tag == 2 =>
           fields(at, 4)(xs).flatMap(fs =>
             (
               credential(fs(0)),
-              optional(voteDelegation)(fs(1)),
-              optional(u)(fs(2)),
+              optional(at)(voteDelegation)(fs(1)),
+              optional(at)(u)(fs(2)),
               u(fs(3))
             ).mapN(Certificate.Delegate.apply)
           )
@@ -341,7 +405,9 @@ object SpecCertificates:
             (u(fs(0)), poolParameters(fs(1))).mapN(Certificate.Regpool.apply)
           )
         case 4 if tag == 4 =>
-          fields(at, 2)(xs).flatMap(fs => (u(fs(0)), u(fs(1))).mapN(Certificate.Retirepool.apply))
+          fields(at, 2)(xs).flatMap(fs =>
+            (u(fs(0)), uint(at)(fs(1))).mapN(Certificate.Retirepool.apply)
+          )
         case 5 if tag == 5 =>
           fields(at, 3)(xs).flatMap(fs =>
             (credential(fs(0)), u(fs(1)), anchor(fs(2))).mapN(Certificate.Regdrep.apply)
@@ -352,7 +418,7 @@ object SpecCertificates:
           )
         case 7 if tag == 7 =>
           fields(at, 2)(xs).flatMap(fs =>
-            (credential(fs(0)), optional(credential)(fs(1))).mapN(Certificate.Ccreghot.apply)
+            (credential(fs(0)), optional(at)(credential)(fs(1))).mapN(Certificate.Ccreghot.apply)
           )
         case _ => Left(Malformed.UnknownConstructor(at, tag))
     }
@@ -376,7 +442,7 @@ object SpecCertificates:
   def poolState(n: Node): Read[PoolState] =
     val at = "pool-state"
     record(at, 3)(n).flatMap(xs =>
-      (pools(at)(xs(0)), pools(at)(xs(1)), mapOf(at)(unsigned(at), unsigned(at))(xs(2)))
+      (pools(at)(xs(0)), pools(at)(xs(1)), mapOf(at)(unsigned(at), uint(at))(xs(2)))
         .mapN(PoolState.apply)
     )
 
@@ -384,8 +450,8 @@ object SpecCertificates:
     val at = "governance-cert-state"
     record(at, 2)(n).flatMap(xs =>
       (
-        mapOf(at)(credential, unsigned(at))(xs(0)),
-        mapOf(at)(credential, optional(credential))(xs(1))
+        mapOf(at)(credential, uint(at))(xs(0)),
+        mapOf(at)(credential, optional(at)(credential))(xs(1))
       ).mapN(GovCertState.apply)
     )
 
@@ -394,9 +460,13 @@ object SpecCertificates:
       (delegState(xs(0)), poolState(xs(1)), govCertState(xs(2))).mapN(CertState.apply)
     )
 
-  private def units(at: String)(n: Node): Read[ExecutionUnits] =
+  private val MaxExUnit = (BigInt(1) << 63) - 1
+
+  /** `execution-units`: each component at most 2^63 - 1. */
+  private def units(n: Node): Read[ExecutionUnits] =
+    val at = "execution-units"
     record(at, 2)(n).flatMap(xs =>
-      (unsigned(at)(xs(0)), unsigned(at)(xs(1))).mapN(ExecutionUnits.apply)
+      (upTo(at, MaxExUnit)(xs(0)), upTo(at, MaxExUnit)(xs(1))).mapN(ExecutionUnits.apply)
     )
 
   private def constant(at: String)(ok: Boolean): Read[Unit] =
@@ -412,22 +482,28 @@ object SpecCertificates:
       record("cost-models", 1)(x)
         .flatMap(fs => array("cost-models")(fs(0)))
         .flatMap(
-          _.traverse(m => record("cost-models", 2)(m).flatMap(p => emptyArray(p(1)) *> u(p(0))))
+          _.traverse(m =>
+            record("cost-models", 2)(m)
+              .flatMap(p => emptyArray(p(1)) *> enumeration("language", 3)(p(0)).map(BigInt(_)))
+          )
         )
     def thresholds(size: Int)(x: Node): Read[Vector[Rational]] =
       record(at, size)(x).flatMap(_.traverse(f))
     def version(x: Node): Read[ProtocolVersion] =
-      record("protocol-version", 2)(x).flatMap(p => (u(p(0)), u(p(1))).mapN(ProtocolVersion.apply))
+      val pv = "protocol-version"
+      record(pv, 2)(x).flatMap(p =>
+        (upTo(pv, 12)(p(0)), upTo(pv, (BigInt(1) << 32) - 1)(p(1))).mapN(ProtocolVersion.apply)
+      )
     record(at, 35)(n).flatMap { xs =>
       for
         sizes <- (u(xs(0)), u(xs(1)), u(xs(2)), u(xs(3)), u(xs(4))).tupled
-        exUnits <- (units(at)(xs(5)), units(at)(xs(6))).tupled
+        exUnits <- (units(xs(5)), units(xs(6))).tupled
         pv <- version(xs(7))
         fees <- (u(xs(8)), u(xs(9)), u(xs(10)), u(xs(11))).tupled
         rates <- (f(xs(12)), f(xs(13)), u(xs(14))).tupled
         _ <- emptyArray(xs(15))
         refs <- (f(xs(16)), u(xs(17)), u(xs(18)), u(xs(19)), f(xs(20)), u(xs(21))).tupled
-        pools <- (f(xs(22)), u(xs(23)), u(xs(24)), u(xs(25))).tupled
+        pools <- (f(xs(22)), uint(at)(xs(23)), u(xs(24)), u(xs(25))).tupled
         models <- costModels(xs(26))
         drep <- thresholds(10)(xs(27))
         pool <- thresholds(5)(xs(28))
@@ -489,17 +565,10 @@ object SpecCertificates:
       for
         gid <- record("gov-action-id", 2)(xs(0)).flatMap(g => (u(g(0)), u(g(1))).tupled)
         voter <- record(at, 2)(xs(1))
-        role <- u(voter(0)).flatMap(r =>
-          Role.values
-            .lift(r.toInt)
-            .filter(_ => r.isValidInt)
-            .toRight(Malformed.UnknownConstructor("role", r))
-        )
+        role <- enumeration("role", Role.values.length)(voter(0)).map(Role.fromOrdinal)
         cred <- credential(voter(1))
-        vote <- u(xs(2)).flatMap(v =>
-          Either.cond(v >= 0 && v <= 2, v.toInt, Malformed.UnknownConstructor("vote", v))
-        )
-        a <- optional(anchor)(xs(3))
+        vote <- enumeration("vote", 3)(xs(2))
+        a <- optional(at)(anchor)(xs(3))
       yield GovVote(gid, role, cred, vote, a)
     }
 
@@ -507,7 +576,7 @@ object SpecCertificates:
     val at = "cert-env"
     record(at, 5)(n).flatMap(xs =>
       (
-        unsigned(at)(xs(0)),
+        uint(at)(xs(0)),
         protocolParameters(xs(1)),
         array(at)(xs(2)).flatMap(_.traverse(govVote)),
         mapOf(at)(rewardAddress, unsigned(at))(xs(3)),
