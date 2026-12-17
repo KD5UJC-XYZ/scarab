@@ -295,8 +295,8 @@ object CertStateAnswers:
         Right(Versions.eraLow(era))
       case ShelleyBasedEra.SDijkstra =>
         table match
-          case QueryTable.Leios    => Right(Versions.eraLow(era))
-          case QueryTable.Node11_1 => Left(Unanswered.Unsupported)
+          case QueryTable.Leios                          => Right(Versions.eraLow(era))
+          case QueryTable.Node11_1 | QueryTable.Node11_2 => Left(Unanswered.Unsupported)
 
   /** An answer of a query of `era`, written at the era's lowest version. */
   private def inEra[E <: EraTag](era: ShelleyBasedEra[E])(

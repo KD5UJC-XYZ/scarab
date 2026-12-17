@@ -573,7 +573,11 @@ object NtcQuery:
     * one entry of a session, so that a reading that depends on it goes here too (#1002).
     */
   def decode(raw: Bytes, layout: StateLayout, version: NtcVersion): R[NtcQuery] =
-    read(raw)(using QueryTable.of(layout, version)).flatMap(query =>
+    decode(raw, QueryTable.of(layout, version), version)
+
+  /** [[decode]] of a session that reads `table`'s ledger queries at `version`. */
+  def decode(raw: Bytes, table: QueryTable, version: NtcVersion): R[NtcQuery] =
+    read(raw)(using table).flatMap(query =>
       Either.cond(
         requires(query).ordinal <= QueryVersion.of(version).ordinal,
         query,
@@ -858,7 +862,8 @@ object NtcQuery:
   /** The sizes and tags `decodeShelleyQuery` has a case for, as [[shelleyLeaf]] reads them; `(2,
     * 9)` is `GetCBOR`. ouroboros-consensus 82ecba32 (`Shelley/Ledger/Query.hs:944-998`) for the
     * 11.1 table; 2416493b (`:866-922`) for the Leios build's, without `(1, 4)`, `(1, 5)`, `(2, 21)`
-    * and `(1, 34)` and with `(3, 40)` and `(1, 41)`.
+    * and `(1, 34)` and with `(3, 40)` and `(1, 41)`; 88ae3dbc (`:838-889`) for 11.2.4's, without
+    * the same four and without the Leios build's two.
     */
   private[ntc] def ledgerQueryTakes(size: Long, tag: Int)(using table: QueryTable): Boolean =
     table match
@@ -875,6 +880,12 @@ object NtcQuery:
           case 3 => tag == 40
           case 4 => tag == 27
           case _ => false
+      case QueryTable.Node11_2 =>
+        size match
+          case 1 => withoutArguments(tag) && !removedIn11_2(tag) && tag != 34
+          case 2 => withOneArgument(tag) && !removedIn11_2(tag)
+          case 4 => tag == 27
+          case _ => false
 
   private val withoutArguments: Set[Int] =
     Set(0, 1, 3, 4, 5, 7, 8, 11, 12, 13, 14, 16, 18, 23, 24, 29, 32, 33, 34, 37, 38)
@@ -886,6 +897,12 @@ object NtcQuery:
     * build rejects (`CHANGELOG.md:141-144`, ouroboros-consensus 2416493b).
     */
   private val removedInLeios: Set[Int] = Set(4, 5, 21)
+
+  /** `GetProposedPParamsUpdates`, `GetStakeDistribution` and `GetPoolDistr`, which cardano-node
+    * 11.2.4's `decodeShelleyQuery` has no case for (`Shelley/Ledger/Query.hs:838-889`,
+    * ouroboros-consensus 88ae3dbc).
+    */
+  private val removedIn11_2: Set[Int] = Set(4, 5, 21)
 
   private def shelleyLeaf[E <: EraTag](n: Node)(using
       read: Reading,
@@ -909,8 +926,24 @@ object NtcQuery:
             table match
               case QueryTable.Node11_1 => ledger11_1[E](tag, xs)
               case QueryTable.Leios    => leios[E](tag, xs)
+              case QueryTable.Node11_2 => node11_2[E](tag, xs)
         }
     }
+
+  /** The leaves cardano-node 11.2.4's `decodeShelleyQuery` reads differently from 11.1's
+    * (`Shelley/Ledger/Query.hs:838-889`, ouroboros-consensus 88ae3dbc): tags 4, 5 and 21 have no
+    * case, and `GetLedgerPeerSnapshot` without its peer kind fails (`:875-877`). The others it
+    * reads as 11.1's decoder does (82ecba32 `:944-998`), tags 40 and 41 refused among them.
+    */
+  private def node11_2[E <: EraTag](tag: Int, xs: Vector[Node])(using
+      Reading,
+      ByteStrings,
+      Address.Mode
+  ): R[BlockQuery[E, ?]] =
+    tag match
+      case t if removedIn11_2(t) => Left(Error.UnknownTag("ledger query", t))
+      case 34 if xs.sizeIs == 1  => Left(Error.PeerKindRequired)
+      case _                     => ledger11_1[E](tag, xs)
 
   /** The leaves the Leios build's `decodeShelleyQuery` reads differently from 11.1's
     * (`Shelley/Ledger/Query.hs:866-922`, ouroboros-consensus 2416493b): `GetStakePoolState`, its

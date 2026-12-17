@@ -912,7 +912,7 @@ object QueryAnswers:
             )
           case ConwayEraGov.DijkstraGov =>
             table match
-              case QueryTable.Node11_1 => Left(Unanswered.Unsupported)
+              case QueryTable.Node11_1 | QueryTable.Node11_2 => Left(Unanswered.Unsupported)
               case QueryTable.Leios =>
                 eraFactsFor(ShelleyBasedEra.SDijkstra).flatMap { fx =>
                   fx.cert.leftMap(Unanswered.Refused(_)).map { cert =>
@@ -991,7 +991,7 @@ object QueryAnswers:
           val distribution = era match
             case ShelleyBasedEra.SDijkstra =>
               table match
-                case QueryTable.Node11_1 => Left(Unanswered.Unsupported)
+                case QueryTable.Node11_1 | QueryTable.Node11_2 => Left(Unanswered.Unsupported)
                 case QueryTable.Leios =>
                   fx.snapshots.leftMap(Unanswered.Refused(_)).map(_.set.poolDistr)
             case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
@@ -1001,7 +1001,8 @@ object QueryAnswers:
         }
       case GetStakeDistribution2() =>
         (era, table) match
-          case (ShelleyBasedEra.SDijkstra, QueryTable.Node11_1) => Left(Unanswered.Unsupported)
+          case (ShelleyBasedEra.SDijkstra, QueryTable.Node11_1 | QueryTable.Node11_2) =>
+            Left(Unanswered.Unsupported)
           case _ => facts.flatMap(currentStakeFraction(env, _))
       case GetLedgerPeerSnapshotLegacy() =>
         throughConway((fx, _) =>
@@ -1012,7 +1013,7 @@ object QueryAnswers:
       case GetMaxMajorProtocolVersion() =>
         Right(QueryTable.of(env.layout, version) match
           case QueryTable.Leios => BigInt(env.forks.maxMajorProtVer)
-          case QueryTable.Node11_1 =>
+          case QueryTable.Node11_1 | QueryTable.Node11_2 =>
             BigInt(
               env.forks.maxMajorProtVer.min(
                 xyz.kd5ujc.scarab.consensus.HardForkConfig.MaxMajorProtVer
@@ -1109,8 +1110,8 @@ object QueryAnswers:
       case GetStakeDistribution2() =>
         given ProtVer = Versions.eraLow(era)
         table match
-          case QueryTable.Node11_1 => poolDistribution.answer(shares(result))
-          case QueryTable.Leios    => leiosPoolDistr.answer(result)
+          case QueryTable.Node11_1 | QueryTable.Node11_2 => poolDistribution.answer(shares(result))
+          case QueryTable.Leios                          => leiosPoolDistr.answer(result)
       case GetMaxMajorProtocolVersion() => coin.answer(result)
       case GetDRepDelegations(_) =>
         Wire.sortedMapOf(nodeDRep, Wire.sortedSetOf(nodeCredential)).answer(result)

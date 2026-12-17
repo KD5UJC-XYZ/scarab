@@ -21,6 +21,15 @@ enum QueryTable:
     */
   case Leios
 
+  /** ouroboros-consensus 88ae3dbc (`Shelley/Ledger/Query.hs:810-889`), cardano-node 11.2.4's:
+    * 11.1's table without tags 4, 5 and 21, and with `GetLedgerPeerSnapshot` only with its peer
+    * kind (`:875-883`); every other leaf read as 11.1's decoder reads it. What a session of the
+    * 11.2 build reads at version 23, the only version 11.2.4 defines (#924's decision of
+    * 2026-11-15). The 11.2 build has no state layout yet ([[StateLayout.of]]), so [[of]] selects it
+    * from none.
+    */
+  case Node11_2
+
 object QueryTable:
   /** The table of a session of the build whose layout is `layout`, at `version`. The 11.1 build
     * reads its own at every version. The Leios build negotiates version 23 only
