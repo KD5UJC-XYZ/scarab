@@ -39,13 +39,11 @@
    ]
   },
   "def node.NodeMuxCounters.gauging": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "d211a93925be9829",
-   "evidence": [
-    "NodeMuxCountersSuite"
-   ],
-   "note": "every interval, the remote set's snapshot and then the local one's traced, and their metrics set from them; a gauge is a Double, so a byte count past 2^53 is exported rounded where the reference's integer metric is exact (the line keeps the exact Long, which parts from the reference's Word64 past 2^63)",
-   "structure": "same",
+   "note": "every interval, the remote set's snapshot and then the local one's traced, and their metrics set from them, as countersLoop and asMetrics do; the values differ at the bounds: a gauge is a Double, so a byte count past 2^53 is exported rounded where the reference's integer metric is exact, and the line's Long parts from the reference's Word64 past 2^63 (NodeMuxCountersSuite covers the ordinary range)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7793432480",
+   "structure": "differs",
    "upstream": [
     {
      "file": "network-mux/src/Network/Mux/Counters.hs",
