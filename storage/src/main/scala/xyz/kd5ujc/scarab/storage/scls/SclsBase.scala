@@ -22,6 +22,7 @@ import xyz.kd5ujc.scarab.storage.{
   DatabaseOwnership,
   FileLedgerSnapshots,
   NetworkIdentityFile,
+  PlutusVmDatabase,
   RocksUtxoCheckpoint,
   RocksUtxoStore,
   SnapshotCheck,
@@ -53,6 +54,7 @@ object SclsBase:
     case Unsettled(stamp: Long, flushed: Long, pending: Int)
     case BlockNumberOutOfRange(found: BigInt)
     case CheckpointStamp(expected: Long, found: Long)
+    case EvaluationDatabase(path: Path)
 
   final class Source[F[_]] private[SclsBase] (
       val context: SclsAdmission.Context,
@@ -163,6 +165,8 @@ object SclsBase:
       exists <- Resource.eval(guard(config.db)(Files.isDirectory(config.db.toNioPath)))
       _ <- Resource.eval(lift(Either.cond(exists, (), Error.MissingSource(config.db))))
       _ <- DatabaseOwnership.resource[F](config.db)
+      marked <- Resource.eval(PlutusVmDatabase.isScalusMarked[F](config.db.toNioPath))
+      _ <- Resource.eval(lift(Either.cond(!marked, (), Error.EvaluationDatabase(config.db))))
       scratch <- Resource.eval(externalScratch[F](config.db, config.scratch))
       identity <- Resource.eval(NetworkIdentityFile.verify[F](config.db, config.identity))
       _ <- Resource.eval(lift(Either.cond(identity, (), Error.MissingIdentity)))

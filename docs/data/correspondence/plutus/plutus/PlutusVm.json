@@ -1,0 +1,16 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class plutus.UnknownPlutusVm",
+    "def plutus.PlutusVm.parse",
+    "def plutus.UnknownPlutusVm#message",
+    "enum plutus.PlutusVm",
+    "object plutus.PlutusVm",
+    "val plutus.PlutusVm.Default"
+   ],
+   "reason": "Scarab's CLI selection between its own UPLC evaluator and the opt-in unmodified upstream Scalus VM (ADR 0027 amendment of 2026-12-14); the Haskell reference has only one Plutus evaluator and no counterpart"
+  }
+ ],
+ "source": "plutus/src/main/scala/xyz/kd5ujc/scarab/plutus/PlutusVm.scala"
+}

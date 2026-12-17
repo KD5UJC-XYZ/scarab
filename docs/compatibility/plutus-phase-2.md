@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Plutus phase 2 (V1, V2, V3)
 
-Part of the [compatibility matrix](../compatibility.md); the register entry is `plutus-phase-2` in [compatibility.json](../data/compatibility.json). The three sections below are the cells of the former matrix row; the status was brought up to date on 2026-11-15 for the removal of the Scalus backend.
+Part of the [compatibility matrix](../compatibility.md); the register entry is `plutus-phase-2` in [compatibility.json](../data/compatibility.json). The three sections below are the cells of the former matrix row; the status was brought up to date on 2026-11-15 for the removal of the Scalus backend and on 2026-12-16 for its opt-in re-adoption as an evaluation-only second VM.
 
 ## Status as recorded
 
-implemented: Scarab's own evaluator (`uplc`) behind `ScriptEvaluator[F]`, the node's only one since 2026-11-15 ([ADR 0027, amendment of 2026-11-15](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-11-15-the-own-evaluator-is-the-only-evaluator), [its page](plutus-own-evaluator.md)); native era-specific contexts, ordered preparation, cost models/integrity hashes, language/protocol/Flat gates; the cryptographic builtins on the JVM and, for BLS12-381, on jblst's libblst, checked at start-up ([ADR 0025](../adr/0025-jblst.md)). Until 2026-11-15 the node's default evaluator was the Scalus backend, with corrected builtin runtimes and its cryptographic builtins on `libscalus_crypto` ([ADR 0020](../adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md))
+implemented: Scarab's own evaluator (`uplc`) behind `ScriptEvaluator[F]` is the node's default and forging evaluator ([ADR 0027](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md), [its page](plutus-own-evaluator.md)); unmodified upstream Scalus `1.5.0` (`plutus-scalus`) is available as an opt-in evaluation-only second VM via `--plutus-vm scalus` (forging refused; [ADR 0027, amendment of 2026-12-14](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm), [ADR 0020](../adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md#amendment-2026-12-14-optional-native-crypto-for-the-opt-in-scalus-vm)); native era-specific contexts, ordered preparation, cost models/integrity hashes, language/protocol/Flat gates; the default evaluator's cryptographic builtins run on the JVM and, for BLS12-381, on jblst's libblst, checked at start-up ([ADR 0025](../adr/0025-jblst.md)). Until 2026-11-15 the node's default evaluator was the Scalus backend, with corrected builtin runtimes and its cryptographic builtins on `libscalus_crypto` ([ADR 0020](../adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md))
 
 ## Evidence
 

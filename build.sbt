@@ -465,7 +465,8 @@ lazy val node = scarab("node")
   .enablePlugins(BuildInfoPlugin)
   .dependsOn(
     storage % "compile->compile;test->test",
-    network % "compile->compile;test->test"
+    network % "compile->compile;test->test",
+    plutusScalus
   )
   .settings(
     buildInfoPackage := "xyz.kd5ujc.scarab.node",
@@ -500,18 +501,23 @@ lazy val node = scarab("node")
       IO.write(output, (Runtime / fullClasspath).value.files.mkString(java.io.File.pathSeparator))
       output
     },
-    releaseInventory := ReleaseInventory.write(
-      updateFull.value,
-      (Runtime / fullClasspath).value.files,
-      target.value / "release-inventory.json"
-    ),
+    releaseInventory := {
+      (plutusScalus / verifyScalusSnapshot).value
+      ReleaseInventory.write(
+        updateFull.value,
+        (Runtime / fullClasspath).value.files,
+        target.value / "release-inventory.json"
+      )
+    },
+    assembly := assembly.dependsOn(plutusScalus / verifyScalusSnapshot).value,
     Compile / mainClass := Some("xyz.kd5ujc.scarab.node.Main"),
     assembly / mainClass := (Compile / mainClass).value,
     assembly / assemblyJarName := s"scarab-node-${version.value}-assembly.jar",
     assemblyRepeatableBuild := true,
     assembly / packageOptions += Package.ManifestAttributes(
       "Multi-Release" -> "true",
-      "Enable-Native-Access" -> "ALL-UNNAMED"
+      "Enable-Native-Access" -> "ALL-UNNAMED",
+      "Add-Opens" -> "java.base/jdk.internal.util"
     ),
     assemblyMergeStrategy := {
       case path if path == "module-info.class" || path.endsWith("/module-info.class") =>
@@ -550,6 +556,7 @@ lazy val node = scarab("node")
       // that uses their component, under the module's name.
       val kept = Seq(
         root / "plutus" / "licenses" -> "plutus",
+        root / "plutus-scalus" / "licenses" -> "plutus-scalus",
         root / "crypto" / "licenses" -> "crypto",
         root / "ledger" / "licenses" -> "ledger"
       ).flatMap { case (dir, name) =>
@@ -558,15 +565,55 @@ lazy val node = scarab("node")
       val tree = (root / "licenses").allPaths.filter(_.isFile).get.map { file =>
         file -> IO.relativize(root / "licenses", file).getOrElse(file.getName)
       }
+      val selectedScalus = (ThisBuild / scalusResolvedVersion).value
       val texts = (tree ++ kept).sortBy(_._2).map { case (source, name) =>
         val target = output / "licenses" / name
-        IO.copyFile(source, target, preserveLastModified = false)
+        if (name == "index.json" && selectedScalus != V.scalus) {
+          // Development snapshot assemblies resolve the pinned snapshot coordinate rather than Maven Central 1.5.0;
+          // release builds refuse SCARAB_SCALUS_SNAPSHOT=1 in sbtw and verifyScalusSnapshot.
+          val pinned = s""""org.scalus:scalus_3:${V.scalus}""""
+          val resolved = s""""org.scalus:scalus_3:$selectedScalus""""
+          val content = IO.read(source)
+          require(content.contains(pinned), s"licenses/index.json missing $pinned")
+          IO.write(target, content.replace(pinned, resolved))
+        } else {
+          IO.copyFile(source, target, preserveLastModified = false)
+        }
         target
       }
       (metadata +: notices) ++ texts
     }.taskValue,
     Compile / run / fork := true,
-    Compile / run / javaOptions ++= jdk25Flags
+    Compile / run / javaOptions ++= jdk25Flags ++ Seq("--add-opens=java.base/jdk.internal.util=ALL-UNNAMED"),
+    Test / testGrouping := {
+      // Fork the Scalus native-crypto node start-up suites so `ScalusNativeCrypto.verify` runs
+      // under the application class loader with `jdk.internal.util` opened, and give the shadowed
+      // isolation suite its own fresh JVM with a synthetic `libscalus_crypto` on
+      // `java.library.path` proving `--plutus-vm scarab` stays unaffected while `--plutus-vm
+      // scalus` refuses cleanly (ADR 0020, Option 2b).
+      val allTests = (Test / definedTests).value
+      val (startup, rem1) = allTests.partition(_.name.endsWith(".NodePlutusVmStartupSuite"))
+      val (shadowed, others) = rem1.partition(_.name.endsWith(".NodeScalusCryptoShadowedSuite"))
+      val scalusOpens = Vector("--add-opens=java.base/jdk.internal.util=ALL-UNNAMED")
+      val cleanFork = (Test / forkOptions).value
+        .withRunJVMOptions(jdk25Flags.toVector ++ scalusOpens)
+        .withWorkingDirectory((ThisBuild / baseDirectory).value)
+      val shadowDir = target.value / "scalus-shadow-test"
+      IO.createDirectory(shadowDir)
+      Seq("libscalus_crypto.so", "libscalus_crypto.dylib", "scalus_crypto.dll").foreach { lib =>
+        IO.write(shadowDir / lib, "not a real native library\n")
+      }
+      val shadowFork = (Test / forkOptions).value
+        .withRunJVMOptions(
+          jdk25Flags.toVector ++ scalusOpens ++ Vector(s"-Djava.library.path=${shadowDir.getAbsolutePath}")
+        )
+        .withWorkingDirectory((ThisBuild / baseDirectory).value)
+      Seq(
+        Tests.Group("node", others, Tests.InProcess),
+        Tests.Group("node-plutus-vm-startup", startup, Tests.SubProcess(cleanFork)),
+        Tests.Group("node-scalus-crypto-shadowed", shadowed, Tests.SubProcess(shadowFork))
+      ).filter(_.tests.nonEmpty)
+    }
   )
 
 // Schema-first models, step 1: CDDL parser and Scala generator (build-time tool; see docs/models.md).
@@ -833,7 +880,7 @@ lazy val root = project
           (node / Runtime / dependencyClasspath).value ++
           (node / Test / dependencyClasspath).value
       val forbiddenOnNode =
-        Seq("scalus", "org.scalus", "plutus-scalus", "scalus-cardano-ledger", "bloxbean", "cardano-client-lib", "scribe", "sttp")
+        Seq("scalus-cardano-ledger", "scalus-ledger-eval", "bloxbean", "cardano-client-lib", "scribe", "sttp")
       val nodeViolations = nodeCp.flatMap { entry =>
         val modStr = entry.get(moduleID.key).map(m => s"${m.organization}:${m.name}").getOrElse("")
         val relOrName = IO.relativize(rootDir, entry.data).getOrElse(entry.data.getName)

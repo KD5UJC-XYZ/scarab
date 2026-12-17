@@ -19,6 +19,7 @@ import xyz.kd5ujc.scarab.storage.{
   AtomicFile,
   DatabaseOwnership,
   LedgerSnapshotImport,
+  PlutusVmDatabase,
   RocksUtxoStore,
   SnapshotPoint
 }
@@ -188,6 +189,11 @@ object SclsInterchange:
         _ <- lift(Either.cond(inputRegular, (), Error.SourceNotRegular(config.input)))
         report <- DatabaseOwnership.resource[F](config.db).use { _ =>
           for
+            targetMarked <- PlutusVmDatabase.isScalusMarked[F](config.db.toNioPath)
+            _ <- lift(
+              Either
+                .cond(!targetMarked, (), Error.Base(SclsBase.Error.EvaluationDatabase(config.db)))
+            )
             _ <- Vector("utxo", "snapshots", "volatile", "received", "ledger")
               .traverse_(name => fresh(config.db / name))
             _ <- SnapshotPoint.check[F](

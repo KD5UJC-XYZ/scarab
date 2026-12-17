@@ -80,6 +80,7 @@ object LedgerSnapshotExport:
     case NonemptyStateTables
     case Collision(path: Path)
     case OutputWithinSource(path: Path)
+    case EvaluationDatabase(path: Path)
 
     def message: String = this match
       case Storage(cause) => cause.message
@@ -89,7 +90,9 @@ object LedgerSnapshotExport:
       case Metadata(cause)             => cause.toString
       case MissingSnapshot(Some(slot)) => "no stored snapshot at slot " + slot.toBigInt.toString
       case MissingSnapshot(None)       => "no stored snapshot"
-      case other                       => other.toString
+      case EvaluationDatabase(path) =>
+        s"database $path was used with evaluation-only --plutus-vm scalus and cannot be exported"
+      case other => other.toString
 
   def run[F[_]: Async](config: Config)(using errors: Handle[F, Error]): F[Report] =
     run(config, Async[F].unit)
@@ -301,7 +304,9 @@ object LedgerSnapshotExport:
       case false => Error.MissingSource(config.db).raise[F, Report]
       case true =>
         DatabaseOwnership.resource[F](config.db).use { _ =>
-          (separate *> select.flatMap { snapshot =>
+          (PlutusVmDatabase.isScalusMarked[F](config.db.toNioPath).flatMap { marked =>
+            F.whenA(marked)(Error.EvaluationDatabase(config.db).raise[F, Unit])
+          } *> separate *> select.flatMap { snapshot =>
             files.createDirectories(config.out) *> stage.use(writeSnapshot(snapshot, _))
           }).handleErrorWith {
             case error: java.io.IOException =>

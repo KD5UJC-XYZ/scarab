@@ -88,7 +88,7 @@ class CiGateTests(unittest.TestCase):
         self.assertIn("run: bash scripts/sbtw checkBuild node/runtimeClasspathFile testSuiteInventory\n", build)
         self.assertIn("python3 scripts/ci_test_shards.py plan --inventory target/ci/test-suites.tsv", build)
         self.assertIn("scripts/check_native_identity.py", build)
-        self.assertNotIn("libscalus_crypto", build, "no Scalus native library is shipped or checked")
+        self.assertIn("--scalus-crypto-jar", build, "CI verifies pinned scalus-crypto-jni hashes and ADX/BMI2 gating")
         self.assertNotIn("scripts/check_build_identity.py", build)
         self.assertIn("uses: actions/cache@", build, "the build job saves the dependency cache")
         self.assertIn("tar --format=posix", build)
@@ -103,6 +103,8 @@ class CiGateTests(unittest.TestCase):
         self.assertIn("uses: actions/cache/restore@", shards, "the shards only read the dependency cache")
         self.assertNotRegex(shards, r"uses: actions/cache@")
         self.assertIn("python3 scripts/ci_test_shards.py commands ", shards)
+        self.assertIn("sudo chown -R root:root /usr/lib/jvm/temurin-25", shards,
+                      "CI shards install the pinned JDK in a root-owned immutable dir for ScalusNativeCrypto")
         self.assertIn('bash scripts/sbtw "${commands[@]}" 2>&1 | tee "$RUNNER_TEMP/shard.log"', shards)
         self.assertIn('python3 scripts/ci_test_shards.py compiled "$RUNNER_TEMP/shard.log"', shards)
         self.assertIn("name: scala-test-reports-${{ matrix.shard }}", shards)

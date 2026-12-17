@@ -3,6 +3,9 @@
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.Blst","data":{"platform":"LinuxAmd64","cpu":{"features":["adx","bmi2"]},"library":{"build":"portable"}},"sev":"Info","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.Blst","data":{"platform":"Other","cpu":{"features":null},"library":{"build":"other","sha256":"00ff"}},"sev":"Info","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.Blst","data":{"platform":"LinuxAmd64","cpu":{"features":[]},"library":{"build":"library-path"}},"sev":"Info","thread":"1","host":"golden"}
+{"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.PlutusCrypto","data":{"platform":"linux_64","library":{"source":"resource","path":"natives/linux_64/libscalus_crypto.so","sha256":"ca17484cefcd8e6ecf5c706d1fa1144a874283516eb78e52a535daa02894934a"}},"sev":"Info","thread":"1","host":"golden"}
+{"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.PlutusVm","data":{"vm":"scarab"},"sev":"Notice","thread":"1","host":"golden"}
+{"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.PlutusVm","data":{"vm":"scalus","eligibility":"evaluation-only"},"sev":"Notice","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.Error","data":{"kind":"NoIntersection","message":"the peer's chain shares no point with ours"},"sev":"Error","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.Error","data":{"kind":"Decode","message":"decode block: Syntax(UnexpectedEnd)"},"sev":"Error","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.Error","data":{"kind":"Missing","message":"missing immutable/format"},"sev":"Error","thread":"1","host":"golden"}

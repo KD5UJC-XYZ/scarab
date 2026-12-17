@@ -132,7 +132,7 @@ enum CryptoKnownAnswer:
   case G1HashToGroup, G2HashToGroup
 
 /** Closed error vocabulary for [[ScalusNativeCrypto.verify]] (ADR 0020). */
-enum NativeCryptoProblem:
+enum NativeCryptoProblem extends xyz.kd5ujc.scarab.codec.DomainError:
   case UnsupportedPlatform(architecture: Architecture)
   case Missing(platform: CryptoPlatform)
   case Shadowed(platform: CryptoPlatform, file: Path, sha256: Option[LibraryDigest])
@@ -183,6 +183,8 @@ enum NativeCryptoProblem:
       s"libscalus_crypto failed its known answer $answer"
     case AnswerDefect(answer, cause) =>
       s"libscalus_crypto failed its known answer $answer: ${cause.getClass.getName}"
+
+  override def toString: String = message
 
 /** Lazy start-up verification and availability guard for `org.scalus:scalus-crypto-jni:0.1.0` (ADR
   * 0020, amended 2026-12-14).
@@ -668,36 +670,54 @@ object ScalusNativeCrypto:
           )
       }
 
-  /** Verify a single existing non-symlink directory component has trusted ownership (`uid == 0`)
-    * and cannot be written by the current process, group, or others (`!Files.isWritable`, no
-    * `GROUP_WRITE`, no `OTHERS_WRITE`). Rejects `0755` directories owned by another unprivileged
-    * account as well as any group/world/process-writable directory.
+  /** Directory trust classification for native library search-path traversal (`NOFOLLOW_LINKS`). */
+  private[scalus] enum DirectoryTrust:
+    /** Owned by `root`, not writable by the current process, and neither group- nor world-writable.
+      * Safe both as a leaf search directory and as the parent of an absent component.
+      */
+    case Strict
+
+    /** Owned by `root`, not writable by the current process, not world-writable, group-writable
+      * with POSIX `S_ISVTX` (sticky bit, e.g. multi-user Nix `/nix/store` mode `1775`). POSIX
+      * prevents any non-root user from unlinking or renaming an existing root-owned child entry,
+      * but does not prevent creating new entries, so it is admissible only as a strict ancestor of
+      * an existing root-owned entry — never as a leaf search directory or parent of a missing path.
+      */
+    case StickyGroupAncestor
+
+  private val stickyBitMask: Int = 0x200
+
+  /** Verify a single existing non-symlink directory component's POSIX ownership and write mode,
+    * returning [[DirectoryTrust.Strict]] or [[DirectoryTrust.StickyGroupAncestor]].
     */
-  private[scalus] def checkDirectoryTrusted(
+  private[scalus] def checkDirectoryTrustLevel(
       platform: CryptoPlatform,
       originalDir: Path,
       component: Path
-  ): Either[NativeCryptoProblem, Unit] =
+  ): Either[NativeCryptoProblem, DirectoryTrust] =
     Either
       .catchOnly[Throwable] {
         val uid = Files.getAttribute(component, "unix:uid", LinkOption.NOFOLLOW_LINKS) match
           case n: java.lang.Number => n.longValue()
           case _                   => -1L
+        val mode = Files.getAttribute(component, "unix:mode", LinkOption.NOFOLLOW_LINKS) match
+          case n: java.lang.Number => n.intValue()
+          case _                   => 0
         val perms = Files.getPosixFilePermissions(component, LinkOption.NOFOLLOW_LINKS)
         val writableByProcess = Files.isWritable(component)
-        val groupOrOtherWritable =
-          perms.contains(PosixFilePermission.GROUP_WRITE) ||
-            perms.contains(PosixFilePermission.OTHERS_WRITE)
-        if uid != 0L || writableByProcess || groupOrOtherWritable then
-          Left(
-            NativeCryptoProblem.UnverifiedMapping(
-              platform,
-              s"native library search directory $originalDir has untrusted or writable component " +
-                s"$component (uid=$uid, writable=$writableByProcess, groupOrOtherWrite=$groupOrOtherWritable); " +
-                "cannot prevent TOCTOU shadowing before CryptoJni initializes"
-            )
-          )
-        else Right(())
+        val groupWritable = perms.contains(PosixFilePermission.GROUP_WRITE)
+        val otherWritable = perms.contains(PosixFilePermission.OTHERS_WRITE)
+        val isSticky = (mode & stickyBitMask) != 0
+        classifyDirectoryTrust(
+          platform,
+          originalDir,
+          component,
+          uid,
+          writableByProcess,
+          groupWritable,
+          otherWritable,
+          isSticky
+        )
       }
       .leftMap(err =>
         NativeCryptoProblem.UnverifiedMapping(
@@ -707,6 +727,95 @@ object ScalusNativeCrypto:
         )
       )
       .flatten
+
+  /** Pure POSIX directory trust classification (tested directly across Nix `1775` and hostile
+    * permission modes).
+    */
+  private[scalus] def classifyDirectoryTrust(
+      platform: CryptoPlatform,
+      originalDir: Path,
+      component: Path,
+      uid: Long,
+      writableByProcess: Boolean,
+      groupWritable: Boolean,
+      otherWritable: Boolean,
+      isSticky: Boolean
+  ): Either[NativeCryptoProblem, DirectoryTrust] =
+    if uid != 0L || writableByProcess || otherWritable then
+      Left(
+        NativeCryptoProblem.UnverifiedMapping(
+          platform,
+          s"native library search directory $originalDir has untrusted or writable component " +
+            s"$component (uid=$uid, writable=$writableByProcess, groupWrite=$groupWritable, " +
+            s"otherWrite=$otherWritable, sticky=$isSticky); " +
+            "cannot prevent TOCTOU shadowing before CryptoJni initializes"
+        )
+      )
+    else if !groupWritable then Right(DirectoryTrust.Strict)
+    else if isSticky then Right(DirectoryTrust.StickyGroupAncestor)
+    else
+      Left(
+        NativeCryptoProblem.UnverifiedMapping(
+          platform,
+          s"native library search directory $originalDir has untrusted or writable component " +
+            s"$component (uid=$uid, writable=$writableByProcess, groupWrite=$groupWritable, " +
+            s"otherWrite=$otherWritable, sticky=$isSticky); " +
+            "cannot prevent TOCTOU shadowing before CryptoJni initializes"
+        )
+      )
+
+  /** Verify that an existing non-directory entry (symlink or regular file) is owned by `root` when
+    * traversed beneath a [[DirectoryTrust.StickyGroupAncestor]] directory, so POSIX `S_ISVTX`
+    * prevents any non-root user from unlinking or renaming it.
+    */
+  private def checkRootOwnedEntry(
+      platform: CryptoPlatform,
+      originalDir: Path,
+      entry: Path
+  ): Either[NativeCryptoProblem, Unit] =
+    Either
+      .catchOnly[Throwable] {
+        val uid = Files.getAttribute(entry, "unix:uid", LinkOption.NOFOLLOW_LINKS) match
+          case n: java.lang.Number => n.longValue()
+          case _                   => -1L
+        if uid == 0L then Right(())
+        else
+          Left(
+            NativeCryptoProblem.UnverifiedMapping(
+              platform,
+              s"path component $entry under sticky group-writable directory for $originalDir is " +
+                s"not owned by root (uid=$uid); cannot prevent TOCTOU replacement"
+            )
+          )
+      }
+      .leftMap(err =>
+        NativeCryptoProblem.UnverifiedMapping(
+          platform,
+          s"failed to verify owner of $entry for search directory $originalDir",
+          Some(err)
+        )
+      )
+      .flatten
+
+  /** Verify a single existing non-symlink directory component has strict trusted ownership (`uid ==
+    * 0`) and cannot be written by the current process, group, or others.
+    */
+  private[scalus] def checkDirectoryTrusted(
+      platform: CryptoPlatform,
+      originalDir: Path,
+      component: Path
+  ): Either[NativeCryptoProblem, Unit] =
+    checkDirectoryTrustLevel(platform, originalDir, component).flatMap {
+      case DirectoryTrust.Strict => Right(())
+      case DirectoryTrust.StickyGroupAncestor =>
+        Left(
+          NativeCryptoProblem.UnverifiedMapping(
+            platform,
+            s"native library search directory $originalDir has group-writable sticky component " +
+              s"$component; strict immutability required"
+          )
+        )
+    }
 
   /** Refuse any path component containing an embedded/trailing separator `'/'` (such as
     * `UnixPath.getName(i)` returning `"b/"` or `"a/"` for raw `readSymbolicLink` targets containing
@@ -750,12 +859,34 @@ object ScalusNativeCrypto:
     * immutability on every traversed directory and intermediate symlink parent and distinguishing
     * confirmed `NoSuchFileException` from metadata errors via
     * `readAttributes(..., NOFOLLOW_LINKS)`. Does NOT probe for candidate library files.
+    *
+    * Allows root-owned sticky `GROUP_WRITE` directories (such as multi-user Nix `/nix/store`, mode
+    * `1775`) strictly as intermediate ancestors of existing root-owned entries, never as the final
+    * search directory or the parent of an absent path component.
     */
   private[scalus] def resolveTrustedDirectory(
       platform: CryptoPlatform,
       dir: Path,
-      trustCheck: (CryptoPlatform, Path, Path) => Either[NativeCryptoProblem, Unit] =
-        checkDirectoryTrusted
+      trustCheck: (CryptoPlatform, Path, Path) => Either[NativeCryptoProblem, Unit]
+  ): Either[NativeCryptoProblem, Option[Path]] =
+    resolveTrustedDirectoryWithLevel(
+      platform,
+      dir,
+      (p, d, c) => trustCheck(p, d, c).as(DirectoryTrust.Strict)
+    )
+
+  private[scalus] def resolveTrustedDirectory(
+      platform: CryptoPlatform,
+      dir: Path
+  ): Either[NativeCryptoProblem, Option[Path]] =
+    resolveTrustedDirectoryWithLevel(platform, dir, checkDirectoryTrustLevel)
+
+  private[scalus] def resolveTrustedDirectoryWithLevel(
+      platform: CryptoPlatform,
+      dir: Path,
+      trustLevel: (CryptoPlatform, Path, Path) => Either[NativeCryptoProblem, DirectoryTrust],
+      rootOwnerCheck: (CryptoPlatform, Path, Path) => Either[NativeCryptoProblem, Unit] =
+        checkRootOwnedEntry
   ): Either[NativeCryptoProblem, Option[Path]] =
     def rawComponents(p: Path): List[Path] =
       (0 until p.getNameCount).map(p.getName).toList
@@ -778,11 +909,22 @@ object ScalusNativeCrypto:
         @tailrec
         def walk(
             cur: Path,
+            curTrust: DirectoryTrust,
             remaining: List[Path],
             symlinkDepth: Int
         ): Either[NativeCryptoProblem, Option[Path]] =
           remaining match
-            case Nil => Right(Some(cur))
+            case Nil =>
+              curTrust match
+                case DirectoryTrust.Strict => Right(Some(cur))
+                case DirectoryTrust.StickyGroupAncestor =>
+                  Left(
+                    NativeCryptoProblem.UnverifiedMapping(
+                      platform,
+                      s"native library search directory $dir resolves to group-writable sticky " +
+                        s"directory $cur; cannot serve as a leaf search directory"
+                    )
+                  )
             case seg :: rest =>
               if hasEmbeddedSeparator(seg) then
                 Left(
@@ -791,53 +933,84 @@ object ScalusNativeCrypto:
                     s"path component $seg has an ambiguous separator boundary while verifying search directory $dir"
                   )
                 )
-              else if seg == emptyPath || seg == dotPath then walk(cur, rest, symlinkDepth)
+              else if seg == emptyPath || seg == dotPath then
+                walk(cur, curTrust, rest, symlinkDepth)
               else if seg == dotDotPath then
                 val parent = Option(cur.getParent).getOrElse(root)
-                trustCheck(platform, dir, parent) match
-                  case Left(err) => Left(err)
-                  case Right(()) => walk(parent, rest, symlinkDepth)
+                trustLevel(platform, dir, parent) match
+                  case Left(err)        => Left(err)
+                  case Right(nextTrust) => walk(parent, nextTrust, rest, symlinkDepth)
               else
                 val next = cur.resolve(seg)
                 readNoFollowAttrs(platform, dir, next) match
-                  case Left(err)   => Left(err)
+                  case Left(err) => Left(err)
                   case Right(None) =>
-                    // Parent `cur` is already verified trusted/immutable and `next` is confirmed
-                    // absent (`NoSuchFileException`); POSIX lookup terminates here with ENOENT.
-                    Right(None)
-                  case Right(Some(attrs)) if attrs.isSymbolicLink =>
-                    if symlinkDepth >= 40 then
-                      Left(
-                        NativeCryptoProblem.UnverifiedMapping(
-                          platform,
-                          s"native library search directory $dir exceeded symbolic link resolution limit"
+                    curTrust match
+                      case DirectoryTrust.Strict =>
+                        // Parent `cur` is strictly immutable and `next` is confirmed absent
+                        // (`NoSuchFileException`); POSIX lookup terminates here with ENOENT.
+                        Right(None)
+                      case DirectoryTrust.StickyGroupAncestor =>
+                        Left(
+                          NativeCryptoProblem.UnverifiedMapping(
+                            platform,
+                            s"absent path component $next lies beneath group-writable sticky " +
+                              s"directory $cur for search directory $dir; cannot prevent TOCTOU creation"
+                          )
                         )
-                      )
-                    else
-                      Either.catchOnly[Throwable](Files.readSymbolicLink(next)) match
-                        case Left(err) =>
+                  case Right(Some(attrs)) if attrs.isSymbolicLink =>
+                    val ownerOk = curTrust match
+                      case DirectoryTrust.Strict              => Right(())
+                      case DirectoryTrust.StickyGroupAncestor => rootOwnerCheck(platform, dir, next)
+                    ownerOk match
+                      case Left(err) => Left(err)
+                      case Right(()) =>
+                        if symlinkDepth >= 40 then
                           Left(
                             NativeCryptoProblem.UnverifiedMapping(
                               platform,
-                              s"failed to read symbolic link $next for search directory $dir",
-                              Some(err)
+                              s"native library search directory $dir exceeded symbolic link resolution limit"
                             )
                           )
-                        case Right(rawTarget) =>
-                          val targetComps = rawComponents(rawTarget)
-                          val nextCur =
-                            if rawTarget.isAbsolute then Option(rawTarget.getRoot).getOrElse(root)
-                            else cur
-                          walk(nextCur, targetComps ++ rest, symlinkDepth + 1)
+                        else
+                          Either.catchOnly[Throwable](Files.readSymbolicLink(next)) match
+                            case Left(err) =>
+                              Left(
+                                NativeCryptoProblem.UnverifiedMapping(
+                                  platform,
+                                  s"failed to read symbolic link $next for search directory $dir",
+                                  Some(err)
+                                )
+                              )
+                            case Right(rawTarget) =>
+                              val targetComps = rawComponents(rawTarget)
+                              if rawTarget.isAbsolute then
+                                val targetRoot = Option(rawTarget.getRoot).getOrElse(root)
+                                trustLevel(platform, dir, targetRoot) match
+                                  case Left(err) => Left(err)
+                                  case Right(rootTrust) =>
+                                    walk(
+                                      targetRoot,
+                                      rootTrust,
+                                      targetComps ++ rest,
+                                      symlinkDepth + 1
+                                    )
+                              else walk(cur, curTrust, targetComps ++ rest, symlinkDepth + 1)
                   case Right(Some(attrs)) if attrs.isDirectory =>
-                    trustCheck(platform, dir, next) match
-                      case Left(err) => Left(err)
-                      case Right(()) => walk(next, rest, symlinkDepth)
+                    trustLevel(platform, dir, next) match
+                      case Left(err)        => Left(err)
+                      case Right(nextTrust) => walk(next, nextTrust, rest, symlinkDepth)
                   case Right(Some(_)) =>
-                    // Regular file or non-directory inside trusted/immutable `cur`: ENOTDIR.
-                    Right(None)
+                    // Regular file or non-directory inside `cur`: ENOTDIR (require root owner if
+                    // `cur` is sticky group-writable so no non-root user can unlink/replace it).
+                    curTrust match
+                      case DirectoryTrust.Strict => Right(None)
+                      case DirectoryTrust.StickyGroupAncestor =>
+                        rootOwnerCheck(platform, dir, next).as(None)
 
-        trustCheck(platform, dir, root).flatMap(_ => walk(root, rawComponents(abs), 0))
+        trustLevel(platform, dir, root).flatMap(rootTrust =>
+          walk(root, rootTrust, rawComponents(abs), 0)
+        )
 
   /** Verify that an existing directory (such as `<java_home>/lib/server` holding `libjvm.so`)
     * actually exists and every traversed component is trusted/immutable, WITHOUT probing it for
@@ -845,11 +1018,27 @@ object ScalusNativeCrypto:
     */
   private[scalus] def checkExistingTrustedDirectory(
       platform: CryptoPlatform,
-      dir: Path,
-      trustCheck: (CryptoPlatform, Path, Path) => Either[NativeCryptoProblem, Unit] =
-        checkDirectoryTrusted
+      dir: Path
   ): Either[NativeCryptoProblem, Unit] =
-    resolveTrustedDirectory(platform, dir, trustCheck).flatMap {
+    checkExistingTrustedDirectoryWith(resolveTrustedDirectory(platform, dir), dir, platform)
+
+  private[scalus] def checkExistingTrustedDirectory(
+      platform: CryptoPlatform,
+      dir: Path,
+      trustCheck: (CryptoPlatform, Path, Path) => Either[NativeCryptoProblem, Unit]
+  ): Either[NativeCryptoProblem, Unit] =
+    checkExistingTrustedDirectoryWith(
+      resolveTrustedDirectory(platform, dir, trustCheck),
+      dir,
+      platform
+    )
+
+  private def checkExistingTrustedDirectoryWith(
+      resolved: Either[NativeCryptoProblem, Option[Path]],
+      dir: Path,
+      platform: CryptoPlatform
+  ): Either[NativeCryptoProblem, Unit] =
+    resolved.flatMap {
       case Some(_) => Right(())
       case None =>
         Left(
@@ -860,17 +1049,33 @@ object ScalusNativeCrypto:
         )
     }
 
-  /** Verify a native library search directory (allowing confirmed absence inside a trusted parent)
-    * and, when the resolved directory exists, verify no candidate library entry exists there under
-    * `NOFOLLOW_LINKS`.
+  /** Verify a native library search directory (allowing confirmed absence inside a strictly
+    * immutable parent) and, when the resolved directory exists, verify no candidate library entry
+    * exists there under `NOFOLLOW_LINKS`.
     */
   private[scalus] def checkSearchDirectoryImmutable(
       platform: CryptoPlatform,
-      dir: Path,
-      trustCheck: (CryptoPlatform, Path, Path) => Either[NativeCryptoProblem, Unit] =
-        checkDirectoryTrusted
+      dir: Path
   ): Either[NativeCryptoProblem, Unit] =
-    resolveTrustedDirectory(platform, dir, trustCheck).flatMap {
+    checkSearchDirectoryImmutableWith(resolveTrustedDirectory(platform, dir), dir, platform)
+
+  private[scalus] def checkSearchDirectoryImmutable(
+      platform: CryptoPlatform,
+      dir: Path,
+      trustCheck: (CryptoPlatform, Path, Path) => Either[NativeCryptoProblem, Unit]
+  ): Either[NativeCryptoProblem, Unit] =
+    checkSearchDirectoryImmutableWith(
+      resolveTrustedDirectory(platform, dir, trustCheck),
+      dir,
+      platform
+    )
+
+  private def checkSearchDirectoryImmutableWith(
+      resolved: Either[NativeCryptoProblem, Option[Path]],
+      dir: Path,
+      platform: CryptoPlatform
+  ): Either[NativeCryptoProblem, Unit] =
+    resolved.flatMap {
       case None => Right(())
       case Some(resolvedDir) =>
         searchFileNames(platform).traverse_ { name =>

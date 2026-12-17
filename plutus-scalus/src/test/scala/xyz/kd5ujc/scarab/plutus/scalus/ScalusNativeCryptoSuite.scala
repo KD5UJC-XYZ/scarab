@@ -657,6 +657,111 @@ final class ScalusNativeCryptoSuite extends CatsEffectSuite:
     )
   }
 
+  test(
+    "sticky group-writable root ancestors (Nix /nix/store 1775) are admitted only above existing root entries"
+  ) {
+    val p = CryptoPlatform.Linux64
+    val store = Paths.get("/nix/store")
+    assertEquals(
+      ScalusNativeCrypto.classifyDirectoryTrust(p, store, store, 0L, false, false, false, false),
+      Right(ScalusNativeCrypto.DirectoryTrust.Strict)
+    )
+    assertEquals(
+      ScalusNativeCrypto.classifyDirectoryTrust(p, store, store, 0L, false, true, false, true),
+      Right(ScalusNativeCrypto.DirectoryTrust.StickyGroupAncestor)
+    )
+    assert(
+      ScalusNativeCrypto
+        .classifyDirectoryTrust(p, store, store, 0L, false, true, false, false)
+        .isLeft,
+      "non-sticky 0775 ancestor must be refused"
+    )
+    assert(
+      ScalusNativeCrypto
+        .classifyDirectoryTrust(p, store, store, 0L, false, true, true, true)
+        .isLeft,
+      "world-writable sticky 1777 ancestor must be refused"
+    )
+    assert(
+      ScalusNativeCrypto
+        .classifyDirectoryTrust(p, store, store, 0L, true, true, false, true)
+        .isLeft,
+      "process-writable sticky 1775 ancestor must be refused"
+    )
+    assert(
+      ScalusNativeCrypto
+        .classifyDirectoryTrust(p, store, store, 1000L, false, true, false, true)
+        .isLeft,
+      "non-root sticky 1775 ancestor must be refused"
+    )
+
+    val tmpRoot = Files.createTempDirectory("scarab-nix-sticky-test-")
+    try
+      val fakeStore = Files.createDirectory(tmpRoot.resolve("store"))
+      val fakeJdk = Files.createDirectory(fakeStore.resolve("temurin-25"))
+      val fakeLib = Files.createDirectory(fakeJdk.resolve("lib"))
+      val fakeLink = Files.createSymbolicLink(fakeStore.resolve("current-jdk"), fakeJdk)
+      val trustLevel: (CryptoPlatform, java.nio.file.Path, java.nio.file.Path) => Either[
+        NativeCryptoProblem,
+        ScalusNativeCrypto.DirectoryTrust
+      ] = (_, _, c) =>
+        if c == fakeStore then Right(ScalusNativeCrypto.DirectoryTrust.StickyGroupAncestor)
+        else Right(ScalusNativeCrypto.DirectoryTrust.Strict)
+
+      // Existing strict child beneath sticky 1775 ancestor passes.
+      assertEquals(
+        ScalusNativeCrypto.resolveTrustedDirectoryWithLevel(p, fakeLib, trustLevel),
+        Right(Some(fakeLib))
+      )
+      // Sticky 1775 directory itself cannot serve as a leaf search directory.
+      assert(
+        ScalusNativeCrypto.resolveTrustedDirectoryWithLevel(p, fakeStore, trustLevel).isLeft,
+        "sticky group-writable directory must not be accepted as a leaf"
+      )
+      // Missing child beneath sticky 1775 ancestor must be refused (TOCTOU creation risk).
+      assert(
+        ScalusNativeCrypto
+          .resolveTrustedDirectoryWithLevel(
+            p,
+            fakeStore.resolve("absent").resolve("lib"),
+            trustLevel
+          )
+          .isLeft,
+        "absent component beneath sticky group-writable ancestor must be refused"
+      )
+      // Non-root symlink beneath sticky 1775 ancestor must be refused.
+      val rejectNonRoot: (CryptoPlatform, java.nio.file.Path, java.nio.file.Path) => Either[
+        NativeCryptoProblem,
+        Unit
+      ] = (plat, _, entry) => Left(NativeCryptoProblem.UnverifiedMapping(plat, s"non-root $entry"))
+      assert(
+        ScalusNativeCrypto
+          .resolveTrustedDirectoryWithLevel(p, fakeLink.resolve("lib"), trustLevel, rejectNonRoot)
+          .isLeft,
+        "non-root symlink beneath sticky ancestor must be refused"
+      )
+      // Root-owned symlink beneath sticky 1775 ancestor passes.
+      val acceptRoot: (CryptoPlatform, java.nio.file.Path, java.nio.file.Path) => Either[
+        NativeCryptoProblem,
+        Unit
+      ] = (_, _, _) => Right(())
+      assertEquals(
+        ScalusNativeCrypto.resolveTrustedDirectoryWithLevel(
+          p,
+          fakeLink.resolve("lib"),
+          trustLevel,
+          acceptRoot
+        ),
+        Right(Some(fakeLib))
+      )
+    finally
+      Files.deleteIfExists(tmpRoot.resolve("store").resolve("current-jdk"))
+      Files.deleteIfExists(tmpRoot.resolve("store").resolve("temurin-25").resolve("lib"))
+      Files.deleteIfExists(tmpRoot.resolve("store").resolve("temurin-25"))
+      Files.deleteIfExists(tmpRoot.resolve("store"))
+      Files.deleteIfExists(tmpRoot)
+  }
+
   test("verify enforces host mapping support, pinned SHA-256, and all 12 known answers") {
     for
       detected <- ScalusNativeCrypto.platform[IO]

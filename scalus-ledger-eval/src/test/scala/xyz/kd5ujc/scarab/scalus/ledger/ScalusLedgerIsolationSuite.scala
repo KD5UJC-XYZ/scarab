@@ -17,10 +17,6 @@ import xyz.kd5ujc.scarab.plutus.scalus.ScalusNativeCrypto
   */
 final class ScalusLedgerIsolationSuite extends FunSuite:
   private val forbiddenNodeArtifacts = Vector(
-    "org.scalus:scalus_3",
-    "scalus_3",
-    "scalus-crypto-jni",
-    "plutus-scalus",
     "scalus-ledger-eval",
     "scalus-cardano-ledger",
     "com.bloxbean.cardano",
@@ -129,12 +125,11 @@ final class ScalusLedgerIsolationSuite extends FunSuite:
   }
 
   test(
-    "build.sbt keeps checkUplcClasspath guarding node against scalus and scalus-cardano-ledger"
+    "build.sbt keeps checkUplcClasspath guarding core modules against scalus and node against scalus-cardano-ledger"
   ) {
     val buildSbt = Files.readString(Path.of("build.sbt"))
-    assert(buildSbt.contains("\"org.scalus\""))
-    assert(buildSbt.contains("\"plutus-scalus\""))
     assert(buildSbt.contains("\"scalus-cardano-ledger\""))
+    assert(buildSbt.contains("\"scalus-ledger-eval\""))
     assert(buildSbt.contains("\"bloxbean\""))
     assert(buildSbt.contains("\"scribe\""))
     assert(buildSbt.contains("\"sttp\""))

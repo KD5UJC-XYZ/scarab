@@ -67,6 +67,59 @@ class NativeIdentityTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             identity.pins_from('    "Linux/aarch64/libblst.so" -> "' + 'a' * 64 + '"\n')
 
+    def test_scalus_crypto_jni_pins_and_isa_are_checked(self):
+        scalus_linux = b'scalus linux 64'
+        scalus_arm = b'scalus arm 64'
+        scalus_pins = (
+            f'        "natives/linux_64/libscalus_crypto.so",\n'
+            f'        LibraryDigest.pinned("{sha(scalus_linux)}")\n'
+            f'        "natives/linux_arm64/libscalus_crypto.so",\n'
+            f'        LibraryDigest.pinned("{sha(scalus_arm)}")\n'
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            jar = Path(scratch) / 'assembly.jar'
+            with zipfile.ZipFile(jar, 'w') as archive:
+                archive.writestr(identity.PREFIX + 'Linux/amd64/libblst.so', AMD64)
+                archive.writestr(identity.PREFIX + 'Linux/aarch64/libblst.so', AARCH64)
+                archive.writestr('natives/linux_64/libscalus_crypto.so', scalus_linux)
+                archive.writestr('natives/linux_arm64/libscalus_crypto.so', scalus_arm)
+            with patch.object(identity, 'analyse_library', return_value=GATED):
+                passed = identity.verify_texts(jar, PINS, DEPENDENCIES, scalus_pins_text=scalus_pins, require_scalus=True)
+            self.assertEqual(passed['status'], 'passed')
+            self.assertEqual(passed['plutusCrypto']['status'], 'passed')
+            self.assertEqual(passed['plutusCrypto']['isa']['ungatedEntries'], 0)
+            with patch.object(identity, 'analyse_library', return_value=UNGATED):
+                failed_isa = identity.verify_scalus_texts(jar, scalus_pins)
+            self.assertEqual(failed_isa['status'], 'failed')
+            self.assertIn('outside the CPU switch', failed_isa['error'])
+
+    def test_missing_scalus_crypto_library_fails_when_required(self):
+        scalus_pins = (
+            f'        "natives/linux_64/libscalus_crypto.so",\n'
+            f'        LibraryDigest.pinned("{sha(b"x")}")\n'
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            jar = Path(scratch) / 'assembly.jar'
+            with zipfile.ZipFile(jar, 'w') as archive:
+                archive.writestr(identity.PREFIX + 'Linux/amd64/libblst.so', AMD64)
+                archive.writestr(identity.PREFIX + 'Linux/aarch64/libblst.so', AARCH64)
+            with patch.object(identity, 'analyse_library', return_value=GATED):
+                receipt = identity.verify_texts(jar, PINS, DEPENDENCIES, scalus_pins_text=scalus_pins, require_scalus=True)
+            self.assertEqual(receipt['status'], 'failed')
+            self.assertIn('natives/linux_64/libscalus_crypto.so', receipt['error'])
+
+    def test_packaged_scalus_crypto_library_fails_when_pins_are_omitted(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            jar = Path(scratch) / 'assembly.jar'
+            with zipfile.ZipFile(jar, 'w') as archive:
+                archive.writestr(identity.PREFIX + 'Linux/amd64/libblst.so', AMD64)
+                archive.writestr(identity.PREFIX + 'Linux/aarch64/libblst.so', AARCH64)
+                archive.writestr('natives/linux_64/libscalus_crypto.so', b'unpinned-scalus')
+            with patch.object(identity, 'analyse_library', return_value=GATED):
+                receipt = identity.verify_texts(jar, PINS, DEPENDENCIES, scalus_pins_text=None, require_scalus=False)
+            self.assertEqual(receipt['status'], 'failed')
+            self.assertIn('without pins', receipt['error'])
+
 
 if __name__ == '__main__':
     unittest.main()

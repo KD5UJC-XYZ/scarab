@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Scalus second-VM and Conway ledger-rules evaluation
 
-**Status: Spike / evaluation (Phases 1a–3 complete; node CLI wiring is deferred to Phase 4a).**
+**Status: Phases 1a–4a implemented (`--plutus-vm scarab|scalus` wired into `node`, default `scarab`; dual-follower devnet and Level 4 genesis replays deferred to Phase 4b).**
 Tracks [#43](https://github.com/KD5UJC-XYZ/scarab/issues/43) alongside
 [ADR 0027](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) and
 [ADR 0020](../adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md).
@@ -16,21 +16,25 @@ identified for potential upstream collaboration on `scalus-cardano-ledger`.
 - `plutus-scalus` depends downstream on `plutus` and `org.scalus:scalus_3` (Maven Central `1.5.0`
   by default, with an opt-in snapshot evaluation lane `SCARAB_SCALUS_SNAPSHOT=1` pinned via
   `project/scalus-snapshot.json` and `scripts/scalus_snapshot.py` to
-  `1.5.0+339-86b3bfa6-SNAPSHOT`, forbidden on release builds).
+  `1.5.0+339-86b3bfa6-SNAPSHOT`, forbidden on release builds). It is wired into `node` behind the
+  opt-in `--plutus-vm scalus` flag (`--plutus-vm scarab` remains the default); `uplc`, `plutus`,
+  and `ledger` stay free of `org.scalus`.
 - `scalus-ledger-eval` is an isolated evaluation-only module depending on `plutus-scalus`,
   `ledger`, `storage`, `tools`, and `org.scalus:scalus-cardano-ledger_3`. On the snapshot lane,
   both `scalus_3` and `scalus-cardano-ledger_3` (JAR and POM) plus `scalus-crypto-jni` are
   verified against the SHA-256 digests pinned in `project/scalus-snapshot.json`.
-- Both modules stay off `node`'s runtime classpath and the node's release inventory, enforced by
-  the sbt `checkUplcClasspath` task (which forbids `org.scalus`, `plutus-scalus`,
-  `scalus-cardano-ledger`, `bloxbean`, `cardano-client-lib`, `scribe`, and `sttp` on `node`) and
+- `scalus-ledger-eval` stays permanently off `node`'s runtime classpath and release inventory,
+  enforced by the sbt `checkUplcClasspath` task (which forbids all `org.scalus` artifacts on
+  `uplc`, `plutus`, and `ledger`, and forbids `scalus-cardano-ledger`, `scalus-ledger-eval`,
+  `bloxbean`, `cardano-client-lib`, `scribe`, and `sttp` on `node`) and
   `ScalusLedgerIsolationSuite`.
 - Native crypto diversity follows Option 2b: `ScalusNativeCrypto` verifies Scalus's bundled
-  `CryptoJni` lazily before any Scalus evaluation or BLS parsing, while Scarab's own
+  `CryptoJni` lazily at start-up only when `--plutus-vm scalus` is selected, while Scarab's own
   `StrictEd25519`, BouncyCastle, and `jblst` remain unchanged on consensus, witnesses, and the
-  default `uplc` evaluator. Both `tools` and `scalus-ledger-eval` fork `runMain` with
-  `jdk25Flags` and `--add-opens=java.base/jdk.internal.util=ALL-UNNAMED` so `--backend scalus`
-  and `ConwayLedgerRulesCrossCheckMain` run cleanly from sbt.
+  default `--plutus-vm scarab` path. `node`'s assembly manifest opens
+  `java.base/jdk.internal.util` for `java -jar` invocations, and `node`, `tools`, and
+  `scalus-ledger-eval` fork `runMain` with `jdk25Flags` and
+  `--add-opens=java.base/jdk.internal.util=ALL-UNNAMED`.
 
 ## 2. Three-way Plutus VM evaluation (`plutus-scalus` and NDC)
 

@@ -47,35 +47,40 @@ native library carries BLS12-381, and it picks the ADX/BMI2 multiplication at ru
   CPU without it. At start `follow` checks the library and `/proc/cpuinfo` and logs a `blst` event
   (`platform`, CPU `features`, `library` `portable`); a library that is not the portable one on a
   processor not shown to have ADX and BMI2 is refused.
-- The other cryptographic builtins of Plutus (Ed25519, secp256k1) run on the JVM, through the `crypto`
-  module and Bouncy Castle ([ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md)). The
-  native library of the former Scalus backend, `libscalus_crypto`, is no longer shipped
-  ([ADR 0020, amendment of 2026-11-15](adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md#amendment-2026-11-15-superseded-the-library-is-no-longer-shipped)).
+- The other cryptographic builtins of the default `--plutus-vm scarab` evaluator (Ed25519, secp256k1)
+  run on the JVM, through the `crypto` module and Bouncy Castle ([ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md)),
+  and never load `libscalus_crypto`. Selecting `--plutus-vm scalus` lazily verifies and loads the
+  bundled pinned `libscalus_crypto` from `scalus-crypto-jni` (`plutusCrypto` event), which requires
+  glibc 2.33 or newer, an executable `java.io.tmpdir`, and Linux `/proc/self/maps` mapping
+  verification ([ADR 0020, amendment of 2026-12-14](adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md#amendment-2026-12-14-optional-native-crypto-for-the-opt-in-scalus-vm)).
 
 The refusal is an `error` event of kind `NativeLibraryError` and exit code 1.
 
 To check a build on a machine (for example a bundle on an old CPU; run it in the bundle directory, whose `classpath.txt` names `/app` paths):
 
 ```sh
-docker run --rm -v "$PWD":/app:ro scarab-jdk:local sh -c 'java -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges -cp "$(cat /app/classpath.txt)" xyz.kd5ujc.scarab.node.tools.BlstCheckMain bench'
+docker run --rm -v "$PWD":/app:ro scarab-jdk:local sh -c 'java -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges --add-opens=java.base/jdk.internal.util=ALL-UNNAMED -cp "$(cat /app/classpath.txt)" xyz.kd5ujc.scarab.node.tools.BlstCheckMain bench'
 ```
 
 It prints one JSON line: the platform, the CPU features, the library, three Plutus V3 scripts with the
-BLS12-381 builtins (`builtins`), and, with `bench`,
+BLS12-381 builtins (`builtins`), with `scalus` also the lazy `libscalus_crypto` check (`plutusCrypto`)
+and `ScalusEvaluator` builtins (`scalusBuiltins`), and, with `bench`,
 operations per second (`opsPerSecond`); exit code 0 when all pass. It runs on the node's class path
 (`node/runtimeClasspathFile`).
 
 ## `follow`: the node
 
 ```sh
-java --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges \
+java --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED \
+  --add-opens=java.base/jdk.internal.util=ALL-UNNAMED -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges \
   -cp "$(cat node/target/runtime-classpath.txt)" xyz.kd5ujc.scarab.node.Main follow \
   (--network preview|preprod|mainnet | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> | --topology <topology.json>)) [options]
 ```
 
 (Inside the JDK image with the checkout mounted, or on a host with JDK 25: a developer's path, with JVM options on its
 command line. The two `-XX` options are the [JIT workaround](running/launcher.md#the-jit-workaround-1521) that every
-JVM of Scarab's code takes.) The release image and the Nix apps start the node through their launcher instead, which takes the heap,
+JVM of Scarab's code takes, and `--add-opens=java.base/jdk.internal.util=ALL-UNNAMED` is needed under `-cp` when
+selecting `--plutus-vm scalus`; `java -jar` reads the equivalent `Add-Opens` attribute from the assembly manifest.) The release image and the Nix apps start the node through their launcher instead, which takes the heap,
 the processor count and diagnostics from environment variables and, unless diagnostics are on, drops
 `JAVA_TOOL_OPTIONS` ([Starting the node's JVM](running/launcher.md)). The sbt form is
 `sbt "node/runMain xyz.kd5ujc.scarab.node.Main follow ..."`. The node logs one JSON object per line on stdout

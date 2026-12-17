@@ -14,10 +14,10 @@ import xyz.kd5ujc.scarab.uplc.PlutusRelease
   */
 object ScalusSupport:
   /** Production eligibility status of a Scalus artifact for a given Scarab [[PlutusRelease]]. */
-  enum Eligibility:
-    case ProductionEligible
-    case EvaluationOnly
-    case Unsupported
+  enum Eligibility(val label: String):
+    case ProductionEligible extends Eligibility("production-eligible")
+    case EvaluationOnly extends Eligibility("evaluation-only")
+    case Unsupported extends Eligibility("unsupported")
 
   /** Whether the resolved Scalus artifact defines `BuiltinSemanticsVariant` F and G (plutus
     * 1.73.0.0 / PV 12 support, present in 1.5.0+ snapshots and absent in Maven Central 1.5.0).

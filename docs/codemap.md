@@ -20,7 +20,7 @@ plutus-scalus      -> plutus
 ledger             -> protocol, plutus
 consensus          -> ledger
 storage            -> consensus, models; test only: network
-node               -> storage, network
+node               -> storage, network, plutus-scalus
 models-gen         -> (none)
 models             -> codec, crypto; test only: models-gen, protocol, ledger
 fuzz               -> codec, protocol, node, models-gen
@@ -106,7 +106,7 @@ Plutus evaluation algebra and Scarab's own evaluator interpreter.
 
 ## plutus-scalus
 
-Isolated optional Scalus Plutus VM backend, downstream of plutus and off node's runtime classpath until Phase 4a wiring (ADR 0027, ADR 0020).
+Optional Scalus Plutus VM backend behind --plutus-vm scalus (default scarab), downstream of plutus with uplc/plutus/ledger free of org.scalus (ADR 0027, ADR 0020).
 
 | Package | Responsibility | Entry points | Suites | Decisions |
 |---|---|---|---|---|

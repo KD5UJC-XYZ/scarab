@@ -68,6 +68,25 @@ class LogGoldenSuite extends CatsEffectSuite:
             .Started(build, peers, setup.genesis, xyz.kd5ujc.scarab.node.NodeConfig.empty, None)
         )
         _ <- blstReports.traverse_(r => node(NodeEvent.Blst(r)))
+        _ <- node(
+          NodeEvent.PlutusCrypto(
+            xyz.kd5ujc.scarab.plutus.scalus.NativeCryptoReport(
+              xyz.kd5ujc.scarab.plutus.scalus.CryptoPlatform.Linux64,
+              xyz.kd5ujc.scarab.plutus.scalus.CryptoLibrary.Resource(
+                xyz.kd5ujc.scarab.plutus.scalus.CryptoPlatform.Linux64.resource,
+                xyz.kd5ujc.scarab.plutus.scalus.CryptoPlatform.Linux64.sha256
+              )
+            )
+          )
+        )
+        _ <- node(NodeEvent.PlutusVmChosen(PlutusVmSelection.Scarab))
+        _ <- node(
+          NodeEvent.PlutusVmChosen(
+            PlutusVmSelection.Scalus(
+              xyz.kd5ujc.scarab.plutus.scalus.ScalusSupport.Eligibility.EvaluationOnly
+            )
+          )
+        )
         _ <- errors.traverse_(e => node(NodeEvent.Failed(e)))
         _ <- node(
           NodeEvent.AssertionsFailed(

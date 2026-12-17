@@ -75,6 +75,14 @@
     "def node.Main.raised"
    ],
    "reason": "How the node raises the failure a loop beside it ended with (consensus.Background.ending) through its fatal sink (FIB-2, ADR 0017, #1160). The reference links such a thread to its parent (async and link, as cardano-node 2d43d1c5 starts its resource-stats thread in cardano-node/src/Cardano/Node/Tracing/Tracers/Resources.hs:24-26), which has no definition of its own to map."
+  },
+  {
+   "definitions": [
+    "def node.Main.databaseResources",
+    "def node.Main.nativeLibrary",
+    "def node.Main.plutusBackend"
+   ],
+   "reason": "Scarab's JVM start-up verification of the packaged jblst native library (ADR 0012) and, lazily under --plutus-vm scalus, scalus-crypto-jni (ADR 0020 amendment of 2026-12-14), Plutus backend factory selection, and Scalus evaluation database isolation (ADR 0027); the Haskell reference links its native C libraries directly and has only one evaluator"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala"
