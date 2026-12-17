@@ -333,7 +333,8 @@ object DijkstraUtxo:
     * (the era history at the ledger's tip, from the ledger's system start `sysSt`), with no linear
     * extension from the current slot ([[xyz.kd5ujc.scarab.ledger.PosixClock.Forecast]]), so an end
     * past the forecast horizon is refused. At cardano-ledger 7e72138b Dijkstra ran Alonzo's
-    * ([[AlonzoUtxo.validateOutsideForecast]]), under which it never is.
+    * ([[AlonzoUtxo.validateOutsideForecast]]), under which such an end passed whenever the current
+    * slot was within the era history.
     */
   def validateOutsideForecast[E <: EraTag, L <: TxLevel](
       ei: Horizon,
