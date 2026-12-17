@@ -432,9 +432,10 @@ class CertificateRulesSuite extends ScalaCheckSuite:
       Outcome.Skipped(CertificateRules.Unsupportable.BallotOrder(a1))
     )
     // A0, A1, B0 is the transaction's own order, and is judged
-    preCert(ballot(2, 0), ballot(2, 1), ballot(3, 0)) match
-      case Outcome.Skipped(cause) => fail(s"not judged: ${cause.message}")
-      case _                      => ()
+    assertEquals(
+      preCert(ballot(2, 0), ballot(2, 1), ballot(3, 0)),
+      Outcome.Accepted(emptyCertState)
+    )
   }
 
   test("an input the dataset's reader refuses is written as unsupported, with its reason") {
