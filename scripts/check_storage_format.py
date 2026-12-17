@@ -320,67 +320,8 @@ class PullRequestRefs(NamedTuple):
     base_ref: str
 
 
-ONE_OFF_REFS: dict[int, PullRequestRefs] = {
-    1815: PullRequestRefs(1410796506, 'KD5UJC-XYZ/scarab', 'feat/1799-repin-w50', 'main'),
-}
-ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {
-    1815: (
-        'consensus/src/test/scala/xyz/kd5ujc/scarab/consensus/ProtocolHeaderTypesSuite.scala',
-        'docs/compatibility/dijkstra.md',
-        'docs/compatibility/node-to-client.md',
-        'docs/compatibility/operational-parity.md',
-        'docs/compatibility/ouroboros-leios.md',
-        'docs/data/reference-inventory/Leios-2d43d1c5-abef1282.json',
-        'docs/data/reference-inventory/Leios-2d43d1c5-abef1282.units.jsonl',
-        'docs/data/reference-pins.json',
-        'docs/design/era-typed-transactions.md',
-        'docs/design/haskell-snapshots.md',
-        'docs/design/reference-builds-as-types.md',
-        'docs/leios.md',
-        'docs/playbooks/add-a-reference-build.md',
-        'docs/running/configuration.md',
-        'docs/running/devnet.md',
-        'docs/running/flags.md',
-        'docs/running/node-to-client.md',
-        'fixtures/log/golden-cardano.jsonl',
-        'fixtures/log/golden.jsonl',
-        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/DetachedRecords.scala',
-        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Header.scala',
-        'node/src/main/scala/xyz/kd5ujc/scarab/node/NodeConfig.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ConfigErrorCaseSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/DijkstraHeaderGateSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/DijkstraHeaderRulesSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/FetchedBlockIntegritySuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ForgedProtocolVersionSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/LedgerSnapshotExportCommandSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ReferenceBuildStartSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ReferenceBuildSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/forge/DijkstraForgeSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/mempool/DijkstraRelayCapture.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ReferenceRefusalSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/tools/HaskellImportCommandSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/HaskellImportSuite.scala',
-        'protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala',
-        'scripts/devnet/cli.py',
-        'scripts/devnet/dijkstra.py',
-        'scripts/devnet/leios_traces.py',
-        'scripts/devnet/refusalcorpus.py',
-        'scripts/devnet/scenarios/leios_elections.py',
-        'scripts/devnet/scenarios/leios_follow.py',
-        'scripts/devnet/scenarios/leios_regimes.py',
-        'scripts/devnet/scenarios/leios_traffic.py',
-        'scripts/oracle/pool-distribution/run.py',
-        'scripts/tests/test_devnet_followers.py',
-        'scripts/tests/test_devnet_leios_elections.py',
-        'scripts/tests/test_devnet_leios_follow.py',
-        'scripts/tests/test_devnet_leios_regimes.py',
-        'scripts/tests/test_devnet_leios_traces.py',
-        'scripts/tests/test_devnet_leios_traffic.py',
-        'scripts/tests/test_refusalcorpus.py',
-        'tools/src/main/scala/xyz/kd5ujc/scarab/node/tools/LeiosReplayMain.scala',
-        'tools/src/main/scala/xyz/kd5ujc/scarab/node/tools/TxSubmitPeer.scala',
-    ),
-}
+ONE_OFF_REFS: dict[int, PullRequestRefs] = {}
+ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {}
 # A pull request that changes one of these is a storage format change (scripts/pr_policy.py): the manifest, and the
 # guard and its tests, so that weakening the guard is as loud as a format change.
 FREEZE_PATHS = (MANIFEST, GUARD, GUARD_TESTS)
