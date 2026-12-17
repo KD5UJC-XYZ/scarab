@@ -50,7 +50,7 @@ class EventMetricsSuite extends CatsEffectSuite:
   private val fixture =
     for
       metrics <- Metrics.create[IO](Catalogue.all)
-      measured <- EventMetrics.create[IO](using summon, metrics)
+      measured <- EventMetrics.create[IO](HotDemotionGauges.Rule.Unexported)(using summon, metrics)
     yield (metrics, measured)
 
   test("an applied block counts under its era, sets the era gauge and the peer's tip") {

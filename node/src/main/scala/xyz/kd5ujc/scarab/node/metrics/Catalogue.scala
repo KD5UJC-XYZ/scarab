@@ -1315,10 +1315,11 @@ object Catalogue:
 
   /** The definitions the node's registry holds from its start: every one but the mux counters'
     * gauges, which the reference writes only from its first snapshot and only under the 11.2 build
-    * (with a local socket for `localMux_*`), so they are registered when first set.
+    * (with a local socket for `localMux_*`), and the gauges of a hot demotion, which it writes only
+    * from the first decision and only under that build, so they are registered when first set.
     */
   lazy val registered: List[MetricDef] =
-    val later: Set[MetricDef] = MuxCountersGauges.all.toSet
+    val later: Set[MetricDef] = (MuxCountersGauges.all ++ HotDemotionGauges.all).toSet
     all.filterNot(later)
 
   /** Every definition above; the registry creates their counters and histograms at zero. A test
@@ -1489,4 +1490,5 @@ object Catalogue:
     processResident,
     processOpenFds,
     processStart
-  ) ++ peerSelectionGauges.map(_._1) ++ churnDurations ++ MuxCountersGauges.all
+  ) ++ peerSelectionGauges.map(_._1) ++ churnDurations ++ HotDemotionGauges.all ++
+    MuxCountersGauges.all

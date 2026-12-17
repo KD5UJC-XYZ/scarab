@@ -46,7 +46,7 @@ import xyz.kd5ujc.scarab.network.selection.{
 }
 import xyz.kd5ujc.scarab.protocol.ConnectionState.Provenance
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
-import xyz.kd5ujc.scarab.node.metrics.{Catalogue, EventMetrics, Family, Metrics}
+import xyz.kd5ujc.scarab.node.metrics.{Catalogue, EventMetrics, Family, HotDemotionGauges, Metrics}
 import xyz.kd5ujc.scarab.node.metrics.EventSink.alongside
 import xyz.kd5ujc.scarab.node.relay.ChainServer
 import scala.concurrent.duration.*
@@ -391,7 +391,10 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             ForgedChain.geometry
           )
           metrics <- Metrics.create[IO](Catalogue.all)
-          measured <- EventMetrics.create[IO](using summon, metrics)
+          measured <- EventMetrics.create[IO](HotDemotionGauges.Rule.Unexported)(using
+            summon,
+            metrics
+          )
           lost <- Reconnects.create[IO](events.alongside(measured.follower))
           fatals <- Ref.of[IO, Vector[Fatal]](Vector.empty)
           pool <- WorkerTesting.pool(follower)

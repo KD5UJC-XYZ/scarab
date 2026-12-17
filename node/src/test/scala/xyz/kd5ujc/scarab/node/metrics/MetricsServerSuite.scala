@@ -190,7 +190,7 @@ class MetricsServerSuite extends FailsOnUncaught:
       for
         metrics <- Resource.eval(Metrics.create[IO](Catalogue.all))
         given Metrics[IO] = metrics
-        measured <- Resource.eval(EventMetrics.create[IO])
+        measured <- Resource.eval(EventMetrics.create[IO](HotDemotionGauges.Rule.Unexported))
         collectors <- Resource.eval(Collectors.Registry.create[IO])
         address <- Resource.eval(
           IO.fromOption(
