@@ -3,6 +3,8 @@ package xyz.kd5ujc.scarab.network
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, VrfParamsSeed}
 
 /** The ingress queue limits are those of the reference (ouroboros-network 1.2.0.0,
   * `Cardano.Network.NodeToNode`, with the default mini-protocol parameters).
@@ -29,6 +31,28 @@ class IngressLimitsSuite extends FunSuite:
     val deeper =
       IngressLimits.release11_1(IngressLimits.Parameters(chainSyncPipeliningHighMark = 600))
     assertEquals(deeper(Protocols.ChainSync), 924000L)
+
+  test("a network of Dingo's post-quantum prototype: 32 KiB headers, 65,535-byte announcements"):
+    val on = VrfParamsSeed
+      .fromBytes(Bytes(Vector.fill(32)(1.toByte)))
+      .fold(fail("a seed is 32 bytes"))(PqCrypto.Enabled(_))
+    val sized = IngressLimits.release11_1(IngressLimits.Parameters().sized(on))
+    // 1.1 * 300 * 32,768 and 1.1 * the pipeline's depth * 65,535
+    assertEquals(sized(Protocols.ChainSync), 10813440L)
+    assertEquals(
+      sized(Protocols.LeiosNotify),
+      IngressLimits.withMargin(LeiosNotifyServer.PipelineDepth.toLong * 65535L)
+    )
+    assertEquals(sized(Protocols.BlockFetch), limit(Protocols.BlockFetch))
+    val off = IngressLimits.release11_1(IngressLimits.Parameters().sized(PqCrypto.Disabled))
+    assertEquals(off(Protocols.ChainSync), limit(Protocols.ChainSync))
+    assertEquals(off(Protocols.LeiosNotify), limit(Protocols.LeiosNotify))
+    // an accepted connection of the Leios build takes the sizes, not the window
+    val accepted = IngressLimits.accepted(
+      ReferenceBuild.Leios,
+      IngressLimits.Parameters.window(600).sized(on)
+    )
+    assertEquals(accepted.limit(Protocols.ChainSync, Mux.Role.Responder), 10813440L)
 
   test("node-to-client queues are as large as the field says"):
     assertEquals(IngressLimits.nodeToClient(Protocols.LocalStateQuery), 0xffffffffL)

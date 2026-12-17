@@ -47,9 +47,12 @@ object LeiosNotify:
     * [[MaxReplyBytes]] in Busy, the state a reply is received in; Done has no receiver. The
     * receiving driver applies it.
     */
-  def byteLimit(state: State): Option[Int] = state match
+  def byteLimit(state: State): Option[Int] = byteLimit(state, MaxReplyBytes)
+
+  /** [[byteLimit]] where a reply may take `replyBytes`. */
+  def byteLimit(state: State, replyBytes: Int): Option[Int] = state match
     case State.Idle | State.Quit => Some(SmallByteLimit)
-    case State.Busy              => Some(MaxReplyBytes)
+    case State.Busy              => Some(replyBytes)
     case State.Done              => None
 
   /** `smallByteLimit`: the limit of Idle and Quit. */

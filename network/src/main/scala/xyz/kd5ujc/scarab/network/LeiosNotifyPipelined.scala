@@ -64,7 +64,8 @@ object LeiosNotifyPipelined:
   final case class Settings(
       depth: Int = PipelineDepth,
       quitTimeout: FiniteDuration = QuitTimeout,
-      lookahead: Int = Lookahead
+      lookahead: Int = Lookahead,
+      replyBytes: Int = LeiosNotify.MaxReplyBytes
   )
 
   /** What a reply's handling reads ahead of the reply's turn: nothing, with the value its turn
@@ -144,7 +145,9 @@ object LeiosNotifyPipelined:
     // through the capability of the fiber that receives, so a reply's refusal is that fiber's
     def receive(state: LeiosNotify.State)(using Raise[F, NetworkError]): F[LeiosNotify.Message] =
       // `byteLimitsLeiosNotify` of the state received in, Busy or Quit
-      channel.recv(LeiosNotify.byteLimit(state).getOrElse(LeiosNotify.SmallByteLimit))(
+      channel.recv(
+        LeiosNotify.byteLimit(state, settings.replyBytes).getOrElse(LeiosNotify.SmallByteLimit)
+      )(
         LeiosNotify.incremental(state)
       )
     // the fibers that read ahead end with the conversation

@@ -19,6 +19,7 @@ import xyz.kd5ujc.scarab.protocol.{
 }
 import xyz.kd5ujc.scarab.network.selection.FetchGsv
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.crypto.pq.PqCrypto
 
 /** The hot part of a node-to-node connection: ChainSync, BlockFetch and (with a source of
   * transactions) TxSubmission2, started by [[WarmConnection.activate]]. All clients share the one
@@ -381,11 +382,16 @@ object NodeToNode:
       * once: the reference's high mark of 300 (`chainSyncPipeliningHighMark`) is the least, since
       * the limit of the ChainSync queue is derived from how many replies a peer may have in flight.
       */
-    def pipelining(build: ReferenceBuild, requests: Int): Settings =
+    def pipelining(
+        build: ReferenceBuild,
+        requests: Int,
+        setting: PqCrypto = PqCrypto.Disabled
+    ): Settings =
       copy(
         chainSync = chainSync.copy(pipelineCapacity = requests.max(1)),
         mux = mux.copy(ingress =
-          IngressLimits.nodeToNode(build, IngressLimits.Parameters.window(requests))
+          IngressLimits
+            .nodeToNode(build, IngressLimits.Parameters.window(requests).sized(setting))
         )
       )
 

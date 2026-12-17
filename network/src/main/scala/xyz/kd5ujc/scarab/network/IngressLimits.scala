@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.network
 
 import xyz.kd5ujc.scarab.protocol.{Handshake, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.Mux as WireMux
+import xyz.kd5ujc.scarab.crypto.pq.PqCrypto
 
 /** How many bytes a peer may have sent on one mini-protocol that the protocol has not read yet (the
   * multiplexer's ingress queue limit). The multiplexer never waits for a slow reader: a peer that
@@ -31,14 +32,37 @@ object IngressLimits:
     *   `blockFetchPipeliningMax`: the most blocks in one BlockFetch request.
     * @param maxUnacknowledgedTxIds
     *   `maxUnacknowledgedTxIds` of `defaultTxDecisionPolicy`.
+    * @param chainSyncHeaderBytes
+    *   the largest roll-forward of ChainSync ([[ChainSyncHeaderBytes]]).
+    * @param leiosNotifyReplyBytes
+    *   the largest reply of LeiosNotify (`maxLeiosNotifyReplyBytes`).
     */
   final case class Parameters(
       chainSyncPipeliningHighMark: Int = 300,
       blockFetchPipeliningMax: Int = 100,
-      maxUnacknowledgedTxIds: Int = 10
-  )
+      maxUnacknowledgedTxIds: Int = 10,
+      chainSyncHeaderBytes: Long = ChainSyncHeaderBytes,
+      leiosNotifyReplyBytes: Int = xyz.kd5ujc.scarab.protocol.LeiosNotify.MaxReplyBytes
+  ):
+    /** The largest messages of a network with the post-quantum setting `setting`. Dingo's prototype
+      * sizes its ChainSync ingress for headers of up to 32 KiB where the setting is on
+      * (`PostQuantumMaxPendingMessageBytes`, gouroboros ab1345fcdf
+      * `protocol/chainsync/chainsync.go:249-252`; its headers are over 20 KB), and takes a block
+      * announcement of up to one segment's payload, 65,535 bytes (`MaxBlockAnnouncementBytes`,
+      * `protocol/leiosnotify/messages.go:47-50`), which here is taken only where the setting is on.
+      */
+    def sized(setting: PqCrypto): Parameters = setting match
+      case PqCrypto.Disabled => this
+      case PqCrypto.Enabled(_) =>
+        copy(
+          chainSyncHeaderBytes = Parameters.PostQuantumHeaderBytes,
+          leiosNotifyReplyBytes = Parameters.PostQuantumAnnouncementBytes
+        )
 
   object Parameters:
+    val PostQuantumHeaderBytes: Long = 32L * 1024L
+    val PostQuantumAnnouncementBytes: Int = 65535
+
     /** The parameters of a node whose ChainSync client keeps up to `requests` requests in flight:
       * the reference's high mark of 300, or more when the window asks for more.
       */
@@ -76,8 +100,10 @@ object IngressLimits:
     * MB (`Network/NodeToNode/LeiosFetch.hs:181-184`, `Network/LeiosFetch.hs:39-40`), each with the
     * margin added.
     */
-  val LeiosNotifyBytes: Long =
-    LeiosNotifyServer.PipelineDepth.toLong * xyz.kd5ujc.scarab.protocol.LeiosNotify.MaxReplyBytes
+  def leiosNotifyBytes(parameters: Parameters): Long =
+    LeiosNotifyServer.PipelineDepth.toLong * parameters.leiosNotifyReplyBytes
+
+  val LeiosNotifyBytes: Long = leiosNotifyBytes(Parameters())
   val LeiosFetchBytes: Long = 5L * 12L * 1000L * 1000L
 
   /** How a mini-protocol's queued bytes are counted against its limit. */
@@ -171,7 +197,9 @@ object IngressLimits:
           val requests = withMargin(framedSize(SmallByteLimit))
           bySide(
             withMargin(
-              parameters.chainSyncPipeliningHighMark.toLong * framedSize(ChainSyncHeaderBytes)
+              parameters.chainSyncPipeliningHighMark.toLong * framedSize(
+                parameters.chainSyncHeaderBytes
+              )
             ),
             requests
           )
@@ -209,7 +237,7 @@ object IngressLimits:
         case Protocols.KeepAlive => withMargin(framedSize(KeepAliveBytes))
         // four 1,440-byte TCP segments for a reply; one segment for a request
         case Protocols.PeerSharing => bySide(4L * 1440L, withMargin(1440L))
-        case Protocols.LeiosNotify => withMargin(LeiosNotifyBytes)
+        case Protocols.LeiosNotify => withMargin(leiosNotifyBytes(parameters))
         case Protocols.LeiosFetch  => withMargin(LeiosFetchBytes)
         case Protocols.LocalChainSync | Protocols.LocalTxSubmission | Protocols.LocalStateQuery |
             Protocols.LocalTxMonitor =>
@@ -224,7 +252,7 @@ object IngressLimits:
   def release11_1(parameters: Parameters = Parameters()): Int => Long = {
     case Protocols.Handshake => Handshake.MaxMessageBytes.toLong
     case Protocols.ChainSync =>
-      withMargin(parameters.chainSyncPipeliningHighMark.toLong * ChainSyncHeaderBytes)
+      withMargin(parameters.chainSyncPipeliningHighMark.toLong * parameters.chainSyncHeaderBytes)
     case Protocols.BlockFetch =>
       withMargin(
         math.max(
@@ -235,7 +263,7 @@ object IngressLimits:
     case Protocols.TxSubmission2 =>
       withMargin(parameters.maxUnacknowledgedTxIds.toLong * (TxIdReplyBytes + TxBytes))
     case Protocols.KeepAlive   => withMargin(KeepAliveBytes)
-    case Protocols.LeiosNotify => withMargin(LeiosNotifyBytes)
+    case Protocols.LeiosNotify => withMargin(leiosNotifyBytes(parameters))
     case Protocols.LeiosFetch  => withMargin(LeiosFetchBytes)
     // the protocol numbers of node-to-client never share a connection with these (see below)
     case Protocols.LocalChainSync | Protocols.LocalTxSubmission | Protocols.LocalStateQuery |
@@ -257,7 +285,14 @@ object IngressLimits:
     * accepted connection keeps the default parameters, as it did before.
     */
   def accepted(build: ReferenceBuild, parameters: Parameters): Ingress = build match
-    case ReferenceBuild.Release11_2                        => nodeToNode(build, parameters)
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => nodeToNode(build)
+    case ReferenceBuild.Release11_2 => nodeToNode(build, parameters)
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
+      nodeToNode(
+        build,
+        Parameters(
+          chainSyncHeaderBytes = parameters.chainSyncHeaderBytes,
+          leiosNotifyReplyBytes = parameters.leiosNotifyReplyBytes
+        )
+      )
 
   val NodeToClientBytes = 0xffffffffL
