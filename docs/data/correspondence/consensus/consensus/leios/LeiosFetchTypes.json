@@ -167,7 +167,7 @@
   },
   "def consensus.leios.EbBounds.fromView": {
    "class": "Mirror",
-   "digest": "e748498a113d84a7",
+   "digest": "c757dca211655e54",
    "evidence": [
     "LeiosFetchForecastSuite",
     "LeiosFetchArrivalSuite"

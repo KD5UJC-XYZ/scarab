@@ -130,11 +130,12 @@ object EbBounds:
     * widened before the multiplication and rounded down.
     */
   def fromView(view: xyz.kd5ujc.scarab.consensus.Praos2.LedgerView): EbBounds =
+    // below 2^39: a `Word32` times 101 does not overflow a `Long`
+    val referencedTx = Word64.fromUnsigned(view.maxTxSize.toLong * 101 / 100)
     EbBounds(
       BytesSize.wrap(view.maxEbReferencesSize.toLong),
       BytesSize.wrap(view.maxEbTxsSize.toLong),
-      // below 2^39: a `Word32` times 101 does not overflow a `Long`
-      Word64.fromUnsigned(view.maxTxSize.toLong * 101 / 100)
+      referencedTx
     )
 
 /** What one peer has offered for one point (`PeerOffer`, `Decision.hs:179-189` at d6856cd1): the
