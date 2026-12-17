@@ -45,10 +45,11 @@ against; with `--follow`, the Scala node follows the cluster from its start and 
   with `--forge --start-as-non-producing-node --shelley-bls-key`, it listens on `VOTER_PORT`, which every reference
   node dials as a local root, so their LeiosNotify clients receive its votes, and pool POOL's reference node runs
   without its BLS key, so the follower is that seat's only voter. The judge requires a vote of the follower
-  (`leiosVoted`) that a reference node counted (`LeiosVoteAcquired` of its block's hash and seat): none cast is
-  incomplete (CNF-2), none counted fails. A certificate is assembled when the tally first reaches the quorum, so
-  it counts the follower's seat only if its vote was among the first; with `--quiet-pool` further pools run without
-  their keys, the quorum needs the follower's seat, and every certificate on the chain must count it.
+  that its own vote state counted (`leiosVoteAcquired` with `connection` null) and a reference node counted too
+  (`LeiosVoteAcquired` of its block's hash and seat): none cast is incomplete (CNF-2), none counted fails.
+  A certificate is assembled when the tally first reaches the quorum, so it counts the follower's seat only if its
+  vote was among the first; with `--quiet-pool` further pools run without their keys, the quorum needs the
+  follower's seat, and every certificate on the chain must count it.
 - **A forging follower.** With `--follow-forge POOL` the follower is pool POOL: it is given the same keys without
   `--start-as-non-producing-node`, so it forges and votes from its start, and pool POOL's reference node is not
   started at all. The reference nodes dial it as for `--follow-vote`, so they take its ranking blocks by ChainSync
@@ -625,9 +626,13 @@ W50_KIND_COUNTED = {'"kind":"TraceForgedEndorserBlock"': "LeiosBlockForged",
 
 
 def follower_votes(events):
-    """{(rbHash, voterId)} of the follower's own counted votes (`leiosVoted` lines of its log)."""
+    """{(rbHash, voterId)} of the follower's own votes that its vote state counted: its `leiosVoteAcquired` lines with
+    `connection` null. Only such a vote is relayed. `leiosVoted` is written once a vote is decided, before the vote
+    state is asked (ouroboros-consensus e77b540d `castVote`, `Voting.hs:397-406`), so a vote it did not add, which
+    no reference node can count, has that line too."""
     return {(e["rbHash"], e["seat"]) for e in events
-            if e.get("event") == "leiosVoted" and "rbHash" in e and "seat" in e}
+            if e.get("event") == "leiosVoteAcquired" and "connection" in e and e["connection"] is None
+            and "rbHash" in e and "seat" in e}
 
 
 def acquired_votes(lines, votes, translating):

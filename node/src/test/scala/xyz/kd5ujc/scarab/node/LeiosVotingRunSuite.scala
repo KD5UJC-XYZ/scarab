@@ -33,13 +33,13 @@ import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
-/** The voting thread as rc-2026w49 runs it (`runLeiosVoting`, ouroboros-consensus a65b396b
-  * `Ouroboros/Consensus/Leios/Voting.hs:212-512`) on the virtual clock: a round kept per acquired
-  * closure until its window ends, made current while the tip announces its block, its block
-  * validated as soon as it is current and the node accepted its announcement, and its votes cast
-  * once its window opens; each reason the node does not vote met on both sides. One-second slots
-  * from the epoch, the testnet's periods: a slot's window opens 3 s after its onset, the vote ends
-  * 4 s later. Keys are throwaway keys made here.
+/** The voting thread (`runLeiosVoting`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/Voting.hs:212-512`, its votes cast as e77b540d casts them) on the
+  * virtual clock: a round kept per acquired closure until its window ends, made current while the
+  * tip announces its block, its block validated as soon as it is current and the node accepted its
+  * announcement, and its votes cast once its window opens; each reason the node does not vote met
+  * on both sides. One-second slots from the epoch, the testnet's periods: a slot's window opens 3 s
+  * after its onset, the vote ends 4 s later. Keys are throwaway keys made here.
   */
 class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private lazy val keys = Vector.tabulate(4)(i => key(800 + i))
@@ -71,12 +71,28 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private type Event = LeiosKernelEvent[String]
 
+  /** A step of casting a vote, in the order the run took them: a vote traced, the vote state asked
+    * to add a seat's vote, and a vote it did not add.
+    */
+  private enum Cast:
+    case Voted(seat: Int)
+    case Asked(seat: Int)
+    case NotAdded(answer: AddVoteResult)
+
+  private object Cast:
+    def of(event: Event): Option[Cast] = event match
+      case LeiosKernelEvent.Voted(_, vote) => Some(Voted(vote.voter.index))
+      case LeiosKernelEvent.NotVoted(_, LeiosNotVotedReason.VoteNotAdded(answer)) =>
+        Some(NotAdded(answer))
+      case _ => None
+
   /** What a run is driven by and leaves to look at: its traces, the closures it validated, the vote
     * state, the acquired closures, the tip's announcement, the accepted announcements, the verdict
     * a check reaches and how many transactions it asks about first.
     */
   private final case class Run(
       traces: Ref[IO, Vector[Event]],
+      casts: Ref[IO, Vector[Cast]],
       validated: Ref[IO, Int],
       votes: LeiosVotes[IO],
       acquisitions: LeiosAcquisitions[IO],
@@ -88,7 +104,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       applied: Queue[IO, Unit]
   ):
     def voted: IO[Vector[Vote]] =
-      traces.get.map(_.collect { case LeiosKernelEvent.Voted(v, _) => v })
+      traces.get.map(_.collect { case LeiosKernelEvent.Voted(_, v) => v })
     def notVoted: IO[Vector[(EbPoint, LeiosNotVotedReason[String])]] =
       traces.get.map(_.collect { case LeiosKernelEvent.NotVoted(p, r) => p -> r })
     def accept(rb: RbHash, at: FiniteDuration, pool: Int = 1, of: Word64 = point.slot): IO[Unit] =
@@ -99,6 +115,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private def created: IO[Run] =
     (
       Ref.of[IO, Vector[Event]](Vector.empty),
+      Ref.of[IO, Vector[Cast]](Vector.empty),
       Ref.of[IO, Int](0),
       LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true)),
       LeiosAcquisitions.create[IO].flatMap(a => a.subscribed.tupleLeft(a)),
@@ -108,8 +125,9 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       Ref.of[IO, ValidationOutcome[String]](ValidationOutcome.Valid(2, 3, 42.millis)),
       Ref.of[IO, Int](0),
       Queue.unbounded[IO, Unit]
-    ).mapN { case (traces, validated, votes, (all, mine), tip, accepted, verdict, txs, applied) =>
-      Run(traces, validated, votes, all, mine, tip, accepted, verdict, txs, applied)
+    ).mapN {
+      case (traces, casts, validated, votes, (all, mine), tip, accepted, verdict, txs, applied) =>
+        Run(traces, casts, validated, votes, all, mine, tip, accepted, verdict, txs, applied)
     }
 
   /** The node over `run`: its elections seated as `seated` says, the tip, the closure check and the
@@ -147,17 +165,18 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           case _ => IO.pure(ValidationOutcome.NoLongerCurrent)
         }
       def addVote(vote: AcceptedVote[TipCommittee]): IO[AddVoteResult] =
-        IO.realTimeInstant.flatMap(now =>
-          Handle
-            .allow[LeiosVotesDefect](
-              run.votes.accepted(
-                vote,
-                LeiosVotes.Verified.unread(vote.vote),
-                LeiosNotifyHandling.picos(now),
-                IO.pure(true)
+        run.casts.update(_ :+ Cast.Asked(vote.vote.voter.index)) *> IO.realTimeInstant.flatMap(
+          now =>
+            Handle
+              .allow[LeiosVotesDefect](
+                run.votes.accepted(
+                  vote,
+                  LeiosVotes.Verified.unread(vote.vote),
+                  LeiosNotifyHandling.picos(now),
+                  IO.pure(true)
+                )
               )
-            )
-            .rescue(e => IO.raiseError(new AssertionError(e.toString)))
+              .rescue(e => IO.raiseError(new AssertionError(e.toString)))
         )
 
   private val leios: Word64 => Option[VoterElection] =
@@ -174,7 +193,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         LeiosVotingRun.run[IO, String](
           env(run, seated),
           NonEmptyVector.fromVector(keys).map(LeiosVotingRun.Voting(_, run.acquired)),
-          e => run.traces.update(_ :+ e)
+          e => run.traces.update(_ :+ e) *> run.casts.update(_ ++ Cast.of(e))
         )
       )
       .rescue(e => IO.raiseError(new AssertionError(e.toString)))
@@ -533,30 +552,91 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         .rescue(e => IO.raiseError(new AssertionError(e.toString)))
     }
 
-  test("every seat's vote known already is one VoteNotAdded; one seat's alone, the other's vote") {
+  test(
+    "each vote not added is traced, then a VoteNotAdded; the round is concluded all the same"
+  ) {
     for
       run <- created
       _ <- known(run, Vector(0, 1))
       control <- TestControl.execute(thread(run, ours))
       _ <- control.tick *> advance(control, 100500.millis)
-      _ <- usual(run) *> control.tick *> advance(control, 10.seconds)
+      _ <- usual(run) *> control.tick *> advance(control, 3.seconds)
+      casts <- run.casts.get
+      // another endorser block of the same slot, announced by another block the tip now is: the
+      // floor is past the slot, though neither vote was added
+      other = point.copy(hash = EbHash.fromBytes(rbHash(36).bytes))
+      _ <- run.accept(rival, 100600.millis, pool = 2) *> run.announces(other, rival)
+      _ <- run.acquire(other) *> control.tick *> advance(control, 10.seconds)
       reasons <- run.notVoted
+      validated <- run.validated.get
       partial <- created
       _ <- known(partial, Vector(0))
       control2 <- TestControl.execute(thread(partial, ours))
       _ <- control2.tick *> advance(control2, 100500.millis)
       _ <- usual(partial) *> control2.tick *> advance(control2, 10.seconds)
       partialReasons <- partial.notVoted
-      partialVoted <- partial.voted
+      partialCasts <- partial.casts.get
     yield
-      reasons match
-        // told once, with the first answer (`castVotes`, `Voting.hs:504-508` at a65b396b)
-        case Vector((p, LeiosNotVotedReason.VoteNotAdded(answer))) =>
-          assertEquals((p, answer), (point, AddVoteResult.AlreadyKnown))
-        case other => fail(s"not the refusal of known votes: $other")
-      // one vote added: only it is told, and the round is no refusal
-      assertEquals(partialReasons, Vector.empty)
-      assertEquals(partialVoted.map(_.voter.index), Vector(1))
+      // seat by seat, each vote traced, then the vote state asked, then its refusal traced
+      // (ouroboros-consensus e77b540d `castVote`, `Voting.hs:397-406`); at rc-2026w49 neither vote
+      // was traced, and one `VoteNotAdded` told it
+      assertEquals(
+        casts,
+        Vector(
+          Cast.Voted(0),
+          Cast.Asked(0),
+          Cast.NotAdded(AddVoteResult.AlreadyKnown),
+          Cast.Voted(1),
+          Cast.Asked(1),
+          Cast.NotAdded(AddVoteResult.AlreadyKnown)
+        )
+      )
+      assertEquals(
+        reasons,
+        Vector(
+          point -> LeiosNotVotedReason.VoteNotAdded(AddVoteResult.AlreadyKnown),
+          point -> LeiosNotVotedReason.VoteNotAdded(AddVoteResult.AlreadyKnown),
+          other -> LeiosNotVotedReason.Superseded(Word64.fromUnsigned(slot + 1))
+        )
+      )
+      // the competing block never became current, so it was never checked
+      assertEquals(validated, 1)
+      assertEquals(
+        partialCasts,
+        Vector(
+          Cast.Voted(0),
+          Cast.Asked(0),
+          Cast.NotAdded(AddVoteResult.AlreadyKnown),
+          Cast.Voted(1),
+          Cast.Asked(1)
+        )
+      )
+      assertEquals(
+        partialReasons,
+        Vector(point -> LeiosNotVotedReason.VoteNotAdded(AddVoteResult.AlreadyKnown))
+      )
+  }
+
+  test("a round no longer current when its window opens: no vote, and its end says why") {
+    for
+      run <- created
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- usual(run) *> control.tick
+      validated <- run.validated.get
+      // validated, waiting for the window; the tip moves off just before it opens
+      _ <- advance(control, opens - 100500.millis - 1.nano) *> run.tip.set(None)
+      _ <- advance(control, 1.nano)
+      atOpening <- run.notVoted
+      _ <- advance(control, 10.seconds)
+      reasons <- run.notVoted
+      voted <- run.voted
+    yield
+      assertEquals(validated, 1)
+      // nothing when the window opens; the reason comes with the round's end (`endedReason`)
+      assertEquals(atOpening, Vector.empty)
+      assertEquals(voted, Vector.empty)
+      assertEquals(reasons, Vector(point -> LeiosNotVotedReason.TipDoesNotAnnounce))
   }
 
   test("without voting keys the thread says it is disabled and ends, and nothing is voted") {

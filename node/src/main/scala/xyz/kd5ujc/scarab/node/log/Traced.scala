@@ -868,11 +868,12 @@ object Traced:
         "reason" -> kind.asJson,
         "detail" -> detail.asJson
       )
-    case LeiosKernelEvent.Voted(vote, weight) =>
+    case LeiosKernelEvent.Voted(point, vote) =>
       EventKind.LeiosVoted.line(
+        "ebHash" -> point.hash.bytes.hex.asJson,
+        "ebSlot" -> point.slot.toBigInt.asJson,
         "rbHash" -> vote.announcingRbHash.bytes.hex.asJson,
-        "seat" -> vote.voter.index.asJson,
-        "weight" -> weightOf(weight)
+        "seat" -> vote.voter.index.asJson
       )
     // the LeiosNotify client's line of a counted vote, of no connection for the node's own
     case LeiosKernelEvent.VoteAcquired(vote, tally) =>

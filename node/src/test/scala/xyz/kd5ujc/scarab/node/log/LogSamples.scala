@@ -939,7 +939,7 @@ object LogSamples:
         point,
         LeiosPrevalidation.Skip.Store(StorageError.DatabaseInUse("utxo"))
       ),
-      LeiosKernelEvent.Voted(vote, tally.weight),
+      LeiosKernelEvent.Voted(point, vote),
       LeiosKernelEvent.VoteAcquired(vote, tally),
       LeiosKernelEvent.Certified(rbHash(7)),
       LeiosKernelEvent.AdaptiveEb(

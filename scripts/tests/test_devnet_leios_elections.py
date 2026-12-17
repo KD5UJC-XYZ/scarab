@@ -65,7 +65,7 @@ def scarab_events(events, end=True):
 
 
 def scarab_voted(rb, seat=1):
-    return {"event": "leiosVoted", "rbHash": rb, "seat": seat, "weight": "1/5"}
+    return {"event": "leiosVoted", "ebHash": "ee", "ebSlot": 100, "rbHash": rb, "seat": seat}
 
 
 # slot 100's election has two blocks: `rbA` of reference node 1 and `rbB` of Scarab, whose seat is 1; slot 104's one

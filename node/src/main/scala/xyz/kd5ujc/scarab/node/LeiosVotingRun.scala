@@ -27,7 +27,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VotingKey,
   WhetherContinue
 }
-import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote, Weight}
+import xyz.kd5ujc.scarab.crypto.bls.{RbHash, SeatId, Vote}
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
@@ -82,10 +82,11 @@ enum LeiosKernelEvent[+E]:
   /** None of a reply's transactions pre-validated, and why ([[LeiosPrevalidation.Skip]], #79). */
   case PrevalidationSkipped(point: EbPoint, reason: LeiosPrevalidation.Skip)
 
-  /** A vote of ours added (`TraceLeiosVoted`, ouroboros-consensus a65b396b
-    * `Ouroboros/Consensus/Leios/Voting.hs:163-164, 405`), with its seat's weight.
+  /** A vote of ours decided on, traced before the vote state is asked to add it (`TraceLeiosVoted`,
+    * ouroboros-consensus e77b540d `Ouroboros/Consensus/Leios/Voting.hs:166-167, 397-398`): one not
+    * added is then also [[NotVoted]] with `VoteNotAdded`.
     */
-  case Voted(vote: Vote, weight: Weight)
+  case Voted(point: EbPoint, vote: Vote)
 
   /** A vote counted, with the tally after it (`TraceLeiosVoteAcquired`, `LeiosVoting.hs:398-404` at
     * 2416493b).
@@ -336,7 +337,9 @@ object LeiosVotingRun:
     * after the other: once the node accepted its announcement, not later than `L_hdr` and with no
     * other of its election, its endorser block validated, and once its window opens the votes cast,
     * unless the round is current no longer before. Each wait that the round's end races is looked
-    * at again once it is over, as the reference's alternatives prefer the round's end.
+    * at again once it is over, as the reference's alternatives prefer the round's end. The votes
+    * are cast as ouroboros-consensus e77b540d casts them (`attemptToVote`, `castVote`,
+    * `Voting.hs:389-406, 471-482`); how the block is validated is still a65b396b's (#1812).
     */
   private def voter[F[_], E](
       env: LeiosVoterEnv[F, E],
@@ -370,18 +373,26 @@ object LeiosVotingRun:
         trace(LeiosKernelEvent.EbTxApplying(c.point)).as(WhetherContinue.ContinueValidating),
         F.pure(WhetherContinue.StopValidating)
       )
-    // `castVotes` (`:477-508`)
+    // once the window opened (ouroboros-consensus e77b540d `Voting.hs:471-482`): a last look for an
+    // equivocation; then the votes of every seat decided on while the round is still current, which
+    // concludes it, so the keeper raises the floor past its slot whatever the vote state answers;
+    // no longer current, nothing is traced, and the round's end says why (`endedReason`). Each vote
+    // is then traced and added (`castVote`, `:397-406`).
     def castVotes(c: CurrentRound): F[Unit] =
-      (env.tipAnnouncement, env.announcements.get).flatMapN { (tip, ann) =>
-        if !tip.contains(c.key) then notVoted(c, LeiosNotVotedReason.TipDoesNotAnnounce)
-        else if ann.isEquivocated(c.announcing) then notVoted(c, LeiosNotVotedReason.Equivocated)
+      env.announcements.get.flatMap { ann =>
+        if ann.isEquivocated(c.announcing) then notVoted(c, LeiosNotVotedReason.Equivocated)
         else
-          // the votes added traced; none added, a `VoteNotAdded` with the first answer (`:504-508`)
-          cast(env, c).flatMap { answers =>
-            if answers.exists((_, a) => added(a)) then
-              answers.traverse_(answered(trace).tupled) *> conclude(c, true)
-            else notVoted(c, LeiosNotVotedReason.VoteNotAdded(answers.head._2))
-          }
+          current
+            .modify {
+              case Some(now) if now.key == c.key && now.voted.isEmpty =>
+                (Some(now.copy(voted = Some(true))), true)
+              case other => (other, false)
+            }
+            .ifM(
+              c.election.seats
+                .traverse_((key, seat) => signed(c, key, seat).flatMap(castVote(env, trace, c, _))),
+              F.unit
+            )
       }
     // `voteIn` (`:372-406`)
     def voteIn(c: CurrentRound): F[Unit] =
@@ -419,45 +430,41 @@ object LeiosVotingRun:
         }
     awaitCurrent.flatMap(_.traverse_(voteIn)).foreverM[Unit]
 
-  /** One vote per seat the node's keys hold in the round's election, each signed and added with its
-    * election slot, committee and window (`castVotes`' `results`, `Voting.hs:490-503` at a65b396b).
+  /** The vote of one seat the node's keys hold in the round's election, signed over the hash of the
+    * block that announced it (`votes`, ouroboros-consensus e77b540d `Voting.hs:477-478`). The
+    * reference decides on the list while the round is current and signs each vote as it is cast,
+    * the list being lazy; so the round is claimed first and each vote signed just before its
+    * `castVote`. A key that cannot sign is a defect of this node.
     */
-  private def cast[F[_], E](env: LeiosVoterEnv[F, E], c: CurrentRound)(using
+  private def signed[F[_]](c: CurrentRound, key: VotingKey, seat: SeatId)(using
       F: Temporal[F],
       defect: Raise[F, LeiosVotingDefect]
-  ): F[NonEmptyVector[(Vote, AddVoteResult)]] =
-    val view = c.election.view
-    c.election.seats.traverse { (key, seat) =>
-      Vote.sign(key.secret, seat, c.announcing) match
-        case Left(cause) =>
-          defect.raise[LeiosVotingDefect, (Vote, AddVoteResult)](
-            LeiosVotingDefect.Signing(seat, cause)
-          )
-        case Right(vote) =>
-          env
-            .addVote(AcceptedVote(vote, c.point.slot, view.committee, c.election.window))
-            .map(vote -> _)
-    }
+  ): F[Vote] =
+    Vote.sign(key.secret, seat, c.announcing) match
+      case Left(cause) =>
+        defect.raise[LeiosVotingDefect, Vote](LeiosVotingDefect.Signing(seat, cause))
+      case Right(vote) => F.pure(vote)
 
-  /** Whether the vote state added the vote (`isAdded`, `Voting.hs:510-512` at a65b396b). */
-  private def added(answer: AddVoteResult): Boolean = answer match
-    case AddVoteResult.Added(_, _) => true
-    case AddVoteResult.NoCommittee | AddVoteResult.Invalid(_) | AddVoteResult.AlreadyKnown |
-        AddVoteResult.NotVotable | AddVoteResult.ArrivedTooLate | AddVoteResult.NotAnnounced =>
-      false
-
-  /** What is traced of one seat's vote the vote state added: voted and acquired, and certified when
-    * it brought the certificate (`TraceLeiosVoted`, `Voting.hs:405` at a65b396b); a vote not added
-    * is not traced on its own (`:504-508`).
+  /** `castVote` (ouroboros-consensus e77b540d `Voting.hs:397-406`): the vote traced, then added
+    * with its election slot, committee and window (`acceptVote`, `:668-677`); added, it is
+    * acquired, and certified when it brought the certificate; not added,
+    * [[LeiosNotVotedReason.VoteNotAdded]] with the vote state's answer.
     */
-  private def answered[F[_], E](trace: LeiosKernelEvent[E] => F[Unit])(
-      vote: Vote,
-      answer: AddVoteResult
-  )(using F: Temporal[F]): F[Unit] = answer match
-    case AddVoteResult.Added(tally, certificate) =>
-      trace(LeiosKernelEvent.Voted(vote, tally.weight)) *>
-        trace(LeiosKernelEvent.VoteAcquired(vote, tally)) *>
-        certificate.traverse_(_ => trace(LeiosKernelEvent.Certified(vote.announcingRbHash)))
-    case AddVoteResult.NoCommittee | AddVoteResult.Invalid(_) | AddVoteResult.AlreadyKnown |
-        AddVoteResult.NotVotable | AddVoteResult.ArrivedTooLate | AddVoteResult.NotAnnounced =>
-      F.unit
+  private def castVote[F[_], E](
+      env: LeiosVoterEnv[F, E],
+      trace: LeiosKernelEvent[E] => F[Unit],
+      c: CurrentRound,
+      vote: Vote
+  )(using F: Temporal[F]): F[Unit] =
+    trace(LeiosKernelEvent.Voted(c.point, vote)) *>
+      env
+        .addVote(AcceptedVote(vote, c.point.slot, c.election.view.committee, c.election.window))
+        .flatMap {
+          case AddVoteResult.Added(tally, certificate) =>
+            trace(LeiosKernelEvent.VoteAcquired(vote, tally)) *>
+              certificate.traverse_(_ => trace(LeiosKernelEvent.Certified(vote.announcingRbHash)))
+          case answer @ (AddVoteResult.NoCommittee | AddVoteResult.Invalid(_) |
+              AddVoteResult.AlreadyKnown | AddVoteResult.NotVotable | AddVoteResult.ArrivedTooLate |
+              AddVoteResult.NotAnnounced) =>
+            trace(LeiosKernelEvent.NotVoted(c.point, LeiosNotVotedReason.VoteNotAdded(answer)))
+        }
