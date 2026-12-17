@@ -805,31 +805,64 @@ object Mux:
       view <- scheduling.fold(Resource.pure[F, (Bearer[F], F[Unit])](transport -> F.unit))(_ =>
         transport.writableTransport
       )
-    yield (done, inbound, queues, connectionIdentity, dispatch, handshakeInput, raw, view)
+      // acquired before the reader and the writer start, so released after both have stopped
+      cells <- counters.traverse(_.cells)
+    yield (done, inbound, queues, connectionIdentity, dispatch, handshakeInput, raw, view, cells)
 
     setup.flatMap { opened =>
-      val (done, inbound, queues, transportId, dispatch, handshakeInput, raw, (bearer, writable)) =
-        opened
+      val (
+        done,
+        inbound,
+        queues,
+        transportId,
+        dispatch,
+        handshakeInput,
+        raw,
+        (bearer, writable),
+        cells
+      ) = opened
       val outbound: MuxEgress.Output[F] = queues.fold(identity, _._1)
       val (claimed, cause, started) = done
-      // The end is counted once the application runs: the reference's mux, and its counters,
+      // The connection counts once the application runs: the reference's mux, and its counters,
       // start after the handshake (`ConnectionHandler.hs` 429-474 at f4bf3dd0), on the bearer
       // before the mux for a raw handshake, else on the mux's own handshake channel
       // ([[Mux.applicationStarted]])
+      val counting: F[Boolean] =
+        handshakeInput.fold(started.tryGet)(_ => dispatch.installed.tryGet).map(_.isDefined)
+      // The bytes of a mini-protocol on the wire, its SDUs' headers included, counted once the
+      // connection counts; the handshake's are not among them, as the reference runs it on the
+      // bearer before its mux (`ByteCounts`, `Counters.hs` 113-118). A mux without cells sums
+      // nothing, as the reference's muxer sums a batch only with byte slots (`Egress.hs` 220-222)
+      def tally(count: MuxCounters.Cells[F] => (MuxCounters.Key, Long) => F[Unit])(
+          bytes: => List[(MuxCounters.Key, Long)]
+      ): F[Unit] =
+        cells.traverse_(c =>
+          counting.flatMap(on =>
+            if on then
+              bytes.traverse_((key, n) => count(c)(key, n).whenA(key._1 != Protocols.Handshake))
+            else F.unit
+          )
+        )
+      def receivedBytes(key: MuxCounters.Key, bytes: => Long): F[Unit] =
+        tally(c => c.received)(List(key -> bytes))
+      // A write's bytes are counted under a mask once it returns, so a cancellation lands in the
+      // write or before it, never between its return and its count, nor among a batch's keys: the
+      // reference's muxer runs masked and unmasks only the write (`Egress.hs` 196-226 at f4bf3dd0)
+      def written(write: F[Either[NetworkError, Unit]])(
+          bytes: => List[(MuxCounters.Key, Long)]
+      ): F[Either[NetworkError, Unit]] =
+        F.uncancelable(poll => poll(write).flatTap(_.traverse_(_ => tally(c => c.sent)(bytes))))
       val ending = new Ending[F](
         claimed,
         cause,
         how =>
           counters.traverse_ { set =>
-            handshakeInput
-              .fold(started.tryGet)(_ => dispatch.installed.tryGet)
-              .map(_.isDefined)
-              .ifM(
-                inbound.values.toList
-                  .existsM(_.running)
-                  .flatMap(running => MuxCounters.classify(how, running).traverse_(set.count)),
-                F.unit
-              )
+            counting.ifM(
+              inbound.values.toList
+                .existsM(_.running)
+                .flatMap(running => MuxCounters.classify(how, running).traverse_(set.count)),
+              F.unit
+            )
           }
       )
       // A peer's close read between SDUs is reported, where the connection counts, once each
@@ -865,8 +898,15 @@ object Mux:
                 )
               )
             case Some(ingress) =>
-              dispatch.route((sdu.protocol, receiverOf(sdu.direction)), sdu.payload)(
-                ingress.offer(sdu.payload)
+              val key = (sdu.protocol, receiverOf(sdu.direction))
+              // the bytes read for a mini-protocol are counted as they are queued, and not for an
+              // SDU refused (`ingressQueue`'s write, `Network/Mux/Ingress.hs` 144-161 at f4bf3dd0)
+              dispatch.route(key, sdu.payload)(
+                ingress.offer(sdu.payload).flatTap {
+                  case Offered.Queued =>
+                    receivedBytes(key, WireMux.HeaderBytes.toLong + sdu.payload.size)
+                  case Offered.Overrun(_) | Offered.Unexpected => F.unit
+                }
               )
 
       def route(sdu: WireMux.Sdu): F[Option[NetworkError]] = handshakeInput match
@@ -1042,13 +1082,15 @@ object Mux:
                       val perSdu =
                         if lane.protocol == Protocols.Handshake then config.handshakeSduTimeout
                         else config.sduTimeout
-                      F.timeoutTo(
-                        bearer
-                          .write(Chunk.concat(encoded.map(b => Chunk.array(b.toArray))))
-                          .as(Right(()): Either[NetworkError, Unit]),
-                        perSdu * encoded.size.toLong,
-                        F.pure(Left(NetworkError.SduTimeout(NetworkError.SduOperation.Write)))
-                      )
+                      written(
+                        F.timeoutTo(
+                          bearer
+                            .write(Chunk.concat(encoded.map(b => Chunk.array(b.toArray))))
+                            .as(Right(()): Either[NetworkError, Unit]),
+                          perSdu * encoded.size.toLong,
+                          F.pure(Left(NetworkError.SduTimeout(NetworkError.SduOperation.Write)))
+                        )
+                      )(List((lane.protocol, lane.role) -> encoded.map(_.size.toLong).sum))
                 }
             }
           }
@@ -1074,10 +1116,20 @@ object Mux:
             case Left(reason) => F.pure(Left(NetworkError.MuxWrite(reason)))
             case Right(frames) =>
               val chunk = Chunk.concat(frames.map(b => Chunk.array(b.toArray)))
-              F.timeoutTo(
-                bearer.write(chunk).as(Right(()): Either[NetworkError, Unit]),
-                timeout * frames.size.toLong,
-                F.pure(Left(NetworkError.SduTimeout(NetworkError.SduOperation.Write)))
+              // a batch's bytes are counted once the write returns, by mini-protocol, and not for
+              // a write that fails (`muxer`, `Network/Mux/Egress.hs` 214-228 at f4bf3dd0)
+              written(
+                F.timeoutTo(
+                  bearer.write(chunk).as(Right(()): Either[NetworkError, Unit]),
+                  timeout * frames.size.toLong,
+                  F.pure(Left(NetworkError.SduTimeout(NetworkError.SduOperation.Write)))
+                )
+              )(
+                parts
+                  .groupMapReduce(part => (part.lane.protocol, part.lane.role))(part =>
+                    WireMux.HeaderBytes.toLong + part.bytes.size
+                  )(_ + _)
+                  .toList
               )
         }
 

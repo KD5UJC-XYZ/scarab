@@ -58,7 +58,9 @@ class LogRouterSuite extends CatsEffectSuite:
     EventKind.TxSubmissionCollected,
     EventKind.TxSubmissionProcessed,
     EventKind.TookSnapshot,
-    EventKind.LedgerMetrics
+    EventKind.LedgerMetrics,
+    EventKind.MuxCountersRemote,
+    EventKind.MuxCountersLocal
   )
 
   test(
@@ -70,7 +72,8 @@ class LogRouterSuite extends CatsEffectSuite:
         "log-severity" -> "file:Chain=Info",
         "log-severity" -> "file:Node=Info",
         "log-severity" -> "file:Mempool=Debug",
-        "log-severity" -> "file:Storage=Info"
+        "log-severity" -> "file:Storage=Info",
+        "log-severity" -> "file:Net=Info"
       )
     measured.foreach { kind =>
       List(Sink.Stdout, Sink.File).foreach(sink =>

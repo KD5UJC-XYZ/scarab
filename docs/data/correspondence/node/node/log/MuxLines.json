@@ -1,0 +1,34 @@
+{
+ "entries": {
+  "def node.log.MuxLines.counters": {
+   "class": "Mirror",
+   "digest": "795bd8b1c5790936",
+   "evidence": [
+    "LogGoldenSuite"
+   ],
+   "note": "forMachine of CountersTrace: its fields in its order, a mini-protocol's objects in the map's order",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/tracing/Network/Mux/Tracing.hs",
+     "lines": [
+      667,
+      692
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "forMachine"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.log.MuxLines"
+   ],
+   "reason": "the namespace of the mux counters' lines"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/MuxLines.scala"
+}
