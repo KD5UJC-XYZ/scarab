@@ -416,8 +416,9 @@ earlier amendment names for the item.
 - **D7 and D10.** A reconfiguration publishes the configuration's groups at once, each domain with the addresses it
   last resolved to, and then looks every domain up again (`localRootPeersProvider` and `initialDNSDomainMap`,
   `LocalRootPeers.hs` 110-123 and 175-184). Scarab publishes in the same order. It keeps a separate answer for each
-  place the configuration names a domain, where the reference keeps one answer per access point, a name and its
-  port, and uses it everywhere that access point is named: at `f4bf3dd0` from one lookup per distinct access point
+  place the configuration names a domain, where the reference keeps one answer per distinct `RelayAccessPoint` (a
+  name and its port, or an SRV name) and uses it everywhere that access point is named: at `f4bf3dd0` from one
+  lookup per distinct access point
   (143-184), at `c45735a5` from one lookup per place, each writing the one shared entry. So in Scarab two places
   of the same access point can carry different answers: a gap,
   [#1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233#issuecomment-7794633359), under every build.
@@ -425,7 +426,8 @@ earlier amendment names for the item.
   (`ouroboros-network/framework/lib/Ouroboros/Network/InboundGovernor.hs` 350-381). That revision also leaves
   unrestarted a responder whose clean end was queued while its `ConnectionId` was registered and is handled while
   that `ConnectionId` is absent, and traces `TrResponderTerminated` (456-462); if a newer connection holds the
-  `ConnectionId` by then, the responder is restarted on the mux the event names (463-476), and an end the mux
+  `ConnectionId` by then, the governor attempts to restart the responder on the mux the event names, and traces
+  `TrResponderStartFailure` if that fails (463-476), and an end the mux
   tracer sees while the `ConnectionId` is absent queues nothing (706-750). As N1 says, Scarab has no counterpart of that check: its responders end with
   the resource of the connection, which the end of the connection releases.
 - **N2.** A job removes its entry only once its parent has inserted it
