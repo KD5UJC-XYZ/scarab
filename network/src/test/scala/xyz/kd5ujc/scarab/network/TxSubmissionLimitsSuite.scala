@@ -713,13 +713,14 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     * reference's test re-adds each announced one (`reAddAnnounced`, ouroboros-network f4bf3dd0
     * `tests/lib/Test/Ouroboros/Network/TxSubmission/Outbound.hs` 351-401): it offers `id(n)` of
     * `ids` in order, at tickets 1, 2, ..., and serves a body only for a ticket in `kept`, as the
-    * node's mempool and the reference's `mempoolLookupTx` do. The tickets it was asked for are
-    * recorded in `asked`.
+    * node's mempool and the reference's `mempoolLookupTx` do: the body of `id(n)` is `body(n)`. The
+    * tickets it was asked for are recorded in `asked`.
     */
   private def expiring(
       ids: Vector[Int],
       kept: Set[Long],
-      asked: Vector[(Bytes, Long)] => IO[Unit] = _ => IO.unit
+      asked: Vector[(Bytes, Long)] => IO[Unit] = _ => IO.unit,
+      body: Int => Bytes = _ => transaction
   ): TxSubmissionClient.Source[IO] = new TxSubmissionClient.Source[IO]:
     private val held = ids.zipWithIndex.map { (n, at) =>
       TxSubmissionClient.Held(
@@ -734,10 +735,16 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     def awaitAfter(ticket: Long) = IO.unit
     def bodies(requests: Vector[(Bytes, Long)]) =
       asked(requests).as(requests.collect {
-        case (_, ticket) if kept(ticket) =>
+        case (tid, ticket) if kept(ticket) =>
           xyz.kd5ujc.scarab.protocol.TxSubmission2
-            .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, transaction)
+            .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, body(ids(ids.indexWhere(id(_) == tid))))
       })
+
+  /** A transaction the structural reader frames, `[{0: k}, {}, true, null]`, one for each `k` of 0
+    * to 23.
+    */
+  private def numbered(k: Int): Bytes =
+    Bytes(Vector(0x84, 0xa1, 0x00, k, 0xa0, 0xf5, 0xf6).map(_.toByte))
 
   private val entries = TxSubmissionPolicy.BodiesRule.Entries
   private def duplicate(n: Int) =
@@ -754,7 +761,12 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       for
         recorded <- IO.ref(Vector.empty[Vector[(Bytes, Long)]])
         result <- converse(
-          expiring(batch ++ batch, Set.range(n + 1L, 2L * n + 1), r => recorded.update(_ :+ r)),
+          expiring(
+            batch ++ batch,
+            Set.range(n + 1L, 2L * n + 1),
+            r => recorded.update(_ :+ r),
+            numbered
+          ),
           List(
             Message.RequestIds(true, 0, n),
             Message.RequestIds(false, 0, n),
@@ -773,15 +785,25 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           ),
           s"batch of $n"
         )
+        // each transaction of the batch is received, as the reference compares the ids received
+        // with the batch's
         assertEquals(
-          result,
+          result.map((replies, ended) =>
+            (
+              replies.map {
+                case Message.ReplyTxs(txs) => Message.ReplyTxs(txs.sortBy(_.toString))
+                case other                 => other
+              },
+              ended
+            )
+          ),
           Right(
             (
               Vector(
                 offers,
                 offers,
                 Message.ReplyTxs(Vector.empty),
-                Message.ReplyTxs(Vector.fill(n)(transaction))
+                Message.ReplyTxs(batch.map(numbered).sortBy(_.toString))
               ),
               None
             )
