@@ -5,7 +5,13 @@ import xyz.kd5ujc.scarab.codec.HaskellShow
 import java.util.Base64
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.plutus.{EvalFailure, EvalRequest, PlutusLanguage, ScriptFailure}
+import xyz.kd5ujc.scarab.plutus.{
+  EvalFailure,
+  EvalRequest,
+  ExternalScriptFailure,
+  PlutusLanguage,
+  ScriptFailure
+}
 import xyz.kd5ujc.scarab.uplc.builtin.core.DataSerialisation
 import xyz.kd5ujc.scarab.uplc.cek.{CekError, CekFailure}
 import xyz.kd5ujc.scarab.uplc.ledger.EvaluationError
@@ -64,10 +70,16 @@ private[ntc] object PlutusFailureCbor:
             }
       case None => Right(None)
 
-  /** An evaluation that ended at an explicit `error` term (`CekError.ErrorTerm`). */
+  /** An evaluation that ended at an explicit `error` term (`CekError.ErrorTerm` or
+    * `ExternalScriptFailure.ExplicitError`).
+    */
   private def explicitError(cause: EvalFailure): Boolean = cause match
     case EvalFailure.Script(
           ScriptFailure.Uplc(EvaluationError.Cek(CekFailure(CekError.ErrorTerm, _)), _)
+        ) =>
+      true
+    case EvalFailure.Script(
+          ScriptFailure.External(ExternalScriptFailure.ExplicitError, _, _)
         ) =>
       true
     case _ => false

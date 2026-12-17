@@ -310,7 +310,32 @@ lazy val plutusScalus = scarab("plutusScalus", "plutus-scalus")
   .dependsOn(plutus % "compile->compile;test->test")
   .settings(
     name := "scarab-plutus-scalus",
-    libraryDependencies += ("org.scalus" %% "scalus" % (ThisBuild / scalusResolvedVersion).value),
+    libraryDependencies ++= Seq(
+      Libraries.catsMtl,
+      "org.scalus" %% "scalus" % (ThisBuild / scalusResolvedVersion).value
+    ),
+    Test / testGrouping := {
+      // Fork every `plutus-scalus` test JVM so `NativeLoader` and `CryptoJni` run under the
+      // standard application class loader (not sbt's `ManagedClassLoader`, which overrides
+      // `ClassLoader.findLibrary`), give `ScalusNativeCryptoSuite` its own fresh JVM independent
+      // of suite ordering, and keep `ScalusProgramCacheMemorySuite` in a separate 768 MiB JVM
+      // (mirroring `plutus`'s `ProgramCacheMemorySuite`).
+      val allTests = (Test / definedTests).value
+      val (bounded, nonBounded) =
+        allTests.partition(_.name.endsWith(".ScalusProgramCacheMemorySuite"))
+      val (nativeCrypto, others) =
+        nonBounded.partition(_.name.endsWith(".ScalusNativeCryptoSuite"))
+      val scalusOpens = Vector("--add-opens=java.base/jdk.internal.util=ALL-UNNAMED")
+      val baseFork = (Test / forkOptions).value
+        .withWorkingDirectory((ThisBuild / baseDirectory).value)
+      val standardFork = baseFork.withRunJVMOptions(jdk25Flags.toVector ++ scalusOpens)
+      val boundedFork = baseFork.withRunJVMOptions(Vector("-Xmx768m") ++ jdk25Flags ++ scalusOpens)
+      Seq(
+        Tests.Group("plutus-scalus", others, Tests.SubProcess(standardFork)),
+        Tests.Group("scalus-native-crypto", nativeCrypto, Tests.SubProcess(standardFork)),
+        Tests.Group("scalus-heap-bound", bounded, Tests.SubProcess(boundedFork))
+      ).filter(_.tests.nonEmpty)
+    },
     verifyScalusSnapshot := {
       val rootDir = (ThisBuild / baseDirectory).value
       val selected = (ThisBuild / scalusResolvedVersion).value

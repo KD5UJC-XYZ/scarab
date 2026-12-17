@@ -7,7 +7,7 @@
     "network": "Effectful bearer, multiplexer, connections, peer selection",
     "uplc": "Scarab's own UPLC evaluator, the node's default Plutus evaluator (ADR 0027)",
     "plutus": "Plutus evaluation algebra and Scarab's own evaluator interpreter",
-    "plutus-scalus": "Isolated optional Scalus Plutus VM backend, downstream of plutus and off node's runtime classpath during Phase 1a (ADR 0027, ADR 0020)",
+    "plutus-scalus": "Isolated optional Scalus Plutus VM backend, downstream of plutus and off node's runtime classpath until Phase 3 wiring (ADR 0027, ADR 0020)",
     "ledger": "Blocks, transactions, rules, native ledger state",
     "consensus": "Praos family, chain selection, hard fork, state mirror",
     "storage": "Stores, snapshots, migrations, Haskell formats, SCLS, Mithril",
@@ -672,12 +672,25 @@
     {
       "module": "plutus-scalus",
       "path": "plutus/scalus",
-      "responsibility": "Isolated optional Scalus second-VM module downstream of plutus (not on node's runtime classpath in Phase 1a)",
+      "responsibility": "Isolated optional Scalus second-VM evaluator, lazy Option 2b native crypto verification, heap-bounded program cache, cooperative interruption, closed error classification, and three-way evaluation suites",
       "entryPoints": [
+        "ScalusEvaluator",
+        "ScalusNativeCrypto",
+        "ScalusDataBridge",
         "ScalusSupport"
       ],
       "suites": [
-        "ScalusModuleSuite"
+        "ScalusModuleSuite",
+        "ScalusMachineErrorPinSuite",
+        "ScalusEvaluatorSuite",
+        "ScalusProgramCacheSuite",
+        "ScalusProgramCacheMemorySuite",
+        "ScalusInterruptibleSuite",
+        "ScalusNativeCryptoSuite",
+        "ScalusNativeCryptoIsolationSuite",
+        "ScalusCryptoParitySuite",
+        "ScalusThreeWayEvaluationSuite",
+        "ScalusDifferentialPropertySuite"
       ],
       "docs": [
         "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md",

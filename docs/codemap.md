@@ -105,11 +105,11 @@ Plutus evaluation algebra and Scarab's own evaluator interpreter.
 
 ## plutus-scalus
 
-Isolated optional Scalus Plutus VM backend, downstream of plutus and off node's runtime classpath during Phase 1a (ADR 0027, ADR 0020).
+Isolated optional Scalus Plutus VM backend, downstream of plutus and off node's runtime classpath until Phase 3 wiring (ADR 0027, ADR 0020).
 
 | Package | Responsibility | Entry points | Suites | Decisions |
 |---|---|---|---|---|
-| plutus/scalus | Isolated optional Scalus second-VM module downstream of plutus (not on node's runtime classpath in Phase 1a) | `ScalusSupport` | `ScalusModuleSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md), [ADR 0020](adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md) |
+| plutus/scalus | Isolated optional Scalus second-VM evaluator, lazy Option 2b native crypto verification, heap-bounded program cache, cooperative interruption, closed error classification, and three-way evaluation suites | `ScalusEvaluator`, `ScalusNativeCrypto`, `ScalusDataBridge`, `ScalusSupport` | `ScalusModuleSuite`, `ScalusMachineErrorPinSuite`, `ScalusEvaluatorSuite`, `ScalusProgramCacheSuite`, `ScalusProgramCacheMemorySuite`, `ScalusInterruptibleSuite`, `ScalusNativeCryptoSuite`, `ScalusNativeCryptoIsolationSuite`, `ScalusCryptoParitySuite`, `ScalusThreeWayEvaluationSuite`, `ScalusDifferentialPropertySuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md), [ADR 0020](adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md) |
 
 ## ledger
 

@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.plutus
 
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.plutus.ExUnits
-import xyz.kd5ujc.scarab.uplc.Availability as UplcAvailability
+import xyz.kd5ujc.scarab.uplc.{Availability as UplcAvailability, DefaultFun, PlutusRelease}
 import xyz.kd5ujc.scarab.uplc.flat.ScriptDecodeError
 import xyz.kd5ujc.scarab.uplc.ledger.{EvaluationError, Unavailability}
 
@@ -31,27 +31,59 @@ final case class EvalRequest(
     budget: ExUnits
 )
 
-/** Why the own evaluator ([[ScarabEvaluator]]) refuses a script before it runs it, with the typed
-  * cause of the `uplc` module.
+/** Closed classification of script admission and decode refusals from an external Plutus VM backend
+  * (such as `plutus-scalus`), keeping `plutus` free of third-party evaluator types.
   */
+enum ExternalScriptProblem:
+  case CborByteStringExpected
+  case FlatDecode
+  case TrailingBytes(count: Int)
+  case VersionUnavailable(major: BigInt, minor: BigInt, patch: BigInt)
+  case BuiltinUnavailable(name: String)
+  case ProtocolUnsupported(protocolMajor: Int)
+
+/** Why an evaluator refuses a script before running it, with the typed cause of the backend. */
 enum ScriptProblem:
-  /** `deserialiseScript` refused the script. */
+  /** `deserialiseScript` refused the script ([[ScarabEvaluator]]). */
   case Uplc(cause: ScriptDecodeError)
 
   /** The program's version is not one the language has at the protocol: the check of
-    * `mkTermToEvaluate`.
+    * `mkTermToEvaluate` ([[ScarabEvaluator]]).
     */
   case UplcVersion(cause: UplcAvailability.Refusal)
 
+  /** An external Plutus VM backend (such as `plutus-scalus`) refused the script at admission or
+    * version checking.
+    */
+  case External(kind: ExternalScriptProblem, detail: String)
+
   def message: String = this match
-    case Uplc(cause)        => s"deserialiseScript refused it: ${UplcText.decode(cause)}"
-    case UplcVersion(cause) => s"the program's version is not available: ${cause.productPrefix}"
+    case Uplc(cause)         => s"deserialiseScript refused it: ${UplcText.decode(cause)}"
+    case UplcVersion(cause)  => s"the program's version is not available: ${cause.productPrefix}"
+    case External(_, detail) => detail
 
 /** Why this implementation supplies no verdict for a script: never the reference's verdict. */
 enum BackendFailure:
   case StackExhausted
   case BudgetOutOfRange(budget: ExUnits)
   case Defect(cause: Throwable)
+
+  /** Evaluation was stopped because its thread was interrupted (cooperative cancellation). */
+  case Interrupted
+
+  /** A required native crypto library of an optional backend (ADR 0020) is unavailable or failed
+    * start-up verification.
+    */
+  case NativeCryptoUnavailable(detail: String)
+
+  /** The backend does not support the requested Plutus release and protocol version. */
+  case ReleaseUnsupported(release: PlutusRelease, protocolMajor: Int)
+
+  /** The backend could not build an evaluation context from the supplied cost model. */
+  case CostModelInvalid(detail: String)
+
+  /** A builtin the script invokes is unavailable in the backend. */
+  case BuiltinUnavailable(builtin: DefaultFun)
 
   /** The own evaluator gives no verdict ([[Unavailability]]): a protocol, cost model or builtin
     * this build lacks, or a defect of the implementation.
@@ -62,7 +94,20 @@ enum BackendFailure:
     case StackExhausted      => "backend stack exhausted"
     case BudgetOutOfRange(_) => "execution budget exceeds 64 bits"
     case Defect(cause)       => Option(cause.getMessage).getOrElse(cause.getClass.getName)
+    case Interrupted         => "evaluation interrupted"
+    case NativeCryptoUnavailable(detail) => s"native crypto unavailable: $detail"
+    case ReleaseUnsupported(release, pv) =>
+      s"backend does not support $release at protocol $pv"
+    case CostModelInvalid(detail)    => s"invalid cost model: $detail"
+    case BuiltinUnavailable(builtin) => s"builtin $builtin unavailable"
     case Uplc(reason) => s"the own evaluator gives no verdict: ${UplcText.unavailable(reason)}"
+
+/** Closed classification of script execution failures from an external Plutus VM backend. */
+enum ExternalScriptFailure:
+  case ExplicitError
+  case BuiltinFailure
+  case InvalidReturnValue
+  case MachineFailure
 
 /** Why a script failed. */
 sealed trait ScriptFailure:
@@ -78,6 +123,17 @@ object ScriptFailure:
     override def toString: String = s"ScriptFailure.Uplc(${UplcText.evaluation(error)},$logs)"
     def message: String =
       val detail = UplcText.evaluation(error)
+      if logs.isEmpty then detail else s"$detail; trace: ${logs.mkString(" | ")}"
+
+  /** An external Plutus VM backend (such as `plutus-scalus`) reported a script execution failure.
+    */
+  final case class External(
+      kind: ExternalScriptFailure,
+      detail: String,
+      logs: Vector[String]
+  ) extends ScriptFailure:
+    override def toString: String = s"ScriptFailure.External($kind,$logs)"
+    def message: String =
       if logs.isEmpty then detail else s"$detail; trace: ${logs.mkString(" | ")}"
 
 /** Why a script did not validate. */
