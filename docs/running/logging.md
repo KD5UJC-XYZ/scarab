@@ -60,8 +60,9 @@ A string value is written as it is, and any other value as compact JSON. A field
 (`current slot`) is written quoted, as Haskell's `show` writes a string. So is a field name or a string value with a
 control character in it: C0 (a newline, a carriage return, a tab, the escape that starts a terminal sequence), DEL or
 C1. `show` escapes each of them (`\n`, `\ESC`, `\DEL`, `\155`), and every other character above DEL, so no line holds a
-control character raw. A peer's text, such as a handshake refusal's, can therefore neither start a line of its own nor
-reach the terminal that shows the log (#1153):
+control character raw. A control character in a peer's text, such as a handshake refusal's, can therefore neither
+start a line of its own nor reach the terminal that shows the log (#1153). A text with no control character is written
+as it is, Unicode line separators and bidirectional controls included (#1825):
 
 ```
 [2026-12-16T12:00:00Z][Chain.Reconnecting](Warning) reconnecting reason="handshake: handshake refused: Refused(14,a\nb\ESC[2J)" attempt=1

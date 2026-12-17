@@ -28,11 +28,13 @@ object Render:
     *
     * A key or a string value with a control character in it (C0, DEL or C1: a newline, a carriage
     * return, the escape that starts a terminal sequence) is written through `show` too, so that a
-    * text a peer chose (a handshake refusal's) can neither start a line of its own nor reach the
-    * reader's terminal (#1153). `show` escapes every control character, so the line holds none of
-    * them raw. The reference writes such a text through `show` as well: its human format writes an
-    * event's `forHuman` (`Formatter.hs` 204-208), and the handshake's is the message through `show`
-    * (ouroboros-network f4bf3dd0 `ouroboros-network/tracing/Ouroboros/Network/Tracing.hs` 69-70).
+    * control character in a text a peer chose (a handshake refusal's) can neither start a line of
+    * its own nor reach the reader's terminal (#1153); a text with none is written as it is, Unicode
+    * line separators included (#1825). `show` escapes every control character, so the line holds
+    * none of them raw. The reference writes such a text through `show` as well: its human format
+    * writes an event's `forHuman` (`Formatter.hs` 204-208), and the handshake's is the message
+    * through `show` (ouroboros-network f4bf3dd0
+    * `ouroboros-network/tracing/Ouroboros/Network/Tracing.hs` 69-70).
     */
   def human(line: Line, at: Instant): String =
     val fields =
