@@ -1745,7 +1745,7 @@
     {
       "module": "tools",
       "path": "ledger/conformance",
-      "responsibility": "Hand-run conformance checks of the ledger's decoders: the cardano-cbor-dataset of node-diversity-conformance's `cbor-decoding` scenario, each rule mapped to a production decoder and encoder, with the dataset's normal form and its version 2 report; and an observation-only report of the era certificate rules (CERT, CERTS, DELEG, POOL, GOVCERT, PRE-CERT) on r2rationality/cardano-ledger-dataset, its spec-shaped values read and written canonically and realised in the era types, for the dataset's `verify.py`",
+      "responsibility": "Hand-run conformance checks of the ledger's decoders: the cardano-cbor-dataset of node-diversity-conformance's `cbor-decoding` scenario, each rule mapped to a production decoder and encoder, with the dataset's normal form and its version 2 report; and an observation-only report of the era certificate rules (CERT, CERTS, DELEG, POOL, GOVCERT, PRE-CERT) on r2rationality/cardano-ledger-dataset, its spec-shaped values read as strictly as the dataset's own reader, realised in the era types as the dataset's Haskell replay realises them, and written in the dataset's canonical form, for the dataset's `verify.py`",
       "entryPoints": [
         "CborDatasetMain",
         "ConwayRules",

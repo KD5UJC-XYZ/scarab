@@ -17,9 +17,11 @@ import xyz.kd5ujc.scarab.ledger.conformance.CertificateRules.{Failure, Inputs, O
   *
   * Arguments: the corpus's `dataset/conway` directory, the results directory to create (it must not
   * exist), and optionally the rules to run by their dataset names (all six by default). Then run
-  * `verify.py <corpus> --actual <results> --implementation scarab --preview --rule ...` with the
-  * same rules. A report, never a gate: the expectations follow the Agda specification, not the
-  * reference Scarab follows, and nothing here is part of CI.
+  * `verify.py <corpus> --actual <results> --implementation scarab --preview --dataset-commit <the
+  * corpus's full commit> --implementation-commit <Scarab's full commit> --rule ...` with the same
+  * rules, so that the report names the revisions it was made from. A report, never a gate: the
+  * expectations follow the Agda specification, not the reference Scarab follows, and nothing here
+  * is part of CI.
   */
 object LedgerDatasetMain extends IOApp:
   enum Problem extends DomainError:
