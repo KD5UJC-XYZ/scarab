@@ -1,0 +1,4 @@
+[repositories]
+local
+maven-central: https://repo.maven.apache.org/maven2
+sonatype-central-snapshots: https://central.sonatype.com/repository/maven-snapshots

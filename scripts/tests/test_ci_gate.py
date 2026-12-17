@@ -122,11 +122,22 @@ class CiGateTests(unittest.TestCase):
         self.assertIn('addCommandAlias("checkBuild", (checkBeforeTests ++ checkAfterTests).mkString(";", ";", ""))\n',
                       self.build)
         self.assertEqual(len(re.findall(r"addCommandAlias\(\s*\"check", self.build)), 2)
-        before = re.search(r"^val checkBeforeTests =\n  (.*)$", self.build, re.MULTILINE)
+        before = re.search(r"^val checkBeforeTests =\n(.*)\nval checkTests =", self.build, re.MULTILINE | re.DOTALL)
         self.assertIsNotNone(before)
-        self.assertEqual(before.group(1), 'Seq("scalafmtCheckAll", "headerCheckAll") ++ '
-                                          'modules.map(m => s"$m/Test/compile")')
+        normalized = " ".join(before.group(1).split())
+        self.assertEqual(
+            normalized,
+            'Seq("scalafmtCheckAll", "headerCheckAll", "checkUplcClasspath", '
+            '"plutusScalus/verifyScalusSnapshot") ++ modules.map(m => s"$m/Test/compile")',
+        )
         self.assertIn('val checkAfterTests = Seq("scalafixAll --check")\n', self.build)
+
+    def test_plutus_scalus_binds_snapshot_verification_to_direct_compile_and_classpath_and_checks_stable_identity(self):
+        self.assertIn("isReleaseIdentity = (ThisBuild / isVersionStable).value", self.build)
+        self.assertIn("Compile / compile := (Compile / compile).dependsOn(verifyScalusSnapshot).value", self.build)
+        self.assertIn("Test / compile := (Test / compile).dependsOn(verifyScalusSnapshot).value", self.build)
+        self.assertIn("Compile / fullClasspath := (Compile / fullClasspath).dependsOn(verifyScalusSnapshot).value", self.build)
+        self.assertIn("Test / fullClasspath := (Test / fullClasspath).dependsOn(verifyScalusSnapshot).value", self.build)
 
     def test_identity_controls_are_paused_to_manual_runs_until_releases_start_from_main(self):
         # docs/design/releases.md, "Release checks paused until releases start from main", says how to restore them.

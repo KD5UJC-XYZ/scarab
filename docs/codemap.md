@@ -9,21 +9,22 @@ A generated map of the code: which module depends on which, then each Scala pack
 Derived from `dependsOn` in `build.sbt`; an arrow points at what the module builds on.
 
 ```
-warts      -> (none)
-codec      -> (none)
-crypto     -> codec
-protocol   -> crypto
-network    -> protocol
-uplc       -> codec, crypto
-plutus     -> codec, uplc
-ledger     -> protocol, plutus
-consensus  -> ledger
-storage    -> consensus, models; test only: network
-node       -> storage, network
-models-gen -> (none)
-models     -> codec, crypto; test only: models-gen, protocol, ledger
-fuzz       -> codec, protocol, node, models-gen
-tools      -> codec, crypto, protocol, network, uplc, plutus, ledger, consensus, storage, node, models; test only: warts
+warts         -> (none)
+codec         -> (none)
+crypto        -> codec
+protocol      -> crypto
+network       -> protocol
+uplc          -> codec, crypto
+plutus        -> codec, uplc
+plutus-scalus -> plutus
+ledger        -> protocol, plutus
+consensus     -> ledger
+storage       -> consensus, models; test only: network
+node          -> storage, network
+models-gen    -> (none)
+models        -> codec, crypto; test only: models-gen, protocol, ledger
+fuzz          -> codec, protocol, node, models-gen
+tools         -> codec, crypto, protocol, network, uplc, plutus, ledger, consensus, storage, node, models; test only: warts
 ```
 
 ## warts
@@ -79,11 +80,11 @@ Effectful bearer, multiplexer, connections, peer selection.
 
 ## uplc
 
-Scarab's own UPLC evaluator, the node's only Plutus evaluator (ADR 0027).
+Scarab's own UPLC evaluator, the node's default Plutus evaluator (ADR 0027).
 
 | Package | Responsibility | Entry points | Suites | Decisions |
 |---|---|---|---|---|
-| uplc | Plutus data, execution units, language and cost-model parameter names; the term model (builtins with tags and type schemes, constants, terms with Traverse, stack-safe recursion schemes), semantics variants and availability of the own evaluator, with its decoder, machine, builtins and costing as they land | `PlutusData`, `ExUnits`, `PlutusLanguage`, `ParamNames`, `DefaultFun`, `Signature`, `DefaultUni`, `Constant`, `Value`, `Text`, `TermF`, `Term`, `Program`, `Fix`, `Schemes`, `SemanticsVariant`, `Availability` | `PlutusDataSuite`, `DefaultFunSuite`, `TermFLawsSuite`, `SchemesSuite`, `AvailabilitySuite`, `ValueSuite`, `ConstantSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) |
+| uplc | Plutus data, execution units, language and cost-model parameter names; the term model (builtins with tags and type schemes, constants, terms with Traverse, stack-safe recursion schemes), semantics variants and availability of the own evaluator, with its decoder, machine, builtins and costing as they land | `PlutusData`, `ExUnits`, `PlutusLanguage`, `ParamNames`, `DefaultFun`, `Signature`, `DefaultUni`, `Constant`, `Value`, `Text`, `TermF`, `Term`, `Program`, `Fix`, `Schemes`, `SemanticsVariant`, `Availability` | `PlutusDataSuite`, `DefaultFunSuite`, `TermFLawsSuite`, `SchemesSuite`, `AvailabilitySuite`, `ValueSuite`, `ConstantSuite`, `NoScalusSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) |
 | uplc/bls | BLS12-381 constants of the own evaluator (G1 and G2 points as their compressed bytes, Miller-loop results with jblst's value) and the pure facade over jblst and Bouncy Castle that the builtins compute with | `G1Element`, `G2Element`, `MlResult`, `Bls12_381`, `BlsFailure` | `ConstantSuite`, `Bls12_381Suite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) |
 | uplc/cost | The reference's saturating integer, budgets, cost streams and the machine's step costs; the cost model: costing-function shapes of each semantics variant, argument measures, the costing of every builtin and the evaluation context from an on-chain cost-model list | `SatInt`, `ExBudget`, `CostStream`, `StepKind`, `MachineCosts`, `Costs`, `Model`, `CostingFun`, `BuiltinCostModel`, `BuiltinShapes`, `CekMachineCosts`, `Measure`, `BuiltinCosting`, `EvaluationContext`, `VariantCosts`, `CostModelApplyError`, `CostModelApplyWarn` | `SatIntSuite`, `CostsSuite`, `MeasureSuite`, `CostModelSuite`, `CostingSuite`, `EvaluationContextSuite`, `CostingOracleSuite`, `CostingWithUnliftingSuite`, `ConformanceCostingSuite`, `CekConformanceSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) |
 | uplc/builtin | The contract between the machine, the builtins and the costing: unlifting, denotations, costing functions and a saturated application in the reference's order, taken on the arguments as the machine holds them (the held forms) or, in its plain success case, by a builtin's success-only form (an Optimisation, #1582) | `Builtins`, `Prepared`, `HeldApplication`, `FastApplication`, `Unlifting`, `Denotation`, `Denotations`, `Costing`, `CostingFunction`, `MachineValue`, `Argument`, `Outcome`, `BuiltinFailure` | `BuiltinsSuite`, `FastApplicationSuite`, `FastApplicationCasesSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) |
@@ -96,11 +97,19 @@ Scarab's own UPLC evaluator, the node's only Plutus evaluator (ADR 0027).
 
 ## plutus
 
-Plutus evaluation through the own evaluator.
+Plutus evaluation algebra and Scarab's own evaluator interpreter.
 
 | Package | Responsibility | Entry points | Suites | Decisions |
 |---|---|---|---|---|
 | plutus | Script evaluator algebra and its interpreter over the own evaluator (uplc), the one backend of the rules, the mempool and the forger; re-exports PlutusData, ExUnits, PlutusLanguage and ParamNames from uplc | `ScriptEvaluator`, `ScarabEvaluator`, `PlutusBackend` | `ScarabEvaluatorSuite`, `PlutusDataSuite`, `BuiltinCostingOracleSuite`, `PlutusBoundaryOracleSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md), [ADR 0018](adr/0018-parallel-plutus-after-ordered-preparation.md), [design parallel-plutus](design/parallel-plutus.md), [design script-results](design/script-results.md) |
+
+## plutus-scalus
+
+Isolated optional Scalus Plutus VM backend, downstream of plutus and off node's runtime classpath during Phase 1a (ADR 0027, ADR 0020).
+
+| Package | Responsibility | Entry points | Suites | Decisions |
+|---|---|---|---|---|
+| plutus/scalus | Isolated optional Scalus second-VM module downstream of plutus (not on node's runtime classpath in Phase 1a) | `ScalusSupport` | `ScalusModuleSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md), [ADR 0020](adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md) |
 
 ## ledger
 

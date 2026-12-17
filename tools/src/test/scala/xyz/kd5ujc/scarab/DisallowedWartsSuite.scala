@@ -148,6 +148,7 @@ class DisallowedWartsSuite extends munit.FunSuite:
         "network",
         "node",
         "plutus",
+        "plutusScalus",
         "protocol",
         "storage",
         "uplc"

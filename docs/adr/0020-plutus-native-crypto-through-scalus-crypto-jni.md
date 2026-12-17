@@ -1,6 +1,6 @@
 # 0020. Plutus native crypto through scalus-crypto-jni
 
-- **Status**: Superseded by [0027](0027-own-uplc-evaluator-as-a-correctness-backend.md) ([amended 2026-11-15](#amendment-2026-11-15-superseded-the-library-is-no-longer-shipped)); it had partially superseded [0012](0012-portable-blst.md) (its Plutus part)
+- **Status**: Superseded for the default evaluator by [0027](0027-own-uplc-evaluator-as-a-correctness-backend.md); reactivated conditionally for the opt-in Scalus VM ([amended 2026-12-14](#amendment-2026-12-14-optional-native-crypto-for-the-opt-in-scalus-vm))
 - **Date**: 2026-10-23
 - **Issue**: roadmap B11, I1; follow-ups [#406](https://github.com/KD5UJC-XYZ/scarab/issues/406) to [#409](https://github.com/KD5UJC-XYZ/scarab/issues/409)
 
@@ -195,3 +195,19 @@ loads `libscalus_crypto` and it is no longer shipped.
   ([#406](https://github.com/KD5UJC-XYZ/scarab/issues/406), [#407](https://github.com/KD5UJC-XYZ/scarab/issues/407)).
 - **Historical:** the context, the provenance table and the measurements above describe the library shipped until
   2026-11-15.
+
+## Amendment (2026-12-14): optional native crypto for the opt-in Scalus VM
+
+With the owner's decision of 2026-12-14 to re-adopt Scalus as an opt-in second VM in its own module
+`plutus-scalus` ([ADR 0027, amendment of 2026-12-14](0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm)),
+`org.scalus:scalus-crypto-jni:0.1.0` returns as a transitive dependency of `plutus-scalus` (Option 2b).
+
+- **Default path unchanged:** `StrictEd25519`, Bouncy Castle and `jblst` ([ADR 0025](0025-jblst.md)) stay the
+  only crypto path for consensus, witnesses and `--plutus-vm scarab`, and `Blst.verify` stays on ordinary node
+  start-up.
+- **Lazy start-up verification when `node` adopts `plutus-scalus`:** `libscalus_crypto` is not on `node`'s runtime
+  classpath in Phase 1a. When `node` wires `--plutus-vm scalus`, the start-up check (pinning all five platform
+  binaries, checking shadowing before `CryptoJni` initialises, and running known answers) runs only when
+  `--plutus-vm scalus` is selected, so `--plutus-vm scarab` stays independent of `libscalus_crypto`'s glibc 2.33
+  symbol floor (upstream 2.34+ requirement). That integration PR also restores the CI ADX/BMI2 ISA check, native
+  identity receipt and SBOM entries for both `jblst` and `scalus-crypto-jni`.

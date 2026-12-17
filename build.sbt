@@ -101,6 +101,7 @@ val testDependencies = Seq(
 //
 //   codec <- crypto <- protocol <- network
 //   crypto <- uplc <- plutus
+//   plutus <- plutus-scalus (isolated opt-in second VM; not on node in Phase 1a)
 //   protocol, plutus <- ledger <- consensus <- storage
 //   models <- storage (the Haskell ledger-state codec reuses the models runtime)
 //   storage, network <- node
@@ -227,8 +228,32 @@ lazy val network = scarab("network")
     )
   )
 
-// Scarab's own UPLC evaluator (ADR 0027), the node's only Plutus evaluator: the term model, Flat
-// decoder, CEK machine, builtins, costing and budget.
+// The opt-in Scalus snapshot evaluation lane (ADR 0027, amendment of 2026-12-14). Default builds
+// and release builds always use the Maven Central release in `Dependencies.V.scalus`; setting
+// `-Dscarab.scalus.snapshot=true` (via `SCARAB_SCALUS_SNAPSHOT=1`) reads the pinned coordinate
+// from `project/scalus-snapshot.json` and is refused on release/stable build identities before
+// dependency resolution (`ScalusSnapshot.selectVersion`).
+val scalusResolvedVersion =
+  settingKey[String]("Resolved Scalus version (Maven Central release pin, or verified snapshot when opted in)")
+
+ThisBuild / scalusResolvedVersion := ScalusSnapshot.selectVersion(
+  root = (ThisBuild / baseDirectory).value,
+  isReleaseIdentity = (ThisBuild / isVersionStable).value,
+  env = sys.env,
+  props = sys.props.toMap
+)
+
+lazy val checkUplcClasspath =
+  taskKey[Unit]("Fail if a Scalus artifact reaches the uplc, plutus or ledger class paths")
+
+lazy val verifyScalusSnapshot =
+  taskKey[Unit](
+    "Verify the sbt-side snapshot controls and, in snapshot mode, the resolved scalus_3 JAR, sibling POM and JNI JAR"
+  )
+
+// Scarab's own UPLC evaluator (ADR 0027), the node's default Plutus evaluator: the term model, Flat
+// decoder, CEK machine, builtins, costing and budget. No Scalus artifact may reach `uplc`, `plutus`
+// or `ledger` (`checkUplcClasspath`, part of `check` and `checkBuild`, and `NoScalusSuite`).
 // Libraries.catsParse: The textual syntax of UPLC (`uplc.text.UplcParser`), which the node itself
 // never reads.
 // Test / unmanagedResourceDirectories: The vendored plutus reference corpus (`plutus-reference`)
@@ -276,6 +301,31 @@ lazy val plutus = scarab("plutus")
         Tests.Group("heap-bound", bounded, Tests.SubProcess(fork))
       )
     }
+  )
+
+// Opt-in compatible Scalus Plutus VM, isolated downstream of `plutus` (ADR 0027, amendment of
+// 2026-12-14). `uplc`, `plutus` and `ledger` never depend on this module; Phase 1a keeps it off
+// `node`'s runtime class path as well.
+lazy val plutusScalus = scarab("plutusScalus", "plutus-scalus")
+  .dependsOn(plutus % "compile->compile;test->test")
+  .settings(
+    name := "scarab-plutus-scalus",
+    libraryDependencies += ("org.scalus" %% "scalus" % (ThisBuild / scalusResolvedVersion).value),
+    verifyScalusSnapshot := {
+      val rootDir = (ThisBuild / baseDirectory).value
+      val selected = (ThisBuild / scalusResolvedVersion).value
+      val cp = (Compile / dependencyClasspath).value.map(entry => (entry.get(moduleID.key), entry.data))
+      streams.value.log.info(s"plutus-scalus: Scalus coordinate org.scalus:scalus_3:$selected")
+      ScalusSnapshot.selfTest(rootDir)
+      if (ScalusSnapshot.isEnabled(sys.props.toMap)) {
+        val manifest = ScalusSnapshot.loadManifest(new File(rootDir, ScalusSnapshot.manifestRelativePath))
+        ScalusSnapshot.verifyResolved(manifest, cp)
+      }
+    },
+    Compile / compile := (Compile / compile).dependsOn(verifyScalusSnapshot).value,
+    Test / compile := (Test / compile).dependsOn(verifyScalusSnapshot).value,
+    Compile / fullClasspath := (Compile / fullClasspath).dependsOn(verifyScalusSnapshot).value,
+    Test / fullClasspath := (Test / fullClasspath).dependsOn(verifyScalusSnapshot).value
   )
 
 // The pure ledger rules and types: blocks, headers, genesis, transactions, scripts, governance,
@@ -616,7 +666,7 @@ lazy val tools = scarab("tools")
 // The modules whose main sources the design rules' own warts check, and for each the warts its compiler refuses
 // and the count of its StringControlFlow allowlist options, which DisallowedWartsSuite compares with the lists.
 lazy val ruleWartModules: ScopeFilter = ScopeFilter(
-  inProjects(codec, crypto, protocol, network, uplc, plutus, ledger, consensus, storage, node, modelsGen, models)
+  inProjects(codec, crypto, protocol, network, uplc, plutus, plutusScalus, ledger, consensus, storage, node, modelsGen, models)
 )
 lazy val ruleWartsInstalled: Def.Initialize[Task[Seq[String]]] = Def.task {
   def quoted(names: Seq[String]): String = names.map(name => "\"" + name + "\"").mkString("List(", ", ", ")")
@@ -654,6 +704,7 @@ lazy val root = project
     network,
     uplc,
     plutus,
+    plutusScalus,
     ledger,
     consensus,
     storage,
@@ -665,6 +716,23 @@ lazy val root = project
   )
   .settings(
     Compile / headerSources ++= sourcesOutsideModules.value,
+    checkUplcClasspath := {
+      val guarded = Seq(
+        ("uplc", (uplc / Compile / dependencyClasspath).value ++ (uplc / Test / dependencyClasspath).value),
+        ("plutus", (plutus / Compile / dependencyClasspath).value ++ (plutus / Test / dependencyClasspath).value),
+        ("ledger", (ledger / Compile / dependencyClasspath).value ++ (ledger / Test / dependencyClasspath).value)
+      )
+      val violations = guarded.flatMap { case (mod, cp) =>
+        cp.flatMap { entry =>
+          val byModule = entry.get(moduleID.key).filter(_.organization.toLowerCase.contains("scalus"))
+          val byFile = Option(entry.data.getName).filter(_.toLowerCase.contains("scalus"))
+          (byModule.map(m => s"${m.organization}:${m.name}") ++ byFile).map(hit => s"$mod -> $hit")
+        }.distinct
+      }
+      if (violations.nonEmpty) {
+        sys.error(s"Scalus artifact reached a Scalus-free module class path: ${violations.mkString(", ")}")
+      }
+    },
     testSuiteInventory := {
       val root = baseDirectory.value
       val lines = testSuitesOfModules.value.flatMap { case (module, directory, suites) =>
@@ -723,6 +791,7 @@ val modules = Seq(
   "network",
   "uplc",
   "plutus",
+  "plutusScalus",
   "ledger",
   "consensus",
   "storage",
@@ -733,12 +802,14 @@ val modules = Seq(
   "tools"
 )
 
-// `check` runs these in order: formatting, the SPDX headers, every module's test sources
+// `check` runs these in order: formatting, the SPDX headers, the Scalus class-path isolation guard
+// (and snapshot JAR SHA-256 verification when snapshot mode is enabled), every module's test sources
 // compiled, every module's tests, then scalafix. CI runs the same commands in two parts (.github/workflows/ci.yml):
 // its build job runs `checkBuild`, which is `check` without the tests, and its test shards run every suite of every
 // module (scripts/ci_test_shards.py, over the suites `testSuiteInventory` lists).
 val checkBeforeTests =
-  Seq("scalafmtCheckAll", "headerCheckAll") ++ modules.map(m => s"$m/Test/compile")
+  Seq("scalafmtCheckAll", "headerCheckAll", "checkUplcClasspath", "plutusScalus/verifyScalusSnapshot") ++
+    modules.map(m => s"$m/Test/compile")
 val checkTests = modules.map(m => s"$m/Test/test")
 val checkAfterTests = Seq("scalafixAll --check")
 addCommandAlias("check", (checkBeforeTests ++ checkTests ++ checkAfterTests).mkString(";", ";", ""))

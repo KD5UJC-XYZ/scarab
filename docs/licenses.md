@@ -138,6 +138,20 @@ were not regenerated here.
 | org.typelevel:alleycats-core_3 | 2.13.0 | MIT | transitive | Brought by kittens_3 (3.5.0). |
 | org.typelevel:shapeless3-deriving_3 | 3.5.0 | Apache-2.0 | transitive | Brought by kittens_3 (3.5.0). |
 
+## Non-node evaluation modules
+
+Modules outside the `node` project's runtime classpath are not bundled in the node assembly JAR and are
+therefore not listed in `## Runtime classpath` or `licenses/index.json`.
+
+- `plutus-scalus` (isolated under [ADR 0027, amendment of 2026-12-14](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm)):
+  declares `org.scalus:scalus_3` `1.5.0` (Apache-2.0). Its transitive runtime closure includes
+  `io.bullet:borer-core_3` and `io.bullet:borer-derivation_3` (MPL-2.0), `org.scijava:native-lib-loader`
+  (BSD-2-Clause), `org.scalus:scalus-crypto-jni` (Apache-2.0; bundles libsodium under ISC, libsecp256k1
+  under MIT, and libblst under Apache-2.0), `org.typelevel:paiges-core_3` (Apache-2.0), `com.lihaoyi:upickle_3`
+  and its sub-artifacts (MIT), and `com.github.plokhotnyuk.jsoniter-scala` (MIT). When `node` wires in
+  `plutus-scalus` (ADR 0027 / ADR 0020 wiring phase), the full resolved closure will be regenerated into
+  `## Runtime classpath`, `## Native libraries bundled in jars`, `licenses/index.json`, and `NOTICE`.
+
 ## curve25519-elisabeth provenance
 
 `com.weavechain:curve25519-elisabeth:0.1.3` (#199) was traced on 2026-10-25 from the jar to its source

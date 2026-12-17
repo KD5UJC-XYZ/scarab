@@ -5,8 +5,9 @@
     "crypto": "Hashes, signatures, VRF, KES, BLS (jblst, with its start-up check), operational certificates",
     "protocol": "Pure Ouroboros mini-protocol codecs and state machines",
     "network": "Effectful bearer, multiplexer, connections, peer selection",
-    "uplc": "Scarab's own UPLC evaluator, the node's only Plutus evaluator (ADR 0027)",
-    "plutus": "Plutus evaluation through the own evaluator",
+    "uplc": "Scarab's own UPLC evaluator, the node's default Plutus evaluator (ADR 0027)",
+    "plutus": "Plutus evaluation algebra and Scarab's own evaluator interpreter",
+    "plutus-scalus": "Isolated optional Scalus Plutus VM backend, downstream of plutus and off node's runtime classpath during Phase 1a (ADR 0027, ADR 0020)",
     "ledger": "Blocks, transactions, rules, native ledger state",
     "consensus": "Praos family, chain selection, hard fork, state mirror",
     "storage": "Stores, snapshots, migrations, Haskell formats, SCLS, Mithril",
@@ -392,7 +393,8 @@
         "SchemesSuite",
         "AvailabilitySuite",
         "ValueSuite",
-        "ConstantSuite"
+        "ConstantSuite",
+        "NoScalusSuite"
       ],
       "docs": [
         "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md"
@@ -665,6 +667,21 @@
         "docs/adr/0018-parallel-plutus-after-ordered-preparation.md",
         "docs/design/parallel-plutus.md",
         "docs/design/script-results.md"
+      ]
+    },
+    {
+      "module": "plutus-scalus",
+      "path": "plutus/scalus",
+      "responsibility": "Isolated optional Scalus second-VM module downstream of plutus (not on node's runtime classpath in Phase 1a)",
+      "entryPoints": [
+        "ScalusSupport"
+      ],
+      "suites": [
+        "ScalusModuleSuite"
+      ],
+      "docs": [
+        "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md",
+        "docs/adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md"
       ]
     },
     {
