@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import cats.effect.{Deferred, IO, Outcome}
+import cats.effect.{Deferred, IO, Outcome, Resource}
 import cats.syntax.all.*
 import cats.effect.testkit.TestControl
 import cats.mtl.Handle
+import scala.concurrent.duration.Duration
 import fs2.Chunk
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
@@ -109,14 +110,32 @@ class MuxCountersSuite extends FailsOnUncaught:
   )(
       body: (Mux[IO], Bearer[IO]) => Handle[IO, NetworkError] ?=> IO[Unit]
   ): IO[Failures] =
+    counted(role, config, started)(body).map(_.failures)
+
+  /** What [[counting]] counted, the bytes with the failures; the mux writes as `scheduling` has it.
+    */
+  private def counted(
+      role: Mux.Role,
+      config: Mux.Config = Mux.Config(ingress = release11_2),
+      started: Boolean = true,
+      scheduling: Option[Mux.BatchPolicy[IO]] = None
+  )(
+      body: (Mux[IO], Bearer[IO]) => Handle[IO, NetworkError] ?=> IO[Unit]
+  ): IO[MuxCounters.Counts] =
     TestControl.executeEmbed(MuxCounters.make[IO].flatMap { counters =>
       typed {
         Bearer.inMemory[IO]().flatMap { (ours, raw) =>
           Mux
-            .resource(ours, Set(2), config.copy(role = role), counters = Some(counters))
+            .resource(
+              ours,
+              Set(2),
+              config.copy(role = role),
+              scheduling = scheduling,
+              counters = Some(counters)
+            )
             .use(mux => mux.applicationStarted.whenA(started) *> body(mux, raw) *> mux.closed.void)
         }
-      }.flatMap(result => IO(assertEquals(result, Right(())))) *> counters.failures
+      }.flatMap(result => IO(assertEquals(result, Right(())))) *> counters.snapshot
     })
 
   test("a peer that closes while our responder runs is counted, once"):
@@ -160,6 +179,10 @@ class MuxCountersSuite extends FailsOnUncaught:
         val held = new MuxCounters[IO]:
           def count(failure: Failure) = entered.complete(()) *> gate.get
           def failures = IO.pure(Failures.none)
+          def snapshot = IO.pure(MuxCounters.Counts(Failures.none, Map.empty, Map.empty))
+          def cells = Resource.pure(new MuxCounters.Cells[IO]:
+            def sent(key: MuxCounters.Key, bytes: Long) = IO.unit
+            def received(key: MuxCounters.Key, bytes: Long) = IO.unit)
         val own = NetworkError.Timeout(2, "StIdle")
         val program = typed {
           Bearer.inMemory[IO]().flatMap { (ours, _) =>
@@ -309,6 +332,72 @@ class MuxCountersSuite extends FailsOnUncaught:
         _ <- raw.close
       yield ()
     }.map(assertEquals(_, Failures.none.counted(Failure.PeerClosed)))
+
+  /** A responder that reads the peer's SDU and answers with three bytes, which the peer reads,
+    * before the peer closes.
+    */
+  private def answered(mux: Mux[IO], raw: Bearer[IO])(using Handle[IO, NetworkError]): IO[Unit] =
+    for
+      channel <- mux.channel(2)
+      _ <- raw.write(sdu(2, WireMux.Direction.Initiator))
+      _ <- channel.recvPrefix(5)(exactly(5))
+      _ <- channel.send(Bytes(Vector[Byte](1, 2, 3))) *> channel.flush
+      _ <- raw.reads.take(WireMux.HeaderBytes.toLong + 3).compile.drain
+      _ <- raw.close
+    yield ()
+
+  private val responder2 = (2, Mux.Role.Responder)
+
+  List(
+    "one SDU at a time" -> None,
+    "in batches" -> Some(Mux.Unscheduled[IO](Duration.Zero))
+  ).foreach { (writing, scheduling) =>
+    test(
+      s"a mux's bytes are counted by mini-protocol and side, headers included, writing $writing"
+    ):
+      counted(Mux.Role.Responder, scheduling = scheduling)(answered).map { counts =>
+        assertEquals(counts.sent, Map(responder2 -> (WireMux.HeaderBytes + 3L)))
+        assertEquals(counts.received, Map(responder2 -> (WireMux.HeaderBytes + 5L)))
+      }
+  }
+
+  test("a connection's bytes are not counted before its handshake agrees"):
+    counted(Mux.Role.Responder, started = false)(answered).map { counts =>
+      assertEquals(counts.sent, Map.empty)
+      assertEquals(counts.received, Map.empty)
+    }
+
+  test("an SDU over the ingress limit is not counted as read"):
+    val small = Mux.Config(ingress =
+      IngressLimits.Ingress(
+        (_, _) => 3L,
+        IngressLimits.Accounting.Payload,
+        IngressLimits.IdleInitiator.Refused
+      )
+    )
+    counted(Mux.Role.Responder, small) { (_, raw) =>
+      raw.write(sdu(2, WireMux.Direction.Initiator))
+    }.map(counts => assertEquals(counts.received, Map.empty))
+
+  test("a mux's bytes are counted once, while it runs and after it ends, and the sets' sum grows"):
+    for
+      counters <- MuxCounters.make[IO]
+      read <- counters.cells.use { first =>
+        counters.cells
+          .use { second =>
+            first.sent(responder2, 10L) *> second.sent(responder2, 5L) *>
+              second.received((3, Mux.Role.Initiator), 7L) *> counters.snapshot
+          }
+          .flatMap(running => counters.snapshot.map(running -> _))
+      }
+      (running, oneEnded) = read
+      ended <- counters.snapshot
+    yield
+      assertEquals(running.sent, Map(responder2 -> 15L))
+      assertEquals(running.received, Map((3, Mux.Role.Initiator) -> 7L))
+      assertEquals(oneEnded, running)
+      assertEquals(ended, running)
+      assertEquals((ended.bytesSent, ended.bytesReceived), (15L, 7L))
 
   test("an SDU over the ingress limit is an overrun"):
     val small = Mux.Config(ingress =
