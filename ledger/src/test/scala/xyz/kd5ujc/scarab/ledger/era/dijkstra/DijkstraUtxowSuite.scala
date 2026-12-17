@@ -51,11 +51,12 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *   - the 28 batches of the chain as the reference judges them: UTXOW reads the state after
   *     SUBLEDGERS (the threaded UTxO set and the pool state), the sub-transactions' rules (D7c);
   *     here UTXOW admits each against the set before it, a component check;
-  *   - the forecast of a validity interval's end: the era history given ends far after the chain,
-  *     so `OutsideForecast` is not exercised, and no recording holds a refusal of it: the reference
-  *     accepts the recorded ends past the horizon (`PastHorizonReferenceSuite`, Alonzo to Conway)
-  *     or refuses them in collection (`TimeTranslationPastHorizon`), its forecast predicate
-  *     passing;
+  *   - a refusal of a validity interval's end past the forecast horizon recorded by the reference:
+  *     Dijkstra's own `validateOutsideForecast` (cardano-ledger df9c5805, ledger #6350) is checked
+  *     here on a chain transaction against histories built for it, after `UtxoSpec` 's cases, the
+  *     horizon one slot after the end and at it; the chain's own runs take a history that ends far
+  *     after the chain. `SubUtxoSpec` 's are not ported: no chain sub-transaction with redeemers
+  *     has an end (#1799);
   *   - a refusal by the reference of a guard (`MissingRequiredGuards`, `MalformedGuardDatums`; the
   *     rules' own on a built transaction are above), of the legacy mode's value
   *     (`ValueNotConservedInLegacyMode`), of a pointer in the collateral return, of an input a
@@ -141,7 +142,16 @@ class DijkstraUtxowSuite extends FunSuite:
     DijkstraUtxoRun.S
   ]] = judgedAt(c, c.hcursor.get[BigInt]("slot").fold(e => fail(e.message), identity))
 
-  private def judgedAt(c: io.circe.Json, slot: BigInt) =
+  /** The judgement of `c` 's transaction at `slot`, its script contexts built with `annotateWith`
+    * and UTXO given the era history `ei`; the chain's own runs take the harness's fixed clock and a
+    * history that ends far after the chain, the forecast's the same history for both.
+    */
+  private def judgedAt(
+      c: io.circe.Json,
+      slot: BigInt,
+      ei: Horizon = history,
+      annotateWith: BigInt => Either[xyz.kd5ujc.scarab.ledger.TranslationError, BigInt] = clock
+  ) =
     val (tx, utxo) = read(c)
     val stored = Utxo(utxo.unUTxO.view.mapValues(StoredTxOut.dijkstra.toStored).toMap)
     val env = DijkstraUtxoEnv[Dijkstra](
@@ -153,11 +163,11 @@ class DijkstraUtxowSuite extends FunSuite:
     )
     DijkstraUtxoRun.run(
       env,
-      DijkstraStAnnTx.mkDijkstraStAnnTopTx(clock, pp, utxo, Map.empty, tx),
+      DijkstraStAnnTx.mkDijkstraStAnnTopTx(annotateWith, pp, utxo, Map.empty, tx),
       DijkstraUtxoContext(
         Network.Testnet,
         xyz.kd5ujc.scarab.ledger.SystemStart(Instant.ofEpochSecond(systemStart.toLong)),
-        history,
+        ei,
         TxEnv.Validation.All
       ),
       start.utxo.copy[Dijkstra](utxo = UtxoTables(stored)),
@@ -974,4 +984,120 @@ class DijkstraUtxowSuite extends FunSuite:
         )
       )
     )
+  }
+
+  // ---- the forecast of a validity interval's end (cardano-ledger df9c5805, ledger #6350) --------
+
+  /** An era history of 1-slot epochs whose tip is `tip`, with a safe zone of 10 slots: it covers
+    * the slots before `tip + 11`, the horizon.
+    */
+  private def horizonAfter(tip: BigInt): Horizon =
+    Horizon
+      .History(Vector.empty, Horizon.Edge(0, 0, 0), Horizon.Params(1, 1000, 10, 10), None)
+      .at(Horizon.Transition.Unknown(Some(tip)))
+
+  /** A chain transaction with redeemers and an end to its validity interval, and that end. */
+  private lazy val redeemedWithEnd: (DijkstraTx[TxLevel.Top], BigInt) =
+    chain.iterator
+      .map(read(_)._1)
+      .flatMap(tx =>
+        bodies
+          .vldt(tx.body)
+          .invalidHereafter
+          .filter(_ => EraTx.dijkstra.witsOf.rdmrsTxWits(EraTx.dijkstra.wits(tx)).entries.nonEmpty)
+          .map(tx -> _)
+      )
+      .nextOption()
+      .getOrElse(fail("no chain transaction with redeemers and an end"))
+
+  private val sysSt = xyz.kd5ujc.scarab.ledger.SystemStart(Instant.EPOCH)
+
+  private def dijkstraForecast(tx: DijkstraTx[TxLevel.Top], ei: Horizon) =
+    DijkstraUtxo.validateOutsideForecast[Dijkstra, TxLevel.Top](ei, sysSt, tx)(using
+      EraTx.dijkstra,
+      EraTx.dijkstra.bodyOf.top
+    )
+
+  test("validateOutsideForecast admits an end one slot before the horizon, and refuses it at it") {
+    val (tx, end) = redeemedWithEnd
+    // `UtxoSpec` 's two cases: the horizon `currentSlot + 10` past an upper bound of `horizon - 1`,
+    // then at it
+    val (before, at) = (horizonAfter(end - 10), horizonAfter(end - 11))
+    assert(before.timePs(end).isDefined && before.timePs(end + 1).isEmpty)
+    assert(at.timePs(end - 1).isDefined && at.timePs(end).isEmpty)
+    assertEquals(dijkstraForecast(tx, before), xyz.kd5ujc.scarab.ledger.rules.Test.pass)
+    assertEquals(
+      dijkstraForecast(tx, at),
+      xyz.kd5ujc.scarab.ledger.rules.Test
+        .failureUnless(false, DijkstraUtxoPredFailure.OutsideForecast[Dijkstra](end))
+    )
+    // Alonzo's, which Dijkstra ran at cardano-ledger 7e72138b, extends the history linearly from
+    // the slot after the tip and admits the same end
+    assertEquals(
+      AlonzoUtxo.validateOutsideForecast[Dijkstra, TxLevel.Top](at, end - 10, sysSt, tx)(using
+        EraTx.dijkstra,
+        EraTx.dijkstra.bodyOf.top
+      ),
+      xyz.kd5ujc.scarab.ledger.rules.Test.pass
+    )
+  }
+
+  /** `redeemedWithEnd` 's case judged at its own slot, UTXO and its script contexts given `ei`. */
+  private def judgedWithHorizon(ei: Horizon) =
+    val (tx, _) = redeemedWithEnd
+    val c = chain.find(c => read(c)._1 == tx).getOrElse(fail("the transaction's case"))
+    val start = xyz.kd5ujc.scarab.ledger.SystemStart(Instant.ofEpochSecond(systemStart.toLong))
+    judgedAt(
+      c,
+      c.hcursor.get[BigInt]("slot").fold(e => fail(e.message), identity),
+      ei,
+      xyz.kd5ujc.scarab.ledger.PosixClock.Forecast(start, ei).posix
+    )
+
+  test("UTXO admits a Plutus transaction whose end is the last slot before the forecast horizon") {
+    // `UtxoSpec` 's "accepts a Plutus tx whose upper bound is the last slot before the forecast
+    // horizon" (`Dijkstra/Imp/UtxoSpec.hs:796-800`, cardano-ledger df9c5805)
+    val (_, end) = redeemedWithEnd
+    judgedWithHorizon(horizonAfter(end - 10)) match
+      case Right(Right(_)) => ()
+      case other           => fail(s"not admitted: $other")
+  }
+
+  test("UTXO refuses an end at the horizon with OutsideForecast, then the context's translation") {
+    // `UtxoSpec` 's "rejects a Plutus tx whose upper bound is at the forecast horizon"
+    // (`Dijkstra/Imp/UtxoSpec.hs:802-815`, cardano-ledger df9c5805): Dijkstra's own check, then the
+    // script context's `TimeTranslationPastHorizon`, which alone refused it at 7e72138b
+    val (_, end) = redeemedWithEnd
+    val ei = horizonAfter(end - 11)
+    judgedWithHorizon(ei) match
+      case Right(Left(fs)) =>
+        fs.toChain.toVector match
+          case Vector(
+                DijkstraUtxowPredFailure.UtxoFailure(DijkstraUtxoPredFailure.OutsideForecast(slot)),
+                DijkstraUtxowPredFailure.UtxoFailure(
+                  DijkstraUtxoPredFailure.UtxosFailure(ConwayUtxosPredFailure.CollectErrors(es))
+                )
+              ) =>
+            assertEquals(slot, end)
+            es.toList match
+              case List(
+                    CollectError.BadTranslation(
+                      xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraContextError.ConwayContextError(
+                        xyz.kd5ujc.scarab.ledger.era.conway.ConwayContextError.BabbageContextError(
+                          BabbageContextError.AlonzoContextError(
+                            AlonzoContextError.TimeTranslationPastHorizon(
+                              xyz.kd5ujc.scarab.ledger.TranslationError.PastHorizon(at, horizon)
+                            )
+                          )
+                        )
+                      )
+                    )
+                  ) =>
+                // the slot and the era history the translation was given, as the reference
+                // compares the whole conversion error
+                assertEquals(at, end)
+                assertEquals(horizon, ei)
+              case other => fail(other.toString)
+          case other => fail(other.toString)
+      case other => fail(s"not refused: $other")
   }
