@@ -415,15 +415,18 @@ earlier amendment names for the item.
   Scarab also exports the gauges 11.2.4 derives from them (`HotDemotionGauges`).
 - **D7 and D10.** A reconfiguration publishes the configuration's groups at once, each domain with the addresses it
   last resolved to, and then looks every domain up again (`localRootPeersProvider` and `initialDNSDomainMap`,
-  `LocalRootPeers.hs` 110-123 and 175-184). Scarab publishes in the same order. It looks a domain up once for each
-  place the configuration names it, where the reference looks each distinct name up once and uses that answer
-  everywhere (143-184), so a domain named in two groups can carry two answers until both are refreshed: a gap,
+  `LocalRootPeers.hs` 110-123 and 175-184). Scarab publishes in the same order. It keeps a separate answer for each
+  place the configuration names a domain, where the reference keeps one answer per access point, a name and its
+  port, and uses it everywhere that access point is named: at `f4bf3dd0` from one lookup per distinct access point
+  (143-184), at `c45735a5` from one lookup per place, each writing the one shared entry. So in Scarab two places
+  of the same access point can carry different answers: a gap,
   [#1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233#issuecomment-7794633359), under every build.
 - **N1.** The inbound governor starts a new connection's responders in the transaction that records the connection
   (`ouroboros-network/framework/lib/Ouroboros/Network/InboundGovernor.hs` 350-381). That revision also leaves
-  unrestarted a responder whose clean end was queued while its connection was registered and is handled after the
-  connection was unregistered, and traces `TrResponderTerminated` (456-462); an end the mux tracer first sees after
-  the unregistration queues nothing (706-750). As N1 says, Scarab has no counterpart of that check: its responders end with
+  unrestarted a responder whose clean end was queued while its `ConnectionId` was registered and is handled while
+  that `ConnectionId` is absent, and traces `TrResponderTerminated` (456-462); if a newer connection holds the
+  `ConnectionId` by then, the responder is restarted on the mux the event names (463-476), and an end the mux
+  tracer sees while the `ConnectionId` is absent queues nothing (706-750). As N1 says, Scarab has no counterpart of that check: its responders end with
   the resource of the connection, which the end of the connection releases.
 - **N2.** A job removes its entry only once its parent has inserted it
   (`forkJob'`, `network-mux/src/Control/Concurrent/JobPool.hs` 121-145).
@@ -433,9 +436,10 @@ keeps offering versions 16 to 22, an approved deviation of 2026-11-15
 ([decisions](../decisions/networking-and-local-clients.md)); on those versions it answers `GetMeasures` as D6 says.
 
 **Requests for transaction bodies.** Under the 11.2 build the side that serves bodies checks a `MsgRequestTxs`
-against the entries of the unacknowledged window, as `f4bf3dd0` does (`Outbound.hs` 214-241): an id the request
-names twice, or with no entry left unasked, is `ProtocolErrorDuplicateTxIds`, and an id with no entry is
-`ProtocolErrorRequestedUnavailableTx` (`TxSubmissionPolicy.BodiesRule.Entries`). The approved form of
+against the entries of the unacknowledged window, as `f4bf3dd0` does (`Outbound.hs` 214-241), with D1's order:
+from the last id to the first, an id met again in the request, or whose entries were all asked for already, is
+`ProtocolErrorDuplicateTxIds`, an id with no entry is `ProtocolErrorRequestedUnavailableTx`, and the first refusal
+met decides it (`TxSubmissionPolicy.BodiesRule.Entries`). The approved form of
 [the amendment on requests for transaction bodies](#amendment-2026-11-14-requests-for-transaction-bodies), by
 advertisement, holds under the 11.1 and Leios builds.
 
@@ -457,7 +461,8 @@ amendment:
     the newer mux is still running, the event is traced as `TrStaleMuxFinished` and ignored; once that mux has
     stopped, the event takes the ordinary branch and unregisters the connection.
 
-The inbound-governor traces `f4bf3dd0` emits that `c45735a5` does not (`TrStaleMuxFinished` and
-`TrResponderTerminated`) belong to the gap of
+The inbound-governor traces `f4bf3dd0` emits that `c45735a5` does not (`TrStaleMuxFinished`,
+`TrResponderTerminated`, and `TrUnexpectedlyFalseAssertion` when a registered connection has no responder counters,
+743-760, where `c45735a5` clears them silently, 683-695) belong to the gap of
 [#1353](https://github.com/KD5UJC-XYZ/scarab/issues/1353): Scarab writes no `Net.InboundGovernor` messages under
 any build.
