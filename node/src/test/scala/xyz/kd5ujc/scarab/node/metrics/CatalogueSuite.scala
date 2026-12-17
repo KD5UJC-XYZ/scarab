@@ -18,8 +18,10 @@ class CatalogueSuite extends FunSuite:
       .filter(m => m.getParameterCount == 0 && classOf[MetricDef].isAssignableFrom(m.getReturnType))
       .map(_.invoke(Catalogue).asInstanceOf[MetricDef]) ++
       // the governor's counters are one list of (gauge, counter), and the churn durations one gauge
-      // per step, so neither is declared one by one; the mux counters' gauges are their own object's
-      Catalogue.peerSelectionGauges.map(_._1) ++ Catalogue.churnDurations ++ MuxCountersGauges.all
+      // per step, so neither is declared one by one; the mux counters' gauges and those of a hot
+      // demotion are their own objects'
+      Catalogue.peerSelectionGauges.map(_._1) ++ Catalogue.churnDurations ++
+      HotDemotionGauges.all ++ MuxCountersGauges.all
 
   test("all lists every definition of the catalogue, once") {
     assert(declared.size > 50, declared.size)

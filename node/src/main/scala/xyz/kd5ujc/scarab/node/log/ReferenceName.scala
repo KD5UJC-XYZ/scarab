@@ -61,6 +61,11 @@ object ReferenceName:
     case EventKind.TookSnapshot =>
       Mirrored("ChainDB.LedgerEvent.Snapshot.TookSnapshot", "TookSnapshot")
     case EventKind.LedgerMetrics => Mirrored("LedgerMetrics", "LedgerMetrics")
+    // the node-wide mux counters (ouroboros-network f4bf3dd0 `tracing/Network/Mux/Tracing.hs`
+    // 735-736, under cardano-node 11.2.4's `Net.Mux.Counters` tracer)
+    case EventKind.MuxCountersRemote =>
+      Mirrored("Net.Mux.Counters.Remote", "Mux.TraceRemoteCounters")
+    case EventKind.MuxCountersLocal => Mirrored("Net.Mux.Counters.Local", "Mux.TraceLocalCounters")
     // The mempool ([[MempoolLines]]) and the inbound side of transaction submission.
     case EventKind.AddedTx    => Mirrored("Mempool.AddedTx", "TraceMempoolAddedTx")
     case EventKind.RejectedTx => Mirrored("Mempool.RejectedTx", "TraceMempoolRejectedTx")

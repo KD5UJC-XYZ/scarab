@@ -135,7 +135,10 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
               )
             if chosen.isEmpty then (mine, window, refusals)
             else
-              TxSubmissionPolicy.bodies(window, chosen.map(at => id(mine(at)._1))) match
+              TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(
+                window,
+                chosen.map(at => id(mine(at)._1))
+              ) match
                 case Right(marked) =>
                   (
                     chosen.foldLeft(mine)((m, at) => m.updated(at, (m(at)._1, true))),
@@ -163,7 +166,10 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
             (window.drop(n), offered, asked, ok)
           case ((window, offered, asked, ok), Step.Ask(picks)) =>
             val ns = picks.map(_ % 3)
-            TxSubmissionPolicy.bodies(window, ns.toVector.map(id)) match
+            TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(
+              window,
+              ns.toVector.map(id)
+            ) match
               case Right(marked) =>
                 val now = ns.foldLeft(asked)((a, n) => a.updated(n, a.getOrElse(n, 0) + 1))
                 val within = now.forall((n, k) => k <= offered.getOrElse(n, 0)) &&
@@ -178,32 +184,43 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     val window: Window =
       Vector(0, 1, 0).map(n => TxSubmissionPolicy.Advertised(id(n)))
     val twice = for
-      first <- TxSubmissionPolicy.bodies(window, Vector(id(0)))
-      second <- TxSubmissionPolicy.bodies(first, Vector(id(0), id(1)))
+      first <- TxSubmissionPolicy
+        .bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(window, Vector(id(0)))
+      second <- TxSubmissionPolicy
+        .bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(first, Vector(id(0), id(1)))
     yield second
     assertEquals(twice.map(_.map(_.requested)), Right(Vector(true, true, true)))
     assertEquals(
-      twice.flatMap(TxSubmissionPolicy.bodies(_, Vector(id(0)))),
+      twice.flatMap(
+        TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(_, Vector(id(0)))
+      ),
       Left(TxSubmissionPolicy.Violation.AlreadyRequested(id(0)))
     )
     assertEquals(
-      TxSubmissionPolicy.bodies(window, Vector(id(2))),
+      TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(window, Vector(id(2))),
       Left(TxSubmissionPolicy.Violation.RequestedUnavailableTx)
     )
     assertEquals(
-      TxSubmissionPolicy.bodies(window, Vector(id(0), id(0))),
+      TxSubmissionPolicy
+        .bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(window, Vector(id(0), id(0))),
       Left(TxSubmissionPolicy.Violation.DuplicateTxIds(id(0)))
     )
     // acknowledging the oldest drops its mark with it; the later advertisement keeps its own
     assertEquals(
-      twice.map(_.drop(1)).flatMap(TxSubmissionPolicy.bodies(_, Vector(id(0)))),
+      twice
+        .map(_.drop(1))
+        .flatMap(
+          TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(_, Vector(id(0)))
+        ),
       Left(TxSubmissionPolicy.Violation.AlreadyRequested(id(0)))
     )
     assertEquals(
       TxSubmissionPolicy
-        .bodies(window, Vector(id(0)))
+        .bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(window, Vector(id(0)))
         .map(_.drop(1))
-        .flatMap(TxSubmissionPolicy.bodies(_, Vector(id(0))))
+        .flatMap(
+          TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(_, Vector(id(0)))
+        )
         .map(_.map(_.requested)),
       Right(Vector(false, true))
     )
@@ -434,8 +451,11 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         version: TxSubmissionPolicy.OutboundVersion
     ) =
       TxSubmissionPolicy.acknowledge(unacked, blocking, ack, request, version)
-    def bodies(unacked: Vector[TxSubmission2Runtime.Advertised[Bytes]], ids: Vector[Bytes]) =
-      TxSubmissionPolicy.bodies(unacked, ids)
+    def bodies(rule: TxSubmissionPolicy.BodiesRule)(
+        unacked: Vector[TxSubmission2Runtime.Advertised[Bytes]],
+        ids: Vector[Bytes]
+    ) =
+      TxSubmissionPolicy.bodies(rule)(unacked, ids)
     def offers(ids: Vector[Bytes], requested: Int) = TxSubmissionPolicy.offers(ids, requested)
 
   /** A CBOR byte string of `n` bytes, all `fill`. */
@@ -490,7 +510,8 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
                 wideRules,
                 None,
                 _ => xyz.kd5ujc.scarab.protocol.ProtocolError.UnknownTxSubmission2TagStateArity,
-                TxSubmissionPolicy.OutboundVersion.V1
+                TxSubmissionPolicy.OutboundVersion.V1,
+                TxSubmissionPolicy.BodiesRule.Advertisement
               )
             ).start
             _ <- take(s, State.Init)
@@ -569,14 +590,15 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     */
   private def converse(
       offering: TxSubmissionClient.Source[IO],
-      requests: List[Message]
+      requests: List[Message],
+      rule: TxSubmissionPolicy.BodiesRule = TxSubmissionPolicy.BodiesRule.Advertisement
   ): IO[Either[NetworkError, (Vector[Message], Option[Either[NetworkError, Unit]])]] =
     TestControl.executeEmbed(typed {
       linked(protocols = Set(4)).use { (client, server) =>
         for
           c <- client.channel(4)
           s <- server.channel(4)
-          running <- typed(TxSubmissionClient.run(c, offering)).start
+          running <- typed(TxSubmissionClient.run(c, offering, bodiesRule = rule)).start
           _ <- receive(s, State.Init, Role.Client)
           result <- requests.foldLeftM(
             (Vector.empty[Message], Option.empty[Either[NetworkError, Unit]])
@@ -686,6 +708,158 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           )
         )
       )
+
+  /** A mempool whose transactions left it and were added again under fresh tickets, as the
+    * reference's test re-adds each announced one (`reAddAnnounced`, ouroboros-network f4bf3dd0
+    * `tests/lib/Test/Ouroboros/Network/TxSubmission/Outbound.hs` 351-401): it offers `id(n)` of
+    * `ids` in order, at tickets 1, 2, ..., and serves a body only for a ticket in `kept`, as the
+    * node's mempool and the reference's `mempoolLookupTx` do: the body of `id(n)` is `body(n)`. The
+    * tickets it was asked for are recorded in `asked`.
+    */
+  private def expiring(
+      ids: Vector[Int],
+      kept: Set[Long],
+      asked: Vector[(Bytes, Long)] => IO[Unit] = _ => IO.unit,
+      body: Int => Bytes = _ => transaction
+  ): TxSubmissionClient.Source[IO] = new TxSubmissionClient.Source[IO]:
+    private val held = ids.zipWithIndex.map { (n, at) =>
+      TxSubmissionClient.Held(
+        id(n),
+        transaction.size,
+        at + 1L,
+        xyz.kd5ujc.scarab.protocol.Era.Conway
+      )
+    }
+    def reader = TxSubmission2Fixtures.structural
+    def after(ticket: Long, max: Int) = IO.pure(held.filter(_.ticket > ticket).take(max))
+    def awaitAfter(ticket: Long) = IO.unit
+    def bodies(requests: Vector[(Bytes, Long)]) =
+      asked(requests).as(requests.collect {
+        case (tid, ticket) if kept(ticket) =>
+          xyz.kd5ujc.scarab.protocol.TxSubmission2
+            .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, body(ids(ids.indexWhere(id(_) == tid))))
+      })
+
+  /** A transaction the structural reader frames, `[{0: k}, {}, true, null]`, one for each `k` of 0
+    * to 23.
+    */
+  private def numbered(k: Int): Bytes =
+    Bytes(Vector(0x84, 0xa1, 0x00, k, 0xa0, 0xf5, 0xf6).map(_.toByte))
+
+  private val entries = TxSubmissionPolicy.BodiesRule.Entries
+  private def duplicate(n: Int) =
+    Some(Left(NetworkError.TxSubmission(TxSubmissionPolicy.Violation.DuplicateTxIds(id(n)))))
+
+  test("under 11.2 a re-announced batch is served from its newer entries, as f4bf3dd0"):
+    // `prop_reAnnouncedTxServed`, for every batch whose two announcements fit the window of 10: each
+    // transaction of the batch left the mempool and was added again, so the window holds each id
+    // twice; asked for the whole batch twice, the side serves nothing from the older entries, then
+    // every transaction from the newer ones
+    (1 to 5).toList.traverse_ { n =>
+      val batch = Vector.range(0, n)
+      val offers = Message.ReplyIds(batch.map(k => RelayOffer(id(k), 10)))
+      for
+        recorded <- IO.ref(Vector.empty[Vector[(Bytes, Long)]])
+        result <- converse(
+          expiring(
+            batch ++ batch,
+            Set.range(n + 1L, 2L * n + 1),
+            r => recorded.update(_ :+ r),
+            numbered
+          ),
+          List(
+            Message.RequestIds(true, 0, n),
+            Message.RequestIds(false, 0, n),
+            Message.RequestTxs(batch.map(id)),
+            Message.RequestTxs(batch.map(id))
+          ),
+          entries
+        )
+        tickets <- recorded.get
+      yield
+        assertEquals(
+          tickets.map(_.sortBy(_._2)),
+          Vector(
+            batch.map(k => (id(k), k + 1L)),
+            batch.map(k => (id(k), n + k + 1L))
+          ),
+          s"batch of $n"
+        )
+        // each transaction of the batch is received, as the reference compares the ids received
+        // with the batch's
+        assertEquals(
+          result.map((replies, ended) =>
+            (
+              replies.map {
+                case Message.ReplyTxs(txs) => Message.ReplyTxs(txs.sortBy(_.toString))
+                case other                 => other
+              },
+              ended
+            )
+          ),
+          Right(
+            (
+              Vector(
+                offers,
+                offers,
+                Message.ReplyTxs(Vector.empty),
+                Message.ReplyTxs(batch.map(numbered).sortBy(_.toString))
+              ),
+              None
+            )
+          ),
+          s"batch of $n"
+        )
+    }
+
+  test("under 11.2 a body asked for again is the reference's duplicate, as f4bf3dd0"):
+    // `prop_duplicateRequestRejected`
+    converse(
+      holding,
+      List(
+        Message.RequestIds(true, 0, 1),
+        Message.RequestTxs(Vector(id(0))),
+        Message.RequestTxs(Vector(id(0)))
+      ),
+      entries
+    ).map(result =>
+      assertEquals(
+        result,
+        Right((Vector(Message.ReplyIds(Vector(RelayOffer(id(0), 10))), served), duplicate(0)))
+      )
+    )
+
+  test("under 11.2 acknowledging the older entry keeps the newer one asked for, as f4bf3dd0"):
+    // `prop_ackOlderEntry`: asked for before and after it was offered again, the id has two entries
+    // asked for; acknowledging the older leaves the newer, so a third request is refused
+    converse(
+      expiring(Vector(0, 1, 0), Set(2L, 3L)),
+      List(
+        Message.RequestIds(true, 0, 1),
+        Message.RequestTxs(Vector(id(0))),
+        Message.RequestIds(false, 0, 2),
+        Message.RequestTxs(Vector(id(0))),
+        Message.RequestIds(false, 1, 0),
+        Message.RequestTxs(Vector(id(0)))
+      ),
+      entries
+    ).map(result =>
+      assertEquals(
+        result,
+        Right(
+          (
+            Vector(
+              Message.ReplyIds(Vector(RelayOffer(id(0), 10))),
+              Message.ReplyTxs(Vector.empty),
+              Message.ReplyIds(Vector(RelayOffer(id(1), 10), RelayOffer(id(0), 10))),
+              served,
+              Message.ReplyIds(Vector.empty)
+            ),
+            duplicate(0)
+          )
+        )
+      )
+    )
 
   for unexpected <- List(false, true) do
     test(s"uncaught local source ${if unexpected then "bug" else "IOException"} remains a defect"):

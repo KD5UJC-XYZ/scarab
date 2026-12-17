@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.FileText.*
 import java.nio.file.Path
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
@@ -21,10 +22,10 @@ class PeerSnapshotSuite extends FunSuite:
   private def port(n: Int): RelayPort = RelayPort.fromInt(n).getOrElse(fail(s"port $n"))
 
   private def ok(text: String): LedgerPeerSnapshot[LedgerRelay] =
-    PeerSnapshot.decode(text).fold(e => fail(s"$e"), identity)
+    decodeSnapshot(text).fold(e => fail(s"$e"), identity)
 
   private def refused(text: String): PeerSnapshotError =
-    PeerSnapshot.decode(text).fold(identity, s => fail(s"read $s"))
+    decodeSnapshot(text).fold(identity, s => fail(s"read $s"))
 
   private def pool(relays: String, acc: String = "1", rel: String = "1") =
     s"""{"accumulatedStake": $acc, "relativeStake": $rel, "relays": $relays}"""
@@ -159,8 +160,7 @@ class PeerSnapshotSuite extends FunSuite:
         case ReferenceBuild.Release11_1                        => v2(pool(relays))
         case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => v23(pool(relays))
       assertEquals(
-        PeerSnapshot
-          .decode(text)(using build)
+        decodeSnapshot(text)(using build)
           .map(_.pools.headOption.toVector.flatMap(_.relays.toVector)),
         Right(
           Vector(
@@ -190,8 +190,7 @@ class PeerSnapshotSuite extends FunSuite:
         case ReferenceBuild.Release11_1                        => v2(pool(relays))
         case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => v23(pool(relays))
       assertEquals(
-        PeerSnapshot
-          .decode(text)(using build)
+        decodeSnapshot(text)(using build)
           .map(_.pools.headOption.toVector.flatMap(_.relays.toVector)),
         Right(
           Vector(
@@ -217,8 +216,7 @@ class PeerSnapshotSuite extends FunSuite:
     // `PoolStake` and `AccPoolStake` derive `FromJSON` from `Rational` (`Type.hs:490-501`,
     // ouroboros-network c45735a5; `:404-414` at 4646039f and 2f1c154f)
     def stakes(acc: String, rel: String)(using ReferenceBuild) =
-      PeerSnapshot
-        .decode(v23(pool(host, acc, rel)))
+      decodeSnapshot(v23(pool(host, acc, rel)))
         .map(_.pools.head)
         .map(p => (p.accumulated.share, p.stake.share))
     val third = """{"numerator": 1, "denominator": 3}"""
@@ -238,7 +236,7 @@ class PeerSnapshotSuite extends FunSuite:
       )
       // refused under every build, 11.1's aeson 2.2.5.0 included
       assertEquals(
-        PeerSnapshot.decode(v23(pool(host, rel = "0e-1025"))).left.toOption,
+        decodeSnapshot(v23(pool(host, rel = "0e-1025"))).left.toOption,
         Some(
           PeerSnapshotError.Number(
             "bigLedgerPools[0].relativeStake",
@@ -248,7 +246,7 @@ class PeerSnapshotSuite extends FunSuite:
         build.name
       )
       assertEquals(
-        PeerSnapshot.decode(v23(pool(host, acc = "1e1025"))).left.toOption,
+        decodeSnapshot(v23(pool(host, acc = "1e1025"))).left.toOption,
         Some(
           PeerSnapshotError.Number(
             "bigLedgerPools[0].accumulatedStake",
@@ -305,7 +303,7 @@ class PeerSnapshotSuite extends FunSuite:
       val path = java.nio.file.Files.writeString(dir.resolve("peer-snapshot.json"), text)
       PeerSnapshot.use(Some(path), 2L, UseLedgerPeers.Use(AfterSlot.Always), mode)
     Vector(legacy, numbered).foreach { text =>
-      assert(PeerSnapshot.decode(text)(using ReferenceBuild.Release11_1).isRight, text)
+      assert(decodeSnapshot(text)(using ReferenceBuild.Release11_1).isRight, text)
       ConsensusMode.values.foreach(mode =>
         assertEquals(
           started(text, mode)(using ReferenceBuild.Release11_1),
@@ -320,7 +318,7 @@ class PeerSnapshotSuite extends FunSuite:
     ).foreach { (text, error) =>
       Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
         given ReferenceBuild = build
-        assertEquals(PeerSnapshot.decode(text), Left(error), s"${build.name} $text")
+        assertEquals(decodeSnapshot(text), Left(error), s"${build.name} $text")
         assertEquals(
           started(text, ConsensusMode.PraosMode),
           Right(SnapshotUse.Ignored(error)),
@@ -351,7 +349,7 @@ class PeerSnapshotSuite extends FunSuite:
       val path = java.nio.file.Files.writeString(dir.resolve("peer-snapshot.json"), text)
       PeerSnapshot.use(Some(path), 2L, UseLedgerPeers.Use(AfterSlot.Always), mode)
     def point(text: String)(using ReferenceBuild) =
-      PeerSnapshot.decode(text).map {
+      decodeSnapshot(text).map {
         case LedgerPeerSnapshot.V23(SnapshotPoint.Block(slot, _), magic, _) => (magic, slot)
         case other                                                          => fail(s"$other")
       }
@@ -399,7 +397,7 @@ class PeerSnapshotSuite extends FunSuite:
         )
       )
       refusals.foreach { (text, error) =>
-        assertEquals(PeerSnapshot.decode(text), Left(error), s"$name $text")
+        assertEquals(decodeSnapshot(text), Left(error), s"$name $text")
         // a file the reference cannot read: Praos ignores it, Genesis stops
         assertEquals(
           started(text, ConsensusMode.PraosMode),
@@ -427,7 +425,7 @@ class PeerSnapshotSuite extends FunSuite:
            | {"address": "d.example", "port": 9223372036854775808},
            | {"address": "e.example", "port": null}]""".stripMargin
       assertEquals(
-        PeerSnapshot.decode(file("2", "100", ports)).map(_.pools.head.relays.toVector),
+        decodeSnapshot(file("2", "100", ports)).map(_.pools.head.relays.toVector),
         Right(
           Vector(
             LedgerRelay.Domain("a.example.", port(3001)),
@@ -441,7 +439,7 @@ class PeerSnapshotSuite extends FunSuite:
       )
       // an `Int` port outside a `Word16`, which the reference wraps, is refused (REF-2 (c))
       assertEquals(
-        PeerSnapshot.decode(file("2", "100", """[{"address": "a.example", "port": -1}]""")),
+        decodeSnapshot(file("2", "100", """[{"address": "a.example", "port": -1}]""")),
         Left(PeerSnapshotError.Malformed("bigLedgerPools[0].relays[0].port")),
         name
       )
@@ -452,7 +450,7 @@ class PeerSnapshotSuite extends FunSuite:
       assertEquals(ok(v2(pool(host), slot = s"100$wrap")).slot, WithOrigin.At(BigInt(100)))
       val stringSlot = v2(pool(host), slot = "\"100\"")
       val error = PeerSnapshotError.Number("slotNo", NumberError.TypeMismatch(JsonKind.String))
-      assertEquals(PeerSnapshot.decode(stringSlot), Left(error))
+      assertEquals(decodeSnapshot(stringSlot), Left(error))
       assertEquals(started(stringSlot, ConsensusMode.PraosMode), Right(SnapshotUse.Ignored(error)))
       assertEquals(
         started(stringSlot, ConsensusMode.GenesisMode),
@@ -495,13 +493,13 @@ class PeerSnapshotSuite extends FunSuite:
     )
     // one the reference cannot read: a relay without an address
     assertEquals(
-      PeerSnapshot.decode(v2(pool("""[{"port": 1}]"""), version = 1)),
+      decodeSnapshot(v2(pool("""[{"port": 1}]"""), version = 1)),
       Left(PeerSnapshotError.Missing("address"))
     )
     // the later builds do not read version 1 at all (#1547)
     Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
       assertEquals(
-        PeerSnapshot.decode(v2(pool(relays), version = 1))(using build),
+        decodeSnapshot(v2(pool(relays), version = 1))(using build),
         Left(PeerSnapshotError.Missing("NodeToClientVersion")),
         build.name
       )
@@ -550,12 +548,12 @@ class PeerSnapshotSuite extends FunSuite:
     ReferenceBuild.values.foreach { build =>
       given ReferenceBuild = build
       assertEquals(
-        PeerSnapshot.decode("""{"NodeToClientVersion": "23"}"""),
+        decodeSnapshot("""{"NodeToClientVersion": "23"}"""),
         Left(Number("NodeToClientVersion", NumberError.TypeMismatch(JsonKind.String))),
         build.name
       )
       assertEquals(
-        PeerSnapshot.decode("""{"NodeToClientVersion": 9223372036854775808}"""),
+        decodeSnapshot("""{"NodeToClientVersion": 9223372036854775808}"""),
         Left(
           Number(
             "NodeToClientVersion",

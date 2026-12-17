@@ -2,12 +2,12 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
-import io.circe.{Json, parser}
+import io.circe.Json
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.consensus.HeaderCheckpoints
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.ledger.json.{FromJson, NumberError}
+import xyz.kd5ujc.scarab.ledger.json.{AesonFile, FromJson, NumberError}
 
 /** Cardano/Node/Protocol/Checkpoints.hs:56–114 at the pinned cardano-node 11.1.3. */
 object CheckpointsFile:
@@ -27,8 +27,6 @@ object CheckpointsFile:
       bytes: Array[Byte],
       expectedHash: Option[Bytes] = None
   ): Either[ConfigError, HeaderCheckpoints] =
-    def field[A: io.circe.Decoder](json: Json, name: String): Either[ConfigError, A] =
-      json.hcursor.get[A](name).leftMap(e => ConfigError(ConfigProblem.JsonField(file, name, e)))
     for
       _ <- expectedHash.traverse_ { expected =>
         val actual = Blake2b.hash256.hash(Bytes.fromArray(bytes))
@@ -40,9 +38,18 @@ object CheckpointsFile:
           )
         )
       }
-      json <- parser
-        .parse(new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
-        .leftMap(e => ConfigError(ConfigProblem.JsonSyntax(file, e)))
+      // `Aeson.eitherDecodeStrict' content` (`Checkpoints.hs:73-75` at cardano-node 11.1.3, 11.2.4
+      // and 2d43d1c5): aeson's grammar, the instance below, then the check for input after the value
+      checkpoints <- AesonFile.decodeStrict(Bytes.fromArray(bytes))(checkpointsMap(file))(e =>
+        ConfigError(ConfigProblem.AesonSyntax(file, e))
+      )
+    yield checkpoints
+
+  // `instance FromJSON WrapCheckpointsMap` (`Checkpoints.hs:81-98` at cardano-node 11.1.3, 11.2.4 and 2d43d1c5)
+  private def checkpointsMap(file: String)(json: Json): Either[ConfigError, HeaderCheckpoints] =
+    def field[A: io.circe.Decoder](json: Json, name: String): Either[ConfigError, A] =
+      json.hcursor.get[A](name).leftMap(e => ConfigError(ConfigProblem.JsonField(file, name, e)))
+    for
       rows <- field[Vector[Json]](json, "checkpoints")
       entries <- rows.zipWithIndex.traverse { (row, index) =>
         for

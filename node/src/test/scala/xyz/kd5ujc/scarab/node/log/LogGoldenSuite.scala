@@ -98,6 +98,14 @@ class LogGoldenSuite extends CatsEffectSuite:
             xyz.kd5ujc.scarab.node.LedgerMetrics(BigInt(4200), 5000053, 1000000, 0.05)
           )
         )
+        _ <- node(NodeEvent.MuxCountersRead(xyz.kd5ujc.scarab.node.MuxSet.Remote, muxCounts))
+        _ <- node(
+          NodeEvent.MuxCountersRead(
+            xyz.kd5ujc.scarab.node.MuxSet.Local,
+            xyz.kd5ujc.scarab.network.MuxCounters
+              .Counts(xyz.kd5ujc.scarab.network.MuxCounters.Failures.none, Map.empty, Map.empty)
+          )
+        )
         _ <- node(NodeEvent.CpuStarvation(250.millis, 0.1, 1.second))
         _ <- node(NodeEvent.PraosSyncUntrusted(SyncAdvisory.Position.FromOrigin))
         _ <- node(NodeEvent.PraosSyncUntrusted(SyncAdvisory.Position.Behind(BigInt(432001))))
@@ -340,6 +348,25 @@ class LogGoldenSuite extends CatsEffectSuite:
     }
   }
 
+  test(
+    "every sample without a control character renders in the human format as it did before #1153"
+  ) {
+    def control(json: io.circe.Json): Boolean = json.asString.exists(_.exists(_.isControl))
+    def before(line: Line): String =
+      val fields = line.fields.map { (key, value) =>
+        val name =
+          if key.exists(_.isWhitespace) then io.circe.Json.fromString(key).noSpaces else key
+        s"$name=${value.asString.getOrElse(value.noSpaces)}"
+      }
+      (s"[$at][${line.kind.namespace}](${line.severity}) ${line.kind.name}" :: fields).mkString(" ")
+    logged.map { lines =>
+      val plain =
+        lines.filterNot(_.fields.exists((key, value) => key.exists(_.isControl) || control(value)))
+      assert(plain.sizeIs > 100, plain.size)
+      plain.foreach(line => assertEquals(Render.human(line, at), before(line)))
+    }
+  }
+
   test("a line of the reference's format is trace-dispatcher's envelope and nothing more") {
     // cardano-node 2d43d1c5 bench/trace-schemas/TraceMessage.schema.json: these six keys, required,
     // and no other; `data` an object
@@ -367,7 +394,8 @@ class LogGoldenSuite extends CatsEffectSuite:
     * `Cardano/Node/Tracing/Tracers/Shutdown.hs` 28-41 and 64-73). The mempool's lines are of the
     * same `Consensus.hs` (1194-1226), the inbound transactions' of ouroboros-network c45735a5
     * `tracing/Ouroboros/Network/Tracing/TxSubmission/Inbound.hs` (19-33), and those of the ledger
-    * of cardano-node 11.1.3 `Tracers/ChainDB.hs` (1862-1867) and `Tracers/LedgerMetrics.hs`.
+    * of cardano-node 11.1.3 `Tracers/ChainDB.hs` (1862-1867) and `Tracers/LedgerMetrics.hs`. The
+    * mux counters' are of ouroboros-network f4bf3dd0 `tracing/Network/Mux/Tracing.hs` (667-750).
     */
   private val reference: Map[String, (String, Severity, List[String])] = Map(
     "Forge.Loop.StartLeadershipCheck" -> ("TraceStartLeadershipCheck", Severity.Info, List("slot")),
@@ -435,7 +463,29 @@ class LogGoldenSuite extends CatsEffectSuite:
     "ChainDB.LedgerEvent.Snapshot.TookSnapshot" ->
       ("TookSnapshot", Severity.Info, List("snapshot", "tip", "enclosedTime")),
     "LedgerMetrics" ->
-      ("LedgerMetrics", Severity.Info, List("slot", "utxoSize", "delegMapSize", "chainDensity"))
+      ("LedgerMetrics", Severity.Info, List("slot", "utxoSize", "delegMapSize", "chainDensity")),
+    "Net.Mux.Counters.Remote" -> ("Mux.TraceRemoteCounters", Severity.Info, muxCountersFields),
+    "Net.Mux.Counters.Local" -> ("Mux.TraceLocalCounters", Severity.Info, muxCountersFields)
+  )
+
+  /** The fields of `Net.Mux.Counters` (ouroboros-network f4bf3dd0 `tracing/Network/Mux/Tracing.hs`
+    * 667-692).
+    */
+  private lazy val muxCountersFields = List(
+    "writeTimeouts",
+    "writeErrors",
+    "readTimeouts",
+    "overruns",
+    "protocolErrors",
+    "readErrors",
+    "peerClosed",
+    "otherErrors",
+    "miniProtocolFailures",
+    "miniProtocolFailuresByProtocol",
+    "bytesSent",
+    "bytesSentByProtocol",
+    "bytesReceived",
+    "bytesReceivedByProtocol"
   )
 
   /** The other fields some lines of a namespace have: a roll-back served in place of a block, and a

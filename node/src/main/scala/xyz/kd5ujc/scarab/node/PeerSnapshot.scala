@@ -4,11 +4,11 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.codec.DomainError
 import cats.data.NonEmptyVector
 import cats.syntax.all.*
-import io.circe.{ACursor, Json, parser}
+import io.circe.{ACursor, Json}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{LedgerRelay, RelayIp, RelayPort}
-import xyz.kd5ujc.scarab.ledger.json.{FromJson, NumberError}
+import xyz.kd5ujc.scarab.ledger.json.{AesonFile, FromJson, NativeJson, NumberError}
 import xyz.kd5ujc.scarab.network.selection.{
   AccPoolStake,
   AfterSlot,
@@ -25,7 +25,10 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 /** Why a peer snapshot file could not be read. `where` is the JSON path of the part at fault. */
 enum PeerSnapshotError extends DomainError:
   case Unreadable(path: String, cause: Throwable)
-  case NotJson(cause: io.circe.ParsingFailure)
+
+  /** Refused before the snapshot's instance reads it, or for input after its value ([[AesonFile]]).
+    */
+  case NotJson(cause: NativeJson.DecodeError)
 
   /** A required field is absent. */
   case Missing(where: String)
@@ -44,6 +47,15 @@ enum PeerSnapshotError extends DomainError:
 
   /** Pool `index` has no relay (the reference reads `relays` as a `NonEmpty`). */
   case NoRelays(index: Int)
+
+  /** The refusal as the node shows it: [[NotJson]] as `readPeerSnapshotFile` 's `handler` shows
+    * aeson's message (`TopologyP2P.hs:158-164` at cardano-node 11.1.3, 11.2.4 and 2d43d1c5), the
+    * others by their case.
+    */
+  def message: String = this match
+    case NotJson(cause) =>
+      s"Cardano.Node.Configuration.TopologyP2P.readPeerSnapshotFile: ${cause.message}"
+    case other => other.toString
 
 /** Why the node does not start with the peer snapshot it was given (`updateLedgerPeerSnapshot`,
   * `cardano-node/src/Cardano/Node/Run.hs` 705-760, at startup: the reference stops with each of
@@ -75,7 +87,7 @@ enum PeerSnapshotRefusal extends DomainError:
     case TooOld(after, snapshot) =>
       s"the peer snapshot slot $snapshot is older than useLedgerAfterSlot $after: update the file"
     case UnreadableSnapshot(error) =>
-      s"the Genesis peer snapshot could not be read: ${error.toString}"
+      s"the Genesis peer snapshot could not be read: ${error.message}"
 
 /** What the node does with the peer snapshot file of its topology. */
 enum SnapshotUse:
@@ -168,7 +180,7 @@ object PeerSnapshot:
 
   def read(path: Path)(using ReferenceBuild): Result[LedgerPeerSnapshot[LedgerRelay]] =
     Either
-      .catchNonFatal(new String(Files.readAllBytes(path), "UTF-8"))
+      .catchNonFatal(Bytes.fromArray(Files.readAllBytes(path)))
       .leftMap(e => PeerSnapshotError.Unreadable(path.toString, e))
       .flatMap(decode)
 
@@ -208,8 +220,12 @@ object PeerSnapshot:
                     case _ => Right(SnapshotUse.Loaded(s))
       case _ => Right(SnapshotUse.Unused)
 
-  def decode(text: String)(using build: ReferenceBuild): Result[LedgerPeerSnapshot[LedgerRelay]] =
-    parser.parse(text).leftMap(e => PeerSnapshotError.NotJson(e)).flatMap { json =>
+  /** The file's bytes as `readPeerSnapshotFile` reads them, with aeson's `eitherDecodeStrict`
+    * (`cardano-node/src/Cardano/Node/Configuration/TopologyP2P.hs:153-156` at cardano-node 11.1.3,
+    * 11.2.4 and 2d43d1c5): aeson's grammar, the instance, then the check for input after the value.
+    */
+  def decode(bytes: Bytes)(using build: ReferenceBuild): Result[LedgerPeerSnapshot[LedgerRelay]] =
+    AesonFile.decodeStrict(bytes) { json =>
       val root = json.hcursor
       val formats = SnapshotFormats.of(build)
       for
@@ -219,7 +235,7 @@ object PeerSnapshot:
           case (_, 23L)                              => v23(root)
           case _ => Left(PeerSnapshotError.UnsupportedVersion(version))
       yield snapshot
-    }
+    }(PeerSnapshotError.NotJson(_))
 
   // ---------------------------------------------------------------------------------- fields
 

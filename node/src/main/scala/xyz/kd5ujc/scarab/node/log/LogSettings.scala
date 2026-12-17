@@ -144,10 +144,10 @@ object LogSettings:
   )
 
   /** The reference's traces of a block's way through the node, of the transactions peers send, of
-    * the mempool and of the ledger, and its once-a-second `Resources`, for a run under measurement.
-    * Written only when asked for, also `AddedToCurrentChain` and `SwitchedToAFork`, which the
-    * reference's `Notice` root lets through: the node's `Extended` and `RolledBack` say the same by
-    * default.
+    * the mempool and of the ledger, its once-a-second `Resources`, and its mux counters, for a run
+    * under measurement. Written only when asked for, also `AddedToCurrentChain` and
+    * `SwitchedToAFork`, which the reference's `Notice` root lets through: the node's `Extended` and
+    * `RolledBack` say the same by default.
     */
   private val onRequest: Set[EventKind] = Set(
     EventKind.ResourceStats,
@@ -164,7 +164,9 @@ object LogSettings:
     EventKind.TxSubmissionCollected,
     EventKind.TxSubmissionProcessed,
     EventKind.TookSnapshot,
-    EventKind.LedgerMetrics
+    EventKind.LedgerMetrics,
+    EventKind.MuxCountersRemote,
+    EventKind.MuxCountersLocal
   )
 
   val DefaultFileBytes: Long = 100L * 1024 * 1024

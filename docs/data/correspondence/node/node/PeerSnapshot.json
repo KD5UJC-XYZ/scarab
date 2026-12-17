@@ -15,5 +15,13 @@
   "object node.SnapshotFormats": null,
   "type node.PeerSnapshot.Result": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.PeerSnapshotError#message"
+   ],
+   "reason": "how the node shows its own refusal of a peer snapshot file: a file that is not JSON as readPeerSnapshotFile's handler shows aeson's message (TopologyP2P.hs:158-164, cardano-node 2d43d1c5), the other cases by their Scala case, which the reference words otherwise (#796); the closed error type it renders has no counterpart"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/PeerSnapshot.scala"
 }

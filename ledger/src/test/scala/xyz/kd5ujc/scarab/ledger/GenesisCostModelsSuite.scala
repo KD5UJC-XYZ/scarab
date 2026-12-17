@@ -174,6 +174,39 @@ class GenesisCostModelsSuite extends FunSuite:
     }
   }
 
+  test("an Unknown key reads as aeson's FromJSONKey Word8: scanScientific, then toBoundedInteger") {
+    def values(vs: Vector[Long]) = Json.arr(vs.map(Json.fromLong)*)
+    def read(entries: (String, Vector[Long])*) =
+      GenesisCostModels.parse(
+        lenient = true,
+        Vector.empty,
+        Json.obj("Unknown" -> Json.obj(entries.map((k, v) => k -> values(v))*))
+      )
+    // a zero coefficient is 0 whatever its exponent: the PlutusV1 model, under any spelling
+    val v1 = GenesisCostModels
+      .alonzo(jsonOf(templates("alonzo-preview")))
+      .fold(e => fail(e.message), _.plutusV1)
+    assertEquals(
+      read("0e-3000000000" -> v1).map(_.valid.get(CostModelLanguage.PlutusV1)),
+      Right(Some(v1))
+    )
+    // leading zeros, a sign, a fraction and an exponent, the exponent wrapping as a machine Int
+    List("9", "09", "+9", "9.0", "0.9e1", "90e-1", "9E+0", "9e18446744073709551616").foreach {
+      key => assertEquals(read(key -> Vector(1L)), Right(Models(Map.empty, Map(9 -> Vector(1L)))))
+    }
+    assertEquals(read("2.55e2" -> Vector(1L)).map(_.unknown), Right(Map(255 -> Vector(1L))))
+    List("256", "0.5", "-1", "9e", "9.", ".9", "0x9", " 9", "9 ", "", "9e-1").foreach { key =>
+      assertEquals(read(key -> Vector(1L)), Left(P.UnknownKey(key)), key)
+    }
+    // two keys that read as one Word8: the first in key order is kept, whatever the object's order
+    assertEquals(
+      read("9" -> Vector(1L), "09" -> Vector(2L)).map(_.unknown),
+      Right(Map(9 -> Vector(2L)))
+    )
+    // the first key in key order that fails is the one reported
+    assertEquals(read("x" -> Vector(1L), "256" -> Vector(1L)), Left(P.UnknownKey("256")))
+  }
+
   test("the categories of the fixture are all produced") {
     assertEquals(rows.map(category(_)).toSet, Category.values.toSet)
   }

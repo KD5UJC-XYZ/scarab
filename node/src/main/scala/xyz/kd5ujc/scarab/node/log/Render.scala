@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node.log
 import java.time.Instant
 import io.circe.Json
 import io.circe.syntax.*
+import xyz.kd5ujc.scarab.codec.HaskellShow
 
 /** A [[Line]] as text, without the newline. */
 object Render:
@@ -19,19 +20,35 @@ object Render:
       .noSpaces
 
   /** For a person: `[time][namespace](Severity) event key=value ...`, after trace-dispatcher's
-    * human format (`[time][host:namespace](Severity,thread) message`, hermod-tracing
-    * `trace-dispatcher/src/Cardano/Logging/Formatter.hs` 188-212) without the host and the thread.
+    * human format (`[time][host:namespace](Severity,thread) message`, hermod-tracing 3d7aeb85
+    * `trace-dispatcher/src/Cardano/Logging/Formatter.hs` 182-216) without the host and the thread.
     * A string value is written as it is, any other value as compact JSON. A key with white space in
-    * it (`current slot`, a field of the reference's `BlockFromFuture`) is written as a JSON string,
-    * so that it is not read as two fields.
+    * it (`current slot`, a field of the reference's `BlockFromFuture`) is written as Haskell's
+    * `show` writes a string, quoted, so that it is not read as two fields.
+    *
+    * A key or a string value with a control character in it (C0, DEL or C1: a newline, a carriage
+    * return, the escape that starts a terminal sequence) is written through `show` too, so that a
+    * control character in a text a peer chose (a handshake refusal's) can neither start a line of
+    * its own nor reach the reader's terminal (#1153); a text with none is written as it is, Unicode
+    * line separators included (#1825). `show` escapes every control character, so the line holds
+    * none of them raw. The reference writes such a text through `show` as well: its human format
+    * writes an event's `forHuman` (`Formatter.hs` 204-208), and the handshake's is the message
+    * through `show` (ouroboros-network f4bf3dd0
+    * `ouroboros-network/tracing/Ouroboros/Network/Tracing.hs` 69-70).
     */
   def human(line: Line, at: Instant): String =
     val fields =
       line.fields.map { (key, value) =>
-        val name = if key.exists(_.isWhitespace) then Json.fromString(key).noSpaces else key
-        s"$name=${value.asString.getOrElse(value.noSpaces)}"
+        val name = written(key, c => c.isWhitespace || c.isControl)
+        s"$name=${value.asString.fold(value.noSpaces)(written(_, _.isControl))}"
       }
     (s"[$at][${line.kind.namespace}](${line.severity}) ${line.kind.name}" :: fields).mkString(" ")
+
+  /** `text` as it is, or, when it holds a character `splits` says would break the line into words
+    * or lines, as base's `show` of a `String` writes it ([[HaskellShow.text]]).
+    */
+  private def written(text: String, splits: Char => Boolean): String =
+    if text.exists(splits) then HaskellShow.text(text) else text
 
   /** The reference's machine format, trace-dispatcher's `MachineFormat` line: `at`, `ns`, `data`,
     * `sev`, `thread` and `host` (hermod-tracing trace-dispatcher-2.13.0, which cardano-node

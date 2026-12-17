@@ -94,6 +94,12 @@ enum NodeEvent:
   /** What the ledger at the tip holds in this slot. */
   case LedgerMeasured(metrics: xyz.kd5ujc.scarab.node.LedgerMetrics)
 
+  /** A snapshot of the node-wide counters of one set of muxes. */
+  case MuxCountersRead(
+      set: xyz.kd5ujc.scarab.node.MuxSet,
+      counts: xyz.kd5ujc.scarab.network.MuxCounters.Counts
+  )
+
   /** A [[xyz.kd5ujc.scarab.node.MemoryReport]] sample (`--memory-report-seconds`). */
   case Memory(sample: Json)
 
@@ -683,6 +689,7 @@ object NodeEvent:
         "Threads" -> s.threads.asJson
       )
     case LedgerMeasured(metrics)      => LedgerLines.metrics(metrics)
+    case MuxCountersRead(set, counts) => MuxLines.counters(set, counts)
     case Diffusion(connection, event) => DiffusionLines.line(connection, event)
     case LocalServer(trace)           => LocalServerLines.line(trace)
     case RemoteServer(trace) =>

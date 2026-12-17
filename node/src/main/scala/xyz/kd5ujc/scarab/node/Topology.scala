@@ -2,11 +2,12 @@
 package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, TopologyNumberField}
-import xyz.kd5ujc.scarab.ledger.json.{FromJson, NumberError}
+import xyz.kd5ujc.scarab.ledger.json.{AesonFile, FromJson, NumberError}
 import cats.syntax.all.*
 import com.comcast.ip4s.Port
-import io.circe.{ACursor, Decoder, Json, parser}
+import io.circe.{ACursor, Decoder, Json}
 import java.nio.file.{Files, Path}
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.network.selection.{AfterSlot, DiffusionMode, UseLedgerPeers}
 
 /** A group of `localRoots`: peers the operator names. `hotValency` (`valency` in the older
@@ -201,10 +202,28 @@ object Topology:
     * the same file at the three), and a refusal stops the start (`readTopologyFileOrError`,
     * `:145-151`).
     */
-  def parse(text: String): Either[ConfigError, Topology] =
+  def parse(bytes: Bytes): Either[ConfigError, Topology] =
+    // `eitherDecode` (`TopologyP2P.hs:61` at cardano-node 11.1.3, 11.2.4 and 2d43d1c5): the file's
+    // bytes read by aeson's grammar, the instance, then the check for input after the value ([[AesonFile.decodeStrict]]); the
+    // trustable-peer check follows the decode (`:63-64`)
     for
-      json <- parser.parse(text).leftMap(e => ConfigError(ConfigProblem.JsonSyntax("topology", e)))
-      c = json.hcursor
+      topology <- AesonFile.decodeStrict(bytes)(decode)(e =>
+        ConfigError(ConfigProblem.AesonSyntax("topology", e))
+      )
+      // as `isValidTrustedPeerConfiguration` (cardano-diffusion 1.1.1.0, c5117705f,
+      // `cardano-diffusion/lib/Cardano/Network/Diffusion/Topology.hs` 19-40): an empty bootstrap
+      // list needs a trustable local root group that names at least one access point
+      _ <- Either.cond(
+        topology.bootstrapPeers.forall(_.nonEmpty) ||
+          topology.localRoots.exists(g => g.trustable && g.accessPoints.nonEmpty),
+        (),
+        ConfigError(ConfigProblem.UntrustedBootstrap)
+      )
+    yield topology
+
+  private def decode(json: Json): Either[ConfigError, Topology] =
+    val c = json.hcursor
+    for
       _ <- Either.cond(
         json.isObject,
         (),
@@ -216,18 +235,10 @@ object Topology:
         .flatMap(_.traverse(_.traverse(relayAccessPoint)))
       ledger <- ledgerPeers(c)
       snapshot <- optional[String](c, "peerSnapshotFile")
-      // as `isValidTrustedPeerConfiguration` (cardano-diffusion 1.1.1.0, c5117705f,
-      // `cardano-diffusion/lib/Cardano/Network/Diffusion/Topology.hs` 19-40): an empty bootstrap
-      // list needs a trustable local root group that names at least one access point
-      _ <- Either.cond(
-        bootstrap.forall(_.nonEmpty) || locals.exists(g => g.trustable && g.accessPoints.nonEmpty),
-        (),
-        ConfigError(ConfigProblem.UntrustedBootstrap)
-      )
     yield Topology(locals, publics, bootstrap, ledger, snapshot)
 
   def read(path: Path): Either[ConfigError, Topology] =
     Either
-      .catchNonFatal(new String(Files.readAllBytes(path), "UTF-8"))
+      .catchNonFatal(Bytes.fromArray(Files.readAllBytes(path)))
       .leftMap(e => ConfigError(ConfigProblem.FileRead(path.toString, e)))
       .flatMap(parse)

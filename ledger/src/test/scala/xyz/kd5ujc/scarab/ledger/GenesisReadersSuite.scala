@@ -269,7 +269,7 @@ class GenesisReadersSuite extends FunSuite:
   ): Either[ConfigProblem, Read] =
     val read =
       for
-        genesis <- Genesis.shelley(shelley.noSpaces)
+        genesis <- Genesis.shelley(shelley)
         files = GenesisState.Files(shelley, alonzo, conway, byron, Some(genesis.networkMagic))
         globals <- GenesisState.globals(files, genesis)
         params <- ProtocolParams.fromGenesis(shelley, alonzo, Some(conway))

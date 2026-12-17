@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.FileText.*
 import io.circe.{Json, parser}
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.ledger.{
@@ -67,7 +68,9 @@ class SystemStartSuite extends FunSuite:
 
   test("without a Byron startTime the Shelley systemStart stands") {
     val shelley = Genesis
-      .shelley(new String(Files.readAllBytes(dir.resolve("shelley-genesis.json")), "UTF-8"))
+      .shelley(
+        genesisJson(dir.resolve("shelley-genesis.json")).fold(e => fail(e.message), identity)
+      )
       .fold(e => fail(e.message), identity)
     assertEquals(Genesis.withSystemStart(shelley, None), shelley)
   }
@@ -215,7 +218,9 @@ class SystemStartSuite extends FunSuite:
     test(s"$network: the Shelley systemStart is the Byron startTime") {
       val base = Path.of(network)
       val shelley = Genesis
-        .shelley(new String(Files.readAllBytes(base.resolve("shelley-genesis.json")), "UTF-8"))
+        .shelley(
+          genesisJson(base.resolve("shelley-genesis.json")).fold(e => fail(e.message), identity)
+        )
         .fold(e => fail(e.message), identity)
       val byron = parser
         .parse(new String(Files.readAllBytes(base.resolve("byron-genesis.json")), "UTF-8"))

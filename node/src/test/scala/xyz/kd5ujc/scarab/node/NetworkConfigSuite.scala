@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.FileText.*
 import cats.Applicative
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.mtl.{Handle, Tell}
@@ -170,7 +171,7 @@ class NetworkConfigSuite extends FailsOnUncaught:
                 .flatMap(lines => Main.networkAtStart(requested, setup)(using collecting(lines)))
                 .map(_.bimap(_.problem, _._3))
           }
-      val read = Topology.parse(s"{$roots}").fold(e => fail(e.message), identity)
+      val read = parseTopology(s"{$roots}").fold(e => fail(e.message), identity)
       def noLocalRoots(result: Either[ConfigProblem, Option[Topology]]) = result match
         case Left(ConfigProblem.JsonField("topology", "localRoots", _)) => true
         case _                                                          => false
@@ -276,7 +277,7 @@ class NetworkConfigSuite extends FailsOnUncaught:
             val clue = s"${build.name}: $name"
             build match
               case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
-                val read = Topology.parse(text).fold(e => fail(s"$clue: ${e.message}"), identity)
+                val read = parseTopology(text).fold(e => fail(s"$clue: ${e.message}"), identity)
                 assertEquals(result, Right(Some(read)), clue)
                 val points = read.localRoots.flatMap(_.accessPoints) ++
                   read.publicRoots.flatMap(_.accessPoints) ++ read.bootstrapPeers.toVector.flatten

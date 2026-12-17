@@ -93,7 +93,7 @@ class GenesisSchemaSuite extends FunSuite:
       case Kind.Alonzo  => (preview("shelley"), input(row), preview("conway"))
       case Kind.Conway  => (preview("shelley"), preview("alonzo"), input(row))
     for
-      genesis <- Genesis.shelley(shelley.noSpaces)
+      genesis <- Genesis.shelley(shelley)
       files = GenesisState.Files(
         shelley,
         alonzo,

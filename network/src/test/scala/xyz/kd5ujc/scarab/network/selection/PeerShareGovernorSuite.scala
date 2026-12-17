@@ -130,7 +130,7 @@ class PeerShareGovernorSuite extends FunSuite:
   }
 
   test(
-    "completion excludes known/big ledger, deduplicates, respects both-phase budget and keeps privacy"
+    "completion excludes known/big ledger, counts a peer named twice twice, respects both-phase budget and keeps privacy"
   ) {
     val initial = state(5).copy(peers =
       state(5).peers
@@ -147,6 +147,17 @@ class PeerShareGovernorSuite extends FunSuite:
       policy
     )
     assert(first.state.peers.contains(20))
+    // as `takeNPeers` (KnownPeers.hs 283-286 and 314-345 at f4bf3dd0): the objective of two is
+    // taken by the two mentions of 20 before they become a set, and the trace carries both
+    assertEquals(
+      first.traces,
+      List(
+        Trace.ShareResults(
+          List(asked.head -> PeerShare.Result.Peers(Vector(1, 100, 20, 20))),
+          List(20, 20)
+        )
+      )
+    )
     assertEquals(first.state.peers(1).advertise, Some(false))
     assertEquals(first.state.peers(100).origin, Origin.BigLedger)
     assertEquals(first.state.peers(20).advertise, Some(true))
@@ -158,9 +169,9 @@ class PeerShareGovernorSuite extends FunSuite:
       305.seconds,
       policy
     )
+    // the second phase's objective is the first's less the two taken: nothing more is learnt
     val learnt = second.state.peers.keySet -- initial.peers.keySet
-    assertEquals(learnt.size, 2)
-    assert(learnt(20) && (learnt - 20).subsetOf(Set(21, 22, 23)))
+    assertEquals(learnt, Set(20))
     assertEquals(second.state.sharing.inFlight, 0)
     assertEquals(
       PeerShare

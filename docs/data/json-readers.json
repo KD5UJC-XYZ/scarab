@@ -1,0 +1,39 @@
+{
+ "_comment": "The main sources that may use circe's text parser, with their counts and reasons; checked by scripts/check_json_readers.py (REF-10, issue 1572). A JSON file the reference reads with aeson is read through AesonFile instead. The list only shrinks.",
+ "files": {
+  "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeConfig.scala": {
+   "count": 2,
+   "reason": "yaml",
+   "issue": 1833,
+   "note": "the node configuration, which the reference reads with Data.Yaml's decodeFileThrow (cardano-node Configuration/POM.hs), not aeson's parser; whether the two read it alike is #1833"
+  },
+  "node/src/main/scala/xyz/kd5ujc/scarab/node/log/TraceOptions.scala": {
+   "count": 1,
+   "reason": "yaml",
+   "issue": 1833,
+   "note": "the TraceOptions of the node configuration, read with the rest of it by Data.Yaml in the reference"
+  },
+  "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KeyFiles.scala": {
+   "count": 3,
+   "reason": "gap",
+   "issue": 1830,
+   "note": "the forging key files: a single text envelope (the reference reads it through cardano-api, not checked at its pin) and the Leios build's BLS key file, which the reference reads with aeson's eitherDecodeStrict'"
+  },
+  "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/SnapshotMeta.scala": {
+   "count": 1,
+   "reason": "gap",
+   "issue": 1831,
+   "note": "a Haskell snapshot's meta file, which the reference reads with aeson's eitherDecode (LedgerDB/Snapshots.hs)"
+  },
+  "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/AncillaryManifest.scala": {
+   "count": 2,
+   "reason": "not-reference",
+   "note": "a Mithril snapshot's ancillary manifest and the aggregator's ancillary verification key, which mithril-client reads, not a reference node"
+  },
+  "storage/src/main/scala/xyz/kd5ujc/scarab/storage/mithril/MithrilClient.scala": {
+   "count": 1,
+   "reason": "not-reference",
+   "note": "the receipt lines mithril-client prints, which no reference node reads"
+  }
+ }
+}

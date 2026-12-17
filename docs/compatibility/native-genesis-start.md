@@ -29,7 +29,7 @@ Six traces still request data after three empty feeds; those are reference non-r
 injections or native refusals. The Scala reader exposes the same state. Separate ordering and
 20,000-layer small-stack tests exercise incremental delivery and explicit frames. These checks do
 not implement hash checking, effectful file reads or genesis source integration, and the permissive
-json-stream mechanism is separate from strict raw-genesis JSON admission (#497).
+json-stream mechanism is separate from strict raw-genesis JSON admission ([below](#json-files-read-as-aeson-reads-them-497-1572)).
 
 `InjectionJsonSuite` compares every recorded native trace, including the refusal text, and
 checks entry ordering and 20,000-level small-stack parsing; the portable native replay compares
@@ -43,11 +43,12 @@ Native Value comparisons include ordered object traversal and unnormalized Scien
 
 ## Explicitly unchecked or unconfirmed
 
-Genesis stake pools follow the reference `StakePoolParams` reader in every field ([#283](https://github.com/KD5UJC-XYZ/scarab/issues/283), [#763](https://github.com/KD5UJC-XYZ/scarab/issues/763); the native corpus `fixtures/reference/genesis-pool-fields` and `GenesisPoolFieldsSuite`, which compare every decision and accepted field); its scope excludes malformed UTF-8 in the raw file. Hash-checked `InjectionFromFile` support remains [#499](https://github.com/KD5UJC-XYZ/scarab/issues/499), approved for a separate reference-alignment change. Existing required-field/default and malformed-input parser differences remain [#497](https://github.com/KD5UJC-XYZ/scarab/issues/497). Preserving validation of the tested malformed extra cost model does not establish complete genesis-parser conformance. #496 is a required predecessor of the legacy deletion. Signed reserve arithmetic depends on [#492](https://github.com/KD5UJC-XYZ/scarab/issues/492). Focused boundary tests pass on the integrated arithmetic implementation; final predecessor integration, independent review and complete stage gates remain required. The twelve-case native API corpus covers Addr/Coin serialization and compaction; source-selection ordering is checked against the cited source with Scala regressions, not a claimed whole-transition native oracle. File loading is still unimplemented.
+Genesis stake pools follow the reference `StakePoolParams` reader in every field ([#283](https://github.com/KD5UJC-XYZ/scarab/issues/283), [#763](https://github.com/KD5UJC-XYZ/scarab/issues/763); the native corpus `fixtures/reference/genesis-pool-fields` and `GenesisPoolFieldsSuite`, which compare every decision and accepted field); malformed UTF-8 in the raw file is refused before them, as the reference refuses it ([below](#json-files-read-as-aeson-reads-them-497-1572)). Hash-checked `InjectionFromFile` support remains [#499](https://github.com/KD5UJC-XYZ/scarab/issues/499), approved for a separate reference-alignment change. The genesis entries of staking, delegs, initialDReps and the injections are not yet compared with the reference's parsers ([#563](https://github.com/KD5UJC-XYZ/scarab/issues/563)), and when several start files are faulty the one reported first can differ from the reference's ([#1832](https://github.com/KD5UJC-XYZ/scarab/issues/1832)). Preserving validation of the tested malformed extra cost model does not establish complete genesis-parser conformance. #496 is a required predecessor of the legacy deletion. Signed reserve arithmetic depends on [#492](https://github.com/KD5UJC-XYZ/scarab/issues/492). Focused boundary tests pass on the integrated arithmetic implementation; final predecessor integration, independent review and complete stage gates remain required. The twelve-case native API corpus covers Addr/Coin serialization and compaction; source-selection ordering is checked against the cited source with Scala regressions, not a claimed whole-transition native oracle. File loading is still unimplemented.
 
-## Strict raw JSON prerequisite (#497)
+## JSON files read as aeson reads them (#497, #1572)
 
-The unused `NativeJson` primitive mirrors installed Aeson 2.2.5.0's strict byte-to-Value boundary:
+`NativeJson` mirrors installed Aeson 2.2.5.0's strict byte-to-Value boundary (the parser is the same in 2.2.5.1,
+which cardano-node 11.2.4 and the Leios builds link; of their library sources only `src/Data/Aeson/Types/FromJSON.hs` differs):
 `bsToTokens` (`Decoding/ByteString.hs:32-126,132-166,182-273`), read into a Value as
 `Decoding/Conversion.hs:48-94` does, then `eitherDecodeStrict`'s trailing-input check
 (`Decoding.hs:48-53`). `parse` returns the value and where it ends, and `onlySpace` is the separate
@@ -77,10 +78,50 @@ pinned reference image. JVM hash values are consistent with equality but are not
 values, an owner decision recorded in [#474](https://github.com/KD5UJC-XYZ/scarab/issues/474#issuecomment-6452723958)
 (2026-10-27).
 
-This parser is not wired into genesis loaders; the genesis number readers below use it only to read
-a number's text into aeson's `Scientific`. Original-file hash/parse ordering, required fields,
-the other field decoders and multi-file failure order remain incomplete under #497. The separate permissive
-json-stream mechanism for injection files must not reuse this strict grammar.
+Seven of the JSON files the reference reads with aeson's `eitherDecodeStrict` or `eitherDecode` are read from
+their bytes through `AesonFile` (ledger): `NativeJson`'s value, handed to the typed readers as a circe `Json`, then the
+check for input after the value once the file's typed readers have read it, as the reference checks after
+`ifromJSON` (for the genesis files, after the injections' entries and extra cost models too; Scarab's own refusals
+of a value the reference reads, such as a slot length that is not whole milliseconds, still come before it,
+[#1832](https://github.com/KD5UJC-XYZ/scarab/issues/1832)). Those files are the Shelley, Alonzo, Conway and Dijkstra genesis (`readGenesisAny`,
+`Cardano/Node/Protocol/Shelley.hs:141` at cardano-node 11.1.3, `:137` at 11.2.4, `:139` at 2d43d1c5), the
+checkpoints file (`Checkpoints.hs:73-75`), the topology (`TopologyP2P.hs:58-61`, `eitherDecode`, the same grammar
+over a lazy `ByteString`) and the peer snapshot (`TopologyP2P.hs:153-156`), the last three at the same lines in the
+three builds. A refusal is `ConfigProblem.AesonSyntax` (`PeerSnapshotError.NotJson` for the snapshot) and keeps
+`NativeJson`'s typed error, whose text is the reference's. The value handed to circe keeps each number's coefficient
+and exponent (`AesonFile.numberText` writes a text that reads back to both), and its objects' keys are in the
+`KeyMap`'s key order, so a reader that walks an object meets its keys in the reference's order. Such a value may nest
+without a limit, so a diagnostic that shows one shows its first 80 characters, written with an explicit stack
+(`JsonPreview`), never with circe's printers, which recurse once per level.
+
+circe's parser is not used for those files because it reads them otherwise. Its differences, each shown on
+circe's parser by `AesonFileSuite` and found by running both over the [native JSON corpus](../../fixtures/reference/native-json/README.md):
+
+| Input | aeson (the reference) | circe's parser |
+|---|---|---|
+| A repeated key, at any depth | the first value | the last value |
+| Invalid UTF-8 in a string (overlong, truncated, a surrogate's bytes, ISO-8859-1) | refused: `Cannot decode input: Data.Text.Internal.Encoding.decodeUtf8: Invalid UTF-8 stream` | read after the bytes are decoded to a `String`, each bad sequence U+FFFD |
+| An escaped unpaired surrogate (`"\ud800"`) | refused, as invalid UTF-8 | kept in the string |
+| Nesting deeper than circe's limit (an array 4,097 deep fails) | read | refused (`max depth exceeded`) |
+| `-0` | the number 0 (a `Scientific` has no negative zero) | kept as `-0` |
+| An exponent beyond a machine `Int` (`1e18446744073709551616`) | read modulo 2^64 (`1`) | kept as written |
+| An object's keys | in key order (`ordered-keymap`) | in the file's order |
+| A byte-order mark | refused | refused, with circe's message |
+
+`scripts/check_json_readers.py` fails on a use of circe's text parser in a main source outside its allowlist
+`docs/data/json-readers.json`, and on an allowlisted count that changed ([REF-10](../design-rules.md#ref-10)). What
+remains on the list: the node configuration, which the reference reads with the `yaml` package, not aeson's parser
+(whether the two read it alike is [#1833](https://github.com/KD5UJC-XYZ/scarab/issues/1833)); the forging key files
+([#1830](https://github.com/KD5UJC-XYZ/scarab/issues/1830)) and a Haskell snapshot's `meta` file
+([#1831](https://github.com/KD5UJC-XYZ/scarab/issues/1831)), which the reference reads with aeson; and Mithril's
+documents, which no reference node reads. The Byron genesis is canonical JSON, read by its own parser
+(`CanonicalJson`). The separate permissive json-stream mechanism for injection files must not reuse this strict
+grammar.
+
+An `Unknown` cost-model key of the Alonzo genesis is read as aeson's `FromJSONKey Word8` reads it
+(`parseBoundedIntegralText`: `scanScientific`, whose grammar allows a sign and leading zeros and wraps the exponent
+as a machine `Int`, then `toBoundedInteger`), so `0e-3000000000` is the key 0; of two keys that read as one
+`Word8`, the first in key order is kept, as the map instance's `M.insert` into the map of the later keys does.
 
 ## Shelley genesis numbers and validation (#399)
 

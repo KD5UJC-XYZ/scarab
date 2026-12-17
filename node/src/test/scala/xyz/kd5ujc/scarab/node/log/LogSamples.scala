@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.log
 
+import xyz.kd5ujc.scarab.node.FileText.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
@@ -118,10 +119,9 @@ object LogSamples:
 
   val peers: List[SocketAddress[Host]] =
     List(SocketAddress(Host.fromString("127.0.0.1").get, Port.fromInt(3001).get))
-  val topology: Topology = Topology
-    .parse(
-      """{"localRoots":[{"accessPoints":[{"address":"127.0.0.1","port":3001}],"advertise":false,"valency":1}],"publicRoots":[{"accessPoints":[],"advertise":false}],"bootstrapPeers":null,"useLedgerAfterSlot":-1}"""
-    )
+  val topology: Topology = parseTopology(
+    """{"localRoots":[{"accessPoints":[{"address":"127.0.0.1","port":3001}],"advertise":false,"valency":1}],"publicRoots":[{"accessPoints":[],"advertise":false}],"bootstrapPeers":null,"useLedgerAfterSlot":-1}"""
+  )
     .fold(e => sys.error(e.message), identity)
 
   val blstReports: List[BlstReport] = List(
@@ -657,6 +657,23 @@ object LogSamples:
     ReasonForSwitch.HigherOCert(BigInt(3), BigInt(4)),
     ReasonForSwitch.VRFTiebreak(bytes("3f29"), bytes("3e00"))
   )
+
+  /** A remote set's snapshot: a peer's close and a ChainSync initiator's failure counted, and bytes
+    * both ways, out of order in the maps as a snapshot may hold them.
+    */
+  val muxCounts: xyz.kd5ujc.scarab.network.MuxCounters.Counts =
+    import xyz.kd5ujc.scarab.network.{Mux, MuxCounters}
+    MuxCounters.Counts(
+      MuxCounters.Failures.none
+        .counted(MuxCounters.Failure.PeerClosed)
+        .counted(MuxCounters.Failure.MiniProtocol(2, Mux.Role.Initiator)),
+      Map(
+        (3, Mux.Role.Initiator) -> 120L,
+        (2, Mux.Role.Responder) -> 40L,
+        (2, Mux.Role.Initiator) -> 96L
+      ),
+      Map((2, Mux.Role.Initiator) -> 1520L, (3, Mux.Role.Initiator) -> 65536L)
+    )
 
   val resources: ResourceStats =
     ResourceStats(7912, 1212, 6700, 11, 3524, 94701592520L, 5630880536L, 9528410112L, 9599819776L,

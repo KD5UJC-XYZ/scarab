@@ -11,6 +11,14 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Slot/epoch arithmetic across the Byron prefix and the Shelley-based eras. */
 class EpochGeometrySuite extends ScalaCheckSuite:
+
+  // a genesis file's value as the node reads it (`AesonFile`)
+  private def genesisJson(path: java.nio.file.Path): io.circe.Json =
+    xyz.kd5ujc.scarab.ledger.json.AesonFile
+      .read(xyz.kd5ujc.scarab.codec.Bytes.fromArray(java.nio.file.Files.readAllBytes(path)))
+      .flatMap(r => r.finish(r.json))
+      .fold(e => fail(e.message), identity)
+
   private given ReferenceBuild = ReferenceBuild.Release11_1
 
   private val start = Instant.parse("2026-01-01T00:00:00Z")
@@ -170,7 +178,7 @@ class EpochGeometrySuite extends ScalaCheckSuite:
 
   private def fixtureWindows(network: String): Either[ConfigError, (BigInt, BigInt)] =
     Genesis
-      .shelley(Files.readString(Path.of(s"fixtures/$network/genesis/shelley-genesis.json")))
+      .shelley(genesisJson(Path.of(s"fixtures/$network/genesis/shelley-genesis.json")))
       .map(g =>
         (g.geometry.stabilityWindow.toBigInt, g.geometry.randomnessStabilisationWindow.toBigInt)
       )
@@ -255,7 +263,7 @@ class EpochGeometrySuite extends ScalaCheckSuite:
   private def shelley(edit: io.circe.JsonObject => io.circe.JsonObject) =
     val text = Files.readString(Path.of("fixtures/preview/genesis/shelley-genesis.json"))
     val json = io.circe.parser.parse(text).fold(e => fail(e.message), identity)
-    Genesis.shelley(json.mapObject(edit).noSpaces)
+    Genesis.shelley(json.mapObject(edit))
 
   test("activeSlotsCoeff is a PositiveUnitInterval: the object form and the decimal limits") {
     def coefficient(value: String) =

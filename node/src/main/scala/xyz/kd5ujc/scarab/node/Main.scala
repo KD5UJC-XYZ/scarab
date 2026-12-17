@@ -125,6 +125,7 @@ import xyz.kd5ujc.scarab.node.metrics.{
   Catalogue,
   Collectors,
   EventMetrics,
+  HotDemotionGauges,
   MeteredRules,
   Metrics,
   PhaseLabel
@@ -1964,7 +1965,7 @@ object Main extends IOApp:
         headersLogged <- Ref.of[IO, Long](0L)
         rounds <- Ref.of[IO, (Long, Long, Long, Long, Int)]((0L, 0L, 0L, 0L, 0))
         eraStarts <- Ref.of[IO, Map[xyz.kd5ujc.scarab.protocol.Era, BigInt]](Map.empty)
-        measured <- EventMetrics.create[IO]
+        measured <- EventMetrics.create[IO](HotDemotionGauges.Rule.of(options.referenceBuild))
         // a follower that stops extending its chain while a peer has more says so (issue 130)
         // (and, from issue 371, where its report reads from once the block pool exists)
         stall <- StallDiagnostics.Watch.create[IO](options.stallDump, e => logged(e), background)
@@ -1985,11 +1986,18 @@ object Main extends IOApp:
         _ <- collectors.add(Collectors.jvm[IO])
         _ <- collectors.add(Collectors.scheduling(scheduling.stats))
         _ <- collectors.add(Collectors.utxoReads(run.store, run.warm))
-        // the build's mux counters, into their gauges every interval
+        // the build's mux counters, into their gauges and the log every interval
         muxCounters <- NodeMuxCounters
           .forBuild[IO](options.referenceBuild, localSocket = options.localSocket.isDefined)
-        _ <- muxCounters
-          .traverse_(counters => background(NodeMuxCounters.gauging(counters, metrics)))
+        _ <- muxCounters.traverse_(counters =>
+          background(
+            NodeMuxCounters.gauging(
+              counters,
+              metrics,
+              (set, counts) => logged(NodeEvent.MuxCountersRead(set, counts))
+            )
+          )
+        )
       yield
         val followerLog = Log.follower[IO](Some(scheduling.stats))
         // an adoption's line, whose views hash the issuer's key, is built only where a sink wants it
@@ -3033,7 +3041,8 @@ object Main extends IOApp:
             bundle = bundle
           )
           .sharing(options.referenceBuild)
-          .pipelining(options.referenceBuild, options.chainSyncWindow.high),
+          .pipelining(options.referenceBuild, options.chainSyncWindow.high)
+          .offering(options.referenceBuild),
         peer = Peer.Settings(
           SocketAddress.Wildcard,
           genesis.networkMagic,
@@ -3041,7 +3050,8 @@ object Main extends IOApp:
           network = NodeToNode
             .Settings()
             .sharing(options.referenceBuild)
-            .pipelining(options.referenceBuild, options.chainSyncWindow.high),
+            .pipelining(options.referenceBuild, options.chainSyncWindow.high)
+            .offering(options.referenceBuild),
           byronEpochSlots = genesis.geometry.byron.epochSlots,
           pipelineWindow = options.chainSyncWindow,
           referenceBuild = Some(options.referenceBuild)

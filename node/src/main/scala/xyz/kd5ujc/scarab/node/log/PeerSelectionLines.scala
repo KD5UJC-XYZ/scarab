@@ -370,7 +370,7 @@ private[log] object PeerSelectionLines:
       )
     case LedgerPeersTrace.SnapshotIgnored(error) =>
       EventKind.LedgerPeers
-        .line("action" -> "snapshotIgnored".asJson, "reason" -> error.toString.asJson)
+        .line("action" -> "snapshotIgnored".asJson, "reason" -> error.message.asJson)
         .at(Severity.Warning)
     case LedgerPeersTrace.SnapshotVerified(matches) =>
       EventKind.LedgerPeers.line(

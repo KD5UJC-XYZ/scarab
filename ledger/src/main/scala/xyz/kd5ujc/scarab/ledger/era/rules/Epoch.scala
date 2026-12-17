@@ -156,11 +156,12 @@ object ConwayEpoch:
 
 /** Dijkstra's EPOCH on the era types (cardano-ledger 9df9f98c
   * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Epoch.hs:153-244`, `epochTransition`;
-  * POOLUPDATE after SNAP at 7e72138b, `:162-276`), the node's, which its NEWEPOCH runs
-  * ([[DijkstraNewEpoch]]). In the reference's order:
+  * POOLUPDATE after SNAP at 7e72138b; its steps as df9c5805 scopes them, `:157-258`, ledger #6310),
+  * the node's, which its NEWEPOCH runs ([[DijkstraNewEpoch]]). In the reference's order:
   *
-  *   1. POOLREAP, Dijkstra's ([[DijkstraPoolReap]]), which adopts the future parameters of the
-  *      pools retiring at the epoch alone and retires them;
+  *   1. POOLREAP, Dijkstra's ([[DijkstraPoolReap]]), which retires the pools retiring at the epoch
+  *      in the state they are in, every pool's future parameters kept, and releases the key hashes
+  *      the pools stop using;
   *   2. the ratification the pulser reached (`extractDRepPulsingState`), its withdrawals applied
   *      ([[ConwayEpoch.applyEnactedWithdrawals]]) and the proposals with its enactment applied
   *      ([[Proposals.proposalsApplyEnactment]]);
@@ -173,11 +174,12 @@ object ConwayEpoch:
   *      the donations and the unclaimed deposits, the deposits counted again (`totalObligation`)
   *      and the donations reset;
   *   5. HARDFORK, Conway's ([[HardFork]]), if the protocol version changed;
-  *   6. SNAP, Dijkstra's ([[DijkstraSnap]]), with the parameters now current, every other pool's
-  *      future parameters still pending;
-  *   7. POOLUPDATE ([[DijkstraPoolUpdate]]): those pools adopt them (7e72138b);
-  *   8. the fresh pulser over the new mark's pool distribution
-  *      ([[DRepPulser.setFreshDRepPulsingState]]), computed to completion.
+  *   6. SNAP, Dijkstra's ([[DijkstraSnap]]), with the parameters now current, the pools' future
+  *      parameters still pending;
+  *   7. the fresh pulser over the new mark's pool distribution
+  *      ([[DRepPulser.setFreshDRepPulsingState]]), computed to completion, its copy of the pools
+  *      taken before they adopt their future parameters;
+  *   8. POOLUPDATE ([[DijkstraPoolUpdate]]): the pools adopt them.
   *
   * POOLREAP, HARDFORK and SNAP are the node's rules on the node's records, which read no governance
   * state; SNAP is given the era's parameters now current, as `SnapEnv` holds them. The rule raises
@@ -316,9 +318,22 @@ object DijkstraEpoch:
               TickFailure
             ](DijkstraSnap.sts, (epochState2.ls, govState1.cgsCurPParams), eNo)
           }
-          // POOLUPDATE after SNAP (`Dijkstra/Rules/Epoch.hs:263-275`, cardano-ledger 7e72138b): the
-          // pools that do not retire adopt their future parameters once the mark snapshot is taken,
-          // before the fresh pulser takes its copy of the pools
+          // the fresh pulser over the new mark's pool distribution, on the pools before POOLUPDATE
+          // (`rotateSnapshots`, `Dijkstra/Rules/Epoch.hs:234-245`, cardano-ledger df9c5805): its
+          // copy of the stake pools (`dpStakePools`) holds their active parameters
+          snapped <- st.get
+          stakePoolDistr = PoolDistr.of(snapped.es.snapshots.mark)
+          govState2 <- vocab(
+            DRepPulser.setFreshDRepPulsingState[Dijkstra](
+              eNo,
+              stakePoolDistr,
+              snapped.es,
+              snapped.gov
+            )(using certs, EraStake.dijkstra, EraPParams.dijkstra)
+          )
+          _ <- st.set(EpochGovState(snapped.es, govState2))
+          // POOLUPDATE last (`updatePools`, `:249-258`): the pools adopt their future parameters
+          // once the mark snapshot is taken
           _ <- {
             given Embed[PState, EpochGovState[Dijkstra], TickFailure, TickFailure] =
               Embed(pState, identity[TickFailure])
@@ -332,18 +347,6 @@ object DijkstraEpoch:
               TickFailure
             ](DijkstraPoolUpdate.sts, (), eNo)
           }
-          updated <- st.get
-          epochState3 = updated.es
-          stakePoolDistr = PoolDistr.of(epochState3.snapshots.mark)
-          govState2 <- vocab(
-            DRepPulser.setFreshDRepPulsingState[Dijkstra](
-              eNo,
-              stakePoolDistr,
-              epochState3,
-              govState1
-            )(using certs, EraStake.dijkstra, EraPParams.dijkstra)
-          )
-          _ <- st.set(EpochGovState(epochState3, govState2))
         yield ()
 
   /** [[sts]] on the node's epoch state, its governance state taken out before and put back after

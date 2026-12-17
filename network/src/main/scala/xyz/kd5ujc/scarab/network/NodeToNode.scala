@@ -248,7 +248,8 @@ final class WarmConnection[F[_], P, A] private[network] (
           completed = Some(outcome => result.complete(outcome.as(noInitiatorResult))),
           termination = Some(applications.awaitTermination(ProtocolResults.Temperature.Hot)),
           served = served,
-          outbound = outbound
+          outbound = outbound,
+          bodiesRule = settings.txBodies
         )
       }
       chainSyncChannel <- Resource.eval(mux.channel(Protocols.ChainSync, role))
@@ -355,6 +356,8 @@ object NodeToNode:
     *   configuration enables experimental protocols (then 16, which adds the Peras flag).
     * @param bundle
     *   The hot mini-protocols the build adds ([[HotBundle]]), on every connection of ours.
+    * @param txBodies
+    *   How a peer's requests of transaction bodies are checked: the build's rule ([[offering]]).
     */
   final case class Settings(
       connectTimeout: FiniteDuration = 10.seconds,
@@ -366,7 +369,8 @@ object NodeToNode:
       offerPeerSharing: Boolean = false,
       maxVersion: NtnVersion = NtnVersion.LatestReleased,
       peerSharing: PeerSharingClient.Settings = PeerSharingClient.Settings(),
-      bundle: HotBundle = HotBundle.Release
+      bundle: HotBundle = HotBundle.Release,
+      txBodies: TxSubmissionPolicy.BodiesRule = TxSubmissionPolicy.BodiesRule.Advertisement
   ):
     /** The PeerSharing message limit of `build`, for our client and for the server of a duplex
       * connection we dial ([[PeerSharing.Limits.of]]).
@@ -384,6 +388,12 @@ object NodeToNode:
         peerSharing = base.peerSharing.copy(limits = peerSharing.limits),
         bundle = bundle
       )
+
+    /** The rule of `build` for a peer's requests of transaction bodies
+      * ([[TxSubmissionPolicy.BodiesRule.of]]).
+      */
+    def offering(build: ReferenceBuild): Settings =
+      copy(txBodies = TxSubmissionPolicy.BodiesRule.of(build))
 
     /** The ingress limits of `build` for a ChainSync client that pipelines `requests` requests at
       * once: the reference's high mark of 300 (`chainSyncPipeliningHighMark`) is the least, since

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.FileText.*
 import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.{ConfigProblem, TopologyNumberField}
 import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NumberError, Scientific}
@@ -23,9 +24,7 @@ import xyz.kd5ujc.scarab.network.selection.{AfterSlot, UseLedgerPeers}
   */
 class TopologyReadersSuite extends FunSuite:
   private def topology(localRoots: String, extra: String = "") =
-    Topology
-      .parse(s"""{"localRoots": [$localRoots], "publicRoots": []$extra}""")
-      .left
+    parseTopology(s"""{"localRoots": [$localRoots], "publicRoots": []$extra}""").left
       .map(_.problem)
 
   private val point = """{"address": "10.0.0.1", "port": 3001}"""
@@ -102,8 +101,7 @@ class TopologyReadersSuite extends FunSuite:
   }
 
   private def fitted(fields: String) =
-    val parsed = Topology
-      .parse(s"""{"localRoots": [${group(fields)}], "publicRoots": []}""")
+    val parsed = parseTopology(s"""{"localRoots": [${group(fields)}], "publicRoots": []}""")
       .fold(e => fail(e.message), identity)
     val roots = PeerNetwork.roots(Nil, Some(parsed))
     (
@@ -239,10 +237,9 @@ class TopologyReadersSuite extends FunSuite:
     )
     // the bootstrap peers are relays too
     assertEquals(
-      Topology
-        .parse(
-          """{"localRoots": [], "publicRoots": [], "bootstrapPeers": [{"address": "boot.example", "port": "3001"}]}"""
-        )
+      parseTopology(
+        """{"localRoots": [], "publicRoots": [], "bootstrapPeers": [{"address": "boot.example", "port": "3001"}]}"""
+      )
         .map(_.bootstrapPeers.toVector.flatten.collect { case RelayAccessPoint.Srv(name) =>
           name.value
         }),
@@ -284,10 +281,9 @@ class TopologyReadersSuite extends FunSuite:
           com.comcast.ip4s.Port.fromInt(3001).getOrElse(fail("port"))
         )
       assertEquals(relay(point), Right(Vector(Left(s"$kept:3001"))), written)
-      val parsed = Topology
-        .parse(
-          s"""{"localRoots": [], "publicRoots": [{"accessPoints": [$point]}], "bootstrapPeers": [$point]}"""
-        )
+      val parsed = parseTopology(
+        s"""{"localRoots": [], "publicRoots": [{"accessPoints": [$point]}], "bootstrapPeers": [$point]}"""
+      )
         .fold(e => fail(s"$written: ${e.message}"), identity)
       assertEquals(parsed.publicRoots.flatMap(_.accessPoints), Vector(expected), written)
       assertEquals(parsed.bootstrapPeers, Some(Vector(expected)), written)
@@ -348,7 +344,7 @@ class TopologyReadersSuite extends FunSuite:
       s"""{"localRoots": [${group(
           """, "valency": 2"""
         )}], "publicRoots": [], "useLedgerAfterSlot": 5}"""
-    val read = Topology.parse(roots)
+    val read = parseTopology(roots)
     assert(read.isRight, read.toString)
     val producers = """"Producers": [{"addr": "127.0.0.1", "port": 3001, "valency": 1}]"""
     Vector(
@@ -358,9 +354,9 @@ class TopologyReadersSuite extends FunSuite:
       """"EnableP2P": false""",
       """"comment": {"nested": [1, 2]}""",
       """"localroots": "a key differing by its case""""
-    ).foreach(extra => assertEquals(Topology.parse(s"{$extra, ${roots.drop(1)}"), read, extra))
+    ).foreach(extra => assertEquals(parseTopology(s"{$extra, ${roots.drop(1)}"), read, extra))
     // without localRoots the file is refused for them, Producers or not, before publicRoots
-    def missing(text: String) = Topology.parse(text).left.map(_.problem) match
+    def missing(text: String) = parseTopology(text).left.map(_.problem) match
       case Left(ConfigProblem.JsonField("topology", "localRoots", cause)) =>
         cause.reason == io.circe.DecodingFailure.Reason.MissingField
       case _ => false
@@ -369,7 +365,7 @@ class TopologyReadersSuite extends FunSuite:
     )
     // the roots stay required beside Producers
     val noPublicRoots =
-      Topology.parse(s"""{$producers, "localRoots": []}""").left.map(_.problem) match
+      parseTopology(s"""{$producers, "localRoots": []}""").left.map(_.problem) match
         case Left(ConfigProblem.JsonField("topology", "publicRoots", _)) => true
         case _                                                           => false
     assert(noPublicRoots, "publicRoots is required")

@@ -8,6 +8,38 @@
   "object ledger.rules.PoolreapState": null
  },
  "entries": {
+  "def ledger.rules.PoolReap.reap": {
+   "class": "Mirror",
+   "digest": "cce4dd781b954667",
+   "evidence": [
+    "DijkstraPoolReapSuite",
+    "LeiosEpochReferenceSuite"
+   ],
+   "note": "the retirement half of poolReapTransition: the pools retiring at the epoch removed with their retirements and delegations, their deposits refunded or given to the treasury; the key hashes left given by the era's rule",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/PoolReap.hs",
+     "lines": [
+      118,
+      226
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "poolReapTransition"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolReap.hs",
+     "lines": [
+      136,
+      185
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
+     "symbol": "poolReapTransition"
+    }
+   ]
+  },
   "def ledger.rules.PoolReap.removeOccurrences": {
    "class": "Mirror",
    "digest": "044607c72d119574",

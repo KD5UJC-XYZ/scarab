@@ -23,7 +23,14 @@ import xyz.kd5ujc.scarab.network.{
   TxSubmissionClient
 }
 import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
-import xyz.kd5ujc.scarab.protocol.{Era, Handshake, ProtocolError, ReferenceBuild, TxSubmission2}
+import xyz.kd5ujc.scarab.protocol.{
+  Era,
+  Handshake,
+  ProtocolError,
+  ReferenceBuild,
+  TxSubmission2,
+  TxSubmissionPolicy
+}
 
 /** Hands signed transactions to one peer over node-to-node, as a relay passes transactions on: the
   * handshake as an initiator-only peer, KeepAlive, and TxSubmission2 as the side that owns the
@@ -198,6 +205,7 @@ object TxSubmitPeer extends IOApp:
             m,
             IngressLimits.nodeToNode(b),
             RelayedTransactions.of(b),
+            TxSubmissionPolicy.BodiesRule.of(b),
             e,
             s.seconds,
             paths.map(Path.of(_))
@@ -216,6 +224,7 @@ object TxSubmitPeer extends IOApp:
       magic: Long,
       ingress: IngressLimits.Ingress,
       reader: TxSubmission2.TransactionReader,
+      bodies: TxSubmissionPolicy.BodiesRule,
       era: TxEra,
       limit: FiniteDuration,
       paths: List[Path]
@@ -228,7 +237,7 @@ object TxSubmitPeer extends IOApp:
         case Left(unreadable) => IO.println(unreadable.message).as(ExitCode.Error)
         case Right(batch) =>
           IO.monotonic.flatMap(start =>
-            offer(peer, magic, ingress, reader, era.era, limit, batch).flatMap(outcome =>
+            offer(peer, magic, ingress, reader, bodies, era.era, limit, batch).flatMap(outcome =>
               IO.monotonic.flatMap(end => report(batch, outcome, end - start)).as(outcome.exitCode)
             )
           )
@@ -254,6 +263,7 @@ object TxSubmitPeer extends IOApp:
       magic: Long,
       ingress: IngressLimits.Ingress,
       reader: TxSubmission2.TransactionReader,
+      bodies: TxSubmissionPolicy.BodiesRule,
       era: Era,
       limit: FiniteDuration,
       batch: Batch
@@ -290,7 +300,8 @@ object TxSubmitPeer extends IOApp:
                     mux,
                     source(batch, era, reader),
                     completed = Some(result => ended.complete(result).void),
-                    served = Some(served)
+                    served = Some(served),
+                    bodiesRule = bodies
                   )
                 ).tupled.use { (_, running) =>
                   val stopped: IO[Either[NetworkError, Unit]] =

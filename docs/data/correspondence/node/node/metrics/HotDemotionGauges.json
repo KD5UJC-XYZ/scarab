@@ -1,0 +1,121 @@
+{
+ "entries": {
+  "def node.metrics.HotDemotionGauges.values": {
+   "class": "Mirror",
+   "digest": "e426daecb49e9b04",
+   "evidence": [
+    "HotDemotionGaugesSuite"
+   ],
+   "note": "the nine statistics in the reference's order, a peer without a score as 0, in its Double arithmetic and half-to-even rounding",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/tracing/Ouroboros/Network/Tracing/PeerSelection/Governor/TracePeerSelection.hs",
+     "lines": [
+      798,
+      866
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "hotDemotionMetrics"
+    }
+   ]
+  },
+  "val node.metrics.HotDemotionGauges.Undefined": {
+   "class": "Mirror",
+   "digest": "bf7ee8c88ea0f7f1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/tracing/Ouroboros/Network/Tracing/PeerSelection/Governor/TracePeerSelection.hs",
+     "lines": [
+      832,
+      833
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "undefinedGauge"
+    }
+   ]
+  },
+  "val node.metrics.HotDemotionGauges.bigLedger": {
+   "class": "Gap",
+   "digest": "2cae628599b15a79",
+   "note": "the nine gauges of TraceDemoteHotBigLedgerPeers under the names the reference's backend gives an IntM, with its documentation as their help; no run has scraped them from a 11.2.4 node yet",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/tracing/Ouroboros/Network/Tracing/PeerSelection/Governor/TracePeerSelection.hs",
+     "lines": [
+      397,
+      400
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "asMetrics"
+    },
+    {
+     "file": "ouroboros-network/tracing/Ouroboros/Network/Tracing/PeerSelection/Governor/TracePeerSelection.hs",
+     "lines": [
+      868,
+      904
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "hotDemotionMetricsDoc"
+    }
+   ]
+  },
+  "val node.metrics.HotDemotionGauges.hot": {
+   "class": "Gap",
+   "digest": "73cc88b8ecdcbe26",
+   "note": "the nine gauges of TraceDemoteHotPeers under the names the reference's backend gives an IntM, with its documentation as their help; no run has scraped them from a 11.2.4 node yet",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/tracing/Ouroboros/Network/Tracing/PeerSelection/Governor/TracePeerSelection.hs",
+     "lines": [
+      397,
+      400
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "asMetrics"
+    },
+    {
+     "file": "ouroboros-network/tracing/Ouroboros/Network/Tracing/PeerSelection/Governor/TracePeerSelection.hs",
+     "lines": [
+      868,
+      904
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "hotDemotionMetricsDoc"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.metrics.HotDemotionGauges.Family",
+    "def node.metrics.HotDemotionGauges.Family#all",
+    "def node.metrics.HotDemotionGauges.Family#values",
+    "object node.metrics.HotDemotionGauges",
+    "val node.metrics.HotDemotionGauges.all"
+   ],
+   "reason": "Holds the eighteen gauge definitions so that the catalogue, the registry and EventMetrics name them as one family each; the reference names its metrics by text where it emits them."
+  },
+  {
+   "definitions": [
+    "def node.metrics.HotDemotionGauges.Rule.of",
+    "enum node.metrics.HotDemotionGauges.Rule",
+    "object node.metrics.HotDemotionGauges.Rule"
+   ],
+   "reason": "Selects whether the reference build's network exports the gauges (REF-9): 11.2.4's ouroboros-network f4bf3dd0 does, 11.1.3's c45735a5 has none; the cardano-node binaries each link one network and have no such selector."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/HotDemotionGauges.scala"
+}

@@ -802,13 +802,16 @@
           "DuplicateWithdrawalsLedgerSuite",
           "NativeJsonSuite",
           "InjectionJsonSuite",
-          "GenesisSecurityParamSuite"
+          "GenesisSecurityParamSuite",
+          "AesonFileSuite",
+          "JsonFilesAsAesonSuite"
         ],
         "issues": [
           488,
           496,
           499,
-          1027
+          1027,
+          1572
         ],
         "paths": [
           "fixtures/devnet/lsq/genesis",
@@ -819,7 +822,11 @@
       "limitations": {
         "issues": [
           499,
-          497
+          563,
+          1830,
+          1831,
+          1832,
+          1833
         ]
       },
       "page": "docs/compatibility/native-genesis-start.md"

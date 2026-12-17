@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
-import java.nio.file.{Files, Path}
+import java.nio.file.Path
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.era.{EraTxError, PParamsDecodeError}
@@ -19,12 +19,20 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
   * here is one the body decoder accepts.
   */
 class PpupVoteSuite extends FunSuite:
+
+  // a genesis file's value as the node reads it (`AesonFile`)
+  private def genesisJson(path: java.nio.file.Path): io.circe.Json =
+    xyz.kd5ujc.scarab.ledger.json.AesonFile
+      .read(xyz.kd5ujc.scarab.codec.Bytes.fromArray(java.nio.file.Files.readAllBytes(path)))
+      .flatMap(r => r.finish(r.json))
+      .fold(e => fail(e.message), identity)
+
   private given ReferenceBuild = ReferenceBuild.Release11_1
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
   private val genesis = Genesis
-    .shelley(Files.readString(Path.of("fixtures/preview/genesis/shelley-genesis.json")))
+    .shelley(genesisJson(Path.of("fixtures/preview/genesis/shelley-genesis.json")))
     .fold(e => fail(e.message), identity)
   private val delegates = GenesisState
     .genDelegs(genesis.raw)

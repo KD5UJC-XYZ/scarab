@@ -106,6 +106,36 @@ object TxSubmissionPolicy:
     case OutboundVersion.V1 => request
     case OutboundVersion.V2 => request.min(MaxUnacknowledged - outstanding).max(0)
 
+  /** How the side that offers transactions takes a `MsgRequestTxs` ([[bodies]]): the build's rule.
+    */
+  enum BodiesRule derives CanEqual:
+    /** The reference's checks of the whole request, then each advertisement asked for once, a
+      * request for an id whose advertisements have all been asked for refused as
+      * [[Violation.AlreadyRequested]]: an approved deviation from ouroboros-network c45735a5, which
+      * serves an id again (ADR 0008, amendment of 2026-11-14, requests for transaction bodies).
+      */
+    case Advertisement
+
+    /** Each id in one right fold, as ouroboros-network f4bf3dd0 does (`lookupTxIds`,
+      * `TxSubmission/Outbound.hs:214-241`): one named twice in the request is
+      * [[Violation.DuplicateTxIds]]; otherwise its oldest entry of the window not yet asked for is
+      * taken, and an id whose entries have all been asked for is [[Violation.DuplicateTxIds]] too;
+      * an id with no entry is [[Violation.RequestedUnavailableTx]].
+      */
+    case Entries
+
+  object BodiesRule:
+    /** The rule of `build` 's network: 11.2.4's ouroboros-network f4bf3dd0 bounds the requests by
+      * entry (`requestedIdxs`); 11.1.3's c45735a5 does not, and Scarab keeps its approved rule
+      * there. The Leios build's reference, rc-2026w50, bounds them as f4bf3dd0 does (610b560d), but
+      * Scarab's Leios network still mirrors rc-2026w49 (7732e7ec), which does not: it keeps the
+      * approved rule until it catches up with its reference (#1813).
+      */
+    def of(build: ReferenceBuild): BodiesRule = build match
+      case ReferenceBuild.Release11_1 => Advertisement
+      case ReferenceBuild.Release11_2 => Entries
+      case ReferenceBuild.Leios       => Advertisement
+
   /** One advertisement of the unacknowledged window, oldest first: the id offered and whether a
     * `MsgRequestTxs` has asked for it.
     */
@@ -176,10 +206,45 @@ object TxSubmissionPolicy:
     * (`docs/decisions.md`, #956, 2026-11-14): no 11.1.3 peer names an id twice, as its requests are
     * maps from id to size.
     *
+    * Under [[BodiesRule.Entries]] the request is checked and marked in one fold, as the reference
+    * does at ouroboros-network f4bf3dd0: the rule above is then the reference's own, and the
+    * refusal of an id asked for again is its `ProtocolErrorDuplicateTxIds`.
+    *
     * @return
     *   The window with the advertisements asked for marked.
     */
-  def bodies(
+  def bodies(rule: BodiesRule)(
+      unacked: Vector[Advertised[Bytes]],
+      ids: Vector[Bytes]
+  ): Either[Violation, Vector[Advertised[Bytes]]] = rule match
+    case BodiesRule.Advertisement => advertisements(unacked, ids)
+    case BodiesRule.Entries       => entries(unacked, ids)
+
+  /** [[BodiesRule.Entries]]: each id from the last to the first, as `lookupTxIds` folds them
+    * (`TxSubmission/Outbound.hs:214-241` at ouroboros-network f4bf3dd0), against the entries asked
+    * for before the request (`requestedIdxs`).
+    */
+  private def entries(
+      unacked: Vector[Advertised[Bytes]],
+      ids: Vector[Bytes]
+  ): Either[Violation, Vector[Advertised[Bytes]]] =
+    ids.reverseIterator
+      .foldLeft[Either[Violation, (Set[Bytes], Vector[Advertised[Bytes]])]](
+        Right((Set.empty, unacked))
+      ) { (checked, id) =>
+        checked.flatMap((seen, window) =>
+          if seen(id) then Left(Violation.DuplicateTxIds(id))
+          else
+            unacked.indexWhere(a => a.id == id && !a.requested) match
+              case -1 if unacked.exists(_.id == id) => Left(Violation.DuplicateTxIds(id))
+              case -1                               => Left(Violation.RequestedUnavailableTx)
+              case at => Right((seen + id, window.updated(at, Advertised(id, requested = true))))
+        )
+      }
+      .map(_._2)
+
+  /** [[BodiesRule.Advertisement]]. */
+  private def advertisements(
       unacked: Vector[Advertised[Bytes]],
       ids: Vector[Bytes]
   ): Either[Violation, Vector[Advertised[Bytes]]] =

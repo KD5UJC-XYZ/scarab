@@ -56,6 +56,26 @@ thread):
 [2026-10-16T14:48:18.570284Z][Chain.Reconnecting](Warning) reconnecting reason=unavailable: connect 127.0.0.1:9: Connection refused attempt=2
 ```
 
+A string value is written as it is, and any other value as compact JSON. A field name with white space in it
+(`current slot`) is written quoted, as Haskell's `show` writes a string. So is a field name or a string value with a
+control character in it: C0 (a newline, a carriage return, a tab, the escape that starts a terminal sequence), DEL or
+C1. `show` escapes each of them (`\n`, `\ESC`, `\DEL`, `\155`), and every other character above DEL, so no line holds a
+control character raw. A control character in a peer's text, such as a handshake refusal's, can therefore neither
+start a line of its own nor reach the terminal that shows the log (#1153). A text with no control character is written
+as it is, Unicode line separators and bidirectional controls included (#1825):
+
+```
+[2026-12-16T12:00:00Z][Chain.Reconnecting](Warning) reconnecting reason="handshake: handshake refused: Refused(14,a\nb\ESC[2J)" attempt=1
+```
+
+The escapes are base's `showLitString`, so `read` gives the text back: base 4.18.3.0 `GHC/Show.hs` 375-401 and
+425-437, of GHC 9.6.7, the compiler cardano-node 11.2.4 names (`nix/haskell.nix` 26); GHC 9.10.3 has the same
+definitions. A string inside a value that is not a string (an object, a list) is escaped as JSON escapes it instead. The reference writes such a text through `show`
+as well: its human format writes an event's `forHuman` text, or the event's machine object as JSON when it has none
+(hermod-tracing 3d7aeb85, `trace-dispatcher/src/Cardano/Logging/Formatter.hs` 92 and 204-208), and the handshake's
+`forHuman` writes the message through `show` (ouroboros-network f4bf3dd0,
+`ouroboros-network/tracing/Ouroboros/Network/Tracing.hs` 69-70).
+
 The libraries' own logs (http4s, fs2) go through SLF4J to the node's SLF4J backend (`LibraryLogs`, slf4j-api 2.0)
 and from there to the same sinks as `slf4j` lines, namespace `Library.Slf4j`, with the library's level as the
 severity and the logger name in `logger`. There is no "no SLF4J providers" (formerly `StaticLoggerBinder`) warning.
@@ -112,7 +132,8 @@ forging loop's lines today: `startLeadershipCheck` to `adoptedBlock` above, but 
 is Scarab's own, under `Forge.Loop.<Name>` with the `kind` `Trace<Name>`; the lines of a block's way through the
 node ([block diffusion](#block-diffusion)) and `resourceStats`, under the reference's (`ChainSync.Client.DownloadedHeader`,
 `Resources` and so on); the lines of [transactions and the ledger](#transactions-and-the-ledger) (`Mempool.AddedTx`,
-`LedgerMetrics` and so on); and the two lines of `run`'s sync limit, `shutdownArmedAt` and `requestingShutdown`, under
+`LedgerMetrics` and so on); the mux counters of the 11.2 build, `muxCountersRemote` and `muxCountersLocal`, under
+`Net.Mux.Counters.Remote` and `Net.Mux.Counters.Local`; and the two lines of `run`'s sync limit, `shutdownArmedAt` and `requestingShutdown`, under
 `Shutdown.ArmedAt` and `Shutdown.Requesting`. Every other kind is written under
 `Scarab.<Area>.<Kind>` (`Scarab.Chain.Extended`), its `data` its fields alone, so that a tool reading the
 reference's namespaces never takes a line of Scarab's for one of the reference's. A kind moves to the reference's
@@ -250,7 +271,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `epoch` | `Chain.Epoch` | Notice | `epoch`, `first` |
 | `eraTransition` | `Chain.EraTransition` | Notice | `from`, `to`, `epoch`, `slot`, `block` |
 | `epochValidated` | `Chain.EpochValidated` | Info | `era`, `epoch`, `headers`, `thresholdChecked`, `overlay`, `leaderUnchecked`, `scheduling`, `boundary`, `signatureVerified`, `offSchedule`, `transactions` |
-| `reconnecting` | `Chain.Reconnecting` | Warning | `reason`, `attempt`; and `approvedDeviation` (Scarab's own) where the loss is the firing of an approved deviation: `record` (where it is approved), `rule` and `txId`. Today one: the side that offers transactions refused a body asked for again under the same advertisement (`rule` `AlreadyRequested`, ADR 0008's amendment of 2026-11-14), whose `reason` is the reference's `ProtocolErrorRequestedUnavailableTx`; counting these lines checks the approval's condition, that no honest peer is refused |
+| `reconnecting` | `Chain.Reconnecting` | Warning | `reason`, `attempt`; and `approvedDeviation` (Scarab's own) where the loss is the firing of an approved deviation: `record` (where it is approved), `rule` and `txId`. Today one, under the 11.1 and Leios builds: the side that offers transactions refused a body asked for again under the same advertisement (`rule` `AlreadyRequested`, ADR 0008's amendment of 2026-11-14; the 11.2 build refuses it as its reference does, with `ProtocolErrorDuplicateTxIds`), whose `reason` is the reference's `ProtocolErrorRequestedUnavailableTx`; counting these lines checks the approval's condition, that no honest peer is refused |
 | `blockNoVerdict` | `Chain.BlockNoVerdict` | Error | `block`, `kind` (`evaluation`, `verification`, `stateOutOfRange` or `defect`), `reason`, `attempt` (1 for the first judgement), `retryInMs` (when the block is judged again, from the end of this attempt: 1 s doubled after each attempt up to 30 s; null for a cause that does not pass on its own, which is judged once, and for a block of our own), `stack` (only when attempt 1 ends in a throwable of the rules, kind `defect`: its stack trace as lines, as `printStackTrace` prints them, at most 64 frames for each of at most 8 throwables of its cause chain, `... N more` counting the frames left out; a JVM that already threw often at the same site may give only the throwable's heading, and `-XX:-OmitStackTraceInFastThrow` keeps its frames) |
 | `blockNoVerdictRetry` | `Chain.BlockNoVerdictRetry` | Notice | `block`, `attempt`: the node judges again a block it had no verdict on (issue 693) |
 | `stalled` | `Chain.Stalled` | Warning | `idleSeconds`, `ourBlock`, `peerBlock` |
@@ -278,6 +299,8 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `peerStarvedUs` | `Chain.PeerStarvedUs` | Info | `peer` (`localAddress` and `remoteAddress`, each an `address` and a `port`, as the reference's `toJSON` of the connection writes them): chain selection starved while `peer` was the peer Genesis BlockFetch fetched from, past the grace period, so it goes to the back of the order and is demoted from dynamo; the reference's `BlockFetch.Decision.PeerStarvedUs`. On by default, as in the reference's mainnet configuration (`BlockFetch.Decision` at `Info`). A decision that makes no request leaves the peer current, so a starvation that lasts is reported at each decision |
 | `ledgerEpoch` | `Ledger.LedgerEpoch` | Info | `epoch`, `utxo`, `accounts`, `pools`, `treasury`, `reserves`, `protocolVersion`, `phase2`, `scriptIntegrityHashChecked`, `scheduling` |
 | `connection` | `Net.Connection` | Info (Warning when `what` is `refused` or `acceptHardLimit`) | `remote`, `what`, `provenance`, `from`, `to`, `reason`; the accept loop's `acceptRateLimited` (`delaySeconds`, exact, and `connections`), `acceptHardLimit` (`limit`) and `acceptResumed` (`connections`) are the reference's `AcceptConnectionsPolicyTrace` |
+| `muxCountersRemote` | `Net.MuxCountersRemote` | Info | `writeTimeouts`, `writeErrors`, `readTimeouts`, `overruns`, `protocolErrors`, `readErrors`, `peerClosed`, `otherErrors` (the node-to-node muxes dropped, by why), `miniProtocolFailures` and `miniProtocolFailuresByProtocol` (`protocol`, `direction`, `failures`), `bytesSent`, `bytesSentByProtocol`, `bytesReceived`, `bytesReceivedByProtocol` (`protocol`, `direction` as `InitiatorDir` or `ResponderDir`, `bytes`): the node-wide counters of the node-to-node muxes every 7 s under the 11.2 build only, the reference's `Net.Mux.Counters.Remote`; not written unless a `--log-severity`, or under `run` the configuration's `TraceOptions` (`Net.Mux.Counters` at `Info`), admits it, as cardano-node's defaults do not; its metrics are set anyway (see [metrics](metrics.md#peers-and-connections)) |
+| `muxCountersLocal` | `Net.MuxCountersLocal` | Info | as `muxCountersRemote`, of the node-to-client muxes, with `--local-socket`; the reference's `Net.Mux.Counters.Local` |
 | `inbound` | `Net.Inbound` | Info (Warning when `state` is `refused` or `cachedBlockRejected`) | `remote`, `state`, `reason` |
 | `serverStarted` | `Net.ServerStarted` | Notice | `addresses` (each `path`); the node-to-client server accepts clients. Like the next four, the reference's `Net.Server.Local` trace (`Started`, `AcceptConnection`, `AcceptError`, `Stopped`, `Error`) |
 | `acceptConnection` | `Net.AcceptConnection` | Debug | `address` (`localAddress`, the socket's path, and `remoteAddress`, `<path>@<n>` for the `n`th client accepted) |
