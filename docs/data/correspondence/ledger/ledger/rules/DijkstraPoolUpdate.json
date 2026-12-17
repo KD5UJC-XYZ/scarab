@@ -2,22 +2,21 @@
  "entries": {
   "def ledger.rules.DijkstraPoolUpdate.step": {
    "class": "Mirror",
-   "digest": "c0424aef84bc073c",
+   "digest": "654fea7659b993ba",
    "evidence": [
     "DijkstraPoolReapSuite",
     "DijkstraEpochPoolUpdateSuite"
    ],
-   "note": "succ e past EpochNo's range, where the reference calls error, is a VocabError",
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolUpdate.hs",
      "lines": [
-      83,
-      146
+      69,
+      91
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
      "symbol": "poolUpdateTransition"
     }
    ]
@@ -34,12 +33,34 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolUpdate.hs",
      "lines": [
-      46,
-      146
+      69,
+      91
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
      "symbol": "poolUpdateTransition"
+    }
+   ]
+  },
+  "val ledger.rules.DijkstraPoolUpdate.adopt": {
+   "class": "Mirror",
+   "digest": "b48c0741a38ffbf4",
+   "evidence": [
+    "DijkstraPoolReapSuite",
+    "DijkstraEpochPoolUpdateSuite"
+   ],
+   "note": "the voting key of mkStakePoolState (succ e) (spsBlsKeyState): registerBlsKey of the parameters' key, which POOL proved",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
+     "lines": [
+      316,
+      351
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
+     "symbol": "mkStakePoolState"
     }
    ]
   },
@@ -54,11 +75,11 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolUpdate.hs",
      "lines": [
-      46,
-      146
+      69,
+      91
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
      "symbol": "poolUpdateTransition"
     }
    ]
