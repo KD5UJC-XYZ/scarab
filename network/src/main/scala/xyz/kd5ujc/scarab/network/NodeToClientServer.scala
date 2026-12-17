@@ -125,6 +125,7 @@ object NodeToClientServer:
         case Right(())   => mux.finishResponder(protocol).as(Right(()))
       }
     for
+      // from the agreement, before the acceptance is sent, the connection's end is counted
       agreed <- mux
         .channel(Protocols.Handshake)
         .flatMap(
@@ -133,7 +134,6 @@ object NodeToClientServer:
             HandshakeServer.localOffers(magic),
             timeout = ProtocolDeadline.Unbounded,
             suite = xyz.kd5ujc.scarab.protocol.Handshake.Suite.NodeToClient,
-            // from the agreement the connection's end is counted
             accepting = Some(mux.applicationStarted)
           )
         )

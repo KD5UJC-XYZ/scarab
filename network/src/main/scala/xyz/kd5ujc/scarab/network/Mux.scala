@@ -440,6 +440,7 @@ object Mux:
       * already in its buffer stay in place and regain their ingress charge until recv.
       */
     def markIdle(bufBytes: Long): F[Unit] =
+      // a responder left with bytes unread is started again at once, so it runs on
       state.update { st =>
         val frames = st.pending ++ st.frames
         st.copy(
@@ -448,7 +449,6 @@ object Mux:
           pending = Chain.empty,
           pendingBytes = 0L,
           idleBufferBytes = bufBytes,
-          // a responder left with bytes unread is started again at once, so it runs on
           run = if frames.nonEmpty || bufBytes > 0 then st.run else Run.Idle
         )
       }
