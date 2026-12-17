@@ -22,7 +22,7 @@
   },
   "def ledger.era.rules.DijkstraBbody.dijkstraBbodyTransition": {
    "class": "Mirror",
-   "digest": "f0ce8b5b1cbb20ef",
+   "digest": "b99f70e2211f7bb9",
    "evidence": [
     "DijkstraBbodySuite",
     "DijkstraRulesOracleSuite"
@@ -33,11 +33,11 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs",
      "lines": [
-      380,
-      483
+      404,
+      494
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
+     "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
      "symbol": "dijkstraBbodyTransition"
     }
    ]
