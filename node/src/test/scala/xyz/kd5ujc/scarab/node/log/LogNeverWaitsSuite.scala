@@ -170,9 +170,9 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             log.offer(extended(n))(Option.empty[Log.Dropped], Some(_)) <* filed.take
           (offer(0) <* entered.get, offer(1), offer(2)).mapN(List(_, _, _))
         }
+      // the first is in flight, the second queued, the third finds stdout's queue full
       yield assertEquals(
         outcomes,
-        // the first is in flight, the second queued, the third finds stdout's queue full
         List(None, None, Some(Log.Dropped(NonEmptyList.one(Sink.Stdout))))
       )
     )
@@ -236,9 +236,12 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   ) {
     // the log offers the line inside the step that claims the fault, outside `poll`, since
     // offering never waits (ADR 0028): a cancellation either comes before the claim, and there is
-    // no line and no halt, or it finds the line offered and the halt signalled
-    def at(steps: Int): IO[Unit] =
-      for
+    // no line and no halt, or it finds the line offered and the halt signalled. The runtime checks
+    // for cancelation at every step and yields at every second one, so the seeded schedules let
+    // the cancel land anywhere in the report.
+    val everyStep = cats.effect.unsafe.IORuntimeConfig(1, 2)
+    def at(seed: Long): IO[Boolean] =
+      val program = for
         halted <- Deferred[IO, Fatal]
         writes <- Ref.of[IO, Vector[Sink]](Vector.empty)
         outputs = List(Sink.Stdout, Sink.File).map(sink =>
@@ -258,16 +261,22 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 fault => halted.complete(fault).void
               )
               .flatMap(_.report(Fatal.Defect(new IllegalStateException("first"))).start)
-              .flatMap(fiber => IO.cede.replicateA_(steps) *> fiber.cancel)
+              .flatMap(_.cancel)
           }
         claimed <- halted.tryGet
         lines <- writes.get
-      yield assertEquals(
-        lines.toSet,
-        claimed.fold(Set.empty[Sink])(_ => Set(Sink.Stdout, Sink.File)),
-        s"cancelled after $steps steps"
-      )
-    (0 to 16).toList.traverse_(at)
+      yield
+        assertEquals(
+          lines.toSet,
+          claimed.fold(Set.empty[Sink])(_ => Set(Sink.Stdout, Sink.File)),
+          s"seed $seed"
+        )
+        claimed.isDefined
+      val seeded = java.util.Base64.getEncoder
+        .encodeToString(seed.toString.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+      TestControl.executeEmbed(program, everyStep, Some(seeded))
+    // the schedules reach both sides of the claim
+    (1L to 40L).toList.traverse(at).map(claims => assertEquals(claims.toSet, Set(true, false)))
   }
 
   /** Every sink, stalled. */
