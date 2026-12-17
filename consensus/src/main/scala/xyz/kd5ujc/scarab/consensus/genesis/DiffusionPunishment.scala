@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.consensus.genesis
 
 import xyz.kd5ujc.scarab.consensus.Praos
+import xyz.kd5ujc.scarab.crypto.pq.PqObject
 import xyz.kd5ujc.scarab.ledger.{Header, TentativeHeaderError}
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash, VocabError, Word64}
 import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
@@ -64,8 +65,10 @@ object DiffusionPunishment:
           case h: Header.Byron => Right(View.Byron(blockNo, h.boundary))
           case h: Header.Shelley =>
             for
+              // 32 bytes, or the key object a header of Dingo's post-quantum prototype carries
+              // (`LeiosHeader.read`)
               _ <- Either.cond(
-                h.issuerVkey.size == 32,
+                h.issuerVkey.size == 32 || PqObject.signaturePublicKey(h.issuerVkey).isDefined,
                 (),
                 TentativeHeaderError.IssuerKeyLength(h.issuerVkey.size)
               )

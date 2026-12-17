@@ -78,6 +78,11 @@ private[ledger] object V12:
   def bytesN(n: Node, size: Int, what: DecodeSite): Result[Bytes] =
     CborRead.bytesN(n, size, what)
 
+  /** [[bytesN]], or the post-quantum object `asObject` reads ([[CborRead.bytesNOrObject]]). */
+  def bytesNOrObject(n: Node, size: Int, what: DecodeSite)(
+      asObject: Bytes => Option[xyz.kd5ujc.scarab.crypto.pq.PqObject]
+  ): Result[Bytes] = CborRead.bytesNOrObject(n, size, what)(asObject)
+
   /** `decodeString` at version 12: a definite text or a chunked one, each chunk definite and UTF-8
     * on its own (`decodeStringIndefLen`, `Decoder.hs:1582-1601`), which the decode of the item has
     * already checked.

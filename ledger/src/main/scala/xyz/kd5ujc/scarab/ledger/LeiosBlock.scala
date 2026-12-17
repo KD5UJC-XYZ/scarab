@@ -4,13 +4,14 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.crypto.pq.PqObject
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, CborFault, Certificate, Signature, Signers}
 import xyz.kd5ujc.scarab.ledger.era.{EraField, EraTxError, PParamsError, Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx as EraDijkstraTx
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, VocabError}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash, Era, HfcHeader, ReferenceBuild}
 
-import Header.{array, bytes, fail, headerLimits, optHash, uint}
+import Header.{array, bytes, bytesOrObject, fail, headerLimits, optHash, uint}
 
 /** `header_version_info = [highest_supported_major_version, self_reported_software_tag]`: what the
   * Leios header carries where the earlier eras have `protocol_version`. The wire shape of a
@@ -222,13 +223,13 @@ object LeiosHeader:
   private def read(raw: Bytes, root: Node): Either[ChainError, LeiosHeader] =
     for
       outer <- array(root, 2)
-      kes <- bytes(outer(1), 448)
+      kes <- bytesOrObject(outer(1), 448)(PqObject.kesSignature)
       body <- array(outer(0), 12)
       blockNo <- uint(body(0))
       slot <- uint(body(1))
       prev <- optHash(body(2))
-      issuer <- bytes(body(3), 32)
-      vrfVkey <- bytes(body(4), 32)
+      issuer <- bytesOrObject(body(3), 32)(PqObject.signaturePublicKey)
+      vrfVkey <- bytesOrObject(body(4), 32)(PqObject.vrfPublicKey)
       vrf <- vrfCert(body(5))
       size <- uint32(body(6))
       bodyHash <- bytes(body(7), 32)
@@ -236,7 +237,7 @@ object LeiosHeader:
       hot <- bytes(oc(0), 32)
       seq <- uint(oc(1))
       period <- uint(oc(2))
-      sigma <- bytes(oc(3), 64)
+      sigma <- bytesOrObject(oc(3), 64)(PqObject.signature)
       info <- versionInfo(body(9))
       cert <- bool(body(10))
       announcement <- announcement(body(11))
@@ -258,6 +259,9 @@ object LeiosHeader:
     )
 
   private val Max32 = (BigInt(1) << 32) - 1
+
+  /** `VRFOutputSize` (gouroboros ab1345fcdf `pqcrypto/vrf.go:26-27`, `internal/lav`). */
+  private val LaVOutputSize = 128
 
   private def uint32(n: Node): Either[ChainError, BigInt] =
     uint(n).flatMap(v =>
@@ -285,12 +289,20 @@ object LeiosHeader:
     * `Decoding/DecCBOR.hs:627-652`, cardano-ledger 9df9f98c): `decodeRecordNamed` of the output and
     * the proof, a definite or an indefinite list; the output must be the 64 bytes of a Praos VRF
     * output (`:630-636`), the proof is the 80 bytes of `decodeFixedSized`.
+    *
+    * As Dingo's prototype reads it, the output may also be the 128 bytes of a LaV output and the
+    * proof a LaV proof object (gouroboros ab1345fcdf `ledger/dijkstra/header_body.go:200-214`,
+    * `ledger/babbage/babbage.go:561`), and likewise the issuer key a signature key object, the VRF
+    * key a LaV key object, the certificate's signature a signature object (`babbage.go:536-584`)
+    * and the KES signature a KES signature object (`ledger/dijkstra/dijkstra.go:654-669`); the hot
+    * key stays 32 bytes (`babbage.go:573`). A header without a VRF certificate, which that decoder
+    * also takes, is not read.
     */
   private def vrfCert(n: Node): Either[ChainError, VrfCert] =
     for
       xs <- array(n, 2)
-      output <- bytes(xs(0), 64)
-      proof <- bytes(xs(1), 80)
+      output <- bytes(xs(0), 64).orElse(bytes(xs(0), LaVOutputSize))
+      proof <- bytesOrObject(xs(1), 80)(PqObject.vrfProof)
     yield VrfCert(output, proof)
 
   /** `BlockHeaderVersionInfo` (`Block.hs:163-166`, cardano-ledger 9df9f98c): two `Word32`, neither

@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.dijkstra
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
+import xyz.kd5ujc.scarab.crypto.pq.PqObject
 import xyz.kd5ujc.scarab.ledger.DecodeField
 
 import V12.Result
@@ -25,7 +26,10 @@ final case class DijkstraBootstrap(
   */
 object DijkstraWitnessReaders:
   /** `WitVKey` (`Keys/WitVKey.hs:106-109`, cardano-ledger 9df9f98c): `decodeRecordNamed` of a
-    * 32-byte Ed25519 key and a 64-byte signature, each `decodeFixedSized`.
+    * 32-byte Ed25519 key and a 64-byte signature, each `decodeFixedSized`. As Dingo's prototype
+    * reads it, either may also be a post-quantum object, the key of a signature scheme and the
+    * signature not a KES one (`VkeyWitness.UnmarshalCBOR`, gouroboros ab1345fcdf
+    * `ledger/common/witness.go:31-55`); whether the network takes the form is the rules'.
     */
   private[ledger] def vkeyWitnesses(n: Node): Result[Vector[(Bytes, Bytes)]] =
     V12.nonEmptySet(n, DecodeField.VkeyWitnesses)(w =>
@@ -33,8 +37,8 @@ object DijkstraWitnessReaders:
         .record(w, 2, DecodeField.VkeyWitness)
         .flatMap(xs =>
           (
-            V12.bytesN(xs(0), 32, DecodeField.Vkey),
-            V12.bytesN(xs(1), 64, DecodeField.Signature)
+            V12.bytesNOrObject(xs(0), 32, DecodeField.Vkey)(PqObject.signaturePublicKey),
+            V12.bytesNOrObject(xs(1), 64, DecodeField.Signature)(PqObject.signature)
           ).tupled
         )
     )(identity)

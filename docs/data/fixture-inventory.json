@@ -499,6 +499,8 @@
     "fixtures/peer-selection/root-fallback/decisions.jsonl": "3e44b29c1622b426d40282b11e4961675582f724242613aa94423f6510e85563",
     "fixtures/peer-selection/root-fallback/manifest.json": "ba19e395fe6f79fa0444971d72f0ee08d5762bed9a90e445c7b7e4b8acef8517",
     "fixtures/pq/cip0206/test-vectors.json": "3239cfef5469e1c8420dcaf8a2e383ae54215c02b776ed4ce4a3093999ce629d",
+    "fixtures/pq/dingo/block-slot-75.cbor": "3a4fb229e91bfe566ed408402416b5ffce1283c0bf13e34cfa3fd248fbc4d055",
+    "fixtures/pq/dingo/tx.cbor": "b859d4d443147207080a622221f984db4a4dddd43b5456f48f504871a0bbcc78",
     "fixtures/praos/alpha.tsv": "92c5f0ae1fe54f169067437c18cf5739171d754c91bb2e7430fe15dd218cae87",
     "fixtures/praos/certificates.tsv": "69e9488ad4cda6ec1cb157409449c4b97e741d2a37987ae743025041cfb36aac",
     "fixtures/praos/evidence/Consensus-Praos.hs": "b770f0c73f2c34dd69146f2b087a786d7d937d119f0efb961ff6757105119e23",

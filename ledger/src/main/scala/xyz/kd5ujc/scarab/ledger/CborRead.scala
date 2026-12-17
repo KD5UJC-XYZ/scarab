@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import xyz.kd5ujc.scarab.codec.Rational
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Unique, Value}
+import xyz.kd5ujc.scarab.crypto.pq.PqObject
 
 /** Total readers over decoded CBOR. Every failure names what was being read. */
 /** How the unsigned keys of a record map are read. */
@@ -61,6 +62,21 @@ private[ledger] object CborRead:
   def bytesN(n: Node, size: Int, what: DecodeSite)(using ByteStrings): Result[Bytes] =
     bytes(n, what).flatMap(b =>
       Either.cond(b.size == size, b, LedgerDecodeError.ByteLength(what, size, b.size))
+    )
+
+  /** A byte string of exactly `size` bytes, or one that is the post-quantum object `asObject`
+    * reads: decoding is context-free, as in Dingo's prototype, and whether the network takes the
+    * form is validation's (`validateFixedOrObjectByteString`, gouroboros ab1345fcdf
+    * `ledger/babbage/babbage.go:353-379`, which takes an object from a definite string only, as
+    * here). Anything else is refused as a string of the wrong size.
+    */
+  def bytesNOrObject(n: Node, size: Int, what: DecodeSite)(
+      asObject: Bytes => Option[PqObject]
+  )(using ByteStrings): Result[Bytes] =
+    bytes(n, what).flatMap(b =>
+      if b.size == size then Right(b)
+      else if asObject(b).isDefined then definite(n, what).as(b)
+      else Left(LedgerDecodeError.ByteLength(what, size, b.size))
     )
 
   /** Whether the item is a map whose length is written in eight bytes (head `0xbb`): cborg's

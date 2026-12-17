@@ -387,3 +387,7 @@ ab1345fcdf (pqcrypto/testdata). Its keys come from fixed public seeds.
 native/pqshim builds a shared library from blinklabs-io/gouroboros (Apache-2.0, Copyright 2026 Blink Labs
 Software) and its dependencies at the versions native/pqshim/go.sum pins; the library is not distributed
 with the source.
+
+fixtures/pq/dingo contains a block and a transaction of a throwaway local devnet of blinklabs-io/dingo
+(Apache-2.0) at 91dbdeae33, original bytes produced by that tooling. Only public keys and signatures are
+retained; no signing keys are distributed.

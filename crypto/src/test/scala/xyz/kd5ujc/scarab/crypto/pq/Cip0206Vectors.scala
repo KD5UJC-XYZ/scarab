@@ -5,7 +5,9 @@ import io.circe.{Decoder, Json, parser}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
 
-/** The CIP-0206 test vectors of `fixtures/pq/cip0206` (`fixtures/pq/README.md` has their provenance). */
+/** The CIP-0206 test vectors of `fixtures/pq/cip0206` (`fixtures/pq/README.md` has their
+  * provenance).
+  */
 object Cip0206Vectors:
   final case class Encoding(
       description: String,

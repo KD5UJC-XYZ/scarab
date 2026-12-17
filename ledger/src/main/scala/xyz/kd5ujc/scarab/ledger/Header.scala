@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.crypto.pq.PqObject
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
@@ -698,3 +699,13 @@ object Header:
       strings: ByteStrings
   ): Either[ChainError, Bytes] =
     CborRead.bytesN(n, size, DecodeField.Header)(using strings).leftMap(fail)
+
+  /** [[bytes]] of `size`, or the post-quantum object `asObject` reads
+    * ([[CborRead.bytesNOrObject]]).
+    */
+  private[ledger] def bytesOrObject(n: Node, size: Int)(
+      asObject: Bytes => Option[PqObject]
+  ): Either[ChainError, Bytes] =
+    CborRead
+      .bytesNOrObject(n, size, DecodeField.Header)(asObject)(using ByteStrings.Chunked)
+      .leftMap(fail)
