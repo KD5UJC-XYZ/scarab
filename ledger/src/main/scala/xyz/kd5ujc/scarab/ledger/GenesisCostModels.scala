@@ -323,8 +323,28 @@ object GenesisCostModels:
   )(using ReferenceBuild): Either[CostModelProblem, Vector[Long]] =
     for
       values <- a.traverse(int64(Some(language), _))
-      _ <- guardNumberOfParameters(lenient, language, values.size)
+      _ <- guardNumberOfParameters(
+        lenient || longerListTaken(language, values.size),
+        language,
+        values.size
+      )
     yield values
+
+  /** Whether a cost model given as a list longer than the initial count is taken whole. The Leios
+    * build's network may be Dingo's post-quantum prototype, whose genesis reader keeps a list as it
+    * is (gouroboros ab1345fcdf `ledger/alonzo/genesis.go:79-84`, `ledger/conway/genesis.go:39`) and
+    * refuses only one shorter than its language's count (`checkCostModelParamCount`,
+    * `ledger/alonzo/pparams.go:252-293`; the whole list becomes the parameter, `:262`, and
+    * `ledger/conway/pparams.go:543-547`); its devnet's files hold 332, 332 and 350 values (dingo
+    * 91dbdeae33 `config/cardano/devnet`). The Haskell Leios build refuses such a list, so this is
+    * read on this branch only.
+    */
+  private def longerListTaken(language: CostModelLanguage, supplied: Int)(using
+      build: ReferenceBuild
+  ): Boolean =
+    build match
+      case ReferenceBuild.Leios => supplied > initialCount(language)
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => false
 
   /** `guardNumberOfParameters` (`CostModels.hs` lines 194-203, cardano-ledger f649f975), against
     * the build's initial count ([[initialCount]]).

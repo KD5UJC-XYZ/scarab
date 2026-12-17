@@ -5,7 +5,14 @@ import cats.syntax.all.*
 import io.circe.{ACursor, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Node, Value}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, ProofOfPossession, VerificationKey}
-import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, JsonPreview, NumberError, Scientific}
+import xyz.kd5ujc.scarab.ledger.json.{
+  BoundedRatio,
+  FromJson,
+  JsonPreview,
+  NumberError,
+  Scientific,
+  StrictBase64
+}
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 /** The genesis `StakePoolParams` as the reference's `FromJSON` reads it (cardano-ledger f649f975,
@@ -24,6 +31,9 @@ object GenesisPoolFields:
       * point of the group (cardano-ledger 9df9f98c `State/StakePool.hs:517-530`).
       */
     case BlsKey(field: String, cause: BlsError)
+
+    /** A field of Dingo's `leiosKey` that is not standard base64 with padding. */
+    case Base64Text(field: String, value: String)
     def message: String = this match
       // the value may nest without a limit ([[JsonPreview]])
       case Port(value, cause) => s"Port(${JsonPreview.of(value)},$cause)"
@@ -74,12 +84,38 @@ object GenesisPoolFields:
     layout match
       case StateLayout.Node11_1 => Right(state.PoolParamsBlsKey.Node11_1)
       case StateLayout.Leios =>
-        j.hcursor
-          .downField("blsKey")
-          .focus
-          .filterNot(_.isNull)
+        def present(field: String): Option[Json] =
+          j.hcursor.downField(field).focus.filterNot(_.isNull)
+        present("blsKey")
           .traverse(leiosKey)
+          .flatMap(_.fold(present("leiosKey").traverse(dingoLeiosKey))(key => Right(Some(key))))
           .map(state.PoolParamsBlsKey.Leios(_))
+
+  /** The voting key as Dingo's post-quantum prototype writes it in `staking.pools`, read when the
+    * pool has no `blsKey`: `leiosKey {publicKey, possessionProof}`, each Go's JSON form of a byte
+    * string, standard base64 with padding (gouroboros ab1345fcdf `ledger/common/certs.go:640-644`,
+    * read by `PoolRegistrationCertificate.UnmarshalJSON`, `:1617-1621`; written by dingo 91dbdeae33
+    * `internal/test/devnet/pqnet/generate.go:241-252`). The sizes are the uncompressed pair's
+    * (`DijkstraBlsKeyEncodingOf`, `certs.go:653-675`); the compressed and post-quantum pairs it
+    * also takes are refused here. [[StrictBase64]] also refuses padding bits that are not zero,
+    * which Go's decoder takes.
+    */
+  private def dingoLeiosKey(j: Json): Either[ConfigError, state.BlsKey] =
+    val c = j.hcursor
+    def bytes(field: String): Either[ConfigError, Bytes] =
+      GenesisState
+        .get[String](c, field)
+        .flatMap(text => StrictBase64.decode(text).toRight(failure(Error.Base64Text(field, text))))
+    for
+      keyBytes <- bytes("publicKey")
+      proofBytes <- bytes("possessionProof")
+      key <- VerificationKey
+        .fromBytes(keyBytes)
+        .leftMap(e => failure(Error.BlsKey("publicKey", e)))
+      proof <- ProofOfPossession
+        .fromBytes(proofBytes)
+        .leftMap(e => failure(Error.BlsKey("possessionProof", e)))
+    yield state.BlsKey(key.bytes, proof.bytes)
 
   private def leiosKey(j: Json): Either[ConfigError, state.BlsKey] =
     val c = j.hcursor
