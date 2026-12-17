@@ -12,3 +12,5 @@
   exits with its exit code (4 after a stall exit, the fault's after a fatal error), and one line on stderr says, by
   sink, what was left unwritten. stdout and stderr are written through their descriptors, so a failed write there
   (a closed pipe) is reported as a log file's failure is.
+- **A stderr nobody reads no longer keeps the process from its exit code.** The line a failed start writes on stderr
+  (`scarab: ...`), and the runtime's starvation warning when no log is open, are waited for at most a second each.
