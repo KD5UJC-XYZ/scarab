@@ -34,7 +34,11 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
     */
   private def judged(build: ReferenceBuild) = judgedOn(build, initial)
 
-  private def judgedOn(build: ReferenceBuild, before: PState) =
+  private def judgedOn(
+      build: ReferenceBuild,
+      before: PState,
+      incoming: Option[PoolParamsBlsKey] = None
+  ) =
     val globals =
       TestLedger.globals.copy(ledger = TestLedger.globals.ledger.copy(referenceBuild = build))
     val env = era.rules.PoolEnv[Conway](
@@ -43,9 +47,9 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
     )
     // the parameters as the build's decoder reads them: the Leios layout's with no voting key
     // (`sppBlsKey = SNothing`), the 11.1 layout's without the field
-    val layout = build match
+    val layout = incoming.getOrElse(build match
       case ReferenceBuild.Leios => PoolParamsBlsKey.Leios(None)
-      case _                    => PoolParamsBlsKey.Node11_1
+      case _                    => PoolParamsBlsKey.Node11_1)
     era.EraCertsRun
       .pool(globals, env, before, era.PoolCert.RegPool(Build.stakePoolParams(params, layout)))
       .map(_.map(_._1))
@@ -85,7 +89,8 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
     val before =
       initial.copy(stakePools = initial.stakePools.updated(Build.stakePoolParams(params).id, pool))
     assertEquals(
-      judgedOn(ReferenceBuild.Release11_2, before).map(_.map(_.future.size)),
+      judgedOn(ReferenceBuild.Release11_2, before, Some(PoolParamsBlsKey.Node11_2))
+        .map(_.map(_.future.size)),
       Left(LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)))
     )
   }

@@ -190,7 +190,10 @@ class Node11_2LayoutSuite extends ScalaCheckSuite:
           assertEquals(readOk(codecs.stakePoolState, bytes).blsKey, PoolBlsKey.Node11_2)
         case other => fail(s"not a Leios pool: $other")
     }
-    // and a pool's stake snapshot, whose eleven fields hold the key sixth too
+  }
+
+  test("a pool's stake snapshot with a BLS key is refused, typed (SnapShots.hs:184-208)") {
+    // its eleven fields hold the key sixth, as a pool's state does
     forAll(LeiosGen.stakePoolSnapShot) { leios =>
       val bytes = LeiosStateCodecs.stakePoolSnapShot.encodeUnchecked(leios)
       leios.blsKey match
