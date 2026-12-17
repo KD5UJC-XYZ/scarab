@@ -114,6 +114,61 @@ class Node11_2QueryTableSuite extends FunSuite:
     }
   }
 
+  /** Each ledger query the table reads, whole, with one argument of each that takes any, as
+    * `NtcQueryPrefixSuite` builds them (an empty set, tagged where `fromCBOR` reads it; a pool's
+    * key hash; a peer kind).
+    */
+  private val readable: Vector[String] = Vector(
+    "8100",
+    "8101",
+    "8202d9010280",
+    "8103",
+    "820680",
+    "8107",
+    "8108",
+    "820a80",
+    "810b",
+    "810c",
+    "810d",
+    "810e",
+    "820f80",
+    "8110",
+    "8211d9010280",
+    "8112",
+    "821380",
+    "821480",
+    "8216d9010280",
+    "8117",
+    "811818",
+    "821819d9010280",
+    "82181a80",
+    "84181bd9010280d901028080",
+    "82181c80",
+    "81181d",
+    "82181e80",
+    "82181f80",
+    "811820",
+    "811821",
+    "82182200",
+    "82182201",
+    "821823581c" + "ab" * 28,
+    "82182480",
+    "811825",
+    "811826",
+    "82182780"
+  )
+
+  test("every query the table keeps is read, in Conway and Dijkstra, as 11.1's decoder reads it") {
+    for
+      era <- Vector(QueryEra.Conway, QueryEra.Dijkstra)
+      q <- readable
+      wrapped <- Vector(q, "8209" + q)
+    do
+      val raw = inEra(era, wrapped)
+      assert(decode(raw).isRight, s"$era $wrapped: ${decode(raw)}")
+      assertEquals(decode(raw), NtcQuery.decode(raw), s"$era $wrapped")
+  }
+
   test("a prefix: the table refuses the removed queries and the Leios build's added ones") {
     def prefix(table: QueryTable, q: String) =
       NtcQueryPrefix.prefix(inEra(QueryEra.Conway, q))(using table)
@@ -135,6 +190,9 @@ class Node11_2QueryTableSuite extends FunSuite:
       assertEquals(prefix(QueryTable.Node11_2, q), prefix(QueryTable.Node11_1, q), q)
     }
     assertEquals(prefix(QueryTable.Node11_2, "8209" + "8104"), prefix(QueryTable.Node11_2, "8104"))
+    Vector("821822", "8209" + "821822").foreach { q =>
+      assertEquals(prefix(QueryTable.Node11_2, q), QueryPrefix.Short, q)
+    }
   }
 
   test("a session's reader follows the table") {
