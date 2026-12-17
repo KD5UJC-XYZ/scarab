@@ -2,8 +2,11 @@
 package xyz.kd5ujc.scarab.node.log
 
 import java.util.concurrent.atomic.AtomicReference
+import scala.concurrent.duration.*
 import cats.effect.{Async, Resource, Sync}
 import cats.effect.std.Dispatcher
+import cats.syntax.all.*
+import xyz.kd5ujc.scarab.node.StallDiagnostics
 import org.slf4j.{ILoggerFactory, IMarkerFactory, Logger, Marker}
 import org.slf4j.event.Level
 import org.slf4j.helpers.{BasicMarkerFactory, LegacyAbstractLogger, MessageFormatter, NOPMDCAdapter}
@@ -18,7 +21,7 @@ import org.slf4j.spi.{MDCAdapter, SLF4JServiceProvider}
   * of the log, and the cats-effect runtime's starvation warning takes the same route ([[report]]);
   * the node itself is given its `Log` through `using`. Without a route (before the log is open,
   * after it is closed, in a tool or a test that has none) a library's warnings and errors go to
-  * stderr as text and the rest is dropped.
+  * stderr as text and the rest is dropped; the runtime's warning waits for stderr only for a bound.
   */
 object LibraryLogs:
   private final case class Route(enabled: Severity => Boolean, emit: NodeEvent => Unit)
@@ -54,17 +57,41 @@ object LibraryLogs:
   private[log] def enabled(severity: Severity): Boolean =
     route.get.fold(fallback(severity))(_.enabled(severity))
 
-  private[log] def log(event: NodeEvent.Library): Unit =
-    report(event, event.severity, s"[${event.logger}](${event.severity}) ${event.message}")
-
-  /** An event from static code that has no `Log` of its own (the cats-effect runtime's starvation
-    * check, through `IOApp.onCpuStarvationWarn`): to the log while it is open, otherwise, at
-    * Warning and above, `text` to stderr.
+  /** A library's line, on the library's own thread: to the log while it is open, otherwise, at
+    * Warning and above, its text to stderr.
     */
-  def report(event: NodeEvent, severity: Severity, text: => String): Unit =
+  private[log] def log(event: NodeEvent.Library): Unit =
     route.get match
       case Some(r) => r.emit(event)
-      case None    => if fallback(severity) then System.err.println(text)
+      case None =>
+        if fallback(event.severity) then
+          System.err.println(s"[${event.logger}](${event.severity}) ${event.message}")
+
+  /** How long a line with no log waits for stderr: the bound of the log's summary at its closing.
+    */
+  private val Unrouted = 1.second
+
+  /** An event from the node's runtime, which has no `Log` of its own (the cats-effect runtime's
+    * starvation check, through `IOApp.onCpuStarvationWarn`): to the log while it is open,
+    * otherwise, at Warning and above, `text` to stderr, waited for at most a second and then
+    * abandoned, never cancelled or joined, as the log's own summary is (ADR 0028). The runtime
+    * waits for the fiber that reports it before the process can exit, so it never waits for a
+    * stderr nobody reads.
+    */
+  def report[F[_]: Async](event: NodeEvent, severity: Severity, text: String): F[Unit] =
+    reported(event, severity, text, t => Sync[F].blocking(System.err.println(t)))
+
+  /** [[report]], with `stderr` for the text when no log is open. */
+  private[log] def reported[F[_]: Async](
+      event: NodeEvent,
+      severity: Severity,
+      text: String,
+      stderr: String => F[Unit]
+  ): F[Unit] =
+    Sync[F].delay(route.get).flatMap {
+      case Some(r) => Sync[F].delay(r.emit(event))
+      case None    => StallDiagnostics.bounded(Unrouted)(stderr(text)).whenA(fallback(severity))
+    }
 
   def severity(level: Level): Severity = level match
     case Level.ERROR => Severity.Error

@@ -78,6 +78,24 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private val ok = ().asRight[SinkError]
 
+  /** A sink whose every write waits for a permit on `permits`: `entries` has each write's text as
+    * it starts, and `kept` each one that returned.
+    */
+  private def permitted(
+      entries: Queue[IO, String],
+      permits: Queue[IO, Unit],
+      kept: Ref[IO, Vector[String]]
+  ): String => IO[Either[SinkError, Unit]] =
+    text => entries.offer(text) *> IO.uncancelable(_ => permits.take) *> keeping(kept)(text)
+
+  /** The runtime of [[TestControl]] that checks for cancelation at every step and yields at every
+    * second one, under the schedule `seed` draws: fibers interleave anywhere.
+    */
+  private val everyStep = cats.effect.unsafe.IORuntimeConfig(1, 2)
+
+  private def seeded(seed: Long): String =
+    java.util.Base64.getEncoder.encodeToString(seed.toString.getBytes(UTF_8))
+
   /** The log over `outputs`, with sink reports to `report`, `queued` lines per queue and `deadline`
     * at its closing.
     */
@@ -139,6 +157,33 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         assertEquals(out.toList.map(said), List(0L, 1L, 2L, -7L, 10L))
         assertEquals(all.toList.map(said), (0L until 11L).toList)
     )
+  }
+
+  test("lines that fibers log at once are in the same order in every sink") {
+    // eight fibers each log eight lines of their own at once, under schedules that interleave them
+    // anywhere: the offers of one line to the two sinks are made under one lock, so no line of
+    // another fiber comes between them in one sink and not in the other
+    def at(seed: Long): IO[Boolean] =
+      val program =
+        for
+          stdout <- Ref.of[IO, Vector[String]](Vector.empty)
+          file <- Ref.of[IO, Vector[String]](Vector.empty)
+          _ <- log(
+            List(Sink.Stdout -> keeping(stdout), Sink.File -> keeping(file)),
+            queued = LogRouter.Queued
+          ).use(log => (0 until 8).toList.parTraverse_(p => emit(log, p * 100 until p * 100 + 8)))
+          out <- stdout.get.map(_.toList.map(said))
+          all <- file.get.map(_.toList.map(said))
+        yield
+          assertEquals(
+            out.sorted,
+            (0 until 8).toList.flatMap(p => (p * 100 until p * 100 + 8).map(_.toLong))
+          )
+          assertEquals(out, all, s"seed $seed")
+          out != out.sorted
+      TestControl.executeEmbed(program, everyStep, Some(seeded(seed)))
+    // the schedules do interleave the fibers' lines
+    (1L to 20L).toList.traverse(at).map(interleaved => assert(interleaved.contains(true)))
   }
 
   test("a sink whose queue has room but whose write stalls: logging still never waits") {
@@ -235,13 +280,14 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     "cancelled at any step of a report: a claimed fault is halted, and its line is in every sink that admits it"
   ) {
     // the log offers the line inside the step that claims the fault, outside `poll`, since
-    // offering never waits (ADR 0028): a cancellation either comes before the claim, and there is
-    // no line and no halt, or it finds the line offered and the halt signalled. The runtime checks
-    // for cancelation at every step and yields at every second one, so the seeded schedules let
-    // the cancel land anywhere in the report.
-    val everyStep = cats.effect.unsafe.IORuntimeConfig(1, 2)
+    // offering never waits (ADR 0028): a cancellation either comes before the claim, and the log
+    // is never called, with no line and no halt, or the log is called, and the line is offered and
+    // the halt signalled. The log's call is seen apart (`called`), so that a cancel that lost both
+    // after the claim would not pass for one before it. The seeded schedules let the cancel land
+    // anywhere in the report.
     def at(seed: Long): IO[Boolean] =
       val program = for
+        called <- Deferred[IO, Unit]
         halted <- Deferred[IO, Fatal]
         writes <- Ref.of[IO, Vector[Sink]](Vector.empty)
         outputs = List(Sink.Stdout, Sink.File).map(sink =>
@@ -257,26 +303,26 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           .use { log =>
             FatalReporter
               .create[IO](
-                fault => log.emit[NodeEvent](NodeEvent.Faulted(fault)),
+                fault => called.complete(()) *> log.emit[NodeEvent](NodeEvent.Faulted(fault)),
                 fault => halted.complete(fault).void
               )
               .flatMap(_.report(Fatal.Defect(new IllegalStateException("first"))).start)
               .flatMap(_.cancel)
           }
+        logged <- called.tryGet
         claimed <- halted.tryGet
         lines <- writes.get
       yield
+        assertEquals(claimed.isDefined, logged.isDefined, s"seed $seed: halted, once logged")
         assertEquals(
           lines.toSet,
-          claimed.fold(Set.empty[Sink])(_ => Set(Sink.Stdout, Sink.File)),
+          logged.fold(Set.empty[Sink])(_ => Set(Sink.Stdout, Sink.File)),
           s"seed $seed"
         )
-        claimed.isDefined
-      val seeded = java.util.Base64.getEncoder
-        .encodeToString(seed.toString.getBytes(java.nio.charset.StandardCharsets.UTF_8))
-      TestControl.executeEmbed(program, everyStep, Some(seeded))
+        logged.isDefined
+      TestControl.executeEmbed(program, everyStep, Some(seeded(seed)))
     // the schedules reach both sides of the claim
-    (1L to 40L).toList.traverse(at).map(claims => assertEquals(claims.toSet, Set(true, false)))
+    (1L to 40L).toList.traverse(at).map(calls => assertEquals(calls.toSet, Set(true, false)))
   }
 
   /** Every sink, stalled. */
@@ -435,7 +481,174 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
   }
 
+  test("a line queued at the cutoff with drops to say: the drops it carried are in the summary") {
+    TestControl.executeEmbed(
+      for
+        reports <- Ref.of[IO, Vector[SinkReport]](Vector.empty)
+        entries <- Queue.unbounded[IO, String]
+        permits <- Queue.unbounded[IO, Unit]
+        kept <- Ref.of[IO, Vector[String]](Vector.empty)
+        // 0 in flight, 1 and 2 queued, 3 to 9 dropped; then 0 written, 1 in flight, and 10 queued
+        // behind 2, with the seven to say
+        took <- closing(
+          log(List(Sink.Stdout -> permitted(entries, permits, kept)), r => reports.update(_ :+ r)),
+          log =>
+            emit(log, 0 until 1) *> entries.take *> emit(log, 1 until 10) *> permits.offer(()) *>
+              entries.take *> emit(log, 10 until 11)
+        )
+        reported <- reports.get
+        written <- kept.get
+      yield
+        assertEquals(took, LogRouter.Deadline)
+        assertEquals(written.toList.map(said), List(0L))
+        assertEquals(
+          reported,
+          Vector(
+            SinkReport.Cutoff(
+              NonEmptyList.one(SinkReport.Unwritten(Sink.Stdout, 2L, unconfirmed = true, 7L))
+            )
+          )
+        )
+    )
+  }
+
+  /** Into a queue of one: 0 in flight, 1 queued, 2 and 3 dropped; 0 written, 1 in flight, and 4
+    * queued with the two to say; 1 written, and the write of 4's notice (or of 4, where the notice
+    * is not one `entries` sees) in flight.
+    */
+  private def noticeInFlight(
+      log: Log[IO],
+      entries: Queue[IO, String],
+      permits: Queue[IO, Unit]
+  ): IO[Unit] =
+    emit(log, 0 until 1) *> entries.take *> emit(log, 1 until 4) *> permits.offer(()) *>
+      entries.take *> emit(log, 4 until 5) *> permits.offer(()) *> entries.take.void
+
+  test(
+    "a drop notice in flight at the cutoff: the line it rides on is discarded, and not written when the notice returns"
+  ) {
+    def program(checked: Deferred[IO, Unit]) =
+      for
+        reports <- Ref.of[IO, Vector[SinkReport]](Vector.empty)
+        entries <- Queue.unbounded[IO, String]
+        permits <- Queue.unbounded[IO, Unit]
+        kept <- Ref.of[IO, Vector[String]](Vector.empty)
+        took <- closing(
+          log(
+            List(Sink.Stdout -> permitted(entries, permits, kept)),
+            r => reports.update(_ :+ r),
+            queued = 1
+          ),
+          noticeInFlight(_, entries, permits)
+        )
+        // the notice returns after the cutoff
+        _ <- permits.offer(())
+        _ <- checked.get
+        reported <- reports.get
+        written <- kept.get
+      yield (took, reported, written.toList.map(said))
+    for
+      checked <- Deferred[IO, Unit]
+      control <- TestControl.execute(program(checked))
+      _ <- control.tickAll
+      _ <- checked.complete(())
+      _ <- control.tickAll
+      outcome <- control.results
+    yield assertEquals(
+      outcome,
+      Some(
+        Outcome.succeeded[cats.Id, Throwable, (FiniteDuration, Vector[SinkReport], List[Long])](
+          (
+            LogRouter.Deadline,
+            Vector(
+              SinkReport.Cutoff(
+                NonEmptyList.one(SinkReport.Unwritten(Sink.Stdout, 1L, unconfirmed = true, 0L))
+              )
+            ),
+            List(0L, 1L, -2L)
+          )
+        )
+      )
+    )
+  }
+
   private val full = new IOException("No space left on device")
+
+  test(
+    "a drop notice that fails, then its line in flight at the cutoff: the notice's failure is reported"
+  ) {
+    TestControl.executeEmbed(
+      for
+        reports <- Ref.of[IO, Vector[SinkReport]](Vector.empty)
+        entries <- Queue.unbounded[IO, String]
+        permits <- Queue.unbounded[IO, Unit]
+        kept <- Ref.of[IO, Vector[String]](Vector.empty)
+        write = (text: String) =>
+          if text.contains("\"event\":\"logLinesDropped\"") then
+            IO.pure(SinkError.Write(full).asLeft[Unit])
+          else permitted(entries, permits, kept)(text)
+        took <- closing(
+          log(List(Sink.Stdout -> write), r => reports.update(_ :+ r), queued = 1),
+          noticeInFlight(_, entries, permits)
+        )
+        reported <- reports.get
+      yield
+        assertEquals(took, LogRouter.Deadline)
+        assertEquals(
+          reported,
+          Vector(
+            SinkReport.Failed(Sink.Stdout, SinkError.Write(full)),
+            SinkReport.Cutoff(
+              NonEmptyList.one(SinkReport.Unwritten(Sink.Stdout, 0L, unconfirmed = true, 0L))
+            ),
+            SinkReport.Closed(Sink.Stdout, 1L)
+          )
+        )
+    )
+  }
+
+  test("a write that raises as it is made is a failure: reported, and the writer goes on") {
+    val boom = new IllegalStateException("made badly")
+    val made = new java.util.concurrent.atomic.AtomicBoolean(false)
+    TestControl.executeEmbed(
+      for
+        reports <- Ref.of[IO, Vector[SinkReport]](Vector.empty)
+        kept <- Ref.of[IO, Vector[String]](Vector.empty)
+        // the first write raises before it is an `IO` at all
+        write = (text: String) => if made.getAndSet(true) then keeping(kept)(text) else throw boom
+        took <- closing(
+          log(List(Sink.Stdout -> write), r => reports.update(_ :+ r)),
+          emit(_, 0 until 2)
+        )
+        reported <- reports.get
+        written <- kept.get
+      yield
+        assertEquals(took, Duration.Zero)
+        assertEquals(written.toList.map(said), List(1L))
+        assertEquals(
+          reported,
+          Vector(
+            SinkReport.Failed(Sink.Stdout, SinkError.Defect(boom)),
+            SinkReport.Recovered(Sink.Stdout, 1L)
+          )
+        )
+    )
+  }
+
+  test(
+    "a line offered once the log has closed is taken by no sink, and counted as dropped by none"
+  ) {
+    TestControl
+      .executeEmbed(
+        log(List(Sink.Stdout -> stalled), queued = 1).allocated.flatMap { (log, release) =>
+          release *> (log.offer(extended(0))("queued", _ => "dropped"), log.dropped).tupled
+        }
+      )
+      .map { (outcome, dropped) =>
+        assertEquals(outcome, "queued")
+        assertEquals(dropped, Map(Sink.Stdout -> 0L))
+      }
+  }
 
   test(
     "a write that fails is done: the closing does not wait for it, and it is reported, not discarded"
@@ -490,6 +703,28 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             )
           )
         )
+    )
+  }
+
+  test(
+    "with no log open, the runtime's warning waits for a stderr that takes nothing only for a bound"
+  ) {
+    val event = NodeEvent.CpuStarvation(250.millis, 0.1, 1.second)
+    TestControl.executeEmbed(
+      for
+        tried <- Ref.of[IO, Vector[String]](Vector.empty)
+        start <- IO.monotonic
+        _ <- LibraryLogs.reported[IO](
+          event,
+          Severity.Warning,
+          "cpu starvation",
+          text => tried.update(_ :+ text) *> IO.uncancelable(_ => IO.never[Unit])
+        )
+        took <- IO.monotonic.map(_ - start)
+        texts <- tried.get
+      yield
+        assertEquals(took, 1.second)
+        assertEquals(texts, Vector("cpu starvation"))
     )
   }
 

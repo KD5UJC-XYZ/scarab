@@ -494,7 +494,7 @@ class LogRouterSuite extends CatsEffectSuite:
       val event = NodeEvent.CpuStarvation(250.millis, 0.1, 1.second)
       LogRouter
         .resource[IO](settings("log-stdout" -> "off", "log-file" -> file.toString))
-        .use(_ => IO.blocking(LibraryLogs.report(event, Severity.Warning, "not text")))
+        .use(_ => LibraryLogs.report[IO](event, Severity.Warning, "not text"))
         .map { _ =>
           val kept = lines(file).flatMap(parse(_).toOption).map(_.hcursor)
           assertEquals(kept.flatMap(_.get[String]("event").toOption), List("cpuStarvation"))

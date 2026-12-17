@@ -31,9 +31,10 @@ object Log:
     def tell(line: Line): F[Unit] = Applicative[F].unit
 
   /** The log for a caller whose next step depends on whether the log took a line (ADR 0028). The
-    * call site states what a drop means: `offer` gives `queued` when every sink that admits the
-    * line took it into its queue (or none admits it), and `dropped` with the sinks whose queue was
-    * full otherwise. It never waits for a write: the outcome is known when the line is offered.
+    * call site states what a drop means: `offer` gives `dropped` with the sinks whose queue was
+    * full, and `queued` when no sink's queue was: every sink that admits the line took it into its
+    * queue, or none admits it, or the log is closing, when no sink takes a line and none drops it
+    * for want of room. It never waits for a write: the outcome is known when the line is offered.
     */
   trait Accounted[F[_]]:
     def offer[A](line: Line)(queued: A, dropped: Dropped => A): F[A]

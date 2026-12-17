@@ -124,8 +124,11 @@ comes out a little after it is logged, as in the reference.
   queue are discarded, a line it was writing is left unconfirmed (it may have been written in part or in whole), and
   its writer is left behind, so the process still exits with its exit code (4 after a stall exit, the fault's after a
   fatal error). One line on stderr then says, by sink, what was left unwritten, waited for at most 1 second; nothing is
-  said when nothing was left. When stderr is itself the stalled sink, that line is lost too. A write that fails is
-  reported as any failure is, and does not hold the end up.
+  said when nothing was left. Its count of dropped lines not yet said includes those a discarded line was to say. When
+  stderr is itself the stalled sink, that line is lost too. A write that fails is reported as any failure is, and does
+  not hold the end up. A line logged once the run's end has begun is no longer taken by any sink, and is not counted as
+  dropped: no queue was full. The stderr sink's lines and the reports on stderr are written one at a time, so neither
+  breaks into the other.
 
 ```
 scarab: the log closed with lines unwritten: its stdout sink 2048 queued lines discarded, a line in flight unconfirmed

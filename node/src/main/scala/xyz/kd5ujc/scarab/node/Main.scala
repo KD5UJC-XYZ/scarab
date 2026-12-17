@@ -859,13 +859,8 @@ object Main extends IOApp:
       metrics.starvationThreshold,
       metrics.starvationInterval
     )
-    IO(
-      LibraryLogs.report(
-        event,
-        Severity.Warning,
-        s"cpu starvation: clock drift ${metrics.clockDrift}"
-      )
-    )
+    LibraryLogs
+      .report[IO](event, Severity.Warning, s"cpu starvation: clock drift ${metrics.clockDrift}")
 
   // the owner's rule for names (#953): an argument the rule refuses is refused before any file is
   // touched. A name read from a file that the JVM cannot encode, which the JDK refuses with

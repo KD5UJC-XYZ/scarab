@@ -113,7 +113,10 @@ object LogRouter:
   private[log] val SummaryBound = 1.second
 
   /** [[resource]], with the reports of failing sinks given to `report`, which the release waits for
-    * at most `limit`, and the file sink's file-system calls `calls`.
+    * at most `limit`, and the file sink's file-system calls `calls`. The stderr sink's lines and
+    * the reports are written one at a time: both go to stderr, through two streams on one
+    * descriptor, whose writes would otherwise interleave. That lock is the writers' own, never the
+    * lock of the fibers that log.
     */
   private[log] def reporting[F[_]: Async](
       settings: LogSettings,
@@ -122,11 +125,19 @@ object LogRouter:
       calls: FileCalls = FileCalls.real
   ): Resource[F, Router[F]] =
     for
+      stderr <- Resource.eval(Mutex[F])
       outputs <- settings.sinks.traverse { (sink, format) =>
-        output[F](sink, settings.file, calls).map((sink, format, _))
+        output[F](sink, settings.file, calls, stderr).map((sink, format, _))
       }
       host <- Resource.eval(hostFor(settings, HostName.lookup[F]))
-      log <- routed[F](settings, outputs, report, ReportsQueued, limit, host)
+      log <- routed[F](
+        settings,
+        outputs,
+        r => stderr.lock.surround(report(r)),
+        ReportsQueued,
+        limit,
+        host
+      )
       _ <- LibraryLogs.install[F](
         log,
         severity =>
@@ -268,14 +279,37 @@ object LogRouter:
   private final case class Pending(line: Line, at: Instant, thread: Long, dropped: Long)
 
   /** What a sink's queue holds: the lines waiting, the lines dropped since the last one it took,
-    * whether its writer is writing a line, and the writer's wake-up while it waits for one.
+    * the write its writer has in flight, if any, and the writer's wake-up while it waits for a
+    * line.
     */
   private final case class Backlog[F[_]](
       lines: Vector[Pending],
       dropped: Long,
-      writing: Boolean,
+      writing: Option[Writing],
       idle: Option[Deferred[F, Unit]]
-  )
+  ):
+    /** What the sink leaves unwritten if it is cut off now, if anything: the lines queued, and the
+      * line whose drop notice is in flight, are discarded; the write in flight is unconfirmed; the
+      * drops no line said, and those the discarded lines would have said, are counted.
+      */
+    def unwritten(sink: Sink): Option[SinkReport.Unwritten] =
+      val discarded = lines.size.toLong + writing.fold(0L)(_.after)
+      val unsaid = dropped + lines.foldLeft(0L)(_ + _.dropped)
+      Option.when(discarded > 0 || writing.isDefined || unsaid > 0)(
+        SinkReport.Unwritten(sink, discarded, writing.isDefined, unsaid)
+      )
+
+  /** The write a writer has in flight: a line's drop notice, with the line still to write after it,
+    * or the line itself.
+    */
+  private enum Writing:
+    case Notice
+    case Line
+
+    /** The lines still to write after this one. */
+    def after: Long = this match
+      case Notice => 1L
+      case Line   => 0L
 
   /** A sink's queue and its writer: one value, so that the cutoff is one step. */
   private sealed trait SinkState[F[_]]
@@ -288,6 +322,17 @@ object LogRouter:
 
     /** Cut off: the queue takes no line, and the writer takes none from it. */
     final case class Cut[F[_]]() extends SinkState[F]
+
+  /** How a sink took a line offered to it. */
+  private enum Admission:
+    /** Its queue took the line. */
+    case Taken
+
+    /** Its queue was full: the line is dropped for it, and counted. */
+    case Full
+
+    /** The log is closing: no line is taken any more, and none is counted as dropped. */
+    case Closed
 
   /** What a writer does next. */
   private enum Next[F[_]]:
@@ -315,46 +360,65 @@ object LogRouter:
     def sampling(kind: EventKind): Option[(Scope, Long)] = route.sampling(kind.ordinal)
     def dropped: F[Long] = refused.get
 
-    /** `line` handed to the queue, if it has room: whether it took it. Never waits. */
-    def offer(line: Line, at: Instant, thread: Long): F[Boolean] =
+    /** `line` handed to the queue, if it has room. Never waits. A line the full queue refuses is
+      * counted; one offered while the log closes is not: the sink did not drop it for want of room.
+      */
+    def offer(line: Line, at: Instant, thread: Long): F[Admission] =
       state
         .modify {
           case Open(b) if b.lines.sizeIs < capacity =>
             val taken = b.lines :+ Pending(line, at, thread, b.dropped)
-            (Open(b.copy(lines = taken, dropped = 0L, idle = None)), Right(b.idle))
-          case Open(b) => (Open(b.copy(dropped = b.dropped + 1)), Left(()))
-          case other   => (other, Left(()))
+            (Open(b.copy(lines = taken, dropped = 0L, idle = None)), (Admission.Taken, b.idle))
+          case Open(b) => (Open(b.copy(dropped = b.dropped + 1)), (Admission.Full, None))
+          case other   => (other, (Admission.Closed, None))
         }
-        .flatMap {
-          case Right(idle) => idle.traverse_(_.complete(())).as(true)
-          case Left(())    => refused.update(_ + 1).as(false)
+        .flatTap {
+          case (Admission.Taken, idle) => idle.traverse_(_.complete(()))
+          case (Admission.Full, _)     => refused.update(_ + 1)
+          case (Admission.Closed, _)   => Sync[F].unit
+        }
+        .map(_._1)
+
+    /** `line`, stamped as `pending`, rendered in the route's format and written by the route; what
+      * the rendering or the write raises rather than returns is its failure too.
+      */
+    private def written(line: Line, pending: Pending): F[Either[SinkError, Unit]] =
+      Sync[F]
+        .defer(route.write(Render(route.format, line, pending.at, pending.thread, host)))
+        .recover {
+          case cause: IOException => SinkError.Write(cause).asLeft
+          case NonFatal(cause)    => SinkError.Defect(cause).asLeft
         }
 
-    /** `text` written by the route; whatever its write raises rather than returns is its failure
-      * too.
+    /** `line` written, and its outcome recorded, which together are the write's acknowledgement;
+      * then `next`, the write the writer has in flight from then on: whether the writer goes on,
+      * which it does unless the sink was cut off while it wrote.
       */
-    private def written(text: String): F[Either[SinkError, Unit]] =
-      route.write(text).recover {
-        case cause: IOException => SinkError.Write(cause).asLeft
-        case NonFatal(cause)    => SinkError.Defect(cause).asLeft
-      }
+    private def acknowledged(
+        line: Line,
+        pending: Pending,
+        next: Option[Writing]
+    ): F[Boolean] =
+      written(line, pending).flatMap(outcomes(route.sink, _)) *>
+        state.modify {
+          case Open(b)     => (Open(b.copy(writing = next)), true)
+          case Draining(b) => (Draining(b.copy(writing = next)), true)
+          case Cut()       => (Cut(), false)
+        }
 
-    /** The lines of `pending` in the route's format: the count of the lines dropped before it,
-      * stamped as the line it rides on, then the line.
+    /** `pending` written: the count of the lines dropped before it, stamped as the line it rides
+      * on, then, unless the sink was cut off in the meantime, the line. Whether the writer goes on.
       */
-    private def texts(pending: Pending): List[String] =
-      val notice = Option.when(pending.dropped > 0)(
-        Traced[NodeEvent].line(NodeEvent.LogLinesDropped(route.sink, pending.dropped))
-      )
-      (notice.toList :+ pending.line).map(Render(route.format, _, pending.at, pending.thread, host))
+    private def write(pending: Pending): F[Boolean] =
+      val notice = Traced[NodeEvent].line(NodeEvent.LogLinesDropped(route.sink, pending.dropped))
+      val line = acknowledged(pending.line, pending, None)
+      if pending.dropped > 0 then
+        acknowledged(notice, pending, Some(Writing.Line)).ifM(line, Sync[F].pure(false))
+      else line
 
-    /** After a write: whether the writer goes on, which it does unless the sink was cut off. */
-    private val settled: F[Boolean] =
-      state.modify {
-        case Open(b)     => (Open(b.copy(writing = false)), true)
-        case Draining(b) => (Draining(b.copy(writing = false)), true)
-        case Cut()       => (Cut(), false)
-      }
+    /** The write a writer starts with for `pending`: its drop notice, if it carries one. */
+    private def first(pending: Pending): Option[Writing] =
+      Some(if pending.dropped > 0 then Writing.Notice else Writing.Line)
 
     /** Each line of the queue written, one at a time, until the queue is drained at the log's
       * closing or cut off. Every failure is an outcome, so the fiber ends with a value.
@@ -365,23 +429,21 @@ object LogRouter:
           .modify {
             case Open(b) =>
               b.lines match
-                case next +: rest => (Open(b.copy(lines = rest, writing = true)), Next.Write(next))
-                case _            => (Open(b.copy(idle = Some(wake))), Next.Wait(wake))
+                case next +: rest =>
+                  (Open(b.copy(lines = rest, writing = first(next))), Next.Write(next))
+                case _ => (Open(b.copy(idle = Some(wake))), Next.Wait(wake))
             case Draining(b) =>
               b.lines match
                 case next +: rest =>
-                  (Draining(b.copy(lines = rest, writing = true)), Next.Write(next))
+                  (Draining(b.copy(lines = rest, writing = first(next))), Next.Write(next))
                 case _ => (Draining(b), Next.Drained())
             case Cut() => (Cut(), Next.Stop())
           }
           .flatMap {
-            case Next.Write(pending) =>
-              texts(pending).traverse(written).flatMap { results =>
-                settled.ifM(results.traverse_(outcomes(route.sink, _)) *> run, Sync[F].unit)
-              }
-            case Next.Wait(wake) => wake.get *> run
-            case Next.Drained()  => drained.complete(()).void
-            case Next.Stop()     => Sync[F].unit
+            case Next.Write(pending) => write(pending).ifM(run, Sync[F].unit)
+            case Next.Wait(wake)     => wake.get *> run
+            case Next.Drained()      => drained.complete(()).void
+            case Next.Stop()         => Sync[F].unit
           }
       }
 
@@ -399,17 +461,10 @@ object LogRouter:
         state
           .getAndSet(Cut())
           .map {
-            case Open(b)     => Some(b)
-            case Draining(b) => Some(b)
+            case Open(b)     => b.unwritten(route.sink)
+            case Draining(b) => b.unwritten(route.sink)
             case Cut()       => None
           }
-          .map(
-            _.flatMap(b =>
-              Option.when(b.lines.nonEmpty || b.writing || b.dropped > 0)(
-                SinkReport.Unwritten(route.sink, b.lines.size.toLong, b.writing, b.dropped)
-              )
-            )
-          )
 
   private object Writers:
     /** A writer per route, each started in a fiber of its own. The release closes them all at once,
@@ -428,7 +483,7 @@ object LogRouter:
       Resource.make(
         routes.traverse(r =>
           (
-            Ref.of[F, SinkState[F]](SinkState.Open(Backlog(Vector.empty, 0L, false, None))),
+            Ref.of[F, SinkState[F]](SinkState.Open(Backlog(Vector.empty, 0L, None, None))),
             Ref.of[F, Long](0L),
             Deferred[F, Unit]
           ).mapN(new Writer[F](r, capacity, _, _, _, outcomes, host))
@@ -465,7 +520,9 @@ object LogRouter:
             (seen.updated(writer.sink -> scope, count + 1), count % n == 0)
           }
 
-    /** The sinks whose queue was full for `line`, among those that admit and keep it. */
+    /** The sinks whose queue was full for `line`, among those that admit and keep it; none once the
+      * log is closing, when no sink takes it and none drops it.
+      */
     private def refusing(line: Line): F[List[Sink]] =
       writers.filter(_.admits(line)) match
         case Nil      => Sync[F].pure(Nil)
@@ -483,7 +540,10 @@ object LogRouter:
               mutex.lock.surround(
                 admitted.flatTraverse(w =>
                   kept(w, line.kind).ifM(
-                    w.offer(line, at, thread).map(took => Option.unless(took)(w.sink).toList),
+                    w.offer(line, at, thread).map {
+                      case Admission.Full                     => List(w.sink)
+                      case Admission.Taken | Admission.Closed => Nil
+                    },
                     Sync[F].pure(Nil)
                   )
                 )
@@ -498,18 +558,23 @@ object LogRouter:
 
   /** Where a sink writes. stdout and stderr are written through their descriptors, whose write
     * raises for the write that fails, where `println` only sets an error flag (ADR 0028, amendment
-    * of 2026-12-16).
+    * of 2026-12-16); stderr under `stderr`, the lock the reports are written under.
     */
-  private def output[F[_]: Sync](
+  private def output[F[_]: Async](
       sink: Sink,
       file: Option[FileSink],
-      calls: FileCalls
+      calls: FileCalls,
+      stderr: Mutex[F]
   ): Resource[F, String => F[Either[SinkError, Unit]]] =
     sink match
       case Sink.Stdout =>
         Resource.eval(Sync[F].delay(standard(FileDescriptor.out, System.out.charset)))
       case Sink.Stderr =>
-        Resource.eval(Sync[F].delay(standard(FileDescriptor.err, System.err.charset)))
+        Resource.eval(
+          Sync[F]
+            .delay(standard[F](FileDescriptor.err, System.err.charset))
+            .map(write => text => stderr.lock.surround(write(text)))
+        )
       case Sink.File =>
         file.fold(
           Resource.pure[F, String => F[Either[SinkError, Unit]]](_ =>
