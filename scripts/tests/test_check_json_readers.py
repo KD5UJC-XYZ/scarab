@@ -58,6 +58,10 @@ class JsonReadersTest(unittest.TestCase):
         self.assertEqual(readers.count('import io.circe\nval j = circe.parser.parse(t)\n'), 1)
         self.assertEqual(readers.count('import io.circe.parser as p\nimport p.decode\ndecode[A](t); decode[B](u)\n'), 3)
         self.assertEqual(readers.count('import io.circe.jawn.*\nparseCharSequence(t)\n'), 1)
+        # through the root package's name, in a call and in an import
+        self.assertEqual(readers.count('val j = _root_.io.circe.parser.parse(t)\n'), 1)
+        self.assertEqual(readers.count('import _root_.io.circe.parser.parse\nparse(t)\n'), 1)
+        self.assertEqual(readers.count('import _root_.io.circe.parser\nparser.parse(t)\n'), 2)
 
     def test_a_wildcard_import_counts_every_reader_and_fails_closed(self):
         # circe-jawn 0.14.16's character-sequence and path readers, by a wildcard import of either module

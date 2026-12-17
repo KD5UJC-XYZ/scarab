@@ -101,7 +101,8 @@ def clauses(source: str) -> list[tuple[str, list[tuple[str, str]]]]:
 
 def count(text: str) -> int:
     """The uses of circe's text parsers in a Scala source."""
-    source = code(text)
+    # `_root_.io.circe` names the package `io.circe` names, in an import and in a qualified call alike
+    source = re.sub(r'(?<![\w.])_root_\s*\.\s*', '', code(text))
     imports = clauses(source)
     # the names `io.circe` goes by: written out, or as imported (`import io.circe as c`, `import io.{circe as c}`)
     circe = {'io.circe'} | {bound for path, sel in imports if path == 'io' for name, bound in sel
