@@ -6,7 +6,8 @@
   no backpressure each sink writes the bytes it wrote before.
 - **A sink whose queue is full drops the line, and says how many.** Only that sink loses the line. The next line it
   takes is preceded there by a `logLinesDropped` line (`Scarab.Node.LogLinesDropped`) with the count, and the counter
-  `scarab_log_dropped_total{sink}` counts the drops. Where the node drops, cardano-node's caller waits for room: an
+  `scarab_log_dropped_total{sink}` counts the drops. When that line's write fails, its count is said by the sink's
+  next `logLinesDropped` line, or in the summary at the end. Where the node drops, cardano-node's caller waits for room: an
   approved Deviation.
 - **At the end of a run each sink has 5 seconds to write the lines it took,** then is cut off: the process still
   exits with its exit code (4 after a stall exit, the fault's after a fatal error), and one line on stderr says, by
