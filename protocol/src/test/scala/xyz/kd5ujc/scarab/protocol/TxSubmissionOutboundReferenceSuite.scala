@@ -88,6 +88,30 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
         .left
         .toOption
 
+    /** `recvMsgRequestTxs` at f4bf3dd0, which cardano-node 11.2.4 links (`Outbound.hs:196-250`,
+      * `requestedIdxs`): the window's entries `(txid, idx)`, the indices of those asked for
+      * (`requestedIdxs`), and `foldr lookupTxIds` taking each id's first entry not yet asked for;
+      * the indices asked for after the request.
+      */
+    def requestTxsEntries(
+        unackedSeq: Vector[(Bytes, Int)],
+        requestedIdxs: Set[Int],
+        txids: List[Bytes]
+    ): Either[Refusal, Set[Int]] =
+      txids
+        .foldRight[Either[Refusal, (List[Int], Set[Bytes])]](Right((Nil, Set.empty))) {
+          case (_, failed @ Left(_)) => failed
+          case (txid, Right((idxs, seen))) =>
+            val r = unackedSeq.find((t, i) => t == txid && !requestedIdxs(i))
+            if seen(txid) then Left(Refusal.DuplicateTxIds(txid))
+            else
+              r match
+                case Some((_, idx))                          => Right((idx :: idxs, seen + txid))
+                case None if unackedSeq.exists(_._1 == txid) => Left(Refusal.DuplicateTxIds(txid))
+                case None                                    => Left(Refusal.RequestedUnavailableTx)
+        }
+        .map((idxs, _) => requestedIdxs ++ idxs)
+
     /** The body check of c45735a5 (`Outbound.hs:171-193`): any id outside the window, whatever its
       * place; a duplicate is served twice.
       */
@@ -245,7 +269,8 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
         val reference = Reference.requestTxs(window.reference, txids)
         val linked = Reference.requestTxsLinked(window.reference, txids)
         val expected = approved(window.marks, txids)
-        val scarab = TxSubmissionPolicy.bodies(window.scarab, txids.toVector)
+        val scarab = TxSubmissionPolicy
+          .bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(window.scarab, txids.toVector)
         // Scarab gives the reference's verdict and reason, but under the approved rule
         val exact = scarab.left.toOption == expected.left.toOption &&
           scarab.toOption.map(_.map(a => (a.id, a.requested))) == expected.toOption
@@ -296,6 +321,109 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
 
   private val sequences: Gen[List[Step]] = Gen.choose(1, 40).flatMap(Gen.listOfN(_, step))
 
+  /** The steps until the first refusal under [[TxSubmissionPolicy.BodiesRule.Entries]], against the
+    * reference's outbound of f4bf3dd0: each verdict and reason the same, with no exception, and the
+    * entries asked for the same. The failures, if any.
+    */
+  private def runEntries(steps: List[Step]): Vector[String] =
+    final case class Entries(seq: Vector[(Bytes, Int)], requested: Set[Int], next: Int)
+    @scala.annotation.tailrec
+    def go(
+        rest: List[Step],
+        reference: Entries,
+        scarab: Vector[Advertised[Bytes]],
+        failures: Vector[String]
+    ): Vector[String] = rest match
+      case Nil => failures
+      case Step.Ids(blocking, ack, request, alphabet, version) :: tail =>
+        val ids = reference.seq.map(_._1)
+        (
+          Reference.requestTxIds(ids, blocking, ack, request, version),
+          TxSubmissionPolicy.acknowledge(scarab, blocking, ack, request, version)
+        ) match
+          case (Right((_, reqNo)), Right(retained)) =>
+            val offered =
+              alphabet.distinct.take(reqNo.max(if blocking then 1 else 0)).map(id).toVector
+            val (dropped, kept) = reference.seq.splitAt(ack)
+            val fresh = offered.zipWithIndex.map((t, n) => (t, reference.next + n))
+            go(
+              tail,
+              Entries(
+                kept ++ fresh,
+                reference.requested -- dropped.map(_._2),
+                reference.next + fresh.size
+              ),
+              retained ++ offered.map(Advertised(_)),
+              failures
+            )
+          case (Left(r), Left(s)) if asReference(s).contains(r) => failures
+          case (r, s) => failures :+ s"ids($blocking, $ack, $request, $version): $r against $s"
+      case Step.Txs(picks) :: tail =>
+        val txids = picks.map(_.fold(n => reference.seq.lift(n).fold(id(200 + n))(_._1), id))
+        val expected = Reference.requestTxsEntries(reference.seq, reference.requested, txids)
+        val got = TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Entries)(
+          scarab,
+          txids.toVector
+        )
+        val marks = (requested: Set[Int]) => reference.seq.map((_, i) => requested(i))
+        val same = got.left.toOption.map(asReference) == expected.left.toOption.map(Some(_)) &&
+          got.toOption.map(_.map(_.requested)) == expected.toOption.map(marks)
+        val checked =
+          if same then failures
+          else failures :+ s"txs($txids): reference $expected, Scarab $got"
+        (expected, got) match
+          case (Right(requested), Right(marked)) =>
+            go(tail, reference.copy(requested = requested), marked, checked)
+          case _ => checked
+    go(steps, Entries(Vector.empty, Set.empty, 0), Vector.empty, Vector.empty)
+
+  property("under 11.2 each request for bodies is taken as the reference's outbound of f4bf3dd0"):
+    // the outbound of 11.2.4 knows only the shared window (`OutboundVersion.V1`)
+    val released = sequences.map(_.map {
+      case ids: Step.Ids => ids.copy(version = TxSubmissionPolicy.OutboundVersion.V1)
+      case other         => other
+    })
+    forAll(released) { steps =>
+      val failures = runEntries(steps)
+      Prop(failures.isEmpty) :| failures.mkString("\n")
+    }
+
+  test("under 11.2 an id whose entries have all been asked for is the reference's duplicate"):
+    val a = Bytes(Vector.fill(32)(1.toByte))
+    val b = Bytes(Vector.fill(32)(2.toByte))
+    val c = Bytes(Vector.fill(32)(3.toByte))
+    val entries = TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Entries)
+    val served = Vector(Advertised(a, requested = true), Advertised(b))
+    assertEquals(entries(served, Vector(a)), Left(Violation.DuplicateTxIds(a)))
+    // the right fold reaches the served `a` before the unknown `c`: the duplicate is the refusal,
+    // where the rule of 11.1 checks the whole request for an unknown id first
+    assertEquals(entries(served, Vector(c, a)), Left(Violation.DuplicateTxIds(a)))
+    assertEquals(
+      TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(served, Vector(c, a)),
+      Left(Violation.RequestedUnavailableTx)
+    )
+    assertEquals(entries(served, Vector(a, c)), Left(Violation.RequestedUnavailableTx))
+    // an id offered again takes its older entry first, then the newer
+    val twice = Vector(Advertised(a), Advertised(b), Advertised(a))
+    assertEquals(
+      entries(twice, Vector(a)).map(_.map(_.requested)),
+      Right(Vector(true, false, false))
+    )
+    assertEquals(
+      entries(twice, Vector(a)).flatMap(entries(_, Vector(a))).map(_.map(_.requested)),
+      Right(Vector(true, false, true))
+    )
+
+  test("only the 11.2 build checks requests for bodies by entry, as its ouroboros-network does"):
+    assertEquals(
+      ReferenceBuild.values.toList.map(b => b -> TxSubmissionPolicy.BodiesRule.of(b)),
+      List(
+        ReferenceBuild.Release11_1 -> TxSubmissionPolicy.BodiesRule.Advertisement,
+        ReferenceBuild.Release11_2 -> TxSubmissionPolicy.BodiesRule.Entries,
+        ReferenceBuild.Leios -> TxSubmissionPolicy.BodiesRule.Advertisement
+      )
+    )
+
   property("each request is accepted or refused as the reference's outbound side does it"):
     forAll(sequences) { steps =>
       val result = run(steps)
@@ -310,24 +438,39 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
     val a = Bytes(Vector.fill(32)(1.toByte))
     val b = Bytes(Vector.fill(32)(2.toByte))
     val served = Vector(Advertised(a, requested = true), Advertised(b))
-    assertEquals(TxSubmissionPolicy.bodies(served, Vector(a, a)), Left(Violation.DuplicateTxIds(a)))
     assertEquals(
-      TxSubmissionPolicy.bodies(served, Vector(a, b, a)),
+      TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(served, Vector(a, a)),
       Left(Violation.DuplicateTxIds(a))
     )
     assertEquals(
-      TxSubmissionPolicy.bodies(served, Vector(a, Bytes(Vector.fill(32)(3.toByte)))),
+      TxSubmissionPolicy
+        .bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(served, Vector(a, b, a)),
+      Left(Violation.DuplicateTxIds(a))
+    )
+    assertEquals(
+      TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(
+        served,
+        Vector(a, Bytes(Vector.fill(32)(3.toByte)))
+      ),
       Left(Violation.RequestedUnavailableTx)
     )
     // the unknown id first: the right fold reaches the served `a` first, which must not stand in for it
     assertEquals(
-      TxSubmissionPolicy.bodies(served, Vector(Bytes(Vector.fill(32)(3.toByte)), a)),
+      TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(
+        served,
+        Vector(Bytes(Vector.fill(32)(3.toByte)), a)
+      ),
       Left(Violation.RequestedUnavailableTx)
     )
     // a request the reference accepts: the approved rule refuses the body asked for again
-    assertEquals(TxSubmissionPolicy.bodies(served, Vector(a)), Left(Violation.AlreadyRequested(a)))
     assertEquals(
-      TxSubmissionPolicy.bodies(served, Vector(b)).map(_.map(_.requested)),
+      TxSubmissionPolicy.bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(served, Vector(a)),
+      Left(Violation.AlreadyRequested(a))
+    )
+    assertEquals(
+      TxSubmissionPolicy
+        .bodies(TxSubmissionPolicy.BodiesRule.Advertisement)(served, Vector(b))
+        .map(_.map(_.requested)),
       Right(Vector(true, true))
     )
 

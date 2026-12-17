@@ -3031,13 +3031,16 @@ object Main extends IOApp:
             maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
             bundle = bundle
           )
-          .pipelining(options.referenceBuild, options.chainSyncWindow.high),
+          .pipelining(options.referenceBuild, options.chainSyncWindow.high)
+          .offering(options.referenceBuild),
         peer = Peer.Settings(
           SocketAddress.Wildcard,
           genesis.networkMagic,
           readAhead = options.readAhead,
-          network =
-            NodeToNode.Settings().pipelining(options.referenceBuild, options.chainSyncWindow.high),
+          network = NodeToNode
+            .Settings()
+            .pipelining(options.referenceBuild, options.chainSyncWindow.high)
+            .offering(options.referenceBuild),
           byronEpochSlots = genesis.geometry.byron.epochSlots,
           pipelineWindow = options.chainSyncWindow,
           referenceBuild = Some(options.referenceBuild)

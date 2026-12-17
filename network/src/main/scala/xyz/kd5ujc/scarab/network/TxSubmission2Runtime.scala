@@ -58,8 +58,10 @@ private[network] object TxSubmission2Runtime:
         version: TxSubmissionPolicy.OutboundVersion
     ): Either[RuleError, Vector[A]]
 
-    /** The window after `ids` are asked for, with those advertisements marked. */
-    def bodies(
+    /** The window after `ids` are asked for under the build's `rule`, with those advertisements
+      * marked.
+      */
+    def bodies(rule: TxSubmissionPolicy.BodiesRule)(
         unacked: Vector[Advertised[I]],
         ids: Vector[I]
     ): Either[RuleError, Vector[Advertised[I]]]
@@ -83,12 +85,12 @@ private[network] object TxSubmission2Runtime:
         version: TxSubmissionPolicy.OutboundVersion
     ) =
       TxSubmissionPolicy.acknowledge(unacked, blocking, ack, request, version)
-    def bodies(
+    def bodies(rule: TxSubmissionPolicy.BodiesRule)(
         unacked: Vector[Advertised[TxSubmission2.EraTxId]],
         ids: Vector[TxSubmission2.EraTxId]
     ) =
       TxSubmissionPolicy
-        .bodies(
+        .bodies(rule)(
           unacked.map(a => TxSubmissionPolicy.Advertised(a.id.id, a.requested)),
           ids.map(_.id)
         )
@@ -120,6 +122,8 @@ private[network] object TxSubmission2Runtime:
     * @param outbound
     *   How a request for more ids than the window holds is answered
     *   ([[TxSubmissionPolicy.OutboundVersion]]), by the connection's build and version.
+    * @param bodiesRule
+    *   How a request for bodies is checked ([[TxSubmissionPolicy.BodiesRule]]), by the build.
     * @param served
     *   Told the bodies of each `MsgReplyTxs` once it is sent.
     */
@@ -131,6 +135,7 @@ private[network] object TxSubmission2Runtime:
       finish: Option[F[Unit]],
       unexpected: Message[I, B] => NetworkError.Violation,
       outbound: TxSubmissionPolicy.OutboundVersion,
+      bodiesRule: TxSubmissionPolicy.BodiesRule,
       served: Option[Vector[B] => F[Unit]] = None
   )(using Raise[F, NetworkError]): F[Unit] =
     val F = Temporal[F]
@@ -214,29 +219,32 @@ private[network] object TxSubmission2Runtime:
           }
         }
     def answerTxs(window: Window[I], ids: Vector[I]): F[Window[I]] =
-      rules.bodies(window.unacked.map(_.advertised), ids).fold(illegal, F.pure).flatMap { marked =>
-        val updated = window.unacked.zip(marked).map((o, m) => o.copy(advertised = m))
-        val requests = ids.flatMap { id =>
-          window.unacked.iterator
-            .zip(marked.iterator)
-            .collectFirst {
-              case (before, after)
-                  if !before.advertised.requested && after.requested &&
-                    rules.requested(Vector(id), after.id) =>
-                (id, before.ticket)
-            }
+      rules
+        .bodies(bodiesRule)(window.unacked.map(_.advertised), ids)
+        .fold(illegal, F.pure)
+        .flatMap { marked =>
+          val updated = window.unacked.zip(marked).map((o, m) => o.copy(advertised = m))
+          val requests = ids.flatMap { id =>
+            window.unacked.iterator
+              .zip(marked.iterator)
+              .collectFirst {
+                case (before, after)
+                    if !before.advertised.requested && after.requested &&
+                      rules.requested(Vector(id), after.id) =>
+                  (id, before.ticket)
+              }
+          }
+          source
+            .bodies(requests)
+            .flatMap(found =>
+              found.traverse(body => codec.bodySize(body).fold(illegal, F.pure)).flatMap { sizes =>
+                val bodies = found.take(TxSubmissionPolicy.replyWithin(sizes))
+                send(State.Txs, TxSubmission2Engine.Message.ReplyTxs(bodies)) *>
+                  served.traverse_(_(bodies))
+              }
+            )
+            .as(window.copy(unacked = updated))
         }
-        source
-          .bodies(requests)
-          .flatMap(found =>
-            found.traverse(body => codec.bodySize(body).fold(illegal, F.pure)).flatMap { sizes =>
-              val bodies = found.take(TxSubmissionPolicy.replyWithin(sizes))
-              send(State.Txs, TxSubmission2Engine.Message.ReplyTxs(bodies)) *>
-                served.traverse_(_(bodies))
-            }
-          )
-          .as(window.copy(unacked = updated))
-      }
     def loop(window: Window[I]): F[Unit] =
       receive(State.Idle).flatMap {
         case TxSubmission2Engine.Message.RequestIds(blocking, ack, request) =>

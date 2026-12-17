@@ -57,13 +57,17 @@ object TxSubmissionClient:
     * @param outbound
     *   How a request for more ids than the window holds is answered: by the connection's build and
     *   version ([[xyz.kd5ujc.scarab.protocol.NtnVersionTable.txOutbound]]).
+    * @param bodiesRule
+    *   How a request for bodies is checked: by the connection's build
+    *   ([[TxSubmissionPolicy.BodiesRule.of]]).
     */
   def run[F[_]: Temporal](
       channel: MuxChannel[F],
       source: Source[F],
       finish: Option[F[Unit]] = None,
       served: Option[Long => F[Unit]] = None,
-      outbound: TxSubmissionPolicy.OutboundVersion = TxSubmissionPolicy.OutboundVersion.V1
+      outbound: TxSubmissionPolicy.OutboundVersion = TxSubmissionPolicy.OutboundVersion.V1,
+      bodiesRule: TxSubmissionPolicy.BodiesRule = TxSubmissionPolicy.BodiesRule.Advertisement
   )(using Raise[F, NetworkError]): F[Unit] =
     val typedSource = new TxSubmission2Runtime.Source[F, EraTxId, EraTx]:
       def after(ticket: Long, max: Int) =
@@ -81,6 +85,7 @@ object TxSubmissionClient:
       finish,
       message => RuntimeViolation.TxSubmissionUnexpected(TxSubmission2.fromEraEngine(message)),
       outbound,
+      bodiesRule,
       served.map(told => (bodies: Vector[EraTx]) => told(bodies.foldLeft(0L)(_ + _.original.size)))
     ) *> channel.drain(Temporal[F].unit)
 
@@ -120,7 +125,8 @@ object TxSubmissionClient:
       completed: Option[Either[NetworkError, Unit] => F[Unit]] = None,
       termination: Option[F[Unit]] = None,
       served: Option[Long => F[Unit]] = None,
-      outbound: TxSubmissionPolicy.OutboundVersion = TxSubmissionPolicy.OutboundVersion.V1
+      outbound: TxSubmissionPolicy.OutboundVersion = TxSubmissionPolicy.OutboundVersion.V1,
+      bodiesRule: TxSubmissionPolicy.BodiesRule = TxSubmissionPolicy.BodiesRule.Advertisement
   ): cats.effect.Resource[F, Running[F]] =
     import cats.effect.syntax.all.*
     val F = cats.effect.Async[F]
@@ -139,7 +145,8 @@ object TxSubmissionClient:
                   source,
                   Some(termination.fold(asked.get)(external => F.race(asked.get, external).void)),
                   served,
-                  outbound
+                  outbound,
+                  bodiesRule
                 )
               )
           )

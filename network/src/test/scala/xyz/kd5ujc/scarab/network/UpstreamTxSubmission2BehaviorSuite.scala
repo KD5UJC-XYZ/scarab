@@ -151,7 +151,10 @@ class UpstreamTxSubmission2BehaviorSuite extends FailsOnUncaught:
           Left(ProtocolError.InvalidNonblockingInventoryRequest)
         else Right(retained)
 
-      def bodies(unacked: Vector[TxSubmission2Runtime.Advertised[Bytes]], ids: Vector[Bytes]) =
+      def bodies(rule: TxSubmissionPolicy.BodiesRule)(
+          unacked: Vector[TxSubmission2Runtime.Advertised[Bytes]],
+          ids: Vector[Bytes]
+      ) =
         if ids.distinct.size != ids.size then Left(ProtocolError.DuplicateBodyRequest)
         else
           ids.foldLeft[Either[ProtocolError, Vector[TxSubmission2Runtime.Advertised[Bytes]]]](
@@ -220,7 +223,8 @@ class UpstreamTxSubmission2BehaviorSuite extends FailsOnUncaught:
                       rules(row.maxUnacked),
                       Some(finished.get),
                       _ => ProtocolError.UnknownTxSubmission2TagStateArity,
-                      TxSubmissionPolicy.OutboundVersion.V1
+                      TxSubmissionPolicy.OutboundVersion.V1,
+                      TxSubmissionPolicy.BodiesRule.Advertisement
                     )
                 }
                 .start
