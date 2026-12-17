@@ -31,3 +31,15 @@ object NativeStateCodecs extends LedgerFileCodecs:
 object NativeLeiosStateCodecs extends LedgerFileCodecs:
   def stateLayout: StateLayout = StateLayout.Leios
   def proposalsReading: ProposalsReading = ProposalsReading.AsWritten
+
+/** The codecs of the `state` file of the cardano-node 11.2 line ([[StateLayout.Node11_2]]). */
+object Node11_2StateCodecs extends LedgerFileCodecs:
+  def stateLayout: StateLayout = StateLayout.Node11_2
+  def proposalsReading: ProposalsReading = ProposalsReading.Reference
+
+/** The 11.2 layout's codecs for a native snapshot's state section, proposals read as written
+  * ([[ProposalsReading.AsWritten]]).
+  */
+object NativeNode11_2StateCodecs extends LedgerFileCodecs:
+  def stateLayout: StateLayout = StateLayout.Node11_2
+  def proposalsReading: ProposalsReading = ProposalsReading.AsWritten

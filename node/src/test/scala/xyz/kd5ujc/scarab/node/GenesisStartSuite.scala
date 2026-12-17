@@ -1140,15 +1140,19 @@ class GenesisStartSuite extends FunSuite:
         )
         .left
         .map(_.problem)
-    // each build's own outcome: 11.1 and Leios start with 44; 11.2 is refused at start for its
-    // state layout, before any genesis reader runs
+    // each build's own outcome: 11.1 and Leios start with 44; 11.2 is refused where the start
+    // translates from Byron under its rules, which this build does not follow yet (#1002)
     ReferenceBuild.values.foreach(build =>
       val expected = build match
         case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => Right(Some(BigInt(44)))
         case ReferenceBuild.Release11_2 =>
           Left(
-            ConfigProblem.ReferenceBuildNotYet(
-              xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)
+            ConfigProblem.GenesisStart(
+              xyz.kd5ujc.scarab.ledger.rules.GenesisStartError.Translation(
+                xyz.kd5ujc.scarab.ledger.rules.TickFailure.LayoutNotYet(
+                  xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
+                )
+              )
             )
           )
       assertEquals(minFeeA(probe)(build), expected, build.name)

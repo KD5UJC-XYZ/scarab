@@ -115,7 +115,11 @@ trait RewardCodecs extends SnapshotCodecs:
     val registered = setOf(credential[Staking])
     val pools = mapOf(keyHash[StakePool], poolRewardInfo)
     stateLayout match
-      case StateLayout.Node11_1 =>
+      // cardano-ledger 29a7d656 `Shelley/RewardUpdate.hs`: FreeVars as 11.1's (four fields)
+      case StateLayout.Node11_1 | StateLayout.Node11_2 =>
+        val none = stateLayout match
+          case StateLayout.Node11_2                     => RewardFreeVars.Minimums.Node11_2
+          case StateLayout.Node11_1 | StateLayout.Leios => RewardFreeVars.Minimums.Node11_1
         val record = Record
           .of[FreeVarsFields]((registered, coin, protVer, pools))
           .imap(f =>
@@ -123,7 +127,7 @@ trait RewardCodecs extends SnapshotCodecs:
               f.registered,
               f.totalStake,
               f.protocolVersion,
-              RewardFreeVars.Minimums.Node11_1,
+              none,
               f.pools
             )
           )(f => FreeVarsFields(f.registered, f.totalStake, f.protocolVersion, f.pools))
@@ -148,7 +152,7 @@ trait RewardCodecs extends SnapshotCodecs:
           private def view(f: RewardFreeVars): FreeVarsFieldsLeios =
             val (cost, margin) = f.minimums match
               case RewardFreeVars.Minimums.Leios(c, m) => (c, m)
-              case RewardFreeVars.Minimums.Node11_1 =>
+              case RewardFreeVars.Minimums.Node11_1 | RewardFreeVars.Minimums.Node11_2 =>
                 (Coin(0), Rational.zero) // refused by `check`
             FreeVarsFieldsLeios(
               f.registered,

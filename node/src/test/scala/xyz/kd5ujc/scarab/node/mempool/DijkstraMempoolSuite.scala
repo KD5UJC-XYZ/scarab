@@ -229,7 +229,8 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             )
           )
         )
-      case SnapShots.Layout.Node11_1 => fail("a Dijkstra state in the 11.1 layout")
+      case SnapShots.Layout.Node11_1    => fail("a Dijkstra state in the 11.1 layout")
+      case SnapShots.Layout.Node11_2(_) => fail("a Dijkstra state in the 11.2 layout")
 
   /** The ledger of `state` 's tip ticked to the slot after it, its governance state changed by `g`,
     * under `build`.

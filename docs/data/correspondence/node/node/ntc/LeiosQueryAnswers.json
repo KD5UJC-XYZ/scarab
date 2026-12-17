@@ -7,11 +7,11 @@
  "entries": {
   "def node.ntc.LeiosQueryAnswers.evaluateLeiosCommittee": {
    "class": "Mirror",
-   "digest": "690b8734ed37fc5a",
+   "digest": "2a6f551194e99ebe",
    "evidence": [
     "LeiosQueryAnswersSuite"
    ],
-   "note": "Mirrors queryLeiosCommittee over cached EraFacts snapshots into semantic LeiosCommitteeResult (#85 Stage 6b)",
+   "note": "Mirrors queryLeiosCommittee over cached EraFacts snapshots into semantic LeiosCommitteeResult (#85 Stage 6b) Under the 11.2 layout the query is Unsupported (#1002).",
    "structure": "differs",
    "upstream": [
     {

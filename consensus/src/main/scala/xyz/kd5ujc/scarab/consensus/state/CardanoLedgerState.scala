@@ -167,9 +167,16 @@ object ExtLedgerState:
     case Node11_1
     case Leios(peras: PerasState)
 
+    /** The 11.2 layout writes the Peras state as a third part and reads a state of two parts with
+      * the default one (ouroboros-consensus 88ae3dbc `Ledger/Extended.hs:411-500`), as the Leios
+      * layout does.
+      */
+    case Node11_2(peras: PerasState)
+
     def stateLayout: StateLayout = this match
-      case Node11_1 => StateLayout.Node11_1
-      case Leios(_) => StateLayout.Leios
+      case Node11_1    => StateLayout.Node11_1
+      case Leios(_)    => StateLayout.Leios
+      case Node11_2(_) => StateLayout.Node11_2
 
   given Eq[ExtLedgerState] =
     Eq.instance((a, b) =>

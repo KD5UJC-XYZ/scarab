@@ -32,11 +32,12 @@ final case class FromByron(
   */
 object Handover:
 
-  /** The layout the hand-over builds `build` 's state in, or the refusal of a build whose layout is
-    * not implemented yet ([[TickFailure.LayoutNotYet]]), which the setup refuses before any rule.
+  /** The layout the hand-over builds `build` 's state in, or the refusal of a build whose rules are
+    * not followed yet ([[TickFailure.LayoutNotYet]], [[StateLayout.followed]]): `run` and `follow`
+    * refuse such a build before any rule.
     */
   def layoutOf(build: ReferenceBuild): Either[TickFailure, StateLayout] =
-    StateLayout.of(build).leftMap(TickFailure.LayoutNotYet(_))
+    StateLayout.followed(build).leftMap(TickFailure.LayoutNotYet(_))
 
   /** The state in `layout`, the layout of the build the node mirrors: in the Leios layout the empty
     * snapshots and the new-epoch state are that layout's (`emptySnapShots`, cardano-ledger 9df9f98c

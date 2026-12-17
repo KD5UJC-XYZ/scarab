@@ -310,8 +310,8 @@ object PoolRelays:
       layout: StateLayout
   ): Either[PoolRelayError, Vector[PoolRelay]] =
     val dnsText = layout match
-      case StateLayout.Leios if version.atLeast(12) => DnsText.Chunked
-      case StateLayout.Leios | StateLayout.Node11_1 => DnsText.Definite
+      case StateLayout.Leios | StateLayout.Node11_2 if version.atLeast(12) => DnsText.Chunked
+      case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 => DnsText.Definite
     sequence(
       relays,
       Reading(ByteStrings.of(version), dnsText, if version.atLeast(9) then MaxDnsNameBytes else 64)

@@ -1140,17 +1140,26 @@ object Main extends IOApp:
     yield done
 
   /** The node configuration and genesis the options point to. Those of `--network` are read once
-    * [[official]] has named them as `--config` would.
+    * [[official]] has named them as `--config` would. A build whose rules are not followed yet is
+    * refused first, before its genesis is read: the start of its chain is part of its rules
+    * ([[ReferenceBuildFlag.follows]]; 11.2's, #1002).
     */
   private[node] def nodeSetup(options: Options): Either[ConfigError, NodeSetup] =
-    options.configFile match
-      case Some(file) => NodeSetup.fromConfigFile(options.referenceBuild)(file, options.genesisDir)
-      case None =>
-        options.genesisDir
-          .toRight(
-            ConfigError(ConfigProblem.RequiredOneOf(Set("--config", "--genesis-dir", "--network")))
-          )
-          .flatMap(NodeSetup.fromDirectory(options.referenceBuild))
+    ReferenceBuildFlag
+      .follows(options.referenceBuild)
+      .flatMap(_ =>
+        options.configFile match
+          case Some(file) =>
+            NodeSetup.fromConfigFile(options.referenceBuild)(file, options.genesisDir)
+          case None =>
+            options.genesisDir
+              .toRight(
+                ConfigError(
+                  ConfigProblem.RequiredOneOf(Set("--config", "--genesis-dir", "--network"))
+                )
+              )
+              .flatMap(NodeSetup.fromDirectory(options.referenceBuild))
+      )
 
   /** The top-level keys of the configuration the node does not read, which it reports at start for
     * a genesis directory's configuration (`--genesis-dir` alone), its own way to be configured. A

@@ -857,7 +857,7 @@
 {"case":"preview-alonzo-first-20.hex|fixtures/preview/alonzo-first-20.hex block 13 (Release11_2)#0","r":"A:7a84b3d8dd1be274:e3b0c44298fc1c14:0/0/0/0 A:7a84b3d8dd1be274:e3b0c44298fc1c14 A:7a84b3d8dd1be274:e3b0c44298fc1c14"}
 {"case":"preview-alonzo-first-20.hex|fixtures/preview/alonzo-first-20.hex block 14 (Release11_2)#0","r":"A:93ea0e2b33a4d873:e3b0c44298fc1c14:0/0/0/0 A:93ea0e2b33a4d873:e3b0c44298fc1c14 A:93ea0e2b33a4d873:e3b0c44298fc1c14"}
 {"case":"preview-alonzo-first-20.hex|fixtures/preview/alonzo-first-20.hex block 15 (Release11_2)#0","r":"A:7e5fce946182c522:e3b0c44298fc1c14:0/0/0/0 A:7e5fce946182c522:e3b0c44298fc1c14 A:7e5fce946182c522:e3b0c44298fc1c14"}
-{"case":"preview-alonzo-first-20.hex|fixtures/preview/alonzo-first-20.hex block 16 (Release11_2)#0","r":"R:Sa979dc4b8f42b7fe - -"}
+{"case":"preview-alonzo-first-20.hex|fixtures/preview/alonzo-first-20.hex block 16 (Release11_2)#0","r":"R:S1e7e873102aed93e - -"}
 {"case":"preview-alonzo-first-20.hex|fixtures/preview/alonzo-first-20.hex block 17 (Release11_2)#0","r":"A:5d44bb9ffb89bfeb:e3b0c44298fc1c14:0/0/0/0 A:5d44bb9ffb89bfeb:e3b0c44298fc1c14 A:5d44bb9ffb89bfeb:e3b0c44298fc1c14"}
 {"case":"preview-alonzo-first-20.hex|fixtures/preview/alonzo-first-20.hex block 18 (Release11_2)#0","r":"A:cb37cd5a61c2a6fe:e3b0c44298fc1c14:0/0/0/0 A:cb37cd5a61c2a6fe:e3b0c44298fc1c14 A:cb37cd5a61c2a6fe:e3b0c44298fc1c14"}
 {"case":"preview-alonzo-first-20.hex|fixtures/preview/alonzo-first-20.hex block 19 (Release11_2)#0","r":"A:7b9e76d8b2c07d55:e3b0c44298fc1c14:0/0/0/0 A:7b9e76d8b2c07d55:e3b0c44298fc1c14 A:7b9e76d8b2c07d55:e3b0c44298fc1c14"}

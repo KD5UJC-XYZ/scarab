@@ -62,10 +62,10 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
   }
 
   test(
-    "a build whose layout is not implemented yet is a defect, not a verdict, which setup refuses"
+    "a build whose rules are not followed yet is a defect, not a verdict, which setup refuses"
   ) {
     assertEquals(
       judged(ReferenceBuild.Release11_2).map(_.map(_.stakePools.size)),
-      Left(LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)))
+      Left(LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)))
     )
   }

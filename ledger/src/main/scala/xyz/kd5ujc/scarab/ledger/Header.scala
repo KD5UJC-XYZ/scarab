@@ -299,6 +299,7 @@ object Header:
   private[ledger] def buildFor(layout: StateLayout): ReferenceBuild = layout match
     case StateLayout.Node11_1 => ReferenceBuild.Release11_1
     case StateLayout.Leios    => ReferenceBuild.Leios
+    case StateLayout.Node11_2 => ReferenceBuild.Release11_2
 
   /** [[fromRaw]] at `version`, read as given, as `decodeFull'` reads a type at any `Version`. */
   def fromRaw(era: Era, raw: Bytes, version: DecoderVersion): Either[ChainError, Header.Shelley] =

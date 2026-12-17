@@ -24,7 +24,7 @@ import xyz.kd5ujc.scarab.protocol.DijkstraNotYet
   *
   * The rule has no failure (`Void`); what it raises is a [[TickFailure]]: the next epoch past
   * `EpochNo` 's range, where `succ` is the reference's `error`, or a pool or parameters of the 11.1
-  * layout ([[adopt]]).
+  * or 11.2 layout ([[adopt]]).
   */
 object DijkstraPoolUpdate:
   /** `registerBlsKey <$> mbNewBlsKey` of `mkStakePoolState e (currentState ^. spsBlsKeyStateL)`
@@ -35,7 +35,8 @@ object DijkstraPoolUpdate:
     (current.blsKey, params.blsKey) match
       case (PoolBlsKey.Leios(held), PoolParamsBlsKey.Leios(key)) =>
         Right(PoolBlsKey.Leios(key.map(BlsKeyState.register(epoch, held))))
-      case (PoolBlsKey.Node11_1, _) | (_, PoolParamsBlsKey.Node11_1) =>
+      case (PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2, _) |
+          (_, PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2) =>
         Left(TickFailure.NotYet(DijkstraNotYet.LedgerState))
 
   def step(epoch: EpochNo, ps0: PState): Either[TickFailure, PState] =

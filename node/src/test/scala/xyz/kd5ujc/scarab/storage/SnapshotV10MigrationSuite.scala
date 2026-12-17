@@ -131,7 +131,7 @@ class SnapshotV10MigrationSuite extends CatsEffectSuite:
         )
       )
     )
-    // 11.2 is a known build whose layout no codec reads yet: neither 11.1's nor the Leios codec
+    // 11.2 is a known build of a layout of its own (#1002): the 11.1 codec does not read it
     val next =
       SnapshotV10.framed(
         ReferenceBuild.Release11_2,

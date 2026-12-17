@@ -201,7 +201,7 @@ object POOL:
                 _ <- tell(PoolEvent.RegisterPool(sppId))
                 layout <- Sts.lift[F, LedgerDefect, StateLayout](
                   StateLayout
-                    .of(globals.ledger.referenceBuild)
+                    .followed(globals.ledger.referenceBuild)
                     .leftMap(LedgerFailure.LayoutNotYet(_))
                 )
                 _ <- sameLayout[F](stakePoolParams, layout)

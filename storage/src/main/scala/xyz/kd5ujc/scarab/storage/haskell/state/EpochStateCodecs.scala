@@ -239,7 +239,8 @@ trait EpochStateCodecs extends RewardCodecs:
     */
   def ledgerState[E <: EraTag](using era: ShelleyBasedEra[E], v: ProtVer): Codec[LedgerState[E]] =
     stateLayout match
-      case StateLayout.Node11_1 =>
+      // cardano-ledger 29a7d656 `Shelley/LedgerState/Types.hs`: two fields, as 11.1
+      case StateLayout.Node11_1 | StateLayout.Node11_2 =>
         val record = Record.of[LedgerStateFields[E]]((certState[E], utxoState[E]))
         new Codec[LedgerState[E]]:
           def decode(n: Node): Decoded[LedgerState[E]] =
@@ -271,13 +272,22 @@ trait EpochStateCodecs extends RewardCodecs:
     new Codec[NewEpochState.Layout]:
       private val pd = poolDistr
       def decode(n: Node): Decoded[NewEpochState.Layout] =
-        pd.decode(n).map(NewEpochState.Layout.Node11_1(_)).at("pd")
+        pd.decode(n)
+          .map(p =>
+            stateLayout match
+              case StateLayout.Node11_2                     => NewEpochState.Layout.Node11_2(p)
+              case StateLayout.Node11_1 | StateLayout.Leios => NewEpochState.Layout.Node11_1(p)
+          )
+          .at("pd")
       def encode(a: NewEpochState.Layout, out: Writer): Unit = a match
         case NewEpochState.Layout.Node11_1(stored) => pd.encode(stored, out)
+        case NewEpochState.Layout.Node11_2(stored) => pd.encode(stored, out)
         case NewEpochState.Layout.Leios(_)         => () // refused by `check`
-      override def check(a: NewEpochState.Layout): Option[ConstraintViolation] = a match
-        case NewEpochState.Layout.Node11_1(stored) => pd.check(stored).map(_.at("pd"))
-        case NewEpochState.Layout.Leios(_)         => ofThisLayout("NewEpochState", a)
+      override def check(a: NewEpochState.Layout): Option[ConstraintViolation] =
+        ofThisLayout("NewEpochState", a).orElse(a match
+          case NewEpochState.Layout.Node11_1(stored) => pd.check(stored).map(_.at("pd"))
+          case NewEpochState.Layout.Node11_2(stored) => pd.check(stored).map(_.at("pd"))
+          case NewEpochState.Layout.Leios(_)         => None)
 
   /** `NewEpochState` (`Types.hs:397-405`): `[epoch, blocks of the previous epoch, blocks of this
     * one, epoch state, reward update, pool distribution, stashed AVVM addresses]`, at the version
@@ -288,7 +298,8 @@ trait EpochStateCodecs extends RewardCodecs:
       era: ShelleyBasedEra[E],
       v: ProtVer
   ): Codec[NewEpochState[E]] = stateLayout match
-    case StateLayout.Node11_1 =>
+    // cardano-ledger 29a7d656: seven fields with `nesPd`, as 11.1
+    case StateLayout.Node11_1 | StateLayout.Node11_2 =>
       Record.of[NewEpochState[E]](
         (
           epochNo,
@@ -327,7 +338,8 @@ trait EpochStateCodecs extends RewardCodecs:
         private def view(s: NewEpochState[E]): NewEpochStateLeios[E] =
           val lastTick = s.layout match
             case NewEpochState.Layout.Leios(slot) => slot
-            case NewEpochState.Layout.Node11_1(_) => SlotNo.fromUnsigned(0L) // refused by `check`
+            case NewEpochState.Layout.Node11_1(_) | NewEpochState.Layout.Node11_2(_) =>
+              SlotNo.fromUnsigned(0L) // refused by `check`
           NewEpochStateLeios(lastTick, s.epoch, s.bprev, s.bcur, s.es, s.ru, s.avvm)
         def encode(a: NewEpochState[E], out: Writer): Unit = record.encode(view(a), out)
         override def check(a: NewEpochState[E]): Option[ConstraintViolation] =
@@ -346,5 +358,5 @@ trait EpochStateCodecs extends RewardCodecs:
         newEpochStateAt[E]
       case ShelleyBasedEra.SDijkstra =>
         stateLayout match
-          case StateLayout.Node11_1 => Versions.notYet("NewEpochState")
-          case StateLayout.Leios    => newEpochStateAt[E]
+          case StateLayout.Node11_1 | StateLayout.Node11_2 => Versions.notYet("NewEpochState")
+          case StateLayout.Leios                           => newEpochStateAt[E]

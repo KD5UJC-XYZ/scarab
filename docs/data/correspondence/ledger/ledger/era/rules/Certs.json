@@ -415,7 +415,7 @@
   },
   "def ledger.era.rules.POOL.poolTransition": {
    "class": "Mirror",
-   "digest": "8fefa9f67a967474",
+   "digest": "4bb817845114349f",
    "evidence": [
     "ConwayCertsChecksSuite",
     "CertsEpochWrapSuite",

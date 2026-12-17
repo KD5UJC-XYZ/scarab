@@ -246,6 +246,19 @@ object Wire:
         inner.encode(x, out)
     override def check(a: Option[A]): Option[ConstraintViolation] = a.flatMap(inner.check)
 
+  /** A `StrictMaybe` that this build holds only empty: `[]` is read, and written, as `None`; a
+    * present item is refused with `refusal`, unread, and a list of another length as
+    * [[strictMaybe]] refuses it.
+    */
+  def emptyStrictMaybe[E <: xyz.kd5ujc.scarab.codec.DomainError](refusal: E): Codec[None.type] =
+    new Codec[None.type]:
+      def decode(n: Node): Decoded[None.type] = n.value match
+        case Value.Arr(xs) if xs.isEmpty     => Right(None)
+        case Value.Arr(xs) if xs.sizeIs == 1 => Left(DecodeError.at(xs(0), Kind.Domain(refusal)))
+        case Value.Arr(xs) => Left(DecodeError.at(n, Kind.BadArity(Arity.OneOf(0, 1), xs.size)))
+        case _             => Left(Codec.mismatch("array", n))
+      def encode(a: None.type, out: Writer): Unit = out.arrayHead(0)
+
   /** `encodeNullStrictMaybe` (`Encoder.hs:340`): `null` or the value itself. */
   def nullable[A](inner: Codec[A]): Codec[Option[A]] = Codec.nullable(inner)
 

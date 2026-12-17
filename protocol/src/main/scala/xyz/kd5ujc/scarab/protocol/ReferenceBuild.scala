@@ -58,8 +58,10 @@ enum ReferenceBuild(
     * cardano-protocol 0.2.0.3 (526942ec923cff341ade0560740e5f2834e582ee), each released from a
     * branch of its own beside that commit; and ouroboros-consensus
     * 88ae3dbc203891130b77247d9efd0f5606da1533 (5.5.0.0). The re-pin inventory's scope pins those
-    * two packages, the network layer and cardano-crypto-class. Its `state` layout is not read or
-    * written yet, so every command refuses it at start ([[ReferenceBuildNotYet.Layout]]).
+    * two packages, the network layer and cardano-crypto-class. Its `state` layout is read and
+    * written ([[StateLayout.Node11_2]]: import, export and a native snapshot recorded under it),
+    * and its rules are not followed yet, so `run` and `follow` refuse it at start
+    * ([[ReferenceBuildNotYet.Rules]]).
     */
   case Release11_2
       extends ReferenceBuild(

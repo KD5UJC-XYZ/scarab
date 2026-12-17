@@ -1,11 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell.state
 
+import cats.syntax.traverse.*
 import scala.collection.immutable.SortedSet
-import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational, Value}
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.models.runtime.{Arr, Codec, ConstraintViolation, Decoded, Node, Writer, at}
-import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.models.runtime.{
+  Arr,
+  Codec,
+  ConstraintViolation,
+  DecodeError,
+  Decoded,
+  Node,
+  Writer,
+  at
+}
+import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, StateLayout}
+
+import DecodeError.Kind
 
 import Wire.*
 
@@ -122,6 +134,24 @@ trait SnapshotCodecs extends GovStateCodecs:
           credential[Staking]
         )
       )
+    // cardano-ledger 29a7d656 `State/SnapShots.hs:184-208, 280-294`: the Leios layout's eleven
+    // fields, the key's place held only empty
+    case StateLayout.Node11_2 =>
+      Record.of[StakePoolSnapShot](
+        (
+          compactCoin,
+          ratio,
+          setOf(keyHash[Staking]),
+          coin,
+          vrfVerKeyHash,
+          node11_2PoolBlsKey,
+          coin,
+          coin,
+          unitIntervalAt,
+          delegatorCount,
+          credential[Staking]
+        )
+      )
 
   /** `SnapShot` (`SnapShots.hs:290-296`): `[active stake, pools]`. The older three-field shape
     * (`SnapShots.hs:310-325`, cardano-ledger f649f975) is not read.
@@ -160,7 +190,85 @@ trait SnapshotCodecs extends GovStateCodecs:
         def encode(a: SnapShots, out: Writer): Unit = record.encode(view(a), out)
         override def check(a: SnapShots): Option[ConstraintViolation] =
           ofThisLayout("SnapShots", a.layout).map(_.at("layout")).orElse(record.check(view(a)))
-    case StateLayout.Leios => leiosSnapShots
+    case StateLayout.Leios    => leiosSnapShots
+    case StateLayout.Node11_2 => node11_2SnapShots
+
+  /** `SnapShots` of the 11.2 layout (cardano-ledger 29a7d656 `State/SnapShots.hs:378-560`, the
+    * Leios layout's code before the maximum key age was added): `[mark [snapshot, epoch, committee
+    * size], set [snapshot, committee], go [snapshot], fee]`. The build holds the committee only
+    * empty: a size other than zero or a seat is refused ([[DijkstraNotYet.LeiosCommittee]]).
+    */
+  private def node11_2SnapShots(using ProtVer): Codec[SnapShots] = new Codec[SnapShots]:
+    private val snap = snapShot
+
+    /** The mark snapshot's committee size, `Word16`: zero, or refused. */
+    private def noCommitteeSize(n: Node): Decoded[Unit] =
+      word16
+        .decode(n)
+        .flatMap(size =>
+          Either.cond(size == 0, (), DecodeError.at(n, Kind.Domain(DijkstraNotYet.LeiosCommittee)))
+        )
+
+    /** The set snapshot's committee, a list of seats: empty, or refused unread. */
+    private def noCommittee(n: Node): Decoded[Unit] = n.value match
+      case Value.Arr(xs) if xs.isEmpty => Right(())
+      case Value.Arr(_) => Left(DecodeError.at(n, Kind.Domain(DijkstraNotYet.LeiosCommittee)))
+      case _            => Left(Codec.mismatch("array", n))
+
+    def decode(n: Node): Decoded[SnapShots] =
+      Arr.exact(n, 4).flatMap { xs =>
+        for
+          mark <- Arr
+            .exact(xs(0), 3)
+            .flatMap(ms =>
+              for
+                s <- snap.decode(ms(0)).at("snapShot")
+                e <- epochNo.decode(ms(1)).at("epochNo")
+                _ <- noCommitteeSize(ms(2)).at("leiosCommitteeSize")
+              yield (s, e)
+            )
+            .at("mark")
+          set <- Arr
+            .exact(xs(1), 2)
+            .flatMap(ss =>
+              for
+                s <- snap.decode(ss(0)).at("snapShot")
+                _ <- noCommittee(ss(1)).at("leiosCommittee")
+              yield s
+            )
+            .at("set")
+          go <- Arr.exact(xs(2), 1).flatMap(gs => snap.decode(gs(0)).at("snapShot")).at("go")
+          fee <- coin.decode(xs(3)).at("fee")
+        yield SnapShots(mark._1, set, go, fee, SnapShots.Layout.Node11_2(mark._2))
+      }
+
+    def encode(a: SnapShots, out: Writer): Unit = a.layout match
+      case SnapShots.Layout.Node11_2(epoch) =>
+        out.arrayHead(4)
+        out.arrayHead(3)
+        snap.encode(a.mark, out)
+        epochNo.encode(epoch, out)
+        word16.encode(0, out)
+        out.arrayHead(2)
+        snap.encode(a.set, out)
+        out.arrayHead(0)
+        out.arrayHead(1)
+        snap.encode(a.go, out)
+        coin.encode(a.fee, out)
+      case SnapShots.Layout.Node11_1 | SnapShots.Layout.Leios(_, _, _, _) =>
+        () // refused by `check`
+
+    override def check(a: SnapShots): Option[ConstraintViolation] = a.layout match
+      case SnapShots.Layout.Node11_2(epoch) =>
+        snap
+          .check(a.mark)
+          .map(_.at("mark"))
+          .orElse(epochNo.check(epoch).map(_.at("mark")))
+          .orElse(snap.check(a.set).map(_.at("set")))
+          .orElse(snap.check(a.go).map(_.at("go")))
+          .orElse(coin.check(a.fee).map(_.at("fee")))
+      case SnapShots.Layout.Node11_1 | SnapShots.Layout.Leios(_, _, _, _) =>
+        ofThisLayout("SnapShots", a.layout).map(_.at("layout"))
 
   private def leiosSnapShots(using ProtVer): Codec[SnapShots] = new Codec[SnapShots]:
     private val snap = snapShot
@@ -214,7 +322,7 @@ trait SnapshotCodecs extends GovStateCodecs:
         out.arrayHead(1)
         snap.encode(a.go, out)
         coin.encode(a.fee, out)
-      case SnapShots.Layout.Node11_1 => () // refused by `check`
+      case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) => () // refused by `check`
 
     override def check(a: SnapShots): Option[ConstraintViolation] = a.layout match
       case SnapShots.Layout.Leios(epoch, size, age, setCommittee) =>
@@ -228,7 +336,8 @@ trait SnapshotCodecs extends GovStateCodecs:
           .orElse(committee.check(setCommittee).map(_.at("leiosCommittee")))
           .orElse(snap.check(a.go).map(_.at("go")))
           .orElse(coin.check(a.fee).map(_.at("fee")))
-      case SnapShots.Layout.Node11_1 => ofThisLayout("SnapShots", a.layout).map(_.at("layout"))
+      case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
+        ofThisLayout("SnapShots", a.layout).map(_.at("layout"))
 
   /** `IndividualPoolStake` (`PoolDistr.hs:70-77`, cardano-ledger f649f975): `[ratio of the total,
     * stake, VRF key hash]`; the Leios layout adds a fourth item when the pool has a voting key, its
@@ -239,9 +348,22 @@ trait SnapshotCodecs extends GovStateCodecs:
     val record = Record.of[IndividualPoolStake11]((ratio, compactCoin, vrfVerKeyHash))
     new Codec[IndividualPoolStake]:
       private val key = strictMaybe(blsVerificationKey)
+      private val noKey = emptyStrictMaybe(DijkstraNotYet.BlsKey)
       def decode(n: Node): Decoded[IndividualPoolStake] = stateLayout match
         case StateLayout.Node11_1 =>
           record.decode(n).map(p => IndividualPoolStake(p.stake, p.totalPoolStake, p.vrf))
+        // cardano-ledger 29a7d656 `State/PoolDistr.hs:84-117`: three items, or a fourth
+        // `StrictMaybe BlsKey`, definite or indefinite; the build holds no key, so a present fourth
+        // is refused and an empty one read as three
+        case StateLayout.Node11_2 =>
+          Arr.between(n, 3, 4).flatMap { xs =>
+            for
+              stake <- ratio.decode(xs(0)).at("stake")
+              total <- compactCoin.decode(xs(1)).at("totalPoolStake")
+              vrf <- vrfVerKeyHash.decode(xs(2)).at("vrf")
+              _ <- xs.lift(3).traverse(noKey.decode).at("blsKey")
+            yield IndividualPoolStake(stake, total, vrf, None)
+          }
         case StateLayout.Leios =>
           Arr.between(n, 3, 4).flatMap { xs =>
             for
@@ -268,7 +390,15 @@ trait SnapshotCodecs extends GovStateCodecs:
                 "voting key present"
               )
             )
-          case StateLayout.Leios => key.check(a.blsKey).map(_.at("blsKey")))
+          case StateLayout.Leios => key.check(a.blsKey).map(_.at("blsKey"))
+          case StateLayout.Node11_2 =>
+            Option.when(a.blsKey.nonEmpty)(
+              ConstraintViolation(
+                "IndividualPoolStake",
+                "no voting key in the 11.2 layout before Dijkstra",
+                "voting key present"
+              )
+            ))
 
   /** `PoolDistr` (`PoolDistr.hs:117-122`, cardano-ledger f649f975): `[distribution, total active
     * stake]`.

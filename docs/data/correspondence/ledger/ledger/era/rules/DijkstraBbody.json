@@ -144,11 +144,11 @@
   },
   "def ledger.era.rules.DijkstraBbody.setCommittee": {
    "class": "Mirror",
-   "digest": "4146479f820b36ff",
+   "digest": "dba3377eb8091bab",
    "evidence": [
     "DijkstraBbodySuite"
    ],
-   "note": "Selects the set snapshot's seated committee from the Leios layout. A release layout cannot supply a Leios block's environment.",
+   "note": "Selects the set snapshot's seated committee from the Leios layout. A release layout cannot supply a Leios block's environment. The 11.2 layout is refused as 11.1's.",
    "structure": "same",
    "upstream": [
     {

@@ -659,8 +659,8 @@ object Params:
     case ShelleyBasedEra.SConway  => Right(conwayList)
     case ShelleyBasedEra.SDijkstra =>
       layout match
-        case StateLayout.Node11_1 => Left(DijkstraNotYet.LedgerState)
-        case StateLayout.Leios    => Right(dijkstraList)
+        case StateLayout.Node11_1 | StateLayout.Node11_2 => Left(DijkstraNotYet.LedgerState)
+        case StateLayout.Leios                           => Right(dijkstraList)
 
   /** The `PParams` codec of an era in the 11.1 layout ([[codecIn]]). */
   def codec[E <: EraTag](era: ShelleyBasedEra[E]): Codec[ProtocolParams] =
@@ -677,8 +677,8 @@ object Params:
       case ShelleyBasedEra.SConway                                                     => conway
       case ShelleyBasedEra.SDijkstra =>
         layout match
-          case StateLayout.Node11_1 => Versions.notYet("PParams")
-          case StateLayout.Leios    => dijkstraLeios
+          case StateLayout.Node11_1 | StateLayout.Node11_2 => Versions.notYet("PParams")
+          case StateLayout.Leios                           => dijkstraLeios
 
   /** [[completeIn]] in the 11.1 layout. */
   def complete[E <: EraTag](

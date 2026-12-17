@@ -146,15 +146,15 @@ object PState:
     * (`spsBlsKey`) and of each re-registration's future ones (`sppBlsKey`), aged-out keys included.
     * Dijkstra's translation and genesis apply it ([[xyz.kd5ujc.scarab.ledger.rules.Translate]],
     * [[xyz.kd5ujc.scarab.ledger.rules.GenesisStart]]). A pool or parameters of the 11.1 layout hold
-    * no key.
+    * no key, nor do those of the 11.2 layout, which this build holds only without one.
     */
   def populateBlsKeyHashes(ps: PState): PState =
     val active = ps.stakePools.valuesIterator.flatMap(_.blsKey match
-      case PoolBlsKey.Leios(key) => key.map(s => BlsKey.hashKey(s.key))
-      case PoolBlsKey.Node11_1   => None)
+      case PoolBlsKey.Leios(key)                     => key.map(s => BlsKey.hashKey(s.key))
+      case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => None)
     val future = ps.future.valuesIterator.flatMap(_.blsKey match
-      case PoolParamsBlsKey.Leios(key) => key.map(BlsKey.hash)
-      case PoolParamsBlsKey.Node11_1   => None)
+      case PoolParamsBlsKey.Leios(key)                           => key.map(BlsKey.hash)
+      case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 => None)
     ps.copy(blsKeyHashes = Sorted.set((active ++ future).toList))
 
 /** `DRepState` (`DRep.hs:166-172`, cardano-ledger f649f975): a registered DRep. Not the node's

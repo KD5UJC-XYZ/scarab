@@ -50,8 +50,9 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{
   *     100 bytes;
   *   - likelihoods of single-precision floats;
   *   - in Conway, a parameter-change proposal of `Prices` and two `ExUnits`, with two pool votes;
-  *   - in the 11.1 layout, the future parameters of a pool (`psFutureStakePoolParams`), with that
-  *     metadata URL, which the state writes through
+  *   - in the 11.1 and 11.2 layouts, the future parameters of a pool (`psFutureStakePoolParams`),
+  *     with that metadata URL (in the 11.2 layout with the key's place empty, as 11.2.4 writes
+  *     parameters below version 12), which the state writes through
   *     [[xyz.kd5ujc.scarab.ledger.rules.Convert.poolParamsBack]] and reads with the URL's limit of
   *     its decoder version ([[PoolMetadata.read]]);
   *   - in Dijkstra, the Leios build's `dijkstra-207` capture, a parameter-change proposal whose
@@ -89,6 +90,13 @@ object V10BodyCases extends Assertions:
           "fixtures/leios/state-w49/dijkstra-207/state",
           ReferenceBuild.Leios,
           Edits.DijkstraParamProposal
+        )
+    case Node11_2Conway
+        extends Case(
+          "node11_2-conway.cbor",
+          "fixtures/haskell-state-11.2/conway-3184/state",
+          ReferenceBuild.Release11_2,
+          Edits.Conway(FutureParams.Added)
         )
 
   /** What a case puts into its source state: in Conway, the values above, with a pool's future
@@ -269,7 +277,11 @@ object V10BodyCases extends Assertions:
 
   // ---- making the bodies
 
-  private def edited(state: NewEpochState[Conway], future: FutureParams): NewEpochState[Conway] =
+  private def edited(
+      state: NewEpochState[Conway],
+      future: FutureParams,
+      layout: xyz.kd5ujc.scarab.protocol.StateLayout
+  ): NewEpochState[Conway] =
     val pools = ConwayNewEpochState.pools.get(state)
     val (first, pool) = pools.headOption.getOrElse(fail("a state with a pool"))
     val voters = pools.keys.take(2).map(KeyHash.bytes(_)).toVector
@@ -298,7 +310,7 @@ object V10BodyCases extends Assertions:
         val future = StakePoolParams(
           first,
           shaped.vrf,
-          PoolParamsBlsKey.Node11_1,
+          PoolParamsBlsKey.certified(layout),
           Coin(BigInt(9_000_000_000L)),
           Coin(BigInt(345_000_000L)),
           UnitInterval.boundRational(Rational(1, 7)).getOrElse(fail("margin")),
@@ -345,7 +357,10 @@ object V10BodyCases extends Assertions:
             LedgerFileEra.Mirrored(EraLedgerState.InShelleyEra(ShelleyBasedEra.SConway, s)),
             Edits.Conway(future)
           ) =>
-        EraLedgerState.InShelleyEra(ShelleyBasedEra.SConway, s.copy(nes = edited(s.nes, future)))
+        EraLedgerState.InShelleyEra(
+          ShelleyBasedEra.SConway,
+          s.copy(nes = edited(s.nes, future, codec.layout))
+        )
       case (
             LedgerFileEra.Mirrored(EraLedgerState.InShelleyEra(ShelleyBasedEra.SDijkstra, s)),
             Edits.DijkstraParamProposal

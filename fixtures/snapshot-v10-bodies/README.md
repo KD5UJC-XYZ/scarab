@@ -1,7 +1,8 @@
 # Golden V10 snapshot bodies
 
 Scarab fixture encodings are Apache-2.0. They are derived from the throwaway-devnet states of
-[`fixtures/haskell-state`](../haskell-state/README.md) and [`fixtures/leios/state-w49`](../leios/state-w49/README.md);
+[`fixtures/haskell-state`](../haskell-state/README.md), [`fixtures/haskell-state-11.2`](../haskell-state-11.2/README.md) and
+[`fixtures/leios/state-w49`](../leios/state-w49/README.md);
 every value put in is made up, and no file holds a key, a signature or operational node data (see
 [NOTICE](../../NOTICE)).
 
@@ -19,11 +20,13 @@ these fixtures under FMT-2.
 | `leios-conway.cbor` | `leios-rc-2026w49` | `leios/state-w49/conway-197` (`54af67ca…4622`) | as above, without future parameters |
 | `node11_1-conway-indefinite-prices.cbor` | `11.1` | `node11_1-conway.cbor` | its proposal's `Prices` and `ExUnits` as indefinite lists, as an earlier writer stored them: it reads as `node11_1-conway.cbor` and writes it |
 | `leios-dijkstra-param-proposal.cbor` | `leios-rc-2026w49` | `leios/state-w49/dijkstra-207` (`a47f0a10…b6827a`) | a parameter-change proposal whose update sets parameters Dijkstra adds beside one of Conway's (`{0: 44, 34: 1048576, 36: 3, 37: 3/2, 38: 5/1, 47: [2160000000, 600000000000], 53: null}`: a number, a `NonZero`, a positive ratio, a `MaxPledgeLeverage`, an `ExUnits` and a null Peras round), pending in the proposals and the DRep pulser's snapshot and, under another id, among the actions its ratification enacted |
+| `node11_2-conway.cbor` | `11.2` | `haskell-state-11.2/conway-3184` (`80d949a1…5bca4`) | as `node11_1-conway.cbor`, with the pool's future parameters, its voting key place empty as in every 11.2.4 state before Dijkstra |
 
 The `dijkstra-207` capture itself is not a case: the codecs write it back byte for byte, so its body would repeat
 that file. The Dijkstra case was added by the owner's decision of 2026-11-21 on #826 (asked 14:33:55Z, answered
 14:35:51Z), which approved V10's reading and writing of such proposals in place and this fixture with it, the state
-held on the era's types by the answers of 15:53:11Z and 16:39:18Z; the W49 cases use the reference snapshots at slots 197 and 207. The two Node11_1 bodies retain their original bytes.
+held on the era's types by the answers of 15:53:11Z and 16:39:18Z; the W49 cases use the reference snapshots at slots 197 and 207. The two Node11_1 bodies retain their original bytes. The `11.2` case was added by the owner's decision of 2026-12-17 on #1002 (asked 20:20:43Z, answered
+20:58:31Z), which approved the 11.2 build's state layout with this fixture.
 
 Recipe (in the JDK image, from the checkout, into a directory that does not exist yet); two runs write identical
 bytes:

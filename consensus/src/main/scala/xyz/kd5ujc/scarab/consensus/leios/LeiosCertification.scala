@@ -139,7 +139,8 @@ object LeiosCertification:
         nes.es.snapshots.layout match
           case SnapShots.Layout.Leios(_, _, _, set) =>
             Right(Some((set, EraLedger.curPParams(nes.es.ls.utxo.gov).leiosQuorumStakeThreshold)))
-          case SnapShots.Layout.Node11_1 => Left(LeiosCertificationDefect.CommitteeOfNode11_1)
+          case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
+            Left(LeiosCertificationDefect.CommitteeOfNode11_1)
       case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
         Right(None)

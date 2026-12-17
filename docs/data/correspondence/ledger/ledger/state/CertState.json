@@ -77,12 +77,12 @@
  "entries": {
   "def ledger.state.PState.populateBlsKeyHashes": {
    "class": "Mirror",
-   "digest": "ae4c2718f3533cad",
+   "digest": "e719aa77471a6b56",
    "evidence": [
     "DijkstraCertsSuite",
     "DijkstraEpochReferenceSuite"
    ],
-   "note": "The Leios layout recomputes the set from active keys and future pool parameters; expired keys still count. The release state never contains a voting key.",
+   "note": "The Leios layout recomputes the set from active keys and future pool parameters; expired keys still count. The release state never contains a voting key. Neither does the 11.2 layout's.",
    "structure": "same",
    "upstream": [
     {

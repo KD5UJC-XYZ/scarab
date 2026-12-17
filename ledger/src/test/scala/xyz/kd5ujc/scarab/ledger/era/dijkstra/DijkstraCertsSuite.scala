@@ -300,8 +300,9 @@ class DijkstraCertsSuite extends FunSuite:
     val keyed = judged.collect { case (name, p, Right((ps, _))) =>
       assertEquals(ps.stakePools.get(p.id).map(_.blsKey), Some(p.blsKey.registered(epoch5)), name)
       p.blsKey match
-        case PoolParamsBlsKey.Leios(Some(_))                          => Some(name)
-        case PoolParamsBlsKey.Leios(None) | PoolParamsBlsKey.Node11_1 => None
+        case PoolParamsBlsKey.Leios(Some(_)) => Some(name)
+        case PoolParamsBlsKey.Leios(None) | PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 =>
+          None
     }
     assertEquals(keyed.size, 11)
     // none with a voting key until the corpus is recorded again
