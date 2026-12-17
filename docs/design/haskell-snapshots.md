@@ -903,3 +903,25 @@ snapshot can be recorded under `11.2`, and a file that records it is not read by
 Leios codec. The default stays `11.1`. The layout is a later stage of the
 re-pin, which adds a `StateLayout` case and its codecs as [the playbook](../playbooks/add-a-reference-build.md)
 lists them.
+
+## 16. The 11.2 build's layout as built (#1002)
+
+The re-pin moved `11.2` to cardano-node 11.2.4 (cardano-ledger 29a7d656, ouroboros-consensus 88ae3dbc). Its layout,
+`StateLayout.Node11_2`, landed as a storage format change the owner approved on 2026-12-17, in a pull request of its
+own: 11.1's envelope version, chain-dependent state versions, `NewEpochState`, `LedgerState`, `PState` and
+`FreeVars`; the Leios build's three-part `ExtLedgerState`, four-item `Bound` and Peras state; and its own Shelley
+ledger state of three fields, `StakePoolState` and `StakePoolSnapShot` of eleven fields, `SnapShots` with the mark's
+epoch and the committee's size and seats, and `IndividualPoolStake` with an optional fourth item. Every place of a
+BLS key, which only Dijkstra fills and 11.2 refuses as 11.1 does, is read and written only empty; a present key, a
+committee of non-zero size or with a seat, and a fourth item that holds a key are refused at the read with
+`DijkstraNotYet.BlsKey`, `LeiosCommittee` or `PoolParamsBlsKey`. `StateLayout.of` gives the layout, so
+`import-ledger-snapshot`, `export-ledger-snapshot` and a native snapshot recorded as `11.2` read and write it.
+
+The rules are not followed yet. `StateLayout.followed` refuses `11.2` (`ReferenceBuildNotYet.Rules`), and `run` and
+`follow` refuse it at start, before the genesis is read. A rule whose 11.2.4 value differs from 11.1's for a state
+of this layout refuses it: SNAP (the mark's epoch, `Snap.hs`), the genesis seeding of a chain that starts after
+Byron (`seedInitialStakeSnapshots`, consensus `Cardano/Node.hs:378-411`) and the node-to-client answers of the
+current parameters, the governance state and the Leios queries. A rule whose value is 11.1's shares 11.1's arm:
+the boundary's pool distribution, the reward minimums, the era history's bounds. The 11.2.4 `state` files of
+`fixtures/haskell-state-11.2` are read and written byte for byte (`Node11_2LayoutSuite`), and
+`fixtures/snapshot-v10-bodies/node11_2-conway.cbor` is a V10 body recorded as `11.2`.
