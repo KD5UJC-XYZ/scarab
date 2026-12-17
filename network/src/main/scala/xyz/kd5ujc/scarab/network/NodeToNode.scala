@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.protocol.{
   ConnectionState,
   Handshake,
   NtnVersion,
+  PeerSharing,
   ReferenceBuild,
   TxSubmissionPolicy
 }
@@ -367,6 +368,12 @@ object NodeToNode:
       peerSharing: PeerSharingClient.Settings = PeerSharingClient.Settings(),
       bundle: HotBundle = HotBundle.Release
   ):
+    /** The PeerSharing message limit of `build`, for our client and for the server of a duplex
+      * connection we dial ([[PeerSharing.Limits.of]]).
+      */
+    def sharing(build: ReferenceBuild): Settings =
+      copy(peerSharing = peerSharing.copy(limits = PeerSharing.Limits.of(build)))
+
     /** The ingress limits of `build` for a ChainSync client that pipelines `requests` requests at
       * once: the reference's high mark of 300 (`chainSyncPipeliningHighMark`) is the least, since
       * the limit of the ChainSync queue is derived from how many replies a peer may have in flight.
@@ -474,7 +481,10 @@ object NodeToNode:
           NodeToNodeServer.start(
             mux,
             handlers,
-            NodeToNodeServer.Settings(bundle = settings.bundle),
+            NodeToNodeServer.Settings(
+              peerSharing = PeerSharingServer.Settings(settings.peerSharing.limits),
+              bundle = settings.bundle
+            ),
             peerSharing = agreed.data.peerSharing,
             initiators = true
           )

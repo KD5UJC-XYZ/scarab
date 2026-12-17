@@ -234,6 +234,34 @@ class PeerSharingSuite extends munit.ScalaCheckSuite:
     )
   }
 
+  // ouroboros-network f4bf3dd0, which cardano-node 11.2.4 links, keeps room in the four segments for
+  // the mux header (`maxTransmissionUnit = 4 * 1440 - 8`, PeerSharing/Codec.hs 123-130); c45735a5
+  // (11.1.3) and rc-2026w49 (the Leios build) do not.
+  test(
+    "under 11.2 a message is refused past 5752 bytes, the four segments less a mux header (#1002)"
+  ) {
+    assertEquals(Limits.of(ReferenceBuild.Release11_1), Limits(5760))
+    assertEquals(Limits.of(ReferenceBuild.Leios), Limits(5760))
+    assertEquals(Limits.of(ReferenceBuild.Release11_2), Limits(5752))
+    val reply = Message.SharePeers(Vector.fill(575)(loopback))
+    val wire = encode(State.Busy, Role.Server, reply).fold(e => fail(e.message), identity)
+    assertEquals(wire.size, 5754)
+    assertEquals(
+      decodePrefix(State.Busy, Role.Server, wire, Limits.of(ReferenceBuild.Release11_1)),
+      Decoding.Decoded(reply, wire.size)
+    )
+    assertEquals(
+      decodePrefix(State.Busy, Role.Server, wire, Limits.of(ReferenceBuild.Release11_2)),
+      Decoding.Failed(Error.TooLarge(5752))
+    )
+    val request = encode(State.Idle, Role.Client, Message.ShareRequest(Amount.saturating(255)))
+      .fold(e => fail(e.message), identity)
+    assertEquals(
+      decodePrefix(State.Idle, Role.Client, request, Limits.of(ReferenceBuild.Release11_2)),
+      Decoding.Decoded(Message.ShareRequest(Amount.saturating(255)), request.size)
+    )
+  }
+
   test("the byte limit of the state, from the reference") {
     assertEquals(UpstreamMessageBytes, 5760)
     assertEquals(UpstreamTimeLimits.busy.toSeconds, 60L)

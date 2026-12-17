@@ -7,7 +7,7 @@ import cats.effect.testkit.TestControl
 import cats.mtl.Raise
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ChainSyncFixtures, PeerSharing}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ChainSyncFixtures, PeerSharing, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.PeerSharing.{Address, Amount}
 import scala.concurrent.duration.*
 
@@ -95,6 +95,27 @@ class PeerSharingSuite extends FailsOnUncaught:
         assert(wire.exists(_.size <= PeerSharing.UpstreamMessageBytes))
       case Left(error) => fail(error.message)
     }
+
+  test(
+    "under 11.2 the server cuts an answer to 5752 bytes, and the client settings carry the limit (#1002)"
+  ):
+    def fitted(build: ReferenceBuild) =
+      val settings = PeerSharingServer.Settings(PeerSharing.Limits.of(build))
+      val reply = PeerSharingServer.fitting(Vector.tabulate(255)(fat), amount(255), settings)
+      val wire = PeerSharing
+        .encode(PeerSharing.State.Busy, PeerSharing.Role.Server, reply)
+        .fold(e => fail(e.message), identity)
+      (reply.peers.size, wire.size)
+    val (older, olderBytes) = fitted(ReferenceBuild.Release11_1)
+    val (newer, newerBytes) = fitted(ReferenceBuild.Release11_2)
+    assert(olderBytes <= 5760 && newerBytes <= 5752, (olderBytes, newerBytes).toString)
+    assert(newer < older, (newer, older).toString)
+    assertEquals(fitted(ReferenceBuild.Leios), (older, olderBytes))
+    assertEquals(
+      NodeToNode.Settings().sharing(ReferenceBuild.Release11_2).peerSharing.limits,
+      PeerSharing.Limits(5752)
+    )
+    IO.unit
 
   test("the client says Done and the server ends the conversation, and the next one starts afresh"):
     typed {
