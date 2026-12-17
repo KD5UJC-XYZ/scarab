@@ -374,6 +374,17 @@ object NodeToNode:
     def sharing(build: ReferenceBuild): Settings =
       copy(peerSharing = peerSharing.copy(limits = PeerSharing.Limits.of(build)))
 
+    /** The settings of the server of a duplex connection we dial: `base` with our hot bundle and
+      * our PeerSharing limit, so that the connection receives under one limit on both sides.
+      */
+    def serving(
+        base: NodeToNodeServer.Settings = NodeToNodeServer.Settings()
+    ): NodeToNodeServer.Settings =
+      base.copy(
+        peerSharing = base.peerSharing.copy(limits = peerSharing.limits),
+        bundle = bundle
+      )
+
     /** The ingress limits of `build` for a ChainSync client that pipelines `requests` requests at
       * once: the reference's high mark of 300 (`chainSyncPipeliningHighMark`) is the least, since
       * the limit of the ChainSync queue is derived from how many replies a peer may have in flight.
@@ -481,10 +492,7 @@ object NodeToNode:
           NodeToNodeServer.start(
             mux,
             handlers,
-            NodeToNodeServer.Settings(
-              peerSharing = PeerSharingServer.Settings(settings.peerSharing.limits),
-              bundle = settings.bundle
-            ),
+            settings.serving(),
             peerSharing = agreed.data.peerSharing,
             initiators = true
           )
@@ -566,7 +574,7 @@ object NodeToNode:
             writer.traverse_(_.agreed(handle.dataFlow, responders.hot)) *> NodeToNodeServer.start(
               mux,
               handlers,
-              server.copy(bundle = settings.bundle),
+              settings.serving(server),
               peerSharing = agreed.data.peerSharing,
               initiators = true,
               responders = Some(responders)

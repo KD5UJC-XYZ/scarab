@@ -97,7 +97,7 @@ class PeerSharingSuite extends FailsOnUncaught:
     }
 
   test(
-    "under 11.2 the server cuts an answer to 5752 bytes, and the client settings carry the limit (#1002)"
+    "under 11.2 the server cuts an answer to 5752 bytes, and the server of a connection we dial takes the client's limit (#1002)"
   ):
     def fitted(build: ReferenceBuild) =
       val settings = PeerSharingServer.Settings(PeerSharing.Limits.of(build))
@@ -111,10 +111,13 @@ class PeerSharingSuite extends FailsOnUncaught:
     assert(olderBytes <= 5760 && newerBytes <= 5752, (olderBytes, newerBytes).toString)
     assert(newer < older, (newer, older).toString)
     assertEquals(fitted(ReferenceBuild.Leios), (older, olderBytes))
-    assertEquals(
-      NodeToNode.Settings().sharing(ReferenceBuild.Release11_2).peerSharing.limits,
-      PeerSharing.Limits(5752)
-    )
+    val dialling = NodeToNode.Settings().sharing(ReferenceBuild.Release11_2)
+    assertEquals(dialling.peerSharing.limits, PeerSharing.Limits(5752))
+    // the server of a connection we dial, on either path (`attach`'s and `negotiate`'s), takes our limit
+    val base = NodeToNodeServer.Settings(protocolIdleTimeout = 7.seconds)
+    assertEquals(dialling.serving().peerSharing.limits, PeerSharing.Limits(5752))
+    assertEquals(dialling.serving(base).peerSharing.limits, PeerSharing.Limits(5752))
+    assertEquals(dialling.serving(base).protocolIdleTimeout, 7.seconds)
     IO.unit
 
   test("the client says Done and the server ends the conversation, and the next one starts afresh"):

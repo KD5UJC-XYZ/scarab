@@ -38,9 +38,10 @@
  "glue": [
   {
    "definitions": [
+    "def network.NodeToNode.Settings#serving",
     "def network.NodeToNode.Settings#sharing"
    ],
-   "reason": "Gives the client, and the server of a duplex connection it dials, the PeerSharing message limit of a reference build; the reference's codec has one limit per linked network."
+   "reason": "Give the client, and the server of a duplex connection it dials on either path, the PeerSharing message limit of a reference build; the reference's codec has one limit per linked network."
   },
   {
    "definitions": [

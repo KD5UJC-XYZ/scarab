@@ -19,7 +19,8 @@ import NetworkError.RuntimeViolation
   *
   * The driver keeps the protocol whatever the source does: an answer is cut to the amount asked
   * for, since a longer one is a protocol error (`Type.hs:80-82`, ouroboros-network c45735a5), and
-  * to what fits the 5760 bytes of a message.
+  * to what fits the message limit of its settings, the reference build's
+  * ([[PeerSharing.Limits.of]]).
   */
 object PeerSharingServer:
   /** The peers to tell about, given how many were asked for. */
