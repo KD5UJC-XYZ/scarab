@@ -1566,7 +1566,9 @@ object Main extends IOApp:
     // database, as the reference's `runNode` reads them before `handleSimpleNode` (`Run.hs` 193-201).
     // The key lock, which the reference does not have, is taken just before them and held until the
     // node ends, so a second instance reads no key file ([[KeyGuard.credentials]])
-    def credentials(files: ForgeFiles): Resource[IO, PoolCredentials] =
+    def credentials(files: ForgeFiles)(using
+        xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
+    ): Resource[IO, PoolCredentials] =
       KeyGuard.credentials[IO](
         files.vrfSkey,
         files.kesSkey,
@@ -1585,7 +1587,9 @@ object Main extends IOApp:
         )
         .rescue(error => IO.pure(error.asLeft[Unit]))
     // the start once the setup's names are taken
-    def startFrom(setup: NodeSetup): IO[ExitCode] = for
+    def startFrom(setup: NodeSetup)(using
+        xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
+    ): IO[ExitCode] = for
       layout <- referenceLayout(
         requested.referenceBuild,
         setup.config.settings.experimentalHardForksEnabled
@@ -1665,8 +1669,15 @@ object Main extends IOApp:
       // the file names of the configuration the setup was read from, under the owner's rule for
       // names (#953), before any is used to remove or make a file: the configuration's text is
       // decoded leniently, so a byte that is not UTF-8 reads as U+FFFD. The genesis files it names
-      // are only read, and their hashes checked, before this
-      code <- NameError.among(setup.config.fileNames, encoding).fold(startFrom(setup))(refused)
+      // are only read, and their hashes checked, before this. Allocates one process-owned lease
+      // coordinator shared by KES key and database locks (EFF-4).
+      code <- NameError
+        .among(setup.config.fileNames, encoding)
+        .fold(
+          xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks
+            .resource[IO]
+            .use(dbLocks => startFrom(setup)(using dbLocks))
+        )(refused)
     yield code
 
   /** The reference build the node mirrors, logged with its pins, and a warning when an unstable
@@ -1740,17 +1751,19 @@ object Main extends IOApp:
       layout: ReferenceLayout,
       listening: Option[Listening],
       leiosStore: LeiosStorage.Plan
-  )(using Handle[IO, NodeError], Log[IO], Assertions[IO]): IO[ExitCode] =
+  )(using
+      Handle[IO, NodeError],
+      Log[IO],
+      Assertions[IO],
+      xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
+  ): IO[ExitCode] =
     options.db
       .traverse(db =>
         xyz.kd5ujc.scarab.storage.DatabaseOwnership.resolve[IO](fs2.io.file.Path.fromNioPath(db))
       )
       .flatMap { resolvedDb =>
         val resolvedOptions = resolvedDb.fold(options)(d => options.copy(db = Some(d.toNioPath)))
-        // Process-owned database lease coordinator (EFF-4, mirroring LeiosStoreLocks).
-        val database = xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks
-          .resource[IO]
-          .flatMap(dbLocks => databaseResources(resolvedOptions, setup)(using summon, dbLocks))
+        val database = databaseResources(resolvedOptions, setup)
         // from here a SIGHUP is the reference's initial one until the run installs the full handler
         val hangup = Resource
           .eval(

@@ -1,17 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
-import cats.effect.{IO, Ref}
+import cats.effect.{IO, Ref, Resource}
 import cats.mtl.Handle
+import cats.syntax.all.*
+import java.io.{BufferedReader, InputStreamReader, OutputStreamWriter}
+import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, StandardCopyOption}
 import java.nio.file.attribute.PosixFilePermissions
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
+import xyz.kd5ujc.scarab.storage.DatabaseOwnership
 
 /** The permission check mirrors `checkVRFFilePermissions` of cardano-node 11.1.3: any "other"
   * access refuses, any "group" access warns, owner-only passes. The lock is ours.
   */
 class KeyGuardSuite extends CatsEffectSuite:
+  private val dbLocksFixture = ResourceSuiteLocalFixture(
+    "db-locks",
+    DatabaseOwnership.Locks.resource[IO]
+  )
+  override def munitFixtures = List(dbLocksFixture)
+  private given dbLocks(using DummyImplicit): DatabaseOwnership.Locks[IO] = dbLocksFixture()
+
   private def file(dir: Path, name: String, mode: String): Path =
     val p = Files.createFile(dir.resolve(name))
     Files.setPosixFilePermissions(p, PosixFilePermissions.fromString(mode))
@@ -214,4 +225,93 @@ class KeyGuardSuite extends CatsEffectSuite:
   test("a read of the credentials that refuses fails the start with its own error") {
     val refused = ForgeError.KeyFile("kes", ForgeKeyProblem.Io(new java.io.IOException("gone")))
     loadedOf(Left(refused)).map(r => assertEquals(r, Left(refused)))
+  }
+
+  dir.test(
+    "first-time KES lease is refused while an ancestor deletion lock is held, and succeeds once released"
+  ) { d =>
+    val keysDir = Files.createDirectory(d.resolve("keys"))
+    val kes = file(keysDir, "kes.skey", "rw-------")
+    val siblingLock = d.resolve(".keys.scarab-lock")
+    val holderScript =
+      """import fcntl, os, sys
+        |fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        |fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        |sys.stdout.write("LOCKED\n")
+        |sys.stdout.flush()
+        |sys.stdin.readline()
+        |os.close(fd)
+        |""".stripMargin
+    val holder = Resource.make(
+      IO.blocking {
+        val pb = new ProcessBuilder("python3", "-c", holderScript, siblingLock.toString)
+        pb.redirectErrorStream(true)
+        val proc = pb.start()
+        val reader = new BufferedReader(
+          new InputStreamReader(proc.getInputStream, StandardCharsets.UTF_8)
+        )
+        val ready = reader.readLine()
+        assertEquals(ready, "LOCKED")
+        (proc, reader)
+      }
+    ) { case (proc, reader) =>
+      IO.blocking {
+        val _ = Either.catchNonFatal {
+          val w = new OutputStreamWriter(proc.getOutputStream, StandardCharsets.UTF_8)
+          w.write("\n")
+          w.flush()
+          w.close()
+        }
+        val _ = Either.catchNonFatal(reader.close())
+        val _ = proc.waitFor()
+        if proc.isAlive then proc.destroyForcibly()
+      }
+    }
+
+    def attemptHeld: IO[Either[ForgeError, Option[Path]]] =
+      Handle
+        .allow[ForgeError](KeyGuard.held[IO](kes, lock = true).use(p => IO.pure(Right(p))))
+        .rescue(e => IO.pure(Left(e)))
+
+    for
+      blocked <- holder.use(_ =>
+        attemptHeld.map { res =>
+          (res, Files.exists(KeyGuard.lockFile(kes)))
+        }
+      )
+      (whileHeld, createdWhileHeld) = blocked
+      _ = assertEquals(
+        whileHeld,
+        Left(
+          ForgeError.KeyFile(
+            kes.toString,
+            ForgeKeyProblem.InstanceLocked(KeyGuard.lockFile(kes).toString)
+          )
+        )
+      )
+      _ = assert(!createdWhileHeld, "first-time KES lock file must not be created during teardown")
+      afterRelease <- attemptHeld
+      _ = assertEquals(afterRelease, Right(Some(KeyGuard.lockFile(kes))))
+    yield ()
+  }
+
+  dir.test(
+    "an unlocked persistent ancestor lease behind a symlinked parent does not block KES startup"
+  ) { d =>
+    val real = Files.createDirectory(d.resolve("real"))
+    val realKeys = Files.createDirectory(real.resolve("keys"))
+    file(realKeys, "kes.skey", "rw-------")
+    // Unlocked persistent sibling leases left behind by earlier teardown.
+    Files.createFile(real.resolve(".keys.scarab-lock"))
+    Files.createFile(d.resolve(".real.scarab-lock"))
+    val alias = Files.createSymbolicLink(d.resolve("alias"), real.getFileName)
+    val kesViaAlias = alias.resolve("keys").resolve("kes.skey")
+
+    Handle
+      .allow[ForgeError](KeyGuard.held[IO](kesViaAlias, lock = true).use(p => IO.pure(Right(p))))
+      .rescue(e => IO.pure(Left(e)))
+      .map { got =>
+        assertEquals(got, Right(Some(KeyGuard.lockFile(kesViaAlias))))
+        assert(Files.exists(realKeys.resolve(".kes.skey.scarab-lock")))
+      }
   }

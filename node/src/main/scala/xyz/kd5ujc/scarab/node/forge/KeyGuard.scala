@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
-import cats.effect.{Resource, Sync}
-import cats.effect.syntax.all.*
+import cats.effect.{Async, Resource, Sync}
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
-import java.nio.channels.{FileChannel, FileLock, OverlappingFileLockException}
-import java.nio.file.{Files, Path, StandardOpenOption}
+import java.nio.file.{Files, Path}
 import java.nio.file.attribute.{PosixFileAttributeView, PosixFilePermission as Perm}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
+import xyz.kd5ujc.scarab.storage.DatabaseOwnership
 
 /** What the permission check found on a key file that it did not refuse. */
 enum KeyFileAccess:
@@ -100,8 +99,9 @@ object KeyGuard:
     * @param events
     *   receives [[ForgeEvent.KeyFileGroupAccess]] for a group-readable VRF key
     */
-  def resource[F[_]: Sync](vrf: Path, kes: Path, lock: Boolean, events: ForgeEvents[F])(using
-      Raise[F, ForgeError]
+  def resource[F[_]: Async](vrf: Path, kes: Path, lock: Boolean, events: ForgeEvents[F])(using
+      Raise[F, ForgeError],
+      DatabaseOwnership.Locks[F]
   ): Resource[F, Unit] =
     Resource.eval(permissions(vrf, events)) *> held(kes, lock).void
 
@@ -132,14 +132,15 @@ object KeyGuard:
     * crash's leftover the replacement the running instance is writing, and never finishes or erases
     * it. The read is [[loaded]], so whatever it throws fails the start as a typed error.
     */
-  def credentials[F[_]: Sync](
+  def credentials[F[_]: Async](
       vrf: Path,
       kes: Path,
       opCert: Path,
       lock: Boolean,
       bls: Option[Path] = None
   )(using
-      Raise[F, ForgeError]
+      Raise[F, ForgeError],
+      DatabaseOwnership.Locks[F]
   ): Resource[F, PoolCredentials] =
     held(kes, lock) *> Resource.eval(loaded(KeyFiles.load(vrf, kes, opCert, bls)))
 
@@ -162,46 +163,23 @@ object KeyGuard:
       )
 
   /** The lock for the KES key alone: the lock's file it holds ([[lockFile]], found once), or none
-    * with `lock` off.
+    * with `lock` off. Coordinates with ancestor sibling deletion locks and process-local
+    * [[DatabaseOwnership.Locks]] so a first-time KES lease cannot race with recursive directory
+    * teardown and a same-JVM second probe never closes a second descriptor on a live lock inode.
     */
-  def held[F[_]: Sync](kes: Path, lock: Boolean)(using
-      Raise[F, ForgeError]
+  def held[F[_]: Async](kes: Path, lock: Boolean)(using
+      Raise[F, ForgeError],
+      DatabaseOwnership.Locks[F]
   ): Resource[F, Option[Path]] =
-    val F = Sync[F]
-    val acquire = F
-      .blocking {
-        val path = lockFile(kes)
-        Either
-          .catchNonFatal(
-            FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE)
-          )
-          .flatMap { channel =>
-            // the channel is kept with its lease; without one it is closed. A lock held in this
-            // JVM (an overlapping lock) is another instance's, as one held elsewhere is
-            Either.catchNonFatal(Option(channel.tryLock())) match
-              case Right(Some(lease)) =>
-                Right(Right((path, channel, lease)): Either[ForgeError, Lease])
-              case Right(None) | Left(_: OverlappingFileLockException) =>
-                Either
-                  .catchNonFatal(channel.close())
-                  .map(_ =>
-                    Left(
-                      ForgeError
-                        .KeyFile(kes.toString, ForgeKeyProblem.InstanceLocked(path.toString))
-                    )
-                  )
-              case Left(e) => Either.catchNonFatal(channel.close()).flatMap(_ => Left(e))
-          }
-          .leftMap(e => ForgeError.KeyFile(path.toString, ForgeKeyProblem.Io(e)))
-          .flatten
-      }
-      .flatMap(_.fold(_.raise[F, Lease], F.pure))
     if !lock then Resource.pure[F, Option[Path]](None)
     else
-      Resource
-        .make(acquire)((_, channel, lease) =>
-          F.blocking(lease.release()).guarantee(F.blocking(channel.close()))
-        )
-        .map((path, _, _) => Some(path))
-
-  private type Lease = (Path, FileChannel, FileLock)
+      val path = lockFile(kes)
+      DatabaseOwnership.leaseFile[F](path, createParent = false).evalMap {
+        case Right(_) => Async[F].pure(Some(path))
+        case Left(DatabaseOwnership.LeaseProblem.Contended(_)) =>
+          ForgeError
+            .KeyFile(kes.toString, ForgeKeyProblem.InstanceLocked(path.toString))
+            .raise[F, Option[Path]]
+        case Left(DatabaseOwnership.LeaseProblem.Io(p, cause)) =>
+          ForgeError.KeyFile(p.toString, ForgeKeyProblem.Io(cause)).raise[F, Option[Path]]
+      }
