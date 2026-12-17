@@ -99,7 +99,7 @@ object LedgerDatasetMain extends IOApp:
     }
 
   /** The file of `outcome` and its contents. */
-  private def file(rule: Rule, outcome: Outcome): (String, Bytes) = outcome match
+  private[conformance] def file(rule: Rule, outcome: Outcome): (String, Bytes) = outcome match
     case Outcome.Accepted(state) => rule.stateFile -> state
     case Outcome.Rejected        => "rejected" -> Bytes.empty
     case Outcome.Skipped(cause) =>

@@ -285,13 +285,15 @@ object SpecCertificates:
     if isNull(n) then head(at)(n).as(None) else read(n).map(Some(_))
 
   /** The keys of a map in strictly ascending order of their encoded bytes, as `cbor.py` 's
-    * `sequence` requires of an input: an equal pair is a repeated key.
+    * `sequence` requires of an input: an equal pair is a repeated key. A key built by hand has no
+    * original bytes and is compared by its canonical encoding.
     */
   private def ordered(at: String)(keys: Vector[Node]): Read[Unit] =
+    def encoded(k: Node): Bytes = if k.original.nonEmpty then k.original else sortKey(k)
     keys
       .zip(keys.drop(1))
       .traverse_ { (a, b) =>
-        val c = a.original.compareTo(b.original)
+        val c = encoded(a).compareTo(encoded(b))
         if c < 0 then Right(())
         else if c == 0 then Left(Malformed.RepeatedKey(at))
         else Left(Malformed.Unordered(at))

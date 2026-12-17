@@ -122,6 +122,15 @@ class CertificateRulesSuite extends ScalaCheckSuite:
     assertEquals(malformed("d81e820204")(S.fraction("t")), Left(NotReduced("t")))
   }
 
+  test("a state written by the node builders reads back to itself") {
+    val d = S.DelegState(
+      Map(S.Credential.KeyHashObj(1) -> S.VoteDelegation.VDelegAbstain),
+      Map(S.Credential.ScriptObj(9) -> BigInt(8)),
+      Map(S.Credential.KeyHashObj(1) -> BigInt(0), S.Credential.ScriptObj(9) -> BigInt(5))
+    )
+    assertEquals(S.delegState(S.delegStateNode(d)), Right(d))
+  }
+
   test("a set reads in any order, and is written in the order of its members' bytes") {
     // pool 8 with the owners [2, 1]
     val p = read(hex("83 a1 08 85 820201 01 d81e82010a 01 820001 a0 a0"))(S.poolState)
@@ -393,13 +402,62 @@ class CertificateRulesSuite extends ScalaCheckSuite:
     )
   }
 
-  test("CERT and GOVCERT given votes or withdrawals are unsupported, not judged without them") {
+  /** The vote of DRep key `drep` (Yes) on the action `(1, index)`, with no anchor. */
+  private def ballot(drep: Int, index: Int): Node =
+    arr(arr(nat(1), nat(index)), arr(nat(1), arr(nat(0), nat(drep))), nat(1), node(Value.Null))
+
+  test("CERT and GOVCERT given a vote or a withdrawal are unsupported, not judged without them") {
     val reg = enc(arr(nat(0), arr(nat(0), nat(1)), nat(2)))
     val account = arr(nat(0), arr(nat(0), nat(1)))
+    for
+      rule <- List(Rule.Cert, Rule.GovCert)
+      env <- List(certEnv(account -> nat(0)), certEnvVoting(Vector(ballot(2, 0))))
+    do
+      assertEquals(
+        CertificateRules.run(rule, Inputs(env, emptyCertState, Some(reg))),
+        Outcome.Skipped(CertificateRules.Unsupportable.UnreadEnvironment(rule))
+      )
+  }
+
+  test("votes whose order grouping by voter would lose are unsupported") {
+    // A0, B0, A1: A's second vote follows B's, so the transaction's A0, A1, B0 would lose the order
+    def preCert(votes: Node*) =
+      CertificateRules.run(
+        Rule.PreCert,
+        Inputs(certEnvVoting(votes.toVector), emptyCertState, None)
+      )
+    val a1 = S.GovVote((BigInt(1), BigInt(1)), S.Role.DRep, S.Credential.KeyHashObj(2), 1, None)
     assertEquals(
-      CertificateRules
-        .run(Rule.Cert, Inputs(certEnv(account -> nat(0)), emptyCertState, Some(reg))),
-      Outcome.Skipped(CertificateRules.Unsupportable.UnreadEnvironment(Rule.Cert))
+      preCert(ballot(2, 0), ballot(3, 0), ballot(2, 1)),
+      Outcome.Skipped(CertificateRules.Unsupportable.BallotOrder(a1))
+    )
+    // A0, A1, B0 is the transaction's own order, and is judged
+    preCert(ballot(2, 0), ballot(2, 1), ballot(3, 0)) match
+      case Outcome.Skipped(cause) => fail(s"not judged: ${cause.message}")
+      case _                      => ()
+  }
+
+  test("an input the dataset's reader refuses is written as unsupported, with its reason") {
+    val reg = enc(arr(nat(0), arr(nat(0), nat(1)), nat(2)))
+    val env = enc(arr(pparams, map(), arr()))
+    // rewards {[0,1]: 5} with 5 written as 18 05
+    val outcome =
+      CertificateRules.run(Rule.Deleg, Inputs(env, hex("83 a0 a0 a1 820001 1805"), Some(reg)))
+    assertEquals(
+      outcome,
+      Outcome.Skipped(
+        CertificateRules.Unsupportable.Malformed(S.Malformed.NonMinimal("deleg-state"))
+      )
+    )
+    val (name, contents) = LedgerDatasetMain.file(Rule.Deleg, outcome)
+    assertEquals(name, "unsupported")
+    assertEquals(
+      new String(contents.toArray, java.nio.charset.StandardCharsets.UTF_8),
+      "the input does not read: deleg-state: a head longer than its argument needs"
+    )
+    assertEquals(
+      LedgerDatasetMain.Tally(0, 0, 0, 0).add(outcome),
+      LedgerDatasetMain.Tally(0, 0, 1, 0)
     )
   }
 

@@ -77,6 +77,11 @@ object CertificateRules:
   enum Unsupportable extends DomainError:
     case Realisation(cause: Unsupported)
 
+    /** The input is not a value of its schema, as the dataset's reader would refuse it (the
+      * dataset's "unsupported input").
+      */
+    case Malformed(cause: S.Malformed)
+
     /** The certificate is not of the rule's kind (the replay's "outside native certificate signal
       * type", `Certificates.hs:142`, cardano-ledger-dataset f8ee225f).
       */
@@ -98,6 +103,13 @@ object CertificateRules:
       */
     case RepeatedVote(vote: S.GovVote)
 
+    /** A vote of a voter after a vote of another voter that follows the voter's earlier one: the
+      * transaction groups each voter's votes, so the order of such a sequence would be lost, and
+      * two different sequences would be one transaction. No case of the dataset at f8ee225f has
+      * more than one vote.
+      */
+    case BallotOrder(vote: S.GovVote)
+
     /** CERT or GOVCERT given votes or withdrawals: the replay's environments of both rules have no
       * place for them (`runCert`, `Certificates.hs:139-141`, cardano-ledger-dataset f8ee225f), and
       * no case of either rule of the dataset at that commit has any.
@@ -106,12 +118,15 @@ object CertificateRules:
 
     def message: String = this match
       case Realisation(cause) => cause.message
+      case Malformed(cause)   => s"the input does not read: ${cause.message}"
       case OutsideRule(rule)  => s"the certificate is not one ${rule.name} takes"
       case Lossy(rule) =>
         s"the input ${rule.stateType} does not survive its realisation in Scarab's types"
       case ActionIndex(i)  => s"the governance action index $i does not fit a Word16"
       case BallotAnchor(v) => s"the vote of ${v.voter} on ${v.action} has an anchor"
       case RepeatedVote(v) => s"${v.voter} votes twice on ${v.action}"
+      case BallotOrder(v) =>
+        s"the vote of ${v.voter} on ${v.action} follows another voter's after its own earlier vote"
       case UnreadEnvironment(rule) =>
         s"the environment's votes or withdrawals, which ${rule.name} does not read"
 
@@ -119,7 +134,6 @@ object CertificateRules:
     * successor has no spec form.
     */
   enum Failure extends DomainError:
-    case Malformed(cause: S.Malformed)
     case MissingSignal(rule: Rule)
     case MissingInput(rule: Rule)
     case Defect(cause: LedgerDefect)
@@ -128,7 +142,6 @@ object CertificateRules:
     case Encode(cause: xyz.kd5ujc.scarab.codec.Cbor.Error)
 
     def message: String = this match
-      case Malformed(cause) => s"the input does not read: ${cause.message}"
       case MissingSignal(r) => s"${r.name} has a signal and none was given"
       case MissingInput(r) =>
         s"the input has no ${r.environmentType} environment or no ${r.stateType} state"
@@ -146,7 +159,7 @@ object CertificateRules:
 
   private type Step[A] = Either[Either[Unsupportable, Failure], A]
 
-  private def read[A](r: S.Read[A]): Step[A] = r.leftMap(m => Right(Failure.Malformed(m)))
+  private def read[A](r: S.Read[A]): Step[A] = r.leftMap(m => Left(Unsupportable.Malformed(m)))
   private def realised[A](r: SpecRealisation.Realised[A]): Step[A] =
     r.leftMap(u => Left(Unsupportable.Realisation(u)))
   private def written[A](r: SpecRealisation.Written[A]): Step[A] =
@@ -387,7 +400,8 @@ object CertificateRules:
     * (key 19, `votes`, `Common.hs:157-162`), no inputs, no outputs and no fee, read by Conway's own
     * decoder in the 11.1 layout. The certificate rules read only its withdrawals and votes. What
     * the replay's `votes` drops, an anchor or a second vote of a voter on an action, is
-    * unsupported, and so is a withdrawal past the wire's `Word64`.
+    * unsupported, as is a sequence whose order the grouping by voter would lose and a withdrawal
+    * past the wire's `Word64`.
     */
   def transaction(env: S.CertEnv): Step[ConwayTx] =
     for
@@ -408,6 +422,7 @@ object CertificateRules:
             case i =>
               val (w, entries) = acc(i)
               if entries.exists(_._1 == gid) then skip(Unsupportable.RepeatedVote(v))
+              else if i != acc.size - 1 then skip(Unsupportable.BallotOrder(v))
               else Right(acc.updated(i, (w, entries :+ (gid -> procedure))))
       }
       body = Vector(
