@@ -91,7 +91,7 @@ object HotDemotionGauges:
 
   /** The lower median: of an even count, the smaller of the two middle values. */
   private def lowerMedian(xs: List[Long]): Option[Long] =
-    Option.when(xs.nonEmpty)(xs.sorted.apply((xs.size - 1) / 2))
+    xs.sorted.lift((xs.size - 1) / 2)
 
   /** The Gini coefficient in per-mille, by the sorted-order formula, in the reference's `Double`
     * arithmetic and rounded half to even as its `round`; 0 for an all-zero set.

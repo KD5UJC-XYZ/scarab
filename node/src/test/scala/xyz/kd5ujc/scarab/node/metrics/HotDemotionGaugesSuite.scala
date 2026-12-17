@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * 771-866), each case worked by hand from its definitions.
   */
 class HotDemotionGaugesSuite extends CatsEffectSuite:
-  private val u = HotDemotionGauges.Undefined
+  private val u = -1L
 
   test("the values of a decision, in the reference's order"):
     // scored 0 (none), 0, 10, 20, 30, 40; demoted a (none) and d (20); retained 0, 10, 30, 40
