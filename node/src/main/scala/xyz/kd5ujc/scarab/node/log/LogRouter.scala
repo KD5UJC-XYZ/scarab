@@ -379,10 +379,10 @@ object LogRouter:
         }
         .map(_._1)
 
-    /** `line`, stamped as `pending`, rendered in the route's format and written by the route; what
-      * the rendering or the write raises rather than returns is its failure too.
+    /** `line`, stamped as `pending`, made, rendered in the route's format and written by the route;
+      * what the making, the rendering or the write raises rather than returns is its failure too.
       */
-    private def written(line: Line, pending: Pending): F[Either[SinkError, Unit]] =
+    private def written(line: => Line, pending: Pending): F[Either[SinkError, Unit]] =
       Sync[F]
         .defer(route.write(Render(route.format, line, pending.at, pending.thread, host)))
         .recover {
@@ -395,7 +395,7 @@ object LogRouter:
       * which it does unless the sink was cut off while it wrote.
       */
     private def acknowledged(
-        line: Line,
+        line: => Line,
         pending: Pending,
         next: Option[Writing]
     ): F[Boolean] =
@@ -410,10 +410,13 @@ object LogRouter:
       * on, then, unless the sink was cut off in the meantime, the line. Whether the writer goes on.
       */
     private def write(pending: Pending): F[Boolean] =
-      val notice = Traced[NodeEvent].line(NodeEvent.LogLinesDropped(route.sink, pending.dropped))
       val line = acknowledged(pending.line, pending, None)
       if pending.dropped > 0 then
-        acknowledged(notice, pending, Some(Writing.Line)).ifM(line, Sync[F].pure(false))
+        acknowledged(
+          Traced[NodeEvent].line(NodeEvent.LogLinesDropped(route.sink, pending.dropped)),
+          pending,
+          Some(Writing.Line)
+        ).ifM(line, Sync[F].pure(false))
       else line
 
     /** The write a writer starts with for `pending`: its drop notice, if it carries one. */

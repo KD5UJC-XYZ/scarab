@@ -1471,9 +1471,15 @@ object Main extends IOApp:
 
   /** A start that fails says why on standard error as well as in the log, as the reference's
     * top-level handler does before it exits with 1 (cardano-node 11.1.3,
-    * `cardano-node/src/Cardano/Node/Handlers/TopLevel.hs` 190-195).
+    * `cardano-node/src/Cardano/Node/Handlers/TopLevel.hs` 190-195). The write is waited for at most
+    * [[FailedStartBound]], then abandoned, never cancelled or joined, as the log's own summary at
+    * its closing is (ADR 0028): a stderr nobody reads does not keep the process from its end.
     */
-  private def failedStart(text: String): IO[Unit] = IO.consoleForIO.errorln(s"scarab: $text")
+  private def failedStart(text: String): IO[Unit] =
+    StallDiagnostics.bounded[IO](FailedStartBound)(IO.consoleForIO.errorln(s"scarab: $text"))
+
+  /** How long a failed start's line waits for stderr: the bound of the log's summary. */
+  private val FailedStartBound = 1.second
 
   /** The node's own address from `--listen`, resolved once before any socket is opened: the
     * listener binds to it, and outbound connections in `InitiatorAndResponder` mode are bound to it

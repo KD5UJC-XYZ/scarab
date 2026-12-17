@@ -35,27 +35,42 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   /** What [[filled]] says on stderr once the pipe is full. */
   private val Full = "pipe full"
 
-  /** Python that runs its arguments with a pipe as stdout; once the first byte comes through it,
-    * fills the pipe until it takes no more, says [[Full]] on stderr, keeps the pipe's reading end
-    * open and never reads it again, and exits as the command did. It fills the pipe through an end
-    * of its own (`/proc/self/fd`), which it makes non-blocking: the child's end stays blocking.
+  /** The child's stream that [[filled]] makes a pipe nobody reads: its stdout, filled once its
+    * first byte comes through, or its stderr, filled before it starts.
+    */
+  private enum Filled(val name: String):
+    case Stdout extends Filled("stdout")
+    case Stderr extends Filled("stderr")
+
+  /** Python that runs its arguments with a pipe as the stream its first argument names, fills the
+    * pipe until it takes no more, keeps its reading end open and never reads it again, and exits as
+    * the command did. stdout is filled once the first byte comes through it, then [[Full]] is said
+    * on stderr; stderr is filled before the command starts. The pipe is filled through an end of
+    * its own (`/proc/self/fd`), which is made non-blocking: the child's end stays blocking.
     */
   private val filled =
     s"""|import os, subprocess, sys
+        |def fill(f):
+        |    for size in (65536, 4096, 1):
+        |        try:
+        |            while True:
+        |                os.write(f, b"x" * size)
+        |        except BlockingIOError:
+        |            pass
+        |    os.close(f)
         |r, w = os.pipe()
-        |child = subprocess.Popen(sys.argv[1:], stdout=w)
         |filler = os.open(f"/proc/self/fd/{w}", os.O_WRONLY | os.O_NONBLOCK)
-        |os.close(w)
-        |os.read(r, 1)
-        |for size in (65536, 4096, 1):
-        |    try:
-        |        while True:
-        |            os.write(filler, b"x" * size)
-        |    except BlockingIOError:
-        |        pass
-        |os.close(filler)
-        |sys.stderr.write("$Full\\n")
-        |sys.stderr.flush()
+        |if sys.argv[1] == "${Filled.Stderr.name}":
+        |    fill(filler)
+        |    child = subprocess.Popen(sys.argv[2:], stderr=w)
+        |    os.close(w)
+        |else:
+        |    child = subprocess.Popen(sys.argv[2:], stdout=w)
+        |    os.close(w)
+        |    os.read(r, 1)
+        |    fill(filler)
+        |    sys.stderr.write("$Full\\n")
+        |    sys.stderr.flush()
         |code = child.wait()
         |os.close(r)
         |sys.exit(code if code >= 0 else 128 - code)
@@ -68,14 +83,16 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       List("--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow") ++
       List("-cp", System.getProperty("java.class.path"), main) ++ args
 
-  /** A child run under [[filled]], and its stderr line by line (none at its end). */
-  private final case class Child(process: Process, stderr: Queue[IO, Option[String]]):
-    /** The stderr lines until every one of `wanted` has accepted one: when each was read. */
+  /** A child run under [[filled]], and the lines of its stream that is not filled (none at its
+    * end).
+    */
+  private final case class Child(process: Process, lines: Queue[IO, Option[String]]):
+    /** The lines until every one of `wanted` has accepted one: when each was read. */
     def until(wanted: List[String => Boolean]): IO[List[FiniteDuration]] =
       def go(seen: Map[Int, FiniteDuration]): IO[List[FiniteDuration]] =
         if seen.size == wanted.size then IO.pure(wanted.indices.toList.map(seen))
         else
-          stderr.take.flatMap {
+          lines.take.flatMap {
             case Some(line) =>
               IO.monotonic.flatMap(now =>
                 go(
@@ -88,9 +105,9 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           }
       go(Map.empty)
 
-    /** The rest of stderr, to its end. */
+    /** The rest of the lines, to their end. */
     def rest: IO[List[String]] =
-      stderr.take.flatMap {
+      lines.take.flatMap {
         case Some(line) => rest.map(line :: _)
         case None       => IO.pure(Nil)
       }
@@ -102,21 +119,26 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
     def exited: IO[Int] = IO.fromCompletableFuture(IO(process.onExit)).map(_.exitValue)
 
-  /** `command` started under [[filled]]; at the end it is killed if it still runs, and its stderr's
-    * reader, which then reaches the end, joined.
+  /** `command` started under [[filled]] with its `stream` filled; at the end it is killed if it
+    * still runs, and the reader of its other stream, which then reaches the end, joined.
     */
-  private def child(command: List[String]): Resource[IO, Child] =
+  private def child(stream: Filled, command: List[String]): Resource[IO, Child] =
     Resource
       .make(
         for
-          process <- IO.blocking(
-            new ProcessBuilder(("python3" :: "-c" :: filled :: command).asJava)
-              .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-              .start()
-          )
+          process <- IO.blocking {
+            val wrapper =
+              new ProcessBuilder(("python3" :: "-c" :: filled :: stream.name :: command).asJava)
+            stream match
+              case Filled.Stdout => wrapper.redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+              case Filled.Stderr => wrapper.redirectError(ProcessBuilder.Redirect.DISCARD).start()
+          }
           lines <- Queue.unbounded[IO, Option[String]]
+          other = stream match
+            case Filled.Stdout => process.getErrorStream
+            case Filled.Stderr => process.getInputStream
           reader <- IO
-            .blocking(new BufferedReader(new InputStreamReader(process.getErrorStream, UTF_8)))
+            .blocking(new BufferedReader(new InputStreamReader(other, UTF_8)))
             .flatMap(in =>
               IO.blocking(Option(in.readLine()))
                 .flatMap(line => lines.offer(line).as(line))
@@ -139,27 +161,29 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     line.startsWith(s"""{"event":"$name",""")
 
   /** The child's exit code, how long after its trigger it came, and the rest of its stderr: the
-    * trigger is the time [[start]] gives, from when each of `wanted` was read on stderr, after
+    * trigger is the time `start` gives, from when each of `wanted` was read on stderr, read before
     * `trigger` runs.
     */
   private def run(
       command: List[String],
       wanted: List[String => Boolean],
       trigger: Child => IO[Unit],
-      start: List[FiniteDuration] => IO[FiniteDuration]
+      start: List[FiniteDuration] => IO[FiniteDuration],
+      stream: Filled = Filled.Stdout
   ): IO[(Int, FiniteDuration, List[String])] =
-    child(command).use { c =>
+    child(stream, command).use { c =>
       for
         read <- c.until(wanted)
-        _ <- trigger(c)
         from <- start(read)
+        _ <- trigger(c)
         code <- c.exited
         took <- IO.monotonic.map(_ - from)
         rest <- c.rest
       yield (code, took, rest)
     }
 
-  /** A probe's end: once the pipe is full, a line on its stdin, timed from when it is sent. */
+  /** A probe's end: once the pipe is full, a line on its stdin, timed from just before it is sent.
+    */
   private def probe(end: String): IO[(Int, FiniteDuration, List[String])] =
     run(
       jvm("xyz.kd5ujc.scarab.node.LogExitProbe", List(end)),
@@ -231,6 +255,37 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           ),
           rest.mkString("\n")
         )
+      }
+    }
+  }
+
+  test(
+    "a start that fails with stderr a pipe nobody reads still ends, with exit code 1: its line on stderr is waited for only for a bound"
+  ) {
+    StorageTestKit.tempDir.use { dir =>
+      val follow = List(
+        "follow",
+        "--genesis-dir",
+        (dir / "no-genesis").toString,
+        "--db",
+        (dir / "db").toString,
+        "--peer",
+        "127.0.0.1:1",
+        "--log-stderr",
+        "json"
+      )
+      // the failure's line on stdout comes just before its line on stderr, which blocks, as the
+      // stderr sink's write of the same line does
+      run(
+        jvm("xyz.kd5ujc.scarab.node.Main", follow),
+        List(event("error")),
+        _ => IO.unit,
+        read => IO.pure(read.max),
+        Filled.Stderr
+      ).map { (code, took, rest) =>
+        assertEquals(code, 1)
+        assert(took < 1.second + Bound, took)
+        assert(rest.forall(_.startsWith("{")), rest.mkString("\n"))
       }
     }
   }
