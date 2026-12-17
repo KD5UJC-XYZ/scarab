@@ -173,14 +173,15 @@ class ShelleyGenesisValidationSuite extends FunSuite:
   test("the real network configurations pass validateGenesis") {
     List("mainnet", "preprod", "preview").foreach { network =>
       val text = Files.readString(Path.of(s"fixtures/$network/genesis/shelley-genesis.json"))
-      val c = io.circe.parser.parse(text).fold(e => fail(e.message), identity).hcursor
+      val file = io.circe.parser.parse(text).fold(e => fail(e.message), identity)
+      val c = file.hcursor
       def word(name: String) =
         c.downField(name)
           .focus
           .toRight(name)
           .flatMap(json.FromJson.word64(_).left.map(_.message))
           .fold(e => fail(s"$network $e"), identity)
-      val g = Genesis.shelley(text).fold(e => fail(e.message), identity).geometry
+      val g = Genesis.shelley(file).fold(e => fail(e.message), identity).geometry
       val nodes = c.downField("genDelegs").keys.fold(0)(_.size)
       val input = ShelleyGenesisValidation.Input(
         word("epochLength"),

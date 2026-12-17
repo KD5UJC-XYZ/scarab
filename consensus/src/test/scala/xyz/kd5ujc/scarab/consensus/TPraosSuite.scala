@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState, TPraosSt
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.ledger.{Header, LeaderCheck, LedgerView, Nonce, TPraosError, TPraosHeader}
 import xyz.kd5ujc.scarab.ledger.{GenesisFile, GenesisSchema, GenesisState, PoolDistribution}
+import xyz.kd5ujc.scarab.ledger.json.AesonFile
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCertificate as Vrf}
 import munit.FunSuite
@@ -24,8 +25,14 @@ class TPraosSuite extends FunSuite:
 
   private val genesisFile = Path.of("fixtures/preview/genesis/shelley-genesis.json")
   private val genesisBytes = Files.readAllBytes(genesisFile)
-  private val genesisText = new String(genesisBytes, "UTF-8")
-  private val genesis = Genesis.shelley(genesisText).fold(e => fail(e.message), identity)
+  private val genesis = Genesis
+    .shelley(
+      AesonFile
+        .read(Bytes.fromArray(genesisBytes))
+        .flatMap(r => r.finish(r.json))
+        .fold(e => fail(e.message), identity)
+    )
+    .fold(e => fail(e.message), identity)
   private val genDelegs = GenesisState.genDelegs(genesis.raw).fold(e => fail(e.message), identity)
 
   /** The ledger view of the genesis: its decentralisation parameter, a neutral extra entropy, its

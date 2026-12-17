@@ -3,7 +3,6 @@ package xyz.kd5ujc.scarab.ledger
 
 import cats.syntax.all.*
 import io.circe.{ACursor, Decoder, Json}
-import io.circe.parser
 import java.time.Instant
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -51,12 +50,9 @@ object Genesis:
     * several malformed fields the same one is reported. `activeSlotsCoeff` and `securityParam` are
     * read as that instance reads them: a `PositiveUnitInterval` and a `NonZero Word64`.
     */
-  def shelley(text: String)(using ReferenceBuild): Either[ConfigError, ShelleyGenesis] =
+  def shelley(json: Json)(using ReferenceBuild): Either[ConfigError, ShelleyGenesis] =
+    val c = json.hcursor
     for
-      json <- parser
-        .parse(text)
-        .leftMap(e => ConfigError(ConfigProblem.JsonSyntax("shelley genesis", e)))
-      c = json.hcursor
       start <- GenesisSchema
         .systemStart(json)
         .flatMap(s =>

@@ -1,0 +1,17 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class ledger.json.AesonFile.Read",
+    "def ledger.json.AesonFile.Read#finish",
+    "def ledger.json.AesonFile.decodeStrict",
+    "def ledger.json.AesonFile.numberText",
+    "def ledger.json.AesonFile.read",
+    "def ledger.json.AesonFile.toCirce",
+    "object ledger.json.AesonFile"
+   ],
+   "reason": "the bridge that hands NativeJson's Value (aeson's, read by its grammar) to the typed readers written on circe's Json, keeping each number's coefficient and exponent and the KeyMap's key order, and runs the check for input after the value once the typed reader has read it, as eitherDecodeStrict checks after ifromJSON (#1572); the reference's FromJSON instances read the Value itself, so the conversion has no counterpart"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/json/AesonFile.scala"
+}

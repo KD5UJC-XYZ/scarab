@@ -17,6 +17,11 @@ enum ConfigProblem:
   case RemovedFlag(flag: String)
   case JsonSyntax(context: String, cause: ParsingFailure)
 
+  /** A file the reference reads with aeson's `eitherDecodeStrict` or `eitherDecode` that it refuses
+    * before any typed decoder, or for input after its value ([[json.AesonFile]]).
+    */
+  case AesonSyntax(context: String, cause: json.NativeJson.DecodeError)
+
   /** A file the reference reads with `parseCanonicalJSON` that it refuses (#730). */
   case CanonicalJsonSyntax(context: String, cause: json.CanonicalJson.ParseError)
 
@@ -182,16 +187,19 @@ enum ConfigProblem:
     case SecurityParamBeyondStorage(k) =>
       s"genesis securityParam $k: the chain store counts at most ${Int.MaxValue} blocks"
     case SecurityParamZero => "Byron genesis protocolConsts.k 0: the security parameter is not zero"
-    case JsonSyntax(context, cause) => s"$context is not JSON: ${cause.message}"
+    case JsonSyntax(context, cause)  => s"$context is not JSON: ${cause.message}"
+    case AesonSyntax(context, cause) => s"$context is not JSON: ${cause.message}"
     case CardanoConfigEnvelope =>
       "configuration: a cardano-config envelope (a top-level Configuration key), a dialect this " +
         "node does not read yet; give it the flat configuration, with every key at the top level"
     case CanonicalJsonSyntax(context, cause) =>
       s"$context is not canonical JSON: unexpected input at byte ${cause.offset}"
-    case JsonField(context, field, cause) => s"$context $field: ${cause.message}"
-    case MissingField(context, field)     => s"$context: missing required field $field"
-    case FileMissing(role, file)          => s"missing $role file $file"
-    case FileRead(file, cause)            => s"cannot read $file: ${cause.getMessage}"
+    case JsonField(context, field, cause) => s"$context $field: ${json.JsonPreview.failure(cause)}"
+    case ExpectedObject(context, actual) =>
+      s"$context: expected an object, got ${json.JsonPreview.of(actual)}"
+    case MissingField(context, field) => s"$context: missing required field $field"
+    case FileMissing(role, file)      => s"missing $role file $file"
+    case FileRead(file, cause)        => s"cannot read $file: ${cause.getMessage}"
     case InvalidPath(value, cause: java.nio.file.InvalidPathException) =>
       s"cannot name the file $value: ${cause.getReason}"
     case InvalidPath(value, cause) => s"cannot name the file $value: ${cause.getMessage}"
@@ -237,7 +245,9 @@ enum ConfigProblem:
         s"connections the peer governor dials and uses at once ($established established, " +
         s"$establishedBig established big ledger; local roots are not counted)"
     case WithUsage(cause, usage) => s"${cause.message}\n$usage"
-    case _                       => toString
+    // the case's own shape, as `toString` writes it, with the value bounded as every refused value is
+    case TopologyPort(actual) => s"TopologyPort(${json.JsonPreview.of(actual)})"
+    case _                    => toString
 
 /** Why `fromAvvmVK` refuses an AVVM key (`AvvmVKError`,
   * `Cardano/Crypto/Signing/Redeem/VerificationKey.hs:94-98`, cardano-crypto-wrapper 1.7.0.0).

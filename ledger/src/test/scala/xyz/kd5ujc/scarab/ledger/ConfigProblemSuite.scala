@@ -4,16 +4,28 @@ package xyz.kd5ujc.scarab.ledger
 import java.time.Instant
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 class ConfigProblemSuite extends FunSuite:
-  private given ReferenceBuild = ReferenceBuild.Release11_1
 
-  test("genesis syntax preserves the JSON parser failure") {
-    Genesis.shelley("{") match
-      case Left(ConfigError(ConfigProblem.JsonSyntax("shelley genesis", cause))) =>
-        assert(cause.underlying != null)
-      case other => fail(s"unexpected $other")
+  test("a file aeson refuses keeps the typed refusal, shown with aeson's message") {
+    val problem = ConfigProblem.AesonSyntax(
+      "shelley-genesis.json",
+      json.NativeJson.DecodeError.Syntax(
+        json.NativeJson.Error.EndOfInput(json.NativeJson.Expected.KeyOrObjectEnd)
+      )
+    )
+    assertEquals(
+      json.AesonFile
+        .read(Bytes.fromArray("{".getBytes("UTF-8")))
+        .map(_.json)
+        .left
+        .map(e => ConfigProblem.AesonSyntax("shelley-genesis.json", e)),
+      Left(problem)
+    )
+    assertEquals(
+      ConfigError(problem).message,
+      "config: shelley-genesis.json is not JSON: Unexpected end-of-input, expecting record key literal or }"
+    )
   }
 
   test("genesis credential decoding retains the hex cause") {
@@ -52,4 +64,11 @@ class ConfigProblemSuite extends FunSuite:
         .map(_.epochSize),
       Right(BigInt(4))
     )
+  }
+
+  test("a topology port refusal shows the refused number's first characters, however long it is") {
+    val written = "65536." + "0" * 100
+    val port = io.circe.JsonNumber.fromDecimalStringUnsafe(written)
+    val message = ConfigProblem.TopologyPort(io.circe.Json.fromJsonNumber(port)).message
+    assertEquals(message, s"TopologyPort(${written.take(json.JsonPreview.Limit)})")
   }

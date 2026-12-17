@@ -16,7 +16,7 @@ import xyz.kd5ujc.scarab.ledger.{
   EnvelopeError,
   HeaderError
 }
-import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NumberError, Scientific}
+import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NativeJson, NumberError, Scientific}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 
 class CheckpointsSuite extends FunSuite:
@@ -77,8 +77,8 @@ class CheckpointsSuite extends FunSuite:
       )
     )
     assert(CheckpointsFile.parse("checkpoints.json", invalidJson, Some(actual)) match {
-      case Left(ConfigError(ConfigProblem.JsonSyntax(_, _: io.circe.ParsingFailure))) => true
-      case _                                                                          => false
+      case Left(ConfigError(ConfigProblem.AesonSyntax(_, _: NativeJson.DecodeError.Syntax))) => true
+      case _ => false
     })
   }
 

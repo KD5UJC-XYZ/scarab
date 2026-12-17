@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.log
 
+import xyz.kd5ujc.scarab.node.FileText.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
@@ -118,10 +119,9 @@ object LogSamples:
 
   val peers: List[SocketAddress[Host]] =
     List(SocketAddress(Host.fromString("127.0.0.1").get, Port.fromInt(3001).get))
-  val topology: Topology = Topology
-    .parse(
-      """{"localRoots":[{"accessPoints":[{"address":"127.0.0.1","port":3001}],"advertise":false,"valency":1}],"publicRoots":[{"accessPoints":[],"advertise":false}],"bootstrapPeers":null,"useLedgerAfterSlot":-1}"""
-    )
+  val topology: Topology = parseTopology(
+    """{"localRoots":[{"accessPoints":[{"address":"127.0.0.1","port":3001}],"advertise":false,"valency":1}],"publicRoots":[{"accessPoints":[],"advertise":false}],"bootstrapPeers":null,"useLedgerAfterSlot":-1}"""
+  )
     .fold(e => sys.error(e.message), identity)
 
   val blstReports: List[BlstReport] = List(

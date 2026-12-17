@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.FileText.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import scala.annotation.unused
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigNumberField, ConfigProblem}
@@ -1293,36 +1294,35 @@ class ConfigSuite extends FunSuite:
     "the public topologies: the peers are the bootstrap peers, the ledger peers start at a slot"
   ) {
     val preview =
-      Topology.parse(text("preview", "topology.json")).fold(e => fail(e.message), identity)
+      parseTopology(text("preview", "topology.json")).fold(e => fail(e.message), identity)
     assertEquals(configuredPoints(preview), Vector("preview-node.play.dev.cardano.org.:3001"))
     assertEquals(preview.useLedgerAfterSlot, UseLedgerPeers.Use(AfterSlot.After(119231973)))
     assertEquals(preview.peerSnapshotFile, Some("peer-snapshot.json"))
     assertEquals(preview.localRoots.map(_.accessPoints), Vector(Vector.empty))
     assertEquals(preview.localRoots.map(_.hotValency), Vector(1L))
     val mainnet =
-      Topology.parse(text("mainnet", "topology.json")).fold(e => fail(e.message), identity)
+      parseTopology(text("mainnet", "topology.json")).fold(e => fail(e.message), identity)
     assertEquals(
       configuredPoints(mainnet),
       Vector("backbone.cardano.iog.io.:3001", "backbone.mainnet.cardanofoundation.org.:3001")
     )
     assertEquals(mainnet.useLedgerAfterSlot, UseLedgerPeers.Use(AfterSlot.After(194140785)))
     val preprod =
-      Topology.parse(text("preprod", "topology.json")).fold(e => fail(e.message), identity)
+      parseTopology(text("preprod", "topology.json")).fold(e => fail(e.message), identity)
     assertEquals(configuredPoints(preprod).size, 1)
   }
 
   test(
     "local roots come first, then the bootstrap peers, without repeats; both spellings of valency"
   ) {
-    val topology = Topology
-      .parse(
-        """{"localRoots": [{"accessPoints": [{"address": "127.0.0.1", "port": 3001}, {"address": "relay.example", "port": 3002}],
+    val topology = parseTopology(
+      """{"localRoots": [{"accessPoints": [{"address": "127.0.0.1", "port": 3001}, {"address": "relay.example", "port": 3002}],
         |  "advertise": true, "valency": 2, "trustable": true},
         |  {"accessPoints": [{"address": "10.0.0.5", "port": 3003}], "hotValency": 1, "warmValency": 2, "behindFirewall": true, "diffusionMode": "InitiatorOnly"}],
         | "publicRoots": [{"accessPoints": [{"address": "public.example", "port": 3004}], "advertise": false}],
         | "bootstrapPeers": [{"address": "relay.example", "port": 3002}, {"address": "boot.example.", "port": 3005}],
         | "useLedgerAfterSlot": 0}""".stripMargin
-      )
+    )
       .fold(e => fail(e.message), identity)
     assertEquals(
       configuredPoints(topology),
@@ -1340,10 +1340,9 @@ class ConfigSuite extends FunSuite:
   }
 
   test("the public roots are read with their access points; no bootstrap peers is none") {
-    val topology = Topology
-      .parse(
-        """{"localRoots": [], "publicRoots": [{"accessPoints": [{"address": "public.example", "port": 3004}]}], "bootstrapPeers": null}"""
-      )
+    val topology = parseTopology(
+      """{"localRoots": [], "publicRoots": [{"accessPoints": [{"address": "public.example", "port": 3004}]}], "bootstrapPeers": null}"""
+    )
       .fold(e => fail(e.message), identity)
     assertEquals(
       topology.publicRoots.flatMap(_.accessPoints).map(_.toString),
@@ -1354,10 +1353,9 @@ class ConfigSuite extends FunSuite:
   }
 
   test("public and bootstrap topology roots accept SRV access points") {
-    val topology = Topology
-      .parse(
-        """{"localRoots": [], "publicRoots": [{"accessPoints": [{"address": "relay.example"}]}], "bootstrapPeers": [{"address": "boot.example"}]}"""
-      )
+    val topology = parseTopology(
+      """{"localRoots": [], "publicRoots": [{"accessPoints": [{"address": "relay.example"}]}], "bootstrapPeers": [{"address": "boot.example"}]}"""
+    )
       .fold(e => fail(e.message), identity)
     assertEquals(
       topology.publicRoots.flatMap(_.accessPoints),
@@ -1370,16 +1368,15 @@ class ConfigSuite extends FunSuite:
   }
 
   test("each local root group's diffusion mode reaches its root configs; another mode is refused") {
-    val topology = Topology
-      .parse(
-        """{"localRoots": [
+    val topology = parseTopology(
+      """{"localRoots": [
           |  {"accessPoints": [{"address": "10.0.0.1", "port": 3001}, {"address": "one.example"}], "valency": 1},
           |  {"accessPoints": [{"address": "10.0.0.2", "port": 3002}, {"address": "two.example"}], "valency": 1,
           |   "diffusionMode": "InitiatorOnly"},
           |  {"accessPoints": [{"address": "10.0.0.3", "port": 3003}], "valency": 1,
           |   "diffusionMode": "InitiatorAndResponder"}],
           | "publicRoots": []}""".stripMargin
-      )
+    )
       .fold(e => fail(e.message), identity)
     val roots = PeerNetwork.roots(Nil, Some(topology))
     assertEquals(
@@ -1390,7 +1387,7 @@ class ConfigSuite extends FunSuite:
         List(DiffusionMode.InitiatorAndResponder)
       )
     )
-    val other = Topology.parse(
+    val other = parseTopology(
       """{"localRoots": [{"accessPoints": [], "valency": 1, "diffusionMode": "ResponderOnly"}], "publicRoots": []}"""
     )
     assertEquals(
@@ -1409,19 +1406,19 @@ class ConfigSuite extends FunSuite:
     "a negative slot disables ledger peers; a legacy Producers key is ignored, as aeson ignores it"
   ) {
     val negative =
-      Topology.parse("""{"localRoots": [], "publicRoots": [], "useLedgerAfterSlot": -1}""")
+      parseTopology("""{"localRoots": [], "publicRoots": [], "useLedgerAfterSlot": -1}""")
     assertEquals(negative.map(_.useLedgerAfterSlot), Right(UseLedgerPeers.Disabled))
     // `networkTopologyFromJSON` reads only its own keys (#1554): beside the P2P roots the key
     // changes nothing, and alone it leaves the file without its required localRoots
     val producers = """"Producers": [{"addr": "127.0.0.1", "port": 3001, "valency": 1}]"""
     assertEquals(
-      Topology.parse(
+      parseTopology(
         s"""{$producers, "localRoots": [], "publicRoots": [], "useLedgerAfterSlot": -1}"""
       ),
       negative
     )
     assert(
-      Topology.parse(s"{$producers}").left.exists {
+      parseTopology(s"{$producers}").left.exists {
         case ConfigError(ConfigProblem.JsonField("topology", "localRoots", _)) => true
         case _                                                                 => false
       },
@@ -1431,11 +1428,11 @@ class ConfigSuite extends FunSuite:
 
   test("topology validates bad ports and addresses, missing fields, and no way to progress") {
     def topology(extra: String) =
-      Topology.parse(s"""{"localRoots": [$extra], "publicRoots": []}""")
+      parseTopology(s"""{"localRoots": [$extra], "publicRoots": []}""")
     def group(point: String) = s"""{"accessPoints": [$point], "valency": 1}"""
     // An address without a port is an SRV name and is accepted for every root class.
     val srv =
-      Topology.parse(
+      parseTopology(
         """{"localRoots": [{"accessPoints": [{"address": "local.example"}], "valency": 1}], "publicRoots": []}"""
       )
     val parsed = srv.fold(e => fail(e.message), identity)
@@ -1474,23 +1471,21 @@ class ConfigSuite extends FunSuite:
       "valency is required"
     )
     assert(
-      Topology.parse("""{"publicRoots": []}""") match {
+      parseTopology("""{"publicRoots": []}""") match {
         case Left(ConfigError(ConfigProblem.JsonField(_, _, _))) => true
         case _                                                   => false
       },
       "localRoots is required"
     )
     assert(
-      Topology.parse("""{"localRoots": []}""") match {
+      parseTopology("""{"localRoots": []}""") match {
         case Left(ConfigError(ConfigProblem.JsonField(_, _, _))) => true
         case _                                                   => false
       },
       "publicRoots is required"
     )
     assertEquals(
-      Topology
-        .parse("""{"localRoots": [], "publicRoots": [], "useLedgerAfterSlot": "x"}""")
-        .left
+      parseTopology("""{"localRoots": [], "publicRoots": [], "useLedgerAfterSlot": "x"}""").left
         .map(_.problem),
       Left(
         ConfigProblem.TopologyNumber(
@@ -1499,40 +1494,34 @@ class ConfigSuite extends FunSuite:
         )
       )
     )
-    assert(Topology.parse("[]") match {
+    assert(parseTopology("[]") match {
       case Left(ConfigError(ConfigProblem.ExpectedObject(_, _))) => true
       case _                                                     => false
     })
     // an empty bootstrap list and no trustable local root: nothing to make progress from
-    assert(Topology.parse("""{"localRoots": [], "publicRoots": [], "bootstrapPeers": []}""") match {
+    assert(parseTopology("""{"localRoots": [], "publicRoots": [], "bootstrapPeers": []}""") match {
       case Left(ConfigError(ConfigProblem.UntrustedBootstrap)) => true
       case _                                                   => false
     })
     // a trustable group counts only with an access point (`isValidTrustedPeerConfiguration`,
     // cardano-diffusion 1.1.1.0 `Cardano/Network/Diffusion/Topology.hs` 29-40)
     assertEquals(
-      Topology
-        .parse(
-          """{"localRoots": [{"accessPoints": [], "valency": 1, "trustable": true}], "publicRoots": [], "bootstrapPeers": []}"""
-        )
-        .left
+      parseTopology(
+        """{"localRoots": [{"accessPoints": [], "valency": 1, "trustable": true}], "publicRoots": [], "bootstrapPeers": []}"""
+      ).left
         .map(_.problem),
       Left(ConfigProblem.UntrustedBootstrap),
       "a trustable group with no access point is no trustable peer"
     )
     assert(
-      Topology
-        .parse(
-          """{"localRoots": [{"accessPoints": [{"address": "127.0.0.1", "port": 3001}], "valency": 1, "trustable": true}], "publicRoots": [], "bootstrapPeers": []}"""
-        )
-        .isRight
+      parseTopology(
+        """{"localRoots": [{"accessPoints": [{"address": "127.0.0.1", "port": 3001}], "valency": 1, "trustable": true}], "publicRoots": [], "bootstrapPeers": []}"""
+      ).isRight
     )
     assert(
-      Topology
-        .parse(
-          """{"localRoots": [{"accessPoints": [{"address": "relays.example"}], "valency": 1, "trustable": true}], "publicRoots": [], "bootstrapPeers": []}"""
-        )
-        .isRight,
+      parseTopology(
+        """{"localRoots": [{"accessPoints": [{"address": "relays.example"}], "valency": 1, "trustable": true}], "publicRoots": [], "bootstrapPeers": []}"""
+      ).isRight,
       "an SRV access point is an access point"
     )
   }

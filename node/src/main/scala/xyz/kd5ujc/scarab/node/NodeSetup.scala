@@ -29,10 +29,10 @@ import xyz.kd5ujc.scarab.ledger.{
 import cats.{Applicative, Monad}
 import cats.mtl.Ask
 import cats.syntax.all.*
-import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.json.{AesonFile, NativeJson}
 import xyz.kd5ujc.scarab.consensus.{ByronRules, ByronRulesConfig, HardForkConfig, PraosConfig}
 import xyz.kd5ujc.scarab.ledger.{
   GenesisSchema,
@@ -360,9 +360,17 @@ object NodeSetup:
       read(name).toRight(
         ConfigError(ConfigProblem.FileMissing(role, name))
       )
-    def text(bytes: Array[Byte]) = new String(bytes, "UTF-8")
-    def json(name: String, bytes: Array[Byte]): Either[ConfigError, Json] =
-      parser.parse(text(bytes)).leftMap(e => ConfigError(ConfigProblem.JsonSyntax(name, e)))
+    // A genesis file is read as `readGenesisAny` reads it, with aeson's `eitherDecodeStrict'`
+    // (cardano-node 11.1.3 `Cardano/Node/Protocol/Shelley.hs:141`, 11.2.4 `:137`, 2d43d1c5
+    // `:139`), from its bytes: its value first, the check for input after it once the file's
+    // typed readers have read it (`finished`), as the reference checks after `ifromJSON`.
+    def syntax(name: String)(e: NativeJson.DecodeError) = ConfigError(
+      ConfigProblem.AesonSyntax(name, e)
+    )
+    def json(name: String, bytes: Array[Byte]): Either[ConfigError, AesonFile.Read] =
+      AesonFile.read(Bytes.fromArray(bytes)).leftMap(syntax(name))
+    def finished(name: String, file: AesonFile.Read): Either[ConfigError, Unit] =
+      file.finish(()).leftMap(syntax(name))
     for
       _ <- verifyHashes(config, read)
       checkpoints <- names.checkpoints
@@ -372,7 +380,8 @@ object NodeSetup:
         )
         .map(_.getOrElse(HeaderCheckpoints.empty))
       shelleyBytes <- required("Shelley", names.shelley)
-      shelleyBase <- Genesis.shelley(text(shelleyBytes))
+      shelleyRead <- json(names.shelley, shelleyBytes)
+      shelleyBase <- Genesis.shelley(shelleyRead.json)
       firstShelley = config.firstShelleyEpoch
       byronBytes <- required("Byron", names.byron)
       // The reference reads the whole Byron genesis whichever era the chain starts in
@@ -401,12 +410,15 @@ object NodeSetup:
       addressMagic = Option.when(requiresMagic)(
         byron.map(_.protocolMagic).getOrElse(genesis.networkMagic)
       )
-      files <- (
-        json(names.shelley, shelleyBytes),
-        json(names.alonzo, alonzoBytes),
-        json(names.conway, conwayBytes),
-        byronJson.asRight[ConfigError]
-      ).mapN(GenesisState.Files(_, _, _, _, addressMagic))
+      alonzoRead <- json(names.alonzo, alonzoBytes)
+      conwayRead <- json(names.conway, conwayBytes)
+      files = GenesisState.Files(
+        shelleyRead.json,
+        alonzoRead.json,
+        conwayRead.json,
+        byronJson,
+        addressMagic
+      )
       // each file as the reference node reads it at start-up, before any reader of ours
       _ <- GenesisSchema.shelley(files.shelley)
       _ <- GenesisSchema.alonzo(files.alonzo)
@@ -416,13 +428,21 @@ object NodeSetup:
       dijkstraBytes <- names.dijkstra.traverse(required("Dijkstra", _))
       dijkstra <- names.dijkstra
         .zip(dijkstraBytes)
-        .traverse((name, bytes) => json(name, bytes).flatMap(DijkstraGenesis.read))
+        .traverse((name, bytes) =>
+          AesonFile.decodeStrict(Bytes.fromArray(bytes))(DijkstraGenesis.read)(syntax(name))
+        )
       // the genesis state is built in the build's layout: a build whose layout is not implemented
       // yet is refused here, before anything reads or writes a state of it
       layout <- StateLayout
         .of(build)
         .leftMap(e => ConfigError(ConfigProblem.ReferenceBuildNotYet(e)))
       injections <- GenesisInjections.read(layout)(files)
+      // the injections' entries and the extra cost models are read by the files' `FromJSON`
+      // instances too (`extraConfig`, Shelley's `staking`, Conway's `delegs` and `initialDReps`),
+      // so the check for input after each value follows them
+      _ <- finished(names.shelley, shelleyRead)
+      _ <- finished(names.alonzo, alonzoRead)
+      _ <- finished(names.conway, conwayRead)
       globals <- GenesisState
         .globals(files, genesis)
         .map(_.copy(dijkstra = dijkstra, referenceBuild = build))

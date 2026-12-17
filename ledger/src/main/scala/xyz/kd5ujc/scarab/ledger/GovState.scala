@@ -388,7 +388,9 @@ object ConwayGenesis:
         )
       // each member's expiry an `EpochNo`, a `Word64` (`committeeMembers`,
       // `Conway/Governance/Procedures.hs:561,603-609`, cardano-ledger f649f975)
-      parsed <- members.keys.toVector.traverse { k =>
+      // in aeson's key order, the first of two spellings of one credential kept (`FromJSON (Map k
+      // v)`, aeson v2.2.5.0 `src/Data/Aeson/Types/FromJSON.hs:2026-2029`), as in GenesisCostModels
+      parsed <- members.keys.toVector.sortBy(json.JsonKey.fromString).traverse { k =>
         (
           credential(k),
           whole(
@@ -426,7 +428,7 @@ object ConwayGenesis:
       )
     // The ledger always has a committee after the Conway translation, possibly with no members.
     yield (
-      Some(Committee(parsed.toMap, threshold)),
+      Some(Committee(parsed.reverse.toMap, threshold)),
       Constitution(
         Anchor(url, hashBytes),
         scriptBytes

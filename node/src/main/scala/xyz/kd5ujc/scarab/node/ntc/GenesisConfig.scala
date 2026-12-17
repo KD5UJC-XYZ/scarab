@@ -7,7 +7,7 @@ import java.time.Instant
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{NtcVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.ledger.{ConfigError, GenesisFile, GenesisSchema, Nonce}
-import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, NumberError, Scientific}
+import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, JsonKey, NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.PositiveUnitInterval
 import xyz.kd5ujc.scarab.ledger.state.{
   Genesis,
@@ -201,20 +201,25 @@ object GenesisConfig:
         .flatMap(micros)
       quorum <- word(c, "updateQuorum", WordWidth.W64)
       supply <- word(c, "maxLovelaceSupply", WordWidth.W64)
+      // the delegates in aeson's key order, the first of two spellings of one key kept, as
+      // GenesisState.genDelegs reads them
       delegates <- c
         .downField("genDelegs")
         .as[Option[Map[String, Json]]]
         .leftMap(e => Error.InvalidField("genDelegs", e))
         .flatMap(
-          _.getOrElse(Map.empty).toVector.traverse { case (g, j) =>
-            for
-              genesis <- Bytes
-                .fromHex(g)
-                .leftMap(Error.InvalidHex("genesis key", _))
-                .flatMap(KeyHash.fromBytes[Genesis](_).leftMap(Error.InvalidHash("genesis key", _)))
-              delegate <- hash(j.hcursor, "delegate")(KeyHash.fromBytes[GenesisDelegate])
-              vrf <- hash(j.hcursor, "vrf")(VRFVerKeyHash.fromBytes)
-            yield genesis -> (delegate, vrf)
+          _.getOrElse(Map.empty).toVector.sortBy((g, _) => JsonKey.fromString(g)).traverse {
+            case (g, j) =>
+              for
+                genesis <- Bytes
+                  .fromHex(g)
+                  .leftMap(Error.InvalidHex("genesis key", _))
+                  .flatMap(
+                    KeyHash.fromBytes[Genesis](_).leftMap(Error.InvalidHash("genesis key", _))
+                  )
+                delegate <- hash(j.hcursor, "delegate")(KeyHash.fromBytes[GenesisDelegate])
+                vrf <- hash(j.hcursor, "vrf")(VRFVerKeyHash.fromBytes)
+              yield genesis -> (delegate, vrf)
           }
         )
       params <- shelleyParams(p, version)
@@ -230,7 +235,7 @@ object GenesisConfig:
       slotMicros,
       quorum,
       supply,
-      delegates.toMap,
+      delegates.reverse.toMap,
       params
     )
 

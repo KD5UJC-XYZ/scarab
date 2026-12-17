@@ -20,6 +20,14 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * `Shelley/Genesis.hs:775`), whatever the network magic is (#1334).
   */
 class GenesisNetworkIdSuite extends FunSuite:
+
+  // a genesis file's value as the node reads it (`AesonFile`)
+  private def genesisJson(path: java.nio.file.Path): io.circe.Json =
+    xyz.kd5ujc.scarab.ledger.json.AesonFile
+      .read(xyz.kd5ujc.scarab.codec.Bytes.fromArray(java.nio.file.Files.readAllBytes(path)))
+      .flatMap(r => r.finish(r.json))
+      .fold(e => fail(e.message), identity)
+
   private given ReferenceBuild = ReferenceBuild.Release11_1
 
   private val dir = Path.of("fixtures/eras/genesis")
@@ -77,7 +85,7 @@ class GenesisNetworkIdSuite extends FunSuite:
   ).foreach { (file, network) =>
     test(s"$file: networkId is $network, as its magic says") {
       val genesis = Genesis
-        .shelley(new String(Files.readAllBytes(Path.of(file)), "UTF-8"))
+        .shelley(genesisJson(Path.of(file)))
         .fold(e => fail(e.message), identity)
       assertEquals(genesis.networkId, network)
       assertEquals(

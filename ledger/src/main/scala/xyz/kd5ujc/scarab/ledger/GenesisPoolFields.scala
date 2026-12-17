@@ -5,7 +5,7 @@ import cats.syntax.all.*
 import io.circe.{ACursor, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Node, Value}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, ProofOfPossession, VerificationKey}
-import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, NumberError, Scientific}
+import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, JsonPreview, NumberError, Scientific}
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 /** The genesis `StakePoolParams` as the reference's `FromJSON` reads it (cardano-ledger f649f975,
@@ -24,7 +24,10 @@ object GenesisPoolFields:
       * point of the group (cardano-ledger 9df9f98c `State/StakePool.hs:517-530`).
       */
     case BlsKey(field: String, cause: BlsError)
-    def message: String = toString
+    def message: String = this match
+      // the value may nest without a limit ([[JsonPreview]])
+      case Port(value, cause) => s"Port(${JsonPreview.of(value)},$cause)"
+      case other              => other.toString
 
   /** The parameters of the pool under genesis key `id`. The operator is the inner `poolId` (or its
     * old name `publicKey`), which `mkStakePoolState` drops; the state is keyed by `id`
