@@ -113,7 +113,7 @@ class PeerSharingSuite extends FailsOnUncaught:
     assertEquals(fitted(ReferenceBuild.Leios), (older, olderBytes))
     val dialling = NodeToNode.Settings().sharing(ReferenceBuild.Release11_2)
     assertEquals(dialling.peerSharing.limits, PeerSharing.Limits(5752))
-    // the server of a connection we dial, on either path (`attach`'s and `negotiate`'s), takes our limit
+    // the server of a connection we dial, on either path (`warmOverWithResults`' and `negotiate`'s), takes our limit
     val base = NodeToNodeServer.Settings(protocolIdleTimeout = 7.seconds)
     assertEquals(dialling.serving().peerSharing.limits, PeerSharing.Limits(5752))
     assertEquals(dialling.serving(base).peerSharing.limits, PeerSharing.Limits(5752))
