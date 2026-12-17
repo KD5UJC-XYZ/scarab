@@ -12,13 +12,13 @@ import xyz.kd5ujc.scarab.ledger.PeerError
 import xyz.kd5ujc.scarab.protocol.{Handshake, NetworkError}
 
 /** The human format writes a key or a string value that holds a control character as base's `show`
-  * of a `String` writes it, and every other one as before (#1153). `show` is base 4.18.3.0's, of
-  * GHC 9.6.7, the compiler cardano-node 11.2.4 names (`GHC/Show.hs`: `Show Char` 's `showList` 195,
-  * `showLitChar` 375-388, `showLitString` 392-401, `protectEsc` 425-428, `asciiTab` 431-437); GHC
-  * 9.10.3 has the same definitions (ghc-internal 9.1003.0, the same lines). The table's last cases
-  * are GHC 9.10.3's own output (`JsonValueSuite`'s goldens); the others, and the oracle of the
-  * properties, are base's definitions read by hand, so they share any misreading with
-  * [[HaskellShow]].
+  * of a `String` writes it, a key with white space through `show` as well, and every other key or
+  * value as before (#1153). `show` is base 4.18.3.0's, of GHC 9.6.7, the compiler cardano-node
+  * 11.2.4 names (`GHC/Show.hs`: `Show Char` 's `showList` 195, `showLitChar` 375-388,
+  * `showLitString` 392-401, `protectEsc` 425-428, `asciiTab` 431-437); GHC 9.10.3 has the same
+  * definitions (ghc-internal 9.1003.0, the same lines). The table's last cases are GHC 9.10.3's own
+  * output (`JsonValueSuite`'s goldens); the others, and the oracle of the properties, are base's
+  * definitions read by hand, so they share any misreading with [[HaskellShow]].
   */
 class RenderSuite extends ScalaCheckSuite:
   private val at = Instant.parse("2026-12-16T12:00:00Z")
@@ -113,8 +113,11 @@ class RenderSuite extends ScalaCheckSuite:
     assertEquals(reason(""), s"$prefix reason=")
   }
 
-  test("a key with white space is quoted as before; one with a control character is quoted too") {
+  test("a key with white space or a control character is quoted through show") {
     assertEquals(human("current slot" -> 4204.asJson), s"""$prefix "current slot"=4204""")
+    // Through show, not JSON as before: the same text for an ASCII key such as Scarab's own, not for
+    // one with a character above DEL.
+    assertEquals(human("caf\u00e9 id" -> 1.asJson), s"""$prefix "caf\\233 id"=1""")
     assertEquals(human("a\u001bb" -> 1.asJson), s"""$prefix "a\\ESCb"=1""")
   }
 
