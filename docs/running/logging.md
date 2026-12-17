@@ -117,7 +117,8 @@ comes out a little after it is logged, as in the reference.
 - **A sink that falls behind drops lines, and says how many.** When a sink's queue is full (stdout a pipe nobody reads,
   a terminal that stalls), the sink drops the line, and only that sink: the others keep every line. In that sink, the
   next line its queue takes is preceded by a `logLinesDropped` line with the count, whatever the sink's
-  `--log-severity` and `--log-every`. The counter `scarab_log_dropped_total{sink}` ([metrics](metrics.md)) shows the
+  `--log-severity` and `--log-every`. When that line's write fails, its count is not lost: the next
+  `logLinesDropped` line of that sink says it, or the summary at the end does. The counter `scarab_log_dropped_total{sink}` ([metrics](metrics.md)) shows the
   drops while they happen. Where this node drops, the reference's caller waits for room in its channel.
 - **At the end of a run, each sink has 5 seconds to write the lines it took.** A sink that keeps up writes every one
   of them before the process exits. At the deadline, a sink that has not finished is cut off: the lines still in its
@@ -277,7 +278,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `resourceStats` | `Node.ResourceStats` | Info | `CentiCpu`, `CentiBlkIO` (hundredths of a second since the process began), `RSS`, `Threads`, `FsRd`, `FsWr` (the kernel's figures); `CentiGC`, `CentiMut`, `GcsMajor`, `GcsMinor`, `Alloc`, `Live`, `Heap` (the JVM's, see [resources](#resources)); `NetRd`, `NetWr` (0: not measured, as in the reference); once a second, and not taken unless a `--log-severity` admits `Info` |
 | `ledgerMetrics` | `Node.LedgerMetrics` | Info | `slot` (by the node's clock), `utxoSize`, `delegMapSize` (the credentials delegated to a registered pool), `chainDensity` (blocks per slot of the volatile chain): the ledger at the tip, 0.7 s after each slot begins; not taken unless a sink admits it (see [transactions and the ledger](#transactions-and-the-ledger)) |
 | `cpuStarvation` | `Node.CpuStarvation` | Warning | `clockDriftMs`, `threshold`, `intervalMs` |
-| `logLinesDropped` | `Node.LogLinesDropped` | Warning | `sink` (`stdout`, `stderr` or `file`), `dropped` (the lines that sink's full queue dropped since the line before this one it took): written by that sink alone, just before the next line its queue took, with that line's `at` (and `thread`), whatever the sink's `--log-severity` and `--log-every` (see [logging never waits](#logging-never-waits)) |
+| `logLinesDropped` | `Node.LogLinesDropped` | Warning | `sink` (`stdout`, `stderr` or `file`), `dropped` (the lines that sink's full queue dropped since the line before this one it took, with those of an earlier `logLinesDropped` line of that sink whose write failed): written by that sink alone, just before the next line its queue took, with that line's `at` (and `thread`), whatever the sink's `--log-severity` and `--log-every` (see [logging never waits](#logging-never-waits)) |
 | `stateDump` | `Node.StateDump` | Info | `slot`, `hash`, `epoch`, `millis` |
 | `stateDumpRefused` | `Node.StateDumpRefused` | Warning | `slot`, `hash`, `epoch`, `error` |
 | `plutusCaseNotWritten` | `Node.PlutusCaseNotWritten` | Warning | `file` (absent where the recorder itself failed), `error`; a case of `--plutus-cases` was not written, said after the next block the node applies, and the node goes on, every block judged as without the recorder |

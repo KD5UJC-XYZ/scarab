@@ -280,22 +280,30 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     "cancelled at any step of a report: a claimed fault is halted, and its line is in every sink that admits it"
   ) {
     // the log offers the line inside the step that claims the fault, outside `poll`, since
-    // offering never waits (ADR 0028): a cancellation either comes before the claim, and the log
-    // is never called, with no line and no halt, or the log is called, and the line is offered and
-    // the halt signalled. The log's call is seen apart (`called`), so that a cancel that lost both
-    // after the claim would not pass for one before it. The seeded schedules let the cancel land
-    // anywhere in the report.
+    // offering never waits (ADR 0028): a cancellation either comes before the claim, and the first
+    // fault is neither logged nor halted, or after it, and its line is offered and the halt
+    // signalled. A second fault, reported through the same reporter after the cancel, tells the
+    // two apart: it wins only if the first was never claimed. Either way one fault wins, the one
+    // logged and halted, with exactly one line in each sink. The seeded schedules let the cancel
+    // land anywhere in the report.
+    val cancelled = "the fault whose report is cancelled"
+    val after = "the fault reported after the cancel"
+    val first = Fatal.Defect(new IllegalStateException(cancelled))
+    val second = Fatal.Defect(new IllegalStateException(after))
     def at(seed: Long): IO[Boolean] =
       val program = for
-        called <- Deferred[IO, Unit]
-        halted <- Deferred[IO, Fatal]
-        writes <- Ref.of[IO, Vector[Sink]](Vector.empty)
+        called <- Ref.of[IO, Vector[Fatal]](Vector.empty)
+        halted <- Ref.of[IO, Vector[Fatal]](Vector.empty)
+        writes <- Ref.of[IO, Vector[(Sink, String)]](Vector.empty)
         outputs = List(Sink.Stdout, Sink.File).map(sink =>
           (
             sink,
             Format.Json,
             (text: String) =>
-              writes.update(_ :+ sink).whenA(text.contains("\"event\":\"fatal\"")).as(Right(()))
+              writes
+                .update(_ :+ (sink -> text))
+                .whenA(text.contains("\"event\":\"fatal\""))
+                .as(Right(()))
           )
         )
         _ <- LogRouter
@@ -303,26 +311,33 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           .use { log =>
             FatalReporter
               .create[IO](
-                fault => called.complete(()) *> log.emit[NodeEvent](NodeEvent.Faulted(fault)),
-                fault => halted.complete(fault).void
+                fault => called.update(_ :+ fault) *> log.emit[NodeEvent](NodeEvent.Faulted(fault)),
+                fault => halted.update(_ :+ fault)
               )
-              .flatMap(_.report(Fatal.Defect(new IllegalStateException("first"))).start)
-              .flatMap(_.cancel)
+              .flatMap(reporter =>
+                reporter.report(first).start.flatMap(_.cancel) *> reporter.report(second)
+              )
           }
-        logged <- called.tryGet
-        claimed <- halted.tryGet
+        logged <- called.get
+        stopped <- halted.get
         lines <- writes.get
       yield
-        assertEquals(claimed.isDefined, logged.isDefined, s"seed $seed: halted, once logged")
+        val winner = stopped match
+          case Vector(fault) => fault
+          case other         => fail(s"seed $seed: halted $other, not one fault")
+        assertEquals(logged, Vector(winner), s"seed $seed: logged")
+        val (won, lost) = if winner == first then (cancelled, after) else (after, cancelled)
         assertEquals(
-          lines.toSet,
-          logged.fold(Set.empty[Sink])(_ => Set(Sink.Stdout, Sink.File)),
-          s"seed $seed"
+          lines
+            .map((sink, text) => (sink, text.contains(won), text.contains(lost)))
+            .sortBy(_._1.ordinal),
+          Vector((Sink.Stdout, true, false), (Sink.File, true, false)).sortBy(_._1.ordinal),
+          s"seed $seed: one line of the winner in each sink"
         )
-        logged.isDefined
+        winner == first
       TestControl.executeEmbed(program, everyStep, Some(seeded(seed)))
     // the schedules reach both sides of the claim
-    (1L to 40L).toList.traverse(at).map(calls => assertEquals(calls.toSet, Set(true, false)))
+    (1L to 40L).toList.traverse(at).map(firsts => assertEquals(firsts.toSet, Set(true, false)))
   }
 
   /** Every sink, stalled. */
@@ -546,7 +561,9 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         _ <- checked.get
         reported <- reports.get
         written <- kept.get
-      yield (took, reported, written.toList.map(said))
+        // and no write was started after it
+        started <- entries.tryTake
+      yield (took, reported, written.toList.map(said), started)
     for
       checked <- Deferred[IO, Unit]
       control <- TestControl.execute(program(checked))
@@ -557,7 +574,11 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     yield assertEquals(
       outcome,
       Some(
-        Outcome.succeeded[cats.Id, Throwable, (FiniteDuration, Vector[SinkReport], List[Long])](
+        Outcome.succeeded[
+          cats.Id,
+          Throwable,
+          (FiniteDuration, Vector[SinkReport], List[Long], Option[String])
+        ](
           (
             LogRouter.Deadline,
             Vector(
@@ -565,7 +586,8 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 NonEmptyList.one(SinkReport.Unwritten(Sink.Stdout, 1L, unconfirmed = true, 0L))
               )
             ),
-            List(0L, 1L, -2L)
+            List(0L, 1L, -2L),
+            None
           )
         )
       )
@@ -575,7 +597,7 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private val full = new IOException("No space left on device")
 
   test(
-    "a drop notice that fails, then its line in flight at the cutoff: the notice's failure is reported"
+    "a drop notice that fails, then its line in flight at the cutoff: the notice's failure is reported, and its count is in the summary"
   ) {
     TestControl.executeEmbed(
       for
@@ -599,9 +621,44 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           Vector(
             SinkReport.Failed(Sink.Stdout, SinkError.Write(full)),
             SinkReport.Cutoff(
-              NonEmptyList.one(SinkReport.Unwritten(Sink.Stdout, 0L, unconfirmed = true, 0L))
+              NonEmptyList.one(SinkReport.Unwritten(Sink.Stdout, 0L, unconfirmed = true, 2L))
             ),
             SinkReport.Closed(Sink.Stdout, 1L)
+          )
+        )
+    )
+  }
+
+  test("a drop notice that fails: the next line the queue takes says its count") {
+    val failed = new java.util.concurrent.atomic.AtomicBoolean(false)
+    TestControl.executeEmbed(
+      for
+        reports <- Ref.of[IO, Vector[SinkReport]](Vector.empty)
+        entries <- Queue.unbounded[IO, String]
+        permits <- Queue.unbounded[IO, Unit]
+        kept <- Ref.of[IO, Vector[String]](Vector.empty)
+        // the first notice fails at once; every other write waits for its permit
+        write = (text: String) =>
+          if text.contains("\"event\":\"logLinesDropped\"") && !failed.getAndSet(true) then
+            IO.pure(SinkError.Write(full).asLeft[Unit])
+          else permitted(entries, permits, kept)(text)
+        took <- closing(
+          log(List(Sink.Stdout -> write), r => reports.update(_ :+ r), queued = 1),
+          log =>
+            // 4 in flight, its notice failed; then 4 written, and 5 says the two
+            noticeInFlight(log, entries, permits) *> permits.offer(()) *> emit(log, 5 until 6) *>
+              entries.take *> permits.offer(()) *> entries.take *> permits.offer(())
+        )
+        reported <- reports.get
+        written <- kept.get
+      yield
+        assertEquals(took, Duration.Zero)
+        assertEquals(written.toList.map(said), List(0L, 1L, 4L, -2L, 5L))
+        assertEquals(
+          reported,
+          Vector(
+            SinkReport.Failed(Sink.Stdout, SinkError.Write(full)),
+            SinkReport.Recovered(Sink.Stdout, 1L)
           )
         )
     )

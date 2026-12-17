@@ -273,14 +273,14 @@ object LogRouter:
             .flatMap(report(SinkReport.Failed(sink, error)).unlessA(_))
 
   /** A line on its way to one sink: the line, the time and the thread it was emitted at, and the
-    * lines the sink's queue dropped since it took the line before this one, which its writer says
-    * just before this one.
+    * lines the sink's queue dropped since it took the line before this one, with those a drop
+    * notice that failed did not say, which its writer says just before this one.
     */
   private final case class Pending(line: Line, at: Instant, thread: Long, dropped: Long)
 
   /** What a sink's queue holds: the lines waiting, the lines dropped since the last one it took,
-    * the write its writer has in flight, if any, and the writer's wake-up while it waits for a
-    * line.
+    * with those of a drop notice that failed since, the write its writer has in flight, if any, and
+    * the writer's wake-up while it waits for a line.
     */
   private final case class Backlog[F[_]](
       lines: Vector[Pending],
@@ -391,31 +391,38 @@ object LogRouter:
         }
 
     /** `line` written, and its outcome recorded, which together are the write's acknowledgement;
-      * then `next`, the write the writer has in flight from then on: whether the writer goes on,
-      * which it does unless the sink was cut off while it wrote.
+      * then `next`, the write the writer has in flight from then on, and, if the write failed,
+      * `unsaid`, the drops it was to say, kept for the next line the queue takes to say, or for the
+      * summary at the cutoff: whether the writer goes on, which it does unless the sink was cut off
+      * while it wrote.
       */
     private def acknowledged(
         line: => Line,
         pending: Pending,
-        next: Option[Writing]
+        next: Option[Writing],
+        unsaid: Long
     ): F[Boolean] =
-      written(line, pending).flatMap(outcomes(route.sink, _)) *>
+      written(line, pending).flatTap(outcomes(route.sink, _)).flatMap { result =>
+        val kept = result.fold(_ => unsaid, _ => 0L)
         state.modify {
-          case Open(b)     => (Open(b.copy(writing = next)), true)
-          case Draining(b) => (Draining(b.copy(writing = next)), true)
+          case Open(b)     => (Open(b.copy(writing = next, dropped = b.dropped + kept)), true)
+          case Draining(b) => (Draining(b.copy(writing = next, dropped = b.dropped + kept)), true)
           case Cut()       => (Cut(), false)
         }
+      }
 
     /** `pending` written: the count of the lines dropped before it, stamped as the line it rides
-      * on, then, unless the sink was cut off in the meantime, the line. Whether the writer goes on.
+      * on, then, unless the sink was cut off in the meantime, the line. A count whose notice fails
+      * is said once still, later. Whether the writer goes on.
       */
     private def write(pending: Pending): F[Boolean] =
-      val line = acknowledged(pending.line, pending, None)
+      val line = acknowledged(pending.line, pending, None, 0L)
       if pending.dropped > 0 then
         acknowledged(
           Traced[NodeEvent].line(NodeEvent.LogLinesDropped(route.sink, pending.dropped)),
           pending,
-          Some(Writing.Line)
+          Some(Writing.Line),
+          pending.dropped
         ).ifM(line, Sync[F].pure(false))
       else line
 
