@@ -378,3 +378,12 @@ and input generator are original Apache-2.0 code. Plutus and Cardano Ledger are 
 ledger licenses/notices are retained in fixtures/licenses and upstream package distributions. The
 printer follows prettyprinter 1.7.2 (BSD-2-Clause); its algorithms are reimplemented in Scala without
 copying Haskell implementation source. Package pins, source links and hashes accompany the corpus.
+
+fixtures/pq/cip0206/test-vectors.json is CIP-0206/test-vectors.json of cardano-foundation/CIPs at
+commit 9b02c3e55721ec72dbd2afab2c611efc7400c01e, licensed CC-BY-4.0
+(https://creativecommons.org/licenses/by/4.0/), copied unmodified from blinklabs-io/gouroboros at
+ab1345fcdf (pqcrypto/testdata). Its keys come from fixed public seeds.
+
+native/pqshim builds a shared library from blinklabs-io/gouroboros (Apache-2.0, Copyright 2026 Blink Labs
+Software) and its dependencies at the versions native/pqshim/go.sum pins; the library is not distributed
+with the source.
