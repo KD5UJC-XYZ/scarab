@@ -390,29 +390,40 @@ Under `--reference-build 11.2` the network reference is ouroboros-network `f4bf3
 links ([ADR 0001's amendment of 2026-12-15](0001-haskell-node-as-reference.md#amendment-2026-12-15-the-112-line-moves-to-cardano-node-1124)).
 That revision carries the upstream changes the items of
 [the amendment of 2026-11-14](#amendment-2026-11-14-the-re-pins-deviations-decided) follow, so under the 11.2 build
-each of them is the reference's own behaviour, and Scarab mirrors it. Under the 11.1 build, whose reference is
-`c45735a5`, each stays what that amendment decided. Citations in this amendment are at `f4bf3dd0`, in the file the
+each of the items below is the reference's own behaviour, and Scarab mirrors it, with the limits each states. D6 is
+the exception, after the list. Under the 11.1 build, whose network reference is ouroboros-network `c45735a5` and
+cardano-diffusion `c5117705`, each stays what that amendment decided. Citations in this amendment are at `f4bf3dd0`, in the file the
 earlier amendment names for the item.
 
-- **D1.** A transaction id named twice in one `MsgRequestTxs` is `ProtocolErrorDuplicateTxIds`
-  (`lookupTxIds`, `ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs` 214-231).
-- **D2.** A peer whose peer-share request failed, and which is still established, is asked again
-  `policyPeerShareFailureRetryTime`, 3600 s, after the completion (`KnownPeers.hs` 325-331 and 444-450;
+- **D1.** A transaction id named twice in one `MsgRequestTxs` is refused (`lookupTxIds`,
+  `ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs` 214-241): the request is checked from its last
+  id to its first, and the first refusal met decides it, so an id met again is `ProtocolErrorDuplicateTxIds` unless
+  a later id, met first, was refused already, as `ProtocolErrorRequestedUnavailableTx` for an id with no entry in
+  the window.
+- **D2.** A peer whose peer-share request failed, and which is still established, becomes eligible for another
+  request `policyPeerShareFailureRetryTime`, 3600 s, after the completion (`KnownPeers.hs` 325-331 and 444-450;
   `ouroboros-network/lib/Ouroboros/Network/Diffusion/Policies.hs` 165-166).
 - **D3.** Warm-to-hot promotion quarters the draw of each peer that is not tepid (`warmPromotionPolicy` and
   `promoteWeight`, `Policies.hs` 156, 203-205 and 243-249).
-- **D4.** The governor calls `jobPeerShare` with the salt and the objective in their places, and keeps at most the
-  objective of the new peers (`KnownPeers.hs` 202 and 283-284).
+- **D4.** The governor calls `jobPeerShare` with the salt and the objective in their places (`KnownPeers.hs` 202).
+  `takeNPeers` orders the answers' new peers by their salted hash and takes as many as the objective, a peer named
+  in two answers counting twice, before they become a set; the second phase's objective is less the peers taken
+  (283-286, 314-345 and 393-398). `PeerShare.completed` takes them the same way (#1849), in its own hash order
+  (`hashWithSalt` of `hashable` against MurmurHash3, the server's approved difference).
 - **D5.** `TraceDemoteHotPeers` and `TraceDemoteHotBigLedgerPeers` carry each available peer's score
   (`ouroboros-network/lib/Ouroboros/Network/PeerSelection/Governor/Types.hs` 1844 and 1856). Under the 11.2 build
   Scarab also exports the gauges 11.2.4 derives from them (`HotDemotionGauges`).
 - **D7 and D10.** A reconfiguration publishes the configuration's groups at once, each domain with the addresses it
   last resolved to, and then looks every domain up again (`localRootPeersProvider` and `initialDNSDomainMap`,
-  `LocalRootPeers.hs` 110-123 and 175-184).
+  `LocalRootPeers.hs` 110-123 and 175-184). Scarab publishes in the same order. It looks a domain up once for each
+  place the configuration names it, where the reference looks each distinct name up once and uses that answer
+  everywhere (143-184), so a domain named in two groups can carry two answers until both are refreshed: a gap,
+  [#1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233#issuecomment-7794633359), under every build.
 - **N1.** The inbound governor starts a new connection's responders in the transaction that records the connection
   (`ouroboros-network/framework/lib/Ouroboros/Network/InboundGovernor.hs` 350-381). That revision also leaves
-  unrestarted a responder that ends cleanly after its connection was unregistered, and traces
-  `TrResponderTerminated` (456-462). As N1 says, Scarab has no counterpart of that check: its responders end with
+  unrestarted a responder whose clean end was queued while its connection was registered and is handled after the
+  connection was unregistered, and traces `TrResponderTerminated` (456-462); an end the mux tracer first sees after
+  the unregistration queues nothing (706-750). As N1 says, Scarab has no counterpart of that check: its responders end with
   the resource of the connection, which the end of the connection releases.
 - **N2.** A job removes its entry only once its parent has inserted it
   (`forkJob'`, `network-mux/src/Control/Concurrent/JobPool.hs` 121-145).
@@ -442,10 +453,11 @@ amendment:
   - **What Scarab does.** Each connection's remote record is keyed by a number of its own
     (`ConnectionManager`'s `unregisterRemote`), and the connection's own resource removes it when the connection
     ends, without waiting on any other connection.
-  - **Decision.** Not reproduced: fixed upstream by 15637834, in `f4bf3dd0` (`InboundGovernor.hs` 401-416, which
-    traces such an event as `TrStaleMuxFinished` and ignores it).
+  - **Decision.** Not reproduced: fixed upstream by 15637834, in `f4bf3dd0` (`InboundGovernor.hs` 401-431). While
+    the newer mux is still running, the event is traced as `TrStaleMuxFinished` and ignored; once that mux has
+    stopped, the event takes the ordinary branch and unregisters the connection.
 
-The new inbound-governor traces of `f4bf3dd0` (`TrStaleMuxFinished`, `TrResponderTerminated`, and
-`TrResponderErrored` for a connection already released) belong to the gap of
+The inbound-governor traces `f4bf3dd0` emits that `c45735a5` does not (`TrStaleMuxFinished` and
+`TrResponderTerminated`) belong to the gap of
 [#1353](https://github.com/KD5UJC-XYZ/scarab/issues/1353): Scarab writes no `Net.InboundGovernor` messages under
 any build.
