@@ -337,13 +337,19 @@ object GenesisCostModels:
     * `ledger/alonzo/pparams.go:252-293`; the whole list becomes the parameter, `:262`, and
     * `ledger/conway/pparams.go:543-547`); its devnet's files hold 332, 332 and 350 values (dingo
     * 91dbdeae33 `config/cardano/devnet`). The Haskell Leios build refuses such a list, so this is
-    * read on this branch only.
+    * read on this branch only. PlutusV4's list, the Dijkstra genesis's, stays at its exact count:
+    * the devnet's file has it, and how Dingo reads a longer one was not checked.
     */
   private def longerListTaken(language: CostModelLanguage, supplied: Int)(using
       build: ReferenceBuild
   ): Boolean =
     build match
-      case ReferenceBuild.Leios => supplied > initialCount(language)
+      case ReferenceBuild.Leios =>
+        language match
+          case CostModelLanguage.PlutusV1 | CostModelLanguage.PlutusV2 |
+              CostModelLanguage.PlutusV3 =>
+            supplied > initialCount(language)
+          case CostModelLanguage.PlutusV4 => false
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => false
 
   /** `guardNumberOfParameters` (`CostModels.hs` lines 194-203, cardano-ledger f649f975), against
