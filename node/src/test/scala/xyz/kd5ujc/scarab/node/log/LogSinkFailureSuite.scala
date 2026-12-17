@@ -462,6 +462,9 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             _ <- fault.set(false) *> emit(log, 1 until 2) *> lines.take.replicateA_(2)
             _ <- fault.set(true) *> emit(log, 2 until 3) *> lines.take
             _ <- fault.set(false) *> emit(log, 3 until 4) *> lines.take
+            // the writer takes a line only once the outcome of the one before is recorded: 4's
+            // write shows that 3's report was offered, and lost, before the gate opens
+            _ <- emit(log, 4 until 5) *> lines.take
             _ <- gate.complete(())
           yield ()
         }

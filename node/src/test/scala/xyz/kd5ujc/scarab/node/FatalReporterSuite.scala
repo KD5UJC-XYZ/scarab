@@ -2,9 +2,8 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.effect.{Deferred, IO, Ref}
-import munit.CatsEffectSuite
 
-class FatalReporterSuite extends CatsEffectSuite:
+class FatalReporterSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private val first = Fatal.Defect(new IllegalStateException("first"))
   private val second = Fatal.Defect(new IllegalStateException("second"))
 
