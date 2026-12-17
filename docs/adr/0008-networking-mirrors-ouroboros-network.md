@@ -383,3 +383,88 @@ a differential test against the reference covers that behaviour. A difference fr
 layer is classified as [REF-4](../design-rules.md#ref-4) says and recorded in the map; a structural difference
 without such a test, and a behavioural one that is not an Improvement or an approved Deviation, is a defect to
 align, tracked in #474 and #477. Owner's decision, 2026-11-14 ([decisions register](../decisions.md#reference-fidelity)).
+
+## Amendment (2026-12-17): the 11.2 build
+
+Under `--reference-build 11.2` the network reference is ouroboros-network `f4bf3dd0`, which cardano-node 11.2.4
+links ([ADR 0001's amendment of 2026-12-15](0001-haskell-node-as-reference.md#amendment-2026-12-15-the-112-line-moves-to-cardano-node-1124)).
+That revision carries the upstream changes the items of
+[the amendment of 2026-11-14](#amendment-2026-11-14-the-re-pins-deviations-decided) follow, so under the 11.2 build
+each of the items below is the reference's own behaviour, and Scarab mirrors it, with the limits each states. D6 is
+the exception, after the list. Under the 11.1 build, whose network reference is ouroboros-network `c45735a5` and
+cardano-diffusion `c5117705`, each stays what that amendment decided. Citations in this amendment are at `f4bf3dd0`, in the file the
+earlier amendment names for the item.
+
+- **D1.** A transaction id named twice in one `MsgRequestTxs` is refused (`lookupTxIds`,
+  `ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs` 214-241): the request is checked from its last
+  id to its first, and the first refusal met decides it, so an id met again is `ProtocolErrorDuplicateTxIds` unless
+  a later id, met first, was refused already, as `ProtocolErrorRequestedUnavailableTx` for an id with no entry in
+  the window.
+- **D2.** A peer whose peer-share request failed, and which is still established, becomes eligible for another
+  request `policyPeerShareFailureRetryTime`, 3600 s, after the completion (`KnownPeers.hs` 325-331 and 444-450;
+  `ouroboros-network/lib/Ouroboros/Network/Diffusion/Policies.hs` 165-166).
+- **D3.** Warm-to-hot promotion quarters the draw of each peer that is not tepid (`warmPromotionPolicy` and
+  `promoteWeight`, `Policies.hs` 156, 203-205 and 243-249).
+- **D4.** The governor calls `jobPeerShare` with the salt and the objective in their places (`KnownPeers.hs` 202).
+  `takeNPeers` orders the answers' new peers by their salted hash and takes as many as the objective, a peer named
+  in two answers counting twice, before they become a set; the second phase's objective is less the peers taken
+  (283-286, 314-345 and 393-398). `PeerShare.completed` takes them the same way (#1849), in its own hash order
+  (`hashWithSalt` of `hashable` against MurmurHash3, the server's approved difference).
+- **D5.** `TraceDemoteHotPeers` and `TraceDemoteHotBigLedgerPeers` carry each available peer's score
+  (`ouroboros-network/lib/Ouroboros/Network/PeerSelection/Governor/Types.hs` 1844 and 1856). Under the 11.2 build
+  Scarab also exports the gauges 11.2.4 derives from them (`HotDemotionGauges`).
+- **D7 and D10.** A reconfiguration publishes the configuration's groups at once, each domain with the addresses it
+  last resolved to, and then looks every domain up again (`localRootPeersProvider` and `initialDNSDomainMap`,
+  `LocalRootPeers.hs` 110-123 and 175-184). Scarab publishes in the same order. It keeps a separate answer for each
+  place the configuration names a domain, where the reference keeps one answer per distinct `RelayAccessPoint` (a
+  name and its port, or an SRV name) and uses it everywhere that access point is named: at `f4bf3dd0` from one
+  lookup per distinct access point
+  (143-184), at `c45735a5` from one lookup per place, each writing the one shared entry. So in Scarab two places
+  of the same access point can carry different answers: a gap,
+  [#1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233#issuecomment-7794633359), under every build.
+- **N1.** The inbound governor starts a new connection's responders in the transaction that records the connection
+  (`ouroboros-network/framework/lib/Ouroboros/Network/InboundGovernor.hs` 350-381). That revision also leaves
+  unrestarted a responder whose clean end was queued while its `ConnectionId` was registered and is handled while
+  that `ConnectionId` is absent, and traces `TrResponderTerminated` (456-462); if a newer connection holds the
+  `ConnectionId` by then, the governor attempts to restart the responder on the mux the event names, and traces
+  `TrResponderStartFailure` if that fails (463-476), and an end the mux
+  tracer sees while the `ConnectionId` is absent queues nothing (706-750). As N1 says, Scarab has no counterpart of that check: its responders end with
+  the resource of the connection, which the end of the connection releases.
+- **N2.** A job removes its entry only once its parent has inserted it
+  (`forkJob'`, `network-mux/src/Control/Concurrent/JobPool.hs` 121-145).
+
+**D6** is not mirrored under the 11.2 build: `f4bf3dd0` defines no node-to-client version below 23, and Scarab
+keeps offering versions 16 to 22, an approved deviation of 2026-11-15
+([decisions](../decisions/networking-and-local-clients.md)); on those versions it answers `GetMeasures` as D6 says.
+
+**Requests for transaction bodies.** Under the 11.2 build the side that serves bodies checks a `MsgRequestTxs`
+against the entries of the unacknowledged window, as `f4bf3dd0` does (`Outbound.hs` 214-241), with D1's order:
+from the last id to the first, an id met again in the request, or whose entries were all asked for already, is
+`ProtocolErrorDuplicateTxIds`, an id with no entry is `ProtocolErrorRequestedUnavailableTx`, and the first refusal
+met decides it (`TxSubmissionPolicy.BodiesRule.Entries`). The approved form of
+[the amendment on requests for transaction bodies](#amendment-2026-11-14-requests-for-transaction-bodies), by
+advertisement, holds under the 11.1 and Leios builds.
+
+One more bug of the packages cardano-node 11.1.3 links, fixed upstream after them, which Scarab does not
+reproduce, recorded in [#956](https://github.com/KD5UJC-XYZ/scarab/issues/956) under the rule of the 2026-11-14
+amendment:
+
+- **N3. A `MuxFinished` of an earlier connection.**
+  - **What the reference does.** On `MuxFinished` the inbound governor looks the connection up by its
+    `ConnectionId`, waits for that connection's mux to stop, and unregisters it
+    (`ouroboros-network/framework/lib/Ouroboros/Network/InboundGovernor.hs` 395-404 at `c45735a5`). If the event
+    came from an earlier connection with the same `ConnectionId` and a newer one is registered, the inbound
+    governor waits until the newer mux stops, and then unregisters the newer connection: read from the source,
+    not observed.
+  - **What Scarab does.** Each connection's remote record is keyed by a number of its own
+    (`ConnectionManager`'s `unregisterRemote`), and the connection's own resource removes it when the connection
+    ends, without waiting on any other connection.
+  - **Decision.** Not reproduced: fixed upstream by 15637834, in `f4bf3dd0` (`InboundGovernor.hs` 401-431). While
+    the newer mux is still running, the event is traced as `TrStaleMuxFinished` and ignored; once that mux has
+    stopped, the event takes the ordinary branch and unregisters the connection.
+
+The inbound-governor traces `f4bf3dd0` emits that `c45735a5` does not (`TrStaleMuxFinished`,
+`TrResponderTerminated`, and `TrUnexpectedlyFalseAssertion` when a registered connection has no responder counters,
+743-760, where `c45735a5` clears them silently, 683-695) belong to the gap of
+[#1353](https://github.com/KD5UJC-XYZ/scarab/issues/1353): Scarab writes no `Net.InboundGovernor` messages under
+any build.
