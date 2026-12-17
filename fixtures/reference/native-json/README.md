@@ -29,8 +29,11 @@ oracle; Scala's closed typed errors render the same text, and the suite compares
 `Scientific` normalization at parse failed 22 of the 356 cases; exact source restoration passes all
 356. No original input is excluded or relabeled.
 
-The node reads every JSON file the reference reads with aeson through this primitive (`AesonFile`,
-[#1572](https://github.com/KD5UJC-XYZ/scarab/issues/1572)); the
+The node reads the genesis, checkpoints, topology and peer snapshot files through this primitive
+(`AesonFile`, [#1572](https://github.com/KD5UJC-XYZ/scarab/issues/1572)); two more files the
+reference reads with aeson, the Leios BLS key and a Haskell snapshot's metadata, still go through
+circe's parser ([#1830](https://github.com/KD5UJC-XYZ/scarab/issues/1830),
+[#1831](https://github.com/KD5UJC-XYZ/scarab/issues/1831)). The
 [compatibility page](../../../docs/compatibility/native-genesis-start.md#json-files-read-as-aeson-reads-them-497-1572)
 lists the files and where circe's parser would read them otherwise. It is separate from
 json-stream's permissive incremental `InjectionFromFile` mechanism. Fuzzing checks crashes and
