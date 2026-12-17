@@ -176,7 +176,11 @@ class DijkstraCertsSuite extends FunSuite:
         Sorted.emptySet[Credential[Staking]]
       )
       .fold(e => fail(s"$e"), identity)
-    val before = Empty.pState.copy(stakePools = Empty.pState.stakePools.updated(p.id, registered))
+    // registered as an imported 11.2 state holds it, its VRF key counted once: without the
+    // build's refusal the certificate would be a valid re-registration
+    val before = Translate.populateVRFKeyHashes(
+      Empty.pState.copy(stakePools = Empty.pState.stakePools.updated(p.id, registered))
+    )
     assertEquals(
       EraCertsRun
         .dijkstraPool(node11_2, PoolEnv[Dijkstra](epoch5, pp), before, PoolCert.RegPool(p))

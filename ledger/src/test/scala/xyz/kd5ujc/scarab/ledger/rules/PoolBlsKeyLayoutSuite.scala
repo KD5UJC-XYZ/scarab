@@ -77,7 +77,8 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
   }
 
   test("a re-registration under a build whose rules are not followed yet is the same defect") {
-    // a pool of the 11.2 layout registered before, as an imported 11.2 state holds it
+    // a pool of the 11.2 layout registered before, as an imported 11.2 state holds it, its VRF
+    // key counted once: without the build's refusal the certificate would re-register it
     val pool = Convert
       .poolState(
         params,
@@ -86,8 +87,9 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
         Sorted.emptySet[state.Credential[state.Staking]]
       )
       .fold(e => fail(s"$e"), identity)
-    val before =
+    val before = Translate.populateVRFKeyHashes(
       initial.copy(stakePools = initial.stakePools.updated(Build.stakePoolParams(params).id, pool))
+    )
     assertEquals(
       judgedOn(ReferenceBuild.Release11_2, before, Some(PoolParamsBlsKey.Node11_2))
         .map(_.map(_.future.size)),
