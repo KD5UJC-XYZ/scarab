@@ -65,7 +65,8 @@ class AesonFileSuite extends ScalaCheckSuite:
   test("deep nesting: aeson has no limit, circe refuses past its depth") {
     val depth = 20000
     val input = bytes("[" * depth + "]" * depth)
-    assert(PreprodDeepTx.onSmallStack(file(input)).isRight)
+    val read = PreprodDeepTx.onSmallStack(file(input))
+    assert(read.isRight)
     assert(circe(input).isLeft)
   }
 
@@ -188,12 +189,14 @@ class AesonFileSuite extends ScalaCheckSuite:
 
   test("a preview of a deep value is written on a small stack") {
     val deep = file(bytes("[" * 20000 + "]" * 20000)).fold(e => fail(e.message), identity)
-    assertEquals(PreprodDeepTx.onSmallStack(JsonPreview.of(deep)), "[" * JsonPreview.Limit)
+    val preview = PreprodDeepTx.onSmallStack(JsonPreview.of(deep))
+    assertEquals(preview, "[" * JsonPreview.Limit)
     val failure = io.circe.DecodingFailure(
       io.circe.DecodingFailure.Reason.WrongTypeExpectation("string", deep),
       Nil
     )
-    assert(PreprodDeepTx.onSmallStack(JsonPreview.failure(failure)).startsWith("Got value '[[["))
+    val message = PreprodDeepTx.onSmallStack(JsonPreview.failure(failure))
+    assert(message.startsWith("Got value '[[["))
   }
 
   test("a preview of a wide or long value is its start") {

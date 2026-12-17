@@ -7,7 +7,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 
 class ConfigProblemSuite extends FunSuite:
 
-  test("a file aeson refuses keeps the typed refusal, shown in the reference's words") {
+  test("a file aeson refuses keeps the typed refusal, shown with aeson's message") {
     val problem = ConfigProblem.AesonSyntax(
       "shelley-genesis.json",
       json.NativeJson.DecodeError.Syntax(
