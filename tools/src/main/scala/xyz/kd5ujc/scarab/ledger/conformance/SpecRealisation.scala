@@ -67,13 +67,13 @@ import xyz.kd5ujc.scarab.ledger.state.{
   *
   *   - A numeric identifier `n` of a key hash, a script hash, a pool or a VRF key is the hash of
   *     its width made of the byte `n`, for `n` from 0 to 255: the replay's `hashAt`
-  *     (`Common.hs:86-89`), which it uses for script hashes (`cred`, `Common.hs:112-115`), VRF keys
-  *     (`pool`, `Certificates.hs:34-39`) and transaction ids (`txIdAt`, `Common.hs:139-140`). The
-  *     replay takes a key hash from a fixture signing key (`key` and `fixtureHashes`,
-  *     `Common.hs:101-105`) because its transaction rules check signatures; the certificate rules
-  *     compare key hashes only for equality and order, and the order is not written (the dataset
-  *     sorts by encoded identifier). One identifier is one hash in every key role, as the replay's
-  *     `key` is.
+  *     (`Common.hs:86-89`, cardano-ledger-dataset f8ee225f), which it uses for script hashes
+  *     (`cred`, `Common.hs:112-115`), VRF keys (`pool`, `Certificates.hs:34-39`) and transaction
+  *     ids (`txIdAt`, `Common.hs:139-140`). The replay takes a key hash from a fixture signing key
+  *     (`key` and `fixtureHashes`, `Common.hs:101-105`) because its transaction rules check
+  *     signatures; the certificate rules compare key hashes only for equality and order, and the
+  *     order is not written (the dataset sorts by encoded identifier). One identifier is one hash
+  *     in every key role, as the replay's `key` is.
   *   - A pool has no relays, no metadata and its reward account on the test network, and a
   *     registered pool holds the parameters' pool deposit (`pool`, `poolState`,
   *     `Certificates.hs:34-39`, `:67-69`).
@@ -197,7 +197,9 @@ object SpecRealisation:
 
   // ---- parameters
 
-  /** `readParams` (`Common.hs:164-207`) over Scarab's record of the parameters. */
+  /** `readParams` (`Common.hs:164-207`, cardano-ledger-dataset f8ee225f) over Scarab's record of
+    * the parameters.
+    */
   def pparams(p: S.ProtocolParameters): Realised[PParams[Conway]] =
     val languages = Vector(BigInt(0), BigInt(1), BigInt(2))
     for
@@ -274,7 +276,9 @@ object SpecRealisation:
 
   // ---- pools
 
-  /** `pool` (`Certificates.hs:34-39`): the parameters of pool `id`. */
+  /** `pool` (`Certificates.hs:34-39`, cardano-ledger-dataset f8ee225f): the parameters of pool
+    * `id`.
+    */
   def poolParams(id: BigInt, p: S.PoolParameters): Realised[StakePoolParams] =
     for
       pool <- keyHash[StakePool](id)
@@ -312,8 +316,8 @@ object SpecRealisation:
   def poolStateBack(p: StakePoolState): Written[S.PoolParameters] =
     poolBack(p.owners, p.cost, p.margin, p.pledge, p.accountId)
 
-  /** `poolState` (`Certificates.hs:67-69`): the registered pools, each with the pool deposit and
-    * the delegators `delegators` gives it.
+  /** `poolState` (`Certificates.hs:67-69`, cardano-ledger-dataset f8ee225f): the registered pools,
+    * each with the pool deposit and the delegators `delegators` gives it.
     */
   def registeredPools(
       pools: Map[BigInt, S.PoolParameters],
@@ -331,8 +335,8 @@ object SpecRealisation:
 
   // ---- states
 
-  /** The accounts of `readD` (`Certificates.hs:76-83`): one per `dsRewards` entry, with the key
-    * deposit and its delegations.
+  /** The accounts of `readD` (`Certificates.hs:76-83`, cardano-ledger-dataset f8ee225f): one per
+    * `dsRewards` entry, with the key deposit and its delegations.
     */
   def accounts(d: S.DelegState, keyDeposit: CompactCoin): Realised[ConwayAccounts] =
     val orphan = (d.stakeDelegs.keySet ++ d.voteDelegs.keySet).filterNot(d.rewards.contains)
@@ -351,7 +355,8 @@ object SpecRealisation:
   private def dState(accounts: ConwayAccounts): DState[ConwayAccounts] =
     Empty.certState[Conway].dState.copy(accounts = accounts)
 
-  /** The delegators of pool `pool` among `accounts` (`withDelegators`, `Certificates.hs:96-103`).
+  /** The delegators of pool `pool` among `accounts` (`withDelegators`, `Certificates.hs:96-103`,
+    * cardano-ledger-dataset f8ee225f).
     */
   def poolDelegators(accounts: ConwayAccounts)(pool: KeyHash[StakePool]): SortedSet[
     Credential[Staking]
@@ -369,8 +374,9 @@ object SpecRealisation:
       case (c, a) if a.drep.exists(d => cats.Order[DRep].eqv(d, target)) => c
     })
 
-  /** `readP` (`Certificates.hs:71-74`): the registered pools, their future parameters and the
-    * retirements; no VRF key hashes, as the replay's `def` has none.
+  /** `readP` (`Certificates.hs:71-74`, cardano-ledger-dataset f8ee225f): the registered pools,
+    * their future parameters and the retirements; no VRF key hashes, as the replay's `def` has
+    * none.
     */
   def pState(
       p: S.PoolState,
@@ -389,8 +395,8 @@ object SpecRealisation:
       retiring = Sorted.map(retiring)
     )
 
-  /** The DReps of `readCS` and `drep` (`Certificates.hs:85-94`): each expiring at its epoch, with
-    * the DRep deposit, no anchor and the delegators of `accounts`.
+  /** The DReps of `readCS` and `drep` (`Certificates.hs:85-94`, cardano-ledger-dataset f8ee225f):
+    * each expiring at its epoch, with the DRep deposit, no anchor and the delegators of `accounts`.
     */
   def dreps(
       expiries: Map[S.Credential, BigInt],
@@ -424,7 +430,7 @@ object SpecRealisation:
       )
     yield VState(ds, CommitteeState(Sorted.map(hot)), EpochNo.fromUnsigned(0L))
 
-  /** `readCS` (`Certificates.hs:88-94`) with `withDelegators`. */
+  /** `readCS` (`Certificates.hs:88-94`, cardano-ledger-dataset f8ee225f) with `withDelegators`. */
   def certState(c: S.CertState, d: Deposits): Realised[ConwayCertState] =
     for
       accts <- accounts(c.d, d.key)
@@ -432,8 +438,9 @@ object SpecRealisation:
       vs <- vState(c.g, d.drep, accts)
     yield ConwayCertState(vs, ps, dState(accts))
 
-  /** The state DELEG runs on (`delegState`, `Certificates.hs:151-154`): the deleg state's accounts,
-    * the environment's pools, and its delegatees as DReps expiring at epoch 2.
+  /** The state DELEG runs on (`delegState`, `Certificates.hs:151-154`, cardano-ledger-dataset
+    * f8ee225f): the deleg state's accounts, the environment's pools, and its delegatees as DReps
+    * expiring at epoch 2.
     */
   def delegCertState(
       d: S.DelegState,
@@ -461,7 +468,7 @@ object SpecRealisation:
 
   // ---- inverse
 
-  /** `writeD` (`Certificates.hs:110-115`). */
+  /** `writeD` (`Certificates.hs:110-115`, cardano-ledger-dataset f8ee225f). */
   def delegStateBack(d: DState[ConwayAccounts]): Written[S.DelegState] =
     d.accounts.states.toList
       .traverse { (c, a) =>
@@ -479,7 +486,7 @@ object SpecRealisation:
         )
       )
 
-  /** `writeP` (`Certificates.hs:105-108`). */
+  /** `writeP` (`Certificates.hs:105-108`, cardano-ledger-dataset f8ee225f). */
   def poolStateBack(p: PState): Written[S.PoolState] =
     (
       p.stakePools.toList.traverse((k, v) => (identifier(k.bytes), poolStateBack(v)).tupled),
@@ -489,9 +496,9 @@ object SpecRealisation:
 
   private val Modulus = BigInt(1) << 64
 
-  /** The governance part of `writeCS` (`Certificates.hs:117-124`): each DRep's expiry with the
-    * dormant epochs added in `Word64` arithmetic (`binOpEpochNo (+)`), and each committee member's
-    * hot key, none when it resigned.
+  /** The governance part of `writeCS` (`Certificates.hs:117-124`, cardano-ledger-dataset f8ee225f):
+    * each DRep's expiry with the dormant epochs added in `Word64` arithmetic (`binOpEpochNo (+)`),
+    * and each committee member's hot key, none when it resigned.
     */
   def govCertStateBack(v: VState): Written[S.GovCertState] =
     val dormant = v.numDormantEpochs.toBigInt
@@ -509,15 +516,15 @@ object SpecRealisation:
       )
     ).mapN((ds, hot) => S.GovCertState(ds.toMap, hot.toMap))
 
-  /** `writeCS` (`Certificates.hs:117-124`). */
+  /** `writeCS` (`Certificates.hs:117-124`, cardano-ledger-dataset f8ee225f). */
   def certStateBack(c: ConwayCertState): Written[S.CertState] =
     (delegStateBack(c.dState), poolStateBack(c.pState), govCertStateBack(c.vState))
       .mapN(S.CertState.apply)
 
   // ---- environment and certificates
 
-  /** The committee of the environment (`Certificates.hs:150`): its cold credentials, each until
-    * epoch 10, with the threshold 1/2.
+  /** The committee of the environment (`Certificates.hs:150`, cardano-ledger-dataset f8ee225f): its
+    * cold credentials, each until epoch 10, with the threshold 1/2.
     */
   def committee(cold: Set[S.Credential]): Realised[Committee] =
     cold.toList
@@ -527,7 +534,7 @@ object SpecRealisation:
       )
       .map(members => Committee(members.toMap, Rational(1, 2)))
 
-  /** `certificate` (`Certificates.hs:47-63`). */
+  /** `certificate` (`Certificates.hs:47-63`, cardano-ledger-dataset f8ee225f). */
   def certificate(c: S.Certificate): Realised[ConwayTxCert] = c match
     case S.Certificate.Reg(cred, d) =>
       credential[Staking](cred).map(sc =>

@@ -78,7 +78,7 @@ object CertificateRules:
     case Realisation(cause: Unsupported)
 
     /** The certificate is not of the rule's kind (the replay's "outside native certificate signal
-      * type", `Certificates.hs:142`).
+      * type", `Certificates.hs:142`, cardano-ledger-dataset f8ee225f).
       */
     case OutsideRule(rule: Rule)
 
@@ -136,9 +136,10 @@ object CertificateRules:
   private def decoded[A](bytes: Bytes)(reader: Node => S.Read[A]): Step[A] =
     read(S.item(bytes).flatMap(reader))
 
-  /** `globals` (`Common.hs:81-84`): the test network, 4,320 slots an epoch of one second, the
-    * security parameter 1, the active slot coefficient 1/20 and the maximum supply 1; and the 11.1
-    * build, whose CERTS checks the withdrawals below protocol version 11 as the Agda PRE-CERT does.
+  /** `globals` (`Common.hs:81-84`, cardano-ledger-dataset f8ee225f): the test network, 4,320 slots
+    * an epoch of one second, the security parameter 1, the active slot coefficient 1/20 and the
+    * maximum supply 1; and the 11.1 build, whose CERTS checks the withdrawals below protocol
+    * version 11 as the Agda PRE-CERT does.
     */
   val globals: Globals = Globals(
     LedgerGlobals(
@@ -213,8 +214,8 @@ object CertificateRules:
       )
     yield out
 
-  /** POOL at epoch 2, as the replay runs it (`S.PoolEnv (EpochNo 2) pp`,
-    * `Certificates.hs:137-138`): the spec's POOL has no epoch.
+  /** POOL at epoch 2, as the replay runs it (`S.PoolEnv (EpochNo 2) pp`, `Certificates.hs:137-138`,
+    * cardano-ledger-dataset f8ee225f): the spec's POOL has no epoch.
     */
   private def pool(inputs: Inputs): Step[Outcome] =
     for
@@ -258,8 +259,8 @@ object CertificateRules:
   private val certStateBack: ConwayCertState => SpecRealisation.Written[Node] =
     s => SpecRealisation.certStateBack(s).map(S.certStateNode)
 
-  /** CERT and GOVCERT (`runCert`, `Certificates.hs:134-142`): the environment's votes and
-    * withdrawals are CERTS's, not theirs.
+  /** CERT and GOVCERT (`runCert`, `Certificates.hs:134-142`, cardano-ledger-dataset f8ee225f): the
+    * environment's votes and withdrawals are CERTS's, not theirs.
     */
   private def certRule(rule: Rule, inputs: Inputs): Step[Outcome] =
     for
@@ -291,8 +292,8 @@ object CertificateRules:
     yield out
 
   /** CERTS on the certificates, and PRE-CERT as CERTS on none (`certRow`,
-    * `Certificates.hs:126-133`): the environment's withdrawals and votes are its transaction's
-    * ([[transaction]]).
+    * `Certificates.hs:126-133`, cardano-ledger-dataset f8ee225f): the environment's withdrawals and
+    * votes are its transaction's ([[transaction]]).
     */
   private def certs(
       rule: Rule,
@@ -327,7 +328,7 @@ object CertificateRules:
     case S.Credential.ScriptObj(id)  => realised(SpecRealisation.hashAt(28, id)).map(true -> _)
 
   /** A reward account's bytes: the header `0xe0` (key) or `0xf0` (script) with the network, then
-    * the credential's hash (`account`, `Common.hs:135-137`).
+    * the credential's hash (`account`, `Common.hs:135-137`, cardano-ledger-dataset f8ee225f).
     */
   private def rewardAccount(a: S.RewardAddress): Step[Node] =
     for
@@ -337,8 +338,8 @@ object CertificateRules:
       val header = (if script then 0xf0 else 0xe0) | net.wire
       bytesNode(Bytes.wrap(Array(header.toByte) ++ h.toArray))
 
-  /** A voter (`voterOf`, `Common.hs:145-149`): a committee member's hot credential, a DRep's
-    * credential, or a pool's key hash.
+  /** A voter (`voterOf`, `Common.hs:145-149`, cardano-ledger-dataset f8ee225f): a committee
+    * member's hot credential, a DRep's credential, or a pool's key hash.
     */
   private def voter(v: S.GovVote): Step[Node] =
     hash(v.voter).flatMap { (script, h) =>
@@ -357,11 +358,11 @@ object CertificateRules:
       ix <- Either.cond(index <= 65535, index, Left(Unsupportable.ActionIndex(index)))
     yield arr(bytesNode(id), nat(ix))
 
-  /** The transaction of CERTS's environment (`tx`, `Certificates.hs:155-157`): a body with the
-    * environment's withdrawals (key 5) and votes (key 19, `votes`, `Common.hs:157-162`, where the
-    * first vote of a voter on an action is kept), no inputs, no outputs and no fee, read by
-    * Conway's own decoder in the 11.1 layout. The certificate rules read only its withdrawals and
-    * votes.
+  /** The transaction of CERTS's environment (`tx`, `Certificates.hs:155-157`,
+    * cardano-ledger-dataset f8ee225f): a body with the environment's withdrawals (key 5) and votes
+    * (key 19, `votes`, `Common.hs:157-162`, where the first vote of a voter on an action is kept),
+    * no inputs, no outputs and no fee, read by Conway's own decoder in the 11.1 layout. The
+    * certificate rules read only its withdrawals and votes.
     */
   def transaction(env: S.CertEnv): Step[ConwayTx] =
     for
