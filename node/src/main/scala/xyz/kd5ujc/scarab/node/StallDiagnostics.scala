@@ -152,8 +152,8 @@ object StallDiagnostics:
       }
 
   /** Write the `stallState` line of `report` to `dir/stall-state-<epoch millis>-<number>.json`
-    * directly, without the log: the evidence must not depend on the log's lock, which a wedged
-    * writer may hold.
+    * directly, without the log: the evidence must not depend on the log's sinks, any of which a
+    * wedged writer may hold.
     */
   private[node] def stateFile[F[_]: Sync](dir: Path, number: Int, report: Report): F[Dump] =
     Sync[F].realTime.flatMap { now =>

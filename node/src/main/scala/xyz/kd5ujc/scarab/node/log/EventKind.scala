@@ -12,7 +12,7 @@ import java.time.Instant
   * @param time
   *   When the event happened, if that is not when it is emitted: a line the forger held until its
   *   slot's outcome was final (#1101). The log writes it as the line's `at`; otherwise `at` is the
-  *   time the line is emitted, read before it waits for the log's lock.
+  *   time the line is emitted, read where it is emitted.
   */
 final case class Line private[log] (
     kind: EventKind,
