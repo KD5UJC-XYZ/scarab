@@ -56,6 +56,26 @@ thread):
 [2026-10-16T14:48:18.570284Z][Chain.Reconnecting](Warning) reconnecting reason=unavailable: connect 127.0.0.1:9: Connection refused attempt=2
 ```
 
+A string value is written as it is, and any other value as compact JSON. A field name with white space in it
+(`current slot`) is written quoted, as Haskell's `show` writes a string. So is a field name or a string value with a
+control character in it: C0 (a newline, a carriage return, a tab, the escape that starts a terminal sequence), DEL or
+C1. `show` escapes each of them (`\n`, `\ESC`, `\DEL`, `\155`), and every other character above DEL, so no line holds a
+control character raw. A control character in a peer's text, such as a handshake refusal's, can therefore neither
+start a line of its own nor reach the terminal that shows the log (#1153). A text with no control character is written
+as it is, Unicode line separators and bidirectional controls included (#1825):
+
+```
+[2026-12-16T12:00:00Z][Chain.Reconnecting](Warning) reconnecting reason="handshake: handshake refused: Refused(14,a\nb\ESC[2J)" attempt=1
+```
+
+The escapes are base's `showLitString`, so `read` gives the text back: base 4.18.3.0 `GHC/Show.hs` 375-401 and
+425-437, of GHC 9.6.7, the compiler cardano-node 11.2.4 names (`nix/haskell.nix` 26); GHC 9.10.3 has the same
+definitions. A string inside a value that is not a string (an object, a list) is escaped as JSON escapes it instead. The reference writes such a text through `show`
+as well: its human format writes an event's `forHuman` text, or the event's machine object as JSON when it has none
+(hermod-tracing 3d7aeb85, `trace-dispatcher/src/Cardano/Logging/Formatter.hs` 92 and 204-208), and the handshake's
+`forHuman` writes the message through `show` (ouroboros-network f4bf3dd0,
+`ouroboros-network/tracing/Ouroboros/Network/Tracing.hs` 69-70).
+
 The libraries' own logs (http4s, fs2) go through SLF4J to the node's SLF4J backend (`LibraryLogs`, slf4j-api 2.0)
 and from there to the same sinks as `slf4j` lines, namespace `Library.Slf4j`, with the library's level as the
 severity and the logger name in `logger`. There is no "no SLF4J providers" (formerly `StaticLoggerBinder`) warning.
