@@ -37,6 +37,8 @@ DIRECTORIES = frozenset({
     'changes', 'docs', 'fixtures', 'licenses',
     # the Nix flake
     'flake', 'perSystem',
+    # native libraries built from source outside sbt (the post-quantum prototype's Go shim)
+    'native',
 })
 HELP = ('A spec, plan, task list or validation log that a workflow tool writes is a working note: keep it outside\n'
         'the checkout or in an ignored directory, and put what a later reader needs where docs/process.md\n'
