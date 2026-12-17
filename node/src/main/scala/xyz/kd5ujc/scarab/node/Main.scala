@@ -3873,12 +3873,12 @@ object Main extends IOApp:
   ): Option[SocketAddress[Host]] =
     options.listen.filterNot(_ => settings.diffusionMode.contains(DiffusionMode.InitiatorOnly))
 
-  private def finishedLine(ended: RunEnd, line: IO[Unit]): IO[Unit] = ended match
+  private[node] def finishedLine(ended: RunEnd, line: IO[Unit]): IO[Unit] = ended match
     case RunEnd.Stalled => StallDiagnostics.bounded[IO](5.seconds)(line)
     case _              => line
 
   /** How a run ended. */
-  private enum RunEnd:
+  private[node] enum RunEnd:
     case Finished
     case Stalled
     case Faulted(fault: Fatal)
@@ -3898,7 +3898,7 @@ object Main extends IOApp:
       */
     case Synced(tip: BlockRef)
 
-  private def exitCode(end: RunEnd): ExitCode = end match
+  private[node] def exitCode(end: RunEnd): ExitCode = end match
     case RunEnd.Finished       => ExitCode.Success
     case RunEnd.Stalled        => StallExitCode
     case RunEnd.Faulted(fault) => FaultExitCode(fault)

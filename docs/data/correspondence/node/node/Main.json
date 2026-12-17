@@ -75,6 +75,14 @@
     "def node.Main.raised"
    ],
    "reason": "How the node raises the failure a loop beside it ended with (consensus.Background.ending) through its fatal sink (FIB-2, ADR 0017, #1160). The reference links such a thread to its parent (async and link, as cardano-node 2d43d1c5 starts its resource-stats thread in cardano-node/src/Cardano/Node/Tracing/Tracers/Resources.hs:24-26), which has no definition of its own to map."
+  },
+  {
+   "definitions": [
+    "def node.Main.exitCode",
+    "def node.Main.finishedLine",
+    "enum node.Main.RunEnd"
+   ],
+   "reason": "how a run ended, its last line and its exit code, which the log's exit tests drive through LogExitProbe where the node cannot be made to stall or fault on demand (ADR 0028, #1147)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala"

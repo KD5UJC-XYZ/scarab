@@ -281,6 +281,8 @@ LAUNCHERS: dict[str, Launcher] = {
                                          "it times key code and gives no ledger result", exempt=1),
     "models/src/test/scala/xyz/kd5ujc/scarab/models/RuntimeCauseSuite.scala": Launcher(
         1, check_quoted_options, "the terminal-depth probe's JVM"),
+    "node/src/test/scala/xyz/kd5ujc/scarab/node/LogExitSuite.scala": Launcher(
+        1, check_quoted_options, "the log's exit tests' JVMs: the node, and the log's exit probe"),
 }
 # The Python launchers whose options come from jit_workaround, beyond those that start the JVM themselves.
 OPTION_SOURCES: dict[str, Callable[[str], list[str]]] = {"scripts/conformance/scenarios.py": check_python_launcher}

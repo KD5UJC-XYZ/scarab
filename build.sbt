@@ -491,7 +491,20 @@ lazy val node = scarab("node")
       (metadata +: notices) ++ texts
     }.taskValue,
     Compile / run / fork := true,
-    Compile / run / javaOptions ++= jdk25Flags
+    Compile / run / javaOptions ++= jdk25Flags,
+    Test / testGrouping := {
+      // LogExitSuite starts the node, and a program of the log's, as processes of their own on the
+      // tests' class path, which a JVM of its own has (the build JVM's is sbt's), from the build's
+      // root, where the fixtures are. Other suites run in the build JVM.
+      val (exits, others) =
+        (Test / definedTests).value.partition(_.name.endsWith(".LogExitSuite"))
+      val fork = (Test / forkOptions).value
+        .withWorkingDirectory((ThisBuild / baseDirectory).value)
+      Seq(
+        Tests.Group("node", others, Tests.InProcess),
+        Tests.Group("log-exit", exits, Tests.SubProcess(fork))
+      )
+    }
   )
 
 // Schema-first models, step 1: CDDL parser and Scala generator (build-time tool; see docs/models.md).
