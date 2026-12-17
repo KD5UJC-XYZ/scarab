@@ -12,11 +12,14 @@ import scala.concurrent.duration.*
   * fatal error (`fatal`), which needs a fault the node cannot be made to meet on demand. It goes
   * through the node's own parts: the log of [[LogRouter.resource]], the fatal path of
   * [[Main.faultReporter]], the last line of [[Main.finishedLine]] and the exit code of
-  * [[Main.exitCode]]. It logs one line, waits for a line on stdin (the test's trigger), then ends
-  * the run as asked; its log, stdout in JSON and every line on stderr too, closes as the node's
-  * does.
+  * [[Main.exitCode]]. It logs one line of more than [[First]] bytes, waits for a line on stdin (the
+  * test's trigger), then ends the run as asked; its log, stdout in JSON and every line on stderr
+  * too, closes as the node's does.
   */
 object LogExitProbe extends IOApp:
+  /** The size of the probe's first line, at least: larger than the pipe its stdout is held in. */
+  val First: Int = 64 * 1024
+
   def run(args: List[String]): IO[ExitCode] =
     LogSettings
       .parse(Map("log-stderr" -> "json"), Map("log-severity" -> List("stderr:*=Debug")))
@@ -26,7 +29,7 @@ object LogExitProbe extends IOApp:
           given Log[IO] = router
           def logged(event: NodeEvent) = router.emit(event)
           for
-            _ <- logged(NodeEvent.Listening("probe"))
+            _ <- logged(NodeEvent.Listening("p" * First))
             _ <- IO.blocking(scala.io.StdIn.readLine()).void
             ended <- args match
               case List("stall") =>

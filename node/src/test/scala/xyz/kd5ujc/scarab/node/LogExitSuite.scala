@@ -13,15 +13,16 @@ import xyz.kd5ujc.scarab.storage.StorageTestKit
 /** A run whose stdout is a pipe nobody reads still ends, with its exit code (ADR 0028, amendment of
   * 2026-12-16): the stdout sink's write blocks for good, its writer is left on a daemon thread at
   * the deadline, and what it left unwritten is said on stderr. A real process is the only way to
-  * see a process end, so each case runs one, under [[filled]]: once the child's stdout writer has
-  * written its first byte, the pipe is filled and never read, so that the next line it takes is a
-  * write that blocks, and `pipe full` is said on stderr. Each case then triggers the end and
-  * measures from the trigger: the exit comes within the drain's deadline, the summary's bound, the
-  * release of the sinks' reports and a margin, and the summary names stdout's write in flight.
+  * see a process end, so each case runs one, under [[filled]], and measures from its trigger: the
+  * exit comes within the drain's deadline, the summary's bound, the release of the sinks' reports
+  * and a margin, and the summary names stdout's write in flight.
   *
-  * The node itself ends with 0 (`--seconds`). A stall exit and a fatal error are ended by
-  * [[LogExitProbe]], through the node's own log, fatal path and exit codes: the node cannot be made
-  * to stall or fault on demand here.
+  * A stall exit and a fatal error are ended by [[LogExitProbe]], through the node's own log, fatal
+  * path and exit codes: the node cannot be made to stall or fault on demand here. The probe's first
+  * line is larger than its stdout pipe holds: once the line's first byte is read, the write is
+  * under way and cannot finish, since nothing more is read, so it is blocked before the trigger.
+  * The node itself ends with 0 (`--seconds`): once its first byte is read, its pipe is filled, and
+  * the end is timed from its `started` line.
   *
   * This suite runs in a JVM of its own (`build.sbt`), whose class path is the tests', which the
   * children run with.
@@ -35,21 +36,32 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   /** What [[filled]] says on stderr once the pipe is full. */
   private val Full = "pipe full"
 
+  /** A line that says [[Full]]: one write, so whole, but maybe inside a line of the child's that
+    * came in more than one write.
+    */
+  private def full(line: String): Boolean = line.endsWith(Full)
+
   /** The child's stream that [[filled]] makes a pipe nobody reads: its stdout, filled once its
-    * first byte comes through, or its stderr, filled before it starts.
+    * first byte comes through; its stdout, a pipe of [[Page]] bytes of which only the first byte is
+    * read, never filled; or its stderr, filled before it starts.
     */
   private enum Filled(val name: String):
     case Stdout extends Filled("stdout")
+    case Held extends Filled("held")
     case Stderr extends Filled("stderr")
 
-  /** Python that runs its arguments with a pipe as the stream its first argument names, fills the
-    * pipe until it takes no more, keeps its reading end open and never reads it again, and exits as
-    * the command did. stdout is filled once the first byte comes through it, then [[Full]] is said
-    * on stderr; stderr is filled before the command starts. The pipe is filled through an end of
-    * its own (`/proc/self/fd`), which is made non-blocking: the child's end stays blocking.
+  /** The capacity of a [[Filled.Held]] pipe: one page, the least a pipe holds. */
+  private val Page = 4096
+
+  /** Python that runs its arguments with a pipe as the stream its first argument names, keeps its
+    * reading end open and never reads it but as said here, and exits as the command did. stdout is
+    * filled until it takes no more once the first byte comes through it, then [[Full]] is said on
+    * stderr; held, stdout holds [[Page]] bytes, and [[Full]] is said once its first byte is read;
+    * stderr is filled before the command starts. The pipe is filled through an end of its own
+    * (`/proc/self/fd`), which is made non-blocking: the child's end stays blocking.
     */
   private val filled =
-    s"""|import os, subprocess, sys
+    s"""|import fcntl, os, subprocess, sys
         |def fill(f):
         |    for size in (65536, 4096, 1):
         |        try:
@@ -65,10 +77,16 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         |    child = subprocess.Popen(sys.argv[2:], stderr=w)
         |    os.close(w)
         |else:
+        |    if sys.argv[1] == "${Filled.Held.name}":
+        |        if fcntl.fcntl(w, fcntl.F_SETPIPE_SZ, $Page) != $Page:
+        |            sys.exit("the pipe holds more than $Page bytes")
         |    child = subprocess.Popen(sys.argv[2:], stdout=w)
         |    os.close(w)
         |    os.read(r, 1)
-        |    fill(filler)
+        |    if sys.argv[1] == "${Filled.Stdout.name}":
+        |        fill(filler)
+        |    else:
+        |        os.close(filler)
         |    sys.stderr.write("$Full\\n")
         |    sys.stderr.flush()
         |code = child.wait()
@@ -130,13 +148,14 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             val wrapper =
               new ProcessBuilder(("python3" :: "-c" :: filled :: stream.name :: command).asJava)
             stream match
-              case Filled.Stdout => wrapper.redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+              case Filled.Stdout | Filled.Held =>
+                wrapper.redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
               case Filled.Stderr => wrapper.redirectError(ProcessBuilder.Redirect.DISCARD).start()
           }
           lines <- Queue.unbounded[IO, Option[String]]
           other = stream match
-            case Filled.Stdout => process.getErrorStream
-            case Filled.Stderr => process.getInputStream
+            case Filled.Stdout | Filled.Held => process.getErrorStream
+            case Filled.Stderr               => process.getInputStream
           reader <- IO
             .blocking(new BufferedReader(new InputStreamReader(other, UTF_8)))
             .flatMap(in =>
@@ -182,21 +201,24 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       yield (code, took, rest)
     }
 
-  /** A probe's end: once the pipe is full, a line on its stdin, timed from just before it is sent.
+  /** A probe's end: once its first line's first byte is read, a line on its stdin, timed from just
+    * before it is sent.
     */
   private def probe(end: String): IO[(Int, FiniteDuration, List[String])] =
+    assert(LogExitProbe.First > Page + 1, "the probe's first line fits its pipe")
     run(
       jvm("xyz.kd5ujc.scarab.node.LogExitProbe", List(end)),
-      List(_ == Full),
+      List(full),
       _.trigger,
-      _ => IO.monotonic
+      _ => IO.monotonic,
+      Filled.Held
     )
 
-  /** The summary of a probe's end: its two last lines (the end's own and `finished`) taken by
-    * stdout after the pipe was full, the first in flight, the second queued.
+  /** The summary of a probe's end: its first line in flight, blocked before the trigger, and its
+    * two last lines (the end's own and `finished`) queued behind it.
     */
   private val probed =
-    "scarab: the log closed with lines unwritten: its stdout sink 1 queued lines discarded, a line in flight unconfirmed"
+    "scarab: the log closed with lines unwritten: its stdout sink 2 queued lines discarded, a line in flight unconfirmed"
 
   test(
     "a stall exit with stdout a pipe nobody reads ends with exit code 4, and says what was lost"
@@ -237,13 +259,13 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         "stderr:*=Debug"
       )
       // the run's countdown of `--seconds` starts once the `started` line is out: the end is timed
-      // from there, and the pipe was full before it, so the `finished` line at least is a write in
-      // flight at the closing
+      // from there, whether the pipe was full before it or after; it is full before the end, so the
+      // `finished` line at least is a write in flight at the closing
       run(
         jvm("xyz.kd5ujc.scarab.node.Main", follow),
-        List(_ == Full, event("started")),
+        List(full, event("started")),
         _ => IO.unit,
-        read => IO.pure(read.max)
+        read => IO.fromOption(read.lift(1))(new IllegalStateException("no started line"))
       ).map { (code, took, rest) =>
         assertEquals(code, 0)
         assert(took < seconds.seconds + Bound, took)
