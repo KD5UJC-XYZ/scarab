@@ -9,7 +9,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.given
-import xyz.kd5ujc.scarab.models.runtime.{Codec, DecodeError}
+import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation, DecodeError}
 import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, StateLayout}
 
 import DecodeError.{Arity, Kind}
@@ -156,9 +156,25 @@ class Node11_2LayoutSuite extends ScalaCheckSuite:
     assert(HaskellStateCodecs.stakePoolState.check(node11_2).isDefined)
     assert(LeiosStateCodecs.stakePoolState.check(node11_2).isDefined)
     val withKey = Arbitrary.arbitrary[IndividualPoolStake].sample.getOrElse(fail("no sample"))
-    assert(
-      codecs.individualPoolStake.check(withKey.copy(blsKey = Some(hex("00" * 96)))).isDefined
+    assertEquals(
+      codecs.individualPoolStake.check(withKey.copy(blsKey = Some(hex("00" * 96)))),
+      Some(
+        ConstraintViolation(
+          "IndividualPoolStake",
+          "no voting key in the 11.2 layout before Dijkstra",
+          "voting key present"
+        )
+      )
     )
+    // a pool's stake snapshot of the Leios layout, with or without a key, is not written here
+    forAll(LeiosGen.stakePoolSnapShot) { leios =>
+      assertEquals(
+        codecs.stakePoolSnapShot.check(leios),
+        Some(
+          ConstraintViolation("PoolBlsKey", "a part of the 11.2 layout", "Leios", List("blsKey"))
+        )
+      )
+    }
   }
 
   // ---- hand-built bytes: what this build does not hold
@@ -172,6 +188,19 @@ class Node11_2LayoutSuite extends ScalaCheckSuite:
           assertEquals(kindOf(codecs.stakePoolState, bytes), Kind.Domain(DijkstraNotYet.BlsKey))
         case PoolBlsKey.Leios(None) =>
           assertEquals(readOk(codecs.stakePoolState, bytes).blsKey, PoolBlsKey.Node11_2)
+        case other => fail(s"not a Leios pool: $other")
+    }
+    // and a pool's stake snapshot, whose eleven fields hold the key sixth too
+    forAll(LeiosGen.stakePoolSnapShot) { leios =>
+      val bytes = LeiosStateCodecs.stakePoolSnapShot.encodeUnchecked(leios)
+      leios.blsKey match
+        case PoolBlsKey.Leios(Some(_)) =>
+          assertEquals(
+            kindOf(codecs.stakePoolSnapShot, bytes),
+            Kind.Domain(DijkstraNotYet.BlsKey)
+          )
+        case PoolBlsKey.Leios(None) =>
+          assertEquals(readOk(codecs.stakePoolSnapShot, bytes).blsKey, PoolBlsKey.Node11_2)
         case other => fail(s"not a Leios pool: $other")
     }
   }
