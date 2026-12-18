@@ -232,14 +232,17 @@ object SclsCommand:
             val summary = SclsRecord.Summary("local", "scarab-scala-lab", options.comment)
             given Ask[IO, ConsensusMirrorEnv] = setup.mirrorAsk(IO.pure(Map.empty))
             Handle
-              .allow[SclsInterchange.Error](
-                SclsInterchange
-                  .exportFile[IO](
-                    SclsInterchange
-                      .ExportConfig(base, FsPath.fromNioPath(options.out), summary, codec)
-                  )
-                  .map(report => Some(report): Option[SclsInterchange.Report])
-              )
+              .allow[SclsInterchange.Error] {
+                xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks.make[IO].flatMap { dbLocks =>
+                  given xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO] = dbLocks
+                  SclsInterchange
+                    .exportFile[IO](
+                      SclsInterchange
+                        .ExportConfig(base, FsPath.fromNioPath(options.out), summary, codec)
+                    )
+                    .map(report => Some(report): Option[SclsInterchange.Report])
+                }
+              }
               .rescue(error =>
                 report("exportScls", error.toString).as(Option.empty[SclsInterchange.Report])
               )
@@ -262,19 +265,22 @@ object SclsCommand:
           withSetup(options.base) { (setup, base) =>
             given Ask[IO, ConsensusMirrorEnv] = setup.mirrorAsk(IO.pure(Map.empty))
             Handle
-              .allow[SclsInterchange.Error](
-                SclsInterchange
-                  .importFile[IO](
-                    SclsInterchange.ImportConfig(
-                      base,
-                      FsPath.fromNioPath(options.input),
-                      FsPath.fromNioPath(options.target),
-                      setup.geometry.byron.epochSlots,
-                      SclsImport.Config(codec)
+              .allow[SclsInterchange.Error] {
+                xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks.make[IO].flatMap { dbLocks =>
+                  given xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO] = dbLocks
+                  SclsInterchange
+                    .importFile[IO](
+                      SclsInterchange.ImportConfig(
+                        base,
+                        FsPath.fromNioPath(options.input),
+                        FsPath.fromNioPath(options.target),
+                        setup.geometry.byron.epochSlots,
+                        SclsImport.Config(codec)
+                      )
                     )
-                  )
-                  .map(report => Some(report): Option[SclsInterchange.Report])
-              )
+                    .map(report => Some(report): Option[SclsInterchange.Report])
+                }
+              }
               .rescue(error =>
                 report("importScls", error.toString).as(Option.empty[SclsInterchange.Report])
               )

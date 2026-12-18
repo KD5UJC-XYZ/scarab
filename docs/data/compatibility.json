@@ -1527,9 +1527,9 @@
     },
     {
       "id": "plutus-own-evaluator",
-      "component": "Plutus: Scarab's own evaluator, the node's only one (I2)",
+      "component": "Plutus: Scarab's own evaluator (default, forging) and opt-in Scalus VM (I2)",
       "status": "partial",
-      "summary": "The node's only Plutus evaluator (the uplc module), for phase 2 and script admission in the rules, the mempool and the forger; the Scalus backend and --plutus-vm are removed; protocol 12 and later are evaluated as plutus 1.71.0.0 does (#1099)",
+      "summary": "Scarab's own evaluator (uplc) is the default and forging Plutus VM for phase 2 and script admission in the rules, mempool and forger, evaluating protocol 12 and later as plutus 1.71.0.0 does (#1099); unmodified upstream Scalus 1.5.0 is available as an opt-in evaluation-only second VM via --plutus-vm scalus (forging refused; ADR 0027 amendment of 2026-12-14)",
       "evidence": {
         "suites": [
           "CekConformanceSuite",

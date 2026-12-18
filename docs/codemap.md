@@ -9,21 +9,23 @@ A generated map of the code: which module depends on which, then each Scala pack
 Derived from `dependsOn` in `build.sbt`; an arrow points at what the module builds on.
 
 ```
-warts      -> (none)
-codec      -> (none)
-crypto     -> codec
-protocol   -> crypto
-network    -> protocol
-uplc       -> codec, crypto
-plutus     -> codec, uplc
-ledger     -> protocol, plutus
-consensus  -> ledger
-storage    -> consensus, models; test only: network
-node       -> storage, network
-models-gen -> (none)
-models     -> codec, crypto; test only: models-gen, protocol, ledger
-fuzz       -> codec, protocol, node, models-gen
-tools      -> codec, crypto, protocol, network, uplc, plutus, ledger, consensus, storage, node, models; test only: warts
+warts              -> (none)
+codec              -> (none)
+crypto             -> codec
+protocol           -> crypto
+network            -> protocol
+uplc               -> codec, crypto
+plutus             -> codec, uplc
+plutus-scalus      -> plutus
+ledger             -> protocol, plutus
+consensus          -> ledger
+storage            -> consensus, models; test only: network
+node               -> storage, network, plutus-scalus
+models-gen         -> (none)
+models             -> codec, crypto; test only: models-gen, protocol, ledger
+fuzz               -> codec, protocol, node, models-gen
+tools              -> codec, crypto, protocol, network, uplc, plutus, plutus-scalus, ledger, consensus, storage, node, models; test only: warts
+scalus-ledger-eval -> ledger, storage, plutus-scalus, tools
 ```
 
 ## warts
@@ -79,11 +81,11 @@ Effectful bearer, multiplexer, connections, peer selection.
 
 ## uplc
 
-Scarab's own UPLC evaluator, the node's only Plutus evaluator (ADR 0027).
+Scarab's own UPLC evaluator, the node's default Plutus evaluator (ADR 0027).
 
 | Package | Responsibility | Entry points | Suites | Decisions |
 |---|---|---|---|---|
-| uplc | Plutus data, execution units, language and cost-model parameter names; the term model (builtins with tags and type schemes, constants, terms with Traverse, stack-safe recursion schemes), semantics variants and availability of the own evaluator, with its decoder, machine, builtins and costing as they land | `PlutusData`, `ExUnits`, `PlutusLanguage`, `ParamNames`, `DefaultFun`, `Signature`, `DefaultUni`, `Constant`, `Value`, `Text`, `TermF`, `Term`, `Program`, `Fix`, `Schemes`, `SemanticsVariant`, `Availability` | `PlutusDataSuite`, `DefaultFunSuite`, `TermFLawsSuite`, `SchemesSuite`, `AvailabilitySuite`, `ValueSuite`, `ConstantSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) |
+| uplc | Plutus data, execution units, language and cost-model parameter names; the term model (builtins with tags and type schemes, constants, terms with Traverse, stack-safe recursion schemes), semantics variants and availability of the own evaluator, with its decoder, machine, builtins and costing as they land | `PlutusData`, `ExUnits`, `PlutusLanguage`, `ParamNames`, `DefaultFun`, `Signature`, `DefaultUni`, `Constant`, `Value`, `Text`, `TermF`, `Term`, `Program`, `Fix`, `Schemes`, `SemanticsVariant`, `Availability` | `PlutusDataSuite`, `DefaultFunSuite`, `TermFLawsSuite`, `SchemesSuite`, `AvailabilitySuite`, `ValueSuite`, `ConstantSuite`, `NoScalusSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) |
 | uplc/bls | BLS12-381 constants of the own evaluator (G1 and G2 points as their compressed bytes, Miller-loop results with jblst's value) and the pure facade over jblst and Bouncy Castle that the builtins compute with | `G1Element`, `G2Element`, `MlResult`, `Bls12_381`, `BlsFailure` | `ConstantSuite`, `Bls12_381Suite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) |
 | uplc/cost | The reference's saturating integer, budgets, cost streams and the machine's step costs; the cost model: costing-function shapes of each semantics variant, argument measures, the costing of every builtin and the evaluation context from an on-chain cost-model list | `SatInt`, `ExBudget`, `CostStream`, `StepKind`, `MachineCosts`, `Costs`, `Model`, `CostingFun`, `BuiltinCostModel`, `BuiltinShapes`, `CekMachineCosts`, `Measure`, `BuiltinCosting`, `EvaluationContext`, `VariantCosts`, `CostModelApplyError`, `CostModelApplyWarn` | `SatIntSuite`, `CostsSuite`, `MeasureSuite`, `CostModelSuite`, `CostingSuite`, `EvaluationContextSuite`, `CostingOracleSuite`, `CostingWithUnliftingSuite`, `ConformanceCostingSuite`, `CekConformanceSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) |
 | uplc/builtin | The contract between the machine, the builtins and the costing: unlifting, denotations, costing functions and a saturated application in the reference's order, taken on the arguments as the machine holds them (the held forms) or, in its plain success case, by a builtin's success-only form (an Optimisation, #1582) | `Builtins`, `Prepared`, `HeldApplication`, `FastApplication`, `Unlifting`, `Denotation`, `Denotations`, `Costing`, `CostingFunction`, `MachineValue`, `Argument`, `Outcome`, `BuiltinFailure` | `BuiltinsSuite`, `FastApplicationSuite`, `FastApplicationCasesSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) |
@@ -96,11 +98,19 @@ Scarab's own UPLC evaluator, the node's only Plutus evaluator (ADR 0027).
 
 ## plutus
 
-Plutus evaluation through the own evaluator.
+Plutus evaluation algebra and Scarab's own evaluator interpreter.
 
 | Package | Responsibility | Entry points | Suites | Decisions |
 |---|---|---|---|---|
 | plutus | Script evaluator algebra and its interpreter over the own evaluator (uplc), the one backend of the rules, the mempool and the forger; re-exports PlutusData, ExUnits, PlutusLanguage and ParamNames from uplc | `ScriptEvaluator`, `ScarabEvaluator`, `PlutusBackend` | `ScarabEvaluatorSuite`, `PlutusDataSuite`, `BuiltinCostingOracleSuite`, `PlutusBoundaryOracleSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md), [ADR 0018](adr/0018-parallel-plutus-after-ordered-preparation.md), [design parallel-plutus](design/parallel-plutus.md), [design script-results](design/script-results.md) |
+
+## plutus-scalus
+
+Optional Scalus Plutus VM backend behind --plutus-vm scalus (default scarab), downstream of plutus with uplc/plutus/ledger free of org.scalus (ADR 0027, ADR 0020).
+
+| Package | Responsibility | Entry points | Suites | Decisions |
+|---|---|---|---|---|
+| plutus/scalus | Isolated optional Scalus second-VM evaluator, lazy Option 2b native crypto verification, heap-bounded program cache, cooperative interruption, closed error classification, and three-way evaluation suites | `ScalusEvaluator`, `ScalusNativeCrypto`, `ScalusDataBridge`, `ScalusSupport` | `ScalusModuleSuite`, `ScalusMachineErrorPinSuite`, `ScalusEvaluatorSuite`, `ScalusProgramCacheSuite`, `ScalusProgramCacheMemorySuite`, `ScalusInterruptibleSuite`, `ScalusNativeCryptoSuite`, `ScalusNativeCryptoIsolationSuite`, `ScalusCryptoParitySuite`, `ScalusThreeWayEvaluationSuite`, `ScalusDifferentialPropertySuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md), [ADR 0020](adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md) |
 
 ## ledger
 
@@ -143,7 +153,7 @@ Stores, snapshots, migrations, Haskell formats, SCLS, Mithril.
 
 | Package | Responsibility | Entry points | Suites | Decisions |
 |---|---|---|---|---|
-| storage | Immutable, volatile, UTxO and ledger snapshot stores, the Leios endorser-block store, derived codecs, format migration | `ChainStorage`, `ImmutableStore`, `VolatileStore`, `LedgerSnapshots`, `UtxoStore`, `RocksUtxoStore`, `SnapshotV10`, `Migrate`, `LeiosStore`, `RocksLeiosStore` | `ChainStorageSuite`, `ImmutableStoreSuite`, `VolatileStoreSuite`, `UtxoStoreSuite`, `LedgerSnapshotsSuite`, `FormatMigrationSuite`, `SnapshotV10Suite`, `LeiosStoreSuite` | [ADR 0006](adr/0006-versioned-formats-migrate-on-open.md), [storage-migrations](storage-migrations.md), [design codec-derivation-as-built](design/codec-derivation-as-built.md) |
+| storage | Immutable, volatile, UTxO and ledger snapshot stores, the Leios endorser-block store, derived codecs, format migration | `ChainStorage`, `ImmutableStore`, `VolatileStore`, `LedgerSnapshots`, `UtxoStore`, `RocksUtxoStore`, `SnapshotV10`, `Migrate`, `LeiosStore`, `RocksLeiosStore`, `PlutusVmDatabase`, `ScalusDbImport` | `ChainStorageSuite`, `ImmutableStoreSuite`, `VolatileStoreSuite`, `UtxoStoreSuite`, `LedgerSnapshotsSuite`, `FormatMigrationSuite`, `SnapshotV10Suite`, `LeiosStoreSuite`, `ScalusDbImportSuite` | [ADR 0006](adr/0006-versioned-formats-migrate-on-open.md), [storage-migrations](storage-migrations.md), [design codec-derivation-as-built](design/codec-derivation-as-built.md) |
 | storage/haskell | Reader and importer for the Haskell ImmutableDB layout | `ChunkNo`, `HaskellImmutableReader`, `HaskellImport` | `HaskellIndexSuite`, `HaskellRealFilesSuite`, `HaskellImportSuite` | [design haskell-snapshots](design/haskell-snapshots.md) |
 | storage/haskell/state | Codecs for the Haskell ledger-state file, tables and metadata, and the reference's encoders of the Conway transaction and block parts | `ConwayCodecs`, `HaskellLedgerFile`, `HaskellState`, `HaskellStateCodecs`, `SnapshotMeta`, `SnapshotTables`, `UtxoCodecs` | `ConwayCodecsSuite`, `LedgerFileSuite`, `HaskellStateCodecSuite`, `ConwayProposalsCodecSuite`, `SnapshotMetaSuite`, `SnapshotTablesSuite`, `UtxoCodecsSuite` | [design haskell-snapshots](design/haskell-snapshots.md) |
 | storage/leios | The import of a Leios reference node's SQLite LeiosDB, in the W49 schema, into the Leios store | `LeiosReferenceDb` | `LeiosReferenceDbSuite`, `HaskellImportSuite` | [persistence](architecture/persistence.md) |
@@ -165,7 +175,7 @@ The node: wiring, mempool, forging, relay, node-to-client, tools.
 | node/ntc | Node-to-client queries: query decoding, answers, versions, failure CBOR | `NtcQuery`, `QueryAnswers`, `RewardQueries`, `ConwayFailureCbor`, `GenesisConfig` | `NtcQuerySuite`, `QueryVersionSuite`, `WalletQuerySuite`, `ReferenceRefusalSuite`, `QueryGoldenSuite` | [architecture](architecture.md), [design script-results](design/script-results.md) |
 | node/read | Read-only projections of ledger state by era for queries | `ChainRead`, `EraRead`, `EraViews`, `ConwayView`, `LeaderPools` | `ProjectionSuite`, `RewardsDueSuite` | [ADR 0007](adr/0007-era-indexed-state.md) |
 | node/relay | Serving the chain to downstream peers | `ChainServer`, `ServedChain`, `Persistence` | `ChainServerSuite`, `SourceScopeSuite` | [architecture](architecture.md) |
-| node/tools | Command-line tools: SCLS, Mithril, Haskell import, snapshot export and import, captures | `SclsCommand`, `MithrilBootstrapCommand`, `HaskellImportCommand`, `CaptureMain`, `BlstCheckMain`, `LedgerSnapshotExportCommand` | `SclsCommandSuite`, `MithrilBootstrapCommandSuite`, `LedgerSnapshotExportCommandSuite`, `LedgerSnapshotImportCommandSuite` | [design scls-interchange](design/scls-interchange.md), [design mithril-bootstrap](design/mithril-bootstrap.md) |
+| node/tools | Command-line tools: SCLS, Mithril, Haskell import, snapshot export and import, captures | `SclsCommand`, `MithrilBootstrapCommand`, `HaskellImportCommand`, `ScalusDbImportCommand`, `CaptureMain`, `BlstCheckMain`, `LedgerSnapshotExportCommand` | `SclsCommandSuite`, `MithrilBootstrapCommandSuite`, `LedgerSnapshotExportCommandSuite`, `LedgerSnapshotImportCommandSuite` | [design scls-interchange](design/scls-interchange.md), [design mithril-bootstrap](design/mithril-bootstrap.md) |
 
 ## models-gen
 
@@ -205,7 +215,7 @@ Programs run by hand, never as tests and never shipped: benchmarks, probes again
 | ledger | Hand-run benchmarks for the `ledger` package, and the ledger-rules report of node-diversity-conformance: the corpus's transaction fixtures judged by the mempool's decoder and rules (its package, for its package-private access) | `DetachedRecordsBench`, `LedgerRulesMain`, `RationalDecodeBench`, `UtxoChangesBench` | `LedgerRulesSuite` |  |
 | ledger/era/dijkstra | Hand-run benchmarks for the `ledger.era.dijkstra` package (its package, for its package-private access): an endorser block's closure and the recorded ranking blocks read into Dijkstra's types in one pass | `DijkstraDecodeBench` |  |  |
 | ledger/era/conway | Hand-run benchmarks for the `ledger.era.conway` package (its package, for its package-private access): Conway's recorded transactions read into the era's types in one pass against two | `ConwayDecodeBench` |  |  |
-| ledger/conformance | Hand-run conformance checks of the ledger's decoders: the cardano-cbor-dataset of node-diversity-conformance's `cbor-decoding` scenario, each rule mapped to a production decoder and encoder, with the dataset's normal form and its version 2 report | `CborDatasetMain`, `ConwayRules`, `DijkstraRules`, `CborNormalForm` | `CborDatasetSuite` |  |
+| ledger/conformance | Hand-run conformance checks of the ledger's decoders: the cardano-cbor-dataset of node-diversity-conformance's `cbor-decoding` scenario, each rule mapped to a production decoder and encoder, with the dataset's normal form and its version 2 report; and an observation-only report of the era certificate rules (CERT, CERTS, DELEG, POOL, GOVCERT, PRE-CERT) on r2rationality/cardano-ledger-dataset, its spec-shaped values read as strictly as the dataset's own reader, realised in the era types as the dataset's Haskell replay realises them (but for key hashes, made byte by byte from the identifier as the replay's script hashes are, not from its fixture signing keys), and written in the dataset's canonical form, for the dataset's `verify.py` | `CborDatasetMain`, `ConwayRules`, `DijkstraRules`, `CborNormalForm`, `LedgerDatasetMain`, `CertificateRules`, `SpecCertificates`, `SpecRealisation` | `CborDatasetSuite`, `CertificateRulesSuite` |  |
 | ledger/state | Hand-run benchmarks for the `ledger.state` package (its package, for its package-private access) | `DiffBenchMain` |  |  |
 | ledger/rules | Hand-run comparison and benchmark of `MuslMath` against the release node's own functions and JVM `Math` (its package, for its package-private access) | `MuslMathMain` |  | [ledger-pool-ranking-libm](compatibility/ledger-pool-ranking-libm.md) |
 | models | Hand-run benchmarks, checks and comparisons for the `models` package (its package, for its package-private access) | `CuddleCrossCheck`, `DecodeBench` |  |  |
@@ -220,8 +230,17 @@ Programs run by hand, never as tests and never shipped: benchmarks, probes again
 | node/read | Hand-run fixture and golden writers for the `node.read` package (its package, for its package-private access) | `ProjectionGoldenMain` |  |  |
 | node/tools | Hand-run benchmarks for the `node.tools` package (its package, for its package-private access) | `WarmBenchMain` |  |  |
 | plutus | Hand-run fixture and golden writers for the `plutus` package (its package, for its package-private access) | `BoundaryTransactionScriptsMain`, `BuiltinCostingCorpusMain`, `ConstrIndexCorpusMain`, `EqualsDataCorpusMain`, `FlatDecodeCorpusMain`, `PlutusBoundaryCorpusMain`, `SerialiseDataCorpusMain`, `SliceByteStringCorpusMain`, `UnliftingBoundsCorpusMain` |  |  |
-| plutus/ndc | Hand-run writers of Scarab's reports for the uplc-conformance and uplc-turbo scenarios of pragma-org's node-diversity-conformance site, on the node's Plutus evaluator | `UplcConformanceMain`, `UplcTurboMain`, `UplcBackend` | `UplcConformanceMainSuite`, `UplcTurboMainSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) |
+| plutus/ndc | Hand-run writers of Scarab's reports for the uplc-conformance and uplc-turbo scenarios of pragma-org's node-diversity-conformance site, on both Scarab's own evaluator (default) and the optional Scalus backend | `UplcConformanceMain`, `UplcTurboMain`, `UplcBackend`, `BackendChoice`, `ScalusNdcBackend` | `UplcConformanceMainSuite`, `UplcTurboMainSuite` | [ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md), [rewards-and-evaluation](performance/rewards-and-evaluation.md) |
 | protocol | Hand-run benchmarks for the `protocol` package (its package, for its package-private access) | `WireSkipBench` |  |  |
 | storage | Hand-run benchmarks, checks and comparisons, fixture and golden writers for the `storage` package (its package, for its package-private access) | `BenchCodecMain`, `InternDecodeBench`, `MemPackJoinMain`, `RewardSnapshotFixtureMain`, `SnapshotCodecBench`, `SnapshotV10FixtureMain`, `SnapshotV7FixtureMain`, `SnapshotV8FixtureMain`, `SnapshotV9FixtureMain`, `UtxoScanBench` |  |  |
 | storage/haskell/state | Hand-run benchmarks, checks and comparisons, fixture and golden writers for the `storage.haskell.state` package (its package, for its package-private access) | `HaskellStateDecodeBench`, `RealLedgerFileCheckMain`, `RewardLikelihoodCasesMain`, `RewardOracleCasesMain`, `RewardTimingCasesMain`, `SnapshotTablesBench` |  |  |
+| tools | Devnet-only test entry points excluded from the shipping node assembly (`DevnetScalusForgeMain`) | `DevnetScalusForgeMain` | `DevnetScalusForgeMainSuite` |  |
 | uplc | Hand-run benchmarks for the `uplc` package: the own CEK machine's throughput | `CekThroughputMain` |  |  |
+
+## scalus-ledger-eval
+
+Isolated evaluation-only Conway ledger-rules cross-check module against scalus-cardano-ledger, off node's runtime classpath (issue #43).
+
+| Package | Responsibility | Entry points | Suites | Decisions |
+|---|---|---|---|---|
+| scalus/ledger | Evaluation-only three-way Conway ledger-rules, script-context, and Dugite PV 11 cross-checks comparing Scarab, scalus-cardano-ledger, and Haskell reference expectations | `ScalusLedgerBridge`, `ConwayLedgerRulesCrossCheckMain`, `TarGzReader` | `ScalusLedgerIsolationSuite`, `ConwayLedgerRulesCrossCheckSuite`, `ConwayScriptContextCrossCheckSuite`, `DugiteConwayCrossCheckSuite` | [design scalus-evaluation](design/scalus-evaluation.md), [rewards-and-evaluation](performance/rewards-and-evaluation.md) |

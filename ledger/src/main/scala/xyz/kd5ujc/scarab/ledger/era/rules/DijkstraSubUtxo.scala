@@ -319,9 +319,8 @@ object DijkstraSubUtxo:
         AllegraUtxo.validateOutsideValidityIntervalUTxO[Dijkstra, TxLevel.Sub](env.slot, txBody)
       ),
       injected(
-        AlonzoUtxo.validateOutsideForecast[Dijkstra, TxLevel.Sub](
+        DijkstraUtxo.validateOutsideForecast[Dijkstra, TxLevel.Sub](
           context.epochInfo,
-          env.slot,
           context.systemStart,
           tx
         )

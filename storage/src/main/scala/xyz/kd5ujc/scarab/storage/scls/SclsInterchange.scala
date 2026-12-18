@@ -19,6 +19,7 @@ import xyz.kd5ujc.scarab.storage.{
   AtomicFile,
   DatabaseOwnership,
   LedgerSnapshotImport,
+  PlutusVmDatabase,
   RocksUtxoStore,
   SnapshotPoint
 }
@@ -98,7 +99,8 @@ object SclsInterchange:
 
   def exportFile[F[_]: Async](config: ExportConfig)(using
       outer: Handle[F, Error],
-      env: Ask[F, ConsensusMirrorEnv]
+      env: Ask[F, ConsensusMirrorEnv],
+      dbLocks: DatabaseOwnership.Locks[F]
   ): F[Report] =
     val c = new Capabilities[F](outer)
     import c.*
@@ -161,7 +163,8 @@ object SclsInterchange:
 
   def importFile[F[_]: Async](config: ImportConfig)(using
       outer: Handle[F, Error],
-      env: Ask[F, ConsensusMirrorEnv]
+      env: Ask[F, ConsensusMirrorEnv],
+      dbLocks: DatabaseOwnership.Locks[F]
   ): F[Report] =
     val c = new Capabilities[F](outer)
     import c.*
@@ -188,6 +191,11 @@ object SclsInterchange:
         _ <- lift(Either.cond(inputRegular, (), Error.SourceNotRegular(config.input)))
         report <- DatabaseOwnership.resource[F](config.db).use { _ =>
           for
+            targetMarked <- PlutusVmDatabase.isScalusMarked[F](config.db.toNioPath)
+            _ <- lift(
+              Either
+                .cond(!targetMarked, (), Error.Base(SclsBase.Error.EvaluationDatabase(config.db)))
+            )
             _ <- Vector("utxo", "snapshots", "volatile", "received", "ledger")
               .traverse_(name => fresh(config.db / name))
             _ <- SnapshotPoint.check[F](

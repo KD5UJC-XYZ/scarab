@@ -19,6 +19,7 @@ actionlint=rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d352068
 docker=${SCARAB_PREFLIGHT_DOCKER:-docker}
 incomplete=3
 failed=()
+incomplete_steps=()
 
 usage() { sed -n '4,/^set -uo pipefail$/p' "$root/scripts/preflight" | sed '$d' | sed 's/^# \{0,1\}//'; }
 case "$#:${1:-}" in
@@ -82,15 +83,58 @@ else
 fi
 
 if [ "${1:-}" = "--check" ]; then
-  cache=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from devnet.util import cache_dir; print(cache_dir())')
-  step "sbt check (JDK image)" \
+  sbt_env=()
+  run_sbt=1
+  if [ "${SCARAB_SCALUS_SNAPSHOT:-0}" = "1" ]; then
+    scalus_status=0
+    scalus_out=$(python3 scripts/scalus_snapshot.py --forbid-release --check-manifest --check-remote 2>&1) || scalus_status=$?
+    if [ "$scalus_status" -eq "$incomplete" ]; then
+      printf '== scalus snapshot availability\n%s\n   INCOMPLETE: scalus snapshot availability\n' "$scalus_out" >&2
+      incomplete_steps+=("scalus snapshot availability")
+      run_sbt=0
+    elif [ "$scalus_status" -ne 0 ]; then
+      printf '== scalus snapshot policy\n%s\n   FAILED: scalus snapshot policy\n' "$scalus_out" >&2
+      failed+=("scalus snapshot policy")
+      run_sbt=0
+    else
+      printf '== scalus coordinate: %s\n' "$scalus_out"
+      sbt_env+=(-e SCARAB_SCALUS_SNAPSHOT=1)
+    fi
+  else
+    scalus_rel=$(sed -n 's/^[[:space:]]*val scalus = "\([^"]*\)"/\1/p' project/Dependencies.scala | head -n 1)
+    printf '== scalus coordinate: org.scalus:scalus_3:%s (release pin)\n' "${scalus_rel:-unknown}"
+  fi
+  if [ "$run_sbt" -eq 1 ]; then
+    [ -n "${SCARAB_RELEASE_BUILD+x}" ] && sbt_env+=(-e SCARAB_RELEASE_BUILD)
+    [ -n "${GITHUB_REF+x}" ] && sbt_env+=(-e GITHUB_REF)
+    cache=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from devnet.util import cache_dir; print(cache_dir())')
+    printf '== %s\n' "sbt check (JDK image)"
+    sbt_rc=0
     "$docker" run --rm -v "$root":/work -v "$common":"$common":ro -v "$cache":/work/.cache -w /work \
       --user "$(id -u):$(id -g)" -e HOME=/work/.cache/home -e SBT_GLOBAL_BASE=/tmp/sbt-global \
-      scarab-jdk:local bash scripts/sbtw check
+      "${sbt_env[@]}" \
+      scarab-jdk:local bash scripts/sbtw check || sbt_rc=$?
+    if [ "$sbt_rc" -eq 0 ]; then
+      printf '   ok\n'
+    elif [ "$sbt_rc" -eq "$incomplete" ]; then
+      printf '   INCOMPLETE: sbt check (JDK image)\n'
+      incomplete_steps+=("sbt check (JDK image)")
+    else
+      printf '   FAILED: sbt check (JDK image)\n'
+      failed+=("sbt check (JDK image)")
+    fi
+  fi
 fi
 
 if [ ${#failed[@]} -gt 0 ]; then
   printf '\npreflight FAILED: %s\n' "${failed[*]}"
+  if [ ${#incomplete_steps[@]} -gt 0 ]; then
+    printf 'preflight INCOMPLETE: %s\n' "${incomplete_steps[*]}"
+  fi
   exit 1
+fi
+if [ ${#incomplete_steps[@]} -gt 0 ]; then
+  printf '\npreflight INCOMPLETE: %s\n' "${incomplete_steps[*]}"
+  exit "$incomplete"
 fi
 printf '\npreflight passed\n'

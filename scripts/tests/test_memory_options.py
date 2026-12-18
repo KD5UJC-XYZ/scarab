@@ -245,7 +245,8 @@ class NixLauncherTest(unittest.TestCase):
         self.assertEqual((java["soft"], java["hard"]), (0, 0), "the node's JVM may write a core file")
         options = java["args"][:java["args"].index("-cp")]
         self.assertEqual(options, ["-Xmx3g", "-XX:ActiveProcessorCount=4", *MEMORY_OPTIONS, *JIT_OPTIONS,
-                                   "--sun-misc-unsafe-memory-access=allow", "--enable-native-access=ALL-UNNAMED"])
+                                   "--sun-misc-unsafe-memory-access=allow", "--enable-native-access=ALL-UNNAMED",
+                                   "--add-opens=java.base/jdk.internal.util=ALL-UNNAMED"])
         self.assertIsNone(java["variables"]["JAVA_TOOL_OPTIONS"], "JAVA_TOOL_OPTIONS reached the node's JVM")
         self.assertEqual(self.build_record.read_text(), "-Dbuild=1", "the build did not get the caller's environment")
 
@@ -260,6 +261,32 @@ class NixLauncherTest(unittest.TestCase):
         self.assertEqual(done.returncode, 2, done.stderr)
         self.assertIn("scripts/scarab-jvm", done.stderr)
         self.assertIsNone(self.stand_in.recorded(), "the node started without the launcher")
+
+    def test_plutus_vm_scalus_defaults_to_isolated_db_and_preserves_explicit_db(self):
+        env = self.stand_in.environment(SCARAB_WRAPPER_NETWORK="preview", SCARAB_WRAPPER_QUERY_PORT="7071",
+                                        SCARAB_SOURCE_DIR=str(self.checkout), SCARAB_DATA_DIR=str(self.data),
+                                        JAVA_HOME=str(self.stand_in.root))
+        base = ["bash", str(NIX_NETWORK), "--config", str(self.config / "config.json"),
+                "--topology", str(self.config / "topology.json"),
+                "--local-socket", str(self.data / "node.socket")]
+        for extra, expected_db in [
+            ([], self.data / "preview" / "db"),
+            (["--plutus-vm", "scalus"], self.data / "preview" / "db-scalus"),
+            (["--plutus-vm=scalus"], self.data / "preview" / "db-scalus"),
+            (["--plutus-vm", "scarab"], self.data / "preview" / "db"),
+            (["--plutus-vm", "scalus", "--db", str(self.data / "custom")], self.data / "custom"),
+        ]:
+            with self.subTest(extra=extra):
+                self.stand_in.record.unlink(missing_ok=True)
+                done = subprocess.run([*base, *extra], env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                args = self.stand_in.recorded()["args"]
+                self.assertEqual(args[args.index("--db") + 1], str(expected_db))
+                self.assertFalse(any(a.startswith("--plutus-vm=") for a in args),
+                                 "attached --plutus-vm= must be normalized to two tokens for follow")
+                if extra and "scalus" in " ".join(extra):
+                    idx = args.index("--plutus-vm")
+                    self.assertEqual(args[idx + 1], "scalus")
 
 
 if __name__ == "__main__":

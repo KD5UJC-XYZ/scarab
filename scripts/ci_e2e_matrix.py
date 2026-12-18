@@ -36,10 +36,11 @@ class Scenario(NamedTuple):
 # Every scenario the workflow runs, one job each, in this order.
 SCENARIOS = (
     Scenario("soak", "soak --seconds 480"),
-    Scenario("e2e", "e2e"),
+    Scenario("e2e", "e2e --plutus-vm scarab --plutus-vm scalus"),
     Scenario("relay", "relay --seconds 300"),
     Scenario("pool", "pool"),
     Scenario("pool-plutus", "pool --plutus-load"),
+    Scenario("pool-plutus-scalus", "pool --plutus-load --plutus-vm scalus"),
     Scenario("kes-rotate", "kes-rotate"),
     Scenario("dynamic-forging", "dynamic-forging"),
     Scenario("ntc", "ntc"),

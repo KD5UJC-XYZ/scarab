@@ -19,7 +19,7 @@ import xyz.kd5ujc.scarab.uplc.cost.{DefaultCostModels, ExBudget}
   * site's commit 62800627).
   *
   * `tools/runMain xyz.kd5ujc.scarab.plutus.ndc.UplcTurboMain <corpus-dir> <report.json> [--memory
-  * allocated|null] [--warm-up <passes>] [--memory-limit <units>]`
+  * allocated|null] [--warm-up <passes>] [--memory-limit <units>] [--backend scarab|scalus]`
   *
   * Each `<epoch>/<name>-v<n>.flat` of the corpus is a script as the ledger holds it (a CBOR byte
   * string around the Flat program), of language `n`, at the protocol the README gives the epoch
@@ -61,7 +61,12 @@ object UplcTurboMain extends IOApp:
     case Unreported
 
   /** The options after the two paths. */
-  final case class Options(memory: Memory, passes: Int, memoryOverride: Option[Long]):
+  final case class Options(
+      memory: Memory,
+      passes: Int,
+      memoryOverride: Option[Long],
+      backend: BackendChoice = BackendChoice.Default
+  ):
     def limitFor(protocol: Int): ExBudget =
       ExBudget.of(
         10_000_000_000L,
@@ -69,10 +74,10 @@ object UplcTurboMain extends IOApp:
       )
 
   object Options:
-    val Default: Options = Options(Memory.Allocated, 1, None)
+    val Default: Options = Options(Memory.Allocated, 1, None, BackendChoice.Default)
 
-  /** `--memory allocated|null`, `--warm-up <passes>`, `--memory-limit <units>`, in any order; none
-    * for anything else.
+  /** `--memory allocated|null`, `--warm-up <passes>`, `--memory-limit <units>`,
+    * `--backend scarab|scalus`, in any order; none for anything else.
     */
   @tailrec
   def options(rest: List[String], so: Options = Options.Default): Option[Options] = rest match
@@ -87,6 +92,10 @@ object UplcTurboMain extends IOApp:
       n.toLongOption.filter(_ > 0) match
         case Some(units) => options(tail, so.copy(memoryOverride = Some(units)))
         case None        => None
+    case "--backend" :: name :: tail =>
+      BackendChoice.parse(name) match
+        case Some(choice) => options(tail, so.copy(backend = choice))
+        case None         => None
     case _ => None
 
   /** A program of the corpus. */
@@ -293,11 +302,12 @@ object UplcTurboMain extends IOApp:
   private val usage: IO[ExitCode] =
     IO.println(
       "usage: UplcTurboMain <corpus-dir> <report.json> " +
-        "[--memory allocated|null] [--warm-up <passes>] [--memory-limit <units>]"
+        "[--memory allocated|null] [--warm-up <passes>] [--memory-limit <units>] " +
+        "[--backend scarab|scalus]"
     ).as(ExitCode(2))
 
   private def bench(root: Path, out: Path, so: Options): IO[ExitCode] =
-    val backend = OwnBackend
+    val backend = so.backend.backend
     NdcReport.bigStack.use { stack =>
       for
         read <- corpus(root).timed
@@ -324,7 +334,7 @@ object UplcTurboMain extends IOApp:
               machine <- NdcReport.machine
               report = UplcTurboMain.report(
                 Json.obj(
-                  "name" -> Json.fromString(NdcReport.implementation),
+                  "name" -> Json.fromString(so.backend.implementationName),
                   "language" -> Json.fromString("Scala")
                 ),
                 generated,
@@ -338,9 +348,10 @@ object UplcTurboMain extends IOApp:
               written <- NdcReport.write(out, report).timed
               _ <- failed.traverse_((b, why) => IO.println(s"${b.name}: ${why.message}"))
               _ <- IO.println(
-                s"${items.size} of ${programs.size} programs measured, ${failed.size} not; " +
-                  s"sum of cpu_us ${items.map(_._2.cpuMicros).sum.round} us; read ${read._1.toMillis} ms, " +
-                  s"prepare ${prepared._1.toMillis} ms, warm-up ${warm._1.toMillis} ms (${so.passes} passes), " +
+                s"${items.size} of ${programs.size} programs measured (${so.backend.flag}), " +
+                  s"${failed.size} not; sum of cpu_us ${items.map(_._2.cpuMicros).sum.round} us; " +
+                  s"read ${read._1.toMillis} ms, prepare ${prepared._1.toMillis} ms, " +
+                  s"warm-up ${warm._1.toMillis} ms (${so.passes} passes), " +
                   s"measure ${measured._1.toMillis} ms, write ${written._1.toMillis} ms"
               )
             yield ExitCode.Success

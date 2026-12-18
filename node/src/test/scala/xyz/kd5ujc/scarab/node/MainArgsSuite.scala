@@ -573,22 +573,91 @@ class MainArgsSuite extends munit.FunSuite:
   }
 
   test(
-    "--plutus-vm is refused as a removed flag that says what to do: the node has one evaluator"
+    "--plutus-vm defaults to scarab, accepts scalus for following, refuses forging with scalus, and checks release eligibility"
   ) {
-    import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+    import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, PlutusReleases}
+    import xyz.kd5ujc.scarab.plutus.{PlutusVm, UnknownPlutusVm}
+    import xyz.kd5ujc.scarab.plutus.scalus.ScalusSupport
+    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+
     val keys = List("--forge", "--vrf-skey", "v", "--kes-skey", "k", "--opcert", "o")
-    val named = List("scalus", "scarab").flatMap { value =>
-      List(base ++ List("--plutus-vm", value), base ++ keys ++ List("--plutus-vm", value))
-    }
-    for flags <- named :+ (base ++ List("--plutus-vm")) do
-      Main.parse(flags) match
+
+    // Default is scarab; explicit scarab and scalus parse for non-forging following.
+    assertEquals(Main.parse(base).map(_.plutusVm), Right(PlutusVm.Scarab))
+    assertEquals(
+      Main.parse(base ++ List("--plutus-vm", "scarab")).map(_.plutusVm),
+      Right(PlutusVm.Scarab)
+    )
+    assertEquals(
+      Main.parse(base ++ List("--plutus-vm", "scalus")).map(_.plutusVm),
+      Right(PlutusVm.Scalus)
+    )
+
+    // Unknown and missing values fail with typed ConfigProblem errors.
+    Main.parse(base ++ List("--plutus-vm", "other")) match
+      case Left(
+            ConfigError(
+              ConfigProblem.WithUsage(ConfigProblem.PlutusVmUnknown(UnknownPlutusVm("other")), _)
+            )
+          ) =>
+        ()
+      case other => fail(s"expected PlutusVmUnknown, got $other")
+
+    Main.parse(base ++ List("--plutus-vm")) match
+      case Left(
+            ConfigError(ConfigProblem.WithUsage(ConfigProblem.MissingFlagValue("--plutus-vm"), _))
+          ) =>
+        ()
+      case other => fail(s"expected MissingFlagValue, got $other")
+
+    // Forging works with scarab (default or explicit) and is refused with scalus,
+    // including when --forge is given without the credential flags.
+    assert(Main.parse(base ++ keys).exists(_.forge.isDefined))
+    assert(Main.parse(base ++ keys ++ List("--plutus-vm", "scarab")).exists(_.forge.isDefined))
+    for args <- List(
+        base ++ keys ++ List("--plutus-vm", "scalus"),
+        base ++ List("--forge", "--plutus-vm", "scalus")
+      )
+    do
+      Main.parse(args) match
         case Left(
-              e @ ConfigError(
-                ConfigProblem.WithUsage(ConfigProblem.RemovedFlag("plutus-vm"), _)
+              ConfigError(
+                ConfigProblem.WithUsage(
+                  ConfigProblem.PlutusVmForgingUnsupported(PlutusVm.Scalus),
+                  _
+                )
               )
             ) =>
-          assert(e.message.contains("--plutus-vm was removed"), e.message)
-          assert(e.message.contains("only Plutus evaluator; drop the flag"), e.message)
-        case other => fail(s"$flags: $other")
-    assert(Main.parse(base ++ keys).exists(_.forge.isDefined))
+          ()
+        case other => fail(s"expected PlutusVmForgingUnsupported for $args, got $other")
+
+    // Leios (Plutus 1.73) is always supported on scarab; on scalus it follows artifact eligibility.
+    val leiosArgs =
+      base ++ List("--reference-build", ReferenceBuild.Leios.name, "--plutus-vm", "scalus")
+    assertEquals(
+      Main
+        .parse(
+          base ++ List("--reference-build", ReferenceBuild.Leios.name, "--plutus-vm", "scarab")
+        )
+        .map(_.plutusVm),
+      Right(PlutusVm.Scarab)
+    )
+    if ScalusSupport.supportsPlutus1_73 then
+      assertEquals(Main.parse(leiosArgs).map(_.plutusVm), Right(PlutusVm.Scalus))
+    else
+      Main.parse(leiosArgs) match
+        case Left(
+              ConfigError(
+                ConfigProblem.WithUsage(
+                  ConfigProblem.PlutusVmBuildUnsupported(
+                    PlutusVm.Scalus,
+                    ReferenceBuild.Leios,
+                    release
+                  ),
+                  _
+                )
+              )
+            ) =>
+          assertEquals(release, PlutusReleases.of(ReferenceBuild.Leios))
+        case other => fail(s"expected PlutusVmBuildUnsupported on 1.5.0 for Leios, got $other")
   }

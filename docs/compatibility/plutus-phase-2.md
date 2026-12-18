@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Plutus phase 2 (V1, V2, V3)
 
-Part of the [compatibility matrix](../compatibility.md); the register entry is `plutus-phase-2` in [compatibility.json](../data/compatibility.json). The three sections below are the cells of the former matrix row; the status was brought up to date on 2026-11-15 for the removal of the Scalus backend.
+Part of the [compatibility matrix](../compatibility.md); the register entry is `plutus-phase-2` in [compatibility.json](../data/compatibility.json). The three sections below are the cells of the former matrix row; the status was brought up to date on 2026-11-15 for the removal of the Scalus backend and on 2026-12-16 for its opt-in re-adoption as an evaluation-only second VM.
 
 ## Status as recorded
 
-implemented: Scarab's own evaluator (`uplc`) behind `ScriptEvaluator[F]`, the node's only one since 2026-11-15 ([ADR 0027, amendment of 2026-11-15](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-11-15-the-own-evaluator-is-the-only-evaluator), [its page](plutus-own-evaluator.md)); native era-specific contexts, ordered preparation, cost models/integrity hashes, language/protocol/Flat gates; the cryptographic builtins on the JVM and, for BLS12-381, on jblst's libblst, checked at start-up ([ADR 0025](../adr/0025-jblst.md)). Until 2026-11-15 the node's default evaluator was the Scalus backend, with corrected builtin runtimes and its cryptographic builtins on `libscalus_crypto` ([ADR 0020](../adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md))
+implemented: Scarab's own evaluator (`uplc`) behind `ScriptEvaluator[F]` is the node's default and forging evaluator ([ADR 0027](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md), [its page](plutus-own-evaluator.md)); unmodified upstream Scalus `1.5.0` (`plutus-scalus`) is available as an opt-in evaluation-only second VM via `--plutus-vm scalus` (forging refused; [ADR 0027, amendment of 2026-12-14](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm), [ADR 0020](../adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md#amendment-2026-12-14-optional-native-crypto-for-the-opt-in-scalus-vm)); native era-specific contexts, ordered preparation, cost models/integrity hashes, language/protocol/Flat gates; the default evaluator's cryptographic builtins run on the JVM and, for BLS12-381, on jblst's libblst, checked at start-up ([ADR 0025](../adr/0025-jblst.md)). Until 2026-11-15 the node's default evaluator was the Scalus backend, with corrected builtin runtimes and its cryptographic builtins on `libscalus_crypto` ([ADR 0020](../adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md))
 
 ## Evidence
 
@@ -17,6 +17,8 @@ scalar values and their UTF-8 length; the textual conformance ingress preserves 
 separate-surrogate escapes. [Corpus and scope](../../fixtures/reference/plutus-text/README.md). This
 bounded representation/parser evidence does not establish native CEK settlement or lazy costing;
 the budget arithmetic is covered separately ([IN-84](../implementer-notes.md#in-84-scalus-the-budget-arithmetic-under-negative-or-extreme-cost-model-parameters)).
+
+Opt-in second-VM integration (`--plutus-vm scalus`, Phase 4a–4b, 2026-12-16): dual-follower devnet `e2e --plutus-vm scarab --plutus-vm scalus` passes with 66/66 projected and byte-exact `DebugNewEpochState` / `GetUTxOWhole` matches and 1,229/1,229 NtC queries matched on both followers plus 1,691/1,691 identical final-chain blocks; `pool --plutus-load --plutus-vm scalus` (via the devnet-only `tools` entry point `DevnetScalusForgeMain`, after asserting the shipping `Main` CLI still refuses `--forge --plutus-vm scalus`) evaluates 1,374 scripts with 140/140 byte-exact `ValidationTagMismatch` rejections and 0 Haskell pool refusals; `pool-eras` adopts Scala-forged blocks across Shelley, Allegra, Mary, Alonzo, Babbage, and Conway on both `scarab` and `scalus`; `K1OfflineMain` replays both Preview and preprod Byron-to-Shelley genesis prefixes to byte-identical dumps across both VMs; and `import-scalus-db` (Path A) imports verified raw immutable blocks from a Scalus database into an unmarked Scarab database. Full Level 4 1,451-epoch Preview and 321-epoch preprod genesis replays against `db-analyser` and lifting the production `--forge` refusal remain gated on upstream Scalus `1.6.0` and archived reference inputs.
 
 ## Explicitly unchecked or unconfirmed
 

@@ -98,6 +98,8 @@ class RecordedRequestOracleSuite extends FunSuite:
           case EvalFailure.Decode(ScriptProblem.Uplc(error)) => Right(Verdict.Decode(error))
           case EvalFailure.Decode(ScriptProblem.UplcVersion(refusal)) =>
             Right(Verdict.Setup(refusal))
+          case EvalFailure.Decode(ScriptProblem.External(kind, detail)) =>
+            fail(s"${request.script.hex}: unexpected external decode problem $kind: $detail")
           case EvalFailure.OpenTerm(index) =>
             Word64
               .fromBigInt(index)
@@ -113,6 +115,8 @@ class RecordedRequestOracleSuite extends FunSuite:
             Verdict
               .of(ScriptResult.Failure(error, budget(used), logs))
               .leftMap(BackendFailure.Uplc(_))
+          case EvalFailure.Script(ScriptFailure.External(kind, detail, _)) =>
+            fail(s"${request.script.hex}: unexpected external script failure $kind: $detail")
 
   private lazy val evaluated: Vector[(String, Json, Json, Either[BackendFailure, Verdict])] =
     val byId = requests.zip(verdicts).map((r, v) => field[String](r, "id") -> (r, v)).toMap

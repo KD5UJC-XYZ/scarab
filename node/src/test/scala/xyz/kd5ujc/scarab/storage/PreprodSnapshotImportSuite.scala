@@ -21,6 +21,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.AncillaryManifest
   */
 class PreprodSnapshotImportSuite extends CatsEffectSuite:
   override def munitIOTimeout: Duration = 10.minutes
+  private val dbLocksFixture =
+    ResourceSuiteLocalFixture("db-locks", DatabaseOwnership.Locks.resource[IO])
+  override def munitFixtures: Seq[munit.AnyFixture[?]] = super.munitFixtures :+ dbLocksFixture
+  private given dbLocks(using DummyImplicit): DatabaseOwnership.Locks[IO] = dbLocksFixture()
 
   test(
     "the authenticated original preprod snapshot imports all 4,526,058 outputs and restores V5"

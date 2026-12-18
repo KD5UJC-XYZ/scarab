@@ -1,0 +1,17 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.tools.ScalusDbImportCommand.Options",
+    "def node.tools.ScalusDbImportCommand.config",
+    "def node.tools.ScalusDbImportCommand.parse",
+    "def node.tools.ScalusDbImportCommand.run",
+    "def node.tools.ScalusDbImportCommand.setupOf",
+    "object node.tools.ScalusDbImportCommand",
+    "val node.tools.ScalusDbImportCommand.Usage"
+   ],
+   "reason": "Scarab CLI subcommand `import-scalus-db` for Path A block-only raw immutable import from a Scalus database (issue #43; evaluator isolation policy in ADR 0027); the Haskell reference has no counterpart"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/ScalusDbImportCommand.scala"
+}

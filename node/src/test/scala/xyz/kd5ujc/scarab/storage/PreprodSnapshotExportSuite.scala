@@ -17,6 +17,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.SnapshotMeta
 /** Reuse the authenticated S3 artifact; never repeat its 4.5M-output load or access a network. */
 class PreprodSnapshotExportSuite extends CatsEffectSuite:
   override def munitIOTimeout: Duration = 10.minutes
+  private val dbLocksFixture =
+    ResourceSuiteLocalFixture("db-locks", DatabaseOwnership.Locks.resource[IO])
+  override def munitFixtures: Seq[munit.AnyFixture[?]] = super.munitFixtures :+ dbLocksFixture
+  private given dbLocks(using DummyImplicit): DatabaseOwnership.Locks[IO] = dbLocksFixture()
 
   private def fingerprint(db: Path): Map[String, Bytes] =
     val walk = Files.walk(db.toNioPath)

@@ -107,22 +107,50 @@ def fetch_assets(github, release, root, candidate_hash, public, authority, sourc
     return manifest
 
 
-def jar_smoke(artifact, source):
+def _check_scalus_startup_log(returncode, stdout, label):
+    rows = [decode_json(line) for line in stdout.splitlines() if line.startswith("{")]
+    require(
+        returncode == 0
+        and any(row.get("event") == "blst" for row in rows)
+        and any(row.get("event") == "plutusCrypto" and row.get("platform") == "linux_64" for row in rows)
+        and any(row.get("event") == "plutusVm" and row.get("vm") == "scalus" for row in rows)
+        and any(row.get("event") == "started" for row in rows)
+        and not any(row.get("event") in ("error", "fatal") for row in rows),
+        label,
+    )
+
+
+def jar_smoke(artifact, source, expects_scalus=True):
     import reproducible_build
     with tempfile.TemporaryDirectory(prefix="scarab-independent-jar-") as temporary:
         reproducible_build.jvm_resources(Path(temporary), artifact, source)
         usage = subprocess.run(["java", *jit_workaround.OPTIONS, "-jar", str(artifact), "--help"], stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, timeout=60)
         require(usage.returncode == 2 and "usage: follow" in usage.stdout, "downloaded standalone JAR failed")
-        native = subprocess.run(["java", *jit_workaround.OPTIONS, "-cp", str(artifact),
-                                 "xyz.kd5ujc.scarab.node.tools.BlstCheckMain"],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
-        rows = [decode_json(line) for line in native.stdout.splitlines() if line.startswith("{")]
-        require(native.returncode == 0 and any(row.get("ok") is True and row.get("library") == "portable" for row in rows),
-                "downloaded JAR portable native checks failed")
+        if expects_scalus:
+            native = subprocess.run(["java", *jit_workaround.OPTIONS, "--add-opens=java.base/jdk.internal.util=ALL-UNNAMED",
+                                     "-cp", str(artifact), "xyz.kd5ujc.scarab.node.tools.BlstCheckMain", "scalus"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
+            rows = [decode_json(line) for line in native.stdout.splitlines() if line.startswith("{")]
+            require(native.returncode == 0 and any(row.get("ok") is True and row.get("library") == "portable"
+                                                   and isinstance(row.get("plutusCrypto"), dict) for row in rows),
+                    "downloaded JAR portable native/Plutus checks failed")
+            scalus_cli = subprocess.run(["java", *jit_workaround.OPTIONS, "-jar", str(artifact), "follow",
+                                         "--network", "preview", "--peer", "127.0.0.1:1", "--seconds", "1",
+                                         "--plutus-vm", "scalus", "--log-stdout", "json"],
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+            _check_scalus_startup_log(scalus_cli.returncode, scalus_cli.stdout,
+                                      "downloaded standalone JAR failed --plutus-vm scalus startup")
+        else:
+            native = subprocess.run(["java", *jit_workaround.OPTIONS, "-cp", str(artifact),
+                                     "xyz.kd5ujc.scarab.node.tools.BlstCheckMain"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
+            rows = [decode_json(line) for line in native.stdout.splitlines() if line.startswith("{")]
+            require(native.returncode == 0 and any(row.get("ok") is True and row.get("library") == "portable" for row in rows),
+                    "downloaded JAR portable native checks failed")
 
 
-def docker_image_smoke(reference, expected_oci, jar_hash, tools, output, anonymous, jdk_image, source):
+def docker_image_smoke(reference, expected_oci, jar_hash, tools, output, anonymous, jdk_image, source, expects_scalus=True):
     require(re.fullmatch(r"ghcr\.io/[a-z0-9_.-]+/[a-z0-9_./-]+@sha256:[0-9a-f]{64}", reference), "immutable GHCR reference required")
     environment = dict(os.environ)
     if anonymous:
@@ -133,10 +161,11 @@ def docker_image_smoke(reference, expected_oci, jar_hash, tools, output, anonymo
         environment.pop("DOCKER_AUTH_CONFIG", None)
     subprocess.run(["docker", "pull", "--platform", "linux/amd64", reference], check=True, env=environment,
                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600)
-    return image_runtime_smoke(reference, expected_oci, jar_hash, output, jdk_image, source, environment)
+    return image_runtime_smoke(reference, expected_oci, jar_hash, output, jdk_image, source, environment,
+                               expects_scalus=expects_scalus)
 
 
-def image_runtime_smoke(reference, expected_oci, jar_hash, output, jdk_image, source, environment=None):
+def image_runtime_smoke(reference, expected_oci, jar_hash, output, jdk_image, source, environment=None, expects_scalus=True):
     """Exercise immutable local content; publication calls this only after authenticated digest pull."""
     require(re.fullmatch(r'sha256:[0-9a-f]{64}|ghcr\.io/[a-z0-9_.-]+/[a-z0-9_./-]+@sha256:[0-9a-f]{64}', reference),
             'immutable image identity required for runtime verification')
@@ -170,12 +199,27 @@ def image_runtime_smoke(reference, expected_oci, jar_hash, output, jdk_image, so
     usage = subprocess.run([*common, reference, "--help"], env=environment, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, text=True, timeout=60)
     require(usage.returncode == 2 and "usage: follow" in usage.stdout, "published image standalone entrypoint failed")
-    native = subprocess.run([*common, "--entrypoint", "java", reference, *jit_workaround.OPTIONS, "-cp", "/opt/scarab/scarab.jar",
-                             "xyz.kd5ujc.scarab.node.tools.BlstCheckMain"], env=environment, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, timeout=120)
-    rows = [decode_json(line) for line in native.stdout.splitlines() if line.startswith("{")]
-    require(native.returncode == 0 and any(row.get("ok") is True and row.get("library") == "portable" for row in rows),
-            "published image portable native checks failed")
+    if expects_scalus:
+        native = subprocess.run([*common, "--entrypoint", "java", reference, *jit_workaround.OPTIONS,
+                                 "--add-opens=java.base/jdk.internal.util=ALL-UNNAMED", "-cp", "/opt/scarab/scarab.jar",
+                                 "xyz.kd5ujc.scarab.node.tools.BlstCheckMain", "scalus"], env=environment, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, timeout=120)
+        rows = [decode_json(line) for line in native.stdout.splitlines() if line.startswith("{")]
+        require(native.returncode == 0 and any(row.get("ok") is True and row.get("library") == "portable"
+                                               and isinstance(row.get("plutusCrypto"), dict) for row in rows),
+                "published image portable native/Plutus checks failed")
+        scalus_cli = subprocess.run([*common, reference, "follow", "--network", "preview", "--peer", "127.0.0.1:1",
+                                     "--seconds", "1", "--plutus-vm", "scalus", "--log-stdout", "json"],
+                                    env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        _check_scalus_startup_log(scalus_cli.returncode, scalus_cli.stdout,
+                                  "published image shipped entrypoint failed --plutus-vm scalus startup")
+    else:
+        native = subprocess.run([*common, "--entrypoint", "java", reference, *jit_workaround.OPTIONS,
+                                 "-cp", "/opt/scarab/scarab.jar", "xyz.kd5ujc.scarab.node.tools.BlstCheckMain"],
+                                env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
+        rows = [decode_json(line) for line in native.stdout.splitlines() if line.startswith("{")]
+        require(native.returncode == 0 and any(row.get("ok") is True and row.get("library") == "portable" for row in rows),
+                "published image portable native checks failed")
     return environment
 
 
@@ -229,14 +273,20 @@ def verify(args):
                    authority, args.source, args.tag, gh, "https://cyclonedx.org/bom",
                    load_json(safe_path(candidate_root, oci["bom"]["file"]["path"])), args.image_repository)
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", args.jdk_image), "immutable local verifier JDK image required")
+    native_record = next(row for row in manifest["evidence"] if row["kind"] == "native-identity")
+    expects_scalus = "plutusCrypto" in load_json(safe_path(candidate_root, native_record["file"]["path"]))
     scripts = Path(__file__).resolve().parent
-    subprocess.run(["docker", "run", "--rm", "--network", "none", "--cpus=4", "--read-only",
-                    "--tmpfs", "/tmp:rw,exec,nosuid,size=512m", "--user", f"{os.getuid()}:{os.getgid()}",
-                    "-v", f"{scripts}:/verifier:ro", "-v", f"{candidate_root}:/candidate:ro", "-w", "/verifier",
-                    args.jdk_image, "python3", "verify_published_release.py", "--jar-smoke",
-                    "/candidate/" + jar["file"]["path"], "--source", args.source], check=True)
+    jar_smoke_cmd = ["docker", "run", "--rm", "--network", "none", "--cpus=4", "--read-only",
+                     "--tmpfs", "/tmp:rw,exec,nosuid,size=512m", "--user", f"{os.getuid()}:{os.getgid()}",
+                     "-v", f"{scripts}:/verifier:ro", "-v", f"{candidate_root}:/candidate:ro", "-w", "/verifier",
+                     args.jdk_image, "python3", "verify_published_release.py", "--jar-smoke",
+                     "/candidate/" + jar["file"]["path"], "--source", args.source]
+    if not expects_scalus:
+        jar_smoke_cmd.append("--no-scalus-crypto")
+    subprocess.run(jar_smoke_cmd, check=True)
     from publication_image import expected_image
-    docker_image_smoke(reference, expected_image(candidate_root, manifest, args.source), jar["file"]["sha256"], args.tools, root, public, args.jdk_image, args.source)
+    docker_image_smoke(reference, expected_image(candidate_root, manifest, args.source), jar["file"]["sha256"],
+                       args.tools, root, public, args.jdk_image, args.source, expects_scalus=expects_scalus)
     result = {"schemaVersion": 1, "status": "verified", "phase": args.phase, "repository": args.repository,
               "tag": args.tag, "sourceCommit": args.source, "version": identity["version"], "channel": args.channel,
               "candidateSha256": args.candidate_sha256,
@@ -252,6 +302,7 @@ def verify(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jar-smoke", type=Path)
+    parser.add_argument("--no-scalus-crypto", action="store_true")
     parser.add_argument("--source", required=True)
     parser.add_argument("--repository")
     parser.add_argument("--tag")
@@ -265,7 +316,7 @@ def main():
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.jar_smoke:
-        jar_smoke(args.jar_smoke.resolve(), args.source)
+        jar_smoke(args.jar_smoke.resolve(), args.source, expects_scalus=not args.no_scalus_crypto)
     else:
         require(all([args.repository, args.tag, args.channel, args.candidate_sha256, args.image_repository,
                      args.phase, args.run_id, args.tools, args.jdk_image, args.output]), "complete verification inputs required")

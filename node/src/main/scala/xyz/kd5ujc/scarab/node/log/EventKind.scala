@@ -83,6 +83,12 @@ enum EventKind(val area: Area, val severity: Severity):
     */
   case UnstableReferenceBuild extends EventKind(Area.Node, Severity.Warning)
 
+  /** Lazy start-up check of `libscalus_crypto` under `--plutus-vm scalus` (ADR 0020). */
+  case PlutusCrypto extends EventKind(Area.Node, Severity.Info)
+
+  /** The Plutus evaluator the node runs (`--plutus-vm`, ADR 0027). */
+  case PlutusVm extends EventKind(Area.Node, Severity.Notice)
+
   /** `--network`: the official set of files built into the node that it reads (#1635). */
   case OfficialConfiguration extends EventKind(Area.Node, Severity.Notice)
 

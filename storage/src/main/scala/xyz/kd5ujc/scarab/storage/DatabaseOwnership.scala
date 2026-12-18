@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
-import cats.effect.{Resource, Sync}
-import cats.effect.syntax.all.*
+import cats.effect.{Async, Concurrent, Ref, Resource, Sync}
+import cats.effect.std.Semaphore
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.io.file.Path
+import java.io.IOException
 import java.nio.channels.{FileChannel, FileLock, OverlappingFileLockException}
-import java.nio.file.{Files, StandardOpenOption}
+import java.nio.file.{Files, LinkOption, NoSuchFileException, Path as JPath, StandardOpenOption}
+import java.nio.file.attribute.BasicFileAttributes
+import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.ledger.StorageError
 
 /** One offline writer or follower owns a database. The stable lock inode is beside the database, so
@@ -16,41 +19,431 @@ import xyz.kd5ujc.scarab.ledger.StorageError
   * may already have opened the same inode while waiting for its owner to finish.
   */
 object DatabaseOwnership:
-  def resource[F[_]: Sync](db: Path)(using Raise[F, StorageError]): Resource[F, Unit] =
+  /** Process-wide coordination of database lease inodes, allocated once at the process entry point
+    * and passed to every [[DatabaseOwnership.resource]] call (EFF-4: owned in a `Resource`, never
+    * singleton state, mirroring [[LeiosStoreLocks]]).
+    *
+    * On Linux/POSIX, `fcntl(F_SETLK)` record locks belong to the process per inode, and closing ANY
+    * file descriptor to an inode drops all `F_SETLK` locks held by the process on that inode.
+    * Serializing the brief non-blocking admission and release sections on `gate` and tracking
+    * active lock `fileKey` s in `active` prevents a refused probe (on the same DB or an ancestor)
+    * from opening and closing a second descriptor on an already-locked inode.
+    */
+  final class Locks[F[_]] private (
+      gate: Semaphore[F],
+      active: Ref[F, Set[Object]]
+  ):
+    private[storage] def serialized[A](body: Set[Object] => F[(Set[Object], A)])(using
+        F: Concurrent[F]
+    ): F[A] =
+      gate.permit.use { _ =>
+        for
+          current <- active.get
+          (next, result) <- body(current)
+          _ <- active.set(next)
+        yield result
+      }
+
+  object Locks:
+    /** A process's instance, holding no lease yet. */
+    def make[F[_]: Concurrent]: F[Locks[F]] =
+      (Semaphore[F](1), Ref.of[F, Set[Object]](Set.empty)).mapN(new Locks(_, _))
+
+    /** [[make]] as a resource, for a process that builds its services as resources. */
+    def resource[F[_]: Concurrent]: Resource[F, Locks[F]] = Resource.eval(make[F])
+
+  /** Resolve a database path left-to-right with POSIX filesystem semantics: symlinks are expanded
+    * before interpreting any following `..`, traversal of `..` or child segments through a
+    * non-directory or missing component is refused, symlink loops are refused, and missing trailing
+    * components are preserved so callers can create a fresh database directory.
+    */
+  def resolve[F[_]: Sync](db: Path)(using Raise[F, StorageError]): F[Path] =
     val F = Sync[F]
-    val acquire = F
-      .blocking {
-        val requested = db.toNioPath.toAbsolutePath.normalize()
-        Files.createDirectories(requested.getParent)
-        val absolute = if Files.exists(requested) then requested.toRealPath() else requested
-        val parent = absolute.getParent.toRealPath()
-        val lock = parent.resolve(s".${absolute.getFileName}.scarab-lock")
-        val channel = FileChannel.open(lock, StandardOpenOption.CREATE, StandardOpenOption.WRITE)
-        // The channel stays open with its lock; without one it is closed. A lock held in this JVM
-        // is another owner, as one held by another process is.
-        def leased: Either[StorageError, (FileChannel, FileLock)] =
-          Either
-            .catchOnly[OverlappingFileLockException](channel.tryLock())
-            .fold(_ => None, Option(_)) match
-            case Some(lease) => Right((channel, lease))
-            case None =>
-              channel.close()
-              Left(StorageError.DatabaseInUse(db.toString))
-        Either
-          .catchNonFatal(leased)
-          .leftMap { e =>
-            channel.close()
-            StorageError.Io(lock.toString, e)
-          }
-          .flatten
-      }
-      .attempt
+    val maxSymlinkDepth = 40
+
+    def segmentsOf(p: JPath): List[String] =
+      (0 until p.getNameCount).map(i => p.getName(i).toString).toList
+
+    @tailrec
+    def step(
+        current: JPath,
+        remaining: List[String],
+        depth: Int,
+        missing: Boolean
+    ): Either[IOException, JPath] =
+      remaining match
+        case Nil => Right(current)
+        case "." :: tail =>
+          if missing then Left(new IOException(s"cannot traverse '.' from missing path: $current"))
+          else if !Files.isDirectory(current) then
+            Left(new IOException(s"not a directory: $current"))
+          else step(current, tail, depth, missing = false)
+        case ".." :: tail =>
+          if missing then Left(new IOException(s"cannot traverse '..' from missing path: $current"))
+          else if !Files.isDirectory(current) then
+            Left(new IOException(s"not a directory: $current"))
+          else step(Option(current.getParent).getOrElse(current), tail, depth, missing = false)
+        case seg :: tail =>
+          if !missing && !Files.isDirectory(current) then
+            Left(new IOException(s"not a directory: $current"))
+          else if missing then step(current.resolve(seg), tail, depth, missing = true)
+          else
+            val cand = current.resolve(seg)
+            if Files.isSymbolicLink(cand) then
+              if depth >= maxSymlinkDepth then Left(new IOException(s"too many symlinks: $cand"))
+              else
+                val target = Files.readSymbolicLink(cand)
+                val targetSegs = segmentsOf(target)
+                if target.isAbsolute then
+                  step(
+                    Option(target.getRoot).getOrElse(current.getRoot),
+                    targetSegs ::: tail,
+                    depth + 1,
+                    missing = false
+                  )
+                else step(current, targetSegs ::: tail, depth + 1, missing = false)
+            else if Files.exists(cand, LinkOption.NOFOLLOW_LINKS) then
+              step(cand.toRealPath(LinkOption.NOFOLLOW_LINKS), tail, depth, missing = false)
+            else step(cand, tail, depth, missing = true)
+
+    F.blocking {
+      val abs = db.toNioPath.toAbsolutePath
+      step(abs.getRoot, segmentsOf(abs), 0, missing = false).map(Path.fromNioPath)
+    }.attempt
       .flatMap {
-        case Right(result) => result.fold(_.raise[F, (FileChannel, FileLock)], F.pure)
-        case Left(e)       => StorageError.Io(db.toString, e).raise[F, (FileChannel, FileLock)]
+        case Right(Right(resolved)) => F.pure(resolved)
+        case Right(Left(e))         => StorageError.Io(db.toString, e).raise[F, Path]
+        case Left(e)                => StorageError.Io(db.toString, e).raise[F, Path]
       }
+
+  /** Outcome of a failed [[leaseFile]] acquisition, translated to a domain error by the caller
+    * ([[StorageError]] for databases, [[xyz.kd5ujc.scarab.ledger.ForgeError]] for KES keys).
+    */
+  enum LeaseProblem:
+    case Contended(lockPath: JPath)
+    case Io(lockPath: JPath, cause: Throwable)
+
+  /** Acquire an exclusive POSIX lease on `lockFile`, coordinating with ancestor sibling deletion
+    * locks (`.<ancestor>.scarab-lock`) and process-local [[Locks]] so:
+    *   - an active ancestor deletion guard blocks first-time lease creation atomically before the
+    *     lock file is opened;
+    *   - a same-JVM second probe never opens and closes a second descriptor on an already-leased
+    *     inode (preventing Linux `fcntl(F_SETLK)` from dropping the live lock).
+    */
+  def leaseFile[F[_]: Async](
+      lockFile: JPath,
+      createParent: Boolean
+  )(using locks: Locks[F]): Resource[F, Either[LeaseProblem, JPath]] =
+    val F = Async[F]
+    @tailrec
+    def ancestorLocks(cur: JPath, acc: List[JPath]): List[JPath] =
+      Option(cur.getParent) match
+        case None => acc.reverse
+        case Some(p) =>
+          val next = Option(cur.getFileName) match
+            case Some(name) => p.resolve(s".$name.scarab-lock") :: acc
+            case None       => acc
+          ancestorLocks(p, next)
+
+    @tailrec
+    def existingRealParent(cur: JPath): Option[JPath] =
+      if Files.exists(cur) then Either.catchNonFatal(cur.toRealPath()).toOption
+      else
+        Option(cur.getParent) match
+          case None    => None
+          case Some(p) => existingRealParent(p)
+
+    def releaseHeldAncestors(held: List[(FileChannel, FileLock)]): Unit =
+      held.foreach { case (ch, lk) =>
+        val _ = Either.catchNonFatal(lk.release())
+        val _ = Either.catchNonFatal(ch.close())
+      }
+
+    def acquireAncestors(
+        paths: List[JPath],
+        active: Set[Object]
+    ): Either[LeaseProblem, (List[(FileChannel, FileLock)], Set[JPath], Set[Object], Set[JPath])] =
+      @tailrec
+      def loop(
+          rem: List[JPath],
+          held: List[(FileChannel, FileLock)],
+          heldPaths: Set[JPath],
+          heldKeys: Set[Object],
+          absent: Set[JPath]
+      ): Either[
+        LeaseProblem,
+        (List[(FileChannel, FileLock)], Set[JPath], Set[Object], Set[JPath])
+      ] =
+        rem match
+          case Nil => Right((held, heldPaths, heldKeys, absent))
+          case ancLock :: tail =>
+            if !Files.exists(ancLock, LinkOption.NOFOLLOW_LINKS) then
+              loop(tail, held, heldPaths, heldKeys, absent + ancLock)
+            else if !Files.isRegularFile(ancLock, LinkOption.NOFOLLOW_LINKS) then
+              releaseHeldAncestors(held)
+              Left(
+                LeaseProblem.Io(
+                  ancLock,
+                  new IOException(s"database lock path is not a regular file: $ancLock")
+                )
+              )
+            else
+              val keyRes = Either.catchNonFatal(
+                Files
+                  .readAttributes(ancLock, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS)
+                  .fileKey()
+              )
+              keyRes match
+                case Left(_: NoSuchFileException) =>
+                  loop(tail, held, heldPaths, heldKeys, absent + ancLock)
+                case Left(e) =>
+                  releaseHeldAncestors(held)
+                  Left(LeaseProblem.Io(ancLock, e))
+                case Right(ancKey) if active.contains(ancKey) =>
+                  // Already leased exclusively by this JVM; refuse without opening/closing a
+                  // second FD that would drop the existing POSIX F_SETLK lock on Linux.
+                  releaseHeldAncestors(held)
+                  Left(LeaseProblem.Contended(lockFile))
+                case Right(ancKey) if heldKeys.contains(ancKey) =>
+                  // Same inode already locked via another symlink spelling; do not re-open/close.
+                  loop(tail, held, heldPaths + ancLock, heldKeys, absent)
+                case Right(ancKey) =>
+                  val openRes: Either[LeaseProblem, Option[(FileChannel, FileLock)]] = Either
+                    .catchNonFatal(
+                      FileChannel.open(ancLock, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)
+                    )
+                    .fold(
+                      {
+                        case _: NoSuchFileException =>
+                          Right(None)
+                        case e =>
+                          Left(LeaseProblem.Io(ancLock, e))
+                      },
+                      ch =>
+                        Either
+                          .catchNonFatal {
+                            if !Files.isRegularFile(ancLock, LinkOption.NOFOLLOW_LINKS) then
+                              val _ = Either.catchNonFatal(ch.close())
+                              Left(
+                                LeaseProblem.Io(
+                                  ancLock,
+                                  new IOException(
+                                    s"database lock path is not a regular file: $ancLock"
+                                  )
+                                )
+                              )
+                            else
+                              Either
+                                .catchOnly[OverlappingFileLockException](
+                                  ch.tryLock(0L, Long.MaxValue, true)
+                                )
+                                .fold(_ => None, Option(_)) match
+                                case Some(shared) => Right(Some((ch, shared)))
+                                case None =>
+                                  val _ = Either.catchNonFatal(ch.close())
+                                  Left(LeaseProblem.Contended(lockFile))
+                          }
+                          .leftMap { e =>
+                            val _ = Either.catchNonFatal(ch.close())
+                            LeaseProblem.Io(ancLock, e)
+                          }
+                          .flatten
+                    )
+                  openRes match
+                    case Left(err) =>
+                      releaseHeldAncestors(held)
+                      Left(err)
+                    case Right(None) =>
+                      loop(tail, held, heldPaths, heldKeys, absent + ancLock)
+                    case Right(Some(pair)) =>
+                      loop(tail, pair :: held, heldPaths + ancLock, heldKeys + ancKey, absent)
+      loop(paths, Nil, Set.empty, Set.empty, Set.empty)
+
+    @tailrec
+    def attemptAcquire(
+        rawParent: JPath,
+        lockName: JPath,
+        active: Set[Object],
+        retriesLeft: Int
+    ): Either[LeaseProblem, (JPath, FileChannel, FileLock, Object)] =
+      // Hold shared locks on all existing ancestor sibling leases (both caller spelling and
+      // canonical real-path spelling, deduplicated by inode fileKey) across directory creation,
+      // `FileChannel.open(lock)`, and `channel.tryLock()` so teardown cannot unlink or replace
+      // `lock` during admission and an unlocked persistent lock behind a symlink never triggers
+      // spurious retries.
+      val initialAncestors = (
+        ancestorLocks(rawParent, Nil) ++
+          existingRealParent(rawParent).toList.flatMap(ancestorLocks(_, Nil))
+      ).distinct
+      acquireAncestors(initialAncestors, active) match
+        case Left(err) => Left(err)
+        case Right((heldAnc, heldPaths, heldKeys, absentPaths)) =>
+          enum StepResult:
+            case Acquired(path: JPath, ch: FileChannel, lk: FileLock, key: Object)
+            case Retry
+            case Failed(err: LeaseProblem)
+
+          val step: StepResult = Either
+            .catchNonFatal {
+              if createParent then Files.createDirectories(rawParent)
+              val parent = rawParent.toRealPath()
+              val lock = parent.resolve(lockName)
+              val preCheck: Either[LeaseProblem, Option[Object]] =
+                if !Files.exists(lock, LinkOption.NOFOLLOW_LINKS) then Right(None)
+                else if !Files.isRegularFile(lock, LinkOption.NOFOLLOW_LINKS) then
+                  Left(
+                    LeaseProblem.Io(
+                      lock,
+                      new IOException(s"database lock path is not a regular file: $lock")
+                    )
+                  )
+                else
+                  val preKey = Files
+                    .readAttributes(lock, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS)
+                    .fileKey()
+                  if active.contains(preKey) then Left(LeaseProblem.Contended(lockFile))
+                  else Right(Some(preKey))
+
+              preCheck match
+                case Left(err)        => StepResult.Failed(err)
+                case Right(preKeyOpt) =>
+                  // Open O_RDWR | O_CREAT | O_NOFOLLOW so symlinks fail atomically in the kernel
+                  // and a racing FIFO cannot block waiting for a reader.
+                  val channel = FileChannel.open(
+                    lock,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.READ,
+                    StandardOpenOption.WRITE,
+                    LinkOption.NOFOLLOW_LINKS
+                  )
+                  Either
+                    .catchNonFatal {
+                      if !Files.isRegularFile(lock, LinkOption.NOFOLLOW_LINKS) then
+                        val _ = Either.catchNonFatal(channel.close())
+                        StepResult.Failed(
+                          LeaseProblem.Io(
+                            lock,
+                            new IOException(s"database lock path is not a regular file: $lock")
+                          )
+                        )
+                      else
+                        Either
+                          .catchOnly[OverlappingFileLockException](channel.tryLock())
+                          .fold(_ => None, Option(_)) match
+                          case None =>
+                            val _ = Either.catchNonFatal(channel.close())
+                            StepResult.Failed(LeaseProblem.Contended(lockFile))
+                          case Some(lease) =>
+                            val newlyMaterialized =
+                              (absentPaths ++ ancestorLocks(parent, Nil).filterNot(heldPaths))
+                                .exists { p =>
+                                  Files.exists(p, LinkOption.NOFOLLOW_LINKS) &&
+                                  Either
+                                    .catchNonFatal(
+                                      Files
+                                        .readAttributes(
+                                          p,
+                                          classOf[BasicFileAttributes],
+                                          LinkOption.NOFOLLOW_LINKS
+                                        )
+                                        .fileKey()
+                                    )
+                                    .fold(_ => true, k => !heldKeys.contains(k))
+                                }
+                            if newlyMaterialized then
+                              val _ = Either.catchNonFatal(lease.release())
+                              val _ = Either.catchNonFatal(channel.close())
+                              StepResult.Retry
+                            else if !Files.exists(lock, LinkOption.NOFOLLOW_LINKS) then
+                              val _ = Either.catchNonFatal(lease.release())
+                              val _ = Either.catchNonFatal(channel.close())
+                              StepResult.Failed(LeaseProblem.Contended(lockFile))
+                            else
+                              val postKey = Files
+                                .readAttributes(
+                                  lock,
+                                  classOf[BasicFileAttributes],
+                                  LinkOption.NOFOLLOW_LINKS
+                                )
+                                .fileKey()
+                              if preKeyOpt.exists(_ != postKey) || active.contains(postKey) then
+                                val _ = Either.catchNonFatal(lease.release())
+                                val _ = Either.catchNonFatal(channel.close())
+                                StepResult.Failed(LeaseProblem.Contended(lockFile))
+                              else StepResult.Acquired(lock, channel, lease, postKey)
+                    }
+                    .fold(
+                      e =>
+                        val _ = Either.catchNonFatal(channel.close())
+                        StepResult.Failed(LeaseProblem.Io(lock, e))
+                      ,
+                      identity
+                    )
+            }
+            .fold(e => StepResult.Failed(LeaseProblem.Io(lockFile, e)), identity)
+
+          releaseHeldAncestors(heldAnc)
+          step match
+            case StepResult.Acquired(p, ch, lk, key) => Right((p, ch, lk, key))
+            case StepResult.Failed(err)              => Left(err)
+            case StepResult.Retry =>
+              if retriesLeft > 0 then attemptAcquire(rawParent, lockName, active, retriesLeft - 1)
+              else Left(LeaseProblem.Contended(lockFile))
+
+    val absolute = lockFile.toAbsolutePath
+    val acquire: F[Either[LeaseProblem, (JPath, FileChannel, FileLock, Object)]] =
+      (Option(absolute.getParent), Option(absolute.getFileName)) match
+        case (Some(rawParent), Some(lockName)) =>
+          locks.serialized { currentActive =>
+            F.blocking(attemptAcquire(rawParent, lockName, currentActive, retriesLeft = 3))
+              .attempt
+              .map {
+                case Right(Right(got @ (_, _, _, key))) => (currentActive + key, Right(got))
+                case Right(Left(err))                   => (currentActive, Left(err))
+                case Left(e) => (currentActive, Left(LeaseProblem.Io(lockFile, e)))
+              }
+          }
+        case _ =>
+          F.pure(
+            Left(
+              LeaseProblem.Io(lockFile, new IOException(s"lock path has no parent: $absolute"))
+            )
+          )
+
     Resource
-      .make(acquire) { (channel, lease) =>
-        F.blocking(lease.release()).guarantee(F.blocking(channel.close()))
+      .make(acquire) {
+        case Left(_) => F.unit
+        case Right((_, channel, lease, key)) =>
+          locks.serialized { currentActive =>
+            F.blocking {
+              val _ = Either.catchNonFatal(lease.release())
+              val _ = Either.catchNonFatal(channel.close())
+            }.as((currentActive - key, ()))
+          }
       }
-      .void
+      .map(_.map { case (path, _, _, _) => path })
+
+  def resource[F[_]: Async](db: Path)(using
+      locks: Locks[F],
+      raise: Raise[F, StorageError]
+  ): Resource[F, Unit] =
+    Resource.eval(resolve[F](db)).flatMap { resolved =>
+      val absolute = resolved.toNioPath
+      (Option(absolute.getParent), Option(absolute.getFileName)) match
+        case (Some(rawParent), Some(fileName)) =>
+          val lockPath = rawParent.resolve(s".$fileName.scarab-lock")
+          leaseFile[F](lockPath, createParent = true).evalMap {
+            case Right(_) => Async[F].unit
+            case Left(LeaseProblem.Contended(_)) =>
+              StorageError.DatabaseInUse(db.toString).raise[F, Unit]
+            case Left(LeaseProblem.Io(path, cause)) =>
+              val label = if path == lockPath then db.toString else path.toString
+              StorageError.Io(label, cause).raise[F, Unit]
+          }
+        case _ =>
+          Resource.eval(
+            StorageError
+              .Io(db.toString, new IOException(s"database path has no parent: $absolute"))
+              .raise[F, Unit]
+          )
+    }

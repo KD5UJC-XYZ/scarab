@@ -88,7 +88,7 @@ class CiGateTests(unittest.TestCase):
         self.assertIn("run: bash scripts/sbtw checkBuild node/runtimeClasspathFile testSuiteInventory\n", build)
         self.assertIn("python3 scripts/ci_test_shards.py plan --inventory target/ci/test-suites.tsv", build)
         self.assertIn("scripts/check_native_identity.py", build)
-        self.assertNotIn("libscalus_crypto", build, "no Scalus native library is shipped or checked")
+        self.assertIn("--scalus-crypto-jar", build, "CI verifies pinned scalus-crypto-jni hashes and ADX/BMI2 gating")
         self.assertNotIn("scripts/check_build_identity.py", build)
         self.assertIn("uses: actions/cache@", build, "the build job saves the dependency cache")
         self.assertIn("tar --format=posix", build)
@@ -103,6 +103,8 @@ class CiGateTests(unittest.TestCase):
         self.assertIn("uses: actions/cache/restore@", shards, "the shards only read the dependency cache")
         self.assertNotRegex(shards, r"uses: actions/cache@")
         self.assertIn("python3 scripts/ci_test_shards.py commands ", shards)
+        self.assertIn("sudo chown -R root:root /usr/lib/jvm/temurin-25", shards,
+                      "CI shards install the pinned JDK in a root-owned immutable dir for ScalusNativeCrypto")
         self.assertIn('bash scripts/sbtw "${commands[@]}" 2>&1 | tee "$RUNNER_TEMP/shard.log"', shards)
         self.assertIn('python3 scripts/ci_test_shards.py compiled "$RUNNER_TEMP/shard.log"', shards)
         self.assertIn("name: scala-test-reports-${{ matrix.shard }}", shards)
@@ -122,11 +124,22 @@ class CiGateTests(unittest.TestCase):
         self.assertIn('addCommandAlias("checkBuild", (checkBeforeTests ++ checkAfterTests).mkString(";", ";", ""))\n',
                       self.build)
         self.assertEqual(len(re.findall(r"addCommandAlias\(\s*\"check", self.build)), 2)
-        before = re.search(r"^val checkBeforeTests =\n  (.*)$", self.build, re.MULTILINE)
+        before = re.search(r"^val checkBeforeTests =\n(.*)\nval checkTests =", self.build, re.MULTILINE | re.DOTALL)
         self.assertIsNotNone(before)
-        self.assertEqual(before.group(1), 'Seq("scalafmtCheckAll", "headerCheckAll") ++ '
-                                          'modules.map(m => s"$m/Test/compile")')
+        normalized = " ".join(before.group(1).split())
+        self.assertEqual(
+            normalized,
+            'Seq("scalafmtCheckAll", "headerCheckAll", "checkUplcClasspath", '
+            '"plutusScalus/verifyScalusSnapshot") ++ modules.map(m => s"$m/Test/compile")',
+        )
         self.assertIn('val checkAfterTests = Seq("scalafixAll --check")\n', self.build)
+
+    def test_plutus_scalus_binds_snapshot_verification_to_direct_compile_and_classpath_and_checks_stable_identity(self):
+        self.assertIn("isReleaseIdentity = (ThisBuild / isVersionStable).value", self.build)
+        self.assertIn("Compile / compile := (Compile / compile).dependsOn(verifyScalusSnapshot).value", self.build)
+        self.assertIn("Test / compile := (Test / compile).dependsOn(verifyScalusSnapshot).value", self.build)
+        self.assertIn("Compile / fullClasspath := (Compile / fullClasspath).dependsOn(verifyScalusSnapshot).value", self.build)
+        self.assertIn("Test / fullClasspath := (Test / fullClasspath).dependsOn(verifyScalusSnapshot).value", self.build)
 
     def test_identity_controls_are_paused_to_manual_runs_until_releases_start_from_main(self):
         # docs/design/releases.md, "Release checks paused until releases start from main", says how to restore them.

@@ -15,6 +15,8 @@ body:
         - area:network
         - area:uplc
         - area:plutus
+        - area:plutus-scalus
+        - area:scalus-ledger-eval
         - area:ledger
         - area:consensus
         - area:storage

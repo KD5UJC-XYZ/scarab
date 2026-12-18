@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from assembly_inventory import PORTABLE
+from assembly_inventory import PLUTUS_CRYPTO, PORTABLE
 from candidate_manifest import sha256
 
 
@@ -24,14 +24,35 @@ def base(subject_name, subject_hash, subject_type='application'):
             'components': [], 'dependencies': []}
 
 
-def jvm(artifact, coverage, source_identity, native_receipt):
+def jvm(artifact, coverage, source_identity, native_receipt, require_scalus=None):
     if coverage['artifactSha256'] != sha256(artifact):
         raise ValueError('assembly coverage binds different JAR bytes')
     portable = [n for n in coverage['nativeResources'] if n['path'] == PORTABLE]
+    plutus_crypto = [n for n in coverage['nativeResources'] if n['path'] == PLUTUS_CRYPTO]
+    scalus_natives = [
+        n for n in coverage['nativeResources']
+        if n['path'].startswith('natives/') and 'scalus_crypto' in n['path']
+    ]
+    has_scalus = require_scalus if require_scalus is not None else (bool(scalus_natives) or 'plutusCrypto' in native_receipt)
     pinned = native_receipt.get('resources', {}).get('Linux/amd64/libblst.so', {})
     if (len(portable) != 1 or native_receipt.get('status') != 'passed'
             or pinned.get('pinned') != portable[0]['sha256'] or pinned.get('packaged') != portable[0]['sha256']):
         raise ValueError('native identity receipt does not bind the packaged portable JNI bytes')
+    if has_scalus:
+        scalus_receipt = native_receipt.get('plutusCrypto', {})
+        expected_scalus = scalus_receipt.get('resources', {})
+        actual_scalus = {n['path']: n['sha256'] for n in scalus_natives}
+        if (len(plutus_crypto) != 1
+                or len(actual_scalus) != len(scalus_natives)
+                or scalus_receipt.get('status') != 'passed'
+                or not expected_scalus
+                or set(actual_scalus) != set(expected_scalus)
+                or any(expected_scalus[path].get('pinned') != sha
+                       or expected_scalus[path].get('packaged') != sha
+                       for path, sha in actual_scalus.items())):
+            raise ValueError('native identity receipt does not bind all packaged Plutus crypto JNI bytes')
+    elif scalus_natives or 'plutusCrypto' in native_receipt:
+        raise ValueError('unexpected Plutus crypto native library or receipt for non-Scalus assembly')
     bom = base(artifact.name, sha256(artifact))
     bom['metadata']['component']['version'] = source_identity['version']
     bom['metadata']['component']['licenses'] = [{'license': {'id': 'Apache-2.0'}}]
@@ -78,7 +99,14 @@ def jvm(artifact, coverage, source_identity, native_receipt):
             raise ValueError(f'unowned native resource: {path}')
         component = {'type': 'file', 'name': path, 'bom-ref': ref, 'hashes': hashes(native['sha256']),
                      'evidence': {'occurrences': [{'location': 'jar!/' + path}]},
-                     'properties': properties(runtimeVerified=str(path == portable[0]['path']).lower())}
+                     'properties': properties(runtimeVerified=str(path in (portable[0]['path'], PLUTUS_CRYPTO)).lower())}
+        if path == PLUTUS_CRYPTO:
+            # Lazy start-up sha-256 pin and known answers under --plutus-vm scalus; nix build not byte-reproduced (ADR 0020).
+            scalus_meta = native_receipt['plutusCrypto']
+            component['licenses'] = [{'license': {'id': i}} for i in ('Apache-2.0', 'ISC', 'MIT')]
+            component['properties'] += properties(
+                sourceRebuilt='false', startupPinned='true',
+                supplier=f"{scalus_meta['library']}:{scalus_meta['version']}")
         if path == portable[0]['path']:
             # jblst's library, pinned at start-up and checked for gated ADX/BMI2 code (ADR 0025)
             component['licenses'] = [{'license': {'id': 'Apache-2.0'}}]
