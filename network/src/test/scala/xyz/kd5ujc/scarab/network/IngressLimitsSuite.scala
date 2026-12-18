@@ -60,6 +60,15 @@ class IngressLimitsSuite extends FunSuite:
       limit(Protocols.LeiosNotify)
     )
 
+  test("the setting off: an accepted 11.1 or Leios connection ignores a small high mark"):
+    val small = IngressLimits.Parameters(chainSyncPipeliningHighMark = 1).sized(PqCrypto.Disabled)
+    List(ReferenceBuild.Leios, ReferenceBuild.Release11_1).foreach { build =>
+      val accepted = IngressLimits.accepted(build, small)
+      // 1.1 * 300 * 1400, the figure before the setting existed
+      assertEquals(accepted.limit(Protocols.ChainSync, Mux.Role.Responder), 462000L)
+      assertEquals(accepted.limit(Protocols.ChainSync, Mux.Role.Initiator), 462000L)
+    }
+
   test("the ChainSync client pipelines no more than the queue of a post-quantum network holds"):
     val on = VrfParamsSeed
       .fromBytes(Bytes(Vector.fill(32)(1.toByte)))

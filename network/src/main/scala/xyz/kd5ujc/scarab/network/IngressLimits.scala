@@ -38,6 +38,8 @@ object IngressLimits:
     *   the largest reply of LeiosNotify (`maxLeiosNotifyReplyBytes`).
     * @param leiosNotifyDepth
     *   `leiosNotifyPipelineDepth`: the most LeiosNotify requests the client leaves outstanding.
+    * @param setting
+    *   the network's post-quantum setting these parameters were sized for ([[sized]]).
     */
   final case class Parameters(
       chainSyncPipeliningHighMark: Int = 300,
@@ -45,7 +47,8 @@ object IngressLimits:
       maxUnacknowledgedTxIds: Int = 10,
       chainSyncHeaderBytes: Long = ChainSyncHeaderBytes,
       leiosNotifyReplyBytes: Int = xyz.kd5ujc.scarab.protocol.LeiosNotify.MaxReplyBytes,
-      leiosNotifyDepth: Int = LeiosNotifyServer.PipelineDepth
+      leiosNotifyDepth: Int = LeiosNotifyServer.PipelineDepth,
+      setting: PqCrypto = PqCrypto.Disabled
   ):
     /** The parameters of a network with the post-quantum setting `setting`. Where it is on, a
       * header is over 20 KB and a reply of LeiosNotify that announces one as large, so the node's
@@ -72,7 +75,8 @@ object IngressLimits:
             chainSyncPipeliningHighMark.min(Parameters.PostQuantumPipelineLimit),
           chainSyncHeaderBytes = Parameters.PostQuantumHeaderBytes,
           leiosNotifyReplyBytes = Parameters.PostQuantumAnnouncementBytes,
-          leiosNotifyDepth = leiosNotifyDepth.min(Parameters.PostQuantumNotifyDepth)
+          leiosNotifyDepth = leiosNotifyDepth.min(Parameters.PostQuantumNotifyDepth),
+          setting = setting
         )
 
   object Parameters:
@@ -300,21 +304,15 @@ object IngressLimits:
   /** The limits of a connection the node accepts. A duplex connection's initiator may run on it
     * ([[NodeToNode.attach]]), so under the `11.2` build they are those of an outbound connection
     * with the same parameters, the node's ChainSync window among them. Under `11.1` and Leios an
-    * accepted connection keeps the default parameters, as it did before, but for what a network's
-    * post-quantum setting changes ([[Parameters.sized]]).
+    * accepted connection keeps the default parameters, as it did before; where the network's
+    * post-quantum setting is on, the default parameters as that setting sizes them
+    * ([[Parameters.sized]]).
     */
   def accepted(build: ReferenceBuild, parameters: Parameters): Ingress = build match
     case ReferenceBuild.Release11_2 => nodeToNode(build, parameters)
     case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
-      nodeToNode(
-        build,
-        Parameters().copy(
-          chainSyncPipeliningHighMark =
-            parameters.chainSyncPipeliningHighMark.min(Parameters().chainSyncPipeliningHighMark),
-          chainSyncHeaderBytes = parameters.chainSyncHeaderBytes,
-          leiosNotifyReplyBytes = parameters.leiosNotifyReplyBytes,
-          leiosNotifyDepth = parameters.leiosNotifyDepth
-        )
-      )
+      parameters.setting match
+        case PqCrypto.Disabled    => nodeToNode(build)
+        case on: PqCrypto.Enabled => nodeToNode(build, Parameters().sized(on))
 
   val NodeToClientBytes = 0xffffffffL
