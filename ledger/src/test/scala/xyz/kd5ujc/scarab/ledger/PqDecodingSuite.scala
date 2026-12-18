@@ -216,6 +216,87 @@ class PqDecodingSuite extends FunSuite:
     )
   }
 
+  private def uint(n: BigInt): Bytes =
+    if n < 24 then Bytes(Vector(n.toByte))
+    else if n < 0x100 then Bytes(Vector(0x18.toByte, n.toByte))
+    else if n < 0x10000 then Bytes(Vector(0x19.toByte, (n >> 8).toByte, n.toByte))
+    else fail(s"a number of the fixture above two bytes: $n")
+
+  private def tagged(tag: Int, item: Bytes): Bytes =
+    (if tag < 24 then Bytes(Vector((0xc0 | tag).toByte))
+     else if tag < 0x100 then Bytes(Vector(0xd8.toByte, tag.toByte))
+     else Bytes(Vector(0xd9.toByte, (tag >> 8).toByte, tag.toByte))) ++ item
+
+  private def one(byte: Int): Bytes = Bytes(Vector(byte.toByte))
+
+  /** The reusing header of the fixture with its certificate, a definite list of four, replaced by
+    * `certificate(hot key, sequence number and start period as written)`.
+    */
+  private def withCertificate(certificate: Bytes => Bytes): Bytes =
+    val raw = reuseForm(poolHash, Header.OpCert.Auth.Reused)
+    val h = get(LeiosHeader.decode(raw))
+    val fields = bstr(h.opCert.hotVkey) ++ uint(h.opCert.sequence) ++ uint(h.opCert.kesPeriod)
+    val written = one(0x84) ++ fields ++ one(0x80)
+    val at = raw.toArray.toSeq.indexOfSlice(written.toArray.toSeq)
+    assert(at > 0)
+    raw.take(at) ++ certificate(fields) ++ raw.drop(at + written.size.toInt)
+
+  private def withAuth(auth: Bytes): Bytes = withCertificate(one(0x84) ++ _ ++ auth)
+
+  // What the pinned decoder does with each encoding below was run, not read: a probe of
+  // `DijkstraBlockHeaderBody.UnmarshalCBOR` at gouroboros ab1345fcdf with these forms.
+  test("the lists of a certificate's auth read in either form, and its pair under tags") {
+    val h = header
+    val sigma = h.opCert.signature.getOrElse(fail("the fixture's certificate is signed"))
+    val pair = one(0x82) ++ bstr(h.issuerVkey) ++ bstr(sigma)
+    val open = one(0x9f) ++ bstr(h.issuerVkey) ++ bstr(sigma) ++ one(0xff)
+    val introduced = Header.OpCert.Auth.Introduced(h.issuerVkey, sigma)
+    List(
+      "[] of indefinite length" -> (withAuth(one(0x9f) ++ one(0xff)), Header.OpCert.Auth.Reused),
+      "a certificate of indefinite length" ->
+        (withCertificate(one(0x9f) ++ _ ++ one(0x80) ++ one(0xff)), Header.OpCert.Auth.Reused),
+      "an auth of indefinite length" -> (withAuth(one(0x9f) ++ pair ++ one(0xff)), introduced),
+      "a pair of indefinite length" -> (withAuth(one(0x81) ++ open), introduced),
+      "both of indefinite length" -> (withAuth(one(0x9f) ++ open ++ one(0xff)), introduced),
+      "a tagged pair" -> (withAuth(one(0x81) ++ tagged(1000, pair)), introduced),
+      "a pair under two tags" ->
+        (withAuth(one(0x81) ++ tagged(1000, tagged(1001, open))), introduced),
+      "a pair under tag 24" -> (withAuth(one(0x81) ++ tagged(24, pair)), introduced),
+      "a pair under tag 258" -> (withAuth(one(0x81) ++ tagged(258, pair)), introduced)
+    ).foreach { case (clue, (raw, auth)) =>
+      val read = LeiosHeader.decode(raw).fold(e => fail(s"$clue: $e"), identity)
+      assertEquals(read.opCert.auth, auth, clue)
+      assertEquals(read.issuerHash, poolHash, clue)
+      assertEquals(LeiosHeader.chunkedStrings(raw), Vector.empty, clue)
+      // signed and hashed as received, not as this reader would write it
+      assertEquals(read.raw, raw, clue)
+      assert(raw.toArray.toSeq.containsSlice(read.signable.toArray.toSeq), clue)
+      assertNotEquals(read.signable, read.body.encode, clue)
+    }
+  }
+
+  test("an auth the pinned decoder refuses is refused: the tags 0 to 3, a tagged auth or object") {
+    val h = header
+    val sigma = h.opCert.signature.getOrElse(fail("the fixture's certificate is signed"))
+    val pair = one(0x82) ++ bstr(h.issuerVkey) ++ bstr(sigma)
+    List(
+      "tag 0" -> withAuth(one(0x81) ++ tagged(0, pair)),
+      "tag 1" -> withAuth(one(0x81) ++ tagged(1, pair)),
+      "tag 2" -> withAuth(one(0x81) ++ tagged(2, pair)),
+      "tag 3 under another" -> withAuth(one(0x81) ++ tagged(1000, tagged(3, pair))),
+      "a tagged []" -> withAuth(tagged(1000, one(0x80))),
+      "a tagged auth" -> withAuth(tagged(1000, one(0x81) ++ pair)),
+      "a tagged key" ->
+        withAuth(one(0x81) ++ one(0x82) ++ tagged(1000, bstr(h.issuerVkey)) ++ bstr(sigma)),
+      "a pair of three" ->
+        withAuth(one(0x81) ++ one(0x83) ++ bstr(h.issuerVkey) ++ bstr(sigma) ++ one(0x00)),
+      "a map for the pair" -> withAuth(one(0x81) ++ one(0xa0)),
+      "a chunked key" -> withAuth(
+        one(0x81) ++ one(0x82) ++ one(0x5f) ++ bstr(h.issuerVkey) ++ one(0xff) ++ bstr(sigma)
+      )
+    ).foreach((clue, raw) => assert(LeiosHeader.decode(raw).isLeft, clue))
+  }
+
   private def bstr(b: Bytes): Bytes =
     val n = b.size.toInt
     val head =

@@ -249,7 +249,7 @@ object LeiosHeader:
     def within(index: Int, item: Int): Option[Node] = body.lift(index).flatMap(items(_).lift(item))
     // the cold key and signature of operational certificate reuse, `[[issuer_vkey, sigma]]`
     def coldAuth(item: Int): Option[Node] =
-      within(8, 3).flatMap(items(_).headOption).flatMap(items(_).lift(item))
+      within(8, 3).flatMap(items(_).headOption).flatMap(untagged).flatMap(items(_).lift(item))
     Vector(
       body.lift(2).map(_ -> DefiniteString.PrevHash),
       body.lift(7).map(_ -> DefiniteString.BodyHash),
@@ -261,7 +261,27 @@ object LeiosHeader:
       coldAuth(0).map(_ -> DefiniteString.IssuerKey),
       coldAuth(1).map(_ -> DefiniteString.OpCertSignature),
       outer.lift(1).map(_ -> DefiniteString.KesSignature)
-    ).flatten.collect { case (node, field) if node.isIndefinite => field }
+    ).flatten.collect { case (node, field) if isChunked(node) => field }
+
+  /** A string written in chunks. A list of indefinite length is none: the prototype's decoder reads
+    * every list and map of a header body in either form (`definiteLengthForm`, gouroboros
+    * ab1345fcdf `ledger/dijkstra/indefinite.go:95-116`, at `ledger/dijkstra/header_body.go:134`).
+    */
+  private def isChunked(n: Node): Boolean = n.value match
+    case Value.ByteString(_) | Value.Text(_) => n.isIndefinite
+    case _                                   => false
+
+  /** The item under the tags around it, as the prototype's decoder reads a list into a slice: it
+    * skips the tags (fxamacker/cbor 2.10.0 into `[]cbor.RawMessage`, gouroboros ab1345fcdf
+    * `ledger/babbage/babbage.go:763`), but its check of well-formedness refuses the tags 0 to 3 in
+    * front of anything but the item each is defined for (`validBuiltinTag`, `common.go:140-175` of
+    * that library), which a list or another tag never is. None for those.
+    */
+  @scala.annotation.tailrec
+  private def untagged(n: Node): Option[Node] = n.value match
+    case Value.Tag(tag, _) if tag <= 3 => None
+    case Value.Tag(_, inner)           => untagged(inner)
+    case _                             => Some(n)
 
   private def read(raw: Bytes, root: Node): Either[ChainError, LeiosHeader] =
     for
@@ -309,7 +329,10 @@ object LeiosHeader:
     * operational certificate reuse, `[]` or `[[cold key object, signature object]]`
     * (`BabbageOpCert.UnmarshalCBOR` and `isCompactOpCertAuth`, gouroboros ab1345fcdf
     * `ledger/babbage/babbage.go:724-783`). The header's issuer position then holds the pool's key
-    * hash, 28 bytes, and with a signature the key (`:536-541, 575-580`), which [[read]] asks.
+    * hash, 28 bytes, and with a signature the key (`:536-541, 575-580`), which [[read]] asks. The
+    * lists are read in either form, of definite length or not, and the pair under any tags
+    * ([[untagged]]); the two objects are definite strings with no tag (`validateObjectByteString`,
+    * `:383-400`).
     */
   private def opCertAuth(n: Node): Either[ChainError, Header.OpCert.Auth] =
     def objectOf(item: Node, asObject: Bytes => Option[PqObject]): Either[ChainError, Bytes] =
@@ -319,8 +342,8 @@ object LeiosHeader:
     n.value match
       case Value.Arr(Vector()) => Right(Header.OpCert.Auth.Reused)
       case Value.Arr(Vector(coldAuth)) =>
-        coldAuth.value match
-          case Value.Arr(Vector(key, sigma)) =>
+        untagged(coldAuth).map(_.value) match
+          case Some(Value.Arr(Vector(key, sigma))) =>
             (objectOf(key, PqObject.signaturePublicKey), objectOf(sigma, PqObject.signature))
               .mapN(Header.OpCert.Auth.Introduced(_, _))
           case _ => Left(fail(LedgerDecodeError.HeaderOpCertAuth))
