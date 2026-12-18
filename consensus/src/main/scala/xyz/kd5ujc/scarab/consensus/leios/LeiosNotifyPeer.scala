@@ -35,6 +35,21 @@ enum AnnouncementVerdict[+V]:
   /** `VerdictProcess`. */
   case Process(validated: V)
 
+  /** No verdict yet, and none of the reference: the header reuses an operational certificate and
+    * this node does not hold the block it extends, so it cannot say whether the chain shows the
+    * certificate. Dingo's prototype holds such an announcement back and judges it again
+    * (`deferLeiosAnnouncement`, dingo 615343434b `ouroboros/leiosnotify.go:3432, 3524-3570`); here
+    * it is not recorded, so that the peer's sending it again is judged then and is no repeat.
+    */
+  case Defer
+
+/** What an announcement left of the peer's announcements: recorded among them, or put off with
+  * nothing recorded ([[AnnouncementVerdict.Defer]]).
+  */
+enum AnnouncementOutcome:
+  case Recorded(announcements: LeiosAnnouncements[AnnouncingHeader])
+  case Deferred
+
 /** What one LeiosNotify client remembers of its upstream peer (`LeiosNotifyPeerState`,
   * `LeiosDemoLogic.hs` 2140-2164 at ouroboros-consensus 2416493b): the slot its announcements and
   * offers were pruned to, what it announced, for the dedup and the equivocation count, and which
@@ -160,7 +175,7 @@ object LeiosNotifyPeerState:
       process: (AnnouncingHeader, V) => F[Unit],
       st: LeiosAnnouncements[AnnouncingHeader],
       anc: AnnouncingHeader
-  ): EitherT[F, AnnouncementError, LeiosAnnouncements[AnnouncingHeader]] =
+  ): EitherT[F, AnnouncementError, AnnouncementOutcome] =
     for
       counted <- EitherT.fromEither[F](
         st.extendLive(anc.fields.election, anc).leftMap {
@@ -172,14 +187,13 @@ object LeiosNotifyPeerState:
       verdict <- EitherT.liftF(validate(anc))
       kept <- verdict match
         case AnnouncementVerdict.TooOld =>
-          EitherT.leftT[F, LeiosAnnouncements[AnnouncingHeader]](
-            AnnouncementError.TooOld
-          )
+          EitherT.leftT[F, AnnouncementOutcome](AnnouncementError.TooOld)
         case AnnouncementVerdict.Invalid(invalidity) =>
-          EitherT.leftT[F, LeiosAnnouncements[AnnouncingHeader]](
-            AnnouncementError.Invalid(invalidity)
-          )
-        case AnnouncementVerdict.Ignore => EitherT.rightT[F, AnnouncementError](next)
+          EitherT.leftT[F, AnnouncementOutcome](AnnouncementError.Invalid(invalidity))
+        case AnnouncementVerdict.Ignore =>
+          EitherT.rightT[F, AnnouncementError](AnnouncementOutcome.Recorded(next))
+        case AnnouncementVerdict.Defer =>
+          EitherT.rightT[F, AnnouncementError](AnnouncementOutcome.Deferred)
         case AnnouncementVerdict.Process(validated) =>
-          EitherT.liftF(process(anc, validated).as(next))
+          EitherT.liftF(process(anc, validated).as(AnnouncementOutcome.Recorded(next)))
     yield kept

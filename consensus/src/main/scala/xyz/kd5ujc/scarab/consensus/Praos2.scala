@@ -309,6 +309,9 @@ object Praos2:
     * `:879-920`): a counter above the recorded one is honest lag, so it has no upper bound, and a
     * counter below it, or none recorded, is [[OcinStaleness.Stale]] where full validation refuses.
     * No state is produced: the announcement is not applied.
+    *
+    * Whether the chain shows a reused certificate is not asked here: that is a question of the
+    * header's own ancestors, not of the immutable tip ([[reuseAfter]]).
     */
   def validateAnnouncement(
       config: Config,
@@ -323,11 +326,26 @@ object Praos2:
       _ <- election(config, ticked.ledger, p, pool, header)
       sequence <- Praos.counterOf(header.opCert.sequence).leftMap(Praos2Defect.Vocabulary(_))
       _ <- signatures(config.praos, header)
-      reused <- reuse(ticked.chain.protocol, issuer, sequence, header.opCert)
-    yield (reused, recorded(ticked.ledger.pools.contains(pool), p, issuer)) match
-      case (Reuse.Shown, Some(previous)) if previous.toBigInt <= sequence.toBigInt =>
-        OcinStaleness.Fresh
-      case (Reuse.Shown, Some(_) | None) | (Reuse.NotShown, _) => OcinStaleness.Stale
+    yield recorded(ticked.ledger.pools.contains(pool), p, issuer) match
+      case Some(previous) if previous.toBigInt <= sequence.toBigInt => OcinStaleness.Fresh
+      case Some(_) | None                                           => OcinStaleness.Stale
+
+  /** Whether the chain shows the certificate of `header` where `parent` is the state after the
+    * block the header names as its predecessor ([[reuse]]): the question Dingo's prototype asks of
+    * an announcing header as of any other, by a walk from that predecessor (`opCertReuseLookupFor`,
+    * dingo 615343434b `ledger/opcert_reuse.go:241-264`), which the immutable tip's state cannot
+    * answer for a pool that made a block since.
+    */
+  def reuseAfter(parent: State, header: LeiosHeader): Either[Praos2Defect, Reuse] =
+    for
+      issuer <- Praos.issuerOf(header.issuerHash).leftMap(Praos2Defect.Vocabulary(_))
+      sequence <- Praos.counterOf(header.opCert.sequence).leftMap(Praos2Defect.Vocabulary(_))
+      shown <- reuse(parent, issuer, sequence, header.opCert)
+    yield shown
+
+  /** A reused certificate the chain does not show, as full validation refuses it. */
+  def notShown(header: LeiosHeader): Praos2Error =
+    Praos2Error.Certificate(OCertError.ReusedNotIntroduced(header.issuerHash))
 
   /** `additionalEnvelopeChecks` of a Shelley-based block (`Shelley/Ledger/Ledger.hs`, ouroboros-
     * consensus 2416493b), the envelope checks a relayed announcement's header meets out of context
@@ -447,7 +465,7 @@ object Praos2:
     ).mapN(LastOpCert(_, _)).leftMap(Praos2Defect.Vocabulary(_))
 
   /** Whether the chain shows the cold key's consent to the certificate of a header. */
-  private[consensus] enum Reuse:
+  enum Reuse:
     case Shown, NotShown
 
   /** The rule of operational certificate reuse of Dingo's post-quantum prototype (`introduced`,

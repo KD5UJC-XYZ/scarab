@@ -9,7 +9,7 @@ import java.time.Instant
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, HeaderRules}
+import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, HeaderRules, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.leios.{
   AcceptedVote,
   LeiosCertification,
@@ -131,7 +131,8 @@ class LeiosVoteElectionsSuite extends FailsOnUncaught:
 
   test("the offer limit comes from the offered slot's EB references forecast across the fork") {
     val check = rules.announcementRules.getOrElse(fail("the Leios build checks announcements"))
-    val tip = LeiosImmutableTip.of(rules, check, views)(immutable.state, immutable.block)
+    val tip =
+      LeiosImmutableTip.of(rules, check, views)(VolatileChain(2160, immutable, Vector.empty))
     assertEquals(tip.bodySizeLimit(w64(199)), Right(Some(Word32.wrap(0))))
     assertEquals(tip.bodySizeLimit(w64(202)), Right(Some(Word32.wrap(40000))))
     assertEquals(tip.bodySizeLimit(w64(1000000)), Right(None))

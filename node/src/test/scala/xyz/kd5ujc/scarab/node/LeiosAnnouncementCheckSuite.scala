@@ -4,9 +4,9 @@ package xyz.kd5ujc.scarab.node
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, Praos2}
+import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, Praos2, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
-import xyz.kd5ujc.scarab.ledger.{AnnouncementInvalidity, Block, EnvelopeError, LeiosHeader}
+import xyz.kd5ujc.scarab.ledger.{AnnouncementInvalidity, Block, EnvelopeError, Header, LeiosHeader}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
@@ -120,6 +120,42 @@ class LeiosAnnouncementCheckSuite extends FailsOnUncaught:
     check(forged) match
       case AnnouncementCheck.Checked(Left(AnnouncementInvalidity.HeaderInvalid(_))) => ()
       case other => fail(s"expected the header refused, got $other")
+  }
+
+  // Dingo's prototype walks the announcing header's own ancestors and puts the header off where
+  // one is missing (dingo 615343434b `ledger/opcert_reuse.go:129-153, 266-284`)
+  test("a reused certificate is asked of the block the header extends, where the chain holds it") {
+    val r = rules()
+    val views = r.leiosViews.getOrElse(fail("the Leios build has Leios views"))
+    val checks = r.announcementRules.getOrElse(fail("the Leios build checks announcements"))
+    // one block after the immutable tip, its state the tip's: no certificate shown in either
+    val signed = dijkstra(1)
+    val before = signed.prevHash.getOrElse(fail("the header extends a block"))
+    val held = BlockRef(signed.slot - 1, before, signed.blockNo - 1)
+    val chain = VolatileChain(2160, immutable, Vector((held, immutable.state)))
+    val tip = LeiosImmutableTip.of(r, checks, views)(chain)
+    val reusing = signed.copy(
+      issuerVkey = signed.issuerHash,
+      opCert = signed.opCert.copy(auth = Header.OpCert.Auth.Reused)
+    )
+    val notShown = AnnouncedReuse.NotShown(Praos2.notShown(reusing))
+    assertEquals(tip.reuse(signed), AnnouncedReuse.Shown)
+    assertEquals(tip.reuse(reusing), notShown, "after a block of the last k")
+    assertEquals(
+      tip.reuse(reusing.copy(prevHash = immutable.block.map(_.hash))),
+      notShown,
+      "after the immutable tip"
+    )
+    assertEquals(tip.reuse(reusing.copy(prevHash = None)), notShown, "no predecessor")
+    assertEquals(
+      tip.reuse(reusing.copy(prevHash = Some(Bytes(Vector.fill(32)(0x5a.toByte))))),
+      AnnouncedReuse.ParentNotHeld
+    )
+    assertEquals(
+      tip.reuse(signed.copy(prevHash = Some(Bytes(Vector.fill(32)(0x5a.toByte))))),
+      AnnouncedReuse.Shown,
+      "a header that reuses none asks no block"
+    )
   }
 
   test("a build without Praos2 checks no announcement") {

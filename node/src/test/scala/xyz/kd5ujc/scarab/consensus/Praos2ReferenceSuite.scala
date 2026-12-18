@@ -608,6 +608,32 @@ class Praos2ReferenceSuite extends munit.FunSuite:
     }
   }
 
+  // Dingo's prototype judges a reused certificate by the announcing header's own ancestors
+  // (`opCertReuseLookupFor`, dingo 615343434b `ledger/opcert_reuse.go:241-264`)
+  test("a reused certificate is judged against the state its header's predecessor left") {
+    val h = headers(10)
+    val reusing =
+      h.copy(issuerVkey = h.issuerHash, opCert = h.opCert.copy(auth = Header.OpCert.Auth.Reused))
+    val issuer = Praos.issuerOf(reusing.issuerHash).fold(e => fail(e.toString), identity)
+    val sequence = Praos.counterOf(reusing.opCert.sequence).fold(e => fail(e.toString), identity)
+    // the immutable tip's state, which no block of the pool in the reuse form has reached
+    val tip = initial.protocol
+    val parent = tip.copy(
+      praos = tip.praos.copy(ocertCounters = tip.praos.ocertCounters.updated(issuer, sequence)),
+      lastOpCerts = Praos2
+        .recordedCert(tip.lastOpCerts, issuer, reusing.opCert)
+        .fold(e => fail(e.toString), identity)
+    )
+    assertEquals(Praos2.reuseAfter(tip, reusing), Right(Praos2.Reuse.NotShown))
+    assertEquals(Praos2.reuseAfter(parent, reusing), Right(Praos2.Reuse.Shown))
+    // a header that shows the consent itself asks no state
+    assertEquals(Praos2.reuseAfter(tip, h), Right(Praos2.Reuse.Shown))
+    assertEquals(
+      Praos2.notShown(reusing),
+      Praos2Error.Certificate(OCertError.ReusedNotIntroduced(reusing.issuerHash))
+    )
+  }
+
   test("an announcement checks out of context: no chain extension, no certification gap") {
     // a header five past the state it is checked against: full validation refuses its block number
     val older = headers.take(5).foldLeft(initial) { (state, h) =>

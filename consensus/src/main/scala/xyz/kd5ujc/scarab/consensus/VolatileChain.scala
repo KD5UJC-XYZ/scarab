@@ -40,6 +40,14 @@ final case class VolatileChain[S](
   def state: S = blocks.lastOption.fold(anchor.state)(_._2)
   def length: Int = blocks.size
 
+  /** The state after the block of `hash`, where the chain holds it: the anchor's or one of the last
+    * `k`.
+    */
+  def stateAfter(hash: Bytes): Option[S] =
+    blocks.reverseIterator
+      .collectFirst { case (block, state) if block.hash == hash => state }
+      .orElse(Option.when(anchor.block.exists(_.hash == hash))(anchor.state))
+
   /** Append a block that extends the tip. Blocks older than `k` move into the anchor; the returned
     * vector holds blocks that became immutable, oldest first.
     *

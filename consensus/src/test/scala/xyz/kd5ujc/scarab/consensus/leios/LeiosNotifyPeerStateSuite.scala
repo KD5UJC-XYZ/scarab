@@ -188,7 +188,7 @@ class LeiosNotifyPeerStateSuite extends munit.FunSuite:
       verdict: AnnouncementVerdict[Int],
       st: LeiosAnnouncements[AnnouncingHeader],
       anc: AnnouncingHeader
-  ): (Either[AnnouncementError, LeiosAnnouncements[AnnouncingHeader]], Vector[Int]) =
+  ): (Either[AnnouncementError, AnnouncementOutcome], Vector[Int]) =
     // what `process` ran, written as it runs
     type Ran[A] = Writer[Vector[Int], A]
     val (processed, result) = LeiosNotifyPeerState
@@ -221,8 +221,28 @@ class LeiosNotifyPeerStateSuite extends munit.FunSuite:
     )
     val (ignored, none) = on(AnnouncementVerdict.Ignore, empty, a)
     assertEquals(none, Vector.empty)
-    assert(ignored.exists(_.live.contains(a.fields.election)))
+    assert(recorded(ignored).exists(_.live.contains(a.fields.election)))
     val (processed, ran) = on(AnnouncementVerdict.Process(5), empty, a)
     assertEquals(ran, Vector(5))
-    assert(processed.exists(_.live.contains(a.fields.election)))
+    assert(recorded(processed).exists(_.live.contains(a.fields.election)))
+  }
+
+  private def recorded(
+      outcome: Either[AnnouncementError, AnnouncementOutcome]
+  ): Option[LeiosAnnouncements[AnnouncingHeader]] = outcome.toOption.collect {
+    case AnnouncementOutcome.Recorded(announcements) => announcements
+  }
+
+  test("a verdict put off records nothing and runs nothing, so the same header is judged again") {
+    val empty = LeiosAnnouncements.empty[AnnouncingHeader]
+    val (deferred, ran) = on(AnnouncementVerdict.Defer, empty, a)
+    assertEquals(deferred, Right(AnnouncementOutcome.Deferred))
+    assertEquals(ran, Vector.empty)
+    // the peer's announcements are as they were: the header again is no repeat
+    val (again, processed) = on(AnnouncementVerdict.Process(7), empty, a)
+    assertEquals(processed, Vector(7))
+    assert(recorded(again).exists(_.live.contains(a.fields.election)))
+    // and where the peer had announced it before, the repeat is refused before any verdict
+    val one = withAnnounced(a).announcements
+    assertEquals(on(AnnouncementVerdict.Defer, one, a)._1, Left(AnnouncementError.Repeat))
   }

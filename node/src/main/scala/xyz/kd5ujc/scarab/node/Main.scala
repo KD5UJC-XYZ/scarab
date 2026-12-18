@@ -2864,9 +2864,7 @@ object Main extends IOApp:
             LeiosVotingRun.run(
               LeiosVoter.env[IO](
                 chain.follower.committedChain,
-                chain.ref.get.map(c =>
-                  LeiosImmutableTip.of(headers.rules, check, views)(c.anchor.state, c.anchor.block)
-                ),
+                chain.ref.get.map(c => LeiosImmutableTip.of(headers.rules, check, views)(c)),
                 elections.of,
                 fetch.hasAnnouncement,
                 fetch.shared.announcements,
@@ -3165,9 +3163,7 @@ object Main extends IOApp:
           LeiosNotifyContext[IO](
             votes,
             new LeiosNotifyView[IO]:
-              def immutable = ref.get.map(c =>
-                LeiosImmutableTip.of(headers.rules, check, views)(c.anchor.state, c.anchor.block)
-              )
+              def immutable = ref.get.map(c => LeiosImmutableTip.of(headers.rules, check, views)(c))
               def election(
                   imm: LeiosImmutableTip,
                   at: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64

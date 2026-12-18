@@ -40,6 +40,26 @@ enum AnnouncementCheck:
   case Undecided(defect: HeaderDefect)
   case Unverifiable(defect: ProviderDefect)
 
+/** Whether the chain shows the operational certificate an announcing header reuses, asked of the
+  * state after the block the header extends ([[Praos2.reuseAfter]]): shown, which a header that
+  * reuses none is; not shown, with the refusal of full validation; no answer because this node does
+  * not hold that block; or none for the node's own state, as [[AnnouncementCheck]] has it.
+  */
+enum AnnouncedReuse:
+  case Shown
+  case NotShown(error: Praos2Error)
+  case ParentNotHeld
+  case Unreadable(error: HeaderError)
+  case Undecided(defect: HeaderDefect)
+
+/** The block an announcing header extends, as the chain read with the immutable tip has it: none,
+  * the header naming no predecessor; one this node does not hold; or the state after it.
+  */
+enum AnnouncedParent[+S]:
+  case Origin
+  case NotHeld
+  case Held(state: S)
+
 /** The Shelley ledger forecast shared by every header-validation mode. Parameters and envelope
   * checks come from the same forecast ledger view, including at an epoch boundary. The native
   * forecast horizon is exclusive; a missing forecast waits for ledger progress rather than
@@ -768,6 +788,28 @@ private[node] object Praos2Headers:
       case ChainDepState.Praos2(p) => Right(p)
       case ChainDepState.Praos(p)  => Right(DijkstraCrossing.chainDepState(p))
       case ChainDepState.TPraos(_) | ChainDepState.PBft(_) => Left(PraosError.WrongState(era))
+
+  /** [[AnnouncedReuse]] of `header` after `parent`. A header with no predecessor has no ancestor to
+    * show its certificate (the walk of `introduced` over no hash, dingo 615343434b
+    * `ledger/opcert_reuse.go:129-153`).
+    */
+  def announcedReuse(parent: AnnouncedParent[ProtocolState], header: LeiosHeader): AnnouncedReuse =
+    (header.opCert.auth, parent) match
+      case (Header.OpCert.Auth.Signed(_) | Header.OpCert.Auth.Introduced(_, _), _) =>
+        AnnouncedReuse.Shown
+      case (Header.OpCert.Auth.Reused, AnnouncedParent.Origin) =>
+        AnnouncedReuse.NotShown(Praos2.notShown(header))
+      case (Header.OpCert.Auth.Reused, AnnouncedParent.NotHeld) => AnnouncedReuse.ParentNotHeld
+      case (Header.OpCert.Auth.Reused, AnnouncedParent.Held(prev)) =>
+        chainDep(translated(prev), Era.Dijkstra).fold(
+          e => AnnouncedReuse.Unreadable(HeaderError.Praos(e)),
+          state =>
+            Praos2.reuseAfter(state, header) match
+              case Left(defect) => AnnouncedReuse.Undecided(HeaderDefect.Praos2(defect))
+              case Right(Praos2.Reuse.Shown) => AnnouncedReuse.Shown
+              case Right(Praos2.Reuse.NotShown) =>
+                AnnouncedReuse.NotShown(Praos2.notShown(header))
+        )
 
   /** The tip of Praos2's chain state: the header a header extends, if any. */
   def tipOf(parent: Option[BlockRef]): Either[VocabError, Option[Praos2.Tip]] =

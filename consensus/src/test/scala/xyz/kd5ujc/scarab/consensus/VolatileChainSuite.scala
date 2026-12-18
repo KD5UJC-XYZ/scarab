@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{ChainError, Fixtures, Header, HeaderStructureProblem}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.protocol.ChainSync
@@ -34,6 +35,16 @@ class VolatileChainSuite extends ScalaCheckSuite:
   property("state is the state of the tip block") {
     forAll(Fixtures.chainGen) { headers =>
       assertEquals(build(headers).state, headers.lastOption.fold(BigInt(-1))(_.blockNo))
+    }
+  }
+
+  property("the state after a block is held for the anchor's and the last k, and no other") {
+    forAll(Fixtures.chainGen) { headers =>
+      val c = build(headers)
+      val held = headers.takeRight(k + 1)
+      held.foreach(h => assertEquals(c.stateAfter(h.hash), Some(h.blockNo), s"block ${h.blockNo}"))
+      headers.dropRight(k + 1).foreach(h => assertEquals(c.stateAfter(h.hash), None))
+      assertEquals(c.stateAfter(Bytes(Vector.fill(32)(0x5a.toByte))), None)
     }
   }
 

@@ -134,18 +134,22 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       immTip: Option[Word64] = None,
       voteAge: FiniteDuration = 5.seconds,
       bodyLimit: Word64 => Either[HeaderDefect | HeaderError, Option[Word32]] = _ =>
-        Right(Some(Word32.wrap(40000)))
+        Right(Some(Word32.wrap(40000))),
+      reused: IO[AnnouncedReuse] = IO.pure(AnnouncedReuse.Shown)
   ): LeiosNotifyView[IO] = new LeiosNotifyView[IO]:
-    def immutable = IO.pure(new LeiosImmutableTip:
-      val slot = immTip
-      def onset(header: LeiosHeader) =
-        HeaderRules.TimeForecast.Known(picos(now) - BigInt(age.toNanos) * 1000)
-      def validate(header: LeiosHeader) = check
-      def slotOnset(at: Word64) =
-        HeaderRules.TimeForecast.Known(picos(now) - BigInt(voteAge.toNanos) * 1000)
-      override def bodySizeLimit(at: Word64) = bodyLimit(at)
-      // the view's own election below is what the client reads
-      def election(at: Word64) = Right(VoteElection.OutsideHorizon))
+    def immutable = reused.map(shown =>
+      new LeiosImmutableTip:
+        val slot = immTip
+        def reuse(header: LeiosHeader) = shown
+        def onset(header: LeiosHeader) =
+          HeaderRules.TimeForecast.Known(picos(now) - BigInt(age.toNanos) * 1000)
+        def validate(header: LeiosHeader) = check
+        def slotOnset(at: Word64) =
+          HeaderRules.TimeForecast.Known(picos(now) - BigInt(voteAge.toNanos) * 1000)
+        override def bodySizeLimit(at: Word64) = bodyLimit(at)
+        // the view's own election below is what the client reads
+        def election(at: Word64) = Right(VoteElection.OutsideHorizon)
+    )
     def election(imm: LeiosImmutableTip, at: Word64) =
       IO.pure(Right(VoteElection.Leios(committee, periods)))
     def gate = Signal.constant[IO, Boolean](true)
@@ -397,6 +401,86 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       }
   }
 
+  dirs.test("a reused certificate the chain does not show refuses the announcement as invalid") {
+    dir =>
+      node(dir).use { (fetch, _) =>
+        val error = Praos2.notShown(first.header)
+        // refused whatever the counter: Dingo's prototype asks the chain within its header checks,
+        // before the counter's staleness (dingo 615343434b `ledger/verify_opcert.go:183-190`)
+        Vector(Praos2.OcinStaleness.Fresh, Praos2.OcinStaleness.Stale).traverse_ { staleness =>
+          for
+            votes <- noCommittee
+            events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+            ended <- handling(
+              fetch,
+              view(
+                1.second,
+                AnnouncementCheck.Checked(Right(staleness)),
+                reused = IO.pure(AnnouncedReuse.NotShown(error))
+              ),
+              votes,
+              events
+            )((h, _) => peer(h.handle(announcement("announcing"))))
+            _ <- focused(fetch)
+            outstanding <- fetch.shared.outstanding.get
+            told <- events.get
+          yield
+            assertEquals(
+              ended.left.toOption.collect {
+                case PeerError.LeiosNotify(LeiosNotifyFault.Announcement(_, _, e)) => e
+              },
+              Some(AnnouncementError.Invalid(AnnouncementInvalidity.HeaderInvalid(error)))
+            )
+            assert(!outstanding.elFocus.contains(first.fields.election))
+            assertEquals(told, Vector.empty)
+        }
+      }
+  }
+
+  dirs.test(
+    "an announcement that reuses a certificate after a block this node does not hold is put " +
+      "off: not processed, its peer kept, and judged again when it comes again"
+  ) { dir =>
+    node(dir).use { (fetch, _) =>
+      for
+        votes <- noCommittee
+        events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+        answers <- Ref.of[IO, Vector[AnnouncedReuse]](
+          Vector(AnnouncedReuse.ParentNotHeld, AnnouncedReuse.ParentNotHeld, AnnouncedReuse.Shown)
+        )
+        next = answers.modify(as => (as.drop(1), as.headOption.getOrElse(AnnouncedReuse.Shown)))
+        result <- handling(fetch, view(1.second, reused = next), votes, events) { (h, _) =>
+          for
+            one <- peer(h.handle(announcement("announcing")))
+            two <- peer(h.handle(announcement("announcing")))
+            _ <- focused(fetch)
+            between <- (fetch.shared.outstanding.get, events.get).tupled
+            three <- peer(h.handle(announcement("announcing")))
+            four <- peer(h.handle(announcement("announcing")))
+          yield (one, two, between, three, four)
+        }
+        _ <- focused(fetch)
+        outstanding <- fetch.shared.outstanding.get
+        told <- events.get
+      yield
+        val (one, two, (before, toldBefore), three, four) = result
+        assertEquals(one, Right(()))
+        assertEquals(two, Right(()), "put off twice, the second no repeat")
+        assert(!before.elFocus.contains(first.fields.election))
+        assertEquals(toldBefore, Vector.empty)
+        assertEquals(three, Right(()))
+        assertEquals(outstanding.elFocus.get(first.fields.election), Some(first.fields.ebHash))
+        assertEquals(told.size, 1)
+        // once judged it is recorded, and the peer's sending it again is the repeat it was not
+        assertEquals(
+          four.left.toOption.collect {
+            case PeerError.LeiosNotify(LeiosNotifyFault.Announcement(_, _, e)) => e
+          },
+          Some(AnnouncementError.Repeat)
+        )
+    }
+  }
+
   dirs.test("a stale counter's announcement is counted from the peer, not processed or relayed") {
     dir =>
       node(dir).use { (fetch, _) =>
@@ -438,6 +522,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                   HeaderRules.TimeForecast.Known(picos(at) + BigInt(by.toNanos) * 1000)
                 def validate(header: LeiosHeader) =
                   AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh))
+                def reuse(header: LeiosHeader) = AnnouncedReuse.Shown
                 // no vote is sent here
                 def slotOnset(slot: Word64) = onset(first.header)
                 def election(slot: Word64) = Right(VoteElection.OutsideHorizon))

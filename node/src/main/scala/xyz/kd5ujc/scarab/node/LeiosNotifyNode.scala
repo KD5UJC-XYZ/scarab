@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.consensus.leios.{
   AcceptedVote,
   AddVoteResult,
+  AnnouncementOutcome,
   AnnouncementVerdict,
   AnnouncingHeader,
   BytesSize,
@@ -28,6 +29,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 }
 import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
 import xyz.kd5ujc.scarab.ledger.{
+  AnnouncementInvalidity,
   HeaderDefect,
   HeaderError,
   InvalidOffer,
@@ -57,15 +59,17 @@ trait LeiosNotifyView[F[_]]:
 
 /** The immutable tip as one read of it: its slot, the onset of an announced slot as its era history
   * places it (`judgeHeaderArrival`), the out-of-context check of an announcing header against it
-  * (`validateAnnouncementHeader`, [[NodeHeaderRules.announcementRules]]), and for a vote's election
-  * slot its onset (`slotToWallclock` of `hardForkSummary`) and the ledger view it forecasts
-  * (`forecastFor`, [[LeiosVoteElections.ofView]]; ouroboros-consensus a65b396b
+  * (`validateAnnouncementHeader`, [[NodeHeaderRules.announcementRules]]), whether the chain read
+  * with it shows the certificate such a header reuses ([[AnnouncedReuse]]), and for a vote's
+  * election slot its onset (`slotToWallclock` of `hardForkSummary`) and the ledger view it
+  * forecasts (`forecastFor`, [[LeiosVoteElections.ofView]]; ouroboros-consensus a65b396b
   * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:480-498`).
   */
 trait LeiosImmutableTip:
   def slot: Option[Word64]
   def onset(header: LeiosHeader): HeaderRules.TimeForecast
   def validate(header: LeiosHeader): AnnouncementCheck
+  def reuse(header: LeiosHeader): AnnouncedReuse
   def slotOnset(slot: Word64): HeaderRules.TimeForecast
   def election(slot: Word64): Either[HeaderDefect | HeaderError, VoteElection[Praos2.LedgerView]]
 
@@ -80,9 +84,10 @@ trait LeiosImmutableTip:
     }
 
 object LeiosImmutableTip:
-  /** The immutable tip `anchor` at its block `tip`, as `rules` read it: its out-of-context check of
-    * an announcing header `check` ([[NodeHeaderRules.announcementRules]]) and its Leios ledger
-    * views `views` ([[NodeHeaderRules.leiosViews]]), the two of a build with Praos2.
+  /** The immutable tip of `chain`, its anchor, as `rules` read it: its out-of-context check of an
+    * announcing header `check` ([[NodeHeaderRules.announcementRules]]) and its Leios ledger views
+    * `views` ([[NodeHeaderRules.leiosViews]]), the two of a build with Praos2; and of the blocks
+    * after it the state a header's predecessor left, for a reused certificate.
     */
   def of[S](
       rules: NodeHeaderRules[S],
@@ -91,11 +96,20 @@ object LeiosImmutableTip:
         Praos2Headers.Unforecast,
         Option[Praos2.LedgerView]
       ]
-  )(anchor: S, tip: Option[xyz.kd5ujc.scarab.consensus.BlockRef]): LeiosImmutableTip =
+  )(chain: xyz.kd5ujc.scarab.consensus.VolatileChain[S]): LeiosImmutableTip =
+    val anchor = chain.anchor.state
+    val tip = chain.anchor.block
     new LeiosImmutableTip:
       val slot = tip.map(b => Word64.clamped(b.slot))
       def onset(header: LeiosHeader) = rules.slotOnset(anchor, tip, header.slot)
       def validate(header: LeiosHeader) = check(anchor, tip, header)
+      def reuse(header: LeiosHeader) =
+        rules.announcedReuse(
+          header.prevHash.fold(AnnouncedParent.Origin)(
+            chain.stateAfter(_).fold(AnnouncedParent.NotHeld)(AnnouncedParent.Held(_))
+          ),
+          header
+        )
       def slotOnset(at: Word64) = rules.slotOnset(anchor, tip, at.toBigInt)
       def election(at: Word64) = LeiosVoteElections.ofView(views(anchor, tip, at.toBigInt))
 
@@ -244,12 +258,13 @@ private[node] final class LeiosNotifyHandling[F[_]](
             refused[F, Unit](
               LeiosNotifyFault.Announcement(anc.header.slot, anc.headerHash, error)
             )
-          case Right(announcements) =>
+          case Right(AnnouncementOutcome.Recorded(announcements)) =>
             peerState.set(
               st.copy(announcements = announcements)
                 .announcedBlock(anc.headerHash, anc.fields.election.slot)
                 .prunedToImmTip(imm.slot)
             )
+          case Right(AnnouncementOutcome.Deferred) => F.unit
         }
     }
 
@@ -257,7 +272,11 @@ private[node] final class LeiosNotifyHandling[F[_]](
     * placed by the immutable tip's history; a slot beyond the clock's skew refuses the header, one
     * within it is waited for once; then the age, which past `maxAnnouncementAgeRecv` is too old and
     * up to `maxAnnouncementAgeSend` relayed ([[LeiosNotifyHandling.ageVerdict]]); then the header's
-    * check against the immutable tip, a stale counter's announcement ignored.
+    * check against the immutable tip, a stale counter's announcement ignored. A header that passed
+    * it and reuses an operational certificate is then held to the chain's showing that certificate
+    * ([[AnnouncedReuse]]), as Dingo's prototype holds it within its header checks
+    * (`ValidateLeiosAnnouncementHeader`, dingo 615343434b `ledger/verify_opcert.go:183-190`):
+    * refused where the chain does not, and put off where this node cannot say.
     */
   private def validity(imm: LeiosImmutableTip, anc: AnnouncingHeader)(using
       Raise[F, PeerError]
@@ -283,14 +302,26 @@ private[node] final class LeiosNotifyHandling[F[_]](
                 F.pure(imm.validate(header)).flatMap {
                   case AnnouncementCheck.Checked(Left(invalidity)) =>
                     F.pure(AnnouncementVerdict.Invalid(invalidity))
-                  case AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Stale)) =>
-                    F.pure(AnnouncementVerdict.Ignore)
-                  case AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh)) =>
-                    F.pure(
-                      AnnouncementVerdict.Process(
-                        Validated(relay, at, age, LeiosNotifyHandling.picos(now))
-                      )
-                    )
+                  case AnnouncementCheck.Checked(Right(staleness)) =>
+                    imm.reuse(header) match
+                      case AnnouncedReuse.NotShown(error) =>
+                        F.pure(
+                          AnnouncementVerdict.Invalid(AnnouncementInvalidity.HeaderInvalid(error))
+                        )
+                      case AnnouncedReuse.ParentNotHeld => F.pure(AnnouncementVerdict.Defer)
+                      case AnnouncedReuse.Unreadable(error) =>
+                        PeerError.LeiosAnnouncementUndecided(header.point, error).raise
+                      case AnnouncedReuse.Undecided(defect) =>
+                        PeerError.HeaderUndecided(header.point, defect).raise
+                      case AnnouncedReuse.Shown =>
+                        staleness match
+                          case Praos2.OcinStaleness.Stale => F.pure(AnnouncementVerdict.Ignore)
+                          case Praos2.OcinStaleness.Fresh =>
+                            F.pure(
+                              AnnouncementVerdict.Process(
+                                Validated(relay, at, age, LeiosNotifyHandling.picos(now))
+                              )
+                            )
                   // our own immutable tip unread: no verdict, and nothing against the peer
                   case AnnouncementCheck.Unreadable(error) =>
                     PeerError.LeiosAnnouncementUndecided(header.point, error).raise

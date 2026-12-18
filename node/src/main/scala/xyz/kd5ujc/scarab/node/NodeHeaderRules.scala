@@ -252,6 +252,19 @@ final class NodeHeaderRules[S](
               )
     }
 
+  /** [[AnnouncedReuse]] of an announcing header after `parent`, the block it extends
+    * ([[Praos2Headers.announcedReuse]]).
+    */
+  def announcedReuse(parent: AnnouncedParent[S], header: LeiosHeader): AnnouncedReuse =
+    Praos2Headers.announcedReuse(
+      parent match
+        case AnnouncedParent.Origin      => AnnouncedParent.Origin
+        case AnnouncedParent.NotHeld     => AnnouncedParent.NotHeld
+        case AnnouncedParent.Held(state) => AnnouncedParent.Held(state.protocol)
+      ,
+      header
+    )
+
   /** The onset of `slot` on the clock as `anchor` 's era history at `tip` places it
     * (`judgeHeaderArrival`'s query, `InFutureCheck.hs`), as [[forecastTime]] places a header's.
     */
