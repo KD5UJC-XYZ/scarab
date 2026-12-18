@@ -113,8 +113,8 @@ class ReferenceBuildSuite extends FunSuite:
       assertEquals(ReferenceBuild.recorded(alias), Left(UnknownReferenceBuild(alias)))
       assert(!ReferenceBuild.values.exists(_.name == alias), alias)
       assert(!ReferenceBuild.renamed.contains(alias), alias)
-      // a release line's name stands for that line, never for another build
-      assert(!alias.headOption.exists(_.isDigit), alias)
+      // a release line's name (`11.3`, or a patch-level `11.3.1`) stands for that line, never for another build
+      assert(!alias.matches("[0-9]+(\\.[0-9]+)+"), alias)
     }
     assert(
       ReferenceBuildFlag.Help.endsWith("; leios: the same as " + ReferenceBuild.Leios.name),

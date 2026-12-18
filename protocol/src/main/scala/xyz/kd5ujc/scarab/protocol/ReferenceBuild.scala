@@ -17,9 +17,9 @@ import xyz.kd5ujc.scarab.codec.DomainError
   * A stable build is named by its release line, `<major>.<minor>`: the reference upgrades a patch
   * release of a line in place, without a replay, so the patches of a line share its value. A
   * patch-level value is added only when the reference's release notes require a replay or a
-  * database conversion at that patch. An unstable Leios build is named by its node commit,
-  * `leios-<8 hex digits>`; it is meant for `ExperimentalHardForksEnabled` and can change or go away
-  * at any time. Several values may share one layout: a value is not a codec.
+  * database conversion at that patch. The unstable Leios build is named by the release it is pinned
+  * at, `leios-<release tag>` ([[Leios]]); it is meant for `ExperimentalHardForksEnabled` and can
+  * change or go away at any time. Several values may share one layout: a value is not a codec.
   *
   * Each value's pins are registered in `docs/data/reference-pins.json`, which lists this file as a
   * dependent of each; `docs/playbooks/add-a-reference-build.md` lists every place a new value or a

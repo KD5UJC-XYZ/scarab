@@ -38,11 +38,13 @@ import shutil
 import subprocess
 import sys
 import time
-from .. import compare, ledgercompare, leios_traces
+from .. import compare, ledgercompare, leios_traces, refusalcorpus
 from ..cluster import class_sources, database_mounts, freeze_classes, scala_container
 from ..follower import given_classes
 from ..util import ENTRY, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log
 
+# the Leios build's alias, which follows it across re-pins; another build's classes (`given_classes`) may predate the
+# alias, so they get the build's own name, `refusalcorpus.LEIOS`
 BUILD = "leios"
 EVENT_KINDS = REPO / "node/src/main/scala/xyz/kd5ujc/scarab/node/log/EventKind.scala"
 STORE_CHECK = "xyz.kd5ujc.scarab.node.tools.LeiosStoreCheckMain"
@@ -143,14 +145,16 @@ def selected_chain(events):
     return follower_chain(events)[0]
 
 
-def follower_command(name, node, scala_cpus, voter=None, forges=False, *, trust_node=False):
+def follower_command(name, node, scala_cpus, voter=None, forges=False, *, trust_node=False, own_classes=True):
     """The `devnet.py follow` process of the follower of the Leios cluster; with `voter` (its listening address and
-    the directory of a pool's keys) it listens and votes, and with `forges` it also forges."""
+    the directory of a pool's keys) it listens and votes, and with `forges` it also forges. The checkout's classes
+    (`own_classes`) are given the alias `leios`, another build's the Leios build's own name, which it knows."""
+    build = BUILD if own_classes else refusalcorpus.LEIOS
     extra = [] if voter is None else ["--listen", voter[0], "--voter-keys", str(voter[1])]
     extra += ["--voter-forges"] if voter is not None and forges else []
     if trust_node:
         extra.append("--trust-node")
-    return [sys.executable, str(ENTRY), "--name", name, "follow", "--reference-build", BUILD, "--db",
+    return [sys.executable, str(ENTRY), "--name", name, "follow", "--reference-build", build, "--db",
             "--local-socket", "--node", str(node), "--scala-cpus", str(scala_cpus), *extra]
 
 
@@ -429,7 +433,8 @@ def require_classes(args, store_check=True):
 def start(args, voter=None, forges=False, *, trust_node=False):
     """Start the follower; returns its `devnet.py follow` process. Its output goes to its own log in the run
     directory (`follower.jsonl`), which `follow` writes."""
-    command = follower_command(args.name, args.follow_node, args.scala_cpus, voter, forges, trust_node=trust_node)
+    command = follower_command(args.name, args.follow_node, args.scala_cpus, voter, forges, trust_node=trust_node,
+                               own_classes=not given_classes(args))
     return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

@@ -244,7 +244,7 @@ def main():
     lt.add_argument("--memory", default="12g", help="memory of the reference container")
     lt.add_argument("--work-size", default="4g", help="size of the reference container's /work tmpfs")
     lt.add_argument("--follow", action="store_true",
-                    help="the Scala node follows the cluster (--reference-build leios-rc-2026w50, --db, --local-socket) "
+                    help="the Scala node follows the cluster (--reference-build leios, --db, --local-socket) "
                          "and is judged against it: its chain, the closures of the certified endorser blocks in its "
                          "store, its log and the same-point ledger state")
     lt.add_argument("--follow-node", type=int, default=1, help="with --follow: the reference node it follows")
