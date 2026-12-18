@@ -12,7 +12,7 @@ import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, VrfParamsSeed}
   * "dingo-pq-devnet-lav-params-v1" padded with zeros.
   */
 class GenesisPqCryptoSuite extends FunSuite:
-  import GenesisPqCrypto.{Error, Setting}
+  import GenesisPqCrypto.{Error, Key, Setting}
 
   private val seedHex = "64696e676f2d70712d6465766e65742d6c61762d706172616d732d7631000000"
 
@@ -104,5 +104,52 @@ class GenesisPqCryptoSuite extends FunSuite:
     assertEquals(
       gate(""""opcertReuse": true"""),
       Left(ConfigProblem.GenesisPqCrypto(Error.Unsupported(Setting.OpcertReuse)))
+    )
+  }
+
+  private def whole(text: String): Either[ConfigProblem, PqCrypto] =
+    GenesisPqCrypto
+      .read(parser.parse(text).fold(e => fail(e.message), identity))
+      .left
+      .map(_.problem)
+
+  // Each case below was run through go 1.27.4's `json.Unmarshal` with the struct of `pq.go:28-37`.
+  test("a key in another case is the key, as Go's encoding/json finds it") {
+    assertEquals(refusal(s"""{"Enabled": true, "VRFPARAMSSEED": "$seedHex"}"""), Right(enabled))
+    assertEquals(
+      whole(s"""{"PQCRYPTO": {"enabled": true, "vrfParamsSeed": "$seedHex"}}"""),
+      Right(enabled)
+    )
+    assertEquals(
+      refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex", "\u212ae\u017f": "nothing"}"""),
+      Left(ConfigProblem.GenesisPqCrypto(Error.UnknownKes("nothing")))
+    )
+    assertEquals(
+      whole("""{"PqCrypto": "on"}""").left.map {
+        case ConfigProblem.JsonField(_, name, _) => name
+        case other                               => fail(s"$other")
+      },
+      Left("pqCrypto")
+    )
+  }
+
+  test("a name spelled more than once in an object is refused, whatever the values") {
+    assertEquals(
+      refusal(s"""{"enabled": true, "ENABLED": false, "vrfParamsSeed": "$seedHex"}"""),
+      Left(
+        ConfigProblem.GenesisPqCrypto(Error.RepeatedKey(Key.Enabled, Vector("enabled", "ENABLED")))
+      )
+    )
+    assertEquals(
+      whole(s"""{"pqCrypto": {"enabled": true, "vrfParamsSeed": "$seedHex"}, "PqCrypto": null}"""),
+      Left(
+        ConfigProblem.GenesisPqCrypto(
+          Error.RepeatedKey(Key.PqCrypto, Vector("pqCrypto", "PqCrypto"))
+        )
+      )
+    )
+    assertEquals(
+      refusal("""{"kes": "", "Kes": ""}"""),
+      Left(ConfigProblem.GenesisPqCrypto(Error.RepeatedKey(Key.Kes, Vector("kes", "Kes"))))
     )
   }
