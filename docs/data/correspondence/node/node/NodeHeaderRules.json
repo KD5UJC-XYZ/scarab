@@ -134,5 +134,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.NodeHeaderRules#announcedReuse"
+   ],
+   "reason": "Scala plumbing: forwards the announcement's reuse question to Praos2Headers.announcedReuse over the node's header state (pq-prototype branch only)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeHeaderRules.scala"
 }

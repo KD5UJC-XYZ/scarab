@@ -161,5 +161,14 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "enum node.AnnouncedParent",
+    "enum node.AnnouncedReuse"
+   ],
+   "reason": "Scala plumbing: the typed answers the announcement check passes between the node's header rules and the LeiosNotify client under operational certificate reuse (pq-prototype branch only)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/HeaderValidation.scala"
 }

@@ -272,5 +272,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "enum consensus.leios.AnnouncementOutcome"
+   ],
+   "reason": "Scala plumbing: the typed result of taking an announcement, recorded or put off, which keeps a deferral from changing the peer's state (pq-prototype branch only)"
+  }
+ ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosNotifyPeer.scala"
 }

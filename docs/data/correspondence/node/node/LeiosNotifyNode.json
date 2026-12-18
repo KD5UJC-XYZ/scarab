@@ -197,6 +197,12 @@
     "object node.LeiosImmutableTip"
    ],
    "reason": "Scala factory for the immutable-tip view used by the LeiosNotify handler."
+  },
+  {
+   "definitions": [
+    "def node.LeiosImmutableTip#reuse"
+   ],
+   "reason": "Scala plumbing: the view's accessor that asks the header rules the reuse question for the state the chain holds after the announcing header's predecessor (pq-prototype branch only)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosNotifyNode.scala"

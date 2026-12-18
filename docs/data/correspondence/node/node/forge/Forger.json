@@ -208,6 +208,14 @@
     "def node.forge.Forger.TipLedger#afterVoting"
    ],
    "reason": "Read the stored hard-fork voting-deadline count from the forger’s typed ledger context."
+  },
+  {
+   "definitions": [
+    "class node.forge.Forger.DijkstraHeaders",
+    "object node.forge.Forger.DijkstraHeaders",
+    "val node.forge.Forger.DijkstraHeaders.Reference"
+   ],
+   "reason": "Scala plumbing: the pair of settings the forger writes a Dijkstra header by, chosen once at start, and the reference builds' value of it (pq-prototype branch only)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Forger.scala"

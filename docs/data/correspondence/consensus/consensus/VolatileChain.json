@@ -19,5 +19,13 @@
   "object consensus.BlockRef": null,
   "object consensus.VolatileChain": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.VolatileChain#stateAfter"
+   ],
+   "reason": "Scala plumbing: the state the volatile chain holds after a block of its last k or its anchor, for the announcement's reuse question (pq-prototype branch only)"
+  }
+ ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/VolatileChain.scala"
 }

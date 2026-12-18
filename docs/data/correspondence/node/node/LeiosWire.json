@@ -1,0 +1,13 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "enum node.LeiosWire",
+    "object node.LeiosWire",
+    "val node.LeiosWire.byName"
+   ],
+   "reason": "Scala plumbing: the typed value of the node's --leios-wire option and its parser table (pq-prototype branch only); no upstream node has the option"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosWire.scala"
+}

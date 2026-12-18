@@ -377,6 +377,15 @@
   },
   {
    "definitions": [
+    "def ledger.LeiosHeaderFields#announcement",
+    "def ledger.LeiosHeaderFields#blockBodyContainsLeiosCert",
+    "def ledger.LeiosHeaderFields.apply",
+    "object ledger.LeiosHeaderFields"
+   ],
+   "reason": "Scala plumbing: the accessors and the constructor that keep the twelve-field view of a header's Leios fields over the typed extension (pq-prototype branch only)"
+  },
+  {
+   "definitions": [
     "def ledger.LeiosHeader#issuerHash"
    ],
    "reason": "Scala plumbing: the header's accessor of Header.OpCert.poolOf"

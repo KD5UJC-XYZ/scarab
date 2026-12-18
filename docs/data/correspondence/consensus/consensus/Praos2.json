@@ -324,6 +324,13 @@
   },
   {
    "definitions": [
+    "def consensus.Praos2.notShown",
+    "enum consensus.Praos2.Reuse"
+   ],
+   "reason": "Scala plumbing of the reuse rule (pq-prototype branch only): the rule's two answers as a type, and the refusal a caller raises for the answer that the chain does not show the certificate"
+  },
+  {
+   "definitions": [
     "def consensus.Praos2.CommitteeSeats#committee"
    ],
    "reason": "the committee a CommitteeSeats holds or seats from the mark (LeiosCommitteeSelection.ofMark), read where the reference reads the forced lazy field ssLeiosCommittee"
