@@ -7,6 +7,7 @@ import java.nio.file.Path
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import cats.effect.{IO, Resource}
+import cats.syntax.all.*
 import cats.effect.std.Queue
 import xyz.kd5ujc.scarab.storage.StorageTestKit
 
@@ -58,7 +59,9 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     * filled until it takes no more once the first byte comes through it, then [[Full]] is said on
     * stderr; held, stdout holds [[Page]] bytes, and [[Full]] is said once its first byte is read;
     * stderr is filled before the command starts. The pipe is filled through an end of its own
-    * (`/proc/self/fd`), which is made non-blocking: the child's end stays blocking.
+    * (`/proc/self/fd`), which is made non-blocking: the child's end stays blocking. While it waits
+    * for stdout's first byte, the child's is the only writing end, so a child that ends without
+    * writing ends the wait, and the wrapper exits as it did, with nothing said.
     */
   private val filled =
     s"""|import fcntl, os, subprocess, sys
@@ -71,9 +74,8 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         |            pass
         |    os.close(f)
         |r, w = os.pipe()
-        |filler = os.open(f"/proc/self/fd/{w}", os.O_WRONLY | os.O_NONBLOCK)
         |if sys.argv[1] == "${Filled.Stderr.name}":
-        |    fill(filler)
+        |    fill(os.open(f"/proc/self/fd/{w}", os.O_WRONLY | os.O_NONBLOCK))
         |    child = subprocess.Popen(sys.argv[2:], stderr=w)
         |    os.close(w)
         |else:
@@ -82,13 +84,11 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         |            sys.exit("the pipe holds more than $Page bytes")
         |    child = subprocess.Popen(sys.argv[2:], stdout=w)
         |    os.close(w)
-        |    os.read(r, 1)
-        |    if sys.argv[1] == "${Filled.Stdout.name}":
-        |        fill(filler)
-        |    else:
-        |        os.close(filler)
-        |    sys.stderr.write("$Full\\n")
-        |    sys.stderr.flush()
+        |    if os.read(r, 1):
+        |        if sys.argv[1] == "${Filled.Stdout.name}":
+        |            fill(os.open(f"/proc/self/fd/{r}", os.O_WRONLY | os.O_NONBLOCK))
+        |        sys.stderr.write("$Full\\n")
+        |        sys.stderr.flush()
         |code = child.wait()
         |os.close(r)
         |sys.exit(code if code >= 0 else 128 - code)
@@ -101,13 +101,23 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       List("--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow") ++
       List("-cp", System.getProperty("java.class.path"), main) ++ args
 
+  /** A child that ended before it said every line a test waited for: its exit code, and the lines
+    * it said.
+    */
+  private final case class Ended(code: Int, said: List[String])
+      extends Exception(
+        s"the child ended first, with exit code $code, having said: ${said.mkString("\n")}"
+      )
+
   /** A child run under [[filled]], and the lines of its stream that is not filled (none at its
     * end).
     */
   private final case class Child(process: Process, lines: Queue[IO, Option[String]]):
-    /** The lines until every one of `wanted` has accepted one: when each was read. */
+    /** The lines until every one of `wanted` has accepted one: when each was read. A child that
+      * ends first fails it, with [[Ended]].
+      */
     def until(wanted: List[String => Boolean]): IO[List[FiniteDuration]] =
-      def go(seen: Map[Int, FiniteDuration]): IO[List[FiniteDuration]] =
+      def go(seen: Map[Int, FiniteDuration], said: List[String]): IO[List[FiniteDuration]] =
         if seen.size == wanted.size then IO.pure(wanted.indices.toList.map(seen))
         else
           lines.take.flatMap {
@@ -116,12 +126,13 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 go(
                   seen ++ wanted.zipWithIndex.collect {
                     case (found, i) if !seen.contains(i) && found(line) => i -> now
-                  }
+                  },
+                  line :: said
                 )
               )
-            case None => IO.raiseError(new IllegalStateException("stderr ended first"))
+            case None => exited.flatMap(code => IO.raiseError(Ended(code, said.reverse)))
           }
-      go(Map.empty)
+      go(Map.empty, Nil)
 
     /** The rest of the lines, to their end. */
     def rest: IO[List[String]] =
@@ -175,6 +186,58 @@ class LogExitSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         } *> reader.joinWithNever
       )
       .map((process, lines, _) => Child(process, lines))
+
+  test(
+    "the harness: a child that ends before its stdout's first byte ends the wait, with its exit code and what it said"
+  ) {
+    List(Filled.Held, Filled.Stdout).traverse { stream =>
+      child(stream, List("sh", "-c", "echo said before it ended >&2; exit 3"))
+        .use(_.until(List(full)).attempt)
+        .map(ended => assertEquals(ended, Left(Ended(3, List("said before it ended"))), stream))
+    }
+  }
+
+  test(
+    "with stdout and stderr one pipe, as `2>&1` makes them, lines larger than a pipe writes whole come out whole: the two writers take turns"
+  ) {
+    Resource
+      .make(
+        IO.blocking(
+          new ProcessBuilder(jvm("xyz.kd5ujc.scarab.node.LogExitProbe", List("merged")).asJava)
+            .redirectErrorStream(true)
+            .start()
+        )
+      )(process => IO.blocking { process.destroyForcibly().waitFor(); () })
+      .use { process =>
+        for
+          lines <- IO.blocking(
+            new BufferedReader(new InputStreamReader(process.getInputStream, UTF_8))
+              .lines()
+              .iterator()
+              .asScala
+              .toList
+          )
+          code <- IO.fromCompletableFuture(IO(process.onExit)).map(_.exitValue)
+        yield
+          assertEquals(code, 0)
+          val parsed = lines.map(line => io.circe.parser.parse(line).leftMap(_ => line))
+          // a line of one writer broken by the other's is no JSON; said by its length and start
+          assertEquals(
+            parsed.collect { case Left(line) => (line.length, line.take(80)) },
+            Nil,
+            "lines broken into each other"
+          )
+          val addresses = parsed.collect { case Right(json) =>
+            json.hcursor.get[String]("address").toOption
+          }.flatten
+          assertEquals(
+            addresses.map(a => (a.headOption, a.length, a.distinct.length)).sorted,
+            LogExitProbe.Merged
+              .flatMap(letter => List.fill(2)((Some(letter), LogExitProbe.Large, 1)))
+              .sorted
+          )
+      }
+  }
 
   private def event(name: String)(line: String): Boolean =
     line.startsWith(s"""{"event":"$name",""")

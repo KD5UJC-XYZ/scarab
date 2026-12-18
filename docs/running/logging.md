@@ -131,7 +131,9 @@ comes out a little after it is logged, as in the reference.
   stderr is itself the stalled sink, that line is lost too. A write that fails is reported as any failure is, and does
   not hold the end up. A line logged once the run's end has begun is no longer taken by any sink, and is not counted as
   dropped: no queue was full. The stderr sink's lines and the reports on stderr are written one at a time, so neither
-  breaks into the other. The line a failed start writes on stderr (`scarab: ...`), and the runtime's starvation warning
+  breaks into the other; when stdout and stderr are one destination (one file, pipe or terminal, as `2>&1` makes them),
+  the stdout sink's lines take their turn with them too, and otherwise stdout never waits on stderr nor stderr on stdout.
+  The line a failed start writes on stderr (`scarab: ...`), and the runtime's starvation warning
   when no log is open, are waited for at most 1 second each, so a stderr nobody reads does not keep the process from
   its exit code either.
 

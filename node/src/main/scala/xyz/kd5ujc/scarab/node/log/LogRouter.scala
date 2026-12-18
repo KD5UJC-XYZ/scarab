@@ -5,6 +5,7 @@ import java.io.{FileDescriptor, FileOutputStream, IOException}
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path, StandardCopyOption}
+import java.nio.file.attribute.BasicFileAttributes
 import java.time.Instant
 import cats.Applicative
 import cats.data.{EitherT, NonEmptyList}
@@ -126,8 +127,9 @@ object LogRouter:
   ): Resource[F, Router[F]] =
     for
       stderr <- Resource.eval(Mutex[F])
+      streams <- Resource.eval(destinations[F])
       outputs <- settings.sinks.traverse { (sink, format) =>
-        output[F](sink, settings.file, calls, stderr).map((sink, format, _))
+        output[F](sink, settings.file, calls, stderr, streams).map((sink, format, _))
       }
       host <- Resource.eval(hostFor(settings, HostName.lookup[F]))
       log <- routed[F](
@@ -566,19 +568,58 @@ object LogRouter:
     def offer[A](line: Line)(queued: A, dropped: Log.Dropped => A): F[A] =
       refusing(line).map(NonEmptyList.fromList(_).fold(queued)(s => dropped(Log.Dropped(s))))
 
+  /** Whether stdout and stderr are one destination: one file, pipe or terminal, as `2>&1` makes
+    * them. Two writers at once on one pipe mix their lines, since a pipe writes whole only what
+    * fits in `PIPE_BUF`, so the writers of one destination take turns; the writers of two never
+    * wait on each other, so that a stdout nobody reads cannot hold back stderr.
+    */
+  private enum Destinations:
+    case One
+    case Apart
+
+  /** stdout's and stderr's [[Destinations]]: one when their descriptors name the same file (its
+    * device and inode, through `/dev/fd`), apart when they do not, or when that cannot be read.
+    */
+  private def destinations[F[_]: Sync]: F[Destinations] =
+    def key(descriptor: Int): Option[Object] =
+      Option(
+        Files
+          .readAttributes(Path.of(s"/dev/fd/$descriptor"), classOf[BasicFileAttributes])
+          .fileKey
+      )
+    Sync[F]
+      .blocking((key(1), key(2)).mapN(_ == _))
+      .map {
+        case Some(true)         => Destinations.One
+        case Some(false) | None => Destinations.Apart
+      }
+      .recover { case _: IOException | _: UnsupportedOperationException | _: SecurityException =>
+        Destinations.Apart
+      }
+
   /** Where a sink writes. stdout and stderr are written through their descriptors, whose write
     * raises for the write that fails, where `println` only sets an error flag (ADR 0028, amendment
-    * of 2026-12-16); stderr under `stderr`, the lock the reports are written under.
+    * of 2026-12-16); stderr under `stderr`, the lock the reports are written under, and stdout
+    * under it too when the two are one destination (`streams`).
     */
   private def output[F[_]: Async](
       sink: Sink,
       file: Option[FileSink],
       calls: FileCalls,
-      stderr: Mutex[F]
+      stderr: Mutex[F],
+      streams: Destinations
   ): Resource[F, String => F[Either[SinkError, Unit]]] =
     sink match
       case Sink.Stdout =>
-        Resource.eval(Sync[F].delay(standard(FileDescriptor.out, System.out.charset)))
+        Resource.eval(
+          Sync[F]
+            .delay(standard[F](FileDescriptor.out, System.out.charset))
+            .map(write =>
+              streams match
+                case Destinations.One   => (text: String) => stderr.lock.surround(write(text))
+                case Destinations.Apart => write
+            )
+        )
       case Sink.Stderr =>
         Resource.eval(
           Sync[F]
