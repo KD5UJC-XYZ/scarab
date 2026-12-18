@@ -22,14 +22,32 @@ enum StateLayout derives CanEqual:
     */
   case Leios
 
+  /** The cardano-node 11.2 line, 11.2.4 (cardano-ledger 29a7d656 for the state's records,
+    * ouroboros-consensus 88ae3dbc): the 11.1 envelope and versions, the Leios layout's three-part
+    * `ExtLedgerState`, four-item bounds and Peras state, and stake pools and snapshots with the
+    * places of a pool's BLS key and of the Leios committee, which before Dijkstra are empty.
+    */
+  case Node11_2
+
 object StateLayout:
   /** The layout `build` writes, or the refusal of a build whose layout this build does not read or
-    * write yet ([[ReferenceBuildNotYet.Layout]]): 11.2's is neither of these.
+    * write yet ([[ReferenceBuildNotYet.Layout]]): every build's is read and written.
     */
   def of(build: ReferenceBuild): Either[ReferenceBuildNotYet, StateLayout] = build match
     case ReferenceBuild.Release11_1 => Right(Node11_1)
-    case ReferenceBuild.Release11_2 => Left(ReferenceBuildNotYet.Layout(build))
+    case ReferenceBuild.Release11_2 => Right(Node11_2)
     case ReferenceBuild.Leios       => Right(Leios)
+
+  /** The layout of `build` for the rules that follow it, or the refusal of a build whose rules this
+    * build does not follow yet ([[ReferenceBuildNotYet.Rules]]): 11.2's layout is read and written
+    * ([[of]]), its rules are not (#1002). What the rules build or tick in a layout comes from here,
+    * so that no rule runs on 11.2 as if it were another build.
+    */
+  def followed(build: ReferenceBuild): Either[ReferenceBuildNotYet, StateLayout] =
+    of(build).flatMap {
+      case Node11_2                    => Left(ReferenceBuildNotYet.Rules(build))
+      case layout @ (Node11_1 | Leios) => Right(layout)
+    }
 
   given Eq[StateLayout] = Eq.fromUniversalEquals
   given Show[StateLayout] = Show.fromToString

@@ -44,7 +44,7 @@
   },
   "val ledger.rules.DijkstraPoolUpdate.adopt": {
    "class": "Mirror",
-   "digest": "b48c0741a38ffbf4",
+   "digest": "30faf43c8faa53c5",
    "evidence": [
     "DijkstraPoolReapSuite",
     "DijkstraEpochPoolUpdateSuite"

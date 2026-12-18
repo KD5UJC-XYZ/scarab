@@ -41,9 +41,16 @@ object Bound:
       */
     case Leios(nextPerasRound: PerasRoundNo)
 
+    /** The 11.2 layout writes the next Peras round too, always, and reads a bound of three items as
+      * round 0 (ouroboros-consensus 88ae3dbc `HardFork/History/Summary.hs:573-597`), as the Leios
+      * layout does.
+      */
+    case Node11_2(nextPerasRound: PerasRoundNo)
+
     def stateLayout: StateLayout = this match
       case Node11_1(_) => StateLayout.Node11_1
       case Leios(_)    => StateLayout.Leios
+      case Node11_2(_) => StateLayout.Node11_2
 
   /** The bound of a telescope the node holds before it is put on the era history: see
     * [[Telescope.unplaced]].

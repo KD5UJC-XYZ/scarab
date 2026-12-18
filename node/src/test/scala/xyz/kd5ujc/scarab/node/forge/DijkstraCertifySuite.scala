@@ -229,7 +229,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val layout = snapshots.layout match
       case SnapShots.Layout.Leios(epoch, size, age, _) =>
         SnapShots.Layout.Leios(epoch, size, age, committee)
-      case SnapShots.Layout.Node11_1 => fail("not the Leios layout")
+      case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) => fail("not the Leios layout")
     val ls = nes.es.ls
     val g = ls.utxo.gov
     val shortened = xyz.kd5ujc.scarab.ledger.era.GovStateRecord

@@ -810,7 +810,7 @@ class SessionFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   Vector[LedgerDefect](
     LedgerFailure.Vocab(pot),
     LedgerFailure.Undecodable(Bytes.empty, TxDefect.GovernanceFieldsBeforeConway),
-    LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)),
+    LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)),
     LedgerFailure.PoolParamsLayout(Bytes.empty, StateLayout.Leios, StateLayout.Node11_1)
   ).foreach { defect =>
     test(
@@ -972,7 +972,7 @@ class SessionFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   Vector[LedgerDefect](
     LedgerFailure.Vocab(pot),
     LedgerFailure.Undecodable(Bytes.empty, TxDefect.GovernanceFieldsBeforeConway),
-    LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)),
+    LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)),
     LedgerFailure.PoolParamsLayout(Bytes.empty, StateLayout.Leios, StateLayout.Node11_1)
   ).foreach { defect =>
     test(
@@ -1146,7 +1146,7 @@ class SessionFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   // on (the peer-penalty rule), where the flat rules refused the block
   Vector[ShelleyBlockDefect](
     ShelleyBlockDefect.LayoutNotYet(
-      LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2))
+      LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2))
     ),
     ShelleyBlockDefect.PoolParamsLayout(
       LedgerFailure.PoolParamsLayout(Bytes.empty, StateLayout.Leios, StateLayout.Node11_1)

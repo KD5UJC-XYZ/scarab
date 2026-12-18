@@ -221,7 +221,8 @@ class DijkstraTxSuite extends FunSuite:
       .flatMap(bodies.certsOf.getRegPoolTxCert)
       .map(_.blsKey match
         case PoolParamsBlsKey.Leios(key) => key.isDefined
-        case PoolParamsBlsKey.Node11_1   => fail("a Dijkstra registration of the 11.1 layout"))
+        case PoolParamsBlsKey.Node11_1   => fail("a Dijkstra registration of the 11.1 layout")
+        case PoolParamsBlsKey.Node11_2   => fail("a Dijkstra registration of the 11.2 layout"))
     // the corpus's four with a voting key hold it compressed, which cf400247 refuses
     // ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]])
     assertEquals((keys.count(identity), keys.count(!_)), (0, 12))

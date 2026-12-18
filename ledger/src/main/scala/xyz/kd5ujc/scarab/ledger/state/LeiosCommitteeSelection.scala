@@ -99,7 +99,7 @@ enum LeiosCommitteeError extends DomainError:
   /** A selection parameter outside its word; the Leios snapshot codec refuses such a state. */
   case OutOfRange(parameter: LeiosCommitteeError.Parameter, value: BigInt)
 
-  /** A seated pool whose snapshot is of the 11.1 layout, which has no voting key. */
+  /** A seated pool whose snapshot is of the 11.1 or 11.2 layout, which holds no voting key. */
   case LayoutMismatch(pool: KeyHash[StakePool])
 
 object LeiosCommitteeError:
@@ -197,7 +197,7 @@ object LeiosCommitteeSelection:
       pool: KeyHash[StakePool],
       key: PoolBlsKey
   ): Either[LeiosCommitteeError, Option[Bytes]] = key match
-    case PoolBlsKey.Node11_1 => Left(LeiosCommitteeError.LayoutMismatch(pool))
+    case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => Left(LeiosCommitteeError.LayoutMismatch(pool))
     case PoolBlsKey.Leios(state) =>
       Right(
         state

@@ -104,13 +104,13 @@
   },
   "def storage.haskell.state.NodeTypeCodecs#dijkstraPParams": {
    "class": "Mirror",
-   "digest": "2ed1e862fa1a4064",
+   "digest": "6baa951251e78de9",
    "evidence": [
     "V10BodyGoldenSuite",
     "DijkstraParamProposalSuite",
     "EraGovStateStoredSuite"
    ],
-   "note": "the era's codecs of the parameters (PParams.encodePParams, decodePParams); the 11.1 layout's Dijkstra parameters refused both ways",
+   "note": "the era's codecs of the parameters (PParams.encodePParams, decodePParams); the 11.1 layout's Dijkstra parameters refused both ways The 11.2 layout's refused as 11.1's.",
    "structure": "same",
    "upstream": [
     {

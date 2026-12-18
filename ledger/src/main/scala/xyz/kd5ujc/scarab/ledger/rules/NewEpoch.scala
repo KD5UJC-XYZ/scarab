@@ -90,6 +90,10 @@ object NewEpoch:
     before.layout match
       case NewEpochState.Layout.Node11_1(_) =>
         NewEpochState.Layout.Node11_1(before.es.snapshots.markPoolDistr)
+      // cardano-ledger 29a7d656 `Shelley/Rules/NewEpoch.hs:169-194`, `Conway/Rules/NewEpoch.hs:178-187`:
+      // `nesPd` is the mark's pool distribution, as in the 11.1 layout
+      case NewEpochState.Layout.Node11_2(_) =>
+        NewEpochState.Layout.Node11_2(before.es.snapshots.markPoolDistr)
       case l @ NewEpochState.Layout.Leios(_) => l
 
   /** The existing future-parameter prediction branch, corresponding to

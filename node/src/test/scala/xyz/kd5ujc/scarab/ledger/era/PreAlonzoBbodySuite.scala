@@ -87,8 +87,8 @@ import xyz.kd5ujc.scarab.node.ntc.FlatRecordings
   *     block by the node's tick), restarting from the node's state at the era's first block
   *     (Shelley's built from the final Byron UTxO as the node builds it) and after a block with no
   *     verdict; each block gives the flat BBODY's verdict and state, and, under 11.1, the build the
-  *     node replayed the chain under, the node's state after it. Under 11.2, whose state layout
-  *     this build does not implement, a block that registers a pool has no verdict either way
+  *     node replayed the chain under, the node's state after it. Under 11.2, whose rules this build
+  *     does not follow yet, a block that registers a pool has no verdict either way
   *     (`LayoutNotYet`; one Shelley block per chain); under Leios a block's pool parameters are
   *     read in the Leios layout, as the node under that build reads them;
   *   - refusals crafted from a captured block's header: another declared body size, hash, or both
@@ -145,7 +145,7 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       : EraBlockHeader[TPraosBlockHeader, E] & TPraosEraBlockHeader[TPraosBlockHeader, E]
 
   /** The captured blocks of the era each chain's rules give no verdict on under a build: those that
-    * register a pool under 11.2, whose state layout this build does not implement
+    * register a pool under 11.2, whose rules this build does not follow yet
     * (`LedgerFailure.LayoutNotYet`, the flat rules' too; the node's setup refuses that build).
     */
   protected def stopped: Map[(String, ReferenceBuild), Int]

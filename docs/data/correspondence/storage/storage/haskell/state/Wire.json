@@ -194,5 +194,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def storage.haskell.state.Wire.emptyStrictMaybe"
+   ],
+   "reason": "A StrictMaybe read and written only empty, its present value refused with the given DijkstraNotYet (#1002): the 11.2 layout's key places, which only Dijkstra fills and which this build does not hold yet."
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Wire.scala"
 }

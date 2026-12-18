@@ -22,7 +22,7 @@ import xyz.kd5ujc.scarab.ledger.byron.ByronOut
 import xyz.kd5ujc.scarab.ledger.era.{CostModels, PParams, THKD}
 import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind}
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, ReferenceBuildNotYet, StateLayout}
 
 /** Why the ledger state of a chain whose first era is Shelley-based cannot be made from its
   * genesis. Each case is a refusal of the reference's own construction (cardano-ledger f649f975):
@@ -62,6 +62,11 @@ enum GenesisStartError extends DomainError derives Show:
 
   /** A part of the Dijkstra era this build does not implement yet. */
   case NotYet(part: xyz.kd5ujc.scarab.protocol.DijkstraNotYet)
+
+  /** A start under the rules of a build this build does not follow yet: the 11.2 build's seeding of
+    * the stake snapshots ([[GenesisStart.resetStakeDistribution]]).
+    */
+  case RulesNotYet(cause: ReferenceBuildNotYet)
 
   /** The set snapshot's Leios committee could not be selected from the seeded mark
     * ([[LeiosCommitteeSelection.ofMark]]); a state the reference cannot hold.
@@ -454,7 +459,7 @@ object GenesisStart:
     )
     val snapshots = nes.es.snapshots
     snapshots.layout match
-      case SnapShots.Layout.Node11_1 =>
+      case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
         Left(GenesisStartError.NotYet(xyz.kd5ujc.scarab.protocol.DijkstraNotYet.LedgerState))
       case _: SnapShots.Layout.Leios =>
         for
@@ -792,13 +797,19 @@ object GenesisStart:
         Right(
           seeded(snapshots.copy(mark = seed), NewEpochState.Layout.Node11_1(PoolDistr.of(seed)))
         )
+      // the ledger's own step is 11.1's (cardano-ledger 29a7d656 `Shelley/Transition.hs:596-614`),
+      // but the 11.2 build's consensus then seeds the set and go snapshots by the era's trigger
+      // (`seedInitialStakeSnapshots`, ouroboros-consensus 88ae3dbc `Cardano/Node.hs:378-411`):
+      // rules this build does not follow yet
+      case SnapShots.Layout.Node11_2(_) =>
+        Left(GenesisStartError.RulesNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)))
       case leios: SnapShots.Layout.Leios =>
         // a record update of the state (9df9f98c `Shelley/Transition.hs:598-618`): the slot of the
         // last tick is kept, `minBound` at genesis (cardano-ledger 2db03976
         // `Shelley/Transition.hs:452`)
         val kept = nes.layout match
           case l: NewEpochState.Layout.Leios => l
-          case NewEpochState.Layout.Node11_1(_) =>
+          case NewEpochState.Layout.Node11_1(_) | NewEpochState.Layout.Node11_2(_) =>
             NewEpochState.Layout.empty(StateLayout.Leios)
         LeiosCommitteeSelection
           .ofMark(seed, leios)

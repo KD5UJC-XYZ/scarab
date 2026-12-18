@@ -1268,8 +1268,8 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
     // HARDFORK adds the pools to the map it has under 11.1 (`HardFork.hs:107-125`, cardano-ledger
     // f649f975) and under 11.2 at 11.2.4 (`oldPopulateVRFKeyHashes`, cardano-ledger-conway 1.24.0.2
     // 8af7a3a9 `HardFork.hs:105-118`); it is the only part of the boundary that reads the build. The state
-    // is in 11.1's layout and the transactions are judged under the default build, as 11.2's layout
-    // is not written yet (`ReferenceBuildNotYet.Layout`); POOL refuses a key hash the map holds with
+    // is in 11.1's layout and the transactions are judged under the default build, as 11.2's rules
+    // are not followed yet (`ReferenceBuildNotYet.Rules`); POOL refuses a key hash the map holds with
     // the same code at both pins (`Shelley/Rules/Pool.hs:262-267`).
     val reused = Blake2b.hash256.hash(Bytes(Vector(0x57, 1)))
     def countOf(st: Step): Option[Long] =

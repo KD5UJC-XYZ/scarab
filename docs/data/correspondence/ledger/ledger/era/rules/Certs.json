@@ -415,14 +415,14 @@
   },
   "def ledger.era.rules.POOL.poolTransition": {
    "class": "Mirror",
-   "digest": "8fefa9f67a967474",
+   "digest": "35c489122f0fb1e6",
    "evidence": [
     "ConwayCertsChecksSuite",
     "CertsEpochWrapSuite",
     "PoolParamsLayoutSuite",
     "UpstreamPoolConformanceSuite"
    ],
-   "note": "the reward account's network compared as the state's Network with the Globals' own (the Shelley genesis's networkId, #1334); RegisterPool and ReregisterPool told where the reference tells them; a pool registers in the layout of the build the node follows, parameters of another refused as a defect the reference, one build, never meets",
+   "note": "the reward account's network compared as the state's Network with the Globals' own (the Shelley genesis's networkId, #1334); RegisterPool and ReregisterPool told where the reference tells them; a pool registers in the layout of the build the node follows, parameters of another refused as a defect the reference, one build, never meets A registration or re-registration under a build whose rules are not followed yet (11.2, #1002) is refused (LedgerFailure.LayoutNotYet).",
    "structure": "differs",
    "upstream": [
     {

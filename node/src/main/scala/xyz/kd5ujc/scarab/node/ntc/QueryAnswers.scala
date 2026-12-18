@@ -820,8 +820,8 @@ object QueryAnswers:
       }
     def dijkstraGov: Either[Unanswered, Read[EraConwayGovState[Dijkstra]]] =
       env.layout match
-        case StateLayout.Node11_1 => Left(Unanswered.Unsupported)
-        case StateLayout.Leios    => eraFactsFor(ShelleyBasedEra.SDijkstra).map(_.govState)
+        case StateLayout.Node11_1 | StateLayout.Node11_2 => Left(Unanswered.Unsupported)
+        case StateLayout.Leios => eraFactsFor(ShelleyBasedEra.SDijkstra).map(_.govState)
     def throughConway[B](
         f: (EraFacts[E], ProtVer) => Either[Unanswered, B]
     ): Either[Unanswered, B] =

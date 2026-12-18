@@ -33,6 +33,11 @@ A cell is:
   block for that defect: `S:<digest>` in `PreAlonzoBbodySuite`, `R:S<digest>` in `PreConwayBbodySuite`, the
   digest of the defect's text; and `H:<failure>:<digest>` for such a defect after failures.
 
+Three judgments under `11.2` (`pre-alonzo-bbody-shelley.jsonl`'s two `S:` cells and `pre-conway-bbody-alonzo.jsonl`'s
+Preview block 16) are of the defect that stops a pool's registration under that build. Its text changed from
+`LayoutNotYet(Layout(Release11_2))` to `LayoutNotYet(Rules(Release11_2))` when the build's layout landed before its
+rules (#1002), so those three digests were changed to the new text's, the only edit since the recording.
+
 A digest is the first 16 hex digits of the SHA-256 of the bytes it names. The ledger state's bytes are the
 Haskell state's encoding of the ledger state in the 11.1 layout at protocol version 9, then the node's UTxO set
 as text, every field its equality compares (each change with its block number, each output in the Haskell

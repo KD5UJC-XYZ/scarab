@@ -32,7 +32,13 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
   /** Conway's POOL on the era types ([[xyz.kd5ujc.scarab.ledger.era.EraCertsRun.pool]]) under
     * `build`: a defect, the failures, or the pool state after.
     */
-  private def judged(build: ReferenceBuild) =
+  private def judged(build: ReferenceBuild) = judgedOn(build, initial)
+
+  private def judgedOn(
+      build: ReferenceBuild,
+      before: PState,
+      incoming: Option[PoolParamsBlsKey] = None
+  ) =
     val globals =
       TestLedger.globals.copy(ledger = TestLedger.globals.ledger.copy(referenceBuild = build))
     val env = era.rules.PoolEnv[Conway](
@@ -41,11 +47,11 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
     )
     // the parameters as the build's decoder reads them: the Leios layout's with no voting key
     // (`sppBlsKey = SNothing`), the 11.1 layout's without the field
-    val layout = build match
+    val layout = incoming.getOrElse(build match
       case ReferenceBuild.Leios => PoolParamsBlsKey.Leios(None)
-      case _                    => PoolParamsBlsKey.Node11_1
+      case _                    => PoolParamsBlsKey.Node11_1)
     era.EraCertsRun
-      .pool(globals, env, initial, era.PoolCert.RegPool(Build.stakePoolParams(params, layout)))
+      .pool(globals, env, before, era.PoolCert.RegPool(Build.stakePoolParams(params, layout)))
       .map(_.map(_._1))
 
   private def registered(build: ReferenceBuild): Vector[PoolBlsKey] =
@@ -62,10 +68,31 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
   }
 
   test(
-    "a build whose layout is not implemented yet is a defect, not a verdict, which setup refuses"
+    "a build whose rules are not followed yet is a defect, not a verdict, which setup refuses"
   ) {
     assertEquals(
       judged(ReferenceBuild.Release11_2).map(_.map(_.stakePools.size)),
-      Left(LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)))
+      Left(LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)))
+    )
+  }
+
+  test("a re-registration under a build whose rules are not followed yet is the same defect") {
+    // a pool of the 11.2 layout registered before, as an imported 11.2 state holds it, its VRF
+    // key counted once: without the build's refusal the certificate would re-register it
+    val pool = Convert
+      .poolState(
+        params,
+        PoolBlsKey.Node11_2,
+        CompactCoin.zero,
+        Sorted.emptySet[state.Credential[state.Staking]]
+      )
+      .fold(e => fail(s"$e"), identity)
+    val before = Translate.populateVRFKeyHashes(
+      initial.copy(stakePools = initial.stakePools.updated(Build.stakePoolParams(params).id, pool))
+    )
+    assertEquals(
+      judgedOn(ReferenceBuild.Release11_2, before, Some(PoolParamsBlsKey.Node11_2))
+        .map(_.map(_.future.size)),
+      Left(LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)))
     )
   }

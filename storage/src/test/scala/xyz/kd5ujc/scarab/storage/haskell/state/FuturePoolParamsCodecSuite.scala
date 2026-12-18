@@ -18,9 +18,9 @@ import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
 /** `PState` 's future parameters at the state's types ([[StakePoolParams]]) keep the bytes the
   * state's `PState` had while it held the node's parameters: the codec of `PState` as it was, the
   * future map written by the node's parameters' codec, writes what the codec of `PState` writes
-  * now, and each reads the other's bytes as the same pools, in the 11.1 layout and in the Leios
-  * build's, at Conway's version and at Dijkstra's (`State/StakePool.hs:550-589` at cardano-ledger
-  * f649f975, `:701-772` at 9df9f98c).
+  * now, and each reads the other's bytes as the same pools, in the 11.1 layout, the 11.2 layout and
+  * the Leios build's, at Conway's version and at Dijkstra's (`State/StakePool.hs:550-589` at
+  * cardano-ledger f649f975, `:701-772` at 9df9f98c).
   */
 class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
   /** `PState` holding the node's parameters, as it was before the state's parameters, with the
@@ -62,7 +62,7 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
     // the Leios layout's `PState` has a fifth field, the voting keys' hashes (`encodeListLen 5`,
     // cardano-ledger fa5547e6 `libs/cardano-ledger-core/src/Cardano/Ledger/State/CertState.hs:272-274`)
     val flat: Codec[FlatPState] = family.stateLayout match
-      case StateLayout.Node11_1 =>
+      case StateLayout.Node11_1 | StateLayout.Node11_2 =>
         Record
           .of[FlatPStateFields]((vrf, pools, future, retiring))
           .imap(f =>
@@ -91,7 +91,10 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
     codecs(NativeStateCodecs, 9),
     codecs(LeiosStateCodecs, 9),
     codecs(LeiosStateCodecs, 12),
-    codecs(NativeLeiosStateCodecs, 12)
+    codecs(NativeLeiosStateCodecs, 12),
+    codecs(Node11_2StateCodecs, 9),
+    codecs(Node11_2StateCodecs, 12),
+    codecs(NativeNode11_2StateCodecs, 9)
   )
 
   private def arb[A: Arbitrary]: Gen[A] = Arbitrary.arbitrary[A]
@@ -194,6 +197,25 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
     w.bytes(key.proofOfPossession)
   }
 
+  test(
+    "the 11.2 layout from version 12: no key read as none, a key refused (StakePool.hs:735-765)"
+  ) {
+    // cardano-ledger 29a7d656 reads the key's place as the Leios build does; this build holds a
+    // pool's parameters only without a key
+    val c = codecs(Node11_2StateCodecs, 12)
+    val none = keyedParams.copy(blsKey = PoolParamsBlsKey.Node11_2)
+    val nine = c.flatParams.encodeUnchecked(Convert.poolParamsBack(keyedParams))
+    assertEquals(c.params.write(none), Right(nine))
+    assertEquals(readOk(c.params, ten(nine, Bytes(Vector(0xf6.toByte)))), none)
+    assertEquals(readOk(c.params, nine), none)
+    Vector(c.params, c.flatParams).foreach { codec =>
+      assertEquals(
+        codec.decodeBytes(ten(nine, keyItem), HaskellState.limits).left.map(_.kind),
+        Left(DecodeError.Kind.Domain(xyz.kd5ujc.scarab.protocol.DijkstraNotYet.PoolParamsBlsKey))
+      )
+    }
+  }
+
   test("a voting key in the Leios layout: ten items from version 12, the key third, read back") {
     val keyed = keyedParams.copy(blsKey = PoolParamsBlsKey.Leios(Some(key)))
     Vector(codecs(LeiosStateCodecs, 12), codecs(NativeLeiosStateCodecs, 12)).foreach { c =>
@@ -279,6 +301,7 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
       val other = c.layout match
         case StateLayout.Node11_1 => PoolParamsBlsKey.Leios(Some(key))
         case StateLayout.Leios    => PoolParamsBlsKey.Node11_1
+        case StateLayout.Node11_2 => PoolParamsBlsKey.Node11_1
       assert(
         c.params.write(keyedParams.copy(blsKey = other)) match {
           case Left(ConstraintViolation(_, _, _, _)) => true

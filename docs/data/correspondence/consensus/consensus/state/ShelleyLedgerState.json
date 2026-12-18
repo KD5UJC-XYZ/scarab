@@ -40,8 +40,8 @@
  "entries": {
   "def consensus.state.ShelleyLedgerState.Layout#afterBlock": {
    "class": "Mirror",
-   "digest": "70e7dda469b24862",
-   "note": "Applying a block changes the ledger and its tip. W49 carries no certificate-round layout field; the release 11.1 layout retains its no-Peras case.",
+   "digest": "052e938fd335ceb4",
+   "note": "Applying a block changes the ledger and its tip. W49 carries no certificate-round layout field; the release 11.1 layout retains its no-Peras case. The 11.2 layout's three fields (88ae3dbc Ledger.hs:829-870) carry no round either.",
    "structure": "same",
    "upstream": [
     {

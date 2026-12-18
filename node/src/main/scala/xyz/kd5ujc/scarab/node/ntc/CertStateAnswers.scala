@@ -317,7 +317,8 @@ object CertStateAnswers:
   private[ntc] def futureParams(p: mirror.StakePoolParams): Either[Unanswered, PoolParams] =
     p.blsKey match
       case mirror.PoolParamsBlsKey.Leios(Some(_)) => Left(Unanswered.Unwritable)
-      case mirror.PoolParamsBlsKey.Leios(None) | mirror.PoolParamsBlsKey.Node11_1 =>
+      case mirror.PoolParamsBlsKey.Leios(None) | mirror.PoolParamsBlsKey.Node11_1 |
+          mirror.PoolParamsBlsKey.Node11_2 =>
         Right(Convert.poolParamsBack(p))
 
   /** The parameters of a registered pool as the reference reads them back
@@ -352,6 +353,7 @@ object CertStateAnswers:
     val key = p.blsKey match
       case mirror.PoolBlsKey.Leios(_) => mirror.PoolParamsBlsKey.Leios(None)
       case mirror.PoolBlsKey.Node11_1 => mirror.PoolParamsBlsKey.Node11_1
+      case mirror.PoolBlsKey.Node11_2 => mirror.PoolParamsBlsKey.Node11_2
     p.metadata
       .traverse(mirror.PoolMetadata.read(_, DecoderVersion.of(Era.Dijkstra), StateLayout.Leios))
       .leftMap(Unanswered.UnreadablePoolMetadata(_))

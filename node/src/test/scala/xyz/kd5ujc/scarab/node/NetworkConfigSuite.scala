@@ -191,14 +191,14 @@ class NetworkConfigSuite extends FailsOnUncaught:
                 expected match
                   case NoLocalRoots => assert(noLocalRoots(result), clue)
                   case Read         => assertEquals(result, Right(Some(read)), clue)
-              // 11.2's start stops on its state layout, which Scarab does not hold yet, before it
+              // 11.2's start stops on its rules, which Scarab does not follow yet, before it
               // reads the topology, whatever the file holds
               case ReferenceBuild.Release11_2 =>
                 assertEquals(
                   result,
                   Left(
                     ConfigProblem.ReferenceBuildNotYet(
-                      ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)
+                      ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
                     )
                   ),
                   clue
@@ -282,13 +282,13 @@ class NetworkConfigSuite extends FailsOnUncaught:
                 val points = read.localRoots.flatMap(_.accessPoints) ++
                   read.publicRoots.flatMap(_.accessPoints) ++ read.bootstrapPeers.toVector.flatten
                 assert(points.contains(expected), clue)
-              // 11.2's start stops on its state layout before it reads the topology (#1554)
+              // 11.2's start stops on its rules before it reads the topology (#1554, #1002)
               case ReferenceBuild.Release11_2 =>
                 assertEquals(
                   result,
                   Left(
                     ConfigProblem.ReferenceBuildNotYet(
-                      ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)
+                      ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
                     )
                   ),
                   clue

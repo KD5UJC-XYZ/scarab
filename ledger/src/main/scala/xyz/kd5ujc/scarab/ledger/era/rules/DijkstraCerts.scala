@@ -91,8 +91,8 @@ object DijkstraPOOL:
         val sppVrf = stakePoolParams.vrf
         val suppliedNetID = stakePoolParams.accountAddress.networkId
         val newBlsKey = stakePoolParams.blsKey match
-          case PoolParamsBlsKey.Leios(key) => key
-          case PoolParamsBlsKey.Node11_1   => None
+          case PoolParamsBlsKey.Leios(key)                           => key
+          case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 => None
         // `newBlsKeyHash` (`:251`)
         val newBlsKeyHash = newBlsKey.map(BlsKey.hash)
         // `blsKeyUsedByAnotherPool` (`:252-260`): the key, if its hash is in use but is none of
@@ -153,7 +153,7 @@ object DijkstraPOOL:
                 _ <- tell(PoolEvent.RegisterPool(sppId))
                 layout <- Sts.lift[F, LedgerDefect, StateLayout](
                   StateLayout
-                    .of(globals.ledger.referenceBuild)
+                    .followed(globals.ledger.referenceBuild)
                     .leftMap(LedgerFailure.LayoutNotYet(_))
                 )
                 _ <- sameLayout[F](stakePoolParams, layout)
@@ -193,11 +193,11 @@ object DijkstraPOOL:
               // active key and of its waiting parameters' key, if any
               val activeBlsKeyHash = stakePoolState.blsKey match
                 case PoolBlsKey.Leios(state) => state.map(s => BlsKey.hashKey(s.key))
-                case PoolBlsKey.Node11_1     => None
+                case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => None
               // `futureBlsKey` (`:283`)
               val futureBlsKey = mbFutureParams.flatMap(_.blsKey match
-                case PoolParamsBlsKey.Leios(key) => key
-                case PoolParamsBlsKey.Node11_1   => None)
+                case PoolParamsBlsKey.Leios(key)                           => key
+                case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 => None)
               val futureBlsKeyHash = futureBlsKey.map(BlsKey.hash)
               // `releaseFutureBlsKeyHash` (`:309-315`): the re-registration replaces the waiting
               // parameters, which release their key unless the active parameters use it too
@@ -220,6 +220,12 @@ object DijkstraPOOL:
                   blsKeyUsedByAnotherPool(ps.blsKeyHashes, List(activeBlsKeyHash, futureBlsKeyHash))
                 )(blsKey => fail(DijkstraPoolPredFailure.BlsKeyAlreadyRegistered(sppId, blsKey)))
                 _ <- tell(PoolEvent.ReregisterPool(sppId))
+                // a build whose rules are not followed yet re-registers no pool either (#1002)
+                _ <- Sts.lift[F, LedgerDefect, StateLayout](
+                  StateLayout
+                    .followed(globals.ledger.referenceBuild)
+                    .leftMap(LedgerFailure.LayoutNotYet(_))
+                )
                 // the parameters wait in the layout of the pool's state
                 _ <- sameLayout[F](stakePoolParams, stakePoolState.blsKey.stateLayout)
               yield ps.copy(
@@ -258,7 +264,8 @@ object DijkstraPOOL:
   def invalid(params: StakePoolParams): Either[PoolDefect, Option[BlsKey]] =
     def unverifiable(e: BlsError): PoolDefect = PoolDefect.BlsKeyUnverifiable(params.id, e)
     params.blsKey match
-      case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Leios(None) => Right(None)
+      case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 | PoolParamsBlsKey.Leios(None) =>
+        Right(None)
       case PoolParamsBlsKey.Leios(Some(blsKey)) =>
         for
           vk <- VerificationKey.fromBytes(blsKey.key).leftMap(unverifiable)

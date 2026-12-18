@@ -13,8 +13,8 @@ import xyz.kd5ujc.scarab.protocol.EbPoint
   * be read as one.
   */
 enum LeiosCertificationDefect:
-  /** A Dijkstra state of the 11.1 layout, whose snapshots hold no committee; the Leios build holds
-    * none such ([[xyz.kd5ujc.scarab.protocol.DijkstraNotYet.LedgerState]]).
+  /** A Dijkstra state of the 11.1 or 11.2 layout, whose snapshots hold no committee; the Leios
+    * build holds none such ([[xyz.kd5ujc.scarab.protocol.DijkstraNotYet.LedgerState]]).
     */
   case CommitteeOfNode11_1
 
@@ -49,7 +49,8 @@ enum LeiosCertificationDefect:
   case Seating(cause: xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError)
 
   def message: String = this match
-    case CommitteeOfNode11_1 => "a Dijkstra state of the 11.1 layout holds no Leios committee"
+    case CommitteeOfNode11_1 =>
+      "a Dijkstra state of the 11.1 or 11.2 layout holds no Leios committee"
     case UndecodableSeatKey(seat, cause) =>
       s"the key of committee seat $seat does not decode: $cause"
     case Unaddressable(cause) => s"the committee has more seats than a Word16 names: $cause"

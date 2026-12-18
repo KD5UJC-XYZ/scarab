@@ -11,7 +11,8 @@ import xyz.kd5ujc.scarab.codec.DomainError
 enum DijkstraNotYet extends DomainError:
   /** A Dijkstra ledger state in the Haskell `state` file layout of the cardano-node 11.1 line,
     * whose Dijkstra parameters (35, cardano-ledger f649f975) and state this build does not read or
-    * write; the Leios build's layout reads and writes Dijkstra's state. Persisted formats.
+    * write, or of the 11.2 line, which Scarab's 11.2 build does not follow into Dijkstra either;
+    * the Leios build's layout reads and writes Dijkstra's state. Persisted formats.
     */
   case LedgerState
 
@@ -44,9 +45,25 @@ enum DijkstraNotYet extends DomainError:
     */
   case PerasEpochContext
 
+  /** A pool's BLS key in a state of the 11.2 build's layout: `spsBlsKey` of a pool, `spssBlsKey` of
+    * a stake snapshot's pool, or the fourth item of an `IndividualPoolStake` (cardano-ledger
+    * 29a7d656 `State/StakePool.hs:220-262`, `State/SnapShots.hs:197`, `State/PoolDistr.hs:84-117`).
+    * A key reaches the state only from a registration read at protocol 12
+    * (`decodeStakePoolParamsFlat`, `State/StakePool.hs:686-765`), which the 11.2 build does not
+    * reach: the build refuses Dijkstra, and holds these places only empty. Persisted formats.
+    */
+  case BlsKey
+
+  /** A Leios voting committee in the stake snapshots of a state of the 11.2 build's layout: a mark
+    * snapshot's committee size other than zero, or a seat in the set snapshot's committee
+    * (cardano-ledger 29a7d656 `State/SnapShots.hs:378-470`). The size is a Dijkstra parameter, zero
+    * before it, so the committee is empty in every state the 11.2 build reads. Persisted formats.
+    */
+  case LeiosCommittee
+
   def message: String = this match
     case LedgerState =>
-      "a Dijkstra ledger state of the 11.1 layout is not read or written by this build"
+      "a Dijkstra ledger state of the 11.1 or 11.2 layout is not read or written by this build"
     case Rules => "the ledger rules of Dijkstra are not implemented"
     case PoolParamsBlsKey =>
       "a pool's BLS key is not read into the node's pool parameters, which have no place for it"
@@ -54,3 +71,7 @@ enum DijkstraNotYet extends DomainError:
       "a Dijkstra parameter update in a governance proposal of the state is not read by this build"
     case PerasEpochContext =>
       "a Peras epoch context with Dijkstra's voting committee is not read by this build"
+    case BlsKey =>
+      "a pool's BLS key in a state of the 11.2 layout is not read by this build, which refuses Dijkstra"
+    case LeiosCommittee =>
+      "a Leios voting committee in a state of the 11.2 layout is not read by this build, which refuses Dijkstra"

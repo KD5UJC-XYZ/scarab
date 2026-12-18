@@ -85,7 +85,8 @@ object LeiosQueryAnswers:
             .ofMark(s.mark, leios)
             .leftMap(Unanswered.UnselectableCommittee(_))
             .map(next => LeiosCommitteeResult(current, Some(next)))
-        case SnapShots.Layout.Node11_1 => Left(Unanswered.Unsupported)
+        case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
+          Left(Unanswered.Unsupported)
     }
 
   def encodeLeiosCommittee[E <: EraTag](
@@ -96,7 +97,8 @@ object LeiosQueryAnswers:
     committees.write(result).leftMap(_ => Unanswered.Unwritable)
 
   /** `toQueryResultStakePoolState` (`Api/State/Query.hs:642-660`, cardano-ledger 9df9f98c): the
-    * voting key of the Leios layout's state; a pool's state of the 11.1 layout has none to report.
+    * voting key of the Leios layout's state; a pool's state of the 11.1 layout has none to report,
+    * nor does one of the 11.2 layout, which the 11.2 build's rules (not followed yet) would report.
     */
   private def result(
       s: StakePoolState,
@@ -105,7 +107,7 @@ object LeiosQueryAnswers:
       delegators: PoolDelegators
   ): Either[Unanswered, StakePoolStateResult] =
     s.blsKey match
-      case PoolBlsKey.Node11_1 => Left(Unanswered.Unsupported)
+      case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => Left(Unanswered.Unsupported)
       case PoolBlsKey.Leios(key) =>
         Right(
           StakePoolStateResult(

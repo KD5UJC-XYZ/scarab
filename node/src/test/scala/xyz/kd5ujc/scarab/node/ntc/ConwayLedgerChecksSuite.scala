@@ -404,8 +404,8 @@ class ConwayLedgerChecksSuite extends FunSuite:
         case other => fail(s"$label: $other")
 
   /** The cases that register a new pool. The era POOL writes a new pool's state in the layout of
-    * the build whose rules it follows: 11.2's layout is not implemented
-    * (`ReferenceBuildNotYet.Layout`), and the Leios build's is not that of the recorded state,
+    * the build whose rules it follows: 11.2's rules are not followed yet
+    * (`ReferenceBuildNotYet.Rules`), and the Leios build's is not that of the recorded state,
     * 11.1's (`LedgerFailure.PoolParamsLayout`). Under those two builds the era LEDGER reaches no
     * verdict on them, a defect each, named here; under 11.1, the corpora's own, it refuses them
     * (`ReferenceRefusalSuite` compares the refusals with the reference's).
@@ -431,7 +431,7 @@ class ConwayLedgerChecksSuite extends FunSuite:
         Some(
           EraLedgerRun.Defect.Ledger(
             xyz.kd5ujc.scarab.ledger.LedgerFailure.LayoutNotYet(
-              xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)
+              xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
             )
           )
         ),

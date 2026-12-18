@@ -191,11 +191,11 @@
   },
   "def node.mempool.Capacity.epochCommittee": {
    "class": "Mirror",
-   "digest": "dab3ce1fbaaa0bf4",
+   "digest": "9c6384428bdf2fec",
    "evidence": [
     "DijkstraMempoolSuite"
    ],
-   "note": "Reads the set snapshot committee of the ticked Dijkstra epoch. The Node11_1 snapshot layout is unreachable for a reference Dijkstra state.",
+   "note": "Reads the set snapshot committee of the ticked Dijkstra epoch. The Node11_1 snapshot layout is unreachable for a reference Dijkstra state. The 11.2 layout's committee is empty before Dijkstra.",
    "structure": "same",
    "upstream": [
     {

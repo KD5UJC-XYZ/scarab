@@ -6,12 +6,12 @@
  "entries": {
   "def consensus.state.GenesisMirror.originExt": {
    "class": "Mirror",
-   "digest": "160be73f5489882b",
+   "digest": "34796ad04b22d167",
    "evidence": [
     "LeiosBoundsEvidenceSuite",
     "LeiosLayoutSuite"
    ],
-   "note": "the extended state's layout part at the chain's origin: the Leios build's Peras state of no epoch context and no certificate, which the captured Leios states hold (82 83 01 80 80 80); the 11.1 layout has none",
+   "note": "the extended state's layout part at the chain's origin: the Leios build's Peras state of no epoch context and no certificate, which the captured Leios states hold (82 83 01 80 80 80); the 11.1 layout has none The 11.2 layout (ouroboros-consensus 88ae3dbc) holds the same Peras state.",
    "structure": "differs",
    "upstream": [
     {

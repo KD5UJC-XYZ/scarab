@@ -206,6 +206,10 @@ object Rewards:
     // cardano-ledger 2db03976), fields of the Leios layout only, which the state's snapshots name
     val minimums = es.snapshots.layout.stateLayout match
       case StateLayout.Node11_1 => RewardFreeVars.Minimums.Node11_1
+      // none in the 11.2 layout either, whose rewards use no minimum (cardano-ledger 29a7d656
+      // `Shelley/RewardUpdate.hs:210-215`, `Shelley/Rewards.hs`), and whose `maxPool'` reads no
+      // pledge leverage before Dijkstra (`ppMaxPledgeLeverageG`, `Core/PParams.hs:511-514`)
+      case StateLayout.Node11_2 => RewardFreeVars.Minimums.Node11_2
       case StateLayout.Leios =>
         RewardFreeVars.Minimums.Leios(Coin(pr.minPoolCost), pr.minPoolMargin)
 

@@ -104,8 +104,9 @@ object LedgerFailure:
   final case class StateOutOfRange(txId: Bytes, error: VocabError) extends LedgerDefect
 
   /** A rule that builds a record in the layout of the build the ledger follows, for a build whose
-    * `state` layout is not implemented yet ([[ReferenceBuildNotYet.Layout]]). The node's setup
-    * refuses such a build before any rule runs (`NodeSetup`), so the rules never meet it.
+    * rules are not followed yet ([[ReferenceBuildNotYet.Rules]], `StateLayout.followed`): 11.2's,
+    * whose `state` layout is read and written. `run` and `follow` refuse such a build before any
+    * rule runs (`Main.nodeSetup`), so the rules never meet it.
     */
   final case class LayoutNotYet(cause: ReferenceBuildNotYet) extends LedgerDefect
 

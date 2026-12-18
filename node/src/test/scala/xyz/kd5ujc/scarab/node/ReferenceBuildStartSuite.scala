@@ -7,9 +7,10 @@ import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand
 import xyz.kd5ujc.scarab.storage.StorageTestKit
 
-/** `follow --reference-build` end to end (#826): a build not implemented yet is refused at start,
-  * before the database is touched; an unknown one is refused with the usage. `11.2`, whose layout
-  * is not implemented yet, is refused by `export-ledger-snapshot` too.
+/** `follow --reference-build` end to end (#826): a build whose rules are not followed yet is
+  * refused at start, before the database is touched; an unknown one is refused with the usage.
+  * `11.2` 's layout is read and written (#1002), so `export-ledger-snapshot` takes it as it takes
+  * `11.1`.
   */
 class ReferenceBuildStartSuite extends CatsEffectSuite:
   private def follow(db: String, build: String): List[String] =
@@ -32,7 +33,8 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
     try assertEquals(listing.toArray.toVector, Vector.empty)
     finally listing.close()
 
-  // the Leios build runs (#54); 11.2 is the one build not implemented yet
+  // the Leios build runs (#54); 11.2's layout is read and written, its rules not followed yet
+  // (`ReferenceBuildNotYet.Rules`, #1002)
   List("11.2").foreach { build =>
     test(s"$build is refused at start, before any store, lease or file of the database") {
       StorageTestKit.tempDir.use { dir =>
@@ -113,17 +115,19 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
     }
   }
 
-  test("11.2 is refused by export-ledger-snapshot before any file; reading it would exit 1") {
+  test("export-ledger-snapshot takes 11.2 as it takes 11.1: an empty database fails alike") {
     StorageTestKit.tempDir.use { dir =>
-      LedgerSnapshotExportCommand
-        .run(
+      def exported(build: String) =
+        LedgerSnapshotExportCommand.run(
           List("--db", (dir / "db").toString, "--out", (dir / "out").toString) ++
-            List("--reference-build", "11.2")
+            List("--reference-build", build)
         )
-        .map { code =>
-          assertEquals(code, ExitCode(2))
-          untouched(dir)
-        }
+      for
+        under11_1 <- exported("11.1")
+        under11_2 <- exported("11.2")
+      yield
+        assertEquals(under11_2, under11_1)
+        assertEquals(under11_2, ExitCode(1))
     }
   }
 
