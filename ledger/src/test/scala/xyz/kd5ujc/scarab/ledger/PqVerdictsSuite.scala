@@ -215,11 +215,12 @@ class PqVerdictsSuite extends CatsEffectSuite:
   test("the gate on: a chunked string of the classical size where an object stood is refused") {
     import LeiosHeader.DefiniteString
     def zeros(n: Int) = Bytes(Vector.fill(n)(0.toByte))
+    // the four bytes a proof object begins with, then zeros (80 bytes, the classical size)
+    val shortProof = leios.vrf.proof.take(4) ++ zeros(76)
     val cases = Vector(
       (leios.issuerVkey, zeros(32), DefiniteString.IssuerKey),
       (leios.vrfVkey, zeros(32), DefiniteString.VrfKey),
-      // the four bytes a proof object begins with, then zeros (80 bytes, the classical size)
-      (leios.vrf.proof, leios.vrf.proof.take(4) ++ zeros(76), DefiniteString.VrfProof),
+      (leios.vrf.proof, shortProof, DefiniteString.VrfProof),
       (leios.opCert.sigma, zeros(64), DefiniteString.OpCertSignature),
       (leios.kesSignature, zeros(448), DefiniteString.KesSignature)
     )
