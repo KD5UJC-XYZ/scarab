@@ -297,6 +297,50 @@ class PqDecodingSuite extends FunSuite:
     ).foreach((clue, raw) => assert(LeiosHeader.decode(raw).isLeft, clue))
   }
 
+  // Run, not read: the same probe at gouroboros 21e6ecb575.
+  test("a certificate under tags reads under a post-quantum KES signature, and under no other") {
+    val reused = (fields: Bytes) => one(0x84) ++ fields ++ one(0x80)
+    List(
+      "one tag" -> withCertificate(f => tagged(1000, reused(f))),
+      "two tags" -> withCertificate(f => tagged(1000, tagged(1001, reused(f)))),
+      "tag 24" -> withCertificate(f => tagged(24, reused(f))),
+      "a tagged list of indefinite length" ->
+        withCertificate(f => tagged(1000, one(0x9f) ++ f ++ one(0x80) ++ one(0xff)))
+    ).foreach { (clue, raw) =>
+      val read = LeiosHeader.decode(raw).fold(e => fail(s"$clue: $e"), identity)
+      assertEquals(read.opCert.auth, Header.OpCert.Auth.Reused, clue)
+      assertEquals(read.issuerHash, poolHash, clue)
+      assertEquals(read.raw, raw, clue)
+      assert(raw.toArray.toSeq.containsSlice(read.signable.toArray.toSeq), clue)
+    }
+    List(
+      "tag 0" -> withCertificate(f => tagged(0, reused(f))),
+      "tag 2" -> withCertificate(f => tagged(2, reused(f))),
+      "tag 3 under another" -> withCertificate(f => tagged(1000, tagged(3, reused(f)))),
+      "a tagged hot key" -> withCertificate(f => one(0x84) ++ tagged(1000, f) ++ one(0x80)),
+      "five items" -> withCertificate(f => tagged(1000, one(0x85) ++ f ++ one(0x80) ++ one(0x00)))
+    ).foreach((clue, raw) => assert(LeiosHeader.decode(raw).isLeft, clue))
+    // the same body under a KES signature of the classical size, its certificate signed
+    val h = header
+    val classicalHeader = LeiosHeader.signed(
+      h.body
+        .copy(
+          issuerVkey = Bytes(Vector.fill(32)(7.toByte)),
+          opCert = h.opCert.copy(auth = Header.OpCert.Auth.Signed(Bytes(Vector.fill(64)(7.toByte))))
+        )
+        .encode,
+      Bytes(Vector.fill(448)(7.toByte))
+    )
+    assert(LeiosHeader.decode(classicalHeader).isRight)
+    val written = one(0x84) ++ bstr(h.opCert.hotVkey)
+    val at = classicalHeader.toArray.toSeq.indexOfSlice(written.toArray.toSeq)
+    assert(at > 0)
+    val underTag =
+      classicalHeader.take(at) ++ Bytes(Vector(0xd9.toByte, 0x03.toByte, 0xe8.toByte)) ++
+        classicalHeader.drop(at)
+    assert(LeiosHeader.decode(underTag).isLeft)
+  }
+
   private def bstr(b: Bytes): Bytes =
     val n = b.size.toInt
     val head =

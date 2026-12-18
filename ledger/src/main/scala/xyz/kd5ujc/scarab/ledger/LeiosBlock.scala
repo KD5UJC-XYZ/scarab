@@ -329,7 +329,7 @@ object LeiosHeader:
       blockNo <- uint(body(0))
       slot <- uint(body(1))
       prev <- optHash(body(2))
-      oc <- array(body(8), 4)
+      oc <- certificate(body(8), kes)
       auth <- opCertAuth(oc(3))
       issuer <- auth match
         case Header.OpCert.Auth.Signed(_) =>
@@ -380,6 +380,16 @@ object LeiosHeader:
       case Value.Arr(fields) if fields.sizeIs == 10 && kesSignature.size != ClassicalKesSignature =>
         array(n, 10)
       case _ => array(n, 12)
+
+  /** A certificate's four items. Under a KES signature that is a post-quantum object
+    * ([[headerBody]] says why that decides) the list may stand under tags, as the prototype's
+    * decoder reads it into a slice (`BabbageOpCert.UnmarshalCBOR`, gouroboros 21e6ecb575
+    * `ledger/babbage/babbage.go:726-729`; [[untagged]]); under a signature of 448 bytes it is the
+    * reference's certificate, which takes no tag.
+    */
+  private def certificate(n: Node, kesSignature: Bytes): Either[ChainError, Vector[Node]] =
+    if kesSignature.size == ClassicalKesSignature then array(n, 4)
+    else array(untagged(n).getOrElse(n), 4)
 
   /** The bytes of a Sum6KES signature over Ed25519; a KES signature that read with another size is
     * an object ([[bytesOrObject]]).
