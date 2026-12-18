@@ -391,7 +391,7 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         reported <- reports.get
         all <- file.get
       yield
-        assertEquals(took, LogRouter.Deadline)
+        assertEquals(took, 5.seconds)
         assertEquals(
           reported,
           Vector(
@@ -483,7 +483,7 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       Some(
         Outcome.succeeded[cats.Id, Throwable, (FiniteDuration, Vector[SinkReport], Int)](
           (
-            LogRouter.Deadline,
+            5.seconds,
             Vector(
               SinkReport.Cutoff(
                 NonEmptyList.one(SinkReport.Unwritten(Sink.Stdout, 3L, unconfirmed = true, 0L))
@@ -514,7 +514,7 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         reported <- reports.get
         written <- kept.get
       yield
-        assertEquals(took, LogRouter.Deadline)
+        assertEquals(took, 5.seconds)
         assertEquals(written.toList.map(said), List(0L))
         assertEquals(
           reported,
@@ -580,7 +580,7 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           (FiniteDuration, Vector[SinkReport], List[Long], Option[String])
         ](
           (
-            LogRouter.Deadline,
+            5.seconds,
             Vector(
               SinkReport.Cutoff(
                 NonEmptyList.one(SinkReport.Unwritten(Sink.Stdout, 1L, unconfirmed = true, 0L))
@@ -615,7 +615,7 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
         reported <- reports.get
       yield
-        assertEquals(took, LogRouter.Deadline)
+        assertEquals(took, 5.seconds)
         assertEquals(
           reported,
           Vector(
@@ -734,6 +734,39 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
   }
 
+  test(
+    "at the closing, two stalled sinks spend one deadline together: one summary names both, 5 seconds after the closing"
+  ) {
+    TestControl.executeEmbed(
+      for
+        reports <- Ref.of[IO, Vector[SinkReport]](Vector.empty)
+        stdout <- Deferred[IO, Unit]
+        file <- Deferred[IO, Unit]
+        // both writes under way before the closing
+        took <- closing(
+          log(
+            List(Sink.Stdout -> stalling(stdout), Sink.File -> stalling(file)),
+            r => reports.update(_ :+ r)
+          ),
+          log => emit(log, 0 until 1) *> stdout.get *> file.get
+        )
+        reported <- reports.get
+      yield
+        assertEquals(took, 5.seconds)
+        assertEquals(
+          reported,
+          Vector(
+            SinkReport.Cutoff(
+              NonEmptyList.of(
+                SinkReport.Unwritten(Sink.Stdout, 0L, unconfirmed = true, 0L),
+                SinkReport.Unwritten(Sink.File, 0L, unconfirmed = true, 0L)
+              )
+            )
+          )
+        )
+    )
+  }
+
   test("a stalled stderr: the closing still ends, at the deadline and the summary's bound") {
     TestControl.executeEmbed(
       for
@@ -751,7 +784,7 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
         summary <- tried.get
       yield
-        assertEquals(took, LogRouter.Deadline + LogRouter.SummaryBound)
+        assertEquals(took, 5.seconds + 1.second)
         assertEquals(
           summary,
           Vector(
@@ -826,7 +859,7 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         took <- IO.monotonic.map(_ - start)
         reported <- reports.get
       yield
-        assert(took < LogRouter.Deadline, took)
+        assert(took < 5.seconds, took)
         reported match
           case Vector(
                 SinkReport.Failed(Sink.Stdout, SinkError.Write(_)),
