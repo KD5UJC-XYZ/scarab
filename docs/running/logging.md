@@ -117,8 +117,10 @@ comes out a little after it is logged, as in the reference.
 - **A sink that falls behind drops lines, and says how many.** When a sink's queue is full (stdout a pipe nobody reads,
   a terminal that stalls), the sink drops the line, and only that sink: the others keep every line. In that sink, the
   next line its queue takes is preceded by a `logLinesDropped` line with the count, whatever the sink's
-  `--log-severity` and `--log-every`. When that line's write fails, its count is not lost: a later
-  `logLinesDropped` line of that sink says it, or the summary at the end does. The counter `scarab_log_dropped_total{sink}` ([metrics](metrics.md)) shows the
+  `--log-severity` and `--log-every`. When that line's write fails, its count is carried forward to a later
+  `logLinesDropped` line of the sink, or to the summary at the end; a `logLinesDropped` line still being written when
+  the sink is cut off is reported there as a write in flight, which may or may not have reached the sink, and its count
+  is not added to the summary's. The counter `scarab_log_dropped_total{sink}` ([metrics](metrics.md)) shows the
   drops while they happen. Where this node drops, the reference's caller waits for room in its channel.
 - **At the end of a run, each sink has 5 seconds to write the lines it took.** A sink that keeps up writes every one
   of them before the process exits. At the deadline, a sink that has not finished is cut off: the lines still in its
