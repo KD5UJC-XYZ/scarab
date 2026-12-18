@@ -6,7 +6,7 @@ package xyz.kd5ujc.scarab.crypto.pq
   */
 enum PqRefused derives CanEqual:
   /** Not the object the network requires: a classical value, or an object of another role
-    * (`ErrLegacyRejected`, gouroboros ab1345fcdf `pqcrypto/config.go:31-35`).
+    * (`ErrLegacyRejected`, gouroboros 21e6ecb575 `pqcrypto/config.go:31-35`).
     */
   case NotTheObject
 

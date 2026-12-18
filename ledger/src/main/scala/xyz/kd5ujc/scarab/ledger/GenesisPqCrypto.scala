@@ -7,7 +7,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, PqOpCerts, VrfParamsSeed}
 
 /** The `pqCrypto` object of a Shelley genesis as Dingo's post-quantum prototype reads it
-  * (`parsePQCryptoGenesis` and `parsePQLeiosVotes`, dingo 91dbdeae33
+  * (`parsePQCryptoGenesis` and `parsePQLeiosVotes`, dingo 615343434b
   * `config/cardano/pq.go:24-37, 66-125`): `{enabled, vrfParamsSeed, kes, leiosVotes, opcertReuse}`,
   * every field optional. An absent or null object, or one not enabled, is no gate, and its other
   * fields are then not looked at beyond their JSON types. The Haskell builds have no such object

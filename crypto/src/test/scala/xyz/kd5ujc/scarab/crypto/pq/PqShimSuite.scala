@@ -87,7 +87,7 @@ class PqShimSuite extends CatsEffectSuite:
     Cip0206Vectors.verification.foreach { v =>
       val verdict = shim.verifyObject(v.publicKey, v.message, v.signature)
       // VerifyObject has no builtin: the one vector whose only fault is an SLH-DSA pair handed to
-      // verifyMlDsaSignature verifies (gouroboros ab1345fcdf pqcrypto/sign.go:92-110)
+      // verifyMlDsaSignature verifies (gouroboros 21e6ecb575 pqcrypto/sign.go:92-110)
       val wrongBuiltinOnly =
         v.expected.isEmpty && PqObject.parse(v.publicKey).map(_.algorithm) ==
           PqObject.parseAs(v.signature, PqKind.Signature).map(_.algorithm) &&

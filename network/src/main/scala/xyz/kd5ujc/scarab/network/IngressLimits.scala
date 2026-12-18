@@ -54,7 +54,7 @@ object IngressLimits:
       * header is over 20 KB and a reply of LeiosNotify that announces one as large, so the node's
       * clients leave fewer requests outstanding and the queues stay at a few megabytes:
       *   - ChainSync: the budget of Dingo's prototype, 3,604,480 bytes with the margin
-      *     (`PostQuantumMaxPendingMessageBytes`, gouroboros ab1345fcdf
+      *     (`PostQuantumMaxPendingMessageBytes`, gouroboros 21e6ecb575
       *     `protocol/chainsync/chainsync.go:242, 249-252`), which is the same on every such
       *     network, whatever its `maxBlockHeaderSize`. That prototype counts it as 100 headers of
       *     32 KiB; a network may allow larger ones (a message is bounded at 65,535 bytes there too,
@@ -68,7 +68,7 @@ object IngressLimits:
       *     [[Parameters.PostQuantumNotifyDepth]] requests, the most that prototype lets a client
       *     pipeline (`MaxPipelineLimit`, `protocol/leiosnotify/leiosnotify.go:134`, its budget
       *     `PipelineLimit * MaxBlockAnnouncementBytes`, `:142-150`; Dingo's own client leaves one
-      *     outstanding, dingo 91dbdeae33 `ouroboros/leiosnotify.go:1445-1448`): 7,208,850 bytes
+      *     outstanding, dingo 615343434b `ouroboros/leiosnotify.go:1445-1448`): 7,208,850 bytes
       *     with the margin, where the reference's depth of 1000 would make it 72 MB.
       */
     def sized(setting: PqCrypto): Parameters = setting match

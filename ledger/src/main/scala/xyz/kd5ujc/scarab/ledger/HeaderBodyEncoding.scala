@@ -91,7 +91,7 @@ object HeaderBodyEncoding:
     )
 
   /** A certificate's fourth item: its signature, or the auth of operational certificate reuse
-    * (`BabbageOpCert.MarshalCBOR`, gouroboros ab1345fcdf `ledger/babbage/babbage.go:703-722`).
+    * (`BabbageOpCert.MarshalCBOR`, gouroboros 21e6ecb575 `ledger/babbage/babbage.go:703-722`).
     */
   private def auth(a: Header.OpCert.Auth): Vector[Array[Byte]] = a match
     case Header.OpCert.Auth.Signed(sigma) => Vector(bytes(sigma))

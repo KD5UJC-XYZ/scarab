@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.crypto.pq
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 
-/** [[PqObject.parse]] against the CIP-0206 vectors and the table of gouroboros ab1345fcdf
+/** [[PqObject.parse]] against the CIP-0206 vectors and the table of gouroboros 21e6ecb575
   * `pqcrypto/object.go:108-141`.
   */
 class PqObjectSuite extends FunSuite:

@@ -2,7 +2,7 @@ module github.com/KD5UJC-XYZ/scarab/native/pqshim
 
 go 1.27.4
 
-require github.com/blinklabs-io/gouroboros v0.226.1-0.20261217115616-ab1345fcdf45
+require github.com/blinklabs-io/gouroboros v0.227.3-0.20261218150622-21e6ecb575de
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect

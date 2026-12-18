@@ -28,7 +28,7 @@ final case class SelectView(
     era: Option[Era] = None
 ):
   /** The issuing pool: the hash of the cold key, or the 28 bytes that are the hash already
-    * (`isPoolKeyHashByteString`, gouroboros ab1345fcdf `ledger/babbage/babbage.go:787-796`; a cold
+    * (`isPoolKeyHashByteString`, gouroboros 21e6ecb575 `ledger/babbage/babbage.go:787-796`; a cold
     * key is 32 bytes or an object of hundreds).
     */
   def issuerHash: Option[Bytes] =

@@ -38,14 +38,14 @@ type EbReferencesAnnouncement = EbAnnouncement
   */
 final case class LeiosHeaderFields(versionInfo: HeaderVersionInfo, extension: LeiosExtension):
   /** `block_body_contains_leios_cert`; a header without the two fields certifies nothing
-    * (`LeiosCertified`, gouroboros ab1345fcdf `ledger/dijkstra/dijkstra.go:764-778`).
+    * (`LeiosCertified`, gouroboros 21e6ecb575 `ledger/dijkstra/dijkstra.go:764-778`).
     */
   def blockBodyContainsLeiosCert: Boolean = extension match
     case LeiosExtension.Present(certified, _) => certified
     case LeiosExtension.Absent                => false
 
   /** `eb_announcement`; a header without the two fields announces nothing (`LeiosAnnouncement`,
-    * gouroboros ab1345fcdf `ledger/dijkstra/dijkstra.go:780-812`).
+    * gouroboros 21e6ecb575 `ledger/dijkstra/dijkstra.go:780-812`).
     */
   def announcement: Option[EbAnnouncement] = extension match
     case LeiosExtension.Present(_, announced) => announced
@@ -63,10 +63,10 @@ object LeiosHeaderFields:
 /** The two fields Leios appends to a Dijkstra header body, or their absence. The header of every
   * reference build has them, twelve fields ([[LeiosHeader.decode]]). Dingo's post-quantum prototype
   * also reads, and outside its Leios run mode forges, a Dijkstra header with the ten fields of
-  * Praos (`decodeDijkstraHeaderBody`, gouroboros ab1345fcdf
+  * Praos (`decodeDijkstraHeaderBody`, gouroboros 21e6ecb575
   * `ledger/dijkstra/header_body.go:129-163`, from `DijkstraBlockHeader.UnmarshalCBOR`,
-  * `ledger/dijkstra/dijkstra.go:648`; `LeiosHeaderExtension`, dingo 91dbdeae33
-  * `ledger/forging/builder.go:411-418`, `node_forging.go:713`). Such a header certifies and
+  * `ledger/dijkstra/dijkstra.go:648`; `LeiosHeaderExtension`, dingo 615343434b
+  * `ledger/forging/builder.go:413-420`, `node_forging.go:713`). Such a header certifies and
   * announces nothing; its hash is the digest of the whole header as it came and its size the length
   * of those bytes, where a header with the fields has the hash and size of
   * [[LeiosHeader.hashedBytes]] (`Hash`, `HeaderSize`, `dijkstra.go:557-585`). The two forms may
@@ -263,7 +263,7 @@ object LeiosHeader:
 
   /** The byte strings of a header that this reader takes chunked and Dingo's prototype takes from a
     * definite string only: the previous hash and the body hash (`common.Blake2b256`, gouroboros
-    * ab1345fcdf `ledger/common/strict_decode.go:605-614, 325-339, 374-391`, the fields at
+    * 21e6ecb575 `ledger/common/strict_decode.go:605-614, 325-339, 374-391`, the fields at
     * `ledger/babbage/babbage.go:476, 481, 637-642`), the certificate's hot key (`babbage.go:574`,
     * `:432-442`), and the strings that are objects on such a network: the issuer key, the VRF key,
     * the proof and the certificate's signature (`babbage.go:539-584`, the proof at `:561`) and the
@@ -303,14 +303,14 @@ object LeiosHeader:
 
   /** A string written in chunks. A list of indefinite length is none: the prototype's decoder reads
     * every list and map of a header body in either form (`definiteLengthForm`, gouroboros
-    * ab1345fcdf `ledger/dijkstra/indefinite.go:95-116`, at `ledger/dijkstra/header_body.go:134`).
+    * 21e6ecb575 `ledger/dijkstra/indefinite.go:95-116`, at `ledger/dijkstra/header_body.go:134`).
     */
   private def isChunked(n: Node): Boolean = n.value match
     case Value.ByteString(_) | Value.Text(_) => n.isIndefinite
     case _                                   => false
 
   /** The item under the tags around it, as the prototype's decoder reads a list into a slice: it
-    * skips the tags (fxamacker/cbor 2.10.0 into `[]cbor.RawMessage`, gouroboros ab1345fcdf
+    * skips the tags (fxamacker/cbor 2.10.0 into `[]cbor.RawMessage`, gouroboros 21e6ecb575
     * `ledger/babbage/babbage.go:763`), but its check of well-formedness refuses the tags 0 to 3 in
     * front of anything but the item each is defined for (`validBuiltinTag`, `common.go:140-175` of
     * that library), which a list or another tag never is. None for those.
@@ -388,7 +388,7 @@ object LeiosHeader:
 
   /** A certificate's fourth item: the signature, or where the item is a list the auth of
     * operational certificate reuse, `[]` or `[[cold key object, signature object]]`
-    * (`BabbageOpCert.UnmarshalCBOR` and `isCompactOpCertAuth`, gouroboros ab1345fcdf
+    * (`BabbageOpCert.UnmarshalCBOR` and `isCompactOpCertAuth`, gouroboros 21e6ecb575
     * `ledger/babbage/babbage.go:724-783`). The header's issuer position then holds the pool's key
     * hash, 28 bytes, and with a signature the key (`:536-541, 575-580`), which [[read]] asks. The
     * lists are read in either form, of definite length or not, and the pair under any tags
@@ -413,7 +413,7 @@ object LeiosHeader:
 
   private val Max32 = (BigInt(1) << 32) - 1
 
-  /** `VRFOutputSize` (gouroboros ab1345fcdf `pqcrypto/vrf.go:26-27`, `internal/lav`). */
+  /** `VRFOutputSize` (gouroboros 21e6ecb575 `pqcrypto/vrf.go:26-27`, `internal/lav`). */
   private val LaVOutputSize = 128
 
   private def uint32(n: Node): Either[ChainError, BigInt] =
@@ -444,7 +444,7 @@ object LeiosHeader:
     * output (`:630-636`), the proof is the 80 bytes of `decodeFixedSized`.
     *
     * As Dingo's prototype reads it, the output may also be the 128 bytes of a LaV output and the
-    * proof a LaV proof object (gouroboros ab1345fcdf `ledger/dijkstra/header_body.go:200-214`,
+    * proof a LaV proof object (gouroboros 21e6ecb575 `ledger/dijkstra/header_body.go:200-214`,
     * `ledger/babbage/babbage.go:561`), and likewise the issuer key a signature key object, the VRF
     * key a LaV key object, the certificate's signature a signature object (`babbage.go:536-584`)
     * and the KES signature a KES signature object (`ledger/dijkstra/dijkstra.go:654-669`); the hot

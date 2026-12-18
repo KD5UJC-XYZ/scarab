@@ -20,7 +20,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 
 /** The verifications of Dingo's post-quantum prototype that the rules ask for: gouroboros
-  * ab1345fcdf's `pqcrypto.VerifyObject` (`pqcrypto/sign.go:92-110`), `pqcrypto.KESVerifyObject`
+  * 21e6ecb575's `pqcrypto.VerifyObject` (`pqcrypto/sign.go:92-110`), `pqcrypto.KESVerifyObject`
   * (`pqcrypto/kes.go:81-92`) and `VRFParams.Verify` (`pqcrypto/vrf.go:66-96`). `Right(false)` is a
   * well-formed input that does not verify; `Left(Failure.Malformed)` is an input those functions
   * return an error for; any other `Left` is a failure of the library, with no verdict.
@@ -161,7 +161,7 @@ final class PqShim private (handles: PqShim.Handles):
     }
 
   /** The raw root key and the signature object of `message` at `period`, of the Sum6KES-FN-DSA-512
-    * key of a 32-byte `seed` (`kes.Sum6FNDSA512.KeyGen`, gouroboros ab1345fcdf
+    * key of a 32-byte `seed` (`kes.Sum6FNDSA512.KeyGen`, gouroboros 21e6ecb575
     * `kes/sum_leaf.go:222-248`, evolved by `Update`; `pqcrypto.KESSignObject`,
     * `pqcrypto/kes.go:66-77`). The key is derived anew on each call: for checks and tests.
     */
@@ -213,7 +213,7 @@ final class PqShim private (handles: PqShim.Handles):
   private def long(n: Int): java.lang.Long = java.lang.Long.valueOf(n.toLong)
 
   /** The secret key data of the period-0 key of a 32-byte `seed` (`SumScheme.KeyGen`, gouroboros
-    * ab1345fcdf `kes/sum_leaf.go:222-248`): for the suites, which generate their keys.
+    * 21e6ecb575 `kes/sum_leaf.go:222-248`): for the suites, which generate their keys.
     */
   private[scarab] def kesKeyGenerate(scheme: PqKesScheme, seed: Bytes): Either[Failure, Bytes] =
     confined { arena =>
@@ -568,7 +568,7 @@ object PqShim:
     ).mapN(Handles.apply)
 
   /** The known answers. The keys of fixed seeds are deterministic, and their Blake2b-256 hashes are
-    * pinned here, measured from the library built from `native/pqshim` at gouroboros ab1345fcdf;
+    * pinned here, measured from the library built from `native/pqshim` at gouroboros 21e6ecb575;
     * signatures and proofs are checked by verifying them, and a changed message, another period and
     * an object of the wrong kind must be refused.
     */

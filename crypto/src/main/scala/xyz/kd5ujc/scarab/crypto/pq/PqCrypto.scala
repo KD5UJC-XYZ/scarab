@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.crypto.pq
 import xyz.kd5ujc.scarab.codec.Bytes
 
 /** The seed of the LaV public setup every VRF key of a network shares, 32 bytes (`VRFSeed`,
-  * gouroboros ab1345fcdf `pqcrypto/config.go:44-46`; `VRFSeedSize`, `pqcrypto/vrf.go:23-24`).
+  * gouroboros 21e6ecb575 `pqcrypto/config.go:44-46`; `VRFSeedSize`, `pqcrypto/vrf.go:23-24`).
   */
 opaque type VrfParamsSeed = Bytes
 
@@ -15,7 +15,7 @@ object VrfParamsSeed:
 
   extension (seed: VrfParamsSeed) def bytes: Bytes = seed
 
-/** A network's post-quantum setting, the gate of Dingo's prototype (`Config`, gouroboros ab1345fcdf
+/** A network's post-quantum setting, the gate of Dingo's prototype (`Config`, gouroboros 21e6ecb575
   * `pqcrypto/config.go:39-62`). [[Enabled]]: keys, signatures and VRF certificates are
   * [[PqObject]]s and classical ones are refused (`ErrLegacyRejected`, `config.go:31-35`);
   * [[Disabled]]: objects are refused (`ErrNotEnabled`, `config.go:25-29`).
@@ -29,7 +29,7 @@ enum PqCrypto:
   case Enabled(vrfParamsSeed: VrfParamsSeed, kes: PqKesScheme, opCerts: PqOpCerts)
 
 /** How the headers of a post-quantum network carry the operational certificate (`OpCertReuse`,
-  * gouroboros ab1345fcdf `pqcrypto/config.go:53-57, 84-88`). A header in the other form is refused
+  * gouroboros 21e6ecb575 `pqcrypto/config.go:53-57, 84-88`). A header in the other form is refused
   * (`ErrOpCertReuseForm`, `ledger/verify_opcert.go:57-85`).
   */
 enum PqOpCerts:
@@ -44,7 +44,7 @@ enum PqOpCerts:
   case Reused
 
 /** The KES scheme of a post-quantum network's headers: the algorithm its KES signature objects name
-  * (`Config.KES`, gouroboros ab1345fcdf `pqcrypto/config.go:48-51`; `KESSchemeOf`,
+  * (`Config.KES`, gouroboros 21e6ecb575 `pqcrypto/config.go:48-51`; `KESSchemeOf`,
   * `pqcrypto/kes.go:26-35`). A header signed with the other scheme is refused
   * (`verifyKesComponentsPQ`, `ledger/verify_kes.go:191-198`).
   */

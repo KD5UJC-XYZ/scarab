@@ -73,14 +73,14 @@ object PoolKeys:
           )
         )
 
-  /** The envelope type of a post-quantum operational certificate (`pqOpCertFileType`, dingo
-    * 91dbdeae `ledger/forging/pq_keys.go:36-40`).
+  /** The envelope type of a post-quantum operational certificate (`pqOpCertFileType`, dingo 6153434
+    * `ledger/forging/pq_keys.go:37-41`).
     */
   val PostQuantumOpCertType = "NodeOperationalCertificatePQ_EXPERIMENTAL"
 
   /** The keys Dingo's prototype writes (bursa 8421712 `pq.go`), of a network whose post-quantum
-    * setting is `setting`, read as `loadPQCredentialsFromFiles` reads them (dingo 91dbdeae
-    * `ledger/forging/pq_keys.go:136-213`): the VRF key is a seed whose key object the network's
+    * setting is `setting`, read as `loadPQCredentialsFromFiles` reads them (dingo 6153434
+    * `ledger/forging/pq_keys.go:137-214`): the VRF key is a seed whose key object the network's
     * setup derives, and the KES key is a key of the network's scheme at the period its file says.
     *
     * The KES key file's CBOR is an array, which the reader of [[KeyText]] does not take, so its
@@ -132,7 +132,7 @@ object PoolKeys:
       )
 
     /** `[[hot vkey, counter, period, cold signature object], cold vkey object]` (`pqOpCertPayload`,
-      * `pq_keys.go:47-58`).
+      * `pq_keys.go:48-59`).
       */
     def opCert(file: String, text: String): Either[ForgeError, (Header.OpCert, Bytes)] =
       def bad(reason: ForgeKeyProblem) = ForgeError.KeyFile(file, reason)
@@ -156,7 +156,7 @@ object PoolKeys:
         cold <- obj(outer(1).value, PqObject.signaturePublicKey)
       yield (Header.OpCert(hot, sequence, period, sigma), cold)
 
-    /** `verifyOpCertSignaturePQ` (gouroboros ab1345fcdf `ledger/verify_opcert.go:192-226`), the
+    /** `verifyOpCertSignaturePQ` (gouroboros 21e6ecb575 `ledger/verify_opcert.go:192-226`), the
       * check a header of this pool gets.
       */
     def certified(coldVkey: Bytes, opCert: Header.OpCert): Either[ForgeError, Unit] =

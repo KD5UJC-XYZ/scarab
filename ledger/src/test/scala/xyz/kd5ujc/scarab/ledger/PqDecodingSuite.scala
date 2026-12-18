@@ -244,7 +244,7 @@ class PqDecodingSuite extends FunSuite:
   private def withAuth(auth: Bytes): Bytes = withCertificate(one(0x84) ++ _ ++ auth)
 
   // What the pinned decoder does with each encoding below was run, not read: a probe of
-  // `DijkstraBlockHeaderBody.UnmarshalCBOR` at gouroboros ab1345fcdf with these forms.
+  // `DijkstraBlockHeaderBody.UnmarshalCBOR` at gouroboros 21e6ecb575 with these forms.
   test("the lists of a certificate's auth read in either form, and its pair under tags") {
     val h = header
     val sigma = h.opCert.signature.getOrElse(fail("the fixture's certificate is signed"))

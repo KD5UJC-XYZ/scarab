@@ -93,8 +93,8 @@ object GenesisPoolFields:
 
   /** The voting key as Dingo's post-quantum prototype writes it in `staking.pools`, read when the
     * pool has no `blsKey`: `leiosKey {publicKey, possessionProof}`, each Go's JSON form of a byte
-    * string, standard base64 with padding (gouroboros ab1345fcdf `ledger/common/certs.go:640-644`,
-    * read by `PoolRegistrationCertificate.UnmarshalJSON`, `:1617-1621`; written by dingo 91dbdeae33
+    * string, standard base64 with padding (gouroboros 21e6ecb575 `ledger/common/certs.go:640-644`,
+    * read by `PoolRegistrationCertificate.UnmarshalJSON`, `:1617-1621`; written by dingo 615343434b
     * `internal/test/devnet/pqnet/generate.go:241-252`). The sizes are the uncompressed pair's
     * (`DijkstraBlsKeyEncodingOf`, `certs.go:653-675`); the compressed and post-quantum pairs it
     * also takes are refused here. [[StrictBase64]] also refuses padding bits that are not zero,

@@ -4,8 +4,8 @@ package xyz.kd5ujc.scarab.node
 /** `--leios-wire`: whether a node of the Leios build runs the Leios mini-protocols, LeiosNotify and
   * LeiosFetch, with its peers. Nothing in the handshake says whether a peer runs them, and a node
   * that does not ends the connection on an SDU of either; the reference build runs them with every
-  * peer, and Dingo by its own configuration (`experimentalLeiosNetworkingEnabled`, dingo 91dbdeae33
-  * `config.go:627-634`). A release build runs neither, whatever the value.
+  * peer, and Dingo by its own configuration (`experimentalLeiosNetworkingEnabled`, dingo 615343434b
+  * `config.go:628-635`). A release build runs neither, whatever the value.
   */
 enum LeiosWire:
   /** Both protocols on every connection, as the reference build: the default. */

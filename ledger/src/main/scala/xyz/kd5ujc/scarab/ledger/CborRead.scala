@@ -66,7 +66,7 @@ private[ledger] object CborRead:
 
   /** A byte string of exactly `size` bytes, or one that is the post-quantum object `asObject`
     * reads: decoding is context-free, as in Dingo's prototype, and whether the network takes the
-    * form is validation's (`validateFixedOrObjectByteString`, gouroboros ab1345fcdf
+    * form is validation's (`validateFixedOrObjectByteString`, gouroboros 21e6ecb575
     * `ledger/babbage/babbage.go:353-379`, which takes an object from a definite string only, as
     * here). Anything else is refused as a string of the wrong size.
     */

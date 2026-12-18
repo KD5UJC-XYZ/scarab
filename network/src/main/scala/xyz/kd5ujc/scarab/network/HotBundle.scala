@@ -19,8 +19,7 @@ enum HotBundle derives CanEqual:
   /** The Leios build's versions and handshake with no mini-protocol added: for a network of that
     * build's eras whose nodes do not run LeiosNotify and LeiosFetch, where an SDU of either ends
     * the connection. Dingo outside its Leios networking is such a node (`EnableLeios`, dingo
-    * 91dbdeae33 `node.go:773, 1256-1258`, `experimentalLeiosNetworkingEnabled`,
-    * `config.go:627-634`).
+    * 615343434b `node.go:778, 1263`, `experimentalLeiosNetworkingEnabled`, `config.go:628-635`).
     */
   case LeiosUnwired
 

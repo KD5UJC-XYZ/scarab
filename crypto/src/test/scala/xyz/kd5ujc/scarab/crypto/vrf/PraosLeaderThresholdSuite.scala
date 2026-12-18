@@ -23,7 +23,7 @@ class PraosLeaderThresholdSuite extends munit.FunSuite:
   test(
     "the 128-byte LaV output is range-extended as the 64-byte one; the raw value has no such form"
   ) {
-    // `CheckLaVOutput`, gouroboros ab1345fcdf `consensus/eligibility.go:258-279`
+    // `CheckLaVOutput`, gouroboros 21e6ecb575 `consensus/eligibility.go:258-279`
     val output = Bytes(Vector.tabulate(128)(_.toByte))
     val expected =
       BigInt(1, Blake2b.hash256.hash(Bytes(Vector(0x4c.toByte) ++ output.value)).toArray)

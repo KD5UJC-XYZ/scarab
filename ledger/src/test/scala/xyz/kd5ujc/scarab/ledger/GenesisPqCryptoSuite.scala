@@ -7,7 +7,7 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.pq.{PqOpCerts, PqCrypto, PqKesScheme, VrfParamsSeed}
 
-/** [[GenesisPqCrypto.read]] against the cases of dingo 91dbdeae33 `config/cardano/pq.go:66-125`.
+/** [[GenesisPqCrypto.read]] against the cases of dingo 615343434b `config/cardano/pq.go:66-125`.
   * The seed is the one `pqnet` writes (`internal/test/devnet/pqnet/generate.go:44-45`),
   * "dingo-pq-devnet-lav-params-v1" padded with zeros.
   */

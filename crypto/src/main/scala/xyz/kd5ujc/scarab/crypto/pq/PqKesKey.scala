@@ -11,7 +11,7 @@ import xyz.kd5ujc.scarab.crypto.kes.KesSigningKey
 import xyz.kd5ujc.scarab.crypto.secret.KeyText
 
 /** The KES signing key of a pool on a post-quantum network, as Dingo's prototype stores it: the
-  * period and the secret key data of gouroboros ab1345fcdf's `kes.SumSecretKey`
+  * period and the secret key data of gouroboros 21e6ecb575's `kes.SumSecretKey`
   * (`kes/sum_leaf.go:95-110`), in either scheme. The data stays in this value; the library is given
   * a copy for each operation (`SumScheme.SecretKeyFromBytes`, `:602-630`) and keeps none.
   *

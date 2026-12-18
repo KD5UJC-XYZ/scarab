@@ -332,11 +332,11 @@ object GenesisCostModels:
 
   /** Whether a cost model given as a list longer than the initial count is taken whole. The Leios
     * build's network may be Dingo's post-quantum prototype, whose genesis reader keeps a list as it
-    * is (gouroboros ab1345fcdf `ledger/alonzo/genesis.go:79-84`, `ledger/conway/genesis.go:39`) and
+    * is (gouroboros 21e6ecb575 `ledger/alonzo/genesis.go:79-84`, `ledger/conway/genesis.go:39`) and
     * refuses only one shorter than its language's count (`checkCostModelParamCount`,
     * `ledger/alonzo/pparams.go:252-293`; the whole list becomes the parameter, `:262`, and
     * `ledger/conway/pparams.go:543-547`); its devnet's files hold 332, 332 and 350 values (dingo
-    * 91dbdeae33 `config/cardano/devnet`). The Haskell Leios build refuses such a list, so this is
+    * 615343434b `config/cardano/devnet`). The Haskell Leios build refuses such a list, so this is
     * read on this branch only. PlutusV4's list, the Dijkstra genesis's, stays at its exact count:
     * the devnet's file has it, and how Dingo reads a longer one was not checked.
     */

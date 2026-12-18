@@ -28,7 +28,7 @@ object DijkstraWitnessReaders:
   /** `WitVKey` (`Keys/WitVKey.hs:106-109`, cardano-ledger 9df9f98c): `decodeRecordNamed` of a
     * 32-byte Ed25519 key and a 64-byte signature, each `decodeFixedSized`. As Dingo's prototype
     * reads it, either may also be a post-quantum object, the key of a signature scheme and the
-    * signature not a KES one (`VkeyWitness.UnmarshalCBOR`, gouroboros ab1345fcdf
+    * signature not a KES one (`VkeyWitness.UnmarshalCBOR`, gouroboros 21e6ecb575
     * `ledger/common/witness.go:31-55`); whether the network takes the form is the rules'.
     */
   private[ledger] def vkeyWitnesses(n: Node): Result[Vector[(Bytes, Bytes)]] =

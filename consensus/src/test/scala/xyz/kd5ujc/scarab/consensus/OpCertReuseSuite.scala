@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash, VocabError, WithOri
 
 /** The rule of operational certificate reuse over the chain-dependent state ([[Praos2.reuse]],
   * [[Praos2.recordedCert]]) against the walk over a header's ancestors that Dingo's post-quantum
-  * prototype decides it with (`introduced`, dingo 91dbdeae33 `ledger/opcert_reuse.go:127-158`,
+  * prototype decides it with (`introduced`, dingo 615343434b `ledger/opcert_reuse.go:127-158`,
   * written again here as [[walk]]), over generated trees of blocks: every block of a tree was
   * accepted by the model of the rules around it (the certificate's start period is not after the
   * block's, `Praos2Error.KesBeforeStart`; the counter is the pool's last or one more), so the

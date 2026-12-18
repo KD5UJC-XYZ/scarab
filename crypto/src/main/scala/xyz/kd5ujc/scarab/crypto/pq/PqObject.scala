@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.crypto.pq
 
 import xyz.kd5ujc.scarab.codec.Bytes
 
-/** What the body of a [[PqObject]] holds (`Kind`, gouroboros ab1345fcdf
+/** What the body of a [[PqObject]] holds (`Kind`, gouroboros 21e6ecb575
   * `pqcrypto/object.go:77-88`).
   */
 enum PqKind(val tag: Int):
@@ -18,7 +18,7 @@ object PqKind:
 final case class PqBodySize(min: Int, max: Int):
   def holds(size: Int): Boolean = min <= size && size <= max
 
-/** A scheme and parameter set (`AlgID`, gouroboros ab1345fcdf `pqcrypto/object.go:41-75`):
+/** A scheme and parameter set (`AlgID`, gouroboros 21e6ecb575 `pqcrypto/object.go:41-75`):
   * identifiers 0x0001 to 0x0004 are CIP-0206's, those from 0xF000 are the prototype's own. Each has
   * the kinds of object it has and the size of their bodies (`algSpecs`, `object.go:108-141`).
   */
@@ -100,7 +100,7 @@ object PqAlgorithm:
   def fromId(id: Int): Option[PqAlgorithm] = values.find(_.id == id)
 
 /** A versioned post-quantum object, `0x01 || algId (u16, big-endian) || kind || body`, as Dingo's
-  * prototype carries keys, signatures and VRF proofs (`Decode`, gouroboros ab1345fcdf
+  * prototype carries keys, signatures and VRF proofs (`Decode`, gouroboros 21e6ecb575
   * `pqcrypto/object.go:186-203`). A value exists only for bytes that function accepts: a known
   * identifier, a kind the scheme has and a body of its size. `encoded` is the object as it was
   * read, which is what is hashed and handed to a verifier.
@@ -166,7 +166,7 @@ object PqObject:
     parseAs(bytes, PqKind.Signature).toOption.filter(_.algorithm.isKes)
 
   /** The object `bytes` are when they are a LaV verification key (`isLaVKeyObject`, gouroboros
-    * ab1345fcdf `ledger/babbage/babbage.go:418-421`).
+    * 21e6ecb575 `ledger/babbage/babbage.go:418-421`).
     */
   def vrfPublicKey(bytes: Bytes): Option[PqObject] =
     parseAs(bytes, PqKind.PublicKey).toOption.filter(_.algorithm.isVrf)

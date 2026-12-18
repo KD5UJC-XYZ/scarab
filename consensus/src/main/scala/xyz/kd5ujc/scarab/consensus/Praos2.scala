@@ -451,8 +451,8 @@ object Praos2:
     case Shown, NotShown
 
   /** The rule of operational certificate reuse of Dingo's post-quantum prototype (`introduced`,
-    * dingo 91dbdeae33 `ledger/opcert_reuse.go:29-44, 127-158`; asked by `VerifyBlock`, gouroboros
-    * ab1345fcdf `ledger/verify_block.go:1333-1356`): a header that reuses a certificate is valid
+    * dingo 615343434b `ledger/opcert_reuse.go:29-44, 127-158`; asked by `VerifyBlock`, gouroboros
+    * 21e6ecb575 `ledger/verify_block.go:1333-1356`): a header that reuses a certificate is valid
     * only if the nearest block of the same pool among its ancestors carries exactly that
     * certificate, hot key, counter and start period. That walk over the ancestors is here the
     * state's last certificate of the pool, which every block of the pool in the reuse form replaces

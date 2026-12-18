@@ -71,7 +71,7 @@ object Verdicts:
 
   /** The verdicts of a network whose post-quantum setting is on, as Dingo's prototype decides them:
     * every key, signature and VRF certificate is an object and a classical one is refused
-    * (`ErrLegacyRejected`, gouroboros ab1345fcdf `pqcrypto/config.go:31-35`). On a network whose
+    * (`ErrLegacyRejected`, gouroboros 21e6ecb575 `pqcrypto/config.go:31-35`). On a network whose
     * setting is off, [[Direct]] refuses every object as a value of the wrong size.
     */
   final class PostQuantum(verifier: PqVerifier, setting: PqCrypto.Enabled) extends Verdicts:

@@ -32,7 +32,7 @@ enum OCertError:
   case ChunkedString(field: LeiosHeader.DefiniteString)
 
   /** The certificate is not in the form of the network's setting (`ErrOpCertReuseForm`, gouroboros
-    * ab1345fcdf `ledger/verify_opcert.go:57-85`), which on a classical network is the signed one.
+    * 21e6ecb575 `ledger/verify_opcert.go:57-85`), which on a classical network is the signed one.
     */
   case OpCertForm
 
@@ -42,7 +42,7 @@ enum OCertError:
   case ColdKeyHash
 
   /** A header reuses a certificate that the pool's last block on its chain did not hold
-    * (`introduced`, dingo 91dbdeae33 `ledger/opcert_reuse.go:127-158`).
+    * (`introduced`, dingo 615343434b `ledger/opcert_reuse.go:127-158`).
     */
   case ReusedNotIntroduced(issuer: Bytes)
 
@@ -168,14 +168,14 @@ object OCertRules:
     Bytes.fromArray(Array.tabulate[Byte](8)(i => ((n >> (8 * (7 - i))) & 255).toByte))
 
   /** What the cold key of a post-quantum certificate signs: `hot key || counter || start period`
-    * (`OpCertSignableBytes`, gouroboros ab1345fcdf `ledger/common/opcert.go:29-39`).
+    * (`OpCertSignableBytes`, gouroboros 21e6ecb575 `ledger/common/opcert.go:29-39`).
     */
   def postQuantumSignable(cert: Header.OpCert): Bytes =
     cert.hotVkey ++ word64(cert.sequence) ++ word64(cert.kesPeriod)
 
   /** [[verifySignatures]] on a network of Dingo's post-quantum prototype, the window first as
     * there. The cold key and the certificate's signature are objects of one signature scheme, over
-    * `hot key || counter || start period` (`verifyOpCertSignaturePQ`, gouroboros ab1345fcdf
+    * `hot key || counter || start period` (`verifyOpCertSignaturePQ`, gouroboros 21e6ecb575
     * `ledger/verify_opcert.go:192-226`; `OpCertSignableBytes`, `ledger/common/opcert.go:29-39`).
     * The KES signature is an object of the network's scheme `kes` and no other, over the header
     * body as received, at the period relative to the certificate's start, which is not capped at
@@ -251,7 +251,7 @@ object OCertRules:
       )
     yield ()
 
-  /** `kes.PublicKeySize` (gouroboros ab1345fcdf `kes/kes.go`), the root of either Sum6KES. */
+  /** `kes.PublicKeySize` (gouroboros 21e6ecb575 `kes/kes.go`), the root of either Sum6KES. */
   private val Sum6HotKeySize = 32
 
   /** The counters are `Word64` in the reference, and Praos computes `m + 1` in that type

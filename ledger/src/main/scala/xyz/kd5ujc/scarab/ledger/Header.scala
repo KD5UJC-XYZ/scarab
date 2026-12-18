@@ -214,7 +214,7 @@ object Header:
 
     /** The pool that issued a header whose issuer position holds `issuer`: the hash of the cold key
       * there, or under operational certificate reuse the hash that is there (`PoolKeyHash`, dingo
-      * 91dbdeae33 `internal/issuer/issuer.go:63-77`).
+      * 615343434b `internal/issuer/issuer.go:63-77`).
       */
     def poolOf(issuer: Bytes): Bytes = auth match
       case OpCert.Auth.Signed(_)                             => Blake2b.hash224.hash(issuer)
@@ -225,7 +225,7 @@ object Header:
       * in the header's issuer position. The two others are the form of operational certificate
       * reuse of Dingo's post-quantum prototype, `auth = [ ? cold_auth ]`, `cold_auth =
       * [issuer_vkey, sigma]`, whose header has the pool's 28-byte key hash in the issuer position
-      * (`BabbageOpCert`, gouroboros ab1345fcdf `ledger/babbage/babbage.go:676-693`; the two appear
+      * (`BabbageOpCert`, gouroboros 21e6ecb575 `ledger/babbage/babbage.go:676-693`; the two appear
       * together, `:575-580`): [[Introduced]] with the cold key and its signature, [[Reused]] with
       * neither.
       */

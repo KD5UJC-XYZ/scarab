@@ -8,9 +8,9 @@ import xyz.kd5ujc.scarab.ledger.state.{BlsKey, PoolParamsBlsKey}
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 /** The genesis forms of Dingo's post-quantum prototype that the Leios build reads on this branch:
-  * the pool's `leiosKey` in base64 (gouroboros ab1345fcdf `ledger/common/certs.go:640-644`) and
+  * the pool's `leiosKey` in base64 (gouroboros 21e6ecb575 `ledger/common/certs.go:640-644`) and
   * cost-model lists longer than the initial count (`ledger/alonzo/pparams.go:252-293`). The key is
-  * a devnet pool's public voting key, written by dingo 91dbdeae33's `pqnet` generator.
+  * a devnet pool's public voting key, written by dingo 615343434b's `pqnet` generator.
   */
 class DingoGenesisFormsSuite extends FunSuite:
   private val publicKeyBase64 =

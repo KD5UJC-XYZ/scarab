@@ -50,7 +50,7 @@ without it.
 `quantum-dingo/block-0.cbor`, `block-1.cbor` and `block-642.cbor` are blocks of the public devnet
 `quantum-dingo` (`quantum-dingo.uplc.dev`, network magic 165, system start 2026-12-18T08:56:32Z) of Dingo's
 post-quantum prototype. They are public chain data, which carries no licence of its own: original bytes as a Dingo node at
-`91dbdeae33306f0a6723592696629817af4f0fae` that follows the network stored them (`[8, block]`), read from
+`615343434b993194176963b0a8ed257ff6c4845e` that follows the network stored them (`[8, block]`), read from
 that node's immutable chunk files on 2026-12-18, where they were more than the security parameter below its
 tip. Only public keys and signatures are in them. The node's other files are not published.
 

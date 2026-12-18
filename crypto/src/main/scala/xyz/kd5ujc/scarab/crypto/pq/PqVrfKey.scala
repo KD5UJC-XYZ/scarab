@@ -9,7 +9,7 @@ import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, VrfSigningKey}
 
 /** The VRF signing key of a pool on a post-quantum network: the 32-byte seed of a LaV proving key,
   * which is what Dingo's prototype stores (bursa 8421712 `pq.go:447-476`), and the key object the
-  * network's public setup derives from it (`VRFParams.PublicKeyObject`, gouroboros ab1345fcdf
+  * network's public setup derives from it (`VRFParams.PublicKeyObject`, gouroboros 21e6ecb575
   * `pqcrypto/vrf.go:42-45`).
   *
   * The library has no evaluation without the proof (`VRFParams.Prove`, `:49-60`), so [[output]]
