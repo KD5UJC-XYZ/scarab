@@ -1768,8 +1768,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         val blocks = Path.of("fixtures/preview", file)
         val cases = recorded(genesis, blocks, build)
         assertEquals(cases.size, counts(file), s"$build: blocks judged")
-        // under 11.2, whose state layout is not implemented yet (the node's setup refuses the
-        // build before any rule runs), the block with a pool's registration stops both ways
+        // under 11.2, whose rules are not followed yet (the node's setup refuses the build
+        // before any rule runs), the block with a pool's registration stops both ways
         val stopped =
           cases.map(judged).collect { case Left(Vector(Compared.Stopped(cause))) => cause }
         assertEquals(stopped.size, counts(s"$file stopped $build"), s"$build: stopped")

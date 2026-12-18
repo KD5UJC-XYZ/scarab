@@ -11,7 +11,9 @@ untouched. The commands run in a short-lived helper container that has `NET_ADMI
 (the reference image ships `tc`); the namespace is the only thing that changes, nothing on the host.
 """
 import os
-from cleanup import container_labels
+import uuid
+from cleanup import LABEL, container_labels
+from .cluster import owns_run_dir, teardown_lock
 from .faultplan import LINKS
 from .util import REFERENCE_IMAGE, REPO, docker, jdk_image, ref
 
@@ -82,11 +84,12 @@ def teardown_lines():
 
 
 class Shaper:
-    """Runs tc batches in the namespace of the reference container `name`."""
+    """Runs tc batches in the namespace of the reference container `target` (or `ref(name)`)."""
 
-    def __init__(self, name, scratch):
+    def __init__(self, name, scratch, target=None):
         self.name = name
         self.scratch = scratch
+        self.target = target
         self.installed = False
         self.serial = 0
 
@@ -95,8 +98,9 @@ class Shaper:
         path = self.scratch / f"tc-{self.serial}.batch"
         path.write_text("\n".join(lines) + "\n")
         path.chmod(0o644)
+        container = self.target or ref(self.name)
         # root in the helper: tc needs NET_ADMIN, and the helper writes nothing to the mounted directory
-        return docker("run", "--rm", "--pull=never", "--cap-add", "NET_ADMIN", "--network", f"container:{ref(self.name)}",
+        return docker("run", "--rm", "--pull=never", "--cap-add", "NET_ADMIN", "--network", f"container:{container}",
                       "-v", f"{path}:/tc.batch:ro", "--entrypoint", "tc", REFERENCE_IMAGE, "-force", "-batch", "/tc.batch",
                       check=check, timeout=60)
 
@@ -120,12 +124,23 @@ class Shaper:
             self.installed = False
 
 
-def start_proxies(name, root, node_ports):
-    """One container in the reference namespace that serves every link's proxy ports."""
+def start_proxies(name, root, node_ports, launch_id=None, ref_target=None, expected_launch=None):
+    """One container in the reference namespace that serves every link's proxy ports; returns its CID."""
+    token = launch_id or uuid.uuid4().hex
+    target = ref_target or ref(name)
     command = ["run", "-d", "--rm", "--pull=never", "--name", f"{name}-proxy", *container_labels("devnet", name),
-               "--network", f"container:{ref(name)}",
+               "--label", f"{LABEL}.launch={token}", "--network", f"container:{target}",
                "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{PROXY_DIR}:/proxy:ro", "-v", f"{root / 'proxy'}:/ctl",
                "--entrypoint", "python3", jdk_image(), "/proxy/lagproxy.py", "--delay", "0", "--control", "/ctl/freeze"]
     for listen, upstream in routes(node_ports):
         command += ["--route", f"{listen}:{upstream}"]
-    docker(*command)
+    with teardown_lock(name, root) as lock_fd:
+        if expected_launch is not None and not owns_run_dir(root, "ref.launch", expected_launch):
+            raise SystemExit(f"{root} is no longer owned by launch {expected_launch}")
+        (root / "proxy.launch").write_text(token + "\n")
+        started = docker(*command, pass_fds=(lock_fd,))
+        stdout = getattr(started, "stdout", None)
+        cid = stdout.strip() if isinstance(stdout, str) else ""
+        if cid:
+            (root / "proxy.cid").write_text(cid + "\n")
+        return cid

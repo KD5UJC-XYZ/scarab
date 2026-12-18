@@ -61,9 +61,11 @@ enum TickFailure derives Eq, Show:
     */
   case LeiosCommittee(cause: xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError)
 
-  /** The hand-over to Shelley for a reference build whose `state` layout this build does not
-    * implement yet ([[xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet.Layout]]). The setup refuses
-    * such a build (`NodeSetup`), so the rules never meet it.
+  /** The hand-over to Shelley, or SNAP, for a reference build whose rules this build does not
+    * follow yet ([[xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet.Rules]]): 11.2's, whose `state`
+    * layout is read and written. `run` and `follow` refuse such a build (`Main.nodeSetup`), so the
+    * rules of a running node never meet it; the start of a chain after Byron, which the setup of
+    * the tools makes too, does.
     */
   case LayoutNotYet(cause: xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet)
 

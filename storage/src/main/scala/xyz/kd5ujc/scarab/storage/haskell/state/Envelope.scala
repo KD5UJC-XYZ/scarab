@@ -30,7 +30,7 @@ object Envelope:
   /** Consensus array framing in the selected layout; ledger record framing is independent. */
   def arrayNode(layout: StateLayout, n: Node): Decoded[Node] =
     layout match
-      case StateLayout.Node11_1 | StateLayout.Leios =>
+      case StateLayout.Node11_1 | StateLayout.Leios | StateLayout.Node11_2 =>
         if n.isIndefinite then Left(Codec.mismatch("definite array", n))
         else Right(n)
 
@@ -159,12 +159,16 @@ object Envelope:
             case StateLayout.Node11_1 => Bound.Layout.Node11_1(round)
             case StateLayout.Leios =>
               Bound.Layout.Leios(round.getOrElse(PerasRoundNo(Word64.zero)))
+            // ouroboros-consensus 88ae3dbc `Summary.hs:573-601`, as Leios
+            case StateLayout.Node11_2 =>
+              Bound.Layout.Node11_2(round.getOrElse(PerasRoundNo(Word64.zero)))
         )
       }
     def encode(a: Bound, out: Writer): Unit =
       val round = a.layout match
         case Bound.Layout.Node11_1(r) => r
         case Bound.Layout.Leios(r)    => Some(r)
+        case Bound.Layout.Node11_2(r) => Some(r)
       out.arrayHead(if round.isDefined then 4 else 3)
       integer.encode(a.timePs, out)
       bound64.encode(a.slot, out)
@@ -212,16 +216,16 @@ object Envelope:
     )
 
   /** Whether a telescope in `era` is one this codec reads in `layout`: every era but Dijkstra in
-    * both; Dijkstra in the Leios build's layout, whose states are read and written, and not in the
-    * 11.1 line's ([[DijkstraNotYet.LedgerState]]).
+    * each; Dijkstra in the Leios build's layout, whose states are read and written, and not in the
+    * 11.1 or 11.2 line's ([[DijkstraNotYet.LedgerState]]).
     */
   private def inLayout(layout: StateLayout, era: Era): Either[DijkstraNotYet, Unit] = era match
     case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage | Era.Conway =>
       Right(())
     case Era.Dijkstra =>
       layout match
-        case StateLayout.Leios    => Right(())
-        case StateLayout.Node11_1 => Left(DijkstraNotYet.LedgerState)
+        case StateLayout.Leios                           => Right(())
+        case StateLayout.Node11_1 | StateLayout.Node11_2 => Left(DijkstraNotYet.LedgerState)
 
   /** `HardForkState` (`Serialisation/Common.hs:371-390`, ouroboros-consensus 82ecba32): an array of
     * one `Past` per finished era and then the `Current`, `1 + era index` items; the era of the

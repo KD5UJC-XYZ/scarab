@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node.ntc
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.state.{Conway, ShelleyBasedEra}
-import xyz.kd5ujc.scarab.protocol.NtcVersion
+import xyz.kd5ujc.scarab.protocol.{NtcVersion, StateLayout}
 import xyz.kd5ujc.scarab.protocol.LocalStateQuery.QueryPrefix
 
 import NtcQueryPrefix.{Level, Refusal}
@@ -29,6 +29,13 @@ class Node11_2QueryTableSuite extends FunSuite:
 
   /** A ledger query's tag as CBOR writes an unsigned integer. */
   private def tagHex(tag: Int): String = if tag < 24 then f"$tag%02x" else f"18$tag%02x"
+
+  test("the 11.2 layout selects this table at version 23, 11.1's at 16 to 22") {
+    NtcVersion.All.foreach { v =>
+      val expected = if v == NtcVersion.V23 then QueryTable.Node11_2 else QueryTable.Node11_1
+      assertEquals(QueryTable.of(StateLayout.Node11_2, v), expected, v.toString)
+    }
+  }
 
   test("tags 4, 5 and 21 are refused as unknown, in every era") {
     shelleyBased.foreach { era =>

@@ -93,15 +93,22 @@ object BlsKeyState:
 
 /** The voting key of a pool, in its state and in a stake snapshot, by layout: the 11.1 layout has
   * no such field; the Leios layout has `spsBlsKey` /`spssBlsKey`, a `StrictMaybe BlsKeyState`,
-  * after the VRF key hash (9df9f98c `State/StakePool.hs:165`, `State/SnapShots.hs:197`).
+  * after the VRF key hash (9df9f98c `State/StakePool.hs:165`, `State/SnapShots.hs:197`). The 11.2
+  * layout has the field too (cardano-ledger 29a7d656 `State/StakePool.hs:220-262`,
+  * `State/SnapShots.hs:197`), and this build holds it only empty: a key reaches it only from a
+  * registration read at protocol 12 (`decodeStakePoolParamsFlat`, `State/StakePool.hs:686-765`),
+  * which the 11.2 build never reaches (Dijkstra stays refused), so a state that holds one is
+  * refused when it is read.
   */
 enum PoolBlsKey extends LayoutPart derives Eq, Show, Diff:
   case Node11_1
   case Leios(key: Option[BlsKeyState])
+  case Node11_2
 
   def stateLayout: StateLayout = this match
     case Node11_1 => StateLayout.Node11_1
     case Leios(_) => StateLayout.Leios
+    case Node11_2 => StateLayout.Node11_2
 
 object PoolBlsKey:
   /** The voting key of a pool that a certificate registers or re-registers before Dijkstra, in
@@ -114,6 +121,7 @@ object PoolBlsKey:
   def certified(layout: StateLayout): PoolBlsKey = layout match
     case StateLayout.Node11_1 => Node11_1
     case StateLayout.Leios    => Leios(None)
+    case StateLayout.Node11_2 => Node11_2
 
 /** The voting key of a pool's registration parameters, by layout: the 11.1 build's
   * `StakePoolParams` has no such field; the Leios build's has `sppBlsKey`, a `StrictMaybe BlsKey`
@@ -123,6 +131,11 @@ enum PoolParamsBlsKey derives Eq, Show:
   case Node11_1
   case Leios(key: Option[BlsKey])
 
+  /** The 11.2 build's parameters: `sppBlsKey` is read only at protocol 12 (cardano-ledger 29a7d656
+    * `State/StakePool.hs:686-765`), so before Dijkstra it is always empty.
+    */
+  case Node11_2
+
   /** The pool's voting key when it is registered at `epoch` holding none:
     * `mkStakePoolState epoch SNothing` (9df9f98c `State/StakePool.hs:299-320`) starts the key's
     * lifetime at `epoch`.
@@ -130,6 +143,7 @@ enum PoolParamsBlsKey derives Eq, Show:
   def registered(epoch: EpochNo): PoolBlsKey = this match
     case Node11_1   => PoolBlsKey.Node11_1
     case Leios(key) => PoolBlsKey.Leios(key.map(BlsKeyState.register(epoch, None)))
+    case Node11_2   => PoolBlsKey.Node11_2
 
 object PoolParamsBlsKey:
   /** The voting key of parameters that a certificate before Dijkstra registers, in `layout`: none
@@ -140,12 +154,14 @@ object PoolParamsBlsKey:
   def certified(layout: StateLayout): PoolParamsBlsKey = layout match
     case StateLayout.Node11_1 => Node11_1
     case StateLayout.Leios    => Leios(None)
+    case StateLayout.Node11_2 => Node11_2
 
   /** The layout of a value: the 11.1 layout has no key's place. */
   extension (k: PoolParamsBlsKey)
     def stateLayout: StateLayout = k match
       case Node11_1 => StateLayout.Node11_1
       case Leios(_) => StateLayout.Leios
+      case Node11_2 => StateLayout.Node11_2
 
 /** `StakePoolSnapShot` (`State/SnapShots.hs:156-183` (cardano-ledger f649f975), encoding `239-252`:
   * `array(10)` in this order): what the reward calculation needs of one pool, resolved when the
@@ -270,8 +286,8 @@ object PoolDistr:
       Sorted.map(snapshot.pools.iterator.collect {
         case (id, p) if !p.numDelegators.isZero =>
           val key = p.blsKey match
-            case PoolBlsKey.Node11_1 => None
-            case PoolBlsKey.Leios(k) => k.map(_.key)
+            case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => None
+            case PoolBlsKey.Leios(k)                       => k.map(_.key)
           id -> IndividualPoolStake(p.stakeRatio, p.stake, p.vrf, key)
       }),
       snapshot.totalActiveStake
@@ -327,9 +343,19 @@ object SnapShots:
         setCommittee: LeiosCommittee
     )
 
+    /** The 11.2 layout (cardano-ledger 29a7d656 `State/SnapShots.hs:378-560`, the same code as
+      * 29a7d656): the mark snapshot as `MarkSnapShot [snapshot, epoch, committee size]`, the set
+      * snapshot as `SetSnapShot [snapshot, committee]`, the go snapshot as `GoSnapShot [snapshot]`.
+      * Before Dijkstra the committee size is zero and the committee empty (the size is a Dijkstra
+      * parameter), so this build holds only the mark's epoch; a state with another size or a seat
+      * is refused when it is read.
+      */
+    case Node11_2(markEpoch: EpochNo)
+
     def stateLayout: StateLayout = this match
       case Node11_1          => StateLayout.Node11_1
       case Leios(_, _, _, _) => StateLayout.Leios
+      case Node11_2(_)       => StateLayout.Node11_2
 
   /** `emptySnapShots` (`State/SnapShots.hs:393-395`, cardano-ledger f649f975), in the 11.1 layout.
     */
@@ -346,6 +372,8 @@ object SnapShots:
       empty.copy(layout =
         Layout.Leios(EpochNo.fromUnsigned(0), BigInt(0), BigInt(0), LeiosCommittee.empty)
       )
+    case StateLayout.Node11_2 =>
+      empty.copy(layout = Layout.Node11_2(EpochNo.fromUnsigned(0)))
 
   val mark: Lens[SnapShots, SnapShot] = Focus[SnapShots](_.mark)
   val set: Lens[SnapShots, SnapShot] = Focus[SnapShots](_.set)

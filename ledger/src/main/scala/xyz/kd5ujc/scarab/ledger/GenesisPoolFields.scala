@@ -6,7 +6,7 @@ import io.circe.{ACursor, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Node, Value}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, ProofOfPossession, VerificationKey}
 import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, JsonPreview, NumberError, Scientific}
-import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, ReferenceBuild, StateLayout}
 
 /** The genesis `StakePoolParams` as the reference's `FromJSON` reads it (cardano-ledger f649f975,
   * `State/StakePool.hs:293-360,467-483`). JSON names and URLs are unrestricted Text, unlike their
@@ -24,6 +24,11 @@ object GenesisPoolFields:
       * point of the group (cardano-ledger 9df9f98c `State/StakePool.hs:517-530`).
       */
     case BlsKey(field: String, cause: BlsError)
+
+    /** A voting key of a genesis pool under the 11.2 build, which holds a pool only without one
+      * ([[xyz.kd5ujc.scarab.protocol.DijkstraNotYet.BlsKey]]).
+      */
+    case NotYet(part: DijkstraNotYet)
     def message: String = this match
       // the value may nest without a limit ([[JsonPreview]])
       case Port(value, cause) => s"Port(${JsonPreview.of(value)},$cause)"
@@ -68,11 +73,21 @@ object GenesisPoolFields:
     * (9df9f98c `State/StakePool.hs:604-619`): absent or `null` is no key; anything else must be the
     * `BlsKey` object, its two fields hex text that `rawDecodeFixedSized` takes (cardano-ledger
     * cf400247 `State/StakePool.hs:560-575`): the key 192 bytes and the proof 96, uncompressed
-    * (cardano-base 3446787a), each kept as its point's own encoding.
+    * (cardano-base 3446787a), each kept as its point's own encoding. The 11.2 build's reads it as
+    * the Leios build's does (cardano-ledger 29a7d656 `State/StakePool.hs:589-600`): absent or
+    * `null` is no key, and a key is refused, the build holding a pool only without one.
     */
   def blsKey(layout: StateLayout, j: Json): Either[ConfigError, state.PoolParamsBlsKey] =
     layout match
       case StateLayout.Node11_1 => Right(state.PoolParamsBlsKey.Node11_1)
+      case StateLayout.Node11_2 =>
+        j.hcursor
+          .downField("blsKey")
+          .focus
+          .filterNot(_.isNull)
+          .fold(Right(state.PoolParamsBlsKey.Node11_2))(_ =>
+            Left(failure(Error.NotYet(DijkstraNotYet.BlsKey)))
+          )
       case StateLayout.Leios =>
         j.hcursor
           .downField("blsKey")

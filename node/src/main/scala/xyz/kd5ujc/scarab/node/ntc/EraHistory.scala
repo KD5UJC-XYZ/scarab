@@ -35,7 +35,8 @@ object EraHistory:
     * 82ecba32 `Summary.hs:526-538`), as both queries write a bound (`GetInterpreter` and
     * `GetEraStart` are `encode`, `HardFork/Combinator/Ledger/Query.hs:553,562`): a stored round is
     * written as it is read, although no era of that line has rounds; the Leios build always writes
-    * the next round, four items (2416493b `Summary.hs:573-581`).
+    * the next round, four items (2416493b `Summary.hs:573-581`), as the 11.2 build does (88ae3dbc
+    * `Summary.hs:573-581`).
     */
   def bound(w: CborOut, b: Bound): CborOut =
     def numbers(n: Int) = w.array(n).integer(b.timePs).uint(b.slot).uint(b.epoch)
@@ -43,6 +44,7 @@ object EraHistory:
       case Bound.Layout.Node11_1(None)        => numbers(3)
       case Bound.Layout.Node11_1(Some(round)) => numbers(4).uint(round.word.toBigInt)
       case Bound.Layout.Leios(next)           => numbers(4).uint(next.word.toBigInt)
+      case Bound.Layout.Node11_2(next)        => numbers(4).uint(next.word.toBigInt)
 
   /** `Serialise EraParams` (`HardFork/History/EraParams.hs:293-306` at ouroboros-consensus
     * 82ecba32, `:253-266` at 2416493b): `[size, slot length in milliseconds (an ` Integer`), safe

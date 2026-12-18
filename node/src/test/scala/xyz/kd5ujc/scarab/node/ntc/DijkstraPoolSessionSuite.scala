@@ -233,8 +233,8 @@ class DijkstraPoolSessionSuite extends FunSuite:
   test("the devnet's state crosses with its pools, none with a voting key") {
     assert(pools.nonEmpty)
     assert(dijkstra.es.ls.cert.pState.stakePools.values.forall(_.blsKey match
-      case PoolBlsKey.Leios(key) => key.isEmpty
-      case PoolBlsKey.Node11_1   => false))
+      case PoolBlsKey.Leios(key)                     => key.isEmpty
+      case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => false))
     assertEquals(
       conway.es.ls.cert.pState.stakePools.keySet,
       dijkstra.es.ls.cert.pState.stakePools.keySet

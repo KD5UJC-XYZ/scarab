@@ -365,13 +365,14 @@ private[node] object MirrorDijkstra:
   /** The slot TICK last ran at in `parent`, `nesLastTickSlotNo`, which the EB rule reads
     * (cardano-ledger 2db03976 `Rules/Eb.hs:206`, `Shelley/LedgerState/Types.hs:303-305`): TICK set
     * it when it ticked the block that left `parent` (`Shelley/Rules/Tick.hs:277-278`). A state of
-    * the 11.1 layout has no such field, nor an endorser block to apply: its tip's slot, zero at the
-    * origin, as rc-2026w47 gave the rule (`Leios.hs:237`, ouroboros-consensus 2416493b).
+    * the 11.1 or 11.2 layout (whose Dijkstra state no build reads) has no such field, nor an
+    * endorser block to apply: its tip's slot, zero at the origin, as rc-2026w47 gave the rule
+    * (`Leios.hs:237`, ouroboros-consensus 2416493b).
     */
   private def lastTickSlotNo(parent: NewEpochState[Dijkstra], tipSlot: Option[SlotNo]): SlotNo =
     parent.layout match
       case NewEpochState.Layout.Leios(slot) => slot
-      case NewEpochState.Layout.Node11_1(_) =>
+      case NewEpochState.Layout.Node11_1(_) | NewEpochState.Layout.Node11_2(_) =>
         SlotNo.fromUnsigned(DijkstraClosure.tipSlot(tipSlot).toLong)
 
   /** The certified endorser block applied on the forging path (`partitionMempool`,

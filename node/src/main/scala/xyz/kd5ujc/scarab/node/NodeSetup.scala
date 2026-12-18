@@ -432,7 +432,9 @@ object NodeSetup:
           AesonFile.decodeStrict(Bytes.fromArray(bytes))(DijkstraGenesis.read)(syntax(name))
         )
       // the genesis state is built in the build's layout: a build whose layout is not implemented
-      // yet is refused here, before anything reads or writes a state of it
+      // yet is refused here, before anything reads or writes a state of it. 11.2's is, and its
+      // rules are not: `run` and `follow` refuse it before this (`Main.nodeSetup`), and the start
+      // of a chain after Byron, which its rules seed, refuses it there (`StateLayout.followed`)
       layout <- StateLayout
         .of(build)
         .leftMap(e => ConfigError(ConfigProblem.ReferenceBuildNotYet(e)))

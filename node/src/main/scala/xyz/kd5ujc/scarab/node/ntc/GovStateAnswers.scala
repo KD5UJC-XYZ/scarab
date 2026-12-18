@@ -77,6 +77,8 @@ object GovStateAnswers:
         true
       case (ShelleyBasedEra.SDijkstra, StateLayout.Leios)    => true
       case (ShelleyBasedEra.SDijkstra, StateLayout.Node11_1) => false
+      // the 11.2 build's rules, its answers among them, are not followed yet (#1002)
+      case (_, StateLayout.Node11_2) => false
 
   def evaluateCurrentPParams[E <: EraTag](
       fx: EraFacts[E],
@@ -105,8 +107,8 @@ object GovStateAnswers:
       case ShelleyBasedEra.SConway  => written(StateLayout.Node11_1)
       case ShelleyBasedEra.SDijkstra =>
         layout match
-          case StateLayout.Node11_1 => Left(Unanswered.Unsupported)
-          case StateLayout.Leios    => written(StateLayout.Leios)
+          case StateLayout.Node11_1 | StateLayout.Node11_2 => Left(Unanswered.Unsupported)
+          case StateLayout.Leios                           => written(StateLayout.Leios)
 
   /** `GetGovState`: `queryGovState`, the era's governance state (`Api/State/Query.hs:177-178` at
     * cardano-ledger f649f975), `ShelleyGovState` before Conway and `ConwayGovState` in it, written
@@ -195,8 +197,8 @@ object GovStateAnswers:
         written(HaskellStateCodecs)
       case ShelleyBasedEra.SDijkstra =>
         layout match
-          case StateLayout.Node11_1 => Left(Unanswered.Unsupported)
-          case StateLayout.Leios    => written(LeiosStateCodecs)
+          case StateLayout.Node11_1 | StateLayout.Node11_2 => Left(Unanswered.Unsupported)
+          case StateLayout.Leios                           => written(LeiosStateCodecs)
 
   /** The record `current` with its item at `index`, the protocol version pair, written as the
     * pair's two items: one item more, the others as they are (`Rec mkLegacy… !> To (pvMajor …) !>

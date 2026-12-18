@@ -72,7 +72,7 @@ trait LedgerFileCodecs extends ConsensusCodecs:
           case Era.Dijkstra =>
             stateLayout match
               case StateLayout.Leios => shelleyTipIn(Era.Dijkstra, xs(0))(xs(1)).at("tip")
-              case StateLayout.Node11_1 =>
+              case StateLayout.Node11_1 | StateLayout.Node11_2 =>
                 Left(DecodeError.at(xs(0), Kind.Domain(DijkstraNotYet.LedgerState)))
         }
       }
@@ -96,7 +96,7 @@ trait LedgerFileCodecs extends ConsensusCodecs:
       case TipInfo.ShelleyBasedTip(ShelleyBasedEra.SDijkstra, _) =>
         stateLayout match
           case StateLayout.Leios => None
-          case StateLayout.Node11_1 =>
+          case StateLayout.Node11_1 | StateLayout.Node11_2 =>
             Some(
               ConstraintViolation(
                 "AnnTip",
@@ -207,11 +207,14 @@ trait LedgerFileCodecs extends ConsensusCodecs:
   given haskellLedgerFile: Codec[HaskellLedgerFile] =
     val ledger = telescope(stateLayout, ledgerFileEra)
     def leiosPeras(a: HaskellLedgerFile): Option[PerasState] = a.layout match
-      case ExtLedgerState.Layout.Leios(peras) => Some(peras)
-      case ExtLedgerState.Layout.Node11_1     => None
+      case ExtLedgerState.Layout.Leios(peras)    => Some(peras)
+      case ExtLedgerState.Layout.Node11_2(peras) => Some(peras)
+      case ExtLedgerState.Layout.Node11_1        => None
+    // ouroboros-consensus 88ae3dbc `Storage/LedgerDB/Snapshots.hs:462-470`: version 1, as 11.1
     val snapshotVersion = stateLayout match
       case StateLayout.Node11_1 => 1
       case StateLayout.Leios    => 2
+      case StateLayout.Node11_2 => 1
     versionedIn(stateLayout)(
       snapshotVersion,
       new Codec[HaskellLedgerFile]:
@@ -223,7 +226,8 @@ trait LedgerFileCodecs extends ConsensusCodecs:
                 h <- headerState.decode(xs(1)).at("headerState")
               yield HaskellLedgerFile(l, h, ExtLedgerState.Layout.Node11_1)
             }
-          case StateLayout.Leios =>
+          case StateLayout.Leios | StateLayout.Node11_2 =>
+            // 88ae3dbc `Ledger/Extended.hs:455-500`, as Leios: two parts read with the default
             arrayNode(stateLayout, n).flatMap(Arr.between(_, 2, 3)).flatMap { xs =>
               for
                 l <- ledger.decode(xs(0)).at("ledgerState")
@@ -233,7 +237,13 @@ trait LedgerFileCodecs extends ConsensusCodecs:
                   .fold(Right(PerasState.default): Decoded[PerasState])(
                     perasState.decode(_).at("perasState")
                   )
-              yield HaskellLedgerFile(l, h, ExtLedgerState.Layout.Leios(p))
+              yield HaskellLedgerFile(
+                l,
+                h,
+                stateLayout match
+                  case StateLayout.Node11_2                     => ExtLedgerState.Layout.Node11_2(p)
+                  case StateLayout.Leios | StateLayout.Node11_1 => ExtLedgerState.Layout.Leios(p)
+              )
             }
         def encode(a: HaskellLedgerFile, out: Writer): Unit =
           val peras = leiosPeras(a)

@@ -13,5 +13,18 @@
   "object storage.haskell.state.NativeLeiosStateCodecs": null,
   "object storage.haskell.state.NativeStateCodecs": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def storage.haskell.state.NativeNode11_2StateCodecs.proposalsReading",
+    "def storage.haskell.state.NativeNode11_2StateCodecs.stateLayout",
+    "def storage.haskell.state.Node11_2StateCodecs.proposalsReading",
+    "def storage.haskell.state.Node11_2StateCodecs.stateLayout",
+    "object storage.haskell.state.NativeNode11_2StateCodecs",
+    "object storage.haskell.state.Node11_2StateCodecs"
+   ],
+   "reason": "The codec families of the 11.2 build's layout (#1002), for Haskell files and native snapshots: Scala objects that select the layout and the proposals' reading, with no counterpart of their own."
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellStateCodecs.scala"
 }

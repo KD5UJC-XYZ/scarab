@@ -271,9 +271,15 @@ object RewardFreeVars:
     case Node11_1
     case Leios(minPoolCost: Coin, minPoolMargin: Rational)
 
+    /** The 11.2 layout has no minimums either (`FreeVars`, cardano-ledger 29a7d656
+      * `Shelley/RewardUpdate.hs:210-215`), and its rewards no clamp (`Shelley/Rewards.hs`).
+      */
+    case Node11_2
+
     def stateLayout: StateLayout = this match
       case Node11_1    => StateLayout.Node11_1
       case Leios(_, _) => StateLayout.Leios
+      case Node11_2    => StateLayout.Node11_2
 
     /** The cost and margin a pool's leader and member rewards are computed with, from its own
       * `cost` and `margin` under protocol major `major`: CIP-23's effective cost and margin, the
@@ -288,7 +294,7 @@ object RewardFreeVars:
       * `Rewards.hs:304-305` at 2db03976).
       */
     def effective(major: BigInt, cost: BigInt, margin: Rational): (BigInt, Rational) = this match
-      case Node11_1 => (cost, margin)
+      case Node11_1 | Node11_2 => (cost, margin)
       case Leios(minPoolCost, minPoolMargin) =>
         if major >= 12 then (cost.max(minPoolCost.value), margin.max(minPoolMargin))
         else (cost, margin)

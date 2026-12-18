@@ -201,7 +201,7 @@ object POOL:
                 _ <- tell(PoolEvent.RegisterPool(sppId))
                 layout <- Sts.lift[F, LedgerDefect, StateLayout](
                   StateLayout
-                    .of(globals.ledger.referenceBuild)
+                    .followed(globals.ledger.referenceBuild)
                     .leftMap(LedgerFailure.LayoutNotYet(_))
                 )
                 _ <- sameLayout[F](stakePoolParams, layout)
@@ -231,6 +231,12 @@ object POOL:
                     )
                   else Monad[F].unit
                 _ <- tell(PoolEvent.ReregisterPool(sppId))
+                // a build whose rules are not followed yet re-registers no pool either (#1002)
+                _ <- Sts.lift[F, LedgerDefect, StateLayout](
+                  StateLayout
+                    .followed(globals.ledger.referenceBuild)
+                    .leftMap(LedgerFailure.LayoutNotYet(_))
+                )
                 // the parameters wait in the layout of the pool's state
                 _ <- sameLayout[F](stakePoolParams, stakePoolState.blsKey.stateLayout)
               yield

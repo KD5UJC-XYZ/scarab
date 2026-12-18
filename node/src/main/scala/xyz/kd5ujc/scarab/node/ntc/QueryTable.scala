@@ -25,8 +25,7 @@ enum QueryTable:
     * 11.1's table without tags 4, 5 and 21, and with `GetLedgerPeerSnapshot` only with its peer
     * kind (`:875-883`); every other leaf read as 11.1's decoder reads it. What a session of the
     * 11.2 build reads at version 23, the only version 11.2.4 defines (#924's decision of
-    * 2026-11-15). The 11.2 build has no state layout yet ([[StateLayout.of]]), so [[of]] selects it
-    * from none.
+    * 2026-11-15); [[of]] selects it for the 11.2 layout at that version.
     */
   case Node11_2
 
@@ -36,13 +35,20 @@ object QueryTable:
     * (`supportedNodeToClientVersions`, `Cardano/Node.hs:352-357`, ouroboros-consensus 2416493b);
     * the node offers 16 to 22 beside it under that build too, and a session at one of them reads as
     * the 11.1 build reads it at that version, an approved Deviation (docs/decisions.md, #826,
-    * 2026-11-18) like 11.2.1's (#1002).
+    * 2026-11-18) like 11.2.1's (#1002). The 11.2 build reads [[Node11_2]] at version 23, the only
+    * version 11.2.4 defines, and 16 to 22 as the Leios build does.
     */
   def of(layout: StateLayout, version: NtcVersion): QueryTable = layout match
     case StateLayout.Node11_1 => Node11_1
     case StateLayout.Leios =>
       version match
         case NtcVersion.V23 => Leios
+        case NtcVersion.V16 | NtcVersion.V17 | NtcVersion.V18 | NtcVersion.V19 | NtcVersion.V20 |
+            NtcVersion.V21 | NtcVersion.V22 =>
+          Node11_1
+    case StateLayout.Node11_2 =>
+      version match
+        case NtcVersion.V23 => Node11_2
         case NtcVersion.V16 | NtcVersion.V17 | NtcVersion.V18 | NtcVersion.V19 | NtcVersion.V20 |
             NtcVersion.V21 | NtcVersion.V22 =>
           Node11_1

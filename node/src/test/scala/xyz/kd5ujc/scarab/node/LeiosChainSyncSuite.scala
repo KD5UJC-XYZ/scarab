@@ -56,7 +56,11 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
   private val certifying = headers(BigInt(24193))
   private val announcement: EbAnnouncement =
     announcing.leios.announcement.getOrElse(fail("the announcing header announces nothing"))
-  private val bound = EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000))
+  private val bound = EbBounds(
+    BytesSize.wrap(40000),
+    BytesSize.wrap(260000),
+    xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(16547L)
+  )
 
   /** The header state after `header`, as the gate leaves it: Praos2's state with the header's slot
     * last and its announcement, if it has one, by the hash of its issuer's key (`Praos2.reupdate`),

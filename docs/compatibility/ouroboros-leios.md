@@ -47,17 +47,23 @@ applied, so one never reached is never recorded invalid, and the sender of a del
 source is #1688 (the committee at the certifying block's slot); the block matched after a rollback and the forged
 block's unused verdict are #1589.
 
-## W49 inbound endorser block sizes
+## Inbound endorser block sizes
 
-A body request keeps two ledger limits for the requested slot. A ChainSync offer supplies its predecessor’s
-ledger view. For a LeiosNotify offer, the fetch decision forecasts the limits from the immutable tip.
-The client checks the hash of the received EB bytes, then checks the serialized body against
-`maxEndorserBlockReferencesSize` before decoding. After decoding it sums the referenced transaction sizes
-and checks `maxEndorserBlockTxsSize`. Equality is allowed at both limits. A body one byte over the first
-limit yields `ExnLeiosBlockTooBig`, including when the peer also advertised the wrong size. The body is
-never written. The Haskell case is `test_bodyTooBig`, with Scala boundary coverage in `LeiosFetchArrivalSuite`.
-[W49 request bounds](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs#L988-L1045)
-and [W49 body checks](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs#L353-L386).
+A body request keeps three ledger limits for the requested slot, as rc-2026w50 does (#1808). A ChainSync offer
+supplies its predecessor's ledger view. For a LeiosNotify offer, the fetch decision forecasts the limits from the
+immutable tip. The client checks the hash of the received EB bytes, then checks the serialized body against
+`maxEndorserBlockReferencesSize` before decoding. After decoding it sums the referenced transaction sizes and
+checks `maxEndorserBlockTxsSize`. Then it checks the largest single reference against `maxTxSize` plus one percent,
+rounded down: as long as `maxTxSize` is at least 1 kB, as the reference assumes, a larger transaction must fail
+the ledger's size check; the comparison itself applies at every value. Equality is allowed at every limit. A body
+one byte over the first limit yields `ExnLeiosBlockTooBig`, including when the peer also advertised the wrong size,
+and a reference over the third `ExnLeiosTxDefinitelyTooBig`. The body is never written or cached. Across the
+Conway-to-Dijkstra crossing, `maxTxSize` is Conway's forecast parameter, so the third limit holds from the first
+Dijkstra slot. The Haskell cases are `test_bodyTooBig`, `test_closureTooBig`, `test_txTooBig` and `test_txAtBound`,
+ported with Scala boundary coverage in `LeiosFetchArrivalSuite`.
+[Request bounds](https://github.com/IntersectMBO/ouroboros-consensus/blob/e77b540d/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs#L708-L719),
+[the three limits](https://github.com/IntersectMBO/ouroboros-consensus/blob/e77b540d/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs#L164-L174)
+and [body checks](https://github.com/IntersectMBO/ouroboros-consensus/blob/e77b540d/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs#L468-L490).
 
 ## Fetching by point
 

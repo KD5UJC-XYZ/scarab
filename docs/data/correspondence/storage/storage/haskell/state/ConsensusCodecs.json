@@ -16,7 +16,7 @@
  "entries": {
   "given storage.haskell.state.ConsensusCodecs#praos2State": {
    "class": "Mirror",
-   "digest": "877f405e2f4298a8",
+   "digest": "a471f17673751696",
    "evidence": [
     "LeiosLayoutSuite"
    ],

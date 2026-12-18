@@ -150,6 +150,7 @@ class DijkstraEpochReferenceSuite extends FunSuite:
         // state's layout
         val blsKey = s.blsKey match
           case PoolBlsKey.Node11_1 => PoolParamsBlsKey.Node11_1
+          case PoolBlsKey.Node11_2 => PoolParamsBlsKey.Node11_2
           case PoolBlsKey.Leios(_) => PoolParamsBlsKey.Leios(None)
         val metadata = right(s.metadata.traverse(PoolMetadata.held))
         p.copy(future =
@@ -173,8 +174,8 @@ class DijkstraEpochReferenceSuite extends FunSuite:
       pools.stakePools
         .get(id)
         .exists(_.blsKey match
-          case PoolBlsKey.Leios(key) => key.isDefined
-          case PoolBlsKey.Node11_1   => false)
+          case PoolBlsKey.Leios(key)                     => key.isDefined
+          case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => false)
     )
 
   /** One of the oracle's changes to the state: of the parameters, or of the pool state. */

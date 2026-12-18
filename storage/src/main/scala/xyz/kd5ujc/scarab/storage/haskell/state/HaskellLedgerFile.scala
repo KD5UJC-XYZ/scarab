@@ -101,6 +101,8 @@ object HaskellLedgerFile:
       case (StateLayout.Leios, ProposalsReading.Reference)    => LeiosStateCodecs
       case (StateLayout.Node11_1, ProposalsReading.AsWritten) => NativeStateCodecs
       case (StateLayout.Leios, ProposalsReading.AsWritten)    => NativeLeiosStateCodecs
+      case (StateLayout.Node11_2, ProposalsReading.Reference) => Node11_2StateCodecs
+      case (StateLayout.Node11_2, ProposalsReading.AsWritten) => NativeNode11_2StateCodecs
 
   /** The file in the 11.1 layout, or the first thing wrong with the bytes and where it is. */
   def decode(bytes: Bytes): Decoded[HaskellLedgerFile] = decode(bytes, StateLayout.Node11_1)

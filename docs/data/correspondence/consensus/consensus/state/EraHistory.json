@@ -50,11 +50,11 @@
   },
   "def consensus.state.EraHistory.originLayout": {
    "class": "Mirror",
-   "digest": "93f9e54856814b70",
+   "digest": "7fa2224e9d78ce70",
    "evidence": [
     "LeiosBoundsEvidenceSuite"
    ],
-   "note": "the Peras round of initBound only, by layout; the time, slot and epoch zero are the era history's (EraHistory.boundAt). The suite compares the genesis start's bounds with those of a state the Leios build wrote",
+   "note": "the Peras round of initBound only, by layout; the time, slot and epoch zero are the era history's (EraHistory.boundAt). The suite compares the genesis start's bounds with those of a state the Leios build wrote The 11.2 layout's bound always has the round (88ae3dbc Summary.hs:573-597), zero at the origin.",
    "structure": "differs",
    "upstream": [
     {
@@ -81,8 +81,8 @@
   },
   "def consensus.state.EraHistory.perasRoundLength": {
    "class": "Gap",
-   "digest": "a2ef8b62b4872129",
-   "note": "the eraPerasRoundLength of each era's parameters, the per-era class method and constant merged into one function of the state layout (the Leios layout is one build's) and the era; no captured answer of the reference carries a Dijkstra round length yet, so the 90 slots are checked against the source only (LeiosBoundsSuite, LeiosBoundsEvidenceSuite's hand-derived GetInterpreter bytes)",
+   "digest": "e84e9b4ffcae811a",
+   "note": "the eraPerasRoundLength of each era's parameters, the per-era class method and constant merged into one function of the state layout (the Leios layout is one build's) and the era; no captured answer of the reference carries a Dijkstra round length yet, so the 90 slots are checked against the source only (LeiosBoundsSuite, LeiosBoundsEvidenceSuite's hand-derived GetInterpreter bytes) The 11.2 layout's eras before Dijkstra have no round length, as 11.1's.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/826#issuecomment-6961010398",
    "structure": "differs",
    "upstream": [
@@ -161,11 +161,11 @@
   },
   "def consensus.state.EraHistory.unroundedLayout": {
    "class": "Mirror",
-   "digest": "cc1b288ada66dfc0",
+   "digest": "ea99e3668716c929",
    "evidence": [
     "LeiosBoundsEvidenceSuite"
    ],
-   "note": "the Peras round of mkUpperBound for an era of NoPerasEnabled; the suite compares the bound where Dijkstra starts, placed from Conway's start, with the first Dijkstra state the Leios build wrote",
+   "note": "the Peras round of mkUpperBound for an era of NoPerasEnabled; the suite compares the bound where Dijkstra starts, placed from Conway's start, with the first Dijkstra state the Leios build wrote The 11.2 layout keeps the round as the Leios layout does.",
    "structure": "differs",
    "upstream": [
     {
@@ -273,8 +273,8 @@
   },
   "def consensus.state.EraHistory.upperLayout": {
    "class": "Gap",
-   "digest": "4c49a769377d892a",
-   "note": "the Peras round of mkUpperBound, its where clause (inEraEpochs by countEpochs, inEraSlots their product with the epoch size, both Word64, inEraPerasRounds the div by the round length) computed modulo 2^64 as the reference computes it; the branch of an era with rounds (Dijkstra) has no captured reference bound to compare with, only hand-derived cases (LeiosBoundsSuite)",
+   "digest": "92290c5e0f2407a4",
+   "note": "the Peras round of mkUpperBound, its where clause (inEraEpochs by countEpochs, inEraSlots their product with the epoch size, both Word64, inEraPerasRounds the div by the round length) computed modulo 2^64 as the reference computes it; the branch of an era with rounds (Dijkstra) has no captured reference bound to compare with, only hand-derived cases (LeiosBoundsSuite) The 11.2 layout adds to its round as the Leios layout does; it never reaches Dijkstra.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/826#issuecomment-6961010398",
    "structure": "differs",
    "upstream": [

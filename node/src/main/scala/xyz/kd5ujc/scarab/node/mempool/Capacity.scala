@@ -130,13 +130,14 @@ object Capacity:
       .foldLeft(Rational.zero)(_ + _) >= threshold
 
   /** The committee of a ticked Dijkstra state's epoch, its set snapshot's (`ssStakeSetL .
-    * ssLeiosCommitteeL`), which [[ebCapacityTxMeasure]] judges. A state in the 11.1 layout, which
-    * no Dijkstra state of the reference has, holds the empty committee (`emptyLeiosCommittee`).
+    * ssLeiosCommitteeL`), which [[ebCapacityTxMeasure]] judges. A state in the 11.1 or 11.2 layout,
+    * which no Dijkstra state of the reference has, holds the empty committee
+    * (`emptyLeiosCommittee`).
     */
   def epochCommittee(nes: NewEpochState[Dijkstra]): LeiosCommittee =
     nes.es.snapshots.layout match
-      case SnapShots.Layout.Leios(_, _, _, set) => set
-      case SnapShots.Layout.Node11_1            => LeiosCommittee.empty
+      case SnapShots.Layout.Leios(_, _, _, set)                     => set
+      case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) => LeiosCommittee.empty
 
   /** `ebCapacityTxMeasure` of Dijkstra (ouroboros-consensus a65b396b
     * `Shelley/Ledger/Mempool.hs:954-956`): what one endorser block may hold on a ticked state whose

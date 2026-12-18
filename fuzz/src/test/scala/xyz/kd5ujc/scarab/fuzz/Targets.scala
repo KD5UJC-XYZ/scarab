@@ -3550,6 +3550,55 @@ object Targets:
       )
     )
 
+  /** The `state` file in the layout of the 11.2 build (#1002): what decodes is writable, its
+    * encoding is stable after another decode and write, and neither the 11.1 nor the Leios writer
+    * accepts it. The seeds are the 11.2.4 captures, an 11.1.3 and a Leios capture.
+    */
+  private val node11_2State: Vector[Target] =
+    import xyz.kd5ujc.scarab.protocol.StateLayout
+    import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
+    def fixture(dir: String, name: String): Array[Byte] =
+      java.nio.file.Files.readAllBytes(java.nio.file.Path.of(dir, name, "state"))
+    Vector(
+      Target(
+        "node11_2-state",
+        () =>
+          val seeds =
+            Vector("conway-317", "conway-3184").map(fixture("fixtures/haskell-state-11.2", _))
+          req(
+            seeds.forall(s =>
+              HaskellLedgerFile.decode(Bytes.fromArray(s), StateLayout.Node11_2).isRight
+            ),
+            "an 11.2 state seed does not decode"
+          )
+          seeds ++ Vector(
+            fixture("fixtures/haskell-state", "conway-4593"),
+            fixture("fixtures/leios/state-w49", "conway-197")
+          ) ++ Corpus.tricky
+        ,
+        probe("node11_2-state") { bytes =>
+          HaskellLedgerFile.decode(bytes, StateLayout.Node11_2).foreach { file =>
+            hit("node11_2-state")
+            val written = HaskellLedgerFile
+              .encode(file, StateLayout.Node11_2)
+              .fold(e => throw new Violation(s"node11_2-state: ${e.violation.render}"), identity)
+            val back = HaskellLedgerFile
+              .decode(written, StateLayout.Node11_2)
+              .fold(e => throw new Violation(s"node11_2-state: ${e.render}"), identity)
+            req(
+              HaskellLedgerFile.encode(back, StateLayout.Node11_2) == Right(written),
+              "node11_2-state: the whole-file encoding is not stable after decoding"
+            )
+            req(
+              HaskellLedgerFile.encode(file, StateLayout.Node11_1).isLeft &&
+                HaskellLedgerFile.encode(file, StateLayout.Leios).isLeft,
+              "node11_2-state: the 11.1 or the Leios writer accepts an 11.2 file"
+            )
+          }
+        }
+      )
+    )
+
   /** The `state` file in the layout of the Leios build (#826): the whole file, and the two
     * envelopes of the extended state that are the Leios layout's own (the Peras state, the bound).
     * What decodes is writable and its encoding is stable after another decode/write. Whole-file
@@ -4478,7 +4527,7 @@ object Targets:
   val all: Vector[Target] =
     network ++ node ++ dijkstra ++ shelley ++ allegra ++ mary ++ blockTxVerdict ++ reencoded ++ ledgerPeers ++ mempackTxOut ++ snapshotMeta ++
       snapshotTables ++
-      leiosState ++ sclsFraming ++
+      leiosState ++ node11_2State ++ sclsFraming ++
       Vector(
         sclsValues,
         genesisInjections,

@@ -32,6 +32,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.TestLedger
 import xyz.kd5ujc.scarab.ledger.TestLedger.Key
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
+import xyz.kd5ujc.scarab.storage.DatabaseOwnership
 import xyz.kd5ujc.scarab.crypto.bls.{
   BlsFixtures,
   SecretKey as BlsSecret,
@@ -43,6 +44,13 @@ import xyz.kd5ujc.scarab.crypto.bls.{
   * to credentials the chain would accept.
   */
 class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFixture:
+  private val dbLocksFixture = ResourceSuiteLocalFixture(
+    "db-locks",
+    DatabaseOwnership.Locks.resource[IO]
+  )
+  override def munitFixtures = List(dbLocksFixture)
+  private given dbLocks(using DummyImplicit): DatabaseOwnership.Locks[IO] = dbLocksFixture()
+
   // ---- fixtures
 
   private def be8(n: Long) = Array.tabulate[Byte](8)(i => (n >> (8 * (7 - i))).toByte)

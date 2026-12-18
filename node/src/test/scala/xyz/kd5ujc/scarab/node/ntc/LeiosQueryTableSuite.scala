@@ -135,11 +135,11 @@ class LeiosQueryTableSuite extends FunSuite:
   }
 
   test(
-    "at versions 16 to 22 of the Leios build and under 11.1, the queries read as 11.1 reads them"
+    "at versions 16 to 22 of the Leios and 11.2 builds and under 11.1, the queries read as 11.1 does"
   ) {
     for
       layout <- StateLayout.values.toVector
-      v <- NtcVersion.All if !(layout == StateLayout.Leios && v == NtcVersion.V23)
+      v <- NtcVersion.All if !(layout != StateLayout.Node11_1 && v == NtcVersion.V23)
     do
       removed.foreach { q =>
         val raw = inEra(QueryEra.Dijkstra, q)

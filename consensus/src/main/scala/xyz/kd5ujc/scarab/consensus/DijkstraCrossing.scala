@@ -175,7 +175,8 @@ object DijkstraCrossing:
   ): Either[CrossingForecastFailure, Praos2.CommitteeSeats] =
     snapshots.layout match
       case SnapShots.Layout.Leios(_, _, _, set) => Right(Praos2.CommitteeSeats.Seated(set))
-      case SnapShots.Layout.Node11_1            => Left(CrossingForecastFailure.CommitteeOfNode11_1)
+      case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
+        Left(CrossingForecastFailure.CommitteeOfNode11_1)
 
   /** The pools and the parameters of the view of `slot` from `basis` at `tip` that Conway's TICKF
     * gives and Praos's view reads (`forecastToPolyPraosLedgerView`): the state's own at the tip,
@@ -229,7 +230,8 @@ object DijkstraCrossing:
       (basis.snapshots.layout match
         case l: SnapShots.Layout.Leios =>
           Right(Praos2.CommitteeSeats.OfMark(basis.snapshots.mark, l))
-        case SnapShots.Layout.Node11_1 => Left(CrossingForecastFailure.CommitteeOfNode11_1)
+        case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
+          Left(CrossingForecastFailure.CommitteeOfNode11_1)
       ).map((PoolDistr.of(basis.snapshots.mark), next, _))
 
   /** `forecastToPolyPraosLedgerView` of Praos2 (`Protocol/Praos2.hs:136-159`, ouroboros-consensus
@@ -257,10 +259,12 @@ object DijkstraCrossing:
       word32(pp.leiosVotePeriodLength),
       word32(pp.leiosDiffusionPeriodLength),
       word32(pp.maxEndorserBlockReferencesSize),
-      word32(pp.maxEndorserBlockTxsSize)
+      word32(pp.maxEndorserBlockTxsSize),
+      word32(pp.maxTxSize)
     ).mapN(
       Praos2.LedgerView(
         pools.distribution.unsorted.map((id, p) => id -> Praos2.PoolStake(p.stake, p.vrf)),
+        _,
         _,
         _,
         _,

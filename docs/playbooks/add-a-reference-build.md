@@ -31,6 +31,11 @@ and, later, rules.
   `ExperimentalHardForksEnabled`; the node warns when it runs without it. Its docs say it is
   unstable. The testnet releases weekly, so it is re-pinned often; see "Re-pin the Leios build"
   below. Its former names are in `ReferenceBuild.renamed`.
+- **An alias is a flag value for a value, never a name a file records** (`ReferenceBuild.aliases`).
+  `leios` is the Leios build, so an operator's `--reference-build leios` needs no edit when it is
+  re-pinned. An alias names a value, not a release: a re-pin moves it with the value. It is never a
+  value's name or a former name, and never a release line's form (`11.3`) for another build: an
+  operator naming a release line gets that line's rules.
 - **Several values may share one layout.** A value is what the operator runs; a layout
   (`StateLayout`) is what the bytes are. A snapshot is read when its recorded build's layout is the
   configured build's; there is no conversion between layouts.
@@ -86,7 +91,10 @@ as 4.2.1.0 does (`ntc/GenesisConfig.scala`).
    Until that layout exists, `StateLayout.of` refuses the value (`ReferenceBuildNotYet.Layout`):
    it is named and parsed, the node's setup refuses it (the genesis state is built in the build's
    layout), and `follow`, `import-ledger-snapshot` and `export-ledger-snapshot` refuse it at start,
-   as `11.2` is refused until its layout lands.
+   as `11.2` was refused until its layout landed (#1002). A layout may land before the build's
+   rules: then `StateLayout.followed` refuses the value (`ReferenceBuildNotYet.Rules`), `run` and
+   `follow` refuse it at start, and every rule that would differ from another layout's refuses it
+   too, as `11.2`'s are.
 
    The snapshot format does not change: V10 records the name as text.
 4. **The rules.** The value also selects the ledger and consensus rules. `NodeSetup` sets it on
@@ -169,7 +177,7 @@ and its `describe` names the release.
    already lists most of it. Each item gets its decision in steps 8 and 9.
 4. **Decide the layout.** If cardano-ledger or the state codecs changed, the `state` layout may have
    changed: compare the release's ledger state against the build's `StateLayout` codecs. A build whose
-   layout every command refuses at start (`ReferenceBuildNotYet.Layout`, as `11.2` is) has no snapshot to
+   layout every command refuses at start (`ReferenceBuildNotYet.Layout`) has no snapshot to
    keep; its layout is decided when it is first written.
 5. **Ask the owner first where a snapshot's name or layout changes.** The Leios build's name changes at
    each re-pin, and the name is what a snapshot records, so a Leios re-pin is a storage format change

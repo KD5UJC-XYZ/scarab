@@ -313,10 +313,10 @@ object FlatRecordings:
     "R:" + digest(ConwayFailureCborCheck.direct(failures))
 
   /** The layout an admission's state is written in, for a judgment under `build`: the build's own,
-    * and 11.1's for 11.2's, whose layout is not written yet (`ReferenceBuildNotYet.Layout`).
+    * and 11.1's for 11.2's, whose rules are not followed yet (`ReferenceBuildNotYet.Rules`).
     */
   def layoutOf(build: ReferenceBuild): StateLayout =
-    StateLayout.of(build).getOrElse(StateLayout.Node11_1)
+    StateLayout.followed(build).getOrElse(StateLayout.Node11_1)
 
   /** An admission's cell: `A:` and the digest of the ledger state it leaves, in the Haskell state's
     * encoding of `layout` at protocol version 9, then the counters of the scripts it ran: those

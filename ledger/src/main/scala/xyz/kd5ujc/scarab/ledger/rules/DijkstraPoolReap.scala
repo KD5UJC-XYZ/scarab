@@ -44,12 +44,12 @@ object DijkstraPoolReap:
     }.toVector
 
   private def activeBls(s: StakePoolState): Option[BlsVerKeyHash] = s.blsKey match
-    case PoolBlsKey.Leios(key) => key.map(k => BlsKey.hashKey(k.key))
-    case PoolBlsKey.Node11_1   => None
+    case PoolBlsKey.Leios(key)                     => key.map(k => BlsKey.hashKey(k.key))
+    case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => None
 
   private def futureBls(p: StakePoolParams): Option[BlsVerKeyHash] = p.blsKey match
-    case PoolParamsBlsKey.Leios(key) => key.map(BlsKey.hash)
-    case PoolParamsBlsKey.Node11_1   => None
+    case PoolParamsBlsKey.Leios(key)                           => key.map(BlsKey.hash)
+    case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 => None
 
   /** `poolReapTransition` (`Dijkstra/Rules/PoolReap.hs:77-185`, cardano-ledger df9c5805): the reap
     * of the pools as they are ([[PoolReap.reap]]), the future parameters kept, the key hashes

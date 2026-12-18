@@ -768,8 +768,15 @@ class CliTest(unittest.TestCase):
     def test_the_follower_runs_the_leios_build_with_its_store_and_socket(self):
         command = lf.follower_command("n", 2, 2)
         self.assertEqual(command[2:5], ["--name", "n", "follow"])
-        for flag in (["--reference-build", "leios-rc-2026w50"], ["--db"], ["--local-socket"], ["--node", "2"]):
+        for flag in (["--reference-build", "leios"], ["--db"], ["--local-socket"], ["--node", "2"]):
             self.assertTrue(any(command[i:i + len(flag)] == flag for i in range(len(command))), flag)
+
+    def test_another_builds_classes_get_the_leios_builds_own_name(self):
+        # classes of another build may predate the alias `leios`; they get the name the build had all along
+        command = lf.follower_command("n", 2, 2, own_classes=False)
+        flag = ["--reference-build", lf.refusalcorpus.LEIOS]
+        self.assertTrue(any(command[i:i + 2] == flag for i in range(len(command))), command)
+        self.assertNotIn("leios", command)
 
     def test_a_voting_follower_listens_and_is_given_the_pools_keys(self):
         command = lf.follower_command("n", 2, 2, ("127.0.0.1:3101", "/run/voter"))

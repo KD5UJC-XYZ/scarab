@@ -22,7 +22,11 @@ object ReferenceBuildFlag:
             (if b == ReferenceBuild.Default then ", the default" else "") +
             (if b.wantsExperimentalHardForks then ", for ExperimentalHardForksEnabled" else "")
         )
-        .mkString("; ")
+        .mkString("; ") +
+      ReferenceBuild.aliases.toVector
+        .sortBy(_._1)
+        .map((alias, b) => s"; $alias: the same as ${b.name}")
+        .mkString
 
   /** The build a flag value names (none: the default), or the typed refusal of an unknown one. */
   def parse(value: Option[String], usage: String): Either[ConfigError, ReferenceBuild] =
@@ -36,14 +40,15 @@ object ReferenceBuildFlag:
 
   /** The codec of `build` 's layout: what `import-ledger-snapshot` and `export-ledger-snapshot` add
     * or strip Scarab's envelope with; or the refusal of a build whose layout this build does not
-    * read or write yet ([[ReferenceBuildNotYet.Layout]]).
+    * read or write yet ([[ReferenceBuildNotYet.Layout]]), which no build is now.
     */
   def layout(build: ReferenceBuild): Either[ConfigError, ReferenceLayout] =
     ReferenceLayout.of(build).leftMap(e => ConfigError(ConfigProblem.ReferenceBuildNotYet(e)))
 
-  /** The codec of `build` 's layout for `follow`, or the refusal of a build whose layout or rules
-    * this build does not run yet ([[ReferenceBuildNotYet.Layout]]; [[ReferenceBuildNotYet.Rules]],
-    * #826 step c). The Leios build's Dijkstra runs on the era rules (#54).
+  /** The codec of `build` 's layout for `run` and `follow`, or the refusal of a build whose layout
+    * or rules this build does not run yet ([[ReferenceBuildNotYet.Layout]];
+    * [[ReferenceBuildNotYet.Rules]], #826 step c: 11.2's, whose layout is read and written, #1002).
+    * The Leios build's Dijkstra runs on the era rules (#54).
     */
   def follows(build: ReferenceBuild): Either[ConfigError, ReferenceLayout] = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => layout(build)

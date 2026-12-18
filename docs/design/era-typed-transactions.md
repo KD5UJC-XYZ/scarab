@@ -4652,9 +4652,11 @@ Conway's rules on the classes follow as the rest of stage 2.
     `TxChecks.{scriptsNeeded,redeemersNeeded,providedScripts}`, `TxDependencies.{levels,Footprint.of}`,
     `Conway*.{decodeByFlat,fromEnvelopeByFlat}`, `*TxCert.fromFlat`, `ToStored` certificate/purpose projections,
     `MempoolState.parse{,In,Parts}`, the `Flat` case of `InEra`, `node.mempool.EraTx`, `UtxoStore.readSet`, and `FlatEntries`.
-    Wire transaction splitting (`TxEnvelope.{parts,envelope}`), `CborRead.networkId`, `ExUnits.decode`,
-    `TxChecks.{valueWords,representationWords}`, and `era.ScriptIntegrity.{languageViews,plutusLanguageViews}`
-    serve the era decoders and tests directly. Stage 6a retains `Certificate` and `Pot` in `Tx.scala` for the Conway certificate writers.
+    Wire transaction splitting (`TxEnvelope.{parts,envelope}`), `CborRead.networkId`, `ExUnits.decode` and
+    `TxChecks.{valueWords,representationWords}` serve the era decoders and tests directly.
+    `era.ScriptIntegrity.{languageViews,plutusLanguageViews}`, the language views over the flat `ProtocolParams`,
+    serve no era decoder: only `ScriptIntegritySuite` calls them, and UTXOW takes each view from
+    `LangDepView.getLanguageView`. Stage 6a retains `Certificate` and `Pot` in `Tx.scala` for the Conway certificate writers.
     The separate FMT-1 storage change covers those unused writers
     and their writer-specific compatibility suite. Snapshot state encoders use the shared pool-field writers.
     All rule, mempool, block, tool, fuzz, and test paths now read and judge transactions solely through the

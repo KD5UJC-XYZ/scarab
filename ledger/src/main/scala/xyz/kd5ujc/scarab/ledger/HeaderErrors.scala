@@ -248,7 +248,7 @@ enum CrossingForecastFailure:
 
   case Vocabulary(cause: VocabError)
 
-  /** A Dijkstra state whose snapshots are of the 11.1 layout, which holds no committee. */
+  /** A Dijkstra state whose snapshots are of the 11.1 or 11.2 layout, which holds no committee. */
   case CommitteeOfNode11_1
 
 /** A header check that reached no verdict for a defect of the node's own state, configuration or

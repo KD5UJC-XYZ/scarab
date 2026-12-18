@@ -28,29 +28,47 @@ FIRST = "gen-000000-00000000"
 KEY_LOCK = ".current.kes.skey.scarab-lock"
 
 
-def read_from_ref(args, path):
-    return subprocess.run(["docker", "exec", ref(args.name), "cat", path], capture_output=True, check=True).stdout
+def read_from_ref(args, path, container=None):
+    return subprocess.run(["docker", "exec", container or ref(args.name), "cat", path],
+                          capture_output=True, check=True).stdout
 
 
-def install_keys(args, root, ours):
+def install_keys(args, root, ours, container=None, expected_launch=None):
     """The pool's keys as the driver keeps them: `keys/vrf.skey`, `keys/current -> gen-.../{kes.skey,node.cert}`;
     the cold key in `cold/`, which only the driver mounts. The node's socket directory is `ipc/`."""
+    from ..cluster import owns_run_dir, teardown_lock
     pool_keys = f"{ENV}/pools-keys/pool{ours}"
     keys = root / "keys"
-    (keys / FIRST).mkdir(mode=0o700)
-    (root / "cold").mkdir(mode=0o700)
-    (root / "ipc").mkdir(mode=0o777)
-    (root / "ipc").chmod(0o777)
-    vrf = keys / "vrf.skey"
-    vrf.write_bytes(read_from_ref(args, f"{pool_keys}/vrf.skey"))
-    vrf.chmod(0o400)
-    for source, target, mode in (("kes.skey", keys / FIRST / "kes.skey", 0o600),
-                                 ("opcert.cert", keys / FIRST / "node.cert", 0o644),
-                                 ("cold.skey", root / "cold" / "cold.skey", 0o400),
-                                 ("cold.vkey", root / "cold" / "cold.vkey", 0o444)):
-        target.write_bytes(read_from_ref(args, f"{pool_keys}/{source}"))
-        target.chmod(mode)
-    os.symlink(FIRST, keys / "current")
+    files = [
+        ("vrf.skey", keys / "vrf.skey", 0o400),
+        ("kes.skey", keys / FIRST / "kes.skey", 0o600),
+        ("opcert.cert", keys / FIRST / "node.cert", 0o644),
+        ("cold.skey", root / "cold" / "cold.skey", 0o400),
+        ("cold.vkey", root / "cold" / "cold.vkey", 0o444),
+    ]
+    payloads = [(target, mode, read_from_ref(args, f"{pool_keys}/{source}", container=container))
+                for source, target, mode in files]
+    if expected_launch is not None:
+        with teardown_lock(args.name, root):
+            if not owns_run_dir(root, "ref.launch", expected_launch):
+                raise SystemExit(f"{root} is no longer owned by launch {expected_launch}")
+            (keys / FIRST).mkdir(mode=0o700)
+            (root / "cold").mkdir(mode=0o700)
+            (root / "ipc").mkdir(mode=0o777)
+            (root / "ipc").chmod(0o777)
+            for target, mode, data in payloads:
+                target.write_bytes(data)
+                target.chmod(mode)
+            os.symlink(FIRST, keys / "current")
+    else:
+        (keys / FIRST).mkdir(mode=0o700)
+        (root / "cold").mkdir(mode=0o700)
+        (root / "ipc").mkdir(mode=0o777)
+        (root / "ipc").chmod(0o777)
+        for target, mode, data in payloads:
+            target.write_bytes(data)
+            target.chmod(mode)
+        os.symlink(FIRST, keys / "current")
 
 
 class Driver:

@@ -58,7 +58,7 @@ object DijkstraSnap:
                   .rotate(s, layout, mark, epoch, size, age, ls.utxo.fees)
                   .leftMap(TickFailure.LeiosCommittee(_))
               )
-            case SnapShots.Layout.Node11_1 =>
+            case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
               failures.raise[TickFailure, SnapShots](
                 TickFailure.NotYet(xyz.kd5ujc.scarab.protocol.DijkstraNotYet.LedgerState)
               )

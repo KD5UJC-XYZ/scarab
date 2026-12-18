@@ -13,7 +13,9 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{
   LedgerFileCodecs,
   LeiosStateCodecs,
   NativeLeiosStateCodecs,
-  NativeStateCodecs
+  NativeNode11_2StateCodecs,
+  NativeStateCodecs,
+  Node11_2StateCodecs
 }
 
 /** A registered pool's metadata (`spsMetadata :: StrictMaybe PoolMetadata`) is read as the
@@ -39,13 +41,13 @@ class StakePoolStateMetadataSuite extends FunSuite:
   private val key28 = "01" * 28
 
   /** A `StakePoolState` with metadata `metadata` (`StrictMaybe`, a list of zero or one): ten items
-    * in the 11.1 layout, eleven in the Leios layout with no voting key after the VRF key hash; its
-    * empty sets tagged 258 (from version 9) or not (`set`).
+    * in the 11.1 layout, eleven in the Leios and 11.2 layouts with no voting key after the VRF key
+    * hash; its empty sets tagged 258 (from version 9) or not (`set`).
     */
   private def pool(layout: StateLayout, metadata: String, set: String = "d9010280"): Bytes =
     val (head, key) = layout match
-      case StateLayout.Node11_1 => ("8a", "")
-      case StateLayout.Leios    => ("8b", "80")
+      case StateLayout.Node11_1                     => ("8a", "")
+      case StateLayout.Leios | StateLayout.Node11_2 => ("8b", "80")
     hex(
       s"$head 5820${"02" * 32} $key 00 00 d81e820102 8200581c$key28 $set 80 $metadata 00 $set"
     )
@@ -55,7 +57,9 @@ class StakePoolStateMetadataSuite extends FunSuite:
     ("11.1 native, version 9", NativeStateCodecs, 9),
     ("Leios reference file, version 9", LeiosStateCodecs, 9),
     ("Leios reference file, version 12", LeiosStateCodecs, 12),
-    ("Leios native, version 12", NativeLeiosStateCodecs, 12)
+    ("Leios native, version 12", NativeLeiosStateCodecs, 12),
+    ("11.2 reference file, version 9", Node11_2StateCodecs, 9),
+    ("11.2 native, version 9", NativeNode11_2StateCodecs, 9)
   )
 
   private def read(

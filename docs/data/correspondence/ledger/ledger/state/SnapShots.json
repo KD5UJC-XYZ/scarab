@@ -188,7 +188,7 @@
   },
   "def ledger.state.PoolParamsBlsKey.certified": {
    "class": "Mirror",
-   "digest": "9e5ae59d9c0eb756",
+   "digest": "9842931ce3a3b874",
    "note": "a registration before Dijkstra reads no key: a body is read at its era's lowest version, 9 for Conway, and the key from version 12 only",
    "structure": "same",
    "upstream": [
