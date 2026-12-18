@@ -50,8 +50,10 @@ def tar_bytes(files, directories=()):
     return output.getvalue()
 
 
-def make_candidate(root: Path, release=True, register=True) -> dict:
-    """`register=False` is a candidate of a source from before the register, whose report has no `reviewed` list."""
+def make_candidate(root: Path, release=True, register=True, scalus_crypto=True) -> dict:
+    """`register=False` is a candidate of a source from before the register, whose report has no `reviewed` list.
+    `scalus_crypto=False` is a frozen pre-Phase-4a candidate whose source already holds `ScalusNativeCrypto.scala`
+    but whose `licenses/index.json` and assembly package only `jblst`."""
     root.mkdir(parents=True, exist_ok=True)
     def put(path, raw):
         target = root / path
@@ -69,10 +71,20 @@ def make_candidate(root: Path, release=True, register=True) -> dict:
     if release:
         identity.update(gitTag='v1.2.3-beta.1', gitTagObject='b' * 40,
                         sourceRef='refs/heads/release/beta', sourceRefCommit='a' * 40)
-    source = dict(portable=b'synthetic JNI')
+    source = dict(portable=b'synthetic JNI', scalus=b'synthetic Plutus crypto JNI')
     portable_sha = hashlib.sha256(source['portable']).hexdigest()
+    scalus_sha = hashlib.sha256(source['scalus']).hexdigest()
     pins = f'    "Linux/amd64/libblst.so" -> "{portable_sha}",\n'
-    source_files = {check_native_identity.PINS: pins.encode(), 'project/Dependencies.scala': b'    val jblst = "0.3.18"\n'}
+    scalus_pins = f'        "natives/linux_64/libscalus_crypto.so",\n        LibraryDigest.pinned("{scalus_sha}")\n'
+    index_natives = [{'paths': ['supranational/blst/Linux/amd64/libblst.so']}]
+    if scalus_crypto:
+        index_natives.append({'paths': ['natives/linux_64/libscalus_crypto.so']})
+    source_files = {
+        check_native_identity.PINS: pins.encode(),
+        check_native_identity.SCALUS_PINS: scalus_pins.encode(),
+        check_native_identity.LICENCE_INDEX: json.dumps({'natives': index_natives}).encode(),
+        'project/Dependencies.scala': b'    val jblst = "0.3.18"\n',
+    }
     if register:
         source_files[licence_reviews.PATH] = json.dumps(REGISTER).encode()
     put('source.tar', tar_bytes(source_files))
@@ -86,6 +98,8 @@ def make_candidate(root: Path, release=True, register=True) -> dict:
         archive.writestr('META-INF/scarab/build-info.properties', ''.join(f'{k}={v}\n' for k, v in metadata.items()))
         archive.writestr('META-INF/MANIFEST.MF', 'Implementation-Version: ' + identity['version'] + '\n')
         archive.writestr('supranational/blst/Linux/amd64/libblst.so', source['portable'])
+        if scalus_crypto:
+            archive.writestr('natives/linux_64/libscalus_crypto.so', source['scalus'])
     reports = []
     for index in [1, 2]:
         put(f'evidence/repro/build-{index}.jar', jar.read_bytes())
@@ -93,8 +107,13 @@ def make_candidate(root: Path, release=True, register=True) -> dict:
     write('evidence/repro/artifact-builds.json', reports)
     repro = dict(gitCommit=identity['gitCommit'], buildIdentity=identity, jdkImage='sha256:' + 'e' * 64, artifacts=reports)
     write('evidence/repro/verified-artifacts.json', repro)
-    receipt = check_native_identity.verify_texts(jar, source_files[check_native_identity.PINS].decode(),
-                                                 source_files['project/Dependencies.scala'].decode())
+    receipt = check_native_identity.verify_texts(
+        jar,
+        source_files[check_native_identity.PINS].decode(),
+        source_files['project/Dependencies.scala'].decode(),
+        scalus_pins_text=source_files[check_native_identity.SCALUS_PINS].decode(),
+        require_scalus=scalus_crypto,
+    )
     native_library = {k: receipt[k] for k in ('library', 'version', 'blstCommit')}
     write('evidence/native/receipt.json', receipt)
     layer = application_layer({'opt/scarab/scarab.jar': (jar.read_bytes(), 0o444)})
@@ -116,9 +135,13 @@ def make_candidate(root: Path, release=True, register=True) -> dict:
     with zipfile.ZipFile(jar) as archive:
         entries = [dict(input=name, outputs=[name], policy='deduplicate', contributors=[dict(component='project:0',
                         sha256=hashlib.sha256(archive.read(name)).hexdigest())]) for name in archive.namelist()]
+    native_resources = [dict(path=portable, sha256=hashlib.sha256(source['portable']).hexdigest())]
+    if scalus_crypto:
+        native_resources.append(dict(path='natives/linux_64/libscalus_crypto.so',
+                                     sha256=hashlib.sha256(source['scalus']).hexdigest()))
     coverage = dict(artifactSha256=contract.sha256(jar), components=[dict(ref='pkg:maven/example/synthetic@1',
                     coordinate='example:synthetic:1', sha256='3' * 64, licenses=[dict(name='MIT', url='')], callers=[])],
-                    nativeResources=[dict(path=portable, sha256=hashlib.sha256(source['portable']).hexdigest())],
+                    nativeResources=native_resources,
                     entries=entries)
     write('evidence/assembly-coverage.json', coverage)
     write('evidence/jvm-resolution.json', {k: v for k, v in coverage.items() if k != 'entries'})
@@ -144,7 +167,9 @@ def make_candidate(root: Path, release=True, register=True) -> dict:
         put(name, b'SYNTHETIC VERIFIER, NOT EXECUTED')
     write('evidence/toolchain.json', dict(jdk=dict(buildIdentity=identity, jdkImage=repro['jdkImage']), baseImage=image['baseImage'], nativeLibrary=native_library,
                                          imageVerifier=[record(name) for name in verifier_files]))
-    jvm_bom, jvm_reviews = candidate_sbom.jvm(jar, coverage, identity, contract.read_json(root / 'evidence/native/receipt.json'))
+    jvm_bom, jvm_reviews = candidate_sbom.jvm(jar, coverage, identity,
+                                              contract.read_json(root / 'evidence/native/receipt.json'),
+                                              require_scalus=scalus_crypto)
     image_bom = candidate_sbom.image(scanner, image['manifest']['digest'], jar, jvm_bom, packages, java_release)
     rows = licence_reviews.items(jvm_reviews, packages, image_bom)
     unresolved, reviewed = licence_reviews.split(rows, REGISTER['entries']) if register else (rows, [])

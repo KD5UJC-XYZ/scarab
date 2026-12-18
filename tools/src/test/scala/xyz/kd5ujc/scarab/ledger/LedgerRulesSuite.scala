@@ -758,7 +758,7 @@ object LedgerRulesSuite:
       "53f8f09700cbcdf7491556c325dac760dc35efd1dc234e532e357d413aa35a99c1ba2310ed73caa9306008f5f6"
   )
   private val Commit = "40ba995081b2b066cab497eade9abfbc0e350970"
-  private val ParamsRef = "common/protocol-parameters/preprod-conway-v10.json"
+  private[scarab] val ParamsRef = "common/protocol-parameters/preprod-conway-v10.json"
   private val EraRef = "common/era-history/preprod-conway.json"
 
   /** Fixture `00036-pass-simple-transfer.json` of the ledger-rules corpus (Amaru
@@ -766,7 +766,7 @@ object LedgerRulesSuite:
     * node-diversity-conformance 9dc68a75 publishes it; Apache-2.0, PRAGMA), without its title and
     * description. Its witness is signed with Amaru's public test key `dev-42`.
     */
-  private val SimpleTransfer: Json = Json.obj(
+  private[scarab] val SimpleTransfer: Json = Json.obj(
     "network" -> "preprod".asJson,
     "era_history" -> Json.obj("$ref" -> EraRef.asJson),
     "protocol_parameters" -> Json.obj("$ref" -> ParamsRef.asJson),
@@ -793,7 +793,7 @@ object LedgerRulesSuite:
   /** The corpus's `preprod-conway-v10.json` without its cost models, which no script of the simple
     * transfer needs, and `preprod-conway.json` (same provenance).
     */
-  private val Documents: Map[String, String] = Map(
+  private[scarab] val Documents: Map[String, String] = Map(
     EraRef -> Json
       .obj(
         "stability_window" -> 129600.asJson,

@@ -310,8 +310,8 @@ flat bytes that handles the `value` constants:
 
 ## 5. Implementation and remaining scope
 
-Since 2026-11-15 the node's only evaluator is its own, the `uplc` module
-([ADR 0027, amendment of 2026-11-15](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-11-15-the-own-evaluator-is-the-only-evaluator), [below](#scarabs-own-evaluator)). It evaluates Ed25519 and
+From 2026-11-15 until the opt-in `--plutus-vm scalus` CLI was wired on 2026-12-16 (per the 2026-12-14 ADR 0027 amendment), the node's only evaluator was its own, the `uplc` module
+([ADR 0027, amendment of 2026-11-15](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-11-15-the-own-evaluator-is-the-only-evaluator), [below](#scarabs-own-evaluator)); since 2026-12-16 it remains the default and forging evaluator while unmodified upstream Scalus `1.5.0` is available as an opt-in evaluation-only second VM behind `--plutus-vm scalus` ([ADR 0027, amendment of 2026-12-14](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm)). It evaluates Ed25519 and
 secp256k1 on the JVM (the `crypto` module and Bouncy Castle) and BLS12-381 on jblst's portable libblst
 ([ADR 0025](adr/0025-jblst.md)), with `hashToGroup` through Bouncy Castle's hash-to-curve, which takes
 the tag as bytes; its costing and budget arithmetic are the reference's (`SatInt`, the costing oracle;
@@ -428,17 +428,18 @@ are separate from the twelve exact parser/hash cases above.
 
 ## Scarab's own evaluator
 
-The node evaluates and admits its scripts with the `uplc` module, its only Plutus evaluator
-([ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) and its
-[amendment of 2026-11-15](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-11-15-the-own-evaluator-is-the-only-evaluator)), through
+The node evaluates and admits its scripts by default (and for all forging runs) with the `uplc`
+module ([ADR 0027](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md)), through
 [`ScarabEvaluator`](../plutus/src/main/scala/xyz/kd5ujc/scarab/plutus/ScarabEvaluator.scala). It
 maps the own evaluator's results onto the algebra of `ScriptEvaluator`: a refusal of `deserialiseScript` and the program-version check of `mkTermToEvaluate`
 are decoding failures, the scope check `OpenTerm`, an overspent budget `OutOfBudget`, any other failure
 of the machine a script failure; a defect of the implementation and any
 `Throwable` that reaches the adapter are no verdict, never a failure of the script. The typed detail of
 its failures names their cases only, never a constant or a term of the script; a failure's text also
-carries the script's own `trace` output. The Scalus backend and the `--plutus-vm` flag that chose
-between the two were removed on 2026-11-15 ([flags](running/flags.md)).
+carries the script's own `trace` output. The earlier patched Scalus backend and `--plutus-vm` flag
+were removed on 2026-11-15; unmodified upstream Scalus `1.5.0` was re-adopted by the 2026-12-14 ADR
+amendment and wired into the node behind opt-in `--plutus-vm scalus` as an evaluation-only second VM
+on 2026-12-16 ([flags](running/flags.md), [Scalus evaluation](design/scalus-evaluation.md)).
 
 The module's own evidence is against the reference: the 1,009 cases of
 the conformance corpus with their results and budgets

@@ -26,5 +26,17 @@
   "trait plutus.ScriptEvaluator": null,
   "trait plutus.ScriptFailure": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "class plutus.ScriptFailure.External",
+    "def plutus.ScriptFailure.External#message",
+    "def plutus.ScriptFailure.External#toString",
+    "enum plutus.ExternalScriptFailure",
+    "enum plutus.ExternalScriptProblem"
+   ],
+   "reason": "Scarab's vendor-neutral error cases in the shared plutus evaluation algebra so an opt-in external Plutus VM backend (ADR 0027, #43) reports script verdicts without leaking vendor types into plutus, ledger, consensus or node; plutus has no counterpart"
+  }
+ ],
  "source": "plutus/src/main/scala/xyz/kd5ujc/scarab/plutus/ScriptEvaluator.scala"
 }

@@ -17,18 +17,26 @@ import xyz.kd5ujc.scarab.plutus.{
   ParamNames,
   PlutusData,
   PlutusLanguage,
-  ScarabEvaluator
+  ScarabEvaluator,
+  ScriptEvaluator
+}
+import xyz.kd5ujc.scarab.plutus.scalus.{
+  NativeCryptoProblem,
+  NativeCryptoReport,
+  ScalusEvaluator,
+  ScalusNativeCrypto
 }
 import xyz.kd5ujc.scarab.uplc.flat.FlatEncoder
 import xyz.kd5ujc.scarab.uplc.text.UplcParser
 import cats.mtl.Handle
 
-/** `BlstCheckMain [bench]`: the start-up check of the BLS12-381 library of Leios certificates and
-  * of the Plutus BLS12-381 builtins (ADR 0012, ADR 0025), those builtins through the node's
-  * evaluator, and with `bench` the rates of G1 and G2 uncompression, the pairing and the
-  * verification of a Leios certificate. One JSON object on stdout; exit 0 when the library is
-  * usable and the builtins evaluate. Run it on a processor without ADX/BMI2 to see the library work
-  * there.
+/** `BlstCheckMain [bench] [scalus]`: the start-up check of the BLS12-381 library of Leios
+  * certificates and of the Plutus BLS12-381 builtins (ADR 0012, ADR 0025), those builtins through
+  * the node's own evaluator, with `scalus` also the lazy start-up check of `libscalus_crypto` (ADR
+  * 0020) and the BLS12-381 builtins through `ScalusEvaluator`, and with `bench` the rates of G1 and
+  * G2 uncompression, the pairing and the verification of a Leios certificate. One JSON object on
+  * stdout; exit 0 when the checked libraries are usable and the builtins evaluate. Run it on a
+  * processor without ADX/BMI2 to see the libraries work there.
   */
 object BlstCheckMain extends IOApp:
   private val g1Hex =
@@ -37,35 +45,55 @@ object BlstCheckMain extends IOApp:
     "93e02b6052719f607dacd3a088274f65596bd0d09920b61ab5da61bbdc7f5049334cf11213945d57e5ac7d055d042b7e024aa2b2f08f0a91260805272dc51051c6e47ad4fa403b02b4510b647ae3d1770bac0326a805bbefd48056c8c121bdb8"
 
   def run(args: List[String]): IO[ExitCode] =
+    val bench = args.contains("bench")
+    val withScalus = args.contains("scalus")
     def refused(message: String): IO[ExitCode] =
       IO.println(Json.obj("ok" -> false.asJson, "refused" -> message.asJson).noSpaces)
         .as(ExitCode(1))
     Handle
-      .allow[BlstProblem](Blst.verify[IO].flatMap(rest(_, args.contains("bench"))))
+      .allow[BlstProblem](
+        Blst.verify[IO].flatMap { report =>
+          if !withScalus then rest(report, None, bench)
+          else
+            Handle
+              .allow[NativeCryptoProblem](
+                ScalusNativeCrypto.verify[IO].flatMap(crypto => rest(report, Some(crypto), bench))
+              )
+              .rescue(problem => refused(problem.message))
+        }
+      )
       .rescue(problem => refused(problem.message))
 
-  private def rest(report: BlstReport, bench: Boolean): IO[ExitCode] =
+  private def rest(
+      report: BlstReport,
+      crypto: Option[NativeCryptoReport],
+      bench: Boolean
+  ): IO[ExitCode] =
     for
-      builtins <- IO.blocking(evaluateBuiltins)
+      builtins <- IO.blocking(evaluateBuiltins(ScarabEvaluator.pure))
+      scalusBuiltins <- crypto.traverse(_ => IO.blocking(evaluateBuiltins(ScalusEvaluator.pure)))
       rates <- if bench then IO.blocking(benchmark).map(Some(_)) else IO.pure(None)
-      ok = builtins.forall(_._2)
-      _ <- IO.println(
-        Json
-          .obj(
-            "ok" -> ok.asJson,
-            "platform" -> report.platform.toString.asJson,
-            "cpu" -> (report.cpu match
-              case CpuSupport.Known(features) => features.toList.map(_.flag).sorted.asJson
-              case CpuSupport.Unknown         => Json.Null),
-            "library" -> (report.build match
-              case LibraryBuild.Portable      => "portable".asJson
-              case LibraryBuild.Other(sha256) => s"other $sha256".asJson
-              case LibraryBuild.OnLibraryPath => "library-path".asJson),
-            "builtins" -> builtins.toMap.asJson,
-            "opsPerSecond" -> rates.map(_.toMap).asJson
-          )
-          .noSpaces
+      ok = builtins.forall(_._2) && scalusBuiltins.forall(_.forall(_._2))
+      baseFields = List(
+        "ok" -> ok.asJson,
+        "platform" -> report.platform.toString.asJson,
+        "cpu" -> (report.cpu match
+          case CpuSupport.Known(features) => features.toList.map(_.flag).sorted.asJson
+          case CpuSupport.Unknown         => Json.Null),
+        "library" -> (report.build match
+          case LibraryBuild.Portable      => "portable".asJson
+          case LibraryBuild.Other(sha256) => s"other $sha256".asJson
+          case LibraryBuild.OnLibraryPath => "library-path".asJson),
+        "builtins" -> builtins.toMap.asJson,
+        "opsPerSecond" -> rates.map(_.toMap).asJson
       )
+      extraFields = crypto.toList.map(c =>
+        "plutusCrypto" -> Json.obj(
+          "platform" -> c.platform.directory.asJson,
+          "sha256" -> c.library.digest.map(_.hex).asJson
+        )
+      ) ++ scalusBuiltins.toList.map(sb => "scalusBuiltins" -> sb.toMap.asJson)
+      _ <- IO.println(Json.obj((baseFields ++ extraFields)*).noSpaces)
     yield if ok then ExitCode.Success else ExitCode(1)
 
   // A kept site of ERR-4 (#1035): the program texts are constants of this command, so a parse failure is a
@@ -82,8 +110,8 @@ object BlstCheckMain extends IOApp:
   private def assertion(cond: String): String =
     s"(force [ (force (builtin ifThenElse)) $cond (delay (con unit ())) (delay (error)) ])"
 
-  /** Scripts with the BLS12-381 builtins of Plutus V3, run by the node's evaluator. */
-  private def evaluateBuiltins: List[(String, Boolean)] =
+  /** Scripts with the BLS12-381 builtins of Plutus V3, run by `evaluator`. */
+  private def evaluateBuiltins(evaluator: ScriptEvaluator[cats.Id]): List[(String, Boolean)] =
     val g1 = s"[ (builtin bls12_381_G1_uncompress) (con bytestring #$g1Hex) ]"
     val g2 = s"[ (builtin bls12_381_G2_uncompress) (con bytestring #$g2Hex) ]"
     def mul1(k: Int) = s"[ (builtin bls12_381_G1_scalarMul) (con integer $k) g1 ]"
@@ -107,7 +135,6 @@ object BlstCheckMain extends IOApp:
     // the scripts check the builtins' answers, not their costs: every parameter of the PlutusV3
     // cost model is zero
     val model = ParamNames.v3.map(_ => 0L)
-    val evaluator = ScarabEvaluator.pure
     scripts.map { (name, body) =>
       val result = evaluator.evaluate(
         EvalRequest(

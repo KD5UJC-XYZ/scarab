@@ -784,7 +784,9 @@ class PoolReferenceLogsOnExceptionTest(unittest.TestCase):
         args = types.SimpleNamespace(name="n", pool=1, keep=False)
         with tempfile.TemporaryDirectory() as d, \
                 patch.object(pool, "data_root", return_value=pathlib.Path(d) / "run"), \
-                patch.object(pool, "start_reference"), patch.object(pool, "host_load", return_value={}), \
+                patch.object(pool, "start_reference",
+                             return_value=subprocess.CompletedProcess(("run",), 0, "cid-n-ref\n", "")), \
+                patch.object(pool, "host_load", return_value={}), \
                 patch.object(pool, "pool_environment", side_effect=subprocess.TimeoutExpired("docker", 30)), \
                 patch.object(pool, "docker", side_effect=docker), \
                 patch.object(pool, "keep_reference_logs",
@@ -794,7 +796,7 @@ class PoolReferenceLogsOnExceptionTest(unittest.TestCase):
                 pool.pool(args)
             summary = json.loads((pathlib.Path(d) / "run" / "pool-summary.json").read_text())
         self.assertIn(("logs", (2, 3)), events)
-        self.assertLess(events.index(("logs", (2, 3))), events.index(("docker", ("rm", "-f", util.ref("n")))))
+        self.assertLess(events.index(("logs", (2, 3))), events.index(("docker", ("rm", "-f", "cid-n-ref"))))
         self.assertEqual(summary["failures"], [])
 
 
@@ -953,26 +955,36 @@ class NativeEvidenceTest(unittest.TestCase):
 class E2EReferenceEvidenceTest(unittest.TestCase):
     """The e2e keeps that evidence before the containers go, and never at the cost of its own verdict (#293)."""
 
+    REF_CID = "a" * 64
+
     def failed_run(self, evidence, error=None):
         """`(summary, events, raised)`: an e2e run whose reference cluster ends with `error` (a stall by default)."""
         events = []
 
         def docker(*command, **kwargs):
             events.append(("docker", command))
+            if command[:1] == ("create",):
+                return subprocess.CompletedProcess(command, 0, self.REF_CID + "\n", "")
             return subprocess.CompletedProcess(command, 0, "", "")
 
-        def keep(name, root):
+        def keep(name, root, container=None):
             events.append(("evidence", root.name))
             return evidence(name, root)
 
         args = types.SimpleNamespace(name="n", keep=False, no_compare=True, oracle=False, timeout=60)
         stop = error or SystemExit("no new block for 90 s at {'block': 0, 'slot': 0}")
         raised = None
+
+        def fake_up_eras(a, on_nodes_up=None, on_pools_ready=None, on_tick=None, acquire=None):
+            if acquire is not None:
+                acquire(a.name, pathlib.Path(d) / "run")
+            raise stop
+
         with tempfile.TemporaryDirectory() as d, \
                 patch.object(e2e_scenario, "data_root", return_value=pathlib.Path(d) / "run"), \
                 patch.object(e2e_scenario, "Comparisons",
                              return_value=types.SimpleNamespace(per_era={}, mismatches=[], whole={})), \
-                patch.object(e2e_scenario, "up_eras", side_effect=stop), \
+                patch.object(e2e_scenario, "up_eras", side_effect=fake_up_eras), \
                 patch.object(e2e_scenario, "stall_evidence", return_value=None), \
                 patch.object(e2e_scenario, "keep_native_evidence", side_effect=keep), \
                 patch.object(e2e_scenario, "comparison_table", return_value=""), \
@@ -997,7 +1009,7 @@ class E2EReferenceEvidenceTest(unittest.TestCase):
 
     def test_a_stalled_reference_cluster_keeps_its_evidence_before_the_containers_are_removed(self):
         summary, events, raised = self.failed_run(lambda name, root: {"kept": ["reference-node1.log"], "notKept": {}})
-        self.assertLess(events.index(("evidence", "run")), self.removal_of(events, "n-ref"))
+        self.assertLess(events.index(("evidence", "run")), self.removal_of(events, self.REF_CID))
         self.assertEqual(summary["referenceEvidence"], {"kept": ["reference-node1.log"], "notKept": {}})
         self.assertEqual(summary["failures"], ["no new block for 90 s at {'block': 0, 'slot': 0}"])
         self.assertEqual(raised.code, 1)  # still a failed run, not a traceback
@@ -1011,7 +1023,7 @@ class E2EReferenceEvidenceTest(unittest.TestCase):
         self.assertEqual(summary["referenceEvidence"]["kept"], ["reference-node2.log"])
         self.assertEqual(summary["failures"], [])
         self.assertFalse(summary["passed"])  # it left by traceback: the summary must not call that a pass
-        self.assertLess(events.index(("evidence", "run")), self.removal_of(events, "n-ref"))
+        self.assertLess(events.index(("evidence", "run")), self.removal_of(events, self.REF_CID))
 
     def test_an_era_walk_that_missed_its_epoch_fails_the_run(self):
         missed = cluster.EraWalkFailed("the era walk missed planned epoch 8: the first tip seen after it is {}")
@@ -1303,13 +1315,39 @@ class ExtractionContainerTest(unittest.TestCase):
                          [("rm", "c0ffee"), ("rm", "c0ffee")])
 
     def test_down_removes_a_leftover_extraction_container(self):
-        calls, docker = self.fake()
-        with tempfile.TemporaryDirectory() as d, patch.object(cluster, "docker", docker), \
-                patch.object(cluster, "data_root", lambda name: pathlib.Path(d) / name):
-            cluster.down(types.SimpleNamespace(name="repin0"), quiet=True)
-        removed = [c[-1] for c in calls if c[:2] == ("rm", "-f")]
+        from cleanup import LABEL
+        removed = []
+
+        def fake_docker(*args, check=True, **_):
+            if args[:1] == ("inspect",):
+                target = args[-1]
+                for pool in (1, 2, 3):
+                    if target == f"repin0-extract-{pool}":
+                        payload = json.dumps({
+                            "Id": f"cid-extract-{pool}",
+                            "Config": {"Labels": {
+                                f"{LABEL}.kind": "devnet",
+                                f"{LABEL}.owner": "repin0",
+                                f"{LABEL}.invocation": f"inv-{pool}",
+                            }},
+                            "Mounts": [],
+                        })
+                        return subprocess.CompletedProcess(args, 0, payload + "\n", "")
+                return subprocess.CompletedProcess(args, 1, "", f"Error: No such object: {target}")
+            if args[:2] == ("rm", "-f"):
+                removed.append(args[2])
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d) / "repin0"
+            root.mkdir()
+            for pool in (1, 2, 3):
+                (root / f"extract-{pool}.invocation").write_text(f"inv-{pool}\n")
+            with patch.object(cluster, "docker", fake_docker), \
+                    patch.object(cluster, "data_root", lambda name: pathlib.Path(d) / name):
+                cluster.down(types.SimpleNamespace(name="repin0"), quiet=True)
         for pool in (1, 2, 3):
-            self.assertIn(f"repin0-extract-{pool}", removed)
+            self.assertIn(f"cid-extract-{pool}", removed)
 
 
 class NodeImageTest(unittest.TestCase):
@@ -1480,21 +1518,43 @@ class PoolErasOwnershipTest(unittest.TestCase):
         def up(args, *, acquire, **callbacks):
             acquire(args.name, self.root)
 
+        calls = []
+
+        def fake_docker(command, *args, **kwargs):
+            calls.append(command)
+            if command == "create":
+                raise SystemExit("name in use")
+            if command == "ps":
+                return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+            raise AssertionError(f"unexpected docker call: {command} {args}")
+
         with patch.object(pool_eras, "up_eras", side_effect=up), \
-                patch.object(pool_eras, "docker", side_effect=SystemExit("name in use")) as docker, self.assertRaisesRegex(SystemExit, "name in use"):
+                patch.object(pool_eras, "docker", side_effect=fake_docker), self.assertRaisesRegex(SystemExit, "name in use"):
             pool_eras.pool_eras(self.args)
-        self.assertEqual([call.args[0] for call in docker.call_args_list], ["create"])
+        self.assertEqual(calls[0], "create")
+        self.assertNotIn("rm", calls)
         self.assertFalse(self.root.exists())
 
     def test_reference_start_failure_releases_created_container(self):
         def up(args, *, acquire, **callbacks):
             acquire(args.name, self.root)
 
-        effects = [types.SimpleNamespace(stdout="created-id"), SystemExit("cannot start"), None]
-        with patch.object(pool_eras, "up_eras", side_effect=up), patch.object(pool_eras, "docker", side_effect=effects) as docker:
+        calls = []
+
+        def fake_docker(command, *args, **kwargs):
+            calls.append((command, *args))
+            if command == "create":
+                return types.SimpleNamespace(stdout="created-id")
+            if command == "start":
+                raise SystemExit("cannot start")
+            if command == "ps":
+                return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        with patch.object(pool_eras, "up_eras", side_effect=up), patch.object(pool_eras, "docker", side_effect=fake_docker):
             with self.assertRaisesRegex(SystemExit, "cannot start"):
                 pool_eras.pool_eras(self.args)
-        self.assertEqual([c.args for c in docker.call_args_list[1:]], [("start", "created-id"), ("rm", "-f", "created-id")])
+        self.assertEqual([c for c in calls[1:] if c[0] != "ps"], [("start", "created-id"), ("rm", "-f", "created-id")])
         self.assertFalse(self.root.exists())
 
     def test_explicit_starvation_limit_uses_producer_log(self):
@@ -1506,8 +1566,13 @@ class PoolErasOwnershipTest(unittest.TestCase):
             events.append({"event": "cpuStarvation"})
             pool_eras.SINGLE_FOLLOWER.log(self.root).write_text("".join(json.dumps(e) + "\n" for e in events))
 
+        def fake_docker(command, *args, **kwargs):
+            if command == "ps":
+                return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+            return types.SimpleNamespace(returncode=0, stdout="test-ref", stderr="")
+
         with patch.object(pool_eras, "up_eras", side_effect=up), patch.object(pool_eras.ntclocal, "Session"), \
-                patch.object(pool_eras, "docker", return_value=types.SimpleNamespace(stdout="test-ref")), \
+                patch.object(pool_eras, "docker", side_effect=fake_docker), \
                 patch.object(pool_eras.ntclocal, "chain_from_origin", return_value=chain):
             self.args.max_starvation_warnings = 1
             pool_eras.pool_eras(self.args)
@@ -1529,14 +1594,19 @@ class PoolErasOwnershipTest(unittest.TestCase):
                 self.assertEqual(args, ("new-ref-id",))
                 return
             if command == "create":
-                self.assertEqual(list(args), pool_eras.container_labels("devnet", self.args.name))
+                expected_labels = pool_eras.container_labels("devnet", self.args.name)
+                self.assertEqual(list(args[:len(expected_labels)]), expected_labels)
+                self.assertTrue(any(a.startswith("xyz.kd5ujc.scarab.launch=") for a in args))
                 raise SystemExit("producer name in use")
+            if command == "ps":
+                return types.SimpleNamespace(returncode=0, stdout="", stderr="")
             self.assertEqual(command, "rm")
             removed.append(args)
 
         with patch.object(pool_eras, "up_eras", side_effect=up), \
                 patch.object(pool_eras, "freeze_classes"), patch.object(pool_eras, "scala_container", return_value=["run"]), \
-                patch.object(pool_eras.subprocess, "run"), patch.object(pool_eras, "docker", side_effect=docker), \
+                patch.object(pool_eras.subprocess, "run", return_value=types.SimpleNamespace(returncode=0, stdout=b"k", stderr=b"")), \
+                patch.object(pool_eras, "docker", side_effect=docker), \
                 self.assertRaisesRegex(SystemExit, "producer name in use"):
             pool_eras.pool_eras(self.args)
         self.assertEqual(removed, [("-f", "new-ref-id")])

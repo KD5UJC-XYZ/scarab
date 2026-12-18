@@ -111,7 +111,11 @@ class RunCommandSuite extends munit.CatsEffectSuite with FailsOnUncaught:
       ConfigProblem.UnknownFlag("--start-as-non-producing-node=--port=3001")
     )
     assertEquals(problem("--forge=true"), ConfigProblem.UnknownFlag("--forge=true"))
-    assertEquals(problem("--plutus-vm=own"), ConfigProblem.RemovedFlag("plutus-vm"))
+    assertEquals(
+      problem("--plutus-vm=own"),
+      ConfigProblem.PlutusVmUnknown(xyz.kd5ujc.scarab.plutus.UnknownPlutusVm("own"))
+    )
+    assertEquals(problem("--rules=old"), ConfigProblem.RemovedFlag("rules"))
     assertEquals(Command.Run.attached("--db=db"), Some(("--db", "db")))
     assertEquals(Command.Follow.attached("--db=db"), None)
     assertEquals(Command.Run.attached("--=db"), None)
@@ -273,4 +277,34 @@ class RunCommandSuite extends munit.CatsEffectSuite with FailsOnUncaught:
       .parse(List("follow", "--config", "c.json", "--peer", "127.0.0.1:3001"))
       .fold(e => fail(e.message), identity)
     assertEquals(database(follow, None), None)
+  }
+
+  test(
+    "run refuses --plutus-vm scalus with forging credentials even when only one credential is given"
+  ) {
+    val base = List("run", "--config", "c.json", "--topology", "t.json", "--plutus-vm", "scalus")
+    val complete =
+      base ++ List(
+        "--shelley-vrf-key",
+        "v",
+        "--shelley-kes-key",
+        "k",
+        "--shelley-operational-certificate",
+        "o"
+      )
+    val partial = base ++ List("--shelley-vrf-key", "v")
+    for args <- List(complete, partial) do
+      Main.parse(args) match
+        case Left(
+              ConfigError(
+                ConfigProblem.WithUsage(
+                  ConfigProblem.PlutusVmForgingUnsupported(
+                    xyz.kd5ujc.scarab.plutus.PlutusVm.Scalus
+                  ),
+                  _
+                )
+              )
+            ) =>
+          ()
+        case other => fail(s"expected PlutusVmForgingUnsupported for $args, got $other")
   }

@@ -34,6 +34,12 @@ borer-derivation); and scalus-crypto-jni with native-lib-loader. They were found
 Coursier cache, not by a new resolution of the class path, which a release regeneration confirms. The counts
 above are those of 2026-10-25.
 
+On 2026-12-16 `plutus-scalus` (unmodified upstream `org.scalus:scalus_3` `1.5.0`) was wired into
+`node` behind `--plutus-vm scarab|scalus` (default `scarab`; [ADR 0027, amendment of 2026-12-14](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm)).
+The 14 jars of Scalus `1.5.0`'s runtime closure were verified directly from the `releaseInventory`
+sbt task of `node` (63 resolved third-party jars and 44 packaged native libraries in total) and added
+to the runtime table, native table, `licenses/index.json` and `NOTICE`.
+
 `node` excludes `org.log4s:log4s_3` (#214), which http4s-core declares. On 2026-10-25 the class files of
 all 76 entries of `node/runtimeClasspathFile` (36,645 classes: every jar and the class directories of the
 project's modules) were searched for the names `org/log4s/` and `org.log4s`: only log4s's own classes
@@ -47,11 +53,17 @@ SLF4J (`node/log/LibraryLogs.scala`).
 ## Result
 
 - No dependency is GPL-only, LGPL, AGPL, proprietary or without a declared licence. Every artifact is
-  Apache-2.0, MIT, BSD-3-Clause, Bouncy Castle (MIT-style) or the RocksDB dual licence; the SQLite natives
+  Apache-2.0, MIT, BSD-2/3-Clause, MPL-2.0, Bouncy Castle (MIT-style) or the RocksDB dual licence; the SQLite natives
   that sqlite-jdbc bundles are public domain. All of
   these are compatible with distributing this project under Apache-2.0.
 - RocksDB (`rocksdbjni`) is `Apache-2.0 OR GPL-2.0-only`. The project uses it under Apache-2.0. The GPL
   option is not elected and no GPL-2.0-only obligations arise.
+- Borer (`borer-core`, `borer-derivation`, transitive through Scalus) is MPL-2.0, a file-level weak
+  copyleft licence. Distributing Covered Software in executable form (as the node's assembly JAR and
+  OCI image do) requires informing recipients how to obtain its Source Code Form under MPL-2.0
+  §3.2(a), which `NOTICE` supplies alongside the unmodified Maven Central coordinates. If a borer
+  source file were ever modified or vendored, that file would also have to stay MPL-2.0 and be made
+  available.
 - No dependency is redistributed in this repository: dependencies are retrieved from Maven Central at build
   time (the third-party code the repository does hold is the next item's). The node's assembly JAR (and the
   candidate OCI image, which adds only that JAR to its base) redistributes all of the below, so it carries their
@@ -74,7 +86,8 @@ SLF4J (`node/log/LibraryLogs.scala`).
 |---|---|---|---|
 | `org.rocksdb:rocksdbjni:10.2.1` | `librocksdbjni` for Linux (x86, x86_64, aarch64, ppc64le, s390x, riscv64; glibc and musl), macOS (x86_64, arm64), Windows x64 | Apache-2.0 OR GPL-2.0-only (RocksDB) | The jar has no licence file. RocksDB statically links compression libraries (zlib, snappy, lz4, zstd, bzip2; BSD- or zlib-style licences) whose texts are not in the jar; the assembly adds them (see [Licence texts in binaries](#licence-texts-in-binaries)). Only the Linux x86_64 library is exercised by this project's Docker build. |
 | `org.xerial:sqlite-jdbc:3.54.1.0` | `libsqlitejdbc` (SQLite 3.54.1 with the JNI glue) for Linux (x86, x86_64, arm, armv6, armv7, aarch64, ppc64, riscv64; glibc, and musl for x86, x86_64 and aarch64), FreeBSD (x86, x86_64, aarch64), macOS (x86_64, aarch64), Windows (x86, x86_64, armv7, aarch64) | Apache-2.0 (sqlite-jdbc), with the BSD-style notice of the Zentus code it derives from; SQLite is public domain | The jar carries both licence texts (`META-INF/maven/org.xerial/sqlite-jdbc/LICENSE` and its Zentus notice), kept as `licenses/sqlite-jdbc-3.54.1.0/LICENSE` and `licenses/sqlite-jdbc-3.54.1.0/LICENSE.zentus`, which the assembly packages. Used only by the offline import of a Leios reference database (`storage/src/main/scala/xyz/kd5ujc/scarab/storage/leios/LeiosReferenceDb.scala`), never by the running node. Only the Linux x86_64 library is exercised by this project's Docker build. |
-| `tech.pegasys:jblst:0.3.18` | `libblst` (supranational/blst v0.3.17) for Linux amd64/aarch64, macOS x86_64/arm64, Windows amd64; the Linux amd64 one is a portable build | Apache-2.0 (supranational/blst) and MIT (the jblst repository's `LICENSE`) | No licence file in the jar, and its POM declares Apache-2.0 while the repository's `LICENSE` is MIT; both texts ship (`licenses/jblst-0.3.18/LICENSE`, `crypto/licenses/LICENSE-blst`). Used by the Leios BLS keys (`MinSig`) and the BLS12-381 builtins of Plutus; hashes pinned in [ADR 0025](adr/0025-jblst.md). |
+| `tech.pegasys:jblst:0.3.18` | `libblst` (supranational/blst v0.3.17) for Linux amd64/aarch64, macOS x86_64/arm64, Windows amd64; the Linux amd64 one is a portable build | Apache-2.0 (supranational/blst) and MIT (the jblst repository's `LICENSE`) | No licence file in the jar, and its POM declares Apache-2.0 while the repository's `LICENSE` is MIT; both texts ship (`licenses/jblst-0.3.18/LICENSE`, `crypto/licenses/LICENSE-blst`). Used by the Leios BLS keys (`MinSig`) and the BLS12-381 builtins of the default `uplc` evaluator; hashes pinned in [ADR 0025](adr/0025-jblst.md). |
+| `org.scalus:scalus-crypto-jni:0.1.0` | `libscalus_crypto` for Linux x86_64/arm64 (glibc 2.33 symbol floor, upstream 2.34+ requirement), macOS x86_64/arm64, Windows x64; libsodium (IOG fork `dbb48cce`), libsecp256k1 v0.3.2 and blst v0.3.15 statically linked | Wrapper Apache-2.0 per its POM; libsodium ISC, libsecp256k1 MIT, blst Apache-2.0 | No licence file in the jar. Loaded lazily only for the opt-in Scalus VM (never on the default own evaluator). The texts from the pinned upstream sources are in `plutus-scalus/licenses/` (`LICENSE-libsodium`, `LICENSE-libsecp256k1`) and `crypto/licenses/LICENSE-blst`. Pins and provenance in [ADR 0020](adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md). |
 
 Earlier `NOTICE` text said these natives are bundled "for linux x86_64"; the jars hold several platforms
 and `NOTICE` now says so.
@@ -92,6 +105,7 @@ were not regenerated here.
 | org.typelevel:cats-core_3 | 2.13.0 | MIT | direct |  |
 | org.typelevel:cats-effect_3 | 3.7.1 | Apache-2.0 | direct |  |
 | org.typelevel:cats-mtl_3 | 1.7.0 | Apache-2.0 | direct |  |
+| org.scalus:scalus_3 | 1.5.0 | Apache-2.0 | direct (plutus-scalus) | Opt-in second Plutus VM (`--plutus-vm scalus`). |
 | dnsjava:dnsjava | 3.6.5 | BSD-3-Clause | direct | Relay-root DNS resolver. POM read from Maven Central. |
 | org.typelevel:kittens_3 | 3.5.0 | Apache-2.0 | direct | POM read from Maven Central. |
 | org.scodec:scodec-core_3 | 2.3.3 | BSD-3-Clause | direct | POM read from Maven Central. |
@@ -112,7 +126,15 @@ were not regenerated here.
 | org.scala-lang:scala-library | 3.9.0 | Apache-2.0 | transitive | The Scala 3 standard library from Scala 3.8; the Scala 2.13 library is no longer on the class path. |
 | org.typelevel:cats-effect-kernel_3 | 3.7.1 | Apache-2.0 | transitive |  |
 | org.typelevel:cats-effect-std_3 | 3.7.1 | Apache-2.0 | transitive |  |
+| org.typelevel:paiges-core_3 | 0.4.4 | Apache-2.0 | transitive | Via Scalus. |
+| com.lihaoyi:upickle_3 | 4.4.3 | MIT | transitive | Via Scalus. |
+| com.github.plokhotnyuk.jsoniter-scala:jsoniter-scala-core_3 | 2.41.6 | MIT | transitive | Via Scalus. |
+| com.github.plokhotnyuk.jsoniter-scala:jsoniter-scala-macros_3 | 2.41.6 | MIT | transitive | Via Scalus. |
+| io.bullet:borer-core_3 | 1.18.0 | MPL-2.0 | transitive | MPL-2.0 file-level copyleft (via Scalus): executable distribution informs recipients how to obtain source code per MPL-2.0 §3.2(a) (`NOTICE`); modified files would also stay MPL-2.0. |
+| io.bullet:borer-derivation_3 | 1.18.0 | MPL-2.0 | transitive | As borer-core_3. |
 | tech.pegasys:jblst | 0.3.18 | Apache-2.0 AND MIT | direct (crypto, Leios BLS) | Bundles native libblst (supranational/blst v0.3.17, Apache-2.0) for Linux, macOS and Windows; its POM's Guava runtime dependency is excluded (no class uses it). |
+| org.scalus:scalus-crypto-jni | 0.1.0 | Apache-2.0 | transitive (Scalus) | Bundles `libscalus_crypto` (libsodium ISC, libsecp256k1 MIT, blst Apache-2.0) for Linux, macOS and Windows; loaded lazily only for the opt-in Scalus VM. |
+| org.scijava:native-lib-loader | 2.5.0 | BSD-2-Clause | transitive (scalus-crypto-jni) | Extracts and loads `libscalus_crypto`. No licence file in the jar; the text from its tag `native-lib-loader-2.5.0` is `plutus-scalus/licenses/LICENSE-native-lib-loader`. |
 | io.circe:circe-jawn_3 | 0.14.16 | Apache-2.0 | transitive |  |
 | io.circe:circe-core_3 | 0.14.16 | Apache-2.0 | transitive |  |
 | org.http4s:http4s-ember-core_3 | 0.23.37 | Apache-2.0 | transitive |  |
@@ -122,6 +144,9 @@ were not regenerated here.
 | org.http4s:http4s-jawn_3 | 0.23.37 | Apache-2.0 | transitive |  |
 | org.scodec:scodec-bits_3 | 1.2.5 | BSD-3-Clause | transitive |  |
 | com.comcast:ip4s-core_3 | 3.8.0 | Apache-2.0 | transitive |  |
+| com.lihaoyi:ujson_3 | 4.4.3 | MIT | transitive | Via Scalus. |
+| com.lihaoyi:upack_3 | 4.4.3 | MIT | transitive | Via Scalus. |
+| com.lihaoyi:upickle-implicits_3 | 4.4.3 | MIT | transitive | Via Scalus. |
 | org.typelevel:cats-free_3 | 2.12.0 | MIT | transitive |  |
 | org.typelevel:jawn-parser_3 | 1.7.0 | MIT | transitive |  |
 | io.circe:circe-numbers_3 | 0.14.16 | Apache-2.0 | transitive |  |
@@ -135,8 +160,22 @@ were not regenerated here.
 | org.typelevel:algebra_3 | 2.13.0 | MIT | transitive |  |
 | org.typelevel:vault_3 | 3.7.0 | MIT | transitive |  |
 | org.typelevel:jawn-fs2_3 | 2.6.0 | Apache-2.0 | transitive |  |
+| com.lihaoyi:upickle-core_3 | 4.4.3 | MIT | transitive | Via Scalus. |
+| com.lihaoyi:geny_3 | 1.1.1 | MIT | transitive | Via Scalus. |
 | org.typelevel:alleycats-core_3 | 2.13.0 | MIT | transitive | Brought by kittens_3 (3.5.0). |
 | org.typelevel:shapeless3-deriving_3 | 3.5.0 | Apache-2.0 | transitive | Brought by kittens_3 (3.5.0). |
+
+## Non-node evaluation modules
+
+Modules outside the `node` project's runtime classpath are not bundled in the node assembly JAR and are
+therefore not listed in `## Runtime classpath` or `licenses/index.json`.
+
+- `scalus-ledger-eval` (downstream evaluation-only module under [ADR 0027, amendment of 2026-12-14](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm)):
+  declares `org.scalus:scalus-cardano-ledger_3` `1.5.0` (Apache-2.0) solely for Conway PV 11 ledger-rule,
+  Dugite vector, and script-context cross-checks. Its compile-scope transitives include
+  `com.bloxbean.cardano:cardano-client-lib` (MIT), `com.outr:scribe_3` (MIT), and
+  `com.softwaremill.sttp.client4:core_3` (Apache-2.0); `scalus-ledger-eval` and those transitives stay
+  permanently off `node`'s runtime classpath and the node's release inventory (`checkUplcClasspath`).
 
 ## curve25519-elisabeth provenance
 
@@ -218,8 +257,8 @@ a binary to carry, and where each text comes from:
 - a file of an upstream Git revision (repository, tag and the commit the tag named when it was fetched);
 - the component's own jar, where the jar ships its text (slf4j-api, dnsjava, ip4s-core,
   bcprov);
-- or a text kept elsewhere in this repository with its own provenance (`crypto/licenses/`),
-  packaged under the module's name.
+- or a text kept elsewhere in this repository with its own provenance (`crypto/licenses/`,
+  `plutus-scalus/licenses/`, `ledger/licenses/`), packaged under the module's name.
 
 Two texts are not a dependency's, and are packaged the same way: `ledger/licenses/LICENSE-musl`, the notice of
 the musl code that `MuslMath` and `MuslData` adapt, as `META-INF/scarab/licenses/ledger/LICENSE-musl`; and
@@ -234,9 +273,11 @@ What each licence asks of a binary, as its text says:
 
 | Licence | Clause | Components |
 |---|---|---|
-| MIT (and the Bouncy Castle licence, an MIT licence) | "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software." | cats, fs2, monocle, cats-parse, vault, idna4s, jawn, slf4j-api, bcprov, curve25519-elisabeth |
-| BSD-2-Clause, BSD-3-Clause | "Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution." | dnsjava, scodec, scodec-bits, the third-party sections of the COPYING files of cats, cats-mtl and cats-collections, the argonaut and ephox notices of circe, curve25519-dalek (in elisabeth's LICENSE), LevelDB (`LICENSE.leveldb` of RocksDB), snappy, lz4, zstd, the Zentus notice of sqlite-jdbc (`licenses/sqlite-jdbc-3.54.1.0/LICENSE.zentus`) |
-| Apache-2.0 | §4(a) "give any other recipients of the Work or Derivative Works a copy of this License"; §4(d) "include a readable copy of the attribution notices contained within such NOTICE file" | Scala 3 and its standard library, cats-effect, circe, http4s, http4s-crypto, log4cats, kittens, ip4s, case-insensitive, literally, jawn-fs2, shapeless-3, hpack, RocksDB (Apache-2.0 elected), jblst (with its MIT text as well), blst, sqlite-jdbc; each NOTICE file upstream has is packaged |
+| MIT (and the Bouncy Castle licence, an MIT licence) | "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software." | cats, fs2, monocle, cats-parse, vault, idna4s, jawn, slf4j-api, bcprov, curve25519-elisabeth, upickle/ujson/upack/geny, jsoniter-scala, libsecp256k1 |
+| ISC | "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software." | libsodium (linked in `libscalus_crypto`) |
+| BSD-2-Clause, BSD-3-Clause | "Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution." | dnsjava, scodec, scodec-bits, native-lib-loader, the third-party sections of the COPYING files of cats, cats-mtl and cats-collections, the argonaut and ephox notices of circe, curve25519-dalek (in elisabeth's LICENSE), LevelDB (`LICENSE.leveldb` of RocksDB), snappy, lz4, zstd, the Zentus notice of sqlite-jdbc (`licenses/sqlite-jdbc-3.54.1.0/LICENSE.zentus`) |
+| MPL-2.0 | §3.2(a) inform recipients how to obtain Source Code Form (`NOTICE` names `https://github.com/sirthias/borer` at tag `v1.18.0`) | borer-core, borer-derivation |
+| Apache-2.0 | §4(a) "give any other recipients of the Work or Derivative Works a copy of this License"; §4(d) "include a readable copy of the attribution notices contained within such NOTICE file" | Scala 3 and its standard library, cats-effect, circe, http4s, http4s-crypto, log4cats, kittens, ip4s, case-insensitive, literally, jawn-fs2, shapeless-3, hpack, RocksDB (Apache-2.0 elected), jblst (with its MIT text as well), blst, sqlite-jdbc, scalus, scalus-crypto-jni, paiges-core; each NOTICE file upstream has is packaged |
 | zlib, bzip2 | conditions on source distributions and misrepresentation only; the texts are included anyway | zlib, bzip2 |
 | CC0, public domain | none | eddsa-java, ref10 (both inside curve25519-elisabeth) |
 

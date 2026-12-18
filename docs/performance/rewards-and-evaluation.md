@@ -956,3 +956,67 @@ unchanged.
 result, failure, cause, budget and log digested: the two dumps are byte for byte the same. Each of the program's 33
 products, and 7^1,290,701 computed by squaring with `Multiplication.product`, equal `BigInteger.multiply`'s and
 `BigInteger.pow`'s (SHA-256 of the 3,623,456-bit result). Raw run artifacts are not published.
+
+## 78. NDC uplc-conformance and uplc-turbo: Scarab uplc vs Scalus (#43)
+
+**2026-12-15, Phase 3 evaluation (`--backend scarab|scalus` on `UplcConformanceMain` and `UplcTurboMain`).**
+Quiet-host sequential side-by-side runs of the pinned node-diversity-conformance (`scripts/conformance/pins.json`)
+`uplc-conformance` (1,064 vectors) and `uplc-turbo` (3,997 mainnet programs) scenarios comparing Scarab's own
+`uplc` evaluator (`OwnBackend`) against unmodified upstream Scalus (`ScalusNdcBackend`) on both Maven Central
+`1.5.0` and the pinned evaluation snapshot `1.5.0+339-86b3bfa6-SNAPSHOT`.
+
+**Environment and method.** Linux x86-64 (WSL2), Intel Core Ultra 9 285K, quiet host; Docker `scarab-jdk:local`
+(Temurin JDK 25.0.4.1, Scala 3.9.0), `--cpus 3 --memory 8g`, `-Xms4g -Xmx4g`, JIT workaround of #1521
+(`-XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges`). `UplcTurboMain` runs the scenario's standard
+protocol (1 untimed warm-up, 50 timed iterations keeping the 30 fastest): `UplcTurboMain.sample` measures elapsed
+wall time per run with `System.nanoTime()` (reported in the NDC schema's `cpu_us` field) and per-thread allocation
+with `ThreadMXBean.getCurrentThreadAllocatedBytes`. `ScalusNdcBackend` parses Flat and text inputs through Scalus's
+own decoders and keeps Scarab's term-bridge conversion lazy inside the result thunk outside the timed loop (note
+that Scalus `1.5.0`'s `evaluateDeBruijnedTerm` converts the CEK result back to a named term before returning, which
+stays inside the timed call). Every report passed `scripts/conformance/schema.py` and `scripts/conformance/score.py`
+with zero schema errors.
+
+<!-- register:table perf-84.t1 -->
+| Backend | uplc-conformance (1,064) | uplc-turbo passed limits (3,997) | Budget diffs vs Scarab | Total elapsed (ms) | Total allocated (GB) | Median mem/budget (B/u) |
+|---|---:|---:|---:|---:|---:|---:|
+| Scarab `uplc` (`OwnBackend`) | 1,063 / 1,064 (99.90%) | 3,996 / 3,997 (99.97%) | baseline | 543.28 | 1.907 | 0.541 |
+| Scalus `1.5.0` (`ScalusNdcBackend`) | 1,059 / 1,064 (99.53%) | 3,991 / 3,997 (99.84%) | 0 | 652.47 | 3.014 | 0.431 |
+| Scalus `1.5.0+339-86b3bfa6-SNAPSHOT` (`ScalusNdcBackend`) | 1,063 / 1,064 (99.90%) | 3,991 / 3,997 (99.84%) | 0 | 625.35 | 3.033 | 0.440 |
+<!-- /register -->
+
+**Conformance parity.** On `uplc-conformance`, `OwnBackend` and `ScalusNdcBackend` on `1.5.0+339-86b3bfa6-SNAPSHOT`
+both pass 1,063 / 1,064 vectors (99.90%) with zero pairwise differences in verdict, printed term, or CPU/memory
+budget; the sole shared mismatch is `term_constr_constr_07_v3` (expected parse/decode error, produced evaluation
+failure). Scalus `1.5.0` passed 1,059 / 1,064 (99.53%), with the 4 extra failures being `constrdata_negative_tag_v3`,
+`constrdata_tag_above_word64_v3`, and two 4,097-byte `writeBits` vectors (all resolved in the snapshot).
+
+**Mainnet performance and outlier breakdown.** Across all 3,997 `uplc-turbo` programs, every backend produced 0
+failures and 0 CPU/memory budget differences against Scarab. The total figures are dominated by a single large
+integer squaring program (`8100C5F1…v2.flat`, analysed in section 72 / `perf-78`), where Scarab's NTT multiplier
+uses 128.93 ms and 288.45 MB compared to Scalus's JDK `BigInteger.multiply` at 332.92 ms and 1,630.00 MB. Across
+the other 3,996 mainnet programs, Scalus snapshot takes 29.4% less total elapsed time (`0.706×`) and allocates
+13.3% less (`0.867×`) than Scarab, with median per-program ratios of `0.680×` elapsed time and `0.842×` allocation.
+
+<!-- register:table perf-84.t2 -->
+| Subset of uplc-turbo | Scarab elapsed (ms) | Scalus 1.5.0 elapsed (ms) | Scalus snapshot elapsed (ms) | Scarab alloc | Scalus 1.5.0 alloc | Scalus snapshot alloc |
+|---|---:|---:|---:|---:|---:|---:|
+| All 3,997 mainnet programs | 543.28 | 652.47 (1.201×) | 625.35 (1.151×) | 1.907 GB | 3.014 GB (1.581×) | 3.033 GB (1.591×) |
+| Single large-multiply outlier (`8100C5F1…v2.flat`, perf-78) | 128.93 | 335.24 (2.600×) | 332.92 (2.582×) | 288.45 MB | 1,630.00 MB (5.651×) | 1,630.00 MB (5.651×) |
+| Remaining 3,996 mainnet programs | 414.35 | 317.23 (0.766×) | 292.43 (0.706×) | 1.618 GB | 1.384 GB (0.855×) | 1.403 GB (0.867×) |
+<!-- /register -->
+
+<!-- register:table perf-84.t3 -->
+| Per-program ratio across all 3,997 programs | p5 | p25 | Median (p50) | p75 | p95 |
+|---|---:|---:|---:|---:|---:|
+| Elapsed time: Scalus 1.5.0 / Scarab | 0.550 | 0.647 | 0.738 | 0.826 | 0.941 |
+| Elapsed time: Scalus snapshot / Scarab | 0.523 | 0.601 | 0.680 | 0.757 | 0.855 |
+| Allocation: Scalus 1.5.0 / Scarab | 0.664 | 0.751 | 0.828 | 0.921 | 0.974 |
+| Allocation: Scalus snapshot / Scarab | 0.677 | 0.766 | 0.842 | 0.938 | 0.994 |
+<!-- /register -->
+
+**Memory limit misses.** All three backends pass 3,997 / 3,997 CPU limits. Scarab has 1 memory-limit miss
+(`8100C5F1…v2.flat` alone). Scalus (`1.5.0` and snapshot) has 6 memory-limit misses: the same `8100C5F1…v2.flat`
+outlier plus 5 very small-budget (`6,432–14,600` memory units) programs (`1248A29A…`, `1807907A…`, `57233C0F…`,
+`795233A2…`, `D9753039…`) where Scalus's per-evaluation baseline allocation (`410–780 KB`) exceeds the proportional
+memory threshold that Scarab clears (`<10 KB`). Raw run artifacts are not published.
+

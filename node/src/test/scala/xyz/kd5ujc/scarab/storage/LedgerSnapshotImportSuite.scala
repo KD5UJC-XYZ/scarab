@@ -39,6 +39,10 @@ import xyz.kd5ujc.scarab.storage.scls.{
 
 class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   import StorageTestKit.{ok, tempDir}
+  private val dbLocksFixture =
+    ResourceSuiteLocalFixture("db-locks", DatabaseOwnership.Locks.resource[IO])
+  override def munitFixtures: Seq[munit.AnyFixture[?]] = super.munitFixtures :+ dbLocksFixture
+  private given dbLocks(using DummyImplicit): DatabaseOwnership.Locks[IO] = dbLocksFixture()
   import LedgerSnapshotImport.{Error, Evidence, Trust}
   private val fixture = JPath.of("fixtures/eras")
   private val setup =
@@ -879,6 +883,150 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
             )
           )
           assertEquals(fingerprint(target), before, "nothing published")
+        }
+      yield ()
+    }
+  }
+
+  test(
+    "import-scls, export-scls and export-ledger-snapshot refuse a Scalus-marked database into an unmarked target"
+  ) {
+    val codec = SclsExport.Config(
+      SclsStreaming.Config.fromInts(1024 * 1024, 1000, 4096).fold(e => fail(e.toString), identity),
+      SclsEntrySorter.Config.fromInt(1024 * 1024).fold(e => fail(e.toString), identity)
+    )
+    def interchange[A](
+        body: Handle[IO, SclsInterchange.Error] ?=> IO[A]
+    ): IO[Either[SclsInterchange.Error, A]] =
+      Handle
+        .allow[SclsInterchange.Error](body.map(_.asRight[SclsInterchange.Error]))
+        .rescue(e => IO.pure(Left(e)))
+    tempDir.use { root =>
+      for
+        inputs <- source(root, Era.Conway)
+        (ledger, db, state, _) = inputs
+        initialized <- attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+        _ <- IO(assert(initialized.isRight, initialized.toString))
+        pt = anchor(state)
+        base = SclsBase.Config(db, root, pt, setup.identity)
+        artifact = root / "export.scls"
+        // Export while unmarked so we have a real, valid SCLS artifact.
+        exported <- interchange(
+          SclsInterchange.exportFile[IO](
+            SclsInterchange.ExportConfig(
+              base,
+              artifact,
+              SclsRecord.Summary("test", "test", None),
+              codec
+            )
+          )
+        )
+        _ <- IO(assert(exported.isRight, exported.toString))
+        target = root / "target"
+        _ <- ok {
+          NetworkIdentityFile.write[IO](target, setup.identity) *>
+            FileImmutableStore.open[IO](target / "immutable").use { (store, _) =>
+              store.append(pt, captures(Era.Conway)._2)
+            }
+        }
+        beforeTarget <- IO(fingerprint(target))
+        // Inverse case: unmarked base into a Scalus-marked target must refuse naming the target
+        // and preserve every byte of the target.
+        markedTarget = root / "marked-target"
+        _ <- ok {
+          NetworkIdentityFile.write[IO](markedTarget, setup.identity) *>
+            FileImmutableStore.open[IO](markedTarget / "immutable").use { (store, _) =>
+              store.append(pt, captures(Era.Conway)._2)
+            }
+        }
+        markTargetRes <- Handle
+          .allow[xyz.kd5ujc.scarab.ledger.NodeError](
+            PlutusVmDatabase
+              .mark[IO](markedTarget.toNioPath, xyz.kd5ujc.scarab.plutus.PlutusVm.Scalus)
+              .as(Right(()))
+          )
+          .rescue(e => IO.pure(Left(e)))
+        _ <- IO(assertEquals(markTargetRes, Right(())))
+        beforeMarkedTarget <- IO(fingerprint(markedTarget))
+        importedIntoMarked <- interchange(
+          SclsInterchange.importFile[IO](
+            SclsInterchange.ImportConfig(
+              base,
+              artifact,
+              markedTarget,
+              setup.geometry.byron.epochSlots,
+              SclsImport.Config(codec)
+            )
+          )
+        )
+        _ <- IO {
+          assertEquals(
+            importedIntoMarked.map(_.anchor),
+            Left(SclsInterchange.Error.Base(SclsBase.Error.EvaluationDatabase(markedTarget)))
+          )
+          assertEquals(
+            fingerprint(markedTarget),
+            beforeMarkedTarget,
+            "nothing published to marked target"
+          )
+        }
+        // Now mark the base DB as opened under evaluation-only --plutus-vm scalus.
+        marked <- Handle
+          .allow[xyz.kd5ujc.scarab.ledger.NodeError](
+            PlutusVmDatabase
+              .mark[IO](db.toNioPath, xyz.kd5ujc.scarab.plutus.PlutusVm.Scalus)
+              .as(Right(()))
+          )
+          .rescue(e => IO.pure(Left(e)))
+        _ <- IO(assertEquals(marked, Right(())))
+        // Direct SCLS import from marked base into unmarked target fails on EvaluationDatabase.
+        imported <- interchange(
+          SclsInterchange.importFile[IO](
+            SclsInterchange.ImportConfig(
+              base,
+              artifact,
+              target,
+              setup.geometry.byron.epochSlots,
+              SclsImport.Config(codec)
+            )
+          )
+        )
+        _ <- IO {
+          assertEquals(
+            imported.map(_.anchor),
+            Left(SclsInterchange.Error.Base(SclsBase.Error.EvaluationDatabase(db)))
+          )
+          assertEquals(fingerprint(target), beforeTarget, "nothing published to unmarked target")
+        }
+        // Command-level regressions: import-scls, export-scls, export-ledger-snapshot all refuse.
+        sclsCommon = List(
+          "--db",
+          db.toString,
+          "--scratch",
+          root.toString,
+          "--genesis-dir",
+          "fixtures/eras/genesis",
+          "--slot",
+          pt.slot.toString,
+          "--block-no",
+          pt.blockNo.toString,
+          "--block-hash",
+          pt.hash.hex
+        )
+        importExit <- xyz.kd5ujc.scarab.node.tools.SclsCommand.runImport(
+          sclsCommon ++ List("--input", artifact.toString, "--target-db", target.toString)
+        )
+        exportExit <- xyz.kd5ujc.scarab.node.tools.SclsCommand.runExport(
+          sclsCommon ++ List("--out", (root / "refused.scls").toString)
+        )
+        snapshotExit <- xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand.run(
+          List("--db", db.toString, "--out", (root / "refused-export").toString)
+        )
+        _ <- IO {
+          assertEquals(importExit, cats.effect.ExitCode(1))
+          assertEquals(exportExit, cats.effect.ExitCode(1))
+          assertEquals(snapshotExit, cats.effect.ExitCode(1))
+          assertEquals(fingerprint(target), beforeTarget, "CLI import-scls published nothing")
         }
       yield ()
     }

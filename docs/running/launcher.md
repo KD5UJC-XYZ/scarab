@@ -152,6 +152,7 @@ directory, and the query port):
 bash scripts/sbtw node/compile node/runtimeClasspathFile
 MALLOC_ARENA_MAX=2 bash -p scripts/scarab-jvm "$JAVA_HOME/bin/java" -Xms3g -Xmx3g -XX:+UseG1GC -XX:MaxGCPauseMillis=20 \
   --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED \
+  --add-opens=java.base/jdk.internal.util=ALL-UNNAMED \
   -cp "$(cat node/target/runtime-classpath.txt)" xyz.kd5ujc.scarab.node.Main follow \
   --config "$D/preprod/config/config.json" --topology "$D/preprod/config/topology.json" \
   --db "$D/preprod/db" --local-socket "$D/preprod/node.socket" --query-listen 7072

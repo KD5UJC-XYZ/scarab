@@ -65,3 +65,9 @@ class MithrilBootstrapCommandSuite extends FunSuite:
       )
     )
   }
+
+  test("parse preserves symlink/.. segments in --db for POSIX resolution during bootstrap") {
+    val withAlias = base.updated(base.indexOf("fresh-db"), "link/../fresh-db")
+    val parsed = Command.parse(withAlias).fold(e => fail(e.toString), identity)
+    assert(parsed.db.toString.endsWith("link/../fresh-db"), parsed.db.toString)
+  }

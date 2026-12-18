@@ -232,5 +232,129 @@ class DoctorTest(unittest.TestCase):
         self.assertIn("names no eclipse-temurin tag", unread.text)
 
 
+class ScalusSnapshotForwardingTest(unittest.TestCase):
+    def _setup_stub_worktree(self, tmp: str, snapshot_stub: str, docker_exit_rules: str = ""):
+        root = pathlib.Path(tmp) / "repo"
+        root.mkdir(mode=0o700)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                        "commit", "--allow-empty", "-qm", "initial"], check=True)
+        (root / "scripts").mkdir()
+        (root / "scripts" / "preflight").write_text(PREFLIGHT.read_text())
+        (root / "scripts" / "scalus_snapshot.py").write_text(snapshot_stub)
+        (root / "project").mkdir()
+        (root / "project" / "Dependencies.scala").write_text('  val scalus = "1.5.0"\n')
+        binaries = pathlib.Path(tmp) / "bin"
+        binaries.mkdir()
+        log = pathlib.Path(tmp) / "calls.jsonl"
+        docker = binaries / "docker"
+        docker.write_text(
+            f"#!{sys.executable}\nimport json, sys\n"
+            f"with open({str(log)!r}, 'a') as f: f.write(json.dumps(sys.argv[1:])+'\\n')\n"
+            f"{docker_exit_rules}\n"
+        )
+        docker.chmod(0o755)
+        py_stub = binaries / "python3"
+        py_stub.write_text(
+            f"#!{sys.executable}\nimport os, subprocess, sys\n"
+            "if len(sys.argv) >= 2 and sys.argv[1] == 'scripts/scalus_snapshot.py':\n"
+            f"    raise SystemExit(subprocess.run([{sys.executable!r}, *sys.argv[1:]]).returncode)\n"
+            "if len(sys.argv) >= 2 and sys.argv[1] == '-c':\n"
+            f"    print({str(root / '.cache')!r})\n"
+            "    raise SystemExit(0)\n"
+            "raise SystemExit(0)\n"
+        )
+        py_stub.chmod(0o755)
+        gh = binaries / "gh"
+        gh.write_text("#!/bin/sh\nexit 1\n")
+        gh.chmod(0o755)
+        return root, binaries, docker, log
+
+    def test_snapshot_opt_in_and_release_controls_are_forwarded_to_sbt_container(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binaries, docker, log = self._setup_stub_worktree(
+                tmp,
+                "print('snapshot available: org.scalus:scalus_3:1.5.0+339-86b3bfa6-SNAPSHOT (stub)')\n",
+            )
+            env = dict(
+                os.environ,
+                PATH=str(binaries) + os.pathsep + os.environ["PATH"],
+                SCARAB_PREFLIGHT_DOCKER=str(docker),
+                SCARAB_SCALUS_SNAPSHOT="1",
+                GITHUB_REF="refs/heads/main",
+            )
+            env.pop("SCARAB_RELEASE_BUILD", None)
+            result = subprocess.run(["bash", str(root / "scripts" / "preflight"), "--check"],
+                                    env=env, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("scalus coordinate:", result.stdout)
+            self.assertIn("1.5.0+339-86b3bfa6-SNAPSHOT", result.stdout)
+            calls = [json.loads(line) for line in log.read_text().splitlines()]
+            sbt_call = next(args for args in calls if "scarab-jdk:local" in args)
+            self.assertIn("SCARAB_SCALUS_SNAPSHOT=1", sbt_call)
+            self.assertIn("GITHUB_REF", sbt_call)
+
+    def test_expired_snapshot_propagates_incomplete_before_launching_sbt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binaries, docker, log = self._setup_stub_worktree(
+                tmp,
+                "import sys\nprint('INCOMPLETE: purged', file=sys.stderr)\nsys.exit(3)\n",
+            )
+            env = dict(
+                os.environ,
+                PATH=str(binaries) + os.pathsep + os.environ["PATH"],
+                SCARAB_PREFLIGHT_DOCKER=str(docker),
+                SCARAB_SCALUS_SNAPSHOT="1",
+            )
+            env.pop("SCARAB_RELEASE_BUILD", None)
+            result = subprocess.run(["bash", str(root / "scripts" / "preflight"), "--check"],
+                                    env=env, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+            self.assertIn("INCOMPLETE: purged", result.stderr)
+            self.assertIn("preflight INCOMPLETE: scalus snapshot availability", result.stdout)
+            calls = [json.loads(line) for line in log.read_text().splitlines()]
+            self.assertFalse(any("scarab-jdk:local" in args for args in calls),
+                             "sbt container must not run when snapshot check returned INCOMPLETE")
+
+    def test_container_incomplete_exit_3_is_preserved_as_exit_3(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binaries, docker, _log = self._setup_stub_worktree(
+                tmp,
+                "print('snapshot available: org.scalus:scalus_3:1.5.0+339-86b3bfa6-SNAPSHOT (stub)')\n",
+                docker_exit_rules="if 'scarab-jdk:local' in sys.argv: raise SystemExit(3)",
+            )
+            env = dict(
+                os.environ,
+                PATH=str(binaries) + os.pathsep + os.environ["PATH"],
+                SCARAB_PREFLIGHT_DOCKER=str(docker),
+                SCARAB_SCALUS_SNAPSHOT="1",
+            )
+            env.pop("SCARAB_RELEASE_BUILD", None)
+            result = subprocess.run(["bash", str(root / "scripts" / "preflight"), "--check"],
+                                    env=env, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+            self.assertIn("preflight INCOMPLETE: sbt check (JDK image)", result.stdout)
+
+    def test_earlier_gate_failure_takes_precedence_over_incomplete_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binaries, docker, _log = self._setup_stub_worktree(
+                tmp,
+                "import sys\nprint('INCOMPLETE: purged', file=sys.stderr)\nsys.exit(3)\n",
+                docker_exit_rules="if any('gitleaks' in a for a in sys.argv): raise SystemExit(1)",
+            )
+            env = dict(
+                os.environ,
+                PATH=str(binaries) + os.pathsep + os.environ["PATH"],
+                SCARAB_PREFLIGHT_DOCKER=str(docker),
+                SCARAB_SCALUS_SNAPSHOT="1",
+            )
+            env.pop("SCARAB_RELEASE_BUILD", None)
+            result = subprocess.run(["bash", str(root / "scripts" / "preflight"), "--check"],
+                                    env=env, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("preflight FAILED: secret scan (gitleaks, full history)", result.stdout)
+            self.assertIn("preflight INCOMPLETE: scalus snapshot availability", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

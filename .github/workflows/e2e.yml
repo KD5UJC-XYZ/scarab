@@ -90,7 +90,7 @@ jobs:
           mkdir -p .cache/home
           docker run --rm -v "$PWD":/work -w /work --user "$(id -u):$(id -g)" \
             -e HOME=/work/.cache/home scarab-jdk:local \
-            bash scripts/sbtw node/compile node/runtimeClasspathFile
+            bash scripts/sbtw node/compile node/runtimeClasspathFile tools/compile tools/runtimeClasspathFile
 
       - name: Build the reference image from the downloaded, verified official release
         run: python3 scripts/prepare_reference_image.py --download --download-dir "$RUNNER_TEMP/release" --pull-base
@@ -118,12 +118,16 @@ jobs:
             mkdir -p "$RUNNER_TEMP/artifact/$name"
             # run summaries, comparisons, node logs and the follower's stall fiber dumps; never the frozen classes or generated keys
             find "$dir" -maxdepth 2 -type f \( -name '*.json' -o -name '*.jsonl' -o -name '*.log' -o -name 'fiber-dump-*.txt' \) \
-              -not -path '*/classes/*' -not -path '*/genesis/*' -not -path '*/keys/*' \
+              -not -path '*/classes/*' -not -path '*/classes-*/*' -not -path '*/genesis/*' -not -path '*/keys/*' \
               -exec cp --parents {} "$RUNNER_TEMP/artifact/$name" \; 2>/dev/null || true
           done
           for name in scarab-ci-${{ matrix.job }}; do
             docker logs "$name-ref" > "$RUNNER_TEMP/artifact/$name-ref.docker.log" 2>&1 || true
-            docker logs "$name-scala" > "$RUNNER_TEMP/artifact/$name-scala.docker.log" 2>&1 || true
+            for suffix in "" "-scarab" "-scalus"; do
+              if docker container inspect "$name-scala$suffix" >/dev/null 2>&1; then
+                docker logs "$name-scala$suffix" > "$RUNNER_TEMP/artifact/$name-scala$suffix.docker.log" 2>&1 || true
+              fi
+            done
           done
           du -sh "$RUNNER_TEMP/artifact"
 

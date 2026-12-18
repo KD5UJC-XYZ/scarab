@@ -15,7 +15,17 @@ import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorState}
-import xyz.kd5ujc.scarab.ledger.{Header, NodeError, PlutusStats, StorageError}
+import xyz.kd5ujc.scarab.ledger.{
+  ConfigError,
+  ConfigProblem,
+  Header,
+  NativeLibraryError,
+  NativeLibraryProblem,
+  NodeError,
+  PlutusReleases,
+  PlutusStats,
+  StorageError
+}
 import xyz.kd5ujc.scarab.node.{
   MirrorRules,
   NodeSetup,
@@ -24,6 +34,14 @@ import xyz.kd5ujc.scarab.node.{
   VerificationCache
 }
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
+import xyz.kd5ujc.scarab.plutus.{PlutusBackend, PlutusVm, UnknownPlutusVm}
+import xyz.kd5ujc.scarab.plutus.scalus.{
+  NativeCryptoProblem,
+  NativeCryptoReport,
+  ScalusEvaluator,
+  ScalusNativeCrypto,
+  ScalusSupport
+}
 import xyz.kd5ujc.scarab.storage.*
 
 /** Offline acceptance through the production startup replay, from genesis. The caller stages an
@@ -31,11 +49,13 @@ import xyz.kd5ujc.scarab.storage.*
   * follower is constructed. Snapshot and checkpoint writes have the production policy (V5,
   * retention two). The endpoint/count are independently authenticated by the staging manifest.
   *
-  * Arguments: scratch-db genesis-dir reference-index output-dir blocks last-slot last-header-hash.
+  * Arguments: [--plutus-vm scarab|scalus] scratch-db genesis-dir reference-index output-dir blocks
+  * last-slot last-header-hash.
   */
 object K1OfflineMain extends IOApp:
   enum Error extends DomainError:
     case Arguments
+    case PlutusVmUnknown(cause: UnknownPlutusVm)
     case NotFresh(path: Path)
     case BlockOrder(expected: BigInt, actual: BigInt)
     case InitialParent(expected: Option[Bytes], actual: Option[Bytes])
@@ -52,15 +72,59 @@ object K1OfflineMain extends IOApp:
     case SnapshotEvents(events: Vector[StorageEvent])
     case Projection(cause: xyz.kd5ujc.scarab.ledger.state.MirrorError)
 
-  private final case class Config(
+  private[preview] final case class Config(
       db: Path,
       genesis: Path,
       index: Path,
       out: Path,
       blocks: Long,
       slot: BigInt,
-      hash: String
+      hash: String,
+      plutusVm: PlutusVm = PlutusVm.Default
   )
+
+  private[preview] def parseArgs(args: List[String]): Either[Error, Config] =
+    @annotation.tailrec
+    def extract(
+        rest: List[String],
+        vm: Option[PlutusVm],
+        positional: Vector[String]
+    ): Either[Error, (PlutusVm, Vector[String])] = rest match
+      case Nil => Right((vm.getOrElse(PlutusVm.Default), positional))
+      case "--plutus-vm" :: value :: tail =>
+        if vm.isDefined then Left(Error.Arguments)
+        else
+          PlutusVm.parse(value) match
+            case Left(unknown) => Left(Error.PlutusVmUnknown(unknown))
+            case Right(parsed) => extract(tail, Some(parsed), positional)
+      case "--plutus-vm" :: Nil => Left(Error.Arguments)
+      case flag :: tail if flag.startsWith("--plutus-vm=") =>
+        if vm.isDefined then Left(Error.Arguments)
+        else
+          PlutusVm.parse(flag.drop("--plutus-vm=".length)) match
+            case Left(unknown) => Left(Error.PlutusVmUnknown(unknown))
+            case Right(parsed) => extract(tail, Some(parsed), positional)
+      case other :: tail => extract(tail, vm, positional :+ other)
+
+    extract(args, None, Vector.empty).flatMap {
+      case (vm, Vector(db, genesis, index, out, blocks, slot, hash))
+          if blocks.toLongOption
+            .exists(_ > 0) && scala.util.Try(BigInt(slot)).toOption.exists(_ >= 0) &&
+            hash.matches("[0-9a-f]{64}") =>
+        Right(
+          Config(
+            Path.of(db),
+            Path.of(genesis),
+            Path.of(index),
+            Path.of(out),
+            blocks.toLong,
+            BigInt(slot),
+            hash,
+            vm
+          )
+        )
+      case _ => Left(Error.Arguments)
+    }
   private final case class Progress(
       blocks: Long = 0,
       slot: BigInt = -1,
@@ -75,20 +139,45 @@ object K1OfflineMain extends IOApp:
       previous: Option[BlockRef],
       origin: Option[Bytes],
       header: Header
-  ): Either[Error, BlockRef] = header match
-    case shelley: Header.Shelley =>
-      previous match
-        case Some(ref) => ReplayInputs.link(ref, shelley).left.map(Error.Link(_))
-        case None =>
-          for
-            _ <- Either.cond(shelley.blockNo == 0, (), Error.BlockOrder(0, shelley.blockNo))
-            _ <- Either.cond(
-              shelley.prevHash == origin,
-              (),
-              Error.InitialParent(origin, shelley.prevHash)
-            )
-          yield BlockRef(shelley.slot, shelley.hash, shelley.blockNo)
-    case _ => Left(Error.NotShelley)
+  ): Either[Error, BlockRef] =
+    previous match
+      case None =>
+        for
+          _ <- Either.cond(header.blockNo == 0, (), Error.BlockOrder(0, header.blockNo))
+          _ <- Either.cond(
+            header.prevHash == origin && header.predecessor.isEmpty,
+            (),
+            Error.InitialParent(origin, header.prevHash)
+          )
+        yield BlockRef(header.slot, header.hash, header.blockNo, header.isBoundary)
+      case Some(prev) =>
+        // Byron epoch-boundary blocks after a main block repeat blockNo, and a Byron main block
+        // immediately after its epoch-0/N boundary block shares the boundary block's slot
+        // (`expectedNextBlockNo`, ouroboros-consensus 82ecba32 `Byron/Ledger/HeaderValidation.hs`).
+        // After origin, the predecessor must be a block hash (`header.predecessor`), not a
+        // genesis-tagged Byron boundary header (`Ouroboros/Consensus/HeaderValidation.hs:371-384`).
+        val expectedBlockNo =
+          if header.isBoundary && !prev.boundary then prev.blockNo else prev.blockNo + 1
+        val slotOk =
+          if prev.boundary && !header.isBoundary then header.slot >= prev.slot
+          else header.slot > prev.slot
+        for
+          _ <- Either.cond(
+            header.predecessor.contains(prev.hash),
+            (),
+            Error.Link(ReplayInputs.Error.PreviousHash(prev.hash, header.predecessor))
+          )
+          _ <- Either.cond(
+            slotOk,
+            (),
+            Error.Link(ReplayInputs.Error.SlotOrder(prev.slot, header.slot))
+          )
+          _ <- Either.cond(
+            header.blockNo == expectedBlockNo,
+            (),
+            Error.Link(ReplayInputs.Error.BlockNumber(expectedBlockNo, header.blockNo))
+          )
+        yield BlockRef(header.slot, header.hash, header.blockNo, header.isBoundary)
 
   private[preview] def reconcile(
       initial: PlutusStats,
@@ -112,12 +201,45 @@ object K1OfflineMain extends IOApp:
 
   private def runReplay(c: Config)(using Raise[IO, NodeError]): IO[Unit] =
     for
-      _ <- Vector(c.out, c.db.resolve("snapshots"), c.db.resolve("utxo"), c.db.resolve("volatile"))
-        .traverse_(path =>
-          guard(path)(Files.exists(path)).flatMap(exists =>
-            refuse[Unit](Error.NotFresh(path)).whenA(exists)
-          )
+      release = PlutusReleases.of(ReferenceBuild.Default)
+      _ <- c.plutusVm match
+        case PlutusVm.Scarab => IO.unit
+        case PlutusVm.Scalus =>
+          ScalusSupport.eligibilityFor(release) match
+            case ScalusSupport.Eligibility.Unsupported =>
+              ConfigError(
+                ConfigProblem.PlutusVmBuildUnsupported(
+                  PlutusVm.Scalus,
+                  ReferenceBuild.Default,
+                  release
+                )
+              ).raise[IO, Unit]
+            case _ => IO.unit
+      verifiedCrypto <- c.plutusVm match
+        case PlutusVm.Scarab => IO.pure(None)
+        case PlutusVm.Scalus =>
+          Handle
+            .allow[NativeCryptoProblem](ScalusNativeCrypto.verify[IO])
+            .rescue(problem =>
+              NativeLibraryError(NativeLibraryProblem.PlutusCrypto(problem))
+                .raise[IO, NativeCryptoReport]
+            )
+            .map(Some(_))
+      resolvedDbFs <- DatabaseOwnership.resolve[IO](FsPath.fromNioPath(c.db))
+      resolvedDb = resolvedDbFs.toNioPath
+      checkDbFresh = Vector(
+        resolvedDb.resolve("snapshots"),
+        resolvedDb.resolve("utxo"),
+        resolvedDb.resolve("volatile")
+      ).traverse_(path =>
+        guard(path)(Files.exists(path)).flatMap(exists =>
+          refuse[Unit](Error.NotFresh(path)).whenA(exists)
         )
+      )
+      _ <- guard(c.out)(Files.exists(c.out)).flatMap(exists =>
+        refuse[Unit](Error.NotFresh(c.out)).whenA(exists)
+      )
+      _ <- checkDbFresh
       loaded <- IO
         .delay(NodeSetup.fromDirectory(ReferenceBuild.Default)(c.genesis))
         .flatMap(_.fold(_.raise[IO, NodeSetup], IO.pure))
@@ -136,103 +258,129 @@ object K1OfflineMain extends IOApp:
       storageFailures <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
       observations <- IO.delay(new ReplayObservations)
       started <- IO.monotonic
-      _ <- DatabaseOwnership.resource[IO](FsPath.fromNioPath(c.db)).use { _ =>
-        (
-          RocksUtxoStore.resource[IO](FsPath.fromNioPath(c.db.resolve("utxo/live"))),
-          VerificationCache.resource[IO](loaded.layout)
-        ).tupled.use { (store, cache) =>
-          val setup = loaded.copy(praos = loaded.praos.copy(verdicts = cache))
-          given Ask[IO, ConsensusMirrorEnv] = Ask.const(setup.mirrorEnv())
-          given SnapshotFormat[IO, MirrorState] =
-            SnapshotV10.format[IO](SnapshotCheck.Full, ReferenceLayout.Release11_1)
-          val backing = new UtxoBacking[IO, MirrorState](
-            store,
-            FsPath.fromNioPath(c.db.resolve("utxo/checkpoints"))
-          )
-          val after = (header: Header, _: MirrorState, state: MirrorState) =>
-            (storage: Raise[IO, StorageError]) ?=>
-              for
-                _ <- IO.delay(cache.noteEpochNonce(state.ledgerEpoch, state.protocol.epochNonce))
-                traces <- IO.delay(observations.drain())
-                previous <- progress.get
-                linked <- link(previous.last, setup.origin, header).fold(refuse[BlockRef], IO.pure)
-                counts = previous.counts.add(traces)
-                _ <- reconcile(setup.mirrorStart.plutus, state.plutus, counts)
-                  .fold(refuse[Unit], IO.pure)
-                exported <- targets.get(header.slot).traverse { expected =>
-                  for
-                    _ <- refuse[Unit](Error.ReferencePoint(header.slot, expected, header.hash.hex))
-                      .unlessA(header.hash.hex == expected)
-                    _ <- header match
-                      case shelley: Header.Shelley =>
-                        K1Projection
-                          .write(shelley, state, store, c.out.resolve("dump"))
-                          .flatMap(_.fold(error => refuse[Path](Error.Projection(error)), IO.pure))
-                          .void
-                      case _ =>
-                        refuse[Unit](Error.ReferencePoint(header.slot, expected, header.hash.hex))
-                  yield header.slot
-                }
-                _ <- progress.set(
-                  Progress(
-                    previous.blocks + 1,
-                    header.slot,
-                    header.hash.hex,
-                    counts,
-                    previous.failed ++ traces.collect {
-                      case t @ ReplayTrace.Transaction(_, _, _, ReplayTrace.Outcome.Failed(_, _)) =>
-                        t.id.hex
-                    },
-                    previous.exported ++ exported,
-                    Some(linked)
-                  )
-                )
-              yield ()
-          val events = new StorageEvents[IO]:
-            def emit(event: StorageEvent): IO[Unit] =
-              val retain = event match
-                case _: StorageEvent.SnapshotFailed | _: StorageEvent.SnapshotRefused |
-                    _: StorageEvent.SnapshotSkipped =>
-                  storageFailures.update(_ :+ event)
-                case _ => IO.unit
-              retain *> IO.println(s"K1_STORAGE $event")
-          ParallelPlutus.Workers
-            .from(4)
-            .fold(
-              error => StorageError.Corrupt("Plutus worker count", error).raise[IO, Unit],
-              workers =>
-                ParallelPlutus.create[IO](workers).flatMap { parallel =>
-                  val rules = MirrorRules[IO](
-                    setup.praos,
-                    setup.globals,
-                    setup.byronRules,
-                    setup.handOver,
-                    setup.byronHistory,
-                    xyz.kd5ujc.scarab.plutus.PlutusBackend.default,
-                    phase2Observer = Some(observations.observer),
-                    utxoStore = Some(store),
-                    afterBlock = Some(after),
-                    parallelPlutus = Some(parallel)
-                  )
-                  ChainStorage
-                    .open[IO, MirrorState](
-                      FsPath.fromNioPath(c.db),
-                      ChainStorage.Config(
-                        SnapshotPolicy.reference(setup.genesis.geometry.k),
-                        keepSnapshots = 2,
-                        byronEpochSlots = setup.geometry.byron.epochSlots,
-                        progressEvery = 10000
-                      ),
-                      rules,
-                      setup.mirrorStart,
-                      events,
-                      backing,
-                      raw => cache.warm[IO](raw, setup.praos)
-                    )(ReceivedBlockRecovery.startUp(setup.geometry.byron.epochSlots))
-                    .use(_ => IO.unit)
-                }
+      given DatabaseOwnership.Locks[IO] <- DatabaseOwnership.Locks.make[IO]
+      _ <- DatabaseOwnership.resource[IO](resolvedDbFs).use { _ =>
+        checkDbFresh *>
+          PlutusVmDatabase.admit[IO](resolvedDb, c.plutusVm) *>
+          ChainStorage
+            .preflight[IO](
+              resolvedDbFs,
+              Some(loaded.identity),
+              confirmLegacy = false,
+              byronEpochSlots = loaded.geometry.byron.epochSlots,
+              referenceBuild = Some(ReferenceBuild.Default)
             )
-        }
+            .flatMap(NetworkIdentityFile.admit[IO](resolvedDbFs, loaded.identity, _)) *>
+          PlutusVmDatabase.mark[IO](resolvedDb, c.plutusVm) *>
+          (
+            RocksUtxoStore.resource[IO](FsPath.fromNioPath(resolvedDb.resolve("utxo/live"))),
+            VerificationCache.resource[IO](loaded.layout)
+          ).tupled.use { (store, cache) =>
+            val setup = loaded.copy(praos = loaded.praos.copy(verdicts = cache))
+            given Ask[IO, ConsensusMirrorEnv] = Ask.const(setup.mirrorEnv())
+            given SnapshotFormat[IO, MirrorState] =
+              SnapshotV10.format[IO](SnapshotCheck.Full, ReferenceLayout.Release11_1)
+            val backing = new UtxoBacking[IO, MirrorState](
+              store,
+              FsPath.fromNioPath(resolvedDb.resolve("utxo/checkpoints"))
+            )
+            val after = (header: Header, _: MirrorState, state: MirrorState) =>
+              (storage: Raise[IO, StorageError]) ?=>
+                for
+                  _ <- IO.delay(cache.noteEpochNonce(state.ledgerEpoch, state.protocol.epochNonce))
+                  traces <- IO.delay(observations.drain())
+                  previous <- progress.get
+                  linked <- link(previous.last, setup.origin, header)
+                    .fold(refuse[BlockRef], IO.pure)
+                  counts = previous.counts.add(traces)
+                  _ <- reconcile(setup.mirrorStart.plutus, state.plutus, counts)
+                    .fold(refuse[Unit], IO.pure)
+                  exported <- targets.get(header.slot).traverse { expected =>
+                    for
+                      _ <- refuse[Unit](
+                        Error.ReferencePoint(header.slot, expected, header.hash.hex)
+                      )
+                        .unlessA(header.hash.hex == expected)
+                      _ <- header match
+                        case shelley: Header.Shelley =>
+                          K1Projection
+                            .write(shelley, state, store, c.out.resolve("dump"))
+                            .flatMap(
+                              _.fold(error => refuse[Path](Error.Projection(error)), IO.pure)
+                            )
+                            .void
+                        case _ =>
+                          refuse[Unit](Error.ReferencePoint(header.slot, expected, header.hash.hex))
+                    yield header.slot
+                  }
+                  _ <- progress.set(
+                    Progress(
+                      previous.blocks + 1,
+                      header.slot,
+                      header.hash.hex,
+                      counts,
+                      previous.failed ++ traces.collect {
+                        case t @ ReplayTrace
+                              .Transaction(_, _, _, ReplayTrace.Outcome.Failed(_, _)) =>
+                          t.id.hex
+                      },
+                      previous.exported ++ exported,
+                      Some(linked)
+                    )
+                  )
+                yield ()
+            val events = new StorageEvents[IO]:
+              def emit(event: StorageEvent): IO[Unit] =
+                val retain = event match
+                  case _: StorageEvent.SnapshotFailed | _: StorageEvent.SnapshotRefused |
+                      _: StorageEvent.SnapshotSkipped =>
+                    storageFailures.update(_ :+ event)
+                  case _ => IO.unit
+                retain *> IO.println(s"K1_STORAGE $event")
+            ParallelPlutus.Workers
+              .from(4)
+              .fold(
+                error => StorageError.Corrupt("Plutus worker count", error).raise[IO, Unit],
+                workers =>
+                  ParallelPlutus.create[IO](workers).flatMap { parallel =>
+                    val maxHeap = Runtime.getRuntime.maxMemory()
+                    val backend: PlutusBackend = c.plutusVm match
+                      case PlutusVm.Scarab =>
+                        PlutusReleases.backend(ReferenceBuild.Default, maxHeap)
+                      case PlutusVm.Scalus =>
+                        ScalusEvaluator.forHeap(maxHeap, PlutusReleases.of(ReferenceBuild.Default))
+                    val rules = MirrorRules[IO](
+                      setup.praos,
+                      setup.globals,
+                      setup.byronRules,
+                      setup.handOver,
+                      setup.byronHistory,
+                      backend,
+                      phase2Observer = Some(observations.observer),
+                      utxoStore = Some(store),
+                      afterBlock = Some(after),
+                      parallelPlutus = Some(parallel)
+                    )
+                    ChainStorage
+                      .open[IO, MirrorState](
+                        resolvedDbFs,
+                        ChainStorage.Config(
+                          SnapshotPolicy.reference(setup.genesis.geometry.k),
+                          keepSnapshots = 2,
+                          byronEpochSlots = setup.geometry.byron.epochSlots,
+                          progressEvery = 10000,
+                          identity = Some(setup.identity)
+                        ),
+                        rules,
+                        setup.mirrorStart,
+                        events,
+                        backing,
+                        raw => cache.warm[IO](raw, setup.praos)
+                      )(ReceivedBlockRecovery.startUp(setup.geometry.byron.epochSlots))
+                      .use(_ => IO.unit)
+                  }
+              )
+          }
       }
       finished <- IO.monotonic
       result <- progress.get
@@ -242,23 +390,32 @@ object K1OfflineMain extends IOApp:
         .unlessA(result.blocks == c.blocks && result.slot == c.slot && result.hash == c.hash)
       missing = targets.keySet -- result.exported
       _ <- refuse[Unit](Error.MissingTargets(missing)).whenA(missing.nonEmpty)
+      scalusMeta = verifiedCrypto.toList.flatMap(v =>
+        List(
+          "scalusEligibility" -> ScalusSupport.eligibilityFor(release).label.asJson,
+          "plutusCryptoSha256" -> v.library.digest.map(_.hex).asJson
+        )
+      )
       summary = Json.obj(
-        "blocks" -> result.blocks.asJson,
-        "lastSlot" -> result.slot.asJson,
-        "lastHash" -> result.hash.asJson,
-        "workers" -> 4.asJson,
-        "elapsedNanos" -> (finished - started).toNanos.asJson,
-        "referenceTargetsExpected" -> targets.size.asJson,
-        "referenceTargetsExported" -> result.exported.size.asJson,
-        "reachedTransactions" -> result.counts.reachedTransactions.asJson,
-        "evaluatedScripts" -> result.counts.evaluatedScripts.asJson,
-        "failedTransactions" -> result.counts.failedTransactions.asJson,
-        "failedScripts" -> result.counts.failedScripts.asJson,
-        "unavailableTransactions" -> result.counts.unavailableTransactions.asJson,
-        "collectionFailures" -> result.counts.collectionFailures.asJson,
-        "usedMemory" -> result.counts.used.mem.toString.asJson,
-        "usedSteps" -> result.counts.used.steps.toString.asJson,
-        "failedTransactionIds" -> result.failed.asJson
+        (List(
+          "plutusVm" -> c.plutusVm.name.asJson,
+          "blocks" -> result.blocks.asJson,
+          "lastSlot" -> result.slot.asJson,
+          "lastHash" -> result.hash.asJson,
+          "workers" -> 4.asJson,
+          "elapsedNanos" -> (finished - started).toNanos.asJson,
+          "referenceTargetsExpected" -> targets.size.asJson,
+          "referenceTargetsExported" -> result.exported.size.asJson,
+          "reachedTransactions" -> result.counts.reachedTransactions.asJson,
+          "evaluatedScripts" -> result.counts.evaluatedScripts.asJson,
+          "failedTransactions" -> result.counts.failedTransactions.asJson,
+          "failedScripts" -> result.counts.failedScripts.asJson,
+          "unavailableTransactions" -> result.counts.unavailableTransactions.asJson,
+          "collectionFailures" -> result.counts.collectionFailures.asJson,
+          "usedMemory" -> result.counts.used.mem.toString.asJson,
+          "usedSteps" -> result.counts.used.steps.toString.asJson,
+          "failedTransactionIds" -> result.failed.asJson
+        ) ++ scalusMeta)*
       )
       _ <- AtomicFile.replace[IO](
         FsPath.fromNioPath(c.out.resolve("summary.json")),
@@ -268,21 +425,9 @@ object K1OfflineMain extends IOApp:
     yield ()
 
   def run(args: List[String]): IO[ExitCode] =
-    args match
-      case List(db, genesis, index, out, blocks, slot, hash)
-          if blocks.toLongOption
-            .exists(_ > 0) && scala.util.Try(BigInt(slot)).toOption.exists(_ >= 0) &&
-            hash.matches("[0-9a-f]{64}") =>
-        val config = Config(
-          Path.of(db),
-          Path.of(genesis),
-          Path.of(index),
-          Path.of(out),
-          blocks.toLong,
-          BigInt(slot),
-          hash
-        )
+    parseArgs(args) match
+      case Right(config) =>
         Handle
           .allow[NodeError](runReplay(config).as(ExitCode.Success))
           .rescue(error => IO.println(s"K1_REFUSED ${error.message}").as(ExitCode.Error))
-      case _ => IO.println(s"K1_REFUSED ${Error.Arguments}").as(ExitCode.Error)
+      case Left(error) => IO.println(s"K1_REFUSED $error").as(ExitCode.Error)

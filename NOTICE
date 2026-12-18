@@ -231,17 +231,42 @@ The reference Cardano node binaries used by scripts/prepare_reference_image.py a
 the official IntersectMBO 11.1.3 release (Apache-2.0); they are downloaded by the
 user and never redistributed in this repository.
 
-Plutus evaluation runs in Scarab's own code (the uplc and plutus modules); no third-party Plutus
-evaluator is a dependency.
+Plutus evaluation in the shipped node defaults to Scarab's own code (the uplc and plutus modules;
+--plutus-vm scarab). An opt-in second VM (--plutus-vm scalus; ADR 0027, amendment of 2026-12-14)
+evaluates through unmodified upstream Scalus (org.scalus:scalus_3 1.5.0,
+https://github.com/scalus3/scalus, Apache-2.0) in the isolated plutus-scalus module; the script
+context, cost-model selection and phase-2 rules remain original code. Scalus brings
+org.scalus:scalus-crypto-jni 0.1.0 (Apache-2.0), whose jar bundles one native library per platform
+(Linux x86_64/arm64, macOS x86_64/arm64, Windows x64), verified lazily and extracted at run time
+when the Scalus VM is selected by org.scijava:native-lib-loader 2.5.0 (BSD-2-Clause).
+Each library statically links libsodium (ISC; the IOG fork, commit dbb48cce), libsecp256k1 v0.3.2
+(bitcoin-core, MIT) and blst v0.3.15 (supranational, Apache-2.0). Their licence texts, taken from
+the pinned upstream sources because the jars carry none, are plutus-scalus/licenses/LICENSE-libsodium,
+plutus-scalus/licenses/LICENSE-libsecp256k1, plutus-scalus/licenses/LICENSE-native-lib-loader and
+crypto/licenses/LICENSE-blst. The jars are retrieved from Maven Central at build time and never
+redistributed in this repository.
+The downstream evaluation-only module scalus-ledger-eval declares org.scalus:scalus-cardano-ledger_3
+1.5.0 (Apache-2.0) for Conway ledger cross-checks under ADR 0027 (amendment of 2026-12-14); it and
+its transitives (com.bloxbean.cardano:cardano-client-lib, com.outr:scribe_3,
+com.softwaremill.sttp.client4:core_3) are never on the node's runtime classpath or assembly JAR.
+
+Dugite Conway PV 11 conformance fixtures (fixtures/dugite-conway): sampled LEDGER (932 cases) and
+NEWEPOCH (533 cases) CBOR dumps from michaeljfazio/dugite release conformance-corpus-v20261101-084724
+(Apache-2.0; cardano-ledger commit a88b60bd), via scalus3/scalus commit 86b3bfa6b24e6023f8a36747617dbd0df2be8caf.
 
 Third-party runtime dependencies. None is redistributed in this repository: they are retrieved
 from Maven Central at build time and keep their own licenses (as declared in their POMs at the
 versions pinned in build.sbt). The node's assembly JAR bundles them; it carries the full licence
 and notice texts of every bundled library and native library under META-INF/scarab/licenses/,
 listed with their sources in META-INF/scarab/licenses/index.json (licenses/ in this repository).
+borer is MPL-2.0: its Source Code Form is https://github.com/sirthias/borer at tag v1.18.0.
 
+  Scalus (org.scalus:scalus_3 1.5.0)                       Apache-2.0   opt-in second UPLC VM (--plutus-vm scalus)
   jblst (tech.pegasys:jblst 0.3.18)                        Apache-2.0   bundles supranational/blst v0.3.17
-                                                           AND MIT      (Leios BLS); repository LICENSE is MIT
+                                                           AND MIT      (Leios BLS and own-VM Plutus BLS); repository LICENSE is MIT
+  scalus-crypto-jni (org.scalus 0.1.0)                     Apache-2.0   bundles libsodium (ISC), libsecp256k1
+                                                           (MIT) and blst (Apache-2.0); loaded lazily for the opt-in Scalus VM
+  native-lib-loader (org.scijava 2.5.0)                    BSD-2-Clause
   RocksDB JNI (org.rocksdb:rocksdbjni 10.2.1)              Apache-2.0 OR GPL-2.0-only; the Apache-2.0
                                                            option is elected here. Bundles the native library.
   SQLite JDBC (org.xerial:sqlite-jdbc 3.54.1.0)            Apache-2.0, with the BSD-style notice of the Zentus
@@ -260,6 +285,7 @@ listed with their sources in META-INF/scarab/licenses/index.json (licenses/ in t
   scodec-core 2.3.3                                        BSD-3-Clause
   fs2-core, fs2-io 3.14.0                                  MIT (Typelevel)
   http4s-ember-server, http4s-dsl, http4s-circe 0.23.37    Apache-2.0
+  borer-core, borer-derivation 1.18.0 (via Scalus)         MPL-2.0 (file-level copyleft; used unmodified)
   circe-parser 0.14.16                                     Apache-2.0
   Scala 3 library 3.9.0                                    Apache-2.0
   Test only: munit, munit-scalacheck, munit-cats-effect (Apache-2.0), discipline-munit (BSD-3-Clause),

@@ -114,9 +114,53 @@ class UplcTurboMainSuite extends FunSuite:
   test("the options are read in any order, and anything else refuses the command line") {
     assertEquals(
       options(List("--memory-limit", "14000000", "--memory", "null", "--warm-up", "0")),
-      Some(Options(Memory.Unreported, 0, Some(14_000_000L)))
+      Some(Options(Memory.Unreported, 0, Some(14_000_000L), BackendChoice.Scarab))
     )
+    assertEquals(
+      options(List("--backend", "scalus", "--warm-up", "2")),
+      Some(Options(Memory.Allocated, 2, None, BackendChoice.Scalus))
+    )
+    assertEquals(options(List("--backend", "unknown")), None)
     assertEquals(options(List("--warm-up", "-1")), None)
     assertEquals(options(List("--memory", "rss")), None)
     assertEquals(options(List("--memory-limit")), None)
+  }
+
+  test("ScalusNdcBackend measures fifty runs with exact budget parity and lazy result thunk") {
+    val language = PlutusLanguage.V2
+    val model = defaultCostModel(language, 8).fold(e => fail(e.message), identity)
+    val ownCtx = OwnBackend.context(language, 8, model).fold(e => fail(e.message), identity)
+    val scalusCtx =
+      ScalusNdcBackend.context(language, 8, model).fold(e => fail(e.message), identity)
+    val text = "(program 1.0.0 [(lam x [(builtin addInteger) x x]) (con integer 21)])"
+    val ownPrepared = OwnBackend.source(ownCtx, text)._2.fold(r => fail(r.toString), identity)
+    val scalusPrepared =
+      ScalusNdcBackend.source(scalusCtx, text)._2.fold(r => fail(r.toString), identity)
+    val limit = Options.Default.limitFor(8)
+    val ownMeasured =
+      measure(ownPrepared, counterOverhead(), limit).fold(e => fail(e.message), identity)
+    val scalusMeasured =
+      measure(scalusPrepared, counterOverhead(), limit).fold(e => fail(e.message), identity)
+    assertEquals(scalusMeasured.spent, ownMeasured.spent)
+    assert(scalusMeasured.cpuMicros > 0, "a time is measured")
+    assert(scalusMeasured.allocated.forall(_ >= 0), "allocation is never negative")
+
+    // Verify measure never invokes Run.Evaluated's lazy result thunk inside the timed loop
+    var thunkCalls = 0
+    val countingPrepared = Prepared(
+      ownPrepared.version,
+      l =>
+        ownPrepared.evaluate(l) match
+          case Run.Evaluated(spent, res) =>
+            Run.Evaluated(
+              spent,
+              () => {
+                thunkCalls += 1
+                res()
+              }
+            )
+          case other => other
+    )
+    val _ = measure(countingPrepared, counterOverhead(), limit).fold(e => fail(e.message), identity)
+    assertEquals(thunkCalls, 0, "result conversion thunk must not execute inside timed measure")
   }

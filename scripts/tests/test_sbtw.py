@@ -53,7 +53,8 @@ class SbtwSocketTests(unittest.TestCase):
 
     def run_sbtw(self, temp: Path) -> subprocess.CompletedProcess:
         env = {k: v for k, v in os.environ.items()
-               if k not in ("XDG_RUNTIME_DIR", "SBT_GLOBAL_SERVER_DIR", "SBT_GLOBAL_BASE")}
+               if k not in ("XDG_RUNTIME_DIR", "SBT_GLOBAL_SERVER_DIR", "SBT_GLOBAL_BASE",
+                            "SCARAB_SCALUS_SNAPSHOT", "SCARAB_RELEASE_BUILD", "GITHUB_REF")}
         env.update(PATH=self.path, TMPDIR=str(temp), SCARAB_CACHE_DIR=str(self.cache))
         return subprocess.run(["bash", "scripts/sbtw", "compile"], cwd=self.checkout, env=env,
                               capture_output=True, text=True, timeout=60)
@@ -114,6 +115,53 @@ class SbtwSocketTests(unittest.TestCase):
         start = options.index(JIT_OPTIONS[0]) if JIT_OPTIONS[0] in options else -1
         self.assertEqual(options[start:start + len(JIT_OPTIONS)], JIT_OPTIONS,
                          f"the build JVM was started without the JIT workaround: {options}")
+
+    def test_scalus_snapshot_opt_in_checks_remote_and_refuses_release_and_expiry(self):
+        (self.root / "bin" / "java").write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\n')
+        helper = self.checkout / "scripts" / "scalus_snapshot.py"
+        helper.write_text(
+            "import sys\n"
+            "assert '--forbid-release' in sys.argv and '--check-remote' in sys.argv\n"
+            "print('snapshot available: org.scalus:scalus_3:1.5.0+339-86b3bfa6-SNAPSHOT (stub)')\n"
+        )
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("XDG_RUNTIME_DIR", "SBT_GLOBAL_SERVER_DIR", "SBT_GLOBAL_BASE",
+                            "SCARAB_RELEASE_BUILD", "GITHUB_REF")}
+        env.update(PATH=self.path, TMPDIR=str(self.temp("a")), SCARAB_CACHE_DIR=str(self.cache),
+                   SCARAB_SCALUS_SNAPSHOT="1")
+        ok = subprocess.run(["bash", "scripts/sbtw", "compile"], cwd=self.checkout, env=env,
+                            capture_output=True, text=True, timeout=60)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        args = ok.stdout.splitlines()
+        self.assertIn("-Dscarab.scalus.snapshot=true", args)
+        self.assertIn("-Dsbt.repository.config=project/repositories.snapshots", args)
+
+        # Remote expiry must propagate INCOMPLETE (exit 3) without launching java.
+        helper.write_text("import sys\nprint('INCOMPLETE: purged', file=sys.stderr)\nsys.exit(3)\n")
+        expired = subprocess.run(["bash", "scripts/sbtw", "compile"], cwd=self.checkout, env=env,
+                                 capture_output=True, text=True, timeout=60)
+        self.assertEqual(expired.returncode, 3, expired.stderr)
+        self.assertIn("INCOMPLETE:", expired.stderr)
+        self.assertEqual(expired.stdout, "", "sbt must not launch when snapshot metadata expired")
+
+        # Real helper must refuse a frozen release build identity even without GitHub env vars.
+        real_helper = SBTW.parent / "scalus_snapshot.py"
+        helper.write_text(real_helper.read_text(encoding="utf-8"), encoding="utf-8")
+        (self.checkout / ".scarab-build-identity.properties").write_text("schemaVersion=1\nmode=release\n")
+        frozen = subprocess.run(["bash", "scripts/sbtw", "compile"], cwd=self.checkout, env=env,
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(frozen.returncode, 1, frozen.stderr)
+        self.assertIn("mode=release", frozen.stderr)
+        self.assertEqual(frozen.stdout, "", "sbt must not launch on frozen release identity")
+        (self.checkout / ".scarab-build-identity.properties").unlink()
+
+        for extra in ({"SCARAB_RELEASE_BUILD": "1"}, {"GITHUB_REF": "refs/heads/release/alpha"},
+                      {"GITHUB_REF": "refs/tags/v0.2.0"}):
+            refused = subprocess.run(["bash", "scripts/sbtw", "compile"], cwd=self.checkout,
+                                     env={**env, **extra}, capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(refused.returncode, 0, f"snapshot override was accepted under {extra}")
+            self.assertIn("refused on release builds", refused.stderr)
+            self.assertEqual(refused.stdout, "", f"sbt must not launch under {extra}")
 
 
 if __name__ == "__main__":

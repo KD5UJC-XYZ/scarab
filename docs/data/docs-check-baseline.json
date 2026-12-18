@@ -42,12 +42,6 @@
    "count": 1
   },
   {
-   "kind": "missing-symbol",
-   "path": "docs/adr/0012-portable-blst.md",
-   "key": "JVMPlatformSpecific.bls12_381_G1_uncompress",
-   "count": 1
-  },
-  {
    "kind": "unregistered-pin",
    "path": "docs/adr/0012-portable-blst.md",
    "key": "blst 0.3.10",

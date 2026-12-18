@@ -9,6 +9,7 @@
   "network": 55.2,
   "uplc": 115.9,
   "plutus": 150.3,
+  "plutusScalus": 115.0,
   "ledger": 127.6,
   "consensus": 14.8,
   "storage": 38.3,
@@ -16,7 +17,8 @@
   "modelsGen": 3.9,
   "models": 5.7,
   "fuzz": 86.1,
-  "tools": 7.6
+  "tools": 7.6,
+  "scalusLedgerEval": 25.0
  },
  "split": {
   "node": {

@@ -209,6 +209,26 @@ blocks (slots 0 to 863,996, 46 MB) imported in 2 s; `follow` then replayed them 
 with the intersection at the imported tip (slot 863,996), and went on to slot 3.33 M (epoch 38) in
 the following 6.5 minutes.
 
+## `import-scalus-db`: import raw blocks from a Scalus database
+
+```sh
+java -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges -cp "$(cat node/target/runtime-classpath.txt)" xyz.kd5ujc.scarab.node.Main import-scalus-db \
+  --scalus-db <scalus db dir> (--genesis-dir <dir> | --config <config.json>) --db <dir> [--stop-slot N] \
+  [--reference-build <build>]
+```
+
+Reads only the raw immutable blocks (`<scalus db dir>/immutable`, opened read-only and never modified)
+from a Scalus-marked (or unmarked) Scarab database and appends verified blocks into a clean Scarab
+database under `--db`. Snapshots (`snapshots/`), the UTxO store (`utxo/`), the volatile tail
+(`volatile/`), and the `.plutus-vm-scalus` marker are never copied: the target database stays unmarked
+so a subsequent `follow --db <dir>` under `--plutus-vm scarab` replays the verified raw blocks locally
+from genesis using Scarab's own evaluator without re-downloading from peers (block-only Path A import,
+issue #43; evaluator isolation and forging policy in
+[ADR 0027](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md)). The command checks network identity, chunk CRCs, block decoding, header hashes, chain
+links, and block numbering, refuses importing into the same directory or into a Scalus-marked target
+database, and resumes cleanly after blocks already stored in `--db`. It prints JSON lines
+(`importScalusDb`: `referenceBuild`, `progress`, `done`, or `error`).
+
 ## `import-mithril`: certified bootstrap into a fresh database
 
 Build the reviewed Linux amd64 verifier with Docker (an existing clean pinned upstream clone can

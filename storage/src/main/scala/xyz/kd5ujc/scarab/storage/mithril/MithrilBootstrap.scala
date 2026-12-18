@@ -9,7 +9,13 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
 import io.circe.Json
-import java.nio.file.{Files as JFiles, LinkOption, StandardCopyOption, StandardOpenOption}
+import java.nio.file.{
+  Files as JFiles,
+  LinkOption,
+  Path as JPath,
+  StandardCopyOption,
+  StandardOpenOption
+}
 import java.nio.channels.FileChannel
 import xyz.kd5ujc.scarab.consensus.state.ConsensusMirrorEnv
 import xyz.kd5ujc.scarab.ledger.StorageError
@@ -55,7 +61,8 @@ object MithrilBootstrap:
   def run[F[_]: Async](config: Config, client: MithrilClient[F], leiosLocks: LeiosStoreLocks[F])(
       using
       outer: Handle[F, Error],
-      env: Ask[F, ConsensusMirrorEnv]
+      env: Ask[F, ConsensusMirrorEnv],
+      dbLocks: DatabaseOwnership.Locks[F]
   ): F[Report] =
     val F = Async[F]
     val files = Files.forAsync[F]
@@ -192,8 +199,24 @@ object MithrilBootstrap:
         _ <- guard(work.toString)(RocksUtxoStore.deleteTree(work.toNioPath))
       yield Report(imported, state, verified.artifact)
 
+    // Resolve parent components with POSIX symlink-before-`..` semantics while keeping the final
+    // requested entry unexpanded so an existing dangling symlink is refused by `fresh` (`NOFOLLOW_LINKS`).
+    val selfSegment = JPath.of(".")
+    val parentSegment = JPath.of("..")
+    def resolveRequestedDestination: F[Path] =
+      val raw = config.destination.toNioPath.toAbsolutePath
+      (Option(raw.getParent), Option(raw.getFileName)) match
+        case (Some(parent), Some(fileName))
+            if fileName != selfSegment && fileName != parentSegment =>
+          DatabaseOwnership
+            .resolve[F](Path.fromNioPath(parent))
+            .map(resolvedParent => Path.fromNioPath(resolvedParent.toNioPath.resolve(fileName)))
+        case _ =>
+          DatabaseOwnership.resolve[F](config.destination)
+
     val operation = for
-      _ <- fresh(config.destination)
+      destination <- resolveRequestedDestination
+      _ <- fresh(destination)
       _ <- F.unlessA(config.request.network.magic == config.immutable.identity.magic)(
         Error
           .NetworkMismatch(config.request.network.magic, config.immutable.identity.magic)
@@ -203,22 +226,18 @@ object MithrilBootstrap:
       _ <- config.request.source match
         case MithrilClient.Source.Download => F.unit
         case MithrilClient.Source.Cached(original) =>
-          separate(original)(config.destination.toNioPath.toFile.getCanonicalFile.toPath)
-      report <- DatabaseOwnership.resource[F](config.destination).use { _ =>
+          separate(original)(destination.toNioPath)
+      report <- DatabaseOwnership.resource[F](destination).use { _ =>
         val stage = Resource.make(
-          guard(config.destination.toString) {
-            val requested = config.destination.toNioPath.toAbsolutePath.normalize()
-            val parent = requested.getParent.toRealPath()
+          guard(destination.toString) {
+            val resolved = destination.toNioPath
+            val parent = resolved.getParent.toRealPath()
             Path.fromNioPath(
-              JFiles.createTempDirectory(parent, s".${requested.getFileName}.mithril-")
+              JFiles.createTempDirectory(parent, s".${resolved.getFileName}.mithril-")
             )
           }
         )(path => guard(path.toString)(RocksUtxoStore.deleteTree(path.toNioPath)))
         for
-          destination <- guard(config.destination.toString) {
-            val requested = config.destination.toNioPath.toAbsolutePath.normalize()
-            Path.fromNioPath(requested.getParent.toRealPath().resolve(requested.getFileName))
-          }
           _ <- fresh(destination)
           _ <- config.request.source match
             case MithrilClient.Source.Download => F.unit

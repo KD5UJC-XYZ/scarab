@@ -177,6 +177,33 @@ enum ConfigProblem:
     */
   case LeiosStoreRequired(build: xyz.kd5ujc.scarab.protocol.ReferenceBuild)
 
+  /** A `--plutus-vm` value that names no Plutus evaluator this build knows (#43). */
+  case PlutusVmUnknown(cause: xyz.kd5ujc.scarab.plutus.UnknownPlutusVm)
+
+  /** `--forge` combined with `--plutus-vm scalus`, refused until Level 4 genesis replays and
+    * forging gates pass on the shipping Scalus artifact (ADR 0027, amendment of 2026-12-14).
+    */
+  case PlutusVmForgingUnsupported(vm: xyz.kd5ujc.scarab.plutus.PlutusVm)
+
+  /** `--plutus-vm scalus` requested for a reference build whose Plutus release the resolved Scalus
+    * artifact does not support (ADR 0027, amendment of 2026-12-14).
+    */
+  case PlutusVmBuildUnsupported(
+      vm: xyz.kd5ujc.scarab.plutus.PlutusVm,
+      build: xyz.kd5ujc.scarab.protocol.ReferenceBuild,
+      release: xyz.kd5ujc.scarab.uplc.PlutusRelease
+  )
+
+  /** A database previously opened with evaluation-only `--plutus-vm scalus` cannot be reopened by
+    * `--plutus-vm scarab` (follower or forger), so a production/forging run never inherits ledger
+    * state accepted under a different evaluator (ADR 0027, amendment of 2026-12-14).
+    */
+  case PlutusVmDatabaseMismatch(
+      database: java.nio.file.Path,
+      recorded: xyz.kd5ujc.scarab.plutus.PlutusVm,
+      requested: xyz.kd5ujc.scarab.plutus.PlutusVm
+  )
+
   def message: String = this match
     case ActiveSlotsCoefficient(e)    => e.message
     case GenesisNumber(field, cause)  => s"genesis ${field.key}: ${cause.message}"
@@ -236,6 +263,17 @@ enum ConfigProblem:
       s"--db: the build ${build.name} applies a certifying block from its endorser-block store, " +
         "which this build keeps in the database directory; give one with --db or the " +
         "configuration's DatabasePath"
+    case PlutusVmUnknown(cause) => s"--plutus-vm: ${cause.message}"
+    case PlutusVmForgingUnsupported(vm) =>
+      s"--forge cannot be used with --plutus-vm ${vm.name} until Level 4 genesis replays and " +
+        "forging gates pass (ADR 0027)"
+    case PlutusVmBuildUnsupported(vm, build, release) =>
+      s"--plutus-vm ${vm.name} does not support reference build ${build.name} " +
+        s"($release) on this Scalus artifact (ADR 0027)"
+    case PlutusVmDatabaseMismatch(database, recorded, requested) =>
+      s"database $database was used with evaluation-only --plutus-vm ${recorded.name} and cannot " +
+        s"be opened with --plutus-vm ${requested.name}; use a separate --db, or remove " +
+        s"$database/snapshots, $database/utxo and $database/.plutus-vm-scalus to replay from immutable chunks"
     case MempoolCapacity(actual) =>
       s"configuration MempoolCapacityBytesOverride: ${actual.noSpaces} is neither a number of bytes from 0 to 4294967295 nor NoOverride"
     case MempoolTimeouts(_)            => "Mempool timeouts must be either all set or all unset"

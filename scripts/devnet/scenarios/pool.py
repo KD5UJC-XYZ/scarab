@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The `pool` scenario: the Scala node as a block-producing pool among Haskell pools."""
 import calendar
+import contextlib
 import datetime
 import json
 import os
@@ -9,15 +10,19 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
+from cleanup import LABEL, container_labels
 from .. import metrics as node_metrics
 from .. import eratx, ntcquery, observability, reference_tracing
 from . import dynamic_forging, kes_rotate, pool_plutus
-from ..cluster import (database_mounts, freeze_classes, install_node_images, node_images, node_path, scala_container,
-                       start_nodes, start_reference, wait_listening)
+from ..cluster import (claim_run_dir, create_scala_container, database_mounts, freeze_classes,
+                       freeze_classes_owned, install_node_images, node_images, node_path, open_owned_file,
+                       owns_run_dir, prepare_owned_dirs, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
+                       start_nodes, start_reference, teardown_lock, wait_listening, write_owned_bytes)
 from ..compare import Comparisons, compare_or_error, whole_failures, whole_state
 from ..scenarios.relay import SCALA_PORT, log_counts, tip_at
 from .. import util
-from ..util import CLI, ENTRY, ENV, MAGIC, QUERY_PORT, adapt_reference_config, data_root, docker, event_time, in_ref, put_file, read_json, read_log, ref, scheduling_summary, spread
+from ..util import CLI, ENTRY, ENV, MAGIC, QUERY_PORT, SINGLE_FOLLOWER, adapt_reference_config, data_root, docker, event_time, in_ref, put_file, read_json, read_log, ref, scheduling_summary, spread
 
 
 # ---------------------------------------------------------------- the Scala node as a block producer
@@ -96,7 +101,7 @@ def keep_reference_logs(name, root, nodes):
                            stdout=out, stderr=subprocess.DEVNULL, text=True, timeout=120, check=False)
 
 
-def pool_topology(name, others, ports):
+def pool_topology(name, others, ports, container=None):
     """Each remaining Haskell pool peers with the other remaining pools and with the Scala node."""
     for n in others:
         peers = [p for m, p in ports.items() if m != n]
@@ -108,16 +113,17 @@ def pool_topology(name, others, ports):
                    "diffusionMode": "InitiatorAndResponder", "hotValency": 1, "warmValency": 1}]
         topology = {"bootstrapPeers": None, "localRoots": groups,
                     "publicRoots": [{"accessPoints": [], "advertise": False}], "useLedgerAfterSlot": -1}
-        put_file(name, f"{ENV}/node-data/node{n}/topology.json", json.dumps(topology, indent=2))
+        put_file(name, f"{ENV}/node-data/node{n}/topology.json", json.dumps(topology, indent=2), container=container)
 
 
-def pool_environment(args):
+def pool_environment(args, container=None):
     """create-env, a short KES period and a system start a few seconds ahead; returns the node ports and the genesis as the network's clock sees it."""
     in_ref(args.name, f"cardano-testnet create-env --num-pool-nodes 3 --testnet-magic {MAGIC} "
-                      f"--epoch-length {args.epoch_length} --output {ENV} > /work/create-env.log 2>&1")
-    adapt_reference_config(args.name, f"{ENV}/configuration.yaml")
+                      f"--epoch-length {args.epoch_length} --output {ENV} > /work/create-env.log 2>&1",
+           container=container)
+    adapt_reference_config(args.name, f"{ENV}/configuration.yaml", container=container)
     start = int(time.time()) + args.start_delay
-    shelley = read_json(args.name, f"{ENV}/shelley-genesis.json")
+    shelley = read_json(args.name, f"{ENV}/shelley-genesis.json", container=container)
     shelley["systemStart"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(start))
     shelley["slotsPerKESPeriod"] = getattr(args, "kes_slots", POOL_KES_SLOTS)
     if getattr(args, "rotate", False):
@@ -126,20 +132,20 @@ def pool_environment(args):
     # (create-env writes the Byron one a moment before this function writes the Shelley one: they used to
     # differ by whole seconds, which is the slot-clock offset of roadmap H6). Both are written here;
     # `--byron-start-offset` skews the Byron one on purpose to check that the Scala node follows the Byron one.
-    byron = read_json(args.name, f"{ENV}/byron-genesis.json")
+    byron = read_json(args.name, f"{ENV}/byron-genesis.json", container=container)
     byron["startTime"] = start + args.byron_start_offset
     k = getattr(args, "security_param", None)
     if k is not None:  # both eras' k, as cardano-testnet writes them (`Testnet/Components/Configuration.hs`)
         shelley["securityParam"] = k
         byron["protocolConsts"]["k"] = k
-    put_file(args.name, f"{ENV}/byron-genesis.json", json.dumps(byron, indent=2))
-    put_file(args.name, f"{ENV}/shelley-genesis.json", json.dumps(shelley, indent=2))
+    put_file(args.name, f"{ENV}/byron-genesis.json", json.dumps(byron, indent=2), container=container)
+    put_file(args.name, f"{ENV}/shelley-genesis.json", json.dumps(shelley, indent=2), container=container)
     # what the rest of the scenario measures slots against: the network's clock
     shelley = dict(shelley, systemStart=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(byron["startTime"])))
     for n in (1, 2, 3):  # the load generator's wallets: the genesis keys' enterprise addresses
         in_ref(args.name, f"{CLI} address build --payment-verification-key-file {ENV}/utxo-keys/utxo{n}/utxo.vkey "
-                          f"--testnet-magic {MAGIC} > {ENV}/utxo-keys/utxo{n}/utxo.addr")
-    return {n: int(in_ref(args.name, f"cat {ENV}/node-data/node{n}/port").stdout) for n in (1, 2, 3)}, shelley
+                          f"--testnet-magic {MAGIC} > {ENV}/utxo-keys/utxo{n}/utxo.addr", container=container)
+    return {n: int(in_ref(args.name, f"cat {ENV}/node-data/node{n}/port", container=container).stdout) for n in (1, 2, 3)}, shelley
 
 
 def pool_chain(events):
@@ -334,20 +340,25 @@ def rules_timing(name):
     return {"blockApply": mean("scarab_block_apply_seconds"), "forgeAdoption": mean("scarab_forge_adoption_seconds")}
 
 
-def pool_trace_options(name, options=None):
+def pool_trace_options(name, options=None, container=None):
     """Give the Haskell pools, before they start, `options`, or else `reference_tracing.POOL_TRACE_OPTIONS`: the
     defaults of cardano-node 11.1.3 and `InvalidBlock`. A reference of another version is refused, as its defaults
     may differ, and so is a configuration that already sets trace options."""
-    version = in_ref(name, "cardano-node --version").stdout
+    version = (in_ref(name, "cardano-node --version", container=container)
+               if container is not None else in_ref(name, "cardano-node --version")).stdout
     if not version.startswith(f"cardano-node {reference_tracing.REFERENCE_VERSION} "):
         raise SystemExit(f"the pool scenarios' trace options are the defaults of cardano-node "
                          f"{reference_tracing.REFERENCE_VERSION}; the reference is {version.strip()[:80]!r}")
     path = f"{ENV}/configuration.yaml"
     try:
-        config = reference_tracing.pool_configuration(read_json(name, path), options)
+        raw_cfg = read_json(name, path, container=container) if container is not None else read_json(name, path)
+        config = reference_tracing.pool_configuration(raw_cfg, options)
     except ValueError as e:
         raise SystemExit(str(e)) from e
-    put_file(name, path, json.dumps(config, indent=2))
+    if container is not None:
+        put_file(name, path, json.dumps(config, indent=2), container=container)
+    else:
+        put_file(name, path, json.dumps(config, indent=2))
 
 
 def read_reference_log(name, n):
@@ -599,6 +610,61 @@ def dynamic_forging_scenario(args):
     pool(args)
 
 
+SHIPPING_MAIN = "xyz.kd5ujc.scarab.node.Main"
+DEVNET_SCALUS_FORGE_MAIN = "xyz.kd5ujc.scarab.tools.DevnetScalusForgeMain"
+SCALUS_FORGING_REFUSAL = "--forge cannot be used with --plutus-vm scalus"
+
+
+def verify_shipping_cli_refuses_scalus_forging(args, root, node_classpath, program, mounts,
+                                               expected_launch=None, ref_target=None, enroll=None, classes=None):
+    """Assert that the shipping `Main` CLI still refuses `--forge` combined with `--plutus-vm scalus`
+    (exit status 2 and `ConfigProblem.PlutusVmForgingUnsupported`) before the devnet-only test entry point
+    runs (ADR 0027, amendment of 2026-12-14).
+
+    Serializes creation with `teardown_lock`, verifies `ref.launch == expected_launch` when given
+    (never recreating a removed root), records `cli-check.launch` and `cli-check.cid` in `root`,
+    joins the acquired reference container CID when `ref_target` is given, and removes the created
+    container by ID (or launch label on interrupted create) in `finally`."""
+    check_launch = uuid.uuid4().hex
+    command = scala_container(args, root, node_classpath, SHIPPING_MAIN, program, mounts=mounts,
+                              name=f"{args.name}-scala-cli-check",
+                              classes=classes if classes is not None else root / "classes",
+                              launch_id=check_launch, ref_target=ref_target)
+    state = {"cid": "", "token": check_launch, "removed": False, "problem": None}
+    attempted = False
+    try:
+        with teardown_lock(args.name, root) as lock_fd:
+            if expected_launch is not None:
+                if not owns_run_dir(root, "ref.launch", expected_launch):
+                    raise SystemExit(f"{root} is no longer owned by launch {expected_launch}")
+            else:
+                root.mkdir(parents=True, exist_ok=True)
+            (root / "cli-check.launch").write_text(check_launch + "\n")
+            attempted = True
+            if enroll is not None:
+                enroll(state)
+            cid = docker("create", *container_labels("devnet", args.name), *command[1:],
+                         pass_fds=(lock_fd,)).stdout.strip()
+            state["cid"] = cid
+            if cid:
+                (root / "cli-check.cid").write_text(cid + "\n")
+        result = docker("start", "--attach", state["cid"], check=False, timeout=60)
+        combined = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
+        refused = result.returncode == 2 and SCALUS_FORGING_REFUSAL in combined
+        return refused, {"refused": refused, "exitCode": result.returncode, "timedOut": False,
+                         "outputHead": combined[:400]}
+    except subprocess.TimeoutExpired as exc:
+        out = exc.output.decode("utf-8", "replace") if isinstance(exc.output, bytes) else (exc.output or "")
+        err = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        combined = (out + "\n" + err).strip()
+        return False, {"refused": False, "exitCode": None, "timedOut": True, "outputHead": combined[:400]}
+    finally:
+        if attempted:
+            ok, problem = remove_by_cid_or_launch(state["cid"], check_launch, docker_fn=docker)
+            state["removed"] = ok
+            state["problem"] = problem
+
+
 def pool(args):
     """Fresh 3-pool cluster in which pool `--pool` is the Scala node. Its Haskell node is never started
     (so no two producers ever hold the keys), the other two pools get the Scala node in their topology, and
@@ -612,18 +678,40 @@ def pool(args):
         images = node_images(getattr(args, "node_image", None), pools=tuple(others))
     except ValueError as error:
         raise SystemExit(str(error))
-    (root / "genesis").mkdir(parents=True)
-    (root / "keys").mkdir(mode=0o700)
+    ref_launch = claim_run_dir(
+        args.name, root, exist_message=f"{root} exists; run `devnet.py --name {args.name} down` first",
+        subdirs=("genesis", ("keys", 0o700)),
+    )
+    ref_cid = ""
     try:
-        start_reference(args.name, install_node_images(args.name, root, images) if images else None)
+        ref_started = start_reference(
+            args.name,
+            install_node_images(args.name, root, images, expected_launch=ref_launch) if images else None,
+            launch_id=ref_launch,
+            expect_launch=True,
+        )
+        stdout = getattr(ref_started, "stdout", None)
+        ref_cid = stdout.strip() if isinstance(stdout, str) else ""
     except BaseException:
-        # the run's own teardown below is not reached: the copies of other releases' nodes go here
+        # Early failure during `start_reference` (e.g. interrupted run or failed `ref.cid` write):
+        # clean up by launch token so an already-created reference container cannot leak, and preserve
+        # `root` (with `ref.launch`) if absence cannot be confirmed.
         if not args.keep:
-            shutil.rmtree(root / "node-bin", ignore_errors=True)
+            ok, problem = remove_by_cid_or_launch(ref_cid, ref_launch, docker_fn=docker)
+            if not ok:
+                print(f"warning: reference container for launch {ref_launch} could not be confirmed removed "
+                      f"({problem}); preserving {root}", file=sys.stderr, flush=True)
+            elif owns_run_dir(root, "ref.launch", ref_launch):
+                with teardown_lock(args.name, root):
+                    if owns_run_dir(root, "ref.launch", ref_launch):
+                        for problem in safe_rmtree_subdir(root / "node-bin", docker_fn=docker):
+                            print(f"warning: {problem}", file=sys.stderr, flush=True)
         raise
     observer = others[0]
     util.SOCKET = f"--testnet-magic {MAGIC} --socket-path {ENV}/socket/node{observer}/sock"
-    failures, summary, scala, loader, plutus, plutus_evidence, joined_after = [], {}, None, None, None, None, None
+    failures, summary, scala, scala_cid, scala_launch, loader, plutus, plutus_evidence, joined_after = [], {}, None, None, None, None, None, None, None
+    cli_check_states = []
+    frozen_dirs = []
     nodes = {}  # the release each Haskell pool runs, once they are started
     rotate = getattr(args, "rotate", False)  # the kes-rotate scenario: this run with the rotation driver
     sockets_dir = "ipc" if rotate else "scala-sock"  # the Scala node's node-to-client socket, in the run dir
@@ -653,28 +741,41 @@ def pool(args):
                 print(json.dumps({"schedule": {"epoch": seen["epoch"], "slots": len(got)}}), flush=True)
     completed = False  # the run reached its verdict; an exception other than SystemExit leaves this False
     collector = None
+    ref_target = ref_cid or ref(args.name)
     try:
-        ports, shelley = pool_environment(args)
-        pool_trace_options(args.name, reference_tracing.WORKBENCH_TRACE_OPTIONS if observed_tier else None)
-        (root / "ports.json").write_text(json.dumps(ports))
-        pool_topology(args.name, others, {n: ports[n] for n in others})
+        ports, shelley = pool_environment(args, container=ref_cid) if ref_cid else pool_environment(args)
+        trace_opts = reference_tracing.WORKBENCH_TRACE_OPTIONS if observed_tier else None
+        if ref_cid:
+            pool_trace_options(args.name, trace_opts, container=ref_cid)
+        else:
+            pool_trace_options(args.name, trace_opts)
+        write_owned_bytes(args.name, root, ref_launch, root / "ports.json", json.dumps(ports))
+        if ref_cid:
+            pool_topology(args.name, others, {n: ports[n] for n in others}, container=ref_cid)
+        else:
+            pool_topology(args.name, others, {n: ports[n] for n in others})
         for f in ["shelley-genesis.json", "byron-genesis.json", "alonzo-genesis.json",
                   "conway-genesis.json", "configuration.yaml"]:
-            raw = subprocess.run(["docker", "exec", ref(args.name), "cat", f"{ENV}/{f}"],
+            raw = subprocess.run(["docker", "exec", ref_target, "cat", f"{ENV}/{f}"],
                                  capture_output=True, check=True).stdout
-            (root / "genesis" / f).write_bytes(raw)
+            write_owned_bytes(args.name, root, ref_launch, root / "genesis" / f, raw)
         if rotate:
             kes_rotate.install_keys(args, root, ours)
         else:
             for key in ("vrf.skey", "kes.skey", "opcert.cert"):
-                raw = subprocess.run(["docker", "exec", ref(args.name), "cat", f"{ENV}/pools-keys/pool{ours}/{key}"],
+                raw = subprocess.run(["docker", "exec", ref_target, "cat", f"{ENV}/pools-keys/pool{ours}/{key}"],
                                      capture_output=True, check=True).stdout
-                path = root / "keys" / key
-                path.write_bytes(raw)
-                path.chmod(0o600 if key == "kes.skey" else 0o400)  # the node writes the evolved KES key back
-        start_nodes(args.name, tuple(others))
+                write_owned_bytes(
+                    args.name, root, ref_launch, root / "keys" / key, raw,
+                    mode=0o600 if key == "kes.skey" else 0o400,  # the node writes the evolved KES key back
+                )
+        if ref_cid:
+            start_nodes(args.name, tuple(others), container=ref_cid)
+        else:
+            start_nodes(args.name, tuple(others))
         # the first line of each Haskell pool's `--version`: the release it runs
-        nodes = {n: in_ref(args.name, f"{node_path(n, images)} --version").stdout.splitlines()[0] for n in others}
+        nodes = {n: in_ref(args.name, f"{node_path(n, images)} --version", container=ref_cid or None).stdout.splitlines()[0]
+                 for n in others}
         print(json.dumps({"nodes": nodes}), flush=True)
         summary["nodes"] = nodes  # kept by a run that fails before its verdict too
         # every epoch's schedule, from now to the forging cutoff
@@ -682,38 +783,77 @@ def pool(args):
                                       take_schedule).start()
         # the Scala node dials the pools at once: it starts only once they listen (issue 609)
         wait_listening(args.name, [ports[n] for n in others])
-        classpath = freeze_classes(root)
+        scala_launch = uuid.uuid4().hex
+        node_classes = root / f"classes-{scala_launch}"
+        frozen_dirs.append(node_classes)
+        classpath = freeze_classes_owned(
+            args.name, root, ref_launch, frozen=node_classes, freeze_fn=freeze_classes
+        )
         db = root / "scala-db"
-        db.mkdir()
-        db.chmod(0o777)
+        sockets = root / sockets_dir
+        owned_dirs = [(db, 0o777)]
+        if not rotate:
+            owned_dirs.append((sockets, 0o777))
+        if observed_tier:
+            owned_dirs.append((root / "observability", 0o777))
+        db_mounts = prepare_owned_dirs(args.name, root, ref_launch, owned_dirs, db=db)
         program = ["follow", "--genesis-dir", "/genesis", "--query-port", str(QUERY_PORT),
                    "--listen", f"127.0.0.1:{SCALA_PORT}", "--db", "/db",
                    "--forge", "--vrf-skey", "/keys/vrf.skey",
                    "--kes-skey", "/keys/current/kes.skey" if rotate else "/keys/kes.skey",
                    "--opcert", "/keys/current/node.cert" if rotate else "/keys/opcert.cert"]
         # node-to-client for the same-point complete comparison (`whole_state`); the rotation driver uses it too
-        sockets = root / sockets_dir
-        if not rotate:
-            sockets.mkdir(mode=0o777)
-            sockets.chmod(0o777)
         program += ["--local-socket", "/ipc/node.socket"]
         for n in others:
             program += ["--peer", f"127.0.0.1:{ports[n]}"]
-        mounts = [f"{root / 'genesis'}:/genesis:ro", *database_mounts(db), f"{root / 'keys'}:/keys", f"{sockets}:/ipc"]
+        mounts = [f"{root / 'genesis'}:/genesis:ro", *db_mounts, f"{root / 'keys'}:/keys", f"{sockets}:/ipc"]
         if observed_tier:
-            (root / "observability").mkdir(mode=0o777)
-            (root / "observability").chmod(0o777)
             mounts.append(f"{root / 'observability'}:/observability")
             # one file for the whole run: the report needs every line of it
             program += ["--log-file", "/observability/scala.jsonl", "--log-file-format", "cardano",
                         "--log-file-size", "8G", "--log-severity", "file:*=Debug"]
+        plutus_vm = getattr(args, "plutus_vm", None)
+        if plutus_vm is not None:
+            program += ["--plutus-vm", plutus_vm]
         program += args.scala_flags.split()
-        command = scala_container(args, root, classpath, "xyz.kd5ujc.scarab.node.Main", program, mounts=mounts,
-                                  name=f"{args.name}-scala")
+        cli_refusal = None
+        if plutus_vm == "scalus":
+            refused_ok, cli_refusal = verify_shipping_cli_refuses_scalus_forging(
+                args, root, classpath, program, mounts,
+                expected_launch=ref_launch, ref_target=ref_cid or None,
+                enroll=cli_check_states.append, classes=node_classes,
+            )
+            summary["shippingCliForgingRefused"] = cli_refusal
+            print(json.dumps({"shippingCliForgingRefused": cli_refusal}), flush=True)
+            if not refused_ok:
+                raise SystemExit(
+                    f"shipping Main CLI did not refuse --forge with --plutus-vm scalus as required: {cli_refusal}")
+            tools_classes = root / f"classes-tools-{scala_launch}"
+            frozen_dirs.append(tools_classes)
+            launch_classpath = freeze_classes_owned(
+                args.name, root, ref_launch, frozen=tools_classes, module="tools", freeze_fn=freeze_classes
+            )
+            main_class = DEVNET_SCALUS_FORGE_MAIN
+            launch_classes = tools_classes
+        else:
+            launch_classpath = classpath
+            main_class = SHIPPING_MAIN
+            launch_classes = node_classes
+        command = scala_container(args, root, launch_classpath, main_class, program, mounts=mounts,
+                                  name=f"{args.name}-scala", classes=launch_classes, launch_id=scala_launch,
+                                  ref_target=ref_cid or None)
         log = root / "follower.jsonl"
         if getattr(args, "dynamic", False):
             toggle = dynamic_forging.Toggle(args, root, log)
-        scala = subprocess.Popen(["docker", *command], stdout=log.open("a"), stderr=subprocess.STDOUT, text=True)
+        # Hold teardown lock + follower site lock across ownership verification, live-follower checks,
+        # token publication, creation, and CID recording so a delayed `pool` cannot attach to or
+        # overwrite a replacement run or live standalone follower.
+        scala_cid, _ = create_scala_container(
+            args, root, command, launch_id=scala_launch, expected_launch=ref_launch, docker_fn=docker,
+        )
+        with open_owned_file(args.name, root, ref_launch, log, "a") as out:
+            scala = subprocess.Popen(["docker", "start", "--attach", scala_cid],
+                                     stdout=out, stderr=subprocess.STDOUT, text=True)
         if toggle:
             toggle.during_startup(scala)
         deadline = time.monotonic() + 180
@@ -807,7 +947,7 @@ def pool(args):
         # the forging cutoff: the Scala node stops (SIGTERM, as an operator stops it), so its log holds every block it
         # forged and none comes after; the pools' logs are then read behind a barrier (`drain_reference_logs`)
         cutoff = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
-        docker("stop", "-t", "30", f"{args.name}-scala", check=False, timeout=90)
+        docker("stop", "-t", "30", scala_cid, check=False, timeout=90)
         try:
             scala.wait(timeout=60)
         except subprocess.TimeoutExpired:
@@ -858,6 +998,8 @@ def pool(args):
         matched = [c for c in comparisons if c.get("matched")]
         disabled = toggle.excluded(lambda at: slot_at(shelley, at)) if toggle else None
         oracle = missed_leader_slots(events, schedules, shelley, excluded=disabled, until=cutoff)
+        vm = next((e.get("vm") for e in events if e["event"] == "plutusVm"), None)
+        plutus_crypto_events = counts.get("plutusCrypto", 0)
         height = max((e["blockNo"] for e in forged), default=-1)
         logs, undrained = drain_reference_logs(
             others, height, lambda n: tip_at(args.name, f"{ENV}/socket/node{n}/sock"),
@@ -912,6 +1054,9 @@ def pool(args):
             "scheduling": scheduling_summary(events, log, args),
             "slotClock": slot_clock(events, shelley),
             "forgerStats": forging_stats,
+            "plutusVm": vm,
+            "plutusCryptoEvents": plutus_crypto_events,
+            **({"shippingCliForgingRefused": cli_refusal} if cli_refusal is not None else {}),
             "adoptionLatency": {"firstBlockMs": adoption["first"], "laterBlocksMs": spread(adoption["later"])},
             "forgeTiming": {**forge_timing(events, shelley, kinds), "rules": rules},
             "referenceInvalidBlocks": reference_invalid_blocks(logs),
@@ -961,6 +1106,12 @@ def pool(args):
                             f"the Haskell ledger counts {haskell_count}")
         if not txs:
             failures.append("no transaction was included in a Scala-forged block")
+        if plutus_vm is not None and vm != plutus_vm:
+            failures.append(f"the Scala node logged the Plutus evaluator {vm!r}, the run asked for {plutus_vm!r}")
+        if plutus_vm == "scalus" and plutus_crypto_events == 0:
+            failures.append("the scalus pool logged no plutusCrypto verification event at start-up")
+        if plutus_vm == "scarab" and plutus_crypto_events > 0:
+            failures.append(f"the scarab pool unexpectedly logged {plutus_crypto_events} plutusCrypto events")
         if summary["referenceInvalidBlocks"]:
             failures.append(f"a Haskell pool's log traces an invalid block or could not be read: "
                             f"{summary['referenceInvalidBlocks']}")
@@ -1012,44 +1163,88 @@ def pool(args):
         completed = True
     except SystemExit as e:
         failures.append(str(e))
+    except Exception as e:
+        summary["error"] = f"{type(e).__name__}: {e}"
+        raise
     finally:
-        if collector is not None:
-            collector.stop(timeout=5)
-        if loader is not None:
-            loader.terminate()
-        if plutus is not None:
-            plutus.load.stop.set()
-        if driver:
-            driver.stop()
-        docker("rm", "-f", f"{args.name}-scala", check=False)
-        if scala is not None:
-            scala.wait()
-        summary["schedules"] = {str(e): v for e, v in schedules.items()}
-        summary["failures"] = failures
-        summary["passed"] = not failures
-        summary["host"] = {"atStart": load_at_start, "atEnd": host_load()}
-        # misses that are all "the forger was busy" on an oversubscribed host say nothing about the slot clock
-        busy_only = (summary.get("oracle", {}).get("missed") and
-                     set(summary["oracle"]["missedReasons"].values()) == {NOT_STARTED} and
-                     all("scheduled leader slots were neither" in f for f in failures))
-        inconclusive = bool(failures) and busy_only and overloaded(load_at_start, summary["host"]["atEnd"])
-        summary["verdict"] = ("inconclusive: host overloaded (load average above the CPU count) and the only misses are "
-                              "slots the forger was busy for" if inconclusive else
-                              "passed" if not failures else "failed")
-        if root.exists():
-            (root / "pool-summary.json").write_text(json.dumps(summary, indent=2))
-            # every unsuccessful run, including one that an unexpected exception ends before any failure
-            # is recorded (a reference query timing out); that exception goes on after this block
+        scala_cleaned = False
+        scala_ok = True
+        scala_problem = None
+        unconfirmed = []
+        try:
+            if collector is not None:
+                collector.stop(timeout=5)
+            if loader is not None:
+                loader.terminate()
+            if plutus is not None:
+                plutus.load.stop.set()
+            if driver:
+                driver.stop()
+            if scala_cid or scala_launch:
+                scala_ok, scala_problem = remove_by_cid_or_launch(scala_cid, scala_launch, docker_fn=docker)
+                scala_cleaned = True
+            if scala is not None:
+                try:
+                    scala.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    scala.kill()
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        scala.wait(timeout=5)
+            # Capture reference logs BEFORE removing the reference container (while it is still alive).
             if failures or not completed:
                 try:
-                    keep_reference_logs(args.name, root, others)
-                except (OSError, subprocess.SubprocessError) as e:  # evidence only: never hides the run's verdict
-                    print(json.dumps({"referenceLogsNotKept": repr(e)}), flush=True)
-        print(json.dumps(summary, indent=2))
-        if not args.keep:
-            docker("rm", "-f", ref(args.name), check=False)
-            shutil.rmtree(root / "classes", ignore_errors=True)
-            shutil.rmtree(root / "keys", ignore_errors=True)
-            shutil.rmtree(root / "cold", ignore_errors=True)
-            shutil.rmtree(root / "node-bin", ignore_errors=True)  # `--node-image`'s copies of other releases' nodes
+                    if owns_run_dir(root, "ref.launch", ref_launch):
+                        with teardown_lock(args.name, root):
+                            if owns_run_dir(root, "ref.launch", ref_launch):
+                                try:
+                                    keep_reference_logs(args.name, root, others)
+                                except (OSError, subprocess.SubprocessError) as e:  # evidence only: never hides the run's verdict
+                                    print(json.dumps({"referenceLogsNotKept": repr(e)}), flush=True)
+                except (Exception, SystemExit) as e:
+                    print(f"reference log capture skipped: {e}", file=sys.stderr, flush=True)
+        finally:
+            if (scala_cid or scala_launch) and not scala_cleaned:
+                scala_ok, scala_problem = remove_by_cid_or_launch(scala_cid, scala_launch, docker_fn=docker)
+            if (scala_cid or scala_launch) and not scala_ok:
+                unconfirmed.append(f"scala {scala_cid or scala_launch} ({scala_problem})")
+            if not args.keep:
+                for st in cli_check_states:
+                    if not st.get("removed"):
+                        st_ok, st_problem = remove_by_cid_or_launch(st["cid"], st["token"], docker_fn=docker)
+                        if not st_ok:
+                            unconfirmed.append(f"cli-check {st['token']} ({st_problem})")
+                ok, problem = remove_by_cid_or_launch(ref_cid, ref_launch, docker_fn=docker)
+                if not ok:
+                    unconfirmed.append(f"reference {ref_launch} ({problem})")
+            if unconfirmed:
+                summary["unresolvedContainers"] = unconfirmed
+                for item in unconfirmed:
+                    failures.append(f"container cleanup unresolved: {item}")
+                print(f"warning: container(s) could not be confirmed removed ({'; '.join(unconfirmed)}); "
+                      f"preserving {root}", file=sys.stderr, flush=True)
+            passed = completed and not failures
+            summary["schedules"] = {str(e): v for e, v in schedules.items()}
+            summary["failures"] = failures
+            summary["passed"] = passed
+            summary["host"] = {"atStart": load_at_start, "atEnd": host_load()}
+            # misses that are all "the forger was busy" on an oversubscribed host say nothing about the slot clock
+            busy_only = (summary.get("oracle", {}).get("missed") and
+                         set(summary["oracle"]["missedReasons"].values()) == {NOT_STARTED} and
+                         all("scheduled leader slots were neither" in f for f in failures))
+            inconclusive = bool(failures) and busy_only and overloaded(load_at_start, summary["host"]["atEnd"])
+            summary["verdict"] = ("inconclusive: host overloaded (load average above the CPU count) and the only misses are "
+                                  "slots the forger was busy for" if inconclusive else
+                                  "passed" if passed else "failed")
+            try:
+                if owns_run_dir(root, "ref.launch", ref_launch):
+                    with teardown_lock(args.name, root):
+                        if owns_run_dir(root, "ref.launch", ref_launch):
+                            (root / "pool-summary.json").write_text(json.dumps(summary, indent=2))
+                            if not args.keep and not unconfirmed:
+                                for subdir in (*frozen_dirs, root / "keys", root / "cold", root / "node-bin"):
+                                    for problem in safe_rmtree_subdir(subdir, docker_fn=docker):
+                                        print(f"warning: {problem}", file=sys.stderr, flush=True)
+            except (Exception, SystemExit) as e:
+                print(f"summary/cleanup write skipped: {e}", file=sys.stderr, flush=True)
+            print(json.dumps(summary, indent=2))
     sys.exit(0 if not failures else 2 if inconclusive else 1)

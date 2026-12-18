@@ -5,8 +5,10 @@
     "crypto": "Hashes, signatures, VRF, KES, BLS (jblst, with its start-up check), operational certificates",
     "protocol": "Pure Ouroboros mini-protocol codecs and state machines",
     "network": "Effectful bearer, multiplexer, connections, peer selection",
-    "uplc": "Scarab's own UPLC evaluator, the node's only Plutus evaluator (ADR 0027)",
-    "plutus": "Plutus evaluation through the own evaluator",
+    "uplc": "Scarab's own UPLC evaluator, the node's default Plutus evaluator (ADR 0027)",
+    "plutus": "Plutus evaluation algebra and Scarab's own evaluator interpreter",
+    "plutus-scalus": "Optional Scalus Plutus VM backend behind --plutus-vm scalus (default scarab), downstream of plutus with uplc/plutus/ledger free of org.scalus (ADR 0027, ADR 0020)",
+    "scalus-ledger-eval": "Isolated evaluation-only Conway ledger-rules cross-check module against scalus-cardano-ledger, off node's runtime classpath (issue #43)",
     "ledger": "Blocks, transactions, rules, native ledger state",
     "consensus": "Praos family, chain selection, hard fork, state mirror",
     "storage": "Stores, snapshots, migrations, Haskell formats, SCLS, Mithril",
@@ -392,7 +394,8 @@
         "SchemesSuite",
         "AvailabilitySuite",
         "ValueSuite",
-        "ConstantSuite"
+        "ConstantSuite",
+        "NoScalusSuite"
       ],
       "docs": [
         "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md"
@@ -665,6 +668,34 @@
         "docs/adr/0018-parallel-plutus-after-ordered-preparation.md",
         "docs/design/parallel-plutus.md",
         "docs/design/script-results.md"
+      ]
+    },
+    {
+      "module": "plutus-scalus",
+      "path": "plutus/scalus",
+      "responsibility": "Isolated optional Scalus second-VM evaluator, lazy Option 2b native crypto verification, heap-bounded program cache, cooperative interruption, closed error classification, and three-way evaluation suites",
+      "entryPoints": [
+        "ScalusEvaluator",
+        "ScalusNativeCrypto",
+        "ScalusDataBridge",
+        "ScalusSupport"
+      ],
+      "suites": [
+        "ScalusModuleSuite",
+        "ScalusMachineErrorPinSuite",
+        "ScalusEvaluatorSuite",
+        "ScalusProgramCacheSuite",
+        "ScalusProgramCacheMemorySuite",
+        "ScalusInterruptibleSuite",
+        "ScalusNativeCryptoSuite",
+        "ScalusNativeCryptoIsolationSuite",
+        "ScalusCryptoParitySuite",
+        "ScalusThreeWayEvaluationSuite",
+        "ScalusDifferentialPropertySuite"
+      ],
+      "docs": [
+        "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md",
+        "docs/adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md"
       ]
     },
     {
@@ -1233,7 +1264,9 @@
         "SnapshotV10",
         "Migrate",
         "LeiosStore",
-        "RocksLeiosStore"
+        "RocksLeiosStore",
+        "PlutusVmDatabase",
+        "ScalusDbImport"
       ],
       "suites": [
         "ChainStorageSuite",
@@ -1243,7 +1276,8 @@
         "LedgerSnapshotsSuite",
         "FormatMigrationSuite",
         "SnapshotV10Suite",
-        "LeiosStoreSuite"
+        "LeiosStoreSuite",
+        "ScalusDbImportSuite"
       ],
       "docs": [
         "docs/adr/0006-versioned-formats-migrate-on-open.md",
@@ -1619,6 +1653,7 @@
         "SclsCommand",
         "MithrilBootstrapCommand",
         "HaskellImportCommand",
+        "ScalusDbImportCommand",
         "CaptureMain",
         "BlstCheckMain",
         "LedgerSnapshotExportCommand"
@@ -1745,15 +1780,20 @@
     {
       "module": "tools",
       "path": "ledger/conformance",
-      "responsibility": "Hand-run conformance checks of the ledger's decoders: the cardano-cbor-dataset of node-diversity-conformance's `cbor-decoding` scenario, each rule mapped to a production decoder and encoder, with the dataset's normal form and its version 2 report",
+      "responsibility": "Hand-run conformance checks of the ledger's decoders: the cardano-cbor-dataset of node-diversity-conformance's `cbor-decoding` scenario, each rule mapped to a production decoder and encoder, with the dataset's normal form and its version 2 report; and an observation-only report of the era certificate rules (CERT, CERTS, DELEG, POOL, GOVCERT, PRE-CERT) on r2rationality/cardano-ledger-dataset, its spec-shaped values read as strictly as the dataset's own reader, realised in the era types as the dataset's Haskell replay realises them (but for key hashes, made byte by byte from the identifier as the replay's script hashes are, not from its fixture signing keys), and written in the dataset's canonical form, for the dataset's `verify.py`",
       "entryPoints": [
         "CborDatasetMain",
         "ConwayRules",
         "DijkstraRules",
-        "CborNormalForm"
+        "CborNormalForm",
+        "LedgerDatasetMain",
+        "CertificateRules",
+        "SpecCertificates",
+        "SpecRealisation"
       ],
       "suites": [
-        "CborDatasetSuite"
+        "CborDatasetSuite",
+        "CertificateRulesSuite"
       ],
       "docs": []
     },
@@ -1924,18 +1964,41 @@
     {
       "module": "tools",
       "path": "plutus/ndc",
-      "responsibility": "Hand-run writers of Scarab's reports for the uplc-conformance and uplc-turbo scenarios of pragma-org's node-diversity-conformance site, on the node's Plutus evaluator",
+      "responsibility": "Hand-run writers of Scarab's reports for the uplc-conformance and uplc-turbo scenarios of pragma-org's node-diversity-conformance site, on both Scarab's own evaluator (default) and the optional Scalus backend",
       "entryPoints": [
         "UplcConformanceMain",
         "UplcTurboMain",
-        "UplcBackend"
+        "UplcBackend",
+        "BackendChoice",
+        "ScalusNdcBackend"
       ],
       "suites": [
         "UplcConformanceMainSuite",
         "UplcTurboMainSuite"
       ],
       "docs": [
-        "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md"
+        "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md",
+        "docs/performance/rewards-and-evaluation.md"
+      ]
+    },
+    {
+      "module": "scalus-ledger-eval",
+      "path": "scalus/ledger",
+      "responsibility": "Evaluation-only three-way Conway ledger-rules, script-context, and Dugite PV 11 cross-checks comparing Scarab, scalus-cardano-ledger, and Haskell reference expectations",
+      "entryPoints": [
+        "ScalusLedgerBridge",
+        "ConwayLedgerRulesCrossCheckMain",
+        "TarGzReader"
+      ],
+      "suites": [
+        "ScalusLedgerIsolationSuite",
+        "ConwayLedgerRulesCrossCheckSuite",
+        "ConwayScriptContextCrossCheckSuite",
+        "DugiteConwayCrossCheckSuite"
+      ],
+      "docs": [
+        "docs/design/scalus-evaluation.md",
+        "docs/performance/rewards-and-evaluation.md"
       ]
     },
     {
@@ -1980,6 +2043,18 @@
         "SnapshotTablesBench"
       ],
       "suites": [],
+      "docs": []
+    },
+    {
+      "module": "tools",
+      "path": "tools",
+      "responsibility": "Devnet-only test entry points excluded from the shipping node assembly (`DevnetScalusForgeMain`)",
+      "entryPoints": [
+        "DevnetScalusForgeMain"
+      ],
+      "suites": [
+        "DevnetScalusForgeMainSuite"
+      ],
       "docs": []
     },
     {

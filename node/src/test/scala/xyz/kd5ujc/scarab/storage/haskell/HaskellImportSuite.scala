@@ -37,6 +37,15 @@ import HaskellDbKit.*
   */
 class HaskellImportSuite extends CatsEffectSuite:
   override def munitIOTimeout: Duration = 3.minutes
+  private val dbLocksFixture = ResourceSuiteLocalFixture(
+    "db-locks",
+    xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks.resource[IO]
+  )
+  override def munitFixtures: Seq[munit.AnyFixture[?]] = super.munitFixtures :+ dbLocksFixture
+  private given dbLocks(using
+      DummyImplicit
+  ): xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO] =
+    dbLocksFixture()
 
   private val previewRoot = JPath.of("fixtures/haskell-immutable/preview")
   private val previewSetup =

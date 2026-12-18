@@ -76,12 +76,12 @@ def build(args):
         raise ValueError('independent builds resolved different dependency/assembly inventories')
     artifact = artifacts / f'scarab-node-{identity["version"]}-assembly.jar'
     shutil.copyfile(repro / 'build-1.jar', artifact)
-    # the BLS12-381 libraries the JAR carries are jblst's as pinned, the Linux/amd64 one portable (ADR 0025)
+    # the native libraries the JAR carries are jblst's and scalus-crypto-jni's as pinned (ADR 0020, ADR 0025)
     native = evidence / 'native'
-    run(['python3', str(repo / 'scripts/check_native_identity.py'), str(artifact), '--output', str(native)],
-        evidence / 'native.log', cwd=repo)
+    run(['python3', str(repo / 'scripts/check_native_identity.py'), str(artifact), '--require-scalus-crypto',
+         '--output', str(native)], evidence / 'native.log', cwd=repo)
     native_receipt = candidate_manifest.read_json(native / 'receipt.json')
-    if native_receipt != check_native_identity.verify(artifact, repo):
+    if native_receipt != check_native_identity.verify(artifact, repo, require_scalus=True):
         raise ValueError('native identity receipt differs from a check of the candidate JAR')
     jvm_bom, jvm_reviews = candidate_sbom.jvm(artifact, first, identity, native_receipt)
     candidate_sbom.write(sboms / 'jvm.cdx.json', jvm_bom)
@@ -117,11 +117,12 @@ def build(args):
              '-cp', '/checks:/opt/scarab/scarab.jar', 'ArtifactResourcesCheck', '/opt/scarab/scarab.jar',
              identity['gitCommit']], evidence / 'image-resource-smoke.log')
         run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,exec,nosuid,size=256m', '--cpus=2',
-             '--entrypoint', 'java', image_id, *jit_workaround.OPTIONS, '-cp', '/opt/scarab/scarab.jar',
-             'xyz.kd5ujc.scarab.node.tools.BlstCheckMain'], evidence / 'image-native-smoke.log')
+             '--entrypoint', 'java', image_id, *jit_workaround.OPTIONS,
+             '--add-opens=java.base/jdk.internal.util=ALL-UNNAMED', '-cp', '/opt/scarab/scarab.jar',
+             'xyz.kd5ujc.scarab.node.tools.BlstCheckMain', 'scalus'], evidence / 'image-native-smoke.log')
         results = [json.loads(line) for line in (evidence / 'image-native-smoke.log').read_text().splitlines() if line.startswith('{')]
-        if not any(r.get('ok') and r.get('library') == 'portable' for r in results):
-            raise ValueError('candidate image did not pass actual portable native smoke')
+        if not any(r.get('ok') and r.get('library') == 'portable' and isinstance(r.get('plutusCrypto'), dict) for r in results):
+            raise ValueError('candidate image did not pass actual portable native/Plutus smoke')
         # through the entry point: the launcher drops the JVM option variable, so the JVM never picks it up
         cli = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp:rw,exec,nosuid,size=256m',
                               '--cpus=2', '-e', 'JAVA_TOOL_OPTIONS=-XX:+HeapDumpOnOutOfMemoryError', image_id, '--help'],
@@ -130,6 +131,22 @@ def build(args):
         if (cli.returncode != 2 or b'usage: follow' not in cli.stdout or b'Picked up' in cli.stdout
                 or b'scarab-jvm: dropped JAVA_TOOL_OPTIONS ' not in cli.stdout):
             raise ValueError('candidate image CLI smoke failed')
+        # through the shipped entry point without injecting --add-opens, proving MANIFEST.MF Add-Opens works for Scalus
+        scalus_cli = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--read-only',
+                                     '--tmpfs', '/tmp:rw,exec,nosuid,size=256m', '--cpus=2', image_id,
+                                     'follow', '--network', 'preview', '--peer', '127.0.0.1:1', '--seconds', '1',
+                                     '--plutus-vm', 'scalus', '--log-stdout', 'json'],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        (evidence / 'image-scalus-cli-smoke.log').write_bytes(scalus_cli.stdout)
+        scalus_rows = [json.loads(line) for line in scalus_cli.stdout.decode('utf-8', 'replace').splitlines()
+                       if line.startswith('{')]
+        if (scalus_cli.returncode != 0
+                or not any(r.get('event') == 'blst' for r in scalus_rows)
+                or not any(r.get('event') == 'plutusCrypto' and r.get('platform') == 'linux_64' for r in scalus_rows)
+                or not any(r.get('event') == 'plutusVm' and r.get('vm') == 'scalus' for r in scalus_rows)
+                or not any(r.get('event') == 'started' for r in scalus_rows)
+                or any(r.get('event') in ('error', 'fatal') for r in scalus_rows)):
+            raise ValueError('candidate image shipped entrypoint failed --plutus-vm scalus startup verification')
         docker_archive = root / 'image.docker.tar'
         subprocess.run(['docker', 'image', 'save', '-o', str(docker_archive), image_id], check=True)
         oci = artifacts / f'scarab-node-{identity["version"]}-linux-amd64.oci.tar'

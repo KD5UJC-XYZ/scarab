@@ -1,0 +1,29 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class storage.ScalusDbImport.Config",
+    "class storage.ScalusDbImport.Progress",
+    "class storage.ScalusDbImport.Report",
+    "def storage.ChunkCorruption#message",
+    "def storage.MetadataProblem#message",
+    "def storage.PathProblem#message",
+    "def storage.ScalusDbImport.checkLink",
+    "def storage.ScalusDbImport.findLeaseMountMismatch",
+    "def storage.ScalusDbImport.findNestedMount",
+    "def storage.ScalusDbImport.run",
+    "def storage.ScalusDbImport.runWithMountInfo",
+    "def storage.ScalusDbImportError#message",
+    "def storage.SourceMetadataKind#label",
+    "enum storage.ChunkCorruption",
+    "enum storage.MetadataProblem",
+    "enum storage.PathProblem",
+    "enum storage.ScalusDbImportError",
+    "enum storage.SourceMetadataKind",
+    "object storage.ScalusDbImport"
+   ],
+   "reason": "Scarab's block-only raw immutable import from a Scalus-marked Scarab database into a clean Scarab database (Path A, issue #43; evaluator isolation policy in ADR 0027); the Haskell reference has only one Plutus evaluator and no counterpart"
+  }
+ ],
+ "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/ScalusDbImport.scala"
+}

@@ -160,7 +160,8 @@ object HaskellImport:
       leiosLocks: LeiosStoreLocks[F],
       progress: Progress => F[Unit]
   )(using
-      outer: Raise[F, HaskellImportError]
+      outer: Raise[F, HaskellImportError],
+      dbLocks: DatabaseOwnership.Locks[F]
   ): F[Report] =
     val F = Async[F]
     given Raise[F, StorageError] = new Raise[F, StorageError]:

@@ -202,6 +202,43 @@ class CandidateManifestTest(unittest.TestCase):
             self.replace_evidence('licence-review', lambda value: value['unresolved'].reverse())
             self.assertEqual(contract.validate(root, launcher=LAUNCHER)['status'], 'verified')
 
+    def test_pre_phase4a_jblst_only_candidate_still_validates_with_scalus_pins_in_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = make_candidate(root, scalus_crypto=False)
+            self.assertEqual(manifest['status'], 'verified')
+            receipt = contract.read_json(root / 'evidence/native/receipt.json')
+            self.assertNotIn('plutusCrypto', receipt)
+
+    def test_sbom_requires_all_scalus_native_resources_from_receipt(self):
+        import candidate_sbom
+        coverage = contract.read_json(self.root / 'evidence/assembly-coverage.json')
+        receipt = contract.read_json(self.root / 'evidence/native/receipt.json')
+        jar = self.root / next(s for s in self.manifest['subjects'] if s['kind'] == 'jar')['file']['path']
+        identity = self.manifest['source']['buildIdentity']
+        extra = 'natives/osx_arm64/libscalus_crypto.dylib'
+        receipt['plutusCrypto']['resources'][extra] = {'pinned': '9' * 64, 'packaged': '9' * 64}
+        with self.assertRaisesRegex(ValueError, 'all packaged Plutus crypto JNI bytes'):
+            candidate_sbom.jvm(jar, coverage, identity, receipt, require_scalus=True)
+
+    def test_scalus_startup_smoke_requires_exit_zero_and_started_without_errors(self):
+        import publication_common
+        import verify_published_release as verifier
+        base = "\n".join([
+            json.dumps({"event": "blst"}),
+            json.dumps({"event": "plutusCrypto", "platform": "linux_64"}),
+            json.dumps({"event": "plutusVm", "vm": "scalus"}),
+        ])
+        with self.assertRaises(publication_common.PublicationError):
+            verifier._check_scalus_startup_log(
+                1, base + "\n" + json.dumps({"event": "error", "message": "startup failed"}), "failed"
+            )
+        with self.assertRaises(publication_common.PublicationError):
+            verifier._check_scalus_startup_log(0, base, "missing started")
+        verifier._check_scalus_startup_log(
+            0, base + "\n" + json.dumps({"event": "started"}), "should pass"
+        )
+
     def test_boolean_is_not_an_integer_schema_version(self):
         self.manifest['schemaVersion'] = True
         self.save()

@@ -96,7 +96,11 @@ object SclsImport:
       input: Stream[F, Byte],
       scratch: Path,
       config: Config
-  )(using outer: Raise[F, Error], env: Ask[F, ConsensusMirrorEnv]): Resource[F, Prepared] =
+  )(using
+      outer: Raise[F, Error],
+      env: Ask[F, ConsensusMirrorEnv],
+      dbLocks: xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[F]
+  ): Resource[F, Prepared] =
     val F = Async[F]
     def mapped[E](wrap: E => Error): Raise[F, E] = new Raise[F, E]:
       def functor: Functor[F] = F

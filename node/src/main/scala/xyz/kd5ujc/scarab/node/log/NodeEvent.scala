@@ -7,6 +7,8 @@ import io.circe.syntax.*
 import scala.concurrent.duration.FiniteDuration
 import com.comcast.ip4s.{Host, SocketAddress}
 import xyz.kd5ujc.scarab.crypto.bls.{BlstReport, CpuSupport, LibraryBuild}
+import xyz.kd5ujc.scarab.plutus.PlutusVm
+import xyz.kd5ujc.scarab.plutus.scalus.{CryptoLibrary, NativeCryptoReport, ScalusSupport}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{BlockRef, VolatileChain}
 import xyz.kd5ujc.scarab.ledger.{NodeError, ShelleyGenesis, StorageError}
@@ -43,6 +45,11 @@ import xyz.kd5ujc.scarab.network.selection.{
 }
 import xyz.kd5ujc.scarab.protocol.ChainSync
 
+/** The Plutus evaluator chosen for a node run, carrying eligibility only for Scalus (TYP-1). */
+enum PlutusVmSelection:
+  case Scarab
+  case Scalus(eligibility: ScalusSupport.Eligibility)
+
 /** What the node itself reports, apart from the event types of its parts (the follower, the chain
   * database, the mempool, the forger, the connections), which are logged as they are. Closed: every
   * line the node writes is one of these or one of those.
@@ -74,6 +81,12 @@ enum NodeEvent:
     * it is meant for.
     */
   case UnstableReferenceBuild(build: xyz.kd5ujc.scarab.protocol.ReferenceBuild)
+
+  /** Lazy start-up check of `libscalus_crypto` passed under `--plutus-vm scalus` (ADR 0020). */
+  case PlutusCrypto(report: NativeCryptoReport)
+
+  /** The Plutus evaluator of the rules, the mempool and the forger (`--plutus-vm`, ADR 0027). */
+  case PlutusVmChosen(selection: PlutusVmSelection)
 
   /** `--network`: the node reads the official files of `network` built into it, the set
     * [[xyz.kd5ujc.scarab.node.OfficialNetwork]] pins (#1635).
@@ -505,6 +518,30 @@ object NodeEvent:
       EventKind.UnstableReferenceBuild.line(
         "build" -> build.name.asJson,
         "experimentalHardForksEnabled" -> false.asJson
+      )
+    case PlutusCrypto(report) =>
+      EventKind.PlutusCrypto.line(
+        "platform" -> report.platform.directory.asJson,
+        "library" -> (report.library match
+          case CryptoLibrary.Resource(name, sha256) =>
+            Json.obj(
+              "source" -> "resource".asJson,
+              "path" -> name.asJson,
+              "sha256" -> sha256.hex.asJson
+            )
+          case CryptoLibrary.OnLibraryPath(file, sha256) =>
+            Json.obj(
+              "source" -> "library-path".asJson,
+              "path" -> file.toString.asJson,
+              "sha256" -> sha256.map(_.hex).asJson
+            ))
+      )
+    case PlutusVmChosen(PlutusVmSelection.Scarab) =>
+      EventKind.PlutusVm.line("vm" -> PlutusVm.Scarab.name.asJson)
+    case PlutusVmChosen(PlutusVmSelection.Scalus(eligibility)) =>
+      EventKind.PlutusVm.line(
+        "vm" -> PlutusVm.Scalus.name.asJson,
+        "eligibility" -> eligibility.label.asJson
       )
     case OfficialConfiguration(network) =>
       import xyz.kd5ujc.scarab.node.OfficialNetwork
