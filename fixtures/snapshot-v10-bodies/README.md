@@ -25,8 +25,8 @@ these fixtures under FMT-2.
 The `dijkstra-207` capture itself is not a case: the codecs write it back byte for byte, so its body would repeat
 that file. The Dijkstra case was added by the owner's decision of 2026-11-21 on #826 (asked 14:33:55Z, answered
 14:35:51Z), which approved V10's reading and writing of such proposals in place and this fixture with it, the state
-held on the era's types by the answers of 15:53:11Z and 16:39:18Z; the W49 cases use the reference snapshots at slots 197 and 207. The two Node11_1 bodies retain their original bytes. The `11.2` case was added by the owner's decision of 2026-12-17 on #1002 (asked 20:57:08Z, answered
-20:58:24Z), which approved the 11.2 build's state layout with this fixture.
+held on the era's types by the answers of 15:53:11Z and 16:39:18Z; the W49 cases use the reference snapshots at slots 197 and 207. The two Node11_1 bodies retain their original bytes. The `11.2` case was added by the owner's decision of 2026-12-18 on #1002 (asked 01:02:28Z, answered
+16:56:16Z), which approved the 11.2 build's state layout with this fixture.
 
 Recipe (in the JDK image, from the checkout, into a directory that does not exist yet); two runs write identical
 bytes:

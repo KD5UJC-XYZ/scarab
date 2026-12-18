@@ -5,10 +5,10 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "asked_at": "2026-12-17T20:57:08Z",
-  "decided_at": "2026-12-17T20:58:24Z",
-  "decision": "The owner approved adding the Node11_2 state layout for --reference-build 11.2, with every BLS key slot read and written only when empty and a present key refused, in a pull request of its own.",
-  "question": "Storage format change (FMT-1, #1002): Do you approve adding the `Node11_2` state layout for `--reference-build 11.2`, with BLS key slots handled only when empty and a present key refused, in a PR of its own?",
+  "asked_at": "2026-12-18T01:02:28Z",
+  "decided_at": "2026-12-18T16:56:16Z",
+  "decision": "The owner approved the Node11_2 state layout for --reference-build 11.2, with every BLS key slot read and written only when empty and a present key refused, in this pull request of its own, with a one-off path exception for its 86 paths landing first in its own pull request.",
+  "question": "Do you approve this storage format change: the `Node11_2` state layout for `--reference-build 11.2` (BLS key slots only when empty, a present key refused) in PR #1861, with a one-off path exception for its 86 paths landing first in PR #1864?",
   "surface_sha256": "e9e6d92c649b0486372cb48af1538d276b6808a74ceb08f9386caed4f1afa3a6"
  },
  "surface": {
