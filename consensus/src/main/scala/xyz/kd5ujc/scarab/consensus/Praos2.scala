@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.ledger.{
   EbAnnouncement,
   EnvelopeError,
   EpochGeometry,
+  Header,
   LeiosHeader,
   Nonce,
   OCertError,
@@ -173,8 +174,8 @@ object Praos2:
   /** The operational certificate of a pool's last block on the chain, beside its counter in
     * [[PraosState.ocertCounters]]: the hot key and the KES period it starts in. Only a header in
     * the form of operational certificate reuse of Dingo's post-quantum prototype records one
-    * (`Header.OpCert.Auth`), and a header that reuses a certificate is valid only where this is
-    * that certificate. The reference builds have no such state: on their networks no
+    * ([[Header.OpCert.Auth]]), and a header that reuses a certificate is valid only where this is
+    * that certificate ([[reuse]]). The reference builds have no such state: on their networks no
     * header records one and the map stays empty.
     */
   final case class LastOpCert(hotVkey: Hash32, kesPeriod: Word64)
@@ -290,7 +291,7 @@ object Praos2:
       _ <- certificate(
         config.praos,
         ticked.ledger.pools.contains(pool),
-        p,
+        ticked.chain.protocol,
         issuer,
         sequence,
         header
@@ -322,9 +323,11 @@ object Praos2:
       _ <- election(config, ticked.ledger, p, pool, header)
       sequence <- Praos.counterOf(header.opCert.sequence).leftMap(Praos2Defect.Vocabulary(_))
       _ <- signatures(config.praos, header)
-    yield recorded(ticked.ledger.pools.contains(pool), p, issuer) match
-      case Some(previous) if previous.toBigInt <= sequence.toBigInt => OcinStaleness.Fresh
-      case Some(_) | None                                           => OcinStaleness.Stale
+      reused <- reuse(ticked.chain.protocol, issuer, sequence, header.opCert)
+    yield (reused, recorded(ticked.ledger.pools.contains(pool), p, issuer)) match
+      case (Reuse.Shown, Some(previous)) if previous.toBigInt <= sequence.toBigInt =>
+        OcinStaleness.Fresh
+      case (Reuse.Shown, Some(_) | None) | (Reuse.NotShown, _) => OcinStaleness.Stale
 
   /** `additionalEnvelopeChecks` of a Shelley-based block (`Shelley/Ledger/Ledger.hs`, ouroboros-
     * consensus 2416493b), the envelope checks a relayed announcement's header meets out of context
@@ -417,11 +420,61 @@ object Praos2:
         labNonce = header.prevHash.fold(Nonce.Neutral)(Nonce.Hash(_)),
         ocertCounters = p.ocertCounters.updated(issuer, sequence)
       )
+      lastOpCerts <- recordedCert(ticked.chain.protocol.lastOpCerts, issuer, header.opCert)
     yield State(
       next,
       Certifiable.afterHeader(header.leios.announcement.map(AnnouncedBy(issuer, _))),
-      ticked.chain.protocol.lastOpCerts
+      lastOpCerts
     )
+
+  /** The last certificates after a block of `issuer` with `cert`: only a header in the reuse form
+    * records its certificate ([[LastOpCert]]).
+    */
+  private[consensus] def recordedCert(
+      last: LastOpCerts,
+      issuer: KeyHash[BlockIssuer],
+      cert: Header.OpCert
+  ): Either[Praos2Defect, LastOpCerts] =
+    cert.auth match
+      case Header.OpCert.Auth.Signed(_) => Right(last)
+      case Header.OpCert.Auth.Introduced(_, _) | Header.OpCert.Auth.Reused =>
+        lastOpCert(cert).map(last.updated(issuer, _))
+
+  private def lastOpCert(cert: Header.OpCert): Either[Praos2Defect, LastOpCert] =
+    (
+      Hash32.fromBytes(cert.hotVkey),
+      Word64.fromBigInt(VocabError.Kind.KesPeriod, cert.kesPeriod)
+    ).mapN(LastOpCert(_, _)).leftMap(Praos2Defect.Vocabulary(_))
+
+  /** Whether the chain shows the cold key's consent to the certificate of a header. */
+  private[consensus] enum Reuse:
+    case Shown, NotShown
+
+  /** The rule of operational certificate reuse of Dingo's post-quantum prototype (`introduced`,
+    * dingo 91dbdeae33 `ledger/opcert_reuse.go:29-44, 127-158`; asked by `VerifyBlock`, gouroboros
+    * ab1345fcdf `ledger/verify_block.go:1333-1356`): a header that reuses a certificate is valid
+    * only if the nearest block of the same pool among its ancestors carries exactly that
+    * certificate, hot key, counter and start period. That walk over the ancestors is here the
+    * state's last certificate of the pool, which every block of the pool in the reuse form replaces
+    * ([[reupdate]]), with the counter of [[PraosState.ocertCounters]]. The walk gives up below the
+    * first slot of the certificate's start period; no block there carries the certificate, since a
+    * header is refused before its certificate's start ([[Praos2Error.KesBeforeStart]]), so the two
+    * agree. A header in another form shows the consent itself ([[OCertRules.verifyPostQuantum]]).
+    */
+  private[consensus] def reuse(
+      state: State,
+      issuer: KeyHash[BlockIssuer],
+      sequence: Word64,
+      cert: Header.OpCert
+  ): Either[Praos2Defect, Reuse] =
+    cert.auth match
+      case Header.OpCert.Auth.Signed(_) | Header.OpCert.Auth.Introduced(_, _) => Right(Reuse.Shown)
+      case Header.OpCert.Auth.Reused =>
+        lastOpCert(cert).map { certificate =>
+          val same = state.lastOpCerts.get(issuer).contains(certificate) &&
+            state.praos.ocertCounters.get(issuer).contains(sequence)
+          if same then Reuse.Shown else Reuse.NotShown
+        }
 
   private def envelope(config: Config, header: LeiosHeader, ticked: Ticked): Either[Failure, Unit] =
     for
@@ -549,13 +602,19 @@ object Praos2:
   private def certificate(
       config: PraosConfig,
       knownPool: Boolean,
-      state: PraosState,
+      chain: State,
       issuer: KeyHash[BlockIssuer],
       sequence: Word64,
       header: LeiosHeader
   ): Either[Failure, Unit] =
+    val state = chain.praos
     for
       _ <- signatures(config, header)
+      _ <- reuse(chain, issuer, sequence, header.opCert).flatMap[Failure, Unit] {
+        case Reuse.Shown => Right(())
+        case Reuse.NotShown =>
+          Left(Praos2Error.Certificate(OCertError.ReusedNotIntroduced(issuer.bytes)))
+      }
       previous <- recorded(knownPool, state, issuer)
         .toRight(Praos2Error.Certificate(OCertError.NoCounter(issuer.bytes)))
       _ <- Either.cond(
