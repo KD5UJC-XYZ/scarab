@@ -4,7 +4,7 @@
     devnet.py up                   create genesis and start the reference cluster
     devnet.py tip [--node N]       reference tip as JSON
     devnet.py follow [--seconds N] run the Scala follower against node1 (logs to the run dir); --reference-build
-                                   names the cluster's build to the node (leios-rc-2026w50 for up-dijkstra)
+                                   names the cluster's build to the node (leios-rc-2026w51 for up-dijkstra)
     devnet.py load [--seconds N]   submit randomized ADA transfers between wallets
     devnet.py compare              compare the Scala ledger with the reference at one block
     devnet.py soak [--seconds N]   up + follow + load + periodic compare, then a summary
@@ -39,7 +39,7 @@
     devnet.py assemble-chain-dep   write answers.json of the sampled points that are in the captured chain
     devnet.py up-dijkstra          REFERENCE ONLY: a cluster of the Leios testnet build (rc-2026w44) that starts in
                                    Conway, forks into Dijkstra and includes one Dijkstra transaction; no Scala node
-    devnet.py capture-dijkstra     REFERENCE ONLY: capture the up-dijkstra chain as fixtures (fixtures/dijkstra-devnet-w50)
+    devnet.py capture-dijkstra     REFERENCE ONLY: capture the up-dijkstra chain as fixtures (fixtures/dijkstra-devnet-w51)
     devnet.py leios-traffic        the up-dijkstra cluster with BLS-registered pools and a load past the ranking block;
                                    requires an endorser block announced, votes and a certifying block on every node's
                                    chain; reference only, unless --follow: then the Scala node follows the cluster too,
@@ -211,7 +211,7 @@ def main():
     ud.add_argument("--timeout", type=int, default=900, help="overall time limit in seconds")
     ud.add_argument("--conway-only", action="store_true",
                     help="return once the cluster forges Conway blocks, before Dijkstra (with a late --dijkstra-epoch, "
-                         "a Leios-build Conway cluster for refusal-corpus --reference-build leios-rc-2026w50)")
+                         "a Leios-build Conway cluster for refusal-corpus --reference-build leios-rc-2026w51)")
     ud.set_defaults(run=up_dijkstra)
     cd = sub.add_parser("capture-dijkstra", help="REFERENCE ONLY: capture the running up-dijkstra chain as fixtures")
     cd.add_argument("--out", default=str(DIJKSTRA_OUT), help="fixture directory")
@@ -422,7 +422,7 @@ def main():
     f.add_argument("--reference-build", metavar="BUILD",
                    help="the cardano-node build the cluster's reference runs, passed on as the node's own "
                         "`follow --reference-build` (the node checks the value; without the flag, the node's "
-                        "default): leios-rc-2026w50 for an `up-dijkstra` cluster, with --db for its endorser-block "
+                        "default): leios-rc-2026w51 for an `up-dijkstra` cluster, with --db for its endorser-block "
                         "store")
     f.add_argument("--listen", metavar="HOST:PORT", help="accept node-to-node connections at this address")
     f.add_argument("--voter-keys", metavar="DIR",
@@ -639,7 +639,7 @@ def main():
                                     "devnet name and returning `refusalcases.Case`s")
     rc.add_argument("--reference-build", choices=sorted(REFUSAL_BUILDS), default=REFUSAL_DEFAULT_BUILD,
                     help="the build of the cluster's reference node, recorded in corpus.json and checked against the "
-                         "node: 11.1 (`up`, `up-eras`) or leios-rc-2026w50 (`up-dijkstra --conway-only`)")
+                         "node: 11.1 (`up`, `up-eras`) or leios-rc-2026w51 (`up-dijkstra --conway-only`)")
     rc.add_argument("--out", default=str(REFUSALS_OUT), help="the refusal corpus root (its manifest.json is updated)")
     rc.set_defaults(run=refusal_corpus)
     rf = sub.add_parser("refused-fixture", help="write fixtures/devnet/refused-txs.jsonl from the run directory of a "

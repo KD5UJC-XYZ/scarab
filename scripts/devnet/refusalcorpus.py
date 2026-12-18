@@ -48,16 +48,20 @@ GENESIS = ("byron-genesis.json", "shelley-genesis.json", "alonzo-genesis.json", 
 # `up-dijkstra --conway-only` the Leios build, whose cluster also has a Dijkstra genesis and names its configuration
 # `config.json`, and whose image has no `socat`.
 DEFAULT_BUILD = "11.1"
-LEIOS = "leios-rc-2026w50"
+LEIOS = "leios-rc-2026w51"
 BUILDS = {
     "11.1": {"version": "cardano-node 11.1.", "files": GENESIS, "relay": "socat"},
     LEIOS: {"revision": LEIOS_NODE_REVISION, "files": (*LEIOS_GENESIS, "config.json"), "relay": "perl"},
 }
 # The Leios build's former names, which corpora recorded under them carry, with the node commit each stood for
-# (`ReferenceBuild.renamed`; all of them name the current Leios build, `LEIOS`): `leios-rc-2026w49`, whose layout
-# rc-2026w50 kept (#1799). Not `leios-b004fe0c` (rc-2026w44, the name until 2026-11-23, #1365) nor `leios-rc-2026w47`
-# (until 2026-12-04), whose layout rc-2026w49 changed: a corpus recorded under either is refused (#1573).
-RENAMED = {"leios-rc-2026w49": "2d43d1c55d653dcdea665f638d24bc5a5349391a"}
+# (`ReferenceBuild.renamed`; all of them name the current Leios build, `LEIOS`): `leios-rc-2026w49` and
+# `leios-rc-2026w50`, whose layout rc-2026w50 and rc-2026w51 kept (#1799, #1865). Not `leios-b004fe0c` (rc-2026w44,
+# the name until 2026-11-23, #1365) nor `leios-rc-2026w47` (until 2026-12-04), whose layout rc-2026w49 changed: a
+# corpus recorded under either is refused (#1573).
+RENAMED = {
+    "leios-rc-2026w49": "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+    "leios-rc-2026w50": "abef1282d116c90edf22b16b859412eb19dc345d",
+}
 
 
 def current(build):

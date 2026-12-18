@@ -160,8 +160,8 @@ def certifiable_share(active_slots_coeff, gap):
 # The cardano-node revisions of the devnet images and their pinned Dijkstra EPOCH order.
 # Before ledger 7e72138b the non-retiring pools adopt future parameters before SNAP
 # (e.g. fa5547e6 Dijkstra/Rules/Epoch.hs:169-171,234-239). Final W49 runs POOLUPDATE after SNAP
-# (7e72138b Epoch.hs:257-271), and so does rc-2026w50 (df9c5805 Epoch.hs:234-257). SNAP rotates the previous
-# mark into set (Dijkstra/Rules/Snap.hs:140-146).
+# (7e72138b Epoch.hs:257-271), and so do rc-2026w50 (df9c5805 Epoch.hs:234-257) and rc-2026w51
+# (8261c3ff Epoch.hs:235-250). SNAP rotates the previous mark into set (Dijkstra/Rules/Snap.hs:140-146).
 REGISTRATION_TO_COMMITTEE = {
     "b004fe0c50913dcdaa827a98e68a43d0ccce152a": 2,
     "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13": 2,
@@ -170,14 +170,18 @@ REGISTRATION_TO_COMMITTEE = {
     "78843ec2cf0b43fd323387224c60df66acc636c5": 2,
     "2d43d1c55d653dcdea665f638d24bc5a5349391a": 3,
     "abef1282d116c90edf22b16b859412eb19dc345d": 3,
+    "644be6202a64dda12d2d622b90a712af0aeccc6d": 3,
 }
 
 
 # Whether the reference node of a revision traces the adaptive endorsements' samples (`LeiosAdaptiveEb`), which say
 # whether a block came late enough to certify the endorser block its parent announced. rc-2026w50 (abef1282) wires a
 # null tracer there (`Cardano/Node/Tracing/Tracers.hs:492-493`); the judge then reads that from the chain
-# (`leios_traces.certifiable_by_chain`), by the same rule.
-SAMPLES_ADAPTIVE_ENDORSEMENTS = {revision: revision != "abef1282d116c90edf22b16b859412eb19dc345d"
+# (`leios_traces.certifiable_by_chain`), by the same rule. rc-2026w51 (644be620) traces the samples again, as
+# `Leios.AdaptiveEndorsements.Sample` (`Tracers.hs:395-399, 496-497`), which `leios_traces` does not translate yet:
+# its judge reads the chain too.
+CHAIN_CERTIFIABILITY = ("abef1282d116c90edf22b16b859412eb19dc345d", "644be6202a64dda12d2d622b90a712af0aeccc6d")
+SAMPLES_ADAPTIVE_ENDORSEMENTS = {revision: revision not in CHAIN_CERTIFIABILITY
                                  for revision in REGISTRATION_TO_COMMITTEE}
 
 
