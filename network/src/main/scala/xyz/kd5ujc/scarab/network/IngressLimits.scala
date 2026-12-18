@@ -53,10 +53,14 @@ object IngressLimits:
     /** The parameters of a network with the post-quantum setting `setting`. Where it is on, a
       * header is over 20 KB and a reply of LeiosNotify that announces one as large, so the node's
       * clients leave fewer requests outstanding and the queues stay at a few megabytes:
-      *   - ChainSync: at most [[Parameters.PostQuantumPipelineLimit]] requests, each answered with
-      *     a header of up to 32 KiB, which is the budget of Dingo's prototype
-      *     (`PostQuantumMaxPendingMessageBytes`, 3,604,480 bytes with the margin, gouroboros
-      *     ab1345fcdf `protocol/chainsync/chainsync.go:242, 249-252`);
+      *   - ChainSync: the budget of Dingo's prototype, 3,604,480 bytes with the margin
+      *     (`PostQuantumMaxPendingMessageBytes`, gouroboros ab1345fcdf
+      *     `protocol/chainsync/chainsync.go:242, 249-252`), which is the same on every such
+      *     network, whatever its `maxBlockHeaderSize`. That prototype counts it as 100 headers of
+      *     32 KiB; a network may allow larger ones (a message is bounded at 65,535 bytes there too,
+      *     `SmallMaxPendingMessageBytes`, `chainsync.go:270-275`), so this node's client leaves at
+      *     most [[Parameters.PostQuantumPipelineLimit]] requests outstanding, the number of largest
+      *     replies the budget holds;
       *   - LeiosNotify: a reply of up to one segment's payload, 65,535 bytes, which is that
       *     prototype's bound of a block announcement (`MaxBlockAnnouncementBytes`,
       *     `protocol/leiosnotify/messages.go:47-50`; there on every network, here only where the
@@ -69,7 +73,7 @@ object IngressLimits:
       */
     def sized(setting: PqCrypto): Parameters = setting match
       case PqCrypto.Disabled => this
-      case PqCrypto.Enabled(_) =>
+      case _: PqCrypto.Enabled =>
         copy(
           chainSyncPipeliningHighMark =
             chainSyncPipeliningHighMark.min(Parameters.PostQuantumPipelineLimit),
@@ -80,9 +84,9 @@ object IngressLimits:
         )
 
   object Parameters:
-    val PostQuantumHeaderBytes: Long = 32L * 1024L
+    val PostQuantumHeaderBytes: Long = 64L * 1024L
     val PostQuantumAnnouncementBytes: Int = 65535
-    val PostQuantumPipelineLimit: Int = 100
+    val PostQuantumPipelineLimit: Int = 50
     val PostQuantumNotifyDepth: Int = 100
 
     /** The parameters of a node whose ChainSync client keeps up to `requests` requests in flight:

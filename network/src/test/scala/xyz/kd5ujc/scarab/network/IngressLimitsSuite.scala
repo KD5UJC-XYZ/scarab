@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.network
 import munit.FunSuite
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, VrfParamsSeed}
 
 /** The ingress queue limits are those of the reference (ouroboros-network 1.2.0.0,
   * `Cardano.Network.NodeToNode`, with the default mini-protocol parameters).
@@ -35,13 +35,14 @@ class IngressLimitsSuite extends FunSuite:
   test("a network of Dingo's post-quantum prototype: a few megabytes queued, by fewer requests"):
     val on = VrfParamsSeed
       .fromBytes(Bytes(Vector.fill(32)(1.toByte)))
-      .fold(fail("a seed is 32 bytes"))(PqCrypto.Enabled(_))
+      .fold(fail("a seed is 32 bytes"))(PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512))
     val parameters = IngressLimits.Parameters.window(600).sized(on)
-    assertEquals(parameters.chainSyncPipeliningHighMark, 100)
+    assertEquals(parameters.chainSyncPipeliningHighMark, 50)
     assertEquals(parameters.leiosNotifyDepth, 100)
     assertEquals(parameters.leiosNotifyReplyBytes, 65535)
     val sized = IngressLimits.release11_1(parameters)
-    // gouroboros's PostQuantumMaxPendingMessageBytes, 1.1 * 100 * 32,768
+    // gouroboros's PostQuantumMaxPendingMessageBytes, 1.1 * 100 * 32,768, as 1.1 * 50 * 65,536:
+    // 50 replies of the largest message, whatever header size the network allows
     assertEquals(sized(Protocols.ChainSync), 3604480L)
     // 1.1 * 100 * 65,535
     assertEquals(sized(Protocols.LeiosNotify), 7208850L)
@@ -72,10 +73,13 @@ class IngressLimitsSuite extends FunSuite:
   test("the ChainSync client pipelines no more than the queue of a post-quantum network holds"):
     val on = VrfParamsSeed
       .fromBytes(Bytes(Vector.fill(32)(1.toByte)))
-      .fold(fail("a seed is 32 bytes"))(PqCrypto.Enabled(_))
+      .fold(fail("a seed is 32 bytes"))(PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512))
     val gated = NodeToNode.Settings().pipelining(ReferenceBuild.Leios, 300, on)
-    assertEquals(gated.chainSync.pipelineCapacity, 100)
-    assertEquals(gated.mux.ingress.limit(Protocols.ChainSync, Mux.Role.Initiator), 3604480L)
+    assertEquals(gated.chainSync.pipelineCapacity, 50)
+    val budget = gated.mux.ingress.limit(Protocols.ChainSync, Mux.Role.Initiator)
+    assertEquals(budget, 3604480L)
+    // every outstanding request answered with the largest message ChainSync takes
+    assert(gated.chainSync.pipelineCapacity * 65535L <= budget)
     val plain = NodeToNode.Settings().pipelining(ReferenceBuild.Leios, 600)
     assertEquals(plain.chainSync.pipelineCapacity, 600)
     val window = ChainSyncPipelineDecision.Window.Default
