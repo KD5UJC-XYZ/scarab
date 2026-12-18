@@ -51,5 +51,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.Praos.issuerOf"
+   ],
+   "reason": "Scala plumbing: a header's issuing pool, already a hash (Header.OpCert.poolOf), as the key of the operational certificate counters; it replaces issuerKey, which hashed the cold key itself"
+  }
+ ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/Praos.scala"
 }

@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.network
 import munit.FunSuite
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{PqOpCerts, PqCrypto, PqKesScheme, VrfParamsSeed}
 
 /** The ingress queue limits are those of the reference (ouroboros-network 1.2.0.0,
   * `Cardano.Network.NodeToNode`, with the default mini-protocol parameters).
@@ -35,7 +35,9 @@ class IngressLimitsSuite extends FunSuite:
   test("a network of Dingo's post-quantum prototype: a few megabytes queued, by fewer requests"):
     val on = VrfParamsSeed
       .fromBytes(Bytes(Vector.fill(32)(1.toByte)))
-      .fold(fail("a seed is 32 bytes"))(PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512))
+      .fold(fail("a seed is 32 bytes"))(
+        PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader)
+      )
     val parameters = IngressLimits.Parameters.window(600).sized(on)
     assertEquals(parameters.chainSyncPipeliningHighMark, 50)
     assertEquals(parameters.leiosNotifyDepth, 100)
@@ -73,7 +75,9 @@ class IngressLimitsSuite extends FunSuite:
   test("the ChainSync client pipelines no more than the queue of a post-quantum network holds"):
     val on = VrfParamsSeed
       .fromBytes(Bytes(Vector.fill(32)(1.toByte)))
-      .fold(fail("a seed is 32 bytes"))(PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512))
+      .fold(fail("a seed is 32 bytes"))(
+        PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader)
+      )
     val gated = NodeToNode.Settings().pipelining(ReferenceBuild.Leios, 300, on)
     assertEquals(gated.chainSync.pipelineCapacity, 50)
     val budget = gated.mux.ingress.limit(Protocols.ChainSync, Mux.Role.Initiator)

@@ -121,7 +121,7 @@ object LeiosHeaderChain:
       header: PraosHeader[E]
   ): Either[Fault, State] =
     val epoch = config.geometry.epochOf(header.slot)
-    val pool = Blake2b.hash224.hash(header.issuerVkey)
+    val pool = header.issuerHash
     val vrfHash = Blake2b.hash256.hash(header.vrfVkey)
     val registry = state.registry.updated(pool, state.registry.getOrElse(pool, Set.empty) + vrfHash)
     val view =

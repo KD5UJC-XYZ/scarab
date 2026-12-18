@@ -7,7 +7,6 @@ import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.consensus.ChainSelection.ReasonForSwitch
 import xyz.kd5ujc.scarab.consensus.SelectView
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.network.{ConnectionId, DiffusionEvent, ServedChange}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
 
@@ -100,12 +99,12 @@ private[log] object DiffusionLines:
     * as Scarab has no Peras and the reference's is off.
     */
   private def selectView(view: SelectView): Json =
-    val tiebreaker = (view.issuer, view.tieBreak) match
-      case (Some(issuer), Some(vrf)) =>
+    val tiebreaker = (view.issuerHash, view.tieBreak) match
+      case (Some(issuerHash), Some(vrf)) =>
         List(
           "kind" -> "PraosTiebreakerView".asJson,
           "slotNo" -> view.slot.asJson,
-          "issuerHash" -> Blake2b.hash224.hash(issuer).hex.asJson,
+          "issuerHash" -> issuerHash.hex.asJson,
           "issueNo" -> view.issueNo.asJson,
           "tieBreakVRF" -> vrf.hex.asJson
         )

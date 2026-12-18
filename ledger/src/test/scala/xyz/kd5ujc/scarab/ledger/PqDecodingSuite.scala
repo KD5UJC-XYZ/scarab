@@ -65,7 +65,10 @@ class PqDecodingSuite extends FunSuite:
     assertEquals(h.vrf.output.size, 128)
     assertEquals(scheme(h.vrf.proof), Some((PqAlgorithm.LaV128Fs, PqKind.VrfProof)))
     assertEquals(h.opCert.hotVkey.size, 32)
-    assertEquals(scheme(h.opCert.sigma), Some((PqAlgorithm.FnDsa512, PqKind.Signature)))
+    assertEquals(
+      scheme(h.opCert.signature.getOrElse(Bytes.empty)),
+      Some((PqAlgorithm.FnDsa512, PqKind.Signature))
+    )
     assertEquals(scheme(h.kesSignature), Some((PqAlgorithm.Sum6KesFnDsa512, PqKind.Signature)))
     assertEquals(h.kesSignature.size, 2784)
   }
@@ -121,11 +124,12 @@ class PqDecodingSuite extends FunSuite:
       Left(LedgerDecodeError.ByteLength(DecodeField.Vkey, 32, 33))
     )
     // an object of another role: a signature, a LaV key, a truncated key
-    List(h.opCert.sigma, h.vrfVkey, h.issuerVkey.take(900)).foreach(other =>
-      assertEquals(
-        keyOr32(definite(other)),
-        Left(LedgerDecodeError.ByteLength(DecodeField.Vkey, 32, other.size))
-      )
+    List(h.opCert.signature.getOrElse(Bytes.empty), h.vrfVkey, h.issuerVkey.take(900)).foreach(
+      other =>
+        assertEquals(
+          keyOr32(definite(other)),
+          Left(LedgerDecodeError.ByteLength(DecodeField.Vkey, 32, other.size))
+        )
     )
   }
 
@@ -149,3 +153,73 @@ class PqDecodingSuite extends FunSuite:
     )
     assert(Cbor.decode(changed, Cbor.Limits.Unbounded).isRight)
   }
+
+  /** The fixture's header with `issuer` in the issuer position and `auth` in the certificate. */
+  private def reuseForm(issuer: Bytes, auth: Header.OpCert.Auth): Bytes =
+    val h = header
+    LeiosHeader.signed(
+      h.body.copy(issuerVkey = issuer, opCert = h.opCert.copy(auth = auth)).encode,
+      h.kesSignature
+    )
+
+  private val poolHash = Bytes(Vector.fill(28)(7.toByte))
+
+  test("the forms of operational certificate reuse read, and are written as they were read") {
+    val h = header
+    val sigma = h.opCert.signature.getOrElse(fail("the fixture's certificate is signed"))
+    List(
+      Header.OpCert.Auth.Introduced(h.issuerVkey, sigma),
+      Header.OpCert.Auth.Reused
+    ).foreach { auth =>
+      val raw = reuseForm(poolHash, auth)
+      val read = get(LeiosHeader.decode(raw))
+      assertEquals(read.opCert.auth, auth)
+      assertEquals(read.issuerVkey, poolHash)
+      assertEquals(read.issuerHash, poolHash)
+      assertEquals(read.dijkstraView.issuerHash, poolHash)
+      assertEquals(read.body.encode, read.signable)
+      assertEquals(LeiosHeader.chunkedStrings(raw), Vector.empty)
+    }
+    // the signed form names the pool by its cold key
+    assertEquals(h.issuerHash, xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(h.issuerVkey))
+    // a header that reuses is smaller by the cold key and the signature
+    assert(reuseForm(poolHash, Header.OpCert.Auth.Reused).size < h.raw.size - 1500)
+  }
+
+  test("the issuer's form and the certificate's go together, and the auth is [] or one pair") {
+    val h = header
+    val sigma = h.opCert.signature.getOrElse(fail("the fixture's certificate is signed"))
+    def refused(raw: Bytes): Boolean = LeiosHeader.decode(raw).isLeft
+    // a key hash with a signed certificate, and a key with the auth of reuse
+    assert(refused(reuseForm(poolHash, Header.OpCert.Auth.Signed(sigma))))
+    assert(refused(reuseForm(h.issuerVkey, Header.OpCert.Auth.Reused)))
+    assert(refused(reuseForm(h.issuerVkey, Header.OpCert.Auth.Introduced(h.issuerVkey, sigma))))
+    assert(refused(reuseForm(poolHash.take(27), Header.OpCert.Auth.Reused)))
+    // a cold_auth whose items are not the key object and the signature object
+    assert(refused(reuseForm(poolHash, Header.OpCert.Auth.Introduced(sigma, h.issuerVkey))))
+    assert(
+      refused(
+        reuseForm(poolHash, Header.OpCert.Auth.Introduced(Bytes(Vector.fill(32)(1.toByte)), sigma))
+      )
+    )
+    // two pairs: the certificate's fourth item `[[k, s], [k, s]]`, made from the one-pair form
+    val one = reuseForm(poolHash, Header.OpCert.Auth.Introduced(h.issuerVkey, sigma))
+    val pair = Bytes(Vector(0x82.toByte)) ++ bstr(h.issuerVkey) ++ bstr(sigma)
+    val at = one.toArray.toSeq.indexOfSlice((Bytes(Vector(0x81.toByte)) ++ pair).toArray.toSeq)
+    assert(at > 0)
+    val two = one.take(at) ++ Bytes(Vector(0x82.toByte)) ++ pair ++ pair ++
+      one.drop(at + 1 + pair.size.toInt)
+    assert(refused(two))
+    assertEquals(
+      LeiosHeader.decode(two).left.toOption,
+      Some(ChainError.Decode(DecodeField.Header, LedgerDecodeError.HeaderOpCertAuth))
+    )
+  }
+
+  private def bstr(b: Bytes): Bytes =
+    val n = b.size.toInt
+    val head =
+      if n < 24 then Vector((0x40 | n).toByte)
+      else if n < 0x100 then Vector(0x58.toByte, n.toByte)
+      else Vector(0x59.toByte, (n >> 8).toByte, n.toByte)
+    Bytes(head) ++ b

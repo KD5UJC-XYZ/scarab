@@ -139,6 +139,12 @@
  "glue": [
   {
    "definitions": [
+    "def consensus.SelectView#issuerHash"
+   ],
+   "reason": "Scala plumbing for the diffusion log's issuerHash: the view's issuer as a pool key hash, whether the header held the cold key or, on a network of operational certificate reuse (pq-prototype branch only), the hash"
+  },
+  {
+   "definitions": [
     "def consensus.ChainSelection.Local#blockPoints",
     "def consensus.ChainSelection.Local#copy",
     "def consensus.ChainSelection.Local#equals",

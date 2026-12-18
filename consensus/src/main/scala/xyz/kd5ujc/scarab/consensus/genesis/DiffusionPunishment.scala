@@ -65,14 +65,20 @@ object DiffusionPunishment:
           case h: Header.Byron => Right(View.Byron(blockNo, h.boundary))
           case h: Header.Shelley =>
             for
-              // 32 bytes, or the key object a header of Dingo's post-quantum prototype carries
-              // (`LeiosHeader.read`)
+              // 32 bytes, or what a header of Dingo's post-quantum prototype carries
+              // (`LeiosHeader.read`): the key object, or under operational certificate reuse the
+              // pool's key hash
               _ <- Either.cond(
-                h.issuerVkey.size == 32 || PqObject.signaturePublicKey(h.issuerVkey).isDefined,
+                h.opCert.auth match
+                  case Header.OpCert.Auth.Signed(_) =>
+                    h.issuerVkey.size == 32 || PqObject.signaturePublicKey(h.issuerVkey).isDefined
+                  case Header.OpCert.Auth.Introduced(_, _) | Header.OpCert.Auth.Reused =>
+                    h.issuerVkey.size == 28
+                ,
                 (),
                 TentativeHeaderError.IssuerKeyLength(h.issuerVkey.size)
               )
-              issuer <- Praos.issuerKey(h.issuerVkey).leftMap(TentativeHeaderError.Vocabulary(_))
+              issuer <- Praos.issuerOf(h.issuerHash).leftMap(TentativeHeaderError.Vocabulary(_))
               issue <- Word64
                 .fromBigInt(VocabError.Kind.OcertCounter, h.opCert.sequence)
                 .leftMap(TentativeHeaderError.Vocabulary(_))

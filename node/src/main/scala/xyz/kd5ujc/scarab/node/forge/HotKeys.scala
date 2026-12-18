@@ -953,13 +953,14 @@ object HotKeys:
         (),
         ReloadRefusal.KeyNotCertified
       )
+      sigma <- candidate.opCert.signature.toRight(ReloadRefusal.BadCertificateSignature)
       signed <- OperationalCertificate
         .verify(
           candidate.coldVkey,
           candidate.opCert.hotVkey,
           candidate.opCert.sequence,
           start,
-          candidate.opCert.sigma
+          sigma
         )
         .leftMap(ReloadRefusal.CertificateFailure(_))
       _ <- Either.cond(

@@ -76,8 +76,8 @@ object HeaderBodyEncoding:
         list(4),
         bytes(f.opCert.hotVkey),
         uint(f.opCert.sequence),
-        uint(f.opCert.kesPeriod),
-        bytes(f.opCert.sigma),
+        uint(f.opCert.kesPeriod)
+      ) ++ auth(f.opCert.auth) ++ Vector(
         list(2),
         uint(f.leios.versionInfo.highestSupportedMajor),
         uint(f.leios.versionInfo.softwareTag),
@@ -85,15 +85,23 @@ object HeaderBodyEncoding:
       ) ++ announcement
     )
 
+  /** A certificate's fourth item: its signature, or the auth of operational certificate reuse
+    * (`BabbageOpCert.MarshalCBOR`, gouroboros ab1345fcdf `ledger/babbage/babbage.go:703-722`).
+    */
+  private def auth(a: Header.OpCert.Auth): Vector[Array[Byte]] = a match
+    case Header.OpCert.Auth.Signed(sigma) => Vector(bytes(sigma))
+    case Header.OpCert.Auth.Introduced(coldVkey, sigma) =>
+      Vector(list(1), list(2), bytes(coldVkey), bytes(sigma))
+    case Header.OpCert.Auth.Reused => Vector(list(0))
+
   private def body(f: Fields): Vector[Array[Byte]] =
     def cert(c: VrfCert) = Vector(list(2), bytes(c.output), bytes(c.proof))
     val opCert =
       Vector(
         bytes(f.opCert.hotVkey),
         uint(f.opCert.sequence),
-        uint(f.opCert.kesPeriod),
-        bytes(f.opCert.sigma)
-      )
+        uint(f.opCert.kesPeriod)
+      ) ++ auth(f.opCert.auth)
     val version = Vector(uint(f.protocolVersion._1), uint(f.protocolVersion._2))
     def start(size: Int) = Vector(
       list(size),

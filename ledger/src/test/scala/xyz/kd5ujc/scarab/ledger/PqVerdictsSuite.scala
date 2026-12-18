@@ -5,6 +5,7 @@ import cats.effect.IO
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.pq.{
+  PqOpCerts,
   PqCrypto,
   PqKesScheme,
   PqRefused,
@@ -30,8 +31,9 @@ class PqVerdictsSuite extends CatsEffectSuite:
       .fromBytes(get(Bytes.fromHex(PqFixtures.vrfParamsSeed)))
       .getOrElse(fail("the seed is not 32 bytes"))
 
-  private val sum6 = new PqCrypto.Enabled(seed, PqKesScheme.Sum6FnDsa512)
-  private val compact = new PqCrypto.Enabled(seed, PqKesScheme.HashedCompactSum6FnDsa512)
+  private val sum6 = new PqCrypto.Enabled(seed, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader)
+  private val compact =
+    new PqCrypto.Enabled(seed, PqKesScheme.HashedCompactSum6FnDsa512, PqOpCerts.InEveryHeader)
 
   private def leios: LeiosHeader = PqFixtures.header.getOrElse(fail("the header does not read"))
   private def header: Header.Shelley = leios.dijkstraView
@@ -143,7 +145,11 @@ class PqVerdictsSuite extends CatsEffectSuite:
     val h = header
     val counter = h.copy(opCert = h.opCert.copy(sequence = h.opCert.sequence + 1))
     assertEquals(opCert(gate, counter), Left(OCertError.OpCertPostQuantum(PqRefused.Rejected)))
-    val sigma = h.copy(opCert = h.opCert.copy(sigma = changed(h.opCert.sigma, 40)))
+    val sigma = h.copy(opCert =
+      h.opCert.copy(auth =
+        Header.OpCert.Auth.Signed(changed(h.opCert.signature.getOrElse(Bytes.empty), 40))
+      )
+    )
     assert(
       Set[Either[OCertError | ProviderDefect, Unit]](
         Left(OCertError.OpCertPostQuantum(PqRefused.Rejected)),
@@ -188,7 +194,10 @@ class PqVerdictsSuite extends CatsEffectSuite:
       Left(OCertError.OpCertPostQuantum(PqRefused.NotTheObject))
     )
     assertEquals(
-      opCert(gateUnasked, h.copy(opCert = h.opCert.copy(sigma = classicalSignature))),
+      opCert(
+        gateUnasked,
+        h.copy(opCert = h.opCert.copy(auth = Header.OpCert.Auth.Signed(classicalSignature)))
+      ),
       Left(OCertError.OpCertPostQuantum(PqRefused.NotTheObject))
     )
     assertEquals(
@@ -269,7 +278,7 @@ class PqVerdictsSuite extends CatsEffectSuite:
       (leios.issuerVkey, zeros(32), DefiniteString.IssuerKey),
       (leios.vrfVkey, zeros(32), DefiniteString.VrfKey),
       (leios.vrf.proof, shortProof, DefiniteString.VrfProof),
-      (leios.opCert.sigma, zeros(64), DefiniteString.OpCertSignature),
+      (leios.opCert.signature.getOrElse(Bytes.empty), zeros(64), DefiniteString.OpCertSignature),
       (leios.kesSignature, zeros(448), DefiniteString.KesSignature)
     )
     cases.foreach { (field, short, name) =>

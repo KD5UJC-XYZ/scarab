@@ -99,7 +99,7 @@ object TPraos:
     val geometry = config.geometry
     val slot = header.slot
     val firstSlot = geometry.firstSlot(geometry.epochOf(slot))
-    val issuer = Blake2b.hash224.hash(header.issuerVkey)
+    val issuer = header.issuerHash
     val vrfHash = Blake2b.hash256.hash(header.vrfVkey)
     val epochNonce = state.chainDep.tickn.epochNonce
     val nonceSeed = seed(SeedEta, slot, epochNonce)
@@ -120,7 +120,7 @@ object TPraos:
     val pools = view.pools
     val registered = pools.stake.contains(issuer)
     for
-      issuerKey <- Praos.issuerKey(header.issuerVkey).leftMap(TPraosError.Vocabulary(_))
+      issuerKey <- Praos.issuerOf(header.issuerHash).leftMap(TPraosError.Vocabulary(_))
       sequence <- Praos.counterOf(header.opCert.sequence).leftMap(TPraosError.Vocabulary(_))
       lastSlot <- Praos.slotOf(slot).leftMap(TPraosError.Vocabulary(_))
       leader <-

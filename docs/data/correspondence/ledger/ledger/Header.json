@@ -122,6 +122,15 @@
   },
   {
    "definitions": [
+    "def ledger.Header.OpCert#signature",
+    "def ledger.Header.OpCert.apply",
+    "def ledger.Header.Shelley#issuerHash",
+    "object ledger.Header.OpCert"
+   ],
+   "reason": "Scala plumbing of the certificate's forms (pq-prototype branch only): the signature where a form holds one, the constructor of the signed form every reference header has, the header's accessor of OpCert.poolOf, and the object that holds them"
+  },
+  {
+   "definitions": [
     "def ledger.Header.bytesOrObject"
    ],
    "reason": "Scala plumbing: CborRead.bytesNOrObject with the header reader's error type"

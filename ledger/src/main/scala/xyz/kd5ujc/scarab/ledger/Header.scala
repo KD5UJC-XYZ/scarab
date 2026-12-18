@@ -85,7 +85,9 @@ object Header:
       opCert: OpCert,
       protocolVersion: (BigInt, BigInt),
       kesSignature: Bytes
-  ) extends Header
+  ) extends Header:
+    /** The pool that issued the header ([[OpCert.poolOf]]). */
+    def issuerHash: Bytes = opCert.poolOf(issuerVkey)
 
   /** A Byron header decoded without its BlockFetch size hint: native UnsizedHeader, consensus
     * 82ecba329 Byron/Ledger/Block.hs:274–338. Raw header bytes cannot determine the block's size.
@@ -202,7 +204,41 @@ object Header:
     */
   final case class ByronMain(leader: Bytes, signature: ByronSignature, signed: Bytes)
 
-  final case class OpCert(hotVkey: Bytes, sequence: BigInt, kesPeriod: BigInt, sigma: Bytes)
+  /** An operational certificate as a header holds it; `auth` is its fourth item. */
+  final case class OpCert(hotVkey: Bytes, sequence: BigInt, kesPeriod: BigInt, auth: OpCert.Auth):
+    /** The cold key's signature, where the header holds it. */
+    def signature: Option[Bytes] = auth match
+      case OpCert.Auth.Signed(sigma)        => Some(sigma)
+      case OpCert.Auth.Introduced(_, sigma) => Some(sigma)
+      case OpCert.Auth.Reused               => None
+
+    /** The pool that issued a header whose issuer position holds `issuer`: the hash of the cold key
+      * there, or under operational certificate reuse the hash that is there (`PoolKeyHash`, dingo
+      * 91dbdeae33 `internal/issuer/issuer.go:63-77`).
+      */
+    def poolOf(issuer: Bytes): Bytes = auth match
+      case OpCert.Auth.Signed(_)                             => Blake2b.hash224.hash(issuer)
+      case OpCert.Auth.Introduced(_, _) | OpCert.Auth.Reused => issuer
+
+  object OpCert:
+    /** The fourth item of a certificate. [[Signed]]: the cold key's signature, the cold key being
+      * in the header's issuer position. The two others are the form of operational certificate
+      * reuse of Dingo's post-quantum prototype, `auth = [ ? cold_auth ]`, `cold_auth =
+      * [issuer_vkey, sigma]`, whose header has the pool's 28-byte key hash in the issuer position
+      * (`BabbageOpCert`, gouroboros ab1345fcdf `ledger/babbage/babbage.go:676-693`; the two appear
+      * together, `:575-580`): [[Introduced]] with the cold key and its signature, [[Reused]] with
+      * neither.
+      */
+    enum Auth:
+      case Signed(sigma: Bytes)
+      case Introduced(coldVkey: Bytes, sigma: Bytes)
+      case Reused
+
+    /** A certificate with its signature, the form of every header but those of operational
+      * certificate reuse.
+      */
+    def apply(hotVkey: Bytes, sequence: BigInt, kesPeriod: BigInt, sigma: Bytes): OpCert =
+      OpCert(hotVkey, sequence, kesPeriod, Auth.Signed(sigma))
 
   /** A header is read as the reference reads it, with no budget of items, string bytes or nesting
     * (`decodeFullAnnotator`): what bounds it is the ChainSync codec's 65535 bytes a message

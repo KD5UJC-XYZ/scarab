@@ -3,7 +3,6 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
-import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{ChainError, EbReferencesAnnouncement, LeiosBlock, LeiosHeader}
 import xyz.kd5ujc.scarab.ledger.era.{
   Block,
@@ -106,7 +105,7 @@ object DijkstraBlockHeader:
   def fromHeader(header: LeiosHeader): Either[EraTxError, DijkstraBlockHeader] =
     val info = header.leios.versionInfo
     (
-      KeyHash.fromBytes[BlockIssuer](Blake2b.hash224.hash(header.issuerVkey)),
+      KeyHash.fromBytes[BlockIssuer](header.issuerHash),
       SlotNo.fromBigInt(header.slot),
       Either.cond(
         header.bodySize >= 0 && header.bodySize <= Word32Max,

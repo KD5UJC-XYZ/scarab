@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import io.circe.{Decoder, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
-import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, PqOpCerts, VrfParamsSeed}
 
 /** The `pqCrypto` object of a Shelley genesis as Dingo's post-quantum prototype reads it
   * (`parsePQCryptoGenesis` and `parsePQLeiosVotes`, dingo 91dbdeae33
@@ -59,9 +59,6 @@ object GenesisPqCrypto:
   enum Setting(val label: String):
     /** `leiosVotes: "fn-dsa-512"` (`pq.go:63-64`). */
     case FnDsaLeiosVotes extends Setting("leiosVotes fn-dsa-512")
-
-    /** `opcertReuse: true` (`pq.go:36`). */
-    case OpcertReuse extends Setting("opcertReuse")
 
   private def failure(e: Error): ConfigError = ConfigError(ConfigProblem.GenesisPqCrypto(e))
 
@@ -135,5 +132,8 @@ object GenesisPqCrypto:
         case ""           => Right(())
         case "fn-dsa-512" => Left(failure(Error.Unsupported(Setting.FnDsaLeiosVotes)))
         case other        => Left(failure(Error.UnknownLeiosVotes(other)))
-      _ <- Either.cond(!reuse, (), failure(Error.Unsupported(Setting.OpcertReuse)))
-    yield PqCrypto.Enabled(seedBytes, scheme)
+    yield PqCrypto.Enabled(
+      seedBytes,
+      scheme,
+      if reuse then PqOpCerts.Reused else PqOpCerts.InEveryHeader
+    )

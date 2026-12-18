@@ -123,8 +123,8 @@ object Praos:
     updatePraos(state, header, stake, config, window.windowValue.toBigInt)
 
   /** The issuer of a header, as the key of the operational certificate counters. */
-  private[consensus] def issuerKey(vkey: Bytes): Either[VocabError, KeyHash[BlockIssuer]] =
-    KeyHash.fromBytes[BlockIssuer](Blake2b.hash224.hash(vkey))
+  private[consensus] def issuerOf(hash: Bytes): Either[VocabError, KeyHash[BlockIssuer]] =
+    KeyHash.fromBytes[BlockIssuer](hash)
 
   /** The slot of a header, as the last slot of the chain-dependent state. */
   private[consensus] def slotOf(slot: BigInt): Either[VocabError, WithOrigin[SlotNo]] =
@@ -141,12 +141,12 @@ object Praos:
       config: PraosConfig,
       window: BigInt
   ): Either[PraosError | ProviderDefect, (PraosState, LeaderCheck)] =
-    val pool = Blake2b.hash224.hash(header.issuerVkey)
+    val pool = header.issuerHash
     val distributed = stakeView match
       case StakeView.Known(pools)      => pools.stake.contains(pool)
       case StakeView.Unknown(registry) => registry.contains(pool)
     for
-      issuer <- issuerKey(header.issuerVkey).leftMap(PraosError.Vocabulary(_))
+      issuer <- issuerOf(header.issuerHash).leftMap(PraosError.Vocabulary(_))
       lastSlot <- slotOf(header.slot).leftMap(PraosError.Vocabulary(_))
       sequence <- counterOf(header.opCert.sequence).leftMap(PraosError.Vocabulary(_))
       // The certificate, its KES signature and its counter come before the VRF checks, as in the
@@ -190,7 +190,7 @@ object Praos:
       epochNonce: Nonce,
       config: PraosConfig
   ): Either[PraosError | ProviderDefect, (Bytes, LeaderCheck)] =
-    val pool = Blake2b.hash224.hash(header.issuerVkey)
+    val pool = header.issuerHash
     val vrfHash = Blake2b.hash256.hash(header.vrfVkey)
     for
       registered <- stakeView match

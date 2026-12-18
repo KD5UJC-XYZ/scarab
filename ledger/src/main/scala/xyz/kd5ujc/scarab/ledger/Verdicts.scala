@@ -92,7 +92,7 @@ object Verdicts:
         slotsPerKesPeriod: BigInt,
         maxKesEvolutions: BigInt
     ): Either[OCertError | ProviderDefect, Unit] =
-      OCertRules.verifyPostQuantum(verifier, setting.kes)(
+      OCertRules.verifyPostQuantum(verifier, setting.kes, setting.opCerts)(
         header,
         slotsPerKesPeriod,
         maxKesEvolutions

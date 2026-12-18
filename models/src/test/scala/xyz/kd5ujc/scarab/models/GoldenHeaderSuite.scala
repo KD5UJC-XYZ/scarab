@@ -130,7 +130,12 @@ object HeaderView:
       vrf,
       h.bodySize,
       h.bodyHash,
-      (h.opCert.hotVkey, h.opCert.sequence, h.opCert.kesPeriod, h.opCert.sigma),
+      (
+        h.opCert.hotVkey,
+        h.opCert.sequence,
+        h.opCert.kesPeriod,
+        h.opCert.signature.getOrElse(Bytes.empty)
+      ),
       h.protocolVersion,
       h.kesSignature,
       h.raw,

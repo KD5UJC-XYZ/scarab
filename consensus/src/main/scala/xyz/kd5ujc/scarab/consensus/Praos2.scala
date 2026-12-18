@@ -251,7 +251,7 @@ object Praos2:
       slot <- SlotNo.fromBigInt(header.slot).leftMap(Praos2Defect.Vocabulary(_))
       blockNo <- BlockNo.fromBigInt(header.blockNo).leftMap(Praos2Defect.Vocabulary(_))
       _ <- leiosChecks(config.epochInfo, ticked.ledger, slot, header, ticked.chain.protocol)
-      issuer <- Praos.issuerKey(header.issuerVkey).leftMap(Praos2Defect.Vocabulary(_))
+      issuer <- Praos.issuerOf(header.issuerHash).leftMap(Praos2Defect.Vocabulary(_))
       pool <- KeyHash.fromBytes[StakePool](issuer.bytes).leftMap(Praos2Defect.Vocabulary(_))
       sequence <- Praos.counterOf(header.opCert.sequence).leftMap(Praos2Defect.Vocabulary(_))
       _ <- certificate(
@@ -284,7 +284,7 @@ object Praos2:
     val p = ticked.chain.protocol.praos
     for
       _ <- announcementSize(ticked.ledger, header)
-      issuer <- Praos.issuerKey(header.issuerVkey).leftMap(Praos2Defect.Vocabulary(_))
+      issuer <- Praos.issuerOf(header.issuerHash).leftMap(Praos2Defect.Vocabulary(_))
       pool <- KeyHash.fromBytes[StakePool](issuer.bytes).leftMap(Praos2Defect.Vocabulary(_))
       _ <- election(config, ticked.ledger, p, pool, header)
       sequence <- Praos.counterOf(header.opCert.sequence).leftMap(Praos2Defect.Vocabulary(_))
@@ -364,7 +364,7 @@ object Praos2:
     val p = ticked.chain.protocol.praos
     for
       slot <- SlotNo.fromBigInt(header.slot).leftMap(Praos2Defect.Vocabulary(_))
-      issuer <- Praos.issuerKey(header.issuerVkey).leftMap(Praos2Defect.Vocabulary(_))
+      issuer <- Praos.issuerOf(header.issuerHash).leftMap(Praos2Defect.Vocabulary(_))
       sequence <- Praos.counterOf(header.opCert.sequence).leftMap(Praos2Defect.Vocabulary(_))
       epoch <- config.epochInfo.epochOf(slot)
       nextEpoch = EpochNo.fromUnsigned((epoch.toBigInt + 1).toLong)

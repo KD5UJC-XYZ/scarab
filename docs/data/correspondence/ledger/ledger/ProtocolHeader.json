@@ -71,6 +71,13 @@
     "val ledger.TPraosHeader#nonceCert"
    ],
    "reason": "Protocol-typed consensus header wrappers (PBftHeader, TPraosHeader, PraosHeader, Praos2Header) and boundary unpackers separating wire Header envelopes from consensus rules per TYP-1 (#85 Stage 6b)"
+  },
+  {
+   "definitions": [
+    "def ledger.PraosHeader#issuerHash",
+    "def ledger.TPraosHeader#issuerHash"
+   ],
+   "reason": "Scala plumbing: the wrapped header's issuerHash"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ProtocolHeader.scala"

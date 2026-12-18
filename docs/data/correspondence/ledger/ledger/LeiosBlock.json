@@ -377,6 +377,12 @@
   },
   {
    "definitions": [
+    "def ledger.LeiosHeader#issuerHash"
+   ],
+   "reason": "Scala plumbing: the header's accessor of Header.OpCert.poolOf"
+  },
+  {
+   "definitions": [
     "enum ledger.LeiosHeader.DefiniteString"
    ],
    "reason": "Scala plumbing: the names of the header's byte strings that LeiosHeader.chunkedStrings reports"

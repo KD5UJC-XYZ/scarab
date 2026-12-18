@@ -49,6 +49,7 @@ final class TPraosHeader private (
   def slot: BigInt = header.slot
   def prevHash: Option[Bytes] = header.prevHash
   def issuerVkey: Bytes = header.issuerVkey
+  def issuerHash: Bytes = header.issuerHash
   def vrfVkey: Bytes = header.vrfVkey
   def bodySize: BigInt = header.bodySize
   def bodyHash: Bytes = header.bodyHash
@@ -84,6 +85,7 @@ final class PraosHeader[E <: EraTag] private (
   def slot: BigInt = header.slot
   def prevHash: Option[Bytes] = header.prevHash
   def issuerVkey: Bytes = header.issuerVkey
+  def issuerHash: Bytes = header.issuerHash
   def vrfVkey: Bytes = header.vrfVkey
   def bodySize: BigInt = header.bodySize
   def bodyHash: Bytes = header.bodyHash

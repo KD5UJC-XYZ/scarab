@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.ledger.era
 import cats.syntax.all.*
 import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, ChainError, Header, HeaderVrf, TxIn, Unsigned}
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
@@ -127,7 +126,7 @@ private object HeaderFields:
   def of(header: Header.Shelley): Either[AlonzoBlockError, HeaderFields] =
     val (major, minor) = header.protocolVersion
     (
-      KeyHash.fromBytes[BlockIssuer](Blake2b.hash224.hash(header.issuerVkey)),
+      KeyHash.fromBytes[BlockIssuer](header.issuerHash),
       SlotNo.fromBigInt(header.slot),
       Either.cond(
         header.bodySize >= 0 && header.bodySize <= Word32Max,

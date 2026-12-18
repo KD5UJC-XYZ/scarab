@@ -6,10 +6,12 @@ import java.nio.file.{Files, Path}
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.crypto.pq.{
+  PqOpCerts,
   PqAlgorithm,
   PqCrypto,
   PqKesKey,
   PqKesScheme,
+  PqRefused,
   PqShim,
   PqShimLibrary,
   PqVrfKey,
@@ -21,6 +23,7 @@ import xyz.kd5ujc.scarab.ledger.{
   ForgeKeyProblem,
   Header,
   Nonce,
+  OCertError,
   OCertRules,
   PqFixtures,
   Verdicts
@@ -34,7 +37,8 @@ import xyz.kd5ujc.scarab.ledger.{
 class PqPoolKeysSuite extends CatsEffectSuite:
   private def bytes(n: Int, b: Int): Bytes = Bytes(Vector.fill(n)(b.toByte))
   private val setup: VrfParamsSeed = VrfParamsSeed.fromBytes(bytes(32, 0x42)).get
-  private def gate(scheme: PqKesScheme): PqCrypto.Enabled = new PqCrypto.Enabled(setup, scheme)
+  private def gate(scheme: PqKesScheme): PqCrypto.Enabled =
+    new PqCrypto.Enabled(setup, scheme, PqOpCerts.InEveryHeader)
 
   private def get[A](e: Either[PqShim.Failure, A]): A = e.fold(f => fail(f.toString), identity)
   private def loaded[A](e: Either[ForgeError, A]): A = e.fold(f => fail(f.message), identity)
@@ -261,4 +265,62 @@ class PqPoolKeysSuite extends CatsEffectSuite:
         case ForgeError.KeyFile(_, ForgeKeyProblem.KesKeyFields(_)) => true
         case _                                                      => false
       })
+  }
+
+  withNetwork(
+    "under operational certificate reuse a header introduces its certificate with the pool's cold key, or carries no signature"
+  ) { (network, dir) =>
+    val scheme = PqKesScheme.Sum6FnDsa512
+    val files = written(network, scheme, Files.createTempDirectory(dir, "pool"), 0)
+    given PoolKeys = new PoolKeys.PostQuantum(network, gate(scheme))
+    val c = loaded(KeyFiles.load(files.vrf, files.kes, files.opCert))
+    val fixture: Header.Shelley =
+      PqFixtures.header.map(_.dijkstraView).getOrElse(fail("fixture"))
+    assertEquals(
+      c.kes.evolveTo((fixture.slot / PqFixtures.slotsPerKesPeriod).toInt),
+      Right(())
+    )
+    val signature = c.kes.sign(fixture.signable).fold(f => fail(f.toString), identity)
+    val sigma = c.opCert.signature.getOrElse(fail("a certificate file holds its signature"))
+    def header(issuer: Bytes, auth: Header.OpCert.Auth): Header.Shelley =
+      fixture.copy(
+        issuerVkey = issuer,
+        opCert = c.opCert.copy(auth = auth),
+        kesSignature = signature
+      )
+    val reusing =
+      new Verdicts.PostQuantum(network, PqCrypto.Enabled(setup, scheme, PqOpCerts.Reused))
+    val inEveryHeader = new Verdicts.PostQuantum(network, gate(scheme))
+    def verdict(verdicts: Verdicts, h: Header.Shelley) =
+      verdicts.opCert(h, PqFixtures.slotsPerKesPeriod, PqFixtures.maxKesEvolutions)
+    val introduced = header(c.poolId, Header.OpCert.Auth.Introduced(c.coldVkey, sigma))
+    val reused = header(c.poolId, Header.OpCert.Auth.Reused)
+    val signed = header(c.coldVkey, Header.OpCert.Auth.Signed(sigma))
+    assertEquals(verdict(reusing, introduced), Right(()))
+    // nothing in the header shows the cold key's consent: the chain-dependent state decides
+    assertEquals(verdict(reusing, reused), Right(()))
+    assertEquals(verdict(inEveryHeader, signed), Right(()))
+    // the cold key is not the pool's
+    assertEquals(
+      verdict(reusing, header(bytes(28, 9), Header.OpCert.Auth.Introduced(c.coldVkey, sigma))),
+      Left(OCertError.ColdKeyHash)
+    )
+    // the cold key signed something else
+    val other = get(
+      network.shim.signObject(
+        PqAlgorithm.FnDsa512,
+        bytes(32, 1),
+        OCertRules.postQuantumSignable(c.opCert.copy(sequence = 1))
+      )
+    )
+    assertEquals(
+      verdict(reusing, header(c.poolId, Header.OpCert.Auth.Introduced(c.coldVkey, other))),
+      Left(OCertError.OpCertPostQuantum(PqRefused.Rejected))
+    )
+    // the form is the one of the network's setting, both ways, and never a classical network's
+    assertEquals(verdict(reusing, signed), Left(OCertError.OpCertForm))
+    assertEquals(verdict(inEveryHeader, introduced), Left(OCertError.OpCertForm))
+    assertEquals(verdict(inEveryHeader, reused), Left(OCertError.OpCertForm))
+    assertEquals(verdict(Verdicts.Direct, reused), Left(OCertError.OpCertForm))
+    assertEquals(verdict(Verdicts.Direct, introduced), Left(OCertError.OpCertForm))
   }

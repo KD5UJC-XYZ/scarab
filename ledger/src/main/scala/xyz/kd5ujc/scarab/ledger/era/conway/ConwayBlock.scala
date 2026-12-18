@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.ledger.era.conway
 import cats.syntax.all.*
 import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, ChainError, Header, TxIn, Unsigned}
 import xyz.kd5ujc.scarab.ledger.era.{
   Block,
@@ -97,7 +96,7 @@ object ConwayBlockHeader:
     if header.era != ChainEra.Conway then Left(ConwayBlockError.OtherEra(header.era))
     else
       (
-        KeyHash.fromBytes[BlockIssuer](Blake2b.hash224.hash(header.issuerVkey)),
+        KeyHash.fromBytes[BlockIssuer](header.issuerHash),
         SlotNo.fromBigInt(header.slot),
         Either.cond(
           header.bodySize >= 0 && header.bodySize <= Word32Max,

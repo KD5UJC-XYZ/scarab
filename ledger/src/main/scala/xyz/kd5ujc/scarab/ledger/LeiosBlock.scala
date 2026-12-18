@@ -96,6 +96,9 @@ final case class LeiosHeader(
     * era (docs/leios.md section 11); the "protocol version" is the version info, which the Praos
     * rules do not read. Not a claim that the block is a Conway block.
     */
+  /** The pool that issued the header ([[Header.OpCert.poolOf]]). */
+  def issuerHash: Bytes = opCert.poolOf(issuerVkey)
+
   def praosView: Header.Shelley = viewAs(Era.Conway)
 
   /** [[dijkstraView]] typed as a [[PraosHeader]] for the shared Praos election and VRF rules. */
@@ -244,6 +247,9 @@ object LeiosHeader:
     val outer = CborRead.decode(raw, headerLimits).toOption.toVector.flatMap(items)
     val body = outer.take(1).flatMap(items)
     def within(index: Int, item: Int): Option[Node] = body.lift(index).flatMap(items(_).lift(item))
+    // the cold key and signature of operational certificate reuse, `[[issuer_vkey, sigma]]`
+    def coldAuth(item: Int): Option[Node] =
+      within(8, 3).flatMap(items(_).headOption).flatMap(items(_).lift(item))
     Vector(
       body.lift(2).map(_ -> DefiniteString.PrevHash),
       body.lift(7).map(_ -> DefiniteString.BodyHash),
@@ -252,6 +258,8 @@ object LeiosHeader:
       body.lift(4).map(_ -> DefiniteString.VrfKey),
       within(5, 1).map(_ -> DefiniteString.VrfProof),
       within(8, 3).map(_ -> DefiniteString.OpCertSignature),
+      coldAuth(0).map(_ -> DefiniteString.IssuerKey),
+      coldAuth(1).map(_ -> DefiniteString.OpCertSignature),
       outer.lift(1).map(_ -> DefiniteString.KesSignature)
     ).flatten.collect { case (node, field) if node.isIndefinite => field }
 
@@ -263,16 +271,20 @@ object LeiosHeader:
       blockNo <- uint(body(0))
       slot <- uint(body(1))
       prev <- optHash(body(2))
-      issuer <- bytesOrObject(body(3), 32)(PqObject.signaturePublicKey)
+      oc <- array(body(8), 4)
+      auth <- opCertAuth(oc(3))
+      issuer <- auth match
+        case Header.OpCert.Auth.Signed(_) =>
+          bytesOrObject(body(3), 32)(PqObject.signaturePublicKey)
+        case Header.OpCert.Auth.Introduced(_, _) | Header.OpCert.Auth.Reused =>
+          bytes(body(3), 28)
       vrfVkey <- bytesOrObject(body(4), 32)(PqObject.vrfPublicKey)
       vrf <- vrfCert(body(5))
       size <- uint32(body(6))
       bodyHash <- bytes(body(7), 32)
-      oc <- array(body(8), 4)
       hot <- bytes(oc(0), 32)
       seq <- uint(oc(1))
       period <- uint(oc(2))
-      sigma <- bytesOrObject(oc(3), 64)(PqObject.signature)
       info <- versionInfo(body(9))
       cert <- bool(body(10))
       announcement <- announcement(body(11))
@@ -288,10 +300,32 @@ object LeiosHeader:
       vrf,
       size,
       bodyHash,
-      Header.OpCert(hot, seq, period, sigma),
+      Header.OpCert(hot, seq, period, auth),
       LeiosHeaderFields(info, cert, announcement),
       kes
     )
+
+  /** A certificate's fourth item: the signature, or where the item is a list the auth of
+    * operational certificate reuse, `[]` or `[[cold key object, signature object]]`
+    * (`BabbageOpCert.UnmarshalCBOR` and `isCompactOpCertAuth`, gouroboros ab1345fcdf
+    * `ledger/babbage/babbage.go:724-783`). The header's issuer position then holds the pool's key
+    * hash, 28 bytes, and with a signature the key (`:536-541, 575-580`), which [[read]] asks.
+    */
+  private def opCertAuth(n: Node): Either[ChainError, Header.OpCert.Auth] =
+    def objectOf(item: Node, asObject: Bytes => Option[PqObject]): Either[ChainError, Bytes] =
+      item.value match
+        case Value.ByteString(b) if !item.isIndefinite && asObject(b).isDefined => Right(b)
+        case _ => Left(fail(LedgerDecodeError.HeaderOpCertAuth))
+    n.value match
+      case Value.Arr(Vector()) => Right(Header.OpCert.Auth.Reused)
+      case Value.Arr(Vector(coldAuth)) =>
+        coldAuth.value match
+          case Value.Arr(Vector(key, sigma)) =>
+            (objectOf(key, PqObject.signaturePublicKey), objectOf(sigma, PqObject.signature))
+              .mapN(Header.OpCert.Auth.Introduced(_, _))
+          case _ => Left(fail(LedgerDecodeError.HeaderOpCertAuth))
+      case Value.Arr(_) => Left(fail(LedgerDecodeError.HeaderOpCertAuth))
+      case _ => bytesOrObject(n, 64)(PqObject.signature).map(Header.OpCert.Auth.Signed(_))
 
   private val Max32 = (BigInt(1) << 32) - 1
 

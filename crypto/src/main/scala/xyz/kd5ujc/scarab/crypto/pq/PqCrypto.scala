@@ -21,12 +21,27 @@ object VrfParamsSeed:
   * [[Disabled]]: objects are refused (`ErrNotEnabled`, `config.go:25-29`).
   *
   * An enabled network signs headers with the KES scheme it names (`KESAlgorithm`,
-  * `config.go:71-76`); here it carries the whole operational certificate in every header and votes
+  * `config.go:71-76`) and carries its operational certificates as [[PqOpCerts]] says; here it votes
   * with BLS keys: the settings this value has no field for are refused where the genesis is read.
   */
 enum PqCrypto:
   case Disabled
-  case Enabled(vrfParamsSeed: VrfParamsSeed, kes: PqKesScheme)
+  case Enabled(vrfParamsSeed: VrfParamsSeed, kes: PqKesScheme, opCerts: PqOpCerts)
+
+/** How the headers of a post-quantum network carry the operational certificate (`OpCertReuse`,
+  * gouroboros ab1345fcdf `pqcrypto/config.go:53-57, 84-88`). A header in the other form is refused
+  * (`ErrOpCertReuseForm`, `ledger/verify_opcert.go:57-85`).
+  */
+enum PqOpCerts:
+  /** Every header holds the cold key in the issuer position and the certificate with its signature.
+    */
+  case InEveryHeader
+
+  /** Operational certificate reuse: the issuer position holds the pool's key hash, and the
+    * certificate's fourth item the cold key and signature only where the header introduces the
+    * certificate; a header that reuses one holds neither.
+    */
+  case Reused
 
 /** The KES scheme of a post-quantum network's headers: the algorithm its KES signature objects name
   * (`Config.KES`, gouroboros ab1345fcdf `pqcrypto/config.go:48-51`; `KESSchemeOf`,

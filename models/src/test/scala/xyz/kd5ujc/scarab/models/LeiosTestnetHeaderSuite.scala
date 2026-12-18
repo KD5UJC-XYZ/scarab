@@ -54,7 +54,12 @@ class LeiosTestnetHeaderSuite extends munit.FunSuite:
           b.operationalCert.kesPeriod.value,
           b.operationalCert.sigma.value
         ),
-        (ours.opCert.hotVkey, ours.opCert.sequence, ours.opCert.kesPeriod, ours.opCert.sigma)
+        (
+          ours.opCert.hotVkey,
+          ours.opCert.sequence,
+          ours.opCert.kesPeriod,
+          ours.opCert.signature.getOrElse(Bytes.empty)
+        )
       )
       assertEquals(
         (

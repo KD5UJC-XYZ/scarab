@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node.forge
 
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
-import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
+import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem, Header}
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
 import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
 
@@ -28,7 +28,8 @@ class KeyFilesSuite extends munit.FunSuite:
     assertEquals(oc.kesPeriod, BigInt(0))
     assertEquals(cold.hex, "cddbd57340c9bb8e2e20e892420f55b4e7a0745c3fac3c46d30eb4312ba5340a")
     assertEquals(
-      OperationalCertificate.verify(cold, oc.hotVkey, oc.sequence, oc.kesPeriod, oc.sigma),
+      OperationalCertificate
+        .verify(cold, oc.hotVkey, oc.sequence, oc.kesPeriod, oc.signature.getOrElse(Bytes.empty)),
       Right(OperationalCertificate.Result.OperationalCertificateSignatureVerified)
     )
   }
@@ -148,7 +149,9 @@ class KeyFilesSuite extends munit.FunSuite:
       )
     )
     assertEquals(
-      PoolCredentials.check(c.copy(opCert = c.opCert.copy(sigma = hex("00" * 64)))),
+      PoolCredentials.check(
+        c.copy(opCert = c.opCert.copy(auth = Header.OpCert.Auth.Signed(hex("00" * 64))))
+      ),
       Left(ForgeError.CertificateSignatureRejected)
     )
   }

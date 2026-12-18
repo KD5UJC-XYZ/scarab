@@ -68,7 +68,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
   private def opCertText(h: HotCredentials): String =
     val oc = h.opCert
     val cbor = "82" + "84" + bstr(oc.hotVkey) + head(0, oc.sequence.toInt) +
-      head(0, oc.kesPeriod.toInt) + bstr(oc.sigma) + bstr(h.coldVkey)
+      head(0, oc.kesPeriod.toInt) + bstr(oc.signature.getOrElse(Bytes.empty)) + bstr(h.coldVkey)
     s"""{"type": "${KeyFiles.OpCertType}", "description": "", "cborHex": "$cbor"}"""
 
   private def vrfText(key: VrfSigningKey): String =
@@ -1044,9 +1044,13 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         // the certificate's signature has been altered
         def forged() =
           val bad = hotFor(p.cold, seed = 24, start = 50, sequence = 1)
-          val sigma = bad.opCert.sigma.toArray
+          val sigma = bad.opCert.signature.getOrElse(Bytes.empty).toArray
           sigma(0) = (sigma(0) ^ 1).toByte
-          f.install(bad.copy(opCert = bad.opCert.copy(sigma = Bytes.fromArray(sigma))))
+          f.install(
+            bad.copy(opCert =
+              bad.opCert.copy(auth = Header.OpCert.Auth.Signed(Bytes.fromArray(sigma)))
+            )
+          )
         withHandle {
           for
             src <- source(f)
@@ -1731,7 +1735,8 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
   test("a malformed certificate reload retains its cause and leaves the active keys unchanged") {
     val p = pool(kesStart = 50, seed = 31)
     val good = hotFor(p.cold, seed = 32, start = 50, sequence = 1)
-    val candidate = good.copy(opCert = good.opCert.copy(sigma = Bytes.empty))
+    val candidate =
+      good.copy(opCert = good.opCert.copy(auth = Header.OpCert.Auth.Signed(Bytes.empty)))
     val cause = xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate.Failure.Signature(
       xyz.kd5ujc.scarab.crypto.witness.WitnessInputError.MalformedSignatureLength(0)
     )

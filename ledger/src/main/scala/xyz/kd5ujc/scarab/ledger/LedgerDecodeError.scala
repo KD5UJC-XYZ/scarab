@@ -20,6 +20,11 @@ enum LedgerDecodeError extends DomainError:
   case ByteLength(site: DecodeSite, expected: Int, actual: Int)
   case ArrayLength(site: DecodeSite, expected: Int, actual: Int)
 
+  /** A header's operational certificate whose fourth item is a list that is neither `[]` nor
+    * `[[key object, signature object]]`, the auth of operational certificate reuse.
+    */
+  case HeaderOpCertAuth
+
   /** A transaction output in none of the forms the era reads ([[TxOut.Forms]]). */
   case OutputForm(forms: TxOut.Forms, actual: Value)
   case Empty(site: DecodeSite)
@@ -127,7 +132,9 @@ enum LedgerDecodeError extends DomainError:
   case PlutusData(site: DecodeSite, cause: xyz.kd5ujc.scarab.plutus.PlutusData.DecodeError)
 
   def message: String = this match
-    case Syntax(cause)               => cause.message
+    case Syntax(cause) => cause.message
+    case HeaderOpCertAuth =>
+      "operational certificate auth is neither [] nor [[cold key object, signature object]]"
     case Protocol(cause)             => cause.message
     case Transaction(id, cause)      => s"tx ${id.hex.take(16)}: ${cause.message}"
     case Expected(site, expected, _) => s"${site.show}: expected $expected"

@@ -6,7 +6,6 @@ import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.Praos2
-import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.LeiosHeader
 import xyz.kd5ujc.scarab.ledger.state.WithOrigin
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
@@ -38,7 +37,7 @@ object AnnouncingHeader:
     AnnouncingHeader(
       header,
       AnnouncementFields(
-        ElId(Word64.clamped(header.slot), Blake2b.hash224.hash(header.issuerVkey)),
+        ElId(Word64.clamped(header.slot), header.issuerHash),
         ebHash,
         ebBodySize
       )

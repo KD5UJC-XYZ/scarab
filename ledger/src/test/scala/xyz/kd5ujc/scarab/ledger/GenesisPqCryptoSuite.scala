@@ -5,7 +5,7 @@ import io.circe.Json
 import io.circe.parser
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{PqOpCerts, PqCrypto, PqKesScheme, VrfParamsSeed}
 
 /** [[GenesisPqCrypto.read]] against the cases of dingo 91dbdeae33 `config/cardano/pq.go:66-125`.
   * The seed is the one `pqnet` writes (`internal/test/devnet/pqnet/generate.go:44-45`),
@@ -29,7 +29,7 @@ class GenesisPqCryptoSuite extends FunSuite:
       .fromHex(seedHex)
       .toOption
       .flatMap(VrfParamsSeed.fromBytes)
-      .fold(fail("seed"))(PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512))
+      .fold(fail("seed"))(PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader))
 
   test("no object, a null one and one not enabled are no gate") {
     assertEquals(GenesisPqCrypto.read(Json.obj()), Right(PqCrypto.Disabled))
@@ -112,10 +112,17 @@ class GenesisPqCryptoSuite extends FunSuite:
       gate(""""leiosVotes": "fn-dsa-512""""),
       Left(ConfigProblem.GenesisPqCrypto(Error.Unsupported(Setting.FnDsaLeiosVotes)))
     )
-    assertEquals(
-      gate(""""opcertReuse": true"""),
-      Left(ConfigProblem.GenesisPqCrypto(Error.Unsupported(Setting.OpcertReuse)))
-    )
+  }
+
+  test("opcertReuse is the form of the network's operational certificates") {
+    def gate(field: String): Either[ConfigProblem, PqCrypto] =
+      refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex"$field}""")
+    def form(gate: Either[ConfigProblem, PqCrypto]): Option[PqOpCerts] = gate.toOption.collect {
+      case PqCrypto.Enabled(_, _, opCerts) => opCerts
+    }
+    assertEquals(form(gate(""", "opcertReuse": true""")), Some(PqOpCerts.Reused))
+    assertEquals(form(gate(""", "opcertReuse": false""")), Some(PqOpCerts.InEveryHeader))
+    assertEquals(form(gate("")), Some(PqOpCerts.InEveryHeader))
   }
 
   private def whole(text: String): Either[ConfigProblem, PqCrypto] =

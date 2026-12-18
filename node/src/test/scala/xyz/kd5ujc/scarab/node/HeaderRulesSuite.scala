@@ -109,7 +109,12 @@ class HeaderRulesSuite extends ScalaCheckSuite:
           h.copy(vrf = HeaderVrf.Praos(c.copy(output = flip(c.output, at))))
         case other => fail(s"unexpected $other")
     case 2 => h.copy(kesSignature = flip(h.kesSignature, at))
-    case 3 => h.copy(opCert = h.opCert.copy(sigma = flip(h.opCert.sigma, at)))
+    case 3 =>
+      h.copy(opCert =
+        h.opCert.copy(auth =
+          Header.OpCert.Auth.Signed(flip(h.opCert.signature.getOrElse(Bytes.empty), at))
+        )
+      )
     case 4 => h.copy(opCert = h.opCert.copy(hotVkey = flip(h.opCert.hotVkey, at)))
     case 5 => h.copy(issuerVkey = flip(h.issuerVkey, at))
     case 6 => h.copy(vrfVkey = flip(h.vrfVkey, at))
@@ -195,7 +200,7 @@ class HeaderRulesSuite extends ScalaCheckSuite:
       ("operational certificate signature", tampered(h, 3, 3), config),
       (
         "empty operational certificate signature",
-        h.copy(opCert = h.opCert.copy(sigma = Bytes.empty)),
+        h.copy(opCert = h.opCert.copy(auth = Header.OpCert.Auth.Signed(Bytes.empty))),
         config
       ),
       ("operational certificate hot key", tampered(h, 4, 3), config),
@@ -691,7 +696,7 @@ class HeaderRulesSuite extends ScalaCheckSuite:
       xyz.kd5ujc.scarab.crypto.witness.WitnessInputError.MalformedSignatureLength(0)
     )
     assertEquals(
-      invalid(0, h.copy(opCert = h.opCert.copy(sigma = Bytes.empty))),
+      invalid(0, h.copy(opCert = h.opCert.copy(auth = Header.OpCert.Auth.Signed(Bytes.empty)))),
       Some(HeaderError.Praos(PraosError.OCert(OCertError.OpCertFailure(cause))))
     )
     val kesCause = xyz.kd5ujc.scarab.crypto.kes.Sum6Kes.Signature448

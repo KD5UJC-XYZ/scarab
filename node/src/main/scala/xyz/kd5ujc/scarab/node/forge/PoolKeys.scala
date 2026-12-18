@@ -58,9 +58,13 @@ object PoolKeys:
       KeyFiles.opCert(file, text)
 
     def certified(coldVkey: Bytes, opCert: Header.OpCert): Either[ForgeError, Unit] =
-      OperationalCertificate
-        .verify(coldVkey, opCert.hotVkey, opCert.sequence, opCert.kesPeriod, opCert.sigma)
-        .leftMap(ForgeError.CertificateFailure(_))
+      opCert.signature
+        .toRight(ForgeError.CertificateSignatureRejected)
+        .flatMap(sigma =>
+          OperationalCertificate
+            .verify(coldVkey, opCert.hotVkey, opCert.sequence, opCert.kesPeriod, sigma)
+            .leftMap(ForgeError.CertificateFailure(_))
+        )
         .flatMap(verdict =>
           Either.cond(
             verdict == OperationalCertificate.Result.OperationalCertificateSignatureVerified,
@@ -156,7 +160,11 @@ object PoolKeys:
       * check a header of this pool gets.
       */
     def certified(coldVkey: Bytes, opCert: Header.OpCert): Either[ForgeError, Unit] =
-      network
-        .verifyObject(coldVkey, OCertRules.postQuantumSignable(opCert), opCert.sigma)
-        .leftMap(ForgeError.CertificateLibraryFailure(_))
+      opCert.signature
+        .toRight(ForgeError.CertificateSignatureRejected)
+        .flatMap(sigma =>
+          network
+            .verifyObject(coldVkey, OCertRules.postQuantumSignable(opCert), sigma)
+            .leftMap(ForgeError.CertificateLibraryFailure(_))
+        )
         .flatMap(Either.cond(_, (), ForgeError.CertificateSignatureRejected))

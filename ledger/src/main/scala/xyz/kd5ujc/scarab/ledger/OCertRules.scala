@@ -5,7 +5,8 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.Sum6Kes
 import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
-import xyz.kd5ujc.scarab.crypto.pq.{PqKesScheme, PqObject, PqRefused, PqShim, PqVerifier}
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.crypto.pq.{PqKesScheme, PqObject, PqOpCerts, PqRefused, PqShim, PqVerifier}
 
 /** Why an operational certificate (or its KES signature) is rejected. */
 enum OCertError:
@@ -30,6 +31,21 @@ enum OCertError:
   /** On such a network: a byte string of the header that must be definite is chunked. */
   case ChunkedString(field: LeiosHeader.DefiniteString)
 
+  /** The certificate is not in the form of the network's setting (`ErrOpCertReuseForm`, gouroboros
+    * ab1345fcdf `ledger/verify_opcert.go:57-85`), which on a classical network is the signed one.
+    */
+  case OpCertForm
+
+  /** The cold key a header introduces a certificate with is not the pool's (`VerifyOpCertAuth`,
+    * `verify_opcert.go:90-95`).
+    */
+  case ColdKeyHash
+
+  /** A header reuses a certificate that the pool's last block on its chain did not hold
+    * (`introduced`, dingo 91dbdeae33 `ledger/opcert_reuse.go:127-158`).
+    */
+  case ReusedNotIntroduced(issuer: Bytes)
+
   def message: String = this match
     case KesPeriodOutsideWindow(p, s, e) =>
       s"KES period $p outside opcert window [$s, ${s + e})"
@@ -44,6 +60,11 @@ enum OCertError:
     case OpCertPostQuantum(e)    => s"opcert signature refused on a post-quantum network: $e"
     case KesPostQuantum(e)       => s"KES signature refused on a post-quantum network: $e"
     case ChunkedString(f) => s"the header's $f is a chunked byte string on a post-quantum network"
+    case OpCertForm =>
+      "operational certificate form does not match the network's reuse setting"
+    case ColdKeyHash => "pool key hash does not match the cold key hash"
+    case ReusedNotIntroduced(i) =>
+      s"no ancestor introduced the reused operational certificate of issuer ${i.hex}"
 
 /** The OCERT rule shared by TPraos and Praos headers. */
 object OCertRules:
@@ -89,13 +110,17 @@ object OCertRules:
     val start = header.opCert.kesPeriod
     for
       relative <- kesWindow(header, slotsPerKesPeriod, maxKesEvolutions)
+      sigma <- header.opCert.auth match
+        case Header.OpCert.Auth.Signed(sigma) => Right(sigma)
+        case Header.OpCert.Auth.Introduced(_, _) | Header.OpCert.Auth.Reused =>
+          Left(OCertError.OpCertForm)
       oc <- ProviderDefect.opCert(
         certVerifier(
           header.issuerVkey,
           header.opCert.hotVkey,
           header.opCert.sequence,
           start,
-          header.opCert.sigma
+          sigma
         )
       )(OCertError.OpCertFailure(_))
       _ <- Either.cond(
@@ -155,11 +180,16 @@ object OCertRules:
     * The KES signature is an object of the network's scheme `kes` and no other, over the header
     * body as received, at the period relative to the certificate's start, which is not capped at
     * the last leaf, under the 32-byte hot key (`verifyKesComponentsPQ`,
-    * `ledger/verify_kes.go:182-213`). A classical value is refused, and so is a header with one of
-    * the strings that prototype's decoder takes definite only written in chunks
-    * ([[LeiosHeader.chunkedStrings]]), which the reader here takes on every network.
+    * `ledger/verify_kes.go:182-213`). The certificate's form is the one of the network's setting
+    * `opCerts` (`VerifyOpCertAuth`, `ledger/verify_opcert.go:63-99`): under operational certificate
+    * reuse a header that introduces the certificate carries the cold key, whose hash is the pool in
+    * the issuer position, and one that reuses it carries no signature, so that this function shows
+    * nothing of the cold key's consent and the caller decides by the pool's last certificate on the
+    * chain. A classical value is refused, and so is a header with one of the strings that
+    * prototype's decoder takes definite only written in chunks ([[LeiosHeader.chunkedStrings]]),
+    * which the reader here takes on every network.
     */
-  def verifyPostQuantum(verifier: PqVerifier, kes: PqKesScheme)(
+  def verifyPostQuantum(verifier: PqVerifier, kes: PqKesScheme, opCerts: PqOpCerts)(
       header: Header.Shelley,
       slotsPerKesPeriod: BigInt,
       maxKesEvolutions: BigInt
@@ -172,6 +202,16 @@ object OCertRules:
         case Left(defect)     => Left(defect)
         case Right(Left(e))   => Left(refused(e))
         case Right(Right(())) => Right(())
+    def signed(coldVkey: Bytes, sigma: Bytes): Either[OCertError | ProviderDefect, Unit] =
+      PqObject
+        .signaturePublicKey(coldVkey)
+        .zip(PqObject.signature(sigma))
+        .toRight(OCertError.OpCertPostQuantum(PqRefused.NotTheObject))
+        .flatMap(_ =>
+          verdict(OCertError.OpCertPostQuantum(_))(
+            verifier.verifyObject(coldVkey, postQuantumSignable(cert), sigma)
+          )
+        )
     for
       relative <- kesWindow(header, slotsPerKesPeriod, maxKesEvolutions)
       _ <- LeiosHeader
@@ -184,17 +224,19 @@ object OCertRules:
         (),
         OCertError.HotKeyLength(cert.hotVkey.size)
       )
-      _ <- PqObject
-        .signaturePublicKey(header.issuerVkey)
-        .zip(PqObject.signature(cert.sigma))
-        .toRight(OCertError.OpCertPostQuantum(PqRefused.NotTheObject))
-      _ <- verdict(OCertError.OpCertPostQuantum(_))(
-        verifier.verifyObject(
-          header.issuerVkey,
-          postQuantumSignable(cert),
-          cert.sigma
-        )
-      )
+      _ <- (opCerts, cert.auth) match
+        case (PqOpCerts.InEveryHeader, Header.OpCert.Auth.Signed(sigma)) =>
+          signed(header.issuerVkey, sigma)
+        case (PqOpCerts.Reused, Header.OpCert.Auth.Introduced(coldVkey, sigma)) =>
+          Either
+            .cond(Blake2b.hash224.hash(coldVkey) == header.issuerVkey, (), OCertError.ColdKeyHash)
+            .flatMap(_ => signed(coldVkey, sigma))
+        // nothing in the header proves it: the chain-dependent state decides
+        case (PqOpCerts.Reused, Header.OpCert.Auth.Reused) => Right(())
+        case (PqOpCerts.InEveryHeader, Header.OpCert.Auth.Introduced(_, _)) |
+            (PqOpCerts.InEveryHeader, Header.OpCert.Auth.Reused) |
+            (PqOpCerts.Reused, Header.OpCert.Auth.Signed(_)) =>
+          Left(OCertError.OpCertForm)
       _ <- PqObject
         .kesSignature(header.kesSignature)
         .filter(_.algorithm == kes.algorithm)

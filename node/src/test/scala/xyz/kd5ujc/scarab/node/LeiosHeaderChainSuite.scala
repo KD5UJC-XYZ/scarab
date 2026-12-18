@@ -205,7 +205,7 @@ class LeiosHeaderChainSuite extends munit.CatsEffectSuite:
     val kes = raw.size - 448
     val proof = h.vrfCert.proof
     val vrfProof = raw.hex.indexOf(proof.hex) / 2
-    val sigma = raw.hex.indexOf(h.opCert.sigma.hex) / 2
+    val sigma = raw.hex.indexOf(h.opCert.signature.getOrElse(Bytes.empty).hex) / 2
     Vector("KES" -> (kes + 3), "VRF" -> (vrfProof + 7), "opcert" -> (sigma + 9)).foreach {
       (what, at) =>
         val bad = corrupt(raw, at)

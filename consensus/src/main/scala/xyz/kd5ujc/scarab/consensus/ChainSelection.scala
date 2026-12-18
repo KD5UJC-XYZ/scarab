@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.consensus
 
 import cats.data.NonEmptyVector
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
@@ -10,7 +11,8 @@ import xyz.kd5ujc.scarab.ledger.{Header, HeaderVrf}
 /** What chain selection looks at in the tip block of a chain.
   *
   * @param issuer
-  *   The block issuer's cold key; Byron blocks have none.
+  *   The block issuer's cold key, or on a network of operational certificate reuse the pool's key
+  *   hash its headers hold there ([[Header.OpCert.Auth]]); Byron blocks have none.
   * @param issueNo
   *   The operational certificate's issue number.
   * @param tieBreak
@@ -24,9 +26,17 @@ final case class SelectView(
     tieBreak: Option[Bytes],
     boundary: Boolean = false,
     era: Option[Era] = None
-)
+):
+  /** The issuing pool: the hash of the cold key, or the 28 bytes that are the hash already
+    * (`isPoolKeyHashByteString`, gouroboros ab1345fcdf `ledger/babbage/babbage.go:787-796`; a cold
+    * key is 32 bytes or an object of hundreds).
+    */
+  def issuerHash: Option[Bytes] =
+    issuer.map(i => if i.size == SelectView.PoolKeyHashSize then i else Blake2b.hash224.hash(i))
 
 object SelectView:
+  private val PoolKeyHashSize = 28
+
   def of(header: Header): SelectView = header match
     case h: Header.Shelley =>
       val vrf = h.vrf match
