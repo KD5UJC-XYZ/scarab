@@ -86,6 +86,14 @@
     "enum node.Main.ForgingVmPolicy"
    ],
    "reason": "Scarab's JVM start-up verification of the packaged jblst native library (ADR 0012) and, lazily under --plutus-vm scalus, scalus-crypto-jni (ADR 0020 amendment of 2026-12-14), Plutus backend factory selection, devnet-only Scalus forging gate delegation for tools, and Scalus evaluation database isolation (ADR 0027); the Haskell reference links its native C libraries directly and has only one evaluator"
+  },
+  {
+   "definitions": [
+    "def node.Main.exitCode",
+    "def node.Main.finishedLine",
+    "enum node.Main.RunEnd"
+   ],
+   "reason": "how a run ended, its last line and its exit code, which the log's exit tests drive through LogExitProbe where the node cannot be made to stall or fault on demand (ADR 0028, #1147)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala"

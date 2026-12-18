@@ -16,13 +16,12 @@
    `withRunJVMOptions`. A file with such a statement must be in `LAUNCHERS`, with as many as it records, so a new
    launcher, or a new launch in a known file, fails here until it is classified.
 2. **Every launcher carries the options**, checked file by file: the copies in `build.sbt`, `scripts/sbtw`,
-   `scripts/scarab-jvm`, the Antithesis node script and `RuntimeCauseSuite` equal `OPTIONS` in order; in a Python
-   launcher every launch but the recorded exempt ones names `*jit_workaround.OPTIONS` or a recorded list built from
-   it; the release image, `candidate_oci` and the Nix apps start the node through `scripts/scarab-jvm`; no sbt
-   setting replaces `javaOptions`, and every forked group's `runJVMOptions` include `jdk25Flags`, but for the
+   `scripts/scarab-jvm`, the Antithesis node script, `RuntimeCauseSuite` and `LogExitSuite` equal `OPTIONS` in order;
+   in a Python launcher every launch but the recorded exempt ones names `*jit_workaround.OPTIONS` or a recorded list
+   built from it; the release image, `candidate_oci` and the Nix apps start the node through `scripts/scarab-jvm`; no
+   sbt setting replaces `javaOptions`, and every forked group's `runJVMOptions` include `jdk25Flags`, but for the
    regression test of `JIT_DEFAULT_GROUPS`, whose `testGrouping` must fork it with `jdk25FlagsJitDefaults` (comments
-   of either kind left out). An exempt
-   launch records why it is left alone.
+   of either kind left out). An exempt launch records why it is left alone.
 3. **Every documented command that starts Scarab's code carries them**: in the documents of `DOCUMENTS`, a command of
    a fenced block (continued lines joined) that starts `java` on an `xyz.kd5ujc.scarab.` class or a `-jar` names the
    options in order, or starts through `scarab-jvm`.
@@ -283,6 +282,8 @@ LAUNCHERS: dict[str, Launcher] = {
                                          "it times key code and gives no ledger result", exempt=1),
     "models/src/test/scala/xyz/kd5ujc/scarab/models/RuntimeCauseSuite.scala": Launcher(
         1, check_quoted_options, "the terminal-depth probe's JVM"),
+    "node/src/test/scala/xyz/kd5ujc/scarab/node/LogExitSuite.scala": Launcher(
+        1, check_quoted_options, "the log's exit tests' JVMs: the node, and the log's exit probe"),
     "plutus-scalus/src/test/scala/xyz/kd5ujc/scarab/plutus/scalus/ScalusNativeCryptoIsolationSuite.scala": Launcher(
         1, check_quoted_options, "the shadowed-library native crypto isolation probe's JVM"),
 }

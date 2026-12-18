@@ -126,6 +126,7 @@ import xyz.kd5ujc.scarab.node.log.{
   NodeEvent,
   PlutusVmSelection,
   Severity,
+  Sink,
   Traced
 }
 import xyz.kd5ujc.scarab.node.metrics.EventSink.alongside
@@ -867,13 +868,8 @@ object Main extends IOApp:
       metrics.starvationThreshold,
       metrics.starvationInterval
     )
-    IO(
-      LibraryLogs.report(
-        event,
-        Severity.Warning,
-        s"cpu starvation: clock drift ${metrics.clockDrift}"
-      )
-    )
+    LibraryLogs
+      .report[IO](event, Severity.Warning, s"cpu starvation: clock drift ${metrics.clockDrift}")
 
   // the owner's rule for names (#953): an argument the rule refuses is refused before any file is
   // touched. A name read from a file that the JVM cannot encode, which the JDK refuses with
@@ -945,14 +941,17 @@ object Main extends IOApp:
         case Left(Refused.Configuration(error)) =>
           failedStart(error.message).as(ExitCode.Error)
         case Right(options) =>
-          LogRouter.resource[IO](options.log).use { case given Log[IO] =>
+          LogRouter.resource[IO](options.log).use { router =>
+            given Log[IO] = router
             def logged(event: NodeEvent) = Log[IO].emit(event)
             // released once the run is over, the start's failure included, so that what the node
             // asserted last is written
             assertions(options.assertionsFile).use { case given Assertions[IO] =>
               Handle
                 .allow[NodeError](
-                  official(options, OfficialNetwork.files[IO](_))(requested => follow(requested))
+                  official(options, OfficialNetwork.files[IO](_))(requested =>
+                    follow(requested, router.dropped)
+                  )
                 )
                 .rescue { error =>
                   val (event, code) = startupFailure(error)
@@ -1027,9 +1026,9 @@ object Main extends IOApp:
       Assertions[IO].unreachable(Property.Unreachable.StoppedOnFault, Stop(fault))
 
   /** The reporter of the faults that stop the node ([[FatalReporter]]): the first is logged (`log`,
-    * cancelable), then, in the step that runs once the fault is claimed whatever becomes of the
-    * log, asserted ([[stopped]]) and handed to `faulted`, which ends the run. A log that is
-    * cancelled or fails loses neither the assertion nor the stop.
+    * which offers the line and never waits for it to be written), then, in the step that runs once
+    * the fault is claimed whatever becomes of the log, asserted ([[stopped]]) and handed to
+    * `faulted`, which ends the run. A log that fails loses neither the assertion nor the stop.
     */
   private[node] def faultReporter(faulted: Deferred[IO, Fatal], log: Fatal => IO[Unit])(using
       Assertions[IO]
@@ -1533,9 +1532,15 @@ object Main extends IOApp:
 
   /** A start that fails says why on standard error as well as in the log, as the reference's
     * top-level handler does before it exits with 1 (cardano-node 11.1.3,
-    * `cardano-node/src/Cardano/Node/Handlers/TopLevel.hs` 190-195).
+    * `cardano-node/src/Cardano/Node/Handlers/TopLevel.hs` 190-195). The write is waited for at most
+    * [[FailedStartBound]], then abandoned, never cancelled or joined, as the log's own summary at
+    * its closing is (ADR 0028): a stderr nobody reads does not keep the process from its end.
     */
-  private def failedStart(text: String): IO[Unit] = IO.consoleForIO.errorln(s"scarab: $text")
+  private def failedStart(text: String): IO[Unit] =
+    StallDiagnostics.bounded[IO](FailedStartBound)(IO.consoleForIO.errorln(s"scarab: $text"))
+
+  /** How long a failed start's line waits for stderr: the bound of the log's summary. */
+  private val FailedStartBound = 1.second
 
   /** The node's own address from `--listen`, resolved once before any socket is opened: the
     * listener binds to it, and outbound connections in `InitiatorAndResponder` mode are bound to it
@@ -1564,7 +1569,7 @@ object Main extends IOApp:
     */
   private final case class Listening(address: SocketAddress[IpAddress], own: NodeAddresses)
 
-  private def follow(requested: Options)(using
+  private def follow(requested: Options, logDropped: IO[Map[Sink, Long]])(using
       Handle[IO, NodeError],
       Log[IO],
       Assertions[IO]
@@ -1640,7 +1645,8 @@ object Main extends IOApp:
                           pool,
                           layout,
                           listening,
-                          leiosStore
+                          leiosStore,
+                          logDropped
                         )
                       )
                     }
@@ -1759,7 +1765,8 @@ object Main extends IOApp:
       credentials: Option[PoolCredentials],
       layout: ReferenceLayout,
       listening: Option[Listening],
-      leiosStore: LeiosStorage.Plan
+      leiosStore: LeiosStorage.Plan,
+      logDropped: IO[Map[Sink, Long]]
   )(using
       Handle[IO, NodeError],
       Log[IO],
@@ -1830,7 +1837,8 @@ object Main extends IOApp:
               credentials,
               layout,
               listening,
-              hup
+              hup,
+              logDropped
             )
         }
       }
@@ -1838,7 +1846,8 @@ object Main extends IOApp:
   /** What every phase of a run reads: the completed options and setup, and what was opened before
     * the run ([[started]]). `setup` is `loaded` with the verification cache as its verdicts.
     * `plutus` is the Plutus backend, one for the run: the rules, the mempool and the forger
-    * evaluate and admit scripts with it, and with nothing else (ADR 0027).
+    * evaluate and admit scripts with it, and with nothing else (ADR 0027). `logDropped` reads the
+    * lines each log sink's full queue dropped, for their counter.
     */
   private final case class Startup(
       options: Options,
@@ -1856,7 +1865,8 @@ object Main extends IOApp:
       listening: Option[Listening],
       hangup: StartupHangup,
       layout: ReferenceLayout,
-      plutus: PlutusBackend
+      plutus: PlutusBackend,
+      logDropped: IO[Map[Sink, Long]]
   ):
     def genesis: xyz.kd5ujc.scarab.ledger.ShelleyGenesis = setup.genesis
 
@@ -2020,7 +2030,8 @@ object Main extends IOApp:
       credentials: Option[PoolCredentials],
       layout: ReferenceLayout,
       listening: Option[Listening],
-      hangup: StartupHangup
+      hangup: StartupHangup,
+      logDropped: IO[Map[Sink, Long]]
   )(using
       handle: Handle[IO, NodeError],
       log: Log[IO],
@@ -2054,7 +2065,8 @@ object Main extends IOApp:
             listening,
             hangup,
             layout,
-            plutus
+            plutus,
+            logDropped
           )
         instrumented(run, background)
           .flatTap(i => hangup.events.set(forgeEvents(i.measured)))
@@ -2122,6 +2134,7 @@ object Main extends IOApp:
         )
         collectors <- Collectors.Registry.create[IO]
         _ <- collectors.add(Collectors.jvm[IO])
+        _ <- collectors.add(Collectors.logDropped(run.logDropped))
         _ <- collectors.add(Collectors.scheduling(scheduling.stats))
         _ <- collectors.add(Collectors.utxoReads(run.store, run.warm))
         // the build's mux counters, into their gauges and the log every interval
@@ -3999,12 +4012,12 @@ object Main extends IOApp:
   ): Option[SocketAddress[Host]] =
     options.listen.filterNot(_ => settings.diffusionMode.contains(DiffusionMode.InitiatorOnly))
 
-  private def finishedLine(ended: RunEnd, line: IO[Unit]): IO[Unit] = ended match
+  private[node] def finishedLine(ended: RunEnd, line: IO[Unit]): IO[Unit] = ended match
     case RunEnd.Stalled => StallDiagnostics.bounded[IO](5.seconds)(line)
     case _              => line
 
   /** How a run ended. */
-  private enum RunEnd:
+  private[node] enum RunEnd:
     case Finished
     case Stalled
     case Faulted(fault: Fatal)
@@ -4024,7 +4037,7 @@ object Main extends IOApp:
       */
     case Synced(tip: BlockRef)
 
-  private def exitCode(end: RunEnd): ExitCode = end match
+  private[node] def exitCode(end: RunEnd): ExitCode = end match
     case RunEnd.Finished       => ExitCode.Success
     case RunEnd.Stalled        => StallExitCode
     case RunEnd.Faulted(fault) => FaultExitCode(fault)

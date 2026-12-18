@@ -211,6 +211,13 @@
  "glue": [
   {
    "definitions": [
+    "given node.metrics.Catalogue.given_LabelValue_Sink",
+    "val node.metrics.Catalogue.logDropped"
+   ],
+   "reason": "the counter of the lines each log sink's full queue dropped, labelled by sink as the flags name it; Scarab's own, since the reference's caller waits instead (ADR 0028, #1147)"
+  },
+  {
+   "definitions": [
     "val node.metrics.Catalogue.registered"
    ],
    "reason": "the definitions the node's registry is seeded with, the mux counters' gauges left to their first set"

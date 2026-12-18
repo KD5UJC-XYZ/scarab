@@ -89,8 +89,10 @@ class NodeAssertionsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(clockOnly, Vector.empty[Made])
   }
 
-  /** The reporter of the node's faults, its log entered and cancelled before it ends: what it
-    * asserted, and the fault the run was handed.
+  /** The reporter of the node's faults, cancelled while its log is entered: what it asserted, and
+    * the fault the run was handed. The log offers its line and never waits (ADR 0028), so the
+    * reporter offers it in the step that claims the fault, which a cancel does not cut short: the
+    * cancel is asked for while the log is entered, and the log then returns.
     */
   private def cancelledLog(fault: Fatal): IO[(Vector[Made], Option[Fatal])] =
     for
@@ -98,17 +100,20 @@ class NodeAssertionsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       (assertions, made) = collected
       faulted <- Deferred[IO, Fatal]
       entered <- Deferred[IO, Unit]
-      reporter <- Main.faultReporter(faulted, _ => entered.complete(()) *> IO.never)(using
+      returned <- Deferred[IO, Unit]
+      reporter <- Main.faultReporter(faulted, _ => entered.complete(()) *> returned.get)(using
         assertions
       )
       reporting <- reporter.report(fault).start
       _ <- entered.get
-      _ <- reporting.cancel
+      cancelling <- reporting.cancel.start
+      _ <- returned.complete(())
+      _ <- cancelling.joinWithNever
       asserted <- made
       handed <- faulted.tryGet
     yield (asserted, handed)
 
-  test("a stop is asserted and the run is told even when the fatal log is cancelled") {
+  test("a stop is asserted and the run is told even when the report is cancelled in its log") {
     val storage = Fatal.Storage(StorageError.Io("volatile", new java.io.IOException("disk full")))
     val clock = Fatal.Internal(ClockProblem.SystemClockMovedBack(BigInt(5010), BigInt(4980)))
     for
@@ -135,7 +140,7 @@ class NodeAssertionsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           collected <- Collecting.create
           (assertions, made) = collected
           faulted <- Deferred[IO, Fatal]
-          reporter <- Main.faultReporter(faulted, _ => IO.never)(using assertions)
+          reporter <- Main.faultReporter(faulted, _ => IO.unit)(using assertions)
           _ <- reporter.report(storage).start.flatMap(_.cancel)
           asserted <- made
           handed <- faulted.tryGet

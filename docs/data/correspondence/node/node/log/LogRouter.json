@@ -26,7 +26,38 @@
   "trait node.log.RotatingFile.State": null,
   "val node.log.FileCalls.real": null
  },
+ "entries": {
+  "val node.log.LogRouter.Queued": {
+   "class": "Mirror",
+   "digest": "e3c913701a9fed6f",
+   "note": "the lines a sink's queue holds: the size trace-dispatcher gives its stdout backend's channel (newChan 2048), one queue per sink where the reference has its one stdout channel",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/Tracer/Standard.hs",
+     "lines": [
+      66,
+      71
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "startStdoutThread"
+    }
+   ]
+  }
+ },
  "glue": [
+  {
+   "definitions": [
+    "class node.log.SinkReport.Unwritten",
+    "def node.log.LogRouter.Router#dropped",
+    "def node.log.LogRouter.stream",
+    "trait node.log.LogRouter.Router",
+    "val node.log.LogRouter.Deadline",
+    "val node.log.LogRouter.SummaryBound"
+   ],
+   "reason": "Logging never waits (ADR 0028, #1147): where a sink's queue is full the line is dropped for that sink and counted, where the reference's caller waits; at the log's closing each sink has a deadline, then is cut off and what it left is said on stderr, where the reference has no drain (hermod-tracing 3d7aeb85 trace-dispatcher/src/Cardano/Logging/Tracer/Standard.hs 66-81); stdout and stderr are written through their descriptors so that a failed write is reported. An approved Deviation (decisions register, 2026-12-16); held by LogNeverWaitsSuite and LogExitSuite"
+  },
   {
    "definitions": [
     "def node.log.LogRouter.hostFor"

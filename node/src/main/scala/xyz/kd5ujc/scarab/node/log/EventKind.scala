@@ -12,7 +12,7 @@ import java.time.Instant
   * @param time
   *   When the event happened, if that is not when it is emitted: a line the forger held until its
   *   slot's outcome was final (#1101). The log writes it as the line's `at`; otherwise `at` is the
-  *   time the line is emitted, read before it waits for the log's lock.
+  *   time the line is emitted, read where it is emitted.
   */
 final case class Line private[log] (
     kind: EventKind,
@@ -124,6 +124,11 @@ enum EventKind(val area: Area, val severity: Severity):
     */
   case LedgerMetrics extends EventKind(Area.Node, Severity.Info)
   case CpuStarvation extends EventKind(Area.Node, Severity.Warning)
+
+  /** A sink's queue was full and the sink dropped lines: written by that sink's writer just before
+    * the next line its queue took, in that sink alone ([[LogRouter]], ADR 0028).
+    */
+  case LogLinesDropped extends EventKind(Area.Node, Severity.Warning)
   case StateDump extends EventKind(Area.Node, Severity.Info)
   case StateDumpRefused extends EventKind(Area.Node, Severity.Warning)
   case PlutusCaseNotWritten extends EventKind(Area.Node, Severity.Warning)

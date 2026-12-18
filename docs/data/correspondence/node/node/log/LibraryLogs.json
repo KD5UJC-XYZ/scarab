@@ -21,5 +21,13 @@
   "def node.log.LibraryLogsProvider#initialize": null,
   "object node.log.LibraryLogs": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.LibraryLogs.reported"
+   ],
+   "reason": "the runtime's warning with no log open, its stderr write waited for at most a bound and then abandoned, so that the runtime's exit never waits for a stderr nobody reads (ADR 0028, #1147)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LibraryLogs.scala"
 }

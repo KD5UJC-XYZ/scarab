@@ -17,6 +17,14 @@
     "def node.log.Log.storage"
    ],
    "reason": "routes the storage's events to the log, with the reference's TookSnapshot line beside a written snapshot (#1742)"
+  },
+  {
+   "definitions": [
+    "class node.log.Log.Dropped",
+    "def node.log.Log.Accounted#offer",
+    "trait node.log.Log.Accounted"
+   ],
+   "reason": "the outcome of offering a line, for a caller whose next step depends on whether the log took it (ADR 0028, #1147); the reference's tracers return nothing; held by LogNeverWaitsSuite"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Log.scala"

@@ -24,5 +24,13 @@
   "object node.metrics.Collectors.Registry": null,
   "object node.metrics.Jvm": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.metrics.Collectors.logDropped"
+   ],
+   "reason": "reads the log's drop counts into their counter at each scrape (ADR 0028, #1147)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Collectors.scala"
 }

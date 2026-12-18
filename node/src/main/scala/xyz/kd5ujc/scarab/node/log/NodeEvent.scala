@@ -123,6 +123,11 @@ enum NodeEvent:
     */
   case CpuStarvation(clockDrift: FiniteDuration, threshold: Double, interval: FiniteDuration)
 
+  /** `sink` 's queue was full for `dropped` lines since the line before this one that it took:
+    * written by that sink's writer just before the next line it took ([[LogRouter]], ADR 0028).
+    */
+  case LogLinesDropped(sink: Sink, dropped: Long)
+
   /** No block was extended for `idle` while a peer announced a longer chain: the follower is at
     * block `ours`, a peer's tip is block `peers` (issue 130,
     * [[xyz.kd5ujc.scarab.node.StallWatchdog]]).
@@ -560,6 +565,11 @@ object NodeEvent:
         "clockDriftMs" -> drift.toMillis.asJson,
         "threshold" -> threshold.asJson,
         "intervalMs" -> interval.toMillis.asJson
+      )
+    case LogLinesDropped(sink, dropped) =>
+      EventKind.LogLinesDropped.line(
+        "sink" -> sink.toString.toLowerCase.asJson,
+        "dropped" -> dropped.asJson
       )
     case Stalled(idle, ours, peers) =>
       EventKind.Stalled.line(

@@ -329,6 +329,7 @@ class LogGoldenSuite extends CatsEffectSuite:
           ](e)
         )
         _ <- genesis.traverse_(Log.genesis[IO].emit)
+        _ <- node(NodeEvent.LogLinesDropped(Sink.Stdout, 3L))
         all <- lines.get
       yield all
     }

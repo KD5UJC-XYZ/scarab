@@ -9,14 +9,13 @@ import scala.concurrent.duration.*
 import cats.syntax.all.*
 import io.circe.parser.parse
 import xyz.kd5ujc.scarab.ledger.ConfigProblem
-import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.consensus.FollowerEvent
 import xyz.kd5ujc.scarab.ledger.PeerError
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.node.forge.{ForgeEvent, ForgeTrace}
 
 /** The settings the flags give, and what the router lets through to which sink. */
-class LogRouterSuite extends CatsEffectSuite:
+class LogRouterSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   import LogSamples.{block, tip}
 
   private def settings(flags: (String, String)*): LogSettings =
@@ -494,7 +493,7 @@ class LogRouterSuite extends CatsEffectSuite:
       val event = NodeEvent.CpuStarvation(250.millis, 0.1, 1.second)
       LogRouter
         .resource[IO](settings("log-stdout" -> "off", "log-file" -> file.toString))
-        .use(_ => IO.blocking(LibraryLogs.report(event, Severity.Warning, "not text")))
+        .use(_ => LibraryLogs.report[IO](event, Severity.Warning, "not text"))
         .map { _ =>
           val kept = lines(file).flatMap(parse(_).toOption).map(_.hcursor)
           assertEquals(kept.flatMap(_.get[String]("event").toOption), List("cpuStarvation"))

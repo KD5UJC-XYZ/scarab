@@ -2,9 +2,8 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.effect.{Deferred, IO, Ref}
-import munit.CatsEffectSuite
 
-class FatalReporterSuite extends CatsEffectSuite:
+class FatalReporterSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private val first = Fatal.Defect(new IllegalStateException("first"))
   private val second = Fatal.Defect(new IllegalStateException("second"))
 
@@ -46,18 +45,19 @@ class FatalReporterSuite extends CatsEffectSuite:
       assertEquals(winner, first)
   }
 
-  test("cancellation during logging cannot leave a claimed failure without shutdown") {
+  test(
+    "a logger that throws before it returns an effect still signals the claimed terminal failure"
+  ) {
+    val broken = new IllegalArgumentException("logger failed to build its line")
     for
-      logging <- Deferred[IO, Unit]
       halted <- Deferred[IO, Fatal]
-      reporter <- FatalReporter.create[IO](
-        _ => logging.complete(()).void *> IO.never,
-        f => halted.complete(f).void
-      )
-      fiber <- reporter.report(first).start
-      _ <- logging.get
-      _ <- fiber.cancel
-      winner <- halted.get
+      reporter <- FatalReporter.create[IO](_ => throw broken, f => halted.complete(f).void)
+      result <- reporter.report(first).attempt
+      winner <- halted.tryGet
       _ <- reporter.report(second)
-    yield assertEquals(winner, first)
+      after <- halted.tryGet
+    yield
+      assertEquals(result, Left(broken))
+      assertEquals(winner, Some(first))
+      assertEquals(after, Some(first))
   }

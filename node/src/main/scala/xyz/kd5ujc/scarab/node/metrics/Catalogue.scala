@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node.metrics
 
 import xyz.kd5ujc.scarab.ledger.BlockRule
 import xyz.kd5ujc.scarab.node.forge.ForgeEpochStats
+import xyz.kd5ujc.scarab.node.log.Sink
 import xyz.kd5ujc.scarab.network.selection.{Churn, GovernorState, Origin}
 import xyz.kd5ujc.scarab.node.mempool.Rejection
 import xyz.kd5ujc.scarab.protocol.{ConnectionState, Era}
@@ -1261,6 +1262,21 @@ object Catalogue:
     "The longest CPU-bound step, since the start."
   )
 
+  // ---- scarab_*: the log
+
+  /** A sink as its flag names it (`--log-severity stdout:...`). */
+  given LabelValue[Sink] = LabelValue.instance {
+    case Sink.Stdout => "stdout"
+    case Sink.Stderr => "stderr"
+    case Sink.File   => "file"
+  }
+
+  val logDropped = CounterDef(
+    MetricName("scarab_log_dropped_total"),
+    "Log lines a sink dropped because its queue was full, by sink.",
+    Labels.one[Sink](LabelName("sink"))
+  )
+
   // ---- jvm_* and process_*, after the Prometheus JVM client
 
   val jvmMemoryUsed = GaugeDef(
@@ -1479,6 +1495,7 @@ object Catalogue:
     timersLate,
     cpuSteps,
     cpuLongestStep,
+    logDropped,
     jvmMemoryUsed,
     jvmMemoryCommitted,
     jvmMemoryMax,

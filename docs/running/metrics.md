@@ -136,7 +136,7 @@ or `Terminated` (`ConnectionManager/State.hs`, ouroboros-network `c45735a5`); `e
 `scarab_inbound_events_total`, `Accepted`, `Duplex`, `Unidirectional`, `Closed` or `Refused`; `reason` is, for `scarab_mempool_rejected_total`, `Malformed`,
 `AlreadyHeld`, `Ledger`, `Full`, `WrongEra`, `NoLedger`, `InputDefect`, `RulesDefect`, `TooSlow`, `TimedOut` or `NoVerdict` (no verdict on a Dijkstra transaction), and for `scarab_forge_skipped_total`, `SlotIsImmutable`,
 `BlockFromFuture`, `NoLedgerView` or `Other`; `kind` (snapshots) is `Skipped`, `Failed` or `Refused`; `over_ms` is
-`50` or `100`; `area` is `heap` or `nonheap`; `gc` is the name the JVM gives the collector (`G1 Young
+`50` or `100`; `sink` is `stdout`, `stderr` or `file`; `area` is `heap` or `nonheap`; `gc` is the name the JVM gives the collector (`G1 Young
 Generation`, `G1 Old Generation`, `G1 Concurrent GC`); `version`, `scala_version` and `git_commit` of
 `scarab_build_info` are the build's (`git_commit` is `unknown` when the build could not read `.git`). The series
 of an enum label that never happened are absent, except `scarab_era` (written for every era after the first block),
@@ -520,6 +520,12 @@ the operator's choice; a node whose metrics are public publishes its schedule.
 | `scarab_scheduling_timers_late_total` | counter | `over_ms` | Timers that fired more than `over` milliseconds late. | none |
 | `scarab_cpu_steps_total` | counter |  | CPU-bound steps run on the follower's pool. | none |
 | `scarab_cpu_longest_step_seconds` | gauge |  | The longest CPU-bound step, since the start. | none |
+
+### The log
+
+| Metric | Type | Labels | Meaning | cardano-node 11.1.3 |
+|---|---|---|---|---|
+| `scarab_log_dropped_total` | counter | `sink` | Log lines a sink dropped because its queue was full, by sink. | none: its tracer's caller waits on a full channel ([ADR 0028](../adr/0028-logging-never-waits.md)) |
 
 ### The JVM and the process
 

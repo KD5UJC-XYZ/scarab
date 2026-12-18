@@ -591,9 +591,13 @@ lazy val node = scarab("node")
       // isolation suite its own fresh JVM with a synthetic `libscalus_crypto` on
       // `java.library.path` proving `--plutus-vm scarab` stays unaffected while `--plutus-vm
       // scalus` refuses cleanly (ADR 0020, Option 2b).
+      // LogExitSuite starts the node, and a program of the log's, as processes of their own on the
+      // tests' class path, which a JVM of its own has (the build JVM's is sbt's), from the build's
+      // root, where the fixtures are. Other suites run in the build JVM.
       val allTests = (Test / definedTests).value
       val (startup, rem1) = allTests.partition(_.name.endsWith(".NodePlutusVmStartupSuite"))
-      val (shadowed, others) = rem1.partition(_.name.endsWith(".NodeScalusCryptoShadowedSuite"))
+      val (shadowed, rem2) = rem1.partition(_.name.endsWith(".NodeScalusCryptoShadowedSuite"))
+      val (exits, others) = rem2.partition(_.name.endsWith(".LogExitSuite"))
       val scalusOpens = Vector("--add-opens=java.base/jdk.internal.util=ALL-UNNAMED")
       val cleanFork = (Test / forkOptions).value
         .withRunJVMOptions(jdk25Flags.toVector ++ scalusOpens)
@@ -608,10 +612,13 @@ lazy val node = scarab("node")
           jdk25Flags.toVector ++ scalusOpens ++ Vector(s"-Djava.library.path=${shadowDir.getAbsolutePath}")
         )
         .withWorkingDirectory((ThisBuild / baseDirectory).value)
+      val exitFork = (Test / forkOptions).value
+        .withWorkingDirectory((ThisBuild / baseDirectory).value)
       Seq(
         Tests.Group("node", others, Tests.InProcess),
         Tests.Group("node-plutus-vm-startup", startup, Tests.SubProcess(cleanFork)),
-        Tests.Group("node-scalus-crypto-shadowed", shadowed, Tests.SubProcess(shadowFork))
+        Tests.Group("node-scalus-crypto-shadowed", shadowed, Tests.SubProcess(shadowFork)),
+        Tests.Group("log-exit", exits, Tests.SubProcess(exitFork))
       ).filter(_.tests.nonEmpty)
     }
   )
