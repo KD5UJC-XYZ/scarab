@@ -6,6 +6,7 @@ import xyz.kd5ujc.scarab.consensus.state.{
   ByronMirror,
   ConsensusMirrorEnv,
   GenesisMirror,
+  InitialStakeSnapshots,
   EraHistory,
   MirrorProvenance,
   MirrorState,
@@ -33,7 +34,13 @@ import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.json.{AesonFile, NativeJson}
-import xyz.kd5ujc.scarab.consensus.{ByronRules, ByronRulesConfig, HardForkConfig, PraosConfig}
+import xyz.kd5ujc.scarab.consensus.{
+  ByronRules,
+  ByronRulesConfig,
+  ForkTrigger,
+  HardForkConfig,
+  PraosConfig
+}
 import xyz.kd5ujc.scarab.ledger.{
   GenesisSchema,
   GenesisState,
@@ -221,7 +228,9 @@ object NodeSetup:
 
   /** The start of a chain whose first era `era` is Shelley-based: the Byron genesis UTxO carried
     * through the translations up to `era` and the genesis injections of that era
-    * ([[GenesisStart.ledger]]), at the origin of its telescopes ([[GenesisMirror]]).
+    * ([[GenesisStart.ledger]]), its stake snapshots then seeded by the era's `trigger` as the
+    * build's consensus seeds them ([[InitialStakeSnapshots]]), at the origin of its telescopes
+    * ([[GenesisMirror]]).
     */
   private def shelleyStart(
       env: ConsensusMirrorEnv,
@@ -230,6 +239,7 @@ object NodeSetup:
       injections: GenesisInjections,
       fromByron: FromByron,
       era: Era,
+      trigger: ForkTrigger,
       shelleyHash: Bytes
   ): Either[ConfigError, MirrorState] =
     val protocol = ProtocolState.initial(era, shelleyHash)
@@ -244,7 +254,7 @@ object NodeSetup:
       mirror <- GenesisMirror
         .of(
           env,
-          ledger,
+          InitialStakeSnapshots.seed(trigger, ledger),
           protocol.dep,
           ConsensusExtras(FollowState.initial, ByronState.initial, protocol.extras)
         )
@@ -432,9 +442,9 @@ object NodeSetup:
           AesonFile.decodeStrict(Bytes.fromArray(bytes))(DijkstraGenesis.read)(syntax(name))
         )
       // the genesis state is built in the build's layout: a build whose layout is not implemented
-      // yet is refused here, before anything reads or writes a state of it. 11.2's is, and its
-      // rules are not: `run` and `follow` refuse it before this (`Main.nodeSetup`), and the start
-      // of a chain after Byron, which its rules seed, refuses it there (`StateLayout.followed`)
+      // yet is refused here, before anything reads or writes a state of it. 11.2's is, and so is
+      // its seeding of a chain that starts after Byron ([[InitialStakeSnapshots]]); its other
+      // rules are not, and `run` and `follow` refuse it before this (`Main.nodeSetup`)
       layout <- StateLayout
         .of(build)
         .leftMap(e => ConfigError(ConfigProblem.ReferenceBuildNotYet(e)))
@@ -529,6 +539,14 @@ object NodeSetup:
           forkEpochs
         )
       )
+      // the start era's own trigger (`perEraTriggers`, `toTriggerHardFork`, ouroboros-consensus
+      // 88ae3dbc `Cardano/Node.hs:366-376, 918-926`): its configured epoch, Shelley's among them,
+      // else its protocol version
+      startTrigger = forkEpochs
+        .get(startEra)
+        .fold[ForkTrigger](ForkTrigger.AtVersion(HardForkConfig.eraProtVerLow(startEra)))(
+          ForkTrigger.AtEpoch(_)
+        )
       start <- byronRules match
         case Some((ledger, _)) => byronStart(env, shelleyHash, ByronState.starting(ledger))
         case None =>
@@ -539,6 +557,7 @@ object NodeSetup:
             injections,
             fromByron,
             startEra,
+            startTrigger,
             shelleyHash
           )
     yield NodeSetup(

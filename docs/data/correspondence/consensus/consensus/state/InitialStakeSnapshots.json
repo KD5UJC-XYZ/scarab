@@ -1,0 +1,49 @@
+{
+ "entries": {
+  "def consensus.state.InitialStakeSnapshots.seed": {
+   "class": "Mirror",
+   "digest": "eae6a7425e63b06c",
+   "evidence": [
+    "InitialStakeSnapshotsSuite",
+    "GenesisStartSuite"
+   ],
+   "note": "epoch 0: go = set = mark; epoch 1: set = mark; otherwise unchanged; applied once to the start era's state after the ledger's injection (shelleyInjection)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      398,
+      411
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "88ae3dbc203891130b77247d9efd0f5606da1533",
+     "symbol": "seedInitialStakeSnapshots"
+    }
+   ]
+  },
+  "object consensus.state.InitialStakeSnapshots": {
+   "class": "Mirror",
+   "digest": "f1af1f5d09773fbb",
+   "evidence": [
+    "InitialStakeSnapshotsSuite",
+    "GenesisStartSuite"
+   ],
+   "note": "the 11.2 build's consensus seeding of the stake snapshots of a chain that starts after Byron, by the start era's own trigger; only the 11.2 layout is seeded, as 11.1.3's consensus has no such step and the Leios build seeds in its ledger",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      398,
+      411
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "88ae3dbc203891130b77247d9efd0f5606da1533",
+     "symbol": "seedInitialStakeSnapshots"
+    }
+   ]
+  }
+ },
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/state/InitialStakeSnapshots.scala"
+}
