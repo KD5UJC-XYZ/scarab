@@ -313,6 +313,17 @@
   },
   {
    "definitions": [
+    "given consensus.Praos2.LastOpCert.given_Eq_LastOpCert",
+    "given consensus.Praos2.LastOpCert.given_Show_LastOpCert",
+    "object consensus.Praos2.LastOpCert",
+    "object consensus.Praos2.LastOpCerts",
+    "type consensus.Praos2.LastOpCerts",
+    "val consensus.Praos2.LastOpCerts.empty"
+   ],
+   "reason": "Scala plumbing of the pools' last operational certificates (pq-prototype branch only): the type class instances the state's derivations ask for, the map's name and its empty value"
+  },
+  {
+   "definitions": [
     "def consensus.Praos2.CommitteeSeats#committee"
    ],
    "reason": "the committee a CommitteeSeats holds or seats from the mark (LeiosCommitteeSelection.ofMark), read where the reference reads the forced lazy field ssLeiosCommittee"

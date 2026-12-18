@@ -19,7 +19,7 @@ import xyz.kd5ujc.scarab.consensus.state.{
   TPraosState,
   TicknState
 }
-import xyz.kd5ujc.scarab.ledger.state.{KeyHash, KeyRole, SlotNo, Sorted, WithOrigin, Word64}
+import xyz.kd5ujc.scarab.ledger.state.{Hash32, KeyHash, KeyRole, SlotNo, Sorted, WithOrigin, Word64}
 import cats.Order
 import xyz.kd5ujc.scarab.codec.Bytes
 import scala.collection.immutable.SortedMap
@@ -139,6 +139,13 @@ object NodeCodecs:
     )
   given ebAnnouncement: Codec[EbAnnouncement] = Codec.auto
   given announcedBy: Codec[Praos2.AnnouncedBy] = Codec.auto
+  given hash32: Codec[Hash32] =
+    Codec.make[Hash32]("Hash32")((o, h) => summon[Codec[Bytes]].write(o, h.bytes))(i =>
+      summon[Codec[Bytes]]
+        .read(i)
+        .flatMap(bytes => Hash32.fromBytes(bytes).leftMap(BinaryError.Reconstruction(_)))
+    )
+  given lastOpCert: Codec[Praos2.LastOpCert] = Codec.auto
   given praos2State: Codec[Praos2.State] = Codec.auto
   given chainDepState: Codec[ChainDepState] = Codec.auto
   given protocolExtras: Codec[ProtocolExtras] = Codec.auto

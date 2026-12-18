@@ -100,7 +100,13 @@ class LedgerSnapshotExportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
                     Some(anchor),
                     Map.empty,
                     Set.empty,
-                    SnapshotSidecar.Chain.InShelley(loaded._1, Params.empty, None, extras)
+                    SnapshotSidecar.Chain.InShelley(
+                      loaded._1,
+                      Params.empty,
+                      None,
+                      extras,
+                      xyz.kd5ujc.scarab.consensus.Praos2.LastOpCerts.empty
+                    )
                   )
                   _ <- write(db, sidecar, raw)
                 yield (db, sidecar, raw)

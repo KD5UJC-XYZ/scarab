@@ -130,7 +130,7 @@ object SclsBase:
         )
       )
       utxo <- sidecar.chain match
-        case SnapshotSidecar.Chain.InShelley(utxo, _, _, _) => F.pure(utxo)
+        case SnapshotSidecar.Chain.InShelley(utxo, _, _, _, _) => F.pure(utxo)
         case SnapshotSidecar.Chain.InByron(_, _) => Error.UnsupportedEra(Era.Byron).raise[F, Utxo]
       _ <- lift(
         Either.cond(

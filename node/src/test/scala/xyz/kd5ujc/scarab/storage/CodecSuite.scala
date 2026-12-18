@@ -355,8 +355,10 @@ class CodecSuite extends ScalaCheckSuite:
   // 2026-11-14 (#988): the follow state in place of the bootstrap state, with no version bump; and
   // again by the owner's decision of 2026-11-16 (#85, #54): PlutusV4 among the kinds of script,
   // with no version bump; and again by the owner's decision of 2026-11-17 (#826): Praos2 among the
-  // chain-dependent states, with no version bump.
-  private val GoldenSidecarFingerprint = "5564943c2b843296"
+  // chain-dependent states, with no version bump; and again, on the pq-prototype branch, by the
+  // owner's decision of 2026-12-18: each pool's last operational certificate (hot key and start
+  // period) beside its counter in Praos2's chain-dependent state, with no version bump.
+  private val GoldenSidecarFingerprint = "f9954c4c0def145b"
   // The sidecar schema of V9 files (`SnapshotSidecarV9`), frozen at V10's change: never regenerated.
   private val GoldenV9SidecarFingerprint = "7650a759442924ec"
   // The sidecar schema of V5 and V7 files (`SnapshotSidecarV7`), frozen at V8: never regenerated.

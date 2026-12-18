@@ -5,9 +5,10 @@ import xyz.kd5ujc.scarab.codec.DomainError
 import cats.syntax.all.*
 import java.nio.ByteBuffer
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
-import xyz.kd5ujc.scarab.consensus.{BlockRef, ConsensusExtras}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, ConsensusExtras, Praos2}
 import xyz.kd5ujc.scarab.consensus.state.{
   ByronMirror,
+  ChainDepState,
   ConsensusMirrorEnv,
   EraLedgerState,
   ExtLedgerState,
@@ -137,7 +138,8 @@ object SnapshotV5:
             i.state.nes.es.ls.utxo.utxo.utxo,
             params,
             prevParams,
-            shelley
+            shelley,
+            SnapshotSidecar.lastOpCertsOf(m.ext)
           )
         ) -> haskell
       case (_, state) =>
@@ -226,6 +228,7 @@ object SnapshotV5:
             shelley.params,
             shelley.prevParams,
             shelley.extras,
+            shelley.lastOpCerts,
             MirrorProvenance.recorded(sidecar.gaps, sidecar.observed)
           )
       state.map(sidecar.anchor -> _)
@@ -241,6 +244,29 @@ object SnapshotV5:
       else Cbor.decode(haskell, HaskellState.limits).bimap(corrupt, _ => ())
     }
 
+  /** The state with each pool's last operational certificate put back beside its counter
+    * ([[SnapshotSidecar.Chain.InShelley]]).
+    */
+  private def withLastOpCerts(
+      ext: ExtLedgerState,
+      lastOpCerts: Praos2.LastOpCerts
+  ): Either[StorageError, ExtLedgerState] =
+    ext.headerState.chainDep.state match
+      case ChainDepState.Praos2(s) =>
+        Right(
+          ExtLedgerState.headerState.modify(h =>
+            h.copy(chainDep =
+              h.chainDep.withState(ChainDepState.Praos2(s.copy(lastOpCerts = lastOpCerts)))
+            )
+          )(ext)
+        )
+      case ChainDepState.PBft(_) | ChainDepState.TPraos(_) | ChainDepState.Praos(_) =>
+        Either.cond(
+          lastOpCerts.isEmpty,
+          ext,
+          corrupt(SnapshotReadError.LastOpCertsWithoutPraos2)
+        )
+
   /** The mirror of a Shelley-based snapshot: the Haskell section decoded, the UTxO handle and the
     * parameters put back from the sidecar.
     */
@@ -252,12 +278,14 @@ object SnapshotV5:
       params: ProtocolParams,
       prevParams: Option[ProtocolParams],
       extras: MirrorExtras.InShelley,
+      lastOpCerts: Praos2.LastOpCerts,
       provenance: MirrorProvenance
   ): Either[StorageError, MirrorState] =
     for
       file <- layout.decodeNative(haskell).leftMap(DecodeFailure.native("snapshot", _))
       decoded <- file.ext.toRight(corrupt(SnapshotReadError.ByronLedgerInShelley))
-      ext <- withUtxo(decoded, utxo)
+      certified <- withLastOpCerts(decoded, lastOpCerts)
+      ext <- withUtxo(certified, utxo)
       _ <- Either.cond(
         StateMirror.anchorOf(ext.headerState.tip) == anchor,
         (),

@@ -75,10 +75,12 @@ class SnapshotGoldenSuite extends CatsEffectSuite:
   // V10 regenerated when its sidecar was changed in place, before any deployment (the owner's
   // decision of 2026-11-14, #988): the follow state in place of the bootstrap state; and again by
   // the owner's decision of 2026-11-16 (#85, #54): PlutusV4 among the kinds of script; and again by
-  // the owner's decision of 2026-11-17 (#826): Praos2 among the chain-dependent states
-  private val previewV10 = "7df6d610f2b828dcc4fadf26150ae307fd85321b41fc2072df5bec414cdfcf76"
-  private val conwayV10 = "30ef52892b2d3cee06265370233863a5705c462dd7841b9c112735b7d80ec720"
-  private val nativeV10 = "3f55eb9f3cfa35c576a9770283222eea7e6df3c382e66ba40ccb8bfb3b0e09e6"
+  // the owner's decision of 2026-11-17 (#826): Praos2 among the chain-dependent states; and again,
+  // on the pq-prototype branch, by the owner's decision of 2026-12-18: each pool's last operational
+  // certificate beside its counter in Praos2's chain-dependent state
+  private val previewV10 = "400c1bd708d2b113fab837467373308d6c3a939defe40dfdaa7bc84ea7351c95"
+  private val conwayV10 = "8f1f7c0ca56a262fb8d80eae2431ff1dcd4a7194dcb25391a4b510cde4fd124c"
+  private val nativeV10 = "d5d572405eae57b170bd202f8d08f28bfe665ef5cca40394228f1993c6986407"
   private def all(
       file: String,
       hashes: (String, String, String, String, String),

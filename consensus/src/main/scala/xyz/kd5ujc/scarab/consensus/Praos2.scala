@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
+import scala.collection.immutable.SortedMap
 import cats.{Eq, Show}
 import cats.derived.*
 import cats.syntax.all.*
@@ -27,6 +28,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   BlockNo,
   Diff,
   EpochNo,
+  Hash32,
   KeyHash,
   LeiosCommittee,
   LeiosCommitteeError,
@@ -161,16 +163,46 @@ object Praos2:
     * chain-dependent state of Praos2 (`Praos2.hs:117`): the eight fields of Praos and what the next
     * header may certify.
     */
-  final case class State(praos: PraosState, certifiable: Certifiable) derives Eq, Show, Diff:
+  final case class State(praos: PraosState, certifiable: Certifiable, lastOpCerts: LastOpCerts)
+      derives Eq,
+        Show,
+        Diff:
     /** The announcement the next header may certify, if any. */
     def announcement: Option[AnnouncedBy] = certifiable.announcement
 
+  /** The operational certificate of a pool's last block on the chain, beside its counter in
+    * [[PraosState.ocertCounters]]: the hot key and the KES period it starts in. Only a header in
+    * the form of operational certificate reuse of Dingo's post-quantum prototype records one
+    * (`Header.OpCert.Auth`), and a header that reuses a certificate is valid only where this is
+    * that certificate. The reference builds have no such state: on their networks no
+    * header records one and the map stays empty.
+    */
+  final case class LastOpCert(hotVkey: Hash32, kesPeriod: Word64)
+
+  object LastOpCert:
+    given Eq[LastOpCert] = Eq.fromUniversalEquals
+    given Show[LastOpCert] = Show.fromToString
+
+  /** Each pool's [[LastOpCert]]. A pool without one has issued no block in the reuse form on this
+    * chain since the state began: at genesis, at the crossing into Dijkstra, or in a state read
+    * from a database that held none.
+    */
+  type LastOpCerts = SortedMap[KeyHash[BlockIssuer], LastOpCert]
+
+  object LastOpCerts:
+    val empty: LastOpCerts =
+      SortedMap.empty(using cats.Order[KeyHash[BlockIssuer]].toOrdering)
+
   object State:
+    /** A state in which no pool's last certificate is known. */
+    def apply(praos: PraosState, certifiable: Certifiable): State =
+      State(praos, certifiable, LastOpCerts.empty)
+
     /** The state after a header that announced `announcement`, or nothing
-      * ([[Certifiable.afterHeader]]).
+      * ([[Certifiable.afterHeader]]), in which no pool's last certificate is known.
       */
     def apply(praos: PraosState, announcement: Option[AnnouncedBy]): State =
-      State(praos, Certifiable.afterHeader(announcement))
+      State(praos, Certifiable.afterHeader(announcement), LastOpCerts.empty)
 
     /** The new-epoch branch of `tickChainDepStatePolyPraos` (PolyPraos.hs:597-635,
       * ouroboros-consensus e22007791db8): the epoch nonce is the candidate combined with the last
@@ -186,7 +218,8 @@ object Praos2:
           previousEpochNonce = p.epochNonce,
           lastEpochBlockNonce = p.labNonce
         ),
-        Certifiable.markUncertifiable(WhyNotCertifiable.AnnouncedInPreviousEpoch)(s.certifiable)
+        Certifiable.markUncertifiable(WhyNotCertifiable.AnnouncedInPreviousEpoch)(s.certifiable),
+        s.lastOpCerts
       )
 
   /** `OCINStaleness` (`Storage/LedgerDB/Forker.hs`, ouroboros-consensus 2416493b): whether a
@@ -384,7 +417,11 @@ object Praos2:
         labNonce = header.prevHash.fold(Nonce.Neutral)(Nonce.Hash(_)),
         ocertCounters = p.ocertCounters.updated(issuer, sequence)
       )
-    yield State(next, header.leios.announcement.map(AnnouncedBy(issuer, _)))
+    yield State(
+      next,
+      Certifiable.afterHeader(header.leios.announcement.map(AnnouncedBy(issuer, _))),
+      ticked.chain.protocol.lastOpCerts
+    )
 
   private def envelope(config: Config, header: LeiosHeader, ticked: Ticked): Either[Failure, Unit] =
     for

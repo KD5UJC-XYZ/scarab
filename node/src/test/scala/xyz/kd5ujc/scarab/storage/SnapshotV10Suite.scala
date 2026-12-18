@@ -10,7 +10,7 @@ import java.nio.file.Files as JFiles
 import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.BlockRef
+import xyz.kd5ujc.scarab.consensus.{BlockRef, Praos2}
 import xyz.kd5ujc.scarab.consensus.state.{
   ConsensusMirrorEnv,
   EraLedgerState,
@@ -18,7 +18,16 @@ import xyz.kd5ujc.scarab.consensus.state.{
   ShelleyLedgerState
 }
 import xyz.kd5ujc.scarab.ledger.{Block, ParamUpdate, StorageError}
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, EraTag, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Alonzo,
+  BlockIssuer,
+  EraTag,
+  Hash32,
+  KeyHash,
+  ShelleyBasedEra,
+  VocabError,
+  Word64
+}
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
@@ -292,6 +301,38 @@ class SnapshotV10Suite extends CatsEffectSuite:
           // what the encoder refuses, both refuse
           case Left(SnapshotRefusal.WouldNotRead(_) | SnapshotRefusal.WouldDiffer(_)) => ()
           case Left(refused) => assertEquals(cheap.left.toOption, Some(refused))
+      }
+    }
+  }
+
+  test("a pool's last operational certificate beside a state that is not Praos2's is refused") {
+    val pool = KeyHash
+      .fromBytes[BlockIssuer](Bytes(Vector.fill(28)(1.toByte)))
+      .fold(e => fail(e.toString), identity)
+    val certificate = Praos2.LastOpCert(
+      Hash32.fromBytes(Bytes(Vector.fill(32)(2.toByte))).fold(e => fail(e.toString), identity),
+      Word64.fromBigInt(VocabError.Kind.KesPeriod, BigInt(3)).fold(e => fail(e.toString), identity)
+    )
+    val shelleyBased = accepted.filter(_._1 != Era.Byron)
+    assert(shelleyBased.nonEmpty)
+    shelleyBased.traverse_ { (era, _, bytes) =>
+      val (build, binding, sidecar, haskell) = SnapshotV10
+        .sections(bytes, ReferenceLayout.Release11_1)
+        .fold(e => fail(s"$era: ${e.message}"), identity)
+      val certified = sidecar.chain match
+        case SnapshotSidecar.Chain.InShelley(utxo, params, previous, extras, last) =>
+          assert(last.isEmpty, era.toString)
+          sidecar.copy(chain =
+            SnapshotSidecar.Chain
+              .InShelley(utxo, params, previous, extras, last.updated(pool, certificate))
+          )
+        case SnapshotSidecar.Chain.InByron(_, _) => fail(s"$era: a Byron sidecar")
+      v10.decode(SnapshotV10.framed(build, binding, certified, haskell)).map { read =>
+        assertEquals(
+          read.left.toOption,
+          Some(StorageError.Corrupt("snapshot", SnapshotReadError.LastOpCertsWithoutPraos2)),
+          era.toString
+        )
       }
     }
   }

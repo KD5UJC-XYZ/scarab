@@ -10,6 +10,12 @@
  "glue": [
   {
    "definitions": [
+    "def storage.SnapshotSidecar.lastOpCertsOf"
+   ],
+   "reason": "Scarab's own snapshot format: what the sidecar holds of a state's pools' last operational certificates (pq-prototype branch only)"
+  },
+  {
+   "definitions": [
     "given storage.SnapshotSidecar.chainCodec"
    ],
    "reason": "Scarab-native V10 sidecar schema and conversions. The fingerprint retains the original optional announcement shape; on-disk Byron handover uses TPraos, and the Haskell snapshot codec is separate."

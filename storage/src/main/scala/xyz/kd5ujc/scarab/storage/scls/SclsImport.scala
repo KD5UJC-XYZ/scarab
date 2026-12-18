@@ -263,10 +263,16 @@ object SclsImport:
         file <- lift(HaskellLedgerFile.of(snapshot.state.ext).leftMap(Error.Telescope(_)))
         haskell <- lift(HaskellLedgerFile.encode(file).leftMap(Error.NotWritable(_)))
         sidecar <- base.sidecar.chain match
-          case SnapshotSidecar.Chain.InShelley(_, params, previous, extras) =>
+          case SnapshotSidecar.Chain.InShelley(_, params, previous, extras, _) =>
             F.pure(
               base.sidecar.copy(chain =
-                SnapshotSidecar.Chain.InShelley(utxo, params, previous, extras)
+                SnapshotSidecar.Chain.InShelley(
+                  utxo,
+                  params,
+                  previous,
+                  extras,
+                  SnapshotSidecar.lastOpCertsOf(snapshot.state.ext)
+                )
               )
             )
           case _ => Error.UnsupportedBase.raise[F, SnapshotSidecar]

@@ -109,7 +109,8 @@ class SclsBaseSuite extends CatsEffectSuite:
                         loaded._1.copy(count = loaded._1.count + countOffset),
                         gov.curPParams,
                         Some(gov.prevPParams),
-                        extras
+                        extras,
+                        xyz.kd5ujc.scarab.consensus.Praos2.LastOpCerts.empty
                       )
                   )
                   _ <- IO.blocking {

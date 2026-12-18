@@ -205,7 +205,7 @@ object LedgerSnapshotExport:
         utxo <- sidecar.chain match
           case SnapshotSidecar.Chain.InByron(_, _) =>
             Error.Byron.raise[F, xyz.kd5ujc.scarab.ledger.Utxo]
-          case SnapshotSidecar.Chain.InShelley(utxo, _, _, _) => F.pure(utxo)
+          case SnapshotSidecar.Chain.InShelley(utxo, _, _, _, _) => F.pure(utxo)
         anchor <- lift(sidecar.anchor.toRight(Error.Origin))
         _ <- lift(
           Either.cond(

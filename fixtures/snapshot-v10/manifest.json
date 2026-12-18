@@ -9,63 +9,63 @@
       "file" : "conway-native-730.bin",
       "sourceFile" : "fixtures/snapshot-v9/conway-native-730.bin",
       "sourceSha256" : "a91a5009ff79d542fb1a63bb6e59433b952b0047b3df0266580736f8f0ce74bc",
-      "targetSha256" : "3f55eb9f3cfa35c576a9770283222eea7e6df3c382e66ba40ccb8bfb3b0e09e6",
+      "targetSha256" : "d5d572405eae57b170bd202f8d08f28bfe665ef5cca40394228f1993c6986407",
       "sourceBytes" : 15898,
-      "targetBytes" : 15602
+      "targetBytes" : 15603
     },
     {
       "file" : "eras/allegra-151.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/allegra-151.bin",
       "sourceSha256" : "792bfb05d8eacdf11074fbdc37099bdd946606979c7049166a28850373cf2c00",
-      "targetSha256" : "9217fe33a479dfeffde89b054535012cff25437bebad6cef62c26dd1447b9f58",
+      "targetSha256" : "b0b905377f11587e63088bab059327fb52cd578d508ccc251812b69de57579f9",
       "sourceBytes" : 6802,
-      "targetBytes" : 6506
+      "targetBytes" : 6507
     },
     {
       "file" : "eras/allegra-249.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/allegra-249.bin",
       "sourceSha256" : "b61783a430dfcdd160ee258a4a91cca2166ec025a7f1232e20d2bae923179b40",
-      "targetSha256" : "b85a7d4e38d5bfc460931a89a1ba2ce48e0762c620c2c3f65fb85ab1d952a332",
+      "targetSha256" : "dc84596778ccecedaa426dc50044bf32038b33a6692503f65e70798a1518218f",
       "sourceBytes" : 7042,
-      "targetBytes" : 6746
+      "targetBytes" : 6747
     },
     {
       "file" : "eras/alonzo-349.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/alonzo-349.bin",
       "sourceSha256" : "2f6164eaf34348b899063159b64453d9de3ad18105edf0f28597d4f2d45667ec",
-      "targetSha256" : "492e1c420ca1a2afeed110c507705df6d5afc82e4ebba53535dacc59caf11446",
+      "targetSha256" : "bd890b2905a7ca4dc7582dca658924d2d21c11e6a5d3b532b30178d4590117f7",
       "sourceBytes" : 10668,
-      "targetBytes" : 10372
+      "targetBytes" : 10373
     },
     {
       "file" : "eras/alonzo-539.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/alonzo-539.bin",
       "sourceSha256" : "67d2d62d93fb52007576a5bcc0c018a1b214173033f1ce0f9ca3a5c060d28405",
-      "targetSha256" : "2e5bb81c674ef7727fe118e6a6c23b07715dde1e960cd2f22804e36add586601",
+      "targetSha256" : "55461e70fe05cb248b2b16c9f8e4c7c243f51a9c22f58dc4b5224176530b9dbb",
       "sourceBytes" : 12240,
-      "targetBytes" : 11944
+      "targetBytes" : 11945
     },
     {
       "file" : "eras/babbage-541.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/babbage-541.bin",
       "sourceSha256" : "fb473b7991f18f2cf246ac2e84360cfc77eec48a22fa95f69336f90663debdaf",
-      "targetSha256" : "0ea8a501c166f819693ac19202632844bc04430df97f9afa0665a09ab7f9a9d1",
+      "targetSha256" : "15dc61b26999b8f3fa27abd2f5734086178597429ec90ad6745b78fceebc6b7e",
       "sourceBytes" : 10987,
-      "targetBytes" : 10691
+      "targetBytes" : 10692
     },
     {
       "file" : "eras/babbage-727.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/babbage-727.bin",
       "sourceSha256" : "f8a88120828b0c744970fb906a15dcbad3b1e228eed5ea3f69a7cdda9387f9d5",
-      "targetSha256" : "082eb5a5fd2feda72716a533ea8c48a946cb187dd3a00cdb6ee180f2c867b056",
+      "targetSha256" : "439986981c5f165f33ae0d9d292356965241b0935151905291bcc26b9187d373",
       "sourceBytes" : 12527,
-      "targetBytes" : 12231
+      "targetBytes" : 12232
     },
     {
       "file" : "eras/byron-1.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/byron-1.bin",
       "sourceSha256" : "14e4f3a6be66505f929c37693a80f77f3bda498d1d1748d7c4e2e3eddb15866c",
-      "targetSha256" : "29bfc5b01341d94420f68e60e579aa962578c3ad985d2ff330964cb3fa93782f",
+      "targetSha256" : "4fa169d87d6a5177eb1af5acdcf2d5f33802373e29a623f5872dffc53758e5bf",
       "sourceBytes" : 1436,
       "targetBytes" : 1140
     },
@@ -73,7 +73,7 @@
       "file" : "eras/byron-25.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/byron-25.bin",
       "sourceSha256" : "9df0e2d8de31136629b857ead40441e195722b2a2f50487e4fe5cf6723502861",
-      "targetSha256" : "455d7a99b9a882054856581a84a4965aea1370d10e227e9db9001d9c897c4980",
+      "targetSha256" : "eb1409c1ae906295a53a28436c442ad98cae217c77b24a8dbea420e560cad0c8",
       "sourceBytes" : 1658,
       "targetBytes" : 1362
     },
@@ -81,7 +81,7 @@
       "file" : "eras/byron-49.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/byron-49.bin",
       "sourceSha256" : "b847410bf3bab642f69ef43db82fcd9fc3c3c4def48247f71bc21e04c9fc5daa",
-      "targetSha256" : "6c42f7d115d7e37d79903af0fdd2cca0ac0d848b102ed29316ee7a4aa10a71c7",
+      "targetSha256" : "0d0175c42b852b0bc39a2992ffc8d87a0a0e26351f73825a9ab8eb279ae5f29e",
       "sourceBytes" : 1658,
       "targetBytes" : 1362
     },
@@ -89,57 +89,57 @@
       "file" : "eras/conway-729.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/conway-729.bin",
       "sourceSha256" : "5333481bff5bc9c848e3eb23059b6ca10e9c93f64a6b266dd7568cd451e13385",
-      "targetSha256" : "445a151e8976986ffc2853570dbc9d0e8706acbad8027307134131f2daed8ce9",
+      "targetSha256" : "da9b5ef150882903bb00570e20e87ae282ea3a3150b4678495fefd44862e25a0",
       "sourceBytes" : 15868,
-      "targetBytes" : 15572
+      "targetBytes" : 15573
     },
     {
       "file" : "eras/conway-730.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/conway-730.bin",
       "sourceSha256" : "399826ff08ab1945ae258f53d7e3d23d060d587b6902a403107f5c656690d954",
-      "targetSha256" : "30ef52892b2d3cee06265370233863a5705c462dd7841b9c112735b7d80ec720",
+      "targetSha256" : "8f1f7c0ca56a262fb8d80eae2431ff1dcd4a7194dcb25391a4b510cde4fd124c",
       "sourceBytes" : 15899,
-      "targetBytes" : 15603
+      "targetBytes" : 15604
     },
     {
       "file" : "eras/mary-251.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/mary-251.bin",
       "sourceSha256" : "0402743701207e351a1ef3f51c8229963fab83e6beb07268f94d3d50617acd7b",
-      "targetSha256" : "a2b2ddc0c9f8d452e0a9631af1c50432288dc847c140bc0a96a234284b1b5673",
+      "targetSha256" : "762c3d3d6d7cc6c6e191ab650427d548ada93e8d89946503f5536233a8c7fb10",
       "sourceBytes" : 7873,
-      "targetBytes" : 7577
+      "targetBytes" : 7578
     },
     {
       "file" : "eras/mary-347.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/mary-347.bin",
       "sourceSha256" : "5bb8085bdffa54f4b96af36cf7dc40bd9690964f2b2c2b487b989e09ab7e6068",
-      "targetSha256" : "2df165be383a76026ff2c7a14935f5c18016fe3a4e585bdb1c0aea3b96294ede",
+      "targetSha256" : "7248f6c7c11cd406c062cecac9c896b7b341c8f14407729c31246eaf81494544",
       "sourceBytes" : 8130,
-      "targetBytes" : 7834
+      "targetBytes" : 7835
     },
     {
       "file" : "eras/shelley-149.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/shelley-149.bin",
       "sourceSha256" : "50b0ed352b86d8d457267938c28cf953e492d8a56dcb309db29178f23f864d54",
-      "targetSha256" : "57c6aaf6ab64c2b03ed0fe7754b2418398770acc89b421cf8b359c857c791131",
+      "targetSha256" : "703ff95a2ff75b3df4ce5c0a60fc5ca65ff0ae078ac6ce8f0e9279eaa576543a",
       "sourceBytes" : 5211,
-      "targetBytes" : 4915
+      "targetBytes" : 4916
     },
     {
       "file" : "eras/shelley-51.bin",
       "sourceFile" : "fixtures/snapshot-v9/eras/shelley-51.bin",
       "sourceSha256" : "4333439494631d795b2fa12e95eb88cd42a17870c781e827fbefbe31ae3b8d0a",
-      "targetSha256" : "358bd1ae017b67ec83b1ee7bf1688f9c83ba54813957c312c45e6a84bb355c3b",
+      "targetSha256" : "2a460c8778fc03cf9fb47d2ffd33cc16213c81989ab1aac8289ec880bb2bb881",
       "sourceBytes" : 3481,
-      "targetBytes" : 3185
+      "targetBytes" : 3186
     },
     {
       "file" : "preview-4320.bin",
       "sourceFile" : "fixtures/snapshot-v9/preview-4320.bin",
       "sourceSha256" : "ddaad24d00de33e82cd4459f2f86fa9cb0d9bafc1681fc01ca639f3283bf6acf",
-      "targetSha256" : "7df6d610f2b828dcc4fadf26150ae307fd85321b41fc2072df5bec414cdfcf76",
+      "targetSha256" : "400c1bd708d2b113fab837467373308d6c3a939defe40dfdaa7bc84ea7351c95",
       "sourceBytes" : 6802,
-      "targetBytes" : 6142
+      "targetBytes" : 6143
     }
   ]
 }

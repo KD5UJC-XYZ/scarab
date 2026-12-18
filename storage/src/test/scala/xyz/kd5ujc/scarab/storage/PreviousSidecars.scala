@@ -41,7 +41,7 @@ object PreviousSidecars:
       sidecar.chain match
         case SnapshotSidecar.Chain.InByron(pending, c) =>
           FrozenSidecar.Chain.InByron(pending, extras(c))
-        case SnapshotSidecar.Chain.InShelley(utxo, params, prevParams, mirror) =>
+        case SnapshotSidecar.Chain.InShelley(utxo, params, prevParams, mirror, _) =>
           FrozenSidecar.Chain.InShelley(
             utxo,
             params,

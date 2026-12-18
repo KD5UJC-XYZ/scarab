@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.storage
 
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.consensus.{BlockRef, ByronState, EpochStats, FollowState}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, ByronState, EpochStats, FollowState, Praos2}
 import xyz.kd5ujc.scarab.consensus.ConsensusExtras as LiveConsensusExtras
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolExtras}
 import xyz.kd5ujc.scarab.consensus.state.MirrorExtras as LiveMirrorExtras
@@ -94,12 +94,14 @@ private[storage] object FrozenSidecar:
       s.gaps,
       s.chain match
         case Chain.InByron(pending, extras) => LiveSidecar.Chain.InByron(pending, live(extras))
+        // a file of a previous version holds no pool's last operational certificate
         case Chain.InShelley(utxo, params, prevParams, extras) =>
           LiveSidecar.Chain.InShelley(
             utxo,
             params,
             prevParams,
-            LiveMirrorExtras.InShelley(extras.ledger, live(extras.consensus))
+            LiveMirrorExtras.InShelley(extras.ledger, live(extras.consensus)),
+            Praos2.LastOpCerts.empty
           )
     )
 

@@ -12,6 +12,7 @@ import fs2.io.file.{Files, Path}
 import java.nio.file.{Files as JFiles, LinkOption}
 import java.security.MessageDigest
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.consensus.{BlockRef, ByronState, ConsensusExtras, FollowState}
 import xyz.kd5ujc.scarab.consensus.state.*
 import xyz.kd5ujc.scarab.crypto.witness.PublicKey32
@@ -322,11 +323,18 @@ object LedgerSnapshotImport:
                   yield utxo -> CheckpointBinding.Bound(UtxoKeyLayout.current, digest)
               }
               (utxo, binding) = result
+              // a reference node's state holds no pool's last operational certificate
               sidecar = SnapshotSidecar(
                 Some(anchor),
                 observed,
                 Set.empty,
-                SnapshotSidecar.Chain.InShelley(utxo, params, Some(previous), extras)
+                SnapshotSidecar.Chain.InShelley(
+                  utxo,
+                  params,
+                  Some(previous),
+                  extras,
+                  Praos2.LastOpCerts.empty
+                )
               )
               content = SnapshotV10.framed(config.layout.build, binding, sidecar, published)
               back <- SnapshotV10.format[F](SnapshotCheck.Structure, config.layout).decode(content)

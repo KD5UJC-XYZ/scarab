@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
-import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, MirrorExtras}
-import xyz.kd5ujc.scarab.consensus.{BlockRef, ConsensusExtras}
+import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ExtLedgerState, MirrorExtras}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, ConsensusExtras, Praos2}
 import xyz.kd5ujc.scarab.ledger.{ProtocolParams, Utxo}
 import xyz.kd5ujc.scarab.ledger.state.Gap
 import xyz.kd5ujc.scarab.protocol.Era
@@ -49,13 +49,28 @@ object SnapshotSidecar:
       * The node's protocol parameters have every field in every era (the later eras' come from
       * their genesis files at the start), while the `PParams` of an era in the Haskell section has
       * only its own: `params` and `prevParams` are the node's, put back after the state is read.
+      *
+      * `lastOpCerts` is each pool's last operational certificate, beside its counter in the
+      * chain-dependent state of Praos2 ([[Praos2.LastOpCerts]]), which the Haskell section has no
+      * place for either: put back after the state is read, and empty for a state of another
+      * protocol and for one no header of operational certificate reuse was applied to.
       */
     case InShelley(
         utxo: Utxo,
         params: ProtocolParams,
         prevParams: Option[ProtocolParams],
-        extras: MirrorExtras.InShelley
+        extras: MirrorExtras.InShelley,
+        lastOpCerts: Praos2.LastOpCerts
     )
+
+  /** What [[Chain.InShelley]] holds of `ext` 's chain-dependent state: the pools' last operational
+    * certificates of Praos2's, none of another protocol's.
+    */
+  def lastOpCertsOf(ext: ExtLedgerState): Praos2.LastOpCerts =
+    ext.headerState.chainDep.state match
+      case ChainDepState.Praos2(s) => s.lastOpCerts
+      case ChainDepState.PBft(_) | ChainDepState.TPraos(_) | ChainDepState.Praos(_) =>
+        Praos2.LastOpCerts.empty
 
   import NodeCodecs.given
 

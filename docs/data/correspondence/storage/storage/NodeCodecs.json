@@ -45,6 +45,13 @@
  "glue": [
   {
    "definitions": [
+    "given storage.NodeCodecs.hash32",
+    "given storage.NodeCodecs.lastOpCert"
+   ],
+   "reason": "Scarab's own snapshot format: the codecs of a pool's last operational certificate in the sidecar (pq-prototype branch only)"
+  },
+  {
+   "definitions": [
     "given storage.NodeCodecs.announcedBy",
     "given storage.NodeCodecs.ebAnnouncement",
     "given storage.NodeCodecs.ebHash",

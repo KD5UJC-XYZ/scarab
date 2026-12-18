@@ -22,6 +22,11 @@ enum SnapshotReadError extends DomainError:
   case BuildName
   case ByronWithLedgerState
   case ByronLedgerInShelley
+
+  /** The sidecar holds pools' last operational certificates beside a chain-dependent state that is
+    * not Praos2's, which has no place for them.
+    */
+  case LastOpCertsWithoutPraos2
   case AnchorMismatch
   case IndexLength(length: Long)
   case IndexMagic

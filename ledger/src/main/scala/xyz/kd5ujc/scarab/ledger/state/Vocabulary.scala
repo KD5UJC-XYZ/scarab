@@ -31,7 +31,7 @@ object VocabError:
   enum Kind derives Show:
     case Coin, CompactCoin, EpochNo, SlotNo, BlockNo, BlockCount, KeyHash, ScriptHash,
       VRFVerKeyHash, BlsVerKeyHash, Hash32, NonZero, OcertCounter, RewardPulseSize,
-      RewardBlockCount, ProtocolMajor, ProtocolMinor, Word32, Network
+      RewardBlockCount, ProtocolMajor, ProtocolMinor, Word32, Network, KesPeriod
 
 // ---- key roles (`Cardano.Ledger.Keys`: `KeyRole`, a phantom of key hashes and credentials)
 

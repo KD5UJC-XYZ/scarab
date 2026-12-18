@@ -46,7 +46,10 @@ Native snapshots are V10: the V5 body (Haskell ledger CBOR plus a typed binary s
 checkpoint binding, with framing and checksum, as V7 has it, with a sidecar schema that keeps the
 Byron update state's installer metadata (#726), names the Dijkstra era (#54) and holds the follow
 state, no longer the bootstrap state (#988), names PlutusV4 among the kinds of a stored script (#85) and Praos2
-among the chain-dependent states (#826), and in front of the binding the reference build whose
+among the chain-dependent states (#826), holds for a Shelley-based state each pool's last operational certificate
+(hot key and start period) beside its counter in Praos2's chain-dependent state (the `pq-prototype` branch, for the
+operational certificate reuse of Dingo's post-quantum prototype; the Haskell section has no place for it, and a state
+read from a reference node's database or from a previous version holds none), and in front of the binding the reference build whose
 layout the Haskell bytes are in (#826); stored values remain CBOR. The binding has its own
 fingerprint golden in `CodecSuite`, next to the sidecar's and the frozen V5/V7, V8 and V9
 sidecars'. MemPack is an import/export format, not a replacement stored value.
