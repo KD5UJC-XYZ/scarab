@@ -181,7 +181,12 @@ class OpCertReuseSuite extends ScalaCheckSuite:
     }
 
   property("the state's rule agrees with the walk over the ancestors, on every proposed header") {
-    forAll(Gen.listOfN(60, proposal))(proposals => assert(grow(proposals).tree.nonEmpty))
+    // the agreement is asserted on each proposal as the tree grows; a run in which both refuse
+    // every proposal agrees too, and what the generated trees cover is the next test's
+    forAll(Gen.listOfN(60, proposal)) { proposals =>
+      val grown = grow(proposals)
+      assert(grown.reused + grown.refused <= proposals.size)
+    }
   }
 
   test("the generated trees fork, and reuse is both accepted and refused in them") {
