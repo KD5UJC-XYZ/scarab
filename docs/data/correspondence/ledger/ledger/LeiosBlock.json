@@ -377,6 +377,12 @@
   },
   {
    "definitions": [
+    "enum ledger.LeiosHeader.DefiniteString"
+   ],
+   "reason": "Scala plumbing: the names of the header's byte strings that LeiosHeader.chunkedStrings reports"
+  },
+  {
+   "definitions": [
     "def ledger.LeiosBlock.header"
    ],
    "reason": "the header of a whole block read without decoding its body's contents, for the node's ChainSync server, through the envelope and header code Block.decode and LeiosBlock.read use: the reference's ChainSync server reads a stored block's header bytes alone, at the offset and size its storage indexes keep (getBinaryBlockInfo, ouroboros-consensus Cardano/Node.hs getHfcBinaryBlockInfo; readHeader, ImmutableDB/Impl/Iterator.hs), which Scarab's immutable index does not keep"

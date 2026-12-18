@@ -11,5 +11,13 @@
   "object network.ChainSyncPipelineDecision.Window": null,
   "val network.ChainSyncPipelineDecision.Window.Default": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def network.ChainSyncPipelineDecision.Window#within"
+   ],
+   "reason": "Scarab plumbing: the node's ChainSync window held to the number of requests the ingress queue is sized for, which differs from the window only where a network's post-quantum setting is on (the post-quantum prototype of Dingo, followed on the pq-prototype branch only)"
+  }
+ ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/ChainSyncPipelineDecision.scala"
 }

@@ -119,6 +119,12 @@
     "def ledger.Header.defaultBuildFor"
    ],
    "reason": "Compatibility helper mapping legacy no-build decoder overloads to historical era defaults (#85 Stage 6b)"
+  },
+  {
+   "definitions": [
+    "def ledger.Header.bytesOrObject"
+   ],
+   "reason": "Scala plumbing: CborRead.bytesNOrObject with the header reader's error type"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Header.scala"

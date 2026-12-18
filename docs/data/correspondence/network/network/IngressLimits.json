@@ -15,11 +15,11 @@
  "entries": {
   "def network.IngressLimits.directional": {
    "class": "Mirror",
-   "digest": "69b18af65f9294c1",
+   "digest": "2c24b44528c8a757",
    "evidence": [
     "IngressLimitsSuite"
    ],
-   "note": "the 11.2 build's limits: chainSyncProtocolLimits, blockFetchProtocolLimits, txSubmissionProtocolLimits, keepAliveProtocolLimits and peerSharingProtocolLimits as DirectionalLimits, the initiator's and the responder's by the side that receives; the Peras protocols are not run, and the Leios and node-to-client numbers keep the other builds' limits",
+   "note": "the 11.2 build's limits: chainSyncProtocolLimits, blockFetchProtocolLimits, txSubmissionProtocolLimits, keepAliveProtocolLimits and peerSharingProtocolLimits as DirectionalLimits, the initiator's and the responder's by the side that receives; the Peras protocols are not run, and the Leios and node-to-client numbers keep the other builds' limits; the largest roll-forward and the LeiosNotify depth and reply size are read from the parameters, whose defaults are the reference's figures (other values only where a network's post-quantum setting is on, Parameters#sized)",
    "structure": "same",
    "upstream": [
     {
@@ -55,13 +55,31 @@
     }
    ]
   },
+  "def network.IngressLimits.leiosNotifyBytes": {
+   "class": "Mirror",
+   "digest": "fd9c8dc1f1cf21f8",
+   "note": "leiosNotifyPipelineDepth replies of maxLeiosNotifyReplyBytes with the depth and the reply size as parameters, whose defaults are the reference's 1000 and 1536; the margin is added where the limits read it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs",
+     "lines": [
+      272,
+      277
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "leiosNotifyProtocolLimits"
+    }
+   ]
+  },
   "def network.IngressLimits.release11_1": {
    "class": "Mirror",
-   "digest": "a0deeee30b508528",
+   "digest": "10edfc56a3082cf4",
    "evidence": [
     "IngressLimitsSuite"
    ],
-   "note": "the 11.1 and Leios builds' limits: chainSyncProtocolLimits and its neighbours as cardano-node 11.1.3 links them, one MiniProtocolLimits for both sides, with the Leios protocols' limits and node-to-client's maximumMiniProtocolLimits beside them",
+   "note": "the 11.1 and Leios builds' limits: chainSyncProtocolLimits and its neighbours as cardano-node 11.1.3 links them, one MiniProtocolLimits for both sides, with the Leios protocols' limits and node-to-client's maximumMiniProtocolLimits beside them; the largest roll-forward and the LeiosNotify depth and reply size are read from the parameters, whose defaults are the reference's figures (other values only where a network's post-quantum setting is on, Parameters#sized)",
    "structure": "same",
    "upstream": [
     {
@@ -161,11 +179,11 @@
   },
   "val network.IngressLimits.LeiosNotifyBytes": {
    "class": "Mirror",
-   "digest": "6f0ae5733f2fdca6",
+   "digest": "2c396aa708cddbd3",
    "evidence": [
     "LeiosFetchProtocolSuite"
    ],
-   "note": "leiosNotifyPipelineDepth replies of maxLeiosNotifyReplyBytes, the margin added where nodeToNode reads it",
+   "note": "leiosNotifyPipelineDepth replies of maxLeiosNotifyReplyBytes, the margin added where nodeToNode reads it; computed by leiosNotifyBytes from the default parameters",
    "structure": "same",
    "upstream": [
     {

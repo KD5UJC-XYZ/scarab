@@ -24,11 +24,11 @@
   },
   "class network.LeiosNotifyPipelined.Settings": {
    "class": "Mirror",
-   "digest": "026972193a8fe6b8",
+   "digest": "332d16d2093cbf8a",
    "evidence": [
     "LeiosNotifyPipelinedSuite"
    ],
-   "note": "the depth checkDone gives and the Quit limit, and how many replies may be read ahead of the one handed on (Scarab's, Handling)",
+   "note": "the depth checkDone gives and the Quit limit, and how many replies may be read ahead of the one handed on (Scarab's, Handling); and the most bytes a reply may take, maxLeiosNotifyReplyBytes by default (byteLimitsLeiosNotify's Busy limit), which the node raises only where a network's post-quantum setting is on",
    "structure": "differs",
    "upstream": [
     {
@@ -45,12 +45,12 @@
   },
   "def network.LeiosNotifyPipelined.run": {
    "class": "Mirror",
-   "digest": "2752e43571e7a243",
+   "digest": "9aa7b5e670bcb0c0",
    "evidence": [
     "LeiosNotifyPipelinedSuite",
     "LeiosNotifyClientSuite"
    ],
-   "note": "Scarab uses separate sender, receiver and ordered handling fibers with bounded read-ahead. W49 uses a typed pipelined peer. Both check the stop and forecast gate before dispatch, drain outstanding replies without applying them after Quit, then await Done. The cited suites exercise the observable ordering.",
+   "note": "Scarab uses separate sender, receiver and ordered handling fibers with bounded read-ahead. W49 uses a typed pipelined peer. Both check the stop and forecast gate before dispatch, drain outstanding replies without applying them after Quit, then await Done. The cited suites exercise the observable ordering. The Busy byte limit is the settings' reply size, by default maxLeiosNotifyReplyBytes as before.",
    "structure": "differs",
    "upstream": [
     {

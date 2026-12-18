@@ -11,5 +11,13 @@
   "enum ledger.ProviderDefect": null,
   "object ledger.ProviderDefect": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.ProviderDefect.postQuantum"
+   ],
+   "reason": "Scala plumbing: the answer of the post-quantum library (the post-quantum prototype of Dingo, followed on the pq-prototype branch only) sorted into a provider defect, a refusal or a verdict, as the other providers' answers are"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ProviderDefect.scala"
 }
