@@ -17,6 +17,7 @@ The chain starts in Conway (every earlier `Test*HardForkAtEpoch` is 0) and forks
 (`cardano-node/src/Cardano/Node/Protocol/Cardano.hs:192-194` at b004fe0c), and the Shelley genesis carries
 protocol 12.0 so the ledger is at major 12 inside Dijkstra without a governance step, as on the testnet.
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -24,8 +25,9 @@ import pathlib
 import shutil
 import subprocess
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
-from cleanup import container_labels
+from cleanup import LABEL, container_labels
 from . import cborspan
 from .util import ENV, MAGIC, REPO, USER, data_root, docker, in_ref, put_file, read_json, ref, without_resource_statistics
 
@@ -136,18 +138,38 @@ def node_command(node, bls_key=None):
             f"--shelley-operational-certificate {pool}/opcert.cert {bls}> /work/node{node}.log 2>&1")
 
 
-def start_reference(name, cpus=3, memory="6g", work="2g"):
+def verify_reference_image():
+    """Verify the digest-pinned Leios reference image is present locally before creating run files."""
+    inspected = docker("image", "inspect", "--format", "{{json .RepoDigests}}", LEIOS_IMAGE, check=False)
+    if inspected.returncode != 0 or not image_digest_ok(json.loads(inspected.stdout or "[]")):
+        raise SystemExit(f"{LEIOS_IMAGE} is not present; `docker pull {LEIOS_IMAGE}`")
+
+
+def start_reference(name, cpus=3, memory="6g", work="2g", launch_id=None, expect_launch=False):
     """The reference container, from the pinned digest; the nodes and the CLI run inside it, their files in a
     `work`-sized tmpfs."""
     # the digest-qualified reference: the one the recovery command pulls and the container runs, which a pull by
     # digest makes present without the tag
-    inspected = docker("image", "inspect", "--format", "{{json .RepoDigests}}", LEIOS_IMAGE, check=False)
-    if inspected.returncode != 0 or not image_digest_ok(json.loads(inspected.stdout or "[]")):
-        raise SystemExit(f"{LEIOS_IMAGE} is not present; `docker pull {LEIOS_IMAGE}`")
-    docker("run", "-d", "--name", ref(name), "--pull=never", *container_labels("devnet", name),
-           f"--cpus={cpus}", f"--memory={memory}", "--user", USER, "-e", "HOME=/work",
-           "--tmpfs", f"/work:rw,exec,size={work},uid={os.getuid()},gid={os.getgid()}",
-           "--entrypoint", "/bin/sh", LEIOS_IMAGE, "-c", "sleep infinity")
+    verify_reference_image()
+    from .cluster import owns_run_dir, teardown_lock
+    target_root = data_root(name)
+    with teardown_lock(name, target_root) as lock_fd:
+        if expect_launch:
+            if not launch_id or not owns_run_dir(target_root, "ref.launch", launch_id):
+                raise SystemExit(f"{target_root} is no longer owned by launch {launch_id}")
+        else:
+            target_root.mkdir(parents=True, exist_ok=True)
+            launch_id = launch_id or uuid.uuid4().hex
+            (target_root / "ref.launch").write_text(launch_id + "\n")
+        result = docker("run", "-d", "--name", ref(name), "--pull=never", *container_labels("devnet", name),
+                        "--label", f"{LABEL}.launch={launch_id}",
+                        f"--cpus={cpus}", f"--memory={memory}", "--user", USER, "-e", "HOME=/work",
+                        "--tmpfs", f"/work:rw,exec,size={work},uid={os.getuid()},gid={os.getgid()}",
+                        "--entrypoint", "/bin/sh", LEIOS_IMAGE, "-c", "sleep infinity", pass_fds=(lock_fd,))
+        cid = (result.stdout or "").strip() if result is not None else ""
+        if cid:
+            (target_root / "ref.cid").write_text(cid + "\n")
+        return result
 
 
 def genesis_hashes(name):
@@ -269,12 +291,18 @@ def up_dijkstra(args):
     `--blocks-after` blocks past it plus the security parameter (so that block is in the ImmutableDB). With
     `--conway-only` it returns once Conway has `CONWAY_ONLY_BLOCKS` blocks, and the cluster stays in Conway until
     `--dijkstra-epoch`: a Leios-build Conway cluster for `refusal-corpus --reference-build leios`."""
+    from .cluster import claim_run_dir
     root = data_root(args.name)
     if root.exists():
         raise SystemExit(f"{root} exists; run `devnet.py down` first")
     plan = dijkstra_plan(args.dijkstra_epoch, args.genesis_protocol_major)
-    (root / "genesis").mkdir(parents=True)
-    start_reference(args.name)
+    verify_reference_image()
+    ref_launch = claim_run_dir(
+        args.name, root, marker_file="ref.launch",
+        exist_message=f"{root} exists; run `devnet.py down` first",
+        subdirs=("genesis",),
+    )
+    start_reference(args.name, launch_id=ref_launch, expect_launch=True)
     make_network(args)
     ports = start_nodes(args, root)
     timeline, majors, transaction = [], {}, None

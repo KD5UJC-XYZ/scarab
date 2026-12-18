@@ -32,25 +32,30 @@ Three comparisons on one cluster, the Scala node following it with `--local-sock
      on both, and each transaction id an era's decoder refuses, and each prefix of one it fails on before the
      id ends, must end the connection on both.
 """
+import contextlib
 import enum
 import itertools
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
+import uuid
 
-from cleanup import container_labels
+from cleanup import LABEL, container_labels
 from .. import cborspan, ledgercompare, ntccli, ntcquery, ntcsafety
 from ..ntclocal import (Session, backlog_follow, compare_follow, first_instruction, live_follow, monitor_rounds,
                         await_wakes, tx_id, has_tx_ids, submission_prefixes, submission_answers,
                         byron_submissions)
 from ..eraload import names_constructor
-from ..cluster import database_mounts, freeze_classes, log_copy_script, scala_container, up
+from ..cluster import (create_scala_container, database_mounts, freeze_classes, freeze_classes_owned,
+                       log_copy_script, owns_run_dir, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
+                       teardown_lock, up)
 from ..ntccases import CLI, Builder, corpus
 from ..ntcqueries import compare_round
 from ..ntcversions import compare_versions
-from ..util import ENTRY, ENV, MAGIC, QUERY_PORT, REFERENCE_IMAGE, USER, data_root, docker, in_ref, query, read_log, ref
+from ..util import ENTRY, ENV, MAGIC, QUERY_PORT, REFERENCE_IMAGE, SINGLE_FOLLOWER, USER, data_root, docker, in_ref, query, read_log, ref
 import threading
 
 WITHDRAWAL_KEY = "/work/ntc-withdrawal"
@@ -113,29 +118,58 @@ def incomplete_cli_comparisons(results):
             if not row["total"] or row["matched"] != row["total"]]
 
 
-def start_scala(args, root):
-    """The Scala node following pool 1 with a node-to-client socket the host can reach."""
-    classpath = freeze_classes(root)
-    sock = root / "scala-sock"
-    sock.mkdir(exist_ok=True)
-    sock.chmod(0o777)
-    db = root / "scala-db"
-    db.mkdir(exist_ok=True)
-    db.chmod(0o777)
-    ports = json.loads((root / "ports.json").read_text())
+def start_scala(args, root, launch_tokens=None, expected_launch=None, ref_target=None, scala_launch=None):
+    """The Scala node following pool 1 with a node-to-client socket the host can reach; returns `(process, cid)`."""
+    if not expected_launch:
+        raise SystemExit(f"expected_launch is required to start ntc Scala node under {root}")
+    token = scala_launch or uuid.uuid4().hex
+    classes_dir = root / f"classes-{token}"
+    classpath = freeze_classes_owned(
+        args.name, root, expected_launch, frozen=classes_dir, freeze_fn=freeze_classes
+    )
+    with teardown_lock(args.name, root):
+        if not owns_run_dir(root, "ref.launch", expected_launch):
+            raise SystemExit(f"{root} is no longer owned by launch {expected_launch}")
+        sock = root / "scala-sock"
+        sock.mkdir(exist_ok=True)
+        sock.chmod(0o777)
+        db = root / "scala-db"
+        db.mkdir(exist_ok=True)
+        db.chmod(0o777)
+        ports = json.loads((root / "ports.json").read_text())
     program = ["follow", "--genesis-dir", "/genesis", "--query-port", str(QUERY_PORT), "--db", "/db",
                "--local-socket", "/sock/node.socket", "--peer", f"127.0.0.1:{ports['1']}"]
     command = scala_container(args, root, classpath, "xyz.kd5ujc.scarab.node.Main", program,
                               mounts=[f"{root / 'genesis'}:/genesis:ro", *database_mounts(db), f"{sock}:/sock"],
-                              name=f"{args.name}-scala")
-    log = (root / "follower.jsonl").open("a")
-    return subprocess.Popen(["docker", *command], stdout=log, stderr=subprocess.STDOUT, text=True)
+                              name=f"{args.name}-scala", classes=classes_dir, launch_id=token, ref_target=ref_target)
+    scala_cid, _ = create_scala_container(
+        args, root, command, launch_id=token, expected_launch=expected_launch,
+        on_enroll=(lambda t: launch_tokens.append(t)) if launch_tokens is not None else None,
+        docker_fn=docker,
+    )
+    with (root / "follower.jsonl").open("a") as log:
+        return subprocess.Popen(["docker", "start", "--attach", scala_cid], stdout=log, stderr=subprocess.STDOUT, text=True), scala_cid
 
 
-def start_cli_container(args, root):
+def start_cli_container(args, root, launch_tokens=None, expected_launch=None):
     """A long-lived reference-image container with the Scala socket mounted, to run `cardano-cli` in."""
-    docker("run", "-d", "--name", f"{args.name}-cli", "--pull=never", *container_labels("devnet", args.name), "--user", USER,
-           "-v", f"{root / 'scala-sock'}:/sock", "--entrypoint", "/bin/sh", REFERENCE_IMAGE, "-c", "sleep infinity")
+    if not expected_launch:
+        raise SystemExit(f"expected_launch is required to start ntc CLI container under {root}")
+    cli_launch = uuid.uuid4().hex
+    with teardown_lock(args.name, root) as lock_fd:
+        if not owns_run_dir(root, "ref.launch", expected_launch):
+            raise SystemExit(f"{root} is no longer owned by launch {expected_launch}")
+        (root / "cli.launch").write_text(cli_launch + "\n")
+        if launch_tokens is not None:
+            launch_tokens.append(cli_launch)
+        started = docker("run", "-d", "--name", f"{args.name}-cli", "--pull=never",
+                         *container_labels("devnet", args.name), "--label", f"{LABEL}.launch={cli_launch}",
+                         "--user", USER, "-v", f"{root / 'scala-sock'}:/sock", "--entrypoint", "/bin/sh",
+                         REFERENCE_IMAGE, "-c", "sleep infinity", pass_fds=(lock_fd,))
+        cli_cid = (started.stdout or "").strip() if started is not None else ""
+        if cli_cid:
+            (root / "cli.cid").write_text(cli_cid + "\n")
+        return cli_cid
 
 
 def share_leader_files(args):
@@ -704,12 +738,23 @@ def tx_id_of(tx):
 
 def ntc(args):
     root = data_root(args.name)
-    up(args)
-    scala, loaders = None, []
+    ref_launch = uuid.uuid4().hex
+    ref_cid = ""
+    scala, scala_cid, scala_launch, cli_cid, loaders, launch_tokens = None, "", "", "", [], []
     failures, summary = [], {}
+    completed = False
     try:
-        scala = start_scala(args, root)
-        start_cli_container(args, root)
+        ref_cid = up(args, launch_id=ref_launch) or ""
+        scala_launch = uuid.uuid4().hex
+        scala, scala_cid = start_scala(
+            args, root, launch_tokens=launch_tokens,
+            expected_launch=ref_launch, ref_target=ref_cid or None, scala_launch=scala_launch,
+        )
+        cli_cid = start_cli_container(
+            args, root,
+            launch_tokens=launch_tokens,
+            expected_launch=ref_launch,
+        )
         wait_following(args, root, scala)
         submission_inputs = fund_submission_inputs(args)
         for command in (["load", "--seed", str(args.seed), "--interval", "0.2"], ["govload"]):
@@ -855,20 +900,68 @@ def ntc(args):
         counted = [c for c in monitor.get("cli", []) if c["bracketed"]]
         if not any(c["nonEmpty"] for c in counted) or any(not all(c["equal"].values()) for c in counted):
             failures.append(f"tx-mempool cardano-cli outputs: {monitor.get('cli')}")
+        completed = True
+    except SystemExit as exc:
+        failures.append(str(exc))
+    except Exception as exc:
+        summary["error"] = f"{type(exc).__name__}: {exc}"
+        failures.append(f"{type(exc).__name__}: {exc}")
+        raise
     finally:
         for loader in loaders:
             loader.terminate()
-        docker("rm", "-f", f"{args.name}-scala", f"{args.name}-cli", check=False)
+        unconfirmed = []
+        handled_tokens = set()
+        if scala_cid:
+            ok, problem = remove_by_cid_or_launch(scala_cid, scala_launch, docker_fn=docker)
+            if scala_launch:
+                handled_tokens.add(scala_launch)
+            if not ok:
+                unconfirmed.append(f"scala {scala_cid} ({problem})")
+        cli_token = next((t for t in launch_tokens if t != scala_launch), "")
+        if cli_cid:
+            ok, problem = remove_by_cid_or_launch(cli_cid, cli_token, docker_fn=docker)
+            if cli_token:
+                handled_tokens.add(cli_token)
+            if not ok:
+                unconfirmed.append(f"cli {cli_cid} ({problem})")
+        for token in launch_tokens:
+            if token not in handled_tokens:
+                ok, problem = remove_by_cid_or_launch("", token, docker_fn=docker)
+                if not ok:
+                    unconfirmed.append(f"launch {token} ({problem})")
         if scala is not None:
-            scala.wait()
-    # every adopted block names the tip its peer announced, never Origin or none (#924)
-    extended = [e for e in read_log(root / "follower.jsonl")[0] if e["event"] == "extended"]
-    unannounced = sum(1 for e in extended if e.get("peerTip") in (None, {"origin": True}))
-    summary["peerTip"] = {"extended": len(extended), "nullOrOrigin": unannounced}
-    if not extended or unannounced:
-        failures.append(f"extended.peerTip is null or Origin on {unannounced} of {len(extended)} lines")
-    (root / "ntc-summary.json").write_text(json.dumps(summary, indent=2))
-    print(json.dumps(summary, indent=2))
+            try:
+                scala.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                scala.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    scala.wait(timeout=5)
+                unconfirmed.append("scala attach process timed out")
+        if unconfirmed:
+            summary["unresolvedContainers"] = unconfirmed
+            for item in unconfirmed:
+                failures.append(f"container cleanup unresolved: {item}")
+        if completed and (root / "follower.jsonl").is_file():
+            # every adopted block names the tip its peer announced, never Origin or none (#924)
+            extended = [e for e in read_log(root / "follower.jsonl")[0] if e["event"] == "extended"]
+            unannounced = sum(1 for e in extended if e.get("peerTip") in (None, {"origin": True}))
+            summary["peerTip"] = {"extended": len(extended), "nullOrOrigin": unannounced}
+            if not extended or unannounced:
+                failures.append(f"extended.peerTip is null or Origin on {unannounced} of {len(extended)} lines")
+        summary["failures"] = failures
+        summary["passed"] = completed and not failures
+        try:
+            if owns_run_dir(root, "ref.launch", ref_launch):
+                with teardown_lock(args.name, root):
+                    if owns_run_dir(root, "ref.launch", ref_launch):
+                        (root / "ntc-summary.json").write_text(json.dumps(summary, indent=2))
+                        if not unconfirmed and scala_launch:
+                            for problem in safe_rmtree_subdir(root / f"classes-{scala_launch}", docker_fn=docker):
+                                print(f"warning: {problem}", file=sys.stderr, flush=True)
+        except (Exception, SystemExit) as exc:
+            print(f"summary/cleanup write skipped: {exc}", file=sys.stderr, flush=True)
+        print(json.dumps(summary, indent=2))
     if failures:
         print(json.dumps({"failed": failures}), flush=True)
-    sys.exit(1 if failures else 0)
+    sys.exit(0 if summary["passed"] else 1)

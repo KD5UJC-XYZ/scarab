@@ -15,12 +15,15 @@ header), the targets of a three-peer network (3 known, 3 established, 2 active) 
   * handle a silent peer: the proxy goes silent while its peer is hot, the node keeps extending its chain on the others,
     loses the peer and promotes the spare one, and after the proxy is released the peer comes back after its backoff.
 """
+import contextlib
 import json
 import shutil
 import subprocess
 import sys
 import time
-from ..cluster import freeze_classes, scala_container, up
+import uuid
+from ..cluster import (freeze_classes, freeze_classes_owned, owns_run_dir, remove_by_cid_or_launch,
+                       safe_rmtree_subdir, scala_container, start_scala_container, teardown_lock, up)
 from ..metrics import parse, scrape, total, value
 from ..util import ENV, QUERY_PORT, data_root, docker, read_log, ref
 from .peercut import PROXY_PORT, last_block, start_proxy
@@ -68,16 +71,20 @@ def write_files(args, root, ports):
         "useLedgerAfterSlot": -1}, indent=2))
 
 
-def start_node(args, root):
-    classpath = freeze_classes(root)
+def start_node(args, root, launch_id=None, ref_target=None, expected_launch=None):
+    token = launch_id or uuid.uuid4().hex
+    classes_dir = root / f"classes-{token}"
+    classpath = freeze_classes_owned(
+        args.name, root, expected_launch, frozen=classes_dir, freeze_fn=freeze_classes
+    )
     program = ["follow", "--genesis-dir", "/genesis", "--config", "/cfg/config.json", "--topology",
                "/cfg/topology.json", "--query-port", str(QUERY_PORT), "--churn-interval", f"{args.churn_interval}s",
                "--stall-minutes", str(args.stall_minutes)]
     command = scala_container(args, root, classpath, "xyz.kd5ujc.scarab.node.Main", program,
                               mounts=[f"{root / 'genesis'}:/genesis:ro", f"{root / 'cfg'}:/cfg:ro"],
-                              name=f"{args.name}-scala")
-    log = (root / "follower.jsonl").open("a")
-    return subprocess.Popen(["docker", *command], stdout=log, stderr=subprocess.STDOUT, text=True)
+                              name=f"{args.name}-scala", classes=classes_dir, ref_target=ref_target)
+    return start_scala_container(args, root, command, log_path=root / "follower.jsonl", launch_id=token,
+                                 expected_launch=expected_launch)
 
 
 def gauges(name):
@@ -220,12 +227,18 @@ def check_churn_durations(samples, before, after, failures, summary):
 
 def governor(args):
     root = data_root(args.name)
-    up(args)
-    ports = json.loads((root / "ports.json").read_text())
+    ref_launch = uuid.uuid4().hex
+    ref_cid, ref_attempted = "", False
     scala = None
+    proxy_attempt = {"token": "", "cid": "", "attempted": False}
+    scala_attempt = {"token": "", "cid": "", "attempted": False}
     failures, summary = [], {}
+    completed = False
     log = root / "follower.jsonl"
     try:
+        ref_attempted = True
+        ref_cid = up(args, launch_id=ref_launch) or ""
+        ports = json.loads((root / "ports.json").read_text())
         deadline = time.monotonic() + args.backlog_timeout
         while time.monotonic() < deadline:
             tip = tip_at(args.name, f"{ENV}/socket/node1/sock")
@@ -234,9 +247,21 @@ def governor(args):
             time.sleep(3)
         else:
             raise SystemExit(f"the cluster did not reach block {args.backlog_blocks} in {args.backlog_timeout} s")
-        freeze = start_proxy(args, root, ports["1"])
+        proxy_attempt["token"] = uuid.uuid4().hex
+        proxy_attempt["attempted"] = True
+        freeze, proxy_cid, _ = start_proxy(
+            args, root, ports["1"], launch_id=proxy_attempt["token"],
+            ref_target=ref_cid or None, expected_launch=ref_launch,
+        )
+        proxy_attempt["cid"] = proxy_cid
         write_files(args, root, ports)
-        scala = start_node(args, root)
+        scala_attempt["token"] = uuid.uuid4().hex
+        scala_attempt["attempted"] = True
+        scala, scala_cid, _ = start_node(
+            args, root, launch_id=scala_attempt["token"],
+            ref_target=ref_cid or None, expected_launch=ref_launch,
+        )
+        scala_attempt["cid"] = scala_cid
         events = lambda: read_log(log)[0]  # noqa: E731
 
         # 1. the targets, from the reference's gauges
@@ -264,7 +289,12 @@ def governor(args):
         # 3. a silent peer: wait for the slow peer to be hot, then cut it
         eventually("the slow peer hot", 240, lambda: SLOW in hot_set(events()) or None, lambda v: True, scala)
         before = last_block(events())
-        freeze.write_text("cut")
+        with teardown_lock(args.name, root):
+            if not owns_run_dir(root, "ref.launch", ref_launch):
+                raise SystemExit(f"{root} is no longer owned by launch {ref_launch}")
+            if scala.poll() is not None:
+                raise SystemExit(f"the Scala node exited with {scala.returncode}; see {log}")
+            freeze.write_text("cut")
         cut_index = len(events())
         # the node loses it (keep-alive or chain-sync time out) and holds 2 hot peers again, on the others
         lost = eventually("the silent peer lost and two other peers hot", args.silent_timeout,
@@ -288,7 +318,12 @@ def governor(args):
             failures.append(f"the node extended nothing in the {args.follow_seconds} s after it lost the silent peer")
 
         # 4. the proxy is released: the peer comes back after its backoff, as a warm peer
-        freeze.unlink()
+        with teardown_lock(args.name, root):
+            if not owns_run_dir(root, "ref.launch", ref_launch):
+                raise SystemExit(f"{root} is no longer owned by launch {ref_launch}")
+            if scala.poll() is not None:
+                raise SystemExit(f"the Scala node exited with {scala.returncode}; see {log}")
+            freeze.unlink()
         returned = eventually("the lost peer established again (3 established, 2 hot)", args.backoff_timeout,
                               lambda: gauges(args.name),
                               lambda g: g["established"] == 3 and g["hot"] == 2, scala, pause=2)
@@ -339,17 +374,50 @@ def governor(args):
         other = read_log(log)[1]
         if other:
             failures.append(f"unexpected Scala output: {other[0][:200]}")
+        completed = True
     except SystemExit as e:
         failures.append(str(e))
+    except Exception as e:
+        summary["error"] = f"{type(e).__name__}: {e}"
+        failures.append(f"{type(e).__name__}: {e}")
+        raise
     finally:
-        docker("rm", "-f", f"{args.name}-scala", f"{args.name}-proxy", check=False)
+        unconfirmed = []
+        if scala_attempt["attempted"]:
+            ok, problem = remove_by_cid_or_launch(scala_attempt["cid"], scala_attempt["token"], docker_fn=docker)
+            if not ok:
+                unconfirmed.append(f"scala {scala_attempt['cid'] or scala_attempt['token']} ({problem})")
+        if proxy_attempt["attempted"]:
+            ok, problem = remove_by_cid_or_launch(proxy_attempt["cid"], proxy_attempt["token"], docker_fn=docker)
+            if not ok:
+                unconfirmed.append(f"proxy {proxy_attempt['cid'] or proxy_attempt['token']} ({problem})")
         if scala is not None:
-            scala.wait()
+            try:
+                scala.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                scala.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    scala.wait(timeout=5)
+                unconfirmed.append("scala attach process timed out")
+        if not args.keep and (ref_cid or ref_attempted):
+            ok, problem = remove_by_cid_or_launch(ref_cid, ref_launch, docker_fn=docker)
+            if not ok:
+                unconfirmed.append(f"reference {ref_cid or ref_launch} ({problem})")
+        if unconfirmed:
+            summary["unresolvedContainers"] = unconfirmed
+            for item in unconfirmed:
+                failures.append(f"container cleanup unresolved: {item}")
         summary["failures"] = failures
-        summary["passed"] = not failures
-        (root / "governor-summary.json").write_text(json.dumps(summary, indent=2))
+        summary["passed"] = completed and not failures
+        try:
+            if owns_run_dir(root, "ref.launch", ref_launch):
+                with teardown_lock(args.name, root):
+                    if owns_run_dir(root, "ref.launch", ref_launch):
+                        (root / "governor-summary.json").write_text(json.dumps(summary, indent=2))
+                        if not args.keep and not unconfirmed and scala_attempt["token"]:
+                            for problem in safe_rmtree_subdir(root / f"classes-{scala_attempt['token']}", docker_fn=docker):
+                                print(f"warning: {problem}", file=sys.stderr, flush=True)
+        except (Exception, SystemExit) as e:
+            print(f"summary/cleanup write skipped: {e}", file=sys.stderr, flush=True)
         print(json.dumps(summary, indent=2))
-        if not args.keep:
-            docker("rm", "-f", ref(args.name), check=False)
-            shutil.rmtree(root / "classes", ignore_errors=True)
-    sys.exit(0 if not failures else 1)
+    sys.exit(0 if summary["passed"] else 1)

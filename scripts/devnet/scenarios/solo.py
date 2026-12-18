@@ -17,13 +17,16 @@ import subprocess
 import sys
 import time
 import traceback
-from cleanup import container_labels
-from ..cluster import database_mounts, freeze_classes, scala_container, start_reference
+import uuid
+from cleanup import LABEL, container_labels
+from ..cluster import (claim_run_dir, create_scala_container, database_mounts, freeze_classes,
+                       freeze_classes_owned, open_owned_file, owns_run_dir, prepare_owned_dirs, safe_rmtree_subdir,
+                       scala_container, start_reference, teardown_lock, write_owned_bytes)
 from ..follower import STOP_STATUS
 from ..scenarios.pool import ENDING_EVENTS, FORGE_PROBLEMS, adoption_latency, forging_counters, pool_chain
 from ..scenarios.relay import SCALA_PORT
-from ..util import (ENV, QUERY_PORT, REFERENCE_IMAGE, USER, data_root, docker, in_ref, put_file, read_final_log,
-                    read_json, read_log, ref, scheduling_summary)
+from ..util import (ENV, QUERY_PORT, REFERENCE_IMAGE, SINGLE_FOLLOWER, USER, data_root, docker, in_ref, put_file,
+                    read_final_log, read_json, read_log, ref, scheduling_summary)
 
 SOLO_MAGIC = 42  # the network magic of every private devnet the design compares (cardano-testnet's default)
 POOL = 1  # the only pool create-env makes
@@ -225,42 +228,59 @@ def wait_until(condition, timeout, clock=time.monotonic, pause=time.sleep, every
 
 # ---------------------------------------------------------------- the network, the node and the CLI
 
-def solo_environment(args):
+def solo_environment(args, container=None):
     """create-env for one pool on `SOLO_MAGIC`, both start times set `--start-delay` seconds from now; the Shelley
     genesis as the run reads it."""
     in_ref(args.name, f"cardano-testnet create-env --num-pool-nodes 1 --testnet-magic {SOLO_MAGIC} "
                       f"--epoch-length {args.epoch_length} --slot-length {args.slot_length:g} "
                       f"--active-slots-coeff {args.active_slots_coeff:g} --output {ENV} > /work/create-env.log 2>&1",
-           timeout=120)
+           timeout=120, container=container)
     start = int(time.time()) + args.start_delay
-    shelley = read_json(args.name, f"{ENV}/shelley-genesis.json")
+    shelley = read_json(args.name, f"{ENV}/shelley-genesis.json", container=container)
     shelley["systemStart"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(start))
-    byron = read_json(args.name, f"{ENV}/byron-genesis.json")
+    byron = read_json(args.name, f"{ENV}/byron-genesis.json", container=container)
     byron["startTime"] = start  # the reference's clock starts at the Byron genesis' start (see `pool_environment`)
-    put_file(args.name, f"{ENV}/byron-genesis.json", json.dumps(byron, indent=2))
-    put_file(args.name, f"{ENV}/shelley-genesis.json", json.dumps(shelley, indent=2))
+    put_file(args.name, f"{ENV}/byron-genesis.json", json.dumps(byron, indent=2), container=container)
+    put_file(args.name, f"{ENV}/shelley-genesis.json", json.dumps(shelley, indent=2), container=container)
     return shelley
 
 
-def copy_out(name, path, target, mode=None):
-    """The bytes of `path` in the reference container, written to `target` on the host."""
-    raw = subprocess.run(["docker", "exec", ref(name), "cat", path], capture_output=True, check=True).stdout
-    target.write_bytes(raw)
-    if mode is not None:
-        target.chmod(mode)
+def copy_out(name, path, target, mode=None, container=None, root=None, expected_launch=None):
+    """The bytes of `path` in the reference container, written to `target` on the host. When `root`
+    and `expected_launch` are given, verifies `ref.launch` ownership under `teardown_lock` before writing."""
+    raw = subprocess.run(["docker", "exec", container or ref(name), "cat", path],
+                         capture_output=True, check=True).stdout
+    if root is not None and expected_launch is not None:
+        write_owned_bytes(name, root, expected_launch, target, raw, mode=mode)
+    else:
+        target.write_bytes(raw)
+        if mode is not None:
+            target.chmod(mode)
 
 
-def start_cli(args, root, created):
+def start_cli(args, root, created, launch_tokens=None, expected_launch=None, container=None):
     """A container of the reference image with the Scala node's socket mounted and `CARDANO_NODE_SOCKET_PATH` set,
-    to run `cardano-cli` in, and the faucet's and the payee's keys in it; its name joins `created` once it runs."""
-    docker("run", "-d", "--name", f"{args.name}-cli", "--pull=never", *container_labels("devnet", args.name),
-           "--user", USER, "-v", f"{root / 'scala-sock'}:/sock", "-e", f"CARDANO_NODE_SOCKET_PATH={CLI_SOCKET}",
-           "--entrypoint", "/bin/sh", REFERENCE_IMAGE, "-c", "sleep infinity")
-    created.append(f"{args.name}-cli")
+    to run `cardano-cli` in, and the faucet's and the payee's keys in it; its CID joins `created` once created."""
+    cli_launch = uuid.uuid4().hex
+    with teardown_lock(args.name, root) as lock_fd:
+        if expected_launch is not None and not owns_run_dir(root, "ref.launch", expected_launch):
+            raise SystemExit(f"{root} is no longer owned by launch {expected_launch}")
+        (root / "cli.launch").write_text(cli_launch + "\n")
+        if launch_tokens is not None:
+            launch_tokens.append(cli_launch)
+        started = docker("run", "-d", "--name", f"{args.name}-cli", "--pull=never",
+                         *container_labels("devnet", args.name), "--label", f"{LABEL}.launch={cli_launch}",
+                         "--user", USER, "-v", f"{root / 'scala-sock'}:/sock",
+                         "-e", f"CARDANO_NODE_SOCKET_PATH={CLI_SOCKET}",
+                         "--entrypoint", "/bin/sh", REFERENCE_IMAGE, "-c", "sleep infinity", pass_fds=(lock_fd,))
+        cli_cid = (started.stdout or "").strip() if started is not None else ""
+        if cli_cid:
+            (root / "cli.cid").write_text(cli_cid + "\n")
+            created.append(cli_cid)
     for who in (FAUCET, PAYEE):
         for key in ("utxo.skey", "utxo.vkey") if who == FAUCET else ("utxo.vkey",):
-            text = in_ref(args.name, f"cat {ENV}/utxo-keys/{who}/{key}").stdout
-            subprocess.run(["docker", "exec", "-i", f"{args.name}-cli", "/bin/sh", "-c",
+            text = in_ref(args.name, f"cat {ENV}/utxo-keys/{who}/{key}", container=container).stdout
+            subprocess.run(["docker", "exec", "-i", cli_cid or f"{args.name}-cli", "/bin/sh", "-c",
                             f"mkdir -p {FAUCET_DIR}/{who} && cat > {FAUCET_DIR}/{who}/{key}"],
                            input=text, text=True, check=True)
 
@@ -341,27 +361,48 @@ def paid(args, txid, payee):
 
 
 def present(names):
-    """Those of `names` that are containers, from one listing of every container Docker answered; SystemExit when it
-    did not answer, since then no name is known to be free, or gone."""
-    listing = docker("container", "ls", "--all", "--format", "{{.Names}}", check=False, timeout=60)
+    """Those of `names` (container names or full IDs) that are containers, from one listing of every container
+    Docker answered; SystemExit when it did not answer, since then no name is known to be free, or gone."""
+    listing = docker("container", "ls", "--all", "--no-trunc", "--format", "{{.ID}} {{.Names}}", check=False, timeout=60)
     if listing.returncode != 0:
         raise SystemExit(f"docker container ls failed: {listing.stderr.strip()[:200]}")
     there = set(listing.stdout.replace(",", " ").split())
     return [n for n in names if n in there]
 
 
-def release(names, kept):
-    """Remove the containers `names` but those `kept`, and the reasons any of them is not known to be gone
-    afterwards; one already gone, as the Scala node's `--rm` container is once it ended, is not a failure."""
-    gone = [n for n in names if n not in kept]
+def release(names, kept, launch_tokens=()):
+    """Remove the created container IDs `names` (plus any container matching `launch_tokens` from an
+    interrupted create) except those in `kept`, returning reasons any target could not be confirmed gone.
+
+    A lookup failure or timeout for one launch token is recorded and never aborts removal of known CIDs."""
+    targets = list(dict.fromkeys(names))
+    problems = []
+    for token in launch_tokens:
+        try:
+            listed = docker("ps", "-aq", "--no-trunc", "--filter", f"label={LABEL}.launch={token}",
+                            check=False, timeout=60)
+        except (SystemExit, subprocess.SubprocessError, OSError) as e:
+            problems.append(f"could not look up launch token {token} during cleanup: {e}")
+            continue
+        if listed is None or listed.returncode != 0:
+            detail = ((listed.stderr if listed is not None else "") or "").strip() or "docker ps failed"
+            problems.append(f"could not look up launch token {token} during cleanup: {detail}")
+            continue
+        for cid in (line.strip() for line in (listed.stdout or "").splitlines() if line.strip()):
+            if cid not in targets:
+                targets.append(cid)
+    gone = [n for n in targets if n not in kept]
     if not gone:
-        return []
+        return problems
     try:
         docker("rm", "-f", *gone, check=False, timeout=120)
         left = present(gone)
     except (SystemExit, subprocess.SubprocessError, OSError) as e:
-        return [f"the run could not confirm the removal of its containers {gone}: {e}"]
-    return [f"the run could not remove its containers {left}"] if left else []
+        problems.append(f"the run could not confirm the removal of its containers {gone}: {e}")
+        return problems
+    if left:
+        problems.append(f"the run could not remove its containers {left}")
+    return problems
 
 
 def solo(args):
@@ -373,10 +414,14 @@ def solo(args):
     taken = present(names.values())
     if taken:
         raise SystemExit(f"containers {taken} exist; run `devnet.py --name {args.name} down` first")
-    (root / "genesis").mkdir(parents=True)
-    (root / "keys").mkdir(mode=0o700)
+    ref_launch = claim_run_dir(
+        args.name, root, exist_message=f"{root} exists; run `devnet.py --name {args.name} down` first",
+        subdirs=("genesis", ("keys", 0o700)),
+    )
     failures, summary, scala, output, samples, window, transaction = [], {}, None, None, [], [], {}
-    created = []  # the containers this run made: the only ones it removes
+    created, launch_tokens = [], []  # CIDs and launch tokens this run made: never remove by reusable name
+    ref_cid, scala_cid, scala_launch = "", "", ""
+    classes_dir = None
     completed = False  # the run reached its verdict; any other way out is a failure
     log = root / "follower.jsonl"
     began = time.monotonic()
@@ -393,36 +438,51 @@ def solo(args):
         if scala.poll() is not None:
             raise SystemExit(f"the Scala node exited with {scala.returncode}; see {log}")
     try:
-        start_reference(args.name)
-        created.append(names["ref"])
-        shelley = solo_environment(args)
+        launch_tokens.append(ref_launch)
+        ref_started = start_reference(args.name, launch_id=ref_launch, expect_launch=True)
+        ref_cid = (ref_started.stdout or "").strip() if ref_started is not None else ""
+        if ref_cid:
+            created.append(ref_cid)
+        ref_target = ref_cid or ref(args.name)
+        shelley = solo_environment(args, container=ref_cid) if ref_cid else solo_environment(args)
         for f in GENESIS_FILES:
-            copy_out(args.name, f"{ENV}/{f}", root / "genesis" / f)
+            copy_out(args.name, f"{ENV}/{f}", root / "genesis" / f,
+                     container=ref_target, root=root, expected_launch=ref_launch)
         # the topology create-env wrote for its one node: no root, no peer
-        copy_out(args.name, f"{ENV}/node-data/node1/topology.json", root / "genesis" / "topology.json")
+        copy_out(args.name, f"{ENV}/node-data/node1/topology.json", root / "genesis" / "topology.json",
+                 container=ref_target, root=root, expected_launch=ref_launch)
         for key in ("vrf.skey", "kes.skey", "opcert.cert"):  # the node writes the evolved KES key back
             copy_out(args.name, f"{ENV}/pools-keys/pool{POOL}/{key}", root / "keys" / key,
-                     0o600 if key == "kes.skey" else 0o400)
-        classpath = freeze_classes(root)
+                     0o600 if key == "kes.skey" else 0o400,
+                     container=ref_target, root=root, expected_launch=ref_launch)
+        scala_launch = uuid.uuid4().hex
+        classes_dir = root / f"classes-{scala_launch}"
+        classpath = freeze_classes_owned(
+            args.name, root, ref_launch, frozen=classes_dir, freeze_fn=freeze_classes
+        )
         db = root / "scala-db"
-        db.mkdir()
-        db.chmod(0o777)
         sockets = root / "scala-sock"
-        sockets.mkdir(mode=0o777)
-        sockets.chmod(0o777)
+        db_mounts = prepare_owned_dirs(args.name, root, ref_launch, [(db, 0o777), (sockets, 0o777)], db=db)
         program = ["follow", "--genesis-dir", "/genesis", "--topology", "/genesis/topology.json",
                    "--query-port", str(QUERY_PORT), "--listen", f"127.0.0.1:{SCALA_PORT}", "--db", "/db",
                    "--local-socket", "/ipc/node.socket", "--forge", "--vrf-skey", "/keys/vrf.skey",
                    "--kes-skey", "/keys/kes.skey", "--opcert", "/keys/opcert.cert"]
         command = scala_container(args, root, classpath, "xyz.kd5ujc.scarab.node.Main", program,
-                                  mounts=[f"{root / 'genesis'}:/genesis:ro", *database_mounts(db),
-                                          f"{root / 'keys'}:/keys", f"{sockets}:/ipc"], name=names["scala"])
-        command = command[:1] + container_labels("devnet", args.name) + command[1:]
-        output = log.open("a")
-        created.append(names["scala"])  # `docker run` makes it once started: its name was free a moment ago
-        scala = subprocess.Popen(["docker", *command], stdout=output, stderr=subprocess.STDOUT, text=True)
+                                  mounts=[f"{root / 'genesis'}:/genesis:ro", *db_mounts,
+                                          f"{root / 'keys'}:/keys", f"{sockets}:/ipc"], name=names["scala"],
+                                  classes=classes_dir, launch_id=scala_launch, ref_target=ref_cid or None)
+        scala_cid, _ = create_scala_container(
+            args, root, command, launch_id=scala_launch, expected_launch=ref_launch,
+            on_enroll=launch_tokens.append, docker_fn=docker,
+        )
+        if scala_cid:
+            created.append(scala_cid)
+        output = open_owned_file(args.name, root, ref_launch, log, "a")
+        scala = subprocess.Popen(["docker", "start", "--attach", scala_cid], stdout=output, stderr=subprocess.STDOUT,
+                                 text=True)
         first_blocks_by = time.monotonic() + args.first_blocks_timeout
-        start_cli(args, root, created)
+        start_cli(args, root, created, launch_tokens=launch_tokens, expected_launch=ref_launch,
+                  container=ref_cid or None)
         print(json.dumps({"started": True, "systemStart": shelley["systemStart"], "magic": SOLO_MAGIC}), flush=True)
 
         def blocks_made():
@@ -461,7 +521,8 @@ def solo(args):
         summary["forgerStats"] = forger["total"] if forger else unread
         running()
         stopping = time.monotonic()
-        stopped = docker("stop", "-t", str(STOP_SECONDS), names["scala"], check=False, timeout=STOP_SECONDS + 60)
+        stopped = docker("stop", "-t", str(STOP_SECONDS), scala_cid or names["scala"], check=False,
+                         timeout=STOP_SECONDS + 60)
         try:
             scala.wait(timeout=60)
         except subprocess.TimeoutExpired:
@@ -516,25 +577,33 @@ def solo(args):
         traceback.print_exc(file=sys.stderr)
         failures.append(f"the run stopped on {type(e).__name__}: {str(e)[:300]}")
     finally:
-        # whatever happened above: only the containers this run created, and the verdict once they are gone
-        failures += release(created, [names["ref"]] if args.keep else [])
+        # whatever happened above: only the container IDs this run created, and the verdict once they are gone
+        kept = [ref_cid] if (args.keep and ref_cid) else []
+        release_problems = release(created, kept, launch_tokens=launch_tokens)
+        failures += release_problems
+        wait_timed_out = False
         if scala is not None:
             try:
                 scala.wait(timeout=60)
             except subprocess.TimeoutExpired:
                 scala.kill()
+                wait_timed_out = True
                 failures.append("the Scala node's `docker run` did not end within 60 s of its container's removal")
         if output is not None:
             output.close()
-        if not args.keep:
-            shutil.rmtree(root / "classes", ignore_errors=True)
-            shutil.rmtree(root / "keys", ignore_errors=True)
         if not completed and not failures:
             failures.append("the run ended before its verdict")
         summary.setdefault("tips", tips_record(samples, window))
         summary["failures"] = failures
         summary["passed"] = completed and not failures
-        if root.exists():
-            (root / "solo-summary.json").write_text(json.dumps(summary, indent=2))
+        cleanup_confirmed = not release_problems and not wait_timed_out
+        if owns_run_dir(root, "ref.launch", ref_launch):
+            with teardown_lock(args.name, root):
+                if owns_run_dir(root, "ref.launch", ref_launch):
+                    if not args.keep and cleanup_confirmed:
+                        for subdir in (*([classes_dir] if classes_dir is not None else []), root / "keys"):
+                            for problem in safe_rmtree_subdir(subdir, docker_fn=docker):
+                                print(f"warning: {problem}", file=sys.stderr, flush=True)
+                    (root / "solo-summary.json").write_text(json.dumps(summary, indent=2))
         print(json.dumps(summary, indent=2), flush=True)
     raise SystemExit(0 if summary["passed"] else 1)

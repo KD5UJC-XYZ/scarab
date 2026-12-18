@@ -84,9 +84,10 @@ import subprocess
 import tempfile
 import time
 from .. import cborspan
+from ..cluster import claim_run_dir
 from ..dijkstra import (BASE_PORT, BLOCK_TAG_ERA, IMAGE_CONFIG, LEIOS_IMAGE, blake2b_256, dijkstra_plan,
                         header_hashed_bytes, make_network, running_reference, socket, split_chunk, start_nodes,
-                        start_reference, tip, tx_spent)
+                        start_reference, tip, tx_spent, verify_reference_image)
 from ..load import submission_outcomes, submit_all_script
 from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, in_ref, put_file, read_json, read_log, ref
 from .. import leios_traces
@@ -877,12 +878,22 @@ def leios_traffic(args):
         raise NotStarted(refused.code) from refused
     started = time.monotonic()
     root = data_root(args.name)
+    if root.exists():
+        raise NotStarted(f"{root} exists; run `devnet.py down` first")
     try:
-        root.mkdir(parents=True)  # only ever a new one: another run may have made it since it was looked for
-    except FileExistsError as exists:
-        raise NotStarted(f"{root} exists; run `devnet.py down` first") from exists
-    (root / "genesis").mkdir()
-    start_reference(args.name, cpus=args.cpus, memory=args.memory, work=args.work_size)
+        verify_reference_image()
+    except SystemExit as refused:
+        raise NotStarted(refused.code) from refused
+    try:
+        ref_launch = claim_run_dir(
+            args.name, root, marker_file="ref.launch",
+            exist_message=f"{root} exists; run `devnet.py down` first",
+            subdirs=("genesis",),
+        )
+    except SystemExit as refused:
+        raise NotStarted(refused.code) from refused
+    start_reference(args.name, cpus=args.cpus, memory=args.memory, work=args.work_size,
+                    launch_id=ref_launch, expect_launch=True)
     try:
         _drive(args, root, started)
     finally:

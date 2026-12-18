@@ -5,28 +5,35 @@ import argparse
 import hashlib
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
-from types import SimpleNamespace
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
-from scripts.devnet import cluster, util
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from devnet import cluster, util
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--name', required=True)
 parser.add_argument('--out', required=True, type=pathlib.Path)
 args = parser.parse_args()
 name = args.name
-container = util.ref(name)
 out = args.out
-if out.exists() or util.data_root(name).exists():
+run_root = util.data_root(name)
+if out.exists() or run_root.exists():
     raise SystemExit('owned output/run directory already exists')
 out.mkdir(parents=True)
+ref_launch = cluster.claim_run_dir(name, run_root, exist_message='owned output/run directory already exists')
+ref_cid = ''
+ref_attempted = False
+succeeded = False
 try:
     image = util.docker('image', 'inspect', util.REFERENCE_IMAGE, '--format', '{{.Id}}').stdout
     (out / 'reference-image-id.txt').write_text(image)
-    cluster.start_reference(name)
-    util.in_ref(name, f'cardano-testnet create-env --num-pool-nodes 3 --testnet-magic {util.MAGIC} --output {util.ENV} > /work/create-env.log 2>&1')
+    ref_attempted = True
+    started = cluster.start_reference(name, launch_id=ref_launch, expect_launch=True)
+    ref_cid = (started.stdout or '').strip() if started is not None else ''
+    container = ref_cid or util.ref(name)
+    util.in_ref(name, f'cardano-testnet create-env --num-pool-nodes 3 --testnet-magic {util.MAGIC} --output {util.ENV} > /work/create-env.log 2>&1', container=container)
     original = subprocess.run(['docker', 'exec', container, 'cat', f'{util.ENV}/shelley-genesis.json'], capture_output=True, check=True).stdout
     genesis = json.loads(original)
     ids = sorted(genesis['extraConfig']['stakePools']['data'])
@@ -62,8 +69,29 @@ try:
         (safe / filename).write_bytes(data)
     subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name('capture.py')),
                     '--container', container, '--out', str(out / 'capture')], check=True)
-    versions = util.in_ref(name, 'cardano-node --version && cardano-cli --version && cardano-testnet version').stdout
+    versions = util.in_ref(name, 'cardano-node --version && cardano-cli --version && cardano-testnet version', container=container).stdout
     (out / 'versions.txt').write_text(versions)
     print(json.dumps({'captured': str(out)}))
+    succeeded = True
 finally:
-    cluster.down(SimpleNamespace(name=name))
+    cleanup_problems = []
+    if ref_cid or ref_attempted:
+        ok, problem = cluster.remove_by_cid_or_launch(ref_cid, ref_launch, docker_fn=util.docker)
+        if not ok:
+            cleanup_problems.append(f'reference {ref_cid or ref_launch} ({problem})')
+    if not cleanup_problems:
+        try:
+            with cluster.teardown_lock(name, run_root):
+                if cluster.owns_run_dir(run_root, 'ref.launch', ref_launch):
+                    mount_problems = cluster.find_overlapping_mounts(run_root, docker_fn=util.docker)
+                    if mount_problems:
+                        cleanup_problems.extend(mount_problems)
+                    else:
+                        with cluster.acquire_database_leases(run_root):
+                            shutil.rmtree(run_root)
+        except (OSError, SystemExit) as exc:
+            cleanup_problems.append(str(exc))
+    if cleanup_problems:
+        print(f"warning: peers cleanup unresolved: {'; '.join(cleanup_problems)}", file=sys.stderr, flush=True)
+        if succeeded:
+            raise SystemExit(f"peers cleanup unresolved: {'; '.join(cleanup_problems)}")

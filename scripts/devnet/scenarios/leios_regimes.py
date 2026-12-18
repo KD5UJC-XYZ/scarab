@@ -90,8 +90,9 @@ import time
 from datetime import datetime
 from fractions import Fraction
 from types import SimpleNamespace
+from ..cluster import claim_run_dir
 from ..dijkstra import (IMAGE_CONFIG, dijkstra_plan, describe_block, make_network, running_reference, socket,
-                        split_chunk, start_nodes, start_reference, tip)
+                        split_chunk, start_nodes, start_reference, tip, verify_reference_image)
 from ..load import submission_outcomes, submit_all_script
 from ..util import (ENV, MAGIC, SINGLE_FOLLOWER, data_root, in_ref, put_file, read_final_log, read_json, read_log,
                     ref)
@@ -780,8 +781,14 @@ def leios_regimes(args):
     leios_follow.require_classes(args, store_check=False)
     early, late = registration_waves(args.pools, args.forger, args.keyed_early)
     dijkstra_plan(args.dijkstra_epoch, args.genesis_protocol_major)
-    (root / "genesis").mkdir(parents=True)
-    start_reference(args.name, cpus=args.cpus, memory=args.memory, work=args.work_size)
+    verify_reference_image()
+    ref_launch = claim_run_dir(
+        args.name, root, marker_file="ref.launch",
+        exist_message=f"{root} exists; run `devnet.py down` first",
+        subdirs=("genesis",),
+    )
+    start_reference(args.name, cpus=args.cpus, memory=args.memory, work=args.work_size,
+                    launch_id=ref_launch, expect_launch=True)
     try:
         _drive(args, root, started, early, late)
     finally:

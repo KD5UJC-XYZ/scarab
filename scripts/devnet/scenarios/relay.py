@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """The `relay` scenario: the Scala node as a relay serving a Haskell relay."""
+import contextlib
 import json
 import pathlib
 import shutil
 import subprocess
 import sys
 import time
-from ..cluster import database_mounts, freeze_classes, scala_container, up
+import uuid
+from ..cluster import (database_mounts, freeze_classes, freeze_classes_owned, owns_run_dir, remove_by_cid_or_launch,
+                       safe_rmtree_subdir, scala_container, start_scala_container, teardown_lock, up)
 from ..consensus import trusted_pools
 from ..util import (CLI, ENTRY, ENV, MAGIC, QUERY_PORT, REFERENCE_IMAGE, USER, data_root, docker, in_ref, put_file,
                     read_json, read_log, ref)
@@ -39,10 +42,14 @@ def write_topology(root, groups):
     (root / "genesis" / TOPOLOGY).write_text(json.dumps(topology, indent=2))
 
 
-def start_scala_relay(args, root, peers):
+def start_scala_relay(args, root, peers, launch_id=None, ref_target=None, expected_launch=None):
     """The Scala node following `peers` (reference node ports) and listening for node-to-node
     connections, with an on-disk chain so it can serve the whole chain to a syncing peer."""
-    classpath = freeze_classes(root)
+    token = launch_id or uuid.uuid4().hex
+    classes_dir = root / f"classes-{token}"
+    classpath = freeze_classes_owned(
+        args.name, root, expected_launch, frozen=classes_dir, freeze_fn=freeze_classes
+    )
     db = root / "scala-db"
     db.mkdir(exist_ok=True)
     db.chmod(0o777)
@@ -76,25 +83,26 @@ def start_scala_relay(args, root, peers):
     program += ["--config", "/genesis/scala-configuration.json"]
     command = scala_container(args, root, classpath, "xyz.kd5ujc.scarab.node.Main", program,
                               mounts=[f"{root / 'genesis'}:/genesis:ro", *database_mounts(db), f"{sock}:/sock"],
-                              name=f"{args.name}-scala")
-    log = (root / "follower.jsonl").open("a")
-    return subprocess.Popen(["docker", *command], stdout=log, stderr=subprocess.STDOUT, text=True)
+                              name=f"{args.name}-scala", classes=classes_dir, ref_target=ref_target)
+    return start_scala_container(args, root, command, log_path=root / "follower.jsonl", launch_id=token,
+                                 expected_launch=expected_launch)
 
 
-def start_haskell_relay(args, advertise=None):
+def start_haskell_relay(args, advertise=None, container=None):
     """A non-producing reference node whose topology names only the Scala node."""
-    in_ref(args.name, f"mkdir -p {RELAY_DIR}/db")
+    target = container or ref(args.name)
+    in_ref(args.name, f"mkdir -p {RELAY_DIR}/db", container=target)
     topology = {"bootstrapPeers": None,
                 "localRoots": [{"accessPoints": [{"address": "127.0.0.1", "port": SCALA_PORT}],
                                 "advertise": bool(getattr(args, "peer_sharing", True)) if advertise is None else advertise, "behindFirewall": False,
                                 "trustable": True,
                                 "diffusionMode": args.relay_mode, "hotValency": 1, "warmValency": 1}],
                 "publicRoots": [{"accessPoints": [], "advertise": False}], "useLedgerAfterSlot": -1}
-    put_file(args.name, f"{RELAY_DIR}/topology.json", json.dumps(topology))
+    put_file(args.name, f"{RELAY_DIR}/topology.json", json.dumps(topology), container=target)
     # cardano-testnet writes `"PeerSharing": false`; a relay has it on by default (the reference's default for a
     # node without producer credentials), so the relay runs on a copy of the configuration (next to the original,
     # whose genesis file names are relative to it) that turns it on. The pools keep theirs.
-    config = read_json(args.name, f"{ENV}/configuration.yaml")
+    config = read_json(args.name, f"{ENV}/configuration.yaml", container=target)
     config["PeerSharing"] = bool(getattr(args, "peer_sharing", True))
     # the reference offers versions above its latest release (15) only with this key (Run.hs 555 to 565);
     # cardano-testnet writes `true`, so a run at 15 turns it off
@@ -103,16 +111,16 @@ def start_haskell_relay(args, advertise=None):
     config.setdefault("TraceOptions", {}).setdefault("Net.Handshake.Remote", {})["severity"] = "Debug"
     # the governor's peer-sharing traces, to see when the relay asks us (after `policyPeerShareActivationDelay`, 300 s)
     config.setdefault("TraceOptions", {}).setdefault("Net.PeerSelection", {})["severity"] = "Debug"
-    put_file(args.name, f"{ENV}/relay-configuration.yaml", json.dumps(config, indent=2))
-    docker("exec", "-d", ref(args.name), "/bin/sh", "-c",
+    put_file(args.name, f"{ENV}/relay-configuration.yaml", json.dumps(config, indent=2), container=target)
+    docker("exec", "-d", target, "/bin/sh", "-c",
            f"cd {ENV} && cardano-node run --config {ENV}/relay-configuration.yaml --topology {RELAY_DIR}/topology.json "
            f"--database-path {RELAY_DIR}/db --socket-path {RELAY_SOCKET} --port {RELAY_PORT} "
            f"--host-addr 127.0.0.1 > {RELAY_DIR}/node.log 2>&1")
 
 
-def tip_at(name, socket):
+def tip_at(name, socket, container=None):
     """`cardano-cli query tip` against one node socket, or None while it cannot answer."""
-    r = docker("exec", ref(name), "/bin/sh", "-c",
+    r = docker("exec", container or ref(name), "/bin/sh", "-c",
                f"cardano-cli query tip --testnet-magic {MAGIC} --socket-path {socket}", check=False, timeout=30)
     try:
         tip = json.loads(r.stdout)
@@ -305,13 +313,24 @@ def relay(args):
     Transactions travel: Haskell relay -> (TxSubmission2) -> Scala mempool -> (TxSubmission2) -> pools
     -> blocks -> Scala node (ChainSync/BlockFetch from the pools) -> Haskell relay (from the Scala node)."""
     root = data_root(args.name)
-    up(args)
-    ports = json.loads((root / "ports.json").read_text())
-    peers = [ports[str(n)] for n in sorted(map(int, ports))][: args.peers]
+    ref_launch = uuid.uuid4().hex
+    ref_cid, ref_attempted = "", False
     scala, loader = None, None
+    scala_attempt = {"token": "", "cid": "", "attempted": False}
     samples, failures, summary = [], [], {}
+    completed = False
     try:
-        scala = start_scala_relay(args, root, peers)
+        ref_attempted = True
+        ref_cid = up(args, launch_id=ref_launch) or ""
+        ports = json.loads((root / "ports.json").read_text())
+        peers = [ports[str(n)] for n in sorted(map(int, ports))][: args.peers]
+        scala_attempt["token"] = uuid.uuid4().hex
+        scala_attempt["attempted"] = True
+        scala, scala_cid, _ = start_scala_relay(
+            args, root, peers, launch_id=scala_attempt["token"],
+            ref_target=ref_cid or None, expected_launch=ref_launch,
+        )
+        scala_attempt["cid"] = scala_cid
         log = root / "follower.jsonl"
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
@@ -352,9 +371,16 @@ def relay(args):
         if duplex:
             connected = wait_relay_connected(args)
             print(json.dumps({"relayConnected": relay_connections(connected)}), flush=True)
-            pools = json.loads((root / "genesis" / "scala-pool-roots.json").read_text())
-            write_topology(root, pools + [relay_root(behind_firewall=True)])
-            docker("kill", "-s", "HUP", f"{args.name}-scala", check=False)
+            with teardown_lock(args.name, root):
+                if not owns_run_dir(root, "ref.launch", ref_launch):
+                    raise SystemExit(f"{root} is no longer owned by launch {ref_launch}")
+                if scala.poll() is not None:
+                    raise SystemExit(f"the Scala node exited with {scala.returncode}; see {log}")
+                pools = json.loads((root / "genesis" / "scala-pool-roots.json").read_text())
+                write_topology(root, pools + [relay_root(behind_firewall=True)])
+                if not scala_cid:
+                    raise SystemExit("cannot send SIGHUP: Scala container ID is unknown")
+                docker("kill", "-s", "HUP", scala_cid, check=False)
             reused = wait_reuse(args, log)
             at_sync = reused
         print(json.dumps({"connectionsAtSync": at_sync}), flush=True)
@@ -483,21 +509,48 @@ def relay(args):
         if other:
             failures.append(f"unexpected Scala output: {other[0][:200]}")
         summary["relayLogTail"] = relay_log[-600:] if failures else ""
+        completed = True
     except SystemExit as e:
         failures.append(str(e))
+    except Exception as e:
+        summary["error"] = f"{type(e).__name__}: {e}"
+        failures.append(f"{type(e).__name__}: {e}")
+        raise
     finally:
+        unconfirmed = []
         if loader is not None:
             loader.terminate()
-        docker("rm", "-f", f"{args.name}-scala", check=False)
+        if scala_attempt["attempted"]:
+            ok, problem = remove_by_cid_or_launch(scala_attempt["cid"], scala_attempt["token"], docker_fn=docker)
+            if not ok:
+                unconfirmed.append(f"scala {scala_attempt['cid'] or scala_attempt['token']} ({problem})")
         if scala is not None:
-            scala.wait()
+            try:
+                scala.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                scala.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    scala.wait(timeout=5)
+                unconfirmed.append("scala attach process timed out")
+        if not args.keep and (ref_cid or ref_attempted):
+            ok, problem = remove_by_cid_or_launch(ref_cid, ref_launch, docker_fn=docker)
+            if not ok:
+                unconfirmed.append(f"reference {ref_cid or ref_launch} ({problem})")
+        if unconfirmed:
+            summary["unresolvedContainers"] = unconfirmed
+            for item in unconfirmed:
+                failures.append(f"container cleanup unresolved: {item}")
         summary["failures"] = failures
-        summary["passed"] = not failures
-        (root / "relay-summary.json").write_text(json.dumps(summary, indent=2))
+        summary["passed"] = completed and not failures
+        try:
+            if owns_run_dir(root, "ref.launch", ref_launch):
+                with teardown_lock(args.name, root):
+                    if owns_run_dir(root, "ref.launch", ref_launch):
+                        (root / "relay-summary.json").write_text(json.dumps(summary, indent=2))
+                        if not args.keep and not unconfirmed and scala_attempt["token"]:
+                            for problem in safe_rmtree_subdir(root / f"classes-{scala_attempt['token']}", docker_fn=docker):
+                                print(f"warning: {problem}", file=sys.stderr, flush=True)
+        except (Exception, SystemExit) as e:
+            print(f"summary/cleanup write skipped: {e}", file=sys.stderr, flush=True)
         print(json.dumps(summary, indent=2))
-        if not args.keep:
-            docker("rm", "-f", ref(args.name), check=False)
-            shutil.rmtree(root / "classes", ignore_errors=True)
-            if args.keep_data:
-                pass
-    sys.exit(0 if not failures else 1)
+    sys.exit(0 if summary["passed"] else 1)
