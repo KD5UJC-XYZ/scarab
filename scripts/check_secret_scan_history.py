@@ -18,8 +18,13 @@ def workflow_command():
     source = (ROOT / ".github/workflows/ci.yml").read_text()
     images = re.findall(r"(?m)^\s+(ghcr\.io/gitleaks/gitleaks:[^\s\\]+)\s*\\$", source)
     commands = re.findall(r"(?m)^\s+(git /repo [^\n]+)$", source)
-    assert len(images) == len(commands) == 1, "expected one pinned CI history scanner"
-    return images[0], shlex.split(commands[0])
+    assert len(images) == len(commands) == 2 and len(set(images)) == 1, (
+        "expected the checkout and base-config pinned CI history scanners to share one image"
+    )
+    checkout = [cmd for cmd in commands if "--config /repo/.gitleaks.toml" in cmd]
+    base = [cmd for cmd in commands if "--config /config.toml" in cmd]
+    assert len(checkout) == len(base) == 1, "expected one checkout and one base-config scanner command"
+    return images[0], shlex.split(checkout[0])
 
 
 def git(repo, *args):

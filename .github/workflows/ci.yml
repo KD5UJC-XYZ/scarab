@@ -489,13 +489,25 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # gitleaks 8.24.3, pinned by digest. Default rules plus .gitleaks.toml, whose allowlist is scoped to
-      # generic-api-key, named fixture paths/historical commits and one exact public CHaP trust root.
+      # generic-api-key, named fixture paths with AND value checks, two scrubbed historical commits and one
+      # exact public CHaP trust root. On pull_request / merge_group a second step also runs with the base
+      # commit's .gitleaks.toml so a pull request cannot widen the allowlist that scans it (#1167).
       - name: gitleaks over every commit reachable from the checkout
         run: |
           docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
-            -v "$PWD":/repo -w /repo \
+            -v "$PWD":/repo:ro -w /repo \
             ghcr.io/gitleaks/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055 \
             git /repo --log-opts="--full-history HEAD" --config /repo/.gitleaks.toml --no-banner --redact --verbose --exit-code 1
+      - name: gitleaks against base-branch configuration (pull requests)
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          git show "$BASE_SHA:.gitleaks.toml" > "$RUNNER_TEMP/gitleaks-base.toml"
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD":/repo:ro -v "$RUNNER_TEMP/gitleaks-base.toml":/config.toml:ro -w /repo \
+            ghcr.io/gitleaks/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055 \
+            git /repo --log-opts="--full-history HEAD" --config /config.toml --no-banner --redact --verbose --exit-code 1
       - name: Check full-history scan isolation with synthetic Git histories
         run: python3 scripts/check_secret_scan_history.py
       - name: Check narrow secret-scan exceptions with synthetic controls
