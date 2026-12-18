@@ -37,11 +37,20 @@ const (
 	codePanicked  = -3
 )
 
-// recovered is deferred by every export with its named result.
-func recovered[T ~int32 | ~int64](rc *T) {
-	if recover() != nil {
-		*rc = codePanicked
-	}
+// guarded runs the body of an export and returns its result, or codePanicked
+// when the body did not return: whatever it panicked with, a nil value under
+// GODEBUG=panicnil=1 included, the result does not depend on what is recovered.
+func guarded[T ~int32 | ~int64](body func() T) (rc T) {
+	completed := false
+	defer func() {
+		if !completed {
+			_ = recover()
+			rc = codePanicked
+		}
+	}()
+	rc = body()
+	completed = true
+	return rc
 }
 
 // fits reports whether every length can be handed to C.GoBytes, which counts
@@ -92,76 +101,81 @@ func vrfParams(seed []byte) *pqcrypto.VRFParams {
 const AbiVersion = 2
 
 //export scarab_pq_abi_version
-func scarab_pq_abi_version() (rc C.int) {
-	defer recovered(&rc)
-	return AbiVersion
+func scarab_pq_abi_version() C.int {
+	return guarded(func() C.int {
+		return AbiVersion
+	})
 }
 
 // pqcrypto.VerifyObject: a signature object over msg under a key object.
 //
 //export scarab_pq_verify_object
-func scarab_pq_verify_object(pk *C.uint8_t, pkLen C.size_t, msg *C.uint8_t, msgLen C.size_t, sig *C.uint8_t, sigLen C.size_t) (rc C.int) {
-	defer recovered(&rc)
-	if !fits(pkLen, msgLen, sigLen) {
-		return codeMalformed
-	}
-	ok, err := pqcrypto.VerifyObject(bytesOf(pk, pkLen), bytesOf(msg, msgLen), bytesOf(sig, sigLen))
-	if err != nil {
-		return codeMalformed
-	}
-	if ok {
-		return 1
-	}
-	return 0
+func scarab_pq_verify_object(pk *C.uint8_t, pkLen C.size_t, msg *C.uint8_t, msgLen C.size_t, sig *C.uint8_t, sigLen C.size_t) C.int {
+	return guarded(func() C.int {
+		if !fits(pkLen, msgLen, sigLen) {
+			return codeMalformed
+		}
+		ok, err := pqcrypto.VerifyObject(bytesOf(pk, pkLen), bytesOf(msg, msgLen), bytesOf(sig, sigLen))
+		if err != nil {
+			return codeMalformed
+		}
+		if ok {
+			return 1
+		}
+		return 0
+	})
 }
 
 // pqcrypto.PublicKeyObject: the key object of a signature scheme's seed.
 //
 //export scarab_pq_public_key_object
-func scarab_pq_public_key_object(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, out *C.uint8_t, outCap C.size_t) (rc C.long) {
-	defer recovered(&rc)
-	if !fits(seedLen) {
-		return codeMalformed
-	}
-	b, err := pqcrypto.PublicKeyObject(pqcrypto.AlgID(alg), bytesOf(seed, seedLen))
-	if err != nil {
-		return codeMalformed
-	}
-	return put(out, outCap, b)
+func scarab_pq_public_key_object(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, out *C.uint8_t, outCap C.size_t) C.long {
+	return guarded(func() C.long {
+		if !fits(seedLen) {
+			return codeMalformed
+		}
+		b, err := pqcrypto.PublicKeyObject(pqcrypto.AlgID(alg), bytesOf(seed, seedLen))
+		if err != nil {
+			return codeMalformed
+		}
+		return put(out, outCap, b)
+	})
 }
 
 // pqcrypto.SignObject.
 //
 //export scarab_pq_sign_object
-func scarab_pq_sign_object(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, msg *C.uint8_t, msgLen C.size_t, out *C.uint8_t, outCap C.size_t) (rc C.long) {
-	defer recovered(&rc)
-	if !fits(seedLen, msgLen) {
-		return codeMalformed
-	}
-	b, err := pqcrypto.SignObject(pqcrypto.AlgID(alg), bytesOf(seed, seedLen), bytesOf(msg, msgLen))
-	if err != nil {
-		return codeMalformed
-	}
-	return put(out, outCap, b)
+func scarab_pq_sign_object(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, msg *C.uint8_t, msgLen C.size_t, out *C.uint8_t, outCap C.size_t) C.long {
+	return guarded(func() C.long {
+		if !fits(seedLen, msgLen) {
+			return codeMalformed
+		}
+		b, err := pqcrypto.SignObject(pqcrypto.AlgID(alg), bytesOf(seed, seedLen), bytesOf(msg, msgLen))
+		if err != nil {
+			return codeMalformed
+		}
+		return put(out, outCap, b)
+	})
 }
 
 // pqcrypto.KESVerifyObject: vk is the raw 32-byte root key, period the
 // evolution relative to the operational certificate's start.
 //
 //export scarab_pq_kes_verify_object
-func scarab_pq_kes_verify_object(vk *C.uint8_t, vkLen C.size_t, period C.uint64_t, msg *C.uint8_t, msgLen C.size_t, sig *C.uint8_t, sigLen C.size_t) (rc C.int) {
-	defer recovered(&rc)
-	if !fits(vkLen, msgLen, sigLen) {
-		return codeMalformed
-	}
-	ok, err := pqcrypto.KESVerifyObject(bytesOf(vk, vkLen), uint64(period), bytesOf(msg, msgLen), bytesOf(sig, sigLen))
-	if err != nil {
-		return codeMalformed
-	}
-	if ok {
-		return 1
-	}
-	return 0
+func scarab_pq_kes_verify_object(vk *C.uint8_t, vkLen C.size_t, period C.uint64_t, msg *C.uint8_t, msgLen C.size_t, sig *C.uint8_t, sigLen C.size_t) C.int {
+	return guarded(func() C.int {
+		if !fits(vkLen, msgLen, sigLen) {
+			return codeMalformed
+		}
+		ok, err := pqcrypto.KESVerifyObject(bytesOf(vk, vkLen), uint64(period), bytesOf(msg, msgLen), bytesOf(sig, sigLen))
+		if err != nil {
+			return codeMalformed
+		}
+		if ok {
+			return 1
+		}
+		return 0
+	})
 }
 
 // Derives the Sum6KES-FN-DSA-512 key of a 32-byte seed, evolves it to period
@@ -171,83 +185,87 @@ func scarab_pq_kes_verify_object(vk *C.uint8_t, vkLen C.size_t, period C.uint64_
 // call: this serves checks and tests, not a block producer.
 //
 //export scarab_pq_kes_sign_at
-func scarab_pq_kes_sign_at(seed *C.uint8_t, seedLen C.size_t, period C.uint64_t, msg *C.uint8_t, msgLen C.size_t, outVk *C.uint8_t, outSig *C.uint8_t, sigCap C.size_t) (rc C.long) {
-	defer recovered(&rc)
-	if !fits(seedLen, msgLen) {
-		return codeMalformed
-	}
-	sk, vk, err := kes.Sum6FNDSA512.KeyGen(bytesOf(seed, seedLen))
-	if err != nil {
-		return codeMalformed
-	}
-	for sk.Period < uint64(period) {
-		sk, err = kes.Sum6FNDSA512.Update(sk)
+func scarab_pq_kes_sign_at(seed *C.uint8_t, seedLen C.size_t, period C.uint64_t, msg *C.uint8_t, msgLen C.size_t, outVk *C.uint8_t, outSig *C.uint8_t, sigCap C.size_t) C.long {
+	return guarded(func() C.long {
+		if !fits(seedLen, msgLen) {
+			return codeMalformed
+		}
+		sk, vk, err := kes.Sum6FNDSA512.KeyGen(bytesOf(seed, seedLen))
 		if err != nil {
 			return codeMalformed
 		}
-	}
-	defer sk.Zeroize()
-	sig, err := pqcrypto.KESSignObject(sk, sk.Period, bytesOf(msg, msgLen))
-	if err != nil {
-		return codeMalformed
-	}
-	if put(outVk, C.size_t(len(vk)), vk) < 0 {
-		return codeMalformed
-	}
-	return put(outSig, sigCap, sig)
+		for sk.Period < uint64(period) {
+			sk, err = kes.Sum6FNDSA512.Update(sk)
+			if err != nil {
+				return codeMalformed
+			}
+		}
+		defer sk.Zeroize()
+		sig, err := pqcrypto.KESSignObject(sk, sk.Period, bytesOf(msg, msgLen))
+		if err != nil {
+			return codeMalformed
+		}
+		if put(outVk, C.size_t(len(vk)), vk) < 0 {
+			return codeMalformed
+		}
+		return put(outSig, sigCap, sig)
+	})
 }
 
 // VRFParams.PublicKeyObject under the public setup of the 32-byte seed setup.
 //
 //export scarab_pq_vrf_public_key_object
-func scarab_pq_vrf_public_key_object(setup *C.uint8_t, seed *C.uint8_t, out *C.uint8_t, outCap C.size_t) (rc C.long) {
-	defer recovered(&rc)
-	var s [pqcrypto.VRFSeedSize]byte
-	copy(s[:], bytesOf(seed, pqcrypto.VRFSeedSize))
-	b, err := vrfParams(bytesOf(setup, pqcrypto.VRFSeedSize)).PublicKeyObject(s)
-	if err != nil {
-		return codeMalformed
-	}
-	return put(out, outCap, b)
+func scarab_pq_vrf_public_key_object(setup *C.uint8_t, seed *C.uint8_t, out *C.uint8_t, outCap C.size_t) C.long {
+	return guarded(func() C.long {
+		var s [pqcrypto.VRFSeedSize]byte
+		copy(s[:], bytesOf(seed, pqcrypto.VRFSeedSize))
+		b, err := vrfParams(bytesOf(setup, pqcrypto.VRFSeedSize)).PublicKeyObject(s)
+		if err != nil {
+			return codeMalformed
+		}
+		return put(out, outCap, b)
+	})
 }
 
 // Writes the output (VRFOutputSize bytes) to outValue and the proof object to outProof; returns the proof length.
 //
 //export scarab_pq_vrf_prove
-func scarab_pq_vrf_prove(setup *C.uint8_t, seed *C.uint8_t, msg *C.uint8_t, msgLen C.size_t, outValue *C.uint8_t, outProof *C.uint8_t, proofCap C.size_t) (rc C.long) {
-	defer recovered(&rc)
-	if !fits(msgLen) {
-		return codeMalformed
-	}
-	var s [pqcrypto.VRFSeedSize]byte
-	copy(s[:], bytesOf(seed, pqcrypto.VRFSeedSize))
-	value, proof, err := vrfParams(bytesOf(setup, pqcrypto.VRFSeedSize)).Prove(s, bytesOf(msg, msgLen))
-	if err != nil {
-		return codeMalformed
-	}
-	if put(outValue, C.size_t(pqcrypto.VRFOutputSize), value) < 0 {
-		return codeMalformed
-	}
-	return put(outProof, proofCap, proof)
+func scarab_pq_vrf_prove(setup *C.uint8_t, seed *C.uint8_t, msg *C.uint8_t, msgLen C.size_t, outValue *C.uint8_t, outProof *C.uint8_t, proofCap C.size_t) C.long {
+	return guarded(func() C.long {
+		if !fits(msgLen) {
+			return codeMalformed
+		}
+		var s [pqcrypto.VRFSeedSize]byte
+		copy(s[:], bytesOf(seed, pqcrypto.VRFSeedSize))
+		value, proof, err := vrfParams(bytesOf(setup, pqcrypto.VRFSeedSize)).Prove(s, bytesOf(msg, msgLen))
+		if err != nil {
+			return codeMalformed
+		}
+		if put(outValue, C.size_t(pqcrypto.VRFOutputSize), value) < 0 {
+			return codeMalformed
+		}
+		return put(outProof, proofCap, proof)
+	})
 }
 
 // VRFParams.Verify: the 128-byte output value and the proof object over msg
 // under the key object pk.
 //
 //export scarab_pq_vrf_verify
-func scarab_pq_vrf_verify(setup *C.uint8_t, pk *C.uint8_t, pkLen C.size_t, msg *C.uint8_t, msgLen C.size_t, value *C.uint8_t, valueLen C.size_t, proof *C.uint8_t, proofLen C.size_t) (rc C.int) {
-	defer recovered(&rc)
-	if !fits(pkLen, msgLen, valueLen, proofLen) {
-		return codeMalformed
-	}
-	ok, err := vrfParams(bytesOf(setup, pqcrypto.VRFSeedSize)).Verify(bytesOf(pk, pkLen), bytesOf(msg, msgLen), bytesOf(value, valueLen), bytesOf(proof, proofLen))
-	if err != nil {
-		return codeMalformed
-	}
-	if ok {
-		return 1
-	}
-	return 0
+func scarab_pq_vrf_verify(setup *C.uint8_t, pk *C.uint8_t, pkLen C.size_t, msg *C.uint8_t, msgLen C.size_t, value *C.uint8_t, valueLen C.size_t, proof *C.uint8_t, proofLen C.size_t) C.int {
+	return guarded(func() C.int {
+		if !fits(pkLen, msgLen, valueLen, proofLen) {
+			return codeMalformed
+		}
+		ok, err := vrfParams(bytesOf(setup, pqcrypto.VRFSeedSize)).Verify(bytesOf(pk, pkLen), bytesOf(msg, msgLen), bytesOf(value, valueLen), bytesOf(proof, proofLen))
+		if err != nil {
+			return codeMalformed
+		}
+		if ok {
+			return 1
+		}
+		return 0
+	})
 }
 
 func main() {}
