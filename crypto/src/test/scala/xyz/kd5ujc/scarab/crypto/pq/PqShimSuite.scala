@@ -19,14 +19,19 @@ object PqShimLibrary:
   /** The library, loaded and checked; a second load of the path finds the same library. */
   def loaded: IO[Either[PqShim.Unavailable, PqShim]] = PqShim.loadEither[IO](path)
 
+  /** Why a test has no library bound to a VRF setup. */
+  enum NoNetwork:
+    case NotLoaded(why: PqShim.Unavailable)
+    case NoSetup(why: PqShim.Failure)
+
   /** The library bound to the VRF setup of `setup`, or why there is none. */
-  def network(setup: VrfParamsSeed): Resource[IO, Either[String, PqShim.Network]] =
+  def network(setup: VrfParamsSeed): Resource[IO, Either[NoNetwork, PqShim.Network]] =
     Resource
       .eval(loaded)
       .flatMap(
         _.fold(
-          why => Resource.pure(Left(why.message)),
-          _.network[IO](setup).map(_.leftMap(_.toString))
+          why => Resource.pure(Left(NoNetwork.NotLoaded(why))),
+          _.network[IO](setup).map(_.leftMap(NoNetwork.NoSetup(_)))
         )
       )
 
@@ -186,7 +191,7 @@ class PqShimSuite extends CatsEffectSuite:
     test(name) {
       assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
       (PqShimLibrary.network(seedOf(0x42)), PqShimLibrary.network(seedOf(0x43))).tupled.use {
-        (one, other) => IO((one, other).tupled.fold(fail(_), body.tupled))
+        (one, other) => IO((one, other).tupled.fold(why => fail(why.toString), body.tupled))
       }
     }
 
@@ -214,7 +219,7 @@ class PqShimSuite extends CatsEffectSuite:
   test("VRF: a setup that was released verifies nothing more, as a defect and not a verdict") {
     assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
     PqShimLibrary.network(seedOf(0x42)).use(IO.pure).map { released =>
-      val network = released.fold(fail(_), identity)
+      val network = released.fold(why => fail(why.toString), identity)
       assertEquals(
         network.vrfVerify(bytes(32, 1), bytes(32, 2), bytes(128, 3), bytes(80, 4)),
         Left(Failure.Panicked)

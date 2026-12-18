@@ -103,7 +103,7 @@ class PqPoolKeysSuite extends CatsEffectSuite:
       PqShimLibrary.network(setup).use { found =>
         IO.blocking {
           val dir = Files.createTempDirectory("pq-pool-keys")
-          body(found.fold(fail(_), identity), dir)
+          body(found.fold(why => fail(why.toString), identity), dir)
         }
       }
     }
