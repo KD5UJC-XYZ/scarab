@@ -124,6 +124,39 @@ class PqPoolKeysSuite extends CatsEffectSuite:
     }
   }
 
+  withNetwork("a reload admits the files by the network's cryptography, and refuses another's") {
+    (network, dir) =>
+      val scheme = PqKesScheme.HashedCompactSum6FnDsa512
+      val keys = new PoolKeys.PostQuantum(network, gate(scheme))
+      given PoolKeys = keys
+      def candidate(files: Files3): HotCredentials =
+        val c = loaded(KeyFiles.load(files.vrf, files.kes, files.opCert))
+        HotCredentials(c.kes, c.opCert, c.coldVkey)
+      val files = written(network, scheme, Files.createTempDirectory(dir, "pool"), 0)
+      val pool = xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(files.cold)
+      val found = candidate(files)
+      def decide(c: HotCredentials, by: PoolKeys): Either[ReloadRefusal, Unit] =
+        HotKeys.validate(pool, None, c, 0, Some(0), ForgedChain.config, by)
+      assertEquals(decide(found, keys), Right(()))
+      // the classical check, which a reload ran whatever the network, cannot read the certificate
+      assert(decide(found, PoolKeys.Classical).isLeft)
+      // a certificate the cold key signed for another counter
+      val other = get(
+        network.shim.signObject(
+          PqAlgorithm.FnDsa512,
+          bytes(32, 1),
+          OCertRules.postQuantumSignable(found.opCert.copy(sequence = 1))
+        )
+      )
+      assertEquals(
+        decide(
+          found.copy(opCert = found.opCert.copy(auth = Header.OpCert.Auth.Signed(other))),
+          keys
+        ),
+        Left(ReloadRefusal.BadCertificateSignature)
+      )
+  }
+
   withNetwork("what the keys sign, the network's verdicts accept: a header's three checks") {
     (network, dir) =>
       schemes.foreach { scheme =>

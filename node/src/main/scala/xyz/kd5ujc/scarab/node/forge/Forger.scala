@@ -3617,7 +3617,8 @@ object Forger:
       preparedForgingLeadSlots: xyz.kd5ujc.scarab.ledger.state.Word64 =
         xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(1L),
       poolEnvironment: Option[F[MempoolEnv]] = None,
-      headers: Forger.DijkstraHeaders = Forger.DijkstraHeaders.Reference
+      headers: Forger.DijkstraHeaders = Forger.DijkstraHeaders.Reference,
+      poolKeys: PoolKeys = PoolKeys.Classical
   )(using
       Stateful[F, VolatileChain[S]],
       ChainRead[S],
@@ -3629,7 +3630,7 @@ object Forger:
     // what is public of the credentials, taken before the hot keys own them
     (
       Async[F].delay(Pool.of(credentials)),
-      HotKeys.create[F](credentials, source, config, events, enabled)
+      HotKeys.create[F](credentials, source, config, events, enabled, poolKeys)
     ).flatMapN((pool, hot) =>
       (
         Ref.of[F, Option[Crossed]](None),

@@ -49,6 +49,9 @@ enum ReloadRefusal:
   /** Malformed certificate input or a verifier failure, distinct from signature rejection. */
   case CertificateFailure(cause: OperationalCertificate.Failure)
 
+  /** The post-quantum library gave no verdict on the certificate's cold signature. */
+  case CertificateLibraryFailure(cause: PqShim.Failure)
+
   /** The certificate's signature does not verify under its cold key. */
   case BadCertificateSignature
 
@@ -68,10 +71,11 @@ enum ReloadRefusal:
     case Unreadable(e)        => e.message
     case WrongPool(want, got) => s"certificate of pool ${got.hex}, this node forges for ${want.hex}"
     case KeyNotCertified      => "the certificate names another KES verification key"
-    case CertificateFailure(e)   => s"operational certificate: ${e.message}"
-    case BadCertificateSignature => "the certificate is not signed by the pool's cold key"
-    case NotYetValid(p, s)       => s"the certificate starts at KES period $s, now is $p"
-    case Expired(p, s, e)        => s"KES period $p is past the certificate's window [$s, ${s + e})"
+    case CertificateFailure(e)        => s"operational certificate: ${e.message}"
+    case CertificateLibraryFailure(e) => ForgeError.CertificateLibraryFailure(e).message
+    case BadCertificateSignature      => "the certificate is not signed by the pool's cold key"
+    case NotYetValid(p, s)            => s"the certificate starts at KES period $s, now is $p"
+    case Expired(p, s, e)    => s"KES period $p is past the certificate's window [$s, ${s + e})"
     case KeyPastPeriod(k, w) => s"the KES key is at period $k, past the period $w it must sign in"
     case Counter(e)          => e.message
 
@@ -317,7 +321,8 @@ final class HotKeys[F[_]: Async] private (
     events: ForgeEvents[F],
     poolId: Bytes,
     renamed: Ref[F, Boolean],
-    installed: SignallingRef[F, HotKeys.Installed]
+    installed: SignallingRef[F, HotKeys.Installed],
+    poolKeys: PoolKeys
 ):
   private val F = Async[F]
 
@@ -604,7 +609,8 @@ final class HotKeys[F[_]: Async] private (
                 candidate.credentials,
                 kesPeriod,
                 counter,
-                config
+                config,
+                poolKeys
               ) match
                 case Left(why) => refuse(why)
                 case Right(_)  => adopt(succession, candidate, kesPeriod)
@@ -628,6 +634,8 @@ final class HotKeys[F[_]: Async] private (
     val fatal = why match
       case ReloadRefusal.CertificateFailure(cause) =>
         HotKeys.infrastructureFailure(ForgeError.CertificateFailure(cause))
+      case ReloadRefusal.CertificateLibraryFailure(cause) =>
+        HotKeys.infrastructureFailure(ForgeError.CertificateLibraryFailure(cause))
       case _ => None
     fatal.fold(F.pure(Vector(ForgeEvent.KesReloadRefused(why))))(_.raise[F, Vector[ForgeEvent]])
 
@@ -781,7 +789,8 @@ object HotKeys:
       source: Option[HotKeySource[F]],
       config: PraosConfig,
       events: ForgeEvents[F],
-      enabled: Boolean = true
+      enabled: Boolean = true,
+      keys: PoolKeys = PoolKeys.Classical
   ): F[HotKeys[F]] =
     val F = Async[F]
     for
@@ -810,7 +819,8 @@ object HotKeys:
           events,
           credentials.poolId,
           renamed,
-          installed
+          installed,
+          keys
         )
       }
     yield made
@@ -934,7 +944,8 @@ object HotKeys:
       candidate: HotCredentials,
       kesPeriod: BigInt,
       counter: Option[BigInt],
-      config: PraosConfig
+      config: PraosConfig,
+      keys: PoolKeys = PoolKeys.Classical
   ): Either[ReloadRefusal, Unit] =
     val start = candidate.opCert.kesPeriod
     val found = Blake2b.hash224.hash(candidate.coldVkey)
@@ -953,21 +964,14 @@ object HotKeys:
         (),
         ReloadRefusal.KeyNotCertified
       )
-      sigma <- candidate.opCert.signature.toRight(ReloadRefusal.BadCertificateSignature)
-      signed <- OperationalCertificate
-        .verify(
-          candidate.coldVkey,
-          candidate.opCert.hotVkey,
-          candidate.opCert.sequence,
-          start,
-          sigma
-        )
-        .leftMap(ReloadRefusal.CertificateFailure(_))
-      _ <- Either.cond(
-        signed == OperationalCertificate.Result.OperationalCertificateSignatureVerified,
-        (),
-        ReloadRefusal.BadCertificateSignature
-      )
+      // by the network's cryptography, as the certificate of a header of this pool is checked
+      _ <- keys.certified(candidate.coldVkey, candidate.opCert).leftMap {
+        case ForgeError.CertificateSignatureRejected => ReloadRefusal.BadCertificateSignature
+        case ForgeError.CertificateFailure(cause)    => ReloadRefusal.CertificateFailure(cause)
+        case ForgeError.CertificateLibraryFailure(cause) =>
+          ReloadRefusal.CertificateLibraryFailure(cause)
+        case other => ReloadRefusal.Unreadable(other)
+      }
       _ <- Either.cond(start <= kesPeriod, (), ReloadRefusal.NotYetValid(kesPeriod, start))
       _ <- Either.cond(
         kesPeriod < start + config.maxKesEvolutions,
