@@ -6,6 +6,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.ledger.{Header, PqFixtures, TentativeHeaderError}
+
 import DiffusionPunishment.*
 
 /** The tentative-header view of a header of Dingo's post-quantum prototype ([[PqFixtures]]): its
