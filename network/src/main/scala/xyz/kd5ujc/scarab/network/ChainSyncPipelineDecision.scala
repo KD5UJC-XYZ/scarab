@@ -17,7 +17,11 @@ object ChainSyncPipelineDecision:
     case InvalidMarks(low: Int, high: Int)
     case NegativeOutstanding(value: Int)
 
-  final class Window private (val low: Int, val high: Int)
+  final class Window private (val low: Int, val high: Int):
+    /** The window with no mark above `requests`. */
+    def within(requests: Int): Window =
+      val most = requests.max(0)
+      new Window(low.min(most), high.min(most))
   object Window:
     val Default: Window = new Window(200, 300)
     def checked(low: Int, high: Int): Either[Error, Window] =

@@ -32,27 +32,46 @@ class IngressLimitsSuite extends FunSuite:
       IngressLimits.release11_1(IngressLimits.Parameters(chainSyncPipeliningHighMark = 600))
     assertEquals(deeper(Protocols.ChainSync), 924000L)
 
-  test("a network of Dingo's post-quantum prototype: 32 KiB headers, 65,535-byte announcements"):
+  test("a network of Dingo's post-quantum prototype: a few megabytes queued, by fewer requests"):
     val on = VrfParamsSeed
       .fromBytes(Bytes(Vector.fill(32)(1.toByte)))
       .fold(fail("a seed is 32 bytes"))(PqCrypto.Enabled(_))
-    val sized = IngressLimits.release11_1(IngressLimits.Parameters().sized(on))
-    // 1.1 * 300 * 32,768 and 1.1 * the pipeline's depth * 65,535
-    assertEquals(sized(Protocols.ChainSync), 10813440L)
-    assertEquals(
-      sized(Protocols.LeiosNotify),
-      IngressLimits.withMargin(LeiosNotifyServer.PipelineDepth.toLong * 65535L)
-    )
+    val parameters = IngressLimits.Parameters.window(600).sized(on)
+    assertEquals(parameters.chainSyncPipeliningHighMark, 100)
+    assertEquals(parameters.leiosNotifyDepth, 100)
+    assertEquals(parameters.leiosNotifyReplyBytes, 65535)
+    val sized = IngressLimits.release11_1(parameters)
+    // gouroboros's PostQuantumMaxPendingMessageBytes, 1.1 * 100 * 32,768
+    assertEquals(sized(Protocols.ChainSync), 3604480L)
+    // 1.1 * 100 * 65,535
+    assertEquals(sized(Protocols.LeiosNotify), 7208850L)
     assertEquals(sized(Protocols.BlockFetch), limit(Protocols.BlockFetch))
     val off = IngressLimits.release11_1(IngressLimits.Parameters().sized(PqCrypto.Disabled))
     assertEquals(off(Protocols.ChainSync), limit(Protocols.ChainSync))
     assertEquals(off(Protocols.LeiosNotify), limit(Protocols.LeiosNotify))
-    // an accepted connection of the Leios build takes the sizes, not the window
-    val accepted = IngressLimits.accepted(
-      ReferenceBuild.Leios,
-      IngressLimits.Parameters.window(600).sized(on)
+    val accepted = IngressLimits.accepted(ReferenceBuild.Leios, parameters)
+    assertEquals(accepted.limit(Protocols.ChainSync, Mux.Role.Responder), 3604480L)
+    assertEquals(accepted.limit(Protocols.LeiosNotify, Mux.Role.Responder), 7208850L)
+    // the setting off: an accepted connection of the Leios build keeps the default window
+    val plain = IngressLimits.accepted(ReferenceBuild.Leios, IngressLimits.Parameters.window(600))
+    assertEquals(plain.limit(Protocols.ChainSync, Mux.Role.Responder), limit(Protocols.ChainSync))
+    assertEquals(
+      plain.limit(Protocols.LeiosNotify, Mux.Role.Responder),
+      limit(Protocols.LeiosNotify)
     )
-    assertEquals(accepted.limit(Protocols.ChainSync, Mux.Role.Responder), 10813440L)
+
+  test("the ChainSync client pipelines no more than the queue of a post-quantum network holds"):
+    val on = VrfParamsSeed
+      .fromBytes(Bytes(Vector.fill(32)(1.toByte)))
+      .fold(fail("a seed is 32 bytes"))(PqCrypto.Enabled(_))
+    val gated = NodeToNode.Settings().pipelining(ReferenceBuild.Leios, 300, on)
+    assertEquals(gated.chainSync.pipelineCapacity, 100)
+    assertEquals(gated.mux.ingress.limit(Protocols.ChainSync, Mux.Role.Initiator), 3604480L)
+    val plain = NodeToNode.Settings().pipelining(ReferenceBuild.Leios, 600)
+    assertEquals(plain.chainSync.pipelineCapacity, 600)
+    val window = ChainSyncPipelineDecision.Window.Default
+    assertEquals((window.within(100).low, window.within(100).high), (100, 100))
+    assertEquals((window.within(300).low, window.within(300).high), (200, 300))
 
   test("node-to-client queues are as large as the field says"):
     assertEquals(IngressLimits.nodeToClient(Protocols.LocalStateQuery), 0xffffffffL)

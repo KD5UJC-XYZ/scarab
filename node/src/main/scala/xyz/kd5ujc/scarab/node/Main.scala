@@ -1706,7 +1706,10 @@ object Main extends IOApp:
         utxoBacking(options),
         Resource
           .eval(signatureVerdicts(setup.pqCrypto))
-          .flatMap(direct => VerificationCache.resource[IO](setup.layout, direct = direct)),
+          .flatMap(direct =>
+            VerificationCache
+              .resource[IO](setup.layout, direct = direct, setting = setup.pqCrypto)
+          ),
         Scheduling.resource[IO](options.cpuThreads),
         Supervisor[IO](await = false)
       ).tupled
@@ -3081,7 +3084,12 @@ object Main extends IOApp:
             .pipelining(options.referenceBuild, options.chainSyncWindow.high, setup.pqCrypto)
             .offering(options.referenceBuild),
           byronEpochSlots = genesis.geometry.byron.epochSlots,
-          pipelineWindow = options.chainSyncWindow,
+          pipelineWindow = options.chainSyncWindow.within(
+            IngressLimits.Parameters
+              .window(options.chainSyncWindow.high)
+              .sized(setup.pqCrypto)
+              .chainSyncPipeliningHighMark
+          ),
           referenceBuild = Some(options.referenceBuild)
         ),
         follow = (peer, track) => scheduling.compute.within(follower.session(peer, track)),
@@ -3120,7 +3128,8 @@ object Main extends IOApp:
             headers.slotClock,
             event => logged(NodeEvent.LeiosNotify(event)),
             AnnouncedHeaders(genesis.geometry.byron.epochSlots, options.referenceBuild),
-            replyBytes = IngressLimits.Parameters().sized(setup.pqCrypto).leiosNotifyReplyBytes
+            replyBytes = IngressLimits.Parameters().sized(setup.pqCrypto).leiosNotifyReplyBytes,
+            depth = IngressLimits.Parameters().sized(setup.pqCrypto).leiosNotifyDepth
           )
         }
       )

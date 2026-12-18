@@ -36,32 +36,50 @@ object IngressLimits:
     *   the largest roll-forward of ChainSync ([[ChainSyncHeaderBytes]]).
     * @param leiosNotifyReplyBytes
     *   the largest reply of LeiosNotify (`maxLeiosNotifyReplyBytes`).
+    * @param leiosNotifyDepth
+    *   `leiosNotifyPipelineDepth`: the most LeiosNotify requests the client leaves outstanding.
     */
   final case class Parameters(
       chainSyncPipeliningHighMark: Int = 300,
       blockFetchPipeliningMax: Int = 100,
       maxUnacknowledgedTxIds: Int = 10,
       chainSyncHeaderBytes: Long = ChainSyncHeaderBytes,
-      leiosNotifyReplyBytes: Int = xyz.kd5ujc.scarab.protocol.LeiosNotify.MaxReplyBytes
+      leiosNotifyReplyBytes: Int = xyz.kd5ujc.scarab.protocol.LeiosNotify.MaxReplyBytes,
+      leiosNotifyDepth: Int = LeiosNotifyServer.PipelineDepth
   ):
-    /** The largest messages of a network with the post-quantum setting `setting`. Dingo's prototype
-      * sizes its ChainSync ingress for headers of up to 32 KiB where the setting is on
-      * (`PostQuantumMaxPendingMessageBytes`, gouroboros ab1345fcdf
-      * `protocol/chainsync/chainsync.go:249-252`; its headers are over 20 KB), and takes a block
-      * announcement of up to one segment's payload, 65,535 bytes (`MaxBlockAnnouncementBytes`,
-      * `protocol/leiosnotify/messages.go:47-50`), which here is taken only where the setting is on.
+    /** The parameters of a network with the post-quantum setting `setting`. Where it is on, a
+      * header is over 20 KB and a reply of LeiosNotify that announces one as large, so the node's
+      * clients leave fewer requests outstanding and the queues stay at a few megabytes:
+      *   - ChainSync: at most [[Parameters.PostQuantumPipelineLimit]] requests, each answered with
+      *     a header of up to 32 KiB, which is the budget of Dingo's prototype
+      *     (`PostQuantumMaxPendingMessageBytes`, 3,604,480 bytes with the margin, gouroboros
+      *     ab1345fcdf `protocol/chainsync/chainsync.go:242, 249-252`);
+      *   - LeiosNotify: a reply of up to one segment's payload, 65,535 bytes, which is that
+      *     prototype's bound of a block announcement (`MaxBlockAnnouncementBytes`,
+      *     `protocol/leiosnotify/messages.go:47-50`; there on every network, here only where the
+      *     setting is on) and above any header (`maxBlockHeaderSize` is a `Word16`), and at most
+      *     [[Parameters.PostQuantumNotifyDepth]] requests, the most that prototype lets a client
+      *     pipeline (`MaxPipelineLimit`, `protocol/leiosnotify/leiosnotify.go:134`, its budget
+      *     `PipelineLimit * MaxBlockAnnouncementBytes`, `:142-150`; Dingo's own client leaves one
+      *     outstanding, dingo 91dbdeae33 `ouroboros/leiosnotify.go:1445-1448`): 7,208,850 bytes
+      *     with the margin, where the reference's depth of 1000 would make it 72 MB.
       */
     def sized(setting: PqCrypto): Parameters = setting match
       case PqCrypto.Disabled => this
       case PqCrypto.Enabled(_) =>
         copy(
+          chainSyncPipeliningHighMark =
+            chainSyncPipeliningHighMark.min(Parameters.PostQuantumPipelineLimit),
           chainSyncHeaderBytes = Parameters.PostQuantumHeaderBytes,
-          leiosNotifyReplyBytes = Parameters.PostQuantumAnnouncementBytes
+          leiosNotifyReplyBytes = Parameters.PostQuantumAnnouncementBytes,
+          leiosNotifyDepth = leiosNotifyDepth.min(Parameters.PostQuantumNotifyDepth)
         )
 
   object Parameters:
     val PostQuantumHeaderBytes: Long = 32L * 1024L
     val PostQuantumAnnouncementBytes: Int = 65535
+    val PostQuantumPipelineLimit: Int = 100
+    val PostQuantumNotifyDepth: Int = 100
 
     /** The parameters of a node whose ChainSync client keeps up to `requests` requests in flight:
       * the reference's high mark of 300, or more when the window asks for more.
@@ -101,7 +119,7 @@ object IngressLimits:
     * margin added.
     */
   def leiosNotifyBytes(parameters: Parameters): Long =
-    LeiosNotifyServer.PipelineDepth.toLong * parameters.leiosNotifyReplyBytes
+    parameters.leiosNotifyDepth.toLong * parameters.leiosNotifyReplyBytes
 
   val LeiosNotifyBytes: Long = leiosNotifyBytes(Parameters())
   val LeiosFetchBytes: Long = 5L * 12L * 1000L * 1000L
@@ -282,16 +300,20 @@ object IngressLimits:
   /** The limits of a connection the node accepts. A duplex connection's initiator may run on it
     * ([[NodeToNode.attach]]), so under the `11.2` build they are those of an outbound connection
     * with the same parameters, the node's ChainSync window among them. Under `11.1` and Leios an
-    * accepted connection keeps the default parameters, as it did before.
+    * accepted connection keeps the default parameters, as it did before, but for what a network's
+    * post-quantum setting changes ([[Parameters.sized]]).
     */
   def accepted(build: ReferenceBuild, parameters: Parameters): Ingress = build match
     case ReferenceBuild.Release11_2 => nodeToNode(build, parameters)
     case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
       nodeToNode(
         build,
-        Parameters(
+        Parameters().copy(
+          chainSyncPipeliningHighMark =
+            parameters.chainSyncPipeliningHighMark.min(Parameters().chainSyncPipeliningHighMark),
           chainSyncHeaderBytes = parameters.chainSyncHeaderBytes,
-          leiosNotifyReplyBytes = parameters.leiosNotifyReplyBytes
+          leiosNotifyReplyBytes = parameters.leiosNotifyReplyBytes,
+          leiosNotifyDepth = parameters.leiosNotifyDepth
         )
       )
 

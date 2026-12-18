@@ -119,6 +119,7 @@ final class LeiosFetchNode[F[_]] private (
               // enough replies read ahead to keep the node's signature checks busy
               val settings =
                 LeiosNotifyPipelined.Settings(
+                  depth = client.depth,
                   lookahead = 2 * client.votes.checksAtOnce,
                   replyBytes = client.replyBytes
                 )
@@ -255,7 +256,7 @@ final class LeiosFetchNode[F[_]] private (
 /** What the node's LeiosNotify clients need beside the fetch: the vote state peers' votes go to,
   * the view of the node they read ([[LeiosNotifyView]]), the clock and the skew the in-future check
   * of an announcement takes, where what they receive is told, the reader of an announced header,
-  * and the most bytes a reply may take.
+  * the most bytes a reply may take and the most requests left outstanding.
   */
 final case class LeiosNotifyContext[F[_]](
     votes: LeiosVotes[F],
@@ -264,7 +265,8 @@ final case class LeiosNotifyContext[F[_]](
     events: LeiosNotifyEvent => F[Unit],
     reader: LeiosNotify.AnnouncementReader,
     skew: FiniteDuration = HeaderEligibility.DefaultSkew,
-    replyBytes: Int = LeiosNotify.MaxReplyBytes
+    replyBytes: Int = LeiosNotify.MaxReplyBytes,
+    depth: Int = LeiosNotifyPipelined.PipelineDepth
 )
 
 object LeiosFetchNode:

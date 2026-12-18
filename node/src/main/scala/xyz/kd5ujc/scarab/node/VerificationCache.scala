@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.crypto.pq.PqCrypto
 import xyz.kd5ujc.scarab.ledger.{Header, HeaderVrf, Prepared, Verdicts, WitnessCheck}
 import cats.effect.{Async, Resource, Sync}
 import cats.effect.syntax.all.*
@@ -559,6 +560,18 @@ object VerificationCache:
   private[node] object Bounds:
     val Default: Bounds = Bounds(100000, 4096, 16384)
 
+    /** The bounds on a network with the post-quantum setting on. A verdict's key holds the values
+      * it was asked about, and those are far larger there: a witness's key about 3.8 KB (an
+      * ML-DSA-44 key and signature) where an Ed25519 one is about 130 bytes, a VRF verdict's about
+      * 20 KB (a LaV key and proof) where a Praos one is under 200 bytes. With the default counts
+      * the maps could hold some 380 MB and 330 MB of keys; with these, about 31 MB and 21 MB.
+      */
+    val PostQuantum: Bounds = Bounds(8192, 4096, 1024)
+
+    def of(setting: PqCrypto): Bounds = setting match
+      case PqCrypto.Disabled   => Default
+      case PqCrypto.Enabled(_) => PostQuantum
+
   /** The fewest checks worth a task of their own. */
   private val MinChunk = 8
 
@@ -568,7 +581,8 @@ object VerificationCache:
   def resource[F[_]: Sync](
       layout: StateLayout,
       parallelism: Int = defaultParallelism,
-      direct: Verdicts = Verdicts.Direct
+      direct: Verdicts = Verdicts.Direct,
+      setting: PqCrypto = PqCrypto.Disabled
   ): Resource[F, VerificationCache] =
     Resource.make(
       Sync[F].delay(
@@ -577,7 +591,7 @@ object VerificationCache:
           direct,
           layout,
           new java.util.concurrent.Semaphore(parallelism),
-          Bounds.Default
+          Bounds.of(setting)
         )
       )
     )(c => Sync[F].delay(c.shutdown()))

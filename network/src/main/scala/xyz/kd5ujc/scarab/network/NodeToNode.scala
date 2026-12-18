@@ -381,18 +381,20 @@ object NodeToNode:
     /** The ingress limits of `build` for a ChainSync client that pipelines `requests` requests at
       * once: the reference's high mark of 300 (`chainSyncPipeliningHighMark`) is the least, since
       * the limit of the ChainSync queue is derived from how many replies a peer may have in flight.
+      * Where the network's post-quantum setting is on, no more requests than that queue is sized
+      * for ([[IngressLimits.Parameters.sized]]).
       */
     def pipelining(
         build: ReferenceBuild,
         requests: Int,
         setting: PqCrypto = PqCrypto.Disabled
     ): Settings =
+      val parameters = IngressLimits.Parameters.window(requests).sized(setting)
       copy(
-        chainSync = chainSync.copy(pipelineCapacity = requests.max(1)),
-        mux = mux.copy(ingress =
-          IngressLimits
-            .nodeToNode(build, IngressLimits.Parameters.window(requests).sized(setting))
-        )
+        chainSync = chainSync.copy(pipelineCapacity =
+          requests.max(1).min(parameters.chainSyncPipeliningHighMark)
+        ),
+        mux = mux.copy(ingress = IngressLimits.nodeToNode(build, parameters))
       )
 
   /** Connect over TCP, run the handshake and start the mini-protocols. `P` is the ChainSync header
