@@ -104,12 +104,12 @@
     "binary": {"repository": "IntersectMBO/cardano-ledger", "from": "ReferenceBuild", "paths": ["libs/cardano-ledger-binary/**"]},
     "consensus": {"repository": "IntersectMBO/ouroboros-consensus", "from": "ReferenceBuild"},
     "network": {"repository": "IntersectMBO/ouroboros-network", "from": "cabal.project"},
-    "base": {"repository": "IntersectMBO/cardano-base", "from": "cabal.project"},
+    "base": {"repository": "IntersectMBO/cardano-base", "from": "scope"},
     "keys": {"repository": "IntersectMBO/cardano-keys", "from": "cabal.project"},
     "plutus": {"repository": "IntersectMBO/plutus", "from": "scope", "floor": {"slot": "ledger", "file": "libs/cardano-ledger-core/cardano-ledger-core.cabal", "package": "plutus-ledger-api", "versionFile": "plutus-ledger-api/plutus-ledger-api.cabal"}}
    },
-   "baseline": {"node": "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13", "ledger": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c", "binary": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c", "consensus": "d91b355756945df073f0acce83e24c021e7b0d88", "plutus": "261766ad1d582bce8c86bad1af7a3b0e5355b21c"},
-   "pins": {"plutus": "889179340895f53f3fbf00502d220fedfbb5b737"},
+   "baseline": {"node": "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13", "ledger": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c", "binary": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c", "consensus": "d91b355756945df073f0acce83e24c021e7b0d88", "plutus": "261766ad1d582bce8c86bad1af7a3b0e5355b21c", "base": "c1e1ed8d7ae39c111c73fc5f59ac37ce5933b83c"},
+   "pins": {"plutus": "889179340895f53f3fbf00502d220fedfbb5b737", "base": "0e09588551fc519720cba17d1016c2f25666aff6"},
    "lineage": {"consensus": ["7b239a16465f1e517a1f3dd2a3761a2b2a153b51", "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b", "e22007791db81d97296717c2ca8d66bccecf9f09", "a65b396bd67e209edaad2ec874e13c6105da85fa", "34a515b82439260f08513b6a4655a32e0caf634b"], "node": ["b004fe0c50913dcdaa827a98e68a43d0ccce152a", "78843ec2cf0b43fd323387224c60df66acc636c5"], "ledger": ["2db0397616435f9d91462243b5fc52424fdf50db", "cf400247eedcc2d442e89bbdd48ac3e79c977f66", "fa5547e6f32509839e725f82f8b4e7edd0d1be63"], "network": ["a89cba684889a27c04f352c135a9f3932d075244"], "base": ["242f1ebde40b137ac024d8b68265e2935e0eba14"]},
    "unwatched": {
     "IntersectMBO/cardano-api": "not inventoried yet: the node reads its genesis, protocol and key files partly through cardano-api, whose large client surface needs a narrower watch first (#1664)",
