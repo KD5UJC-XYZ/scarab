@@ -2,11 +2,12 @@
 """`leios-traffic --follow` (#73, #54): the Scala node follows the reference Leios cluster, and is judged against it.
 
 The follower is the plain `devnet.py follow` of the cluster (`follower.py`), started with the build the cluster runs
-(`--reference-build leios-rc-2026w50`), a chain database (`--db`, under which the Leios build keeps its endorser-block
-store, `LeiosStorage.follows`) and a node-to-client socket (`--local-socket`). It reads the genesis directory
-`start_nodes` writes, whose `config.json` is the cluster's own, `LeiosMinOfferLead` included. Its container joins the
-reference container's network namespace (`cluster.scala_container`), so it reaches reference node `--follow-node` at
-`127.0.0.1:<port>` of `ports.json`, starting while the chain is still in Conway and crossing into Dijkstra live.
+(`--reference-build leios`, the alias of whichever release the Leios build is pinned at), a chain database (`--db`,
+under which the Leios build keeps its endorser-block store, `LeiosStorage.follows`) and a node-to-client socket
+(`--local-socket`). It reads the genesis directory `start_nodes` writes, whose `config.json` is the cluster's own,
+`LeiosMinOfferLead` included. Its container joins the reference container's network namespace
+(`cluster.scala_container`), so it reaches reference node `--follow-node` at `127.0.0.1:<port>` of `ports.json`,
+starting while the chain is still in Conway and crossing into Dijkstra live.
 
 The end of the run is ordered so that the whole chain the Scala node selected lies in the reference nodes'
 ImmutableDBs, which `leios_traffic` reads after the nodes stop: once every reference node is past the block the load
@@ -42,7 +43,7 @@ from ..cluster import class_sources, database_mounts, freeze_classes, scala_cont
 from ..follower import given_classes
 from ..util import ENTRY, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log
 
-BUILD = "leios-rc-2026w50"
+BUILD = "leios"
 EVENT_KINDS = REPO / "node/src/main/scala/xyz/kd5ujc/scarab/node/log/EventKind.scala"
 STORE_CHECK = "xyz.kd5ujc.scarab.node.tools.LeiosStoreCheckMain"
 TOOLS_CLASSES = REPO / "tools/target/scala-3.9.0/classes"
