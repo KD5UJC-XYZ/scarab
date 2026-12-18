@@ -104,6 +104,29 @@ class Node11_2LayoutSuite extends ScalaCheckSuite:
     }
   }
 
+  /** `conway-317` is in epoch 0 of a devnet that entered every era at epoch 0: no boundary has
+    * rotated its snapshots, so they are the ones its start left, the genesis stake as the mark and
+    * seeded into the set and go (`seedInitialStakeSnapshots`, ouroboros-consensus 88ae3dbc
+    * `Cardano/Node.hs:378-411`), the mark's epoch 0. The node's start of the 11.2 build seeds them
+    * so (`InitialStakeSnapshots`, `GenesisStartSuite`).
+    */
+  test("conway-317, the 11.2.4 genesis snapshots: go = set = mark, the mark's epoch 0") {
+    val decoded = HaskellLedgerFile
+      .decode(capture("conway-317"), StateLayout.Node11_2)
+      .fold(e => fail(e.render), identity)
+    decoded.ledger.state match
+      case LedgerFileEra.Mirrored(
+            xyz.kd5ujc.scarab.consensus.state.EraLedgerState
+              .InShelleyEra(ShelleyBasedEra.SConway, s)
+          ) =>
+        val snapshots = s.nes.es.snapshots
+        assertEquals(s.nes.epoch, EpochNo.fromUnsigned(0))
+        assertNotEquals(snapshots.mark, SnapShot.empty)
+        assertEquals((snapshots.set, snapshots.go), (snapshots.mark, snapshots.mark))
+        assertEquals(snapshots.layout, SnapShots.Layout.Node11_2(EpochNo.fromUnsigned(0)))
+      case other => fail(s"conway-317: not a Conway state: $other")
+  }
+
   // ---- the laws of the records the 11.2 layout writes otherwise
 
   private def laws[A](name: String, gen: Gen[A], codec: Codec[A]): Unit =

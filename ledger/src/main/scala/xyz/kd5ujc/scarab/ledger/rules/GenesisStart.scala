@@ -22,7 +22,7 @@ import xyz.kd5ujc.scarab.ledger.byron.ByronOut
 import xyz.kd5ujc.scarab.ledger.era.{CostModels, PParams, THKD}
 import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind}
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, ReferenceBuildNotYet, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
 /** Why the ledger state of a chain whose first era is Shelley-based cannot be made from its
   * genesis. Each case is a refusal of the reference's own construction (cardano-ledger f649f975):
@@ -62,11 +62,6 @@ enum GenesisStartError extends DomainError derives Show:
 
   /** A part of the Dijkstra era this build does not implement yet. */
   case NotYet(part: xyz.kd5ujc.scarab.protocol.DijkstraNotYet)
-
-  /** A start under the rules of a build this build does not follow yet: the 11.2 build's seeding of
-    * the stake snapshots ([[GenesisStart.resetStakeDistribution]]).
-    */
-  case RulesNotYet(cause: ReferenceBuildNotYet)
 
   /** The set snapshot's Leios committee could not be selected from the seeded mark
     * ([[LeiosCommitteeSelection.ofMark]]); a state the reference cannot hold.
@@ -347,9 +342,14 @@ object GenesisStart:
   ): Either[GenesisStartError, EraNes] =
     for
       epoch <- EpochNo.fromBigInt(globals.ledger.firstEpoch).leftMap(GenesisStartError.Vocab(_))
+      // the genesis is built in the build's layout, the 11.2 build's too: its start is seeded by its
+      // consensus (`InitialStakeSnapshots`), while its other rules are not followed yet and `run`
+      // and `follow` refuse it before any block
+      layout <- StateLayout
+        .of(globals.ledger.referenceBuild)
+        .leftMap(e => GenesisStartError.Translation(TickFailure.LayoutNotYet(e)))
       shelley <- Handover
-        .layoutOf(globals.ledger.referenceBuild)
-        .flatMap(Handover.toShelley(context, epoch, byronUtxo, _))
+        .toShelley(context, epoch, byronUtxo, layout)
         .leftMap(GenesisStartError.Translation(_))
       translated <- translateTo(globals, era, EraNes.InEra(ShelleyBasedEra.SShelley, shelley))
       injected <- translated match
@@ -779,7 +779,10 @@ object GenesisStart:
     *     the mark's epoch and selection parameters (`msSnapShotL`, `State/SnapShots.hs:718-722`),
     *     and as the set and go snapshots (`mkSetSnapShot`, `mkGoSnapShot`). The set snapshot's
     *     committee is the one the mark selects ([[LeiosCommitteeSelection.ofMark]]), and the pool
-    *     distribution is the set snapshot's ([[NewEpochState.pd]]).
+    *     distribution is the set snapshot's ([[NewEpochState.pd]]);
+    *   - the 11.2 layout (29a7d656 `Shelley/Transition.hs:596-614`) takes it as the mark, keeping
+    *     the mark's epoch, as 11.1's does; its consensus seeds the set and go snapshots after this
+    *     step.
     */
   def resetStakeDistribution[E <: EraTag](nes: NewEpochState[E])(using
       ShelleyBasedEra[E]
@@ -797,12 +800,15 @@ object GenesisStart:
         Right(
           seeded(snapshots.copy(mark = seed), NewEpochState.Layout.Node11_1(PoolDistr.of(seed)))
         )
-      // the ledger's own step is 11.1's (cardano-ledger 29a7d656 `Shelley/Transition.hs:596-614`),
-      // but the 11.2 build's consensus then seeds the set and go snapshots by the era's trigger
-      // (`seedInitialStakeSnapshots`, ouroboros-consensus 88ae3dbc `Cardano/Node.hs:378-411`):
-      // rules this build does not follow yet
+      // the ledger's own step is 11.1's (cardano-ledger 29a7d656 `Shelley/Transition.hs:596-614`):
+      // the mark's snapshot only, its epoch kept; the 11.2 build's consensus then seeds the set and
+      // go snapshots by the era's trigger (`seedInitialStakeSnapshots`, ouroboros-consensus
+      // 88ae3dbc `Cardano/Node.hs:378-411`), which is its own step
+      // (`xyz.kd5ujc.scarab.consensus.state.InitialStakeSnapshots`)
       case SnapShots.Layout.Node11_2(_) =>
-        Left(GenesisStartError.RulesNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)))
+        Right(
+          seeded(snapshots.copy(mark = seed), NewEpochState.Layout.Node11_2(PoolDistr.of(seed)))
+        )
       case leios: SnapShots.Layout.Leios =>
         // a record update of the state (9df9f98c `Shelley/Transition.hs:598-618`): the slot of the
         // last tick is kept, `minBound` at genesis (cardano-ledger 2db03976

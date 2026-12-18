@@ -12,9 +12,9 @@ import xyz.kd5ujc.scarab.protocol.{
   StateLayout
 }
 
-/** The rules a state of the 11.2 layout meets before the 11.2 build's rules are followed (#1002):
-  * those whose 11.2.4 value is the 11.1 layout's for a Conway state with no key give it, and those
-  * that would differ are refused with [[ReferenceBuildNotYet.Rules]]; a genesis pool's BLS key,
+/** The rules a state of the 11.2 layout meets while `run` and `follow` still refuse the 11.2 build
+  * (#1002): the hand-over, SNAP and the genesis's own seeding step give 11.2.4's values, the build
+  * itself is still not followed ([[ReferenceBuildNotYet.Rules]]), and a genesis pool's BLS key,
   * which this build does not hold, is refused.
   */
 class Node11_2RulesSuite extends FunSuite:
@@ -38,7 +38,37 @@ class Node11_2RulesSuite extends FunSuite:
       Empty.stashedAvvm[Conway]
     )
 
-  test("the rules' layout of 11.2 is refused: its layout is read and written, its rules not") {
+  /** A Conway state of three pools and six delegating accounts in the 11.2 layout, its mark empty
+    * and its set and go the stake (RewardPulserFixture's `conway`, its pools holding no voting key
+    * as an 11.2 state's do).
+    */
+  private val staked: NewEpochState[Conway] =
+    val c = RewardPulserFixture.conway(7, 6, 3)
+    val ls = c.es.ls
+    val pState = ls.cert.pState
+    val pools = pState.stakePools.transform((_, p) => p.copy(blsKey = PoolBlsKey.Node11_2))
+    val go = c.es.snapshots.go
+    c.copy(
+      es = c.es.copy(
+        ls = ls.copy[Conway](cert = ls.cert.copy(pState = pState.copy(stakePools = pools))),
+        snapshots = SnapShots(
+          SnapShot.empty,
+          go,
+          go,
+          c.es.snapshots.fee,
+          SnapShots.Layout.Node11_2(EpochNo.fromUnsigned(6))
+        )
+      ),
+      layout = NewEpochState.Layout.Node11_2(PoolDistr.of(go))
+    )
+
+  private val stake: SnapShot =
+    StakeDistribution.snapshot(
+      EraLedger.activeStake(staked.es.ls),
+      EraLedger.pState(staked.es.ls).stakePools
+    )
+
+  test("the 11.2 build is still not followed: its layout is read and written, its rules seeded") {
     assertEquals(StateLayout.of(ReferenceBuild.Release11_2), Right(StateLayout.Node11_2))
     assertEquals(StateLayout.followed(ReferenceBuild.Release11_2), Left(rulesNotYet))
     assertEquals(
@@ -47,28 +77,55 @@ class Node11_2RulesSuite extends FunSuite:
     )
   }
 
-  test("the hand-over from Byron refuses the 11.2 layout, as its build's layoutOf does") {
+  test(
+    "the hand-over from Byron builds 11.1's state in the 11.2 layout (ByronTranslation.hs:110, 149)"
+  ) {
     val context = FromByron(Map.empty, TestLedger.params(10), BigInt(45_000_000_000_000_000L))
+    def handOver(layout: StateLayout) =
+      Handover.toShelley(context, epoch, Map.empty, layout).fold(e => fail(e.toString), identity)
+    val node11_2 = handOver(StateLayout.Node11_2)
+    val node11_1 = handOver(StateLayout.Node11_1)
+    assertEquals(node11_2.es.snapshots, SnapShots.emptyOf(StateLayout.Node11_2))
+    assertEquals(node11_2.layout, NewEpochState.Layout.Node11_2(PoolDistr.empty))
     assertEquals(
-      Handover.toShelley(context, epoch, Map.empty, StateLayout.Node11_2),
-      Left(TickFailure.LayoutNotYet(rulesNotYet))
+      node11_2.copy(
+        es = node11_2.es.copy(snapshots = node11_1.es.snapshots),
+        layout = node11_1.layout
+      ),
+      node11_1
     )
-    assert(Handover.toShelley(context, epoch, Map.empty, StateLayout.Node11_1).isRight)
   }
 
   test(
-    "SNAP refuses the 11.2 layout: 11.2.4 records the mark's epoch (Snap.hs, SnapShots.hs:499-523)"
+    "SNAP under 11.2 records the epoch in the new mark and rotates the old mark and set (Snap.hs:93-104)"
   ) {
+    assert(stake != SnapShot.empty, "the fixture's pools have stake")
+    val before = staked.es
     assertEquals(
-      Sts(Snap.sts[Conway])(RewardPulserFixture.globals, es.ls, es.snapshots, epoch),
-      Left(TickFailure.LayoutNotYet(rulesNotYet))
+      Sts(Snap.sts[Conway])(RewardPulserFixture.globals, before.ls, before.snapshots, epoch),
+      Right(
+        SnapShots(
+          stake,
+          before.snapshots.mark,
+          before.snapshots.set,
+          before.ls.utxo.fees,
+          SnapShots.Layout.Node11_2(epoch)
+        )
+      )
     )
   }
 
-  test("the genesis seeding refuses the 11.2 layout (seedInitialStakeSnapshots, Node.hs:378-411)") {
+  test(
+    "the genesis's own step under 11.2 is 11.1's: the mark from the stake, its epoch kept (Transition.hs:596-614)"
+  ) {
     assertEquals(
-      GenesisStart.resetStakeDistribution[Conway](nes),
-      Left(GenesisStartError.RulesNotYet(rulesNotYet))
+      GenesisStart.resetStakeDistribution[Conway](staked),
+      Right(
+        staked.copy(
+          es = staked.es.copy(snapshots = staked.es.snapshots.copy(mark = stake)),
+          layout = NewEpochState.Layout.Node11_2(PoolDistr.of(stake))
+        )
+      )
     )
   }
 

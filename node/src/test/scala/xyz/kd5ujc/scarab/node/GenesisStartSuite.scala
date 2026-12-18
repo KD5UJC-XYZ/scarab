@@ -72,6 +72,28 @@ class GenesisStartSuite extends FunSuite:
     * boundary, which nothing at the origin may predict. The reward update is empty
     * (`ByronTranslation.hs:109`).
     */
+  /** The 11.2 build's consensus seeds the snapshots of a chain that starts after Byron by its start
+    * era's trigger (`seedInitialStakeSnapshots`, ouroboros-consensus 88ae3dbc
+    * `Cardano/Node.hs:378-411`): the devnet enters every era at epoch 0, so its genesis stake is
+    * the set and go snapshots too, as the genesis snapshot an 11.2.4 devnet wrote holds them
+    * (`fixtures/haskell-state-11.2/conway-317`). 11.1.3's consensus has no such step.
+    */
+  test("the 11.2 build's start seeds set and go from the genesis stake; 11.1's does not") {
+    val node11_2 = conwayOf(
+      NodeSetup
+        .fromFiles(ReferenceBuild.Release11_2)(unchanged)
+        .fold(e => fail(e.message), identity)
+    ).es.snapshots
+    val node11_1 = nes.es.snapshots
+    assertNotEquals(node11_1.mark, SnapShot.empty, "the devnet's genesis pools have stake")
+    // the same stake; the pools' snapshots differ only in their layout's empty key place
+    assertEquals(node11_2.mark.activeStake, node11_1.mark.activeStake)
+    assertEquals(node11_2.mark.pools.keySet, node11_1.mark.pools.keySet)
+    assertEquals((node11_2.set, node11_2.go), (node11_2.mark, node11_2.mark))
+    assertEquals((node11_1.set, node11_1.go), (SnapShot.empty, SnapShot.empty))
+    assertEquals(node11_2.layout, SnapShots.Layout.Node11_2(EpochNo.fromUnsigned(0)))
+  }
+
   test("the start holds no parameter update and no reward update until the first boundary") {
     assertEquals(nes.es.ls.utxo.gov.futurePParams, FuturePParams.NoPParamsUpdate)
     assertEquals(nes.ru, None)
@@ -1140,21 +1162,8 @@ class GenesisStartSuite extends FunSuite:
         )
         .left
         .map(_.problem)
-    // each build's own outcome: 11.1 and Leios start with 44; 11.2 is refused where the start
-    // translates from Byron under its rules, which this build does not follow yet (#1002)
+    // every build starts with 44, the 11.2 build's start seeded by its consensus (#1002)
     ReferenceBuild.values.foreach(build =>
-      val expected = build match
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => Right(Some(BigInt(44)))
-        case ReferenceBuild.Release11_2 =>
-          Left(
-            ConfigProblem.GenesisStart(
-              xyz.kd5ujc.scarab.ledger.rules.GenesisStartError.Translation(
-                xyz.kd5ujc.scarab.ledger.rules.TickFailure.LayoutNotYet(
-                  xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
-                )
-              )
-            )
-          )
-      assertEquals(minFeeA(probe)(build), expected, build.name)
+      assertEquals(minFeeA(probe)(build), Right(Some(BigInt(44))), build.name)
     )
   }

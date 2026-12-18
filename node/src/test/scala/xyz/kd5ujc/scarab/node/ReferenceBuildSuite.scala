@@ -5,7 +5,6 @@ import io.circe.parser
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.ledger.rules.{GenesisStartError, TickFailure}
 import xyz.kd5ujc.scarab.node.tools.LedgerSnapshotImportCommand
 import xyz.kd5ujc.scarab.protocol.{
   ReferenceBuild,
@@ -348,30 +347,18 @@ class ReferenceBuildSuite extends FunSuite:
   }
 
   test(
-    "the tools' setup under 11.2: a chain that starts in Byron in its layout, one in a later era not"
+    "the tools' setup under 11.2: a chain that starts in Byron or in a later era, in its layout"
   ) {
-    // preprod starts in Byron: the genesis state is Byron's, and the 11.2 layout is the state's
-    val preprod = NodeSetup
-      .fromDirectory(ReferenceBuild.Release11_2)(Path.of("fixtures", "preprod", "genesis"))
-      .fold(e => fail(e.message), identity)
-    assertEquals(preprod.globals.referenceBuild, ReferenceBuild.Release11_2)
-    assertEquals(preprod.layout, StateLayout.Node11_2)
-    // preview starts in Alonzo: its start translates from Byron under the rules of 11.2, which
-    // seed the stake snapshots as 11.1's do not (`seedInitialStakeSnapshots`)
-    assertEquals(
-      NodeSetup
-        .fromDirectory(ReferenceBuild.Release11_2)(Path.of("fixtures", "preview", "genesis"))
-        .map(_.globals.referenceBuild),
-      Left(
-        ConfigError(
-          ConfigProblem.GenesisStart(
-            GenesisStartError.Translation(
-              TickFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2))
-            )
-          )
-        )
-      )
-    )
+    // preprod starts in Byron: the genesis state is Byron's, and the 11.2 layout is the state's;
+    // preview starts in Alonzo: its start translates from Byron, and the 11.2 build's consensus
+    // seeds its stake snapshots (`seedInitialStakeSnapshots`, `InitialStakeSnapshots`)
+    Vector("preprod", "preview").foreach { network =>
+      val setup = NodeSetup
+        .fromDirectory(ReferenceBuild.Release11_2)(Path.of("fixtures", network, "genesis"))
+        .fold(e => fail(e.message), identity)
+      assertEquals(setup.globals.referenceBuild, ReferenceBuild.Release11_2, network)
+      assertEquals(setup.layout, StateLayout.Node11_2, network)
+    }
   }
 
   test("the help says the value has to be the build the network runs, and lists every build") {
