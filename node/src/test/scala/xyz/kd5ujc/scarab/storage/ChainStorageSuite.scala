@@ -1361,32 +1361,36 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     // past `k` not yet copied, a round half copied, its collection not scheduled, the backing
     // store not brought to it, or the selected-chain log not collected. A copy of the database
     // taken at a step, the follower held off (`SnapshotCopies.quiet`), is what a kill there leaves.
-    // After block 300 drains, the runner is parked at the first step of block 301's 1-block round
-    // while the follower persists blocks 302..304 (queueing a 3-block round behind it), then the
-    // follower waits while every step of both rounds (12 steps) is cut. Every restart reaches the
-    // chain and state of a run that was never stopped (the reference recovers the same way: blocks
-    // the ImmutableDB lacks are still in the VolatileDB, `copyToImmutableDB`,
-    // Storage/ChainDB/Impl/Background.hs:148-159, ouroboros-consensus 82ecba329).
+    // After block 299's published work drains (`n == 300`, before block 300 is published), the
+    // runner is parked at the first step of block 300's 1-block round while the follower persists
+    // blocks 301..303 (queueing a 3-block round behind it) and logs block 304; the follower then
+    // releases the runner and waits for both rounds to drain (`waitIdle`) while every step (12
+    // steps total) is cut. Every restart reaches the chain and state of a run that was never
+    // stopped (the reference recovers the same way: blocks the ImmutableDB lacks are still in the
+    // VolatileDB, `copyToImmutableDB`, Storage/ChainDB/Impl/Background.hs:148-159,
+    // ouroboros-consensus 82ecba329).
     tempDir.use { root =>
       val live = root / "live"
       enum Phase:
         case Waiting
         case Holding
-        case Cutting(left: Int)
+        case Cutting
         case Done
       for
         _ <- files.createDirectories(live)
         phase <- Ref.of[IO, Phase](Phase.Waiting)
         runnerHeld <- Deferred[IO, Unit]
         releaseRunner <- Deferred[IO, Unit]
-        cutsDone <- Deferred[IO, Unit]
         taken <- Ref.of[IO, Vector[(ChainStorage.CopyStep, Option[BlockRef])]](Vector.empty)
         copiesRef <- Ref.of[IO, Option[SnapshotCopies]](None)
         afterExtended = (n: Int) =>
           if n == 300 then
             copiesRef.get.flatMap(_.traverse_(_.waitIdle)) *> phase.set(Phase.Holding)
           else if n == 301 then runnerHeld.get
-          else if n == 304 then releaseRunner.complete(()).void *> cutsDone.get
+          else if n == 304 then
+            releaseRunner.complete(()).void *>
+              copiesRef.get.flatMap(_.traverse_(_.waitIdle)) *>
+              phase.set(Phase.Done)
           else IO.unit
         copies <- SnapshotCopies.create(afterExtended)
         _ <- copiesRef.set(Some(copies))
@@ -1402,22 +1406,19 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           phase.get.flatMap {
             case Phase.Waiting => IO.unit
             case Phase.Holding =>
-              phase.set(Phase.Cutting(11)) *>
+              phase.set(Phase.Cutting) *>
                 runnerHeld.complete(()).void *>
                 releaseRunner.get *>
                 cut(step)
-            case Phase.Cutting(left) if left > 1 =>
-              phase.set(Phase.Cutting(left - 1)) *> cut(step)
-            case Phase.Cutting(_) =>
-              phase.set(Phase.Done) *> cut(step) *> cutsDone.complete(()).void
-            case Phase.Done => IO.unit
+            case Phase.Cutting => cut(step)
+            case Phase.Done    => IO.unit
           }
         liveSession <- session(
           live,
           731,
           copies = Some(copies),
           beforeCopy = Some(beforeCopy)
-        )
+        ).guarantee(runnerHeld.complete(()).void *> releaseRunner.complete(()).void)
         cuts <- taken.get
         steps = cuts.map(_._1)
         _ <- IO {
@@ -1450,6 +1451,7 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               logged.fold(BigInt(-1))(_.blockNo),
               s"what the cut before $step holds"
             )
+            assertEquals(s.resumed, k, s"restart from the cut before $step")
             assertState(s.chain.state, states(731), s"restart from the cut before $step")
             assertEquals(s.chain.tip, headers(730).point, s"restart from the cut before $step")
           }
