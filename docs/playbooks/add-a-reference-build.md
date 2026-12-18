@@ -31,6 +31,11 @@ and, later, rules.
   `ExperimentalHardForksEnabled`; the node warns when it runs without it. Its docs say it is
   unstable. The testnet releases weekly, so it is re-pinned often; see "Re-pin the Leios build"
   below. Its former names are in `ReferenceBuild.renamed`.
+- **An alias is a flag value for a value, never a name a file records** (`ReferenceBuild.aliases`).
+  `leios` is the Leios build, so an operator's `--reference-build leios` needs no edit when it is
+  re-pinned. An alias names a value, not a release: a re-pin moves it with the value. It is never a
+  value's name or a former name, and never a release line's form (`11.3`) for another build: an
+  operator naming a release line gets that line's rules.
 - **Several values may share one layout.** A value is what the operator runs; a layout
   (`StateLayout`) is what the bytes are. A snapshot is read when its recorded build's layout is the
   configured build's; there is no conversion between layouts.

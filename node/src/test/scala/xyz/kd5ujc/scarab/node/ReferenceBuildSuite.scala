@@ -93,7 +93,8 @@ class ReferenceBuildSuite extends FunSuite:
       " 11.1",
       "11.1 ",
       "mainline",
-      "leios",
+      "Leios",
+      "leios ",
       "leios-b9c1dbea",
       "leios-b004fe0c",
       "leios-rc-2026w47",
@@ -101,6 +102,24 @@ class ReferenceBuildSuite extends FunSuite:
     )
       .foreach(text => assertEquals(ReferenceBuild.parse(text), Left(UnknownReferenceBuild(text))))
     assertEquals(ReferenceBuild.Default, ReferenceBuild.Release11_1)
+  }
+
+  test("an alias is a flag value for its build, never a name a file records") {
+    assertEquals(ReferenceBuild.aliases, Map("leios" -> ReferenceBuild.Leios))
+    assertEquals(ReferenceBuild.parse("leios"), Right(ReferenceBuild.Leios))
+    ReferenceBuild.aliases.foreach { (alias, b) =>
+      assertEquals(ReferenceBuild.parse(alias), Right(b))
+      // what the node records and logs is the value's own name
+      assertEquals(ReferenceBuild.recorded(alias), Left(UnknownReferenceBuild(alias)))
+      assert(!ReferenceBuild.values.exists(_.name == alias), alias)
+      assert(!ReferenceBuild.renamed.contains(alias), alias)
+      // a release line's name stands for that line, never for another build
+      assert(!alias.headOption.exists(_.isDigit), alias)
+    }
+    assert(
+      ReferenceBuildFlag.Help.endsWith("; leios: the same as " + ReferenceBuild.Leios.name),
+      ReferenceBuildFlag.Help
+    )
   }
 
   test("a name a file records is a current name or a former one, read as the value it became") {

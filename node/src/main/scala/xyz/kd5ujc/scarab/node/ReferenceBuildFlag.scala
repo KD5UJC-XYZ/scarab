@@ -22,7 +22,11 @@ object ReferenceBuildFlag:
             (if b == ReferenceBuild.Default then ", the default" else "") +
             (if b.wantsExperimentalHardForks then ", for ExperimentalHardForksEnabled" else "")
         )
-        .mkString("; ")
+        .mkString("; ") +
+      ReferenceBuild.aliases.toVector
+        .sortBy(_._1)
+        .map((alias, b) => s"; $alias: the same as ${b.name}")
+        .mkString
 
   /** The build a flag value names (none: the default), or the typed refusal of an unknown one. */
   def parse(value: Option[String], usage: String): Either[ConfigError, ReferenceBuild] =
