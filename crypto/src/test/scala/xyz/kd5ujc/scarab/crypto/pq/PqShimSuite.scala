@@ -2,7 +2,8 @@
 package xyz.kd5ujc.scarab.crypto.pq
 
 import java.nio.file.{Files, Path}
-import cats.effect.IO
+import cats.effect.{IO, Resource}
+import cats.syntax.all.*
 import cats.mtl.Handle
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -17,6 +18,17 @@ object PqShimLibrary:
 
   /** The library, loaded and checked; a second load of the path finds the same library. */
   def loaded: IO[Either[PqShim.Unavailable, PqShim]] = PqShim.loadEither[IO](path)
+
+  /** The library bound to the VRF setup of `setup`, or why there is none. */
+  def network(setup: VrfParamsSeed): Resource[IO, Either[String, PqShim.Network]] =
+    Resource
+      .eval(loaded)
+      .flatMap(
+        _.fold(
+          why => Resource.pure(Left(why.message)),
+          _.network[IO](setup).map(_.leftMap(_.toString))
+        )
+      )
 
 class PqShimSuite extends CatsEffectSuite:
   import PqShim.{Failure, Unavailable}
@@ -165,27 +177,122 @@ class PqShimSuite extends CatsEffectSuite:
     assertEquals(shim.kesVerifyObject(plainRoot, 3L, message, signature), Right(false))
   }
 
-  withShim("VRF: a proof verifies for its message, output, key and setup only") { shim =>
-    def seedOf(b: Int): VrfParamsSeed =
-      VrfParamsSeed.fromBytes(bytes(32, b)).getOrElse(fail("seed"))
-    val setup = seedOf(0x42)
-    val message = bytes(32, 0x5a)
-    val key = get(shim.vrfPublicKeyObject(setup, seedOf(0x33)))
-    val (output, proof) = get(shim.vrfProve(setup, seedOf(0x33), message))
-    assertEquals(PqObject.vrfPublicKey(key).map(_.body.size), Some(6144))
-    assert(PqObject.vrfProof(proof).isDefined)
-    assertEquals(output.size, 128)
-    assertEquals(shim.vrfVerify(setup, key, message, output, proof), Right(true))
-    assertEquals(shim.vrfVerify(setup, key, bytes(32, 0x5b), output, proof), Right(false))
-    val otherKey = get(shim.vrfPublicKeyObject(setup, seedOf(0x34)))
-    assertEquals(shim.vrfVerify(setup, otherKey, message, output, proof), Right(false))
-    val flipped = Bytes(output.value.updated(0, (output.value(0) ^ 1).toByte))
-    assert(shim.vrfVerify(setup, key, message, flipped, proof) != Right(true))
-    assert(shim.vrfVerify(seedOf(0x43), key, message, output, proof) != Right(true))
+  private def seedOf(b: Int): VrfParamsSeed =
+    VrfParamsSeed.fromBytes(bytes(32, b)).getOrElse(fail("seed"))
+
+  private def withNetworks(name: String)(body: (PqShim.Network, PqShim.Network) => Unit)(using
+      munit.Location
+  ): Unit =
+    test(name) {
+      assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
+      (PqShimLibrary.network(seedOf(0x42)), PqShimLibrary.network(seedOf(0x43))).tupled.use {
+        (one, other) => IO((one, other).tupled.fold(fail(_), body.tupled))
+      }
+    }
+
+  withNetworks("VRF: a proof verifies for its message, output, key and setup only") {
+    (network, other) =>
+      val message = bytes(32, 0x5a)
+      val seed = bytes(32, 0x33).toArray
+      val key = get(network.vrfPublicKeyObject(seed))
+      val (output, proof) = get(network.vrfProve(seed, message))
+      assertEquals(PqObject.vrfPublicKey(key).map(_.body.size), Some(6144))
+      assert(PqObject.vrfProof(proof).isDefined)
+      assertEquals(output.size, 128)
+      assertEquals(network.vrfVerify(key, message, output, proof), Right(true))
+      assertEquals(network.vrfVerify(key, bytes(32, 0x5b), output, proof), Right(false))
+      val otherKey = get(network.vrfPublicKeyObject(bytes(32, 0x34).toArray))
+      assertEquals(network.vrfVerify(otherKey, message, output, proof), Right(false))
+      val flipped = Bytes(output.value.updated(0, (output.value(0) ^ 1).toByte))
+      assert(network.vrfVerify(key, message, flipped, proof) != Right(true))
+      assert(other.vrfVerify(key, message, output, proof) != Right(true))
+      assertEquals(network.vrfVerify(bytes(32, 1), message, output, proof), Left(Failure.Malformed))
+      assertEquals(network.vrfVerify(key, message, bytes(64, 1), proof), Left(Failure.Malformed))
+      assertEquals(network.vrfVerify(key, message, output, bytes(80, 1)), Left(Failure.Malformed))
+  }
+
+  test("VRF: a setup that was released verifies nothing more, as a defect and not a verdict") {
+    assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
+    PqShimLibrary.network(seedOf(0x42)).use(IO.pure).map { released =>
+      val network = released.fold(fail(_), identity)
+      assertEquals(
+        network.vrfVerify(bytes(32, 1), bytes(32, 2), bytes(128, 3), bytes(80, 4)),
+        Left(Failure.Panicked)
+      )
+    }
+  }
+
+  withNetworks("a stored KES key signs at its period, evolves forward only and is erased") {
+    (network, _) =>
+      List(PqKesScheme.Sum6FnDsa512, PqKesScheme.HashedCompactSum6FnDsa512).foreach { scheme =>
+        val message = bytes(100, 3)
+        def made[A](e: Either[PqKesKey.Failure, A]): A = e.fold(f => fail(f.toString), identity)
+        val data = get(network.shim.kesKeyGenerate(scheme, bytes(32, 9)))
+        assertEquals(data.size, PqKesKey.keyBytes(scheme))
+        val key = made(PqKesKey.stored(network, scheme, 0, data.toArray))
+        val (root, _) = get(network.shim.kesSignAt(scheme, bytes(32, 9), 0L, message))
+        assertEquals(key.verificationKey, root)
+        assertEquals(key.period, 0)
+        val first = made(key.sign(message))
+        assertEquals(network.kesVerifyObject(root, 0L, message, first), Right(true))
+        // FN-DSA signs with fresh randomness: the same key and message, another signature
+        assertNotEquals(made(key.sign(message)), first)
+        val kept = key.copy
+        assertEquals(key.evolveTo(2), Right(()))
+        assertEquals(key.period, 2)
+        assertEquals(kept.period, 0)
+        assert(!key.sameMaterial(kept))
+        val later = made(key.sign(message))
+        assertEquals(network.kesVerifyObject(root, 2L, message, later), Right(true))
+        assertEquals(network.kesVerifyObject(root, 0L, message, later), Right(false))
+        assertEquals(key.evolveTo(1), Left(PqKesKey.Failure.PeriodOutOfRange(1)))
+        assertEquals(key.evolveTo(64), Left(PqKesKey.Failure.PeriodOutOfRange(64)))
+        // the evolved key is the key the scheme's own evolution reaches
+        assertEquals(kept.evolveTo(2), Right(()))
+        assert(kept.sameMaterial(key))
+        key.forget()
+        assertEquals(key.sign(message), Left(PqKesKey.Failure.Forgotten))
+        assertEquals(key.evolveTo(3), Left(PqKesKey.Failure.Forgotten))
+        assert(!key.sameMaterial(kept))
+      }
+  }
+
+  withNetworks("a stored KES key of the other scheme, or of no scheme, is no key") { (network, _) =>
+    val compact =
+      get(network.shim.kesKeyGenerate(PqKesScheme.HashedCompactSum6FnDsa512, bytes(32, 9)))
     assertEquals(
-      shim.vrfVerify(setup, bytes(32, 1), message, output, proof),
-      Left(Failure.Malformed)
+      PqKesKey.stored(network, PqKesScheme.Sum6FnDsa512, 0, compact.toArray).left.toOption,
+      Some(PqKesKey.Failure.KeyLength(608, 2338))
     )
-    assertEquals(shim.vrfVerify(setup, key, message, bytes(64, 1), proof), Left(Failure.Malformed))
-    assertEquals(shim.vrfVerify(setup, key, message, output, bytes(80, 1)), Left(Failure.Malformed))
+    assertEquals(
+      PqKesKey
+        .stored(network, PqKesScheme.HashedCompactSum6FnDsa512, 64, compact.toArray)
+        .left
+        .toOption,
+      Some(PqKesKey.Failure.PeriodOutOfRange(64))
+    )
+  }
+
+  withNetworks("a LaV key proves what the network's setup verifies, and nothing once erased") {
+    (network, other) =>
+      val message = bytes(32, 0x5a)
+      val seed = bytes(32, 0x33).toArray
+      val key = PqVrfKey.fromSeed(network, seed).fold(f => fail(f.toString), identity)
+      assertEquals(key.publicKey, get(network.vrfPublicKeyObject(seed)))
+      val proved = key.prove(message).fold(f => fail(f.toString), identity)
+      assertEquals(key.output(message), Right(proved.output))
+      assertEquals(
+        network.vrfVerify(key.publicKey, message, proved.output, proved.proof),
+        Right(true)
+      )
+      assert(other.vrfVerify(key.publicKey, message, proved.output, proved.proof) != Right(true))
+      val again = PqVrfKey.fromSeed(network, seed).fold(f => fail(f.toString), identity)
+      assert(key.sameKey(again))
+      assertEquals(
+        PqVrfKey.fromSeed(network, bytes(31, 1).toArray).left.toOption,
+        Some(PqVrfKey.Failure.SeedLength(31))
+      )
+      key.forget()
+      assertEquals(key.prove(message), Left(PqVrfKey.Failure.Forgotten))
+      assert(!key.sameKey(again))
   }

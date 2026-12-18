@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger
 
 import io.circe.{ParsingFailure, DecodingFailure}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor as BinaryCbor, Value}
-import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
+import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningFailure
 import xyz.kd5ujc.scarab.ledger.state.{MirrorError, VocabError}
 import xyz.kd5ujc.scarab.ledger.rules.TickFailure
 import xyz.kd5ujc.scarab.protocol.Era
@@ -15,7 +15,13 @@ enum ForgeKeyProblem:
   case EnvelopeType(expected: String, actual: String)
   case Cbor(cause: BinaryCbor.Error)
   case ExpectedByteString(actual: KeyShape)
-  case Vrf(cause: Draft03Prover.Failure)
+  case Vrf(cause: VrfSigningFailure)
+
+  /** A post-quantum KES key file's CBOR is not `[period, secret key data]`. */
+  case KesKeyFields(actual: KeyShape)
+
+  /** A field of a post-quantum certificate is not the object the prototype puts there. */
+  case NotTheObject(actual: KeyShape)
 
   /** A voting key of `--shelley-bls-key` is not a BLS12-381 scalar of the group. */
   case Bls(cause: xyz.kd5ujc.scarab.crypto.bls.BlsError)

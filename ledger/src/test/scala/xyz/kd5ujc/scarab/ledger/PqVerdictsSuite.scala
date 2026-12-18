@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
+import cats.effect.IO
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.pq.{
@@ -61,9 +62,11 @@ class PqVerdictsSuite extends CatsEffectSuite:
   private def withGate(name: String)(body: Verdicts => Unit)(using munit.Location): Unit =
     test(name) {
       assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
-      PqShimLibrary.loaded.map(
-        _.fold(why => fail(why.message), shim => body(new Verdicts.PostQuantum(shim, sum6)))
-      )
+      PqShimLibrary
+        .network(sum6.vrfParamsSeed)
+        .use(found =>
+          IO(found.fold(fail(_), network => body(new Verdicts.PostQuantum(network, sum6))))
+        )
     }
 
   /** A verifier that must not be asked. */
@@ -71,8 +74,7 @@ class PqVerdictsSuite extends CatsEffectSuite:
     private def no = Left(PqShim.Failure.UnexpectedResult(-99))
     def verifyObject(key: Bytes, message: Bytes, signature: Bytes) = no
     def kesVerifyObject(root: Bytes, period: Long, message: Bytes, signature: Bytes) = no
-    def vrfVerify(setup: VrfParamsSeed, key: Bytes, message: Bytes, output: Bytes, proof: Bytes) =
-      no
+    def vrfVerify(key: Bytes, message: Bytes, output: Bytes, proof: Bytes) = no
   private val gateUnasked: Verdicts = new Verdicts.PostQuantum(unasked, sum6)
 
   private val classicalKey = Bytes(Vector.fill(32)(1.toByte))
@@ -93,32 +95,36 @@ class PqVerdictsSuite extends CatsEffectSuite:
 
   test("the gate on: the KES signature is of the network's scheme and of no other") {
     assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
-    PqShimLibrary.loaded.map(_.fold(why => fail(why.message), identity)).map { shim =>
-      // the certificate's signature is taken as valid, so that the header's hot key can be one
-      // whose seed the test holds
-      val certified = new PqVerifier:
-        def verifyObject(key: Bytes, message: Bytes, signature: Bytes) = Right(true)
-        export shim.{kesVerifyObject, vrfVerify}
-      val h = header
-      val evolution = (h.slot / PqFixtures.slotsPerKesPeriod - h.opCert.kesPeriod).toLong
-      def signed(scheme: PqKesScheme): Header.Shelley =
-        val (root, signature) =
-          get(shim.kesSignAt(scheme, Bytes(Vector.fill(32)(5.toByte)), evolution, h.signable))
-        h.copy(opCert = h.opCert.copy(hotVkey = root), kesSignature = signature)
-      val refused = Left(OCertError.KesPostQuantum(PqRefused.NotTheObject))
-      val bySum6 = signed(PqKesScheme.Sum6FnDsa512)
-      val byCompact = signed(PqKesScheme.HashedCompactSum6FnDsa512)
-      assertEquals(byCompact.kesSignature.size.toInt, 1759)
-      assertEquals(opCert(new Verdicts.PostQuantum(certified, compact), byCompact), Right(()))
-      assertEquals(opCert(new Verdicts.PostQuantum(certified, sum6), bySum6), Right(()))
-      assertEquals(opCert(new Verdicts.PostQuantum(certified, sum6), byCompact), refused)
-      assertEquals(opCert(new Verdicts.PostQuantum(certified, compact), bySum6), refused)
-      // the same root key does not make one scheme's signature the other's
-      val changed = byCompact.copy(signable = byCompact.signable ++ Bytes(Vector(0.toByte)))
-      assertEquals(
-        opCert(new Verdicts.PostQuantum(certified, compact), changed),
-        Left(OCertError.KesPostQuantum(PqRefused.Rejected))
-      )
+    PqShimLibrary.network(sum6.vrfParamsSeed).map(_.fold(fail(_), identity)).use { shim =>
+      IO {
+        // the certificate's signature is taken as valid, so that the header's hot key can be one
+        // whose seed the test holds
+        val certified = new PqVerifier:
+          def verifyObject(key: Bytes, message: Bytes, signature: Bytes) = Right(true)
+          export shim.{kesVerifyObject, vrfVerify}
+        val h = header
+        val evolution = (h.slot / PqFixtures.slotsPerKesPeriod - h.opCert.kesPeriod).toLong
+        def signed(scheme: PqKesScheme): Header.Shelley =
+          val (root, signature) =
+            get(
+              shim.shim.kesSignAt(scheme, Bytes(Vector.fill(32)(5.toByte)), evolution, h.signable)
+            )
+          h.copy(opCert = h.opCert.copy(hotVkey = root), kesSignature = signature)
+        val refused = Left(OCertError.KesPostQuantum(PqRefused.NotTheObject))
+        val bySum6 = signed(PqKesScheme.Sum6FnDsa512)
+        val byCompact = signed(PqKesScheme.HashedCompactSum6FnDsa512)
+        assertEquals(byCompact.kesSignature.size.toInt, 1759)
+        assertEquals(opCert(new Verdicts.PostQuantum(certified, compact), byCompact), Right(()))
+        assertEquals(opCert(new Verdicts.PostQuantum(certified, sum6), bySum6), Right(()))
+        assertEquals(opCert(new Verdicts.PostQuantum(certified, sum6), byCompact), refused)
+        assertEquals(opCert(new Verdicts.PostQuantum(certified, compact), bySum6), refused)
+        // the same root key does not make one scheme's signature the other's
+        val changed = byCompact.copy(signable = byCompact.signable ++ Bytes(Vector(0.toByte)))
+        assertEquals(
+          opCert(new Verdicts.PostQuantum(certified, compact), changed),
+          Left(OCertError.KesPostQuantum(PqRefused.Rejected))
+        )
+      }
     }
   }
 
@@ -299,7 +305,7 @@ class PqVerdictsSuite extends CatsEffectSuite:
         private def no = Left(PqShim.Failure.Panicked)
         def verifyObject(key: Bytes, message: Bytes, signature: Bytes) = no
         def kesVerifyObject(root: Bytes, period: Long, message: Bytes, signature: Bytes) = no
-        def vrfVerify(s: VrfParamsSeed, key: Bytes, message: Bytes, output: Bytes, proof: Bytes) =
+        def vrfVerify(key: Bytes, message: Bytes, output: Bytes, proof: Bytes) =
           no
       ,
       sum6

@@ -33,11 +33,11 @@ object Draft03Prover:
     case HashToCurveEncoding
     case InternalFailure(cause: Throwable)
 
-  /** A proof and the 64-byte VRF output it certifies. */
+  /** A proof and the VRF output it certifies: 64 bytes, or the 128 bytes of a LaV output. */
   final case class Proved(proof: Bytes, output: Bytes)
 
   /** The signing key: its secret half, and its public key. */
-  final class SigningKey private (private val key: Draft03Key):
+  final class SigningKey private (private val key: Draft03Key) extends VrfSigningKey:
     def publicKey: Bytes = key.publicKey
 
     /** `seed || publicKey`, the layout of `vrf.skey`: a copy its caller owns. */
@@ -52,7 +52,9 @@ object Draft03Prover:
     /** Whether `other` is the same key (the same seed, compared in constant time); false once
       * either is forgotten.
       */
-    def sameKey(other: SigningKey): Boolean = key.sameKey(other.key)
+    def sameKey(other: VrfSigningKey): Boolean = other match
+      case classical: SigningKey => key.sameKey(classical.key)
+      case _                     => false
 
     def prove(alpha: Bytes): Either[Failure, Proved] = hashed(alpha).flatMap(key.prove)
 

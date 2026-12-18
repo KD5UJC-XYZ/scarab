@@ -24,9 +24,10 @@ import "C"
 
 import (
 	"math"
-	"sync"
+	"runtime/cgo"
 	"unsafe"
 
+	"github.com/blinklabs-io/gouroboros/kes"
 	"github.com/blinklabs-io/gouroboros/pqcrypto"
 )
 
@@ -77,27 +78,37 @@ func put(out *C.uint8_t, outCap C.size_t, b []byte) C.long {
 }
 
 // The public setup of a seed is expensive to derive and is the same for every
-// key of a network, so it is derived once per seed. A network has one seed.
-var (
-	mu     sync.Mutex
-	params = map[[pqcrypto.VRFSeedSize]byte]*pqcrypto.VRFParams{}
-)
+// key of a network. Its caller owns it: scarab_pq_vrf_setup_new derives one and
+// returns its handle, scarab_pq_vrf_setup_free releases it, and the library
+// keeps none of its own. A handle that was released, or never given out,
+// panics in setupOf, which the export reports as codePanicked.
+func setupOf(handle C.long) *pqcrypto.VRFParams {
+	return cgo.Handle(handle).Value().(*pqcrypto.VRFParams)
+}
 
-func vrfParams(seed []byte) *pqcrypto.VRFParams {
-	var k [pqcrypto.VRFSeedSize]byte
-	copy(k[:], seed)
-	mu.Lock()
-	defer mu.Unlock()
-	p, ok := params[k]
-	if !ok {
-		p = pqcrypto.NewVRFParams(k)
-		params[k] = p
+// wipe zeroes a copy of secret bytes this library made.
+func wipe(b []byte) {
+	for i := range b {
+		b[i] = 0
 	}
-	return p
+}
+
+// kesKey is the key of the scheme alg names that a key file holds: its period
+// and its secret key data (SumScheme.SecretKeyFromBytes).
+func kesKey(alg C.uint16_t, period C.uint64_t, data []byte) (*kes.SumSecretKey, bool) {
+	scheme, known := pqcrypto.KESSchemeOf(pqcrypto.AlgID(alg))
+	if !known {
+		return nil, false
+	}
+	sk, err := scheme.SecretKeyFromBytes(uint64(period), data)
+	if err != nil {
+		return nil, false
+	}
+	return sk, true
 }
 
 // AbiVersion changes whenever an exported signature or result code does.
-const AbiVersion = 3
+const AbiVersion = 4
 
 //export scarab_pq_abi_version
 func scarab_pq_abi_version() C.int {
@@ -216,14 +227,130 @@ func scarab_pq_kes_sign_at(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, pe
 	})
 }
 
-// VRFParams.PublicKeyObject under the public setup of the 32-byte seed setup.
+// The secret key data of the period-0 key of a 32-byte seed in the KES scheme
+// alg names (SumScheme.KeyGen): what a key file holds beside the period 0.
+//
+//export scarab_pq_kes_key_generate
+func scarab_pq_kes_key_generate(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, out *C.uint8_t, outCap C.size_t) C.long {
+	return guarded(func() C.long {
+		if !fits(seedLen) {
+			return codeMalformed
+		}
+		scheme, known := pqcrypto.KESSchemeOf(pqcrypto.AlgID(alg))
+		if !known {
+			return codeMalformed
+		}
+		s := bytesOf(seed, seedLen)
+		defer wipe(s)
+		sk, _, err := scheme.KeyGen(s)
+		if err != nil {
+			return codeMalformed
+		}
+		defer sk.Zeroize()
+		return put(out, outCap, sk.Data)
+	})
+}
+
+// The raw 32-byte root key of a stored KES key (SumSecretKey.PublicKey).
+//
+//export scarab_pq_kes_key_root
+func scarab_pq_kes_key_root(alg C.uint16_t, period C.uint64_t, data *C.uint8_t, dataLen C.size_t, out *C.uint8_t, outCap C.size_t) C.long {
+	return guarded(func() C.long {
+		if !fits(dataLen) {
+			return codeMalformed
+		}
+		d := bytesOf(data, dataLen)
+		defer wipe(d)
+		sk, ok := kesKey(alg, period, d)
+		if !ok {
+			return codeMalformed
+		}
+		defer sk.Zeroize()
+		return put(out, outCap, sk.PublicKey())
+	})
+}
+
+// The signature object of msg by a stored KES key at its period
+// (pqcrypto.KESSignObject).
+//
+//export scarab_pq_kes_key_sign
+func scarab_pq_kes_key_sign(alg C.uint16_t, period C.uint64_t, data *C.uint8_t, dataLen C.size_t, msg *C.uint8_t, msgLen C.size_t, out *C.uint8_t, outCap C.size_t) C.long {
+	return guarded(func() C.long {
+		if !fits(dataLen, msgLen) {
+			return codeMalformed
+		}
+		d := bytesOf(data, dataLen)
+		defer wipe(d)
+		sk, ok := kesKey(alg, period, d)
+		if !ok {
+			return codeMalformed
+		}
+		defer sk.Zeroize()
+		sig, err := pqcrypto.KESSignObject(sk, sk.Period, bytesOf(msg, msgLen))
+		if err != nil {
+			return codeMalformed
+		}
+		return put(out, outCap, sig)
+	})
+}
+
+// The secret key data of a stored KES key evolved to the next period
+// (SumScheme.Update); an exhausted key is malformed input.
+//
+//export scarab_pq_kes_key_update
+func scarab_pq_kes_key_update(alg C.uint16_t, period C.uint64_t, data *C.uint8_t, dataLen C.size_t, out *C.uint8_t, outCap C.size_t) C.long {
+	return guarded(func() C.long {
+		if !fits(dataLen) {
+			return codeMalformed
+		}
+		d := bytesOf(data, dataLen)
+		defer wipe(d)
+		sk, ok := kesKey(alg, period, d)
+		if !ok {
+			return codeMalformed
+		}
+		evolved, err := sk.Scheme().Update(sk)
+		if err != nil {
+			sk.Zeroize()
+			return codeMalformed
+		}
+		defer evolved.Zeroize()
+		return put(out, outCap, evolved.Data)
+	})
+}
+
+// pqcrypto.NewVRFParams: the public setup of the 32-byte seed, as a handle its
+// caller releases with scarab_pq_vrf_setup_free.
+//
+//export scarab_pq_vrf_setup_new
+func scarab_pq_vrf_setup_new(seed *C.uint8_t) C.long {
+	return guarded(func() C.long {
+		var k [pqcrypto.VRFSeedSize]byte
+		copy(k[:], bytesOf(seed, pqcrypto.VRFSeedSize))
+		return C.long(cgo.NewHandle(pqcrypto.NewVRFParams(k)))
+	})
+}
+
+// Releases a setup; its handle is not used again.
+//
+//export scarab_pq_vrf_setup_free
+func scarab_pq_vrf_setup_free(setup C.long) C.int {
+	return guarded(func() C.int {
+		_ = setupOf(setup)
+		cgo.Handle(setup).Delete()
+		return 0
+	})
+}
+
+// VRFParams.PublicKeyObject under the setup.
 //
 //export scarab_pq_vrf_public_key_object
-func scarab_pq_vrf_public_key_object(setup *C.uint8_t, seed *C.uint8_t, out *C.uint8_t, outCap C.size_t) C.long {
+func scarab_pq_vrf_public_key_object(setup C.long, seed *C.uint8_t, out *C.uint8_t, outCap C.size_t) C.long {
 	return guarded(func() C.long {
 		var s [pqcrypto.VRFSeedSize]byte
 		copy(s[:], bytesOf(seed, pqcrypto.VRFSeedSize))
-		b, err := vrfParams(bytesOf(setup, pqcrypto.VRFSeedSize)).PublicKeyObject(s)
+		defer wipe(s[:])
+		b, err := setupOf(setup).PublicKeyObject(s)
 		if err != nil {
 			return codeMalformed
 		}
@@ -231,17 +358,19 @@ func scarab_pq_vrf_public_key_object(setup *C.uint8_t, seed *C.uint8_t, out *C.u
 	})
 }
 
-// Writes the output (VRFOutputSize bytes) to outValue and the proof object to outProof; returns the proof length.
+// VRFParams.Prove: writes the output (VRFOutputSize bytes) to outValue and the
+// proof object to outProof; returns the proof length. The proof is randomised.
 //
 //export scarab_pq_vrf_prove
-func scarab_pq_vrf_prove(setup *C.uint8_t, seed *C.uint8_t, msg *C.uint8_t, msgLen C.size_t, outValue *C.uint8_t, outProof *C.uint8_t, proofCap C.size_t) C.long {
+func scarab_pq_vrf_prove(setup C.long, seed *C.uint8_t, msg *C.uint8_t, msgLen C.size_t, outValue *C.uint8_t, outProof *C.uint8_t, proofCap C.size_t) C.long {
 	return guarded(func() C.long {
 		if !fits(msgLen) {
 			return codeMalformed
 		}
 		var s [pqcrypto.VRFSeedSize]byte
 		copy(s[:], bytesOf(seed, pqcrypto.VRFSeedSize))
-		value, proof, err := vrfParams(bytesOf(setup, pqcrypto.VRFSeedSize)).Prove(s, bytesOf(msg, msgLen))
+		defer wipe(s[:])
+		value, proof, err := setupOf(setup).Prove(s, bytesOf(msg, msgLen))
 		if err != nil {
 			return codeMalformed
 		}
@@ -256,12 +385,12 @@ func scarab_pq_vrf_prove(setup *C.uint8_t, seed *C.uint8_t, msg *C.uint8_t, msgL
 // under the key object pk.
 //
 //export scarab_pq_vrf_verify
-func scarab_pq_vrf_verify(setup *C.uint8_t, pk *C.uint8_t, pkLen C.size_t, msg *C.uint8_t, msgLen C.size_t, value *C.uint8_t, valueLen C.size_t, proof *C.uint8_t, proofLen C.size_t) C.int {
+func scarab_pq_vrf_verify(setup C.long, pk *C.uint8_t, pkLen C.size_t, msg *C.uint8_t, msgLen C.size_t, value *C.uint8_t, valueLen C.size_t, proof *C.uint8_t, proofLen C.size_t) C.int {
 	return guarded(func() C.int {
 		if !fits(pkLen, msgLen, valueLen, proofLen) {
 			return codeMalformed
 		}
-		ok, err := vrfParams(bytesOf(setup, pqcrypto.VRFSeedSize)).Verify(bytesOf(pk, pkLen), bytesOf(msg, msgLen), bytesOf(value, valueLen), bytesOf(proof, proofLen))
+		ok, err := setupOf(setup).Verify(bytesOf(pk, pkLen), bytesOf(msg, msgLen), bytesOf(value, valueLen), bytesOf(proof, proofLen))
 		if err != nil {
 			return codeMalformed
 		}

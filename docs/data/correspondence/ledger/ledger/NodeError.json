@@ -110,6 +110,12 @@
   },
   {
    "definitions": [
+    "def ledger.kesFailureMessage"
+   ],
+   "reason": "Scala plumbing: the text of a KES signing key's typed failure, classical or post-quantum, in a ForgeError's message"
+  },
+  {
+   "definitions": [
     "def ledger.LedgerStateSource#describe",
     "def ledger.UnreachableStateProblem#message",
     "enum ledger.LedgerStateSource",

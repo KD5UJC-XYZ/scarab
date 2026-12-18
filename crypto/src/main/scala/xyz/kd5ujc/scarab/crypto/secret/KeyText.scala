@@ -89,6 +89,20 @@ private[scarab] object KeyText:
   ): A =
     Using.resource(Arena.ofConfined())(writtenIn(_, typ, description, payloadBytes, payload)(use))
 
+  /** [[written]] with the CBOR of the envelope led by the public bytes `lead`, before the byte
+    * string of the payload: the head of an array and its items before the key.
+    */
+  def writtenAfter[A](
+      typ: String,
+      description: String,
+      lead: Array[Byte],
+      payloadBytes: Int,
+      payload: Source
+  )(use: ByteBuffer => A): A =
+    Using.resource(Arena.ofConfined())(
+      writtenIn(_, typ, description, payloadBytes, payload, lead)(use)
+    )
+
   /** [[written]] with the native memory allocated in `arena`, which a suite can keep open to see it
     * zeroed.
     */
@@ -97,13 +111,14 @@ private[scarab] object KeyText:
       typ: String,
       description: String,
       payloadBytes: Int,
-      payload: Source
+      payload: Source,
+      lead: Array[Byte] = Array.emptyByteArray
   )(use: ByteBuffer => A): A =
     val head = ascii(
       s"{\n  \"type\" : \"$typ\",\n  \"description\" : \"$description\",\n  \"cborHex\" : \""
     )
     val tail = ascii("\"\n}")
-    val header = headerOf(payloadBytes)
+    val header = lead ++ headerOf(payloadBytes)
     val size = head.length + 2 * (header.length + payloadBytes) + tail.length
     nativeIn(arena, size.toLong) { segment =>
       Scratch.within { s =>

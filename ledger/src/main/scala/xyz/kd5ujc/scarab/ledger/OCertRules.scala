@@ -142,6 +142,12 @@ object OCertRules:
   private def word64(n: BigInt): Bytes =
     Bytes.fromArray(Array.tabulate[Byte](8)(i => ((n >> (8 * (7 - i))) & 255).toByte))
 
+  /** What the cold key of a post-quantum certificate signs: `hot key || counter || start period`
+    * (`OpCertSignableBytes`, gouroboros ab1345fcdf `ledger/common/opcert.go:29-39`).
+    */
+  def postQuantumSignable(cert: Header.OpCert): Bytes =
+    cert.hotVkey ++ word64(cert.sequence) ++ word64(cert.kesPeriod)
+
   /** [[verifySignatures]] on a network of Dingo's post-quantum prototype, the window first as
     * there. The cold key and the certificate's signature are objects of one signature scheme, over
     * `hot key || counter || start period` (`verifyOpCertSignaturePQ`, gouroboros ab1345fcdf
@@ -185,7 +191,7 @@ object OCertRules:
       _ <- verdict(OCertError.OpCertPostQuantum(_))(
         verifier.verifyObject(
           header.issuerVkey,
-          cert.hotVkey ++ word64(cert.sequence) ++ word64(cert.kesPeriod),
+          postQuantumSignable(cert),
           cert.sigma
         )
       )

@@ -6,12 +6,13 @@ import xyz.kd5ujc.scarab.crypto.bls.BlstProblem
 import xyz.kd5ujc.scarab.crypto.pq.PqShim
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.codec.DomainError
-import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.kes.{KesSigningFailure, Sum6KesSigning}
+import xyz.kd5ujc.scarab.crypto.pq.PqKesKey
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
 import xyz.kd5ujc.scarab.crypto.vrf.{
-  Draft03Prover,
   PraosLeaderThreshold as Leader,
-  PraosVrfCertificate as Vrf
+  PraosVrfCertificate as Vrf,
+  VrfSigningFailure
 }
 import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
@@ -882,7 +883,7 @@ enum ForgeError extends NodeError:
   case KesFileFailure(file: String, operation: KesFileOperation, cause: KesFileFailureCause)
 
   /** A KES signing key was decoded, but its material is invalid. */
-  case KesKey(file: String, cause: Sum6KesSigning.Failure)
+  case KesKey(file: String, cause: KesSigningFailure)
 
   /** Reading the pool's key files threw: a defect of the node, never a problem of the files, which
     * the readers refuse with the cases above.
@@ -896,6 +897,9 @@ enum ForgeError extends NodeError:
   )
 
   case CertificateFailure(cause: OperationalCertificate.Failure)
+
+  /** The post-quantum library gave no verdict on the certificate's cold signature. */
+  case CertificateLibraryFailure(cause: PqShim.Failure)
   case CertificateSignatureRejected
 
   /** The KES period of the slot is outside the operational certificate's window. */
@@ -907,10 +911,10 @@ enum ForgeError extends NodeError:
   /** The exact target is before the key's current period or beyond its signing lifetime, or the key
     * has been erased, which then neither evolves nor signs.
     */
-  case KesEvolution(cause: Sum6KesSigning.Failure)
+  case KesEvolution(cause: KesSigningFailure)
 
   case VrfInput(cause: Vrf.Failure)
-  case VrfProof(cause: Draft03Prover.Failure)
+  case VrfProof(cause: VrfSigningFailure)
   case LeaderThreshold(cause: Leader.Error)
 
   /** The VRF output of the slot is above the pool's threshold (or the pool has no stake). */
@@ -933,19 +937,21 @@ enum ForgeError extends NodeError:
     case KeyFile(f, r) => s"key file $f: ${r.message}"
     case KesFileFailure(f, op, cause) =>
       s"KES key file $f during ${op.toString}: ${cause.message}"
-    case KesKey(f, e) => s"key file $f: ${e.message}"
+    case KesKey(f, e) => s"key file $f: ${kesFailureMessage(e)}"
     case KeyFilesDefect(e) =>
       s"reading the key files failed: a defect (${e.getClass.getName})"
     case KesKeyNotCertified(_, _) =>
       "keys do not match: the operational certificate names another KES verification key"
     case CertificateFailure(e) => s"operational certificate: ${e.message}"
+    case CertificateLibraryFailure(e) =>
+      s"operational certificate: the post-quantum library gave no verdict ($e)"
     case CertificateSignatureRejected =>
       "keys do not match: the operational certificate is not signed by its cold key"
     case KeyPeriodOutOfRange(p, s, e) =>
       s"KES period $p outside the operational certificate window [$s, ${s + e})"
     case KesUpdateInterrupted =>
       "KES key operation was interrupted; restart to recover durable key material"
-    case KesEvolution(e)                => s"KES: ${e.message}"
+    case KesEvolution(e)                => s"KES: ${kesFailureMessage(e)}"
     case VrfInput(e)                    => s"VRF: $e"
     case VrfProof(e)                    => s"VRF: $e"
     case LeaderThreshold(e)             => s"VRF: ${e.message}"
@@ -1015,12 +1021,17 @@ enum NativeLibraryProblem:
     */
   case PostQuantum(problem: PqShim.Unavailable)
 
+  /** As [[PostQuantum]]: the library derived no VRF setup from the genesis seed. */
+  case PostQuantumSetup(failure: PqShim.Failure)
+
   /** As [[PostQuantum]], and no library was named (`SCARAB_PQSHIM`). */
   case PostQuantumNotNamed
 
   def message: String = this match
     case Bls(problem)         => problem.message
     case PostQuantum(problem) => problem.message
+    case PostQuantumSetup(failure) =>
+      s"the post-quantum library derived no VRF setup: $failure"
     case PostQuantumNotNamed =>
       "the genesis enables pqCrypto and SCARAB_PQSHIM names no post-quantum library"
 
@@ -1082,3 +1093,13 @@ enum CertRbWithoutEbTxs extends NodeError:
       s"transaction $index of the endorser block ${Points.show(p)} certifies does not decode: $cause"
     case Unsendable(p, cause) =>
       s"the certifying block ${Points.show(p)} with its transactions cannot be sent: ${cause.message}"
+
+/** What a KES signing key's refusal says, of either scheme. */
+private def kesFailureMessage(failure: KesSigningFailure): String = failure match
+  case classical: Sum6KesSigning.Failure => classical.message
+  case PqKesKey.Failure.Library(cause)   => s"the post-quantum library gave no result ($cause)"
+  case PqKesKey.Failure.KeyLength(actual, expected) =>
+    s"the post-quantum KES signing key must be $expected bytes in the network's scheme, not $actual"
+  case PqKesKey.Failure.PeriodOutOfRange(period) =>
+    s"KES period $period is outside the key's ${PqKesKey.Periods} periods or before its current one"
+  case PqKesKey.Failure.Forgotten => "the KES signing key has been erased"

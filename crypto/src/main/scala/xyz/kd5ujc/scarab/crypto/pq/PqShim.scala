@@ -11,7 +11,7 @@ import java.lang.foreign.{
 }
 import java.lang.invoke.MethodHandle
 import java.nio.file.{Files, Path}
-import cats.effect.kernel.Sync
+import cats.effect.kernel.{Resource, Sync}
 import cats.mtl.Raise
 import cats.syntax.all.*
 import scala.jdk.OptionConverters.*
@@ -42,10 +42,9 @@ trait PqVerifier:
   ): Either[PqShim.Failure, Boolean]
 
   /** Whether the LaV proof object `proof` shows `output` (128 bytes) to be the VRF's value on
-    * `message` under the key object `key`, with the public setup of `setup`.
+    * `message` under the key object `key`, with the public setup of the verifier's network.
     */
   def vrfVerify(
-      setup: VrfParamsSeed,
       key: Bytes,
       message: Bytes,
       output: Bytes,
@@ -57,7 +56,7 @@ trait PqVerifier:
   * has every function at the expected ABI version and passed its known answers ([[PqShim.load]]).
   * Each call copies its arguments into memory of its own, freed when it returns.
   */
-final class PqShim private (handles: PqShim.Handles) extends PqVerifier:
+final class PqShim private (handles: PqShim.Handles):
   import PqShim.{Failure, Sizes}
 
   private def in(arena: Arena, bytes: Bytes): MemorySegment =
@@ -121,30 +120,6 @@ final class PqShim private (handles: PqShim.Handles) extends PqVerifier:
         .flatMap(PqShim.verdict)
     }
 
-  def vrfVerify(
-      setup: VrfParamsSeed,
-      key: Bytes,
-      message: Bytes,
-      output: Bytes,
-      proof: Bytes
-  ): Either[Failure, Boolean] =
-    confined { arena =>
-      PqShim
-        .call(
-          handles.vrfVerify,
-          in(arena, setup.bytes),
-          in(arena, key),
-          size(key),
-          in(arena, message),
-          size(message),
-          in(arena, output),
-          size(output),
-          in(arena, proof),
-          size(proof)
-        )
-        .flatMap(PqShim.verdict)
-    }
-
   /** `pqcrypto.PublicKeyObject` (`pqcrypto/sign.go:64-74`): the key object of a signature scheme's
     * seed. A seed of another size than the scheme's is [[Failure.Malformed]].
     */
@@ -164,7 +139,11 @@ final class PqShim private (handles: PqShim.Handles) extends PqVerifier:
     }
 
   /** `pqcrypto.SignObject` (`pqcrypto/sign.go:78-88`). */
-  def signObject(algorithm: PqAlgorithm, seed: Bytes, message: Bytes): Either[Failure, Bytes] =
+  private[scarab] def signObject(
+      algorithm: PqAlgorithm,
+      seed: Bytes,
+      message: Bytes
+  ): Either[Failure, Bytes] =
     confined { arena =>
       val out = arena.allocate(Sizes.Object.toLong)
       PqShim
@@ -186,7 +165,7 @@ final class PqShim private (handles: PqShim.Handles) extends PqVerifier:
     * `kes/sum_leaf.go:222-248`, evolved by `Update`; `pqcrypto.KESSignObject`,
     * `pqcrypto/kes.go:66-77`). The key is derived anew on each call: for checks and tests.
     */
-  def kesSignAt(
+  private[scarab] def kesSignAt(
       scheme: PqKesScheme,
       seed: Bytes,
       period: Long,
@@ -212,49 +191,255 @@ final class PqShim private (handles: PqShim.Handles) extends PqVerifier:
         .map(signature => (read(root, Sizes.KesRoot), signature))
     }
 
-  /** `VRFParams.PublicKeyObject` (`pqcrypto/vrf.go:42-45`): the LaV key object of a 32-byte seed.
+  private def secret(arena: Arena, bytes: Array[Byte]): MemorySegment =
+    val segment = arena.allocate(math.max(1, bytes.length).toLong)
+    MemorySegment.copy(bytes, 0, segment, ValueLayout.JAVA_BYTE, 0L, bytes.length)
+    segment
+
+  /** `body` with a copy of the secret `bytes` in native memory, zeroed before it is freed. */
+  private def withSecret[A](bytes: Array[Byte])(
+      body: (Arena, MemorySegment) => Either[Failure, A]
+  ): Either[Failure, A] =
+    confined { arena =>
+      val segment = secret(arena, bytes)
+      val result = Either.catchNonFatal(body(arena, segment))
+      segment.fill(0.toByte)
+      result.fold(e => Left(Failure.Defect(e)), identity)
+    }
+
+  private def alg(scheme: PqKesScheme): java.lang.Short =
+    java.lang.Short.valueOf(scheme.algorithm.id.toShort)
+
+  private def long(n: Int): java.lang.Long = java.lang.Long.valueOf(n.toLong)
+
+  /** The secret key data of the period-0 key of a 32-byte `seed` (`SumScheme.KeyGen`, gouroboros
+    * ab1345fcdf `kes/sum_leaf.go:222-248`): for the suites, which generate their keys.
     */
-  def vrfPublicKeyObject(setup: VrfParamsSeed, seed: VrfParamsSeed): Either[Failure, Bytes] =
+  private[scarab] def kesKeyGenerate(scheme: PqKesScheme, seed: Bytes): Either[Failure, Bytes] =
     confined { arena =>
       val out = arena.allocate(Sizes.Object.toLong)
       PqShim
         .call(
-          handles.vrfPublicKeyObject,
-          in(arena, setup.bytes),
-          in(arena, seed.bytes),
+          handles.kesKeyGenerate,
+          alg(scheme),
+          in(arena, seed),
+          size(seed),
           out,
-          java.lang.Long.valueOf(Sizes.Object.toLong)
+          long(Sizes.Object)
         )
         .flatMap(written(out, Sizes.Object, _))
     }
 
-  /** `VRFParams.Prove` (`pqcrypto/vrf.go:49-60`): the 128-byte output and the proof object. */
-  def vrfProve(
-      setup: VrfParamsSeed,
-      seed: VrfParamsSeed,
+  /** The root key of the stored key `data` at `period` (`SumScheme.SecretKeyFromBytes`,
+    * `kes/sum_leaf.go:602-630`), which also says whether `data` is a key of `scheme`.
+    */
+  private[pq] def kesKeyRoot(
+      scheme: PqKesScheme,
+      period: Int,
+      data: Array[Byte]
+  ): Either[Failure, Bytes] =
+    withSecret(data) { (arena, key) =>
+      val out = arena.allocate(Sizes.KesRoot.toLong)
+      PqShim
+        .call(
+          handles.kesKeyRoot,
+          alg(scheme),
+          long(period),
+          key,
+          long(data.length),
+          out,
+          long(Sizes.KesRoot)
+        )
+        .flatMap(written(out, Sizes.KesRoot, _))
+    }
+
+  /** `pqcrypto.KESSignObject` (`pqcrypto/kes.go:66-77`) with the stored key: randomised. */
+  private[pq] def kesKeySign(
+      scheme: PqKesScheme,
+      period: Int,
+      data: Array[Byte],
+      message: Bytes
+  ): Either[Failure, Bytes] =
+    withSecret(data) { (arena, key) =>
+      val out = arena.allocate(Sizes.Object.toLong)
+      PqShim
+        .call(
+          handles.kesKeySign,
+          alg(scheme),
+          long(period),
+          key,
+          long(data.length),
+          in(arena, message),
+          size(message),
+          out,
+          long(Sizes.Object)
+        )
+        .flatMap(written(out, Sizes.Object, _))
+    }
+
+  /** `SumScheme.Update` (`kes/sum_leaf.go:448-477`): the stored key's data at `period + 1`, an
+    * array its caller owns.
+    */
+  private[pq] def kesKeyUpdate(
+      scheme: PqKesScheme,
+      period: Int,
+      data: Array[Byte]
+  ): Either[Failure, Array[Byte]] =
+    withSecret(data) { (arena, key) =>
+      val out = arena.allocate(data.length.toLong)
+      val updated = PqShim
+        .call(
+          handles.kesKeyUpdate,
+          alg(scheme),
+          long(period),
+          key,
+          long(data.length),
+          out,
+          long(data.length)
+        )
+        .flatMap(length =>
+          if length != data.length.toLong then Left(PqShim.refusal(length))
+          else Right(out.toArray(ValueLayout.JAVA_BYTE))
+        )
+      out.fill(0.toByte)
+      updated
+    }
+
+  private def setupNew(seed: VrfParamsSeed): Either[Failure, Long] =
+    confined(arena => PqShim.call(handles.vrfSetupNew, in(arena, seed.bytes))).flatMap(handle =>
+      Either.cond(handle > 0L, handle, PqShim.refusal(handle))
+    )
+
+  private def setupFree(handle: Long): Either[Failure, Unit] =
+    confined(_ => PqShim.call(handles.vrfSetupFree, java.lang.Long.valueOf(handle))).flatMap(code =>
+      Either.cond(code == 0L, (), PqShim.refusal(code))
+    )
+
+  /** The library bound to the public VRF setup of a network (`pqcrypto.NewVRFParams`,
+    * `pqcrypto/vrf.go:42-45`), which the library derives once and holds for as long as the resource
+    * is open, or why it derived none. A value used after that gets [[Failure.Panicked]] from every
+    * VRF call.
+    */
+  def network[F[_]: Sync](setup: VrfParamsSeed): Resource[F, Either[Failure, PqShim.Network]] =
+    Resource
+      .make(Sync[F].blocking(setupNew(setup)))(
+        _.traverse_(h => Sync[F].blocking(setupFree(h)).void)
+      )
+      .map(_.map(new PqShim.Network(this, _)))
+
+  /** [[network]] for the known answers of the load, which run before any effect has the library.
+    */
+  private def withNetwork[A](setup: VrfParamsSeed)(
+      body: PqShim.Network => Either[Failure, A]
+  ): Either[Failure, A] =
+    setupNew(setup).flatMap { handle =>
+      val result = body(new PqShim.Network(this, handle))
+      setupFree(handle).flatMap(_ => result)
+    }
+
+  private def vrfVerify(
+      setup: Long,
+      key: Bytes,
+      message: Bytes,
+      output: Bytes,
+      proof: Bytes
+  ): Either[Failure, Boolean] =
+    confined { arena =>
+      PqShim
+        .call(
+          handles.vrfVerify,
+          java.lang.Long.valueOf(setup),
+          in(arena, key),
+          size(key),
+          in(arena, message),
+          size(message),
+          in(arena, output),
+          size(output),
+          in(arena, proof),
+          size(proof)
+        )
+        .flatMap(PqShim.verdict)
+    }
+
+  private def vrfPublicKeyObject(setup: Long, seed: Array[Byte]): Either[Failure, Bytes] =
+    withSecret(seed) { (arena, key) =>
+      val out = arena.allocate(Sizes.Object.toLong)
+      PqShim
+        .call(
+          handles.vrfPublicKeyObject,
+          java.lang.Long.valueOf(setup),
+          key,
+          out,
+          long(Sizes.Object)
+        )
+        .flatMap(written(out, Sizes.Object, _))
+    }
+
+  private def vrfProve(
+      setup: Long,
+      seed: Array[Byte],
       message: Bytes
   ): Either[Failure, (Bytes, Bytes)] =
-    confined { arena =>
+    withSecret(seed) { (arena, key) =>
       val value = arena.allocate(Sizes.VrfOutput.toLong)
       val out = arena.allocate(Sizes.VrfProof.toLong)
       PqShim
         .call(
           handles.vrfProve,
-          in(arena, setup.bytes),
-          in(arena, seed.bytes),
+          java.lang.Long.valueOf(setup),
+          key,
           in(arena, message),
           size(message),
           value,
           out,
-          java.lang.Long.valueOf(Sizes.VrfProof.toLong)
+          long(Sizes.VrfProof)
         )
         .flatMap(written(out, Sizes.VrfProof, _))
         .map(proof => (read(value, Sizes.VrfOutput), proof))
     }
 
 object PqShim:
+  /** The library with the VRF setup of one network: what verifies for the rules ([[PqVerifier]])
+    * and what a block producer's keys compute with ([[PqKesKey]], [[PqVrfKey]]). Made by
+    * [[PqShim.network]].
+    */
+  final class Network private[PqShim] (val shim: PqShim, setup: Long) extends PqVerifier:
+    def verifyObject(key: Bytes, message: Bytes, signature: Bytes): Either[Failure, Boolean] =
+      shim.verifyObject(key, message, signature)
+
+    def kesVerifyObject(
+        root: Bytes,
+        period: Long,
+        message: Bytes,
+        signature: Bytes
+    ): Either[Failure, Boolean] =
+      shim.kesVerifyObject(root, period, message, signature)
+
+    def vrfVerify(
+        key: Bytes,
+        message: Bytes,
+        output: Bytes,
+        proof: Bytes
+    ): Either[Failure, Boolean] =
+      shim.vrfVerify(setup, key, message, output, proof)
+
+    /** `VRFParams.PublicKeyObject` (`pqcrypto/vrf.go:42-45`): the LaV key object of a 32-byte seed.
+      */
+    private[scarab] def vrfPublicKeyObject(seed: Array[Byte]): Either[Failure, Bytes] =
+      shim.vrfPublicKeyObject(setup, seed)
+
+    /** `VRFParams.Prove` (`pqcrypto/vrf.go:49-60`): the 128-byte output and the proof object. The
+      * proof is randomised, so this is no function: [[PqVrfKey]] calls it for the forger, inside
+      * its effect.
+      */
+    private[scarab] def vrfProve(
+        seed: Array[Byte],
+        message: Bytes
+    ): Either[Failure, (Bytes, Bytes)] =
+      shim.vrfProve(setup, seed, message)
+
   /** The version `scarab_pq_abi_version` must return (`AbiVersion`, `native/pqshim/shim.go`). */
-  val AbiVersion: Long = 3L
+  val AbiVersion: Long = 4L
 
   /** Why a call gave no verdict or no bytes. */
   enum Failure:
@@ -330,6 +515,12 @@ object PqShim:
       signObject: MethodHandle,
       kesVerifyObject: MethodHandle,
       kesSignAt: MethodHandle,
+      kesKeyGenerate: MethodHandle,
+      kesKeyRoot: MethodHandle,
+      kesKeySign: MethodHandle,
+      kesKeyUpdate: MethodHandle,
+      vrfSetupNew: MethodHandle,
+      vrfSetupFree: MethodHandle,
       vrfPublicKeyObject: MethodHandle,
       vrfProve: MethodHandle,
       vrfVerify: MethodHandle
@@ -365,9 +556,15 @@ object PqShim:
       function("scarab_pq_sign_object", FunctionDescriptor.of(J, S, A, J, A, J, A, J)),
       function("scarab_pq_kes_verify_object", FunctionDescriptor.of(I, A, J, J, A, J, A, J)),
       function("scarab_pq_kes_sign_at", FunctionDescriptor.of(J, S, A, J, J, A, J, A, A, J)),
-      function("scarab_pq_vrf_public_key_object", FunctionDescriptor.of(J, A, A, A, J)),
-      function("scarab_pq_vrf_prove", FunctionDescriptor.of(J, A, A, A, J, A, A, J)),
-      function("scarab_pq_vrf_verify", FunctionDescriptor.of(I, A, A, J, A, J, A, J, A, J))
+      function("scarab_pq_kes_key_generate", FunctionDescriptor.of(J, S, A, J, A, J)),
+      function("scarab_pq_kes_key_root", FunctionDescriptor.of(J, S, J, A, J, A, J)),
+      function("scarab_pq_kes_key_sign", FunctionDescriptor.of(J, S, J, A, J, A, J, A, J)),
+      function("scarab_pq_kes_key_update", FunctionDescriptor.of(J, S, J, A, J, A, J)),
+      function("scarab_pq_vrf_setup_new", FunctionDescriptor.of(J, A)),
+      function("scarab_pq_vrf_setup_free", FunctionDescriptor.of(I, J)),
+      function("scarab_pq_vrf_public_key_object", FunctionDescriptor.of(J, J, A, A, J)),
+      function("scarab_pq_vrf_prove", FunctionDescriptor.of(J, J, A, A, J, A, A, J)),
+      function("scarab_pq_vrf_verify", FunctionDescriptor.of(I, J, A, J, A, J, A, J, A, J))
     ).mapN(Handles.apply)
 
   /** The known answers. The keys of fixed seeds are deterministic, and their Blake2b-256 hashes are
@@ -398,13 +595,16 @@ object PqShim:
     val kes = shim.kesSignAt(PqKesScheme.Sum6FnDsa512, seed, 1L, message)
     def kesVerify(period: Long): Either[Failure, Boolean] =
       kes.flatMap((root, s) => shim.kesVerifyObject(root, period, message, s))
-    val vrf = setups.toRight(Failure.Malformed)
-    val vrfKey = vrf.flatMap((setup, vrfSeed) => shim.vrfPublicKeyObject(setup, vrfSeed))
-    val proved = vrf.flatMap((setup, vrfSeed) => shim.vrfProve(setup, vrfSeed, message))
-    def vrfVerify(m: Bytes): Either[Failure, Boolean] =
-      (vrf, vrfKey, proved).tupled.flatMap { case ((setup, _), k, (output, proof)) =>
-        shim.vrfVerify(setup, k, m, output, proof)
+    val vrf = setups.toRight(Failure.Malformed).flatMap { (setup, vrfSeed) =>
+      shim.withNetwork(setup) { network =>
+        for
+          k <- network.vrfPublicKeyObject(vrfSeed.bytes.toArray)
+          proved <- network.vrfProve(vrfSeed.bytes.toArray, message)
+          same <- network.vrfVerify(k, message, proved._1, proved._2)
+          changed <- network.vrfVerify(k, other, proved._1, proved._2)
+        yield (k, same, changed)
       }
+    }
     for
       _ <- answer(KnownAnswer.FnDsaPublicKey)(key.map(hashIs(KnownAnswers.fnDsaPublicKey)))
       _ <- answer(KnownAnswer.FnDsaSignature)(verify(message))
@@ -416,9 +616,9 @@ object PqShim:
       )
       _ <- answer(KnownAnswer.KesSignature)(kesVerify(1L))
       _ <- refused(KnownAnswer.KesOtherPeriod)(kesVerify(2L))
-      _ <- answer(KnownAnswer.VrfPublicKey)(vrfKey.map(hashIs(KnownAnswers.vrfPublicKey)))
-      _ <- answer(KnownAnswer.VrfProof)(vrfVerify(message))
-      _ <- refused(KnownAnswer.VrfOtherMessage)(vrfVerify(other))
+      _ <- answer(KnownAnswer.VrfPublicKey)(vrf.map(v => hashIs(KnownAnswers.vrfPublicKey)(v._1)))
+      _ <- answer(KnownAnswer.VrfProof)(vrf.map(_._2))
+      _ <- refused(KnownAnswer.VrfOtherMessage)(vrf.map(_._3))
     yield ()
 
   private[pq] object KnownAnswers:

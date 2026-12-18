@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.crypto.kes
 import cats.syntax.either.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.secret.Sum6Key
-import xyz.kd5ujc.scarab.crypto.secret.{Scratch, Sha512}
+import xyz.kd5ujc.scarab.crypto.secret.{KeyText, Scratch, Sha512}
 
 /** Sum6 KES signing keys in the binary layout of cardano-base (`SumKES` over `Ed25519`,
   * Blake2b-256): the `kes.skey` payload of `cardano-cli node key-gen-KES`.
@@ -34,6 +34,11 @@ import xyz.kd5ujc.scarab.crypto.secret.{Scratch, Sha512}
 object Sum6KesSigning:
   val Depth: Int = Sum6Key.Depth
   val Periods: Int = Sum6Key.Periods
+
+  /** The type and description of the text envelope `cardano-cli node key-gen-KES` writes. */
+  val EnvelopeType = "KesSigningKey_ed25519_kes_2^6"
+  private val EnvelopeDescription = "KES Signing Key"
+
   val SeedBytes: Int = Sum6Key.SeedBytes
   val KeyBytes: Int = Sum6Key.KeyBytes
   val SignatureBytes: Int = Sum6Key.SignatureBytes
@@ -82,9 +87,11 @@ object Sum6KesSigning:
   /** A signing key, which evolves in place: an evolution zeroes the material of the periods it
     * leaves behind, so that no copy of an earlier period's key survives in it (forward security).
     */
-  final class SigningKey private[Sum6KesSigning] (private val key: Sum6Key):
+  final class SigningKey private[Sum6KesSigning] (private val key: Sum6Key) extends KesSigningKey:
     /** The period this key currently signs for. */
     def period: Int = key.period
+
+    def periods: Int = Periods
 
     /** The 608-byte `kes.skey` payload for the current period: a copy its caller owns, which
       * nothing erases. The node writes the key through [[payloadIn]] instead.
@@ -120,7 +127,12 @@ object Sum6KesSigning:
     /** Whether `other` holds the same 608 bytes, compared in constant time without a copy that
       * outlives the comparison.
       */
-    def sameMaterial(other: SigningKey): Boolean = key.sameMaterial(other.key)
+    def sameMaterial(other: KesSigningKey): Boolean = other match
+      case classical: SigningKey => key.sameMaterial(classical.key)
+      case _                     => false
+
+    private[scarab] def envelope[A](use: java.nio.ByteBuffer => A): A =
+      KeyText.written(EnvelopeType, EnvelopeDescription, KeyBytes, payloadIn(_))(use)
 
     def isForgotten: Boolean = key.isForgotten
 

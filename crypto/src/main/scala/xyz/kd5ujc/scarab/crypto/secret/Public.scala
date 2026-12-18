@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.crypto.secret
 
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.pq.{PqKesKey, PqVrfKey}
 import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
 
 /** Evidence that a value may leave a [[Scratch]]: it holds nothing of a scratch, only what the
@@ -29,6 +30,9 @@ private[scarab] object Public:
   // keys own their arrays, which no scratch holds: a key made from a buffer copies what it keeps
   given vrfKey: Public[Draft03Prover.SigningKey] = evidence
   given kesKey: Public[Sum6KesSigning.SigningKey] = evidence
+  given pqVrfFailure: Public[PqVrfKey.Failure] = evidence
+  given pqVrfKey: Public[PqVrfKey] = evidence
+  given pqKesKey: Public[PqKesKey] = evidence
   given [F: Public, K: Public]: Public[KeyText.Read[F, K]] = evidence
   given [A: Public]: Public[Option[A]] = evidence
   given [A: Public, B: Public]: Public[Either[A, B]] = evidence

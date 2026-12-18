@@ -75,8 +75,6 @@ object Verdicts:
     * setting is off, [[Direct]] refuses every object as a value of the wrong size.
     */
   final class PostQuantum(verifier: PqVerifier, setting: PqCrypto.Enabled) extends Verdicts:
-    private val setup = setting.vrfParamsSeed
-
     /** `ValidatePQWitnesses` (`ledger/common/pq.go:92-120`): both are objects, of any signature
       * scheme, and the signature verifies. A bootstrap witness, which that function refuses whole,
       * is refused here as a classical key.
@@ -101,7 +99,8 @@ object Verdicts:
       )
 
     /** `verifyPQVrf` (`ledger/verify_block.go:894-923`): a LaV key object, a LaV proof object and
-      * an output of 128 bytes, verified over the alpha of Praos with the network's setup.
+      * an output of 128 bytes, verified over the alpha of Praos with the setup of the network the
+      * verifier is bound to.
       */
     def praosVrf(input: Vrf.Input, vkey: Bytes, proof: Bytes, output: Bytes): Vrf.Result =
       val lav = PqObject.vrfPublicKey(vkey).zip(PqObject.vrfProof(proof))
@@ -112,7 +111,7 @@ object Verdicts:
           case Left(Vrf.Failure.InternalFailure(cause)) => Vrf.Result.InternalFailure(cause)
           case Left(error)                              => Vrf.Result.Malformed(error)
           case Right(alpha) =>
-            verifier.vrfVerify(setup, vkey, alpha, output, proof) match
+            verifier.vrfVerify(vkey, alpha, output, proof) match
               case Right(true)  => Vrf.Result.VerifiedCertificate(output)
               case Right(false) => Vrf.Result.PostQuantumRefused(PqRefused.Rejected)
               case Left(PqShim.Failure.Malformed) =>
