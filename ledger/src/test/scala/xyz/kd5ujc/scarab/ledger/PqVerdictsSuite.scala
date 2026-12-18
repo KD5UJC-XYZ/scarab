@@ -194,6 +194,42 @@ class PqVerdictsSuite extends CatsEffectSuite:
     }
   }
 
+  // The header with the string `field` replaced by `short` written as one chunk of an indefinite
+  // string: a string of the classical size where the network's object stood.
+  private def shortened(field: Bytes, short: Bytes): LeiosHeader =
+    def head(size: Int): Vector[Byte] =
+      (if size < 24 then Vector(0x40 + size)
+       else if size < 256 then Vector(0x58, size)
+       else Vector(0x59, size >> 8, size & 0xff)) .map(_.toByte)
+    val raw = leios.raw.toArray.toVector
+    val definite = head(field.size.toInt) ++ field.toArray.toVector
+    val at = raw.indexOfSlice(definite)
+    assert(at >= 0 && raw.indexOfSlice(definite, at + 1) < 0, "the field is not found once")
+    val chunk = head(short.size.toInt) ++ short.toArray.toVector
+    get(
+      LeiosHeader.decode(
+        Bytes(raw.take(at) ++ (0x5f.toByte +: chunk :+ 0xff.toByte) ++ raw.drop(at + definite.size))
+      )
+    )
+
+  test("the gate on: a chunked string of the classical size where an object stood is refused") {
+    import LeiosHeader.DefiniteString
+    def zeros(n: Int) = Bytes(Vector.fill(n)(0.toByte))
+    val cases = Vector(
+      (leios.issuerVkey, zeros(32), DefiniteString.IssuerKey),
+      (leios.vrfVkey, zeros(32), DefiniteString.VrfKey),
+      // the four bytes a proof object begins with, then zeros (80 bytes, the classical size)
+      (leios.vrf.proof, leios.vrf.proof.take(4) ++ zeros(76), DefiniteString.VrfProof),
+      (leios.opCert.sigma, zeros(64), DefiniteString.OpCertSignature),
+      (leios.kesSignature, zeros(448), DefiniteString.KesSignature)
+    )
+    cases.foreach { (field, short, name) =>
+      val h = shortened(field, short)
+      assertEquals(LeiosHeader.chunkedStrings(h.raw), Vector(name))
+      assertEquals(opCert(gateUnasked, h.dijkstraView), Left(OCertError.ChunkedString(name)))
+    }
+  }
+
   test("the gate off: a chunked hot key is read and reaches the signature checks") {
     val h = chunked(leios.opCert.hotVkey).dijkstraView
     assertEquals(

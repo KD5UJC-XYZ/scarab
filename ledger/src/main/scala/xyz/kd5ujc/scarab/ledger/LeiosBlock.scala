@@ -223,28 +223,36 @@ object LeiosHeader:
   /** The byte strings of a header that this reader takes chunked and Dingo's prototype takes from a
     * definite string only: the previous hash and the body hash (`common.Blake2b256`, gouroboros
     * ab1345fcdf `ledger/common/strict_decode.go:605-614, 325-339, 374-391`, the fields at
-    * `ledger/babbage/babbage.go:476, 481, 637-642`) and the certificate's hot key
-    * (`babbage.go:574`, `:432-442`). The other strings that decoder takes definite only (issuer
-    * key, VRF key, proof and the certificate's signature, `babbage.go:539-584`; the KES signature,
-    * `ledger/dijkstra/dijkstra.go:653-659`) are objects on such a network, which [[read]] takes
-    * from a definite string only; the VRF output and the announcement's hash it takes chunked too
-    * (`[]byte` through the default decoder, `ledger/common/vrf.go:21-25`,
-    * `ledger/dijkstra/header_body.go:63-66`, `cbor/decode.go:82-97`).
+    * `ledger/babbage/babbage.go:476, 481, 637-642`), the certificate's hot key (`babbage.go:574`,
+    * `:432-442`), and the strings that are objects on such a network: the issuer key, the VRF key,
+    * the proof and the certificate's signature (`babbage.go:539-584`, the proof at `:561`) and the
+    * KES signature (`ledger/dijkstra/dijkstra.go:653-659`). Of the last five [[read]] takes an
+    * object from a definite string only, but a string of the classical size it takes chunked too
+    * (`CborRead.bytesNOrObject`), where that decoder looks at the head before the size
+    * (`validateFixedOrObjectByteString`, `babbage.go:353-379`). The VRF output and the
+    * announcement's hash that decoder takes chunked as well (`[]byte` through the default decoder,
+    * `ledger/common/vrf.go:21-25`, `ledger/dijkstra/header_body.go:63-66`, `cbor/decode.go:82-97`).
     */
   enum DefiniteString:
-    case PrevHash, BodyHash, HotKey
+    case PrevHash, BodyHash, HotKey, IssuerKey, VrfKey, VrfProof, OpCertSignature, KesSignature
 
   /** The [[DefiniteString]]s that the header `raw`, one [[decode]] has read, holds chunked. */
   def chunkedStrings(raw: Bytes): Vector[DefiniteString] =
     def items(n: Node): Vector[Node] = n.value match
       case Value.Arr(xs) => xs
       case _             => Vector.empty
-    val body =
-      CborRead.decode(raw, headerLimits).toOption.toVector.flatMap(items).take(1).flatMap(items)
+    val outer = CborRead.decode(raw, headerLimits).toOption.toVector.flatMap(items)
+    val body = outer.take(1).flatMap(items)
+    def within(index: Int, item: Int): Option[Node] = body.lift(index).flatMap(items(_).lift(item))
     Vector(
       body.lift(2).map(_ -> DefiniteString.PrevHash),
       body.lift(7).map(_ -> DefiniteString.BodyHash),
-      body.lift(8).flatMap(items(_).headOption).map(_ -> DefiniteString.HotKey)
+      within(8, 0).map(_ -> DefiniteString.HotKey),
+      body.lift(3).map(_ -> DefiniteString.IssuerKey),
+      body.lift(4).map(_ -> DefiniteString.VrfKey),
+      within(5, 1).map(_ -> DefiniteString.VrfProof),
+      within(8, 3).map(_ -> DefiniteString.OpCertSignature),
+      outer.lift(1).map(_ -> DefiniteString.KesSignature)
     ).flatten.collect { case (node, field) if node.isIndefinite => field }
 
   private def read(raw: Bytes, root: Node): Either[ChainError, LeiosHeader] =
