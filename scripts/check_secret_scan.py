@@ -155,6 +155,19 @@ def main():
     scan(signing_envelope, {("cardano-text-envelope-signing-key", type_line), ("cardano-signing-key-file", 1)},
          "keys/payment-control.skey")
     w49_controls(api_token, signing_envelope, type_line)
+    # #1167: previously OR'd fixture, Byron genesis and Scala test allowlists now require AND, so a new
+    # generic token in any listed file is reported while the listed public fixtures and CHaP root pass.
+    for listed in (
+        "fixtures/devnet/lsq/genesis/shelley-genesis.json",
+        "fixtures/mainnet/byron-genesis-trimmed.json",
+        "fixtures/reference/wallet-queries/manifest.json",
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/forge/KeyFilesSuite.scala",
+    ):
+        listed_text = (ROOT / listed).read_text()
+        scan(listed_text, set(), listed, git_history=True)
+        injected_line = len(listed_text.splitlines()) + 1
+        scan(listed_text.rstrip("\n") + f'\napi_key = "{api_token}"\n',
+             {("generic-api-key", injected_line)}, listed, git_history=True)
     verification_envelope = text_envelope("PaymentVerificationKeyShelley_ed25519", "5820" + secrets.token_hex(32))
     scan(verification_envelope, set(), "keys/payment-verification.json")
     print("Secret scan controls passed: public CHaP root and verified inventory digests allowed; "
