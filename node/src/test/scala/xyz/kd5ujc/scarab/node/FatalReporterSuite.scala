@@ -44,3 +44,20 @@ class FatalReporterSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(result, Left(broken))
       assertEquals(winner, first)
   }
+
+  test(
+    "a logger that throws before it returns an effect still signals the claimed terminal failure"
+  ) {
+    val broken = new IllegalArgumentException("logger failed to build its line")
+    for
+      halted <- Deferred[IO, Fatal]
+      reporter <- FatalReporter.create[IO](_ => throw broken, f => halted.complete(f).void)
+      result <- reporter.report(first).attempt
+      winner <- halted.tryGet
+      _ <- reporter.report(second)
+      after <- halted.tryGet
+    yield
+      assertEquals(result, Left(broken))
+      assertEquals(winner, Some(first))
+      assertEquals(after, Some(first))
+  }
