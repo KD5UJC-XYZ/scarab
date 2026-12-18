@@ -392,7 +392,7 @@ object LogRouter:
 
     /** `line` written, and its outcome recorded, which together are the write's acknowledgement;
       * then `next`, the write the writer has in flight from then on, and, if the write failed,
-      * `unsaid`, the drops it was to say, kept for the next line the queue takes to say, or for the
+      * `unsaid`, the drops it was to say, kept for a later line the queue takes to say, or for the
       * summary at the cutoff: whether the writer goes on, which it does unless the sink was cut off
       * while it wrote.
       */
