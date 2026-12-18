@@ -16,3 +16,4 @@
   (a closed pipe) is reported as a log file's failure is.
 - **A stderr nobody reads no longer keeps the process from its exit code.** The line a failed start writes on stderr
   (`scarab: ...`), and the runtime's starvation warning when no log is open, are waited for at most a second each.
+  For the failed start's line, where cardano-node waits without a bound, this is an approved Deviation.

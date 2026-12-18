@@ -135,7 +135,8 @@ comes out a little after it is logged, as in the reference.
   the stdout sink's lines take their turn with them too, and otherwise stdout never waits on stderr nor stderr on stdout.
   The line a failed start writes on stderr (`scarab: ...`), and the runtime's starvation warning
   when no log is open, are waited for at most 1 second each, so a stderr nobody reads does not keep the process from
-  its exit code either.
+  its exit code either. For the failed start's line cardano-node waits without a bound: an approved Deviation
+  ([decisions](../decisions/reference-fidelity.md)).
 
 ```
 scarab: the log closed with lines unwritten: its stdout sink 2048 queued lines discarded, a line in flight unconfirmed
