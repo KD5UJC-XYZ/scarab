@@ -13,13 +13,13 @@ import xyz.kd5ujc.scarab.codec.DomainError
   * would follow other rules than its peers. Operators are trusted to name the right one; a warning
   * is given where a mistake is visible, nothing more.
   *
-  * The names are what `--reference-build` takes. A stable build is named by its release line,
-  * `<major>.<minor>`: the reference upgrades a patch release of a line in place, without a replay,
-  * so the patches of a line share its value. A patch-level value is added only when the reference's
-  * release notes require a replay or a database conversion at that patch. An unstable Leios build
-  * is named by its node commit, `leios-<8 hex digits>`; it is meant for
-  * `ExperimentalHardForksEnabled` and can change or go away at any time. Several values may share
-  * one layout: a value is not a codec.
+  * The names are what `--reference-build` takes, beside the [[ReferenceBuild.aliases]] of a value.
+  * A stable build is named by its release line, `<major>.<minor>`: the reference upgrades a patch
+  * release of a line in place, without a replay, so the patches of a line share its value. A
+  * patch-level value is added only when the reference's release notes require a replay or a
+  * database conversion at that patch. The unstable Leios build is named by the release it is pinned
+  * at, `leios-<release tag>` ([[Leios]]); it is meant for `ExperimentalHardForksEnabled` and can
+  * change or go away at any time. Several values may share one layout: a value is not a codec.
   *
   * Each value's pins are registered in `docs/data/reference-pins.json`, which lists this file as a
   * dependent of each; `docs/playbooks/add-a-reference-build.md` lists every place a new value or a
@@ -145,11 +145,24 @@ object ReferenceBuild:
     /** The node's tag, or the first eight digits of its commit. */
     def nodeShort: String = if node.contains('.') then node else node.take(8)
 
-  /** The build named `text`, as `--reference-build` takes it. Total: any other text is
-    * [[UnknownReferenceBuild]].
+  /** The build named `text`, as `--reference-build` takes it: a value's name, or an alias in
+    * [[aliases]]. Total: any other text is [[UnknownReferenceBuild]].
     */
   def parse(text: String): Either[UnknownReferenceBuild, ReferenceBuild] =
-    values.find(_.name == text).toRight(UnknownReferenceBuild(text))
+    named(text).orElse(aliases.get(text)).toRight(UnknownReferenceBuild(text))
+
+  /** The value whose own name is `text`. */
+  private def named(text: String): Option[ReferenceBuild] = values.find(_.name == text)
+
+  /** Other names `--reference-build` takes, each for a value rather than for a release, so that an
+    * operator's flag need not change when the value is re-pinned (#826): `leios` is the Leios
+    * build, whichever release it is pinned at. An alias is never recorded: what the node writes and
+    * logs is the value's own name, so files do not depend on which name the operator gave, and
+    * [[recorded]] does not read an alias. No alias is a value's name or a former name
+    * (`ReferenceBuildSuite` checks it). A release line's form, `<major>.<minor>`, is not used as an
+    * alias for an unstable build: an operator naming a release line must get that line's rules.
+    */
+  val aliases: Map[String, ReferenceBuild] = Map("leios" -> Leios)
 
   /** The former names of a value, which files recorded under them carry, read as the value they
     * became and never accepted as `--reference-build` (the owner's decision of 2026-11-23, #1365).
@@ -165,7 +178,7 @@ object ReferenceBuild:
 
   /** The build a file records by `text`: a current name, or one in [[renamed]]. */
   def recorded(text: String): Either[UnknownReferenceBuild, ReferenceBuild] =
-    parse(text).orElse(renamed.get(text).toRight(UnknownReferenceBuild(text)))
+    named(text).orElse(renamed.get(text)).toRight(UnknownReferenceBuild(text))
 
 /** A `--reference-build` value, or a recorded one, that names no build this build knows. */
 final case class UnknownReferenceBuild(text: String) extends DomainError:

@@ -28,6 +28,12 @@
   },
   {
    "definitions": [
+    "val protocol.ReferenceBuild.aliases"
+   ],
+   "reason": "other names `--reference-build` takes for a value, never recorded (#826): Scarab's own, as the reference names its build by its binary and takes no build flag"
+  },
+  {
+   "definitions": [
     "def protocol.ReferenceBuild.recorded",
     "val protocol.ReferenceBuild.renamed"
    ],
