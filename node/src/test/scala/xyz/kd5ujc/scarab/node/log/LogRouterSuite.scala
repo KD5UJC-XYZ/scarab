@@ -9,14 +9,13 @@ import scala.concurrent.duration.*
 import cats.syntax.all.*
 import io.circe.parser.parse
 import xyz.kd5ujc.scarab.ledger.ConfigProblem
-import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.consensus.FollowerEvent
 import xyz.kd5ujc.scarab.ledger.PeerError
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.node.forge.{ForgeEvent, ForgeTrace}
 
 /** The settings the flags give, and what the router lets through to which sink. */
-class LogRouterSuite extends CatsEffectSuite:
+class LogRouterSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   import LogSamples.{block, tip}
 
   private def settings(flags: (String, String)*): LogSettings =
