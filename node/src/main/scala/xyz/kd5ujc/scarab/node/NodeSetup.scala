@@ -539,6 +539,14 @@ object NodeSetup:
           forkEpochs
         )
       )
+      // the start era's own trigger (`perEraTriggers`, `toTriggerHardFork`, ouroboros-consensus
+      // 88ae3dbc `Cardano/Node.hs:366-376, 918-926`): its configured epoch, Shelley's among them,
+      // else its protocol version
+      startTrigger = forkEpochs
+        .get(startEra)
+        .fold[ForkTrigger](ForkTrigger.AtVersion(HardForkConfig.eraProtVerLow(startEra)))(
+          ForkTrigger.AtEpoch(_)
+        )
       start <- byronRules match
         case Some((ledger, _)) => byronStart(env, shelleyHash, ByronState.starting(ledger))
         case None =>
@@ -549,13 +557,7 @@ object NodeSetup:
             injections,
             fromByron,
             startEra,
-            // the era's trigger as `fromEpochs` gives it, its protocol version where the
-            // configuration names no epoch (`toTriggerHardFork`, ouroboros-consensus 88ae3dbc
-            // `Cardano/Node.hs:366-376`)
-            forks.triggers.getOrElse(
-              startEra,
-              ForkTrigger.AtVersion(HardForkConfig.eraProtVerLow(startEra))
-            ),
+            startTrigger,
             shelleyHash
           )
     yield NodeSetup(

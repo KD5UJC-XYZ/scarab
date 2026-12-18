@@ -420,6 +420,30 @@ class GenesisStartSuite extends FunSuite:
       })
   }
 
+  /** A chain that starts in Shelley, entered at epoch 0 by its own configured trigger while the
+    * later eras wait for their versions: the 11.2 build seeds it by Shelley's trigger too
+    * (`perEraTriggers` holds `triggerHardForkShelley`, ouroboros-consensus 88ae3dbc
+    * `Cardano/Node.hs:918-926`).
+    */
+  test("an 11.2 start in Shelley, configured at epoch 0, seeds set and go from the genesis stake") {
+    val later = Vector("Allegra", "Mary", "Alonzo", "Babbage", "Conway")
+    val shelleyOnly = NodeSetup
+      .fromFiles(ReferenceBuild.Release11_2)(files { (name, value) =>
+        if name == "configuration.yaml" then
+          value.mapObject(o =>
+            later.foldLeft(o)((acc, era) => acc.remove(s"Test${era}HardForkAtEpoch"))
+          )
+        else value
+      })
+      .fold(e => fail(e.message), identity)
+    shelleyOnly.mirrorStart.ext.ledgerState.state match
+      case EraLedgerState.InShelleyEra(ShelleyBasedEra.SShelley, state) =>
+        val snapshots = state.nes.es.snapshots
+        assertNotEquals(snapshots.mark, SnapShot.empty, "the devnet's genesis pools have stake")
+        assertEquals((snapshots.set, snapshots.go), (snapshots.mark, snapshots.mark))
+      case other => fail(s"not a Shelley start: $other")
+  }
+
   // `injectInitialExtLedgerState` (ouroboros-consensus 82ecba32 `Embed/Nary.hs:259-306`) extends the
   // genesis state to slot 0: a genesis state has no definite update, so an era with a version
   // trigger is not entered there, whatever the Shelley genesis's protocol version
