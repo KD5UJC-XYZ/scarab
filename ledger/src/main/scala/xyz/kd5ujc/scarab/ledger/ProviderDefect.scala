@@ -108,7 +108,10 @@ object ProviderDefect:
     case Right(true)                    => Right(Right(()))
     case Right(false)                   => Right(Left(PqRefused.Rejected))
     case Left(PqShim.Failure.Malformed) => Right(Left(PqRefused.Malformed))
-    case Left(f @ (PqShim.Failure.UnexpectedResult(_) | PqShim.Failure.Defect(_))) =>
+    case Left(
+          f @ (PqShim.Failure.UnexpectedResult(_) | PqShim.Failure.Panicked |
+          PqShim.Failure.Defect(_))
+        ) =>
       Left(PostQuantum(f))
 
   /** The output of a verified VRF certificate; a provider defect as itself, and any other answer

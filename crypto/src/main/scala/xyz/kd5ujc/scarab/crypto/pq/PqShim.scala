@@ -78,16 +78,9 @@ final class PqShim private (handles: PqShim.Handles) extends PqVerifier:
       .catchNonFatal(Using.resource(Arena.ofConfined())(body))
       .fold(e => Left(Failure.Defect(e)), identity)
 
-  private def verdict(code: Long): Either[Failure, Boolean] = code match
-    case 1L  => Right(true)
-    case 0L  => Right(false)
-    case -1L => Left(Failure.Malformed)
-    case _   => Left(Failure.UnexpectedResult(code))
-
   /** The `length` bytes the library wrote to `out`, a buffer of `capacity`. */
   private def written(out: MemorySegment, capacity: Int, length: Long): Either[Failure, Bytes] =
-    if length == -1L then Left(Failure.Malformed)
-    else if length < 0L || length > capacity.toLong then Left(Failure.UnexpectedResult(length))
+    if length < 0L || length > capacity.toLong then Left(PqShim.refusal(length))
     else Right(read(out, length.toInt))
 
   def abiVersion: Either[Failure, Long] = confined(_ => PqShim.call(handles.abiVersion))
@@ -104,7 +97,7 @@ final class PqShim private (handles: PqShim.Handles) extends PqVerifier:
           in(arena, signature),
           size(signature)
         )
-        .flatMap(verdict)
+        .flatMap(PqShim.verdict)
     }
 
   def kesVerifyObject(
@@ -125,7 +118,7 @@ final class PqShim private (handles: PqShim.Handles) extends PqVerifier:
           in(arena, signature),
           size(signature)
         )
-        .flatMap(verdict)
+        .flatMap(PqShim.verdict)
     }
 
   def vrfVerify(
@@ -149,7 +142,7 @@ final class PqShim private (handles: PqShim.Handles) extends PqVerifier:
           in(arena, proof),
           size(proof)
         )
-        .flatMap(verdict)
+        .flatMap(PqShim.verdict)
     }
 
   /** `pqcrypto.PublicKeyObject` (`pqcrypto/sign.go:64-74`): the key object of a signature scheme's
@@ -255,7 +248,7 @@ final class PqShim private (handles: PqShim.Handles) extends PqVerifier:
 
 object PqShim:
   /** The version `scarab_pq_abi_version` must return (`AbiVersion`, `native/pqshim/shim.go`). */
-  val AbiVersion: Long = 1L
+  val AbiVersion: Long = 2L
 
   /** Why a call gave no verdict or no bytes. */
   enum Failure:
@@ -267,8 +260,28 @@ object PqShim:
     /** A result outside the function's contract. */
     case UnexpectedResult(code: Long)
 
+    /** The Go code under the function panicked and the library recovered it (`codePanicked`,
+      * `native/pqshim/shim.go`): the provider's defect, with no verdict on the input.
+      */
+    case Panicked
+
     /** The call threw. */
     case Defect(cause: Throwable)
+
+  /** A verifier's result code (`native/pqshim/shim.go`): 1 and 0 are the verdict. */
+  private[pq] def verdict(code: Long): Either[Failure, Boolean] = code match
+    case 1L => Right(true)
+    case 0L => Right(false)
+    case _  => Left(refusal(code))
+
+  /** A result code that is neither a verdict nor a length: -1 is the library's `codeMalformed`, -3
+    * its `codePanicked`; any other, with -2 (a buffer of this binding was too small), is outside
+    * the contract.
+    */
+  private[pq] def refusal(code: Long): Failure = code match
+    case -1L => Failure.Malformed
+    case -3L => Failure.Panicked
+    case _   => Failure.UnexpectedResult(code)
 
   /** What the library must compute right when it is loaded. */
   enum KnownAnswer:

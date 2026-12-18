@@ -21,6 +21,18 @@ object PqShimLibrary:
 class PqShimSuite extends CatsEffectSuite:
   import PqShim.{Failure, Unavailable}
 
+  test(
+    "a result code is a verdict, a refusal of the input, or a defect: a panic is never a verdict"
+  ) {
+    assertEquals(PqShim.verdict(1L), Right(true))
+    assertEquals(PqShim.verdict(0L), Right(false))
+    assertEquals(PqShim.verdict(-1L), Left(Failure.Malformed))
+    assertEquals(PqShim.verdict(-3L), Left(Failure.Panicked))
+    assertEquals(PqShim.refusal(-3L), Failure.Panicked)
+    for code <- Vector(-2L, -4L, 2L, Long.MinValue) do
+      assertEquals(PqShim.verdict(code), Left(Failure.UnexpectedResult(code)))
+  }
+
   private def withShim(name: String)(body: PqShim => Unit)(using munit.Location): Unit =
     test(name) {
       assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")

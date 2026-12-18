@@ -111,7 +111,10 @@ object Verdicts:
               case Right(false) => Vrf.Result.PostQuantumRefused(PqRefused.Rejected)
               case Left(PqShim.Failure.Malformed) =>
                 Vrf.Result.PostQuantumRefused(PqRefused.Malformed)
-              case Left(f @ (PqShim.Failure.UnexpectedResult(_) | PqShim.Failure.Defect(_))) =>
+              case Left(
+                    f @ (PqShim.Failure.UnexpectedResult(_) | PqShim.Failure.Panicked |
+                    PqShim.Failure.Defect(_))
+                  ) =>
                 Vrf.Result.PostQuantumDefect(f)
 
     /** A TPraos header is refused (`verifyPQVrf`, `:901-905`). */
