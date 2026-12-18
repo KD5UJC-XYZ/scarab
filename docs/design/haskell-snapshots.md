@@ -919,12 +919,14 @@ committee of non-zero size or with a seat, and a fourth item that holds a key ar
 `import-ledger-snapshot`, `export-ledger-snapshot` and a native snapshot recorded as `11.2` read and write it.
 
 The rules are not followed yet. `StateLayout.followed` refuses `11.2` (`ReferenceBuildNotYet.Rules`), and `run` and
-`follow` refuse it at start, before the genesis is read; POOL's registrations and re-registrations and the hand-over
-from Byron refuse the build or its layout too. A rule whose 11.2.4 value differs from 11.1's for a state
-of this layout refuses it: SNAP (the mark's epoch, `Snap.hs`), the genesis seeding of a chain that starts after
-Byron (`seedInitialStakeSnapshots`, consensus `Cardano/Node.hs:378-411`) and the node-to-client answers of the
-current parameters, the governance state and the Leios queries. A rule whose value is 11.1's shares 11.1's arm:
-the boundary's pool distribution and the reward minimums; the era history's bounds carry the next Peras round, as
-the Leios build's. The 11.2.4 `state` files of
+`follow` refuse it at start, before the genesis is read; POOL's registrations and re-registrations and the run-time
+hand-over from Byron (`Handover.layoutOf`) refuse the build too. The rules of the build's state mirror 11.2.4's: SNAP
+records the epoch in the new mark (`Snap.hs`), the hand-over builds the layout's empty snapshots, and the genesis of
+a chain that starts after Byron takes the mark from the genesis stake as 11.1's does, after which the build's
+consensus seeds the set and go snapshots by the start era's trigger (`seedInitialStakeSnapshots`, consensus
+`Cardano/Node.hs:378-411`; `InitialStakeSnapshots`), so the import reads such a chain. The node-to-client answers
+of the current parameters, the governance state and the Leios queries refuse the layout. A rule whose value is
+11.1's shares 11.1's arm: the boundary's pool distribution and the reward minimums; the era history's bounds carry
+the next Peras round, as the Leios build's. The 11.2.4 `state` files of
 `fixtures/haskell-state-11.2` are read and written byte for byte (`Node11_2LayoutSuite`), and
 `fixtures/snapshot-v10-bodies/node11_2-conway.cbor` is a V10 body recorded as `11.2`.
