@@ -300,7 +300,7 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   test("a block whose verdicts a clear dropped is not held, and the worker checks it again") {
     // maps of one verdict each: the third block's warming clears what the first two left
     val cache =
-      VerificationCache.unsafe(2, bounds = VerificationCache.Bounds(1, 4096, 16384))
+      VerificationCache.unsafe(2, bounds = VerificationCache.Bounds.Default.copy(verdicts = 1))
     cache.noteEpochNonce(forged.genesis.ledgerEpoch, forged.genesis.protocol.epochNonce)
     def warmed(i: Int) = cache.warm[IO](Vector(raw(i)), ForgedChain.config, 1)
     for
@@ -547,7 +547,8 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private def session(script: Script, schedule: Schedule): IO[Seen] =
     val provider = BadSignature(script.bad)
     val bounds =
-      if schedule == Schedule.Evicted then VerificationCache.Bounds(2, 4096, 2)
+      if schedule == Schedule.Evicted then
+        VerificationCache.Bounds.Default.copy(verdicts = 2, vrfs = 2)
       else VerificationCache.Bounds.Default
     val cache = VerificationCache.unsafe(2, provider, bounds = bounds)
     // the epoch nonce of the chain's start, as the node knows the one of its tip: the VRF proofs

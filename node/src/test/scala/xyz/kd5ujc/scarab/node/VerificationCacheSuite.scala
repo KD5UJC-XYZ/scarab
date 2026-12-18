@@ -182,3 +182,30 @@ class VerificationCacheSuite extends ScalaCheckSuite:
     assertEquals(calls.get, warmed + 1)
     cache.shutdown()
   }
+
+  test("the bounds by the post-quantum setting: the setting off keeps the counts as they were") {
+    import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, VrfParamsSeed}
+    import VerificationCache.Bounds
+    val on = VrfParamsSeed
+      .fromBytes(Bytes(Vector.fill(32)(1.toByte)))
+      .fold(fail("a seed is 32 bytes"))(PqCrypto.Enabled(_))
+    assertEquals(Bounds.of(PqCrypto.Disabled), Bounds(100000, 4096, 16384, 200000, None))
+    assertEquals(Bounds.of(on), Bounds(8192, 4096, 1024, 8192, Some(1024)))
+  }
+
+  test("the hashes of verification keys are cleared at their count") {
+    def key(i: Int) = Bytes(Vector.fill(32)(i.toByte))
+    val cache =
+      VerificationCache.unsafe(2, bounds = VerificationCache.Bounds.Default.copy(keyHashes = 2))
+    val sizes = (1 to 9).toVector.map { i =>
+      assertEquals(cache.keyHash(key(i)), Verdicts.Direct.keyHash(key(i)))
+      cache.held.keyHashes
+    }
+    // a hash is kept after the count is looked at: one past it, then cleared
+    assertEquals(sizes, Vector(1, 2, 3, 1, 2, 3, 1, 2, 3))
+    val whole = VerificationCache.unsafe(2)
+    (1 to 9).foreach(i => whole.keyHash(key(i)))
+    assertEquals(whole.held.keyHashes, 9)
+    cache.shutdown()
+    whole.shutdown()
+  }

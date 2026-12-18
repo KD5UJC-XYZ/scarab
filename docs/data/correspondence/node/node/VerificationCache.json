@@ -39,11 +39,13 @@
  "glue": [
   {
    "definitions": [
+    "class node.VerificationCache.Held",
+    "def node.VerificationCache#held",
     "def node.VerificationCache.Bounds.of",
     "val node.VerificationCache#direct",
     "val node.VerificationCache.Bounds.PostQuantum"
    ],
-   "reason": "Scarab's own verdict memory, which the reference does not have: the verifier it asks and the entry counts of its maps where a network's post-quantum setting is on (the post-quantum prototype of Dingo, followed on the pq-prototype branch only)"
+   "reason": "Scarab's own verdict memory, which the reference does not have: the verifier it asks, how many entries its maps hold now (for a suite) and the entry counts of its maps where a network's post-quantum setting is on (the post-quantum prototype of Dingo, followed on the pq-prototype branch only)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/VerificationCache.scala"

@@ -299,13 +299,23 @@ final class VerificationCache private (
         case Left(_: ProviderDefect) => ()
       computed
 
-  /** As [[keepHeader]] for a VRF answer. */
+  /** As [[keepHeader]] for a VRF answer. Under a ceiling ([[VerificationCache.Bounds.vrfCeiling]])
+    * the map never holds more entries than it: the answers are put one at a time, and one that
+    * finds the map full clears it first.
+    */
   private def keepVrf(key: VrfKey, verdict: => Vrf.Result): Vrf.Result =
     val known = vrfs.get(key)
     if known != null then known
     else
       val computed = verdict
-      if ProviderDefect.ofVrf(computed).isEmpty then vrfs.putIfAbsent(key, computed): Unit
+      if ProviderDefect.ofVrf(computed).isEmpty then
+        bounds.vrfCeiling match
+          case None => vrfs.putIfAbsent(key, computed): Unit
+          case Some(ceiling) =>
+            vrfs.synchronized {
+              if vrfs.size >= ceiling && !vrfs.containsKey(key) then evicting(vrfs.clear())
+              vrfs.putIfAbsent(key, computed): Unit
+            }
       computed
 
   private val keyHashes = new ConcurrentHashMap[Bytes, Bytes]()
@@ -316,9 +326,19 @@ final class VerificationCache private (
     if known != null then known
     else
       val hash = direct.keyHash(vkey)
-      if keyHashes.size > 200000 then keyHashes.clear()
+      if keyHashes.size > bounds.keyHashes then keyHashes.clear()
       keyHashes.put(vkey, hash)
       hash
+
+  /** How many entries the maps hold now, for a suite. */
+  private[node] def held: VerificationCache.Held =
+    VerificationCache.Held(
+      witnesses.size,
+      headers.size,
+      prepared.size,
+      vrfs.size,
+      keyHashes.size
+    )
 
   /** How often a verdict was already there (`hits`) or had to be computed by the rules (`misses`).
     */
@@ -552,21 +572,40 @@ final class VerificationCache private (
 
 object VerificationCache:
   /** How many entries the maps hold before they are cleared: the witness and certificate verdicts
-    * (each), the decoded blocks and the VRF verdicts. A suite may give smaller ones, to clear them
-    * between two warmings.
+    * (each), the decoded blocks, the VRF verdicts and the hashes of verification keys. Those are
+    * looked at when a warming begins or a hash is kept, so a map may pass its count by what one
+    * warming adds. `vrfCeiling`, where there is one, is a count the VRF verdicts never pass. A
+    * suite may give smaller ones, to clear the maps between two warmings.
     */
-  private[node] final case class Bounds(verdicts: Int, prepared: Int, vrfs: Int)
+  private[node] final case class Bounds(
+      verdicts: Int,
+      prepared: Int,
+      vrfs: Int,
+      keyHashes: Int,
+      vrfCeiling: Option[Int]
+  )
+
+  private[node] final case class Held(
+      witnesses: Int,
+      headers: Int,
+      prepared: Int,
+      vrfs: Int,
+      keyHashes: Int
+  )
 
   private[node] object Bounds:
-    val Default: Bounds = Bounds(100000, 4096, 16384)
+    val Default: Bounds = Bounds(100000, 4096, 16384, 200000, None)
 
-    /** The bounds on a network with the post-quantum setting on. A verdict's key holds the values
-      * it was asked about, and those are far larger there: a witness's key about 3.8 KB (an
-      * ML-DSA-44 key and signature) where an Ed25519 one is about 130 bytes, a VRF verdict's about
-      * 20 KB (a LaV key and proof) where a Praos one is under 200 bytes. With the default counts
-      * the maps could hold some 380 MB and 330 MB of keys; with these, about 31 MB and 21 MB.
+    /** The bounds on a network with the post-quantum setting on. A map's key holds the values it
+      * was asked about, and those are far larger there: a witness's key about 3.8 KB (an ML-DSA-44
+      * key and signature) where an Ed25519 one is about 130 bytes, a VRF verdict's about 20 KB (a
+      * LaV key and proof) where a Praos one is under 200 bytes, a key whose hash is kept 1.3 KB
+      * where an Ed25519 one is 32 bytes. With the default counts the maps could hold some 380 MB,
+      * 330 MB and 260 MB of keys; with these, about 31 MB, 21 MB and 11 MB, and the VRF verdicts,
+      * the largest and the ones a batch of headers adds without a warming of blocks, never pass
+      * their count.
       */
-    val PostQuantum: Bounds = Bounds(8192, 4096, 1024)
+    val PostQuantum: Bounds = Bounds(8192, 4096, 1024, 8192, Some(1024))
 
     def of(setting: PqCrypto): Bounds = setting match
       case PqCrypto.Disabled   => Default

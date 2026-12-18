@@ -343,6 +343,30 @@ class ProviderDefectBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncau
       .guarantee(IO(cache.shutdown()))
   }
 
+  test("warming headers: the VRF verdicts never pass a ceiling, and without one all are kept") {
+    val batch = forged.headers.slice(index, index + 6)
+    val state = forged.states(index - 1).protocol
+    def warmed(bounds: VerificationCache.Bounds): IO[(Int, Boolean)] =
+      val cache = VerificationCache.unsafe(1, bounds = bounds)
+      cache
+        .warmHeaders[IO](batch, state, ForgedChain.config)
+        .map { _ =>
+          val held = cache.held.vrfs
+          // what was cleared is asked again and answered alike
+          held -> validate(cache.forHeaders, target).isInstanceOf[Outcome.Valid[?]]
+        }
+        .guarantee(IO(cache.shutdown()))
+    val default = VerificationCache.Bounds.Default
+    for
+      open <- warmed(default.copy(vrfs = 2))
+      capped <- warmed(default.copy(vrfs = 2, vrfCeiling = Some(2)))
+    yield
+      assertEquals(open._1, 6)
+      assertEquals(capped._1, 2)
+      assert(open._2)
+      assert(capped._2)
+  }
+
   test("negative control: the real verifier still rejects an invalid proof as a typed failure") {
     val bad = target.vrf match
       case HeaderVrf.Praos(c) =>
