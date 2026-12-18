@@ -876,12 +876,14 @@ def leios_traffic(args):
         require_start(args)
     except SystemExit as refused:
         raise NotStarted(refused.code) from refused
+    started = time.monotonic()
+    root = data_root(args.name)
+    if root.exists():
+        raise NotStarted(f"{root} exists; run `devnet.py down` first")
     try:
         verify_reference_image()
     except SystemExit as refused:
         raise NotStarted(refused.code) from refused
-    started = time.monotonic()
-    root = data_root(args.name)
     try:
         ref_launch = claim_run_dir(
             args.name, root, marker_file="ref.launch",
