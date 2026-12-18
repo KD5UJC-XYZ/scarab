@@ -27,6 +27,9 @@ enum OCertError:
   /** On such a network: the KES signature is refused. */
   case KesPostQuantum(cause: PqRefused)
 
+  /** On such a network: a byte string of the header that must be definite is chunked. */
+  case ChunkedString(field: LeiosHeader.DefiniteString)
+
   def message: String = this match
     case KesPeriodOutsideWindow(p, s, e) =>
       s"KES period $p outside opcert window [$s, ${s + e})"
@@ -40,6 +43,7 @@ enum OCertError:
     case HotKeyLength(n)         => s"KES hot key of $n bytes, not 32"
     case OpCertPostQuantum(e)    => s"opcert signature refused on a post-quantum network: $e"
     case KesPostQuantum(e)       => s"KES signature refused on a post-quantum network: $e"
+    case ChunkedString(f) => s"the header's $f is a chunked byte string on a post-quantum network"
 
 /** The OCERT rule shared by TPraos and Praos headers. */
 object OCertRules:
@@ -145,7 +149,9 @@ object OCertRules:
     * The KES signature is an object of the network's scheme, Sum6KES over FN-DSA-512, over the
     * header body as received, at the period relative to the certificate's start, which is not
     * capped at the last leaf, under the 32-byte hot key (`verifyKesComponentsPQ`,
-    * `ledger/verify_kes.go:182-213`). A classical value is refused.
+    * `ledger/verify_kes.go:182-213`). A classical value is refused, and so is a header with one of
+    * the strings that prototype's decoder takes definite only written in chunks
+    * ([[LeiosHeader.chunkedStrings]]), which the reader here takes on every network.
     */
   def verifyPostQuantum(verifier: PqVerifier)(
       header: Header.Shelley,
@@ -162,6 +168,11 @@ object OCertRules:
         case Right(Right(())) => Right(())
     for
       relative <- kesWindow(header, slotsPerKesPeriod, maxKesEvolutions)
+      _ <- LeiosHeader
+        .chunkedStrings(header.raw)
+        .headOption
+        .map(OCertError.ChunkedString(_))
+        .toLeft(())
       _ <- Either.cond(
         cert.hotVkey.size == Sum6HotKeySize,
         (),

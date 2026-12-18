@@ -167,6 +167,41 @@ class PqVerdictsSuite extends CatsEffectSuite:
     assertEquals(gateUnasked.tpraosVrf(Bytes.empty, leios.vrfVkey, v.proof, v.output), refused)
   }
 
+  // The header with the 32-byte string `field` written as one chunk of an indefinite string. Its
+  // body is then not the bytes the pool signed, so what is tested is the refusal's place, before
+  // any verifier is asked.
+  private def chunked(field: Bytes): LeiosHeader =
+    val raw = leios.raw.toArray.toVector
+    val definite = (Vector(0x58, 0x20).map(_.toByte) ++ field.toArray.toVector)
+    val at = raw.indexOfSlice(definite)
+    assert(at >= 0 && raw.indexOfSlice(definite, at + 1) < 0, "the field is not found once")
+    val written = raw.take(at) ++ (0x5f.toByte +: definite :+ 0xff.toByte) ++ raw.drop(at + 34)
+    get(LeiosHeader.decode(Bytes(written)))
+
+  test("the gate on: a chunked hot key, body hash or previous hash is refused, as Dingo refuses") {
+    import LeiosHeader.DefiniteString
+    assertEquals(LeiosHeader.chunkedStrings(leios.raw), Vector.empty)
+    val cases = Vector(
+      leios.opCert.hotVkey -> DefiniteString.HotKey,
+      leios.bodyHash -> DefiniteString.BodyHash,
+      leios.prevHash.getOrElse(fail("the header has a previous hash")) -> DefiniteString.PrevHash
+    )
+    cases.foreach { (field, name) =>
+      val h = chunked(field)
+      assertEquals(h.copy(raw = leios.raw, signable = leios.signable, hash = leios.hash), leios)
+      assertEquals(LeiosHeader.chunkedStrings(h.raw), Vector(name))
+      assertEquals(opCert(gateUnasked, h.dijkstraView), Left(OCertError.ChunkedString(name)))
+    }
+  }
+
+  test("the gate off: a chunked hot key is read and reaches the signature checks") {
+    val h = chunked(leios.opCert.hotVkey).dijkstraView
+    assertEquals(
+      opCert(Verdicts.Direct, h),
+      opCert(Verdicts.Direct, header.copy(signable = h.signable))
+    )
+  }
+
   test("the gate on: the verifier's failure is a defect, never a refusal") {
     val defect = ProviderDefect.PostQuantum(PqShim.Failure.UnexpectedResult(-99))
     assertEquals(opCert(gateUnasked, header), Left(defect))
@@ -180,6 +215,26 @@ class PqVerdictsSuite extends CatsEffectSuite:
       Vrf.Result.PostQuantumDefect(PqShim.Failure.UnexpectedResult(-99))
     )
     assertEquals(ProviderDefect.ofVrf(result), Some(ProviderDefect.VrfVerifier(result)))
+    val panicking = new Verdicts.PostQuantum(
+      new PqVerifier:
+        private def no = Left(PqShim.Failure.Panicked)
+        def verifyObject(key: Bytes, message: Bytes, signature: Bytes) = no
+        def kesVerifyObject(root: Bytes, period: Long, message: Bytes, signature: Bytes) = no
+        def vrfVerify(s: VrfParamsSeed, key: Bytes, message: Bytes, output: Bytes, proof: Bytes) =
+          no
+      ,
+      seed
+    )
+    val panicked = ProviderDefect.PostQuantum(PqShim.Failure.Panicked)
+    assertEquals(opCert(panicking, header), Left(panicked))
+    assertEquals(
+      panicking.witness(witness.vkey, witness.signature, witness.message),
+      Left(panicked)
+    )
+    assertEquals(
+      vrf(panicking, leios, leios.slot),
+      Vrf.Result.PostQuantumDefect(PqShim.Failure.Panicked)
+    )
     assertEquals(
       ProviderDefect.ofVrf(Vrf.Result.PostQuantumRefused(PqRefused.Rejected)),
       None

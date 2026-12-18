@@ -220,6 +220,33 @@ object LeiosHeader:
     case HfcHeader.Unrecognised(index, _) =>
       Left(fail(LedgerDecodeError.UnknownTag(DecodeField.BlockEra, index)))
 
+  /** The byte strings of a header that this reader takes chunked and Dingo's prototype takes from a
+    * definite string only: the previous hash and the body hash (`common.Blake2b256`, gouroboros
+    * ab1345fcdf `ledger/common/strict_decode.go:605-614, 325-339, 374-391`, the fields at
+    * `ledger/babbage/babbage.go:476, 481, 637-642`) and the certificate's hot key
+    * (`babbage.go:574`, `:432-442`). The other strings that decoder takes definite only (issuer
+    * key, VRF key, proof and the certificate's signature, `babbage.go:539-584`; the KES signature,
+    * `ledger/dijkstra/dijkstra.go:653-659`) are objects on such a network, which [[read]] takes
+    * from a definite string only; the VRF output and the announcement's hash it takes chunked too
+    * (`[]byte` through the default decoder, `ledger/common/vrf.go:21-25`,
+    * `ledger/dijkstra/header_body.go:63-66`, `cbor/decode.go:82-97`).
+    */
+  enum DefiniteString:
+    case PrevHash, BodyHash, HotKey
+
+  /** The [[DefiniteString]]s that the header `raw`, one [[decode]] has read, holds chunked. */
+  def chunkedStrings(raw: Bytes): Vector[DefiniteString] =
+    def items(n: Node): Vector[Node] = n.value match
+      case Value.Arr(xs) => xs
+      case _             => Vector.empty
+    val body =
+      CborRead.decode(raw, headerLimits).toOption.toVector.flatMap(items).take(1).flatMap(items)
+    Vector(
+      body.lift(2).map(_ -> DefiniteString.PrevHash),
+      body.lift(7).map(_ -> DefiniteString.BodyHash),
+      body.lift(8).flatMap(items(_).headOption).map(_ -> DefiniteString.HotKey)
+    ).flatten.collect { case (node, field) if node.isIndefinite => field }
+
   private def read(raw: Bytes, root: Node): Either[ChainError, LeiosHeader] =
     for
       outer <- array(root, 2)
