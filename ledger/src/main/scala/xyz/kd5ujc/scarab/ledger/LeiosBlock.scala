@@ -301,13 +301,14 @@ object LeiosHeader:
       outer.lift(1).map(_ -> DefiniteString.KesSignature)
     ).flatten.collect { case (node, field) if isChunked(node) => field }
 
-  /** A string written in chunks. A list of indefinite length is none: the prototype's decoder reads
-    * every list and map of a header body in either form (`definiteLengthForm`, gouroboros
-    * 21e6ecb575 `ledger/dijkstra/indefinite.go:95-116`, at `ledger/dijkstra/header_body.go:134`).
+  /** A byte string written in chunks, of the fields that are byte strings. A list of indefinite
+    * length is none: the prototype's decoder reads every list and map of a header body in either
+    * form (`definiteLengthForm`, gouroboros 21e6ecb575 `ledger/dijkstra/indefinite.go:95-116`, at
+    * `ledger/dijkstra/header_body.go:134`).
     */
   private def isChunked(n: Node): Boolean = n.value match
-    case Value.ByteString(_) | Value.Text(_) => n.isIndefinite
-    case _                                   => false
+    case Value.ByteString(_) => n.isIndefinite
+    case _                   => false
 
   /** The item under the tags around it, as the prototype's decoder reads a list into a slice: it
     * skips the tags (fxamacker/cbor 2.10.0 into `[]cbor.RawMessage`, gouroboros 21e6ecb575
