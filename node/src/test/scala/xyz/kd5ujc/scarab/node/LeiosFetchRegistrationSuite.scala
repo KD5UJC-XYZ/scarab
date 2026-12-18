@@ -474,6 +474,46 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
     )
   }
 
+  dirs.test("a Leios build without the Leios wire shakes hands as its build and runs neither") {
+    _ =>
+      val sending = new LeiosFetchInitiator[IO]:
+        def run(channel: MuxChannel[IO], onStop: IO[Unit] => Resource[IO, Unit])(using
+            Raise[IO, NetworkError]
+        ) =
+          LeiosFetch
+            .encode(LeiosFetch.Message.Done)
+            .fold(e => IO.raiseError(new AssertionError(e.toString)), channel.send) *> IO.never
+      assertEquals(HotBundle.LeiosUnwired.protocols, Set.empty[Int])
+      assertEquals(HotBundle.LeiosUnwired.versions, HotBundle.Leios.versions)
+      assertEquals(HotBundle.LeiosUnwired.suite, HotBundle.Leios.suite)
+      for
+        (a, b) <- Bearer.inMemory[IO](64)
+        // the handshake is the Leios build's on both sides, so the connection is made, and it ends
+        // on the protocol the accepting side does not run
+        ended <- typed(
+          Served
+            .accept(
+              b,
+              magic,
+              handlers(None),
+              NodeToNodeServer.Settings(bundle = HotBundle.LeiosUnwired)
+            )
+            .background
+            .use(end => activated(a, HotBundle.Leios, sending)(end.flatMap(_.embedNever)))
+        )
+      yield ended match
+        case Right(
+              ConnectionEnd.Failed(
+                NetworkError.IllegalTransition(
+                  protocol,
+                  NetworkError.RuntimeViolation.UnexpectedProtocol(unexpected)
+                )
+              )
+            ) =>
+          assertEquals((protocol, unexpected), (Protocols.LeiosFetch, Protocols.LeiosFetch))
+        case other => fail(s"not ended over the unexpected protocol: $other")
+  }
+
   dirs.test("a release build's connection carries no Leios protocol: a LeiosFetch SDU ends it") {
     _ =>
       val sending = new LeiosFetchInitiator[IO]:

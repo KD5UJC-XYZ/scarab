@@ -224,6 +224,35 @@ class MainArgsSuite extends munit.FunSuite:
     })
   }
 
+  test("--leios-wire defaults to all, takes none, and refuses other values") {
+    assertEquals(Main.parse(base).map(_.leiosWire), Right(LeiosWire.All))
+    assertEquals(
+      Main.parse(base ++ List("--leios-wire", "all")).map(_.leiosWire),
+      Right(LeiosWire.All)
+    )
+    assertEquals(
+      Main.parse(base ++ List("--leios-wire", "none")).map(_.leiosWire),
+      Right(LeiosWire.Absent)
+    )
+    assertEquals(
+      Main.parse("run" :: base.drop(1) ++ List("--leios-wire", "none")).map(_.leiosWire),
+      Right(LeiosWire.Absent)
+    )
+    List("off", "None", "").foreach { value =>
+      assert(
+        Main.parse(base ++ List("--leios-wire", value)) match {
+          case Left(
+                xyz.kd5ujc.scarab.ledger
+                  .ConfigError(ConfigProblem.WithUsage(ConfigProblem.FlagValue("leios-wire", _), _))
+              ) =>
+            true
+          case _ => false
+        },
+        value
+      )
+    }
+  }
+
   test("--producer-id defaults to Scarab's identifier and refuses other values (#1348)") {
     import xyz.kd5ujc.scarab.node.forge.ProducerSignal
     assertEquals(Main.parse(base).map(_.producerSignal), Right(ProducerSignal.Identified))

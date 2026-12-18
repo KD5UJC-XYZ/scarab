@@ -695,6 +695,9 @@ object Main extends IOApp:
     *   write a ledger-state digest ([[StateDump]]) at those points, for the db-analyser comparison.
     * @param dumpStateFull
     *   `--dump-state-full`: also write the whole projection (UTxO included) next to each digest.
+    * @param leiosWire
+    *   `--leios-wire all|none`: whether a node of the Leios build runs LeiosNotify and LeiosFetch
+    *   with its peers ([[LeiosWire]])
     * @param keyLock
     *   `--key-lock on|off`: with `--forge`, hold an exclusive lock for the KES key file, taken
     *   before the credentials are read (see [[forge.KeyGuard]]).
@@ -774,6 +777,7 @@ object Main extends IOApp:
       stallDump: Option[Path] = None,
       keyLock: Boolean = true,
       producerSignal: ProducerSignal = ProducerSignal.Default,
+      leiosWire: LeiosWire = LeiosWire.All,
       referenceBuild: ReferenceBuild = ReferenceBuild.Default,
       startAsNonProducingNode: Boolean = false,
       assertionsFile: Option[Path] = None,
@@ -2830,9 +2834,15 @@ object Main extends IOApp:
       // `Ouroboros/Consensus/Leios/Voting.hs:477-508`); the keeper and the voter read the chain as
       // it is committed, its tip, its changes and the state a closure is checked on alike
       // the voter's subscription to what is acquired, made before anything can be
+      // (without the Leios mini-protocols, `--leios-wire none`, a vote reaches nobody: none is cast)
       votingWith <- NonEmptyVector
         .fromVector(run.credentials.fold(Vector.empty)(_.voting))
         .filter(_ => leiosFetch.isDefined)
+        .filter(_ =>
+          run.options.leiosWire match
+            case LeiosWire.All    => true
+            case LeiosWire.Absent => false
+        )
         .traverse(keys =>
           blockPool.leios.acquisitions.subscribed.map(LeiosVotingRun.Voting(keys, _))
         )
@@ -2990,7 +3000,14 @@ object Main extends IOApp:
     val genesisGovernor = genesisRuntime.map(_.governor)
     // the Leios build adds LeiosNotify and LeiosFetch to every connection's hot protocols, where it
     // has an endorser-block store; a release build's connections are as they were
-    val bundle = leiosFetch.fold(HotBundle.Release)(_ => HotBundle.Leios)
+    // (`--leios-wire none` leaves them out: the build's handshake, and neither protocol run or served)
+    val wired = options.leiosWire match
+      case LeiosWire.All    => leiosFetch
+      case LeiosWire.Absent => None
+    val bundle = (leiosFetch, wired) match
+      case (None, _)          => HotBundle.Release
+      case (Some(_), Some(_)) => HotBundle.Leios
+      case (Some(_), None)    => HotBundle.LeiosUnwired
     val peerSharing = setup.config.settings.peerSharingEnabled(options.forge.isDefined)
     // the connection manager (G2): one connection per peer address, limits, accounting
     val accepted = options.accepted(setup.config.settings)
@@ -3009,9 +3026,8 @@ object Main extends IOApp:
         server.blocks,
         mempool.sink(fatalSink),
         peerSharing = Some(sharing.source),
-        leiosFetch = leiosFetch.map(_.responder),
-        leiosNotify =
-          (leiosFetch, leiosVotes).mapN((node, votes) => node.notifier(votes.subscribe)),
+        leiosFetch = wired.map(_.responder),
+        leiosNotify = (wired, leiosVotes).mapN((node, votes) => node.notifier(votes.subscribe)),
         diffusion = Option.when(EventKind.served.exists(options.log.admits))((connection, event) =>
           if options.log.admits(EventKind.of(event)) then
             logged(NodeEvent.Diffusion(connection, event))
@@ -3138,13 +3154,14 @@ object Main extends IOApp:
         inboundGovernor = inboundGovernor,
         egress = registerEgress,
         muxCounters = instruments.muxCounters.map(_.remote),
-        leios = leiosFetch,
+        leios = wired,
         leiosNotify = (
+          wired,
           leiosVotes,
           leiosElections,
           headers.rules.announcementRules,
           headers.rules.leiosViews
-        ).mapN { (votes, elections, check, views) =>
+        ).mapN { (_, votes, elections, check, views) =>
           LeiosNotifyContext[IO](
             votes,
             new LeiosNotifyView[IO]:
@@ -3558,7 +3575,13 @@ object Main extends IOApp:
                   )
                 ),
                 dijkstraSnapshots = Some(dijkstraSnapshots),
-                onForgedEb = leiosFetch.map(_.onForged),
+                onForgedEb = leiosFetch
+                  .filter(_ =>
+                    run.options.leiosWire match
+                      case LeiosWire.All    => true
+                      case LeiosWire.Absent => false
+                  )
+                  .map(_.onForged),
                 ebCapacityScale = adaptiveScale.map(_.get),
                 certifying = memoized,
                 preparedForgingLeadSlots = setup.config.settings.leios.preparedForgingLeadSlots,
@@ -4036,7 +4059,7 @@ object Main extends IOApp:
       values.find(r => argument == s"--${r.flag}")
 
   private val Usage =
-    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--assertions-file <path>] [--shutdown-on-slot-synced SLOT | --shutdown-on-block-synced BLOCK] " + LogSettings.Usage +
+    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--leios-wire all|none] [--assertions-file <path>] [--shutdown-on-slot-synced SLOT | --shutdown-on-block-synced BLOCK] " + LogSettings.Usage +
       "\n" + ReferenceBuildFlag.Help
 
   private val RunUsage =
@@ -4090,6 +4113,7 @@ object Main extends IOApp:
     "shelley-bls-key",
     "key-lock",
     "producer-id",
+    "leios-wire",
     "reference-build",
     "assertions-file",
     ShutdownOn.SlotFlag,
@@ -4326,6 +4350,9 @@ object Main extends IOApp:
         .fold(Right(true))(v =>
           Map("on" -> true, "off" -> false).get(v).toRight(invalid("key-lock"))
         )
+      leiosWire <- flags
+        .get("leios-wire")
+        .fold(Right(LeiosWire.All))(v => LeiosWire.byName.get(v).toRight(invalid("leios-wire")))
       producerSignal <- flags
         .get("producer-id")
         .fold(Right(ProducerSignal.Default))(v =>
@@ -4437,6 +4464,7 @@ object Main extends IOApp:
       adoptLegacyNetworkIdentity = flags.contains("adopt-legacy-network-identity"),
       keyLock = keyLock,
       producerSignal = producerSignal,
+      leiosWire = leiosWire,
       referenceBuild = referenceBuild,
       startAsNonProducingNode =
         flags.contains("start-as-non-producing-node") || flags.contains("non-producing-node"),

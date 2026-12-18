@@ -16,20 +16,28 @@ enum HotBundle derives CanEqual:
   case Release
   case Leios
 
+  /** The Leios build's versions and handshake with no mini-protocol added: for a network of that
+    * build's eras whose nodes do not run LeiosNotify and LeiosFetch, where an SDU of either ends
+    * the connection. Dingo outside its Leios networking is such a node (`EnableLeios`, dingo
+    * 91dbdeae33 `node.go:773, 1256-1258`, `experimentalLeiosNetworkingEnabled`,
+    * `config.go:627-634`).
+    */
+  case LeiosUnwired
+
   /** The mini-protocols this build adds, each in both directions. */
   def protocols: Set[Int] = this match
-    case Release => Set.empty
-    case Leios   => Set(Protocols.LeiosNotify, Protocols.LeiosFetch)
+    case Release | LeiosUnwired => Set.empty
+    case Leios                  => Set(Protocols.LeiosNotify, Protocols.LeiosFetch)
 
   /** The node-to-node versions this build's network knows ([[NtnVersionTable]]). */
   def versions: NtnVersionTable = this match
-    case Release => NtnVersionTable.Release
-    case Leios   => NtnVersionTable.Leios
+    case Release              => NtnVersionTable.Release
+    case Leios | LeiosUnwired => NtnVersionTable.Leios
 
   /** The handshake of this build's node-to-node connections: its version table's suite. */
   def suite: Handshake.Suite = this match
-    case Release => Handshake.Suite.NodeToNode
-    case Leios   => Handshake.Suite.LeiosNodeToNode
+    case Release              => Handshake.Suite.NodeToNode
+    case Leios | LeiosUnwired => Handshake.Suite.LeiosNodeToNode
 
 /** The LeiosFetch client of one hot activation (`aLeiosFetchClient`, `NodeToNode.hs` 1911-1935 at
   * 2416493b): it runs over its channel until the governor tells the hot protocols to stop, which it
