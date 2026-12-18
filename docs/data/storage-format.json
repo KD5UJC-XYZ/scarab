@@ -5,10 +5,10 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "asked_at": "2026-12-17T20:20:43Z",
-  "decided_at": "2026-12-17T20:58:31Z",
-  "decision": "The owner approved adding the Node11_2 state layout for --reference-build 11.2 under scope (b): every BLS key slot read and written only when empty and a present key refused, in a pull request of its own.",
-  "question": "Storage format change (FMT-1, #1002): approve a storage format change, in a pull request of its own: a third StateLayout case, Node11_2, so that --reference-build 11.2 reads and writes cardano-node 11.2.4's state layout (Haskell import and export, and the body of a V10 snapshot recorded as 11.2). It adds Node11_2 arms to the haskell/state codecs: 11.1's envelope version, chain-dependent state versions, NewEpochState, LedgerState, PState and FreeVars; the Leios build's three-part ExtLedgerState, four-item Bound and Peras state; and new codecs for the Shelley ledger state [2, [tip, nes, transition]], StakePoolState and StakePoolSnapShot of 11 fields, SnapShots [[snap, epoch, size], [snap, committee], [snap], fee] and IndividualPoolStake. Scope (b), recommended: every BLS key slot read and written only as absent, and a present BLS key refused with a typed error, the key codecs deferred; scope (a), the full 11.2.4 records with the present-key codecs, offered. No new snapshot version, no migration, no change to the 11.1 or Leios bytes; Dijkstra state stays refused under 11.2. Evidence: round trips of 11.2.4 state files (a new fixture directory with provenance), their refusal by Node11_1 and Leios, the refusal of 11.1 Shelley-era and Leios files by Node11_2, a V10 body golden recorded as 11.2, and an updated docs/data/storage-format.json. Does the owner approve?",
+  "asked_at": "2026-12-17T20:57:08Z",
+  "decided_at": "2026-12-17T20:58:24Z",
+  "decision": "The owner approved adding the Node11_2 state layout for --reference-build 11.2, with every BLS key slot read and written only when empty and a present key refused, in a pull request of its own.",
+  "question": "Storage format change (FMT-1, #1002): Do you approve adding the `Node11_2` state layout for `--reference-build 11.2`, with BLS key slots handled only when empty and a present key refused, in a PR of its own?",
   "surface_sha256": "e9e6d92c649b0486372cb48af1538d276b6808a74ceb08f9386caed4f1afa3a6"
  },
  "surface": {
