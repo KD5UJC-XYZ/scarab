@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node.forge
+
+import cats.effect.IO
+import java.nio.file.{Files, Path}
+import munit.CatsEffectSuite
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
+import xyz.kd5ujc.scarab.crypto.pq.{
+  PqAlgorithm,
+  PqCrypto,
+  PqKesKey,
+  PqKesScheme,
+  PqShim,
+  PqShimLibrary,
+  PqVrfKey,
+  VrfParamsSeed
+}
+import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCertificate as Vrf}
+import xyz.kd5ujc.scarab.ledger.{
+  ForgeError,
+  ForgeKeyProblem,
+  Header,
+  Nonce,
+  OCertRules,
+  PqFixtures,
+  Verdicts
+}
+
+/** A pool's key files as bursa 8421712 writes them for Dingo's post-quantum prototype, read, used
+  * and written back by [[PoolKeys.PostQuantum]], and what they sign checked by the verdicts of the
+  * same network ([[Verdicts.PostQuantum]]). The keys are made here from fixed seeds through the
+  * library; skipped where the library of `native/pqshim` is not built.
+  */
+class PqPoolKeysSuite extends CatsEffectSuite:
+  private def bytes(n: Int, b: Int): Bytes = Bytes(Vector.fill(n)(b.toByte))
+  private val setup: VrfParamsSeed = VrfParamsSeed.fromBytes(bytes(32, 0x42)).get
+  private def gate(scheme: PqKesScheme): PqCrypto.Enabled = new PqCrypto.Enabled(setup, scheme)
+
+  private def get[A](e: Either[PqShim.Failure, A]): A = e.fold(f => fail(f.toString), identity)
+  private def loaded[A](e: Either[ForgeError, A]): A = e.fold(f => fail(f.message), identity)
+
+  private def head(major: Int, n: Int): Bytes =
+    val m = major << 5
+    if n < 24 then Bytes(Vector((m | n).toByte))
+    else if n < 0x100 then Bytes(Vector((m | 24).toByte, n.toByte))
+    else Bytes(Vector((m | 25).toByte, (n >> 8).toByte, n.toByte))
+  private def bstr(b: Bytes): Bytes = head(2, b.size.toInt) ++ b
+
+  private def envelope(typ: String, cbor: Bytes): String =
+    s"""{"type":"$typ","description":"","cborHex":"${cbor.hex}"}"""
+
+  private final case class Files3(vrf: Path, kes: Path, opCert: Path, cold: Bytes, root: Bytes)
+
+  /** The three files of a pool whose certificate starts at `start`, in `dir`. */
+  private def written(
+      network: PqShim.Network,
+      scheme: PqKesScheme,
+      dir: Path,
+      start: Int,
+      certified: Bytes => Bytes = identity
+  ): Files3 =
+    val coldSeed = bytes(32, 1)
+    val cold = get(network.shim.publicKeyObject(PqAlgorithm.FnDsa512, coldSeed))
+    val data = get(network.shim.kesKeyGenerate(scheme, bytes(32, 2)))
+    val root =
+      PqKesKey.stored(network, scheme, 0, data.toArray).fold(f => fail(f.toString), identity)
+    val cert = Header.OpCert(root.verificationKey, 0, start, Bytes.empty)
+    val sigma = get(
+      network.shim
+        .signObject(PqAlgorithm.FnDsa512, coldSeed, certified(OCertRules.postQuantumSignable(cert)))
+    )
+    val files = Files3(
+      dir.resolve("vrf.skey"),
+      dir.resolve("kes.skey"),
+      dir.resolve("opcert.cert"),
+      cold,
+      root.verificationKey
+    )
+    Files.writeString(files.vrf, envelope(PqVrfKey.EnvelopeType, bstr(bytes(32, 3))))
+    Files.writeString(
+      files.kes,
+      envelope(PqKesKey.EnvelopeType, head(4, 2) ++ head(0, 0) ++ bstr(data))
+    )
+    Files.writeString(
+      files.opCert,
+      envelope(
+        PoolKeys.PostQuantumOpCertType,
+        head(4, 2) ++ head(4, 4) ++ bstr(root.verificationKey) ++ head(0, 0) ++ head(0, start) ++
+          bstr(sigma) ++ bstr(cold)
+      )
+    )
+    files
+
+  private def withNetwork(name: String)(body: (PqShim.Network, Path) => Unit)(using
+      munit.Location
+  ): Unit =
+    test(name) {
+      assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
+      PqShimLibrary.network(setup).use { found =>
+        IO.blocking {
+          val dir = Files.createTempDirectory("pq-pool-keys")
+          body(found.fold(fail(_), identity), dir)
+        }
+      }
+    }
+
+  private val schemes = List(PqKesScheme.Sum6FnDsa512, PqKesScheme.HashedCompactSum6FnDsa512)
+
+  withNetwork("the three files load, belong together and name the pool") { (network, dir) =>
+    schemes.foreach { scheme =>
+      val files = written(network, scheme, Files.createTempDirectory(dir, "pool"), 0)
+      given PoolKeys = new PoolKeys.PostQuantum(network, gate(scheme))
+      val c = loaded(KeyFiles.load(files.vrf, files.kes, files.opCert))
+      assertEquals(c.coldVkey, files.cold)
+      assertEquals(c.opCert.hotVkey, files.root)
+      assertEquals(c.kes.period, 0)
+      assertEquals(c.kes.verificationKey, files.root)
+      assertEquals(c.poolId, xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(files.cold))
+      assertEquals(c.vrf.publicKey, get(network.vrfPublicKeyObject(bytes(32, 3).toArray)))
+    }
+  }
+
+  withNetwork("what the keys sign, the network's verdicts accept: a header's three checks") {
+    (network, dir) =>
+      schemes.foreach { scheme =>
+        val start = 0
+        val files = written(network, scheme, Files.createTempDirectory(dir, "pool"), start)
+        given PoolKeys = new PoolKeys.PostQuantum(network, gate(scheme))
+        val verdicts = new Verdicts.PostQuantum(network, gate(scheme))
+        val c = loaded(KeyFiles.load(files.vrf, files.kes, files.opCert))
+        // the fixture's header with this pool's issuer, certificate and VRF certificate, signed in
+        // the period of its slot with the key evolved there
+        val fixture: Header.Shelley =
+          PqFixtures.header.map(_.dijkstraView).getOrElse(fail("fixture"))
+        val period = (fixture.slot / PqFixtures.slotsPerKesPeriod).toInt
+        assertEquals(c.kes.evolveTo(period - start), Right(()))
+        val nonce = Nonce.Hash(bytes(32, 9))
+        val cert = loaded(
+          Leadership.decide(
+            fixture.slot,
+            nonce,
+            Leadership.Evaluator.of(c.vrf),
+            1,
+            1,
+            Leader.Fraction.checked(1, 1).toOption.get
+          )
+        )
+        assertEquals(cert.output.size.toInt, 128)
+        val input = Vrf.Input
+          .create(
+            Vrf.Slot.fromBigInt(fixture.slot).toOption.get,
+            Vrf.Hash32.fromBytes(bytes(32, 9)).toOption.get
+          )
+          .toOption
+          .get
+        assertEquals(
+          verdicts.praosVrf(input, c.vrf.publicKey, cert.proof, cert.output),
+          Vrf.Result.VerifiedCertificate(cert.output)
+        )
+        val signature = c.kes.sign(fixture.signable).fold(f => fail(f.toString), identity)
+        val forged = fixture.copy(
+          issuerVkey = c.coldVkey,
+          vrfVkey = c.vrf.publicKey,
+          opCert = c.opCert,
+          kesSignature = signature
+        )
+        assertEquals(
+          verdicts.opCert(forged, PqFixtures.slotsPerKesPeriod, PqFixtures.maxKesEvolutions),
+          Right(())
+        )
+        // the classical verdicts refuse the same header, and another scheme's network its signature
+        assert(
+          Verdicts.Direct
+            .opCert(forged, PqFixtures.slotsPerKesPeriod, PqFixtures.maxKesEvolutions)
+            .isLeft
+        )
+        val other = schemes.filterNot(_ == scheme).head
+        assert(
+          new Verdicts.PostQuantum(network, gate(other))
+            .opCert(forged, PqFixtures.slotsPerKesPeriod, PqFixtures.maxKesEvolutions)
+            .isLeft
+        )
+      }
+  }
+
+  withNetwork("the evolved key is written back in bursa's layout and read again where it was") {
+    (network, dir) =>
+      schemes.foreach { scheme =>
+        val files = written(network, scheme, Files.createTempDirectory(dir, "pool"), 0)
+        given PoolKeys = new PoolKeys.PostQuantum(network, gate(scheme))
+        val key = loaded(summon[PoolKeys].kesSigningKey(files.kes))
+        assertEquals(key.evolveTo(25), Right(()))
+        assertEquals(KesFiles.persist(files.kes, key), Persisted.Written(WriteProtocol.Exchanged))
+        val (typ, raw) = loaded(KeyFiles.envelope("kes.skey", Files.readString(files.kes)))
+        assertEquals(typ, PqKesKey.EnvelopeType)
+        Cbor.decode(raw).map(_.value) match
+          case Right(Value.Arr(Vector(period, data))) =>
+            assertEquals(period.value, Value.UInt(25))
+            assertEquals(data.value, Value.ByteString(key.toBytes))
+          case other => fail(s"not [period, data]: $other")
+        val again = loaded(KesFiles.recover(files.kes))
+        assertEquals(again.period, 25)
+        assert(again.sameMaterial(key))
+        assertEquals(again.verificationKey, files.root)
+        assertEquals(KesFiles.persist(files.kes, again), Persisted.Unchanged)
+      }
+  }
+
+  withNetwork("keys of another kind, scheme or certificate are refused, each with its reason") {
+    (network, dir) =>
+      val files = written(network, PqKesScheme.Sum6FnDsa512, Files.createTempDirectory(dir, "a"), 0)
+      val sum6: PoolKeys = new PoolKeys.PostQuantum(network, gate(PqKesScheme.Sum6FnDsa512))
+      val compact: PoolKeys =
+        new PoolKeys.PostQuantum(network, gate(PqKesScheme.HashedCompactSum6FnDsa512))
+      // the other scheme's network: the key's data is of another size
+      assertEquals(
+        compact.kesSigningKey(files.kes).left.toOption,
+        Some(ForgeError.KesKey(files.kes.toString, PqKesKey.Failure.KeyLength(2338, 608)))
+      )
+      // a classical network reads no post-quantum file, and a post-quantum one no classical type
+      def wrongType(e: Either[ForgeError, ?]): Boolean = e.left.exists {
+        case ForgeError.KeyFile(_, ForgeKeyProblem.EnvelopeType(_, _)) => true
+        case _                                                         => false
+      }
+      assert(wrongType(PoolKeys.Classical.kesSigningKey(files.kes)))
+      assert(wrongType(PoolKeys.Classical.vrfSigningKey(files.vrf)))
+      assert(wrongType(PoolKeys.Classical.opCert("c", Files.readString(files.opCert))))
+      assert(
+        wrongType(sum6.opCert("c", envelope(KeyFiles.OpCertType, head(4, 2) ++ head(4, 4))))
+      )
+      // a certificate its cold key did not sign
+      val forgedDir = Files.createTempDirectory(dir, "b")
+      val unsigned =
+        written(network, PqKesScheme.Sum6FnDsa512, forgedDir, 0, _ ++ Bytes(Vector(0.toByte)))
+      assertEquals(
+        KeyFiles.load(unsigned.vrf, unsigned.kes, unsigned.opCert)(using sum6).left.toOption,
+        Some(ForgeError.CertificateSignatureRejected)
+      )
+      // a KES key the certificate does not name
+      Files.writeString(
+        unsigned.kes,
+        envelope(
+          PqKesKey.EnvelopeType,
+          head(4, 2) ++ head(0, 0) ++ bstr(
+            get(network.shim.kesKeyGenerate(PqKesScheme.Sum6FnDsa512, bytes(32, 7)))
+          )
+        )
+      )
+      assert(
+        KeyFiles
+          .load(files.vrf, unsigned.kes, files.opCert)(using sum6)
+          .left
+          .exists {
+            case ForgeError.KesKeyNotCertified(_, _) => true
+            case _                                   => false
+          }
+      )
+      // a KES file that holds a byte string, the classical layout, under the post-quantum type
+      Files.writeString(unsigned.kes, envelope(PqKesKey.EnvelopeType, bstr(bytes(608, 1))))
+      assert(sum6.kesSigningKey(unsigned.kes).left.exists {
+        case ForgeError.KeyFile(_, ForgeKeyProblem.KesKeyFields(_)) => true
+        case _                                                      => false
+      })
+  }

@@ -139,7 +139,8 @@ object KeyGuard:
       lock: Boolean,
       bls: Option[Path] = None
   )(using
-      Raise[F, ForgeError]
+      Raise[F, ForgeError],
+      PoolKeys
   ): Resource[F, PoolCredentials] =
     held(kes, lock) *> Resource.eval(loaded(KeyFiles.load(vrf, kes, opCert, bls)))
 

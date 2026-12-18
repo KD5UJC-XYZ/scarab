@@ -29,9 +29,10 @@ import java.nio.file.attribute.PosixFilePermissions
 import scala.annotation.tailrec
 import scala.jdk.OptionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.kes.{KesSigningKey, Sum6KesSigning}
 import xyz.kd5ujc.scarab.crypto.secret.{KeyText, Scratch}
-import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
+import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey
+import xyz.kd5ujc.scarab.crypto.pq.{PqKesKey, PqShim}
 import xyz.kd5ujc.scarab.ledger.{
   ForgeError,
   KesFileFailureCause,
@@ -110,7 +111,7 @@ object KesFiles:
 
     /** The envelope of `key`, in native memory zeroed when `use` ends ([[KeyFiles.kesEnvelope]]).
       */
-    def envelope[A](key: Sum6KesSigning.SigningKey)(use: ByteBuffer => A): A =
+    def envelope[A](key: KesSigningKey)(use: ByteBuffer => A): A =
       KeyFiles.kesEnvelope(key)(use)
     def rename(next: Path, file: Path): Unit =
       Files.move(next, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
@@ -245,15 +246,15 @@ object KesFiles:
       else file.toAbsolutePath.getParent.toRealPath().resolve(file.getFileName)
     }
 
-  private def parse(file: Path): Either[ForgeError, Sum6KesSigning.SigningKey] =
-    KeyFiles.kesSigningKey(file)
+  private def parse(file: Path)(using keys: PoolKeys): Either[ForgeError, KesSigningKey] =
+    keys.kesSigningKey(file)
 
   private final case class KeyStatus(period: Int, verificationKey: Bytes)
 
   // A key read only to be looked at is forgotten (its material zeroed) however the look ends.
-  private given Releasable[Sum6KesSigning.SigningKey] = _.forget()
+  private given Releasable[KesSigningKey] = _.forget()
 
-  private def inspect(file: Path): Either[ForgeError, KeyStatus] =
+  private def inspect(file: Path)(using PoolKeys): Either[ForgeError, KeyStatus] =
     parse(file).map(key => Using.resource(key)(k => KeyStatus(k.period, k.verificationKey)))
 
   private def writeAll(
@@ -352,9 +353,9 @@ object KesFiles:
 
   private def stage(
       file: Path,
-      key: Sum6KesSigning.SigningKey,
+      key: KesSigningKey,
       ops: FileOps
-  ): Either[ForgeError, Unit] =
+  )(using keys: PoolKeys): Either[ForgeError, Unit] =
     // the envelope is made first, in native memory, and the stage opened, written from it, forced
     // and closed while it is there; it is zeroed once that ends. A failure to make the envelope, or
     // of its cleanup, is the stage write's typed failure, and on every path the channel is closed
@@ -397,11 +398,11 @@ object KesFiles:
     */
   private def validateStage(
       file: Path,
-      expected: Sum6KesSigning.SigningKey,
+      expected: KesSigningKey,
       ops: FileOps
-  ): Either[ForgeError, Unit] =
+  )(using keys: PoolKeys): Either[ForgeError, Unit] =
     val next = nextOf(file)
-    KeyFiles
+    keys
       .kesSigningKeyRead(next.toString, ops.readStage(_, next))
       .leftMap(e =>
         ForgeError.KesFileFailure(
@@ -457,14 +458,16 @@ object KesFiles:
       }
 
   /** Test seam for staging a key without deleting an existing, possibly sole-valid `.next`. */
-  private[forge] def stage(file: Path, key: Sum6KesSigning.SigningKey): Either[ForgeError, Unit] =
+  private[forge] def stage(file: Path, key: KesSigningKey)(using
+      keys: PoolKeys
+  ): Either[ForgeError, Unit] =
     stage(file, key, Nio)
 
   private[forge] def stageWith(
       file: Path,
-      key: Sum6KesSigning.SigningKey,
+      key: KesSigningKey,
       ops: FileOps
-  ): Either[ForgeError, Unit] = stage(file, key, ops)
+  )(using keys: PoolKeys): Either[ForgeError, Unit] = stage(file, key, ops)
 
   private def scrub(file: Path, ops: FileOps): Either[ForgeError, Unit] =
     if Files.exists(file) then overwrite(file, ops) else Right(())
@@ -546,7 +549,7 @@ object KesFiles:
   private def finish(
       file: Path,
       ops: FileOps,
-      parsed: Path => Either[ForgeError, Sum6KesSigning.SigningKey]
+      parsed: Path => Either[ForgeError, KesSigningKey]
   ): Either[ForgeError, Unit] =
     replace(file, ops).flatMap(
       _.fold(
@@ -574,9 +577,9 @@ object KesFiles:
 
   private def persistEither(
       file: Path,
-      key: Sum6KesSigning.SigningKey,
+      key: KesSigningKey,
       ops: FileOps
-  ): Either[ForgeError, Persisted] =
+  )(using keys: PoolKeys): Either[ForgeError, Persisted] =
     @tailrec def loop(afterRecovery: Boolean): Either[ForgeError, Persisted] =
       val main = if Files.exists(file) then inspect(file).toOption else None
       // a key file moved away is not made again (#918)
@@ -640,18 +643,25 @@ object KesFiles:
     * at an earlier period (or is damaged). A file that is not there is not made
     * ([[Persisted.Absent]], #918).
     */
-  def persist(file: Path, key: Sum6KesSigning.SigningKey): Persisted =
+  def persist(file: Path, key: KesSigningKey)(using keys: PoolKeys): Persisted =
     persistWith(file, key, Nio)
 
   private[forge] def persistWith(
       file: Path,
-      key: Sum6KesSigning.SigningKey,
+      key: KesSigningKey,
       ops: FileOps
-  ): Persisted =
+  )(using keys: PoolKeys): Persisted =
     persistEither(file, key, ops).fold(Persisted.Failed(_), identity)
 
   /** The key of `file` after any replacement that a crash interrupted is put right. */
-  def recover(file: Path): Either[ForgeError, Sum6KesSigning.SigningKey] = recoverWith(file, Nio)
+  def recover(file: Path)(using keys: PoolKeys): Either[ForgeError, KesSigningKey] =
+    recoverWith(file, Nio)
+
+  /** [[recoverWith]] with the keys read as the network's cryptography reads them. */
+  private[forge] def recoverWith(file: Path, ops: FileOps)(using
+      keys: PoolKeys
+  ): Either[ForgeError, KesSigningKey] =
+    recoverWith(file, ops, parse)
 
   /** [[recover]] through `ops`, each key file read by `parsed`, a seam for the suites. With both
     * the key file and its stage there, the stage replaces the key when it is the key's own, at the
@@ -665,8 +675,8 @@ object KesFiles:
   private[forge] def recoverWith(
       file: Path,
       ops: FileOps,
-      parsed: Path => Either[ForgeError, Sum6KesSigning.SigningKey] = parse
-  ): Either[ForgeError, Sum6KesSigning.SigningKey] =
+      parsed: Path => Either[ForgeError, KesSigningKey]
+  )(using keys: PoolKeys): Either[ForgeError, KesSigningKey] =
     val next = nextOf(file)
     def read(path: Path): Read = parsed(path).fold(judged, Read.Key(_))
     // a key file that is not there is not made from a stage (#918); the read fails as it is
@@ -686,10 +696,10 @@ object KesFiles:
   private def recoveredFrom(
       file: Path,
       stage: => Read,
-      main: Sum6KesSigning.SigningKey,
+      main: KesSigningKey,
       ops: FileOps,
-      parsed: Path => Either[ForgeError, Sum6KesSigning.SigningKey]
-  ): Either[ForgeError, Sum6KesSigning.SigningKey] =
+      parsed: Path => Either[ForgeError, KesSigningKey]
+  )(using keys: PoolKeys): Either[ForgeError, KesSigningKey] =
     stage match
       case Read.Key(staged) if same(main, staged) && main.period <= staged.period =>
         completed(file, staged, ops, parsed)
@@ -703,10 +713,10 @@ object KesFiles:
     */
   private def completed(
       file: Path,
-      staged: Sum6KesSigning.SigningKey,
+      staged: KesSigningKey,
       ops: FileOps,
-      parsed: Path => Either[ForgeError, Sum6KesSigning.SigningKey]
-  ): Either[ForgeError, Sum6KesSigning.SigningKey] =
+      parsed: Path => Either[ForgeError, KesSigningKey]
+  )(using keys: PoolKeys): Either[ForgeError, KesSigningKey] =
     KeyFiles.erasedUnless(
       staged,
       validateStage(file, staged, ops).flatMap(_ => finish(file, ops, parsed)).map(_ => staged)
@@ -716,7 +726,7 @@ object KesFiles:
     * key file replaced, only when its content is refused.
     */
   private enum Read:
-    case Key(key: Sum6KesSigning.SigningKey)
+    case Key(key: KesSigningKey)
 
     /** The file's content is not a key file's: a torn or damaged file. */
     case Refused(error: ForgeError)
@@ -735,7 +745,8 @@ object KesFiles:
             ForgeKeyProblem.EnvelopeType(_, _) | ForgeKeyProblem.Cbor(_) |
             ForgeKeyProblem.ExpectedByteString(_) | ForgeKeyProblem.CertificateEnvelope(_) |
             ForgeKeyProblem.CertificateFields(_) | ForgeKeyProblem.FixedBytes(_, _) |
-            ForgeKeyProblem.UnsignedInteger(_) | ForgeKeyProblem.NotUtf8(_) =>
+            ForgeKeyProblem.UnsignedInteger(_) | ForgeKeyProblem.NotUtf8(_) |
+            ForgeKeyProblem.KesKeyFields(_) | ForgeKeyProblem.NotTheObject(_) =>
           Read.Refused(error)
         case ForgeKeyProblem.Io(_) | ForgeKeyProblem.Vrf(_) | ForgeKeyProblem.Bls(_) |
             ForgeKeyProblem.OtherPermissions(_) | ForgeKeyProblem.InstanceLocked(_) =>
@@ -747,41 +758,50 @@ object KesFiles:
             Sum6KesSigning.Failure.PeriodOutOfRange(_) |
             Sum6KesSigning.Failure.SeedStateMismatch(_, _, _) |
             Sum6KesSigning.Failure.VerificationKeyMismatch(_) |
-            Sum6KesSigning.Failure.RightSeedMismatch(_) =>
+            Sum6KesSigning.Failure.RightSeedMismatch(_) | PqKesKey.Failure.KeyLength(_, _) |
+            PqKesKey.Failure.PeriodOutOfRange(_) |
+            PqKesKey.Failure.Library(PqShim.Failure.Malformed) =>
           Read.Refused(error)
-        case Sum6KesSigning.Failure.Forgotten | Sum6KesSigning.Failure.Sha512Unavailable(_) =>
+        case Sum6KesSigning.Failure.Forgotten | Sum6KesSigning.Failure.Sha512Unavailable(_) |
+            PqKesKey.Failure.Forgotten | PqKesKey.Failure.Library(
+              PqShim.Failure.Defect(_) | PqShim.Failure.Panicked |
+              PqShim.Failure.UnexpectedResult(_)
+            ) =>
           Read.Unjudged(error)
     case ForgeError.KesFileFailure(_, _, _) | ForgeError.KeyFilesDefect(_) |
         ForgeError.KesKeyNotCertified(_, _) | ForgeError.CertificateFailure(_) |
-        ForgeError.CertificateSignatureRejected | ForgeError.KeyPeriodOutOfRange(_, _, _) |
-        ForgeError.KesUpdateInterrupted | ForgeError.KesEvolution(_) | ForgeError.VrfInput(_) |
-        ForgeError.VrfProof(_) | ForgeError.LeaderThreshold(_) | ForgeError.NotLeader(_) |
+        ForgeError.CertificateLibraryFailure(_) | ForgeError.CertificateSignatureRejected |
+        ForgeError.KeyPeriodOutOfRange(_, _, _) | ForgeError.KesUpdateInterrupted |
+        ForgeError.KesEvolution(_) | ForgeError.VrfInput(_) | ForgeError.VrfProof(_) |
+        ForgeError.LeaderThreshold(_) | ForgeError.NotLeader(_) |
         ForgeError.LedgerViewUnavailable(_, _) | ForgeError.UnsupportedProtocol(_) |
         ForgeError.Assembly(_) | ForgeError.Certify(_) =>
       Read.Unjudged(error)
 
-  private def same(a: Sum6KesSigning.SigningKey, b: Sum6KesSigning.SigningKey): Boolean =
+  private def same(a: KesSigningKey, b: KesSigningKey): Boolean =
     a.verificationKey == b.verificationKey
 
   /** The key (recovered), certificate and cold key of a pool, from where the operator installed
     * them.
     */
-  def readHot(kesFile: Path, opCertFile: Path): Either[ForgeError, HotCredentials] =
+  def readHot(kesFile: Path, opCertFile: Path)(using
+      keys: PoolKeys
+  ): Either[ForgeError, HotCredentials] =
     readHotWith(kesFile, opCertFile, recover)
 
   /** [[readHot]] with the KES key read by `read`, a seam for the suites. */
   private[forge] def readHotWith(
       kesFile: Path,
       opCertFile: Path,
-      read: Path => Either[ForgeError, Sum6KesSigning.SigningKey]
-  ): Either[ForgeError, HotCredentials] =
+      read: Path => Either[ForgeError, KesSigningKey]
+  )(using keys: PoolKeys): Either[ForgeError, HotCredentials] =
     for
       real <- resolved(kesFile)
       kes <- read(real)
       // a certificate that cannot be read leaves no KES key behind it
       oc <- KeyFiles.erasedUnless(
         kes,
-        KeyFiles.read(opCertFile).flatMap(KeyFiles.opCert(opCertFile.toString, _))
+        KeyFiles.read(opCertFile).flatMap(keys.opCert(opCertFile.toString, _))
       )(_ => true)
     yield HotCredentials(kes, oc._1, oc._2)
 
@@ -789,7 +809,7 @@ object KesFiles:
   enum Reread:
     case Found(
         credentials: HotCredentials,
-        vrf: Draft03Prover.SigningKey,
+        vrf: VrfSigningKey,
         voting: Vector[VotingKey] = Vector.empty
     )
 
@@ -817,7 +837,7 @@ object KesFiles:
       kesFile: Path,
       opCertFile: Path,
       blsFile: Option[Path] = None
-  ): Either[ForgeError, Reread] =
+  )(using keys: PoolKeys): Either[ForgeError, Reread] =
     def present(file: Path)(read: => Either[ForgeError, Reread]): Either[ForgeError, Reread] =
       if exists(file) then read else Right(Reread.Absent(file))
     // the voting keys after the VRF key, as cardano-node b004fe0c reads them
@@ -834,19 +854,19 @@ object KesFiles:
           case Right(bytes) => KeyFiles.blsVotingKeys(file, bytes).flatMap(read)
       }
     present(vrfFile) {
-      KeyFiles.vrfSigningKey(vrfFile).flatMap { vrf =>
+      keys.vrfSigningKey(vrfFile).flatMap { vrf =>
         // a read that finds no credentials, or throws, erases the VRF key it read
         KeyFiles.erasedUnless(
           vrf,
-          voting { keys =>
+          voting { votingKeys =>
             present(opCertFile) {
-              KeyFiles.read(opCertFile).flatMap(KeyFiles.opCert(opCertFile.toString, _)).flatMap {
+              KeyFiles.read(opCertFile).flatMap(keys.opCert(opCertFile.toString, _)).flatMap {
                 (opCert, cold) =>
                   present(kesFile) {
                     for
                       real <- resolved(kesFile)
                       kes <- recover(real)
-                    yield Reread.Found(HotCredentials(kes, opCert, cold), vrf, keys)
+                    yield Reread.Found(HotCredentials(kes, opCert, cold), vrf, votingKeys)
                   }
               }
             }

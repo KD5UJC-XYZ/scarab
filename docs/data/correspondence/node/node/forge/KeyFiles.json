@@ -40,5 +40,18 @@
   "val node.forge.PoolCredentials#poolId": null,
   "val node.forge.PoolCredentials#vrfKeyHash": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.KeyFiles.byteString",
+    "def node.forge.KeyFiles.expect",
+    "def node.forge.KeyFiles.fixed",
+    "def node.forge.KeyFiles.keyRead",
+    "def node.forge.KeyFiles.uint",
+    "def node.forge.KeyFiles.unreadable"
+   ],
+   "reason": "Scala plumbing of the key file readers, as before the pq-prototype branch, now visible to PoolKeys in the same package: the envelope type check, the CBOR byte string and unsigned integer of a payload, a fixed-size field, the erased read of a secret file and its unreadable refusal"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KeyFiles.scala"
 }

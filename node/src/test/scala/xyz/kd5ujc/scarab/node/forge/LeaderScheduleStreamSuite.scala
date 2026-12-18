@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningFailure
+import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey
 import cats.effect.{Deferred, IO, Ref}
 import cats.effect.kernel.Outcome
 import cats.effect.testkit.TestControl
@@ -28,7 +30,7 @@ import LeaderSchedule.{Answer, EpochSchedule, InForce, Schedules}
   * if the evaluation had taken that long.
   */
 class LeaderScheduleStreamSuite extends FailsOnUncaught:
-  private def key(seed: Int): Draft03Prover.SigningKey =
+  private def key(seed: Int): VrfSigningKey =
     Draft03Prover.SigningKey
       .fromSeed(Bytes.fromArray(Array.fill(32)(seed.toByte)))
       .fold(e => fail(e.toString), identity)
@@ -84,10 +86,10 @@ class LeaderScheduleStreamSuite extends FailsOnUncaught:
         now = IO.realTimeInstant.flatMap(t => IO(t.plusNanos(spent.get)))
         keys = LentKeys.wrapped[IO](key(9))(k =>
           new Leadership.Evaluator:
-            def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] =
+            def output(alpha: Bytes): Either[VrfSigningFailure, Bytes] =
               spent.addAndGet(perEvaluation.toNanos)
               k.output(alpha)
-            def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+            def prove(alpha: Bytes): Either[VrfSigningFailure, Draft03Prover.Proved] =
               k.prove(alpha)
         )
         schedule <- LeaderSchedule.create[IO](g, keys, Some(now), None)
@@ -271,7 +273,7 @@ class LeaderScheduleStreamSuite extends FailsOnUncaught:
     val b = key(10)
     TestControl.executeEmbed(
       for
-        inForce <- Ref.of[IO, Draft03Prover.SigningKey](a)
+        inForce <- Ref.of[IO, VrfSigningKey](a)
         refused <- Deferred[IO, Unit]
         keys = new Leadership.Keys[IO]:
           def lent[A](f: (Bytes, Leadership.Evaluator) => A) =

@@ -5,7 +5,7 @@ import cats.syntax.all.*
 import io.circe.Json
 import io.circe.syntax.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
-import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.kes.KesSigningKey
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
 
 /** The writer of a KES key file's text as it was before the key files were written as bytes (the
@@ -38,5 +38,5 @@ object LegacyKeyFiles:
   /** [[kesEnvelope]] of the key's payload at its current period: the maker of the envelopes the
     * suites install.
     */
-  def kesEnvelope(file: String, key: Sum6KesSigning.SigningKey): Either[ForgeError, String] =
+  def kesEnvelope(file: String, key: KesSigningKey): Either[ForgeError, String] =
     kesEnvelope(file, key.toBytes)

@@ -1,0 +1,22 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.PoolKeys#certified",
+    "def node.forge.PoolKeys#kesSigningKey",
+    "def node.forge.PoolKeys#kesSigningKeyRead",
+    "def node.forge.PoolKeys#opCert",
+    "def node.forge.PoolKeys#vrfSigningKey",
+    "def node.forge.PoolKeys.Classical.certified",
+    "def node.forge.PoolKeys.Classical.kesSigningKeyRead",
+    "def node.forge.PoolKeys.Classical.opCert",
+    "def node.forge.PoolKeys.Classical.vrfSigningKey",
+    "object node.forge.PoolKeys",
+    "object node.forge.PoolKeys.Classical",
+    "trait node.forge.PoolKeys"
+   ],
+   "reason": "Scala plumbing: the algebra that chooses a network's key files once from its pqCrypto setting (pq-prototype branch only), and its classical interpreter, which forwards to the readers of KeyFiles and to OperationalCertificate.verify unchanged"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/PoolKeys.scala"
+}

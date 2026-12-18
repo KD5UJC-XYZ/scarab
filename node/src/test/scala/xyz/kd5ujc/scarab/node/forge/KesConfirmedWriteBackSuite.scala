@@ -5,7 +5,7 @@ import cats.effect.{IO, Ref}
 import cats.effect.testkit.TestControl
 import cats.mtl.Raise
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.kes.KesSigningKey
 import xyz.kd5ujc.scarab.node.Fatal
 
 /** What confirms a KES period for the write-back (#1101, the KES row of 2026-11-18 in the decisions
@@ -26,7 +26,7 @@ class KesConfirmedWriteBackSuite
         HotKeySource.reading(
           IO.pure(Left(xyz.kd5ujc.scarab.ledger.ForgeError.KesUpdateInterrupted))
         )
-      def persist(key: Sum6KesSigning.SigningKey) =
+      def persist(key: KesSigningKey) =
         written.update(_ :+ key.period).as(Persisted.Written(WriteProtocol.Exchanged))
 
   /** `slot`, which passes the forecast check from the origin with a window that covers it. */
@@ -110,7 +110,7 @@ class KesConfirmedWriteBackSuite
           )
         )
       })
-      def persist(key: Sum6KesSigning.SigningKey) = IO.pure(Persisted.Unchanged)
+      def persist(key: KesSigningKey) = IO.pure(Persisted.Unchanged)
 
   test(
     "a reload is refused when the file holds the key in use evolved past the period, even with " +

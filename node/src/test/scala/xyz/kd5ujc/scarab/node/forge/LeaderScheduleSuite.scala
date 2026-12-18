@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningFailure
+import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey
 import cats.syntax.all.*
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
@@ -24,7 +26,7 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
   override def scalaCheckTestParameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(25)
 
-  private def key(seed: Seq[Int]): Draft03Prover.SigningKey =
+  private def key(seed: Seq[Int]): VrfSigningKey =
     Draft03Prover.SigningKey
       .fromSeed(Bytes.fromArray(seed.map(_.toByte).toArray))
       .fold(e => fail(e.toString), identity)
@@ -47,7 +49,7 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
   /** The answer [[Leadership.check]] of `slot` gives: led with its certificate, not led, or a
     * failure, which the schedule never covers.
     */
-  private def checked(slot: BigInt, inputs: EpochInputs, key: Draft03Prover.SigningKey): Answer =
+  private def checked(slot: BigInt, inputs: EpochInputs, key: VrfSigningKey): Answer =
     Leadership.check(slot, inputs, Leadership.Evaluator.of(key)) match
       case Right(cert)                   => Answer.Led(cert)
       case Left(ForgeError.NotLeader(_)) => Answer.NotLed
@@ -59,7 +61,7 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
   private def computed(
       inputs: EpochInputs,
       clock: BigInt,
-      key: Draft03Prover.SigningKey
+      key: VrfSigningKey
   ): EpochSchedule =
     @tailrec def go(schedule: EpochSchedule): EpochSchedule =
       schedule.next(clock) match
@@ -190,9 +192,9 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
     val calls = new AtomicInteger(0)
     // the fifth output fails
     val failing = new Leadership.Evaluator:
-      def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] =
+      def output(alpha: Bytes): Either[VrfSigningFailure, Bytes] =
         if calls.incrementAndGet() == 5 then Left(boom) else k.output(alpha)
-      def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+      def prove(alpha: Bytes): Either[VrfSigningFailure, Draft03Prover.Proved] =
         k.prove(alpha)
     val chunk = LeaderSchedule.decided(inputs, inputs.first, inputs.first + 100, failing)
     assertEquals(chunk.until, inputs.first + 4)

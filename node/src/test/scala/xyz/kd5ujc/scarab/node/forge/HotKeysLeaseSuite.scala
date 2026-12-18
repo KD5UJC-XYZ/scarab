@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.effect.unsafe.IORuntimeConfig
@@ -10,7 +11,7 @@ import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.kes.KesSigningKey
 import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, PraosVrfCertificate}
 import xyz.kd5ujc.scarab.ledger.ForgeError
 import xyz.kd5ujc.scarab.node.Fatal
@@ -28,7 +29,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
   private val zeroSeed = hex(Array.fill(32)(0.toByte))
 
   /** Whether `key` 's seed is zero: erased. */
-  private def erased(key: Draft03Prover.SigningKey): Boolean = key.toBytes.take(32) == zeroSeed
+  private def erased(key: VrfSigningKey): Boolean = key.toBytes.take(32) == zeroSeed
 
   /** `body` with the forger's terminal failures raised, so that a test sees one. */
   private def ok[A](body: Raise[IO, Fatal] ?=> IO[A]): IO[A] =
@@ -46,7 +47,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       reading.getAndSet(None).flatMap(_.traverse_(_.complete(()))) *>
         files.get.map(afresh).flatTap(found => made.update(_ :+ found)).map(Right(_))
     )
-    def persist(key: Sum6KesSigning.SigningKey) = IO.pure(Persisted.Unchanged)
+    def persist(key: KesSigningKey) = IO.pure(Persisted.Unchanged)
     def hold(next: HotKeySource.Read[IO]): IO[Unit] = files.set(next)
 
     /** Completed when the next read begins. */
@@ -54,7 +55,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       Deferred[IO, Unit].flatTap(began => reading.set(Some(began)))
 
     /** The VRF and KES keys each read made, in order. */
-    def keys: IO[Vector[(Draft03Prover.SigningKey, Sum6KesSigning.SigningKey)]] =
+    def keys: IO[Vector[(VrfSigningKey, KesSigningKey)]] =
       made.get.map(_.collect { case HotKeySource.Read.Found(hot, vrf, _, _) => vrf -> hot.kes })
 
   private def filesOf(first: HotKeySource.Read[IO]): IO[Files] =

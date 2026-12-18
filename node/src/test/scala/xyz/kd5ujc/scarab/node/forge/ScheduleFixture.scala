@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey
 import cats.effect.{Deferred, IO, Ref}
 import cats.effect.testkit.TestControl
 import cats.mtl.Handle
@@ -10,7 +11,7 @@ import java.time.Instant
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{PraosConfig, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
-import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.kes.{KesSigningKey, Sum6KesSigning}
 import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, PraosLeaderThreshold as Leader}
 import xyz.kd5ujc.scarab.ledger.{Header, NodeError, Nonce}
 import xyz.kd5ujc.scarab.ledger.state.{Conway, EpochNo, NewEpochState, PoolDistr, SnapShots}
@@ -34,10 +35,10 @@ trait ScheduleFixture extends ForgeFixture:
     val p = pool(kesStart, seed)
     (p, p.copy(creds = p.creds.copy(vrf = p.vrfRead, kes = kesOf(seed))))
 
-  def kesOf(seed: Int): Sum6KesSigning.SigningKey =
+  def kesOf(seed: Int): KesSigningKey =
     Sum6KesSigning.generate(hex(Array.fill(32)(seed.toByte))).toOption.get
 
-  def vrfOf(seed: Int): Draft03Prover.SigningKey =
+  def vrfOf(seed: Int): VrfSigningKey =
     Draft03Prover.SigningKey.fromSeed(hex(Array.fill(32)((seed + 50).toByte))).toOption.get
 
   /** A ledger in `epoch` whose distribution and snapshots give each pool its stake; `mark`, if
@@ -104,7 +105,7 @@ trait ScheduleFixture extends ForgeFixture:
   def keysFrom(reading: Ref[IO, HotKeySource.Read[IO]]): HotKeySource[IO] =
     new HotKeySource[IO]:
       def read = HotKeySource.reading(reading.get.map(files => Right(afresh(files))))
-      def persist(key: Sum6KesSigning.SigningKey) = IO.pure(Persisted.Unchanged)
+      def persist(key: KesSigningKey) = IO.pure(Persisted.Unchanged)
 
   /** What a reload finds: the pool's own credentials, with a KES key of their own. */
   def found(p: Pool, seed: Int): HotKeySource.Read[IO] =
@@ -147,7 +148,7 @@ trait ScheduleFixture extends ForgeFixture:
 
   private def certified(
       p: Pool,
-      kes: Sum6KesSigning.SigningKey,
+      kes: KesSigningKey,
       start: Int,
       sequence: Int
   ): HotKeySource.Read[IO] =

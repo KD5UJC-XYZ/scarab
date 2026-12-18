@@ -7,7 +7,7 @@ import cats.mtl.Handle
 import cats.syntax.all.*
 import java.io.IOException
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.kes.{KesSigningKey, Sum6KesSigning}
 import xyz.kd5ujc.scarab.ledger.{ChainError, ForgeError, ForgeKeyProblem, NodeError, StorageError}
 import xyz.kd5ujc.scarab.node.Fatal
 import xyz.kd5ujc.scarab.node.mempool.{Source, selected}
@@ -19,7 +19,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
   private def source(readKeys: => IO[Either[ForgeError, HotKeySource.Read[IO]]]) =
     new HotKeySource[IO]:
       def read = HotKeySource.reading(readKeys)
-      def persist(key: Sum6KesSigning.SigningKey) = IO.pure(Persisted.Unchanged)
+      def persist(key: KesSigningKey) = IO.pure(Persisted.Unchanged)
 
   private def leaderSlot(p: Pool): BigInt =
     (5000 until 5040)
@@ -486,7 +486,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
   private def defective(cause: Throwable, calls: Ref[IO, Int]) =
     new HotKeySource[IO]:
       def read = HotKeySource.reading(IO.pure(Left(unreadable)))
-      def persist(key: Sum6KesSigning.SigningKey) =
+      def persist(key: KesSigningKey) =
         calls.update(_ + 1) *> IO.raiseError[Persisted](cause)
 
   test("a slot defect retains its cause without recording a recoverable forge failure") {
@@ -609,7 +609,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
       ).traverse_ { case (error, expected) =>
         val keys = new HotKeySource[IO]:
           def read = HotKeySource.reading(IO.pure(Left(unreadable)))
-          def persist(key: Sum6KesSigning.SigningKey) = IO.pure(Persisted.Failed(error))
+          def persist(key: KesSigningKey) = IO.pure(Persisted.Failed(error))
         for
           fresh <- IO(pool(kesStart = 50))
           h <- harness(fresh, ledgerWith(fresh, 1), source = Some(keys))
@@ -670,7 +670,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
               )
             )
           )
-          def persist(key: Sum6KesSigning.SigningKey) =
+          def persist(key: KesSigningKey) =
             writes.update(_ + 1).as(Persisted.Failed(error))
         h <- harness(
           p,
@@ -718,7 +718,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
         events <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
         source = new HotKeySource[IO]:
           def read = HotKeySource.reading(IO.pure(Left(unreadable)))
-          def persist(key: Sum6KesSigning.SigningKey) = IO.pure(Persisted.Failed(error))
+          def persist(key: KesSigningKey) = IO.pure(Persisted.Failed(error))
         keys <- HotKeys.create[IO](
           p.creds,
           Some(source),
@@ -889,7 +889,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
         released <- Deferred[IO, Unit]
         keys = new HotKeySource[IO]:
           def read = HotKeySource.reading(IO.pure(Left(unreadable)))
-          def persist(key: Sum6KesSigning.SigningKey) =
+          def persist(key: KesSigningKey) =
             (entered.complete(()) *> IO.never[Persisted]).guarantee(released.complete(()).void)
         h <- harness(p, ledgerWith(p, 1), source = Some(keys))
         fiber <- h.forger.step(5100).start

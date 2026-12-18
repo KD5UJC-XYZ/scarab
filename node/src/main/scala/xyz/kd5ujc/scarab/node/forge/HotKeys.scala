@@ -16,9 +16,10 @@ import java.io.IOException
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.PraosConfig
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.kes.{KesSigningKey, Sum6KesSigning}
+import xyz.kd5ujc.scarab.crypto.pq.{PqKesKey, PqShim, PqVrfKey}
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
-import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, PraosVrfCertificate}
+import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, PraosVrfCertificate, VrfSigningKey}
 import xyz.kd5ujc.scarab.crypto.witness.VerificationError
 import xyz.kd5ujc.scarab.ledger.{
   ForgeError,
@@ -151,7 +152,7 @@ trait HotKeySource[F[_]]:
   def read: Resource[F, Either[ForgeError, HotKeySource.Reading[F]]]
 
   /** Write the key, evolved in memory, back to where it was read from (see [[KesFiles]]). */
-  def persist(key: Sum6KesSigning.SigningKey): F[Persisted]
+  def persist(key: KesSigningKey): F[Persisted]
 
 object HotKeySource:
   /** What a read of the credential files returned, before a scope owns its keys: the credentials,
@@ -163,7 +164,7 @@ object HotKeySource:
   enum Read[F[_]]:
     case Found(
         credentials: HotCredentials,
-        vrf: Draft03Prover.SigningKey,
+        vrf: VrfSigningKey,
         adopt: F[Unit],
         voting: Vector[VotingKey] = Vector.empty
     )
@@ -185,7 +186,7 @@ object HotKeySource:
     */
   final class Candidate[F[_]] private[HotKeySource] (
       val credentials: HotCredentials,
-      val vrf: Draft03Prover.SigningKey,
+      val vrf: VrfSigningKey,
       val adopt: F[Unit],
       val voting: Vector[VotingKey],
       taken: Ref[F, Option[HotKeys.Succession]]
@@ -231,7 +232,7 @@ object HotKeySource:
       kesFile: Path,
       opCertFile: Path,
       blsFile: Option[Path] = None
-  ): F[HotKeySource[F]] =
+  )(using PoolKeys): F[HotKeySource[F]] =
     val F = Async[F]
     F.blocking(KesFiles.resolved(kesFile)).flatMap { first =>
       Ref.of[F, Path](first.getOrElse(kesFile)).map { target =>
@@ -247,7 +248,7 @@ object HotKeySource:
                 }
             }
           )
-          def persist(key: Sum6KesSigning.SigningKey) =
+          def persist(key: KesSigningKey) =
             target.get.flatMap(path => F.blocking(KesFiles.persist(path, key)))
       }
     }
@@ -472,7 +473,7 @@ final class HotKeys[F[_]: Async] private (
     healthy *> F.delay(c.kes.period).flatMap { before =>
       F.blocking(c.kes.evolveTo(relative).leftMap(ForgeError.KesEvolution(_)))
         .flatMap {
-          case Left(error) if relative >= Sum6KesSigning.Periods =>
+          case Left(error) if relative >= c.kes.periods =>
             Fatal.Internal(error).raise[F, (Either[ForgeError, Unit], Option[ForgeEvent])]
           case result =>
             F.delay(
@@ -700,7 +701,7 @@ object HotKeys:
     * lease uses it ([[HotKeys.keys]]).
     */
   final case class Signer(
-      kes: Sum6KesSigning.SigningKey,
+      kes: KesSigningKey,
       opCert: Header.OpCert,
       coldVkey: Bytes,
       vrf: Bytes,
@@ -720,17 +721,17 @@ object HotKeys:
     */
   enum Succession:
     case FromFiles
-    case KeepingKes(inUse: Sum6KesSigning.SigningKey)
+    case KeepingKes(inUse: KesSigningKey)
 
     /** The KES key in use that the reload keeps, if it keeps one. */
-    def kept: Option[Sum6KesSigning.SigningKey] = this match
+    def kept: Option[KesSigningKey] = this match
       case FromFiles      => None
       case KeepingKes(in) => Some(in)
 
   /** `kes` and `vrf` erased: their material zeroed in place. */
   private[forge] def erased[F[_]: Sync](
-      kes: Sum6KesSigning.SigningKey,
-      vrf: Draft03Prover.SigningKey
+      kes: KesSigningKey,
+      vrf: VrfSigningKey
   ): F[Unit] =
     Sync[F].delay {
       kes.forget()
@@ -833,6 +834,14 @@ object HotKeys:
     case _: ForgeError.KesFileFailure                        => Some(persistenceFailure(error))
     case _                                                   => infrastructureFailure(error)
 
+  /** A failure of the post-quantum library that is no verdict on its input is a defect too. */
+  private def libraryFailure(error: ForgeError, failure: PqShim.Failure): Option[Fatal] =
+    failure match
+      case PqShim.Failure.Defect(cause) => Some(Fatal.Defect(cause))
+      case PqShim.Failure.Panicked | PqShim.Failure.UnexpectedResult(_) =>
+        Some(Fatal.Internal(error))
+      case PqShim.Failure.Malformed => None
+
   /** Typed nested crypto defects have the same terminal policy as raw exceptions. */
   private[forge] def infrastructureFailure(error: ForgeError): Option[Fatal] = error match
     case ForgeError.VrfInput(PraosVrfCertificate.Failure.InternalFailure(cause)) =>
@@ -843,7 +852,14 @@ object HotKeys:
       Some(Fatal.Internal(error))
     case ForgeError.KesKey(_, Sum6KesSigning.Failure.Sha512Unavailable(cause)) =>
       Some(Fatal.Defect(cause))
-    case ForgeError.KeyFilesDefect(cause) => Some(Fatal.Defect(cause))
+    case ForgeError.KeyFilesDefect(cause)                       => Some(Fatal.Defect(cause))
+    case ForgeError.VrfProof(PqVrfKey.Failure.Library(failure)) => libraryFailure(error, failure)
+    case ForgeError.KesEvolution(PqKesKey.Failure.Library(failure)) =>
+      libraryFailure(error, failure)
+    case ForgeError.KesKey(_, PqKesKey.Failure.Library(failure)) => libraryFailure(error, failure)
+    case ForgeError.KeyFile(_, ForgeKeyProblem.Vrf(PqVrfKey.Failure.Library(failure))) =>
+      libraryFailure(error, failure)
+    case ForgeError.CertificateLibraryFailure(failure) => libraryFailure(error, failure)
     case ForgeError.KeyFile(_, ForgeKeyProblem.Vrf(Draft03Prover.Failure.InternalFailure(cause))) =>
       Some(Fatal.Defect(cause))
     case ForgeError.CertificateFailure(OperationalCertificate.Failure.Defect(cause)) =>
@@ -886,7 +902,7 @@ object HotKeys:
     * the file's key too if it is past the period.
     */
   private[forge] def kept(
-      inUse: Option[Sum6KesSigning.SigningKey],
+      inUse: Option[KesSigningKey],
       erased: Boolean,
       candidate: HotCredentials,
       kesPeriod: BigInt
@@ -914,7 +930,7 @@ object HotKeys:
     */
   def validate(
       poolId: Bytes,
-      inUse: Option[Sum6KesSigning.SigningKey],
+      inUse: Option[KesSigningKey],
       candidate: HotCredentials,
       kesPeriod: BigInt,
       counter: Option[BigInt],

@@ -16,9 +16,9 @@ import scala.jdk.CollectionConverters.*
 import scala.concurrent.duration.*
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.kes.{KesSigningKey, Sum6KesSigning}
 import xyz.kd5ujc.scarab.crypto.secret.Scratch
-import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
+import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, VrfSigningKey}
 import xyz.kd5ujc.scarab.ledger.{
   Block,
   ForgeError,
@@ -71,7 +71,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
       head(0, oc.kesPeriod.toInt) + bstr(oc.sigma) + bstr(h.coldVkey)
     s"""{"type": "${KeyFiles.OpCertType}", "description": "", "cborHex": "$cbor"}"""
 
-  private def vrfText(key: Draft03Prover.SigningKey): String =
+  private def vrfText(key: VrfSigningKey): String =
     s"""{"type": "${KeyFiles.VrfSigningKeyType}", "description": "", "cborHex": "${bstr(
         key.toBytes
       )}"}"""
@@ -93,7 +93,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
       Files.writeString(cert, opCertText(h))
 
     /** The key as the file holds it, without any recovery. */
-    def onDisk: Sum6KesSigning.SigningKey =
+    def onDisk: KesSigningKey =
       KeyFiles.kesSigningKey(kes.toString, Files.readString(kes)).toOption.get
 
   /** A key directory with a VRF key in it, which a reload reads; a forging test puts the pool's own
@@ -119,7 +119,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
   private def source(files: Files3): IO[HotKeySource[IO]] =
     HotKeySource.files[IO](files.vrf, files.kes, files.cert)
 
-  private def evolvedTo(h: HotCredentials, period: Int): Sum6KesSigning.SigningKey =
+  private def evolvedTo(h: HotCredentials, period: Int): KesSigningKey =
     h.kes.evolveTo(period).toOption.get
     h.kes
 
@@ -720,7 +720,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
       seen <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
       src = new HotKeySource[IO]:
         def read = HotKeySource.reading(IO.pure(Left(ForgeError.KesUpdateInterrupted)))
-        def persist(key: Sum6KesSigning.SigningKey) =
+        def persist(key: KesSigningKey) =
           IO.pure(Persisted.Written(WriteProtocol.Renamed(NoExchange.Refused(22))))
       keys <- HotKeys.create[IO](p.creds, Some(src), config, e => seen.update(_ :+ e))
       // each period written back once a slot of it has passed the forecast check
@@ -911,7 +911,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
           inner <- source(f)
           failing = new HotKeySource[IO]:
             def read = inner.read
-            def persist(key: Sum6KesSigning.SigningKey) =
+            def persist(key: KesSigningKey) =
               IO.pure(
                 Persisted.Failed(
                   ForgeError.KeyFile(
@@ -1750,7 +1750,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
           HotKeySource.reading(
             IO.pure(Right(HotKeySource.Read.Found(candidate, vrf, adopted.set(true))))
           )
-        def persist(key: Sum6KesSigning.SigningKey) = IO.pure(Persisted.Unchanged)
+        def persist(key: KesSigningKey) = IO.pure(Persisted.Unchanged)
       keys <- HotKeys.create[IO](p.creds, Some(src), config, e => seen.update(_ :+ e))
       _ <- Forger.scoped(keys.reload(50, Some(0))).map(result => assertEquals(result, Right(())))
       current <- currentHot(keys)
@@ -1808,7 +1808,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         def read = HotKeySource.reading(
           IO(Right(HotKeySource.Read.Found(next, p.vrfRead, IO.unit)))
         )
-        def persist(key: Sum6KesSigning.SigningKey) =
+        def persist(key: KesSigningKey) =
           IO.pure(Persisted.Written(WriteProtocol.Exchanged))
       for
         seen <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
@@ -1877,7 +1877,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
       def read = HotKeySource.reading(
         IO(Right(HotKeySource.Read.Found(candidate, p.vrfRead, IO.unit)))
       )
-      def persist(key: Sum6KesSigning.SigningKey) =
+      def persist(key: KesSigningKey) =
         IO.pure(Persisted.Written(WriteProtocol.Exchanged))
     for
       seen <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)

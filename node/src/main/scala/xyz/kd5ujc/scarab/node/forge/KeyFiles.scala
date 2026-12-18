@@ -11,18 +11,17 @@ import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.consensus.leios.VotingKey
 import xyz.kd5ujc.scarab.crypto.bls.SecretKey
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
-import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.kes.{KesSigningKey, Sum6KesSigning}
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem, Header, KeyShape}
-import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
 import xyz.kd5ujc.scarab.crypto.secret.{KeyText, Public}
-import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
+import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, VrfSigningKey}
 
 /** The part of a pool's credentials that rotation replaces as a unit: the KES signing key, the
   * operational certificate that names its verification key, and the cold verification key that
   * signed the certificate.
   */
 final case class HotCredentials(
-    kes: Sum6KesSigning.SigningKey,
+    kes: KesSigningKey,
     opCert: Header.OpCert,
     coldVkey: Bytes
 )
@@ -35,8 +34,8 @@ final case class HotCredentials(
   * forging evolves it.
   */
 final case class PoolCredentials(
-    vrf: Draft03Prover.SigningKey,
-    kes: Sum6KesSigning.SigningKey,
+    vrf: VrfSigningKey,
+    kes: KesSigningKey,
     opCert: Header.OpCert,
     coldVkey: Bytes,
     voting: Vector[VotingKey] = Vector.empty
@@ -55,21 +54,14 @@ final case class PoolCredentials(
 object PoolCredentials:
   /** Do the keys belong together: the certificate names this KES key and is signed by the cold key.
     */
-  def check(c: PoolCredentials): Either[ForgeError, Unit] =
+  def check(c: PoolCredentials)(using keys: PoolKeys): Either[ForgeError, Unit] =
     for
       _ <- Either.cond(
         c.kes.verificationKey == c.opCert.hotVkey,
         (),
         ForgeError.KesKeyNotCertified(c.opCert.hotVkey, c.kes.verificationKey)
       )
-      verdict <- OperationalCertificate
-        .verify(c.coldVkey, c.opCert.hotVkey, c.opCert.sequence, c.opCert.kesPeriod, c.opCert.sigma)
-        .leftMap(ForgeError.CertificateFailure(_))
-      _ <- Either.cond(
-        verdict == OperationalCertificate.Result.OperationalCertificateSignatureVerified,
-        (),
-        ForgeError.CertificateSignatureRejected
-      )
+      _ <- keys.certified(c.coldVkey, c.opCert)
     yield ()
 
 /** The cardano-cli text envelopes: `{"type": ..., "description": ..., "cborHex": ...}` whose
@@ -83,7 +75,7 @@ object PoolCredentials:
   */
 object KeyFiles:
   val VrfSigningKeyType = "VrfSigningKey_PraosVRF"
-  val KesSigningKeyType = "KesSigningKey_ed25519_kes_2^6"
+  val KesSigningKeyType: String = Sum6KesSigning.EnvelopeType
   val OpCertType = "NodeOperationalCertificate"
 
   /** The envelope type `cardano-cli dijkstra node key-gen-BLS` writes for a BLS signing key
@@ -102,7 +94,7 @@ object KeyFiles:
       raw <- Bytes.fromHex(hex).leftMap(e => bad(ForgeKeyProblem.Hex(e)))
     yield (typ, raw)
 
-  private def expect(file: String, text: String, typ: String): Either[ForgeError, Bytes] =
+  private[forge] def expect(file: String, text: String, typ: String): Either[ForgeError, Bytes] =
     envelope(file, text).flatMap { (found, raw) =>
       Either.cond(
         found == typ,
@@ -111,7 +103,7 @@ object KeyFiles:
       )
     }
 
-  private def byteString(file: String, raw: Bytes): Either[ForgeError, Bytes] =
+  private[forge] def byteString(file: String, raw: Bytes): Either[ForgeError, Bytes] =
     Cbor.decode(raw).leftMap(e => ForgeError.KeyFile(file, ForgeKeyProblem.Cbor(e))).flatMap { n =>
       n.value match
         case Value.ByteString(b) => Right(b)
@@ -239,23 +231,19 @@ object KeyFiles:
         .leftMap(ForgeError.KesKey(file, _))
     yield key
 
-  /** The text of a KES key file, the cardano-cli envelope around the key at its current period,
-    * handed to `use` in native memory that is zeroed when `use` ends; its bytes are those circe's
-    * `spaces2` printed of `{"type", "description", "cborHex"}` before (`KeyFilesBytesSuite`).
+  /** The text of a KES key file, the envelope of the tool that made the key around the key at its
+    * current period, handed to `use` in native memory that is zeroed when `use` ends; for a
+    * classical key its bytes are those circe's `spaces2` printed of
+    * `{"type", "description", "cborHex"}` before (`KeyFilesBytesSuite`).
     */
-  def kesEnvelope[A](key: Sum6KesSigning.SigningKey)(use: ByteBuffer => A): A =
-    KeyText.written(KesSigningKeyType, KesDescription, Sum6KesSigning.KeyBytes, key.payloadIn(_))(
-      use
-    )
-
-  private val KesDescription = "KES Signing Key"
+  def kesEnvelope[A](key: KesSigningKey)(use: ByteBuffer => A): A = key.envelope(use)
 
   /** What [[KeyText.read]] found in the envelope of a key: the key, made by `make` from the read's
     * buffer, which it copies what it keeps from and the read then zeroes; or the failure the
     * readers of an envelope's text give, through `text` when the byte reader does not take it;
     * outside, a failure to read it.
     */
-  private def keyRead[F: Public, K: Public](
+  private[forge] def keyRead[F: Public, K: Public](
       file: String,
       source: KeyText.Source,
       typ: String
@@ -273,7 +261,7 @@ object KeyFiles:
         Right(Left(ForgeError.KeyFile(file, ForgeKeyProblem.EnvelopeType(typ, found))))
       case KeyText.Read.Other(envelope) => Right(text(envelope))
 
-  private def unreadable(file: String)(cause: Throwable): ForgeError =
+  private[forge] def unreadable(file: String)(cause: Throwable): ForgeError =
     ForgeError.KeyFile(file, ForgeKeyProblem.Io(cause))
 
   /** `[[hotVkey, sequence, kesPeriod, sigma], coldVkey]`. */
@@ -295,7 +283,7 @@ object KeyFiles:
       cold <- fixed(outer(1).value, 32, bad)
     yield (Header.OpCert(hot, sequence, period, sigma), cold)
 
-  private def fixed(
+  private[forge] def fixed(
       v: Value,
       size: Int,
       bad: ForgeKeyProblem => ForgeError
@@ -304,7 +292,10 @@ object KeyFiles:
       case Value.ByteString(b) if b.size == size => Right(b)
       case _ => Left(bad(ForgeKeyProblem.FixedBytes(size, KeyShape.of(v))))
 
-  private def uint(v: Value, bad: ForgeKeyProblem => ForgeError): Either[ForgeError, BigInt] =
+  private[forge] def uint(
+      v: Value,
+      bad: ForgeKeyProblem => ForgeError
+  ): Either[ForgeError, BigInt] =
     v match
       case Value.UInt(n) => Right(n)
       case _             => Left(bad(ForgeKeyProblem.UnsignedInteger(KeyShape.of(v))))
@@ -329,7 +320,7 @@ object KeyFiles:
       kesFile: Path,
       opCertFile: Path,
       blsFile: Option[Path] = None
-  ): Either[ForgeError, PoolCredentials] =
+  )(using PoolKeys): Either[ForgeError, PoolCredentials] =
     loadWith(vrfFile, kesFile, opCertFile, blsFile, KesFiles.readHot)
 
   /** [[load]] with the KES key and certificate read by `readHot`, a seam for the suites. */
@@ -339,8 +330,8 @@ object KeyFiles:
       opCertFile: Path,
       blsFile: Option[Path],
       readHot: (Path, Path) => Either[ForgeError, HotCredentials]
-  ): Either[ForgeError, PoolCredentials] =
-    vrfSigningKey(vrfFile).flatMap { vrf =>
+  )(using keys: PoolKeys): Either[ForgeError, PoolCredentials] =
+    keys.vrfSigningKey(vrfFile).flatMap { vrf =>
       erasedUnless(
         vrf,
         for
@@ -362,7 +353,7 @@ object KeyFiles:
     * and its `Throwable` is passed on as it came (ERR-4); that is the reason for the suppression.
     */
   private[forge] def erasedUnless[A](
-      vrf: Draft03Prover.SigningKey,
+      vrf: VrfSigningKey,
       result: => Either[ForgeError, A]
   )(
       keeps: A => Boolean
@@ -371,7 +362,7 @@ object KeyFiles:
 
   /** [[erasedUnless]] for a KES key read for `result`: erased unless `result` keeps it. */
   private[forge] def erasedUnless[A](
-      kes: Sum6KesSigning.SigningKey,
+      kes: KesSigningKey,
       result: => Either[ForgeError, A]
   )(
       keeps: A => Boolean

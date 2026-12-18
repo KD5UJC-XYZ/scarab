@@ -8,6 +8,8 @@ import xyz.kd5ujc.scarab.ledger.{ForgeError, VrfCert}
 import xyz.kd5ujc.scarab.ledger.Nonce
 import xyz.kd5ujc.scarab.crypto.vrf.{
   Draft03Prover,
+  VrfSigningFailure,
+  VrfSigningKey,
   PraosLeaderThreshold as Leader,
   PraosVrfCertificate as Vrf
 }
@@ -22,19 +24,19 @@ object Leadership:
     * for every slot, and the proof with the output it certifies, for a won slot only.
     */
   private[forge] trait Evaluator:
-    def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes]
-    def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved]
+    def output(alpha: Bytes): Either[VrfSigningFailure, Bytes]
+    def prove(alpha: Bytes): Either[VrfSigningFailure, Draft03Prover.Proved]
 
     def provedOutput(
         alpha: Bytes,
         @scala.annotation.unused output: Bytes
-    ): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+    ): Either[VrfSigningFailure, Draft03Prover.Proved] =
       prove(alpha)
 
   private[forge] object Evaluator:
-    def of(key: Draft03Prover.SigningKey): Evaluator = new Evaluator:
-      def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] = key.output(alpha)
-      def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+    def of(key: VrfSigningKey): Evaluator = new Evaluator:
+      def output(alpha: Bytes): Either[VrfSigningFailure, Bytes] = key.output(alpha)
+      def prove(alpha: Bytes): Either[VrfSigningFailure, Draft03Prover.Proved] =
         key.prove(alpha)
 
     /** The re-check of a slot the schedule leads (#1101, decision 5): `key` 's output evaluated
@@ -42,13 +44,13 @@ object Leadership:
       * the same key and input.
       */
     def again(key: Evaluator, cert: VrfCert): Evaluator = new Evaluator:
-      def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] = key.output(alpha)
-      def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+      def output(alpha: Bytes): Either[VrfSigningFailure, Bytes] = key.output(alpha)
+      def prove(alpha: Bytes): Either[VrfSigningFailure, Draft03Prover.Proved] =
         output(alpha).flatMap(provedOutput(alpha, _))
       override def provedOutput(
           alpha: Bytes,
           output: Bytes
-      ): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+      ): Either[VrfSigningFailure, Draft03Prover.Proved] =
         if output == cert.output then Right(Draft03Prover.Proved(cert.proof, cert.output))
         else key.prove(alpha)
 
@@ -82,7 +84,7 @@ object Leadership:
   def check(
       slot: BigInt,
       epochNonce: Nonce,
-      key: Draft03Prover.SigningKey,
+      key: VrfSigningKey,
       stake: BigInt,
       totalStake: BigInt,
       activeSlotsCoeff: Leader.Fraction

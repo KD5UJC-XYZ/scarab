@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node.forge
 import cats.effect.Sync
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
+import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey
 import xyz.kd5ujc.scarab.ledger.{ForgeError, VrfCert}
 
 /** VRF keys a test holds, lent as the forger lends the key in force ([[Leadership.Keys]]) but with
@@ -13,10 +13,10 @@ import xyz.kd5ujc.scarab.ledger.{ForgeError, VrfCert}
   * evaluations; others are not.
   */
 object LentKeys:
-  def of[F[_]: Sync](keys: Draft03Prover.SigningKey*): Leadership.Keys[F] =
+  def of[F[_]: Sync](keys: VrfSigningKey*): Leadership.Keys[F] =
     wrapped(keys*)(identity)
 
-  def wrapped[F[_]: Sync](keys: Draft03Prover.SigningKey*)(
+  def wrapped[F[_]: Sync](keys: VrfSigningKey*)(
       evaluated: Leadership.Evaluator => Leadership.Evaluator
   ): Leadership.Keys[F] =
     new Leadership.Keys[F]:
@@ -36,7 +36,7 @@ object LentKeys:
   def check(
       slot: BigInt,
       inputs: EpochInputs,
-      keys: Draft03Prover.SigningKey*
+      keys: VrfSigningKey*
   ): Either[ForgeError, VrfCert] =
     keys
       .find(_.publicKey == inputs.vrf)

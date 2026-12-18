@@ -8,9 +8,9 @@ import org.scalacheck.Prop.forAllNoShrink
 import xyz.kd5ujc.scarab.codec.Bytes
 import java.nio.ByteBuffer
 import scala.jdk.CollectionConverters.*
-import xyz.kd5ujc.scarab.crypto.kes.{LegacySum6KesSigning, Sum6KesSigning}
+import xyz.kd5ujc.scarab.crypto.kes.{KesSigningKey, LegacySum6KesSigning, Sum6KesSigning}
 import xyz.kd5ujc.scarab.crypto.secret.KeyText
-import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
+import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, VrfSigningKey}
 import xyz.kd5ujc.scarab.ledger.{
   ForgeError,
   ForgeKeyProblem,
@@ -33,13 +33,13 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
 
   private def hex(s: String) = Bytes.fromHex(s).toOption.get
 
-  private val kesKeys: Vector[Sum6KesSigning.SigningKey] =
+  private val kesKeys: Vector[KesSigningKey] =
     Vector(0, 1, 17, 32, 63).map { p =>
       val k = Sum6KesSigning.generate(Bytes.fromArray(Array.fill(32)((p + 1).toByte))).toOption.get
       k.evolveTo(p)
       k
     }
-  private val vrfKeys: Vector[Draft03Prover.SigningKey] =
+  private val vrfKeys: Vector[VrfSigningKey] =
     Vector("01", "7f", "c3").map(b => Draft03Prover.SigningKey.fromSeed(hex(b * 32)).toOption.get)
 
   private def head(n: Int): String =
@@ -166,11 +166,11 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
     * failure, typed and rendered.
     */
   private def kesSeen(
-      r: Either[ForgeError, Sum6KesSigning.SigningKey]
+      r: Either[ForgeError, KesSigningKey]
   ): Either[(Any, String), (Int, Bytes, Bytes)] =
     r.left.map(typed).map(k => (k.period, k.verificationKey, k.toBytes))
   private def vrfSeen(
-      r: Either[ForgeError, Draft03Prover.SigningKey]
+      r: Either[ForgeError, VrfSigningKey]
   ): Either[(Any, String), (Bytes, Bytes)] =
     r.left.map(typed).map(k => (k.publicKey, k.toBytes))
 
@@ -368,7 +368,7 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
       )
     finally fds.close()
 
-  private def withKeyDir[A](body: (Path, Sum6KesSigning.SigningKey) => A): A =
+  private def withKeyDir[A](body: (Path, KesSigningKey) => A): A =
     val dir = Files.createTempDirectory("kes-stage")
     try
       val file = dir.resolve("kes.skey")
@@ -386,7 +386,7 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
     withKeyDir { (file, key) =>
       val before = Files.readAllBytes(file).toVector
       val failing = new KesFiles.FileOps:
-        override def envelope[A](key: Sum6KesSigning.SigningKey)(use: ByteBuffer => A): A =
+        override def envelope[A](key: KesSigningKey)(use: ByteBuffer => A): A =
           throw new Injected
       val next = file.resolveSibling("kes.skey.next")
       KesFiles.persistWith(file, key, failing) match
@@ -408,7 +408,7 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
   test("a stage whose envelope fails after it is written fails typed, with its channel closed") {
     withKeyDir { (file, key) =>
       val failing = new KesFiles.FileOps:
-        override def envelope[A](key: Sum6KesSigning.SigningKey)(use: ByteBuffer => A): A =
+        override def envelope[A](key: KesSigningKey)(use: ByteBuffer => A): A =
           KeyFiles.kesEnvelope(key)(use)
           throw new Injected
       val next = file.resolveSibling("kes.skey.next")

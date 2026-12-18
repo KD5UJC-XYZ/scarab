@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey
 import xyz.kd5ujc.scarab.ledger.state.Network
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.ConfigSettings
@@ -88,11 +89,11 @@ trait ForgeFixture:
     private val vrfFile: Bytes = creds.vrf.toBytes
 
     /** The pool's VRF key read from its file: a key of the read's own, each time. */
-    def vrfRead: Draft03Prover.SigningKey =
+    def vrfRead: VrfSigningKey =
       Draft03Prover.SigningKey.fromBytes(vrfFile).toOption.get
 
   /** `vrf` read again from its file: another key of the same seed, the read's own (#1418). */
-  def reread(vrf: Draft03Prover.SigningKey): Draft03Prover.SigningKey =
+  def reread(vrf: VrfSigningKey): VrfSigningKey =
     Draft03Prover.SigningKey.fromBytes(vrf.toBytes).toOption.get
 
   /** What a read of files that hold `files` finds: keys of the read's own, made anew at each read

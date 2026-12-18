@@ -3605,14 +3605,30 @@ object Forger:
             new EarlierSnapshots(
               mempool,
               utxoStore,
-              Async[F].pure(MempoolEnv(globals, config.geometry, plutus.evaluator, plutus.decoder))
+              Async[F].pure(
+                MempoolEnv(
+                  globals,
+                  config.geometry,
+                  plutus.evaluator,
+                  plutus.decoder,
+                  verdicts = config.verdicts
+                )
+              )
             )
           ),
           conwaySnapshots.getOrElse(
             ConwaySnapshots.ofPool[F](
               mempool,
               utxoStore,
-              Async[F].pure(MempoolEnv(globals, config.geometry, plutus.evaluator, plutus.decoder))
+              Async[F].pure(
+                MempoolEnv(
+                  globals,
+                  config.geometry,
+                  plutus.evaluator,
+                  plutus.decoder,
+                  verdicts = config.verdicts
+                )
+              )
             )
           ),
           dijkstraSnapshots.getOrElse(DijkstraSnapshots.unadmitted[F]),
@@ -3624,7 +3640,15 @@ object Forger:
             mempool,
             utxoStore,
             poolEnvironment.getOrElse(
-              Async[F].pure(MempoolEnv(globals, config.geometry, plutus.evaluator, plutus.decoder))
+              Async[F].pure(
+                MempoolEnv(
+                  globals,
+                  config.geometry,
+                  plutus.evaluator,
+                  plutus.decoder,
+                  verdicts = config.verdicts
+                )
+              )
             )
           ),
           lookedAhead

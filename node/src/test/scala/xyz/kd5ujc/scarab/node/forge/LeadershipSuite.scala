@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningFailure
+import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey
 import java.util.concurrent.atomic.AtomicInteger
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
@@ -19,7 +21,7 @@ import xyz.kd5ujc.scarab.ledger.{ForgeError, Nonce, VrfCert}
   * every slot.
   */
 class LeadershipSuite extends ScalaCheckSuite:
-  private def key(seed: Seq[Int]): Draft03Prover.SigningKey =
+  private def key(seed: Seq[Int]): VrfSigningKey =
     Draft03Prover.SigningKey
       .fromSeed(Bytes.fromArray(seed.map(_.toByte).toArray))
       .fold(e => fail(e.toString), identity)
@@ -37,7 +39,7 @@ class LeadershipSuite extends ScalaCheckSuite:
   private def fullProof(
       slot: BigInt,
       nonce: Nonce,
-      k: Draft03Prover.SigningKey,
+      k: VrfSigningKey,
       stake: BigInt,
       total: BigInt,
       active: Leader.Fraction
@@ -59,15 +61,15 @@ class LeadershipSuite extends ScalaCheckSuite:
         Left(ForgeError.NotLeader(slot))
 
   /** The key's evaluations, each counted. */
-  private final class Counting(k: Draft03Prover.SigningKey) extends Leadership.Evaluator:
+  private final class Counting(k: VrfSigningKey) extends Leadership.Evaluator:
     private val outputCount = new AtomicInteger(0)
     private val proofCount = new AtomicInteger(0)
     def outputs: Int = outputCount.get
     def proofs: Int = proofCount.get
-    def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] =
+    def output(alpha: Bytes): Either[VrfSigningFailure, Bytes] =
       outputCount.incrementAndGet()
       k.output(alpha)
-    def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+    def prove(alpha: Bytes): Either[VrfSigningFailure, Draft03Prover.Proved] =
       proofCount.incrementAndGet()
       k.prove(alpha)
 
@@ -129,12 +131,12 @@ class LeadershipSuite extends ScalaCheckSuite:
   test("a failed output, or a won slot's failed proof, is a VRF proof error") {
     val boom = Draft03Prover.Failure.InternalFailure(new IllegalStateException("evaluation"))
     val noOutput = new Leadership.Evaluator:
-      def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] = Left(boom)
-      def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+      def output(alpha: Bytes): Either[VrfSigningFailure, Bytes] = Left(boom)
+      def prove(alpha: Bytes): Either[VrfSigningFailure, Draft03Prover.Proved] =
         fixedKey.prove(alpha)
     val noProof = new Leadership.Evaluator:
-      def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] = fixedKey.output(alpha)
-      def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] = Left(boom)
+      def output(alpha: Bytes): Either[VrfSigningFailure, Bytes] = fixedKey.output(alpha)
+      def prove(alpha: Bytes): Either[VrfSigningFailure, Draft03Prover.Proved] = Left(boom)
     val every = fraction(1, 1)
     assertEquals(
       Leadership.decide(1, epochNonce, noOutput, 1, 1, every),

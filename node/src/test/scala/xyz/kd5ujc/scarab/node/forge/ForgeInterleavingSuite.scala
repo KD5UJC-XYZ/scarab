@@ -6,7 +6,7 @@ import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import java.time.Instant
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.kes.KesSigningKey
 import xyz.kd5ujc.scarab.ledger.{ClockProblem, ForgeError, Header}
 import xyz.kd5ujc.scarab.consensus.VolatileChain
 import xyz.kd5ujc.scarab.node.Fatal
@@ -161,7 +161,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
           HotKeySource.reading(
             IO.pure(Left(xyz.kd5ujc.scarab.ledger.ForgeError.KesUpdateInterrupted))
           )
-        def persist(key: Sum6KesSigning.SigningKey) =
+        def persist(key: KesSigningKey) =
           written.update(_ :+ key.period).as(Persisted.Written(WriteProtocol.Exchanged))
       held <- holds(Forger.Point.Signing(s))
       waiting <- Ref.of[IO, Option[BigInt]](None)
@@ -988,7 +988,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
         Resource
           .eval(reached.complete(()) *> go.get)
           .as(Right(HotKeySource.Reading.Absent(java.nio.file.Path.of("kes.skey"))))
-      def persist(key: Sum6KesSigning.SigningKey) = IO.pure(Persisted.Unchanged)
+      def persist(key: KesSigningKey) = IO.pure(Persisted.Unchanged)
 
   test(
     "forging disabled between the slot driver's take of a slot and its decision: a claim is awaited"

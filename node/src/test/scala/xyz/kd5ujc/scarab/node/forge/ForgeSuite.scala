@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.crypto.kes.KesSigningKey
 import scala.annotation.unused
 import cats.effect.{IO, Ref}
 import cats.effect.testkit.TestControl
@@ -251,7 +252,7 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
           writes <- Ref.of[IO, Int](0)
           slow = new HotKeySource[IO]:
             def read = HotKeySource.reading(IO.pure(Left(ForgeError.KesUpdateInterrupted)))
-            def persist(key: xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning.SigningKey) =
+            def persist(key: xyz.kd5ujc.scarab.crypto.kes.KesSigningKey) =
               writes
                 .getAndUpdate(_ + 1)
                 .flatMap(n =>

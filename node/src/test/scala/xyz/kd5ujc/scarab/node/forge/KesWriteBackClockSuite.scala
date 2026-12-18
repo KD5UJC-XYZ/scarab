@@ -7,7 +7,7 @@ import cats.mtl.Handle
 import cats.syntax.all.*
 import java.time.{Duration as JDuration, Instant}
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.kes.{KesSigningKey, Sum6KesSigning}
 import xyz.kd5ujc.scarab.ledger.{ClockProblem, ForgeError, NodeError}
 import xyz.kd5ujc.scarab.node.Fatal
 
@@ -26,12 +26,12 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     * with a key of its own, as a reload reads the files again.
     */
   private def recording(
-      written: Ref[IO, Vector[(Int, Sum6KesSigning.SigningKey)]],
+      written: Ref[IO, Vector[(Int, KesSigningKey)]],
       reading: => HotKeySource.Read[IO]
   ): HotKeySource[IO] =
     new HotKeySource[IO]:
       def read = HotKeySource.reading(IO(Right(reading)))
-      def persist(key: Sum6KesSigning.SigningKey) =
+      def persist(key: KesSigningKey) =
         written.update(_ :+ (key.period -> key.copy)).as(Persisted.Written(WriteProtocol.Exchanged))
 
   /** The wall clock on the test clock: half a slot into slot `from` when it is made, and `ahead`
@@ -73,8 +73,8 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
   /** What a node started again at the true time, from slot `from` with the key `onDisk` as the file
     * holds it, forges up to slot `until`: the slots forged and the slots it gave up.
     */
-  private def restarted(p: Pool, onDisk: Sum6KesSigning.SigningKey, from: BigInt, until: BigInt)(
-      using Handle[IO, NodeError]
+  private def restarted(p: Pool, onDisk: KesSigningKey, from: BigInt, until: BigInt)(using
+      Handle[IO, NodeError]
   ): IO[(Vector[BigInt], Vector[(BigInt, ForgeError)])] =
     for
       still <- Ref.of[IO, Long](0L)
@@ -96,7 +96,7 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     TestControl.executeEmbed(
       withHandle {
         for
-          written <- Ref.of[IO, Vector[(Int, Sum6KesSigning.SigningKey)]](Vector.empty)
+          written <- Ref.of[IO, Vector[(Int, KesSigningKey)]](Vector.empty)
           ahead <- Ref.of[IO, Long](0L)
           h <- node(p, 10, ahead, Some(recording(written, found(p, 3))))
           ran <- running(h) { fiber =>
@@ -154,7 +154,7 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     TestControl.executeEmbed(
       withHandle {
         for
-          written <- Ref.of[IO, Vector[(Int, Sum6KesSigning.SigningKey)]](Vector.empty)
+          written <- Ref.of[IO, Vector[(Int, KesSigningKey)]](Vector.empty)
           ahead <- Ref.of[IO, Long](0L)
           // the files hold the same key and certificate: a SIGHUP for the topology, say
           h <- node(p, 10, ahead, Some(recording(written, found(p, 3))))
@@ -202,7 +202,7 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     TestControl.executeEmbed(
       withHandle {
         for
-          written <- Ref.of[IO, Vector[(Int, Sum6KesSigning.SigningKey)]](Vector.empty)
+          written <- Ref.of[IO, Vector[(Int, KesSigningKey)]](Vector.empty)
           // the files hold the key in use as it was installed, at the certificate's first period
           h <- harness(
             p,
@@ -241,7 +241,7 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     TestControl.executeEmbed(
       withHandle {
         for
-          written <- Ref.of[IO, Vector[(Int, Sum6KesSigning.SigningKey)]](Vector.empty)
+          written <- Ref.of[IO, Vector[(Int, KesSigningKey)]](Vector.empty)
           h <- harness(
             p,
             ledgerIn(5, Vector(p -> BigInt(1000000))),
@@ -294,7 +294,7 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
       Handle[IO, NodeError]
   ): IO[(Either[Fatal, Unit], Either[Fatal, Unit], BigInt, Vector[ForgeEvent], Vector[Int])] =
     for
-      written <- Ref.of[IO, Vector[(Int, Sum6KesSigning.SigningKey)]](Vector.empty)
+      written <- Ref.of[IO, Vector[(Int, KesSigningKey)]](Vector.empty)
       ahead <- Ref.of[IO, Long](0L)
       h <- node(p, 10, ahead, Some(recording(written, onFile)))
       ran <- running(h) { fiber =>

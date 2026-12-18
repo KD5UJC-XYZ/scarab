@@ -106,6 +106,7 @@ import xyz.kd5ujc.scarab.node.forge.{
   KeyGuard,
   LeiosCertifying,
   PoolCredentials,
+  PoolKeys,
   ProducerSignal
 }
 import xyz.kd5ujc.scarab.node.assertions.{Assertions, Property}
@@ -1465,29 +1466,54 @@ object Main extends IOApp:
       )
       .flatMap(report => Log[IO].emit[NodeEvent](NodeEvent.Blst(report)))
 
-  /** The signature verifiers of a network with the post-quantum setting `setting`: where it is on
-    * the library `SCARAB_PQSHIM` names is loaded and checked ([[PqShim.load]]), and the node
-    * refuses to start without it ([[NativeLibraryError]]).
+  /** The cryptography of a run, chosen once from the post-quantum setting of the network's genesis:
+    * the verdicts the rules ask for, and how a block producer's key files are read.
     */
-  private def signatureVerdicts(setting: PqCrypto)(using Handle[IO, NodeError]): IO[Verdicts] =
-    def refuse(problem: NativeLibraryProblem): IO[Verdicts] =
-      Handle[IO, NodeError].raise[NodeError, Verdicts](NativeLibraryError(problem))
+  private final case class Cryptography(verdicts: Verdicts, keys: PoolKeys)
+
+  /** The cryptography of a network with the post-quantum setting `setting`: where it is on, the
+    * library `SCARAB_PQSHIM` names is loaded and checked ([[PqShim.load]]) and bound to the
+    * network's VRF setup, which it holds until the node ends ([[PqShim.network]]); the node refuses
+    * to start without it ([[NativeLibraryError]]).
+    */
+  private def cryptography(
+      setting: PqCrypto
+  )(using Handle[IO, NodeError]): Resource[IO, Cryptography] =
+    def refuse[A](problem: NativeLibraryProblem): IO[A] =
+      Handle[IO, NodeError].raise[NodeError, A](NativeLibraryError(problem))
     setting match
-      case PqCrypto.Disabled => IO.pure(Verdicts.Direct)
+      case PqCrypto.Disabled =>
+        Resource.pure(Cryptography(Verdicts.Direct, PoolKeys.Classical))
       case on: PqCrypto.Enabled =>
-        cats.effect.std
-          .Env[IO]
-          .get("SCARAB_PQSHIM")
-          .flatMap(
-            _.fold(refuse(NativeLibraryProblem.PostQuantumNotNamed))(name =>
-              PqShim
-                .loadEither[IO](java.nio.file.Path.of(name))
-                .flatMap(
-                  _.fold(
-                    problem => refuse(NativeLibraryProblem.PostQuantum(problem)),
-                    shim => IO.pure(new Verdicts.PostQuantum(shim, on))
-                  )
+        Resource
+          .eval(
+            cats.effect.std
+              .Env[IO]
+              .get("SCARAB_PQSHIM")
+              .flatMap(
+                _.fold(refuse[PqShim](NativeLibraryProblem.PostQuantumNotNamed))(name =>
+                  PqShim
+                    .loadEither[IO](java.nio.file.Path.of(name))
+                    .flatMap(
+                      _.fold(
+                        problem => refuse[PqShim](NativeLibraryProblem.PostQuantum(problem)),
+                        IO.pure
+                      )
+                    )
                 )
+              )
+          )
+          .flatMap(_.network[IO](on.vrfParamsSeed))
+          .evalMap(
+            _.fold(
+              failure => refuse[PqShim.Network](NativeLibraryProblem.PostQuantumSetup(failure)),
+              IO.pure
+            )
+          )
+          .map(network =>
+            Cryptography(
+              new Verdicts.PostQuantum(network, on),
+              new PoolKeys.PostQuantum(network, on)
             )
           )
 
@@ -1535,7 +1561,7 @@ object Main extends IOApp:
     // database, as the reference's `runNode` reads them before `handleSimpleNode` (`Run.hs` 193-201).
     // The key lock, which the reference does not have, is taken just before them and held until the
     // node ends, so a second instance reads no key file ([[KeyGuard.credentials]])
-    def credentials(files: ForgeFiles): Resource[IO, PoolCredentials] =
+    def credentials(files: ForgeFiles)(using PoolKeys): Resource[IO, PoolCredentials] =
       KeyGuard.credentials[IO](
         files.vrfSkey,
         files.kesSkey,
@@ -1559,41 +1585,46 @@ object Main extends IOApp:
         requested.referenceBuild,
         setup.config.settings.experimentalHardForksEnabled
       )
-      code <- requested.forge.traverse(credentials).use { pool =>
-        for
-          listening <- listenAddress(requested, setup.config.settings)
-            .traverse(nodeAddress(_).flatMap(admitted))
-          removal <- removedStale(setup)
-          code <- removal.fold(
-            error =>
-              Log[IO].emit[NodeEvent](NodeEvent.SocketConfigError(error)) *>
-                failedStart(error.message).as(ExitCode.Error),
-            _ =>
-              networkAtStart(requested, setup)
-                .flatMap(admitted)
-                .flatMap((options, setup, topology) =>
-                  // the endorser-block store a Leios build's rules read, in the database directory
-                  // the run opens (its `--db` or the configuration's), before any store opens
-                  admitted(
-                    LeiosStorage.follows(
-                      options.referenceBuild,
-                      options.db.map(fs2.io.file.Path.fromNioPath)
-                    )
-                  ).flatMap(leiosStore =>
-                    started(
-                      options,
-                      setup,
-                      topology,
-                      requested.peers,
-                      pool,
-                      layout,
-                      listening,
-                      leiosStore
+      // the network's cryptography before the credentials, which are read with it
+      code <- cryptography(setup.pqCrypto).use { crypto =>
+        given PoolKeys = crypto.keys
+        requested.forge.traverse(files => credentials(files)).use { pool =>
+          for
+            listening <- listenAddress(requested, setup.config.settings)
+              .traverse(nodeAddress(_).flatMap(admitted))
+            removal <- removedStale(setup)
+            code <- removal.fold(
+              error =>
+                Log[IO].emit[NodeEvent](NodeEvent.SocketConfigError(error)) *>
+                  failedStart(error.message).as(ExitCode.Error),
+              _ =>
+                networkAtStart(requested, setup)
+                  .flatMap(admitted)
+                  .flatMap((options, setup, topology) =>
+                    // the endorser-block store a Leios build's rules read, in the database directory
+                    // the run opens (its `--db` or the configuration's), before any store opens
+                    admitted(
+                      LeiosStorage.follows(
+                        options.referenceBuild,
+                        options.db.map(fs2.io.file.Path.fromNioPath)
+                      )
+                    ).flatMap(leiosStore =>
+                      started(
+                        options,
+                        setup,
+                        topology,
+                        requested.peers,
+                        pool,
+                        crypto,
+                        layout,
+                        listening,
+                        leiosStore
+                      )
                     )
                   )
-                )
-          )
-        yield code
+            )
+          yield code
+        }
       }
     yield code
     for
@@ -1645,6 +1676,7 @@ object Main extends IOApp:
       topology: Option[Topology],
       cliPeers: List[SocketAddress[Host]],
       credentials: Option[PoolCredentials],
+      crypto: Cryptography,
       layout: ReferenceLayout,
       listening: Option[Listening],
       leiosStore: LeiosStorage.Plan
@@ -1704,12 +1736,8 @@ object Main extends IOApp:
       ownership *> compatible *> (
         leios,
         utxoBacking(options),
-        Resource
-          .eval(signatureVerdicts(setup.pqCrypto))
-          .flatMap(direct =>
-            VerificationCache
-              .resource[IO](setup.layout, direct = direct, setting = setup.pqCrypto)
-          ),
+        VerificationCache
+          .resource[IO](setup.layout, direct = crypto.verdicts, setting = setup.pqCrypto),
         Scheduling.resource[IO](options.cpuThreads),
         Supervisor[IO](await = false)
       ).tupled
@@ -1731,6 +1759,7 @@ object Main extends IOApp:
           scheduling,
           StallDiagnostics.abandoning(supervisor),
           credentials,
+          crypto.keys,
           layout,
           listening,
           hup
@@ -1755,6 +1784,7 @@ object Main extends IOApp:
       cache: VerificationCache,
       scheduling: Scheduling[IO],
       credentials: Option[PoolCredentials],
+      keys: PoolKeys,
       listening: Option[Listening],
       hangup: StartupHangup,
       layout: ReferenceLayout,
@@ -1909,6 +1939,7 @@ object Main extends IOApp:
       scheduling: Scheduling[IO],
       background: IO[Unit] => IO[Unit],
       credentials: Option[PoolCredentials],
+      keys: PoolKeys,
       layout: ReferenceLayout,
       listening: Option[Listening],
       hangup: StartupHangup
@@ -1939,6 +1970,7 @@ object Main extends IOApp:
             cache,
             scheduling,
             credentials,
+            keys,
             listening,
             hangup,
             layout,
@@ -3357,6 +3389,7 @@ object Main extends IOApp:
       Assertions[IO]
   ): IO[Services] =
     import run.{credentials, genesis, options, setup, store}
+    given PoolKeys = run.keys
     import instruments.{collectors, fatalSink, measured, watchdog}
     import chain.{chainGate, follower, mempool, ref, server}
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
