@@ -132,6 +132,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       from: LeiosOutstanding[Id] = LeiosOutstanding.empty[Id](StdGen.mk(4), slot(0)),
       at: Long = 10,
       bodyBound: BytesSize = BytesSize.wrap(0xffffffffL),
+      referencedTx: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64 =
+        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(-1L),
       onset: Option[FiniteDuration] = None
   ): (LeiosOutstanding[Id], LeiosFetchRequest.Block) =
     val p = pointOf(raw, at)
@@ -144,7 +146,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       Map(
         peer -> Map(
           p -> PeerOffer(
-            Some(EbBounds(bodyBound, bound)),
+            Some(EbBounds(bodyBound, bound, referencedTx)),
             OfferedHalves.BodyAndClosure(offered)
           )
         )
@@ -700,6 +702,67 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         assertEquals(body, None)
         assertNoJobLeft(after, request.point)
     }
+  }
+
+  // ouroboros-consensus e77b540d `Test/Consensus/Leios/LeiosFetch/Replies.hs` (dc3fe614): the
+  // closure fits, and only the size of one reference is out of bounds
+  private def largestReference(eb: LeiosEb): Long = eb.transactions.toVector.map(_._2.toLong).max
+
+  private def word64(n: Long) = xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(n)
+
+  dirs.test(
+    "the client rejects a body referencing an oversized transaction before writing or caching it"
+  ) { dir =>
+    val eb = body(Vector.tabulate(3)(tx))
+    val largest = largestReference(eb)
+    val (asking, request) =
+      asked(eb.encoded, size(eb), closure(eb), referencedTx = word64(largest - 1))
+    stored(dir / "leios").use { store =>
+      for
+        r <- rig(store, asking)
+        cacheBefore <- r.shared.txCache.snapshot
+        result <- typed(r.arrival.block(peer, request, eb.encoded))
+        after <- r.shared.outstanding.get
+        body <- ok(store.lookupEbBody(request.point))
+        acquired <- r.acquired
+        cacheAfter <- r.shared.txCache.snapshot
+      yield
+        assertEquals(
+          result,
+          fault(
+            LeiosFetchFault.TxDefinitelyTooBig(
+              request.point,
+              word64(largest),
+              word64(largest - 1)
+            )
+          )
+        )
+        assertEquals(body, None)
+        assertEquals(cacheAfter, cacheBefore)
+        assertEquals(acquired, Vector.empty)
+        assertNoJobLeft(after, request.point)
+    }
+  }
+
+  dirs.test("the client accepts a body referencing a transaction exactly at the size bound") {
+    dir =>
+      val eb = body(Vector.tabulate(3)(tx))
+      val (asking, request) =
+        asked(eb.encoded, size(eb), closure(eb), referencedTx = word64(largestReference(eb)))
+      stored(dir / "leios").use { store =>
+        for
+          r <- rig(store, asking)
+          result <- typed(r.arrival.block(peer, request, eb.encoded))
+          after <- r.shared.outstanding.get
+          body <- ok(store.lookupEbBody(request.point))
+          acquired <- r.acquired
+        yield
+          assertEquals(result, Right(()))
+          assertEquals(body, Some(eb.encoded))
+          // the body's acquisition at its point, and its closure still to fetch
+          assertEquals(acquired, Vector(bodyOf(request.point, eb)))
+          assertJobsLeft(after, request.point)
+      }
   }
 
   dirs.test("the bound is refused before the wrong size, even for a body already held") { dir =>

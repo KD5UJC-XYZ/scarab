@@ -322,6 +322,38 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     assertEquals(Some(next.quorum), globals.ledger.dijkstra.map(_.leiosQuorumStakeThreshold))
   }
 
+  test("the view across the boundary carries the Conway state's own maxTxSize") {
+    // `forecastAcrossShelley` reads `maxTxSize` from the forecast Conway state and hands it to
+    // `translateLedgerView` (ouroboros-consensus e77b540d `Shelley/ShelleyHFC.hs:331-356`,
+    // dc3fe614), as upstream's `prop_conwayToDijkstraForecast` checks against a generated Conway
+    // state: values the devnet's genesis (16,384) does not hold, in the current parameters and in a
+    // definite update adopted at the boundary
+    def withMaxTx(current: Int, future: Option[Int]) =
+      val ls = ledger.es.ls
+      val gov = ls.utxo.gov
+      val cur = gov.curPParams.copy(maxTxSize = BigInt(current))
+      val next = future.fold(FuturePParams.NoPParamsUpdate)(n =>
+        FuturePParams.DefinitePParamsUpdate(cur.copy(maxTxSize = BigInt(n)))
+      )
+      ledger.copy(es =
+        ledger.es.copy(ls =
+          ls.copy[Conway](utxo =
+            ls.utxo.copy[Conway](gov = gov.copy(curPParams = cur, futurePParams = next))
+          )
+        )
+      )
+    def maxTx(slot: SlotNo, state: NewEpochState[Conway]) =
+      forecast(slot, state = state).map(_.maxTxSize)
+    val atTip = SlotNo.fromUnsigned(last.slot.toLong)
+    val crossed = slotOf(dijkstraHeaders.head)
+    val kept = withMaxTx(20000, None)
+    assertEquals(maxTx(atTip, kept), Right(word32(20000)), "at the tip, no update")
+    assertEquals(maxTx(crossed, kept), Right(word32(20000)), "into Dijkstra, no update")
+    val updated = withMaxTx(20000, Some(21000))
+    assertEquals(maxTx(atTip, updated), Right(word32(20000)), "at the tip, before the update")
+    assertEquals(maxTx(crossed, updated), Right(word32(21000)), "into Dijkstra, the update adopted")
+  }
+
   test("a potential update is adopted only from the slot of no return of the slot's epoch") {
     // the slot of no return of epoch 1 is 400 - 2 * 75; a crossing tip past epoch 0's (50) has
     // ticked its own state past it, so a tip holding a potential update is synthetic

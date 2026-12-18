@@ -170,15 +170,20 @@ class PeerDefectPolicySuite extends FailsOnUncaught:
       EbHash.fromBytes(Bytes(Vector.fill(32)(4)))
     )
     val size = LeiosWord.Word32.wrap(10)
-    // the reference's handler of the answer throws with `error` or
-    // `ExnLeiosWellHashedBodyRejected`, which no rethrow policy names: `ShutdownPeer`
-    // (ouroboros-consensus 2416493b LeiosDemoLogic.hs:849-1172, 1395-1588 and 1972-1986)
+    // the reference's client throws `ExnLeiosFetchInvalidReply`, which the rethrow policy maps to
+    // `theyBuggyOrEvil`, `ShutdownPeer` (ouroboros-consensus e77b540d
+    // `Node/RethrowPolicy.hs:135, 158`)
     Vector(
       LeiosFetchFault.BodyHashMismatch(point, point.hash),
       LeiosFetchFault.TxsCountMismatch(point, 1, 2),
       LeiosFetchFault.JobCommitmentMismatch(point, 0),
       LeiosFetchFault.BlockWrongSize(point, size, size),
-      LeiosFetchFault.ClosureTooBig(point, 11L, size)
+      LeiosFetchFault.ClosureTooBig(point, 11L, size),
+      LeiosFetchFault.TxDefinitelyTooBig(
+        point,
+        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(12L),
+        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(11L)
+      )
     ).foreach { fault =>
       val refused = NetworkError.LeiosFetchInvalidReply(fault)
       Peer.networkFault(refused) match
