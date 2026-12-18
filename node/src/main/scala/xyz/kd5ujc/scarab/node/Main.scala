@@ -3581,7 +3581,8 @@ object Main extends IOApp:
                 ebCapacityScale = adaptiveScale.map(_.get),
                 certifying = memoized,
                 preparedForgingLeadSlots = setup.config.settings.leios.preparedForgingLeadSlots,
-                poolEnvironment = Some(chain.mempoolEnvironment.ask[MempoolEnv])
+                poolEnvironment = Some(chain.mempoolEnvironment.ask[MempoolEnv]),
+                headers = DijkstraHeadersOf(setup.pqCrypto, run.options.leiosWire)
               )
             }
           }

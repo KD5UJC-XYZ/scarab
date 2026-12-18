@@ -15,6 +15,10 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import java.time.{Duration, Instant}
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.Praos2
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.crypto.pq.PqOpCerts
+import xyz.kd5ujc.scarab.node.Praos2Headers
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.VolatileChain
 import xyz.kd5ujc.scarab.ledger.{Block, Header}
@@ -351,7 +355,8 @@ final class Forger[F[_]: Async, S](
     certifying: LeiosCertifying[F, S],
     leadSlots: BigInt,
     preparation: PreparedForging[F],
-    lookedAhead: Ref[F, Map[BigInt, PreparedForging.LookedAhead]]
+    lookedAhead: Ref[F, Map[BigInt, PreparedForging.LookedAhead]],
+    headers: Forger.DijkstraHeaders
 )(using
     chain: Stateful[F, VolatileChain[S]],
     read: ChainRead[S],
@@ -2244,20 +2249,29 @@ final class Forger[F[_]: Async, S](
     ): F[Either[NotAdmitted, Either[ForgeError, (Bytes, Bytes, Int, BigInt)]]] =
       val start = c.opCert.kesPeriod
       val header =
-        for _ <- Either.cond(
+        for
+          _ <- Either.cond(
             start <= kesPeriod && kesPeriod < start + config.maxKesEvolutions,
             (),
             ForgeError.KeyPeriodOutOfRange(kesPeriod, start, config.maxKesEvolutions)
+          )
+          issued <- Forger.issuance(
+            headers,
+            context.base.state.protocol,
+            body,
+            c.coldVkey,
+            c.opCert
           )
         yield body.headerBody(
           context.blockNo,
           slot,
           context.base.tipRef.map(_.hash),
-          c.coldVkey,
+          issued._1,
           c.vrf,
           cert,
-          c.opCert,
-          protocolVersion
+          issued._2,
+          protocolVersion,
+          headers.fields
         )
       header match
         case Left(e)           => F.pure(Right(Left(e)))
@@ -2493,6 +2507,53 @@ final class Forger[F[_]: Async, S](
     }
 
 object Forger:
+  /** How the forger writes the Dijkstra headers of its network: where the operational certificate
+    * and the pool stand ([[PqOpCerts]], the network's setting), and which headers carry the two
+    * Leios fields ([[BlockBuilder.LeiosFields]]).
+    */
+  final case class DijkstraHeaders(certificates: PqOpCerts, fields: BlockBuilder.LeiosFields)
+
+  object DijkstraHeaders:
+    /** The reference's Leios build: the cold key and the signed certificate in every header, of
+      * twelve fields.
+      */
+    val Reference: DijkstraHeaders =
+      DijkstraHeaders(PqOpCerts.InEveryHeader, BlockBuilder.LeiosFields.Always)
+
+  /** The issuer position and the certificate of a header of the pool of `coldVkey` with `opCert`,
+    * on `parent`, the protocol state after the block it extends. On a network that reuses
+    * operational certificates a Dijkstra header names the pool by its key hash and introduces its
+    * certificate, with the cold key and signature, unless the chain already shows it for the pool,
+    * when it holds neither: the forger of Dingo's prototype asks its chain the same
+    * (`opCertIntroduced`, dingo 615343434b `ledger/forging/builder.go:2083-2112`), and the answer
+    * here is the rule a header is validated with ([[Praos2.reuseAfter]]), so a block of this node
+    * is never refused for its form.
+    */
+  private[node] def issuance(
+      headers: DijkstraHeaders,
+      parent: ProtocolState,
+      body: BlockBuilder.Assembly,
+      coldVkey: Bytes,
+      opCert: Header.OpCert
+  ): Either[ForgeError, (Bytes, Header.OpCert)] =
+    (headers.certificates, body, opCert.auth) match
+      case (
+            PqOpCerts.Reused,
+            BlockBuilder.Assembly.InDijkstra(_, _),
+            Header.OpCert.Auth.Signed(sigma)
+          ) =>
+        val pool = Blake2b.hash224.hash(coldVkey)
+        val reusing = opCert.copy(auth = Header.OpCert.Auth.Reused)
+        Praos2Headers
+          .chainDep(Praos2Headers.translated(parent), Era.Dijkstra)
+          .leftMap(ForgeError.CertificateForm(_))
+          .flatMap(Praos2.reuseAfter(_, pool, reusing).leftMap(ForgeError.CertificateForm(_)))
+          .map {
+            case Praos2.Reuse.Shown => (pool, reusing)
+            case Praos2.Reuse.NotShown =>
+              (pool, opCert.copy(auth = Header.OpCert.Auth.Introduced(coldVkey, sigma)))
+          }
+      case (PqOpCerts.Reused | PqOpCerts.InEveryHeader, _, _) => Right((coldVkey, opCert))
 
   /** How long the warm waits before it looks again at a tip whose closure is not complete yet:
     * about a slot of the testnet (`Forger.warming`, #1380).
@@ -3555,7 +3616,8 @@ object Forger:
       handOver: Option[FromByron] = None,
       preparedForgingLeadSlots: xyz.kd5ujc.scarab.ledger.state.Word64 =
         xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(1L),
-      poolEnvironment: Option[F[MempoolEnv]] = None
+      poolEnvironment: Option[F[MempoolEnv]] = None,
+      headers: Forger.DijkstraHeaders = Forger.DijkstraHeaders.Reference
   )(using
       Stateful[F, VolatileChain[S]],
       ChainRead[S],
@@ -3651,7 +3713,8 @@ object Forger:
               )
             )
           ),
-          lookedAhead
+          lookedAhead,
+          headers
         )
       }
     )

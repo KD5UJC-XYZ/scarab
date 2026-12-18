@@ -7,7 +7,7 @@ import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
 import xyz.kd5ujc.scarab.ledger.{Block, Header, VrfCert}
 import xyz.kd5ujc.scarab.ledger.{HeaderBodyEncoding, HeaderVersionInfo, HeaderVrf}
 import xyz.kd5ujc.scarab.ledger.{LeiosBlock, LeiosBlockBody, LeiosHeader}
-import xyz.kd5ujc.scarab.ledger.{LeiosHeaderBody, LeiosHeaderFields}
+import xyz.kd5ujc.scarab.ledger.{LeiosExtension, LeiosHeaderBody, LeiosHeaderFields}
 import xyz.kd5ujc.scarab.ledger.{ProtocolParams, RefScripts}
 import xyz.kd5ujc.scarab.ledger.era.{Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.state.Dijkstra
@@ -216,6 +216,19 @@ object BlockBuilder:
         headerBody.toArray ++ bstr(kesSignature) ++ Array.concat(segments.map(_.toArray)*)
     )
 
+  /** Which of a network's Dijkstra headers the forger writes with the two Leios fields. */
+  enum LeiosFields:
+    /** Every header: the reference's Leios build, and Dingo's prototype in its Leios run mode
+      * (`LeiosHeaderExtension`, dingo 615343434b `ledger/forging/builder.go:413-420`).
+      */
+    case Always
+
+    /** Only a header whose block certifies or announces an endorser block; any other is the Praos
+      * header of ten fields, as Dingo's prototype writes outside its Leios run mode (the same
+      * lines), on a network where this node runs no Leios mini-protocol.
+      */
+    case WithLeiosData
+
   /** The Leios header body of a Dijkstra block on `body`, as Praos2's `mkHeader` fills it
     * (`extendHeaderBodyWithLeios`, ouroboros-consensus 2416493b
     * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Protocol/Praos.hs:275-300`,
@@ -235,8 +248,11 @@ object BlockBuilder:
       body: LeiosBlockBody,
       announcement: Option[EbAnnouncement],
       opCert: Header.OpCert,
-      protocolVersion: (BigInt, BigInt)
+      protocolVersion: (BigInt, BigInt),
+      fields: LeiosFields = LeiosFields.Always
   ): LeiosHeaderBody =
+    val info = HeaderVersionInfo(protocolVersion._1, protocolVersion._2)
+    val certifies = body.leiosCertificate.isDefined
     LeiosHeaderBody(
       blockNo,
       slot,
@@ -247,11 +263,11 @@ object BlockBuilder:
       BigInt(body.size),
       body.hash,
       opCert,
-      LeiosHeaderFields(
-        HeaderVersionInfo(protocolVersion._1, protocolVersion._2),
-        body.leiosCertificate.isDefined,
-        announcement
-      )
+      fields match
+        case LeiosFields.WithLeiosData if !certifies && announcement.isEmpty =>
+          LeiosHeaderFields(info, LeiosExtension.Absent)
+        case LeiosFields.Always | LeiosFields.WithLeiosData =>
+          LeiosHeaderFields(info, certifies, announcement)
     )
 
   /** What a block is assembled of, by the era of the ledger of its slot: Conway's four-part body
@@ -309,7 +325,8 @@ object BlockBuilder:
         vrfVkey: Bytes,
         vrf: VrfCert,
         opCert: Header.OpCert,
-        protocolVersion: (BigInt, BigInt)
+        protocolVersion: (BigInt, BigInt),
+        fields: LeiosFields = LeiosFields.Always
     ): Bytes = this match
       case InTPraos(era, b, nonce) =>
         HeaderBodyEncoding.encode(
@@ -350,7 +367,8 @@ object BlockBuilder:
           b,
           e.map(_.forged.announcement),
           opCert,
-          protocolVersion
+          protocolVersion,
+          fields
         ).encode
 
     /** The block of `headerBody`, signed with `kesSignature`: Conway's [[BlockBuilder.block]], or

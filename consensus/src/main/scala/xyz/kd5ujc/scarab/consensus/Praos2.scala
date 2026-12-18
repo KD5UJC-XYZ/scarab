@@ -337,10 +337,17 @@ object Praos2:
     * answer for a pool that made a block since.
     */
   def reuseAfter(parent: State, header: LeiosHeader): Either[Praos2Defect, Reuse] =
+    reuseAfter(parent, header.issuerHash, header.opCert)
+
+  /** [[reuseAfter]] of a header of the pool `pool`, a key hash, with the certificate `cert`: what a
+    * forger asks before it writes the header, as Dingo's forger asks its chain by the same walk
+    * (`OpCertIntroducedOnChain`, dingo 615343434b `ledger/opcert_reuse.go:212-225`).
+    */
+  def reuseAfter(parent: State, pool: Bytes, cert: Header.OpCert): Either[Praos2Defect, Reuse] =
     for
-      issuer <- Praos.issuerOf(header.issuerHash).leftMap(Praos2Defect.Vocabulary(_))
-      sequence <- Praos.counterOf(header.opCert.sequence).leftMap(Praos2Defect.Vocabulary(_))
-      shown <- reuse(parent, issuer, sequence, header.opCert)
+      issuer <- Praos.issuerOf(pool).leftMap(Praos2Defect.Vocabulary(_))
+      sequence <- Praos.counterOf(cert.sequence).leftMap(Praos2Defect.Vocabulary(_))
+      shown <- reuse(parent, issuer, sequence, cert)
     yield shown
 
   /** A reused certificate the chain does not show, as full validation refuses it. */

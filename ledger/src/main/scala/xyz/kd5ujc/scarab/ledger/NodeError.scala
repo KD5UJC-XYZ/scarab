@@ -902,6 +902,11 @@ enum ForgeError extends NodeError:
   case CertificateLibraryFailure(cause: PqShim.Failure)
   case CertificateSignatureRejected
 
+  /** The state a block is forged on could not say whether the chain shows the pool's operational
+    * certificate, on a network that reuses certificates: a defect of the node's own state.
+    */
+  case CertificateForm(cause: PraosError | Praos2Defect)
+
   /** The KES period of the slot is outside the operational certificate's window. */
   case KeyPeriodOutOfRange(period: BigInt, start: BigInt, evolutions: BigInt)
 
@@ -947,6 +952,10 @@ enum ForgeError extends NodeError:
       s"operational certificate: the post-quantum library gave no verdict ($e)"
     case CertificateSignatureRejected =>
       "keys do not match: the operational certificate is not signed by its cold key"
+    case CertificateForm(e: PraosError) =>
+      s"operational certificate: its form in the header is undecided (${e.message})"
+    case CertificateForm(e: Praos2Defect) =>
+      s"operational certificate: its form in the header is undecided ($e)"
     case KeyPeriodOutOfRange(p, s, e) =>
       s"KES period $p outside the operational certificate window [$s, ${s + e})"
     case KesUpdateInterrupted =>
