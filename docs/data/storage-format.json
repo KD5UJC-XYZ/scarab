@@ -5,11 +5,11 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "asked_at": "2026-12-16T16:18:31Z",
-  "decided_at": "2026-12-16T16:19:29Z",
-  "decision": "The owner approved re-pinning the Leios reference build from leios-rc-2026w49 to leios-rc-2026w50 with the same state layout, the former name read as the re-pinned build, in a pull request of its own with the one-off path exception landing first.",
-  "question": "Storage format change (FMT-1, #1799): the Leios reference build's name, which V10 snapshots record, goes from leios-rc-2026w49 to leios-rc-2026w50, with rc-2026w50's pins (cardano-node abef1282, cardano-ledger df9c5805, ouroboros-consensus e77b540d). The state layout stays StateLayout.Leios: no ledger-state encoder changed in cardano-ledger 7e72138b..df9c5805 or ouroboros-consensus d6856cd1..e77b540d, and the LeiosDB SQLite schema is unchanged; a state file a w50 node wrote is checked in the pull request. The former name goes into ReferenceBuild.renamed, so snapshots and corpora recorded under leios-rc-2026w49 are read as the re-pinned build with no import. One Leios value, re-pinned in place, as the playbook says. May I re-pin the Leios build from leios-rc-2026w49 to leios-rc-2026w50, keeping the same state layout so the pool's w49 snapshots still load under the new name, in a pull request of its own with the one-off path exception landing first?",
-  "surface_sha256": "16665a43b3678868426658f5df650c1a6dc47a9cc4f635987d1ad061decd6241"
+  "asked_at": "2026-12-18T16:07:51Z",
+  "decided_at": "2026-12-18T16:37:45Z",
+  "decision": "The owner approved storing each pool's last operational certificate (hot key and start period) beside its counter in the consensus state, on the feat/pq-prototype branch only.",
+  "question": "Storage format change (FMT-1), on the feat/pq-prototype branch only: on a network that reuses operational certificates (Dingo's post-quantum prototype) a header that reuses a certificate is valid only where the same pool's nearest ancestor block carries the identical certificate, and Scarab's Praos chain-dependent state holds only each pool's counter. Do you approve a storage format change on feat/pq-prototype only, adding each pool's last operational certificate (hot key and start period) to the consensus state?",
+  "surface_sha256": "1bd94cfe21781eda634c496e850fc52faa1496935d25501cd0ed518dd413d87d"
  },
  "surface": {
   "fixtures": {
