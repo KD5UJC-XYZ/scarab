@@ -5,7 +5,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.Sum6Kes
 import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
-import xyz.kd5ujc.scarab.crypto.pq.{PqAlgorithm, PqObject, PqRefused, PqShim, PqVerifier}
+import xyz.kd5ujc.scarab.crypto.pq.{PqKesScheme, PqObject, PqRefused, PqShim, PqVerifier}
 
 /** Why an operational certificate (or its KES signature) is rejected. */
 enum OCertError:
@@ -146,14 +146,14 @@ object OCertRules:
     * there. The cold key and the certificate's signature are objects of one signature scheme, over
     * `hot key || counter || start period` (`verifyOpCertSignaturePQ`, gouroboros ab1345fcdf
     * `ledger/verify_opcert.go:192-226`; `OpCertSignableBytes`, `ledger/common/opcert.go:29-39`).
-    * The KES signature is an object of the network's scheme, Sum6KES over FN-DSA-512, over the
-    * header body as received, at the period relative to the certificate's start, which is not
-    * capped at the last leaf, under the 32-byte hot key (`verifyKesComponentsPQ`,
+    * The KES signature is an object of the network's scheme `kes` and no other, over the header
+    * body as received, at the period relative to the certificate's start, which is not capped at
+    * the last leaf, under the 32-byte hot key (`verifyKesComponentsPQ`,
     * `ledger/verify_kes.go:182-213`). A classical value is refused, and so is a header with one of
     * the strings that prototype's decoder takes definite only written in chunks
     * ([[LeiosHeader.chunkedStrings]]), which the reader here takes on every network.
     */
-  def verifyPostQuantum(verifier: PqVerifier)(
+  def verifyPostQuantum(verifier: PqVerifier, kes: PqKesScheme)(
       header: Header.Shelley,
       slotsPerKesPeriod: BigInt,
       maxKesEvolutions: BigInt
@@ -191,7 +191,7 @@ object OCertRules:
       )
       _ <- PqObject
         .kesSignature(header.kesSignature)
-        .filter(_.algorithm == PqAlgorithm.Sum6KesFnDsa512)
+        .filter(_.algorithm == kes.algorithm)
         .toRight(OCertError.KesPostQuantum(PqRefused.NotTheObject))
       _ <- verdict(OCertError.KesPostQuantum(_))(
         verifier.kesVerifyObject(

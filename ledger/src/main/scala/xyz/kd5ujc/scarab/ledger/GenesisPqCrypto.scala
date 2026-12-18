@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import io.circe.{Decoder, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
-import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, VrfParamsSeed}
 
 /** The `pqCrypto` object of a Shelley genesis as Dingo's post-quantum prototype reads it
   * (`parsePQCryptoGenesis` and `parsePQLeiosVotes`, dingo 91dbdeae33
@@ -57,9 +57,6 @@ object GenesisPqCrypto:
 
   /** The settings of Dingo's prototype this node refuses at start. */
   enum Setting(val label: String):
-    /** `kes: "hashed-compact-sum6-fn-dsa-512"` (`pq.go:40-43`). */
-    case HashedCompactKes extends Setting("kes hashed-compact-sum6-fn-dsa-512")
-
     /** `leiosVotes: "fn-dsa-512"` (`pq.go:63-64`). */
     case FnDsaLeiosVotes extends Setting("leiosVotes fn-dsa-512")
 
@@ -130,14 +127,13 @@ object GenesisPqCrypto:
         .toOption
         .flatMap(VrfParamsSeed.fromBytes)
         .toRight(failure(Error.VrfParamsSeed(seed)))
-      _ <- kes match
-        case "" | "sum6-fn-dsa-512" => Right(())
-        case "hashed-compact-sum6-fn-dsa-512" =>
-          Left(failure(Error.Unsupported(Setting.HashedCompactKes)))
-        case other => Left(failure(Error.UnknownKes(other)))
+      scheme <- kes match
+        case "" | "sum6-fn-dsa-512"           => Right(PqKesScheme.Sum6FnDsa512)
+        case "hashed-compact-sum6-fn-dsa-512" => Right(PqKesScheme.HashedCompactSum6FnDsa512)
+        case other                            => Left(failure(Error.UnknownKes(other)))
       _ <- votes match
         case ""           => Right(())
         case "fn-dsa-512" => Left(failure(Error.Unsupported(Setting.FnDsaLeiosVotes)))
         case other        => Left(failure(Error.UnknownLeiosVotes(other)))
       _ <- Either.cond(!reuse, (), failure(Error.Unsupported(Setting.OpcertReuse)))
-    yield PqCrypto.Enabled(seedBytes)
+    yield PqCrypto.Enabled(seedBytes, scheme)

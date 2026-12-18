@@ -5,7 +5,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{OCertError, OCertRules}
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
 import xyz.kd5ujc.scarab.crypto.witness.StrictEd25519
-import xyz.kd5ujc.scarab.crypto.pq.{PqObject, PqRefused, PqShim, PqVerifier, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqObject, PqRefused, PqShim, PqVerifier}
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold
 
 /** One witness signature check the rules ask [[Verdicts.witness]] for: `signature` of `message` (a
@@ -74,7 +74,9 @@ object Verdicts:
     * (`ErrLegacyRejected`, gouroboros ab1345fcdf `pqcrypto/config.go:31-35`). On a network whose
     * setting is off, [[Direct]] refuses every object as a value of the wrong size.
     */
-  final class PostQuantum(verifier: PqVerifier, setup: VrfParamsSeed) extends Verdicts:
+  final class PostQuantum(verifier: PqVerifier, setting: PqCrypto.Enabled) extends Verdicts:
+    private val setup = setting.vrfParamsSeed
+
     /** `ValidatePQWitnesses` (`ledger/common/pq.go:92-120`): both are objects, of any signature
       * scheme, and the signature verifies. A bootstrap witness, which that function refuses whole,
       * is refused here as a classical key.
@@ -92,7 +94,11 @@ object Verdicts:
         slotsPerKesPeriod: BigInt,
         maxKesEvolutions: BigInt
     ): Either[OCertError | ProviderDefect, Unit] =
-      OCertRules.verifyPostQuantum(verifier)(header, slotsPerKesPeriod, maxKesEvolutions)
+      OCertRules.verifyPostQuantum(verifier, setting.kes)(
+        header,
+        slotsPerKesPeriod,
+        maxKesEvolutions
+      )
 
     /** `verifyPQVrf` (`ledger/verify_block.go:894-923`): a LaV key object, a LaV proof object and
       * an output of 128 bytes, verified over the alpha of Praos with the network's setup.

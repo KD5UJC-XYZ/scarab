@@ -1474,7 +1474,7 @@ object Main extends IOApp:
       Handle[IO, NodeError].raise[NodeError, Verdicts](NativeLibraryError(problem))
     setting match
       case PqCrypto.Disabled => IO.pure(Verdicts.Direct)
-      case PqCrypto.Enabled(setup) =>
+      case on: PqCrypto.Enabled =>
         cats.effect.std
           .Env[IO]
           .get("SCARAB_PQSHIM")
@@ -1485,7 +1485,7 @@ object Main extends IOApp:
                 .flatMap(
                   _.fold(
                     problem => refuse(NativeLibraryProblem.PostQuantum(problem)),
-                    shim => IO.pure(new Verdicts.PostQuantum(shim, setup))
+                    shim => IO.pure(new Verdicts.PostQuantum(shim, on))
                   )
                 )
             )

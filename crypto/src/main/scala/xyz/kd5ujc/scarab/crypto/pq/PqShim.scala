@@ -186,13 +186,19 @@ final class PqShim private (handles: PqShim.Handles) extends PqVerifier:
     * `kes/sum_leaf.go:222-248`, evolved by `Update`; `pqcrypto.KESSignObject`,
     * `pqcrypto/kes.go:66-77`). The key is derived anew on each call: for checks and tests.
     */
-  def kesSignAt(seed: Bytes, period: Long, message: Bytes): Either[Failure, (Bytes, Bytes)] =
+  def kesSignAt(
+      scheme: PqKesScheme,
+      seed: Bytes,
+      period: Long,
+      message: Bytes
+  ): Either[Failure, (Bytes, Bytes)] =
     confined { arena =>
       val root = arena.allocate(Sizes.KesRoot.toLong)
       val out = arena.allocate(Sizes.Object.toLong)
       PqShim
         .call(
           handles.kesSignAt,
+          java.lang.Short.valueOf(scheme.algorithm.id.toShort),
           in(arena, seed),
           size(seed),
           java.lang.Long.valueOf(period),
@@ -248,7 +254,7 @@ final class PqShim private (handles: PqShim.Handles) extends PqVerifier:
 
 object PqShim:
   /** The version `scarab_pq_abi_version` must return (`AbiVersion`, `native/pqshim/shim.go`). */
-  val AbiVersion: Long = 2L
+  val AbiVersion: Long = 3L
 
   /** Why a call gave no verdict or no bytes. */
   enum Failure:
@@ -358,7 +364,7 @@ object PqShim:
       function("scarab_pq_public_key_object", FunctionDescriptor.of(J, S, A, J, A, J)),
       function("scarab_pq_sign_object", FunctionDescriptor.of(J, S, A, J, A, J, A, J)),
       function("scarab_pq_kes_verify_object", FunctionDescriptor.of(I, A, J, J, A, J, A, J)),
-      function("scarab_pq_kes_sign_at", FunctionDescriptor.of(J, A, J, J, A, J, A, A, J)),
+      function("scarab_pq_kes_sign_at", FunctionDescriptor.of(J, S, A, J, J, A, J, A, A, J)),
       function("scarab_pq_vrf_public_key_object", FunctionDescriptor.of(J, A, A, A, J)),
       function("scarab_pq_vrf_prove", FunctionDescriptor.of(J, A, A, A, J, A, A, J)),
       function("scarab_pq_vrf_verify", FunctionDescriptor.of(I, A, A, J, A, J, A, J, A, J))
@@ -389,7 +395,7 @@ object PqShim:
     def verify(m: Bytes): Either[Failure, Boolean] =
       (key, signature).tupled.flatMap((k, s) => shim.verifyObject(k, m, s))
     val malformed = key.flatMap(k => shim.verifyObject(k, message, k))
-    val kes = shim.kesSignAt(seed, 1L, message)
+    val kes = shim.kesSignAt(PqKesScheme.Sum6FnDsa512, seed, 1L, message)
     def kesVerify(period: Long): Either[Failure, Boolean] =
       kes.flatMap((root, s) => shim.kesVerifyObject(root, period, message, s))
     val vrf = setups.toRight(Failure.Malformed)

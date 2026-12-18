@@ -27,7 +27,6 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/blinklabs-io/gouroboros/kes"
 	"github.com/blinklabs-io/gouroboros/pqcrypto"
 )
 
@@ -98,7 +97,7 @@ func vrfParams(seed []byte) *pqcrypto.VRFParams {
 }
 
 // AbiVersion changes whenever an exported signature or result code does.
-const AbiVersion = 2
+const AbiVersion = 3
 
 //export scarab_pq_abi_version
 func scarab_pq_abi_version() C.int {
@@ -178,24 +177,29 @@ func scarab_pq_kes_verify_object(vk *C.uint8_t, vkLen C.size_t, period C.uint64_
 	})
 }
 
-// Derives the Sum6KES-FN-DSA-512 key of a 32-byte seed, evolves it to period
-// and signs msg (kes.Sum6FNDSA512 KeyGen and Update, pqcrypto.KESSignObject).
+// Derives the key of a 32-byte seed in the KES scheme alg names
+// (pqcrypto.KESSchemeOf), evolves it to period and signs msg (SumScheme.KeyGen
+// and Update, pqcrypto.KESSignObject).
 // It writes the raw 32-byte root key to outVk and the signature object to
 // outSig, and returns the signature's length. The key is derived anew on every
 // call: this serves checks and tests, not a block producer.
 //
 //export scarab_pq_kes_sign_at
-func scarab_pq_kes_sign_at(seed *C.uint8_t, seedLen C.size_t, period C.uint64_t, msg *C.uint8_t, msgLen C.size_t, outVk *C.uint8_t, outSig *C.uint8_t, sigCap C.size_t) C.long {
+func scarab_pq_kes_sign_at(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, period C.uint64_t, msg *C.uint8_t, msgLen C.size_t, outVk *C.uint8_t, outSig *C.uint8_t, sigCap C.size_t) C.long {
 	return guarded(func() C.long {
 		if !fits(seedLen, msgLen) {
 			return codeMalformed
 		}
-		sk, vk, err := kes.Sum6FNDSA512.KeyGen(bytesOf(seed, seedLen))
+		scheme, known := pqcrypto.KESSchemeOf(pqcrypto.AlgID(alg))
+		if !known {
+			return codeMalformed
+		}
+		sk, vk, err := scheme.KeyGen(bytesOf(seed, seedLen))
 		if err != nil {
 			return codeMalformed
 		}
 		for sk.Period < uint64(period) {
-			sk, err = kes.Sum6FNDSA512.Update(sk)
+			sk, err = scheme.Update(sk)
 			if err != nil {
 				return codeMalformed
 			}

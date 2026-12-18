@@ -609,7 +609,7 @@ object VerificationCache:
 
     def of(setting: PqCrypto): Bounds = setting match
       case PqCrypto.Disabled   => Default
-      case PqCrypto.Enabled(_) => PostQuantum
+      case _: PqCrypto.Enabled => PostQuantum
 
   /** The fewest checks worth a task of their own. */
   private val MinChunk = 8

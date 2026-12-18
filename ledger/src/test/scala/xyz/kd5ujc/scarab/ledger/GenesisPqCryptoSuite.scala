@@ -5,7 +5,7 @@ import io.circe.Json
 import io.circe.parser
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, VrfParamsSeed}
 
 /** [[GenesisPqCrypto.read]] against the cases of dingo 91dbdeae33 `config/cardano/pq.go:66-125`.
   * The seed is the one `pqnet` writes (`internal/test/devnet/pqnet/generate.go:44-45`),
@@ -29,7 +29,7 @@ class GenesisPqCryptoSuite extends FunSuite:
       .fromHex(seedHex)
       .toOption
       .flatMap(VrfParamsSeed.fromBytes)
-      .fold(fail("seed"))(PqCrypto.Enabled(_))
+      .fold(fail("seed"))(PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512))
 
   test("no object, a null one and one not enabled are no gate") {
     assertEquals(GenesisPqCrypto.read(Json.obj()), Right(PqCrypto.Disabled))
@@ -90,13 +90,24 @@ class GenesisPqCryptoSuite extends FunSuite:
     )
   }
 
+  test("kes names the scheme of the gate, Sum6KES over FN-DSA-512 where it is empty") {
+    def gate(kes: String): Either[ConfigProblem, PqCrypto] =
+      refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex", "kes": "$kes"}""")
+    val compact = enabled match
+      case on: PqCrypto.Enabled => on.copy(kes = PqKesScheme.HashedCompactSum6FnDsa512)
+      case PqCrypto.Disabled    => fail("the gate is on")
+    assertEquals(gate(""), Right(enabled))
+    assertEquals(gate("sum6-fn-dsa-512"), Right(enabled))
+    assertEquals(gate("hashed-compact-sum6-fn-dsa-512"), Right(compact))
+    assertEquals(
+      gate("Hashed-Compact-Sum6-FN-DSA-512"),
+      Left(ConfigProblem.GenesisPqCrypto(Error.UnknownKes("Hashed-Compact-Sum6-FN-DSA-512")))
+    )
+  }
+
   test("the settings of Dingo's that this node does not follow are refused as unsupported") {
     def gate(field: String): Either[ConfigProblem, PqCrypto] =
       refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex", $field}""")
-    assertEquals(
-      gate(""""kes": "hashed-compact-sum6-fn-dsa-512""""),
-      Left(ConfigProblem.GenesisPqCrypto(Error.Unsupported(Setting.HashedCompactKes)))
-    )
     assertEquals(
       gate(""""leiosVotes": "fn-dsa-512""""),
       Left(ConfigProblem.GenesisPqCrypto(Error.Unsupported(Setting.FnDsaLeiosVotes)))

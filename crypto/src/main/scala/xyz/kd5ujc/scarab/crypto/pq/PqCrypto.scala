@@ -20,10 +20,22 @@ object VrfParamsSeed:
   * [[PqObject]]s and classical ones are refused (`ErrLegacyRejected`, `config.go:31-35`);
   * [[Disabled]]: objects are refused (`ErrNotEnabled`, `config.go:25-29`).
   *
-  * An enabled network here signs headers with Sum6KES over FN-DSA-512 (`KESAlgorithm`,
-  * `config.go:71-76`), carries the whole operational certificate in every header and votes with BLS
-  * keys: the settings this value has no field for are refused where the genesis is read.
+  * An enabled network signs headers with the KES scheme it names (`KESAlgorithm`,
+  * `config.go:71-76`); here it carries the whole operational certificate in every header and votes
+  * with BLS keys: the settings this value has no field for are refused where the genesis is read.
   */
 enum PqCrypto:
   case Disabled
-  case Enabled(vrfParamsSeed: VrfParamsSeed)
+  case Enabled(vrfParamsSeed: VrfParamsSeed, kes: PqKesScheme)
+
+/** The KES scheme of a post-quantum network's headers: the algorithm its KES signature objects name
+  * (`Config.KES`, gouroboros ab1345fcdf `pqcrypto/config.go:48-51`; `KESSchemeOf`,
+  * `pqcrypto/kes.go:26-35`). A header signed with the other scheme is refused
+  * (`verifyKesComponentsPQ`, `ledger/verify_kes.go:191-198`).
+  */
+enum PqKesScheme(val algorithm: PqAlgorithm):
+  /** Sum6KES over FN-DSA-512, a signature of 2780 bytes. */
+  case Sum6FnDsa512 extends PqKesScheme(PqAlgorithm.Sum6KesFnDsa512)
+
+  /** The hashed compact Sum6KES over FN-DSA-512, a signature of 1755 bytes. */
+  case HashedCompactSum6FnDsa512 extends PqKesScheme(PqAlgorithm.HashedCompactSum6KesFnDsa512)

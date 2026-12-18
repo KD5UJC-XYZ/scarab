@@ -129,7 +129,8 @@ class PqShimSuite extends CatsEffectSuite:
 
   withShim("KES: a signature verifies at its period under its root key only") { shim =>
     val message = bytes(100, 3)
-    val (root, signature) = get(shim.kesSignAt(bytes(32, 9), 3L, message))
+    val (root, signature) =
+      get(shim.kesSignAt(PqKesScheme.Sum6FnDsa512, bytes(32, 9), 3L, message))
     assertEquals(root.size, 32)
     assertEquals(
       PqObject.kesSignature(signature).map(_.algorithm),
@@ -145,6 +146,23 @@ class PqShimSuite extends CatsEffectSuite:
     // a signature object that is not a KES signature
     val plain = get(shim.signObject(PqAlgorithm.FnDsa512, bytes(32, 7), message))
     assertEquals(shim.kesVerifyObject(root, 3L, message, plain), Left(Failure.Malformed))
+  }
+
+  withShim("KES: the hashed compact scheme signs 1755 bytes under another root key") { shim =>
+    val message = bytes(100, 3)
+    val seed = bytes(32, 9)
+    val (root, signature) =
+      get(shim.kesSignAt(PqKesScheme.HashedCompactSum6FnDsa512, seed, 3L, message))
+    val (plainRoot, _) = get(shim.kesSignAt(PqKesScheme.Sum6FnDsa512, seed, 3L, message))
+    assertEquals(
+      PqObject.kesSignature(signature).map(_.algorithm),
+      Some(PqAlgorithm.HashedCompactSum6KesFnDsa512)
+    )
+    assertEquals(signature.size, 1759)
+    assertNotEquals(root, plainRoot)
+    assertEquals(shim.kesVerifyObject(root, 3L, message, signature), Right(true))
+    assertEquals(shim.kesVerifyObject(root, 2L, message, signature), Right(false))
+    assertEquals(shim.kesVerifyObject(plainRoot, 3L, message, signature), Right(false))
   }
 
   withShim("VRF: a proof verifies for its message, output, key and setup only") { shim =>
