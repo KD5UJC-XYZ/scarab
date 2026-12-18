@@ -66,7 +66,7 @@ final class VerificationKey private (
 object VerificationKey:
   val size: Int = 192
 
-  /** `rawDecodeFixedSized` of `VerKeyDSIGN BLS12381MinSigDSIGN` (cardano-base 3446787a
+  /** `rawDecodeFixedSized` of `VerKeyDSIGN BLS12381MinSigDSIGN` (cardano-base 0e095885
     * `Internal.hs:471-480`): 192 bytes read by blst's deserialisation, on the curve, not the
     * identity, no subgroup check ([[MinSig.deserializeG2]]). The key keeps the point's own
     * uncompressed encoding, which the reference re-encodes it to.
@@ -134,7 +134,7 @@ final class ProofOfPossession private (val bytes: Bytes, private[bls] val point:
 object ProofOfPossession:
   val size: Int = 96
 
-  /** `rawDecodeFixedSized` of `PossessionProofDSIGN BLS12381MinSigDSIGN` (cardano-base 3446787a
+  /** `rawDecodeFixedSized` of `PossessionProofDSIGN BLS12381MinSigDSIGN` (cardano-base 0e095885
     * `Internal.hs:654-665`): 96 bytes read by blst's deserialisation, on the curve, not the
     * identity, no subgroup check ([[MinSig.deserializeG1]]); kept in the point's own uncompressed
     * encoding.
@@ -203,8 +203,8 @@ object MinSig:
       guard(new P1_Affine(bytes.toArray)).left.map(_ => BlsError.MalformedPoint(operand))
     }
 
-  /** `blsDeserializeUnchecked` (cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/
-    * EllipticCurve/BLS12_381/Internal.hs:1000-1011`) of G1: exactly 96 bytes given to blst's
+  /** `blsDeserializeUnchecked` (cardano-base 0e095885 `cardano-crypto-class/src/Cardano/Crypto/
+    * EllipticCurve/BLS12_381/Internal.hs:1000-1016`) of G1: exactly 96 bytes given to blst's
     * `blst_p1_deserialize`, a point on the curve (the identity included), no subgroup check.
     * ([[deserialize]] says how a compressed form inside the 96 bytes is read.)
     */
@@ -215,12 +215,13 @@ object MinSig:
   private[bls] def deserializeG2(operand: Operand, bytes: Bytes): Either[BlsError, P2_Affine] =
     deserialize(operand, bytes, 192)(new P2_Affine(_))
 
-  /** blst's `deserialize` of a `size` -byte buffer, as cardano-base calls it: with the compression
-    * flag set it uncompresses the buffer's first half and ignores the rest
-    * (`POINTonE1_Deserialize_Z`, `src/e1.c:328-347`; `POINTonE2_Deserialize_Z`, `src/e2.c:387-406`,
-    * blst v0.3.17, which jblst 0.3.18 builds); otherwise it reads the uncompressed form, the
-    * infinity flag only with every other bit clear. jblst's constructor refuses a full-size buffer
-    * that has the flag (`bindings/blst.hpp:202-208, 504-510`), so it is given the half.
+  /** blst's `deserialize` of a `size` -byte buffer, as cardano-base calls it: the uncompressed form
+    * only, the infinity flag only with every other bit clear. A buffer with the compression flag
+    * (the first byte's top bit) is refused before blst sees it, as rc-2026w50's cardano-base
+    * refuses it (`BLST_BAD_ENCODING`, `Internal.hs:1004-1009`, 0e095885), where blst would
+    * uncompress the buffer's first half and ignore the rest (`POINTonE1_Deserialize_Z`,
+    * `src/e1.c:328-347`; `POINTonE2_Deserialize_Z`, `src/e2.c:387-406`, blst v0.3.17, which jblst
+    * 0.3.18 builds).
     */
   private def deserialize[P](operand: Operand, bytes: Bytes, size: Int)(
       read: Array[Byte] => P
@@ -228,8 +229,8 @@ object MinSig:
     if bytes.size != size then Left(BlsError.WrongLength(operand, size, bytes.size))
     else
       val raw = bytes.toArray
-      val form = if (raw(0) & 0x80) != 0 then raw.take(size / 2) else raw
-      guard(read(form)).left.map(_ => BlsError.MalformedPoint(operand))
+      if (raw(0) & 0x80) != 0 then Left(BlsError.MalformedPoint(operand))
+      else guard(read(raw)).left.map(_ => BlsError.MalformedPoint(operand))
 
   /** Sign `message` (the raw bytes, no augmentation) under the vote tag. Deterministic. */
   def sign(sk: SecretKey, message: Bytes): Either[BlsError, Signature] =

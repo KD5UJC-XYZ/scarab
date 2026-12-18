@@ -190,20 +190,37 @@ class MinSigVectorSuite extends munit.FunSuite:
     assertEquals(MinSig.verifyPossession(p.vk, outside), Left(BlsError.ProofOfPossessionInvalid))
   }
 
-  test("a 192-byte key with the compression flag is read from its first 96 bytes, as blst does") {
-    val vk = devnetPools.head.vk
-    val padded = Bytes.wrap(vk.compressed.toArray ++ Array.fill[Byte](96)(7))
-    assertEquals(right(VerificationKey.fromBytes(padded)), vk)
+  // cardano-base 0e095885's "deserialization rejects a compressed point padded to the serialized
+  // size" (`cardano-crypto-class/testlib/Test/Crypto/EllipticCurve.hs:137-145`): a buffer of the
+  // uncompressed size with the compression flag is refused (`BLST_BAD_ENCODING`), where cardano-base
+  // 3446787a passed the whole buffer to blst, which read the compressed point at its start and
+  // ignored the rest: a key or a proof that verifies. `BlsPaddedPointSuite` ports the property itself
+  test(
+    "a 192-byte key with the compression flag is refused, whatever follows its compressed form"
+  ) {
+    devnetPools.map(_.vk).foreach { vk =>
+      Vector(0, 7).foreach { fill =>
+        val padded = Bytes.wrap(vk.compressed.toArray ++ Array.fill[Byte](96)(fill.toByte))
+        assertEquals(
+          VerificationKey.fromBytes(padded),
+          Left(BlsError.MalformedPoint(Operand.VerificationKey))
+        )
+      }
+    }
   }
 
-  // cardano-base 3446787a reads a proof as it reads a key (`rawDecodeFixedSized`, `cardano-crypto-
-  // class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:654-665`): the 96 bytes go to
-  // `blst_p1_deserialize`, which with the compression flag set uncompresses the first 48 and ignores
-  // the rest (`POINTonE1_Deserialize_Z`, blst v0.3.17 `src/e1.c:328-347`).
-  test("a 96-byte proof with the compression flag is read from its first 48 bytes, as blst does") {
-    val pop = devnetPools.head.pop
-    val padded = Bytes.wrap(pop.point.compress() ++ Array.fill[Byte](48)(7))
-    assertEquals(right(ProofOfPossession.fromBytes(padded)), pop)
+  test(
+    "a 96-byte proof with the compression flag is refused, whatever follows its compressed form"
+  ) {
+    devnetPools.map(_.pop).foreach { pop =>
+      Vector(0, 7).foreach { fill =>
+        val padded = Bytes.wrap(pop.point.compress() ++ Array.fill[Byte](48)(fill.toByte))
+        assertEquals(
+          ProofOfPossession.fromBytes(padded),
+          Left(BlsError.MalformedPoint(Operand.ProofOfPossession))
+        )
+      }
+    }
   }
 
   test(

@@ -159,15 +159,11 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
     }
   }
 
-  // A key or a proof is read as cardano-base reads it (`MinSig.deserialize`): with the compression
-  // flag set, blst reads the compressed form in the first half and ignores the rest. An uncompressed
-  // encoding has its other flags clear, so setting the flag reads the point whose compressed sign
-  // flag is clear: the original when its own is clear, its negation otherwise, which decodes and
-  // does not verify. Any other flipped bit is not a point the decoder admits. Every bit of a seat of
-  // each sign is flipped.
-
-  /** `flip`'s bit 7: the top bit of the first byte, the compression flag. */
-  private val compressionFlagBit = 7
+  // A key or a proof is read as cardano-base reads it (`MinSig.deserialize`): only in its
+  // uncompressed form, so setting the compression flag (the first byte's top bit), which rc-2026w50's
+  // cardano-base refuses (0e095885), is refused as any other flipped bit is. Every bit of a seat whose
+  // compressed sign flag is clear and of one whose flag is set is flipped: under cardano-base
+  // 3446787a the flag read the first of these as itself and the second as its negation.
 
   private def signFlagSet(compressedFirst: Option[Byte]): Boolean =
     compressedFirst.exists(b => (b & 0x20) != 0)
@@ -185,60 +181,35 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
       f"(byte ${bit / 8}, mask 0x${1 << (bit % 8)}%02x)"
 
   test(
-    "flipping any one bit of a verification key fails (decode or verify), but the compression " +
-      "flag of a key whose sign flag is clear, which reads that key"
+    "flipping any one bit of a verification key, its compression flag included, fails to decode"
   ) {
-    val h = rbHash(0)
     seatOfEachSign(i => signFlagSet(keys(i)._2.compressed.headOption)).foreach { (i, signSet) =>
-      val (sk, vk) = keys(i)
-      val sig = right(MinSig.sign(sk, h.signable))
-      assertEquals(MinSig.verify(vk, h.bytes, sig), Right(()), s"seat $i")
+      val vk = keys(i)._2
       (0 until VerificationKey.size * 8).foreach { bit =>
-        val verified = VerificationKey
-          .fromBytes(flip(vk.bytes, bit))
-          .flatMap(k => MinSig.verify(k, h.bytes, sig).map(_ => k))
-        val expected: Either[BlsError, VerificationKey] =
-          if bit != compressionFlagBit then Left(BlsError.MalformedPoint(Operand.VerificationKey))
-          else if signSet then Left(BlsError.SignatureInvalid)
-          else Right(vk)
-        assertEquals(verified, expected, where(i, signSet, bit))
-      }
-      if signSet then
         assertEquals(
-          VerificationKey.fromBytes(flip(vk.bytes, compressionFlagBit)),
-          VerificationKey.of(vk.point.to_jacobian().neg().to_affine()),
-          s"${where(i, signSet, compressionFlagBit)}: the negation"
+          VerificationKey.fromBytes(flip(vk.bytes, bit)),
+          Left(BlsError.MalformedPoint(Operand.VerificationKey)),
+          where(i, signSet, bit)
         )
+      }
     }
   }
 
   test(
-    "flipping any one bit of a proof of possession fails (decode or verify), but the compression " +
-      "flag of a proof whose sign flag is clear, which reads that proof"
+    "flipping any one bit of a proof of possession, its compression flag included, fails to decode"
   ) {
     val proofs = keys.map((sk, _) => right(MinSig.provePossession(sk)))
     seatOfEachSign(i => signFlagSet(proofs(i).point.compress().headOption)).foreach {
       (i, signSet) =>
-        val vk = keys(i)._2
         val pop = proofs(i)
-        assertEquals(MinSig.verifyPossession(vk, pop), Right(()), s"seat $i")
+        assertEquals(MinSig.verifyPossession(keys(i)._2, pop), Right(()), s"seat $i")
         (0 until ProofOfPossession.size * 8).foreach { bit =>
-          val verified = ProofOfPossession
-            .fromBytes(flip(pop.bytes, bit))
-            .flatMap(p => MinSig.verifyPossession(vk, p).map(_ => p))
-          val expected: Either[BlsError, ProofOfPossession] =
-            if bit != compressionFlagBit then
-              Left(BlsError.MalformedPoint(Operand.ProofOfPossession))
-            else if signSet then Left(BlsError.ProofOfPossessionInvalid)
-            else Right(pop)
-          assertEquals(verified, expected, where(i, signSet, bit))
-        }
-        if signSet then
           assertEquals(
-            ProofOfPossession.fromBytes(flip(pop.bytes, compressionFlagBit)),
-            ProofOfPossession.of(pop.point.to_jacobian().neg().to_affine()),
-            s"${where(i, signSet, compressionFlagBit)}: the negation"
+            ProofOfPossession.fromBytes(flip(pop.bytes, bit)),
+            Left(BlsError.MalformedPoint(Operand.ProofOfPossession)),
+            where(i, signSet, bit)
           )
+        }
     }
   }
 
