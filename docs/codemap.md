@@ -57,6 +57,7 @@ Hashes, signatures, VRF, KES, BLS (jblst, with its start-up check), operational 
 | crypto/secret | Working storage for one computation on secret material, zeroed when it ends, whose buffers cannot be its result; the signing-key text envelope read and written as bytes in it and in native memory zeroed before it is freed | `Scratch`, `Public`, `KeyText`, `Sha512` | `ScratchSuite`, `KeyTextSuite`, `Sha512Suite` | [threat-model](security/threat-model.md) |
 | crypto/vrf/secret | The secret steps of VRF proving: the key's seed, kept between operations, and every value computed from it, in working storage | `Draft03Key` | `Draft03KeySuite` | [threat-model](security/threat-model.md) |
 | crypto/witness | Strict Ed25519 witness verification | `StrictEd25519`, `VerificationResult`, `VerificationError` | `StrictEd25519Suite`, `StrictEd25519DifferentialSuite`, `WitnessGoldenSuite`, `VartimeEd25519Suite`, `VartimeEd25519DifferentialSuite` | [ADR 0001](adr/0001-haskell-node-as-reference.md) |
+| crypto/pq | The post-quantum prototype of Dingo's devnet, followed on the pq-prototype branch only: the versioned objects, the genesis setting, and the binding of the Go library of `native/pqshim` that verifies signatures, KES signatures and VRF proofs | `PqObject`, `PqCrypto`, `PqShim`, `PqVerifier` | `PqObjectSuite`, `PqShimSuite` |  |
 
 ## protocol
 

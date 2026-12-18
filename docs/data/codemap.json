@@ -226,6 +226,22 @@
       ]
     },
     {
+      "module": "crypto",
+      "path": "crypto/pq",
+      "responsibility": "The post-quantum prototype of Dingo's devnet, followed on the pq-prototype branch only: the versioned objects, the genesis setting, and the binding of the Go library of `native/pqshim` that verifies signatures, KES signatures and VRF proofs",
+      "entryPoints": [
+        "PqObject",
+        "PqCrypto",
+        "PqShim",
+        "PqVerifier"
+      ],
+      "suites": [
+        "PqObjectSuite",
+        "PqShimSuite"
+      ],
+      "docs": []
+    },
+    {
       "module": "protocol",
       "path": "protocol",
       "responsibility": "Pure mini-protocol codecs and state machines, versions, era and header tags",
