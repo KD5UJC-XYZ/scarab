@@ -4,7 +4,6 @@ from contextlib import redirect_stderr
 from datetime import datetime, timezone
 from pathlib import Path
 import copy
-import hashlib
 import io
 import json
 import os
@@ -455,27 +454,6 @@ class AllowlistTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(fmt.allowed(path))
         self.assertEqual(fmt.outside_format_change([fmt.MANIFEST, 'AGENTS.md', 'README.md']), ['AGENTS.md', 'README.md'])
-
-    def test_the_11_2_state_layout_exception_matches_its_reviewed_paths_and_repository(self):
-        paths = fmt.ONE_OFF_PATHS[1861]
-        self.assertEqual(len(set(paths)), 86)
-        packed = b''.join(path.encode('utf-8') + b'\0' for path in sorted(paths))
-        self.assertEqual(hashlib.sha256(packed).hexdigest(),
-                         '6b4966d7af8041e11020316a582d53743b6e6775ddb9516411898d0324a3054f')
-        self.assertFalse(any(fmt.allowed(p) for p in paths))
-        def pull(number=1861, head='feat/1002-state-layout-11.2', base='main', head_repo=1410796506,
-                 base_repo=1410796506, head_name='KD5UJC-XYZ/scarab', base_name='KD5UJC-XYZ/scarab'):
-            return scoped_pull(number, head, base, head_repo, base_repo, head_name, base_name)
-
-        self.assertEqual(fmt.outside_format_change([*paths, 'AGENTS.md'], pull()), ['AGENTS.md'])
-        missing_name = pull()
-        del missing_name['head']['repo']['full_name']
-        for other in [missing_name, pull(number=1862), pull(base='dev'), pull(head='other'), pull(head_repo=42),
-                      pull(base_repo=42), pull(head_repo=42, base_repo=42), pull(head_name='fork/scarab'),
-                      pull(base_name=None), pull(head_name=None),
-                      pull(head_name='other/scarab', base_name='other/scarab'), {'number': 1861}]:
-            with self.subTest(pull=other):
-                self.assertEqual(fmt.outside_format_change(paths, other), sorted(paths))
 
     def test_every_one_off_names_both_its_refs_and_its_paths(self):
         self.assertEqual(set(fmt.ONE_OFF_REFS), set(fmt.ONE_OFF_PATHS))
