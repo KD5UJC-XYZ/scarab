@@ -57,12 +57,18 @@ object HeaderBodyEncoding:
     * and what the header holds.
     */
   def leios(f: LeiosHeaderBody): Bytes =
-    val announcement = f.leios.announcement.fold(Vector(Null))(a =>
-      Vector(list(2), bytes(a.hash.bytes), uint(BigInt(a.size)))
-    )
+    // the two Leios fields, or none of a header with the ten fields of Praos
+    val extension = f.leios.extension match
+      case LeiosExtension.Absent => Vector.empty
+      case LeiosExtension.Present(certified, announced) =>
+        (if certified then True else False) +: announced.fold(Vector(Null))(a =>
+          Vector(list(2), bytes(a.hash.bytes), uint(BigInt(a.size)))
+        )
     join(
       Vector(
-        list(12),
+        list(f.leios.extension match
+          case LeiosExtension.Absent        => 10
+          case LeiosExtension.Present(_, _) => 12),
         uint(f.blockNo),
         uint(f.slot),
         f.prevHash.fold(Null)(bytes),
@@ -80,9 +86,8 @@ object HeaderBodyEncoding:
       ) ++ auth(f.opCert.auth) ++ Vector(
         list(2),
         uint(f.leios.versionInfo.highestSupportedMajor),
-        uint(f.leios.versionInfo.softwareTag),
-        if f.leios.blockBodyContainsLeiosCert then True else False
-      ) ++ announcement
+        uint(f.leios.versionInfo.softwareTag)
+      ) ++ extension
     )
 
   /** A certificate's fourth item: its signature, or the auth of operational certificate reuse

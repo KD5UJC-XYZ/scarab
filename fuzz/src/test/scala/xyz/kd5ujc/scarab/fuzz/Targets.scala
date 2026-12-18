@@ -1157,10 +1157,15 @@ object Targets:
           decoded.foreach { h =>
             req(h.raw == b, "the header does not keep its original bytes")
             // the hash of a Leios header is over its body's original bytes and its raw KES
-            // signature (`LeiosHeader.hashedBytes`, cardano-ledger cf400247), not the input
+            // signature (`LeiosHeader.hashedBytes`, cardano-ledger cf400247), not the input;
+            // the hash of a header without the Leios fields is over the input
             req(
-              h.hash == Blake2b.hash256.hash(h.signable ++ h.kesSignature),
-              "the header hash is not over its body's bytes and its raw signature"
+              LeiosHeader.decode(b).map(_.leios.extension).forall {
+                case LeiosExtension.Present(_, _) =>
+                  h.hash == Blake2b.hash256.hash(h.signable ++ h.kesSignature)
+                case LeiosExtension.Absent => h.hash == Blake2b.hash256.hash(b)
+              },
+              "the header hash is not over the bytes of its form"
             )
             req(
               LeiosHeader.decode(b).map(_.dijkstraView) == decoded,
@@ -2936,10 +2941,15 @@ object Targets:
           LeiosHeader.decode(b).foreach { h =>
             req(h.raw == b, "the header does not keep its original bytes")
             // the hash of a Leios header is over its body's original bytes and its raw KES
-            // signature (`LeiosHeader.hashedBytes`, cardano-ledger cf400247), not the input
+            // signature (`LeiosHeader.hashedBytes`, cardano-ledger cf400247), not the input;
+            // the hash of a header without the Leios fields is over the input
             req(
-              h.hash == Blake2b.hash256.hash(h.signable ++ h.kesSignature),
-              "the header hash is not over its body's bytes and its raw signature"
+              h.leios.extension match
+                case LeiosExtension.Present(_, _) =>
+                  h.hash == Blake2b.hash256.hash(h.signable ++ h.kesSignature)
+                case LeiosExtension.Absent => h.hash == Blake2b.hash256.hash(b)
+              ,
+              "the header hash is not over the bytes of its form"
             )
           }
         }

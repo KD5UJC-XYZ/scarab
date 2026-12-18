@@ -44,3 +44,32 @@ The network's values the suites need: Shelley genesis hash
 Read by `PqDecodingSuite` and `PqVerdictsSuite` (ledger) and `PqTentativeHeaderSuite` (consensus); the
 tests that verify signatures need the post-quantum library (`native/pqshim/build.sh`) and are skipped
 without it.
+
+## Blocks of the public post-quantum devnet
+
+`quantum-dingo/block-0.cbor`, `block-1.cbor` and `block-642.cbor` are blocks of the public devnet
+`quantum-dingo` (`quantum-dingo.uplc.dev`, network magic 165, system start 2026-12-18T08:56:32Z) of Dingo's
+post-quantum prototype. They are public chain data, which carries no licence of its own: original bytes as a Dingo node at
+`91dbdeae33306f0a6723592696629817af4f0fae` that follows the network stored them (`[8, block]`), read from
+that node's immutable chunk files on 2026-12-18, where they were more than the security parameter below its
+tip. Only public keys and signatures are in them. The node's other files are not published.
+
+Their headers have the ten fields of Praos, without the two Leios fields, a 28-byte pool hash for the
+issuer, and a hashed compact Sum6KES signature of 1,759 bytes; their bodies have three items, no
+certificates. The hashes are those of the node's index, and each is the previous hash of the next block.
+
+- `block-0.cbor` (23,741 bytes, SHA-256 `896a8c5c35d862c3250392b089569fb85709f51221ca170c997f886fcf88d1ab`):
+  block 0 at slot 983, hash `479af20c…8f3ed2b3`, the chain's first; its certificate is introduced with the
+  pool's cold key.
+- `block-1.cbor` (22,178 bytes, SHA-256 `83a628de3b6b13b701a7d4b0d965892095d3231b02793ad6025281c49c0c9fea`):
+  block 1 at slot 1,048, hash `bf513982…2f24e12c`, by the same pool; its certificate is reused.
+- `block-642.cbor` (26,101 bytes, SHA-256 `57dbf02c356f072945d94eb899258aaa26af71f6fd279dd49cdf6ecb3ef4ee62`):
+  block 642 at slot 15,814, hash `94f908b8…0843a03b`, with one transaction.
+
+The network's values the suite needs, from its published genesis: Shelley genesis hash
+`d69415addecb53226d4d27cd0d205b069dfc0cefafe6206dc0fc6776fc157947` (the nonce of epoch 0), `pqCrypto`
+`vrfParamsSeed` `d7fef62e08b9884d9a205e1586d5a1e72653e324ed7b2ab55dbefbd8c87796ed`, `kes`
+`hashed-compact-sum6-fn-dsa-512`, `opcertReuse` true, `slotsPerKESPeriod` 129,600, `maxKESEvolutions` 62.
+
+Read by `PqPublicChainSuite` (ledger); its test that verifies signatures needs the post-quantum library and
+is skipped without it. The suite does not apply the blocks to a ledger state.

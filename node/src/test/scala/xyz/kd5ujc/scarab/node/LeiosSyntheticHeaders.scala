@@ -5,7 +5,7 @@ import java.nio.file.Path
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.AnnouncingHeader
-import xyz.kd5ujc.scarab.ledger.{EbAnnouncement, LeiosHeader}
+import xyz.kd5ujc.scarab.ledger.{EbAnnouncement, LeiosExtension, LeiosHeader}
 import xyz.kd5ujc.scarab.protocol.{EbHash, HfcHeader}
 
 /** Announcing headers made from the public Leios testnet's announcing header 64849
@@ -51,9 +51,11 @@ object LeiosSyntheticHeaders:
       hash = tagged(0x20, a.id),
       slot = a.slot,
       issuerVkey = tagged(0x30, a.pool),
-      leios = base.leios.copy(
-        blockBodyContainsLeiosCert = false,
-        announcement = Some(EbAnnouncement(ebHash(a.eb), a.size.toLong))
+      leios = base.leios.copy(extension =
+        LeiosExtension.Present(
+          blockBodyContainsLeiosCert = false,
+          announcement = Some(EbAnnouncement(ebHash(a.eb), a.size.toLong))
+        )
       )
     )
 

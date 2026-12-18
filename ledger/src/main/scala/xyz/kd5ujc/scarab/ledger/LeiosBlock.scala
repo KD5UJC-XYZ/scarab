@@ -36,11 +36,46 @@ type EbReferencesAnnouncement = EbAnnouncement
 /** The two header fields Leios adds to the Praos header body, after the version info
   * (`cardano-protocol` `Cardano/Protocol/Leios/BlockHeader.hs`, `HeaderBodyRaw`).
   */
-final case class LeiosHeaderFields(
-    versionInfo: HeaderVersionInfo,
-    blockBodyContainsLeiosCert: Boolean,
-    announcement: Option[EbAnnouncement]
-)
+final case class LeiosHeaderFields(versionInfo: HeaderVersionInfo, extension: LeiosExtension):
+  /** `block_body_contains_leios_cert`; a header without the two fields certifies nothing
+    * (`LeiosCertified`, gouroboros ab1345fcdf `ledger/dijkstra/dijkstra.go:764-778`).
+    */
+  def blockBodyContainsLeiosCert: Boolean = extension match
+    case LeiosExtension.Present(certified, _) => certified
+    case LeiosExtension.Absent                => false
+
+  /** `eb_announcement`; a header without the two fields announces nothing (`LeiosAnnouncement`,
+    * gouroboros ab1345fcdf `ledger/dijkstra/dijkstra.go:780-812`).
+    */
+  def announcement: Option[EbAnnouncement] = extension match
+    case LeiosExtension.Present(_, announced) => announced
+    case LeiosExtension.Absent                => None
+
+object LeiosHeaderFields:
+  /** The fields of a header with the two Leios fields, the form of every reference build. */
+  def apply(
+      versionInfo: HeaderVersionInfo,
+      blockBodyContainsLeiosCert: Boolean,
+      announcement: Option[EbAnnouncement]
+  ): LeiosHeaderFields =
+    LeiosHeaderFields(versionInfo, LeiosExtension.Present(blockBodyContainsLeiosCert, announcement))
+
+/** The two fields Leios appends to a Dijkstra header body, or their absence. The header of every
+  * reference build has them, twelve fields ([[LeiosHeader.decode]]). Dingo's post-quantum prototype
+  * also reads, and outside its Leios run mode forges, a Dijkstra header with the ten fields of
+  * Praos (`decodeDijkstraHeaderBody`, gouroboros ab1345fcdf
+  * `ledger/dijkstra/header_body.go:129-163`, from `DijkstraBlockHeader.UnmarshalCBOR`,
+  * `ledger/dijkstra/dijkstra.go:648`; `LeiosHeaderExtension`, dingo 91dbdeae33
+  * `ledger/forging/builder.go:411-418`, `node_forging.go:713`). Such a header certifies and
+  * announces nothing; its hash is the digest of the whole header as it came and its size the length
+  * of those bytes, where a header with the fields has the hash and size of
+  * [[LeiosHeader.hashedBytes]] (`Hash`, `HeaderSize`, `dijkstra.go:557-585`). The two forms may
+  * follow each other on one chain. The ten fields read only under a post-quantum KES signature,
+  * which no other network takes (`LeiosHeader.headerBody`).
+  */
+enum LeiosExtension:
+  case Present(blockBodyContainsLeiosCert: Boolean, announcement: Option[EbAnnouncement])
+  case Absent
 
 /** The twelve fields of a Leios header body, decoded or to be signed: `HeaderBodyRaw`
   * (`libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs`, cardano-ledger 9df9f98c).
@@ -138,7 +173,9 @@ final case class LeiosHeader(
     * BlockHeader.hs:245-246`, cardano-ledger cf400247): the length of the bytes whose digest is
     * [[hash]] ([[LeiosHeader.hashedBytes]]), not of `raw`.
     */
-  def size: Int = LeiosHeader.hashedBytes(signable, kesSignature).size
+  def size: Int = leios.extension match
+    case LeiosExtension.Present(_, _) => LeiosHeader.hashedBytes(signable, kesSignature).size
+    case LeiosExtension.Absent        => raw.size
 
   /** The fields of the header body, without its bytes. */
   def body: LeiosHeaderBody =
@@ -217,11 +254,12 @@ object LeiosHeader:
     * header, read by [[Header.fromRaw]] (Babbage and Conway a 10-field Praos header). The Praos
     * rules read either as a [[Header.Shelley]], a Leios header through [[LeiosHeader.praosView]].
     */
-  def byEra(header: HfcHeader): Either[ChainError, Header.Shelley] = header match
-    case HfcHeader.Dijkstra(raw) => decode(raw).map(_.praosView)
-    case HfcHeader.Supported(h)  => Header.fromRaw(h.era, h.raw)
-    case HfcHeader.Unrecognised(index, _) =>
-      Left(fail(LedgerDecodeError.UnknownTag(DecodeField.BlockEra, index)))
+  def byEra(header: HfcHeader): Either[ChainError, Header.Shelley] =
+    header match
+      case HfcHeader.Dijkstra(raw) => decode(raw).map(_.praosView)
+      case HfcHeader.Supported(h)  => Header.fromRaw(h.era, h.raw)
+      case HfcHeader.Unrecognised(index, _) =>
+        Left(fail(LedgerDecodeError.UnknownTag(DecodeField.BlockEra, index)))
 
   /** The byte strings of a header that this reader takes chunked and Dingo's prototype takes from a
     * definite string only: the previous hash and the body hash (`common.Blake2b256`, gouroboros
@@ -286,8 +324,8 @@ object LeiosHeader:
   private def read(raw: Bytes, root: Node): Either[ChainError, LeiosHeader] =
     for
       outer <- array(root, 2)
-      kes <- bytesOrObject(outer(1), 448)(PqObject.kesSignature)
-      body <- array(outer(0), 12)
+      kes <- bytesOrObject(outer(1), ClassicalKesSignature)(PqObject.kesSignature)
+      body <- headerBody(outer(0), kes)
       blockNo <- uint(body(0))
       slot <- uint(body(1))
       prev <- optHash(body(2))
@@ -306,12 +344,17 @@ object LeiosHeader:
       seq <- uint(oc(1))
       period <- uint(oc(2))
       info <- versionInfo(body(9))
-      cert <- bool(body(10))
-      announcement <- announcement(body(11))
+      extension <- body.lift(10).zip(body.lift(11)) match
+        case Some((certified, announced)) =>
+          (bool(certified), announcement(announced)).mapN(LeiosExtension.Present(_, _))
+        case None => Right(LeiosExtension.Absent)
     yield LeiosHeader(
       raw,
       outer(0).original,
-      hashed(outer(0).original, kes),
+      extension match
+        case LeiosExtension.Present(_, _) => hashed(outer(0).original, kes)
+        case LeiosExtension.Absent        => Blake2b.hash256.hash(raw)
+      ,
       blockNo,
       slot,
       prev,
@@ -321,9 +364,27 @@ object LeiosHeader:
       size,
       bodyHash,
       Header.OpCert(hot, seq, period, auth),
-      LeiosHeaderFields(info, cert, announcement),
+      LeiosHeaderFields(info, extension),
       kes
     )
+
+  /** The fields of a header body: the twelve of a Leios header, or the ten of a Praos header
+    * ([[LeiosExtension.Absent]]) under a KES signature that is a post-quantum object, which only a
+    * network of Dingo's prototype takes ([[Verdicts.PostQuantum]]; on any other the signature is
+    * refused as one of the wrong size, [[Verdicts.Direct]]). A body of ten fields under a signature
+    * of 448 bytes, a Praos header of the reference, is refused as every other number of fields is:
+    * as one that is not twelve.
+    */
+  private def headerBody(n: Node, kesSignature: Bytes): Either[ChainError, Vector[Node]] =
+    n.value match
+      case Value.Arr(fields) if fields.sizeIs == 10 && kesSignature.size != ClassicalKesSignature =>
+        array(n, 10)
+      case _ => array(n, 12)
+
+  /** The bytes of a Sum6KES signature over Ed25519; a KES signature that read with another size is
+    * an object ([[bytesOrObject]]).
+    */
+  private val ClassicalKesSignature = 448
 
   /** A certificate's fourth item: the signature, or where the item is a list the auth of
     * operational certificate reuse, `[]` or `[[cold key object, signature object]]`
@@ -618,7 +679,8 @@ object LeiosBlock:
     * bounds rule out, or a field Dijkstra does not have, is no refusal of the decoder
     * ([[LeiosBlock.unread]], [[LeiosBlock.outsideEra]]).
     */
-  def decode(raw: Bytes): Either[ChainError, LeiosBlock] = decodeWith(raw, EraDijkstraTx.inBlock)
+  def decode(raw: Bytes): Either[ChainError, LeiosBlock] =
+    decodeWith(raw, EraDijkstraTx.inBlock)
 
   /** The header of a block in the hard-fork envelope whose tag is Dijkstra's, 8, read alone, its
     * body not read at all, as a chain database's follower reads a stored block's header from the
@@ -767,7 +829,8 @@ object LeiosBlock:
   /** The header of a block already read as a tree of items, its envelope and header read as
     * [[read]] reads them and its body's contents not decoded ([[Block.decodeHeader]]).
     */
-  private[ledger] def header(root: Node): Either[ChainError, LeiosHeader] = framed(root).map(_._1)
+  private[ledger] def header(root: Node): Either[ChainError, LeiosHeader] =
+    framed(root).map(_._1)
 
   /** The envelope, the block's two parts and its header: what [[read]] and [[header]] share. */
   private def framed(root: Node): Either[ChainError, (LeiosHeader, Node)] =
