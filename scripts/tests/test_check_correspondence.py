@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """check_correspondence: every definition of a mirrored area is mapped, glue or baselined, and every entry is
 current, complete and true at its pin where a clone can show it; each evidence suite of a differing entry is bound by
-its comparison contract or in the evidence baseline, which only shrinks; each key is stored in its source's map file;
-and migrate_correspondence: the earlier layout converts to the same map, and a change made in it is carried over."""
+its comparison contract or in the evidence baseline, which only shrinks; and each key is stored in its source's map
+file."""
 from contextlib import redirect_stdout
 from pathlib import Path
 import io
@@ -14,7 +14,6 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_correspondence as guard  # noqa: E402
-import migrate_correspondence as migrate  # noqa: E402
 import scala_definitions  # noqa: E402
 import shrinking_baseline  # noqa: E402
 
@@ -911,7 +910,7 @@ class EvidenceTest(unittest.TestCase):
 
 
 class LayoutTest(unittest.TestCase):
-    """Each key in its source's map file, every file in its one form, and the earlier layout only in a base."""
+    """Each key in its source's map file, every file in its one form, and earlier-layout files refused."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -979,93 +978,6 @@ class LayoutTest(unittest.TestCase):
                 self.assertIn(f'{path}: a file of the earlier layout', out)
                 (self.fixture.root / path).unlink()
 
-    def flatten(self) -> None:
-        """The map in its earlier layout, from the same data."""
-        root = self.fixture.root
-        area = guard.read_tree(guard.disk_files(root)).areas[0]
-        groups = guard.glue_groups(area.glue)
-        (root / guard.MAP / 'net.json').write_text(json.dumps(
-            {'area': 'net', 'roots': area.roots, 'entries': area.entries, 'glue': groups}, indent=1))
-        (root / guard.FLAT_BASELINE).write_text(json.dumps({'_comment': 'x', 'areas': {'net': area.baseline}}))
-        for path in sorted((root / guard.MAP / 'net').rglob('*.json'), reverse=True):
-            path.unlink()
-        (root / guard.BASELINE).unlink()
-
-    def commit(self, message: str) -> str:
-        root = self.fixture.root
-        if not (root / '.git').exists():
-            git(root, 'init', '-q')
-        git(root, 'add', '-A')
-        git(root, 'commit', '-q', '-m', message)
-        return git(root, 'rev-parse', 'HEAD').strip()
-
-    def migrate(self, *args: str) -> tuple[int, str]:
-        out = io.StringIO()
-        with redirect_stdout(out):
-            status = migrate.main(list(args), root=self.fixture.root)
-        return status, out.getvalue()
-
-    def test_the_earlier_layout_converts_to_the_same_map_and_a_base_in_it_still_checks_growth(self):
-        before = self.model()
-        self.flatten()
-        base = self.commit('earlier layout')
-        git(self.fixture.root, 'update-ref', 'refs/remotes/origin/main', base)
-        self.assertEqual(guard.read_flat(guard.revision_files(self.fixture.root, base)).model(), before)
-        status, out = self.migrate('--convert')
-        self.assertEqual(status, 0, out)
-        self.assertIn('the two layouts hold the same map', out)
-        self.assertEqual(self.model(), before)
-        self.assertFalse((self.fixture.root / guard.FLAT_BASELINE).exists())
-        status, out = self.fixture.run()
-        self.assertEqual(status, 0, out)
-        self.assertNotIn('baseline growth not checked', out)
-        self.assertEqual(self.migrate('--verify', base)[0], 0)
-        self.fixture.set_baseline('def net.KeepAlive.sneaked', None)
-        self.fixture.source(CODE + '\n  def sneaked(n: Int): Int = n\n')
-        status, out = self.fixture.run()
-        self.assertEqual(status, 1, out)
-        self.assertIn('keys added to the baseline since its base', out)
-        status, out = self.migrate('--verify', base)
-        self.assertEqual(status, 1, out)
-        self.assertIn('net baseline: def net.KeepAlive.sneaked', out)
-
-    def test_a_change_made_in_the_earlier_layout_is_carried_over_three_ways(self):
-        root = self.fixture.root
-        self.flatten()
-        base = self.commit('earlier layout')
-        mapped = 'def net.KeepAlive.transition'
-        flat = json.loads((root / guard.MAP / 'net.json').read_text())
-        old = json.loads((root / guard.FLAT_BASELINE).read_text())
-        del old['areas']['net'][mapped]
-        (root / guard.FLAT_BASELINE).write_text(json.dumps(old))
-        heads = {}
-        for note in ('', 'changed by the pull request'):
-            git(root, 'checkout', '-q', '--detach', base)
-            (root / guard.FLAT_BASELINE).write_text(json.dumps(old))
-            flat['entries'][mapped] = self.fixture.entry(mapped, **({'note': note} if note else {}))
-            (root / guard.MAP / 'net.json').write_text(json.dumps(flat))
-            heads[note] = self.commit(f'a change in the earlier layout: {note}')
-        git(root, 'checkout', '-q', '--detach', base)
-        self.assertEqual(self.migrate('--convert')[0], 0)
-        status, out = self.migrate('--port', base, heads[''])
-        self.assertEqual(status, 0, out)
-        self.assertIn(f'net entries: {mapped} (set)', out)
-        self.assertIn(f'net baseline: {mapped} (removed)', out)
-        self.assertEqual(self.fixture.document()['entries'][mapped], self.fixture.entry(mapped))
-        self.assertNotIn(mapped, self.fixture.baseline())
-        self.assertEqual(self.fixture.run()[0], 0)
-        status, out = self.migrate('--port', base, heads[''])
-        self.assertEqual(status, 0, out)
-        self.assertIn('carried over 0 changes', out, 'a second port changes nothing')
-        body = self.fixture.document()
-        body['entries'][mapped] = self.fixture.entry(mapped, note='changed on the new base')
-        self.fixture.write(body)
-        text = (root / MAP_FILE).read_text()
-        status, out = self.migrate('--port', base, heads['changed by the pull request'])
-        self.assertEqual(status, 1, out)
-        self.assertIn(f'net entries: {mapped}', out)
-        self.assertEqual((root / MAP_FILE).read_text(), text, 'a conflict writes nothing')
-
     def test_a_missing_area_is_refused_and_tidy_does_not_forget_it(self):
         root = self.fixture.root
         record = json.loads((root / guard.BASELINE).read_text())
@@ -1094,36 +1006,6 @@ class LayoutTest(unittest.TestCase):
         status, out = self.fixture.run()
         self.assertEqual(status, 1, out)
         self.assertIn('names the source net/src/main/scala/net/KeepAlive.scala, but its key', out)
-
-    def test_verify_and_port_refuse_a_map_that_does_not_read_and_port_a_key_in_two_sections(self):
-        root = self.fixture.root
-        self.flatten()
-        base = self.commit('earlier layout')
-        key = 'def net.KeepAlive.helper'
-        flat = json.loads((root / guard.MAP / 'net.json').read_text())
-        flat['entries'][key] = self.fixture.entry(key)
-        (root / guard.MAP / 'net.json').write_text(json.dumps(flat))
-        old = json.loads((root / guard.FLAT_BASELINE).read_text())
-        del old['areas']['net'][key]
-        (root / guard.FLAT_BASELINE).write_text(json.dumps(old))
-        head = self.commit('an entry')
-        (root / guard.FLAT_BASELINE).write_text('{"areas": {}, "areas": {}}')
-        broken = self.commit('a baseline that does not read')
-        git(root, 'checkout', '-q', '--detach', base)
-        self.assertEqual(self.migrate('--convert')[0], 0)
-        status, out = self.migrate('--port', base, broken)
-        self.assertEqual(status, 1, out)
-        self.assertIn('does not read cleanly', out)
-        status, out = self.migrate('--verify', broken)
-        self.assertEqual(status, 1, out)
-        body = self.fixture.document()
-        del body['baseline'][key]
-        body['glue'] = [{'definitions': [key], 'reason': 'a helper'}]
-        self.fixture.write(body)
-        status, out = self.migrate('--port', base, head)
-        self.assertEqual(status, 1, out)
-        self.assertIn(f'net: {key} would be listed in two of entries, glue and baseline', out)
-
 
     def test_the_record_names_each_area_once_and_every_area(self):
         path = self.fixture.root / guard.BASELINE

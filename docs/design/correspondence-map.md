@@ -42,12 +42,9 @@ place, updated the digests of neighbouring entries or removed neighbouring basel
 changes its source, and its entry, glue line or baseline key is in that source's map file. Sorted keys and the one
 form keep a merge of two changes to one file line by line.
 
-The guard still reads the earlier layout (one `<area>.json` per area, and one baseline file beside the directory)
-in a base, so that a pull request whose base still has it compares its baseline with the base's. A file of the
-earlier layout in the working tree is refused. `scripts/migrate_correspondence.py` converted the map, checks that
-the earlier layout at a revision and the working tree hold the same map, and carries a pull request's changes made
-in the earlier layout over to this one (`--port BASE HEAD`). The script and the guard's reader of the earlier layout
-go once no open pull request's base has the earlier layout.
+The earlier layout's reader and migration script have been removed now that no open pull request's base uses
+the earlier layout ([#1515](https://github.com/KD5UJC-XYZ/scarab/issues/1515)); any stray file of the earlier
+layout (an area-level JSON file or monolithic baseline file) in the working tree is still refused.
 
 | Area | Roots | Reference |
 |---|---|---|
