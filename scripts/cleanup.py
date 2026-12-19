@@ -132,6 +132,7 @@ class ReferenceTree:
     worktree: bool  # a linked worktree of that clone; any other tree is a plain copy
     foreign: bool
     incomplete: bool
+    newest: float = 0.0  # its newest modification when listed, before its files were compared
 
 
 @dataclass(frozen=True)
@@ -562,9 +563,9 @@ def reference_trees(refs: Path, only: Iterable[str] | None = None) -> list[Refer
         worktree = (entry / ".git").is_file() and clone_ok(clone) and git(
             "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=entry, check=False).strip() == \
             os.path.realpath(clone / ".git")
-        _, foreign, _, incomplete = scan(entry)
+        newest, foreign, _, incomplete = scan(entry)
         rows.append(ReferenceTree(str(entry), f"IntersectMBO/{match.group(1)}", match.group(2), str(clone), worktree,
-                                  foreign, incomplete))
+                                  foreign, incomplete, newest))
     return rows
 
 
@@ -573,10 +574,13 @@ def clone_ok(clone: Path) -> bool:
     return not clone.is_symlink() and clone.is_dir() and not (clone / ".git").is_symlink() and (clone / ".git").is_dir()
 
 
-def quiet_git(*args: str, cwd: Path | str) -> subprocess.CompletedProcess:
-    """A git command that reads only: none of these runs a hook, a filter or a fetch."""
-    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True,
-                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+def quiet_git(*args: str, cwd: Path | str, raw: bool = False) -> subprocess.CompletedProcess:
+    """A git command that reads only: none of these runs a hook or a filter, and none fetches (`GIT_NO_LAZY_FETCH`,
+    which a Git older than 2.44 ignores, where only `rev-list --missing=print` is sure not to) or takes an optional
+    lock. `raw` keeps the output as bytes, as a path may hold any byte but NUL."""
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=not raw,
+                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
+                               "GIT_OPTIONAL_LOCKS": "0"})
 
 
 def clone_gap(tree: ReferenceTree) -> str | None:
@@ -599,61 +603,75 @@ def local_content(tree: ReferenceTree) -> str | None:
     hold. Its files are compared byte for byte with the revision's (`git ls-tree`), with no index, filter or hook of
     the clone involved: a file or symbolic link that differs, or that the revision does not have (a file under a
     submodule's path among them, and any `.git` but a worktree's own), keeps it. A file the tree lacks loses nothing,
-    nor does an empty directory. A worktree of its clone must also be at the revision, or its own commits would go."""
+    nor does an empty directory. A worktree of its clone must also be at the
+    revision with nothing staged, or its own commits or index would go, and hold every file, as `git worktree remove`
+    refuses one that lacks a tracked file. A file's executable bit is compared as Git records it (100644 or 100755)."""
     clone = Path(tree.clone)
     if tree.worktree:
         head = quiet_git("rev-parse", "HEAD", cwd=tree.path).stdout.strip()
         if not head.startswith(tree.revision):
             return f"a worktree of its clone at {head[:12] or 'no commit'}, not at {tree.revision}"
-    listing = quiet_git("ls-tree", "-r", "-z", "--full-tree", f"{tree.revision}^{{commit}}", cwd=clone)
+        if quiet_git("diff-index", "--cached", "--quiet", "HEAD", "--", cwd=tree.path).returncode != 0:
+            return "changes staged in its worktree"
+    listing = quiet_git("ls-tree", "-r", "-z", "--full-tree", f"{tree.revision}^{{commit}}", cwd=clone, raw=True)
     algorithm = quiet_git("rev-parse", "--show-object-format", cwd=clone).stdout.strip() or "sha1"
     if listing.returncode != 0:
-        return f"could not list its revision: {listing.stderr.strip()[:200]}"
-    entries = {}
-    for record in listing.stdout.split("\0"):
+        return f"could not list its revision: {listing.stderr.decode(errors='replace').strip()[:200]}"
+    entries: dict[bytes, tuple[bytes, str]] = {}
+    for record in listing.stdout.split(b"\0"):
         if record:
-            meta, _, path = record.partition("\t")
-            mode, _, oid = meta.split(" ")
-            entries[path] = (mode, oid)
-    differ, extra = [], []
-    top = Path(tree.path)
+            meta, _, path = record.partition(b"\t")
+            mode, _, oid = meta.split(b" ")
+            entries[path] = (mode, oid.decode())
+    differ, extra, seen = [], [], set()
+    top = os.fsencode(tree.path)
 
     def unreadable(error: OSError) -> None:
         raise error
 
+    def blob(full: bytes, info: os.stat_result) -> tuple[bytes, str]:
+        """The entry's Git mode and blob name, read in chunks; a file whose size changes while read differs."""
+        if stat.S_ISLNK(info.st_mode):
+            data = os.readlink(full)
+            return b"120000", hashlib.new(algorithm, b"blob %d\0" % len(data) + data).hexdigest()
+        digest, size = hashlib.new(algorithm, b"blob %d\0" % info.st_size), 0
+        with open(full, "rb") as handle:
+            while chunk := handle.read(1 << 20):
+                digest.update(chunk)
+                size += len(chunk)
+        mode = b"100755" if info.st_mode & stat.S_IXUSR else b"100644"
+        return mode, digest.hexdigest() if size == info.st_size else ""
+
     try:
         for base, dirs, files in os.walk(top, onerror=unreadable):
             for name in sorted(dirs + files):
-                full = Path(base, name)
-                relative = full.relative_to(top).as_posix()
-                info = full.lstat()
+                full = os.path.join(base, name)
+                relative = os.path.relpath(full, top)
+                info = os.lstat(full)
                 if stat.S_ISDIR(info.st_mode):
-                    if name == ".git":
+                    if name == b".git":
                         extra.append(relative)
                     continue
-                if relative == ".git" and tree.worktree:
+                if relative == b".git" and tree.worktree:
                     continue
-                if stat.S_ISLNK(info.st_mode):
-                    kind, data = "120000", os.fsencode(os.readlink(full))
-                elif stat.S_ISREG(info.st_mode):
-                    kind, data = "100644", full.read_bytes()
-                else:
+                if relative not in entries or not (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)):
                     extra.append(relative)
                     continue
-                if relative not in entries:
-                    extra.append(relative)
-                    continue
-                mode, oid = entries[relative]
-                digest = hashlib.new(algorithm, b"blob %d\0" % len(data) + data).hexdigest()
-                if (mode == "120000") != (kind == "120000") or digest != oid:
+                seen.add(relative)
+                if blob(full, info) != entries[relative]:
                     differ.append(relative)
-            dirs[:] = [name for name in dirs if name != ".git" and not Path(base, name).is_symlink()]
+            dirs[:] = [name for name in dirs if name != b".git" and not os.path.islink(os.path.join(base, name))]
     except OSError as error:
         return f"could not read all of it: {error}"
+    shown = lambda paths: ", ".join(os.fsdecode(path) for path in sorted(paths)[:3])
     if differ:
-        return f"files that differ from its revision: {', '.join(sorted(differ)[:3])}"
+        return f"files that differ from its revision: {shown(differ)}"
     if extra:
-        return f"files of its own: {', '.join(sorted(extra)[:3])}"
+        return f"files of its own: {shown(extra)}"
+    # `git worktree remove` refuses a worktree that lacks a tracked file; a submodule's path is a directory, not one.
+    missing = {path for path, (mode, _) in entries.items() if mode != b"160000"} - seen
+    if tree.worktree and missing:
+        return f"files missing from its worktree: {shown(missing)}"
     return None
 
 
@@ -743,17 +761,21 @@ def tree_names(trees: Iterable[ReferenceTree]) -> dict[str, str]:
             if run.returncode == 0:
                 named[name] = f"named by {run.stdout.split(chr(0))[0]}"
                 break
-            if run.returncode != 1 or run.stderr.strip():
+            if run.returncode != 1 or run.stderr:
                 named[name] = f"the tracked files could not be searched: {run.stderr.strip()[:200]}"
                 break
     return named
 
 
 def remove_reference(tree: ReferenceTree) -> str:
-    # The recheck sampled use before reading the whole tree; sample it again, last.
+    # The recheck sampled use before reading the whole tree, and its files may have changed while they were read:
+    # sample use again, last, and keep the tree if anything in it changed since it was listed.
     busy = in_use(tree.path, facts()[0])
     if busy:
         return f"kept on recheck ({busy})"
+    newest, _, _, incomplete = scan(Path(tree.path))
+    if incomplete or newest != tree.newest:
+        return "kept on recheck (it changed while its files were compared)"
     if tree.worktree:
         git("worktree", "remove", tree.path, cwd=Path(tree.clone))
         return "removed (a worktree of its clone; the clone is kept)"
