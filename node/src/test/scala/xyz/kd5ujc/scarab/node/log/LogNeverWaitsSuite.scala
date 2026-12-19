@@ -358,18 +358,61 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .map(assertEquals(_, Duration.Zero))
   }
 
+  /** Every sink admits the lines of [[many]], the error stream included, and samples none. */
+  private val admittedEverywhere =
+    List("log-severity" -> "stderr:Chain=Info", "log-severity" -> "file:Chain=Info")
+
+  /** A fresh router of every sink, stalled, that admits [[many]] everywhere. */
+  private def criticalStalled: Resource[IO, CriticalLog[IO]] =
+    log(allStalled, queued = LogRouter.Queued, flags = admittedEverywhere).map(_.critical)
+
   test(
-    "the law: the router's critical log, its tell and its offer, completes in no virtual time while every sink is stalled"
+    "the law: the router's critical log, its tell, completes in no virtual time while every sink is stalled"
   ) {
-    LogLaws
-      .criticalNeverWaits(log(allStalled, queued = LogRouter.Queued).map(_.critical), many)
-      .map(assertEquals(_, Duration.Zero))
+    LogLaws.criticalTellNeverWaits(criticalStalled, many).map(assertEquals(_, Duration.Zero))
+  }
+
+  test(
+    "the law: the router's critical log, its offer, completes in no virtual time while every sink is stalled, taken then dropped"
+  ) {
+    LogLaws.criticalOfferNeverWaits(criticalStalled, many).map { (took, offered) =>
+      assertEquals(took, Duration.Zero)
+      assert(offered.headOption.contains(None), "the first line, taken by every sink")
+      assertEquals(
+        offered.lastOption.flatten.map(_.sinks.toList.toSet),
+        Some(Sink.values.toSet),
+        "the last line, dropped by every sink's full queue"
+      )
+    }
   }
 
   test("the law: the critical log that drops every line never waits") {
-    LogLaws
-      .criticalNeverWaits(Resource.pure(CriticalLog.none[IO]), many)
-      .map(assertEquals(_, Duration.Zero))
+    (
+      LogLaws.criticalTellNeverWaits(Resource.pure(CriticalLogs.none[IO]), many),
+      LogLaws.criticalOfferNeverWaits(Resource.pure(CriticalLogs.none[IO]), many).map(_._1)
+    ).mapN((tell, offer) => assertEquals((tell, offer), (Duration.Zero, Duration.Zero)))
+  }
+
+  test(
+    "the router's lock: fibers that log at once through the critical log, every sink stalled and one sampled, all complete in no virtual time"
+  ) {
+    TestControl.executeEmbed(
+      log(
+        allStalled,
+        queued = LogRouter.Queued,
+        flags = admittedEverywhere :+ ("log-every" -> "stdout:Chain.Extended=3")
+      ).map(_.critical)
+        .use(l =>
+          IO.monotonic.flatMap(start =>
+            (0 until 8).toList.parTraverse_(fiber =>
+              many.traverse_(line =>
+                if fiber % 2 == 0 then l.tell(line) else l.offer(line)((), _ => ())
+              )
+            ) *> IO.monotonic.map(_ - start)
+          )
+        )
+        .map(assertEquals(_, Duration.Zero))
+    )
   }
 
   test("the law: the log that drops every line never waits") {

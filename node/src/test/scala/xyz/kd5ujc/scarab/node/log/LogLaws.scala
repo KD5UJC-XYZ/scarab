@@ -31,14 +31,27 @@ object LogLaws:
       )
     )
 
-  /** The same law for a [[CriticalLog]]: its `tell`, then its `offer`, over `lines`. */
-  def criticalNeverWaits(log: Resource[IO, CriticalLog[IO]], lines: List[Line]): IO[Duration] =
+  /** The same law for the `tell` of a [[CriticalLog]]. */
+  def criticalTellNeverWaits(log: Resource[IO, CriticalLog[IO]], lines: List[Line]): IO[Duration] =
+    TestControl.executeEmbed(
+      log.use(l =>
+        IO.monotonic.flatMap(start => lines.traverse_(l.tell) *> IO.monotonic.map(_ - start))
+      )
+    )
+
+  /** The same law for the `offer` of a [[CriticalLog]]: what it took, and what each offer gave, the
+    * sinks that dropped the line or none.
+    */
+  def criticalOfferNeverWaits(
+      log: Resource[IO, CriticalLog[IO]],
+      lines: List[Line]
+  ): IO[(Duration, List[Option[Log.Dropped]])] =
     TestControl.executeEmbed(
       log.use(l =>
         IO.monotonic.flatMap(start =>
-          lines.traverse_(l.tell) *>
-            lines.traverse_(line => l.offer(line)((), _ => ())) *>
-            IO.monotonic.map(_ - start)
+          lines
+            .traverse(line => l.offer(line)(none[Log.Dropped], Some(_)))
+            .flatMap(offered => IO.monotonic.map(end => (end - start, offered)))
         )
       )
     )

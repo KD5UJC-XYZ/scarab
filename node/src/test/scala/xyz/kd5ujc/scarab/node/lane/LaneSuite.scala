@@ -7,7 +7,7 @@ import cats.effect.testkit.TestControl
 import cats.mtl.Tell
 import cats.syntax.all.*
 import scala.concurrent.duration.Duration
-import xyz.kd5ujc.scarab.node.log.{CriticalLog, Line, Log}
+import xyz.kd5ujc.scarab.node.log.{CriticalLog, CriticalLogs, Line, Log}
 
 /** What the compiler holds of ADR 0029's lanes, and the law of the bounded hand-off. The snippets
   * are compiled outside the log's package, where [[CriticalLog]]'s constructor is private, so that
@@ -23,7 +23,11 @@ class LaneSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     def tell(line: Line): IO[Unit] = IO.never
 
   /** A certified critical log, for the snippets that compile. */
-  val certified: CriticalLog[IO] = CriticalLog.none[IO]
+  val certified: CriticalLog[IO] = CriticalLogs.none[IO]
+
+  /** An accounting log that never returns, as the second half of a waiting logger. */
+  val stalledAccounted: Log.Accounted[IO] = new Log.Accounted[IO]:
+    def offer[A](line: Line)(queued: A, dropped: Log.Dropped => A): IO[A] = IO.never
 
   test(
     "a critical component given a logger that can wait does not compile; given the critical log, it does"
@@ -65,8 +69,8 @@ class LaneSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("no critical log is made outside the log's package, from a logger that can wait") {
-    val made = compileErrors("new CriticalLog[IO](stalled, ???)")
-    assert(made.contains("cannot be accessed"), made)
+    val made = compileErrors("new CriticalLog[IO](stalled, stalledAccounted)")
+    assert(made.contains("constructor CriticalLog cannot be accessed"), made)
   }
 
   test(
@@ -80,8 +84,34 @@ class LaneSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       compileErrors("def forge(h: Handoff[IO, Int]): IO[Handoff.Offered] = h.tryOffer(1)"),
       ""
     )
-    val opened = compileErrors("def queue[A](h: Handoff[IO, A]) = new Handoff[IO, A](???)")
-    assert(opened.contains("cannot be accessed"), opened)
+    val opened = compileErrors(
+      "def open(q: cats.effect.std.Queue[IO, Int]): Handoff[IO, Int] = new Handoff[IO, Int](q)"
+    )
+    assert(opened.contains("constructor Handoff cannot be accessed"), opened)
+  }
+
+  test(
+    "a critical component that takes a hand-off is not given a whole queue; given the hand-off, it compiles"
+  ) {
+    val whole = compileErrors(
+      """
+      def forge(h: Handoff[IO, Int]): IO[Handoff.Offered] = h.tryOffer(1)
+      def wire(q: cats.effect.std.Queue[IO, Int]) = forge(q)
+      """
+    )
+    assert(
+      whole.contains("Required: xyz.kd5ujc.scarab.node.lane.Handoff[cats.effect.IO, Int]"),
+      whole
+    )
+    assertEquals(
+      compileErrors(
+        """
+        def forge(h: Handoff[IO, Int]): IO[Handoff.Offered] = h.tryOffer(1)
+        def wire(c: Handoff.Capacity) = Handoff.bounded[IO, Int](c).flatMap((h, _) => forge(h))
+        """
+      ),
+      ""
+    )
   }
 
   test(

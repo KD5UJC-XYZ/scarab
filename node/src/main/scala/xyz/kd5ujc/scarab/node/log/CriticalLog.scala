@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.log
 
-import cats.Applicative
 import xyz.kd5ujc.scarab.node.lane.NonWaiting
 
 /** The log of a critical component ([ADR
@@ -17,13 +16,3 @@ final class CriticalLog[F[_]] private[log] (log: Log[F], accounted: Log.Accounte
 
   def offer[A](line: Line)(queued: A, dropped: Log.Dropped => A): F[A] =
     accounted.offer(line)(queued, dropped)
-
-object CriticalLog:
-  /** The log that drops every line. */
-  def none[F[_]: Applicative]: CriticalLog[F] =
-    new CriticalLog(
-      Log.none[F],
-      new Log.Accounted[F]:
-        def offer[A](line: Line)(queued: A, dropped: Log.Dropped => A): F[A] =
-          Applicative[F].pure(queued)
-    )
