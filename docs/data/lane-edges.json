@@ -1,0 +1,36 @@
+{
+ "_comment": "The catalogue of the lanes' edges (ADR 0029): every non-waiting capability with its laws, every must-deliver edge with its decision or a Gap's issue, every allowed in-memory lock with its suite, the critical components' sources, and the waiting calls allowed in them, each by an entry. scripts/check_lanes.py reads it; its docstring says what it refuses.",
+ "critical": [],
+ "capabilities": [
+  {
+   "type": "CriticalLog",
+   "kind": "lossy",
+   "decision": "ADR 0028: the log never waits; a full sink's queue drops the line and counts it",
+   "laws": [
+    {"suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/log/LogNeverWaitsSuite.scala", "test": "the law: the router's critical log, its tell and its offer, completes in no virtual time while every sink is stalled"},
+    {"suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/log/LogNeverWaitsSuite.scala", "test": "the law: the critical log that drops every line never waits"}
+   ]
+  },
+  {
+   "type": "Handoff",
+   "kind": "bounded",
+   "decision": "ADR 0029: a hand-off to a lower lane offers with tryOffer, and a full queue is a value the critical component handles",
+   "laws": [
+    {"suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/lane/LaneSuite.scala", "test": "the law: a hand-off's tryOffer completes in no virtual time while the lower lane takes nothing, and a full queue is Full"}
+   ]
+  }
+ ],
+ "edges": [],
+ "locks": [
+  {
+   "id": "log-offers",
+   "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogRouter.scala",
+   "what": "the router's lock around the offers of one line to its sinks' queues, held only for those offers, which never wait (ADR 0028)",
+   "suites": [
+    {"suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/log/LogNeverWaitsSuite.scala", "test": "the law: the router's tell completes, in no virtual time, while every sink is stalled"},
+    {"suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/log/LogNeverWaitsSuite.scala", "test": "lines that fibers log at once are in the same order in every sink"}
+   ]
+  }
+ ],
+ "allowed": []
+}
