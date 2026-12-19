@@ -552,7 +552,9 @@ class PinsTest(unittest.TestCase):
     @staticmethod
     def inventory(old, new):
         import types
-        header = {"from": {"network": {"revision": old}}, "to": {"network": {"revision": new}}}
+        # As a real inventory's header, every slot on both sides.
+        header = {side: {"network": {"revision": network}, "node": {"revision": PinsTest.NODE}}
+                  for side, network in (("from", old), ("to", new))}
         return types.SimpleNamespace(units=types.SimpleNamespace(header=header))
 
     def test_a_pending_re_pin_keeps_both_its_sides_while_no_inventory_binds(self):
@@ -567,10 +569,21 @@ class PinsTest(unittest.TestCase):
 
     def test_a_slot_without_a_pin_or_with_a_release_name_is_unknown_and_a_build_without_scope_fails(self):
         self.assertEqual(self.pins().unknown,
-                         {"IntersectMBO/ouroboros-network": "the pin of B's network is not known here"})
+                         {"IntersectMBO/ouroboros-network": "the pin of B's network in force is not known here"})
         self.assertEqual(self.pins(node="11.2.1", pending=(self.inventory(self.OLD, self.NEW),)).unknown,
                          {"IntersectMBO/cardano-node": "a pin of B's node is not a commit: 11.2.1"})
         self.assertEqual(self.pins(scope={"builds": {}}), "no inventory scope for B")
+
+    def test_a_slot_missing_from_one_side_of_a_pending_re_pin_is_unknown(self):
+        import types
+        node = {"node": {"revision": self.NODE}}
+        header = {"from": {**node}, "to": {**node, "network": {"revision": self.NEW}}}
+        inventory = types.SimpleNamespace(units=types.SimpleNamespace(header=header))
+        self.assertEqual(self.pins(pending=(inventory,)).unknown,
+                         {"IntersectMBO/ouroboros-network": "the pin of B's network in force is not known here"})
+        header.update({"from": {**node, "network": {"revision": self.OLD}}, "to": {**node}})
+        self.assertEqual(self.pins(pending=(inventory,)).unknown,
+                         {"IntersectMBO/ouroboros-network": "the pin of B's network pending is not known here"})
 
 
 class TreeNamesTest(unittest.TestCase):
@@ -596,6 +609,10 @@ class TreeNamesTest(unittest.TestCase):
             named = cleanup.tree_names(trees)
         self.assertEqual(named, {"IntersectMBO-demo-aaaaaaaa": "named by origin/main:reads.py",
                                  "IntersectMBO-demo-bbbbbbbb": "named by reads.py"})
+        failed = subprocess.CompletedProcess([], 1, "", "fatal: short read")
+        with mock.patch.object(cleanup.subprocess, "run", return_value=failed):
+            self.assertEqual(cleanup.tree_names(trees[:1]),
+                             {"IntersectMBO-demo-aaaaaaaa": "the tracked files could not be searched: fatal: short read"})
 
 
 class ReferenceTreeFixture(unittest.TestCase):
@@ -653,23 +670,67 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         self.assertIsNone(cleanup.local_content(copy))
         (self.copy / "Forge.hs").write_text("edited\n")
         self.assertEqual(cleanup.local_content(copy), "files that differ from its revision: Forge.hs")
+        (self.copy / "Forge.hs").write_bytes(b"v2\r\n")
+        self.run_git("config", "core.autocrlf", "input", cwd=self.clone)
+        self.assertEqual(cleanup.local_content(copy), "files that differ from its revision: Forge.hs")
         (self.copy / "Forge.hs").write_text("v2\n")
+        (self.copy / "empty").mkdir()
+        self.assertIsNone(cleanup.local_content(copy))
         (self.copy / "nested").mkdir()
         self.run_git("init", "-q", cwd=self.copy / "nested")
-        (self.copy / "nested" / "Notes.md").write_text("mine\n")
-        self.assertEqual(cleanup.local_content(copy), "files of its own: nested/")
+        self.assertEqual(cleanup.local_content(copy), "files of its own: nested/.git")
+
+    def test_a_checkout_of_its_own_at_the_revision_keeps_it_for_its_history(self):
+        import shutil
+        shutil.rmtree(self.copy)
+        self.run_git("clone", "-q", str(self.upstream), str(self.copy), cwd=self.refs)
+        self.run_git("checkout", "-q", "--detach", self.second, cwd=self.copy)
+        copy = self.trees()[self.copy.name]
+        self.assertFalse(copy.worktree)
+        self.assertEqual(cleanup.local_content(copy), "files of its own: .git")
+
+    def test_files_under_a_submodule_path_keep_it(self):
+        self.run_git("update-index", "--add", "--cacheinfo", f"160000,{self.first},vendored", cwd=self.upstream)
+        self.run_git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "c3", cwd=self.upstream)
+        self.run_git("fetch", "-q", "origin", cwd=self.clone)
+        third = self.run_git("rev-parse", "main", cwd=self.upstream).strip()
+        copy = self.refs / f"IntersectMBO-demo-{third[:8]}"
+        copy.mkdir()
+        (copy / "vendored").mkdir()
+        tree = self.trees()[copy.name]
+        self.assertIsNone(cleanup.local_content(tree))
+        (copy / "vendored" / "Notes.md").write_text("mine\n")
+        self.assertEqual(cleanup.local_content(tree), "files of its own: vendored/Notes.md")
+
+    def test_the_comparison_runs_no_hook_and_writes_nothing_in_the_clone(self):
+        mark = self.refs.parent / "hooked"
+        for hook in ("post-index-change", "post-checkout", "reference-transaction"):
+            path = self.clone / ".git" / "hooks" / hook
+            path.write_text(f"#!/bin/sh\ntouch {mark}\n")
+            path.chmod(0o755)
+        before = sorted(p.relative_to(self.clone).as_posix() for p in self.clone.rglob("*"))
+        for tree in self.trees().values():
+            self.assertIsNone(cleanup.evidence(tree))
+        self.assertFalse(mark.exists())
+        self.assertEqual(sorted(p.relative_to(self.clone).as_posix() for p in self.clone.rglob("*")), before)
 
     def test_a_worktree_with_an_untracked_ignored_or_moved_head_keeps_it(self):
         worktree = self.trees()[self.worktree.name]
         (self.clone / ".git" / "info" / "exclude").write_text("ignored/\n")
         (self.worktree / "ignored" / "sub").mkdir(parents=True)
         self.run_git("init", "-q", cwd=self.worktree / "ignored" / "sub")
-        self.assertEqual(cleanup.local_content(worktree), "files of its own: !! ignored/")
+        self.assertEqual(cleanup.local_content(worktree), "files of its own: ignored/sub/.git")
         import shutil
         shutil.rmtree(self.worktree / "ignored")
         (self.worktree / "Notes.md").write_text("mine\n")
-        self.assertEqual(cleanup.local_content(worktree), "files of its own: ?? Notes.md")
+        self.assertEqual(cleanup.local_content(worktree), "files of its own: Notes.md")
         (self.worktree / "Notes.md").unlink()
+        self.run_git("update-index", "--assume-unchanged", "Forge.hs", cwd=self.worktree)
+        (self.worktree / "Forge.hs").write_text("edited\n")
+        self.assertEqual(self.run_git("status", "--porcelain", cwd=self.worktree), "")
+        self.assertEqual(cleanup.local_content(worktree), "files that differ from its revision: Forge.hs")
+        self.run_git("update-index", "--no-assume-unchanged", "Forge.hs", cwd=self.worktree)
+        self.run_git("checkout", "-q", "--", "Forge.hs", cwd=self.worktree)
         self.run_git("checkout", "-q", "--detach", self.second, cwd=self.worktree)
         self.assertEqual(cleanup.local_content(worktree),
                          f"a worktree of its clone at {self.second[:12]}, not at {self.first[:8]}")
