@@ -54,9 +54,17 @@ private[node] final class ConfigFields[K <: String] private (val name: String, f
   def diffTime(key: K)(using ReferenceBuild): Either[ConfigError, Option[DiffTime]] =
     number(key)(NodeConfig.diffTime)
 
-  /** [[diffTime]] of a field that must be there (`.:`). */
+  /** [[diffTime]] of a field that must be there (`.:`), whose null is a value of another type, not
+    * an absent field.
+    */
   def requiredDiffTime(key: K)(using ReferenceBuild): Either[ConfigError, DiffTime] =
-    diffTime(key).flatMap(_.toRight(ConfigError(ConfigProblem.MissingField(name, key))))
+    fields(key)
+      .toRight(ConfigError(ConfigProblem.MissingField(name, key)))
+      .flatMap(
+        NodeConfig
+          .diffTime(_)
+          .leftMap(e => ConfigFields.error(ConfigFieldError.Number(name, key, e)))
+      )
 
   /** `FromJSON Int` ([[FromJson.int]]): the reference's `Int` is 64 bits wide, independently of
     * Scala's.

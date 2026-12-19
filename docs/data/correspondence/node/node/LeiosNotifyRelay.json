@@ -32,7 +32,7 @@
  "entries": {
   "def node.ShouldRelay.ofAge": {
    "class": "Mirror",
-   "digest": "9b2fd749af3bbd95",
+   "digest": "be3abd70153f01a4",
    "note": "An announcement at the exact sending-age limit can still be relayed; expiry strictly before the cutoff is pruned.",
    "structure": "same",
    "upstream": [

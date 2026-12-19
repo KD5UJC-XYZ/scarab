@@ -56,9 +56,6 @@ object LeiosSettings:
         case ReferenceBuild.Leios => k.optional[Boolean]("PreparedForging")
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
           k.word64("LeiosMinOfferLead").as(None)
-      ages <- build match
-        case ReferenceBuild.Leios                                    => announcementAges(k, build)
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(None)
       adaptive <- k
         .obj("LeiosAdaptiveEndorsements")
         .flatMap(
@@ -70,6 +67,9 @@ object LeiosSettings:
           )
         )
         .map(_.flatten)
+      ages <- build match
+        case ReferenceBuild.Leios                                    => announcementAges(k, build)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(None)
     yield
       val unused = build match
         case ReferenceBuild.Leios => List.empty[NodeConfig.TopLevelKey]

@@ -5,6 +5,7 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NumberError}
 import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.node.forge.PreparationLeadSlots
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
@@ -94,13 +95,47 @@ class LeiosTestnetConfigSuite extends FunSuite:
       refused("""{"Send":60,"Receive":60}"""),
       invalid(Invalid.ReceiveNotAboveSend(picos("60"), picos("60")))
     )
+    assertEquals(
+      refused("""{"Send":10,"Receive":9}"""),
+      invalid(Invalid.ReceiveNotAboveSend(picos("10"), picos("9")))
+    )
+    // the reference's `show` of each, its whole message
+    assertEquals(Invalid.NegativeSend(picos("-1.5")).message, "NegativeAnnouncementAgeSend -1.5s")
+    assertEquals(
+      Invalid.ReceiveNotAboveSend(picos("60"), picos("9.25")).message,
+      "AnnouncementAgeRecvNotAboveSend 60s 9.25s"
+    )
     List("""{"Send":60}""" -> "Receive", """{"Receive":60}""" -> "Send").foreach {
       (value, missing) =>
         refused(value) match
           case ConfigProblem.MissingField(_, field) => assertEquals(field, missing)
           case other                                => fail(s"unexpected refusal: $other")
     }
-    List("[]", "300", """{"Send":"60","Receive":120}""").foreach(v => assert(ages(v).isLeft, v))
+    def mistyped(field: String, found: JsonKind) = ConfigProblem.Ancillary(
+      ConfigFieldError
+        .Number("configuration.LeiosAnnouncementAgeLimits", field, NumberError.TypeMismatch(found))
+    )
+    assertEquals(
+      refused("""{"Send":"60","Receive":120}"""),
+      mistyped("Send", JsonKind.String)
+    )
+    assertEquals(refused("""{"Send":null,"Receive":20}"""), mistyped("Send", JsonKind.Null))
+    assertEquals(refused("""{"Send":20,"Receive":null}"""), mistyped("Receive", JsonKind.Null))
+    val notObject = List("[]", "300").map(refused)
+    // both settings malformed: the one the reference reads first is reported
+    val both = NodeConfig
+      .parse(ReferenceBuild.Leios)(
+        """{"LeiosAnnouncementAgeLimits":[],"LeiosAdaptiveEndorsements":[]}"""
+      )
+      .left
+      .map(_.problem)
+    val adaptive = NodeConfig
+      .parse(ReferenceBuild.Leios)("""{"LeiosAdaptiveEndorsements":[]}""")
+      .left
+      .map(_.problem)
+    assert(adaptive.isLeft)
+    assertEquals(both, adaptive)
+    assert(!notObject.map(Left(_)).contains(both), s"$notObject")
     List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
       assertEquals(
         NodeConfig

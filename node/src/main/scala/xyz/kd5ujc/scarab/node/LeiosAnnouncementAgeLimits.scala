@@ -21,15 +21,17 @@ final case class LeiosAnnouncementAgeLimits private (send: DiffTime, receive: Di
   def accepts(age: FiniteDuration): Boolean = LeiosAnnouncementAgeLimits.within(age, receive)
 
 object LeiosAnnouncementAgeLimits:
-  /** Why a pair of limits is refused (`InvalidLeiosAnnouncementAgeLimits`). */
+  /** Why a pair of limits is refused (`InvalidLeiosAnnouncementAgeLimits`), its message the
+    * reference's, the `show` of it (`parseLeiosAnnouncementAgeLimits`).
+    */
   enum Invalid extends DomainError:
     case NegativeSend(send: DiffTime)
     case ReceiveNotAboveSend(send: DiffTime, receive: DiffTime)
 
     def message: String = this match
-      case NegativeSend(send) => s"Send ${seconds(send)} s is negative"
+      case NegativeSend(send) => s"NegativeAnnouncementAgeSend ${show(send)}"
       case ReceiveNotAboveSend(send, receive) =>
-        s"Receive ${seconds(receive)} s does not exceed Send ${seconds(send)} s"
+        s"AnnouncementAgeRecvNotAboveSend ${show(send)} ${show(receive)}"
 
   /** `defaultLeiosAnnouncementAgeLimits`: five minutes to relay an announcement, ten to accept one.
     */
@@ -46,5 +48,8 @@ object LeiosAnnouncementAgeLimits:
   private def within(age: FiniteDuration, limit: DiffTime): Boolean =
     DiffTime.of(age).toPicoseconds <= limit.toPicoseconds
 
-  private def seconds(d: DiffTime): String =
-    BigDecimal(d.toPicoseconds, 12).bigDecimal.stripTrailingZeros.toPlainString
+  /** `show` of a `NominalDiffTime`: `showFixed True`, then `s` (time 1.12.2
+    * `Data/Time/Clock/Internal/NominalDiffTime.hs:58-59`).
+    */
+  private def show(d: DiffTime): String =
+    s"${BigDecimal(d.toPicoseconds, 12).bigDecimal.stripTrailingZeros.toPlainString}s"
