@@ -467,6 +467,141 @@ class ActivityTest(WorktreeFixture):
                                           "unknown"))
 
 
+PIN = "0123456789abcdef0123456789abcdef01234567"
+REF = cleanup.ReferenceTree(path="/w/.workspace/reference/IntersectMBO-cardano-ledger-fedcba98",
+                            repository="IntersectMBO/cardano-ledger", revision="fedcba98",
+                            clone="/w/.workspace/reference/git-cardano-ledger", worktree=False, dirty=False,
+                            checkout=False, foreign=False, incomplete=False)
+PINS = cleanup.Pins({"IntersectMBO/cardano-ledger": frozenset({PIN})}, {})
+
+
+def reference(tree=REF, facts=IDLE, named=None, pins=PINS, gap=None):
+    return cleanup.reference_verdict(tree, facts, named or {}, pins, gap)
+
+
+def with_ref(**changes):
+    return cleanup.ReferenceTree(**{**REF.__dict__, **changes})
+
+
+class ReferenceTreeTest(unittest.TestCase):
+    def test_a_tree_no_longer_needed_is_removed(self):
+        self.assertEqual(reference(), (True, "not a pin in force or pending, named by no tracked file, and its clone "
+                                             "holds all of it"))
+
+    def test_each_need_or_doubt_keeps_it_and_says_why(self):
+        name = Path(REF.path).name
+        cases = [
+            (dict(named={name: "scripts/tests/test_reference_inventory.py"}),
+             "named by scripts/tests/test_reference_inventory.py"),
+            (dict(pins="scope.json: missing"), "the pins could not be read: scope.json: missing"),
+            (dict(pins=cleanup.Pins({}, {"IntersectMBO/cardano-ledger": "the pin of X's ledger is not known here"})),
+             "the pin of X's ledger is not known here"),
+            (dict(tree=with_ref(revision=PIN[:8])), "a pin of a reference build, in force or pending"),
+            (dict(tree=with_ref(revision=PIN[:7])), "a pin of a reference build, in force or pending"),
+            (dict(gap="its clone lacks 3 of its files"), "its clone lacks 3 of its files"),
+            (dict(facts=with_facts(used=frozenset({REF.path + "/x.hs"}))), "a process works or holds a file in it"),
+            (dict(facts=with_facts(mounted=(REF.path,))), "mounted by a container"),
+            (dict(tree=with_ref(foreign=True)), "holds another user's files"),
+            (dict(tree=with_ref(incomplete=True)), "could not read all of it"),
+            (dict(tree=with_ref(checkout=True)), "is or holds a git checkout other than a worktree of its clone"),
+            (dict(tree=with_ref(worktree=True, dirty=True)), "a worktree of its clone with uncommitted or untracked files"),
+        ]
+        for change, reason in cases:
+            with self.subTest(reason=reason):
+                self.assertEqual(reference(**change), (False, reason))
+
+    def test_the_pins_read_from_this_repository_cover_every_build(self):
+        pins = cleanup.reference_pins()
+        self.assertIsInstance(pins, cleanup.Pins)
+        self.assertTrue(pins.revisions)
+        for revisions in pins.revisions.values():
+            self.assertTrue(all(len(revision) == 40 for revision in revisions), revisions)
+
+
+class ReferenceTreeFixture(unittest.TestCase):
+    """A clone `git-demo` of an upstream with two commits; a worktree of it and a plain copy at each commit."""
+
+    def setUp(self):
+        import subprocess
+        import tempfile
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        self.run_git = lambda *args, cwd: subprocess.run(["git", "-C", str(cwd), *args], check=True,
+                                                          capture_output=True, text=True).stdout
+        upstream, self.refs = root / "upstream", root / "reference"
+        upstream.mkdir()
+        self.refs.mkdir()
+        self.run_git("init", "-q", "-b", "main", cwd=upstream)
+        for n in (1, 2):
+            (upstream / "Forge.hs").write_text(f"v{n}\n")
+            self.run_git("add", "Forge.hs", cwd=upstream)
+            self.run_git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", f"c{n}", cwd=upstream)
+        self.first, self.second = self.run_git("rev-list", "main", cwd=upstream).split()[::-1]
+        for setting in ("uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"):
+            self.run_git("config", setting, "true", cwd=upstream)
+        self.clone = self.refs / "git-demo"
+        self.run_git("clone", "-q", "--no-checkout", str(upstream), str(self.clone), cwd=root)
+        self.worktree = self.refs / f"IntersectMBO-demo-{self.first[:8]}"
+        self.run_git("worktree", "add", "-q", "--detach", str(self.worktree), self.first, cwd=self.clone)
+        self.copy = self.refs / f"IntersectMBO-demo-{self.second[:8]}"
+        self.copy.mkdir()
+        (self.copy / "Forge.hs").write_text("v2\n")
+        (self.refs / "not-a-tree").mkdir()
+
+    def trees(self):
+        return {Path(tree.path).name: tree for tree in cleanup.reference_trees(self.refs)}
+
+
+class ReferenceTreeRemovalTest(ReferenceTreeFixture):
+    def test_trees_are_listed_with_their_clone_and_kind(self):
+        trees = self.trees()
+        self.assertEqual(sorted(trees), sorted([self.worktree.name, self.copy.name]))
+        worktree, copy = trees[self.worktree.name], trees[self.copy.name]
+        self.assertEqual((worktree.repository, worktree.revision, worktree.worktree, worktree.dirty, worktree.checkout),
+                         ("IntersectMBO/demo", self.first[:8], True, False, False))
+        self.assertEqual((copy.worktree, copy.checkout, copy.clone), (False, False, str(self.clone)))
+        self.assertIsNone(cleanup.clone_gap(worktree))
+        self.assertIsNone(cleanup.clone_gap(copy))
+
+    def test_a_dirty_worktree_or_a_checkout_of_its_own_is_flagged(self):
+        (self.worktree / "Notes.md").write_text("mine\n")
+        self.run_git("init", "-q", cwd=self.copy)
+        trees = self.trees()
+        self.assertTrue(trees[self.worktree.name].dirty)
+        self.assertTrue(trees[self.copy.name].checkout)
+
+    def test_a_partial_clone_lacking_files_or_the_commit_keeps_the_tree(self):
+        import shutil
+        shutil.rmtree(self.clone)
+        self.run_git("clone", "-q", "--filter=blob:none", "--no-checkout",
+                     (Path(self.refs).parent / "upstream").as_uri(), str(self.clone), cwd=self.refs)
+        copy = self.trees()[self.copy.name]
+        self.assertEqual(cleanup.clone_gap(copy), "its clone lacks 1 of its files")
+        missing = with_ref(clone=str(self.clone), revision="0badc0de")
+        self.assertEqual(cleanup.clone_gap(missing), "its clone lacks the commit 0badc0de")
+        self.assertEqual(cleanup.clone_gap(with_ref(clone=str(self.refs / "git-absent"))),
+                         "no clone git-absent beside it")
+
+    def test_a_worktree_is_removed_through_its_clone_and_a_copy_deleted(self):
+        trees = self.trees()
+        self.assertIn("the clone is kept", cleanup.remove_reference(trees[self.worktree.name]))
+        self.assertEqual(cleanup.remove_reference(trees[self.copy.name]), "removed")
+        self.assertFalse(self.worktree.exists() or self.copy.exists())
+        self.assertNotIn(str(self.worktree), self.run_git("worktree", "list", cwd=self.clone))
+        self.assertIsNone(cleanup.clone_gap(with_ref(clone=str(self.clone), revision=self.first[:8])))
+
+    def test_references_mode_lists_only_the_trees(self):
+        args = cleanup.argparse.Namespace(owner=[], stale_days=None, references=True,
+                                          data_dir=Path(self.refs) / "data")
+        with mock.patch.object(cleanup, "references_dir", lambda: self.refs), \
+             mock.patch.object(cleanup, "reference_pins", lambda: cleanup.Pins({}, {})), \
+             mock.patch.object(cleanup, "containers", lambda: []):
+            rows = cleanup.assess(args, None, {})
+        self.assertEqual(sorted((kind, Path(tree.path).name, remove) for remove, kind, tree, _ in rows),
+                         sorted([("reference", self.worktree.name, True), ("reference", self.copy.name, True)]))
+
+
 class ApplyTest(unittest.TestCase):
     def test_each_removal_is_rechecked_alone_just_before_it_runs(self):
         first = Worktree(**{**TREE.__dict__, "path": "/r/wt/a"})

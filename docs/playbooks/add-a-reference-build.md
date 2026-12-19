@@ -228,6 +228,9 @@ and its `describe` names the release.
     - Same layout: restart the node on the new build; its snapshots load under the former name.
     - Changed layout: import the reference's ledger snapshot under the new name
       (`import-ledger-snapshot --reference-build <name>`).
+12. **Release the old trees.** Once the re-pin is in `main`, `python3 scripts/cleanup.py --references --apply` removes
+    the local copies of upstream trees, kept beside the reference clones the reviews read, that no pin in force or
+    pending needs, no tracked file names and those clones hold whole; its docstring says what it keeps.
 
 ## The re-pin inventory
 
