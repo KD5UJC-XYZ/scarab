@@ -3551,6 +3551,7 @@ object Forger:
       follower: Follower[F, S],
       mempool: Mempool[F],
       events: ForgeEvents[F],
+      preparedForging: PreparationLeadSlots,
       forecastWindow: Option[BigInt] = None,
       now: Option[F[Instant]] = None,
       sleep: Option[FiniteDuration => F[Unit]] = None,
@@ -3568,7 +3569,6 @@ object Forger:
       certifying: Option[LeiosCertifying[F, S]] = None,
       earlierSnapshots: Option[EarlierSnapshots[F]] = None,
       handOver: Option[FromByron] = None,
-      preparedForging: PreparationLeadSlots = PreparationLeadSlots.OneSlotBefore,
       poolEnvironment: Option[F[MempoolEnv]] = None
   )(using
       Stateful[F, VolatileChain[S]],
