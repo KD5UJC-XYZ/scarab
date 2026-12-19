@@ -181,7 +181,7 @@ failures. The one that differed is `ledger-withdrawal-amounts-wrong-v11`, whose 
 balance (https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7175334552): node 2's reward balances and treasury differed from those of nodes 1 and 3 at the same tip,
 so 11.2.1 expected other amounts, for the same accounts and the same failure. On a second such cluster the
 balances already differed from epoch 2, at protocol version 10; why is not established here. No 11.2
-corpus is kept, since Scarab does not read the 11.2 build's state layout yet (`ReferenceBuildNotYet.Layout`).
+corpus is kept: when the cluster ran, Scarab did not read the 11.2 build's state layout.
 The Leios build's cluster runs Conway at protocol version 12 and was not recorded.
 
 Some constructors of Conway's era encoder cannot be reached by a transaction submitted to the reference on these

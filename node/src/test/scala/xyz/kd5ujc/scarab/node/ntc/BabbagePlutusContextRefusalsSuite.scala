@@ -104,7 +104,7 @@ class BabbagePlutusContextRefusalsSuite
   private lazy val refused: Vector[Seen] =
     val loaded = right("the refusal corpus")(load(Path.of("fixtures/reference/refusals")))
     loaded.corpora.filter(_.era == RefusalEra.Babbage).flatMap { c =>
-      val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
+      val codecs = stateCodecs(c.build)
       c.cases.map { rc =>
         val what = s"${c.path}/${rc.label}"
         val bytes = right(s"$what item")(LocalSubmission.unwrap(rc.item)).raw

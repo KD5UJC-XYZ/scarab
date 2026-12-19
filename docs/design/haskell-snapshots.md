@@ -917,6 +917,8 @@ can a genesis pool's key, which the reference's genesis reader accepts and this 
 committee of non-zero size or with a seat, and a fourth item that holds a key are refused at the read with
 `DijkstraNotYet.BlsKey`, `LeiosCommittee` or `PoolParamsBlsKey`. `StateLayout.of` gives the layout, so
 `import-ledger-snapshot`, `export-ledger-snapshot` and a native snapshot recorded as `11.2` read and write it.
+Every build now has a layout, so `StateLayout.of` and `ReferenceLayout.of` are total, and the refusal of a build
+whose layout was not implemented (`ReferenceBuildNotYet.Layout`, §15) is gone.
 
 The rules are not followed yet. `StateLayout.followed` refuses `11.2` (`ReferenceBuildNotYet.Rules`), and `run` and
 `follow` refuse it at start, before the genesis is read; POOL's registrations and re-registrations and the run-time

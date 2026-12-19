@@ -128,8 +128,8 @@ object LedgerSnapshotImportCommand:
       options: Options,
       setup: NodeSetup
   ): Either[ConfigError, LedgerSnapshotImport.Config] =
+    val layout = ReferenceBuildFlag.layout(options.build)
     for
-      layout <- ReferenceBuildFlag.layout(options.build)
       params <- setup.handOver
         .map(_.protocolParams)
         .orElse(setup.mirrorStart.ext.ledgerState.state match
@@ -174,20 +174,14 @@ object LedgerSnapshotImportCommand:
     case Right(options) =>
       def refused(error: ConfigError) = IO.println(error.message).as(ExitCode(2))
       log("referenceBuild", ReferenceBuildFlag.fields(options.build)*) *>
-        ReferenceBuildFlag
-          .layout(options.build)
-          .fold(
-            refused,
-            _ =>
-              IO.blocking(setupOf(options)).flatMap {
-                case Left(error) => refused(error)
-                case Right(setup) =>
-                  val experimental = setup.config.settings.experimentalHardForksEnabled
-                  log("unstableReferenceBuild", "build" -> Json.fromString(options.build.name))
-                    .whenA(ReferenceBuildFlag.warns(options.build, experimental)) *>
-                    IO.blocking(inputs(options, setup)).flatMap(_.fold(refused, imported(setup, _)))
-              }
-          )
+        IO.blocking(setupOf(options)).flatMap {
+          case Left(error) => refused(error)
+          case Right(setup) =>
+            val experimental = setup.config.settings.experimentalHardForksEnabled
+            log("unstableReferenceBuild", "build" -> Json.fromString(options.build.name))
+              .whenA(ReferenceBuildFlag.warns(options.build, experimental)) *>
+              IO.blocking(inputs(options, setup)).flatMap(_.fold(refused, imported(setup, _)))
+        }
 
   private def imported(setup: NodeSetup, config: LedgerSnapshotImport.Config): IO[ExitCode] =
     given Ask[IO, ConsensusMirrorEnv] = setup.mirrorAsk(IO.pure(Map.empty))

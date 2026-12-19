@@ -110,7 +110,7 @@ class ConwayUtxoChecksSuite extends FunSuite:
       val setup = right(s"${c.path} genesis")(
         RecordedLeiosSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
       )
-      val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
+      val codecs = stateCodecs(c.build)
       val netId = setup.globals.network
       val network = netId.wire
       c.cases.map { rc =>
