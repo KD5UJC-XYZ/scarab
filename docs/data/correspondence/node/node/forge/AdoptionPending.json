@@ -1,0 +1,25 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.forge.AdoptionPending",
+    "class node.forge.AdoptionPending.Block",
+    "class node.forge.AdoptionPending.State",
+    "class node.forge.AdoptionPending.View",
+    "def node.forge.AdoptionPending#view",
+    "def node.forge.AdoptionPending#watch",
+    "def node.forge.AdoptionPending.State#pendingAt",
+    "def node.forge.AdoptionPending.State.begin",
+    "def node.forge.AdoptionPending.State.cross",
+    "def node.forge.AdoptionPending.State.end",
+    "def node.forge.AdoptionPending.create",
+    "enum node.forge.AdoptionPending.Wait",
+    "object node.forge.AdoptionPending",
+    "object node.forge.AdoptionPending.State",
+    "val node.forge.AdoptionPending.State.empty"
+   ],
+   "reason": "A forged block's wait for chain selection's verdict still pending at the onset of the next slot is reported (ADR 0029's amendment of 2026-12-16, section 2, #1147): a timer beside the wait, which keeps the reference's form without a deadline (ouroboros-consensus d6856cd1 NodeKernel/Forge.hs 657-659), offers one adoptionPending line and updates a counter and a gauge read from one Ref, where the reference waits silently. An approved Deviation (decisions register, 2026-12-16); held by AdoptionPendingSuite, AdoptionPendingPropertySuite and ForgeInterleavingSuite"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/AdoptionPending.scala"
+}

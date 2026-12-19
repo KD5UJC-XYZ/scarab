@@ -3655,7 +3655,8 @@ object Main extends IOApp:
         .whenA(forging.isEmpty)
       _ <- forging.traverse_(f =>
         collectors.add(Collectors.forging(f.stats)) *>
-          collectors.add(Collectors.schedule(f.scheduleView))
+          collectors.add(Collectors.schedule(f.scheduleView)) *>
+          collectors.add(Collectors.adoptionPending(f.adoptionView))
       )
       // the chain we start from is progress made: the watchdog counts from here
       _ <- ref.get.flatMap(c => c.tipRef.traverse_(t => watchdog.extended(t.blockNo)))

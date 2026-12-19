@@ -385,6 +385,14 @@ object Catalogue:
     MetricName("scarab_forge_defects_total"),
     "Blocks built that failed a check only a bug of ours can fail; the slot ended without a block (forgeDefect)."
   )
+  val forgeAdoptionPending = CounterDef(
+    MetricName("scarab_forge_adoption_pending_total"),
+    "Forged blocks whose wait for chain selection's verdict was still pending when the timer ran at the onset of the next slot (adoptionPending); a wait whose outcome came first is not counted."
+  )
+  val forgeAdoptionPendingSeconds = GaugeDef(
+    MetricName("scarab_forge_adoption_pending_seconds"),
+    "How long the forged block whose wait for chain selection's verdict was still pending at the onset of the next slot has waited; 0 when none waits so."
+  )
   val forgeScheduledLeaderSlots = GaugeDef(
     MetricName("scarab_forge_scheduled_leader_slots"),
     "The epoch's potential leader slots in the leader schedule, as far as it is computed; a slot battle can still lose one, and a fork can change the schedule.",
@@ -1386,6 +1394,8 @@ object Catalogue:
     forgeReplaced,
     forgeFailed,
     forgeDefects,
+    forgeAdoptionPending,
+    forgeAdoptionPendingSeconds,
     forgeAdoptionSeconds,
     forgeScheduledLeaderSlots,
     forgeExpectedLeaderSlots,

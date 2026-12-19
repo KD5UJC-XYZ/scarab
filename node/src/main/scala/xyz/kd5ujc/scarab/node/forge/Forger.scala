@@ -149,6 +149,14 @@ enum ForgeEvent:
     */
   case NotKept(slot: BigInt, hash: Bytes, retention: Follower.Retention)
 
+  /** The forged block of `slot` (`hash`) has waited `waited` for chain selection's verdict, and
+    * none has come by the onset of the next slot ([[AdoptionPending]]): the wait goes on, without a
+    * deadline, and holds back the next slot's check, as the reference's would. Not a verdict, as
+    * [[ForgeTrace.DidntAdoptBlock]] is; one per block, offered by the timer beside the wait (an
+    * approved Deviation: the reference waits silently, ADR 0029's amendment of 2026-12-16).
+    */
+  case AdoptionPending(slot: BigInt, hash: Bytes, waited: FiniteDuration)
+
   /** The KES key moved to a new period. */
   case KesEvolved(kesPeriod: BigInt, relativeKesPeriod: Int)
 
@@ -351,7 +359,8 @@ final class Forger[F[_]: Async, S](
     certifying: LeiosCertifying[F, S],
     leadSlots: BigInt,
     preparation: PreparedForging[F],
-    lookedAhead: Ref[F, Map[BigInt, PreparedForging.LookedAhead]]
+    lookedAhead: Ref[F, Map[BigInt, PreparedForging.LookedAhead]],
+    awaiting: AdoptionPending[F]
 )(using
     chain: Stateful[F, VolatileChain[S]],
     read: ChainRead[S],
@@ -741,6 +750,12 @@ final class Forger[F[_]: Async, S](
             .map(s => Forger.ScheduleGauge(s.led.size, Forger.expected(s.inputs), s.complete))
         Forger.ScheduleView(gauge(epoch), gauge(epoch + 1), schedules.nextLed(slot - 1))
     }
+
+  /** What the operator's metrics show of the forged blocks' waits for chain selection's verdict:
+    * the waits found still pending at the onset of the next slot, and how long the block whose wait
+    * was found so has waited ([[AdoptionPending]]).
+    */
+  def adoptionView: F[AdoptionPending.View] = awaiting.view
 
   // ---- the scheduler
 
@@ -2012,7 +2027,9 @@ final class Forger[F[_]: Async, S](
     * chain selection, as the forge runs `onForgedLeiosEb` before `addBlockToChainDB`
     * (`NodeKernel/Forge.hs:257-297` at ouroboros-consensus d6856cd1). The block does not wait for
     * the endorser block's write: a node that stops in between keeps a valid block whose endorser
-    * block nothing will certify.
+    * block nothing will certify. The wait for chain selection's verdict has no deadline, as the
+    * reference's (`Forge.hs:657-659` at d6856cd1); a timer beside it reports a wait still pending
+    * at the onset of the next slot ([[AdoptionPending]]).
     */
   private def adopted(slot: BigInt, prepared: Prepared[S], hold: Holding)(using
       Handle[F, NodeError]
@@ -2021,12 +2038,17 @@ final class Forger[F[_]: Async, S](
     val epoch = prepared.inputs.epoch
     block.endorsed.traverse_(e =>
       onForgedEb.traverse_(_.forged(e.announcing, e.forged))
-    ) *> follower.submitForged(block.header, block.raw).flatMap { submitted =>
-      adoption(slot, epoch, prepared, hold, submitted.adoption) *>
-        Forger
-          .notKept(slot, block.header.hash, submitted.retention)
-          .traverse_(event => hold.line(event))
-    }
+    ) *> awaiting
+      .watch(
+        AdoptionPending.Block(slot, block.header.hash),
+        prepared.inputs.geometry.slotStart(slot + 1)
+      )(follower.submitForged(block.header, block.raw))
+      .flatMap { submitted =>
+        adoption(slot, epoch, prepared, hold, submitted.adoption) *>
+          Forger
+            .notKept(slot, block.header.hash, submitted.retention)
+            .traverse_(event => hold.line(event))
+      }
 
   /** What the forger does with what chain selection made of its block. */
   private def adoption(
@@ -2628,6 +2650,21 @@ object Forger:
 
     /** A forge is about to hand its block to chain selection. */
     case Handing(slot: BigInt)
+
+    /** The timer beside the wait for chain selection's verdict on the block of `slot` has reached
+      * the threshold, and is about to find whether the wait is still pending ([[AdoptionPending]]).
+      */
+    case AdoptionDue(slot: BigInt)
+
+    /** The timer has found the wait for the block of `slot` still pending and counted it, and is
+      * about to offer its line.
+      */
+    case AdoptionCrossed(slot: BigInt)
+
+    /** The wait for the verdict on the block of `slot` has ended and its state is done; the timer
+      * is about to be cancelled.
+      */
+    case AdoptionEnded(slot: BigInt)
 
   /** The update of the KES key to a period: the key's state, its failure, or a failure of the
     * forger's own.
@@ -3576,8 +3613,9 @@ object Forger:
         ForgeStats.create[F],
         LeaderSchedule.create[F](config.geometry, hot.keys, Some(clockNow), Some(sleeping)),
         Shared.create[F],
-        Ref.of[F, Map[BigInt, PreparedForging.LookedAhead]](Map.empty)
-      ).mapN { (cache, viewed, pending, stats, schedule, shared, lookedAhead) =>
+        Ref.of[F, Map[BigInt, PreparedForging.LookedAhead]](Map.empty),
+        AdoptionPending.create[F](events, clockNow, pause.getOrElse(_ => Async[F].unit))
+      ).mapN { (cache, viewed, pending, stats, schedule, shared, lookedAhead, awaiting) =>
         new Forger[F, S](
           config,
           globals,
@@ -3627,7 +3665,8 @@ object Forger:
               Async[F].pure(MempoolEnv(globals, config.geometry, plutus.evaluator, plutus.decoder))
             )
           ),
-          lookedAhead
+          lookedAhead,
+          awaiting
         )
       }
     )
