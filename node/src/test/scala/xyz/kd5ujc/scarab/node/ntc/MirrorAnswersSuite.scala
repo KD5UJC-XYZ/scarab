@@ -1286,9 +1286,7 @@ class MirrorAnswersSuite extends FunSuite:
     (MirrorState(ext, shelleyBased.head._2.extras, MirrorProvenance.complete, None), nes)
 
   private lazy val node11_2Env: QueryEnv = queryEnv.copy(reference =
-    xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
-      .of(ReferenceBuild.Release11_2)
-      .fold(e => fail(e.toString), identity)
+    xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout.of(ReferenceBuild.Release11_2)
   )
 
   private val node11_2Captures = Vector("conway-317", "conway-1487", "conway-3184")
