@@ -179,6 +179,11 @@ step by step and trace by trace, with the reference's trace names, severities an
    ([Genesis](../compatibility/ouroboros-genesis.md#a-forged-block-is-kept-as-the-reference-keeps-it)): chain
    selection may still take it later, which is logged as the chain's `extended`, not by the forger. A failure to
    keep it that is not a storage failure is `notKept`, and the slot ends as it would otherwise.
+   The forge waits for chain selection's verdict without a deadline, as the reference's forging thread does. A timer
+   beside that wait offers one `adoptionPending` line (Warning) for a block whose wait is still pending at the onset
+   of the next slot, and counts it in `scarab_forge_adoption_pending_total`; `scarab_forge_adoption_pending_seconds`
+   shows how long it has waited, until its outcome. The wait itself is not changed (an approved Deviation,
+   [ADR 0029](../adr/0029-lanes-the-critical-path-never-waits.md#amendment-2026-12-16-the-open-questions-settled)).
 
 The forger can build on its own chain. In Shelley through Alonzo it runs TPraos. The overlay
 selects active genesis delegates using the decentralisation parameter and the delegations at the
