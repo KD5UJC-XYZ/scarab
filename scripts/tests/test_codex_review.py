@@ -379,15 +379,29 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(review.fetch_cited(diff, self.refs), (["ouroboros-consensus", "ouroboros-network"], []))
         for revision in (self.second, third):
             self.assertEqual(review.lacking(clone, revision), [])
+        self.upstream.rename(self.upstream.with_name("gone"))
         shown = subprocess.run(["git", "-C", str(clone), "show", f"{third}:Forge.hs"], capture_output=True, text=True)
         self.assertEqual(shown.stdout, "module Forge (forge) where\n")
 
     def test_the_check_reads_no_network_and_a_fetch_never_prompts(self):
         clone = self.partial()
-        self.upstream.rename(self.upstream.with_name("gone"))
+        # Any transport to the remote runs its upload-pack command, which leaves a mark.
+        mark = Path(self.tmp.name) / "contacted"
+        subprocess.run(["git", "-C", str(clone), "config", "remote.origin.uploadpack", f"touch {mark}; false"],
+                       check=True)
         self.assertEqual(len(review.lacking(clone, self.second)), 1)
         self.assertIsNone(review.lacking(clone, "f" * 40))
         self.assertIsNone(review.lacking(clone, "0badc0de1"))
+        self.assertFalse(mark.exists())
+        subprocess.run(["git", "-C", str(clone), "fetch", "-q", "origin"], capture_output=True)
+        self.assertTrue(mark.exists(), "the mark detects a transport")
+
+    def test_a_file_or_directory_the_revision_names_is_not_taken_for_a_commit(self):
+        clone = self.refs / "git-ouroboros-consensus"
+        for spec in (f"{self.first}:Forge.hs", f"{self.first}^{{tree}}"):
+            name = subprocess.run(["git", "-C", str(clone), "rev-parse", spec], capture_output=True, text=True,
+                                  check=True).stdout.strip()
+            self.assertIsNone(review.lacking(clone, name[:8]))
         with mock.patch.object(review.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             review.fetch(Path("/c"), "origin", deadline=review.time.monotonic() + 5)
             self.assertEqual(run.call_args.kwargs["env"]["GIT_SSH_COMMAND"], "ssh -o BatchMode=yes")

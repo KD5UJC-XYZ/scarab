@@ -207,9 +207,11 @@ def references(workdir):
 def lacking(clone, revision):
     """What `clone` lacks of `revision`: None when it lacks the commit itself, else the names of the objects of its
     tree (files and directories) that it lacks, as a partial clone (`blob:none`) does until a file is read. `rev-list
-    --missing=print` lists a missing object instead of fetching it, so this never reads the network, on any Git."""
-    run = subprocess.run(["git", "-C", str(clone), "rev-list", "--objects", "--no-walk", "--missing=print", revision,
-                          "--"], capture_output=True, text=True, env={**os.environ, **GIT_QUIET})
+    --missing=print` lists a missing object instead of fetching it, so this never reads the network, on any Git; the
+    revision is peeled to a commit, so a file or directory that it abbreviates is not taken for one."""
+    run = subprocess.run(["git", "-C", str(clone), "rev-list", "--objects", "--no-walk", "--missing=print",
+                          f"{revision}^{{commit}}", "--"], capture_output=True, text=True,
+                         env={**os.environ, **GIT_QUIET})
     lines = run.stdout.splitlines()
     if run.returncode != 0 or not lines or lines[0].startswith("?"):
         return None
@@ -260,7 +262,7 @@ def fetch_cited(diff, refs):
     added = "\n".join(line[1:] for line in diff.split("\n") if line.startswith("+") and not line.startswith("+++"))
     clones = sorted(d.name.removeprefix("git-") for d in refs.glob("git-*") if d.is_dir()) if refs.is_dir() else []
     missing = {}
-    for name, revision in CITED.findall(added):
+    for name, revision in sorted(set(CITED.findall(added))):
         if name in clones and lacking(refs / f"git-{name}", revision) != []:
             missing.setdefault(name, set()).add(revision)
     unresolved, deadline = [], time.monotonic() + FETCH_TIMEOUT
