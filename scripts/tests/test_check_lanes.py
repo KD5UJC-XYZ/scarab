@@ -86,12 +86,30 @@ class LanesTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('other.CriticalLog extends NonWaiting but has no entry', out)
 
+    def test_a_marked_type_nested_in_another_or_in_a_package_with_a_body_is_refused(self):
+        self.write('mod/src/main/scala/Nested.scala',
+                   'package p\nobject A:\n  final class C extends NonWaiting\nobject B:\n  final class C extends NonWaiting\n')
+        self.write('mod/src/main/scala/Braced.scala', 'package q {\nfinal class D extends NonWaiting\n}\n')
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn('Nested.scala: C extends a marker but is not declared at the top level', out)
+        self.assertIn('Braced.scala: D extends a marker but is not declared at the top level', out)
+        self.assertNotIn('p.C', out)
+
+    def test_a_function_type_of_the_marker_is_not_a_rename(self):
+        self.write('mod/src/main/scala/Uses.scala', 'def use(k: NonWaiting => Unit) = ()\n')
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+
     def test_a_renamed_marker_is_refused(self):
+        self.write('mod/src/main/scala/Backticked.scala',
+                   'import lane.NonWaiting as `Quiet`\nfinal class Hidden2 extends Quiet\n')
         self.write('mod/src/main/scala/Alias.scala',
                    'import lane.{NonWaiting => Quiet}\nfinal class Hidden extends Quiet\n')
         code, out = self.run_check()
         self.assertEqual(code, 1)
-        self.assertIn('imports NonWaiting under another name', out)
+        self.assertIn('Alias.scala imports NonWaiting under another name', out)
+        self.assertIn('Backticked.scala imports NonWaiting under another name', out)
 
     def test_an_entry_whose_type_is_not_declared_is_refused(self):
         self.catalogue['capabilities'].append({'type': 'a.log.Gone', 'kind': 'lossy', 'decision': 'x',
@@ -123,6 +141,16 @@ class LanesTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('suite docs/notes.md is not a tracked Scala test source', out)
         self.assertIn('declares no test "a law in a string"', out)
+
+    def test_a_law_commented_out_or_inside_a_string_is_refused(self):
+        self.write(SUITE, 'class LawSuite:\n  // test("the law: it never waits") {}\n'
+                          '  val s = """property("the law: it never waits")"""\n')
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn('declares no test "the law: it never waits"', out)
+        self.write(SUITE, 'class LawSuite:\n  property(\n    "the law: it never waits"\n  ) {}\n')
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
 
     def test_a_capability_without_a_law_or_of_a_waiting_kind_is_refused(self):
         self.catalogue['capabilities'][0]['laws'] = []
@@ -199,11 +227,29 @@ class LanesTest(unittest.TestCase):
         self.assertIn(f'{CRITICAL}: 1 queue.offer, the catalogue allows 0', out)
 
     def test_a_deferred_in_a_critical_source_counts_where_its_type_is_written(self):
-        self.write(CRITICAL, 'def step(gate: Deferred[F, Unit]) = gate.get\n')
+        self.write(CRITICAL, 'import cats.effect.{\n  Deferred,\n  Ref\n}\ndef step(gate: Deferred[F, Unit]) = gate.get\n')
         self.catalogue['critical'] = [CRITICAL]
         code, out = self.run_check()
         self.assertEqual(code, 1)
         self.assertIn(f'{CRITICAL}: 1 Deferred, the catalogue allows 0', out)
+
+    def test_a_waiting_type_imported_under_another_name_is_refused(self):
+        self.write(CRITICAL, 'import cats.effect.Deferred as Gate\ndef step(d: Gate[F, Unit]) = d.get\n')
+        self.catalogue['critical'] = [CRITICAL]
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn(f'{CRITICAL} imports Deferred under another name', out)
+
+    def test_receivers_with_type_arguments_across_lines_or_unreadable_are_counted(self):
+        self.write(CRITICAL, 'def a = Sync[F].blocking(read())\n'
+                             'def b = queue\n  .offer(x)\n'
+                             'def c = make(1).take\n')
+        self.catalogue['critical'] = [CRITICAL]
+        code, out = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn(f'{CRITICAL}: 1 Sync[F].blocking, the catalogue allows 0', out)
+        self.assertIn(f'{CRITICAL}: 1 queue.offer, the catalogue allows 0', out)
+        self.assertIn(f'{CRITICAL}: 1 ?.take, the catalogue allows 0', out)
 
     def test_an_allowance_must_name_an_entry_and_a_critical_source(self):
         self.catalogue['allowed'] = [{'source': CRITICAL, 'call': 'sleep', 'count': 1, 'by': 'nothing'}]

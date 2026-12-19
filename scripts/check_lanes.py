@@ -38,22 +38,26 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_imperative import code  # noqa: E402
+from scala_comments import split  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE = 'docs/data/lane-edges.json'
 SECTIONS = ('critical', 'capabilities', 'edges', 'locks', 'allowed')
 MARKERS = ('NonWaiting', 'MustDeliver')
 NON_WAITING_KINDS = ('lossy', 'bounded')
-# the operations that can wait, each counted with its receiver (`F.blocking`, `queue.offer`), so that an allowance
-# names the site's receiver and an allowed call cannot be swapped for another of the same name
+# the operations that can wait, each counted with its receiver as written (`F.blocking`, `Sync[F].blocking`,
+# `queue.offer`), so that an allowance names the site and an allowed call cannot be swapped for another of the same
+# name; a receiver the search cannot read (a call's result) is `?`
 OPERATIONS = ('blocking', 'interruptible', 'interruptibleMany', 'offer', 'take', 'acquire', 'permit', 'lock')
-CALL = re.compile(r'\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\.(' + '|'.join(OPERATIONS) + r')\b')
-# the types whose values wait (a `Deferred`'s `get`, a lock's or a queue's operations): each mention outside an import
+OPERATION = re.compile(r'\.\s*(' + '|'.join(OPERATIONS) + r')\b')
+# the types whose values wait (a `Deferred`'s `get`, a lock's or a queue's operations): each mention outside imports
 TYPES = ('Deferred', 'Mutex', 'Semaphore', 'Queue', 'CountDownLatch', 'CyclicBarrier')
 TYPE = re.compile(r'\b(' + '|'.join(TYPES) + r')\b')
+IMPORT = re.compile(r'^[ \t]*import\b', re.M)
 DECLARATION = re.compile(r'\b(?:class|trait|object|enum)\s+([A-Za-z_]\w*)')
-PACKAGE = re.compile(r'^\s*package\s+([\w.]+)', re.M)
-TEST = r'\b(?:test|property)\(\s*"{name}"'
+PACKAGE = re.compile(r'^package\s+([\w.]+)[ \t]*$', re.M)
+SCOPED_PACKAGE = re.compile(r'^\s*package\s+[\w.]+\s*[{:]', re.M)
+TEST = re.compile(r'\b(?:test|property)\(\s*"')
 
 
 def tracked(root: Path) -> set[str]:
@@ -135,40 +139,109 @@ def parents(head: str) -> list[str]:
     return names
 
 
-def declared(text: str) -> dict[str, set[str]]:
-    """Per marker, the qualified names of the types in `text` that list it among their parents."""
+def declared(text: str) -> tuple[dict[str, set[str]], list[str]]:
+    """Per marker, the qualified names of the types in `text` that list it among their parents; and the marked
+    types the search cannot name: one declared inside another declaration, or in a package clause with a body,
+    whose qualified name a package and a simple name do not give."""
     body = code(text)
     package = '.'.join(PACKAGE.findall(body))
     found: dict[str, set[str]] = {m: set() for m in MARKERS}
+    unnamed: list[str] = []
+    scoped = SCOPED_PACKAGE.search(body) is not None
     for match in DECLARATION.finditer(body):
-        for marker in set(parents(header(body, match.end()))) & set(MARKERS):
+        marked = set(parents(header(body, match.end()))) & set(MARKERS)
+        if not marked:
+            continue
+        line_start = body.rfind('\n', 0, match.start()) + 1
+        if scoped or body[line_start:line_start + 1] in (' ', '\t'):
+            unnamed.append(match.group(1))
+            continue
+        for marker in marked:
             found[marker].add(f'{package}.{match.group(1)}' if package else match.group(1))
-    return found
+    return found, unnamed
 
 
-def renamed(text: str) -> list[str]:
-    """The markers an import in `text` gives another name, which the search would not see."""
+def imports(body: str) -> list[tuple[int, int]]:
+    """The spans of `body`'s import clauses, a selector in braces across lines included."""
+    spans = []
+    for match in IMPORT.finditer(body):
+        i, depth = match.end(), 0
+        while i < len(body):
+            if body[i] == '{':
+                depth += 1
+            elif body[i] == '}':
+                depth -= 1
+            elif body[i] == '\n' and depth == 0:
+                break
+            i += 1
+        spans.append((match.start(), i))
+    return spans
+
+
+def renamed(text: str, names: tuple[str, ...]) -> list[str]:
+    """The names among `names` an import in `text` gives another name (`=>` or `as`, a backticked one too)."""
     body = code(text)
-    return [m for m in MARKERS if re.search(rf'\b{m}\s*(?:=>|\bas\b)\s*\w', body)]
+    clauses = ' '.join(body[a:b] for a, b in imports(body))
+    return [n for n in names if re.search(rf'\b{n}\s*(?:=>|\bas\b)\s*[`\w]', clauses)]
+
+
+def receiver(body: str, dot: int) -> str:
+    """The receiver written before the `.` at `dot`: an identifier path with its type arguments (`Sync[F]`),
+    whitespace and line breaks aside; `?` where it is not one (a call's result)."""
+    i = dot
+    while i > 0 and body[i - 1].isspace():
+        i -= 1
+    end = i
+    while i > 0:
+        if body[i - 1] == ']':
+            depth = 0
+            while i > 0:
+                i -= 1
+                depth += {']': 1, '[': -1}.get(body[i], 0)
+                if depth == 0:
+                    break
+        elif body[i - 1].isalnum() or body[i - 1] in '_.':
+            i -= 1
+        else:
+            break
+    written = re.sub(r'\s+', '', body[i:end])
+    return written if re.match(r'[A-Za-z_]', written) else '?'
 
 
 def waits(text: str) -> dict[str, int]:
     """The calls that can wait in `text`'s code, by receiver and operation, and the mentions of the types whose
-    values wait, outside imports."""
-    lines = [line for line in code(text).split('\n') if not line.lstrip().startswith('import')]
-    body = '\n'.join(lines)
+    values wait, outside import clauses."""
+    body = code(text)
+    blanked = list(body)
+    for a, b in imports(body):
+        blanked[a:b] = ' ' * (b - a)
+    body = ''.join(blanked)
     found: dict[str, int] = {}
-    for match in CALL.finditer(body):
-        key = f'{match.group(1)}.{match.group(2)}'
+    for match in OPERATION.finditer(body):
+        key = f'{receiver(body, match.start())}.{match.group(1)}'
         found[key] = found.get(key, 0) + 1
     for match in TYPE.finditer(body):
         found[match.group(1)] = found.get(match.group(1), 0) + 1
     return found
 
 
+def declares_test(text: str, name: str) -> bool:
+    """Whether `text` declares, in its code, a `test` or `property` whose name is the literal `name`: a commented
+    out one, or one inside a string, does not count."""
+    parts = split(text)
+    starts = {start: end for start, end in parts.literals}
+    for match in TEST.finditer(parts.code):
+        quote = match.end() - 1
+        if quote in starts:
+            literal = text[quote:starts[quote]]
+            plain = literal[3:-3] if literal.startswith('"""') else literal[1:-1]
+            if plain == name:
+                return True
+    return False
+
+
 def allowable(call: str) -> bool:
-    return call in TYPES or bool(re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.(' + '|'.join(OPERATIONS) + ')',
-                                              call))
+    return call in TYPES or bool(re.fullmatch(r'(?:\?|[A-Za-z_][\w.\[\],?]*)\.(' + '|'.join(OPERATIONS) + ')', call))
 
 
 def check(root: Path) -> list[str]:
@@ -192,7 +265,7 @@ def check(root: Path) -> list[str]:
             return
         if law['suite'] not in files or '/src/test/' not in law['suite'] or not law['suite'].endswith('.scala'):
             problems.append(f'{where}: suite {law["suite"]} is not a tracked Scala test source')
-        elif not re.search(TEST.format(name=re.escape(law['test'])), (root / law['suite']).read_text(encoding='utf-8')):
+        elif not declares_test((root / law['suite']).read_text(encoding='utf-8'), law['test']):
             problems.append(f'{where}: {law["suite"]} declares no test "{law["test"]}"')
 
     ids: list[str] = []
@@ -239,10 +312,14 @@ def check(root: Path) -> list[str]:
     found: dict[str, set[str]] = {m: set() for m in MARKERS}
     for source in sources:
         content = (root / source).read_text(encoding='utf-8')
-        for marker in renamed(content):
+        for marker in renamed(content, MARKERS):
             problems.append(f'{source} imports {marker} under another name, which this guard does not follow')
-        for marker, names in declared(content).items():
+        marked, unnamed = declared(content)
+        for marker, names in marked.items():
             found[marker] |= names
+        for name in unnamed:
+            problems.append(f'{source}: {name} extends a marker but is not declared at the top level of a package '
+                            f'clause without a body, so the guard cannot name it')
     for marker, section, entries in (('NonWaiting', 'capabilities', catalogue['capabilities']),
                                      ('MustDeliver', 'edges', catalogue['edges'])):
         listed = {str(e.get('type')) for e in entries}
@@ -269,7 +346,10 @@ def check(root: Path) -> list[str]:
         if source not in files:
             problems.append(f'critical source {source} is not a tracked file')
             continue
-        calls = waits((root / source).read_text(encoding='utf-8'))
+        content = (root / source).read_text(encoding='utf-8')
+        for name in renamed(content, TYPES):
+            problems.append(f'{source} imports {name} under another name, which this guard does not follow')
+        calls = waits(content)
         for call in sorted(set(calls) | {c for (s, c) in allowed if s == source}):
             if calls.get(call, 0) != allowed.get((source, call), 0):
                 problems.append(f'{source}: {calls.get(call, 0)} {call}, the catalogue allows '
