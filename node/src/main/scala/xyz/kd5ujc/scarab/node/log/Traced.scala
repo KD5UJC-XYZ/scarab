@@ -714,6 +714,12 @@ object Traced:
         "hash" -> hash.hex.asJson,
         "reason" -> retention.message.asJson
       )
+    case ForgeEvent.AdoptionPending(slot, hash, waited) =>
+      EventKind.AdoptionPending.line(
+        "slot" -> slot.asJson,
+        "hash" -> hash.hex.asJson,
+        "waitedMs" -> waited.toMillis.asJson
+      )
     case ForgeEvent.KesEvolved(period, rel) =>
       EventKind.KesEvolved.line("kesPeriod" -> period.asJson, "relativeKesPeriod" -> rel.asJson)
     case ForgeEvent.KesReloaded(counter, start, evolutions, period) =>
