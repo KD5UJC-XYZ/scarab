@@ -317,6 +317,14 @@ class LogGoldenSuite extends CatsEffectSuite:
         _ <- node(
           NodeEvent.UnstableReferenceBuild(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
         )
+        _ <- xyz.kd5ujc.scarab.node.ntc.DebugStateForm.Query.values.toList.traverse_(q =>
+          node(
+            NodeEvent.DebugStateInOlderLayout(
+              xyz.kd5ujc.scarab.node.ntc.DebugStateForm
+                .Rewritten(q, xyz.kd5ujc.scarab.protocol.NtcVersion.V22)
+            )
+          )
+        )
         _ <- xyz.kd5ujc.scarab.node.OfficialNetwork.values.toList
           .traverse_(n => node(NodeEvent.OfficialConfiguration(n)))
         _ <- node(

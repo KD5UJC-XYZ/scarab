@@ -119,6 +119,11 @@ enum Unanswered extends DomainError:
   /** Stored protocol parameters could not be validated into the era's parameter record. */
   case InvalidPParams(cause: PParamsError)
 
+/** The result item of an answer, and, for a debug state written in another layout than the node
+  * holds it in, what the node logs beside it ([[DebugStateForm.Rewritten]]).
+  */
+final case class Answered(bytes: Bytes, rewritten: Option[DebugStateForm.Rewritten])
+
 /** The acquired state: the point it was taken at, the block number there and the state of the chain
   * (the mirror: [[ChainRead]] reads it).
   *
@@ -339,62 +344,85 @@ object QueryAnswers:
       utxo: Map[TxIn, TxOut],
       query: NtcQuery,
       version: NtcVersion = NtcVersion.LatestReleased
-  ): Either[Unanswered, Bytes] = query match
-    case NtcQuery.SystemStart => Right(CborOut.build(systemStart(_, env.systemStart)))
-    case NtcQuery.ChainBlockNo =>
-      Right(CborOut.build { w =>
-        view.blockNo match
-          case Some(n) => w.array(2).uint(1).uint(n)
-          case None    => w.array(1).uint(0)
-      })
-    case NtcQuery.ChainPoint        => Right(CborOut.build(point(_, view.point)))
-    case NtcQuery.DebugLedgerConfig => env.ledgerConfig
-    case NtcQuery.HardFork(HardForkQuery.GetCurrentEra) =>
-      Right(CborOut.build(_.uint(view.era.index)))
-    case NtcQuery.HardFork(HardForkQuery.GetInterpreter) =>
-      // `mkInterpreter (hardForkSummary cfg st)`: the eras the state has passed and the end its
-      // tip tells of its own (`interpretQueryHardFork`, `HardFork/Combinator/Ledger/Query.hs:529`)
-      val placement = Placement(geometry(env, view), env.byron, env.forks)
-      val eras = view.read.summary(view.state)(placement)
-      Right(CborOut.build(EraHistory.encode(_, eras)))
-    case NtcQuery.EraStart(index) =>
-      // the start of an era, from the same history as `GetInterpreter`:
-      // `answerQueryAnytime` (`HardFork/Combinator/Ledger/Query.hs:503-514`, ouroboros-consensus
-      // 2416493b; `:484-495` at 82ecba32): a past era's start, the current era's, and the next
-      // era's where the current era's transition is known (`SituatedNext`, `mkUpperBound` of the
-      // current era to the transition), which is where the summary's next era starts; nothing for
-      // a later era. Written as `Serialise (Maybe Bound)`, `[]` or `[bound]`
-      // (`encodeQueryAnytimeResult`, `:571-572`)
-      val placement = Placement(geometry(env, view), env.byron, env.forks)
-      val eras = view.read.summary(view.state)(placement)
-      Right(CborOut.build { w =>
-        eras.toVector.lift(index.index) match
-          case Some(e) => EraHistory.bound(w.array(1), e.start)
-          case None    => w.array(0)
-      })
-    case NtcQuery.ByronUpdateInterfaceState =>
-      // Byron's update-interface state while the ledger is in Byron (`answerPureBlockQuery`,
-      // `Ouroboros/Consensus/Byron/Ledger/Ledger.hs:243-246`, ouroboros-consensus 82ecba32), the
-      // era mismatch in any later era, as the reference sends. A Byron state without its ledger
-      // has no update state to answer with.
-      if view.era != Era.Byron then Right(CborOut.build(mismatch(_, QueryEra.Byron, view.era)))
-      else
-        view.read
-          .consensus(view.state)
-          .byron
-          .ledger
-          .toRight(Unanswered.Unsupported)
-          .flatMap(ledger => ByronUpdateInterface.encode(ledger.update))
-          .map(r => CborOut.build(_.array(1).raw(r)))
-    case NtcQuery.IfCurrent(queryEra, inner) =>
-      val era = view.era
-      val qEra = QueryEra.ofShelley(queryEra)
-      if qEra != QueryEra.of(era) then Right(CborOut.build(mismatch(_, qEra, era)))
-      else if !answeredIn(queryEra, inner) then Left(Unanswered.Unsupported)
-      else
-        ledgerAnswer(env, view, utxo, queryEra, inner, version).map(r =>
-          CborOut.build(_.array(1).raw(r))
-        )
+  ): Either[Unanswered, Bytes] = answered(env, view, utxo, query, version).map(_.bytes)
+
+  /** The answer, as [[answerOrWhy]], with what to log beside it. */
+  def answered[S](
+      env: QueryEnv,
+      view: QueryView[S],
+      utxo: Map[TxIn, TxOut],
+      query: NtcQuery,
+      version: NtcVersion = NtcVersion.LatestReleased
+  ): Either[Unanswered, Answered] =
+    def plain(bytes: Either[Unanswered, Bytes]): Either[Unanswered, Answered] =
+      bytes.map(Answered(_, None))
+    query match
+      case NtcQuery.IfCurrent(queryEra, inner) =>
+        val era = view.era
+        val qEra = QueryEra.ofShelley(queryEra)
+        if qEra != QueryEra.of(era) then
+          Right(Answered(CborOut.build(mismatch(_, qEra, era)), None))
+        else if !answeredIn(queryEra, inner) then Left(Unanswered.Unsupported)
+        else
+          ledgerAnswer(env, view, utxo, queryEra, inner, version).map(a =>
+            a.copy(bytes = CborOut.build(_.array(1).raw(a.bytes)))
+          )
+      case NtcQuery.SystemStart => plain(Right(CborOut.build(systemStart(_, env.systemStart))))
+      case NtcQuery.ChainBlockNo =>
+        plain {
+          Right(CborOut.build { w =>
+            view.blockNo match
+              case Some(n) => w.array(2).uint(1).uint(n)
+              case None    => w.array(1).uint(0)
+          })
+        }
+      case NtcQuery.ChainPoint        => plain(Right(CborOut.build(point(_, view.point))))
+      case NtcQuery.DebugLedgerConfig => plain(env.ledgerConfig)
+      case NtcQuery.HardFork(HardForkQuery.GetCurrentEra) =>
+        plain {
+          Right(CborOut.build(_.uint(view.era.index)))
+        }
+      case NtcQuery.HardFork(HardForkQuery.GetInterpreter) =>
+        plain {
+          // `mkInterpreter (hardForkSummary cfg st)`: the eras the state has passed and the end its
+          // tip tells of its own (`interpretQueryHardFork`, `HardFork/Combinator/Ledger/Query.hs:529`)
+          val placement = Placement(geometry(env, view), env.byron, env.forks)
+          val eras = view.read.summary(view.state)(placement)
+          Right(CborOut.build(EraHistory.encode(_, eras)))
+        }
+      case NtcQuery.EraStart(index) =>
+        plain {
+          // the start of an era, from the same history as `GetInterpreter`:
+          // `answerQueryAnytime` (`HardFork/Combinator/Ledger/Query.hs:503-514`, ouroboros-consensus
+          // 2416493b; `:484-495` at 82ecba32): a past era's start, the current era's, and the next
+          // era's where the current era's transition is known (`SituatedNext`, `mkUpperBound` of the
+          // current era to the transition), which is where the summary's next era starts; nothing for
+          // a later era. Written as `Serialise (Maybe Bound)`, `[]` or `[bound]`
+          // (`encodeQueryAnytimeResult`, `:571-572`)
+          val placement = Placement(geometry(env, view), env.byron, env.forks)
+          val eras = view.read.summary(view.state)(placement)
+          Right(CborOut.build { w =>
+            eras.toVector.lift(index.index) match
+              case Some(e) => EraHistory.bound(w.array(1), e.start)
+              case None    => w.array(0)
+          })
+        }
+      case NtcQuery.ByronUpdateInterfaceState =>
+        plain {
+          // Byron's update-interface state while the ledger is in Byron (`answerPureBlockQuery`,
+          // `Ouroboros/Consensus/Byron/Ledger/Ledger.hs:243-246`, ouroboros-consensus 82ecba32), the
+          // era mismatch in any later era, as the reference sends. A Byron state without its ledger
+          // has no update state to answer with.
+          if view.era != Era.Byron then Right(CborOut.build(mismatch(_, QueryEra.Byron, view.era)))
+          else
+            view.read
+              .consensus(view.state)
+              .byron
+              .ledger
+              .toRight(Unanswered.Unsupported)
+              .flatMap(ledger => ByronUpdateInterface.encode(ledger.update))
+              .map(r => CborOut.build(_.array(1).raw(r)))
+        }
 
   /** Whether a query of `era` is answered there: each in Conway; in Dijkstra those of every era
     * ([[inEveryEra]]) and those that read its parameters, ratify state or vote delegatees
@@ -720,13 +748,17 @@ object QueryAnswers:
       era: ShelleyBasedEra[E],
       q: BlockQuery[E, ?],
       version: NtcVersion
-  ): Either[Unanswered, Bytes] =
+  ): Either[Unanswered, Answered] =
     BlockQuery.cborLayers(q) match
       case BlockQuery.Layered.Of(depth, leaf) =>
         // GetCBOR intentionally assumes the latest result encoding, independent of the connection
         // (`answerPureBlockQuery`, Shelley/Ledger/Query.hs:427-433 at the pinned consensus).
         val encodingVersion = if depth == 0 then version else NtcVersion.LatestReleased
-        answerLeaf(env, view, utxo, era, leaf, encodingVersion, QueryTable.of(env.layout, version))
+        // the form of a debug state follows the negotiated version, inside GetCBOR too: the build
+        // that defines V16 to V22 writes its own layout there ([[DebugStateForm]])
+        val form = DebugStateForm.of(env.layout, version)
+        val table = QueryTable.of(env.layout, version)
+        answerLeaf(env, view, utxo, era, leaf, encodingVersion, table, form)
           .map { answer =>
             // Build inside out, then emit outside in once: repeatedly copying the encoded inner
             // result would make a legal deeply nested query quadratic in time and allocation.
@@ -740,6 +772,14 @@ object QueryAnswers:
               w.raw(answer)
             }
           }
+          .map(Answered(_, DebugStateForm.rewritten(debugState(leaf), form, version)))
+
+  /** The debug state query `q` is, if it is one. */
+  private def debugState[E <: EraTag](q: BlockQuery[E, ?]): Option[DebugStateForm.Query] =
+    q match
+      case BlockQuery.DebugNewEpochState() => Some(DebugStateForm.Query.DebugNewEpochState)
+      case BlockQuery.DebugEpochState()    => Some(DebugStateForm.Query.DebugEpochState)
+      case _                               => None
 
   private def answerLeaf[S, E <: EraTag, A](
       env: QueryEnv,
@@ -748,10 +788,11 @@ object QueryAnswers:
       era: ShelleyBasedEra[E],
       leaf: BlockQuery[E, A],
       version: NtcVersion,
-      table: QueryTable
+      table: QueryTable,
+      form: DebugStateForm
   ): Either[Unanswered, Bytes] =
     evaluateLeaf(env, view, utxo, era, leaf, version, table).flatMap(
-      encodeResult(env, era, leaf, _, version, table)
+      encodeResult(env, era, leaf, _, version, table, form)
     )
 
   private def evaluateLeaf[S, E <: EraTag, A](
@@ -1039,7 +1080,8 @@ object QueryAnswers:
       q: BlockQuery[E, A],
       result: A,
       version: NtcVersion,
-      table: QueryTable
+      table: QueryTable,
+      form: DebugStateForm
   ): Either[Unanswered, Bytes] =
     import BlockQuery.*
     def throughConwayProtVer: Either[Unanswered, ProtVer] = era match
@@ -1062,8 +1104,24 @@ object QueryAnswers:
       case DebugChainDepState() => encodeChainDepState(era, result, env.referenceBuild)
       case GetRewardProvenance() =>
         RewardProvenance.codec(using Versions.eraLow(era)).answer(result)
-      case DebugEpochState()    => MirrorAnswers.encodeEpochState(era, result, env.layout)
-      case DebugNewEpochState() => MirrorAnswers.encodeNewEpochState(era, result, env.layout)
+      case DebugEpochState() =>
+        form match
+          case DebugStateForm.Own(layout) => MirrorAnswers.encodeEpochState(era, result, layout)
+          case DebugStateForm.Release11_1 =>
+            MirrorAnswers.encodeEpochState(
+              era,
+              DebugStateForm.epochState11_1(era, result),
+              form.written
+            )
+      case DebugNewEpochState() =>
+        form match
+          case DebugStateForm.Own(layout) => MirrorAnswers.encodeNewEpochState(era, result, layout)
+          case DebugStateForm.Release11_1 =>
+            MirrorAnswers.encodeNewEpochState(
+              era,
+              DebugStateForm.newEpochState11_1(era, result),
+              form.written
+            )
       case GetUTxOWhole() | GetUTxOByAddress(_) | GetUTxOByTxIn(_) =>
         UtxoCodecs.utxoIn(era).answer(result)
       case GetRewardInfoPools()          => Right(RewardQueries.encodePoolInfo(result))

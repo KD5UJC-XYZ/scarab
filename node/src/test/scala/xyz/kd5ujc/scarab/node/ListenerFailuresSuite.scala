@@ -40,6 +40,9 @@ import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.storage.{MemoryUtxoStore, UtxoStore}
 
 class ListenerFailuresSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
+  // the state query source logs a debug state it writes in an older layout; none is here
+  private given xyz.kd5ujc.scarab.node.log.Log[IO] = xyz.kd5ujc.scarab.node.log.Log.none[IO]
+
   private def reported(failure: HandlerFailure[NetworkError]) =
     for
       events <- Ref.of[IO, Vector[NodeEvent]](Vector.empty)
