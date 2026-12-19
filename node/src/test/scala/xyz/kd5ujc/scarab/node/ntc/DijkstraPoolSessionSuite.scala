@@ -130,9 +130,7 @@ class DijkstraPoolSessionSuite extends FunSuite:
       InEra.Of(ShelleyBasedEra.SConway, new MirrorEraRead(conway)(using ShelleyBasedEra.SConway))
     )
 
-  private val leios = NtcGolden.queryEnv.copy(reference =
-    ReferenceLayout.of(ReferenceBuild.Leios).fold(e => fail(e.message), identity)
-  )
+  private val leios = NtcGolden.queryEnv.copy(reference = ReferenceLayout.of(ReferenceBuild.Leios))
   private val eleven = NtcGolden.queryEnv.copy(reference = ReferenceLayout.Release11_1)
 
   private def asked[E <: EraTag](

@@ -154,7 +154,8 @@ private[node] final class LeiosNotifyHandling[F[_]](
     onset: BigInt => F[Option[FiniteDuration]],
     events: LeiosNotifyEvent => F[Unit],
     peerState: Ref[F, LeiosNotifyPeerState],
-    skew: FiniteDuration
+    skew: FiniteDuration,
+    limits: LeiosAnnouncementAgeLimits
 )(using F: Async[F]):
   import LeiosNotifyHandling.{Validated, refused}
 
@@ -277,7 +278,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
             case HeaderEligibility.WaitUntil(until) => HeaderClock.delayOnce(clock, until)
           (eligible *> clock.now, onset(header.slot)).flatMapN { (now, at) =>
             val age = LeiosNotifyHandling.age(onsetPicos, now)
-            LeiosNotifyHandling.ageVerdict(age) match
+            LeiosNotifyHandling.ageVerdict(limits)(age) match
               case None => F.pure(AnnouncementVerdict.TooOld)
               case Some(relay) =>
                 F.pure(imm.validate(header)).flatMap {
@@ -432,23 +433,11 @@ private[node] object LeiosNotifyHandling:
       acceptedAt: BigInt
   )
 
-  /** `maxAnnouncementAgeSend` (`LeiosDemoLogic.hs` 2318-2328 at ouroboros-consensus 2416493b): an
-    * announcement older than this is not relayed.
-    */
-  val MaxAnnouncementAgeSend: FiniteDuration = 300.seconds
-
-  /** `maxAnnouncementAgeRecv` (`LeiosDemoLogic.hs` 2330-2340): a peer that relays an announcement
-    * older than this is disconnected (`ErrTooOld`).
-    */
-  val MaxAnnouncementAgeRecv: FiniteDuration = 600.seconds
-
   /** The age's part of `announcementValidity` (`LeiosDemoLogic.hs` 2423-2431): too old past the
     * receiving bound, none; relayed up to the sending bound, each inclusive.
     */
-  def ageVerdict(age: FiniteDuration): Option[ShouldRelay] =
-    if age > MaxAnnouncementAgeRecv then None
-    else if age <= MaxAnnouncementAgeSend then Some(ShouldRelay.DoRelay)
-    else Some(ShouldRelay.DoNotRelay)
+  def ageVerdict(limits: LeiosAnnouncementAgeLimits)(age: FiniteDuration): Option[ShouldRelay] =
+    Option.when(limits.accepts(age))(ShouldRelay.ofAge(limits)(age))
 
   /** `diffRelTime now onset`: the time from the onset, in picoseconds since the epoch, to `now`, to
     * the nanosecond; never below zero, as the in-future check has waited until the onset.

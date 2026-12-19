@@ -5,11 +5,11 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "asked_at": "2026-12-18T17:44:59Z",
-  "decided_at": "2026-12-18T21:35:20Z",
-  "decision": "The owner approved the storage format change renaming the Leios reference build from leios-rc-2026w50 to leios-rc-2026w51 in the V10 header, keeping the current state layout (StateLayout.Leios) and leios-rc-2026w50 as a former name, in a pull request of its own, with a one-off path exception landing first in its own pull request; on the terms asked, a state file a rc-2026w51 node wrote that did not read and write back byte for byte would have stopped the work for a new question.",
-  "question": "Snapshots record the Leios build's name, so renaming it is a storage format change: may I re-pin the Leios build from `leios-rc-2026w50` to `leios-rc-2026w51`, keeping the current state layout (`StateLayout.Leios`) and `leios-rc-2026w50` as a former name, in a PR of its own with the one-off path exception landing first, stopping to come back to you if a state file a w51 node writes does not read and write back byte for byte?",
-  "surface_sha256": "91f5c7040cdd29d7b5b4a0cd2f9b10c5dacc2bdec4e4825d548f3eb52a960b22"
+  "asked_at": "2026-12-19T16:50:54Z",
+  "decided_at": "2026-12-19T16:55:26Z",
+  "decision": "The owner approved making StateLayout.of and ReferenceLayout.of total, removing ReferenceBuildNotYet.Layout and the fallbacks to the 11.1 layout, with nothing written to disk changing, in this pull request of its own, with a one-off path exception landing first in its own pull request for the paths it touches outside the guard's list: 39 by the guard's own count, within the 45 the question named.",
+  "question": "Do you approve this storage format change: `StateLayout.of` and `ReferenceLayout.of` made total (`ReferenceBuildNotYet.Layout` and the silent 11.1-layout fallbacks removed, nothing written to disk changing) in PR #1881, with a one-off path exception for its 45 paths landing first in its own PR?",
+  "surface_sha256": "9e2b5336a27a4b3868a57ad88f8167953d5dd044aa18b5375348b7207e5ba084"
  },
  "surface": {
   "fixtures": {
@@ -170,7 +170,7 @@
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/Vocabulary.scala#hashOrder": "f6653fb3e63ccb1f35d84aec5471a521cb5632600439a2e56b7c3a3d85bf83e3",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/Word64.scala#Word64.order": "d58466a4602f2abf8a03cebd64b889cfe5859508863270d85114b8516ba3cfb0",
    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/Era.scala#enum Era": "103e9b934d0991c334649cc3dbc69dd7ae8aa7da924f15a8a70c2be6e09be895",
-   "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/StateLayout.scala#StateLayout.of": "381f307d3aea469ce50bd2719c3fa9a36ce1ef28482211f7fe37900010440b3e",
+   "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/StateLayout.scala#StateLayout.of": "5f8e45762b8b7858481144475d3e8323b4fdee576975c9d64cbe6b63d7d31b00",
    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/StateLayout.scala#enum StateLayout": "29abf54e6fc7b102e86b0259c4eaf032ce0f91b2b93c780608f29fa4457e2e60",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/ImmutableStore.scala#FileImmutableStore.EntrySize": "01cff6f183c25b801a0a9bdacfd4a5052af1d90a327b227738a8a95916bd32d1",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/ImmutableStore.scala#FileImmutableStore.FormatText": "84e33690e1b7061bf2d2d8dacfb70af0567f015db237fd9d9c676f6e36aed19e",
@@ -239,7 +239,7 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Params.scala": "87b0f043f995d1a2787f15d06222090954803ae25c16e165cf9e3a26c474510d",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ProposalsReading.scala": "1db8028ebb4238a55e1dc869d46aa98db7333d7b5eb510a0763bc0aad382a1e1",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Record.scala": "3cc9db95616e5b058f27d41da49f4a273699cc46ab98cb7b2dc9f1e6a7939c46",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ReferenceLayout.scala": "3615cd8286548704b534e00d3deabe113957b26564d92291c4f9c6204af271ea",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ReferenceLayout.scala": "7fb8eb33d0255c0bd5a3341155825f136ac71f89b342550f3980e3dc91c7690b",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/RewardCodecs.scala": "1a112491a8d64a8ab25e43e108a81f22e78fd85f8f21887a296ad0f8480045be",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/SnapshotCodecs.scala": "9117416ec536f7321b091ea3246e8e62475916017b80b618d204f18d511dc82a",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/VocabularyCodecs.scala": "d9f29bc82aa2c53db970e9b65f6fdb091cb7387831ac0da8cc228afdc0a572ba",
@@ -477,7 +477,7 @@
     ]
    },
    "storage/src/test/scala/xyz/kd5ujc/scarab/storage/V10BodyCases.scala": {
-    "code_sha256": "85ca28c6f5920474bded3c3a716e3c2dd7d89e017320f833f06786eaf0da3d05",
+    "code_sha256": "c35612bed74738acac760eee005e6cc33d7e4195a1a44a003c3812e865274aae",
     "literals": [
      "",
      " ",
@@ -658,7 +658,7 @@
   },
   "previous_version_suites": {
    "node/src/test/scala/xyz/kd5ujc/scarab/storage/NetworkIdentityV9Suite.scala": "49b14bec11130a92faf00540155bf843ca78da7dde004f0154a9075bc6b2afb6",
-   "node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotV10MigrationSuite.scala": "0df3d79451e0768c20e1da8ffef76d42fe74e7bf0761a0d5b49324059148fa23",
+   "node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotV10MigrationSuite.scala": "b009fb78ccd1a56d2c3023cfc19ec9092f85fa43aae562e1bd9be26eeb375d01",
    "node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotV8MigrationSuite.scala": "fbfdb32f862e52bed704e62e1ab651190087cfafc01814e21e9ab518d0e19323",
    "node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotV9MigrationSuite.scala": "077465edba5d29f00efc9371a0ce4bcd44eb3d2016def5a5fc24fb9c0dbf508d",
    "storage/src/test/scala/xyz/kd5ujc/scarab/storage/FormatMigrationSuite.scala": "6f3da29eae04425b0312d9013f0825208b5def3988640e5220b0572ce0a997ec"

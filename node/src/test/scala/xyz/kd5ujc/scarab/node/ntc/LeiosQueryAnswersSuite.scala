@@ -77,7 +77,6 @@ class LeiosQueryAnswersSuite extends FunSuite:
   private val leios = NtcGolden.queryEnv.copy(reference =
     xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
       .of(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
-      .fold(e => fail(e.message), identity)
   )
 
   private def items(n: Node): Vector[Node] = n.value match

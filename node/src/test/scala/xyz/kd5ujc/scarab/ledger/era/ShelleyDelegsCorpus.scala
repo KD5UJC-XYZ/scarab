@@ -489,7 +489,7 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
         RecordedLeiosSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
       )
       val globals = Globals(setup.globals, setup.geometry)
-      val codecs = right(s"${c.path} layout")(ReferenceRefusalSuite.stateCodecs(c.build))
+      val codecs = ReferenceRefusalSuite.stateCodecs(c.build)
       c.cases.flatMap { rc =>
         val what = s"${c.path}/${rc.label}"
         val bytes = right(s"$what item")(LocalSubmission.unwrap(rc.item)).raw

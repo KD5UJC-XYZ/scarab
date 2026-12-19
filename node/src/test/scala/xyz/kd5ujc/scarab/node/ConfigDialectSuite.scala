@@ -284,10 +284,11 @@ class ConfigDialectSuite extends FunSuite:
     assert(NodeConfig.parse(ReferenceBuild.Default)(enabled.noSpaces).isRight)
     NodeConfig.topLevelKeys(ReferenceBuild.Default).toList.sorted.foreach { key =>
       val wrong = enabled.deepMerge(Json.obj(key -> Json.arr())).noSpaces
-      // Test the parser that actually owns this key. W49 added the prepared forging lead
+      // Test the parser that actually owns this key. The Leios build added prepared forging
       // and removed the old backend selector; the release parser still owns the latter.
       val build =
-        if key == "PreparedForgingLeadSlots" then ReferenceBuild.Leios else ReferenceBuild.Default
+        if Set("PreparedForging", "LeiosAnnouncementAgeLimits")(key) then ReferenceBuild.Leios
+        else ReferenceBuild.Default
       assert(
         NodeConfig.parse(build)(wrong) match {
           case Left(

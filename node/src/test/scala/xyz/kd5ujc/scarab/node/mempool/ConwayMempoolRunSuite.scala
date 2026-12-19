@@ -113,7 +113,7 @@ class ConwayMempoolRunSuite extends FunSuite:
     right("the refusal corpus")(load(Path.of("fixtures/reference/refusals"))).corpora
       .filter(_.era == RefusalEra.Conway)
       .flatMap { c =>
-        val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
+        val codecs = stateCodecs(c.build)
         c.cases.map(rc => s"${c.path}/${rc.label}" -> codecs)
       }
       .toMap
@@ -124,7 +124,7 @@ class ConwayMempoolRunSuite extends FunSuite:
       val setup = right(s"${c.path} genesis")(
         RecordedLeiosSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
       )
-      val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
+      val codecs = stateCodecs(c.build)
       val env = MempoolEnv(
         setup.globals,
         setup.geometry,

@@ -189,21 +189,14 @@ final case class UnknownReferenceBuild(text: String) extends DomainError:
 /** A reference build that this build names but does not implement yet, and so refuses at startup
   * (#826), as [[DijkstraNotYet]] refuses the parts of Dijkstra not read yet (the 11.1 line's
   * Dijkstra state among them; the Leios build's is read). Each part is removed by the step of #826
-  * that implements it.
+  * that implements it; every build's `state` layout is read and written ([[StateLayout.of]]).
   */
 enum ReferenceBuildNotYet extends DomainError:
-  /** The layout of the `state` file that `build` writes, which this build does not read or write
-    * yet: no command reads or writes the reference's state, or follows the rules, of `build`.
-    */
-  case Layout(build: ReferenceBuild)
-
   /** The ledger and consensus rules of `build`, which `follow` would run: #826 step c. Its `state`
     * layout is read and written (`import-ledger-snapshot`, `export-ledger-snapshot`).
     */
   case Rules(build: ReferenceBuild)
 
   def message: String = this match
-    case Layout(build) =>
-      s"the reference build ${build.describe} is not implemented yet: this build does not read or write its ledger state layout, nor follow its rules"
     case Rules(build) =>
       s"the reference build ${build.describe} is not implemented yet: this build reads and writes its ledger state layout, but does not follow its rules"

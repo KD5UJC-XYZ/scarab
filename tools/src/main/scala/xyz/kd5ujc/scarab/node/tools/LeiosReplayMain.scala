@@ -438,7 +438,7 @@ object LeiosReplayMain extends IOApp:
   )(using Raise[IO, Error], DatabaseOwnership.Locks[IO]): IO[Replayed] =
     val dir = FsPath.fromNioPath(db)
     for
-      codec <- lift(ReferenceBuildFlag.layout(Build).leftMap(Error.Config(_)))
+      codec <- IO.pure(ReferenceBuildFlag.layout(Build))
       applied <- Ref.of[IO, (Long, Option[Header])]((0L, None))
       retained <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
       restored <- Ref.of[IO, Option[Option[BlockRef]]](None)
@@ -623,7 +623,7 @@ object LeiosReplayMain extends IOApp:
       DatabaseOwnership.Locks[IO]
   ): IO[LedgerSnapshotExport.Report] =
     for
-      layout <- lift(ReferenceBuildFlag.layout(Build).leftMap(Error.Config(_)))
+      layout <- IO.pure(ReferenceBuildFlag.layout(Build))
       slot <- lift(SlotNo.fromBigInt(end).leftMap(_ => Error.EndSlot(end.toString)))
       report <- Handle
         .allow[LedgerSnapshotExport.Error](
@@ -650,7 +650,7 @@ object LeiosReplayMain extends IOApp:
         for
           end <- lift(anchor.filter(_.slot == endSlot).toRight(Error.Reached(endSlot, anchor)))
           report <- exported(window.db, window.out, endSlot)
-          layout <- lift(ReferenceBuildFlag.layout(Build).leftMap(Error.Config(_)))
+          layout <- IO.pure(ReferenceBuildFlag.layout(Build))
           outcome <- compare(layout, expected, report.directory.toNioPath, end, applied)
         yield outcome
     }

@@ -205,8 +205,7 @@ trait ForgeFixture:
       txClock: TxClock[MirrorState] = summon[TxClock[MirrorState]],
       rulesPause: Header => IO[Unit] = _ => IO.unit,
       build: xyz.kd5ujc.scarab.protocol.ReferenceBuild = globals.referenceBuild,
-      preparedLead: xyz.kd5ujc.scarab.ledger.state.Word64 =
-        xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(1L)
+      preparedForging: PreparationLeadSlots = PreparationLeadSlots.OneSlotBefore
   )(using Handle[IO, NodeError]): IO[Harness] =
     given TxClock[MirrorState] = txClock
     given Assertions[IO] = assertions
@@ -369,7 +368,7 @@ trait ForgeFixture:
         chains = Option.unless(committedChain)(ref),
         pause = pause,
         conwaySnapshots = conwaySnapshots.map(_(pooled)),
-        preparedForgingLeadSlots = preparedLead
+        preparedForging = preparedForging
       )
     yield new Harness(follower, forger, ref, mempool, seen, raws, stamped)
 

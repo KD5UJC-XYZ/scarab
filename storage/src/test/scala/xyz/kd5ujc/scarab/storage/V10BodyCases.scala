@@ -119,7 +119,7 @@ object V10BodyCases extends Assertions:
   val Directory: Path = Path.of("fixtures/snapshot-v10-bodies")
 
   def layout(c: Case): ReferenceLayout =
-    ReferenceLayout.of(c.build).fold(e => fail(e.toString), identity)
+    ReferenceLayout.of(c.build)
 
   private def hex(text: String): Bytes =
     Bytes.fromHex(text.replace(" ", "")).fold(e => fail(e.toString), identity)

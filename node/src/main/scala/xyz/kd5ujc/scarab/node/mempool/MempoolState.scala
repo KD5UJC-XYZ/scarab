@@ -866,7 +866,7 @@ object MempoolState:
       case Some(
             era @ (Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage | Era.Conway)
           ) =>
-        val layout = StateLayout.of(build).getOrElse(StateLayout.Node11_1)
+        val layout = StateLayout.of(build)
         val detached = DetachedRecords.mayHold(submission.raw)
         decoding(
           DetachedRecords.read(submission.raw, limits, DetachedRecords.Shapes.transaction(era))(e =>

@@ -23,8 +23,8 @@ block context, inputs and credentials still hold, else forges it again; a led sl
 reached at the wake, in practice a period's first slot, is forged at its onset, as the reference forges it, once the
 slot driver has updated the key and hands it over; under the Leios build the forging fiber forges no slot ahead of
 its onset, only the led slots the slot driver hands over at their slots, and the slot driver, once a slot is settled,
-looks `PreparedForgingLeadSlots` slots ahead and prepares the selection of a slot the pool leads until that slot
-begins, as rc-2026w49's forging thread forges a slot and then looks ahead
+looks one slot ahead, unless `PreparedForging` is false, and prepares the selection of a slot the pool leads until
+that slot begins, as the reference's forging thread forges a slot and then looks ahead
 ([prepared forging](relay-and-mempool.md#validation-time-limits)); only an attempt admitted at its slot (begun, or
 made again, once the clock fiber had published it or the slot driver had taken it) changes the KES state for it (an evolution, a poisoning, a period's update to
 record), checked by `HotKeys` under the key's lock, a reload excepted, and an attempt not admitted that would change
@@ -97,13 +97,13 @@ The design's [as-built entry](../design/era-typed-transactions.md#6-results) has
 How a block's snapshot is made at its slot under each build, and the suites that check it, are in
 [forging snapshots on the Leios build](relay-and-mempool.md#validation-time-limits).
 
-Under the Leios build, a block at or past the certification gap after the endorser block its parent announced
+Under the Leios build, a block prepared ahead of its slot and at or past the certification gap after the endorser block its parent announced
 certifies it when the vote state holds a certificate for it at the time it is read, the closure held or not, as
 rc-2026w49's forge decides it from the certificate alone (`certifiableTip` and `getLeiosCertToForge`,
 ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:219-226, 412-418` and `NodeKernel.hs:1068-1084`). When the vote
-state is read, once for a slot prepared ahead, and what a certifying block carries are in
-[prepared forging](relay-and-mempool.md#validation-time-limits), with the suite that checks what a certifying
-block forged without a preparation carries.
+state is read, and what a certifying block carries, are in
+[prepared forging](relay-and-mempool.md#validation-time-limits), with the suite that checks what a block
+forged without a preparation carries.
 
 The schedule (#1101, stage S2): `LeaderScheduleSuite`'s property that over generated epochs, nonces, stakes,
 totals, coefficients and VRF keys every slot's decision and every led slot's certificate are `Leadership.check`'s;

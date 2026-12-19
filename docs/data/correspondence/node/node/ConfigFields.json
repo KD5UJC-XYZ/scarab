@@ -20,5 +20,13 @@
   "enum node.ConfigFieldError": null,
   "object node.ConfigFields": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ConfigFields#requiredDiffTime"
+   ],
+   "reason": "Reads a required duration with the node's reader of the reference's DiffTime."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ConfigFields.scala"
 }

@@ -80,10 +80,11 @@ object DijkstraForge:
   )(using storage: Raise[F, StorageError], fatal: Raise[F, Fatal]): F[CertifyDecision] =
     decision(slot, slotMillis, parent, certifying, certifying.closureHeld(_))
 
-  /** The slot-time decision needs the certificate only. The fallback never reads the closure
-    * (ouroboros-consensus d6856cd1 `NodeKernel/Forge.hs:220-239`).
+  /** The decision a block prepared ahead of its slot starts from, which needs the certificate only:
+    * the preparation then looks for the closure itself (ouroboros-consensus d6856cd1
+    * `NodeKernel/Forge.hs:220-239`).
     */
-  def decideUnprepared[F[_]: Monad, S](
+  def decideAhead[F[_]: Monad, S](
       slot: BigInt,
       slotMillis: BigInt,
       parent: DijkstraParent[S],
@@ -126,41 +127,30 @@ object DijkstraForge:
           certifying.certificate
         )
 
-  /** W49's slot-time fallback (`NodeKernel/Forge.hs:228-241` at d6856cd1). Without a prepared
-    * selection an ordinary ranking block chooses only its own transactions. A certifying block
-    * skips the snapshot entirely, even if the certified closure is available.
+  /** The block forged in `slot` on `parent` without a block prepared for it, because preparation is
+    * off or the tip changed since: an ordinary ranking block of the pool's transactions, which
+    * neither certifies nor announces an endorser block, whatever certificate and closure the node
+    * holds (`forge`, ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:288-357`:
+    * `preparedCert = Nothing`, and a capacity of zero for the endorser block). Its body, and the
+    * pool's held transactions the rules had no verdict on.
     */
   def unprepared[F[_]: Monad, S](
       slot: BigInt,
       parent: DijkstraParent[S],
-      decision: CertifyDecision,
       blockLimit: TxMeasure,
       snapshots: DijkstraSnapshots[F],
       clock: PosixClock
-  )(using Raise[F, StorageError]): F[DijkstraPartition] =
-    def certified(certificate: xyz.kd5ujc.scarab.crypto.bls.Certificate) =
-      Monad[F].pure(
-        DijkstraPartition(
-          BlockBuilder.Assembly.dijkstra(Vector.empty, Some(certificate)),
-          Map.empty,
-          decision
+  )(using Raise[F, StorageError]): F[(BlockBuilder.Assembly, Map[Bytes, Rejection])] =
+    snapshots
+      .forSlot(parent.ticked, slot, clock, SnapshotCachePolicy.UseCache(parent.tip.map(_.hash)))
+      .map(snapshot =>
+        (
+          BlockBuilder.Assembly
+            .dijkstra(BlockBuilder.ranking(snapshot, blockLimit).transactions, None),
+          snapshot.withheld
         )
       )
-    decision match
-      case CertifyDecision.Certify(certificate, _)               => certified(certificate)
-      case CertifyDecision.CertifyWithoutClosure(certificate, _) => certified(certificate)
-      case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
-          CertifyDecision.NoCertificate(_, _) =>
-        snapshots
-          .forSlot(parent.ticked, slot, clock, SnapshotCachePolicy.UseCache(parent.tip.map(_.hash)))
-          .map { snapshot =>
-            DijkstraPartition(
-              BlockBuilder.Assembly
-                .dijkstra(BlockBuilder.ranking(snapshot, blockLimit).transactions, None),
-              snapshot.withheld,
-              decision
-            )
-          }
 
   /** `partitionMempool` (`NodeKernel/Forge.hs:760-869`, ouroboros-consensus 2416493b) of the block
     * forged in `slot` on `parent`, by `decision`:

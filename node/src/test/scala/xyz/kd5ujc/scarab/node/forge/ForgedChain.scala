@@ -378,6 +378,7 @@ class ForgedChainSetup(val geometry: EpochGeometry):
             follower,
             mempool,
             _ => IO.unit,
+            PreparationLeadSlots.OneSlotBefore,
             forecastWindow = Some(BigInt(1000000)),
             now = Some(IO.pure(Instant.EPOCH)),
             sleep = Some(_ => IO.unit)

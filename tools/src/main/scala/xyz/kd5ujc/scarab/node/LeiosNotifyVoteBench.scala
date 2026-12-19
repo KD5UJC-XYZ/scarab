@@ -183,7 +183,8 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                 Resource.pure(acquired),
                 IO.pure(None),
                 justBegun,
-                neverDue
+                neverDue,
+                LeiosAnnouncementAgeLimits.Default
               )
               server <- Fibers
                 .scoped[IO, NetworkError, Unit](NetworkError.Defect(_))(

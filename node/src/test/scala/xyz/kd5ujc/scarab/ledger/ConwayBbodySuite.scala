@@ -128,7 +128,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
 
   private def ok[A](what: String)(e: Either[?, A]): A = e.fold(x => fail(s"$what: $x"), identity)
 
-  private val layout: StateLayout = ok("layout")(StateLayout.of(ReferenceBuild.Release11_1))
+  private val layout: StateLayout = StateLayout.of(ReferenceBuild.Release11_1)
 
   // ---- the recorded chains --------------------------------------------------------------------------
 

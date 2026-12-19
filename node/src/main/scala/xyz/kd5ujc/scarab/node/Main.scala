@@ -2869,6 +2869,7 @@ object Main extends IOApp:
             immutableTipSlot,
             LeiosMempoolTxs.of(chain.mempool.leiosTxIndex),
             run.txCache,
+            setup.config.settings.leios.announcementAges,
             prevalidation.map(LeiosPrevalidation.offer[IO])
           )(using summon, LeiosStorage.lifted[IO])
         }
@@ -3641,7 +3642,7 @@ object Main extends IOApp:
                 onForgedEb = leiosFetch.map(_.onForged),
                 ebCapacityScale = adaptiveScale.map(_.get),
                 certifying = memoized,
-                preparedForgingLeadSlots = setup.config.settings.leios.preparedForgingLeadSlots,
+                preparedForging = setup.config.settings.leios.preparedForging,
                 poolEnvironment = Some(chain.mempoolEnvironment.ask[MempoolEnv])
               )
             }
