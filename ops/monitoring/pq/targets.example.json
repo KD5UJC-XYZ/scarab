@@ -1,0 +1,4 @@
+[
+  {"__address__": "qd-scarab-follower:12798", "node": "scarab-follower", "implementation": "scarab"},
+  {"__address__": "qd-dingo-pool:12798", "node": "dingo-pool", "implementation": "dingo"}
+]

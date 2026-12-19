@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# The post-quantum prototype's dashboard (ops/monitoring/pq), in a folder and a directory of its own: the provider
+# of dashboards.yaml walks /var/lib/grafana/dashboards and its subdirectories, so this one reads a directory outside it.
+apiVersion: 1
+providers:
+  - name: scarab-pq
+    folder: Scarab PQ prototype
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/provisioning/dashboards-pq

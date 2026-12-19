@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+# The collector of the post-quantum devnet's host (README.md): Grafana Alloy scrapes the /metrics of the nodes
+# listed in targets.json, reads the resources (cAdvisor) and the Docker logs of the containers named qd-*, and
+# pushes outward to the monitoring server. Settings come from .env next to this file (see .env.example).
+#
+# What it can reach: it holds the Docker socket, whose `:ro` does not restrict the Docker API
+# (docs/security/threat-model.md, B10), and reads /var/lib/docker, which holds the containers' file systems and
+# volumes, key files in them included. It does not mount the host's root file system, as the agent does.
+#
+# The project name must not begin with `scarab-` and no container here may be named `qd-*`: the agent (../agent)
+# takes the logs of containers whose name contains `scarab-`, and this collector those of `qd-*`.
+name: pq-collector
+
+services:
+  alloy:
+    # the agent's image and digest (../agent/compose.yaml)
+    image: grafana/alloy:v1.16.0@sha256:6e00cf7c5a692ff5f24844529416ed017d76fce922f8199004e73d5eca46b6b8
+    restart: unless-stopped
+    command:
+      - run
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=127.0.0.1:12345
+      - /etc/alloy/config.alloy
+    environment:
+      PQ_HOST: ${PQ_HOST:?set PQ_HOST in .env}
+      PROMETHEUS_PUSH_URL: ${PROMETHEUS_PUSH_URL:?set PROMETHEUS_PUSH_URL in .env}
+      LOKI_PUSH_URL: ${LOKI_PUSH_URL:?set LOKI_PUSH_URL in .env}
+    volumes:
+      - ./collector.alloy:/etc/alloy/config.alloy:ro
+      - ./targets.json:/etc/alloy/targets.json:ro
+      - alloy-data:/var/lib/alloy/data
+      # read-only as a file, not as an API: see "What it can reach" above
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # cAdvisor reads the containers through these, as the agent's does
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /run/containerd:/run/containerd:ro
+    # the devnet's Docker network, so that targets.json names the nodes by container name and no port is published
+    networks: [devnet]
+    # cAdvisor reads each container's network counters through its process, and every container's cgroup
+    pid: host
+    cgroup: host
+
+networks:
+  devnet:
+    external: true
+    name: ${PQ_DOCKER_NETWORK:?set PQ_DOCKER_NETWORK in .env}
+
+volumes:
+  alloy-data:
