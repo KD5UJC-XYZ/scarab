@@ -49,14 +49,15 @@ final class LeiosFetchNode[F[_]] private (
     voteDeadline: Word64 => F[Option[BigInt]],
     acquisitions: LeiosAcquisitions[F],
     forgedEbs: Queue[F, AnnouncedEb],
-    immutableTip: F[Option[Word64]]
+    immutableTip: F[Option[Word64]],
+    limits: LeiosAnnouncementAgeLimits
 )(using F: Async[F]):
   /** The ChainSync client's Leios handling of the connection whose vars are `vars`
     * ([[LeiosChainSync]]): the client runs inside the peer's bracket, as the reference's does
     * (`bracketLeiosPeer`, `NodeToNode.hs` 1473 at ouroboros-consensus 2416493b).
     */
   def chainSync(vars: LeiosPeerVars[F]): LeiosChainSync[F] =
-    LeiosChainSync(shared, vars, central, onset, slotOnset)
+    LeiosChainSync(shared, vars, central, onset, slotOnset, limits)
 
   /** `hasAnnouncement` (ouroboros-consensus a65b396b
     * `Ouroboros/Consensus/Leios/AnnounceState.hs:152-159`): whether the node accepted the
@@ -154,7 +155,8 @@ final class LeiosFetchNode[F[_]] private (
       onset,
       client.events,
       peerState,
-      client.skew
+      client.skew,
+      limits
     )
 
   /** `onForgedEb` (`NodeKernel.hs:638-677` at ouroboros-consensus d6856cd1): an endorser block the
@@ -192,7 +194,7 @@ final class LeiosFetchNode[F[_]] private (
     */
   private def relayedNow(anc: AnnouncingHeader): F[ShouldRelay] =
     (slotOnset(anc.header.slot), Clock[F].realTimeInstant).mapN((onset, now) =>
-      ShouldRelay.ofAge(LeiosNotifyHandling.age(onset, now))
+      ShouldRelay.ofAge(limits)(LeiosNotifyHandling.age(onset, now))
     )
 
   /** The LeiosFetch server's answers (`hLeiosFetchServer`, `NodeToNode.hs` 957-961 at
@@ -213,7 +215,8 @@ final class LeiosFetchNode[F[_]] private (
       votes,
       immutableTip,
       slotOnset,
-      voteDeadline
+      voteDeadline,
+      limits
     )
 
   /** `processAnnouncementCentrally` of an announcement that is not a peer's ChainSync roll-forward,
@@ -330,11 +333,11 @@ object LeiosFetchNode:
     * which stops the node. What it acquires is emitted on `acquisitions`, the node's broadcast,
     * which its LeiosNotify servers ([[notifier]]) read too. `onset` places a slot on the wall clock
     * since the system start, and `slotOnset` in picoseconds since the Unix epoch, which the age of
-    * an announcement is read from. The servers are pruned to the slot of the immutable tip
-    * `immutableTipNow` reads, and relay a vote until the end of its election slot's vote window,
-    * `voteDeadline`, in picoseconds since the Unix epoch. A body's transactions are taken from the
-    * node's mempool where it holds them, `mempool` ([[LeiosMempoolTxs]]), and its handlers keep the
-    * node's transaction cache `txCache` ([[LeiosTxCache]]).
+    * an announcement is read from, judged by `limits`. The servers are pruned to the slot of the
+    * immutable tip `immutableTipNow` reads, and relay a vote until the end of its election slot's
+    * vote window, `voteDeadline`, in picoseconds since the Unix epoch. A body's transactions are
+    * taken from the node's mempool where it holds them, `mempool` ([[LeiosMempoolTxs]]), and its
+    * handlers keep the node's transaction cache `txCache` ([[LeiosTxCache]]).
     */
   def create[F[_]: Async](
       store: LeiosStore[F],
@@ -348,6 +351,7 @@ object LeiosFetchNode:
       immutableTipNow: F[Option[Word64]],
       mempool: LeiosMempoolTxs[F],
       txCache: LeiosTxCache[F],
+      limits: LeiosAnnouncementAgeLimits,
       prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => F[Unit]] = None
   )(using Raise[F, LeiosStoreError]): F[LeiosFetchNode[F]] =
     (
@@ -376,6 +380,7 @@ object LeiosFetchNode:
         voteDeadline,
         acquisitions,
         forgedEbs,
-        immutableTipNow
+        immutableTipNow,
+        limits
       )
     )

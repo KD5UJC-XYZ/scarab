@@ -1471,30 +1471,22 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         nes => Right(ticked(nes, slot)),
         setup.txClock.at(after, Era.Dijkstra, slot)
       )
-      // At slot time without preparation the same available certificate carries no transactions,
-      // even with a closure and a nonempty pool. The snapshot above would fail on a query.
-      all <- votes(after, announcingBlock.header.hash, Vector(0, 1, 2, 3))
-      fallbackDecision <- DijkstraForge.decideUnprepared(
-        slot,
-        BigInt(geometry.slotLengthMillis),
-        parent,
-        certifier(closureOf(c._6), all)
-      )
-      fallback <- DijkstraForge.unprepared(
+      // without preparation the same parent, whose certificate and closure the node holds, gets an
+      // ordinary block of the pool's transactions
+      (unprepared, _) <- DijkstraForge.unprepared[IO, MirrorState](
         slot,
         parent,
-        fallbackDecision,
         Capacity.dijkstraBlockUnit(params),
-        viewing,
+        snapshots,
         setup.txClock.at(after, Era.Dijkstra, slot)
       )
       applications <- runs.get
     yield
       assertEquals(applications, 0)
-      fallback.body match
+      unprepared match
         case BlockBuilder.Assembly.InDijkstra(body, None) =>
-          assert(body.leiosCertificate.isDefined)
-          assertEquals(body.transactions, Vector.empty)
+          assertEquals(body.leiosCertificate, None)
+          assertEquals(body.transactions.map(_.id), Vector(tx.id))
         case other => fail(s"unprepared block announced an EB: $other")
       out.body match
         case BlockBuilder.Assembly.InDijkstra(body, Some(e)) =>

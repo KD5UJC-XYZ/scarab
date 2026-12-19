@@ -106,7 +106,8 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
     */
   private def rig(
       dir: Path,
-      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun
+      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun,
+      limits: LeiosAnnouncementAgeLimits = LeiosAnnouncementAgeLimits.Default
   ): Resource[IO, (LeiosFetchNode[IO], RocksLeiosStore[IO], LeiosAcquired[IO])] =
     (
       LeiosStoreLocks
@@ -115,7 +116,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
       Resource.eval(LeiosAcquired.create[IO])
     ).flatMapN((store, acquired) =>
       Resource
-        .eval(LeiosFetchRig.node(store, acquired.acquisitions, slotOnset))
+        .eval(LeiosFetchRig.node(store, acquired.acquisitions, slotOnset, limits))
         .flatTap(LeiosFetchRig.running(_, None))
         .map(node => (node, store, acquired))
     )
@@ -381,4 +382,21 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         yield assertEquals(queued, None)
       }
     }
+  }
+
+  dirs.test("a forged announcement is relayed by the configured age limits") { dir =>
+    // every slot began eleven seconds ago
+    val onset =
+      (slot: BigInt) => LeiosNotifyRelaySuite.justBegun(slot).map(_ - BigInt(10).pow(12) * 11)
+    def relayed(name: String, limits: LeiosAnnouncementAgeLimits): IO[Boolean] =
+      rig(dir / name, onset, limits).use { (node, _, _) =>
+        node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use { downstream =>
+          downstream.requested *> node.onForged.forged(announcing, forged) *>
+            downstream.poll.map(_.isDefined)
+        }
+      }
+    (
+      relayed("default", LeiosAnnouncementAgeLimits.Default),
+      relayed("tight", LeiosNotifyRelaySuite.limits(10, 20))
+    ).mapN((byDefault, tight) => assertEquals((byDefault, tight), (true, false)))
   }

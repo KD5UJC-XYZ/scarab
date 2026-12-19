@@ -1,0 +1,165 @@
+{
+ "entries": {
+  "class node.LeiosAnnouncementAgeLimits": {
+   "class": "Mirror",
+   "digest": "1e1e4fb1e3cbc64a",
+   "evidence": [
+    "LeiosTestnetConfigSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs",
+     "lines": [
+      441,
+      444
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosAnnouncementAgeLimits"
+    }
+   ]
+  },
+  "def node.LeiosAnnouncementAgeLimits#accepts": {
+   "class": "Mirror",
+   "digest": "052f9e882bf734c6",
+   "evidence": [
+    "LeiosNotifyClientSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs",
+     "lines": [
+      337,
+      337
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "maxAnnouncementAgeRecv"
+    }
+   ]
+  },
+  "def node.LeiosAnnouncementAgeLimits#relays": {
+   "class": "Mirror",
+   "digest": "082bb6f6cf6debd2",
+   "evidence": [
+    "LeiosNotifyRelaySuite",
+    "LeiosForgedEbSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs",
+     "lines": [
+      447,
+      449
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "maxAnnouncementAgeSend"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      111,
+      136
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "onValidAnnouncement"
+    }
+   ]
+  },
+  "def node.LeiosAnnouncementAgeLimits.Invalid#message": {
+   "class": "Mirror",
+   "digest": "68d9f9211c2677c8",
+   "evidence": [
+    "LeiosTestnetConfigSuite"
+   ],
+   "note": "The reference's derived show of the refusal, its whole message.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      1191,
+      1196
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "644be6202a64dda12d2d622b90a712af0aeccc6d",
+     "symbol": "parseLeiosAnnouncementAgeLimits"
+    }
+   ]
+  },
+  "def node.LeiosAnnouncementAgeLimits.of": {
+   "class": "Mirror",
+   "digest": "108d8c3afedbeb38",
+   "evidence": [
+    "LeiosTestnetConfigSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs",
+     "lines": [
+      457,
+      468
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "mkLeiosAnnouncementAgeLimits"
+    }
+   ]
+  },
+  "enum node.LeiosAnnouncementAgeLimits.Invalid": {
+   "class": "Mirror",
+   "digest": "9c41d3b94ed5ddd9",
+   "evidence": [
+    "LeiosTestnetConfigSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs",
+     "lines": [
+      470,
+      476
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "InvalidLeiosAnnouncementAgeLimits"
+    }
+   ]
+  },
+  "val node.LeiosAnnouncementAgeLimits.Default": {
+   "class": "Mirror",
+   "digest": "daf41f3d5a0cd866",
+   "evidence": [
+    "LeiosTestnetConfigSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs",
+     "lines": [
+      478,
+      480
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "defaultLeiosAnnouncementAgeLimits"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.LeiosAnnouncementAgeLimits"
+   ],
+   "reason": "Scala namespace for the limits, their default and their refusals."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosAnnouncementAgeLimits.scala"
+}

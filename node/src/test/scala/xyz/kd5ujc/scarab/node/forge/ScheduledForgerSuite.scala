@@ -821,36 +821,36 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
   }
 
   test(
-    "W49 prepares a led slot after the prior slot, while zero lead always uses the slot-time fallback"
+    "a led slot is prepared after the prior slot, and without preparation always at the slot itself"
   ) {
-    import xyz.kd5ujc.scarab.ledger.state.Word64
     import xyz.kd5ujc.scarab.protocol.ReferenceBuild
     // The first known slot has no preceding preparation; the same credentials lead the next slot.
     val first = BigInt(5000)
-    def run(lead: Long, target: BigInt) = cats.effect.testkit.TestControl.executeEmbed(withHandle {
-      val seed = seedLeading(Vector(first, target), ((first + 1) until target).toVector)
-      val p = pool(kesStart = 50, seed = seed)
-      for
-        h <- harness(
-          p,
-          alone(p),
-          live = true,
-          unbounded = true,
-          build = ReferenceBuild.Leios,
-          preparedLead = Word64.fromUnsigned(lead)
-        )
-        fiber <- h.forger.run.start
-        _ <- h.settled(target).guarantee(fiber.cancel)
-        events <- h.events.get
-      yield events
-    })
-    (run(1, first + 1), run(0, first + 1), run(3, first + 3)).tupled.map { (on, off, ahead) =>
-      assertEquals(traced[ForgeTrace.ForgeUnprepared](on).map(_.slot), Vector(first))
-      assertEquals(traced[ForgeTrace.ForgePrepared](on).map(_.slot), Vector(first + 1))
-      assertEquals(traced[ForgeTrace.ForgeUnprepared](off).map(_.slot), Vector(first, first + 1))
-      assertEquals(traced[ForgeTrace.ForgePrepared](off), Vector.empty)
-      assertEquals(traced[ForgeTrace.ForgePrepared](ahead).map(_.slot), Vector(first + 3))
-      assertEquals(traced[ForgeTrace.ForgeUnprepared](ahead).map(_.slot), Vector(first))
+    val target = first + 1
+    def run(preparedForging: PreparationLeadSlots) =
+      cats.effect.testkit.TestControl.executeEmbed(withHandle {
+        val seed = seedLeading(Vector(first, target))
+        val p = pool(kesStart = 50, seed = seed)
+        for
+          h <- harness(
+            p,
+            alone(p),
+            live = true,
+            unbounded = true,
+            build = ReferenceBuild.Leios,
+            preparedForging = preparedForging
+          )
+          fiber <- h.forger.run.start
+          _ <- h.settled(target).guarantee(fiber.cancel)
+          events <- h.events.get
+        yield events
+      })
+    (run(PreparationLeadSlots.OneSlotBefore), run(PreparationLeadSlots.NoPreparation)).tupled.map {
+      (on, off) =>
+        assertEquals(traced[ForgeTrace.ForgeUnprepared](on).map(_.slot), Vector(first))
+        assertEquals(traced[ForgeTrace.ForgePrepared](on).map(_.slot), Vector(first + 1))
+        assertEquals(traced[ForgeTrace.ForgeUnprepared](off).map(_.slot), Vector(first, first + 1))
+        assertEquals(traced[ForgeTrace.ForgePrepared](off), Vector.empty)
     }
   }
 

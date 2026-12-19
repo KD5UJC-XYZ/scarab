@@ -109,8 +109,10 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   `d6856cd1`, `Mempool/Query.hs:38-177` and `Tracing/Consensus.hs:1254-1269`. W49 also derives two gauges
   (last duration and step count) and three counters (cache hit, end, timeout) from the event
   (`Tracing/Consensus.hs:1303-1315`). Scarab currently emits these observations in the debug log only.
-- **Prepared forging on the Leios build.** After processing a known slot, the node looks ahead by
-  `PreparedForgingLeadSlots` (one by default, zero disables preparation). For a led slot it prepares
+- **Prepared forging on the Leios build.** After processing a known slot, the node looks one slot
+  ahead, or not at all where `PreparedForging` is false (true by default; cardano-node `644be620`
+  `Configuration/POM.hs:451, 877-878`, `Run.hs:439-442`; ouroboros-consensus `ee9649b0`
+  `NodeKernel/Forge.hs:109-114, 175-177`). For a led slot it prepares
   on the current tip and starts over on a tip change. Each chunk revalidates at most 256 tickets in
   ticket order against the evolving ledger state. Rejected tickets advance the cursor and leave
   space for later transactions. Slot onset ends the wait for tickets or closure application and lets
@@ -130,18 +132,19 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   takes in transactions. A certificate assembled after that read
   does not start the preparation over, so a block forged from a preparation that found none certifies
   nothing: W49's preparation keeps the certificate it read and its forge uses it with no second lookup
-  (ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:149-184, 412-418, 442`). A slot with no
-  matching preparation reads the certificate at the slot. A prepared certifying block can announce
+  (ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:149-184, 412-418, 442`). A prepared certifying block can announce
   another EB with transactions validated after applying its certified closure. Where the closure is
   not held or does not apply, or the slot begins before it is applied, the block carries the
   certificate with zero transactions and announces no EB (`NodeKernel/Forge.hs:162, 419-433, 446`).
-  An unprepared Dijkstra block announces no EB. When it certifies, it carries the certificate with zero
-  transactions and skips the snapshot. Release builds keep their existing forging path. See
+  A slot with no matching preparation gets an ordinary Dijkstra block of the pool's transactions: it reads no
+  certificate, certifies nothing and announces no EB, whatever certificate and closure the node holds
+  (ouroboros-consensus `ee9649b0` `NodeKernel/Forge.hs:288-357`; rc-2026w49's still certified). Release builds keep
+  their existing forging path. See
   ouroboros-consensus `d6856cd1`, `NodeKernel.hs:1011-1046`, `NodeKernel/Forge.hs:127-240,351-498`, and
   `Mempool/PreparedTxs.hs:49-169`. `ScheduledForgerSuite` exercises lookahead, tip replacement and
-  ticket selection. `DijkstraCertifySuite` checks that a certifying block forged at its slot without a
-  preparation carries the certificate and no transaction and announces no EB, with the closure held
-  and the pool not empty.
+  ticket selection. `DijkstraCertifySuite` checks that a block forged at its slot without a preparation
+  carries the pool's transaction, no certificate and no EB, where the node holds a certificate for its
+  parent and the closure.
 - **Loaded W49 comparison, 2026-12-08 (#1689).** The default `leios-regimes` run used one Scarab
   pool and four Haskell pools running cardano-node `2d43d1c5`. The [reference chain manifest](../../fixtures/dijkstra-devnet-w49/manifest.json) identifies the pinned image.
   The run submitted 997 padded transactions in 466 seconds with zero submission rejections.

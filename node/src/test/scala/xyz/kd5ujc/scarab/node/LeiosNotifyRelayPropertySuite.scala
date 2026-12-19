@@ -183,7 +183,8 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
         vars,
         central,
         _ => IO.pure(None),
-        onset
+        onset,
+        LeiosAnnouncementAgeLimits.Default
       )
       servers <- Ref.of[IO, Map[Int, Server]](Map.empty)
       _ <- (Peers.traverse_(open(central, immutable, servers, _)) *>
@@ -215,7 +216,8 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
           Resource.pure(voted),
           immutable.get,
           onset,
-          deadline
+          deadline,
+          LeiosAnnouncementAgeLimits.Default
         )
         .flatTap(_.pump.background)
         .allocated
@@ -257,7 +259,7 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
         // `maxAnnouncementAgeRecv`, relayed up to `maxAnnouncementAgeSend`
         (onset(a.slot), IO.realTimeInstant).flatMapN((at, now) =>
           LeiosNotifyHandling
-            .ageVerdict(LeiosNotifyHandling.age(at, now))
+            .ageVerdict(LeiosAnnouncementAgeLimits.Default)(LeiosNotifyHandling.age(at, now))
             .traverse_(LeiosCentral.announced(central, _, announcing(a), _ => IO.unit))
         )
       case Step.Acquired(point, size, sharing, part) =>
@@ -317,7 +319,7 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
 
   private def relayedNow(a: Announced): IO[ShouldRelay] =
     (onset(a.slot), IO.realTimeInstant).mapN((at, now) =>
-      ShouldRelay.ofAge(LeiosNotifyHandling.age(at, now))
+      ShouldRelay.ofAge(LeiosAnnouncementAgeLimits.Default)(LeiosNotifyHandling.age(at, now))
     )
 
   private def peerError(run: Raise[IO, PeerError] ?=> IO[Unit]): IO[Unit] =

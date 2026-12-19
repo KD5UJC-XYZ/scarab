@@ -1,0 +1,73 @@
+{
+ "entries": {
+  "def node.forge.PreparationLeadSlots.of": {
+   "class": "Mirror",
+   "digest": "45fdb32c6b5061b6",
+   "evidence": [
+    "LeiosTestnetConfigSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      877,
+      878
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "644be6202a64dda12d2d622b90a712af0aeccc6d",
+     "symbol": "pncPreparedForging"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Run.hs",
+     "lines": [
+      304,
+      442
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "644be6202a64dda12d2d622b90a712af0aeccc6d",
+     "symbol": "handleSimpleNode"
+    }
+   ]
+  },
+  "enum node.forge.PreparationLeadSlots": {
+   "class": "Mirror",
+   "digest": "d9a586725ad80caa",
+   "evidence": [
+    "ScheduledForgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      109,
+      114
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "PreparationLeadSlots"
+    },
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      128,
+      177
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "runForge"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.forge.PreparationLeadSlots"
+   ],
+   "reason": "Scala namespace for the reading of the setting."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/PreparationLeadSlots.scala"
+}

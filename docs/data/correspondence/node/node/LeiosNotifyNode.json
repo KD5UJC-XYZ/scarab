@@ -20,9 +20,7 @@
   "object node.LeiosNotifyArrival": null,
   "object node.LeiosNotifyHandling": null,
   "trait node.LeiosImmutableTip": null,
-  "trait node.LeiosNotifyView": null,
-  "val node.LeiosNotifyHandling.MaxAnnouncementAgeRecv": null,
-  "val node.LeiosNotifyHandling.MaxAnnouncementAgeSend": null
+  "trait node.LeiosNotifyView": null
  },
  "entries": {
   "def node.LeiosImmutableTip#bodySizeLimit": {
