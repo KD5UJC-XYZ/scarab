@@ -103,7 +103,8 @@ tests), exceptions and how a kept site is marked, enforcement and reason. Read t
   [FUN-3](docs/design-rules.md#fun-3) a kept site is marked and contained.
 - [Fibers](docs/design-rules.md#fib): [FIB-1](docs/design-rules.md#fib-1) a fiber never raises through a
   capability it did not create; [FIB-2](docs/design-rules.md#fib-2) a fiber that outlives the call ends with a
-  value; [FIB-3](docs/design-rules.md#fib-3) a fiber joined at once may use its owner's capabilities.
+  value; [FIB-3](docs/design-rules.md#fib-3) a fiber joined at once may use its owner's capabilities;
+  [FIB-4](docs/design-rules.md#fib-4) a critical component is given only capabilities that do not wait.
 - [Tests](docs/design-rules.md#tst): [TST-1](docs/design-rules.md#tst-1) what binds tests;
   [TST-2](docs/design-rules.md#tst-2) no sleeps; [TST-3](docs/design-rules.md#tst-3) `FailsOnUncaught`;
   [TST-4](docs/design-rules.md#tst-4) assertions on typed errors; [TST-5](docs/design-rules.md#tst-5)

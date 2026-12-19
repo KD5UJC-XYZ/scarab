@@ -447,6 +447,27 @@ capabilities.
 
 An exception that is not ours is wrapped where it enters, as [ERR-4](#err-4) says.
 
+<a id="fib-4"></a>
+### FIB-4. A critical component is given only capabilities that do not wait
+
+A component of the critical lane (forging, Leios voting, the selection of the chain they extend, the node-to-node
+replies with protocol deadlines) takes its capabilities as nominal types certified not to wait on anything outside
+the node's memory: a pipe, a disk, a socket, a client or a fiber of a lower lane (`NonWaiting`, such as
+`CriticalLog` and `Handoff`; `Log.In[Lane.Critical, F]`). It never takes an open trait a waiting interpreter also
+implements, nor a whole queue. Where it needs a lower lane's answer, it waits through the nominal capability of a
+catalogued must-deliver edge (`MustDeliver`).
+
+- **Scope:** main.
+- **Exceptions:** the must-deliver edges and the in-memory locks that `docs/data/lane-edges.json` lists, each with
+  its decision and its suites.
+- **Enforcement:** the compiler, wherever a type can express it: each capability's constructor is private to its
+  certified interpreter's package, and `LaneSuite` shows that a critical component given a logger that can wait,
+  or a queue's `offer`, does not compile. `scripts/check_lanes.py` checks what the types cannot: each non-waiting
+  capability's law suite, each must-deliver edge's decision or Gap, and, in a critical component's sources, each
+  call that can wait (`blocking`, a queue's `offer` or `take`, a lock, a `Deferred`), lexically, against the
+  catalogue. Review covers what a lexical check misses.
+- **Why:** [ADR 0029](adr/0029-lanes-the-critical-path-never-waits.md).
+
 <a id="tst"></a>
 ## Tests
 
