@@ -477,6 +477,27 @@ class AllowlistTest(unittest.TestCase):
             with self.subTest(pull=other):
                 self.assertEqual(fmt.outside_format_change(paths, other), sorted(paths))
 
+    def test_the_total_state_layout_exception_matches_its_reviewed_paths_and_repository(self):
+        paths = fmt.ONE_OFF_PATHS[1881]
+        self.assertEqual(len(set(paths)), 39)
+        packed = b''.join(path.encode('utf-8') + b'\0' for path in sorted(paths))
+        self.assertEqual(hashlib.sha256(packed).hexdigest(),
+                         'b7852f5da5d74d96c1d5063c7631948dce072935f10141a5ff157ff08c002dc7')
+        self.assertFalse(any(fmt.allowed(p) for p in paths))
+        def pull(number=1881, head='chore/1002-layout-defects', base='main', head_repo=1410796506,
+                 base_repo=1410796506, head_name='KD5UJC-XYZ/scarab', base_name='KD5UJC-XYZ/scarab'):
+            return scoped_pull(number, head, base, head_repo, base_repo, head_name, base_name)
+
+        self.assertEqual(fmt.outside_format_change([*paths, 'AGENTS.md'], pull()), ['AGENTS.md'])
+        missing_name = pull()
+        del missing_name['head']['repo']['full_name']
+        for other in [missing_name, pull(number=1882), pull(base='dev'), pull(head='other'), pull(head_repo=42),
+                      pull(base_repo=42), pull(head_repo=42, base_repo=42), pull(head_name='fork/scarab'),
+                      pull(base_name=None), pull(head_name=None),
+                      pull(head_name='other/scarab', base_name='other/scarab'), {'number': 1881}]:
+            with self.subTest(pull=other):
+                self.assertEqual(fmt.outside_format_change(paths, other), sorted(paths))
+
     def test_every_one_off_names_both_its_refs_and_its_paths(self):
         self.assertEqual(set(fmt.ONE_OFF_REFS), set(fmt.ONE_OFF_PATHS))
 
