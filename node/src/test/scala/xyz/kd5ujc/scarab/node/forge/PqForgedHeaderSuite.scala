@@ -75,6 +75,7 @@ class PqForgedHeaderSuite extends FunSuite:
 
   test("the header's form follows the network's setting and the node's Leios wire") {
     import BlockBuilder.LeiosFields.{Always, WithLeiosData}
+    import Forger.CounterRule.BeforeSigning
     assertEquals(
       DijkstraHeadersOf(PqCrypto.Disabled, LeiosWire.All),
       Forger.DijkstraHeaders.Reference
@@ -86,15 +87,15 @@ class PqForgedHeaderSuite extends FunSuite:
     )
     assertEquals(
       DijkstraHeadersOf(setting(PqOpCerts.Reused), LeiosWire.Absent),
-      Forger.DijkstraHeaders(PqOpCerts.Reused, WithLeiosData)
+      Forger.DijkstraHeaders(PqOpCerts.Reused, WithLeiosData, BeforeSigning)
     )
     assertEquals(
       DijkstraHeadersOf(setting(PqOpCerts.Reused), LeiosWire.All),
-      Forger.DijkstraHeaders(PqOpCerts.Reused, Always)
+      Forger.DijkstraHeaders(PqOpCerts.Reused, Always, BeforeSigning)
     )
     assertEquals(
       DijkstraHeadersOf(setting(PqOpCerts.InEveryHeader), LeiosWire.Absent),
-      Forger.DijkstraHeaders(PqOpCerts.InEveryHeader, WithLeiosData)
+      Forger.DijkstraHeaders(PqOpCerts.InEveryHeader, WithLeiosData, BeforeSigning)
     )
   }
 
@@ -123,9 +124,13 @@ class PqForgedHeaderSuite extends FunSuite:
   private val coldVkey = Bytes(Vector.fill(901)(3.toByte))
   private val sigma = Bytes(Vector.fill(670)(4.toByte))
   private val pool = Blake2b.hash224.hash(coldVkey)
-  private val signed = Header.OpCert(Bytes(Vector.fill(32)(5.toByte)), 2, 7, sigma)
+  private val signed = Header.OpCert(Bytes(Vector.fill(32)(5.toByte)), 1, 7, sigma)
   private val dijkstra = BlockBuilder.Assembly.minimalDijkstra
-  private val reusing = Forger.DijkstraHeaders(PqOpCerts.Reused, BlockBuilder.LeiosFields.Always)
+  private val reusing = Forger.DijkstraHeaders(
+    PqOpCerts.Reused,
+    BlockBuilder.LeiosFields.Always,
+    Forger.CounterRule.BeforeSigning
+  )
 
   /** The state after a block of the pool that carried `cert` in the reuse form. */
   private def after(state: Praos2.State, cert: Header.OpCert): Praos2.State =
@@ -160,7 +165,7 @@ class PqForgedHeaderSuite extends FunSuite:
     )
     // the next certificate of the pool, or the same on a fork that never saw the first, is
     // introduced again
-    val next = signed.copy(sequence = 3, kesPeriod = 9)
+    val next = signed.copy(sequence = 2, kesPeriod = 9)
     assertEquals(
       Forger.issuance(reusing, protocol(shown), dijkstra, coldVkey, next),
       Right((pool, next.copy(auth = Header.OpCert.Auth.Introduced(coldVkey, sigma))))
@@ -170,9 +175,50 @@ class PqForgedHeaderSuite extends FunSuite:
     assertEquals(Praos2.reuseAfter(origin, pool, reused), Right(Praos2.Reuse.NotShown))
   }
 
+  test("a counter that does not follow the parent's declines the slot before anything is built") {
+    import xyz.kd5ujc.scarab.ledger.{ForgeError, Praos2Error}
+    def word(n: Long) = Word64.fromUnsigned(n)
+    // the chain shows counter 1; a rollback below its block leaves the pool without one
+    val shown = after(origin, signed.copy(auth = Header.OpCert.Auth.Reused))
+    def at(state: Praos2.State, sequence: Int) =
+      Forger.issuance(
+        reusing,
+        protocol(state),
+        dijkstra,
+        coldVkey,
+        signed.copy(sequence = sequence)
+      )
+    assertEquals(
+      at(origin, 2),
+      Left(ForgeError.CertificateCounter(Praos2Error.CounterOverIncremented(word(0), word(2))))
+    )
+    assertEquals(
+      at(shown, 0),
+      Left(ForgeError.CertificateCounter(Praos2Error.CounterTooSmall(word(1), word(0))))
+    )
+    assertEquals(
+      at(shown, 3),
+      Left(ForgeError.CertificateCounter(Praos2Error.CounterOverIncremented(word(1), word(3))))
+    )
+    assert(
+      at(origin, 0).isRight && at(origin, 1).isRight && at(shown, 1).isRight && at(shown, 2).isRight
+    )
+    // the reference's forge loop asks nothing of the counter before it signs
+    val atAdoption = reusing.copy(counter = Forger.CounterRule.AtAdoption)
+    assert(
+      Forger
+        .issuance(atAdoption, protocol(origin), dijkstra, coldVkey, signed.copy(sequence = 2))
+        .isRight
+    )
+  }
+
   test("without reuse, and before Dijkstra, the header holds the cold key and the certificate") {
     val every =
-      Forger.DijkstraHeaders(PqOpCerts.InEveryHeader, BlockBuilder.LeiosFields.WithLeiosData)
+      Forger.DijkstraHeaders(
+        PqOpCerts.InEveryHeader,
+        BlockBuilder.LeiosFields.WithLeiosData,
+        Forger.CounterRule.AtAdoption
+      )
     assertEquals(
       Forger.issuance(every, protocol(origin), dijkstra, coldVkey, signed),
       Right((coldVkey, signed))

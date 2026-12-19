@@ -642,17 +642,48 @@ object Praos2:
       }
       previous <- recorded(knownPool, state, issuer)
         .toRight(Praos2Error.Certificate(OCertError.NoCounter(issuer.bytes)))
+      _ <- counterFollows(previous, sequence)
+    yield ()
+
+  /** The counter `sequence` after the recorded `previous`: the same or the next, the next in
+    * unsigned machine words (`doValidateKESSignatureWorker`, `PolyPraos.hs:929-937`,
+    * ouroboros-consensus 2416493b).
+    */
+  private def counterFollows(previous: Word64, sequence: Word64): Either[Praos2Error, Unit] =
+    val upper = Word64.fromUnsigned(previous.bits + 1)
+    for
       _ <- Either.cond(
         previous.toBigInt <= sequence.toBigInt,
         (),
         Praos2Error.CounterTooSmall(previous, sequence)
       )
-      upper = Word64.fromUnsigned(previous.bits + 1)
       _ <- Either.cond(
         sequence.toBigInt <= upper.toBigInt,
         (),
         Praos2Error.CounterOverIncremented(previous, sequence)
       )
+    yield ()
+
+  /** The counter rule of a header of the pool `pool`, a key hash, with the certificate `cert`, on
+    * the state `parent` the block it extends left: what [[validate]] would say of the counter of a
+    * block of a pool of the stake distribution, asked before the block is built, as the forge loop
+    * of Dingo's prototype asks it of a slot it leads and declines the slot
+    * (`validateOpCertSequence`, dingo 615343434b `ledger/forging/keys.go:2044-2063`, the rule
+    * `ledger/eras/opcert.go:39-63`).
+    */
+  def counterAfter(
+      parent: State,
+      pool: Bytes,
+      cert: Header.OpCert
+  ): Either[Praos2Defect | Praos2Error, Unit] =
+    type Refusal = Praos2Defect | Praos2Error
+    def named[A](read: Either[xyz.kd5ujc.scarab.ledger.state.VocabError, A]): Either[Refusal, A] =
+      read.leftMap(Praos2Defect.Vocabulary(_))
+    for
+      issuer <- named(Praos.issuerOf(pool))
+      sequence <- named(Praos.counterOf(cert.sequence))
+      previous = recorded(knownPool = true, parent.praos, issuer).getOrElse(Word64.zero)
+      _ <- counterFollows(previous, sequence).leftWiden[Refusal]
     yield ()
 
   /** `currentIssueNo` of `doValidateKESSignatureWorker` (`PolyPraos.hs:921-928`,

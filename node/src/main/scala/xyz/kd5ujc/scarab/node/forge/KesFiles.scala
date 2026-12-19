@@ -772,9 +772,10 @@ object KesFiles:
     case ForgeError.KesFileFailure(_, _, _) | ForgeError.KeyFilesDefect(_) |
         ForgeError.KesKeyNotCertified(_, _) | ForgeError.CertificateFailure(_) |
         ForgeError.CertificateLibraryFailure(_) | ForgeError.CertificateSignatureRejected |
-        ForgeError.CertificateForm(_) | ForgeError.KeyPeriodOutOfRange(_, _, _) |
-        ForgeError.KesUpdateInterrupted | ForgeError.KesEvolution(_) | ForgeError.VrfInput(_) |
-        ForgeError.VrfProof(_) | ForgeError.LeaderThreshold(_) | ForgeError.NotLeader(_) |
+        ForgeError.CertificateForm(_) | ForgeError.CertificateCounter(_) |
+        ForgeError.KeyPeriodOutOfRange(_, _, _) | ForgeError.KesUpdateInterrupted |
+        ForgeError.KesEvolution(_) | ForgeError.VrfInput(_) | ForgeError.VrfProof(_) |
+        ForgeError.LeaderThreshold(_) | ForgeError.NotLeader(_) |
         ForgeError.LedgerViewUnavailable(_, _) | ForgeError.UnsupportedProtocol(_) |
         ForgeError.Assembly(_) | ForgeError.Certify(_) =>
       Read.Unjudged(error)

@@ -21,4 +21,6 @@ object DijkstraHeadersOf:
         wire match
           case LeiosWire.All    => BlockBuilder.LeiosFields.Always
           case LeiosWire.Absent => BlockBuilder.LeiosFields.WithLeiosData
+        ,
+        Forger.CounterRule.BeforeSigning
       )

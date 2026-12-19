@@ -907,6 +907,12 @@ enum ForgeError extends NodeError:
     */
   case CertificateForm(cause: PraosError | Praos2Defect)
 
+  /** The counter of the pool's operational certificate does not follow the one the chain records
+    * for the pool at the block a led slot's block would extend: the slot is declined before
+    * anything is signed, on a network of Dingo's post-quantum prototype.
+    */
+  case CertificateCounter(cause: Praos2Error)
+
   /** The KES period of the slot is outside the operational certificate's window. */
   case KeyPeriodOutOfRange(period: BigInt, start: BigInt, evolutions: BigInt)
 
@@ -952,6 +958,8 @@ enum ForgeError extends NodeError:
       s"operational certificate: the post-quantum library gave no verdict ($e)"
     case CertificateSignatureRejected =>
       "keys do not match: the operational certificate is not signed by its cold key"
+    case CertificateCounter(e) =>
+      s"operational certificate: the slot is declined (${e.message})"
     case CertificateForm(e: PraosError) =>
       s"operational certificate: its form in the header is undecided (${e.message})"
     case CertificateForm(e: Praos2Defect) =>

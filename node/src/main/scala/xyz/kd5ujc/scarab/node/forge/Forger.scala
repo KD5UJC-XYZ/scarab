@@ -2511,14 +2511,35 @@ object Forger:
     * and the pool stand ([[PqOpCerts]], the network's setting), and which headers carry the two
     * Leios fields ([[BlockBuilder.LeiosFields]]).
     */
-  final case class DijkstraHeaders(certificates: PqOpCerts, fields: BlockBuilder.LeiosFields)
+  final case class DijkstraHeaders(
+      certificates: PqOpCerts,
+      fields: BlockBuilder.LeiosFields,
+      counter: CounterRule
+  )
+
+  /** When the forger asks the counter rule of its operational certificate. */
+  enum CounterRule:
+    /** With the block's validation, after it is built and signed: the reference's forge loop, whose
+      * checks before forging ask nothing of the counter (`praosCheckCanForge`, consensus 82ecba329
+      * `Protocol/Praos.hs` 673-689).
+      */
+    case AtAdoption
+
+    /** Of the state the block would extend, before the header is built: a counter that does not
+      * follow declines the slot, and nothing is signed ([[Praos2.counterAfter]]).
+      */
+    case BeforeSigning
 
   object DijkstraHeaders:
     /** The reference's Leios build: the cold key and the signed certificate in every header, of
       * twelve fields.
       */
     val Reference: DijkstraHeaders =
-      DijkstraHeaders(PqOpCerts.InEveryHeader, BlockBuilder.LeiosFields.Always)
+      DijkstraHeaders(
+        PqOpCerts.InEveryHeader,
+        BlockBuilder.LeiosFields.Always,
+        CounterRule.AtAdoption
+      )
 
   /** The issuer position and the certificate of a header of the pool of `coldVkey` with `opCert`,
     * on `parent`, the protocol state after the block it extends. On a network that reuses
@@ -2536,24 +2557,35 @@ object Forger:
       coldVkey: Bytes,
       opCert: Header.OpCert
   ): Either[ForgeError, (Bytes, Header.OpCert)] =
-    (headers.certificates, body, opCert.auth) match
-      case (
-            PqOpCerts.Reused,
-            BlockBuilder.Assembly.InDijkstra(_, _),
-            Header.OpCert.Auth.Signed(sigma)
-          ) =>
-        val pool = Blake2b.hash224.hash(coldVkey)
-        val reusing = opCert.copy(auth = Header.OpCert.Auth.Reused)
-        Praos2Headers
-          .chainDep(Praos2Headers.translated(parent), Era.Dijkstra)
-          .leftMap(ForgeError.CertificateForm(_))
-          .flatMap(Praos2.reuseAfter(_, pool, reusing).leftMap(ForgeError.CertificateForm(_)))
-          .map {
-            case Praos2.Reuse.Shown => (pool, reusing)
-            case Praos2.Reuse.NotShown =>
-              (pool, opCert.copy(auth = Header.OpCert.Auth.Introduced(coldVkey, sigma)))
-          }
-      case (PqOpCerts.Reused | PqOpCerts.InEveryHeader, _, _) => Right((coldVkey, opCert))
+    val pool = Blake2b.hash224.hash(coldVkey)
+    lazy val state = Praos2Headers
+      .chainDep(Praos2Headers.translated(parent), Era.Dijkstra)
+      .leftMap(ForgeError.CertificateForm(_))
+    val counted = (headers.counter, body) match
+      case (CounterRule.BeforeSigning, BlockBuilder.Assembly.InDijkstra(_, _)) =>
+        state.flatMap(Praos2.counterAfter(_, pool, opCert).leftMap {
+          case refused: xyz.kd5ujc.scarab.ledger.Praos2Error =>
+            ForgeError.CertificateCounter(refused)
+          case defect: xyz.kd5ujc.scarab.ledger.Praos2Defect => ForgeError.CertificateForm(defect)
+        })
+      case (CounterRule.BeforeSigning | CounterRule.AtAdoption, _) => Right(())
+    counted.flatMap { _ =>
+      (headers.certificates, body, opCert.auth) match
+        case (
+              PqOpCerts.Reused,
+              BlockBuilder.Assembly.InDijkstra(_, _),
+              Header.OpCert.Auth.Signed(sigma)
+            ) =>
+          val reusing = opCert.copy(auth = Header.OpCert.Auth.Reused)
+          state
+            .flatMap(Praos2.reuseAfter(_, pool, reusing).leftMap(ForgeError.CertificateForm(_)))
+            .map {
+              case Praos2.Reuse.Shown => (pool, reusing)
+              case Praos2.Reuse.NotShown =>
+                (pool, opCert.copy(auth = Header.OpCert.Auth.Introduced(coldVkey, sigma)))
+            }
+        case (PqOpCerts.Reused | PqOpCerts.InEveryHeader, _, _) => Right((coldVkey, opCert))
+    }
 
   /** How long the warm waits before it looks again at a tip whose closure is not complete yet:
     * about a slot of the testnet (`Forger.warming`, #1380).
