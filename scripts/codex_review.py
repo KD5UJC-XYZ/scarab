@@ -108,7 +108,7 @@ REFERENCES = Path(".workspace") / "reference"
 CITED = re.compile(r"(?<![\w.-])([a-z][a-z0-9-]*[a-z0-9])(?:/(?:blob|tree|commit)/| @ ?| )`?"
                    r"((?=[a-f]*[0-9])[0-9a-f]{7,40})(?![\w-])")
 FETCH_TIMEOUT = 300
-GIT_QUIET = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS": ""}
+GIT_QUIET = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
 STAMP = re.compile(r"<!-- codex-review ([a-z]+=[^\s>]+(?: [a-z]+=[^\s>]+){0,15}) -->")
 REQUIRED = ("model", "effort")
 LINK = re.compile(r"\[([^\]\n]{1,300})\]\((/[^)\s]{1,500})\)")
@@ -204,8 +204,9 @@ def references(workdir):
 
 
 def has_commit(clone, revision):
-    return subprocess.run(["git", "-C", str(clone), "cat-file", "-e", f"{revision}^{{commit}}"],
-                          capture_output=True).returncode == 0
+    """The clone holds `revision`; `--no-lazy-fetch`, since the clones may be partial and would otherwise fetch."""
+    return subprocess.run(["git", "--no-lazy-fetch", "-C", str(clone), "cat-file", "-e", f"{revision}^{{commit}}"],
+                          capture_output=True, env={**os.environ, **GIT_QUIET}).returncode == 0
 
 
 def fetch(clone, *args, deadline):
@@ -222,14 +223,19 @@ def fetch(clone, *args, deadline):
 
 
 def outside(refs, workdir):
-    """`refs` holds nothing of the reviewed tree: no file `workdir`'s HEAD tracks lies in it, so a change under review
-    cannot supply a clone, or a clone's Git configuration, that the fetch would run outside the sandbox."""
+    """`refs` holds nothing of the reviewed tree, so a change under review cannot supply a clone, or a clone's Git
+    configuration, that the fetch would run outside the sandbox: where `refs` (as given, and resolved) lies in the
+    reviewed tree, the tree tracks nothing under its top directory there, neither a file nor a symbolic link nor a
+    submodule's gitlink."""
     top = Path(git(workdir, "rev-parse", "--show-toplevel").strip()).resolve()
-    try:
-        inner = refs.resolve().relative_to(top)
-    except ValueError:
-        return True
-    return not git(workdir, "ls-files", "--", str(inner) or ".").strip()
+    for path in (refs.absolute(), refs.resolve()):
+        try:
+            inner = path.relative_to(top)
+        except ValueError:
+            continue
+        if not inner.parts or git(workdir, "ls-files", "--", inner.parts[0]).strip():
+            return False
+    return True
 
 
 def fetch_cited(diff, refs):

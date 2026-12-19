@@ -23,8 +23,8 @@ this is the order of work.
    the lowest effort the change allows (CONTRIBUTING.md, "Independent review") or at a higher one given with
    `--effort`. The reviewer has a read-only file system and no network for its commands, with approvals, the user's
    and project's exec-policy rules, app connectors and browser tools off, and live web search is requested. It reads
-   the reference at its pin from the clones in `.workspace/reference` (`git-<name>`), into which the script first
-   fetches the revisions the diff cites. Never ask the reviewer to post: you post its review. Your own Codex
+   the reference at its pin from local clones of the reference repositories (the script's `REFERENCES`), into which
+   the script first fetches the revisions the diff cites. Never ask the reviewer to post: you post its review. Your own Codex
    configuration is not loaded, and a worktree with a `.codex` entry at its top level is refused, so the change cannot
    configure the reviewer; the machine's system or managed Codex configuration still applies. To review someone
    else's change, run the base branch's copy (`git show origin/main:scripts/codex_review.py` into a scratch file)

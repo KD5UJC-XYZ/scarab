@@ -332,6 +332,39 @@ class ReferenceTests(unittest.TestCase):
         subprocess.run(git + ["commit", "-qm", "a clone of its own"], check=True)
         self.assertFalse(review.outside(refs, work))
 
+    def test_a_reference_directory_under_a_tracked_gitlink_or_link_is_not_used(self):
+        work = Path(self.tmp.name) / "work"
+        git = ["git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True)
+        (work / "README.md").write_text("x\n")
+        subprocess.run(git + ["add", "README.md"], check=True)
+        subprocess.run(git + ["commit", "-qm", "base"], check=True)
+        refs = work / ".workspace" / "reference"
+        refs.mkdir(parents=True)
+        # a submodule's gitlink at .workspace: nothing is tracked under .workspace/reference itself
+        subprocess.run(git + ["update-index", "--add", "--cacheinfo", f"160000,{self.first},.workspace"], check=True)
+        subprocess.run(git + ["commit", "-qm", "a submodule"], check=True)
+        self.assertEqual(subprocess.run(git + ["ls-files", "--", ".workspace/reference"], capture_output=True,
+                                        text=True).stdout, "")
+        self.assertFalse(review.outside(refs, work))
+        subprocess.run(git + ["rm", "-q", "--cached", ".workspace"], check=True)
+        subprocess.run(git + ["commit", "-qm", "no submodule"], check=True)
+        self.assertTrue(review.outside(refs, work))
+        # a tracked symbolic link that the reference directory resolves through
+        elsewhere = Path(self.tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        (work / "link").symlink_to(elsewhere)
+        subprocess.run(git + ["add", "link"], check=True)
+        subprocess.run(git + ["commit", "-qm", "a link"], check=True)
+        self.assertFalse(review.outside(work / "link" / "reference", work))
+
+    def test_the_existence_check_never_fetches_and_a_fetch_never_prompts(self):
+        with mock.patch.object(review.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            review.has_commit(Path("/c"), "d6856cd1")
+            self.assertIn("--no-lazy-fetch", run.call_args.args[0])
+            review.fetch(Path("/c"), "origin", deadline=review.time.monotonic() + 5)
+            self.assertEqual(run.call_args.kwargs["env"]["GIT_SSH_COMMAND"], "ssh -o BatchMode=yes")
+
     def test_no_clone_directory_means_no_clones_and_nothing_fetched(self):
         self.assertEqual(review.fetch_cited("+ ouroboros-consensus d6856cd1\n", self.refs / "absent"), ([], []))
 
