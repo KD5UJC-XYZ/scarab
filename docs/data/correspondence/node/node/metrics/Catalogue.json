@@ -214,6 +214,30 @@
     "val node.metrics.Catalogue.registered"
    ],
    "reason": "the definitions the node's registry is seeded with, the mux counters' gauges left to their first set"
+  },
+  {
+   "definitions": [
+    "def node.metrics.CertificateLabel.of",
+    "def node.metrics.HeaderFieldsLabel.of",
+    "enum node.metrics.CertificateLabel",
+    "enum node.metrics.HeaderFieldsLabel",
+    "given node.metrics.CertificateLabel.given_LabelValue_CertificateLabel",
+    "given node.metrics.HeaderFieldsLabel.given_LabelValue_HeaderFieldsLabel",
+    "given node.metrics.given_LabelValue_PqShim_Operation",
+    "object node.metrics.CertificateLabel",
+    "object node.metrics.HeaderFieldsLabel",
+    "val node.metrics.Catalogue.blockAdoptionDelay",
+    "val node.metrics.Catalogue.blockArrivalDelay",
+    "val node.metrics.Catalogue.blockBodyBytes",
+    "val node.metrics.Catalogue.blockBytes",
+    "val node.metrics.Catalogue.forgeBlockSeconds",
+    "val node.metrics.Catalogue.headerBytes",
+    "val node.metrics.Catalogue.headerVerifySeconds",
+    "val node.metrics.Catalogue.mempoolTxBytes",
+    "val node.metrics.Catalogue.pqShimCalls",
+    "val node.metrics.Catalogue.pqShimSeconds"
+   ],
+   "reason": "Scala plumbing: the definitions and label values of Scarab's own measurements of block and header sizes, delays from a slot's start, header verification, forging and the post-quantum library's calls; no upstream counterpart (pq-prototype branch only)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Catalogue.scala"

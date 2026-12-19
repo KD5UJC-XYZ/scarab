@@ -17,5 +17,13 @@
   "val node.metrics.EventMetrics#mempool": null,
   "val node.metrics.EventMetrics#storage": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.metrics.EventMetrics#headerVerified"
+   ],
+   "reason": "Scala plumbing: the observation of one header's verification time in Scarab's metrics (pq-prototype branch only)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/EventMetrics.scala"
 }
