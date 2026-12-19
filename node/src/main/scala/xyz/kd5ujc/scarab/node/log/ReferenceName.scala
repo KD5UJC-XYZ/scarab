@@ -111,13 +111,13 @@ object ReferenceName:
         EventKind.BlockForgingUpdate | EventKind.ForgedInvalidBlock |
         EventKind.StartTimeInTheFuture | EventKind.CurrentSlotUnknown |
         EventKind.SystemClockMovedBack | EventKind.StateInfo | EventKind.Forged |
-        EventKind.Adopted | EventKind.Lost | EventKind.NotKept | EventKind.KesEvolved |
-        EventKind.KesReloaded | EventKind.KesReloadRefused | EventKind.KesPersistFailed |
-        EventKind.KesFileAbsent | EventKind.KesWrittenByRename | EventKind.KesKeyAhead |
-        EventKind.KeyFileGroupAccess | EventKind.ForgeFailed | EventKind.ForgeDefect |
-        EventKind.ForgeEpoch | EventKind.LeaderSchedule | EventKind.ForgeDiscarded |
-        EventKind.FormatMigrated | EventKind.ImmutableOpened | EventKind.VolatileOpened |
-        EventKind.ReceivedOpened | EventKind.ReceivedTruncated |
+        EventKind.Adopted | EventKind.Lost | EventKind.NotKept | EventKind.AdoptionPending |
+        EventKind.KesEvolved | EventKind.KesReloaded | EventKind.KesReloadRefused |
+        EventKind.KesPersistFailed | EventKind.KesFileAbsent | EventKind.KesWrittenByRename |
+        EventKind.KesKeyAhead | EventKind.KeyFileGroupAccess | EventKind.ForgeFailed |
+        EventKind.ForgeDefect | EventKind.ForgeEpoch | EventKind.LeaderSchedule |
+        EventKind.ForgeDiscarded | EventKind.FormatMigrated | EventKind.ImmutableOpened |
+        EventKind.VolatileOpened | EventKind.ReceivedOpened | EventKind.ReceivedTruncated |
         EventKind.ReceivedInvalidFileNames | EventKind.ReceivedBlockAlreadyHere |
         EventKind.ScheduledGC | EventKind.PerformedGC | EventKind.ImmutableIncomplete |
         EventKind.ChainSelStarvationEvent | EventKind.ReceivedBlockDiscarded |

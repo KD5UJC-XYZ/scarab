@@ -346,6 +346,12 @@ enum EventKind(val area: Area, val severity: Severity):
   case Adopted extends EventKind(Area.Forge, Severity.Info)
   case Lost extends EventKind(Area.Forge, Severity.Notice)
   case NotKept extends EventKind(Area.Forge, Severity.Warning)
+
+  /** A forged block's wait for chain selection's verdict still pending at the onset of the next
+    * slot (ADR 0029's amendment of 2026-12-16, an approved Deviation); the reference waits
+    * silently.
+    */
+  case AdoptionPending extends EventKind(Area.Forge, Severity.Warning)
   case KesEvolved extends EventKind(Area.Forge, Severity.Info)
   case KesReloaded extends EventKind(Area.Forge, Severity.Notice)
   case KesReloadRefused extends EventKind(Area.Forge, Severity.Error)

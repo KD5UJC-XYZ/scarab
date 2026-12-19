@@ -574,6 +574,7 @@ object LogSamples:
       hash,
       xyz.kd5ujc.scarab.node.Follower.Retention.Defect(new IllegalStateException("keeping fault"))
     ),
+    ForgeEvent.AdoptionPending(BigInt(4200), hash, 1250.millis),
     ForgeEvent.KesEvolved(BigInt(33), 2),
     ForgeEvent.KesReloaded(BigInt(4), BigInt(30), BigInt(62), BigInt(33)),
     ForgeEvent.BlockForgingUpdate(BlockForgingState.EnabledBlockForging),

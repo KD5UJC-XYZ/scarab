@@ -184,6 +184,7 @@
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.Adopted","data":{"block":{"slot":4200,"blockNo":17,"hash":"abababababababababababababababababababababababababababababababab"},"latencyMs":null},"sev":"Info","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.Lost","data":{"slot":4200,"hash":"abababababababababababababababababababababababababababababababab","reason":"slot battle"},"sev":"Notice","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.NotKept","data":{"slot":4200,"hash":"abababababababababababababababababababababababababababababababab","reason":"not kept: defect: keeping fault"},"sev":"Warning","thread":"1","host":"golden"}
+{"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.AdoptionPending","data":{"slot":4200,"hash":"abababababababababababababababababababababababababababababababab","waitedMs":1250},"sev":"Warning","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.KesEvolved","data":{"kesPeriod":33,"relativeKesPeriod":2},"sev":"Info","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.KesReloaded","data":{"opCertCounter":4,"kesStart":30,"kesEvolutions":62,"kesPeriod":33,"remainingKesPeriods":59},"sev":"Notice","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.BlockForgingUpdate","data":{"enabled":"EnabledBlockForging"},"sev":"Info","thread":"1","host":"golden"}
