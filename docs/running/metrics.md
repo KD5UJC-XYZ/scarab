@@ -206,6 +206,13 @@ section and the catalogue differ.
 | `scarab_era` | gauge | `era` | 1 for the era of the tip of the chain, 0 for the others. | none |
 | `scarab_blocks_applied_total` | counter | `era` | Blocks applied to the chain since the start, by era (replay of the stored blocks excluded). | none |
 | `scarab_block_apply_seconds` | histogram |  | Time to validate a block and apply it to the ledger state. | none |
+| `scarab_header_bytes` | histogram | `fields`, `certificate` | Size of the header of a block applied, of the Shelley family, by the number of fields of its body and by how it shows its operational certificate's authority. | none |
+| `scarab_block_body_bytes` | histogram |  | Size of the body of a block applied, of the Shelley family, as its header states it. | none |
+| `scarab_block_bytes` | histogram |  | Size of a block applied, as it was received. | none |
+| `scarab_block_arrival_delay_seconds` | histogram |  | Time from the start of a block's slot to the block reaching validation, for a block applied within ten minutes of its slot (a block of a catch-up is not observed). | none |
+| `scarab_block_adoption_delay_seconds` | histogram |  | Time from the start of a block's slot to the block being applied to the ledger state, for a block applied within ten minutes of its slot (a block of a catch-up is not observed). | none |
+| `scarab_pq_shim_calls_total` | counter | `operation` | Calls of the post-quantum library since the start, by operation, as the library counts them (only on a network whose genesis enables pqCrypto). | none |
+| `scarab_pq_shim_seconds_total` | counter | `operation` | Time spent inside the post-quantum library since the start, by operation, as the library measures it, without the copying of arguments on the JVM's side of a call. | none |
 | `scarab_validation_errors_total` | counter | `rule` | Blocks the rules refused, by rule family. | none |
 | `scarab_peer_tip_slot` | gauge |  | Slot of the tip of the peer's chain, as the peer last announced it. | none |
 | `scarab_peer_tip_block` | gauge |  | Block number of the tip of the peer's chain, as the peer last announced it. | none |
@@ -229,6 +236,7 @@ section and the catalogue differ.
 |---|---|---|---|---|
 | `cardano_node_metrics_txsInMempool_int` | gauge |  | Transactions in the mempool. | same name; in the 11.1.3 binary, not scraped (no traffic in the run) |
 | `cardano_node_metrics_mempoolBytes_int` | gauge |  | Size of the transactions in the mempool, in bytes. | same name; in the 11.1.3 binary, not scraped (no traffic in the run) |
+| `scarab_mempool_tx_bytes` | histogram |  | Size of a transaction added to the mempool. | none |
 | `cardano_node_metrics_txsProcessedNum_counter` | counter |  | Transactions added to the mempool since the start. | same name; in the 11.1.3 binary, not scraped (no traffic in the run) |
 | `scarab_mempool_rejected_total` | counter | `reason` | Transactions the mempool refused, by reason. A local client's transaction that its decoder refuses, or that a decoder throws on, never reaches the mempool and is not counted here: its connection ends, as the reference's codec ends it, and the log's `inbound` line with `state` `closed` gives the decoder's reason ([logging](logging.md)). | none (a trace message only) |
 | `cardano_node_metrics_txsMempoolTimeoutSoft_counter` | counter |  | Transactions that soft timed out in mempool: refused as too slow (`MempoolTxTooSlow`, `scarab_mempool_rejected_total{reason="TooSlow"}`), a local client's Conway transaction cut off by the hard limit included. | same name and meaning: the rejections traced with `MempoolRejectedByTimeoutSoft` (cardano-node 11.1.3 `Tracers/Consensus.hs` 1055-1067, 1141-1148); in the 11.1.3 binary, not scraped (no traffic in the run) |
@@ -270,6 +278,7 @@ section and the catalogue differ.
 | `scarab_forge_failed_total` | counter |  | Slots given up for a reason of Scarab's own, which the reference does not have (forgeFailed). | none |
 | `scarab_forge_defects_total` | counter |  | Blocks built that failed a check only a bug of ours can fail; the slot ended without a block (forgeDefect). | none |
 | `scarab_forge_adoption_seconds` | histogram |  | Time from the start of the slot to the adoption of the block forged in it. | none |
+| `scarab_forge_block_seconds` | histogram |  | Time from the start of a slot's leadership check to the block of the slot being built and signed: the check, the mempool snapshot, the body, the KES evolution if one is due and the header's signature. | none |
 | `scarab_forge_scheduled_leader_slots` | gauge | `epoch` | The epoch's potential leader slots in the leader schedule, as far as it is computed (`epoch`: `current`, the epoch the clock is in, or `next`); a slot battle can still lose one, and a fork can change the schedule. Absent while the epoch has no schedule. | none: the reference does not publish its schedule |
 | `scarab_forge_expected_leader_slots` | gauge | `epoch` | The epoch's expected leader slots for the pool's stake, `slots × (1 - (1 - f)^σ)`, σ the pool's share of the distribution that elects the epoch's leaders: for comparison, computed in floating point and never used for a decision. It is the whole epoch's, also where the schedule covers only part of it (`scarab_forge_schedule_complete`). | none |
 | `scarab_forge_next_leader_slot` | gauge |  | The first slot from the current one that the leader schedule leads; absent when there is none. | none |
@@ -364,6 +373,7 @@ the operator's choice; a node whose metrics are public publishes its schedule.
 | `scarab_chainsync_round_seconds` | histogram |  | Time of a pipelined ChainSync round, from the first request to the last reply. | none |
 | `scarab_blockfetch_seconds` | histogram |  | Time to fetch a block on its own, from the request to the block. | none |
 | `scarab_headers_validated_total` | counter |  | Headers that passed every header rule before their block was fetched. | none |
+| `scarab_header_verify_seconds` | histogram |  | Time to verify one header's operational certificate, KES signature and VRF proof ahead of the header rules, which then find the verdicts. A header whose verdicts were kept already takes almost none, and the VRF proof of a header of another epoch than the batch's first is left to the rules. | none |
 | `scarab_headers_unchecked_total` | counter |  | Headers left to the validation of their block. | none |
 | `scarab_headers_waited_total` | counter |  | Headers that waited for the chain to advance before they could be checked. | none |
 

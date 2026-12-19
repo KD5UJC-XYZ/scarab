@@ -107,6 +107,38 @@ class EventMetricsSuite extends CatsEffectSuite:
     }
   }
 
+  test("a forged block is timed from its slot's leadership check, by the times the forger gave") {
+    fixture.flatMap { (metrics, em) =>
+      val at = java.time.Instant.parse("2026-12-19T00:00:00Z")
+      def forged(slot: Int) =
+        ForgeEvent.Loop(
+          ForgeTrace.ForgedBlock(BigInt(slot), ChainSync.Point.Origin, hash, BigInt(1), None)
+        )
+      def sum(s: Snapshot) = s.families
+        .get(Catalogue.forgeBlockSeconds.name)
+        .collect { case f: Family.Histogram =>
+          f.series.get(Nil).map(h => (h.count, h.sum))
+        }
+        .flatten
+      for
+        _ <- em.forge.emitAt(at, ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(BigInt(7))))
+        // a block of another slot than the check's is not timed
+        _ <- em.forge.emitAt(at.plusMillis(900), forged(6))
+        _ <- em.forge.emitAt(at.plusMillis(250), forged(7))
+        s <- metrics.snapshot
+      yield assertEquals(sum(s), Some((1L, 0.25)))
+    }
+  }
+
+  test("a transaction added to the mempool is observed with its size") {
+    fixture.flatMap { (metrics, em) =>
+      for
+        _ <- em.mempool.emit(MempoolEvent.Added(hash, 3849, 1, 3849L))
+        s <- metrics.snapshot
+      yield assertEquals(observations(s, Catalogue.mempoolTxBytes, ()), Some(1L))
+    }
+  }
+
   test("a rollback counts as a fork and its depth is observed") {
     fixture.flatMap { (metrics, em) =>
       for

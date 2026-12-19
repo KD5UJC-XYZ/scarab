@@ -3,6 +3,8 @@ package xyz.kd5ujc.scarab.node.metrics
 
 import cats.effect.{Ref, Sync}
 import cats.syntax.all.*
+import java.time.{Duration, Instant}
+import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent, FollowerEvents}
 import xyz.kd5ujc.scarab.network.{ConnectionEvent, ConnectionEvents}
 import xyz.kd5ujc.scarab.network.selection.{
@@ -44,6 +46,7 @@ import xyz.kd5ujc.scarab.storage.{StorageEvent, StorageEvents}
   */
 final class EventMetrics[F[_]: Sync] private (
     immutableCount: Ref[F, Long],
+    leadershipCheck: Ref[F, Option[(BigInt, Instant)]],
     demotions: HotDemotionGauges.Rule
 )(using metrics: Metrics[F]):
   import Catalogue.*
@@ -103,6 +106,19 @@ final class EventMetrics[F[_]: Sync] private (
         metrics.set(currentKesPeriod, number(current)) *>
         metrics.set(remainingKesPeriods, number(remaining))
 
+    /** The time from a slot's leadership check to its forged block, both as the forger timed them.
+      */
+    override def emitAt(at: Instant, event: ForgeEvent): F[Unit] =
+      (event match
+        case ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)) =>
+          leadershipCheck.set(Some(slot -> at))
+        case ForgeEvent.Loop(ForgeTrace.ForgedBlock(slot, _, _, _, _)) =>
+          leadershipCheck.get.flatMap(_.filter(_._1 == slot).traverse_ { (_, began) =>
+            metrics.observe(forgeBlockSeconds, Duration.between(began, at).toNanos / 1e9)
+          })
+        case _ => Sync[F].unit
+      ) *> emit(event)
+
     def emit(event: ForgeEvent): F[Unit] = event match
       // `forging_enabled` of the reference's `BlockForgingUpdate` (cardano-node 11.1.3
       // `Tracers/Startup.hs` 301-307)
@@ -134,7 +150,8 @@ final class EventMetrics[F[_]: Sync] private (
 
   val mempool: MempoolEvents[F] = new MempoolEvents[F]:
     def emit(event: MempoolEvent): F[Unit] = event match
-      case MempoolEvent.Added(_, _, _, _) => metrics.inc(txsProcessed)
+      case MempoolEvent.Added(_, size, _, _) =>
+        metrics.inc(txsProcessed) *> metrics.observe(mempoolTxBytes, size.toDouble)
       case MempoolEvent.Rejected(_, reason, _, _) =>
         metrics.inc(mempoolRejected, RejectionLabel.of(reason)) *> (reason match
           // `txsMempoolTimeoutSoft` counts the rejections traced as `MempoolRejectedByTimeoutSoft`
@@ -354,13 +371,18 @@ final class EventMetrics[F[_]: Sync] private (
       metrics.inc(headersUnchecked, (), added.unchecked.toDouble) *>
       metrics.inc(headersWaited, (), added.waited.toDouble)
 
+  /** One header's signatures were verified ahead of the rules in `took`
+    * ([[xyz.kd5ujc.scarab.node.VerificationCache.warmHeaders]]).
+    */
+  def headerVerified(took: FiniteDuration): F[Unit] =
+    metrics.observe(headerVerifySeconds, took.toNanos / 1e9)
+
 object EventMetrics:
   /** @param demotions
     *   Whether the build's network sets the gauges of a hot demotion
     *   ([[HotDemotionGauges.Rule.of]]).
     */
   def create[F[_]: Sync](demotions: HotDemotionGauges.Rule)(using Metrics[F]): F[EventMetrics[F]] =
-    Ref
-      .of[F, Long](0L)
-      .map(new EventMetrics(_, demotions))
+    (Ref.of[F, Long](0L), Ref.of[F, Option[(BigInt, Instant)]](None))
+      .mapN(new EventMetrics(_, _, demotions))
       .flatTap(_.phase(PhaseLabel.Restoring))

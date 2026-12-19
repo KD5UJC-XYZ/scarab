@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.metrics
 
-import xyz.kd5ujc.scarab.ledger.BlockRule
+import xyz.kd5ujc.scarab.crypto.pq.PqShim
+import xyz.kd5ujc.scarab.ledger.{BlockRule, Header}
 import xyz.kd5ujc.scarab.node.forge.ForgeEpochStats
 import xyz.kd5ujc.scarab.network.selection.{Churn, GovernorState, Origin}
 import xyz.kd5ujc.scarab.node.mempool.Rejection
@@ -181,6 +182,66 @@ object LatenessLabel:
     case Over50Ms  => "50"
     case Over100Ms => "100"
   }
+
+/** How many fields the body of a header of the Shelley family has: fifteen to Alonzo, ten from
+  * Babbage, twelve in a Leios header, and ten again in the Praos header a network of Dingo's
+  * post-quantum prototype writes for a block with no Leios data.
+  */
+enum HeaderFieldsLabel:
+  case Ten, Twelve, Fifteen, Other
+
+object HeaderFieldsLabel:
+  given LabelValue[HeaderFieldsLabel] = LabelValue.instance {
+    case Ten     => "10"
+    case Twelve  => "12"
+    case Fifteen => "15"
+    case Other   => "other"
+  }
+
+  /** By the head of the body's list in the header's own bytes, `[body, signature]`: the second
+    * byte, for a list of fewer than 24 items written with its length.
+    */
+  def of(header: Header.Shelley): HeaderFieldsLabel =
+    header.raw.lift(1).map(_ & 0xff) match
+      case Some(0x8a) => Ten
+      case Some(0x8c) => Twelve
+      case Some(0x8f) => Fifteen
+      case _          => Other
+
+/** How a header shows its operational certificate's authority ([[Header.OpCert.Auth]]). */
+enum CertificateLabel:
+  case Signed, Introduced, Reused
+
+object CertificateLabel:
+  given LabelValue[CertificateLabel] = LabelValue.instance {
+    case Signed     => "signed"
+    case Introduced => "introduced"
+    case Reused     => "reused"
+  }
+
+  def of(header: Header.Shelley): CertificateLabel = header.opCert.auth match
+    case Header.OpCert.Auth.Signed(_)        => Signed
+    case Header.OpCert.Auth.Introduced(_, _) => Introduced
+    case Header.OpCert.Auth.Reused           => Reused
+
+/** An operation of the post-quantum library, as it counts its calls ([[PqShim.Operation]]). */
+given LabelValue[PqShim.Operation] = LabelValue.instance {
+  case PqShim.Operation.VerifyMlDsa44   => "verify_mldsa44"
+  case PqShim.Operation.VerifyFnDsa512  => "verify_fndsa512"
+  case PqShim.Operation.VerifyOther     => "verify_other"
+  case PqShim.Operation.PublicKeyObject => "public_key"
+  case PqShim.Operation.SignObject      => "sign"
+  case PqShim.Operation.KesVerify       => "kes_verify"
+  case PqShim.Operation.KesSignAt       => "kes_sign_at"
+  case PqShim.Operation.KesKeyGenerate  => "kes_key_generate"
+  case PqShim.Operation.KesKeyRoot      => "kes_key_root"
+  case PqShim.Operation.KesKeySign      => "kes_key_sign"
+  case PqShim.Operation.KesKeyUpdate    => "kes_key_update"
+  case PqShim.Operation.VrfSetupNew     => "vrf_setup"
+  case PqShim.Operation.VrfPublicKey    => "vrf_public_key"
+  case PqShim.Operation.VrfProve        => "vrf_prove"
+  case PqShim.Operation.VrfVerify       => "vrf_verify"
+}
 
 /** Every metric the node exports: the identity of a metric is a value here, never a string at the
   * place that records it. `cardano_node_metrics_*` are the names the Haskell node writes with
@@ -470,6 +531,70 @@ object Catalogue:
     "Time to validate a block and apply it to the ledger state.",
     noLabels,
     Buckets.exponential(0.0005, 2, 16)
+  )
+  private val headerForm =
+    Labels.two[HeaderFieldsLabel, CertificateLabel](LabelName("fields"), LabelName("certificate"))
+
+  val headerBytes = HistogramDef(
+    MetricName("scarab_header_bytes"),
+    "Size of the header of a block applied, of the Shelley family, by the number of fields of its body and by how it shows its operational certificate's authority.",
+    headerForm,
+    Buckets.of(512, 1024, 2048, 4096, 8192, 16384, 20000, 21000, 22000, 22500, 23000, 23500, 24000,
+      24500, 25000, 26000, 28000, 32768, 65536)
+  )
+  val blockBodyBytes = HistogramDef(
+    MetricName("scarab_block_body_bytes"),
+    "Size of the body of a block applied, of the Shelley family, as its header states it.",
+    noLabels,
+    Buckets.of(4, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576)
+  )
+  val blockBytes = HistogramDef(
+    MetricName("scarab_block_bytes"),
+    "Size of a block applied, as it was received.",
+    noLabels,
+    Buckets.exponential(1024, 2, 12)
+  )
+  private val delayBuckets =
+    Buckets.of(0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10, 30, 60, 120, 600)
+  val blockArrivalDelay = HistogramDef(
+    MetricName("scarab_block_arrival_delay_seconds"),
+    "Time from the start of a block's slot to the block reaching validation, for a block applied within ten minutes of its slot (a block of a catch-up is not observed).",
+    noLabels,
+    delayBuckets
+  )
+  val blockAdoptionDelay = HistogramDef(
+    MetricName("scarab_block_adoption_delay_seconds"),
+    "Time from the start of a block's slot to the block being applied to the ledger state, for a block applied within ten minutes of its slot (a block of a catch-up is not observed).",
+    noLabels,
+    delayBuckets
+  )
+  val headerVerifySeconds = HistogramDef(
+    MetricName("scarab_header_verify_seconds"),
+    "Time to verify one header's operational certificate, KES signature and VRF proof ahead of the header rules, which then find the verdicts. A header whose verdicts were kept already takes almost none, and the VRF proof of a header of another epoch than the batch's first is left to the rules.",
+    noLabels,
+    Buckets.exponential(0.0005, 2, 12)
+  )
+  val pqShimCalls = CounterDef(
+    MetricName("scarab_pq_shim_calls_total"),
+    "Calls of the post-quantum library since the start, by operation, as the library counts them (only on a network whose genesis enables pqCrypto).",
+    Labels.one[PqShim.Operation](LabelName("operation"))
+  )
+  val pqShimSeconds = CounterDef(
+    MetricName("scarab_pq_shim_seconds_total"),
+    "Time spent inside the post-quantum library since the start, by operation, as the library measures it, without the copying of arguments on the JVM's side of a call.",
+    Labels.one[PqShim.Operation](LabelName("operation"))
+  )
+  val mempoolTxBytes = HistogramDef(
+    MetricName("scarab_mempool_tx_bytes"),
+    "Size of a transaction added to the mempool.",
+    noLabels,
+    Buckets.of(256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536)
+  )
+  val forgeBlockSeconds = HistogramDef(
+    MetricName("scarab_forge_block_seconds"),
+    "Time from the start of a slot's leadership check to the block of the slot being built and signed: the check, the mempool snapshot, the body, the KES evolution if one is due and the header's signature.",
+    noLabels,
+    Buckets.exponential(0.001, 2, 14)
   )
   val validationErrors = CounterDef(
     MetricName("scarab_validation_errors_total"),
@@ -1471,6 +1596,16 @@ object Catalogue:
     chainSyncHeaders,
     chainSyncRoundSeconds,
     blockFetchSeconds,
+    headerBytes,
+    blockBodyBytes,
+    blockBytes,
+    blockArrivalDelay,
+    blockAdoptionDelay,
+    headerVerifySeconds,
+    pqShimCalls,
+    pqShimSeconds,
+    mempoolTxBytes,
+    forgeBlockSeconds,
     headersValidated,
     headersUnchecked,
     headersWaited,
