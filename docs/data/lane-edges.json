@@ -1,0 +1,60 @@
+{
+ "_comment": "The catalogue of the lanes' edges (ADR 0029): every non-waiting capability with its laws, every must-deliver edge with its decision or a Gap's issue, every allowed in-memory lock with its suite, the critical components' sources, and the waiting calls allowed in them, each by an entry. scripts/check_lanes.py reads it; its docstring says what it refuses.",
+ "critical": [],
+ "capabilities": [
+  {
+   "type": "xyz.kd5ujc.scarab.node.log.CriticalLog",
+   "kind": "lossy",
+   "decision": "ADR 0028: the log never waits; a full sink's queue drops the line and counts it",
+   "laws": [
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/log/LogNeverWaitsSuite.scala",
+     "test": "the law: the router's critical log, its tell, completes in no virtual time while every sink is stalled"
+    },
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/log/LogNeverWaitsSuite.scala",
+     "test": "the law: the router's critical log, its offer, completes in no virtual time while every sink is stalled, taken then dropped"
+    },
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/log/LogNeverWaitsSuite.scala",
+     "test": "the law: the critical log that drops every line never waits"
+    }
+   ]
+  },
+  {
+   "type": "xyz.kd5ujc.scarab.node.lane.Handoff",
+   "kind": "bounded",
+   "decision": "ADR 0029: a hand-off to a lower lane offers with tryOffer, and a full queue is a value the critical component handles",
+   "laws": [
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/lane/LaneSuite.scala",
+     "test": "the law: a hand-off's tryOffer completes in no virtual time while the lower lane takes nothing, and a full queue is Full"
+    },
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/lane/HandoffPropertySuite.scala",
+     "test": "a hand-off answers every offer and take as a bounded FIFO of its capacity"
+    }
+   ]
+  }
+ ],
+ "edges": [],
+ "locks": [
+  {
+   "id": "log-offers",
+   "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogRouter.scala",
+   "what": "the router's lock around the sampling count and the offers of one line to its sinks' queues (LogRouter.refusing): what it encloses is read in that method; the suites show that fibers logging at once with every sink stalled all complete in no virtual time, and that lines keep one order in every sink",
+   "suites": [
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/log/LogNeverWaitsSuite.scala",
+     "test": "the router's lock: fibers that log at once through the critical log, every sink stalled and one sampled, all complete in no virtual time"
+    },
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/log/LogNeverWaitsSuite.scala",
+     "test": "lines that fibers log at once are in the same order in every sink"
+    }
+   ],
+   "decision": "ADR 0028: one lock around the offers of a line to the sinks' queues, so that lines are in the same order in every sink; held only for the sampling count and the offers, which never wait"
+  }
+ ],
+ "allowed": []
+}

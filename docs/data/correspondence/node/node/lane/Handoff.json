@@ -1,0 +1,19 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.lane.Handoff",
+    "def node.lane.Handoff#tryOffer",
+    "def node.lane.Handoff.Capacity.apply",
+    "def node.lane.Handoff.Capacity.value",
+    "def node.lane.Handoff.bounded",
+    "enum node.lane.Handoff.Offered",
+    "object node.lane.Handoff",
+    "object node.lane.Handoff.Capacity",
+    "type node.lane.Handoff.Capacity"
+   ],
+   "reason": "The lanes of ADR 0029 (#1147), internal structure the reference does not have, approved as an Optimisation (REF-6; decisions register, 2026-12-16): a critical component's end of a bounded queue to a lower lane, exposing only tryOffer and a typed Full; held by LaneSuite and HandoffPropertySuite"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/lane/Handoff.scala"
+}

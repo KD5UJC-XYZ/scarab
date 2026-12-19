@@ -87,6 +87,9 @@ object LogRouter:
   trait Router[F[_]] extends Tell[F, Line], Log.Accounted[F]:
     def dropped: F[Map[Sink, Long]]
 
+    /** This log, as a critical component is given it (ADR 0029). */
+    def critical: CriticalLog[F]
+
   /** The log the settings describe, with its sinks open, and the libraries' SLF4J lines routed to
     * it while it is. A sink's failures are reported on stderr.
     */
@@ -518,6 +521,8 @@ object LogRouter:
       counts: Ref[F, Map[(Sink, Scope), Long]]
   ): Router[F] = new Router[F]:
     def functor = Applicative[F]
+
+    def critical: CriticalLog[F] = new CriticalLog(this, this)
 
     def dropped: F[Map[Sink, Long]] =
       writers.traverse(w => w.dropped.map(w.sink -> _)).map(_.toMap)
