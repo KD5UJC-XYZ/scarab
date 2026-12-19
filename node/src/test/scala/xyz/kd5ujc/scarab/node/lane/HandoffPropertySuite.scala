@@ -3,17 +3,19 @@ package xyz.kd5ujc.scarab.node.lane
 
 import cats.effect.IO
 import cats.effect.std.QueueSource
-import cats.effect.unsafe.implicits.global
 import cats.syntax.all.*
-import munit.ScalaCheckSuite
-import org.scalacheck.{Gen, Prop}
+import munit.CatsEffectSuite
+import org.scalacheck.Gen
+import org.scalacheck.rng.Seed
 import scala.collection.immutable.Queue as Fifo
 
 /** The bounded hand-off against a model, a FIFO of at most its capacity (TST-6): for any sequence
   * of offers and takes, each offer is taken exactly when the model has room, each take gives the
-  * model's oldest value, and nothing is lost or reordered after a `Full`.
+  * model's oldest value, and nothing is lost or reordered after a `Full`. The cases are drawn from
+  * fixed seeds, and each runs in the effect the suite returns, so a regression that waits fails the
+  * test by its timeout instead of blocking a thread.
   */
-class HandoffPropertySuite extends ScalaCheckSuite:
+class HandoffPropertySuite extends CatsEffectSuite:
   private enum Step:
     case Offer(value: Int)
     case Take
@@ -51,15 +53,20 @@ class HandoffPropertySuite extends ScalaCheckSuite:
       ._2
       .toList
 
-  property("a hand-off answers every offer and take as a bounded FIFO of its capacity") {
-    Prop.forAll(Gen.choose(1, 5), steps) { (n, script) =>
+  /** The cases: a capacity of 1 to 5 and a script, from each of 200 seeds. */
+  private val cases: List[(Int, List[Step])] =
+    (0L until 200L).toList.map(seed =>
+      Gen.zip(Gen.choose(1, 5), steps).pureApply(Gen.Parameters.default, Seed(seed))
+    )
+
+  test("a hand-off answers every offer and take as a bounded FIFO of its capacity") {
+    cases.traverse_ { (n, script) =>
       Handoff.Capacity(n) match
-        case None => Prop.falsified
+        case None => IO(fail(s"a capacity of $n is refused"))
         case Some(capacity) =>
-          val got = Handoff
+          Handoff
             .bounded[IO, Int](capacity)
             .flatMap((handoff, lower) => run(handoff, lower, script))
-            .unsafeRunSync()
-          Prop(got == model(n, script))
+            .map(got => assertEquals(got, model(n, script), s"capacity $n, steps $script"))
     }
   }
