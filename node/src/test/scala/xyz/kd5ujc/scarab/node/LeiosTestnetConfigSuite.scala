@@ -5,6 +5,7 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.node.forge.PreparationLeadSlots
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
@@ -63,6 +64,49 @@ class LeiosTestnetConfigSuite extends FunSuite:
       assertEquals(
         read.map(_.settings.leios.preparedForging),
         Right(PreparationLeadSlots.OneSlotBefore)
+      )
+    }
+  }
+
+  test("LeiosAnnouncementAgeLimits are read as the reference reads them, and kept to its bounds") {
+    def ages(value: String) =
+      NodeConfig
+        .parse(ReferenceBuild.Leios)(s"""{"LeiosAnnouncementAgeLimits":$value}""")
+        .map(_.settings.leios.announcementAges)
+    def picos(n: String) = DiffTime.picoseconds((BigDecimal(n) * BigDecimal(10).pow(12)).toBigInt)
+    def read(value: String) = ages(value).map(a => (a.send, a.receive))
+    assertEquals(ages("null"), Right(LeiosAnnouncementAgeLimits.Default))
+    assertEquals(read("null"), Right((picos("300"), picos("600"))))
+    assertEquals(read("""{"Send":60,"Receive":120}"""), Right((picos("60"), picos("120"))))
+    assertEquals(read("""{"Send":0,"Receive":0.5}"""), Right((picos("0"), picos("0.5"))))
+    def refused(value: String): ConfigProblem =
+      ages(value).fold(_.problem, a => fail(s"read as $a"))
+    def invalid(cause: LeiosAnnouncementAgeLimits.Invalid) =
+      ConfigProblem.Ancillary(
+        ConfigFieldError.AnnouncementAges("LeiosAnnouncementAgeLimits", cause)
+      )
+    import LeiosAnnouncementAgeLimits.Invalid
+    assertEquals(
+      refused("""{"Send":-1,"Receive":-2}"""),
+      invalid(Invalid.NegativeSend(picos("-1")))
+    )
+    assertEquals(
+      refused("""{"Send":60,"Receive":60}"""),
+      invalid(Invalid.ReceiveNotAboveSend(picos("60"), picos("60")))
+    )
+    List("""{"Send":60}""" -> "Receive", """{"Receive":60}""" -> "Send").foreach {
+      (value, missing) =>
+        refused(value) match
+          case ConfigProblem.MissingField(_, field) => assertEquals(field, missing)
+          case other                                => fail(s"unexpected refusal: $other")
+    }
+    List("[]", "300", """{"Send":"60","Receive":120}""").foreach(v => assert(ages(v).isLeft, v))
+    List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+      assertEquals(
+        NodeConfig
+          .parse(build)("""{"LeiosAnnouncementAgeLimits":[]}""")
+          .map(_.ignoredKeys),
+        Right(List("LeiosAnnouncementAgeLimits"))
       )
     }
   }

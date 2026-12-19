@@ -287,7 +287,8 @@ class ConfigDialectSuite extends FunSuite:
       // Test the parser that actually owns this key. The Leios build added prepared forging
       // and removed the old backend selector; the release parser still owns the latter.
       val build =
-        if key == "PreparedForging" then ReferenceBuild.Leios else ReferenceBuild.Default
+        if Set("PreparedForging", "LeiosAnnouncementAgeLimits")(key) then ReferenceBuild.Leios
+        else ReferenceBuild.Default
       assert(
         NodeConfig.parse(build)(wrong) match {
           case Left(

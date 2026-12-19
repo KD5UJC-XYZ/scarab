@@ -20,7 +20,8 @@ object LeiosFetchRig:
   def node(
       store: LeiosStore[IO],
       acquisitions: LeiosAcquisitions[IO],
-      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun
+      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun,
+      limits: LeiosAnnouncementAgeLimits = LeiosAnnouncementAgeLimits.Default
   ): IO[LeiosFetchNode[IO]] =
     LeiosStoreSuite.ok(
       LeiosTxCache
@@ -37,7 +38,8 @@ object LeiosFetchRig:
             acquisitions,
             IO.pure(None),
             LeiosMempoolTxs.none[IO],
-            txCache
+            txCache,
+            limits
           )
         )
     )

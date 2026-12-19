@@ -2869,6 +2869,7 @@ object Main extends IOApp:
             immutableTipSlot,
             LeiosMempoolTxs.of(chain.mempool.leiosTxIndex),
             run.txCache,
+            setup.config.settings.leios.announcementAges,
             prevalidation.map(LeiosPrevalidation.offer[IO])
           )(using summon, LeiosStorage.lifted[IO])
         }

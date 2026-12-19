@@ -54,6 +54,10 @@ private[node] final class ConfigFields[K <: String] private (val name: String, f
   def diffTime(key: K)(using ReferenceBuild): Either[ConfigError, Option[DiffTime]] =
     number(key)(NodeConfig.diffTime)
 
+  /** [[diffTime]] of a field that must be there (`.:`). */
+  def requiredDiffTime(key: K)(using ReferenceBuild): Either[ConfigError, DiffTime] =
+    diffTime(key).flatMap(_.toRight(ConfigError(ConfigProblem.MissingField(name, key))))
+
   /** `FromJSON Int` ([[FromJson.int]]): the reference's `Int` is 64 bits wide, independently of
     * Scala's.
     */
@@ -112,6 +116,7 @@ private[node] enum ConfigFieldError extends DomainError:
     */
   case AboveIntRange(context: String, field: String, value: Long)
   case SnapshotDelayRange(minimum: BigInt, maximum: BigInt)
+  case AnnouncementAges(context: String, cause: LeiosAnnouncementAgeLimits.Invalid)
 
   def message: String = this match
     case Number(context, field, cause) => s"$context.$field: ${cause.message}"
@@ -121,3 +126,4 @@ private[node] enum ConfigFieldError extends DomainError:
       s"$context.$field: $value is outside -2147483648 .. 2147483647"
     case SnapshotDelayRange(minimum, maximum) =>
       s"LedgerDB: MinDelay $minimum exceeds MaxDelay $maximum"
+    case AnnouncementAges(context, cause) => s"$context: ${cause.message}"

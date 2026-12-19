@@ -25,7 +25,8 @@ final case class LeiosSettings(
     adaptiveEndorsements: Option[LeiosAdaptiveEndorsements.Config] = None,
     configured: Set[String] = Set.empty,
     preparedForging: PreparationLeadSlots = PreparationLeadSlots.OneSlotBefore,
-    egressPollInterval: FiniteDuration = Duration.Zero
+    egressPollInterval: FiniteDuration = Duration.Zero,
+    announcementAges: LeiosAnnouncementAgeLimits = LeiosAnnouncementAgeLimits.Default
 ):
   def unused: List[String] = configured.toList.sorted.map(key => s"$key: recognised but unused")
 
@@ -55,6 +56,9 @@ object LeiosSettings:
         case ReferenceBuild.Leios => k.optional[Boolean]("PreparedForging")
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
           k.word64("LeiosMinOfferLead").as(None)
+      ages <- build match
+        case ReferenceBuild.Leios                                    => announcementAges(k, build)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(None)
       adaptive <- k
         .obj("LeiosAdaptiveEndorsements")
         .flatMap(
@@ -76,7 +80,8 @@ object LeiosSettings:
         adaptive,
         unused.filter(key => k.value(key).nonEmpty).toSet[String],
         PreparationLeadSlots.of(prepared),
-        poll
+        poll,
+        ages.getOrElse(LeiosAnnouncementAgeLimits.Default)
       )
 
   /** W49 POM.hs:388,821,952-954 (cardano-node 2d43d1c5); Diffusion.hs:1062-1067 (ouroboros-network
@@ -93,6 +98,29 @@ object LeiosSettings:
         val picos = value.getOrElse(DiffTime.Zero).toPicoseconds.max(0).min(BigInt(200000000000L))
         (picos / 1000).toLong.nanos
       }
+
+  /** `parseLeiosAnnouncementAgeLimits` (cardano-node 644be620
+    * `cardano-node/src/Cardano/Node/Configuration/POM.hs:454-455, 1191-1196`): `Send` and
+    * `Receive`, both required, in seconds; none where the file does not set them, for which the
+    * node takes the defaults (ouroboros-consensus ee9649b0 `Node.hs:1212, 1427-1431`).
+    */
+  private def announcementAges(
+      k: ConfigFields[NodeConfig.TopLevelKey],
+      build: ReferenceBuild
+  ): Either[ConfigError, Option[LeiosAnnouncementAgeLimits]] =
+    given ReferenceBuild = build
+    k.obj("LeiosAnnouncementAgeLimits")
+      .flatMap(_.traverse { ages =>
+        for
+          send <- ages.requiredDiffTime("Send")
+          receive <- ages.requiredDiffTime("Receive")
+          limits <- LeiosAnnouncementAgeLimits
+            .of(send, receive)
+            .leftMap(e =>
+              ConfigFields.error(ConfigFieldError.AnnouncementAges("LeiosAnnouncementAgeLimits", e))
+            )
+        yield limits
+      })
 
   private def readReleaseBackend(
       k: ConfigFields[NodeConfig.TopLevelKey]
