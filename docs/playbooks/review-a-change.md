@@ -21,8 +21,10 @@ this is the order of work.
 3. Run the review with `python3 scripts/codex_review.py --level <the body's level> --brief <brief> --out <review
    file outside the worktree>` from the worktree, with everything committed. It runs Codex with the pinned model, at
    the lowest effort the change allows (CONTRIBUTING.md, "Independent review") or at a higher one given with
-   `--effort`. The reviewer has the network, to read the reference at its pin, and a read-only file system, with
-   approvals and the user's and project's exec-policy rules off, and live web search is requested. Your own Codex
+   `--effort`. The reviewer has a read-only file system and no network for its commands, with approvals, the user's
+   and project's exec-policy rules, app connectors and browser tools off, and live web search is requested. It reads
+   the reference at its pin from the clones in `.workspace/reference` (`git-<name>`), into which the script first
+   fetches the revisions the diff cites. Never ask the reviewer to post: you post its review. Your own Codex
    configuration is not loaded, and a worktree with a `.codex` entry at its top level is refused, so the change cannot
    configure the reviewer; the machine's system or managed Codex configuration still applies. To review someone
    else's change, run the base branch's copy (`git show origin/main:scripts/codex_review.py` into a scratch file)
