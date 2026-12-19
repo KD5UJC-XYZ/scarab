@@ -28,6 +28,15 @@ FAKE = textwrap.dedent('''\
     effort = next(s.split("=", 1)[1].strip('"') for s in settings if s.startswith("model_reasoning_effort="))
     model = os.environ.get("FAKE_MODEL", args[args.index("-m") + 1])
     network = "network.enabled=true" in " ".join(settings) or bool(os.environ.get("FAKE_NETWORK"))
+    def sandbox(on):
+        # as Codex 0.175 records it; FAKE_LEGACY_OFF as an earlier Codex did, FAKE_UNKNOWN with neither field
+        if os.environ.get("FAKE_UNKNOWN"):
+            return {"sandbox_policy": {"type": "read-only"}}
+        if os.environ.get("FAKE_LEGACY_OFF") and not on:
+            return {"sandbox_policy": {"type": "read-only", "network_access": False}}
+        policy = {"type": "read-only", **({"network_access": True} if on else {})}
+        return {"sandbox_policy": policy, "permission_profile": {"type": "managed",
+                                                                 "network": "enabled" if on else "restricted"}}
     thread = "01a1f035-0000-7000-8000-00000000abcd"
     print(json.dumps({"type": "thread.started", "thread_id": thread}))
     if os.environ.get("FAKE_RETRY"):
@@ -52,13 +61,13 @@ FAKE = textwrap.dedent('''\
         f.write(json.dumps({"type": "turn_context", "payload": {
             "model": model, "effort": os.environ.get("FAKE_EFFORT", effort),
             "approval_policy": os.environ.get("FAKE_APPROVAL", "never"),
-            "sandbox_policy": {"type": "read-only", "network_access": network}}}) + "\\n")
+            **sandbox(network)}}) + "\\n")
         if os.environ.get("FAKE_TRUNCATED"):
             f.write('{"type": "turn_context", "payload": {"model": "oth' + "\\n")
         if os.environ.get("FAKE_SECOND_TURN"):
             f.write(json.dumps({"type": "turn_context", "payload": {
                 "model": os.environ["FAKE_SECOND_TURN"], "effort": effort, "approval_policy": "never",
-                "sandbox_policy": {"type": "read-only", "network_access": network}}}) + "\\n")
+                **sandbox(network)}}) + "\\n")
     message = os.environ.get("FAKE_MESSAGE", "P2 [Foo.scala](" + str(work) + "/Foo.scala#L3): " + brief.strip().split("\\n")[-1])
     if os.environ.get("FAKE_FIRST_LINE"):
         message = "P3 the brief begins: " + brief.split("\\n")[0]
@@ -286,11 +295,42 @@ class ReferenceTests(unittest.TestCase):
                 f"+ (ouroboros-consensus {self.first[:8]} `Forge.hs` 657)\n"
                 f"+ see https://github.com/IntersectMBO/ouroboros-consensus/blob/{self.second[:8]}/Forge.hs#L3\n"
                 "+ ouroboros-consensus @ 0badc0de1 and cardano-node 938cba99 (no clone)\n"
+                "+ ouroboros-consensus 262016784, digits only, and ouroboros-consensus deadbeefcafe, letters only\n"
                 f"- ouroboros-consensus {'f' * 7 + '1'} on a removed line is not read\n")
         clones, unresolved = review.fetch_cited(diff, self.refs)
         self.assertEqual(clones, ["ouroboros-consensus"])
         self.assertTrue(review.has_commit(self.refs / "git-ouroboros-consensus", self.second))
-        self.assertEqual(unresolved, ["ouroboros-consensus 0badc0de1"])
+        self.assertEqual(unresolved, ["ouroboros-consensus 0badc0de1", "ouroboros-consensus 262016784"])
+
+    def test_a_fetch_that_does_not_end_in_time_leaves_the_revision_unresolved(self):
+        real = subprocess.run
+
+        def stalled(command, *args, **kwargs):
+            if "fetch" in command:
+                self.assertEqual(kwargs["env"]["GIT_TERMINAL_PROMPT"], "0")
+                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+            return real(command, *args, **kwargs)
+
+        with mock.patch.object(review.subprocess, "run", side_effect=stalled):
+            clones, unresolved = review.fetch_cited(f"+ ouroboros-consensus {self.second[:8]}\n", self.refs)
+        self.assertEqual(unresolved, [f"ouroboros-consensus {self.second[:8]}"])
+
+    def test_clones_in_a_directory_the_reviewed_tree_tracks_are_not_used(self):
+        work = Path(self.tmp.name) / "work"
+        git = ["git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True)
+        (work / "README.md").write_text("x\n")
+        subprocess.run(git + ["add", "README.md"], check=True)
+        subprocess.run(git + ["commit", "-qm", "base"], check=True)
+        refs = work / ".workspace" / "reference"
+        self.assertEqual(review.references(work), refs)
+        self.assertTrue(review.outside(refs, work))
+        self.assertTrue(review.outside(self.refs, work))
+        (refs / "git-x").mkdir(parents=True)
+        (refs / "git-x" / "config").write_text("[core]\n")
+        subprocess.run(git + ["add", "-f", ".workspace/reference/git-x/config"], check=True)
+        subprocess.run(git + ["commit", "-qm", "a clone of its own"], check=True)
+        self.assertFalse(review.outside(refs, work))
 
     def test_no_clone_directory_means_no_clones_and_nothing_fetched(self):
         self.assertEqual(review.fetch_cited("+ ouroboros-consensus d6856cd1\n", self.refs / "absent"), ([], []))
@@ -437,11 +477,23 @@ class RunTests(unittest.TestCase):
         self.assertEqual(self.run_review("--effort", "medium"), 1)
         self.assertFalse(self.out.exists())
 
+    def test_a_session_an_earlier_codex_recorded_with_the_network_off_is_accepted(self):
+        self.assertEqual(self.run_review(FAKE_LEGACY_OFF="1"), 0)
+
+    def test_the_network_is_off_only_on_positive_evidence(self):
+        cases = [({"network_access": True}, None, "on"), ({}, {"network": "enabled"}, "on"),
+                 ({}, {"network": "restricted"}, "off"), ({"network_access": False}, None, "off"),
+                 ({"network_access": True}, {"network": "restricted"}, "on"), ({}, None, "unknown"),
+                 ({}, {"network": "other"}, "unknown"), ({"network_access": False}, {"network": "other"}, "unknown")]
+        for sandbox, profile, expected in cases:
+            with self.subTest(sandbox=sandbox, profile=profile):
+                self.assertEqual(review.network_of(sandbox, profile), expected)
+
     def test_a_retried_error_followed_by_a_completed_turn_is_accepted(self):
         self.assertEqual(self.run_review(FAKE_RETRY="1"), 0)
 
     def test_a_run_is_refused_when_the_session_or_the_worktree_is_not_as_required(self):
-        for env in [{"FAKE_MODEL": "gpt-daybreak-blue-latest"}, {"FAKE_EFFORT": "low"}, {"FAKE_NETWORK": "1"},
+        for env in [{"FAKE_MODEL": "gpt-daybreak-blue-latest"}, {"FAKE_EFFORT": "low"}, {"FAKE_NETWORK": "1"}, {"FAKE_UNKNOWN": "1"},
                     {"FAKE_FAIL": "1"}, {"FAKE_NO_COMPLETION": "1"}, {"FAKE_REROUTE": "1"},
                     {"FAKE_SECOND_TURN": "other-model"}, {"FAKE_TRUNCATED": "1"}, {"FAKE_EDIT": "1"},
                     {"FAKE_COMMIT": "1"}, {"FAKE_APPROVAL": "on-request"}, {"FAKE_CLI": "null"}, {"FAKE_CLI": "true"}, {"FAKE_CLI": '"  "'}, {"FAKE_MESSAGE": ""},

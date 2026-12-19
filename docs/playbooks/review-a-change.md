@@ -36,8 +36,8 @@ this is the order of work.
    command, and it loads no settings, CLAUDE.md files, memory, hooks or MCP servers, so neither your configuration nor
    the change can configure it; the machine's managed settings still apply.
 4. The script accepts a Codex run only if Codex completed its turn with a final message, its session file records the
-   pinned model and the effort in every turn with no reroute, the read-only sandbox and the network, and a Claude run
-   only if it ends within its time limit, its JSON result reports success, a final message, output from the pinned
+   pinned model and the effort in every turn with no reroute, the read-only sandbox and the commands' network off,
+   and a Claude run only if it ends within its time limit, its JSON result reports success, a final message, output from the pinned
    model, more than one turn and no refused access to the scope, and the review names no private e-mail address; with
    either, the worktree's HEAD and status must be unchanged. It then writes the review with its stamp on the first line. A refused,
    failed, cancelled or empty run is no review: run it again, and never report it as a clean one.
