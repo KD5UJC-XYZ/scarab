@@ -21,7 +21,12 @@ Answered, with CBOR equal to the reference node's at the same block (the `ntc` s
 `treasury`, `spo-stake-distribution`, `protocol-state`, `era-history`, `slot-number`, and the queries
 behind them (see [architecture.md](../architecture/node-to-client.md#node-to-client---local-socket)). `ledger-state`
 (`DebugNewEpochState` and `DebugEpochState`, also as `GetCBOR`) is answered from the mirror of the Haskell
-state, in every Shelley-based era, without the UTxO, which the reference leaves out too (`map(0)`). The UTxO
+state, in every Shelley-based era, without the UTxO, which the reference leaves out too (`map(0)`). It is
+written in the layout of the reference build the node mirrors, with one exception: under
+`--reference-build 11.2`, whose reference defines node-to-client V23 only, a client at V16 to V22 is
+answered in cardano-node 11.1.3's form, the 11.1 layout, so that its decoder reads it. That form has no
+place for the epoch the 11.2 layout records with the mark snapshot, so each such answer is logged as
+`debugStateInOlderLayout` ([logging](logging.md)); the answer's bytes cannot carry a label. The UTxO
 queries (`utxo` whole, by address and by input) are answered in every Shelley-based era as well, each
 output in its era's encoding, and so is `GetRewardProvenance`, which the reference answers with the
 default provenance whatever the state, written at the era's encoding version. So are the queries that read
