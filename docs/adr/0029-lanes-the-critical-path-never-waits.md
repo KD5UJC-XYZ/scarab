@@ -47,7 +47,9 @@ given depend on its lane.
     certified interpreter, so the only values of it are interpreters that passed the non-waiting law. A test double
     is one more constructor, in the test sources, and passes the same law in its suite.
     ([Amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): the capability of a catalogued
-    must-deliver edge is the one kind that waits; it passes no non-waiting law and is listed in the catalogue.)
+    must-deliver edge ~~is the one kind that waits~~ ([amended 2026-12-18](#amendment-2026-12-18-compute-off-the-pool-and-inputs): and the receiving end of a catalogued input, received
+    only between a fiber's steps, are the two kinds that wait); it passes no non-waiting law and is listed in the
+    catalogue.)
   - It exposes only the operations certified not to wait: a queue's `tryOffer`, never the whole `Queue` with its
     `offer`; the log's `tell`, and the `offer` of [ADR 0028](0028-logging-never-waits.md)'s `Log.Accounted[F]`.
   - Not waiting means not waiting on anything outside the node's own memory: a pipe, a disk, a socket, a client, or
@@ -57,7 +59,8 @@ given depend on its lane.
   - So ~~a critical component that asks for a capability that can wait does not compile~~
     ([amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): a critical component that asks for
     a capability that can wait, other than the nominal capability of a catalogued must-deliver edge such as the forged
-    block's verdict, does not compile), and nothing at run time has to remember the rule. A compile-negative
+    block's verdict, does not compile; [amended 2026-12-18](#amendment-2026-12-18-compute-off-the-pool-and-inputs): nor other than a catalogued input's receiving end, which the
+    fiber's dispatch loop alone is given), and nothing at run time has to remember the rule. A compile-negative
     test (`compileErrors`) shows that a critical component given a waiting logger or a whole queue does not compile.
 - **What can be non-waiting.**
   - `Ref` and atomic updates, completing a `Deferred`, `tryOffer` on a bounded queue, the clock, pure functions.
@@ -67,8 +70,8 @@ given depend on its lane.
   - ([Amended 2026-12-18](#amendment-2026-12-18-compute-off-the-pool-and-inputs): computation moved off the compute
     pool with `blocking`, which reads nothing outside the node's memory, is a kind of its own, not an edge.)
 - **Edges between lanes.** Every place where a higher lane hands work to a lower one is one of three kinds
-  ([amended 2026-12-18](#amendment-2026-12-18-compute-off-the-pool-and-inputs): where a higher lane waits for its
-  own next work from a lower one, between its steps, the edge is an input, a fourth kind):
+  ([amended 2026-12-18](#amendment-2026-12-18-compute-off-the-pool-and-inputs): where a critical fiber waits,
+  between its steps, for its next work from another fiber, the edge is an input, a fourth kind):
   - **Lossy:** a bounded queue taken with `tryOffer`, the loss counted and reported. Logs, metrics and traces.
   - **A bounded hand-off with a typed result:** `tryOffer` returning `Full` as a value that the higher lane handles
     (skip, defer, count). Never a wait.
@@ -124,7 +127,8 @@ given depend on its lane.
 - **What it rules out:** code on a deadline that takes a lock, a queue or a resource shared with work that can wait
   on the outside, ~~unless that resource is non-waiting~~
   ([amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): unless that resource is non-waiting
-  or is a catalogued must-deliver edge, reached through its own nominal capability).
+  or is a catalogued must-deliver edge, reached through its own nominal capability; [amended 2026-12-18](#amendment-2026-12-18-compute-off-the-pool-and-inputs): or is a
+  catalogued input, received only between steps, or a catalogued computation off the pool).
 - ~~**Open questions** (for the owner):~~
   ([Amended 2026-12-16](#amendment-2026-12-16-the-open-questions-settled): all three are answered.)
   - ~~Should the must-deliver edge of a forged block's adoption get a deadline? That is a Deviation from `Forge.hs`
@@ -391,49 +395,68 @@ The order of the work above stands, with these additions:
 Written while scoping step 2 against the code at `main`, before the catalogue and the guard exist. The forging and
 voting fibers wait in two ways that none of the kinds above describes, so the guard, as the 2026-12-16 amendment
 defines it, would refuse code that has to stay. This amendment adds a kind for each. Neither changes what the node
-does, so both fall under the lane typing's Optimisation (record above); the owner asked for this amendment in the chat
-session doing the work of #1147, on 2026-12-18, and reviews it in its pull request.
+does, so both fall under the lane typing's Optimisation (record above). The owner asked for this amendment in the chat
+session doing the work of #1147, on 2026-12-18, and reviews it in its pull request. The decisions register's
+2026-12-16 rows for the lane typing name the must-deliver edge as the one capability that waits; they are brought in
+line with the input once this amendment is accepted, and until then record only the original approval.
 
 ### Compute off the pool
 
 - **What it is.** A critical component may run a long computation with `blocking` (or `interruptible`), so that it
-  does not hold one of the compute pool's few threads for its length. The computation reads nothing outside the node's
-  memory: no file, store, socket or client, no lock or queue of another lane. Today's cases are in forging: the KES
-  key's signature and evolution (`Forger`'s signing, `HotKeys`' `evolveTo`), the VRF evaluation of the leader check,
-  and the ledger's tick across an epoch boundary (`Forger.crossed`).
-- **Why it is not a wait.** It ends when its own work ends, whatever the outside does: under `TestControl`, with every
-  outside resource stalled, it completes. It is not an edge, since nothing of another lane is involved, and not a lock.
+  does not hold one of the compute pool's few threads for its length. Today's cases are in forging: the KES key's
+  signature and evolution (`Forger`'s signing, `HotKeys`' `evolveTo`), the leader check's VRF evaluation, the leader
+  view's forecast across an epoch boundary (`Forger.crossed`) and the block ledger's tick (`blockLedger`, in
+  `Forger.forgingLedger`), the Byron-to-Shelley handover included, which traverses the Byron ledger's UTxO in memory.
+- **What an entry certifies.** The transitive effects of the exact block run with `blocking`: everything it calls,
+  writes, waits on and calls back. It reads and writes nothing outside the node's memory (no file, store, socket or
+  client) and waits on no lock or queue of another fiber, but for a lock held only for in-memory steps, which is
+  listed as an allowed lock of its own (the KES key's JVM monitor, for example). Where the block runs a function its
+  caller supplies, as the leader check's VRF site does, each caller's function is part of the entry.
+- **What it does not certify.** Anything outside the block. A lock taken around it is an entry of its own, with its
+  own kind: `HotKeys`' key mutex, around signing and evolution, is also held while the evolved key is persisted and
+  while a reload reads the key files, so it waits on a disk and is not an allowed lock. It is a must-deliver edge, or a
+  Gap with an issue, until a decision on that lock. A test of the computation alone is no evidence about it.
 - **What is not this kind.** A `blocking` block that reads a store or a file at any point is a must-deliver edge to
-  that store, whatever else it computes: for example `Forger.forgingLedger`, which reads the UTxO from the store when the
-  predecessor is in Byron, and `HotKeys`' reads and writes of the key files. A site whose reads depend on its inputs
-  is classified by the read it can make.
-- **Its evidence.** Each site is an entry of the catalogue, naming the site, what the computation reads (the node's
-  memory only) and a suite in which the computation completes under `TestControl` with every outside resource
-  stalled. The types cannot show that a `blocking` block reads nothing outside memory; review checks the entry's claim.
+  that store or file, whatever else it computes: for example the key files' reads and writes (`HotKeySource.files`).
+- **Its evidence.** Each site is an entry of the catalogue, naming the site, what the block reads (the node's memory
+  only) and a suite in which it completes under `TestControl` with every outside resource stalled. The types cannot
+  show that a `blocking` block keeps to memory; review checks the entry's claim.
 
 ### Inputs
 
-- **What it is.** A critical fiber waits for its own next work from a lower lane: the Leios keeper for an acquired
-  closure on its subscription (`LeiosVotingRun.Voting`'s `acquired`, fed by the block pool), the keeper and the forger
-  for a change of the committed chain (`Signal`'s `discrete`, `tipChanges`). Until the input arrives the fiber has
-  nothing to do; the deadline it serves starts with that input, not before.
-- **Why it is not a must-deliver edge.** The fiber waits only between its steps, holding no lock and no work in
-  progress. A wait inside a step, for an answer the step needs before it can finish, is a must-deliver edge, whatever
-  the type it waits on.
+- **What it is.** A critical fiber waits for its next work from another fiber, of its own lane or a lower one. The
+  Leios keeper waits for an acquired closure on its subscription (`LeiosVotingRun.Voting`'s `acquired`), which the
+  block pool publishes, and for a wake on its own queue; a fiber of the keeper's forwards the committed chain's changes
+  (`tipChanges`, read from the signal the follower publishes as chain selection commits, a `Critical` publisher) to that
+  queue. Each entry names the publisher, the consuming fiber and their lanes.
+- **Where it may be received.** Only in the fiber's dispatch loop, between its steps, holding no lock and no work in
+  progress. The loop receives the value and passes it to the step; the step's code is given the value, never the
+  receiving capability, so it cannot receive again. A compile-negative test shows that a step that tries to receive
+  does not compile. A wait inside a step, for an answer the step needs before it can finish, is not an input, whatever
+  the type it waits on: it is a must-deliver edge, or a race against the step's own clock that the catalogue lists as
+  such. The forger's watch of the chain signal while a slot attempt is in hand, raced against the slot's onset
+  (`Forger`'s provisional attempt), is that kind of wait, not an input.
+- **It holds up nothing else.** The fiber's idle receive is raced with every other wake the fiber has, so an input
+  that does not come never holds up ready work: the keeper takes from its acquisitions and from its wakes at once, so
+  a round's timer or a tip change is handled while the block pool publishes nothing. Its test: with the acquisitions'
+  publisher stalled, a timer's wake and a tip change are still handled. A deadline can be running when the input
+  arrives, as an election's window can be closing, or closed, when its closure is acquired; the step handles that,
+  as the keeper does.
 - **The capability.** An input is a nominal capability that exposes only the receiving end: `take` (and `tryTake`),
-  or the stream or signal it is read from. Never `offer`, and never the whole `Queue`. The lower lane's producer may
-  wait as it likes; that is its own lane's business.
-- **Its evidence.** The compiler, through the nominal capability. The guard checks that every input capability in
-  the critical sources has a catalogue entry naming its producer and the producer's lane, and that the critical
-  sources reach the queue or signal only through it.
+  or the stream or signal it is read from. Never `offer`, and never the whole `Queue`. Pulling a stream adds no wait
+  but for the publication itself. The publisher, in its own lane, waits as its lane allows.
+- **Its evidence.** The compiler, through the nominal capability and the compile-negative test. The guard checks
+  that every input capability in the critical sources has a catalogue entry naming its publisher and consumer and
+  their lanes, and that the critical sources reach the queue or signal only through it.
 
 ### The catalogue and the guard, with these kinds
 
 | Edge or rule | Kind | Enforced by |
 |---|---|---|
-| A `blocking` or `interruptible` block in a critical component that reads only the node's memory | compute off the pool | The guard: each such site has an entry with what it reads and its suite; a site without one is refused, as the table above refuses any `blocking`. Review checks the claim that it reads only memory. |
-| A `blocking` block that reads a store or a file | must-deliver | As the table above: its own nominal capability, and an entry with a decision or a Gap's issue. |
-| A critical fiber's wait for its next work from a lower lane | input | The compiler (a nominal capability with the receiving end only) and the guard (an entry with its producer and the producer's lane). |
+| A `blocking` or `interruptible` block in a critical component that keeps to the node's memory | compute off the pool | The guard: each such site has an entry with what it reads and its suite; a site without one is refused, as the table above refuses any `blocking`. Review checks the claim that it keeps to memory. A lock around it is an entry of its own. |
+| A `blocking` block that reads or writes a store or a file | must-deliver | As the table above: its own nominal capability, and an entry with a decision or a Gap's issue. |
+| A critical fiber's wait, between its steps, for its next work from another fiber | input | The compiler (a nominal capability with the receiving end only, given to the dispatch loop alone; a compile-negative test of a step that receives) and the guard (an entry with its publisher, its consumer and their lanes). |
 
-Until a suite an entry names exists, as for section 3's tests of the forged block's order, which come with step 3,
-the entry names the Gap's issue in its place, as an undecided edge does.
+Every entry names a suite that exists, as the 2026-12-16 table requires of a certified interpreter's law, with one
+exception: the must-deliver edge of the forged block's verdict names section 3's tests of the forged block's order,
+which come with step 3, so until then that entry names the Gap's issue in their place.
