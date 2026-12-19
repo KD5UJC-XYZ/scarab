@@ -4537,7 +4537,8 @@ Conway's rules on the classes follow as the rest of stage 2.
       1.4 µs more, fixed per block (stage 4 measured about 2.5 µs on Alonzo's). The largest era-only costs in the
       body (a profile with the verdicts held) are the instant stake's update, the reading of stored outputs into the
       era's types and the reading of the parameters in force; none is changed here. No mainnet window of these eras
-      is replayed.
+      is replayed here; a later replay from genesis at `a2072cd1c` matched the reference's ledger projections at
+      every mainnet boundary of these eras, epochs 208 to 289 ([evidence log](../compatibility/evidence-log-6.md)).
     - The jump gate (`devnet.py e2e --oracle`, then `devnet.py oracle`; a reference cluster from Byron through every
       boundary, the follower's ledger digests compared with db-analyser's at every epoch boundary): on the base, before
       the switch, and on the switch, each passed. On the switch: every projected comparison (Shelley 12, Allegra 4,
