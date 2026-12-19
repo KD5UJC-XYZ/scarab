@@ -320,52 +320,8 @@ class PullRequestRefs(NamedTuple):
     base_ref: str
 
 
-ONE_OFF_REFS: dict[int, PullRequestRefs] = {
-    1881: PullRequestRefs(1410796506, 'KD5UJC-XYZ/scarab', 'chore/1002-layout-defects', 'main'),
-}
-ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {
-    1881: (
-        'docs/design/haskell-snapshots.md',
-        'docs/playbooks/add-a-reference-build.md',
-        'fixtures/reference/refusals/README.md',
-        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/GenesisStart.scala',
-        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/era/conway/ConwayImp.scala',
-        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/rules/Node11_2RulesSuite.scala',
-        'node/src/main/scala/xyz/kd5ujc/scarab/node/NodeSetup.scala',
-        'node/src/main/scala/xyz/kd5ujc/scarab/node/ReferenceBuildFlag.scala',
-        'node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/MempoolState.scala',
-        'node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/RelayedTransactions.scala',
-        'node/src/main/scala/xyz/kd5ujc/scarab/node/tools/LedgerSnapshotExportCommand.scala',
-        'node/src/main/scala/xyz/kd5ujc/scarab/node/tools/LedgerSnapshotImportCommand.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/ConwayBbodySuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/AlonzoRecorded.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/BabbageRecorded.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/ConwayPlutusContextRefusalsSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/ConwayUtxowChecksSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/FlatBlockRecordings.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoBbodySuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoLedgerSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoUtxoSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoUtxowSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyDelegsCorpus.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ReferenceBuildSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/mempool/ConwayMempoolRunSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/AlonzoPlutusContextRefusalsSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/BabbagePlutusContextRefusalsSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ConwayCertsChecksSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ConwayGovChecksSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ConwayLedgerChecksSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ConwayUtxoChecksSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/DijkstraGovernanceAnswersSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/DijkstraPoolSessionSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/LeiosQueryAnswersSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ReferenceRefusalSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/W49ConsensusGoldenSuite.scala',
-        'node/src/test/scala/xyz/kd5ujc/scarab/node/preview/RecordedReplay.scala',
-        'protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala',
-        'tools/src/main/scala/xyz/kd5ujc/scarab/node/tools/LeiosReplayMain.scala',
-    ),
-}
+ONE_OFF_REFS: dict[int, PullRequestRefs] = {}
+ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {}
 # A pull request that changes one of these is a storage format change (scripts/pr_policy.py): the manifest, and the
 # guard and its tests, so that weakening the guard is as loud as a format change.
 FREEZE_PATHS = (MANIFEST, GUARD, GUARD_TESTS)
