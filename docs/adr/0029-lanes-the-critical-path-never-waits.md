@@ -394,12 +394,17 @@ The order of the work above stands, with these additions:
 ## Amendment (2026-12-18): compute off the pool, and inputs
 
 Written while scoping step 2 against the code at `main`, before the catalogue and the guard exist. The forging and
-voting fibers wait in two ways that none of the kinds above describes, so the guard, as the 2026-12-16 amendment
-defines it, would refuse code that has to stay. This amendment adds a kind for each. Neither changes what the node
-does, so both fall under the lane typing's Optimisation (record above). The owner asked for this amendment in the chat
-session doing the work of #1147, on 2026-12-18, and reviews it in its pull request. The decisions register's
-2026-12-16 rows for the lane typing name the must-deliver edge as the one capability that waits; they are brought in
-line with the input once this amendment is accepted, and until then record only the original approval.
+voting fibers wait in ways that none of the kinds above describes, so the guard, as the 2026-12-16 amendment
+defines it, would refuse code that has to stay. This amendment admits four: compute off the pool and inputs, kinds of
+their own; a step's bounded watch, a must-deliver edge bounded by the step's deadline; and a lock held for in-memory
+steps of bounded, not constant, length. None changes what the node does; each widens the lane typing's Optimisation
+(record above), so each was put to the owner apart from it.
+
+- **Approval record:** the owner, in the chat session doing the work of #1147: asked 2026-12-19T01:12:42Z whether to
+  approve these four as part of the lane typing's Optimisation ([REF-6](../design-rules.md#ref-6)): compute off the
+  pool, inputs, a step's bounded watch, and locks of bounded but varying steps; confirmed in the answer read at
+  2026-12-19T16:42:33Z: approved, as Optimisations. The decisions register's row of 2026-12-19 records it, and the
+  row of 2026-12-16 for the lane typing points to it.
 
 ### Compute off the pool
 
@@ -421,9 +426,10 @@ line with the input once this amendment is accepted, and until then record only 
   in-memory steps. A lock inside a computation can be held for steps of bounded but not constant length: the KES
   key's JVM monitor is held for a signature, for an evolution whose iterations depend on the current and target
   periods (at most the key's remaining periods), and for the reads, copies and erasure of its state. Such a lock is
-  admitted only when its entry lists every holder and the bound of each, with a suite that holds the lock with each
-  holder and shows the others wait no longer than that bound. Without that entry it is a must-deliver edge or a Gap,
-  as any other wait.
+  admitted only when its entry lists every holder and the bound of each, with a suite that exercises each holder and
+  checks the bound on the work it does before it releases the lock. A bound on each holder does not bound another
+  caller's wait across several acquisitions, and the entry claims no such bound. Without that entry it is a
+  must-deliver edge or a Gap, as any other wait.
 - **What is not this kind.** A `blocking` block that reads a store or a file at any point is a must-deliver edge to
   that store or file, whatever else it computes: for example the key files' reads and writes (`HotKeySource.files`).
 - **Its evidence.** Each site is an entry of the catalogue, naming the site, what the block reads (the node's memory
@@ -445,8 +451,9 @@ line with the input once this amendment is accepted, and until then record only 
   nominal capability apart from the input, that returns the next change of a signal or the step's deadline, whichever
   comes first, and nothing else. The forger's provisional slot attempt (`Forger.provisional`) is one: with the attempt
   in hand it watches the tip and the credentials' generation, raced against the slot's onset and the slot driver's
-  take of the slot. Its entry names its deadline and a test in which, with the signal's publisher stalled, the step
-  ends at its deadline. The watch is given only to the steps its entry names; a bare receive inside a step stays
+  take of the slot. Its entry names its deadline and a test in which, with the signal's publisher stalled, the
+  deadline wakes the watch and the step rechecks (the clock and its claims). The test does not require the whole
+  step to end at the deadline: a recheck can wait again (after a clock set back) or forge (at the onset). The watch is given only to the steps its entry names; a bare receive inside a step stays
   refused by the compile-negative test.
 - **It holds up nothing else.** The fiber's idle receive is raced with every other wake the fiber has, so an input
   that does not come never holds up ready work: the keeper takes from its acquisitions and from its wakes at once, so
@@ -471,8 +478,8 @@ line with the input once this amendment is accepted, and until then record only 
 | A `blocking` or `interruptible` block in a critical component that keeps to the node's memory | compute off the pool | The guard: each such site has an entry with what it reads and its suite; a site without one is refused, as the table above refuses any `blocking`. Review checks the claim that it keeps to memory. A lock around it is an entry of its own. |
 | A `blocking` block that reads or writes a store or a file | must-deliver | As the table above: its own nominal capability, and an entry with a decision or a Gap's issue. |
 | A critical fiber's wait, between its steps, for its next work from another fiber | input | The compiler (a nominal capability with the receiving end only, given to the dispatch loop alone; a compile-negative test of a step that receives) and the guard (an entry with its publisher, its consumer, their lanes and the suite that delivers a value with unrelated resources stalled). Review reads the concrete stream. |
-| A step's watch of a signal, raced against the step's own deadline | must-deliver, bounded by that deadline | The compiler (a nominal watch capability, given only to the steps its entry names) and the guard (an entry with its deadline and the suite in which the step ends at it with the publisher stalled). |
-| A lock held for in-memory steps of bounded, not constant, length | allowed lock | The guard: an entry listing every holder and its bound, and the suite that shows it. |
+| A step's watch of a signal, raced against the step's own deadline | must-deliver, bounded by that deadline | The compiler (a nominal watch capability, given only to the steps its entry names) and the guard (an entry with its deadline and the suite in which, with the publisher stalled, the deadline wakes the watch and the step rechecks). |
+| A lock held for in-memory steps of bounded, not constant, length | allowed lock | The guard: an entry listing every holder and its bound, and the suite that checks each holder's work before release. |
 
 Every entry names a suite that exists, as the 2026-12-16 table requires of a certified interpreter's law, with one
 exception: the must-deliver edge of the forged block's verdict names section 3's tests of the forged block's order,
