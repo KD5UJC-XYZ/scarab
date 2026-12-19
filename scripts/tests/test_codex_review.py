@@ -27,7 +27,16 @@ FAKE = textwrap.dedent('''\
     settings = [args[i + 1] for i, a in enumerate(args) if a == "-c"]
     effort = next(s.split("=", 1)[1].strip('"') for s in settings if s.startswith("model_reasoning_effort="))
     model = os.environ.get("FAKE_MODEL", args[args.index("-m") + 1])
-    network = "network.enabled=true" in " ".join(settings) and not os.environ.get("FAKE_NO_NETWORK")
+    network = "network.enabled=true" in " ".join(settings) or bool(os.environ.get("FAKE_NETWORK"))
+    def sandbox(on):
+        # as Codex 0.175 records it; FAKE_LEGACY_OFF as an earlier Codex did, FAKE_UNKNOWN with neither field
+        if os.environ.get("FAKE_UNKNOWN"):
+            return {"sandbox_policy": {"type": "read-only"}}
+        if os.environ.get("FAKE_LEGACY_OFF") and not on:
+            return {"sandbox_policy": {"type": "read-only", "network_access": False}}
+        policy = {"type": "read-only", **({"network_access": True} if on else {})}
+        return {"sandbox_policy": policy, "permission_profile": {"type": "managed",
+                                                                 "network": "enabled" if on else "restricted"}}
     thread = "01a1f035-0000-7000-8000-00000000abcd"
     print(json.dumps({"type": "thread.started", "thread_id": thread}))
     if os.environ.get("FAKE_RETRY"):
@@ -52,14 +61,16 @@ FAKE = textwrap.dedent('''\
         f.write(json.dumps({"type": "turn_context", "payload": {
             "model": model, "effort": os.environ.get("FAKE_EFFORT", effort),
             "approval_policy": os.environ.get("FAKE_APPROVAL", "never"),
-            "sandbox_policy": {"type": "read-only", "network_access": network}}}) + "\\n")
+            **sandbox(network)}}) + "\\n")
         if os.environ.get("FAKE_TRUNCATED"):
             f.write('{"type": "turn_context", "payload": {"model": "oth' + "\\n")
         if os.environ.get("FAKE_SECOND_TURN"):
             f.write(json.dumps({"type": "turn_context", "payload": {
                 "model": os.environ["FAKE_SECOND_TURN"], "effort": effort, "approval_policy": "never",
-                "sandbox_policy": {"type": "read-only", "network_access": network}}}) + "\\n")
+                **sandbox(network)}}) + "\\n")
     message = os.environ.get("FAKE_MESSAGE", "P2 [Foo.scala](" + str(work) + "/Foo.scala#L3): " + brief.strip().split("\\n")[-1])
+    if os.environ.get("FAKE_FIRST_LINE"):
+        message = "P3 the brief begins: " + brief.split("\\n")[0]
     out.write_text(message)
     if not os.environ.get("FAKE_NO_COMPLETION"):
         print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1}}))
@@ -240,13 +251,130 @@ class FloorAndStampTests(unittest.TestCase):
         self.assertEqual(review.scrub("the `/" + "home/` prefix, or /" + "home/ alone", work),
                          "the `/" + "home/` prefix, or /" + "home/ alone")
 
-    def test_the_command_pins_the_first_model_effort_read_only_network_and_no_approvals(self):
+    def test_the_command_pins_the_first_model_effort_read_only_no_network_web_search_and_no_approvals(self):
         line = " ".join(review.command("high", Path("/w"), Path("/o")))
         for part in [f"-m {review.MODEL}", 'model_reasoning_effort="high"', 'extends=":read-only"',
-                     "network.enabled=true", 'approval_policy="never"', 'web_search="live"', "-C /w", "--json",
-                     "--ignore-rules", "--ignore-user-config"]:
+                     "network.enabled=false", 'approval_policy="never"', 'web_search="live"', "-C /w", "--json",
+                     "--ignore-rules", "--ignore-user-config", "--disable apps", "--disable browser_use",
+                     "--disable browser_use_external", "--disable in_app_browser"]:
             self.assertIn(part, line)
         self.assertNotIn("--sandbox", line)
+        self.assertNotIn("network.enabled=true", line)
+
+
+class ReferenceTests(unittest.TestCase):
+    """The reference clones: the revisions a diff cites are fetched before the run, and the brief names the clones."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        self.upstream = root / "upstream"
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.upstream)], check=True)
+        (self.upstream / "Forge.hs").write_text("module Forge\n")
+        subprocess.run(git + ["-C", str(self.upstream), "add", "."], check=True)
+        subprocess.run(git + ["-C", str(self.upstream), "commit", "-qm", "one"], check=True)
+        self.first = self.rev()
+        self.refs = root / "reference"
+        self.refs.mkdir()
+        subprocess.run(["git", "clone", "-q", str(self.upstream), str(self.refs / "git-ouroboros-consensus")],
+                       check=True)
+        (self.upstream / "Forge.hs").write_text("module Forge where\n")
+        subprocess.run(git + ["-C", str(self.upstream), "commit", "-qam", "two"], check=True)
+        self.second = self.rev()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def rev(self):
+        return subprocess.run(["git", "-C", str(self.upstream), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def test_a_cited_revision_the_clone_lacks_is_fetched_and_an_unknown_one_reported(self):
+        diff = ("--- a/x\n+++ b/x\n"
+                f"+ (ouroboros-consensus {self.first[:8]} `Forge.hs` 657)\n"
+                f"+ see https://github.com/IntersectMBO/ouroboros-consensus/blob/{self.second[:8]}/Forge.hs#L3\n"
+                "+ ouroboros-consensus @ 0badc0de1 and cardano-node 938cba99 (no clone)\n"
+                "+ ouroboros-consensus 262016784, digits only, and ouroboros-consensus deadbeefcafe, letters only\n"
+                f"- ouroboros-consensus {'f' * 7 + '1'} on a removed line is not read\n")
+        clones, unresolved = review.fetch_cited(diff, self.refs)
+        self.assertEqual(clones, ["ouroboros-consensus"])
+        self.assertTrue(review.has_commit(self.refs / "git-ouroboros-consensus", self.second))
+        self.assertEqual(unresolved, ["ouroboros-consensus 0badc0de1", "ouroboros-consensus 262016784"])
+
+    def test_a_fetch_that_does_not_end_in_time_leaves_the_revision_unresolved(self):
+        real = subprocess.run
+
+        def stalled(command, *args, **kwargs):
+            if "fetch" in command:
+                self.assertEqual(kwargs["env"]["GIT_TERMINAL_PROMPT"], "0")
+                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+            return real(command, *args, **kwargs)
+
+        with mock.patch.object(review.subprocess, "run", side_effect=stalled):
+            clones, unresolved = review.fetch_cited(f"+ ouroboros-consensus {self.second[:8]}\n", self.refs)
+        self.assertEqual(unresolved, [f"ouroboros-consensus {self.second[:8]}"])
+
+    def test_clones_in_a_directory_the_reviewed_tree_tracks_are_not_used(self):
+        work = Path(self.tmp.name) / "work"
+        git = ["git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True)
+        (work / "README.md").write_text("x\n")
+        subprocess.run(git + ["add", "README.md"], check=True)
+        subprocess.run(git + ["commit", "-qm", "base"], check=True)
+        refs = work / ".workspace" / "reference"
+        self.assertEqual(review.references(work), refs)
+        self.assertTrue(review.outside(refs, work))
+        self.assertTrue(review.outside(self.refs, work))
+        (refs / "git-x").mkdir(parents=True)
+        (refs / "git-x" / "config").write_text("[core]\n")
+        subprocess.run(git + ["add", "-f", ".workspace/reference/git-x/config"], check=True)
+        subprocess.run(git + ["commit", "-qm", "a clone of its own"], check=True)
+        self.assertFalse(review.outside(refs, work))
+
+    def test_a_reference_directory_under_a_tracked_gitlink_or_link_is_not_used(self):
+        work = Path(self.tmp.name) / "work"
+        git = ["git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True)
+        (work / "README.md").write_text("x\n")
+        subprocess.run(git + ["add", "README.md"], check=True)
+        subprocess.run(git + ["commit", "-qm", "base"], check=True)
+        refs = work / ".workspace" / "reference"
+        refs.mkdir(parents=True)
+        # a submodule's gitlink at .workspace: nothing is tracked under .workspace/reference itself
+        subprocess.run(git + ["update-index", "--add", "--cacheinfo", f"160000,{self.first},.workspace"], check=True)
+        subprocess.run(git + ["commit", "-qm", "a submodule"], check=True)
+        self.assertEqual(subprocess.run(git + ["ls-files", "--", ".workspace/reference"], capture_output=True,
+                                        text=True).stdout, "")
+        self.assertFalse(review.outside(refs, work))
+        subprocess.run(git + ["rm", "-q", "--cached", ".workspace"], check=True)
+        subprocess.run(git + ["commit", "-qm", "no submodule"], check=True)
+        self.assertTrue(review.outside(refs, work))
+        # a tracked symbolic link that the reference directory resolves through
+        elsewhere = Path(self.tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        (work / "link").symlink_to(elsewhere)
+        subprocess.run(git + ["add", "link"], check=True)
+        subprocess.run(git + ["commit", "-qm", "a link"], check=True)
+        self.assertFalse(review.outside(work / "link" / "reference", work))
+
+    def test_the_existence_check_never_fetches_and_a_fetch_never_prompts(self):
+        with mock.patch.object(review.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            review.has_commit(Path("/c"), "d6856cd1")
+            self.assertIn("--no-lazy-fetch", run.call_args.args[0])
+            review.fetch(Path("/c"), "origin", deadline=review.time.monotonic() + 5)
+            self.assertEqual(run.call_args.kwargs["env"]["GIT_SSH_COMMAND"], "ssh -o BatchMode=yes")
+
+    def test_no_clone_directory_means_no_clones_and_nothing_fetched(self):
+        self.assertEqual(review.fetch_cited("+ ouroboros-consensus d6856cd1\n", self.refs / "absent"), ([], []))
+
+    def test_the_note_says_there_is_no_network_and_names_the_clones_and_the_missing_revisions(self):
+        note = review.sources_note(Path("/r"), ["ouroboros-consensus"], ["cardano-node 938cba99"])
+        for part in ["no network", "web search", "/r/git-<name>", "ouroboros-consensus", "git -C /r/git-<name> show",
+                     "never by a local path", "cardano-node 938cba99"]:
+            self.assertIn(part, note)
+        self.assertEqual(review.sources_note(Path("/r"), [], []),
+                         "Commands you run have no network; live web search works.\n")
 
 
 class RunTests(unittest.TestCase):
@@ -362,13 +490,18 @@ class RunTests(unittest.TestCase):
         text = self.out.read_text()
         fields = review.stamp_of(text)
         self.assertEqual((fields["model"], fields["effort"], fields["level"], fields["network"], fields["cli"]),
-                         (review.MODEL, "high", "1", "on", "0.169.0"))
+                         (review.MODEL, "high", "1", "off", "0.169.0"))
         base = subprocess.run(["git", "-C", str(self.work), "rev-parse", "base"], capture_output=True, text=True,
                               check=True).stdout.strip()
         self.assertIn(f"P2 Foo.scala (`Foo.scala:3`): The review's scope is `git diff {base}...{fields['head']}`.",
                       text)
         self.assertEqual((fields["scope"], fields["from"]), ("full", base))
         self.assertNotIn(str(self.work), text)
+
+    def test_the_brief_tells_codex_its_commands_have_no_network(self):
+        self.assertEqual(self.run_review(FAKE_FIRST_LINE="1"), 0)
+        self.assertIn("the brief begins: Commands you run have no network; live web search works.",
+                      self.out.read_text())
 
     def test_a_higher_effort_is_allowed_and_a_lower_one_refused(self):
         self.assertEqual(self.run_review("--effort", "xhigh"), 0)
@@ -377,11 +510,23 @@ class RunTests(unittest.TestCase):
         self.assertEqual(self.run_review("--effort", "medium"), 1)
         self.assertFalse(self.out.exists())
 
+    def test_a_session_an_earlier_codex_recorded_with_the_network_off_is_accepted(self):
+        self.assertEqual(self.run_review(FAKE_LEGACY_OFF="1"), 0)
+
+    def test_the_network_is_off_only_on_positive_evidence(self):
+        cases = [({"network_access": True}, None, "on"), ({}, {"network": "enabled"}, "on"),
+                 ({}, {"network": "restricted"}, "off"), ({"network_access": False}, None, "off"),
+                 ({"network_access": True}, {"network": "restricted"}, "on"), ({}, None, "unknown"),
+                 ({}, {"network": "other"}, "unknown"), ({"network_access": False}, {"network": "other"}, "unknown")]
+        for sandbox, profile, expected in cases:
+            with self.subTest(sandbox=sandbox, profile=profile):
+                self.assertEqual(review.network_of(sandbox, profile), expected)
+
     def test_a_retried_error_followed_by_a_completed_turn_is_accepted(self):
         self.assertEqual(self.run_review(FAKE_RETRY="1"), 0)
 
     def test_a_run_is_refused_when_the_session_or_the_worktree_is_not_as_required(self):
-        for env in [{"FAKE_MODEL": "gpt-daybreak-blue-latest"}, {"FAKE_EFFORT": "low"}, {"FAKE_NO_NETWORK": "1"},
+        for env in [{"FAKE_MODEL": "gpt-daybreak-blue-latest"}, {"FAKE_EFFORT": "low"}, {"FAKE_NETWORK": "1"}, {"FAKE_UNKNOWN": "1"},
                     {"FAKE_FAIL": "1"}, {"FAKE_NO_COMPLETION": "1"}, {"FAKE_REROUTE": "1"},
                     {"FAKE_SECOND_TURN": "other-model"}, {"FAKE_TRUNCATED": "1"}, {"FAKE_EDIT": "1"},
                     {"FAKE_COMMIT": "1"}, {"FAKE_APPROVAL": "on-request"}, {"FAKE_CLI": "null"}, {"FAKE_CLI": "true"}, {"FAKE_CLI": '"  "'}, {"FAKE_MESSAGE": ""},

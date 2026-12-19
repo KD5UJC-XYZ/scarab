@@ -12,11 +12,18 @@ reviews which change.
 decides what later code does; CONTRIBUTING.md "Independent review" states the rule and `scripts/pr_policy.py` reads
 both from here. `--effort` may raise the effort above the floor, never lower it.
 
-The review runs with the network on and the file system read-only: a permission profile that extends Codex's
-`:read-only` profile with network access, no approvals and no user or project exec-policy rules, which could allow a
-command outside the sandbox. Rules and requirements of the machine's system or managed configuration still apply, as
-they do to every Codex run there. Live web search is requested;
-whether Codex grants it is not checked. Every setting is passed on the command line, and the user's Codex
+The review runs with the file system read-only and no network for its commands: a permission profile that extends
+Codex's `:read-only` profile with the network off, no approvals and no user or project exec-policy rules, which could
+allow a command outside the sandbox. A read-only file system alone does not stop a command that reaches the network
+from acting with credentials it can read (a `gh` sign-in posted a comment so), so the network stays off. Live web
+search is requested, and runs on the model's side, not in the sandbox; whether Codex grants it is not checked. Codex's
+app connectors and browser tools (`CODEX_DISABLED`), which act outside the sandbox, are turned off. Upstream sources
+are read from the local clones of the reference repositories (`REFERENCES`, beside the main checkout, `git-<name>`
+each): before the run the script fetches, outside the sandbox, with no prompt and within `FETCH_TIMEOUT`, any
+revision of such a repository that the diff's added lines cite and its clone lacks (`fetch_cited`), and the brief
+names the clones; a revision still missing is named in the brief too, for web search. Clones in a directory that
+holds files the reviewed tree tracks are not used (`outside`), so a change under review cannot supply one. Rules and requirements of the machine's system or managed configuration
+still apply, as they do to every Codex run there. Every setting is passed on the command line, and the user's Codex
 configuration is not loaded (`--ignore-user-config`): it cannot change the model, the effort or the sandbox, and a
 permission profile of the same name there cannot add grants. The sign-in still comes from `CODEX_HOME`; when the
 ignored user configuration was what chose the keyring to keep it, a sign-in kept only there is not found, and the run
@@ -29,7 +36,7 @@ The Claude engine runs `claude --print --restricted` on the pinned Sonnet model 
 Restricted mode removes every tool that runs a command, loads no user, project or local settings (so neither the
 change under review nor the user's configuration can add hooks, plugins or permissions; managed settings still apply) and confines the file tools to
 the worktree and the directory the script adds. The script also loads no MCP servers, sets permission mode `dontAsk`,
-names the tools `CLAUDE_TOOLS` (reading, searching and the web, as the Codex engine has the network) and allows the
+names the tools `CLAUDE_TOOLS` (reading, searching and the web, as the Codex engine has web search) and allows the
 two web tools without asking, passes no setting sources either, turns off
 CLAUDE.md files and auto memory, and drops the variables that would override the model or the effort
 (`CLAUDE_ENV_DROP`). The reviewer cannot run git, so the script writes the scope's diff and commit list into a private
@@ -48,7 +55,7 @@ and follows `head=`, `from=` and `scope=` from the pull request's head down to a
 With either engine the worktree must be clean before the run and its HEAD and status unchanged after it. A Codex run
 is accepted only when Codex exits successfully with a completed turn and a final message and reports no reroute to
 another model, and the session file Codex wrote records the model and effort in every turn, the read-only sandbox and
-the network. The output file, outside the worktree, starts with a stamp line (`<!-- codex-review model=... effort=... level=...
+the commands' network off (`network_of`: positive evidence, not the absence of a grant). The output file, outside the worktree, starts with a stamp line (`<!-- codex-review model=... effort=... level=...
 head=... from=... scope=... -->`), then a line for the reader and the review; it is posted as it is, as a comment or
 as the body of a pull request review, never in the description, and `pr_policy.py` reads the stamp from the first line
 of either. Links to files in the worktree become `path:line`,
@@ -71,6 +78,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 CODEX_MODELS = ("gpt-6.2-astra",)
 CLAUDE_MODELS = ("claude-sonnet-5-5",)
@@ -95,6 +103,12 @@ LEVEL_FLOOR = {0: "medium", 1: "high", 2: "high", 3: "xhigh", 4: "xhigh"}
 DECISIVE = ("docs/adr/", "docs/design/")
 DECISIVE_FLOOR = "high"
 PROFILE = "scarab_review"
+CODEX_DISABLED = ("apps", "browser_use", "browser_use_external", "in_app_browser")
+REFERENCES = Path(".workspace") / "reference"
+CITED = re.compile(r"(?<![\w.-])([a-z][a-z0-9-]*[a-z0-9])(?:/(?:blob|tree|commit)/| @ ?| )`?"
+                   r"((?=[a-f]*[0-9])[0-9a-f]{7,40})(?![\w-])")
+FETCH_TIMEOUT = 300
+GIT_QUIET = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
 STAMP = re.compile(r"<!-- codex-review ([a-z]+=[^\s>]+(?: [a-z]+=[^\s>]+){0,15}) -->")
 REQUIRED = ("model", "effort")
 LINK = re.compile(r"\[([^\]\n]{1,300})\]\((/[^)\s]{1,500})\)")
@@ -178,9 +192,86 @@ def command(effort, workdir, last_message, codex="codex"):
     """The Codex command line; the brief goes on standard input."""
     return [codex, "exec", "-m", MODEL, "-c", f'model_reasoning_effort="{effort}"',
             "-c", f'default_permissions="{PROFILE}"', "-c", f'permissions.{PROFILE}.extends=":read-only"',
-            "-c", f"permissions.{PROFILE}.network.enabled=true", "-c", 'approval_policy="never"',
-            "-c", 'web_search="live"', "--ignore-user-config", "--ignore-rules", "--json", "-o", str(last_message),
-            "-C", str(workdir), "-"]
+            "-c", f"permissions.{PROFILE}.network.enabled=false", "-c", 'approval_policy="never"',
+            "-c", 'web_search="live"', *(a for f in CODEX_DISABLED for a in ("--disable", f)),
+            "--ignore-user-config", "--ignore-rules", "--json", "-o", str(last_message), "-C", str(workdir), "-"]
+
+
+def references(workdir):
+    """The directory of the reference clones: `REFERENCES` in the main checkout of `workdir`'s repository."""
+    common = Path(git(workdir, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+    return common.parent / REFERENCES
+
+
+def has_commit(clone, revision):
+    """The clone holds `revision`; `--no-lazy-fetch`, since the clones may be partial and would otherwise fetch."""
+    return subprocess.run(["git", "--no-lazy-fetch", "-C", str(clone), "cat-file", "-e", f"{revision}^{{commit}}"],
+                          capture_output=True, env={**os.environ, **GIT_QUIET}).returncode == 0
+
+
+def fetch(clone, *args, deadline):
+    """`git fetch` into `clone`, with no prompt and within what is left of `deadline` (a time.monotonic() value);
+    False when it failed or the time ran out."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        return False
+    try:
+        return subprocess.run(["git", "-C", str(clone), "fetch", "--quiet", *args], capture_output=True, timeout=left,
+                              env={**os.environ, **GIT_QUIET}).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def outside(refs, workdir):
+    """`refs` holds nothing of the reviewed tree, so a change under review cannot supply a clone, or a clone's Git
+    configuration, that the fetch would run outside the sandbox: where `refs` (as given, and resolved) lies in the
+    reviewed tree, the tree tracks nothing under its top directory there, neither a file nor a symbolic link nor a
+    submodule's gitlink."""
+    top = Path(git(workdir, "rev-parse", "--show-toplevel").strip()).resolve()
+    for path in (refs.absolute(), refs.resolve()):
+        try:
+            inner = path.relative_to(top)
+        except ValueError:
+            continue
+        if not inner.parts or git(workdir, "ls-files", "--", inner.parts[0]).strip():
+            return False
+    return True
+
+
+def fetch_cited(diff, refs):
+    """Fetch into each clone `refs/git-<name>` the revisions of `<name>` that the added lines of `diff` cite
+    (`<name> <revision>`, `<name> @ <revision>` or `<name>/blob/<revision>/`) and that it lacks; return the clones'
+    names and the citations still unresolved, as `<name> <revision>`. A failed fetch is not an error: the reviewer is
+    told the revision is missing."""
+    added = "\n".join(line[1:] for line in diff.split("\n") if line.startswith("+") and not line.startswith("+++"))
+    clones = sorted(d.name.removeprefix("git-") for d in refs.glob("git-*") if d.is_dir()) if refs.is_dir() else []
+    missing = {}
+    for name, revision in CITED.findall(added):
+        if name in clones and not has_commit(refs / f"git-{name}", revision):
+            missing.setdefault(name, set()).add(revision)
+    unresolved, deadline = [], time.monotonic() + FETCH_TIMEOUT
+    for name, revisions in sorted(missing.items()):
+        clone = refs / f"git-{name}"
+        fetch(clone, "--tags", "origin", deadline=deadline)
+        for revision in sorted(revisions):
+            if len(revision) == 40 and not has_commit(clone, revision):
+                fetch(clone, "origin", revision, deadline=deadline)
+            if not has_commit(clone, revision):
+                unresolved.append(f"{name} {revision}")
+    return clones, unresolved
+
+
+def sources_note(refs, clones, unresolved):
+    """What the brief tells a reviewer whose commands have no network about where upstream sources are."""
+    note = "Commands you run have no network; live web search works. "
+    if clones:
+        note += (f"Upstream repositories are cloned at `{refs}/git-<name>` for {', '.join(clones)}: read a file at a "
+                 f"revision with `git -C {refs}/git-<name> show <revision>:<path>`. Cite upstream code by repository, "
+                 "revision, path and line, never by a local path. ")
+    if unresolved:
+        note += f"Not in those clones, so read them on the web: {', '.join(unresolved)}. "
+    return note.rstrip() + "\n"
+
 
 
 def claude_command(effort, scope_dir, claude="claude"):
@@ -311,7 +402,7 @@ def session_settings(path):
             sandbox = payload.get("sandbox_policy") or {}
             turns.append({"model": payload.get("model"), "effort": payload.get("effort"),
                           "approval": payload.get("approval_policy"), "sandbox": sandbox.get("type"),
-                          "network": "on" if sandbox.get("network_access") is True else "off"})
+                          "network": network_of(sandbox, payload.get("permission_profile"))})
         elif payload.get("type") == "model_reroute":
             raise ReviewError(f"Codex rerouted the run to another model: {json.dumps(payload)[:300]}")
     cli = (meta or {}).get("cli_version")
@@ -320,8 +411,21 @@ def session_settings(path):
     return turns, meta.get("cli_version")
 
 
+def network_of(sandbox, profile):
+    """The commands' network as a turn records it: `on`, `off`, or `unknown` when the record says neither. Codex 0.175
+    records the profile's network (`enabled` or `restricted`) and, when it is on, `network_access: true` in the
+    sandbox policy; an earlier Codex only the sandbox policy's boolean."""
+    access = sandbox.get("network_access")
+    network = profile.get("network") if isinstance(profile, dict) else None
+    if access is True or network == "enabled":
+        return "on"
+    if network == "restricted" or (network is None and access is False):
+        return "off"
+    return "unknown"
+
+
 def check_session(turns, effort):
-    expected = {"model": MODEL, "effort": effort, "approval": "never", "sandbox": "read-only", "network": "on"}
+    expected = {"model": MODEL, "effort": effort, "approval": "never", "sandbox": "read-only", "network": "off"}
     for turn in turns:
         if turn != expected:
             wrong = {k: turn.get(k) for k, v in expected.items() if turn.get(k) != v}
@@ -445,9 +549,21 @@ def main(argv=None):
             header = (f"{ATTRIBUTIONS[1]}`{model}` at effort `{effort}` (floor `{need}` for level "
                       f"{args.level}), read-only tools with network, of `{start[:12]}...{head[:12]}`.")
         else:
+            refs = references(workdir)
+            if outside(refs, workdir):
+                diff = subprocess.run(["git", "-C", str(workdir), "diff", "--no-ext-diff", "--no-textconv",
+                                       f"{start}...{head}"], check=True, capture_output=True).stdout
+                clones, unresolved = fetch_cited(diff.decode("utf-8", errors="replace"), refs)
+            else:
+                print(f"codex_review: {refs} holds files of the reviewed tree; its clones are not used",
+                      file=sys.stderr)
+                clones, unresolved = [], []
+            if unresolved:
+                print(f"codex_review: cited revisions not fetched: {', '.join(unresolved)}", file=sys.stderr)
+            prompt = sources_note(refs, clones, unresolved) + brief
             with tempfile.TemporaryDirectory() as scratch:
                 last = Path(scratch, "last-message.md")
-                run = subprocess.run(command(effort, workdir, last, args.codex), input=brief, capture_output=True,
+                run = subprocess.run(command(effort, workdir, last, args.codex), input=prompt, capture_output=True,
                                      text=True)
                 if run.returncode != 0:
                     raise ReviewError(f"codex exited with {run.returncode}: {run.stderr.strip()[-400:]}")
@@ -460,9 +576,9 @@ def main(argv=None):
             check_session(turns, effort)
             model = MODEL
             fields = {"model": model, "effort": effort, "level": args.level, "head": head, "from": start,
-                      "scope": scope, "cli": cli, "sandbox": "read-only", "network": "on"}
+                      "scope": scope, "cli": cli, "sandbox": "read-only", "network": "off"}
             header = (f"{ATTRIBUTION}`{model}` at effort `{effort}` (floor `{need}` for level "
-                      f"{args.level}), read-only with network, of `{start[:12]}...{head[:12]}`.")
+                      f"{args.level}), read-only with no network but web search, of `{start[:12]}...{head[:12]}`.")
         args.out.write_text(f"{stamp(fields)}\n{header}\n\n{scrub(message, workdir)}\n", encoding="utf-8")
     except (ReviewError, OSError, subprocess.CalledProcessError) as error:
         print(f"codex_review: no review: {error}", file=sys.stderr)

@@ -21,8 +21,10 @@ this is the order of work.
 3. Run the review with `python3 scripts/codex_review.py --level <the body's level> --brief <brief> --out <review
    file outside the worktree>` from the worktree, with everything committed. It runs Codex with the pinned model, at
    the lowest effort the change allows (CONTRIBUTING.md, "Independent review") or at a higher one given with
-   `--effort`. The reviewer has the network, to read the reference at its pin, and a read-only file system, with
-   approvals and the user's and project's exec-policy rules off, and live web search is requested. Your own Codex
+   `--effort`. The reviewer has a read-only file system and no network for its commands, with approvals, the user's
+   and project's exec-policy rules, app connectors and browser tools off, and live web search is requested. It reads
+   the reference at its pin from local clones of the reference repositories (the script's `REFERENCES`), into which
+   the script first fetches the revisions the diff cites. Never ask the reviewer to post: you post its review. Your own Codex
    configuration is not loaded, and a worktree with a `.codex` entry at its top level is refused, so the change cannot
    configure the reviewer; the machine's system or managed Codex configuration still applies. To review someone
    else's change, run the base branch's copy (`git show origin/main:scripts/codex_review.py` into a scratch file)
@@ -34,8 +36,8 @@ this is the order of work.
    command, and it loads no settings, CLAUDE.md files, memory, hooks or MCP servers, so neither your configuration nor
    the change can configure it; the machine's managed settings still apply.
 4. The script accepts a Codex run only if Codex completed its turn with a final message, its session file records the
-   pinned model and the effort in every turn with no reroute, the read-only sandbox and the network, and a Claude run
-   only if it ends within its time limit, its JSON result reports success, a final message, output from the pinned
+   pinned model and the effort in every turn with no reroute, the read-only sandbox and the commands' network off,
+   and a Claude run only if it ends within its time limit, its JSON result reports success, a final message, output from the pinned
    model, more than one turn and no refused access to the scope, and the review names no private e-mail address; with
    either, the worktree's HEAD and status must be unchanged. It then writes the review with its stamp on the first line. A refused,
    failed, cancelled or empty run is no review: run it again, and never report it as a clean one.
