@@ -4,6 +4,8 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import java.nio.file.{Files, Path}
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+import xyz.kd5ujc.scarab.node.forge.PreparationLeadSlots
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.crypto.Blake2b
@@ -27,20 +29,40 @@ class LeiosTestnetConfigSuite extends FunSuite:
   private def read(name: String): Option[Array[Byte]] =
     Option.when(Files.exists(dir.resolve(name)))(Files.readAllBytes(dir.resolve(name)))
 
-  test("PreparedForgingLeadSlots defaults to one, accepts zero, and is ignored by release builds") {
+  test("PreparedForging defaults to one slot of preparation, and is ignored by release builds") {
     def parse(build: ReferenceBuild, json: String) = NodeConfig.parse(build)(json)
-    def lead(json: String) =
-      parse(ReferenceBuild.Leios, json).map(_.settings.leios.preparedForgingLeadSlots.toBigInt)
-    assertEquals(lead("{}"), Right(BigInt(1)))
-    assertEquals(lead("""{"PreparedForgingLeadSlots":null}"""), Right(BigInt(1)))
-    assertEquals(lead("""{"PreparedForgingLeadSlots":0}"""), Right(BigInt(0)))
-    assertEquals(lead("""{"PreparedForgingLeadSlots":3}"""), Right(BigInt(3)))
-    val invalid = """{"PreparedForgingLeadSlots":-1}"""
-    assert(lead(invalid).isLeft)
+    def prepared(json: String) =
+      parse(ReferenceBuild.Leios, json).map(_.settings.leios.preparedForging)
+    assertEquals(prepared("{}"), Right(PreparationLeadSlots.OneSlotBefore))
+    assertEquals(
+      prepared("""{"PreparedForging":null}"""),
+      Right(PreparationLeadSlots.OneSlotBefore)
+    )
+    assertEquals(
+      prepared("""{"PreparedForging":true}"""),
+      Right(PreparationLeadSlots.OneSlotBefore)
+    )
+    assertEquals(
+      prepared("""{"PreparedForging":false}"""),
+      Right(PreparationLeadSlots.NoPreparation)
+    )
+    val invalid = """{"PreparedForging":1}"""
+    parse(ReferenceBuild.Leios, invalid) match
+      case Left(ConfigError(ConfigProblem.JsonField(_, _, _))) => ()
+      case other => fail(s"expected a refused field, got $other")
     List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+      assertEquals(parse(build, invalid).map(_.ignoredKeys), Right(List("PreparedForging")))
+    }
+  }
+
+  test("PreparedForgingLeadSlots, the key PreparedForging replaced, is ignored by every build") {
+    val replaced = """{"PreparedForgingLeadSlots":0}"""
+    ReferenceBuild.values.foreach { build =>
+      val read = NodeConfig.parse(build)(replaced)
+      assertEquals(read.map(_.ignoredKeys), Right(List("PreparedForgingLeadSlots")))
       assertEquals(
-        parse(build, invalid).map(_.ignoredKeys),
-        Right(List("PreparedForgingLeadSlots"))
+        read.map(_.settings.leios.preparedForging),
+        Right(PreparationLeadSlots.OneSlotBefore)
       )
     }
   }

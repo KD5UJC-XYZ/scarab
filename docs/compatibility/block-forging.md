@@ -23,8 +23,8 @@ block context, inputs and credentials still hold, else forges it again; a led sl
 reached at the wake, in practice a period's first slot, is forged at its onset, as the reference forges it, once the
 slot driver has updated the key and hands it over; under the Leios build the forging fiber forges no slot ahead of
 its onset, only the led slots the slot driver hands over at their slots, and the slot driver, once a slot is settled,
-looks `PreparedForgingLeadSlots` slots ahead and prepares the selection of a slot the pool leads until that slot
-begins, as rc-2026w49's forging thread forges a slot and then looks ahead
+looks one slot ahead, unless `PreparedForging` is false, and prepares the selection of a slot the pool leads until
+that slot begins, as the reference's forging thread forges a slot and then looks ahead
 ([prepared forging](relay-and-mempool.md#validation-time-limits)); only an attempt admitted at its slot (begun, or
 made again, once the clock fiber had published it or the slot driver had taken it) changes the KES state for it (an evolution, a poisoning, a period's update to
 record), checked by `HotKeys` under the key's lock, a reload excepted, and an attempt not admitted that would change

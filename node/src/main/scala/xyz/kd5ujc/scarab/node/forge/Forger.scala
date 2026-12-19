@@ -357,7 +357,7 @@ final class Forger[F[_]: Async, S](
     onForgedEb: Option[OnForgedLeiosEb[F]],
     ebCapacityScale: F[EbCapacityScale],
     certifying: LeiosCertifying[F, S],
-    leadSlots: BigInt,
+    preparedForging: PreparationLeadSlots,
     preparation: PreparedForging[F],
     lookedAhead: Ref[F, Map[BigInt, PreparedForging.LookedAhead]],
     awaiting: AdoptionPending[F]
@@ -434,7 +434,7 @@ final class Forger[F[_]: Async, S](
       currentSlot: BigInt
   )(using Handle[F, NodeError], Raise[F, Fatal]): F[Unit] =
     import PreparedForging.{Boundary, Filled, Prepared, Selection}
-    val slot = (currentSlot + leadSlots) & ((BigInt(1) << 64) - 1)
+    val slot = (currentSlot + preparedForging.slots) & ((BigInt(1) << 64) - 1)
 
     def prepareOn(
         base: VolatileChain[S],
@@ -584,11 +584,13 @@ final class Forger[F[_]: Async, S](
               case _ => F.pure(None)
             }
       }
-    globals.referenceBuild match
-      case ReferenceBuild.Leios if leadSlots != 0 =>
+    (globals.referenceBuild, preparedForging) match
+      case (ReferenceBuild.Leios, PreparationLeadSlots.OneSlotBefore) =>
         lookedAhead.update(_.filter((s, _) => s > currentSlot)) *>
           look.flatMap(_.traverse_(p => lookedAhead.update(_.updated(p.slot, p))))
-      case ReferenceBuild.Leios | ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
+      case (ReferenceBuild.Leios, PreparationLeadSlots.NoPreparation) |
+          (ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2, _) =>
+        F.unit
 
   /** The certified closure applied off the forging path: on every tip the selection publishes, the
     * closure of the endorser block the tip announces, once the store holds it, applied to the tip's
@@ -3590,8 +3592,7 @@ object Forger:
       certifying: Option[LeiosCertifying[F, S]] = None,
       earlierSnapshots: Option[EarlierSnapshots[F]] = None,
       handOver: Option[FromByron] = None,
-      preparedForgingLeadSlots: xyz.kd5ujc.scarab.ledger.state.Word64 =
-        xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(1L),
+      preparedForging: PreparationLeadSlots = PreparationLeadSlots.OneSlotBefore,
       poolEnvironment: Option[F[MempoolEnv]] = None
   )(using
       Stateful[F, VolatileChain[S]],
@@ -3657,7 +3658,7 @@ object Forger:
           onForgedEb,
           ebCapacityScale.getOrElse(Async[F].pure(EbCapacityScale.full)),
           certifying.getOrElse(LeiosCertifying.none[F, S]),
-          preparedForgingLeadSlots.toBigInt,
+          preparedForging,
           new PreparedForging(
             mempool,
             utxoStore,

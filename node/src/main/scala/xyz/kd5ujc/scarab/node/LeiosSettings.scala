@@ -5,8 +5,8 @@ import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+import xyz.kd5ujc.scarab.node.forge.PreparationLeadSlots
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-import xyz.kd5ujc.scarab.ledger.state.Word64
 
 enum LeiosDbBackend:
   case InMemory, SQLite
@@ -24,7 +24,7 @@ final case class LeiosSettings(
     database: LeiosDbBackend = LeiosDbBackend.SQLite,
     adaptiveEndorsements: Option[LeiosAdaptiveEndorsements.Config] = None,
     configured: Set[String] = Set.empty,
-    preparedForgingLeadSlots: Word64 = Word64.fromUnsigned(1L),
+    preparedForging: PreparationLeadSlots = PreparationLeadSlots.OneSlotBefore,
     egressPollInterval: FiniteDuration = Duration.Zero
 ):
   def unused: List[String] = configured.toList.sorted.map(key => s"$key: recognised but unused")
@@ -51,8 +51,8 @@ object LeiosSettings:
       database <- build match
         case ReferenceBuild.Leios                                    => Right(None)
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => readReleaseBackend(k)
-      lead <- build match
-        case ReferenceBuild.Leios => k.machineWord("PreparedForgingLeadSlots")
+      prepared <- build match
+        case ReferenceBuild.Leios => k.optional[Boolean]("PreparedForging")
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
           k.word64("LeiosMinOfferLead").as(None)
       adaptive <- k
@@ -75,7 +75,7 @@ object LeiosSettings:
         database.getOrElse(LeiosDbBackend.SQLite),
         adaptive,
         unused.filter(key => k.value(key).nonEmpty).toSet[String],
-        lead.getOrElse(Word64.fromUnsigned(1L)),
+        PreparationLeadSlots.of(prepared),
         poll
       )
 

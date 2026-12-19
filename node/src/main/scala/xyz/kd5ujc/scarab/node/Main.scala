@@ -3641,7 +3641,7 @@ object Main extends IOApp:
                 onForgedEb = leiosFetch.map(_.onForged),
                 ebCapacityScale = adaptiveScale.map(_.get),
                 certifying = memoized,
-                preparedForgingLeadSlots = setup.config.settings.leios.preparedForgingLeadSlots,
+                preparedForging = setup.config.settings.leios.preparedForging,
                 poolEnvironment = Some(chain.mempoolEnvironment.ask[MempoolEnv])
               )
             }

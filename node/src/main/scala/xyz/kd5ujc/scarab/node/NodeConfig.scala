@@ -350,7 +350,7 @@ object NodeConfig:
       "LeiosDbConfig",
       "LeiosMinOfferLead",
       "LeiosAdaptiveEndorsements",
-      "PreparedForgingLeadSlots",
+      "PreparedForging",
       "LedgerDB",
       "SnapshotInterval",
       "NumOfDiskSnapshots"
@@ -647,7 +647,7 @@ object NodeConfig:
         case ReferenceBuild.Leios =>
           topLevelKeys(build) -- Set("LeiosDbConfig", "LeiosMinOfferLead")
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
-          topLevelKeys(build) - "PreparedForgingLeadSlots"
+          topLevelKeys(build) - "PreparedForging"
       config.copy(ignoredKeys = top.keys.filterNot(recognised.contains).toList)
 
   /** The configuration from its declared keys ([[TopLevel]]), the only ones the parser can read. */

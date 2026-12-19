@@ -109,8 +109,10 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   `d6856cd1`, `Mempool/Query.hs:38-177` and `Tracing/Consensus.hs:1254-1269`. W49 also derives two gauges
   (last duration and step count) and three counters (cache hit, end, timeout) from the event
   (`Tracing/Consensus.hs:1303-1315`). Scarab currently emits these observations in the debug log only.
-- **Prepared forging on the Leios build.** After processing a known slot, the node looks ahead by
-  `PreparedForgingLeadSlots` (one by default, zero disables preparation). For a led slot it prepares
+- **Prepared forging on the Leios build.** After processing a known slot, the node looks one slot
+  ahead, or not at all where `PreparedForging` is false (true by default; cardano-node `644be620`
+  `Configuration/POM.hs:451, 877-878`, `Run.hs:439-442`; ouroboros-consensus `ee9649b0`
+  `NodeKernel/Forge.hs:109-114, 175-177`). For a led slot it prepares
   on the current tip and starts over on a tip change. Each chunk revalidates at most 256 tickets in
   ticket order against the evolving ledger state. Rejected tickets advance the cursor and leave
   space for later transactions. Slot onset ends the wait for tickets or closure application and lets

@@ -65,8 +65,8 @@ at once, and a fatal outcome of any of them ends the others and is the run's res
   slot. A slot not led logs `startLeadershipCheck` and its ending line, with `stateInfo` between them where its
   checks reached the key's update and it succeeded, and is counted as a slot checked; a led one is handed to the forging
   fiber. The `forgeEpoch` line of an epoch comes after every slot of it has been published. Under the Leios build,
-  once a slot is settled, the slot driver looks `PreparedForgingLeadSlots` slots ahead, as rc-2026w49's forging
-  thread does after each slot: it checks whether the pool leads that slot on the current tip and, if it does,
+  once a slot is settled, the slot driver looks one slot ahead, unless `PreparedForging` is false, as the reference's
+  forging thread does after each slot: it checks whether the pool leads that slot on the current tip and, if it does,
   prepares the slot's selection until the slot begins
   ([prepared forging](../compatibility/relay-and-mempool.md#validation-time-limits)). At that slot, under the
   credentials and inputs it looked ahead with, its decision reads what it found: not led, or, where the preparation
