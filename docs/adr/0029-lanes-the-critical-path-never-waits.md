@@ -1,6 +1,6 @@
 # 0029. Lanes: the critical path never waits, checked by the capabilities a component is given
 
-- **Status**: Accepted; amended 2026-12-16
+- **Status**: Accepted; amended 2026-12-16 and 2026-12-18
 - **Date**: 2026-12-16
 - **Issue**: #1147
 
@@ -64,7 +64,11 @@ given depend on its lane.
   - The log of [ADR 0028](0028-logging-never-waits.md), whose `tell` never waits on a sink.
   - The evidence is a law, run for every interpreter in its suite: under `TestControl`, with every outside resource
     stalled, the operation completes in no virtual time. An interpreter without that law gives no evidence.
-- **Edges between lanes.** Every place where a higher lane hands work to a lower one is one of three kinds:
+  - ([Amended 2026-12-18](#amendment-2026-12-18-compute-off-the-pool-and-inputs): computation moved off the compute
+    pool with `blocking`, which reads nothing outside the node's memory, is a kind of its own, not an edge.)
+- **Edges between lanes.** Every place where a higher lane hands work to a lower one is one of three kinds
+  ([amended 2026-12-18](#amendment-2026-12-18-compute-off-the-pool-and-inputs): where a higher lane waits for its
+  own next work from a lower one, between its steps, the edge is an input, a fourth kind):
   - **Lossy:** a bounded queue taken with `tryOffer`, the loss counted and reported. Logs, metrics and traces.
   - **A bounded hand-off with a typed result:** `tryOffer` returning `Full` as a value that the higher lane handles
     (skip, defer, count). Never a wait.
@@ -381,3 +385,55 @@ The order of the work above stands, with these additions:
 - step 3 records the priority's tests with `BlockSelection`;
 - step 4 brings the node-to-client budget's bounded start (batched reads that yield) and its tests; the cap and the
   per-client bounds follow the open design item above.
+
+## Amendment (2026-12-18): compute off the pool, and inputs
+
+Written while scoping step 2 against the code at `main`, before the catalogue and the guard exist. The forging and
+voting fibers wait in two ways that none of the kinds above describes, so the guard, as the 2026-12-16 amendment
+defines it, would refuse code that has to stay. This amendment adds a kind for each. Neither changes what the node
+does, so both fall under the lane typing's Optimisation (record above); the owner asked for this amendment in the chat
+session doing the work of #1147, on 2026-12-18, and reviews it in its pull request.
+
+### Compute off the pool
+
+- **What it is.** A critical component may run a long computation with `blocking` (or `interruptible`), so that it
+  does not hold one of the compute pool's few threads for its length. The computation reads nothing outside the node's
+  memory: no file, store, socket or client, no lock or queue of another lane. Today's cases are in forging: the KES
+  key's signature and evolution (`Forger`'s signing, `HotKeys`' `evolveTo`), the VRF evaluation of the leader check,
+  and the ledger's tick across an epoch boundary (`Forger.crossed`).
+- **Why it is not a wait.** It ends when its own work ends, whatever the outside does: under `TestControl`, with every
+  outside resource stalled, it completes. It is not an edge, since nothing of another lane is involved, and not a lock.
+- **What is not this kind.** A `blocking` block that reads a store or a file at any point is a must-deliver edge to
+  that store, whatever else it computes: for example `Forger.forgingLedger`, which reads the UTxO from the store when the
+  predecessor is in Byron, and `HotKeys`' reads and writes of the key files. A site whose reads depend on its inputs
+  is classified by the read it can make.
+- **Its evidence.** Each site is an entry of the catalogue, naming the site, what the computation reads (the node's
+  memory only) and a suite in which the computation completes under `TestControl` with every outside resource
+  stalled. The types cannot show that a `blocking` block reads nothing outside memory; review checks the entry's claim.
+
+### Inputs
+
+- **What it is.** A critical fiber waits for its own next work from a lower lane: the Leios keeper for an acquired
+  closure on its subscription (`LeiosVotingRun.Voting`'s `acquired`, fed by the block pool), the keeper and the forger
+  for a change of the committed chain (`Signal`'s `discrete`, `tipChanges`). Until the input arrives the fiber has
+  nothing to do; the deadline it serves starts with that input, not before.
+- **Why it is not a must-deliver edge.** The fiber waits only between its steps, holding no lock and no work in
+  progress. A wait inside a step, for an answer the step needs before it can finish, is a must-deliver edge, whatever
+  the type it waits on.
+- **The capability.** An input is a nominal capability that exposes only the receiving end: `take` (and `tryTake`),
+  or the stream or signal it is read from. Never `offer`, and never the whole `Queue`. The lower lane's producer may
+  wait as it likes; that is its own lane's business.
+- **Its evidence.** The compiler, through the nominal capability. The guard checks that every input capability in
+  the critical sources has a catalogue entry naming its producer and the producer's lane, and that the critical
+  sources reach the queue or signal only through it.
+
+### The catalogue and the guard, with these kinds
+
+| Edge or rule | Kind | Enforced by |
+|---|---|---|
+| A `blocking` or `interruptible` block in a critical component that reads only the node's memory | compute off the pool | The guard: each such site has an entry with what it reads and its suite; a site without one is refused, as the table above refuses any `blocking`. Review checks the claim that it reads only memory. |
+| A `blocking` block that reads a store or a file | must-deliver | As the table above: its own nominal capability, and an entry with a decision or a Gap's issue. |
+| A critical fiber's wait for its next work from a lower lane | input | The compiler (a nominal capability with the receiving end only) and the guard (an entry with its producer and the producer's lane). |
+
+Until a suite an entry names exists, as for section 3's tests of the forged block's order, which come with step 3,
+the entry names the Gap's issue in its place, as an undecided edge does.
