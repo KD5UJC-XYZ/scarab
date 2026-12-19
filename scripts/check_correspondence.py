@@ -19,7 +19,7 @@ guard refuses:
     mapped or glue now (the baseline must shrink: `--write-baseline`);
   * a key listed in a map file other than its source's, a map file whose path or `source` is not its keys'
     source's, a map file that lists nothing, an area recorded in `_baseline.json` without its directory, a file not in the form `render` writes (`--tidy` corrects all four), and a file of the
-    earlier layout (`<area>.json` and `docs/data/correspondence-baseline.json`; `migrate_correspondence.py --port`);
+    earlier layout (`<area>.json` and `docs/data/correspondence-baseline.json`);
   * a mapped definition whose code changed while its entry did not: the entry's `digest` is not the definition's;
   * an entry whose `class` is not Mirror, Improvement, Deviation or Gap, or whose `structure` is not `same` or
     `differs`; an Improvement, Deviation or Gap without a `record` link (a Gap's is its issue); a `differs` entry
@@ -50,8 +50,8 @@ guard refuses:
   * a baseline key or hint that the baseline of the change's base did not have: growing the baseline is never the
     way to admit a new definition. The base is the target branch on a pull request in CI (the merge commit's
     first parent, which the scripts job fetches; without it the check fails), and otherwise the merge base with
-    origin/main where that history is at hand (without it the check prints that it did not run). The base's
-    baseline is read in either layout (`read_flat` reads the earlier one). A base with no baseline at all is the
+    origin/main where that history is at hand (without it the check prints that it did not run). A base with no
+    baseline at all is the
     first one, which this check admits. So is the first baseline of an area that the base does not have, over
     roots that no area of the base held (`new_areas`), which `--write-baseline` records; an area the base does not
     have over a root one of its areas held is refused, and so is a key of a new area's first baseline that the base
@@ -102,7 +102,7 @@ AREA_FILE = '_area.json'
 BASELINE = f'{MAP}/_baseline.json'
 EVIDENCE = f'{MAP}/_evidence-baseline.json'
 REGISTER = check_test_coverage.REGISTER
-# The earlier layout (one file per area, `MAP/<area>.json`, and this baseline), read only from a base that has it.
+# The earlier layout's baseline path, refused if present in the working tree.
 FLAT_BASELINE = 'docs/data/correspondence-baseline.json'
 PACKAGE = 'xyz/kd5ujc/scarab/'
 PINS = 'docs/data/reference-pins.json'
@@ -193,7 +193,6 @@ class Map:
 
 class Layout(Enum):
     TREE = 'one map file per source'
-    FLAT = 'one map file per area and one baseline'
     NONE = 'no map'
 
 
@@ -223,7 +222,7 @@ def render(data) -> str:
 
 
 def disk_files(root: Path) -> dict[str, str]:
-    """The text of every file of the map in the working tree, in either layout."""
+    """The text of every file of the map in the working tree, including any stray earlier-layout baseline."""
     out = {}
     base = root / MAP
     if base.is_dir():
@@ -236,7 +235,8 @@ def disk_files(root: Path) -> dict[str, str]:
 
 
 def revision_files(root: Path, revision: str) -> dict[str, str]:
-    """The text of every file of the map at a revision, in either layout, read in one `git cat-file --batch`."""
+    """The text of every file of the map at a revision, including any pre-migration baseline path, read in one
+    `git cat-file --batch`."""
     listed = subprocess.run(['git', '-C', str(root), 'ls-tree', '-r', '-z', '--name-only', revision, '--', MAP,
                              FLAT_BASELINE], capture_output=True, check=True)
     names = [n for n in listed.stdout.decode('utf-8').split('\0') if n]
@@ -256,12 +256,16 @@ def revision_files(root: Path, revision: str) -> dict[str, str]:
     return out
 
 
+def has_earlier_layout(files: dict[str, str]) -> bool:
+    return FLAT_BASELINE in files or any(
+        p.startswith(MAP + '/') and p.endswith('.json') and '/' not in p[len(MAP) + 1:] and p not in (BASELINE, EVIDENCE)
+        for p in files
+    )
+
+
 def layout(files: dict[str, str]) -> Layout:
     if BASELINE in files or any(p.startswith(MAP + '/') and p.endswith('/' + AREA_FILE) for p in files):
         return Layout.TREE
-    if FLAT_BASELINE in files or any(p.startswith(MAP + '/') and p.endswith('.json') and p != EVIDENCE
-                                     for p in files):
-        return Layout.FLAT
     return Layout.NONE
 
 
@@ -370,8 +374,8 @@ def read_tree(files: dict[str, str]) -> Map:
             continue
         rel = path[len(MAP) + 1:] if path.startswith(MAP + '/') else None
         if rel is None or (rel.endswith('.json') and '/' not in rel and path != BASELINE):
-            problems.append(f'{path}: a file of the earlier layout of the map: carry its changes over with '
-                            'scripts/migrate_correspondence.py --port, then remove it')
+            problems.append(f'{path}: a file of the earlier layout of the map: remove it and keep the map in one '
+                            'file per source')
             continue
         if not rel.endswith('.json'):
             problems.append(f'{path}: not a map file: every file of the map is JSON')
@@ -444,66 +448,6 @@ def read_tree(files: dict[str, str]) -> Map:
     if not recorded and any(area.baseline for area in out.areas):
         problems.append(f'{BASELINE} is missing, yet map files list baseline keys: restore it')
     return out
-
-
-def read_flat(files: dict[str, str]) -> Map:
-    """The map in its earlier layout: `MAP/<area>.json` with `roots`, `entries` and `glue`, and the baseline
-    `FLAT_BASELINE`. It reads a base that has that layout, and the migration (scripts/migrate_correspondence.py);
-    it goes with the migration once no open pull request's base has it."""
-    problems: list[str] = []
-    out = Map([], FLAT_BASELINE in files, problems)
-    for path, text in sorted(files.items()):
-        if (not (path.startswith(MAP + '/') and path.endswith('.json') and '/' not in path[len(MAP) + 1:])
-                or path == EVIDENCE):
-            continue
-        name = path[len(MAP) + 1:-len('.json')]
-        try:
-            data = parse(text)
-        except ValueError as error:
-            problems.append(f'{path}: not JSON ({error})')
-            continue
-        if not isinstance(data, dict):
-            problems.append(f'{path}: an object with "area", "roots", "entries" and "glue"')
-            continue
-        unknown = set(data) - AREA_FIELDS - {'entries', 'glue'}
-        if unknown:
-            problems.append(f'{path}: unknown fields {", ".join(sorted(unknown))}')
-        area = area_meta(name, path, {k: v for k, v in data.items() if k in AREA_FIELDS}, problems)
-        entries = data.get('entries', {})
-        if not isinstance(entries, dict):
-            problems.append(f'{path}: "entries" is an object of definition keys')
-            entries = {}
-        area.entries = entries
-        area.glue = groups_of(path, data.get('glue', []), problems)
-        area.listed = {key: path for key in [*area.entries, *area.glue]}
-        out.areas.append(area)
-    if FLAT_BASELINE in files:
-        try:
-            baseline = parse(files[FLAT_BASELINE]).get('areas', {})
-        except (ValueError, AttributeError) as error:
-            problems.append(f'{FLAT_BASELINE}: not JSON ({error})')
-            baseline = {}
-        names = {area.name for area in out.areas}
-        problems += [f'{FLAT_BASELINE}: area {name} has no map file' for name in sorted(set(baseline) - names)]
-        for area in out.areas:
-            keys = baseline.get(area.name, {}) if isinstance(baseline, dict) else None
-            if not isinstance(keys, dict):
-                problems.append(f'{FLAT_BASELINE}: the baseline of {area.name} is an object of definition keys')
-                keys = {}
-            area.baseline = dict(keys)
-            for key in area.baseline:
-                area.listed.setdefault(key, FLAT_BASELINE)
-    return out
-
-
-def read_map(files: dict[str, str]) -> Map:
-    """The map in whichever layout `files` hold."""
-    found = layout(files)
-    if found is Layout.TREE:
-        return read_tree(files)
-    if found is Layout.FLAT:
-        return read_flat(files)
-    return Map([], False)
 
 
 # ------------------------------------------------------------------ writing the map
@@ -951,7 +895,7 @@ Base = dict[str, str] | str | NoBase
 
 
 def base_files(root: Path, environment: dict[str, str]) -> Base:
-    """The files of the map at the change's base, in either layout; or why there is no base to compare with, as a
+    """The files of the map at the change's base; or why there is no base to compare with, as a
     string where that is allowed and as `NoBase` where it is not. On a pull request in CI the base is the merge
     commit's first parent, which must be there; elsewhere it is the merge base with origin/main, where that history
     is at hand."""
@@ -974,9 +918,14 @@ def base_baseline(base: Base) -> dict[str, dict] | str:
         raise base
     if isinstance(base, str):
         return base
-    if layout(base) is Layout.TREE and not read_tree(base).recorded:
+    if layout(base) is Layout.NONE:
+        if has_earlier_layout(base):
+            raise NoBase('the base still uses the earlier correspondence layout; rebase onto main')
+        return 'the base has no baseline yet (this is the first)'
+    mapped = read_tree(base)
+    if not mapped.recorded:
         raise NoBase(f'the base has map files but no readable {BASELINE}')
-    baseline = read_map(base).baseline()
+    baseline = mapped.baseline()
     return 'the base has no baseline yet (this is the first)' if baseline is None else baseline
 
 
@@ -1202,7 +1151,7 @@ def baseline_check(root: Path, baseline: dict[str, dict] | None, outcome: Outcom
         outcome.notes.append(f'baseline growth not checked: {base}')
     else:
         proposed = {area: set(baseline.get(area, {})) | now.get(area, set()) for area in names}
-        fresh, held = new_areas(outcome.mapped.areas, read_map(base_map).areas, proposed)
+        fresh, held = new_areas(outcome.mapped.areas, read_tree(base_map).areas, proposed)
         outcome.problems += held
         outcome.notes += [f'{area}: an area its base does not have: its first baseline is admitted, '
                           f'{len(now.get(area, ()))} definitions' for area in sorted(fresh)]
