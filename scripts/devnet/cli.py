@@ -37,7 +37,7 @@
     devnet.py capture-eras         capture the up-eras chain as test fixtures (fixtures/eras)
     devnet.py sample-chain-dep     next to up-eras: the reference's DebugChainDepState answers at chosen tips
     devnet.py assemble-chain-dep   write answers.json of the sampled points that are in the captured chain
-    devnet.py up-dijkstra          REFERENCE ONLY: a cluster of the Leios testnet build (rc-2026w44) that starts in
+    devnet.py up-dijkstra          REFERENCE ONLY: a cluster of the Leios testnet build (rc-2026w51) that starts in
                                    Conway, forks into Dijkstra and includes one Dijkstra transaction; no Scala node
     devnet.py capture-dijkstra     REFERENCE ONLY: capture the up-dijkstra chain as fixtures (fixtures/dijkstra-devnet-w51)
     devnet.py leios-traffic        the up-dijkstra cluster with BLS-registered pools and a load past the ranking block;

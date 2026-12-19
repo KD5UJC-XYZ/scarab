@@ -828,7 +828,7 @@ revisions are in section 1 and `docs/data/reference-pins.json`.
   `leios-rc-2026w49` and `leios-rc-2026w50` are read as it.
 - From 2026-12-16 to 2026-12-18 the reference build was release `rc-2026w50` of `ouroboros-leios` (`leios-rc-2026w50`, #1799): its
   image `ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w50` (digest
-  `sha256:509b2798ee7235889c18361d95560524cf43933ff084671cd5b6dc3633932d38`, which `scripts/devnet/dijkstra.py` pins)
+  `sha256:509b2798ee7235889c18361d95560524cf43933ff084671cd5b6dc3633932d38`, which `scripts/devnet/dijkstra.py` pinned until 2026-12-18)
   reports cardano-node `abef1282d116c90edf22b16b859412eb19dc345d` (11.3.0.164, branch `leios-main-compat`), whose
   `cabal.project` pins cardano-ledger `df9c580532e62a0a5dc819656586865c7c55819f`, ouroboros-consensus
   `e77b540d075d2876ab73eabf35e51c44f4f221b6`, ouroboros-network `610b560d8fb2a7c299c6d49ace3b22f6c2253e0a` and
