@@ -245,8 +245,9 @@ directory. Once the area is on the target branch, its baseline only shrinks.
 
 The base is the target branch on a pull request in CI: the merge commit's first parent, which the scripts job
 checks out two commits deep for this. Without it the check fails. Elsewhere the base is the merge base with
-`origin/main`, and without that history the check reports that it did not run. The base's baseline is read in
-either layout. A base with no baseline admits the first one.
+`origin/main`, and without that history the check reports that it did not run. A base predating the one-file-per-source
+migration is refused so the branch is rebased onto `main` before checking baseline growth. A base with no map admits
+the first baseline.
 
 ## The evidence baseline
 

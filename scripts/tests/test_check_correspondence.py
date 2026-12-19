@@ -977,6 +977,8 @@ class LayoutTest(unittest.TestCase):
                 self.assertEqual(status, 1, out)
                 self.assertIn(f'{path}: a file of the earlier layout', out)
                 (self.fixture.root / path).unlink()
+                with self.assertRaisesRegex(guard.NoBase, 'earlier correspondence layout'):
+                    guard.base_baseline({path: '{}\n'})
 
     def test_a_missing_area_is_refused_and_tidy_does_not_forget_it(self):
         root = self.fixture.root

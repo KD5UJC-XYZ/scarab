@@ -235,9 +235,10 @@ def disk_files(root: Path) -> dict[str, str]:
 
 
 def revision_files(root: Path, revision: str) -> dict[str, str]:
-    """The text of every file of the map at a revision, read in one `git cat-file --batch`."""
-    listed = subprocess.run(['git', '-C', str(root), 'ls-tree', '-r', '-z', '--name-only', revision, '--', MAP],
-                            capture_output=True, check=True)
+    """The text of every file of the map at a revision, including any pre-migration baseline path, read in one
+    `git cat-file --batch`."""
+    listed = subprocess.run(['git', '-C', str(root), 'ls-tree', '-r', '-z', '--name-only', revision, '--', MAP,
+                             FLAT_BASELINE], capture_output=True, check=True)
     names = [n for n in listed.stdout.decode('utf-8').split('\0') if n]
     if not names:
         return {}
@@ -253,6 +254,13 @@ def revision_files(root: Path, revision: str) -> dict[str, str]:
         out[name] = data[end + 1:end + 1 + size].decode('utf-8')
         at = end + 1 + size + 1
     return out
+
+
+def has_earlier_layout(files: dict[str, str]) -> bool:
+    return FLAT_BASELINE in files or any(
+        p.startswith(MAP + '/') and p.endswith('.json') and '/' not in p[len(MAP) + 1:] and p not in (BASELINE, EVIDENCE)
+        for p in files
+    )
 
 
 def layout(files: dict[str, str]) -> Layout:
@@ -887,7 +895,7 @@ Base = dict[str, str] | str | NoBase
 
 
 def base_files(root: Path, environment: dict[str, str]) -> Base:
-    """The files of the map at the change's base, in either layout; or why there is no base to compare with, as a
+    """The files of the map at the change's base; or why there is no base to compare with, as a
     string where that is allowed and as `NoBase` where it is not. On a pull request in CI the base is the merge
     commit's first parent, which must be there; elsewhere it is the merge base with origin/main, where that history
     is at hand."""
@@ -911,6 +919,8 @@ def base_baseline(base: Base) -> dict[str, dict] | str:
     if isinstance(base, str):
         return base
     if layout(base) is Layout.NONE:
+        if has_earlier_layout(base):
+            raise NoBase('the base still uses the earlier correspondence layout; rebase onto main')
         return 'the base has no baseline yet (this is the first)'
     mapped = read_tree(base)
     if not mapped.recorded:
