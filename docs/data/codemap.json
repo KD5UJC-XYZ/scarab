@@ -1519,6 +1519,24 @@
     },
     {
       "module": "node",
+      "path": "node/lane",
+      "responsibility": "The lanes of ADR 0029: their phantom types, the markers of non-waiting capabilities and must-deliver edges, and the bounded hand-off to a lower lane",
+      "entryPoints": [
+        "Lane",
+        "NonWaiting",
+        "MustDeliver",
+        "Handoff"
+      ],
+      "suites": [
+        "LaneSuite",
+        "HandoffPropertySuite"
+      ],
+      "docs": [
+        "docs/adr/0029-lanes-the-critical-path-never-waits.md"
+      ]
+    },
+    {
+      "module": "node",
       "path": "node/log",
       "responsibility": "Typed node log events, rendering, routing and severity",
       "entryPoints": [

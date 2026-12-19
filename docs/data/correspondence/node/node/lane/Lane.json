@@ -1,0 +1,17 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "object node.lane.Lane",
+    "trait node.lane.Lane",
+    "trait node.lane.Lane.Background",
+    "trait node.lane.Lane.Critical",
+    "trait node.lane.Lane.Serving",
+    "trait node.lane.MustDeliver",
+    "trait node.lane.NonWaiting"
+   ],
+   "reason": "The lanes of ADR 0029 (#1147), internal structure the reference does not have, approved as an Optimisation (REF-6; decisions register, 2026-12-16): the lanes as phantom types and the markers of a non-waiting capability and a must-deliver edge, read by scripts/check_lanes.py; held by LaneSuite"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/lane/Lane.scala"
+}
