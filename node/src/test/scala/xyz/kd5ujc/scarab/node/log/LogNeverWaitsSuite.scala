@@ -358,6 +358,20 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .map(assertEquals(_, Duration.Zero))
   }
 
+  test(
+    "the law: the router's critical log, its tell and its offer, completes in no virtual time while every sink is stalled"
+  ) {
+    LogLaws
+      .criticalNeverWaits(log(allStalled, queued = LogRouter.Queued).map(_.critical), many)
+      .map(assertEquals(_, Duration.Zero))
+  }
+
+  test("the law: the critical log that drops every line never waits") {
+    LogLaws
+      .criticalNeverWaits(Resource.pure(CriticalLog.none[IO]), many)
+      .map(assertEquals(_, Duration.Zero))
+  }
+
   test("the law: the log that drops every line never waits") {
     LogLaws
       .tellNeverWaits(Resource.pure(Log.none[IO]), many)

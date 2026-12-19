@@ -30,3 +30,15 @@ object LogLaws:
         )
       )
     )
+
+  /** The same law for a [[CriticalLog]]: its `tell`, then its `offer`, over `lines`. */
+  def criticalNeverWaits(log: Resource[IO, CriticalLog[IO]], lines: List[Line]): IO[Duration] =
+    TestControl.executeEmbed(
+      log.use(l =>
+        IO.monotonic.flatMap(start =>
+          lines.traverse_(l.tell) *>
+            lines.traverse_(line => l.offer(line)((), _ => ())) *>
+            IO.monotonic.map(_ - start)
+        )
+      )
+    )

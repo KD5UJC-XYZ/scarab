@@ -7,6 +7,7 @@ import cats.mtl.Tell
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.{FollowerEvent, FollowerEvents, SchedulingStats}
 import xyz.kd5ujc.scarab.node.InboundEvents
+import xyz.kd5ujc.scarab.node.lane.Lane
 import xyz.kd5ujc.scarab.node.forge.{ForgeEvent, ForgeEvents}
 import xyz.kd5ujc.scarab.node.log.Traced.{FollowerLine, Scheduled, Timed}
 import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, MempoolEvents}
@@ -24,6 +25,14 @@ type Log[F[_]] = Tell[F, Line]
 
 object Log:
   def apply[F[_]](using log: Log[F]): Log[F] = log
+
+  /** The log a component of lane `L` is given (ADR 0029): a critical component only the
+    * [[CriticalLog]] of a certified interpreter, any other component any log.
+    */
+  type In[L <: Lane, F[_]] = L match
+    case Lane.Critical   => CriticalLog[F]
+    case Lane.Serving    => Log[F]
+    case Lane.Background => Log[F]
 
   /** A log that drops every line. */
   def none[F[_]: Applicative]: Log[F] = new Tell[F, Line]:
