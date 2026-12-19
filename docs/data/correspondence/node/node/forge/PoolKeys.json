@@ -2,11 +2,13 @@
  "glue": [
   {
    "definitions": [
+    "def node.forge.PoolKeys#admitted",
     "def node.forge.PoolKeys#certified",
     "def node.forge.PoolKeys#kesSigningKey",
     "def node.forge.PoolKeys#kesSigningKeyRead",
     "def node.forge.PoolKeys#opCert",
     "def node.forge.PoolKeys#vrfSigningKey",
+    "def node.forge.PoolKeys.Classical.admitted",
     "def node.forge.PoolKeys.Classical.certified",
     "def node.forge.PoolKeys.Classical.kesSigningKeyRead",
     "def node.forge.PoolKeys.Classical.opCert",
