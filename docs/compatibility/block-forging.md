@@ -97,13 +97,13 @@ The design's [as-built entry](../design/era-typed-transactions.md#6-results) has
 How a block's snapshot is made at its slot under each build, and the suites that check it, are in
 [forging snapshots on the Leios build](relay-and-mempool.md#validation-time-limits).
 
-Under the Leios build, a block at or past the certification gap after the endorser block its parent announced
+Under the Leios build, a block prepared ahead of its slot and at or past the certification gap after the endorser block its parent announced
 certifies it when the vote state holds a certificate for it at the time it is read, the closure held or not, as
 rc-2026w49's forge decides it from the certificate alone (`certifiableTip` and `getLeiosCertToForge`,
 ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:219-226, 412-418` and `NodeKernel.hs:1068-1084`). When the vote
-state is read, once for a slot prepared ahead, and what a certifying block carries are in
-[prepared forging](relay-and-mempool.md#validation-time-limits), with the suite that checks what a certifying
-block forged without a preparation carries.
+state is read, and what a certifying block carries, are in
+[prepared forging](relay-and-mempool.md#validation-time-limits), with the suite that checks what a block
+forged without a preparation carries.
 
 The schedule (#1101, stage S2): `LeaderScheduleSuite`'s property that over generated epochs, nonces, stakes,
 totals, coefficients and VRF keys every slot's decision and every led slot's certificate are `Leadership.check`'s;

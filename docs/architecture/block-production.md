@@ -151,16 +151,15 @@ step by step and trace by trace, with the reference's trace names, severities an
    in every component is taken (`snapshotTake`): the body size less 1024 bytes, each transaction counting its size
    plus 4; the execution units; the reference-script bytes of a block. The first transaction that does not fit
    ends the selection.
-   Only a block that is forged without a preparation and certifies nothing logs `forgingMempoolSnapshot`: every
-   block under the release builds, and under the Leios build a block with no matching preparation that does not
-   certify.
+   Only a block that is forged without a preparation logs `forgingMempoolSnapshot`: every block under the release
+   builds, and under the Leios build a block with no matching preparation.
    Under the Leios build, a slot prepared on the block's predecessor takes the ticked ledger and the selection
    made ahead instead, and is logged by how the preparation filled it: `forgePrepared`, or `forgePreparedPartial`
    where tickets were left and it had room, for a selection filled ahead; `forgeUnprepared` for a Shelley through
    Babbage slot whose preparation a table carry abandoned, which takes the ordinary selection made at its onset;
    and neither for a certifying block whose preparation found no closure to apply, or whose slot began before the
-   closure was applied. A slot with no matching preparation is logged `forgeUnprepared` and, unless its block
-   certifies, makes its selection at the slot. What a certifying block carries, prepared or not, is in
+   closure was applied. A slot with no matching preparation is logged `forgeUnprepared`, makes its
+   selection at the slot and certifies nothing. What a certifying block carries is in
    [prepared forging on the Leios build](../compatibility/relay-and-mempool.md#validation-time-limits).
 7. The body is encoded from the held transactions' parts as they were received, with each verdict's flag
    (bodies, witness sets, auxiliary data by index, invalid indices) and hashed as the header commits; the ten-element Praos header body (block number, slot,

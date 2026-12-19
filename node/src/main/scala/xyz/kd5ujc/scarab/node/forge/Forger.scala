@@ -485,7 +485,7 @@ final class Forger[F[_]: Async, S](
             val txClock = clock.at(base.state, Era.Dijkstra, slot)
             for
               eb <- endorserLimit(ticked.params, nes)
-              decision <- DijkstraForge.decideUnprepared(
+              decision <- DijkstraForge.decideAhead(
                 slot,
                 BigInt(geometry.slotLengthMillis),
                 parent,
@@ -1881,52 +1881,28 @@ final class Forger[F[_]: Async, S](
                   Option.empty[CertifyDecision]
                 )
               )
-            // whether the block certifies what its parent announced (`decideLeiosCertify`), then
-            // the pool's snapshot of the slot, partitioned for the ranking block and the endorser
-            // block it announces, on the parent with the certified closure applied when it
-            // certifies (`partitionMempool`, `NodeKernel/Forge.hs:760-869` at ouroboros-consensus
-            // 2416493b; [[DijkstraForge]])
+            // the pool's transactions of the slot for the ranking block alone: without a block
+            // prepared for the slot it certifies and announces nothing ([[DijkstraForge.unprepared]])
             case Forger.Ticked.InDijkstra(nes, unticked) =>
-              val parent = DijkstraParent(
-                context.base.state,
-                context.base.tipRef,
-                unticked,
-                nes,
-                LeiosCertification.announcement(crossed.view.protocol.dep)
-              )
-              for
-                decision <- perform(
-                  DijkstraForge.decideUnprepared(
-                    slot,
-                    BigInt(geometry.slotLengthMillis),
-                    parent,
-                    certifying
-                  )
+              perform(
+                DijkstraForge.unprepared(
+                  slot,
+                  DijkstraParent(
+                    context.base.state,
+                    context.base.tipRef,
+                    unticked,
+                    nes,
+                    LeiosCertification.announcement(crossed.view.protocol.dep)
+                  ),
+                  Capacity.dijkstraBlockUnit(ticked.params),
+                  dijkstraSnapshots,
+                  clock.at(context.base.state, Era.Dijkstra, slot)
                 )
-                _ <- DijkstraForge
-                  .decided(slot, decision)
-                  .traverse_(t => perform(hold.line(ForgeEvent.Leios(t))))
-                split <- perform(
-                  DijkstraForge.unprepared(
-                    slot,
-                    parent,
-                    decision,
-                    Capacity.dijkstraBlockUnit(ticked.params),
-                    dijkstraSnapshots,
-                    clock.at(context.base.state, Era.Dijkstra, slot)
-                  )
-                )
-              yield (
-                split.body,
-                PreparedForging.Withheld.ById(split.withheld),
-                Some(split.decision)
+              ).map((body, withheld) =>
+                (body, PreparedForging.Withheld.ById(withheld), Option.empty[CertifyDecision])
               )
       (body, withheld, decision) = selected
       _ <- perform(hold.withdrawal(withheld))
-      needsSnapshot = looked.isEmpty && !decision.exists {
-        case CertifyDecision.Certify(_, _) | CertifyDecision.CertifyWithoutClosure(_, _) => true
-        case _                                                                           => false
-      }
       _ <- releaseSnapshot
         .fold(perform(mempool.snapshot))(proceed)
         .flatMap(snapshot =>
@@ -1935,7 +1911,7 @@ final class Forger[F[_]: Async, S](
               .ForgingMempoolSnapshot(slot, context.prev, snapshot.tipHash, snapshot.tipSlot + 1)
           )
         )
-        .whenA(needsSnapshot)
+        .whenA(looked.isEmpty)
       // the ranking block's transactions, which leave the pool when the block is refused; its
       // endorser block's stay ([[BlockBuilder.Assembly.refusedIds]], `addBlockToChainDB`,
       // `NodeKernel/Forge.hs:283-292, 306, 679-684` at ouroboros-consensus d6856cd1)

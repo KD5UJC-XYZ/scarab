@@ -132,18 +132,19 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   takes in transactions. A certificate assembled after that read
   does not start the preparation over, so a block forged from a preparation that found none certifies
   nothing: W49's preparation keeps the certificate it read and its forge uses it with no second lookup
-  (ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:149-184, 412-418, 442`). A slot with no
-  matching preparation reads the certificate at the slot. A prepared certifying block can announce
+  (ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:149-184, 412-418, 442`). A prepared certifying block can announce
   another EB with transactions validated after applying its certified closure. Where the closure is
   not held or does not apply, or the slot begins before it is applied, the block carries the
   certificate with zero transactions and announces no EB (`NodeKernel/Forge.hs:162, 419-433, 446`).
-  An unprepared Dijkstra block announces no EB. When it certifies, it carries the certificate with zero
-  transactions and skips the snapshot. Release builds keep their existing forging path. See
+  A slot with no matching preparation gets an ordinary Dijkstra block of the pool's transactions: it reads no
+  certificate, certifies nothing and announces no EB, whatever certificate and closure the node holds
+  (ouroboros-consensus `ee9649b0` `NodeKernel/Forge.hs:288-357`; rc-2026w49's still certified). Release builds keep
+  their existing forging path. See
   ouroboros-consensus `d6856cd1`, `NodeKernel.hs:1011-1046`, `NodeKernel/Forge.hs:127-240,351-498`, and
   `Mempool/PreparedTxs.hs:49-169`. `ScheduledForgerSuite` exercises lookahead, tip replacement and
-  ticket selection. `DijkstraCertifySuite` checks that a certifying block forged at its slot without a
-  preparation carries the certificate and no transaction and announces no EB, with the closure held
-  and the pool not empty.
+  ticket selection. `DijkstraCertifySuite` checks that a block forged at its slot without a preparation
+  carries the pool's transaction, no certificate and no EB, where the node holds a certificate for its
+  parent and the closure.
 - **Loaded W49 comparison, 2026-12-08 (#1689).** The default `leios-regimes` run used one Scarab
   pool and four Haskell pools running cardano-node `2d43d1c5`. The [reference chain manifest](../../fixtures/dijkstra-devnet-w49/manifest.json) identifies the pinned image.
   The run submitted 997 padded transactions in 466 seconds with zero submission rejections.
