@@ -749,7 +749,8 @@ object KesFiles:
             ForgeKeyProblem.KesKeyFields(_) | ForgeKeyProblem.NotTheObject(_) =>
           Read.Refused(error)
         case ForgeKeyProblem.Io(_) | ForgeKeyProblem.Vrf(_) | ForgeKeyProblem.Bls(_) |
-            ForgeKeyProblem.OtherPermissions(_) | ForgeKeyProblem.InstanceLocked(_) =>
+            ForgeKeyProblem.OtherPermissions(_) | ForgeKeyProblem.GroupOrOtherPermissions(_) |
+            ForgeKeyProblem.InstanceLocked(_) =>
           Read.Unjudged(error)
     case ForgeError.KesKey(_, failure) =>
       failure match

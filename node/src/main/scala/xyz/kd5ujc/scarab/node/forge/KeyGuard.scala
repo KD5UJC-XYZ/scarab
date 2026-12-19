@@ -65,6 +65,30 @@ object KeyFilePermissions:
           else Right(KeyFileAccess.OwnerOnly)
       }
 
+  /** A signing key file of a network of Dingo's post-quantum prototype: refused when its group or
+    * its "other" class has any access, as that prototype's loader refuses it at each read, a
+    * start's and a reload's (`ReadSecretKeyFile`, dingo 615343434b `keystore/keyfile.go:122-131`,
+    * `checkOpenFilePermissions`, `keystore/keyfile_unix.go:26-40`; the VRF and the KES key,
+    * `ledger/forging/pq_keys.go:59-67, 82-85, 156`). A file that is not there, or whose permissions
+    * cannot be read, is left to its reader, which says so.
+    */
+  def ownerOnly(file: Path): Either[ForgeError, Unit] =
+    Either
+      .catchNonFatal(
+        Option(Files.getFileAttributeView(file, classOf[PosixFileAttributeView]))
+          .map(_.readAttributes().permissions().asScala.toSet)
+      )
+      .toOption
+      .flatten
+      .fold(Either.unit[ForgeError]) { perms =>
+        val mode = Bits.collect { case (p, bit) if perms(p) => bit }.sum
+        Either.cond(
+          !perms.exists(Other) && !perms.exists(Group),
+          (),
+          ForgeError.KeyFile(file.toString, ForgeKeyProblem.GroupOrOtherPermissions(mode))
+        )
+      }
+
 /** The credentials guard of a forging node: the VRF key's permission check at start-up and, unless
   * switched off, an exclusive lock for the KES key file, taken before any credential file is read
   * and held for the node's lifetime. The reference has no such lock (see the improvement recorded

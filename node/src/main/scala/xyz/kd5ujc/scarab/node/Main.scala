@@ -1592,53 +1592,43 @@ object Main extends IOApp:
       // the network's cryptography before the credentials, which are read with it
       code <- cryptography(setup.pqCrypto).use { crypto =>
         given PoolKeys = crypto.keys
-        // a post-quantum KES key's permissions are checked as the VRF key's are, which neither the
-        // reference, that has no such key, nor Dingo's prototype does (its loader checks none,
-        // dingo 615343434b `ledger/forging/pq_keys.go:137-214`)
-        val kesPermissions = setup.pqCrypto match
-          case PqCrypto.Disabled => IO.unit
-          case PqCrypto.Enabled(_, _, _) =>
-            requested.forge.traverse_(files =>
-              KeyGuard.permissions[IO](files.kesSkey, Log.sink[ForgeEvents, ForgeEvent, IO])
-            )
-        (Resource.eval(kesPermissions) *> requested.forge.traverse(files => credentials(files)))
-          .use { pool =>
-            for
-              listening <- listenAddress(requested, setup.config.settings)
-                .traverse(nodeAddress(_).flatMap(admitted))
-              removal <- removedStale(setup)
-              code <- removal.fold(
-                error =>
-                  Log[IO].emit[NodeEvent](NodeEvent.SocketConfigError(error)) *>
-                    failedStart(error.message).as(ExitCode.Error),
-                _ =>
-                  networkAtStart(requested, setup)
-                    .flatMap(admitted)
-                    .flatMap((options, setup, topology) =>
-                      // the endorser-block store a Leios build's rules read, in the database directory
-                      // the run opens (its `--db` or the configuration's), before any store opens
-                      admitted(
-                        LeiosStorage.follows(
-                          options.referenceBuild,
-                          options.db.map(fs2.io.file.Path.fromNioPath)
-                        )
-                      ).flatMap(leiosStore =>
-                        started(
-                          options,
-                          setup,
-                          topology,
-                          requested.peers,
-                          pool,
-                          crypto,
-                          layout,
-                          listening,
-                          leiosStore
-                        )
+        requested.forge.traverse(files => credentials(files)).use { pool =>
+          for
+            listening <- listenAddress(requested, setup.config.settings)
+              .traverse(nodeAddress(_).flatMap(admitted))
+            removal <- removedStale(setup)
+            code <- removal.fold(
+              error =>
+                Log[IO].emit[NodeEvent](NodeEvent.SocketConfigError(error)) *>
+                  failedStart(error.message).as(ExitCode.Error),
+              _ =>
+                networkAtStart(requested, setup)
+                  .flatMap(admitted)
+                  .flatMap((options, setup, topology) =>
+                    // the endorser-block store a Leios build's rules read, in the database directory
+                    // the run opens (its `--db` or the configuration's), before any store opens
+                    admitted(
+                      LeiosStorage.follows(
+                        options.referenceBuild,
+                        options.db.map(fs2.io.file.Path.fromNioPath)
+                      )
+                    ).flatMap(leiosStore =>
+                      started(
+                        options,
+                        setup,
+                        topology,
+                        requested.peers,
+                        pool,
+                        crypto,
+                        layout,
+                        listening,
+                        leiosStore
                       )
                     )
-              )
-            yield code
-          }
+                  )
+            )
+          yield code
+        }
       }
     yield code
     for

@@ -42,12 +42,21 @@ enum ForgeKeyProblem:
     */
   case OtherPermissions(mode: Int)
 
+  /** The file gives its group or its "other" class some access (`mode & 0o077 != 0`): refused for a
+    * signing key of a network of Dingo's post-quantum prototype, as its loader refuses it
+    * (`checkOpenFilePermissions`, dingo 615343434b `keystore/keyfile_unix.go:26-40`, through
+    * `ReadSecretKeyFile`, `keystore/keyfile.go:122-131`).
+    */
+  case GroupOrOtherPermissions(mode: Int)
+
   /** Another running node holds the single-instance lock of the KES key file. */
   case InstanceLocked(lock: String)
 
   def message: String = this match
     case OtherPermissions(mode) =>
       s"has \"other\" file permissions (mode ${ForgeKeyProblem.octal(mode)}); remove all \"other\" file permissions"
+    case GroupOrOtherPermissions(mode) =>
+      s"has group or \"other\" file permissions (mode ${ForgeKeyProblem.octal(mode)}); leave the owner's only"
     case InstanceLocked(lock) =>
       s"another instance holds the key lock $lock; stop it, or start this node with --key-lock off"
     case other => other.toString

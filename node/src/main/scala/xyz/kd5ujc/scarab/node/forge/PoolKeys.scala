@@ -31,9 +31,14 @@ trait PoolKeys:
       source: KeyText.Source
   ): Either[Throwable, Either[ForgeError, KesSigningKey]]
 
-  /** The KES signing key of the file `file`. */
+  /** Whether the signing key file `file` may be read at all, by what the network's node asks of
+    * such a file before it reads it.
+    */
+  def admitted(file: Path): Either[ForgeError, Unit]
+
+  /** The KES signing key of the file `file`, where the file is [[admitted]]. */
   final def kesSigningKey(file: Path): Either[ForgeError, KesSigningKey] =
-    kesSigningKeyRead(file.toString, KeyText.file(file))
+    admitted(file) *> kesSigningKeyRead(file.toString, KeyText.file(file))
       .leftMap(KeyFiles.unreadable(file.toString))
       .flatten
 
@@ -47,6 +52,11 @@ object PoolKeys:
   /** The keys `cardano-cli` writes, of a network without the post-quantum setting. */
   object Classical extends PoolKeys:
     def vrfSigningKey(file: Path): Either[ForgeError, VrfSigningKey] = KeyFiles.vrfSigningKey(file)
+
+    /** The reference checks the VRF key's permissions once, at start ([[KeyGuard.permissions]]),
+      * and no file's at a read.
+      */
+    def admitted(file: Path): Either[ForgeError, Unit] = Right(())
 
     def kesSigningKeyRead(
         file: String,
@@ -87,10 +97,12 @@ object PoolKeys:
     * text and its decoded bytes pass through values that nothing erases, unlike a classical key's.
     */
   final class PostQuantum(network: PqShim.Network, setting: PqCrypto.Enabled) extends PoolKeys:
+    def admitted(file: Path): Either[ForgeError, Unit] = KeyFilePermissions.ownerOnly(file)
+
     def vrfSigningKey(file: Path): Either[ForgeError, VrfSigningKey] =
       val name = file.toString
       def failed(e: PqVrfKey.Failure): ForgeError = ForgeError.KeyFile(name, ForgeKeyProblem.Vrf(e))
-      KeyFiles
+      admitted(file) *> KeyFiles
         .keyRead(name, KeyText.file(file), PqVrfKey.EnvelopeType)(
           PqVrfKey.fromSeed(network, _),
           failed,

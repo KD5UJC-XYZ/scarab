@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node.forge
 
 import cats.effect.IO
 import java.nio.file.{Files, Path}
+import java.nio.file.attribute.PosixFilePermissions
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.crypto.pq.{
@@ -55,6 +56,9 @@ class PqPoolKeysSuite extends CatsEffectSuite:
 
   private final case class Files3(vrf: Path, kes: Path, opCert: Path, cold: Bytes, root: Bytes)
 
+  private def mode(file: Path, permissions: String): Unit =
+    Files.setPosixFilePermissions(file, PosixFilePermissions.fromString(permissions)): Unit
+
   /** The three files of a pool whose certificate starts at `start`, in `dir`. */
   private def written(
       network: PqShim.Network,
@@ -81,10 +85,12 @@ class PqPoolKeysSuite extends CatsEffectSuite:
       root.verificationKey
     )
     Files.writeString(files.vrf, envelope(PqVrfKey.EnvelopeType, bstr(bytes(32, 3))))
+    mode(files.vrf, "rw-------")
     Files.writeString(
       files.kes,
       envelope(PqKesKey.EnvelopeType, head(4, 2) ++ head(0, 0) ++ bstr(data))
     )
+    mode(files.kes, "rw-------")
     Files.writeString(
       files.opCert,
       envelope(
@@ -122,6 +128,39 @@ class PqPoolKeysSuite extends CatsEffectSuite:
       assertEquals(c.poolId, xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(files.cold))
       assertEquals(c.vrf.publicKey, get(network.vrfPublicKeyObject(bytes(32, 3).toArray)))
     }
+  }
+
+  withNetwork("a signing key file its group or others can reach is refused, at each read") {
+    (network, dir) =>
+      val scheme = PqKesScheme.HashedCompactSum6FnDsa512
+      given PoolKeys = new PoolKeys.PostQuantum(network, gate(scheme))
+      val files = written(network, scheme, Files.createTempDirectory(dir, "pool"), 0)
+      def refusal(file: Path, bits: Int): Either[ForgeError, Unit] =
+        Left(ForgeError.KeyFile(file.toString, ForgeKeyProblem.GroupOrOtherPermissions(bits)))
+      def read: Either[ForgeError, Unit] =
+        KeyFiles.load(files.vrf, files.kes, files.opCert).map(_ => ())
+      assertEquals(read, Right(()))
+      // Dingo's loader refuses `mode & 0o077 != 0` (`keystore/keyfile_unix.go:26-40`)
+      List("rw-r-----" -> 0x1a0, "rw----r--" -> 0x184, "rw--w----" -> 0x190, "rw------x" -> 0x181)
+        .foreach { (permissions, bits) =>
+          mode(files.kes, permissions)
+          assertEquals(read, refusal(files.kes, bits), permissions)
+          // the read a reload makes, which leaves the file as it is
+          assertEquals(
+            KesFiles.recover(files.kes).map(_ => ()),
+            refusal(files.kes, bits),
+            permissions
+          )
+          mode(files.kes, "rw-------")
+          mode(files.vrf, permissions)
+          assertEquals(read, refusal(files.vrf, bits), permissions)
+          mode(files.vrf, "rw-------")
+        }
+      mode(files.kes, "r--------")
+      assertEquals(read, Right(()))
+      // the certificate is no secret: Dingo reads it as any file
+      mode(files.opCert, "rw-r--r--")
+      assertEquals(read, Right(()))
   }
 
   withNetwork("a reload admits the files by the network's cryptography, and refuses another's") {
