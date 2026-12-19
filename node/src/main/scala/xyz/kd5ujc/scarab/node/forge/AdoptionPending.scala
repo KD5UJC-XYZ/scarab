@@ -44,17 +44,21 @@ final class AdoptionPending[F[_]: Temporal] private (
   /** `wait`, the forging fiber's wait for the verdict on `block`, with the timer beside it until
     * `threshold`. However the wait ends (a verdict, a selection without one, a failure, a
     * cancellation), its end moves the block's state to done before the timer is cancelled, so a
-    * timer held after its `modify` cannot keep the gauge set.
+    * timer held after its `modify` cannot keep the gauge set. Only the wait itself can be
+    * cancelled: from the wait's start to its end's `modify`, no cancellation can leave the block
+    * waiting with its timer gone.
     */
   def watch[A](block: Block, threshold: Instant)(wait: F[A]): F[A] =
-    now.flatMap(since =>
-      state.update(State.begin(block, since)) *>
-        F.background(timer(block, threshold))
-          .surround(
-            wait.guarantee(
-              state.update(State.end(block)) *> pause(Forger.Point.AdoptionEnded(block.slot))
+    F.uncancelable(poll =>
+      now.flatMap(since =>
+        state.update(State.begin(block, since)) *>
+          F.background(timer(block, threshold))
+            .surround(
+              poll(wait).guarantee(
+                state.update(State.end(block)) *> pause(Forger.Point.AdoptionEnded(block.slot))
+              )
             )
-          )
+      )
     )
 
   /** The count of the waits found pending at their threshold, and how long the block whose wait was

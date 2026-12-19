@@ -11,6 +11,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{BlockNoVerdict, BlockRef}
 import xyz.kd5ujc.scarab.ledger.{BlockFailure, ValidationError}
 import xyz.kd5ujc.scarab.node.Follower
+import xyz.kd5ujc.scarab.node.metrics.{Catalogue, Collectors, Metrics}
 import xyz.kd5ujc.scarab.protocol.ChainSync
 
 /** The timer beside the forged block's wait for chain selection's verdict ([[AdoptionPending]], ADR
@@ -233,4 +234,35 @@ class AdoptionPendingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         lines,
         Vector(pendingLine(1.second), ForgeEvent.AdoptionPending(next.slot, next.hash, 1.second))
       )
+  }
+
+  test(
+    "at a scrape, the counter and the gauge by name: set at the threshold, the gauge back to 0 at the outcome"
+  ) {
+    val total = "scarab_forge_adoption_pending_total"
+    val seconds = "scarab_forge_adoption_pending_seconds"
+    def value(text: String, name: String): Option[Double] =
+      text.linesIterator.collectFirst {
+        case line if line.startsWith(name + " ") => line.drop(name.length + 1).trim.toDouble
+      }
+    for result <- controlled(Set.empty) { w =>
+        for
+          metrics <- Metrics.create[IO](Catalogue.all)
+          scrape = {
+            given Metrics[IO] = metrics
+            metrics.scrape(List(Collectors.adoptionPending(w.pending.view)))
+          }
+          before <- scrape
+          verdict <- Deferred[IO, Unit]
+          waiting <- w.pending.watch(block, threshold)(verdict.get).start
+          _ <- w.offered
+          crossed <- scrape
+          _ <- verdict.complete(()) *> waiting.joinWithNever
+          after <- scrape
+        yield List(before, crossed, after).map(t => (value(t, total), value(t, seconds)))
+      }
+    yield assertEquals(
+      result,
+      List((Some(0.0), Some(0.0)), (Some(1.0), Some(1.0)), (Some(1.0), Some(0.0)))
+    )
   }
