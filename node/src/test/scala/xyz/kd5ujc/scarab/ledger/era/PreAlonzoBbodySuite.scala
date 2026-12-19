@@ -358,11 +358,8 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       MirrorStep.afterVotingOf(block.before)
     )
     val stampedNes = EraNes.mapUtxo(from)(_.at(block.flat.header.blockNo.toLong))
-    // the pool parameters read in the build's layout, as the node under the build reads them;
-    // 11.2's, which this build does not implement yet, as the replay's
-    val layout = StateLayout
-      .of(globals.ledger.referenceBuild)
-      .getOrElse(block.before.ext.layout.stateLayout)
+    // the pool parameters read in the build's layout, as the node under the build reads them
+    val layout = StateLayout.of(globals.ledger.referenceBuild)
     ok(s"$what tick")(EraBlock.ticked(ctx)(stampedNes, block.flat.header, block.flat)) match
       case i: EraNes.InEra[e] =>
         NewEpochState
@@ -597,7 +594,7 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
         NodeSetup.fromFiles(corpus.build)(name => corpus.genesis.get(name).map(_.toArray))
       )
       val globals = Globals(setup.globals.copy(referenceBuild = build), setup.geometry)
-      val codecs = ok(s"${corpus.path} layout")(ReferenceRefusalSuite.stateCodecs(corpus.build))
+      val codecs = ReferenceRefusalSuite.stateCodecs(corpus.build)
       corpus.cases.map { rc =>
         val what = s"${corpus.path}/${rc.label} ($build)"
         val nes = ok(s"$what state")(

@@ -88,11 +88,11 @@ as 4.2.1.0 does (`ntc/GenesisConfig.scala`).
      `LeiosStateCodecs` in `HaskellStateCodecs.scala`) and its case in `HaskellLedgerFile.codecs`;
    - round trips on `state` files of that build, and the refusal of them by every other layout.
 
-   Until that layout exists, `StateLayout.of` refuses the value (`ReferenceBuildNotYet.Layout`):
-   it is named and parsed, the node's setup refuses it (the genesis state is built in the build's
-   layout), and `follow`, `import-ledger-snapshot` and `export-ledger-snapshot` refuse it at start,
-   as `11.2` was refused until its layout landed (#1002). A layout may land before the build's
-   rules: then `StateLayout.followed` refuses the value (`ReferenceBuildNotYet.Rules`), `run` and
+   `StateLayout.of` is total, an exhaustive match over the builds, so a new value does not compile
+   until it names its layout: a new layout case, or an existing one the build writes unchanged.
+   (`11.2` was named before its layout landed, refused through a `ReferenceBuildNotYet.Layout` that
+   was removed once every build had a layout, #1002; to name a build first again, bring such a
+   refusal back.) A layout may land before the build's rules: then `StateLayout.followed` refuses the value (`ReferenceBuildNotYet.Rules`), `run` and
    `follow` refuse it at start, and every rule that would differ from another layout's refuses it
    too, as `11.2`'s are.
 
@@ -176,9 +176,7 @@ and its `describe` names the release.
    inventory ([below](#the-re-pin-inventory)); the open watch issue of the `reference-watch` workflow
    already lists most of it. Each item gets its decision in steps 8 and 9.
 4. **Decide the layout.** If cardano-ledger or the state codecs changed, the `state` layout may have
-   changed: compare the release's ledger state against the build's `StateLayout` codecs. A build whose
-   layout every command refuses at start (`ReferenceBuildNotYet.Layout`) has no snapshot to
-   keep; its layout is decided when it is first written.
+   changed: compare the release's ledger state against the build's `StateLayout` codecs.
 5. **Ask the owner first where a snapshot's name or layout changes.** The Leios build's name changes at
    each re-pin, and the name is what a snapshot records, so a Leios re-pin is a storage format change
    (FMT-1): ask before editing. Record the question and the decision in `docs/data/storage-format.json`.

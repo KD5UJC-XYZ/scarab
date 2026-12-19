@@ -345,11 +345,8 @@ object GenesisStart:
       // the genesis is built in the build's layout, the 11.2 build's too: its start is seeded by its
       // consensus (`InitialStakeSnapshots`), while its other rules are not followed yet and `run`
       // and `follow` refuse it before any block
-      layout <- StateLayout
-        .of(globals.ledger.referenceBuild)
-        .leftMap(e => GenesisStartError.Translation(TickFailure.LayoutNotYet(e)))
       shelley <- Handover
-        .toShelley(context, epoch, byronUtxo, layout)
+        .toShelley(context, epoch, byronUtxo, StateLayout.of(globals.ledger.referenceBuild))
         .leftMap(GenesisStartError.Translation(_))
       translated <- translateTo(globals, era, EraNes.InEra(ShelleyBasedEra.SShelley, shelley))
       injected <- translated match

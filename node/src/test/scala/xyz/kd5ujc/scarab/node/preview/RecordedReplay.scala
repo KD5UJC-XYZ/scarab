@@ -293,7 +293,7 @@ object RecordedReplay extends munit.Assertions:
                 bodies <- config.eraBodies
                   .traverse(timing => ParallelPlutus.create[IO](timing.workers).map(timing -> _))
                 layout <- IO(
-                  StateLayout.of(ReferenceBuild.Default).fold(e => fail(e.toString), identity)
+                  StateLayout.of(ReferenceBuild.Default)
                 )
                 finalPair <- selected.zipWithIndex.foldLeftM(
                   (
