@@ -299,7 +299,7 @@ class ReferenceTests(unittest.TestCase):
                 f"- ouroboros-consensus {'f' * 7 + '1'} on a removed line is not read\n")
         clones, unresolved = review.fetch_cited(diff, self.refs)
         self.assertEqual(clones, ["ouroboros-consensus"])
-        self.assertTrue(review.has_commit(self.refs / "git-ouroboros-consensus", self.second))
+        self.assertEqual(review.lacking(self.refs / "git-ouroboros-consensus", self.second), [])
         self.assertEqual(unresolved, ["ouroboros-consensus 0badc0de1", "ouroboros-consensus 262016784"])
 
     def test_a_fetch_that_does_not_end_in_time_leaves_the_revision_unresolved(self):
@@ -358,12 +358,44 @@ class ReferenceTests(unittest.TestCase):
         subprocess.run(git + ["commit", "-qm", "a link"], check=True)
         self.assertFalse(review.outside(work / "link" / "reference", work))
 
-    def test_the_existence_check_never_fetches_and_a_fetch_never_prompts(self):
+    def partial(self):
+        """A partial clone (`blob:none`, no checkout) of the upstream as it is now, which holds none of its files."""
+        for setting in ("uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"):
+            subprocess.run(["git", "-C", str(self.upstream), "config", setting, "true"], check=True)
+        clone = self.refs / "git-ouroboros-network"
+        subprocess.run(["git", "clone", "-q", "--filter=blob:none", "--no-checkout", self.upstream.as_uri(),
+                        str(clone)], check=True)
+        return clone
+
+    def test_the_files_of_a_cited_revision_a_partial_clone_lacks_are_fetched(self):
+        clone = self.partial()
+        self.assertEqual(len(review.lacking(clone, self.second)), 1)
+        git = ["git", "-C", str(self.upstream), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        (self.upstream / "Forge.hs").write_text("module Forge (forge) where\n")
+        subprocess.run(git + ["commit", "-qam", "three"], check=True)
+        third = self.rev()
+        self.assertIsNone(review.lacking(clone, third))
+        diff = f"+ ouroboros-network {self.second[:8]} and ouroboros-network {third[:8]}\n"
+        self.assertEqual(review.fetch_cited(diff, self.refs), (["ouroboros-consensus", "ouroboros-network"], []))
+        for revision in (self.second, third):
+            self.assertEqual(review.lacking(clone, revision), [])
+        shown = subprocess.run(["git", "-C", str(clone), "show", f"{third}:Forge.hs"], capture_output=True, text=True)
+        self.assertEqual(shown.stdout, "module Forge (forge) where\n")
+
+    def test_the_check_reads_no_network_and_a_fetch_never_prompts(self):
+        clone = self.partial()
+        self.upstream.rename(self.upstream.with_name("gone"))
+        self.assertEqual(len(review.lacking(clone, self.second)), 1)
+        self.assertIsNone(review.lacking(clone, "f" * 40))
+        self.assertIsNone(review.lacking(clone, "0badc0de1"))
         with mock.patch.object(review.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
-            review.has_commit(Path("/c"), "d6856cd1")
-            self.assertIn("--no-lazy-fetch", run.call_args.args[0])
             review.fetch(Path("/c"), "origin", deadline=review.time.monotonic() + 5)
             self.assertEqual(run.call_args.kwargs["env"]["GIT_SSH_COMMAND"], "ssh -o BatchMode=yes")
+            self.assertEqual(run.call_args.kwargs["input"], b"")
+            review.fetch(Path("/c"), deadline=review.time.monotonic() + 5, objects=["a" * 40, "b" * 40])
+            self.assertIn("fetch.negotiationAlgorithm=noop", run.call_args.args[0])
+            self.assertIn("--stdin", run.call_args.args[0])
+            self.assertEqual(run.call_args.kwargs["input"], f"{'a' * 40}\n{'b' * 40}\n".encode())
 
     def test_no_clone_directory_means_no_clones_and_nothing_fetched(self):
         self.assertEqual(review.fetch_cited("+ ouroboros-consensus d6856cd1\n", self.refs / "absent"), ([], []))
