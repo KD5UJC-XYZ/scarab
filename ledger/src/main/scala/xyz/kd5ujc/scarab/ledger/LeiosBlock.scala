@@ -285,17 +285,21 @@ object LeiosHeader:
     val outer = CborRead.decode(raw, headerLimits).toOption.toVector.flatMap(items)
     val body = outer.take(1).flatMap(items)
     def within(index: Int, item: Int): Option[Node] = body.lift(index).flatMap(items(_).lift(item))
+    // the certificate's items as [[read]] takes them under a post-quantum KES signature, the only
+    // one whose header this is asked of: under tags too ([[certificate]])
+    def certified(item: Int): Option[Node] =
+      body.lift(8).flatMap(n => items(untagged(n).getOrElse(n)).lift(item))
     // the cold key and signature of operational certificate reuse, `[[issuer_vkey, sigma]]`
     def coldAuth(item: Int): Option[Node] =
-      within(8, 3).flatMap(items(_).headOption).flatMap(untagged).flatMap(items(_).lift(item))
+      certified(3).flatMap(items(_).headOption).flatMap(untagged).flatMap(items(_).lift(item))
     Vector(
       body.lift(2).map(_ -> DefiniteString.PrevHash),
       body.lift(7).map(_ -> DefiniteString.BodyHash),
-      within(8, 0).map(_ -> DefiniteString.HotKey),
+      certified(0).map(_ -> DefiniteString.HotKey),
       body.lift(3).map(_ -> DefiniteString.IssuerKey),
       body.lift(4).map(_ -> DefiniteString.VrfKey),
       within(5, 1).map(_ -> DefiniteString.VrfProof),
-      within(8, 3).map(_ -> DefiniteString.OpCertSignature),
+      certified(3).map(_ -> DefiniteString.OpCertSignature),
       coldAuth(0).map(_ -> DefiniteString.IssuerKey),
       coldAuth(1).map(_ -> DefiniteString.OpCertSignature),
       outer.lift(1).map(_ -> DefiniteString.KesSignature)

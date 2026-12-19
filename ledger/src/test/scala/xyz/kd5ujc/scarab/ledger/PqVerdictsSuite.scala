@@ -275,6 +275,22 @@ class PqVerdictsSuite extends CatsEffectSuite:
       )
     )
 
+  test("the gate on: a chunked hot key is refused in a certificate under a tag too") {
+    import LeiosHeader.DefiniteString
+    // the certificate's list, `84` and then the hot key written in chunks, with tag 6 in front
+    val raw = chunked(leios.opCert.hotVkey).raw.toArray.toVector
+    val list = Vector(0x84, 0x5f, 0x58, 0x20).map(_.toByte) ++ leios.opCert.hotVkey.toArray.toVector
+    val at = raw.indexOfSlice(list)
+    assert(at >= 0 && raw.indexOfSlice(list, at + 1) < 0, "the certificate is not found once")
+    val h = get(LeiosHeader.decode(Bytes(raw.take(at) ++ (0xc6.toByte +: raw.drop(at)))))
+    assertEquals(h.opCert.hotVkey, leios.opCert.hotVkey)
+    assertEquals(LeiosHeader.chunkedStrings(h.raw), Vector(DefiniteString.HotKey))
+    assertEquals(
+      opCert(gateUnasked, h.dijkstraView),
+      Left(OCertError.ChunkedString(DefiniteString.HotKey))
+    )
+  }
+
   test("the gate on: a chunked string of the classical size where an object stood is refused") {
     import LeiosHeader.DefiniteString
     def zeros(n: Int) = Bytes(Vector.fill(n)(0.toByte))
