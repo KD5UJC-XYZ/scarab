@@ -61,6 +61,15 @@ final class AdoptionPending[F[_]: Temporal] private (
       )
     )
 
+  /** Until the clock reads `threshold`: a clock set back during a sleep is read again on waking,
+    * and the timer sleeps on, so a wait is never found pending before its slot's onset.
+    */
+  private def reaching(threshold: Instant): F[Unit] =
+    now.flatMap(at =>
+      if at.isBefore(threshold) then F.sleep(until(at, threshold)) *> reaching(threshold)
+      else F.unit
+    )
+
   /** The count of the waits found pending at their threshold, and how long the block whose wait was
     * found pending has waited now (zero when none is), for the metrics at a scrape.
     */
@@ -71,7 +80,7 @@ final class AdoptionPending[F[_]: Temporal] private (
     * (ADR 0028), so the region is bounded.
     */
   private def timer(block: Block, threshold: Instant): F[Unit] =
-    now.flatMap(at => F.sleep(until(at, threshold))) *>
+    reaching(threshold) *>
       F.uncancelable(_ =>
         pause(Forger.Point.AdoptionDue(block.slot)) *>
           now.flatMap(at => state.modify(State.cross(block, at))).flatMap {

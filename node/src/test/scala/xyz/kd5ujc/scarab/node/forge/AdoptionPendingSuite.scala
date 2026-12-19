@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
-import cats.effect.{Deferred, IO}
+import cats.Id
+import cats.effect.{Deferred, IO, Outcome}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
@@ -57,7 +58,10 @@ class AdoptionPendingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private val Crossed = Forger.Point.AdoptionCrossed(slot)
   private val Ended = Forger.Point.AdoptionEnded(slot)
 
-  private def watching(held: Set[Forger.Point]): IO[Watch] =
+  private def watching(
+      held: Set[Forger.Point],
+      now: IO[Instant] = IO.realTimeInstant
+  ): IO[Watch] =
     for
       events <- SignallingRef.of[IO, Vector[ForgeEvent]](Vector.empty)
       points <- List(Due, Crossed, Ended).traverse(p => Hold.make.map(p -> _)).map(_.toMap)
@@ -65,7 +69,7 @@ class AdoptionPendingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         def emit(e: ForgeEvent) = events.update(_ :+ e)
       pending <- AdoptionPending.create[IO](
         sink,
-        IO.realTimeInstant,
+        now,
         p => points.get(p).fold(IO.unit)(h => if held(p) then h.at else h.reached.complete(()).void)
       )
     yield Watch(pending, events, points)
@@ -109,6 +113,36 @@ class AdoptionPendingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assert(stillWaiting, "the wait ended at the threshold")
       assertEquals(after, AdoptionPending.View(1L, Duration.Zero))
       assertEquals(linesAfter, lines, "one line per block")
+  }
+
+  test(
+    "a wall clock set back while the timer sleeps: the timer sleeps on, and a verdict before the onset on the clock is not counted"
+  ) {
+    // the clock goes back 600 ms half a second in, so at one second of the test clock it reads
+    // 400 ms, before the threshold; the verdict comes at 1.2 s, when it reads 600 ms
+    for
+      back <- IO.ref(Duration.Zero)
+      verdict <- Deferred[IO, Unit]
+      clock = IO.realTimeInstant.flatMap(t => back.get.map(b => t.minusNanos(b.toNanos)))
+      control <- TestControl.execute(
+        watching(Set.empty, clock).flatMap(w =>
+          w.pending.watch(block, threshold)(verdict.get) *> (w.pending.view, w.lines).tupled
+        )
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(500.millis)
+      _ <- back.set(600.millis)
+      _ <- control.advanceAndTick(500.millis)
+      _ <- control.advanceAndTick(200.millis)
+      _ <- verdict.complete(())
+      _ <- control.tick
+      result <- control.results
+    yield assertEquals(
+      result,
+      Some(Outcome.succeeded[Id, Throwable, (AdoptionPending.View, Vector[ForgeEvent])](
+        (AdoptionPending.View(0L, Duration.Zero), Vector.empty)
+      ))
+    )
   }
 
   test("a verdict before the threshold offers no line and counts nothing") {
