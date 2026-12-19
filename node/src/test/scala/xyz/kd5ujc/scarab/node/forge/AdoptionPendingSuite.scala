@@ -139,9 +139,11 @@ class AdoptionPendingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       result <- control.results
     yield assertEquals(
       result,
-      Some(Outcome.succeeded[Id, Throwable, (AdoptionPending.View, Vector[ForgeEvent])](
-        (AdoptionPending.View(0L, Duration.Zero), Vector.empty)
-      ))
+      Some(
+        Outcome.succeeded[Id, Throwable, (AdoptionPending.View, Vector[ForgeEvent])](
+          (AdoptionPending.View(0L, Duration.Zero), Vector.empty)
+        )
+      )
     )
   }
 
