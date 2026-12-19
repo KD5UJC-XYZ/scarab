@@ -136,9 +136,7 @@ class ReferenceBuildSuite extends FunSuite:
       assertEquals(ReferenceBuild.recorded(text), Left(UnknownReferenceBuild(text)))
     )
     // a former name keeps the layout of the value it became, so its snapshots stay readable
-    ReferenceBuild.renamed.values.foreach(b =>
-      assertEquals(StateLayout.of(b), Right(StateLayout.Leios))
-    )
+    ReferenceBuild.renamed.values.foreach(b => assertEquals(StateLayout.of(b), StateLayout.Leios))
   }
 
   test(
@@ -223,21 +221,15 @@ class ReferenceBuildSuite extends FunSuite:
   test(
     "every build's layout is read and written; 11.2's rules are not followed, so follow refuses it"
   ) {
-    assertEquals(StateLayout.of(ReferenceBuild.Release11_1), Right(StateLayout.Node11_1))
-    assertEquals(StateLayout.of(ReferenceBuild.Leios), Right(StateLayout.Leios))
-    assertEquals(StateLayout.of(ReferenceBuild.Release11_2), Right(StateLayout.Node11_2))
+    assertEquals(StateLayout.of(ReferenceBuild.Release11_1), StateLayout.Node11_1)
+    assertEquals(StateLayout.of(ReferenceBuild.Leios), StateLayout.Leios)
+    assertEquals(StateLayout.of(ReferenceBuild.Release11_2), StateLayout.Node11_2)
     val rulesNotYet = ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
     assertEquals(StateLayout.followed(ReferenceBuild.Release11_2), Left(rulesNotYet))
     assertEquals(StateLayout.followed(ReferenceBuild.Release11_1), Right(StateLayout.Node11_1))
     assertEquals(StateLayout.followed(ReferenceBuild.Leios), Right(StateLayout.Leios))
-    assertEquals(
-      ReferenceBuildFlag.layout(ReferenceBuild.Leios).map(_.layout),
-      Right(StateLayout.Leios)
-    )
-    assertEquals(
-      ReferenceBuildFlag.layout(ReferenceBuild.Release11_2).map(_.layout),
-      Right(StateLayout.Node11_2)
-    )
+    assertEquals(ReferenceBuildFlag.layout(ReferenceBuild.Leios).layout, StateLayout.Leios)
+    assertEquals(ReferenceBuildFlag.layout(ReferenceBuild.Release11_2).layout, StateLayout.Node11_2)
     assertEquals(
       ReferenceBuildFlag.follows(ReferenceBuild.Release11_2).map(_.build),
       Left(ConfigError(ConfigProblem.ReferenceBuildNotYet(rulesNotYet)))
@@ -254,22 +246,19 @@ class ReferenceBuildSuite extends FunSuite:
     assert(ReferenceLayout.Release11_1.reads(ReferenceBuild.Release11_1))
     assert(!ReferenceLayout.Release11_1.reads(ReferenceBuild.Leios))
     assert(!ReferenceLayout.Release11_1.reads(ReferenceBuild.Release11_2))
+    val leios = ReferenceLayout.of(ReferenceBuild.Leios)
     assertEquals(
-      ReferenceLayout
-        .of(ReferenceBuild.Leios)
-        .map(l => (l.reads(ReferenceBuild.Leios), l.reads(ReferenceBuild.Release11_2))),
-      Right((true, false))
+      (leios.reads(ReferenceBuild.Leios), leios.reads(ReferenceBuild.Release11_2)),
+      (true, false)
     )
     assertEquals(
-      ReferenceLayout
-        .of(ReferenceBuild.Release11_2)
-        .map(l => ReferenceBuild.values.toVector.map(b => b -> l.reads(b))),
-      Right(
-        Vector(
-          ReferenceBuild.Release11_1 -> false,
-          ReferenceBuild.Release11_2 -> true,
-          ReferenceBuild.Leios -> false
-        )
+      ReferenceBuild.values.toVector.map(b =>
+        b -> ReferenceLayout.of(ReferenceBuild.Release11_2).reads(b)
+      ),
+      Vector(
+        ReferenceBuild.Release11_1 -> false,
+        ReferenceBuild.Release11_2 -> true,
+        ReferenceBuild.Leios -> false
       )
     )
   }

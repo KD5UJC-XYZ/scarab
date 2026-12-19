@@ -30,13 +30,11 @@ enum StateLayout derives CanEqual:
   case Node11_2
 
 object StateLayout:
-  /** The layout `build` writes, or the refusal of a build whose layout this build does not read or
-    * write yet ([[ReferenceBuildNotYet.Layout]]): every build's is read and written.
-    */
-  def of(build: ReferenceBuild): Either[ReferenceBuildNotYet, StateLayout] = build match
-    case ReferenceBuild.Release11_1 => Right(Node11_1)
-    case ReferenceBuild.Release11_2 => Right(Node11_2)
-    case ReferenceBuild.Leios       => Right(Leios)
+  /** The layout `build` writes: every build's is read and written. */
+  def of(build: ReferenceBuild): StateLayout = build match
+    case ReferenceBuild.Release11_1 => Node11_1
+    case ReferenceBuild.Release11_2 => Node11_2
+    case ReferenceBuild.Leios       => Leios
 
   /** The layout of `build` for the rules that follow it, or the refusal of a build whose rules this
     * build does not follow yet ([[ReferenceBuildNotYet.Rules]]): 11.2's layout is read and written
@@ -44,10 +42,9 @@ object StateLayout:
     * so that no rule runs on 11.2 as if it were another build.
     */
   def followed(build: ReferenceBuild): Either[ReferenceBuildNotYet, StateLayout] =
-    of(build).flatMap {
+    of(build) match
       case Node11_2                    => Left(ReferenceBuildNotYet.Rules(build))
       case layout @ (Node11_1 | Leios) => Right(layout)
-    }
 
   given Eq[StateLayout] = Eq.fromUniversalEquals
   given Show[StateLayout] = Show.fromToString

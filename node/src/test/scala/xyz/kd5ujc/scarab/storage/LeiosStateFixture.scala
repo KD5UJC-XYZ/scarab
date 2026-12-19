@@ -22,7 +22,7 @@ object LeiosStateFixture:
       .fold(e => fail(e.message), identity)
 
   val layout: ReferenceLayout =
-    ReferenceLayout.of(ReferenceBuild.Leios).fold(e => fail(e.message), identity)
+    ReferenceLayout.of(ReferenceBuild.Leios)
 
   def read(state: String, name: String): Bytes =
     Bytes.wrap(JFiles.readAllBytes(fixture.resolve(s"$state/$name")))

@@ -441,13 +441,10 @@ object NodeSetup:
         .traverse((name, bytes) =>
           AesonFile.decodeStrict(Bytes.fromArray(bytes))(DijkstraGenesis.read)(syntax(name))
         )
-      // the genesis state is built in the build's layout: a build whose layout is not implemented
-      // yet is refused here, before anything reads or writes a state of it. 11.2's is, and so is
-      // its seeding of a chain that starts after Byron ([[InitialStakeSnapshots]]); its other
-      // rules are not, and `run` and `follow` refuse it before this (`Main.nodeSetup`)
-      layout <- StateLayout
-        .of(build)
-        .leftMap(e => ConfigError(ConfigProblem.ReferenceBuildNotYet(e)))
+      // the genesis state is built in the build's layout, 11.2's too, with its seeding of a chain
+      // that starts after Byron ([[InitialStakeSnapshots]]); 11.2's other rules are not followed
+      // yet, and `run` and `follow` refuse it before this (`Main.nodeSetup`)
+      layout = StateLayout.of(build)
       injections <- GenesisInjections.read(layout)(files)
       // the injections' entries and the extra cost models are read by the files' `FromJSON`
       // instances too (`extraConfig`, Shelley's `staking`, Conway's `delegs` and `initialDReps`),

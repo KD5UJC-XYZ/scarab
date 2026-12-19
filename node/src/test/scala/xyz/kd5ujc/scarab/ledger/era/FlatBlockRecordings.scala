@@ -3,7 +3,6 @@ package xyz.kd5ujc.scarab.ledger.era
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.Path
-import munit.Assertions
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{PlutusStats, Utxo}
 import xyz.kd5ujc.scarab.ledger.state.{
@@ -46,7 +45,6 @@ object FlatBlockRecordings:
     given ProtVer = ProtVer(Word64.fromUnsigned(9), Word64.zero)
     val codecs = ReferenceRefusalSuite
       .stateCodecs(ReferenceBuild.Release11_1)
-      .fold(e => Assertions.fail(e.message), identity)
     FlatRecordings.digest(
       codecs.ledgerState[E].encodeUnchecked(ls) ++
         Bytes.fromArray(utxoText(ls.utxo.utxo.utxo, canon).getBytes(StandardCharsets.UTF_8)) ++

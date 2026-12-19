@@ -121,9 +121,7 @@ class W49ConsensusGoldenSuite extends munit.FunSuite:
       }
     val states =
       NtcGolden.statesByBlock.map((b, s) => b.era -> s).toMap.updated(Era.Dijkstra, dijkstra)
-    val env = NtcGolden.queryEnv.copy(reference =
-      ReferenceLayout.of(build).fold(e => fail(e.message), identity)
-    )
+    val env = NtcGolden.queryEnv.copy(reference = ReferenceLayout.of(build))
     val results = rows.filter(_._1.contains("/Result_"))
     assertEquals(results.size, 8)
     results.foreach { (path, raw) =>
