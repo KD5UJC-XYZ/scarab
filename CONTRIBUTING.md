@@ -191,13 +191,16 @@ review is posted on the pull request, as a comment or a pull request review, wit
 "Independent review" section, no summary and no link (a pull request created before the cutoff below recorded it in
 that section, linked or written there). A review by the agent that wrote
 the change does not replace it, and a failed, cancelled or empty run is no review. Fixes that change more than wording get a second review, scoped to the fix
-commits (`--base <prior reviewed head>`). Review stops after Round 2 when Round 2 reports no in-scope critical (`P1`)
-findings (only `P2`/`P3` or clean); genuine in-scope `P1` findings are never left unreviewed to satisfy a round cap —
-fix and re-review them, escalating to the owner if critical findings fail to converge past Round 3. Before fixing any
-finding, triage it against scope and threat model: fix reachable in-scope correctness, consensus/wire parity, security,
-crash or test-validity defects; reject out-of-scope pre-existing code, speculative local-adversary/harness races or
-stylistic `P3` nits with a one-line rationale in the review disposition (no gap issue required). Keep `scripts/devnet/`
-and tooling hardening in Level 1/2 pull requests rather than bundling them into Level 3 consensus/storage changes.
+commits (`--base <prior reviewed head>`). Review stops on the Round 2 reviewed head when Round 2 reports no in-scope
+critical (`P1`) findings (only `P2`/`P3` or clean): record the dispositions and do not add further commits for
+rejected or deferred `P2`/`P3` items (if a fix commit is added after Round 2, review that commit so the final head
+stays covered). Genuine in-scope `P1` findings are never left unreviewed to satisfy a round cap — fix and re-review
+them, escalating to the owner if critical findings fail to converge past Round 3. Before fixing any finding, triage
+it against scope and threat model: fix reachable in-scope correctness, consensus/wire parity, security, crash or
+test-validity defects; reject out-of-scope pre-existing code, speculative local-adversary/harness races or stylistic
+`P3` nits with a one-line rationale in the review disposition (no gap issue required). Keep `scripts/devnet/` and
+tooling hardening in Level 1/2 pull requests rather than bundling them into Level 3 consensus/storage changes (owner
+decision, 2026-12-19 — [process decisions](docs/decisions/process.md)).
 The recipe is [Get an independent review](docs/playbooks/review-a-change.md). `scripts/pr_policy.py`
 refuses a pull request that is not a draft unless a review posted on it covers its final head, and refuses one whose
 description has an "Independent review" section; a draft passes, so a pull request stays a draft until its review is
