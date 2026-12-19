@@ -5,11 +5,11 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "asked_at": "2026-12-18T01:02:28Z",
-  "decided_at": "2026-12-18T16:56:16Z",
-  "decision": "The owner approved the Node11_2 state layout for --reference-build 11.2, with every BLS key slot read and written only when empty and a present key refused, in this pull request of its own, with a one-off path exception for its 86 paths landing first in its own pull request.",
-  "question": "Do you approve this storage format change: the `Node11_2` state layout for `--reference-build 11.2` (BLS key slots only when empty, a present key refused) in PR #1861, with a one-off path exception for its 86 paths landing first in PR #1864?",
-  "surface_sha256": "e9e6d92c649b0486372cb48af1538d276b6808a74ceb08f9386caed4f1afa3a6"
+  "asked_at": "2026-12-18T17:44:59Z",
+  "decided_at": "2026-12-18T21:35:20Z",
+  "decision": "The owner approved the storage format change renaming the Leios reference build from leios-rc-2026w50 to leios-rc-2026w51 in the V10 header, keeping the current state layout (StateLayout.Leios) and leios-rc-2026w50 as a former name, in a pull request of its own, with a one-off path exception landing first in its own pull request; on the terms asked, a state file a rc-2026w51 node wrote that did not read and write back byte for byte would have stopped the work for a new question.",
+  "question": "Snapshots record the Leios build's name, so renaming it is a storage format change: may I re-pin the Leios build from `leios-rc-2026w50` to `leios-rc-2026w51`, keeping the current state layout (`StateLayout.Leios`) and `leios-rc-2026w50` as a former name, in a PR of its own with the one-off path exception landing first, stopping to come back to you if a state file a w51 node writes does not read and write back byte for byte?",
+  "surface_sha256": "91f5c7040cdd29d7b5b4a0cd2f9b10c5dacc2bdec4e4825d548f3eb52a960b22"
  },
  "surface": {
   "fixtures": {
@@ -258,7 +258,7 @@
   },
   "goldens": {
    "node/src/test/scala/xyz/kd5ujc/scarab/storage/CodecSuite.scala": {
-    "code_sha256": "3ad48c90c37c4b6172b15a441c97a6c16a0af3c8e7ba5048cc6304c409a23b4b",
+    "code_sha256": "3944ac2dbfeb13c3e89377e4925b7e49603811ea92cc59057a8e6bcb53508750",
     "literals": [
      "",
      " ",
@@ -295,7 +295,7 @@
      "0431312e31",
      "0431312e32",
      "06",
-     "106c65696f732d72632d32303236773530",
+     "106c65696f732d72632d32303236773531",
      "20",
      "31718eaf81232a77",
      "404c9ad6acb477adf63fa1ca450c4e116761663b9dabe1f19f276f530933db5b",
@@ -658,7 +658,7 @@
   },
   "previous_version_suites": {
    "node/src/test/scala/xyz/kd5ujc/scarab/storage/NetworkIdentityV9Suite.scala": "49b14bec11130a92faf00540155bf843ca78da7dde004f0154a9075bc6b2afb6",
-   "node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotV10MigrationSuite.scala": "78bb3762962e1d0303e5103adf08013b1736a90ae74260f7ce55ee31592f96f8",
+   "node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotV10MigrationSuite.scala": "0df3d79451e0768c20e1da8ffef76d42fe74e7bf0761a0d5b49324059148fa23",
    "node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotV8MigrationSuite.scala": "fbfdb32f862e52bed704e62e1ab651190087cfafc01814e21e9ab518d0e19323",
    "node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotV9MigrationSuite.scala": "077465edba5d29f00efc9371a0ce4bcd44eb3d2016def5a5fc24fb9c0dbf508d",
    "storage/src/test/scala/xyz/kd5ujc/scarab/storage/FormatMigrationSuite.scala": "6f3da29eae04425b0312d9013f0825208b5def3988640e5220b0572ce0a997ec"

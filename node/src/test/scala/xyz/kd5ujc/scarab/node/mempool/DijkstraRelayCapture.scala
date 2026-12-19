@@ -22,6 +22,10 @@ private[mempool] object DijkstraRelayCapture extends munit.Assertions:
     // (cardano-ledger 7e72138b to df9c5805), so its blocks and payment are W50's bytes too.
     case "abef1282d116c90edf22b16b859412eb19dc345d" =>
       (Path.of("fixtures/dijkstra-devnet-w49"), "2d43d1c55d653dcdea665f638d24bc5a5349391a")
+    // W51 too: cardano-ledger df9c5805 to 8261c3ff changes what the decoders accept (definite-length
+    // bytes and text only, #1871) and holds bytes as a ByteArray, but no encoder's output.
+    case "644be6202a64dda12d2d622b90a712af0aeccc6d" =>
+      (Path.of("fixtures/dijkstra-devnet-w49"), "2d43d1c55d653dcdea665f638d24bc5a5349391a")
     case other => fail(s"No Dijkstra relay capture for Leios node $other")
 
   private def readJson(name: String) =

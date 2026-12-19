@@ -82,9 +82,11 @@ class ReferenceRefusalSuite extends FunSuite:
 
   test("a corpus that names no build is 11.1's, and its node must be of the 11.1 line") {
     assertEquals(recordedBuild(None), Right(ReferenceBuild.Release11_1))
-    assertEquals(recordedBuild(Some("leios-rc-2026w50")), Right(ReferenceBuild.Leios))
-    // a former name of the same layout, which the active corpus was recorded under (#1799)
+    assertEquals(recordedBuild(Some("leios-rc-2026w51")), Right(ReferenceBuild.Leios))
+    // former names of the same layout, the first of which the active corpus was recorded under
+    // (#1799, #1865)
     assertEquals(recordedBuild(Some("leios-rc-2026w49")), Right(ReferenceBuild.Leios))
+    assertEquals(recordedBuild(Some("leios-rc-2026w50")), Right(ReferenceBuild.Leios))
     // the Leios build's former names before rc-2026w49 (#1365): rc-2026w49 changed the layout
     // (#1573), so no build reads them
     Vector("leios-b004fe0c", "leios-rc-2026w47").foreach(name =>
@@ -427,12 +429,15 @@ object ReferenceRefusalSuite:
     named.fold(Right(ReferenceBuild.Release11_1))(ReferenceBuild.recorded)
 
   /** The node commit each former name of a build stood for (`ReferenceBuild.renamed`), as the
-    * corpora recorded under it name it in full (`refusalcorpus.RENAMED`): rc-2026w49's node, whose
-    * layout rc-2026w50 kept (#1799). The names before it are of the layout before rc-2026w49's,
-    * which no build reads (#1573).
+    * corpora recorded under it name it in full (`refusalcorpus.RENAMED`): rc-2026w49's node and
+    * rc-2026w50's, whose layout rc-2026w50 and rc-2026w51 kept (#1799, #1865). The names before
+    * them are of the layout before rc-2026w49's, which no build reads (#1573).
     */
   val formerCommits: Map[String, String] =
-    Map("leios-rc-2026w49" -> "2d43d1c55d653dcdea665f638d24bc5a5349391a")
+    Map(
+      "leios-rc-2026w49" -> "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+      "leios-rc-2026w50" -> "abef1282d116c90edf22b16b859412eb19dc345d"
+    )
 
   /** The active W49 recording of the bootstrap-attribute case. */
   final val W49Bootstrap = "conway-bootstrap-attributes-leios-w49"
