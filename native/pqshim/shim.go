@@ -23,8 +23,11 @@ package main
 import "C"
 
 import (
+	"encoding/binary"
 	"math"
 	"runtime/cgo"
+	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"github.com/blinklabs-io/gouroboros/kes"
@@ -107,8 +110,83 @@ func kesKey(alg C.uint16_t, period C.uint64_t, data []byte) (*kes.SumSecretKey, 
 	return sk, true
 }
 
+// The operations whose calls are counted and timed (scarab_pq_stats), in the
+// order of the pairs that export writes. verifyObject is split by the
+// algorithm its key object names, since a network verifies with more than one.
+const (
+	opVerifyMLDSA44 = iota
+	opVerifyFNDSA512
+	opVerifyOther
+	opPublicKeyObject
+	opSignObject
+	opKESVerify
+	opKESSignAt
+	opKESKeyGenerate
+	opKESKeyRoot
+	opKESKeySign
+	opKESKeyUpdate
+	opVRFSetupNew
+	opVRFPublicKey
+	opVRFProve
+	opVRFVerify
+	opCount
+)
+
+// The calls of each operation and the nanoseconds they took, since the library
+// was loaded. Measuring adds two readings of the monotonic clock and two atomic
+// additions to a call; it reads and changes nothing a call computes.
+var stats [opCount]struct {
+	calls atomic.Uint64
+	nanos atomic.Uint64
+}
+
+// timed is guarded, counted and timed under the operation op.
+func timed[T ~int32 | ~int64](op int, body func() T) T {
+	began := time.Now()
+	rc := guarded(body)
+	stats[op].nanos.Add(uint64(time.Since(began)))
+	stats[op].calls.Add(1)
+	return rc
+}
+
+// verifyOp is the operation a verification under the key object pk counts as.
+func verifyOp(pk *C.uint8_t, pkLen C.size_t) int {
+	if uint64(pkLen) < 3 {
+		return opVerifyOther
+	}
+	head := unsafe.Slice((*byte)(unsafe.Pointer(pk)), 3)
+	switch pqcrypto.AlgID(binary.BigEndian.Uint16(head[1:3])) {
+	case pqcrypto.AlgMLDSA44:
+		return opVerifyMLDSA44
+	case pqcrypto.AlgFNDSA512:
+		return opVerifyFNDSA512
+	default:
+		return opVerifyOther
+	}
+}
+
 // AbiVersion changes whenever an exported signature or result code does.
-const AbiVersion = 4
+const AbiVersion = 5
+
+// scarab_pq_stats writes, for each operation in the order of the op constants,
+// its calls and its nanoseconds as two uint64 in the machine's byte order, and
+// returns the number of operations; -2 when out holds fewer than that many
+// pairs.
+//
+//export scarab_pq_stats
+func scarab_pq_stats(out *C.uint64_t, outCap C.size_t) C.long {
+	return guarded(func() C.long {
+		if uint64(outCap) < 2*opCount {
+			return codeTooSmall
+		}
+		pairs := unsafe.Slice((*uint64)(unsafe.Pointer(out)), 2*opCount)
+		for i := range stats {
+			pairs[2*i] = stats[i].calls.Load()
+			pairs[2*i+1] = stats[i].nanos.Load()
+		}
+		return opCount
+	})
+}
 
 //export scarab_pq_abi_version
 func scarab_pq_abi_version() C.int {
@@ -121,7 +199,7 @@ func scarab_pq_abi_version() C.int {
 //
 //export scarab_pq_verify_object
 func scarab_pq_verify_object(pk *C.uint8_t, pkLen C.size_t, msg *C.uint8_t, msgLen C.size_t, sig *C.uint8_t, sigLen C.size_t) C.int {
-	return guarded(func() C.int {
+	return timed(verifyOp(pk, pkLen), func() C.int {
 		if !fits(pkLen, msgLen, sigLen) {
 			return codeMalformed
 		}
@@ -140,7 +218,7 @@ func scarab_pq_verify_object(pk *C.uint8_t, pkLen C.size_t, msg *C.uint8_t, msgL
 //
 //export scarab_pq_public_key_object
 func scarab_pq_public_key_object(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, out *C.uint8_t, outCap C.size_t) C.long {
-	return guarded(func() C.long {
+	return timed(opPublicKeyObject, func() C.long {
 		if !fits(seedLen) {
 			return codeMalformed
 		}
@@ -156,7 +234,7 @@ func scarab_pq_public_key_object(alg C.uint16_t, seed *C.uint8_t, seedLen C.size
 //
 //export scarab_pq_sign_object
 func scarab_pq_sign_object(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, msg *C.uint8_t, msgLen C.size_t, out *C.uint8_t, outCap C.size_t) C.long {
-	return guarded(func() C.long {
+	return timed(opSignObject, func() C.long {
 		if !fits(seedLen, msgLen) {
 			return codeMalformed
 		}
@@ -173,7 +251,7 @@ func scarab_pq_sign_object(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, ms
 //
 //export scarab_pq_kes_verify_object
 func scarab_pq_kes_verify_object(vk *C.uint8_t, vkLen C.size_t, period C.uint64_t, msg *C.uint8_t, msgLen C.size_t, sig *C.uint8_t, sigLen C.size_t) C.int {
-	return guarded(func() C.int {
+	return timed(opKESVerify, func() C.int {
 		if !fits(vkLen, msgLen, sigLen) {
 			return codeMalformed
 		}
@@ -197,7 +275,7 @@ func scarab_pq_kes_verify_object(vk *C.uint8_t, vkLen C.size_t, period C.uint64_
 //
 //export scarab_pq_kes_sign_at
 func scarab_pq_kes_sign_at(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, period C.uint64_t, msg *C.uint8_t, msgLen C.size_t, outVk *C.uint8_t, outSig *C.uint8_t, sigCap C.size_t) C.long {
-	return guarded(func() C.long {
+	return timed(opKESSignAt, func() C.long {
 		if !fits(seedLen, msgLen) {
 			return codeMalformed
 		}
@@ -232,7 +310,7 @@ func scarab_pq_kes_sign_at(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, pe
 //
 //export scarab_pq_kes_key_generate
 func scarab_pq_kes_key_generate(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_t, out *C.uint8_t, outCap C.size_t) C.long {
-	return guarded(func() C.long {
+	return timed(opKESKeyGenerate, func() C.long {
 		if !fits(seedLen) {
 			return codeMalformed
 		}
@@ -255,7 +333,7 @@ func scarab_pq_kes_key_generate(alg C.uint16_t, seed *C.uint8_t, seedLen C.size_
 //
 //export scarab_pq_kes_key_root
 func scarab_pq_kes_key_root(alg C.uint16_t, period C.uint64_t, data *C.uint8_t, dataLen C.size_t, out *C.uint8_t, outCap C.size_t) C.long {
-	return guarded(func() C.long {
+	return timed(opKESKeyRoot, func() C.long {
 		if !fits(dataLen) {
 			return codeMalformed
 		}
@@ -275,7 +353,7 @@ func scarab_pq_kes_key_root(alg C.uint16_t, period C.uint64_t, data *C.uint8_t, 
 //
 //export scarab_pq_kes_key_sign
 func scarab_pq_kes_key_sign(alg C.uint16_t, period C.uint64_t, data *C.uint8_t, dataLen C.size_t, msg *C.uint8_t, msgLen C.size_t, out *C.uint8_t, outCap C.size_t) C.long {
-	return guarded(func() C.long {
+	return timed(opKESKeySign, func() C.long {
 		if !fits(dataLen, msgLen) {
 			return codeMalformed
 		}
@@ -299,7 +377,7 @@ func scarab_pq_kes_key_sign(alg C.uint16_t, period C.uint64_t, data *C.uint8_t, 
 //
 //export scarab_pq_kes_key_update
 func scarab_pq_kes_key_update(alg C.uint16_t, period C.uint64_t, data *C.uint8_t, dataLen C.size_t, out *C.uint8_t, outCap C.size_t) C.long {
-	return guarded(func() C.long {
+	return timed(opKESKeyUpdate, func() C.long {
 		if !fits(dataLen) {
 			return codeMalformed
 		}
@@ -324,7 +402,7 @@ func scarab_pq_kes_key_update(alg C.uint16_t, period C.uint64_t, data *C.uint8_t
 //
 //export scarab_pq_vrf_setup_new
 func scarab_pq_vrf_setup_new(seed *C.uint8_t) C.long {
-	return guarded(func() C.long {
+	return timed(opVRFSetupNew, func() C.long {
 		var k [pqcrypto.VRFSeedSize]byte
 		copy(k[:], bytesOf(seed, pqcrypto.VRFSeedSize))
 		return C.long(cgo.NewHandle(pqcrypto.NewVRFParams(k)))
@@ -346,7 +424,7 @@ func scarab_pq_vrf_setup_free(setup C.long) C.int {
 //
 //export scarab_pq_vrf_public_key_object
 func scarab_pq_vrf_public_key_object(setup C.long, seed *C.uint8_t, out *C.uint8_t, outCap C.size_t) C.long {
-	return guarded(func() C.long {
+	return timed(opVRFPublicKey, func() C.long {
 		var s [pqcrypto.VRFSeedSize]byte
 		copy(s[:], bytesOf(seed, pqcrypto.VRFSeedSize))
 		defer wipe(s[:])
@@ -363,7 +441,7 @@ func scarab_pq_vrf_public_key_object(setup C.long, seed *C.uint8_t, out *C.uint8
 //
 //export scarab_pq_vrf_prove
 func scarab_pq_vrf_prove(setup C.long, seed *C.uint8_t, msg *C.uint8_t, msgLen C.size_t, outValue *C.uint8_t, outProof *C.uint8_t, proofCap C.size_t) C.long {
-	return guarded(func() C.long {
+	return timed(opVRFProve, func() C.long {
 		if !fits(msgLen) {
 			return codeMalformed
 		}
@@ -386,7 +464,7 @@ func scarab_pq_vrf_prove(setup C.long, seed *C.uint8_t, msg *C.uint8_t, msgLen C
 //
 //export scarab_pq_vrf_verify
 func scarab_pq_vrf_verify(setup C.long, pk *C.uint8_t, pkLen C.size_t, msg *C.uint8_t, msgLen C.size_t, value *C.uint8_t, valueLen C.size_t, proof *C.uint8_t, proofLen C.size_t) C.int {
-	return guarded(func() C.int {
+	return timed(opVRFVerify, func() C.int {
 		if !fits(pkLen, msgLen, valueLen, proofLen) {
 			return codeMalformed
 		}

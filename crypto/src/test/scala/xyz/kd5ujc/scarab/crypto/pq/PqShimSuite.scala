@@ -82,6 +82,34 @@ class PqShimSuite extends CatsEffectSuite:
     assertEquals(PqShim.knownAnswers(shim), Right(()))
   }
 
+  test("the library counts its calls by operation, a verification by its key's scheme") {
+    assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
+    def calls(stats: Vector[PqShim.CallStats], operation: PqShim.Operation): Long =
+      stats.filter(_.operation == operation).map(_.calls).sum
+    val mlDsa44 = Cip0206Vectors.verification.filter(v =>
+      PqObject.parseAs(v.publicKey, PqKind.PublicKey).map(_.algorithm) == Right(PqAlgorithm.MlDsa44)
+    )
+    PqShimLibrary.loaded.flatMap(_.fold(why => IO(fail(why.message)), IO.pure)).flatMap { shim =>
+      for
+        before <- shim.stats[IO].map(get)
+        _ = mlDsa44.foreach(v => shim.verifyObject(v.publicKey, v.message, v.signature))
+        after <- shim.stats[IO].map(get)
+      yield
+        assert(mlDsa44.nonEmpty)
+        assertEquals(after.map(_.operation), PqShim.Operation.values.toVector)
+        assertEquals(
+          calls(after, PqShim.Operation.VerifyMlDsa44) -
+            calls(before, PqShim.Operation.VerifyMlDsa44),
+          mlDsa44.size.toLong
+        )
+        assertEquals(
+          calls(after, PqShim.Operation.VrfProve),
+          calls(before, PqShim.Operation.VrfProve)
+        )
+        assert(after.zip(before).forall((a, b) => a.nanos >= b.nanos && a.calls >= b.calls))
+    }
+  }
+
   withShim("the CIP-0206 verification vectors, as VerifyObject decides them") { shim =>
     assertEquals(Cip0206Vectors.verification.size, 16)
     Cip0206Vectors.verification.foreach { v =>
