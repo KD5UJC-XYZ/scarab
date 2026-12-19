@@ -448,7 +448,7 @@ capabilities.
 An exception that is not ours is wrapped where it enters, as [ERR-4](#err-4) says.
 
 <a id="fib-4"></a>
-### FIB-4. A critical component is given only capabilities that do not wait
+### FIB-4. A critical component waits only through catalogued capabilities or locks
 
 A component of the critical lane (forging, Leios voting, the selection of the chain they extend, the node-to-node
 replies with protocol deadlines) takes its capabilities as nominal types certified not to wait on anything outside
