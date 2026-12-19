@@ -3195,7 +3195,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     recorded counter.
   - On the node's running path: the next bullet (D8c).
 - **Dijkstra blocks applied by the node** (D8c; `node/src/main/scala/xyz/kd5ujc/scarab/node/MirrorDijkstra.scala`, through `MirrorRules`; the rules' run,
-  `era/rules/DijkstraBlockRun.scala`): under `--reference-build leios-rc-2026w50` a Dijkstra block is applied on the era
+  `era/rules/DijkstraBlockRun.scala`): under `--reference-build leios` a Dijkstra block is applied on the era
   types in the order of `Forker.applyBlock` (ouroboros-consensus 2416493b `Storage/LedgerDB/Forker.hs:624-687`); the
   release builds keep refusing it (`BlockFailure.NotYet(DijkstraNotYet.Rules)`), and `follow` now runs the Leios build.
   - The order: the block in the era's types (`DijkstraBlock.decode`), its header and body hash against the announced

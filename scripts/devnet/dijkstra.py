@@ -31,10 +31,10 @@ from cleanup import LABEL, container_labels
 from . import cborspan
 from .util import ENV, MAGIC, REPO, USER, data_root, docker, in_ref, put_file, read_json, ref, without_resource_statistics
 
-LEIOS_TAG = "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w50"
-LEIOS_DIGEST = "sha256:509b2798ee7235889c18361d95560524cf43933ff084671cd5b6dc3633932d38"
+LEIOS_TAG = "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w51"
+LEIOS_DIGEST = "sha256:2123455446621cab3b2f2bbfc73b4234c8915f3a8c236643565a0d71d1f59df5"
 LEIOS_IMAGE = f"{LEIOS_TAG.rsplit(':', 1)[0]}@{LEIOS_DIGEST}"
-LEIOS_NODE_REVISION = "abef1282d116c90edf22b16b859412eb19dc345d"
+LEIOS_NODE_REVISION = "644be6202a64dda12d2d622b90a712af0aeccc6d"
 IMAGE_CONFIG = "/app/config"
 GENESIS_FILES = ("byron-genesis.json", "shelley-genesis.json", "alonzo-genesis.json", "conway-genesis.json",
                  "dijkstra-genesis.json")
@@ -43,10 +43,10 @@ SHELLEY_ERAS = ("shelley", "allegra", "mary", "alonzo", "babbage", "conway", "di
 BLOCK_TAG_ERA = {7: "conway", 8: "dijkstra"}
 TX_DIR = "/work/tx"
 BASE_PORT = 3001
-# where a capture from the pinned build goes: rc-2026w50's own directory, so a capture never writes over the tracked
+# where a capture from the pinned build goes: rc-2026w51's own directory, so a capture never writes over the tracked
 # rc-2026w49 chain (`fixtures/dijkstra-devnet-w49`), whose manifest names the node that made it and which the suites
 # that read it require (`DijkstraRelayCapture`)
-DEFAULT_FIXTURE = REPO / "fixtures/dijkstra-devnet-w50"
+DEFAULT_FIXTURE = REPO / "fixtures/dijkstra-devnet-w51"
 # the Conway blocks `up-dijkstra --conway-only` waits for: the pools forge and node 1 answers queries
 CONWAY_ONLY_BLOCKS = 3
 

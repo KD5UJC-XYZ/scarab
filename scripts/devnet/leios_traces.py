@@ -51,6 +51,7 @@ TRANSLATED = {
     "78843ec2cf0b43fd323387224c60df66acc636c5": False,
     "2d43d1c55d653dcdea665f638d24bc5a5349391a": False,
     "abef1282d116c90edf22b16b859412eb19dc345d": True,
+    "644be6202a64dda12d2d622b90a712af0aeccc6d": True,
 }
 
 
@@ -68,6 +69,8 @@ IMAGE_REVISIONS = {
         "2d43d1c55d653dcdea665f638d24bc5a5349391a",
     "sha256:509b2798ee7235889c18361d95560524cf43933ff084671cd5b6dc3633932d38":
         "abef1282d116c90edf22b16b859412eb19dc345d",
+    "sha256:2123455446621cab3b2f2bbfc73b4234c8915f3a8c236643565a0d71d1f59df5":
+        "644be6202a64dda12d2d622b90a712af0aeccc6d",
 }
 
 
