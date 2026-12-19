@@ -20,7 +20,7 @@ import xyz.kd5ujc.scarab.node.{
   VerifyAhead,
   WarmUtxoStore
 }
-import xyz.kd5ujc.scarab.node.forge.{ForgeStats, Forger}
+import xyz.kd5ujc.scarab.node.forge.{AdoptionPending, ForgeStats, Forger}
 import xyz.kd5ujc.scarab.node.mempool.Mempool
 import xyz.kd5ujc.scarab.node.log.Sink
 import xyz.kd5ujc.scarab.storage.ReceivedBlocks
@@ -273,6 +273,19 @@ object Collectors:
           metrics.advance(forgeSkipped, label, skipped.getOrElse(label, 0L).toDouble)
         )
     }
+
+  /** The forged blocks' waits for chain selection's verdict (ADR 0029's amendment of 2026-12-16):
+    * the waits found still pending at the onset of the next slot, and how long the one found so has
+    * waited, 0 when none waits so ([[xyz.kd5ujc.scarab.node.forge.AdoptionPending]]).
+    */
+  def adoptionPending[F[_]: Monad](view: F[AdoptionPending.View])(using
+      metrics: Metrics[F]
+  ): F[Unit] =
+    import Catalogue.*
+    view.flatMap(v =>
+      metrics.advance(forgeAdoptionPending, v.crossings.toDouble) *>
+        metrics.set(forgeAdoptionPendingSeconds, v.pending.toNanos / 1e9)
+    )
 
   /** The leader schedule (#1101, decision 7): of the epoch the clock is in and of the next, the led
     * slots found so far, the expected number and whether it is complete, each absent while that

@@ -1077,12 +1077,17 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       lock: Semaphore[IO],
       pending: Ref[IO, Option[Deferred[IO, Unit]]],
       idle: Ref[IO, IO[Unit]],
-      extendedTo: Ref[IO, Option[BlockRef]]
+      extendedTo: Ref[IO, Option[BlockRef]],
+      extendedCount: Ref[IO, Int],
+      afterExtended: Int => IO[Unit]
   ):
     private def awaitSnapshot: IO[Unit] = pending.get.flatMap(_.traverse_(_.get))
 
     /** The copy runner of the storage the copies are taken of, waited for by [[quietAll]]. */
     def attach(copied: IO[Unit]): IO[Unit] = idle.set(copied)
+
+    /** Wait until the copy runner has finished every round queued so far. Not from the runner. */
+    def waitIdle: IO[Unit] = idle.get.flatten
 
     /** The last block the persistence logged. */
     def lastExtended: IO[Option[BlockRef]] = extendedTo.get
@@ -1136,18 +1141,25 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )(using
             Raise[IO, StorageError],
             Raise[IO, ChainError]
-        ) = quiet(underlying.extended(ref, raw, immutable, anchor) *> extendedTo.set(Some(ref)))
+        ) = quiet(
+          underlying.extended(ref, raw, immutable, anchor) *>
+            extendedTo.set(Some(ref)) *>
+            extendedCount.updateAndGet(_ + 1)
+        ).flatMap(afterExtended)
         def rolledBack(to: ChainSync.Point)(using Raise[IO, StorageError], Raise[IO, ChainError]) =
           quiet(underlying.rolledBack(to))
 
   private object SnapshotCopies:
-    def create: IO[SnapshotCopies] =
+    def create: IO[SnapshotCopies] = create(_ => IO.unit)
+
+    def create(afterExtended: Int => IO[Unit]): IO[SnapshotCopies] =
       (
         Semaphore[IO](1),
         Ref.of[IO, Option[Deferred[IO, Unit]]](None),
         Ref.of[IO, IO[Unit]](IO.unit),
-        Ref.of[IO, Option[BlockRef]](None)
-      ).mapN(new SnapshotCopies(_, _, _, _))
+        Ref.of[IO, Option[BlockRef]](None),
+        Ref.of[IO, Int](0)
+      ).mapN(new SnapshotCopies(_, _, _, _, _, afterExtended))
 
   test("crash copies wait for snapshots and exclude persistence until the copy finishes") {
     for
@@ -1349,22 +1361,39 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     // past `k` not yet copied, a round half copied, its collection not scheduled, the backing
     // store not brought to it, or the selected-chain log not collected. A copy of the database
     // taken at a step, the follower held off (`SnapshotCopies.quiet`), is what a kill there leaves.
-    // From block event 300 the runner is first held until the follower is 4 extensions ahead, so
-    // the next round copies several blocks, and the next 12 steps are each cut. Every restart
-    // reaches the chain and state of a run that was never stopped (the reference recovers the
-    // same way: blocks the ImmutableDB lacks are still in the VolatileDB, `copyToImmutableDB`,
-    // Storage/ChainDB/Impl/Background.hs:148-159, ouroboros-consensus 82ecba329).
+    // After block 299's published work drains (`n == 300`, before block 300 is published), the
+    // runner is parked at the first step of block 300's 1-block round while the follower persists
+    // blocks 301..303 (queueing a 3-block round behind it) and logs block 304; the follower then
+    // releases the runner and waits for both rounds to drain (`waitIdle`) while every step (12
+    // steps total) is cut. Every restart reaches the chain and state of a run that was never
+    // stopped (the reference recovers the same way: blocks the ImmutableDB lacks are still in the
+    // VolatileDB, `copyToImmutableDB`, Storage/ChainDB/Impl/Background.hs:148-159,
+    // ouroboros-consensus 82ecba329).
     tempDir.use { root =>
       val live = root / "live"
       enum Phase:
         case Waiting
-        case Cutting(left: Int)
+        case Holding
+        case Cutting
+        case Done
       for
         _ <- files.createDirectories(live)
-        copies <- SnapshotCopies.create
-        progress <- fs2.concurrent.SignallingRef[IO, Int](0)
         phase <- Ref.of[IO, Phase](Phase.Waiting)
+        runnerHeld <- Deferred[IO, Unit]
+        releaseRunner <- Deferred[IO, Unit]
         taken <- Ref.of[IO, Vector[(ChainStorage.CopyStep, Option[BlockRef])]](Vector.empty)
+        copiesRef <- Ref.of[IO, Option[SnapshotCopies]](None)
+        afterExtended = (n: Int) =>
+          if n == 300 then
+            copiesRef.get.flatMap(_.traverse_(_.waitIdle)) *> phase.set(Phase.Holding)
+          else if n == 301 then runnerHeld.get
+          else if n == 304 then
+            releaseRunner.complete(()).void *>
+              copiesRef.get.flatMap(_.traverse_(_.waitIdle)) *>
+              phase.set(Phase.Done)
+          else IO.unit
+        copies <- SnapshotCopies.create(afterExtended)
+        _ <- copiesRef.set(Some(copies))
         cut = (step: ChainStorage.CopyStep) =>
           taken.get.flatMap(done =>
             copies
@@ -1375,26 +1404,25 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           )
         beforeCopy = (step: ChainStorage.CopyStep) =>
           phase.get.flatMap {
-            case Phase.Waiting =>
-              progress.get.flatMap { at =>
-                IO.whenA(at >= 300)(
-                  phase.set(Phase.Cutting(12)) *> progress.waitUntil(_ >= at + 4) *> cut(step)
-                )
-              }
-            case Phase.Cutting(left) if left > 0 => phase.set(Phase.Cutting(left - 1)) *> cut(step)
-            case Phase.Cutting(_)                => IO.unit
+            case Phase.Waiting => IO.unit
+            case Phase.Holding =>
+              phase.set(Phase.Cutting) *>
+                runnerHeld.complete(()).void *>
+                releaseRunner.get *>
+                cut(step)
+            case Phase.Cutting => cut(step)
+            case Phase.Done    => IO.unit
           }
         liveSession <- session(
           live,
           731,
-          tap = progress.set,
           copies = Some(copies),
           beforeCopy = Some(beforeCopy)
-        )
+        ).guarantee(runnerHeld.complete(()).void *> releaseRunner.complete(()).void)
         cuts <- taken.get
         steps = cuts.map(_._1)
         _ <- IO {
-          assertEquals(steps.size, 13, steps.toString)
+          assertEquals(steps.size, 12, steps.toString)
           assertEquals(
             liveSession.events.collect { case StorageEvent.SnapshotFailed(failure) => failure },
             Vector.empty
@@ -1423,6 +1451,7 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               logged.fold(BigInt(-1))(_.blockNo),
               s"what the cut before $step holds"
             )
+            assertEquals(s.resumed, k, s"restart from the cut before $step")
             assertState(s.chain.state, states(731), s"restart from the cut before $step")
             assertEquals(s.chain.tip, headers(730).point, s"restart from the cut before $step")
           }

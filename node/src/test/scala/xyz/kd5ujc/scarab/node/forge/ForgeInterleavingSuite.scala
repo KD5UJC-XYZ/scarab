@@ -1092,3 +1092,61 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
       assertEquals(seen, Some(s), "the block was adopted before the reload completed")
       assert(forged(ran, s).nonEmpty, "the block, published")
   }
+
+  test(
+    "a forged block's adoption held past the next slot's onset: one adoptionPending line while the forge waits, then the verdict"
+  ) {
+    // the block of s is handed over and its adoption held in the block rules; at the onset of s + 1
+    // the timer beside the wait offers its line and counts it, while the forge still waits and the
+    // node runs on; released, the block is adopted, its trace follows and the gauge is back at zero
+    val s = BigInt(5003)
+    val seed = seedLeading(Vector(s))
+    def pendingFor(e: ForgeEvent): Boolean = e match
+      case ForgeEvent.AdoptionPending(`s`, _, _) => true
+      case _                                     => false
+    for
+      inAdoption <- Deferred[IO, Unit]
+      adopt <- Deferred[IO, Unit]
+      during <- Deferred[IO, (AdoptionPending.View, BigInt, Boolean)]
+      after <- Deferred[IO, AdoptionPending.View]
+      held <- holds()
+      ran <- runningIn(
+        seed,
+        s - 2,
+        held,
+        rulesPause = header => (inAdoption.complete(()) *> adopt.get).whenA(header.slot == s)
+      ) { r =>
+        for
+          _ <- inAdoption.get
+          _ <- r.h.events.discrete.find(_.exists(pendingFor)).compile.drain
+          view <- r.h.forger.adoptionView
+          settledThrough <- r.h.forger.settledThrough.get
+          onChain <- r.h.chain.map(_.blocks.exists(_._1.slot == s))
+          _ <- during.complete((view, settledThrough, onChain))
+          _ <- adopt.complete(())
+          _ <- r.h.settled(s)
+          _ <- r.h.forger.adoptionView.flatMap(after.complete)
+        yield ()
+      }
+      (view, settledThrough, onChain) <- during.get
+      cleared <- after.get
+    yield
+      assertEquals(view.crossings, 1L, "counted once at the threshold")
+      assertEquals(view.pending, 1.second, "waited from the handover at the onset of s")
+      assert(
+        settledThrough < s,
+        s"the slot was settled while its adoption was held: $settledThrough"
+      )
+      assert(!onChain, "the block was adopted while its adoption was held")
+      assertEquals(ran.events.count(pendingFor), 1, "one line per block")
+      val warned = index(ran)(pendingFor)
+      val adopted = index(ran) {
+        case ForgeEvent.Loop(t: ForgeTrace.AdoptedBlock) => t.slot == s
+        case _                                           => false
+      }
+      assert(
+        warned >= 0 && adopted > warned,
+        s"the verdict's trace follows the line: ${ran.events}"
+      )
+      assertEquals(cleared, AdoptionPending.View(1L, Duration.Zero))
+  }

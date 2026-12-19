@@ -124,7 +124,8 @@ final class EventMetrics[F[_]: Sync] private (
         latency.traverse_(ms => metrics.observe(forgeAdoptionSeconds, ms / 1000.0))
       case ForgeEvent.Loop(_) | ForgeEvent.Clock(_) | ForgeEvent.Leios(_) |
           ForgeEvent.Forged(_, _, _, _, _, _, _, _, _, _, _, _) | ForgeEvent.KesEvolved(_, _) |
-          ForgeEvent.Lost(_, _, _) | ForgeEvent.NotKept(_, _, _) | ForgeEvent.Failed(_, _) |
+          ForgeEvent.Lost(_, _, _) | ForgeEvent.NotKept(_, _, _) |
+          ForgeEvent.AdoptionPending(_, _, _) | ForgeEvent.Failed(_, _) |
           ForgeEvent.Defect(_, _, _) | ForgeEvent.EpochSummary(_, _) |
           ForgeEvent.KeyFileGroupAccess(_, _) | ForgeEvent.Scheduled(_, _, _, _) |
           ForgeEvent.Discarded(_, _, _) | ForgeEvent.KesFileAbsent(_, _) |
