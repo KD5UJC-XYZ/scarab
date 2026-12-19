@@ -39,8 +39,10 @@ this is the order of work.
    model, more than one turn and no refused access to the scope, and the review names no private e-mail address; with
    either, the worktree's HEAD and status must be unchanged. It then writes the review with its stamp on the first line. A refused,
    failed, cancelled or empty run is no review: run it again, and never report it as a clean one.
-5. Check each finding against the code before acting on it: the reviewer can be wrong. Fix the real findings and
-   write down why each of the others is rejected.
+5. Check each finding against the code, scope and threat model before acting on it: the reviewer can be wrong.
+   Fix reachable in-scope correctness, consensus/wire parity, security, crash or test-validity defects; reject
+   out-of-scope pre-existing code, speculative local-adversary or test-harness races and stylistic P3 nits with a
+   one-line rationale in the posted disposition (do not open a gap issue for rejected nits).
 6. Post the review on the pull request, starting with the file the script wrote, stamp included on its first line,
    and each finding quoted with its disposition (fixed in which commit, or rejected and why): as a comment
    (`gh pr comment <number> --body-file <file>`), or as the body of a pull request review
@@ -50,7 +52,10 @@ this is the order of work.
    beside it are the record, and the PR policy check reads them there (CONTRIBUTING.md, "Independent review").
 8. If the fixes changed more than wording, run a second, shorter review scoped to the fix commits, through the
    script at the same level with `--base <the head the last review covered>` (the floor still comes from the whole
-   pull request), and post it the same way. The check requires a review of the final head: after later commits, run
+   pull request), and post it the same way. If Round 2 reports no in-scope P1 findings (only P2/P3 or clean), stop at
+   Round 2 and record dispositions rather than spinning into Round 3+. Never stop reviewing genuine in-scope P1
+   findings because of a round cap: fix and re-review them, escalating to the owner if critical findings still fail to
+   converge after Round 3. The check requires a review of the final head: after later commits, run
    the review of the commits since the last reviewed head (`--base` that head) and post it, while that head is still
    an ancestor of the new one and the merge base is unchanged; if either fails (an amend or force-push of a reviewed
    commit, a rebase, a merge of the target into the branch, a retarget), run a review of the whole diff. A rebase past

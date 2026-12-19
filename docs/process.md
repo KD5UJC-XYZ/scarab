@@ -67,10 +67,13 @@ needs a decision or a tracked gap. Work further out is a roadmap line, not an is
 epic are a checklist in the epic's issue (the Leios items in #73, the performance work in #124), not
 an issue each. A P2 item that follows up an open issue is a checklist line of that issue:
 `python3 scripts/file_issue.py --priority P2 --parent N` posts its details as a comment on N and adds the line
-to N's checklist. A P2 item that needs an issue of its own says why with `--own-issue`, and the reason is
-kept in its body; P0 and P1 items are issues. Fold or close a shaped issue that has not moved for a quarter,
-with a pointer to where the item now lives (a P0 or P1 issue only with the owner's approval,
-[changing course](#changing-course)).
+to N's checklist — do not bolt P2 follow-up nits onto a parent issue whose core acceptance criteria are complete;
+close the parent cleanly and open a standalone P2 issue only for genuine gaps (consensus/wire parity, reachable
+runtime failure, security control gap or deferred design requirement). Rejected review nits and non-live-path edge
+cases stay in the pull request's review disposition without creating an issue or a `## Gaps` bullet. A P2 item that
+needs an issue of its own says why with `--own-issue`, and the reason is kept in its body; P0 and P1 items are issues.
+Fold or close a shaped issue that has not moved for a quarter, with a pointer to where the item now lives (a P0 or P1
+issue only with the owner's approval, [changing course](#changing-course)).
 
 **Spikes** (`kind:spike`) are time-boxed explorations. A spike ends in one of three outcomes, recorded
 in its closing comment and, when it shapes the design, in an ADR: *adopt* (follow-up issues opened),
