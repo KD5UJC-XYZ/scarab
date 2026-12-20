@@ -372,7 +372,8 @@ final class EventMetrics[F[_]: Sync] private (
       metrics.inc(headersWaited, (), added.waited.toDouble)
 
   /** One header's signatures were verified ahead of the rules in `took`
-    * ([[xyz.kd5ujc.scarab.node.VerificationCache.warmHeaders]]).
+    * ([[xyz.kd5ujc.scarab.node.VerificationCache.warmHeaders]]), or the rules took `took` over a
+    * header that came alone ([[xyz.kd5ujc.scarab.node.HeaderCheck.Ahead]]).
     */
   def headerVerified(took: FiniteDuration): F[Unit] =
     metrics.observe(headerVerifySeconds, took.toNanos / 1e9)

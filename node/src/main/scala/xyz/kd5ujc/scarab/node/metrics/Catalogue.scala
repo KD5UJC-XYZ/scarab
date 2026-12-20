@@ -570,7 +570,7 @@ object Catalogue:
   )
   val headerVerifySeconds = HistogramDef(
     MetricName("scarab_header_verify_seconds"),
-    "Time to verify one header's operational certificate, KES signature and VRF proof ahead of the header rules, which then find the verdicts. A header whose verdicts were kept already takes almost none, and the VRF proof of a header of another epoch than the batch's first is left to the rules.",
+    "Time to verify one header's operational certificate, KES signature and VRF proof ahead of the header rules, which then find the verdicts. A header whose verdicts were kept already takes almost none, and the VRF proof of a header of another epoch than the batch's first is left to the rules. A header that arrives alone, as at the tip, or after a rollback in its batch is not verified ahead: for it this is the time the header rules took, those verifications included.",
     noLabels,
     Buckets.exponential(0.0005, 2, 12)
   )

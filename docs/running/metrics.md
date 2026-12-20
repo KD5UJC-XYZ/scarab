@@ -373,7 +373,7 @@ the operator's choice; a node whose metrics are public publishes its schedule.
 | `scarab_chainsync_round_seconds` | histogram |  | Time of a pipelined ChainSync round, from the first request to the last reply. | none |
 | `scarab_blockfetch_seconds` | histogram |  | Time to fetch a block on its own, from the request to the block. | none |
 | `scarab_headers_validated_total` | counter |  | Headers that passed every header rule before their block was fetched. | none |
-| `scarab_header_verify_seconds` | histogram |  | Time to verify one header's operational certificate, KES signature and VRF proof ahead of the header rules, which then find the verdicts. A header whose verdicts were kept already takes almost none, and the VRF proof of a header of another epoch than the batch's first is left to the rules. | none |
+| `scarab_header_verify_seconds` | histogram |  | Time to verify one header's operational certificate, KES signature and VRF proof ahead of the header rules, which then find the verdicts. A header whose verdicts were kept already takes almost none, and the VRF proof of a header of another epoch than the batch's first is left to the rules. A header that arrives alone, as at the tip, or after a rollback in its batch is not verified ahead: for it this is the time the header rules took, those verifications included. | none |
 | `scarab_headers_unchecked_total` | counter |  | Headers left to the validation of their block. | none |
 | `scarab_headers_waited_total` | counter |  | Headers that waited for the chain to advance before they could be checked. | none |
 

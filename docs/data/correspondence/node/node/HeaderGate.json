@@ -58,5 +58,13 @@
   "trait node.HeaderGate": null,
   "trait node.HeaderGate.Grafting": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "class node.HeaderCheck.Ahead"
+   ],
+   "reason": "Scala plumbing: the hooks of a header check for verifying a batch's signatures ahead of the rules and for timing a single header's check; they have no say in a verdict"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/HeaderGate.scala"
 }

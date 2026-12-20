@@ -2543,16 +2543,20 @@ object Main extends IOApp:
         headerRules,
         scheduling.compute,
         setup.retainedHeaders,
-        warm = Some((headers, state) =>
-          state.protocol.traverse_(protocol =>
-            rules.praosConfig.get.flatMap(
-              cache.warmHeaders[IO](
-                headers,
-                protocol,
-                _,
-                Some(measured.headerVerified)
-              )
-            )
+        warm = Some(
+          HeaderCheck.Ahead(
+            (headers, state) =>
+              state.protocol.traverse_(protocol =>
+                rules.praosConfig.get.flatMap(
+                  cache.warmHeaders[IO](
+                    headers,
+                    protocol,
+                    _,
+                    Some(measured.headerVerified)
+                  )
+                )
+              ),
+            Some(measured.headerVerified)
           )
         ),
         observe = Some(counts =>
