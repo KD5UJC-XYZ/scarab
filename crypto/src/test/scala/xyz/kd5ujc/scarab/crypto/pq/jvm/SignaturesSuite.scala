@@ -64,20 +64,16 @@ class SignaturesSuite extends munit.FunSuite:
       .fold(e => fail(e.message), identity)
 
   /** The JDK's ML-DSA-44 (JEP 497), which answers a malformed signature by throwing. */
-  private def jdk(key: Bytes, message: Bytes, signature: Bytes): Either[String, Boolean] =
-    scala.util
-      .Try {
-        val k = KeyFactory
-          .getInstance("ML-DSA-44")
-          .generatePublic(new X509EncodedKeySpec((spki44 ++ key).toArray))
-        val s = JdkSignature.getInstance("ML-DSA-44")
-        s.initVerify(k)
-        s.update(message.toArray)
-        s.verify(signature.toArray)
-      }
-      .toEither
-      .left
-      .map(_.getClass.getName)
+  private def jdk(key: Bytes, message: Bytes, signature: Bytes): Either[Throwable, Boolean] =
+    scala.util.Try {
+      val k = KeyFactory
+        .getInstance("ML-DSA-44")
+        .generatePublic(new X509EncodedKeySpec((spki44 ++ key).toArray))
+      val s = JdkSignature.getInstance("ML-DSA-44")
+      s.initVerify(k)
+      s.update(message.toArray)
+      s.verify(signature.toArray)
+    }.toEither
 
   test("Bouncy Castle's ML-DSA-44 and the JDK's agree on the vectors and on every changed byte") {
     val mlDsa44 = Cip0206Vectors.verification.filter(v =>
@@ -107,8 +103,13 @@ class SignaturesSuite extends munit.FunSuite:
           signature.drop(at + 1)
       )).foreach { s =>
         val (bouncyCastle, theJdk) = both(s)
-        // the JDK throws where it reads a malformed hint: a refusal, as Bouncy Castle's false is
-        assertEquals(bouncyCastle, Right(theJdk.getOrElse(false)), v.description)
+        // the JDK throws a SignatureException where it reads a malformed hint: a refusal, as
+        // Bouncy Castle's false is; any other exception is not
+        val jdkVerdict = theJdk match
+          case Left(_: java.security.SignatureException) => Right(false)
+          case Left(other)                               => fail(s"the JDK threw $other")
+          case Right(verdict)                            => Right(verdict)
+        assertEquals(bouncyCastle, jdkVerdict, v.description)
       }
     }
   }
