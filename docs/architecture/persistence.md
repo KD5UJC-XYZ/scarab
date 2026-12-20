@@ -310,7 +310,8 @@ last writes is fetched again. Each collection of the received log then collects 
 with the fetch state, as the ledger's immutable tip moves (`pruneLeiosFetchToImmTip`,
 `MiniProtocol/LeiosFetch/Kernel.hs` 643-670 at d6856cd1), and before each promotion, by the store the chain
 database is given (`LeiosCacheRetirement`; `withCacheRetirement`, `Storage/LeiosDB/Cache.hs:9-21` at ee9649b0),
-so that a fill is never looked for at a point the promotion retires. A failure of either stops the node, as the
+so that the cache names no point the promotion retires for a later fill. That deletes no stored bytes: a fill
+captured before it still copies from the retired point until a collection takes it (`LeiosDbCasesSuite`). A failure of either stops the node, as the
 collection's failure does. The copies of earlier builds appended before they promoted, as the
 reference's did at 2416493b; the open's promotion of what the immutable blocks certify, which closed that
 window from 2026-11-21, is withdrawn, as the check cuts such a block instead

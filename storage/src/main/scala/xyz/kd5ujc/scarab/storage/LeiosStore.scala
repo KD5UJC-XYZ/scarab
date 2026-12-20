@@ -32,7 +32,10 @@ enum BodyWriteReceipt derives CanEqual:
   * empty, so that is a case of its own here.
   */
 enum TxWriteReceipt derives CanEqual:
-  /** The partition the point's reads go to has no body there, so nothing was written. */
+  /** The partition the point's reads go to has no body there when the receipt is read, so nothing
+    * is confirmed. A write may still have committed: a promotion that passed the point over between
+    * the commit and the read sends its reads to the immutable partition.
+    */
   case BodyUnavailable
 
   /** The body is there. `confirmed` are the offsets whose transaction is held, at the size the body
