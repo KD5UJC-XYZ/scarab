@@ -1476,9 +1476,25 @@ object Main extends IOApp:
       .flatMap(report => Log[IO].emit[NodeEvent](NodeEvent.Blst(report)))
 
   /** The cryptography of a run, chosen once from the post-quantum setting of the network's genesis:
-    * the verdicts the rules ask for, and how a block producer's key files are read.
+    * the verdicts the rules ask for, the signing of a block producer where the node forges, and the
+    * library where one is loaded.
     */
-  private final case class Cryptography(verdicts: Verdicts, keys: PoolKeys, shim: Option[PqShim])
+  private final case class Cryptography(
+      verdicts: Verdicts,
+      signing: Option[Signing],
+      shim: Option[PqShim]
+  )
+
+  /** The key files `--forge` names and how they are read and signed with: made only where the
+    * cryptography can sign and prove ([[cryptography]]), so a node whose cryptography only verifies
+    * has no keys to read credentials or build a forger with.
+    */
+  private final case class Signing(files: ForgeFiles, keys: PoolKeys)
+
+  /** A block producer's credentials, read with the keys of its [[Signing]]: what the forger is
+    * built from.
+    */
+  private final case class Pool(signing: Signing, credentials: PoolCredentials)
 
   /** The cryptography of a network with the post-quantum setting `setting`: where it is on, the
     * verifier `backend` names ([[PqBackend]]), and, where it verifies or `forge` makes the node a
@@ -1522,29 +1538,33 @@ object Main extends IOApp:
         )
     setting match
       case PqCrypto.Disabled =>
-        Resource.pure(Cryptography(Verdicts.Direct, PoolKeys.Classical, None))
+        Resource.pure(
+          Cryptography(Verdicts.Direct, forge.map(Signing(_, PoolKeys.Classical)), None)
+        )
       case on: PqCrypto.Enabled =>
         val made = backend match
           case PqBackend.Shim =>
             library(on).map(network =>
               Cryptography(
                 new Verdicts.PostQuantum(network, on),
-                new PoolKeys.PostQuantum(network, on),
+                forge.map(Signing(_, new PoolKeys.PostQuantum(network, on))),
                 Some(network.shim)
               )
             )
           case PqBackend.Jvm =>
-            // a node that does not forge reads no key file and runs no forger (both take the keys
-            // only with `--forge`), so it asks no pool key: the classical keys stand in
+            // a node that does not forge loads no library and has no signing
             Resource
               .eval(IO(new Verdicts.PostQuantum(JvmVerifier(on.vrfParamsSeed), on)))
               .flatMap(verdicts =>
-                forge.fold(
-                  Resource.pure[IO, Cryptography](Cryptography(verdicts, PoolKeys.Classical, None))
-                )(_ =>
-                  library(on).map(network =>
-                    Cryptography(verdicts, new PoolKeys.PostQuantum(network, on), Some(network.shim))
-                  )
+                forge.fold(Resource.pure[IO, Cryptography](Cryptography(verdicts, None, None)))(
+                  files =>
+                    library(on).map(network =>
+                      Cryptography(
+                        verdicts,
+                        Some(Signing(files, new PoolKeys.PostQuantum(network, on))),
+                        Some(network.shim)
+                      )
+                    )
                 )
               )
         made.evalTap(_ =>
@@ -1597,14 +1617,17 @@ object Main extends IOApp:
     // database, as the reference's `runNode` reads them before `handleSimpleNode` (`Run.hs` 193-201).
     // The key lock, which the reference does not have, is taken just before them and held until the
     // node ends, so a second instance reads no key file ([[KeyGuard.credentials]])
-    def credentials(files: ForgeFiles)(using PoolKeys): Resource[IO, PoolCredentials] =
-      KeyGuard.credentials[IO](
-        files.vrfSkey,
-        files.kesSkey,
-        files.opCert,
-        requested.keyLock,
-        files.blsSkey
-      )
+    def credentials(signing: Signing): Resource[IO, Pool] =
+      given PoolKeys = signing.keys
+      KeyGuard
+        .credentials[IO](
+          signing.files.vrfSkey,
+          signing.files.kesSkey,
+          signing.files.opCert,
+          requested.keyLock,
+          signing.files.blsSkey
+        )
+        .map(Pool(signing, _))
     // the stale socket goes once the configuration is read, before the topology and the database,
     // as the reference's `gatherConfiguredSockets` (`Run.hs` 317-324)
     def removedStale(setup: NodeSetup): IO[Either[SocketConfigError, Unit]] =
@@ -1623,8 +1646,7 @@ object Main extends IOApp:
       )
       // the network's cryptography before the credentials, which are read with it
       code <- cryptography(setup.pqCrypto, requested.pqBackend, requested.forge).use { crypto =>
-        given PoolKeys = crypto.keys
-        requested.forge.traverse(files => credentials(files)).use { pool =>
+        crypto.signing.traverse(signing => credentials(signing)).use { pool =>
           for
             listening <- listenAddress(requested, setup.config.settings)
               .traverse(nodeAddress(_).flatMap(admitted))
@@ -1711,7 +1733,7 @@ object Main extends IOApp:
       setup: NodeSetup,
       topology: Option[Topology],
       cliPeers: List[SocketAddress[Host]],
-      credentials: Option[PoolCredentials],
+      pool: Option[Pool],
       crypto: Cryptography,
       layout: ReferenceLayout,
       listening: Option[Listening],
@@ -1794,8 +1816,7 @@ object Main extends IOApp:
           cache,
           scheduling,
           StallDiagnostics.abandoning(supervisor),
-          credentials,
-          crypto.keys,
+          pool,
           crypto.shim,
           layout,
           listening,
@@ -1820,8 +1841,7 @@ object Main extends IOApp:
       txCache: LeiosTxCache[IO],
       cache: VerificationCache,
       scheduling: Scheduling[IO],
-      credentials: Option[PoolCredentials],
-      keys: PoolKeys,
+      pool: Option[Pool],
       shim: Option[PqShim],
       listening: Option[Listening],
       hangup: StartupHangup,
@@ -1829,6 +1849,7 @@ object Main extends IOApp:
       plutus: PlutusBackend
   ):
     def genesis: xyz.kd5ujc.scarab.ledger.ShelleyGenesis = setup.genesis
+    def credentials: Option[PoolCredentials] = pool.map(_.credentials)
 
   /** What a SIGHUP does before the node runs its forger and its network: the reference's initial
     * handler (cardano-node 11.1.3, `cardano-node/src/Cardano/Node/Run.hs` 412-435), installed
@@ -1976,8 +1997,7 @@ object Main extends IOApp:
       cache: VerificationCache,
       scheduling: Scheduling[IO],
       background: IO[Unit] => IO[Unit],
-      credentials: Option[PoolCredentials],
-      keys: PoolKeys,
+      pool: Option[Pool],
       shim: Option[PqShim],
       layout: ReferenceLayout,
       listening: Option[Listening],
@@ -2008,8 +2028,7 @@ object Main extends IOApp:
             txCache,
             cache,
             scheduling,
-            credentials,
-            keys,
+            pool,
             shim,
             listening,
             hangup,
@@ -3452,8 +3471,7 @@ object Main extends IOApp:
       Stateful[IO, VolatileChain[MirrorState]],
       Assertions[IO]
   ): IO[Services] =
-    import run.{credentials, genesis, options, setup, store}
-    given PoolKeys = run.keys
+    import run.{genesis, options, setup, store}
     import instruments.{collectors, fatalSink, measured, watchdog}
     import chain.{chainGate, follower, mempool, ref, server}
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
@@ -3538,7 +3556,8 @@ object Main extends IOApp:
       )
       // the credentials were read at start-up, before the sockets ([[follow]]), also for a node
       // started as non-producing, as the reference reads them (`Run.hs` 195-201)
-      forging <- (options.forge, credentials).tupled.traverse { (files, pool) =>
+      forging <- run.pool.traverse { case Pool(Signing(files, keys), pool) =>
+        given PoolKeys = keys
         for
           source <- HotKeySource.files[IO](
             files.vrfSkey,
@@ -3634,7 +3653,7 @@ object Main extends IOApp:
                 preparedForgingLeadSlots = setup.config.settings.leios.preparedForgingLeadSlots,
                 poolEnvironment = Some(chain.mempoolEnvironment.ask[MempoolEnv]),
                 headers = DijkstraHeadersOf(setup.pqCrypto, run.options.leiosWire),
-                poolKeys = run.keys
+                poolKeys = keys
               )
             }
           }
