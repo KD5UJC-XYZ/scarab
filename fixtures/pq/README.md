@@ -17,6 +17,17 @@ verification vectors against `VerifyObject` through the library, where `failure`
 vector whose only fault is the builtin it is given to (an SLH-DSA pair handed to `verifyMlDsaSignature`)
 verifies here, as it does in gouroboros's `VerifyObject`, and the suite says so.
 
+## CIP-0213 test vectors
+
+`cip0213/test-vectors.json` is `CIP-0213/test-vectors.json` of the proposal cardano-foundation/CIPs#1341 (branch
+`cip-kes-mldsa-block-production` of quantova-inc/CIPs) at its head commit `9da6d5b81ddedb556f5096c5e022cb166cdc3430`,
+licensed CC-BY-4.0 as the proposal states, copied unmodified (190,223 bytes, SHA-256
+`b569be29d2f48e7d5810eaaf36ce1991c7f1ee38d05a1789c3b579b0c605b2c1`). Its keys come from a fixed public master seed;
+it holds only root keys, messages and signatures, no secret.
+
+Read by `MlDsa44KesSuite` (crypto): the fifteen ML-DSA-44 cases against `SumKes` in the plain form, the fifteen
+Ed25519 cases against the node's `Sum6Kes`, and the master seed against both signers.
+
 ## A block and a transaction of Dingo's post-quantum devnet
 
 `dingo/block-slot-75.cbor` and `dingo/tx.cbor` were produced by a local devnet of blinklabs-io/dingo at

@@ -45,7 +45,9 @@ object Signatures:
     (for
       s <- PqObject.parseAs(signature, PqKind.Signature).toOption
       scheme <- kesScheme(s.algorithm)
-    yield SumKes.verify(scheme, root, period, message, s.body)).toRight(Failure.Malformed)
+    yield (s, scheme)).toRight(Failure.Malformed).flatMap { (s, scheme) =>
+      SumKes.verify(scheme, root, period, message, s.body)
+    }
 
   /** The signature schemes (`signatureSchemes`, `sign.go:44-50`); `Scheme` refuses the rest. */
   private def scheme(
@@ -73,7 +75,7 @@ object Signatures:
   /** `mldsaScheme.Verify` (`sign.go:149-155`): the key decodes at its size (checked by the object),
     * and the signature verifies with no context.
     */
-  private def mlDsa(parameters: MLDSAParameters)(
+  private[jvm] def mlDsa(parameters: MLDSAParameters)(
       key: Bytes,
       message: Bytes,
       signature: Bytes

@@ -384,6 +384,11 @@ commit 9b02c3e55721ec72dbd2afab2c611efc7400c01e, licensed CC-BY-4.0
 (https://creativecommons.org/licenses/by/4.0/), copied unmodified from blinklabs-io/gouroboros at
 ab1345fcdf (pqcrypto/testdata). Its keys come from fixed public seeds.
 
+fixtures/pq/cip0213/test-vectors.json is CIP-0213/test-vectors.json of the proposal
+cardano-foundation/CIPs#1341 at quantova-inc/CIPs commit 9da6d5b81ddedb556f5096c5e022cb166cdc3430,
+licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/), copied unmodified. Its keys come from a
+fixed public seed.
+
 native/pqshim builds a shared library from blinklabs-io/gouroboros (Apache-2.0, Copyright 2026 Blink Labs
 Software) and its dependencies at the versions native/pqshim/go.sum pins; the library is not distributed
 with the source.
