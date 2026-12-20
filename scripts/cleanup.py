@@ -132,7 +132,7 @@ class ReferenceTree:
     worktree: bool  # a linked worktree of that clone; any other tree is a plain copy
     foreign: bool
     incomplete: bool
-    newest: float = 0.0  # its newest modification when listed, before its files were compared
+    fingerprint: str = ""  # every entry's identity and change times when listed, before its files were compared
 
 
 @dataclass(frozen=True)
@@ -563,10 +563,35 @@ def reference_trees(refs: Path, only: Iterable[str] | None = None) -> list[Refer
         worktree = (entry / ".git").is_file() and clone_ok(clone) and git(
             "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=entry, check=False).strip() == \
             os.path.realpath(clone / ".git")
-        newest, foreign, _, incomplete = scan(entry)
+        _, foreign, _, incomplete = scan(entry)
         rows.append(ReferenceTree(str(entry), f"IntersectMBO/{match.group(1)}", match.group(2), str(clone), worktree,
-                                  foreign, incomplete, newest))
+                                  foreign, incomplete, fingerprint(entry) or ""))
     return rows
+
+
+def fingerprint(path: Path) -> str | None:
+    """A digest of every entry under `path`, itself included: its name, inode, type and mode, size, and modification
+    and change times (a change time cannot be set back, as `cp -p` sets a modification time); None if any part could
+    not be read. The walk does not follow symbolic links."""
+    digest, top = hashlib.sha256(), os.fsencode(path)
+
+    def unreadable(error: OSError) -> None:
+        raise error
+
+    def add(full: bytes) -> None:
+        info = os.lstat(full)
+        digest.update(os.path.relpath(full, top) + b"\0" + b"%d %d %d %d %d\0" % (
+            info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+
+    try:
+        add(top)
+        for base, dirs, files in os.walk(top, onerror=unreadable):
+            for name in sorted(dirs + files):
+                add(os.path.join(base, name))
+            dirs.sort()
+    except OSError:
+        return None
+    return digest.hexdigest()
 
 
 def clone_ok(clone: Path) -> bool:
@@ -574,13 +599,17 @@ def clone_ok(clone: Path) -> bool:
     return not clone.is_symlink() and clone.is_dir() and not (clone / ".git").is_symlink() and (clone / ".git").is_dir()
 
 
+# What every git command reading evidence runs with: no prompt, no fetch (`GIT_NO_LAZY_FETCH`, which a Git older
+# than 2.44 ignores, where only `rev-list --missing=print` is sure not to), no optional lock, no fsmonitor hook.
+READ_ONLY = ["-c", "core.fsmonitor=false"]
+READ_ONLY_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
+
+
 def quiet_git(*args: str, cwd: Path | str, raw: bool = False) -> subprocess.CompletedProcess:
-    """A git command that reads only: none of these runs a hook or a filter, and none fetches (`GIT_NO_LAZY_FETCH`,
-    which a Git older than 2.44 ignores, where only `rev-list --missing=print` is sure not to) or takes an optional
-    lock. `raw` keeps the output as bytes, as a path may hold any byte but NUL."""
-    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=not raw,
-                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
-                               "GIT_OPTIONAL_LOCKS": "0"})
+    """A git command that reads only: none of these runs a hook or a filter, fetches or takes an optional lock.
+    `raw` keeps the output as bytes, as a path may hold any byte but NUL."""
+    return subprocess.run(["git", "-C", str(cwd), *READ_ONLY, *args], capture_output=True, text=not raw,
+                          env={**os.environ, **READ_ONLY_ENV})
 
 
 def clone_gap(tree: ReferenceTree) -> str | None:
@@ -589,8 +618,8 @@ def clone_gap(tree: ReferenceTree) -> str | None:
     revision is peeled to a commit, so a file or directory that its name abbreviates is not taken for one."""
     if not clone_ok(Path(tree.clone)):
         return f"no clone {Path(tree.clone).name} beside it"
-    run = quiet_git("rev-list", "--objects", "--no-walk", "--missing=print", f"{tree.revision}^{{commit}}", "--",
-                    cwd=tree.clone)
+    run = quiet_git("rev-list", "--objects", "--no-object-names", "--no-walk", "--missing=print",
+                    f"{tree.revision}^{{commit}}", "--", cwd=tree.clone)
     lines = run.stdout.splitlines()
     if run.returncode != 0 or not lines or lines[0].startswith("?"):
         return f"its clone lacks the commit {tree.revision}"
@@ -735,8 +764,9 @@ def reference_pins() -> Pins | str:
         return f"reference_inventory.py: {error}"
     found = [pins_at(ROOT)]
     with tempfile.TemporaryDirectory() as scratch:
-        archive = subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar", MAIN, "--", ri.DIRECTORY, ri.PINS,
-                                  ri.REFERENCE_BUILD], capture_output=True)
+        archive = subprocess.run(["git", "-C", str(ROOT), *READ_ONLY, "archive", "--format=tar", MAIN, "--",
+                                  ri.DIRECTORY, ri.PINS, ri.REFERENCE_BUILD], capture_output=True,
+                                 env={**os.environ, **READ_ONLY_ENV})
         if archive.returncode != 0:
             return f"{MAIN} could not be read: {archive.stderr.decode(errors='replace').strip()[:200]}"
         with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
@@ -756,8 +786,9 @@ def tree_names(trees: Iterable[ReferenceTree]) -> dict[str, str]:
     named: dict[str, str] = {}
     for name in sorted({Path(tree.path).name for tree in trees}):
         for where in ((), (MAIN,)):
-            run = subprocess.run(["git", "-C", str(ROOT), "grep", "-l", "-z", "-I", "-F", "--no-color", "-e", name,
-                                  *where, "--"], capture_output=True, text=True)
+            run = subprocess.run(["git", "-C", str(ROOT), *READ_ONLY, "grep", "-l", "-z", "-I", "-F", "--no-color",
+                                  "-e", name, *where, "--"], capture_output=True, text=True,
+                                 env={**os.environ, **READ_ONLY_ENV})
             if run.returncode == 0:
                 named[name] = f"named by {run.stdout.split(chr(0))[0]}"
                 break
@@ -768,14 +799,13 @@ def tree_names(trees: Iterable[ReferenceTree]) -> dict[str, str]:
 
 
 def remove_reference(tree: ReferenceTree) -> str:
-    # The recheck sampled use before reading the whole tree, and its files may have changed while they were read:
-    # sample use again, last, and keep the tree if anything in it changed since it was listed.
+    # Its files may have changed while they were compared, and a process may have entered it meanwhile: keep it if
+    # any entry changed since it was listed, then sample use last, just before removing it.
+    if not tree.fingerprint or fingerprint(Path(tree.path)) != tree.fingerprint:
+        return "kept on recheck (it changed while its files were compared)"
     busy = in_use(tree.path, facts()[0])
     if busy:
         return f"kept on recheck ({busy})"
-    newest, _, _, incomplete = scan(Path(tree.path))
-    if incomplete or newest != tree.newest:
-        return "kept on recheck (it changed while its files were compared)"
     if tree.worktree:
         git("worktree", "remove", tree.path, cwd=Path(tree.clone))
         return "removed (a worktree of its clone; the clone is kept)"

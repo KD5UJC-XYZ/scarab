@@ -209,8 +209,8 @@ def lacking(clone, revision):
     tree (files and directories) that it lacks, as a partial clone (`blob:none`) does until a file is read. `rev-list
     --missing=print` lists a missing object instead of fetching it, so this never reads the network, on any Git; the
     revision is peeled to a commit, so a file or directory that it abbreviates is not taken for one."""
-    run = subprocess.run(["git", "-C", str(clone), "rev-list", "--objects", "--no-walk", "--missing=print",
-                          f"{revision}^{{commit}}", "--"], capture_output=True, text=True,
+    run = subprocess.run(["git", "-C", str(clone), "rev-list", "--objects", "--no-object-names", "--no-walk",
+                          "--missing=print", f"{revision}^{{commit}}", "--"], capture_output=True, text=True,
                          env={**os.environ, **GIT_QUIET})
     lines = run.stdout.splitlines()
     if run.returncode != 0 or not lines or lines[0].startswith("?"):

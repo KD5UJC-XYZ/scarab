@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -697,6 +698,18 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         (copy / "a\nb").rename(copy / "a\rb")
         self.assertIsNone(cleanup.local_content(self.trees()[copy.name]))
 
+    def test_a_revision_with_a_path_that_is_not_utf_8_is_read(self):
+        name = os.fsdecode(b"\xff.hs")
+        (self.upstream / name).write_text("x\n")
+        self.run_git("add", name, cwd=self.upstream)
+        self.run_git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "c3", cwd=self.upstream)
+        self.run_git("fetch", "-q", "origin", cwd=self.clone)
+        third = self.run_git("rev-parse", "main", cwd=self.upstream).strip()
+        copy = self.refs / f"IntersectMBO-demo-{third[:8]}"
+        copy.mkdir()
+        (copy / name).write_text("x\n")
+        self.assertIsNone(cleanup.evidence(self.trees()[copy.name]))
+
     def test_a_checkout_of_its_own_at_the_revision_keeps_it_for_its_history(self):
         import shutil
         shutil.rmtree(self.copy)
@@ -724,10 +737,12 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
 
     def test_the_comparison_runs_no_hook_and_writes_nothing_in_the_clone(self):
         mark = self.refs.parent / "hooked"
-        for hook in ("post-index-change", "post-checkout", "reference-transaction"):
+        for hook in ("post-index-change", "post-checkout", "reference-transaction", "fsmonitor-watchman"):
             path = self.clone / ".git" / "hooks" / hook
             path.write_text(f"#!/bin/sh\ntouch {mark}\n")
             path.chmod(0o755)
+        self.run_git("config", "core.fsmonitor", str(self.clone / ".git" / "hooks" / "fsmonitor-watchman"),
+                     cwd=self.clone)
         def state():
             return {p.relative_to(self.clone).as_posix(): (p.stat().st_mtime_ns, p.read_bytes())
                     for p in self.clone.rglob("*") if p.is_file()}
@@ -813,7 +828,10 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
             self.assertEqual(cleanup.remove_reference(trees[self.copy.name]),
                              "kept on recheck (a process works or holds a file in it)")
         import os
-        os.utime(self.copy / "Forge.hs", (0, trees[self.copy.name].newest + 1))
+        # An overwrite that sets the old modification time back, as `cp -p` does, still changes the change time.
+        before = (self.copy / "Forge.hs").stat()
+        (self.copy / "Forge.hs").write_text("v9\n")
+        os.utime(self.copy / "Forge.hs", ns=(before.st_atime_ns, before.st_mtime_ns))
         with mock.patch.object(cleanup, "facts", lambda: (IDLE, [])):
             self.assertEqual(cleanup.remove_reference(trees[self.copy.name]),
                              "kept on recheck (it changed while its files were compared)")
