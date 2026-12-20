@@ -2,7 +2,7 @@
  "entries": {
   "class node.leiosfetch.FetchFacts": {
    "class": "Gap",
-   "digest": "4caf0e9294897c48",
+   "digest": "5b5a03471834ccf1",
    "note": "the runtime's TVar of RuntimeState, its readiness and runtimeClosing in one Ref: each transition is one Readiness.publish of a pure FetchRuntime step, so what is one STM transaction there is one modify here; a transaction composed with state outside the runtime (the kernel's peers, OwnedWork, receipt tasks) is not one step; FetchFactsSuite runs the Wait.hs cases through it, and no suite compares the two (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",

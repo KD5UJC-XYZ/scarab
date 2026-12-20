@@ -240,6 +240,21 @@ class FetchFactsSuite extends FailsOnUncaught:
     )
   }
 
+  // What a stop or a close changes is read by the waiting clients; one that changes nothing is not.
+  test("a waiting client is not woken by a stop for a client gone or already stopping") {
+    leavesParked(facts =>
+      for
+        gone <- need(clientOf(facts, 1).use(IO.pure))
+        stopping <- need(clientOf(facts, 2).allocated).map(_._1)
+        _ <- facts.stop(stopping)
+      yield (gone, stopping)
+    )((facts, clients) => facts.stop(clients._1) >> facts.stop(clients._2))
+  }
+
+  test("a waiting client is not woken by a second close") {
+    leavesParked(_.close)((facts, _) => facts.close)
+  }
+
   test("a composed wait is woken by a change that gives no signal") {
     withClient((facts, client) =>
       for

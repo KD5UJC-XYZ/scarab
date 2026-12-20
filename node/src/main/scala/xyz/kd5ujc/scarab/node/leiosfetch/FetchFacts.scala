@@ -207,12 +207,19 @@ final class FetchFacts[F[_], P] private (
     * whose resource was released has no control left to tell.
     */
   def stop(client: ClientRef[P]): F[Unit] =
-    beside(held => held.copy(clients = held.clients.updatedWith(client)(_.as(Control.Stopping))))
+    beside(held =>
+      Option.when(held.clients.get(client).contains(Control.Running))(
+        held.copy(clients = held.clients.updated(client, Control.Stopping))
+      )
+    )
 
   /** The runtime is closing: no new client or request is admitted (`runtimeClosing`,
     * `Runtime.hs:107-108` at ee9649b0). Waiting clients look again.
     */
-  def close: F[Unit] = beside(_.copy(admission = Admission.Closing))
+  def close: F[Unit] =
+    beside(held =>
+      Option.when(held.admission == Admission.Open)(held.copy(admission = Admission.Closing))
+    )
 
   /** `commitRequest` (`Runtime.hs:392-413` at ee9649b0). */
   def commitRequest(client: ClientRef[P], key: AttemptKey[P]): F[Boolean] =
@@ -345,10 +352,14 @@ final class FetchFacts[F[_], P] private (
 
   private def step[A](transition: Step[A]): F[A] = atomically(transition)
 
-  /** A change of what is held beside the state: it wakes the waiters, not the coordinator. */
-  private def beside(change: Held[F, P] => Held[F, P]): F[Unit] =
+  /** A change of what is held beside the state, if there is one: it wakes the waiters, not the
+    * coordinator; none wakes nobody.
+    */
+  private def beside(change: Held[F, P] => Option[Held[F, P]]): F[Unit] =
     commit(held =>
-      (change(held).copy(watching = None), (((), held.watching), Readiness.Notice.Quiet))
+      change(held).fold((held, (((), None), Readiness.Notice.Quiet)))(after =>
+        (after.copy(watching = None), (((), held.watching), Readiness.Notice.Quiet))
+      )
     )
 
   /** Runs the transaction, built from what is held, until it answers; see [[awaitAnswer]]. An
