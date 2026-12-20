@@ -3,11 +3,11 @@ package xyz.kd5ujc.scarab.consensus.leios.fetch
 
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
-import xyz.kd5ujc.scarab.consensus.leios.IsBigLedgerPeer
+import xyz.kd5ujc.scarab.consensus.leios.{IsBigLedgerPeer, LeiosJobId}
 import xyz.kd5ujc.scarab.protocol.EbPoint
 
 import FetchRuntime.given
-import FetchRuntimeSuite.{at, bodyRequest, env, jobRequest, point, Key, Reader, Tx}
+import FetchRuntimeSuite.{at, bodyRequest, bytes, env, jobRequest, point, Key, Reader, Tx}
 
 /** What every sequence of transitions keeps: the credit in use is the sum of the live requests a
   * model counts from the commands and their answers alone, and every lease has its request and its
@@ -58,7 +58,9 @@ object FetchRuntimeLawsSuite:
     case Open(peer: Int)
     case ClosePeer(peer: Int)
     case CloseClient(client: Int)
-    case Enqueue(client: Int, request: FetchRequest)
+
+    /** The lease an admission takes, written from what the request was made of. */
+    case Enqueue(client: Int, request: FetchRequest, lease: Lease[EbPoint])
     case Take(client: Int)
     case Commit(client: Option[Int], key: Int)
     case ObserveSend(client: Int)
@@ -147,7 +149,7 @@ object FetchRuntimeLawsSuite:
             val (next, _) = later.run(rt.closeClient[Tx](c))
             if model.live(c) then next.copy(model = next.model.closed(c.peer)) else next
           )
-        case Enqueue(i, request) =>
+        case Enqueue(i, request, lease) =>
           client(i).fold(later)(c =>
             val (next, result) = later.run(rt.enqueueRequest[Tx](c, at(now), None, request))
             result
@@ -155,12 +157,7 @@ object FetchRuntimeLawsSuite:
               .fold(next)(k =>
                 next.copy(
                   keys = next.keys :+ k,
-                  model = next.model.copy(leases =
-                    next.model.leases.updated(
-                      k,
-                      Lease(RuntimeState.workOf(request), RuntimeState.bytesOf(request))
-                    )
-                  )
+                  model = next.model.copy(leases = next.model.leases.updated(k, lease))
                 )
               )
           )
@@ -247,19 +244,24 @@ object FetchRuntimeLawsSuite:
 
   private val index = Gen.frequency(4 -> Gen.choose(0, 7), 1 -> Gen.choose(0, 1000))
   private val clientIndex = Gen.frequency(3 -> Gen.const(None), 1 -> index.map(Some(_)))
-  private val requestGen: Gen[FetchRequest] = Gen.oneOf(
-    Gen.choose(0L, 5L).map(bodyRequest),
+
+  /** A request, and the lease its admission takes: a body's offered size, or its one job's. */
+  private val requestGen: Gen[(FetchRequest, Lease[EbPoint])] = Gen.oneOf(
+    Gen.choose(0L, 5L).map(slot => (bodyRequest(slot), Lease(Work.Body(point(slot)), bytes(1000)))),
     for
       slot <- Gen.choose(0L, 2L)
       id <- Gen.choose(0, 3)
       size <- Gen.oneOf(0L, 1000L, 20000L, 131072L, 262144L, 262145L, 500001L)
-    yield jobRequest(point(slot), id, size)
+    yield (
+      jobRequest(point(slot), id, size),
+      Lease(Work.Job(point(slot), LeiosJobId(id)), bytes(size))
+    )
   )
   private val commandGen: Gen[Command] = Gen.frequency(
     3 -> Gen.choose(0, Peers - 1).map(Command.Open(_)),
     1 -> Gen.choose(0, Peers - 1).map(Command.ClosePeer(_)),
     1 -> index.map(Command.CloseClient(_)),
-    8 -> Gen.zip(index, requestGen).map(Command.Enqueue(_, _)),
+    8 -> Gen.zip(index, requestGen).map((i, made) => Command.Enqueue(i, made._1, made._2)),
     2 -> index.map(Command.Take(_)),
     4 -> Gen.zip(clientIndex, index).map(Command.Commit(_, _)),
     3 -> index.map(Command.ObserveSend(_)),
