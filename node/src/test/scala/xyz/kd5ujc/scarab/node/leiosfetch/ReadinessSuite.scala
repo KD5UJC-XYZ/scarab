@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets
 import java.util.Base64
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  Expiry,
   MonotonicTime,
   Pipelining,
   RequestClock,
@@ -254,10 +255,13 @@ class ReadinessSuite extends FailsOnUncaught:
   }
 
   test("readiness flooding does not postpone the absolute deadline") {
-    def plan(ready: Readiness[IO], clock: RequestClock): IO[(FiniteDuration, RequestClock)] =
-      ready.waitForWakeup(clock.deadline) >> IO.monotonic.flatMap(now =>
+    def plan(
+        ready: Readiness[IO],
+        clock: RequestClock
+    ): IO[(FiniteDuration, Option[MonotonicTime])] =
+      ready.waitForWakeup(deadlineOf(clock)) >> IO.monotonic.flatMap(now =>
         clock.expire(MonotonicTime.of(now)) match
-          case Some(fired) => IO.pure((now, fired))
+          case Some(fired) => IO.pure((now, deadlineOf(fired)))
           case None        => plan(ready, clock)
       )
     for
@@ -265,8 +269,8 @@ class ReadinessSuite extends FailsOnUncaught:
       control <- TestControl.execute(plan(ready, initialClock))
       _ <- control.tick
       _ <- (control.advanceAndTick(5.millis) >> ready.signal >> control.tick).replicateA_(100)
-      (now, _) <- ended(control)
-    yield assertEquals(now, 200.millis)
+      result <- ended(control)
+    yield assertEquals(result, (200.millis, None))
   }
 
   test("handled timing-ledger deadline is not rearmed in a busy loop") {
@@ -275,18 +279,18 @@ class ReadinessSuite extends FailsOnUncaught:
       ready <- Readiness.create[IO]
       control <- TestControl.execute(
         for
-          first <- ready.waitForWakeup(clock.deadline)
+          first <- ready.waitForWakeup(deadlineOf(clock))
           now <- IO.monotonic
-          // A clock that has fired has no deadline to wait for.
-          left = if clock.expire(MonotonicTime.of(now)).isDefined then None else Some(now)
-          second <- observedWait(ready, left)
-        yield (first, left, second)
+          // The clock as the expiry left it, which says by itself whether it is still to wait for.
+          next = clock.expire(MonotonicTime.of(now)).getOrElse(clock)
+          second <- ready.waitForWakeup(deadlineOf(next)).product(IO.monotonic)
+        yield (first, next.expiry, second)
       )
       _ <- run(control)
       result <- ended(control)
     yield assertEquals(
       result,
-      (WakeReason.DeadlineDue, None, (700.millis, WakeReason.Idle))
+      (WakeReason.DeadlineDue, Expiry.Fired, (WakeReason.Idle, 700.millis))
     )
   }
 
@@ -410,6 +414,11 @@ object ReadinessSuite:
       deadline: Option[FiniteDuration]
   ): IO[(FiniteDuration, WakeReason)] =
     ready.waitForWakeup(deadline.map(MonotonicTime.of)).flatMap(r => IO.monotonic.tupleRight(r))
+
+  /** `clockDeadline`: a clock whose expiry was dealt with has no deadline to wait for. */
+  private def deadlineOf(clock: RequestClock): Option[MonotonicTime] = clock.expiry match
+    case Expiry.Fired   => None
+    case Expiry.Pending => clock.deadline
 
   /** `initialClock`: overdue at 200 ms. */
   private val initialClock: RequestClock = RequestClock
