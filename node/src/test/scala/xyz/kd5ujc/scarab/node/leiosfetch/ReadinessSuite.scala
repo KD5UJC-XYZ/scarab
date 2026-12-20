@@ -75,7 +75,8 @@ class ReadinessSuite extends FailsOnUncaught:
 
   // The reference explores the schedules of `IOSimPOR`. Here each seed is another order of the
   // fibers' steps, two operations long. That some seeds set a timer and some do not shows
-  // that the signal falls on both sides of the look that decides it.
+  // that the signal falls on both sides of the look that decides it; that none is left set, that
+  // the one set is cancelled when the signal wins.
   test("readiness racing timer registration is neither lost nor leaked") {
     val race = for
       counter <- TimerCounter.create
@@ -83,15 +84,17 @@ class ReadinessSuite extends FailsOnUncaught:
       result <- observedWait(ready, Some(200.millis)).background
         .use(joined => ready.signal >> joined.flatMap(_.embedNever))
       created <- counter.created
-    yield (result, created)
+      outstanding <- counter.outstanding
+    yield (result, created, outstanding)
     (1L to 400L).toList
       .traverse(seed =>
         for
           control <- TestControl.execute(race, EveryStep, Some(seedOf(seed)))
           _ <- control.tick
-          (result, created) <- ended(control)
+          (result, created, outstanding) <- ended(control)
         yield
           assertEquals(result, (Duration.Zero, WakeReason.Signalled), s"seed $seed")
+          assertEquals(outstanding, 0, s"seed $seed: a timer outlives the wait")
           created
       )
       .map(created => assertEquals(created.toSet, Set(0, 1)))
