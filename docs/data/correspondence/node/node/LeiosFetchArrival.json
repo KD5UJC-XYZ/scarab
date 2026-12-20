@@ -47,15 +47,25 @@
   },
   "def node.LeiosFetchArrival#forged": {
    "class": "Gap",
-   "digest": "3718c6544de5b71a",
+   "digest": "5e5399da50595ead",
    "evidence": [
     "LeiosForgedEbSuite",
     "LeiosReceiptArrivalSuite"
    ],
-   "note": "What the store confirms of the write decides: held, retired, or the store's defect. The point is not marked before the write as one the forge is writing (ReceivingFromForge), so a peer may still be asked for it, and what was acquired is not traced.",
+   "note": "A point already pruned is neither cached nor written, and what the store confirms of the write decides: held, retired, or the store's defect. The point is not marked before the write as one the forge is writing (ReceivingFromForge), so a peer may still be asked for it, and what was acquired is not traced.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "same",
    "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      660,
+      673
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitForge"
+    },
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [

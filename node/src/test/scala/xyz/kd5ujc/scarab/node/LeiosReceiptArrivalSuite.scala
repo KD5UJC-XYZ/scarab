@@ -285,6 +285,29 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
     }
   )
 
+  dirs.test("a forge at a point already pruned is neither cached nor written") { dir =>
+    // the worker reads the pruned slot before it submits the write (`submitForge`,
+    // `Kernel.hs:660-673` at ee9649b0)
+    stored(dir).use(store =>
+      for
+        r <- rig(store)
+        _ <- r.prune(6)
+        before <- r.shared.txCache.snapshot
+        _ <- r.forge
+        after <- r.shared.txCache.snapshot
+        body <- ok(store.lookupEbBody(point))
+        acquired <- r.acquired
+        state <- r.shared.outstanding.get
+        fatal <- r.fatal.tryGet
+      yield
+        assertEquals(after, before, "nothing is cached")
+        assertEquals(body, None, "nothing is written")
+        assertEquals(acquired, Vector.empty)
+        assert(state.ebState.isEmpty)
+        assertEquals(fatal, None)
+    )
+  }
+
   dirs.test("incomplete forged confirmation is a supervised local invariant failure") { dir =>
     stored(dir).use(store =>
       for

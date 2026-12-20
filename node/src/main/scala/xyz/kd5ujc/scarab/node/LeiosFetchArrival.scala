@@ -215,15 +215,17 @@ final class LeiosFetchArrival[F[_], P](
     * block is held with no job left, and what was not yet reported at its point is. Its bytes are
     * not checked: the forge built the body from these very transactions.
     *
-    * At a point the store has nothing at, promotion having passed it, nothing is recorded or
-    * reported, and nothing is fetched there. One pruned meanwhile is left alone, whatever the store
-    * says. A write confirmed in part at a point still current is the store's defect, which stops
-    * the node (`settleForgedEb`, `Client/Replies.hs:839-934` at ee9649b0).
+    * One already pruned is neither cached nor written (`submitForge` of `withLeiosFetchWorkers`,
+    * `Kernel.hs:660-673` at ee9649b0). At a point the store has nothing at, promotion having passed
+    * it, nothing is recorded or reported, and nothing is fetched there. One pruned during the write
+    * is left alone, whatever the store says. A write confirmed in part at a point still current is
+    * the store's defect, which stops the node (`settleForgedEb`, `Client/Replies.hs:839-934` at
+    * ee9649b0).
     */
   def forged(el: ElId, eb: ForgedLeiosEb): F[Unit] =
     val point = EbPoint(el.slot, eb.point.hash)
     val refs = references(eb.body)
-    shared.txCache.insertBody(point, eb.body) *> landed(
+    val written = shared.txCache.insertBody(point, eb.body) *> landed(
       store
         .writeEbBody(
           point,
@@ -253,6 +255,7 @@ final class LeiosFetchArrival[F[_], P](
         shared.settle(o => (LeiosReceiptSettlement.retireForged(point, o), Vector.empty)) *>
           shared.wake
     }
+    shared.outstanding.get.map(_.isPruned(point.slot)).ifM(F.unit, written)
 
   /** What the write of a forged endorser block listing `offsets` left at its point. */
   private def forgedWrite(
