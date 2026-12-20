@@ -32,18 +32,18 @@
   },
   "class node.LeiosClosureCheck.Rebuild": {
    "class": "Mirror",
-   "digest": "0ab611c4044b0cbb",
+   "digest": "41da2348345f6b8c",
    "note": "Carry the ordered references, cumulative measures and state required to validate the next endorsed transaction.",
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
      "lines": [
-      97,
-      111
+      100,
+      115
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "EbReBuilderState"
     }
    ]
@@ -150,18 +150,18 @@
   },
   "def node.LeiosClosureCheck.snoc": {
    "class": "Mirror",
-   "digest": "e3c8c9b44439b306",
-   "note": "Check the declared hash and size at the next reference, then cumulative transaction-byte, execution-unit, and reference-script limits.",
+   "digest": "98682bda33eb2b60",
+   "note": "Check the declared hash and size at the next reference via validateEbTxHash and validateEbTxSize, then cumulative transaction-byte, execution-unit, and reference-script limits.",
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
      "lines": [
-      272,
-      359
+      275,
+      395
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "snocTxEbReBuilderDijkstra"
     }
    ]
