@@ -211,12 +211,6 @@
  "glue": [
   {
    "definitions": [
-    "val node.metrics.Catalogue.registered"
-   ],
-   "reason": "the definitions the node's registry is seeded with, the mux counters' gauges left to their first set"
-  },
-  {
-   "definitions": [
     "def node.metrics.CertificateLabel.of",
     "def node.metrics.HeaderFieldsLabel.of",
     "enum node.metrics.CertificateLabel",
@@ -238,6 +232,12 @@
     "val node.metrics.Catalogue.pqShimSeconds"
    ],
    "reason": "Scala plumbing: the definitions and label values of Scarab's own measurements of block and header sizes, delays from a slot's start, header verification, forging and the post-quantum library's calls; no upstream counterpart (pq-prototype branch only)"
+  },
+  {
+   "definitions": [
+    "val node.metrics.Catalogue.registered"
+   ],
+   "reason": "the definitions the node's registry is seeded with, the mux counters' gauges left to their first set"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Catalogue.scala"
