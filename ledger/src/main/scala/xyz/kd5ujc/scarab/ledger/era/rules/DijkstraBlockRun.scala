@@ -815,3 +815,67 @@ object DijkstraBlockRun:
         )
       )
       .map(_.map { case (after, _) => (after.bbody.ls, after.proposals) })
+
+  /** The endorser block `eb` applied to `state` and `proposals` with full validation
+    * (`applyEndorserBlockEither EPDiscard ValidateAll`, `Dijkstra/Block.hs:121-137`, cardano-ledger
+    * 8261c3ff), running [[DijkstraEb.dijkstraEbTransition]] and [[DijkstraEb.ebLedgersTransition]]
+    * under `RuleT.Policy.Accumulate`.
+    */
+  def applyEndorserBlock(
+      globals: Globals,
+      lastTickSlotNo: SlotNo,
+      pp: PParams[Dijkstra],
+      account: ChainAccountState,
+      eb: EndorserBlock,
+      context: DijkstraUtxoContext,
+      state: LedgerState[Dijkstra],
+      proposals: Proposals[Dijkstra],
+      evaluator: ScriptEvaluator[Id],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id],
+      slotToPOSIXTime: BigInt => Either[TranslationError, BigInt]
+  ): Either[DijkstraRuleDefect, Either[
+    NonEmptyChain[EbPredFailure[Dijkstra]],
+    (LedgerState[Dijkstra], Proposals[Dijkstra])
+  ]] =
+    type EbState = (LedgerState[Dijkstra], Proposals[Dijkstra])
+    type EbF[A] = RuleT[EbPredFailure[Dijkstra], DijkstraRuleDefect, EbState, A]
+    given Stateful[EbF, LedgerState[Dijkstra]] =
+      summon[Stateful[EbF, EbState]].focus(
+        Lens[EbState, LedgerState[Dijkstra]](_._1)(l => s => (l, s._2))
+      )
+    given Stateful[EbF, Proposals[Dijkstra]] =
+      summon[Stateful[EbF, EbState]].focus(
+        Lens[EbState, Proposals[Dijkstra]](_._2)(p => s => (s._1, p))
+      )
+    given Tell[EbF, Chain[LedgerEvent[Dijkstra]]] = new Tell[EbF, Chain[LedgerEvent[Dijkstra]]]:
+      val functor: Functor[EbF] = summon[Monad[EbF]]
+      def tell(events: Chain[LedgerEvent[Dijkstra]]): EbF[Unit] = Monad[EbF].unit
+    given ScriptEvaluator[EbF] =
+      request => Monad[EbF].unit.map(_ => evaluator.evaluate(request))
+    given Raise[EbF, ScriptVerdictUnavailable] =
+      summon[Raise[EbF, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.Unavailable(_))
+    given Raise[EbF, UtxoStateDefect] =
+      summon[Raise[EbF, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.UtxoState(_))
+    given Raise[EbF, LedgerDefect] =
+      summon[Raise[EbF, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.Ledger(_))
+    given Raise[EbF, PoolDefect] =
+      summon[Raise[EbF, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.Pool(_))
+    given Raise[EbF, GovDefect] =
+      summon[Raise[EbF, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.Gov(_))
+    given Phase2Deferral[EbF, Dijkstra] = Phase2Deferral.now
+    Judgment
+      .judge(
+        DijkstraEb.dijkstraEbTransition[EbF](
+          lastTickSlotNo,
+          pp,
+          account,
+          eb,
+          context,
+          verdicts,
+          decoder,
+          slotToPOSIXTime
+        ),
+        RuleT.Policy.Accumulate
+      )(globals, (state, proposals))
+      .map(_.map(_._1))

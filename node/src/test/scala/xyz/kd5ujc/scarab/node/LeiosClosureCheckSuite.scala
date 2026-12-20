@@ -714,6 +714,49 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     assertEquals(again, apart(after, TxEnv.Validation.NonStatic))
   }
 
+  test(
+    "cached transaction checks its reference before LEDGER reapplication, uncached checks after (ReBuilder.hs:309-330, cardano-ledger 8261c3ff)"
+  ) {
+    val after = proposalState
+      .rebuild(proposalTx, proposalEnv, TxEnv.Validation.All)
+      .fold(r => fail(r.message), _.fold(fs => fail(s"$fs"), identity))
+    val txHash = DijkstraTx.hashAnnotated(proposalTx)
+    val actualSize = DijkstraTx.originalBytesSize32(proposalTx).value.toLong
+    val wrongSize = actualSize + 1L
+    val roomy = LeiosClosureCheck.EbLimits(
+      1L << 20,
+      1L << 20,
+      xyz.kd5ujc.scarab.plutus.ExUnits(BigInt(1) << 40, BigInt(1) << 40),
+      1L << 20
+    )
+    val rebuild = LeiosClosureCheck.Rebuild(
+      Vector(
+        txHash -> xyz.kd5ujc.scarab.ledger.Unsigned
+          .wrapping[xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32](BigInt(wrongSize))
+      ),
+      roomy
+    )
+    val reapplied = LeiosClosureCheck.goValidate(
+      Vector((txHash, proposalTx, LeiosClosureCheck.Step.Reapply)),
+      after,
+      proposalEnv,
+      Some(rebuild)
+    )
+    assertEquals(
+      reapplied.verdict,
+      EbClosureVerdict.Invalid(EbRefusal.TxSizeMismatch(0, Mismatch(actualSize, wrongSize)))
+    )
+    val applied = LeiosClosureCheck.goValidate(
+      Vector((txHash, proposalTx, LeiosClosureCheck.Step.Apply)),
+      after,
+      proposalEnv,
+      Some(rebuild)
+    )
+    val (index, failures) = refused(applied.verdict)
+    assertEquals(index, 0)
+    assert(failures.exists(spendsMissing), s"$failures")
+  }
+
   test("the size and the re-build read once are the two read apart on reference scripts (#1380)") {
     // the same comparison on each testnet transaction of the chain contexts whose spent or read
     // outputs carry a reference script, on the testnet's genesis state holding the outputs it
