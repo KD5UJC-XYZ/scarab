@@ -6,12 +6,12 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 import java.security.MessageDigest
 import munit.FunSuite
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.{NtcVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
-import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
+import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, ReferenceLayout}
 
 /** `DebugLedgerConfig` against cardano-node's own answers, recorded from a node started on each
   * genesis directory. The answer is the configuration's, whatever the state; below node-to-client
@@ -261,8 +261,20 @@ class LedgerConfigSuite extends FunSuite:
       }
   }
 
-  test("the Leios build answers the same bytes at every version") {
+  // the form itself is held to the upstream golden in `W49ConsensusGoldenSuite`; this is the answer
+  // to the query at each version, with the epoch the configuration sets for the fork into Dijkstra
+  test("the Leios build answers the same bytes at every version, the configured fork in them") {
     val build = ReferenceBuild.Leios
     val setup = started(build, "fixtures/dijkstra-devnet-w49/genesis")
-    assertEquals(from20.map(answerAt(setup, build, _).hex).distinct.size, 1)
+    val answers = from20.map(answerAt(setup, build, _))
+    assertEquals(answers.map(_.hex).distinct.size, 1)
+    answers.foreach { bytes =>
+      val config =
+        Cbor.decode(bytes, HaskellState.limits).fold(e => fail(e.message), identity)
+      // the eras' configurations, Conway's, its trigger
+      val trigger = Vector(1, 6, 12).foldLeft(config)((node, i) =>
+        node.items.flatMap(_.drop(i).nextOption()).getOrElse(fail(s"no child $i"))
+      )
+      assertEquals(trigger.original.hex, "820101")
+    }
   }
