@@ -2,31 +2,32 @@
  "entries": {
   "def network.LeiosFetchPipelined.run": {
    "class": "Mirror",
-   "digest": "3443ccd568819f39",
+   "digest": "c6674b79bde806ea",
    "evidence": [
+    "LeiosFetchPipelinedSuite",
     "LeiosFetchProtocolSuite"
    ],
-   "note": "Dispatches typed EB or bitmap transactions requests up to the pipeline depth. A FIFO receiver collects each reply, ignores its callback while draining, and the sender emits MsgDone after the last outstanding reply.",
+   "note": "Collects the replies already handled, then waits for a stop or a job, the stop first, and sends at once; at the depth one reply is collected first. A FIFO receiver beside it hands each reply to its job, ignores it while draining, and MsgDone follows the last outstanding reply. The job hooks of e77b540d (LeiosFetchJobActions) are not here (#1809).",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client.hs",
      "lines": [
-      76,
-      165
+      81,
+      187
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "leiosFetchClientPeerPipelined"
     },
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client.hs",
      "lines": [
-      49,
-      55
+      59,
+      65
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "SomeLeiosFetchJob"
     }
    ]

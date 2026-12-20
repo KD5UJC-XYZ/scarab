@@ -1741,7 +1741,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
                     typed(
                       LeiosFetchPipelined.run[IO, Unit](
                         cc,
-                        jobs.tryTake.map(_.fold(Left(IO.never))(j => Right(Right(j))))
+                        jobs.take.map(Right(_))
                       )
                     )
                   )
