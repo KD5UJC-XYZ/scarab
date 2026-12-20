@@ -207,8 +207,9 @@ def command(effort, workdir, last_message, codex="codex"):
 
 
 def references(workdir):
-    """The directory of the reference clones: `REFERENCES` in the main checkout of `workdir`'s repository."""
-    common = Path(git(workdir, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+    """The directory of the reference clones: `REFERENCES` in the main checkout of `workdir`'s repository. Git prints
+    the common directory relative to `workdir` or absolute (`--path-format` is Git 2.31's, newer than `GIT_OLDEST`)."""
+    common = (Path(workdir) / git(workdir, "rev-parse", "--git-common-dir").strip()).resolve()
     return common.parent / REFERENCES
 
 

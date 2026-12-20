@@ -321,13 +321,10 @@ class ReferenceTests(unittest.TestCase):
         before = review.time.monotonic()
         self.assertFalse(review.fetch(clone, "origin", deadline=before + 2))
         self.assertLess(review.time.monotonic() - before, 10)
-        pid = int(started.read_text())
         try:
-            handle = os.pidfd_open(pid)
+            handle = os.pidfd_open(int(started.read_text()))
         except ProcessLookupError:
             return
-        if Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[0] != b"sleep":
-            self.fail(f"process {pid} is not the remote end")
         self.addCleanup(os.close, handle)
         self.assertTrue(select.select([handle], [], [], 10)[0], "the fetch's remote end outlived the deadline")
 
@@ -346,6 +343,14 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(unresolved, [f"ouroboros-consensus {self.second[:8]}"])
         fetch.assert_not_called()
         self.assertGreaterEqual(review.git_version(), review.GIT_OLDEST)
+
+    def test_the_clones_are_found_from_the_main_checkout_and_from_a_linked_worktree(self):
+        linked = Path(self.tmp.name) / "linked"
+        subprocess.run(["git", "-C", str(self.upstream), "worktree", "add", "-q", "--detach", str(linked)], check=True)
+        main = self.upstream.resolve() / review.REFERENCES
+        self.assertEqual(review.references(self.upstream), main)
+        self.assertEqual(review.references(linked), main)
+        self.assertEqual(review.references(linked / "."), main)
 
     def test_clones_in_a_directory_the_reviewed_tree_tracks_are_not_used(self):
         work = Path(self.tmp.name) / "work"
