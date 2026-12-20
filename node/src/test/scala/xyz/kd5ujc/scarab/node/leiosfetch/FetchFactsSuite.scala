@@ -149,6 +149,30 @@ class FetchFactsSuite extends FailsOnUncaught:
     )
   }
 
+  // A client opened in a composed transaction would have no control, and `stop` could not reach it:
+  // a client is opened only through `client`, which gives it its control in the same step. What
+  // its session reads the round trip by is made only there.
+  test("a client cannot be opened in a composed transaction") {
+    assertEquals(
+      compileErrors(
+        "created.flatMap(facts => facts.connection.use(connection => facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, connection)(using failing).use(client => facts.attempt(facts.runtime.takeRequest[Transaction](client))(using failing))))"
+      ),
+      ""
+    )
+    assertNotEquals(
+      compileErrors(
+        "created.flatMap(facts => facts.connection.use(connection => facts.attempt(facts.runtime.openClient[Transaction](0, IsBigLedgerPeer.NotBigLedgerPeer, connection))(using failing)))"
+      ),
+      ""
+    )
+    assertNotEquals(
+      compileErrors(
+        "created.flatMap(facts => facts.connection.use(connection => facts.attempt(facts.runtime.openClient[Transaction](0, IsBigLedgerPeer.NotBigLedgerPeer, FetchFacts.RoundTrips(connection)))(using failing)))"
+      ),
+      ""
+    )
+  }
+
   // A stop can come just after its client was torn down; it must not stay for the runtime's life.
   test("a stop that comes after its client's teardown leaves nothing behind") {
     for
@@ -262,7 +286,7 @@ class FetchFactsSuite extends FailsOnUncaught:
         control <- TestControl.execute(
           need(
             facts.awaitAnswer(
-              Stateful[Transaction, RuntimeState[FetchFacts.Connection, Int]]
+              Stateful[Transaction, RuntimeState[FetchFacts.RoundTrips, Int]]
                 .inspect(_.pending.get(Work.Body(point(0))))
             )
           )
@@ -538,9 +562,9 @@ object FetchFactsSuite:
     (key, request) => (key, request).asRight
 
   type Transaction[A] =
-    xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Transact[FetchFacts.Connection, Int, A]
+    xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Transact[FetchFacts.RoundTrips, Int, A]
   type Total[A] =
-    xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Step[FetchFacts.Connection, Int, A]
+    xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Step[FetchFacts.RoundTrips, Int, A]
 
   /** A runtime whose fibers yield every other step, the most often there is. */
   private val EveryStep: IORuntimeConfig = IORuntimeConfig(1, 2)

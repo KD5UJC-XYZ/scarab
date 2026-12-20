@@ -2,7 +2,7 @@
  "entries": {
   "class node.leiosfetch.FetchFacts": {
    "class": "Gap",
-   "digest": "5b5a03471834ccf1",
+   "digest": "d6c355edf7c9df52",
    "note": "the runtime's TVar of RuntimeState, its readiness and runtimeClosing in one Ref: each transition is one Readiness.publish of a pure FetchRuntime step, so what is one STM transaction there is one modify here; a transaction composed with state outside the runtime (the kernel's peers, OwnedWork, receipt tasks) is not one step; FetchFactsSuite runs the Wait.hs cases through it, and no suite compares the two (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -21,11 +21,11 @@
   },
   "def node.leiosfetch.FetchFacts#client": {
    "class": "Mirror",
-   "digest": "9640f3decbdbdea4",
+   "digest": "72391b5b075e17ba",
    "evidence": [
     "FetchFactsSuite"
    ],
-   "note": "openClient on acquire and closeClient on release, as the kernel brackets a client",
+   "note": "openClient on acquire and closeClient on release, as the kernel brackets a client; the only way to open one, as the reference's client opens its session alone in its own atomically (NodeToNode.hs:1531-1539 at ee9649b0)",
    "structure": "same",
    "upstream": [
     {
@@ -212,10 +212,11 @@
    "definitions": [
     "class node.leiosfetch.FetchFacts.Connection",
     "class node.leiosfetch.FetchFacts.Held",
+    "class node.leiosfetch.FetchFacts.RoundTrips",
     "enum node.leiosfetch.FetchFacts.Next",
     "object node.leiosfetch.FetchFacts"
    ],
-   "reason": "what the Ref holds, the answer of next (Either a job), and the connection a session reads its round trip by (the reference's connectionRtt reader of its TVar)"
+   "reason": "what the Ref holds, the answer of next (Either a job), the connection whose round trip the facts hold, and what a session reads it by (the reference's connectionRtt reader of its TVar), made only where a client is opened with its control"
   },
   {
    "definitions": [
