@@ -398,9 +398,9 @@ object LeiosFetchJobs:
       )
       .map(TxBitmaps(_))
 
-  /** `nextLeiosFetchClientCommand` (`LeiosDemoLogic.hs` 716-794 at 2416493b): the client's next
-    * instruction. Its result once the client is told to stop; else the peer's next request to send
-    * as its job; and when neither is ready, the wait for whichever comes first. The stop and the
+  /** The client's next instruction, waiting until there is one (`next`,
+    * `MiniProtocol/LeiosFetch/Client.hs:102-103` of ouroboros-consensus ee9649b0): its result once
+    * the client is told to stop, else the peer's next request to send as its job. The stop and the
     * request are one decision of `requests` ([[LeiosRequestsToSend]]), the stop first.
     */
   def next[F[_]](
@@ -409,21 +409,14 @@ object LeiosFetchJobs:
   )(using
       F: Async[F],
       raise: Raise[F, NetworkError]
-  ): F[
-    Either[F[LeiosFetchPipelined.Instruction[F, Unit]], LeiosFetchPipelined.Instruction[F, Unit]]
-  ] =
-    def instruction(
-        taken: LeiosRequestsToSend.Taken
-    ): F[LeiosFetchPipelined.Instruction[F, Unit]] = taken match
+  ): F[LeiosFetchPipelined.Instruction[F, Unit]] =
+    requests.take.flatMap {
       case LeiosRequestsToSend.Taken.Stop => F.pure(Left(()))
       case LeiosRequestsToSend.Taken.Request(request) =>
         job(request).fold(
           e => NetworkError.IllegalTransition(Protocols.LeiosFetch, ProtocolError.Leios(e)).raise,
           j => F.pure(Right(j))
         )
-    requests.tryTake.flatMap {
-      case Some(taken) => instruction(taken).map(Right(_))
-      case None        => F.pure(Left(requests.take.flatMap(instruction)))
     }
 
 /** The LeiosFetch server's answers, from the node's endorser-block store (`serveEb` and `serveTxs`,

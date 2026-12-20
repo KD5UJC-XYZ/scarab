@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.protocol.NtNHeader
   */
 final class InMemoryPeers private (
     magic: Long,
+    settings: NodeToNodeServer.Settings,
     servers: Ref[IO, Map[PeerNetwork.Addr, ServerHandlers[IO, NtNHeader]]],
     opened: Ref[IO, Map[PeerNetwork.Addr, Int]],
     closed: Ref[IO, Map[PeerNetwork.Addr, Int]],
@@ -51,7 +52,7 @@ final class InMemoryPeers private (
           closedOnce <- Resource.eval(Ref.of[IO, Boolean](false))
           _ <- Resource.eval(ends.update(m => m.updated(peer, pair._1 :: m.getOrElse(peer, Nil))))
           _ <- Handle
-            .allow[NetworkError](Served.accept(pair._1, magic, handlers).void)
+            .allow[NetworkError](Served.accept(pair._1, magic, handlers, settings).void)
             .rescue(_ => IO.unit)
             .background
           clientBearer = new Bearer[IO]:
@@ -84,13 +85,17 @@ final class InMemoryPeers private (
   def closedConnections: IO[Map[PeerNetwork.Addr, Int]] = closed.get
 
 object InMemoryPeers:
-  def create(magic: Long): IO[InMemoryPeers] =
+  /** No peer yet; each is served with `settings`, the release bundle's by default. */
+  def create(
+      magic: Long,
+      settings: NodeToNodeServer.Settings = NodeToNodeServer.Settings()
+  ): IO[InMemoryPeers] =
     (
       Ref.of[IO, Map[PeerNetwork.Addr, ServerHandlers[IO, NtNHeader]]](Map.empty),
       Ref.of[IO, Map[PeerNetwork.Addr, Int]](Map.empty),
       Ref.of[IO, Map[PeerNetwork.Addr, Int]](Map.empty),
       Ref.of[IO, Map[PeerNetwork.Addr, List[Bearer[IO]]]](Map.empty)
-    ).mapN(new InMemoryPeers(magic, _, _, _, _))
+    ).mapN(new InMemoryPeers(magic, settings, _, _, _, _))
 
   /** The address of the n-th test peer. */
   def address(n: Int): PeerNetwork.Addr =

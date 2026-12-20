@@ -88,14 +88,19 @@ which run a whole node against a simulated peer, are not ported.
   ([`fetchPriorityTiers`](https://github.com/IntersectMBO/ouroboros-consensus/blob/ee9649b0/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs#L688-L725)),
   with its cases in `LeiosFetchLogicSuite`.
 - A slot is worth voting on for `3 L_hdr + L_vote + L_diff`, as the ledger at the current slot has them.
+- The client sends each request as soon as it has one, also while answers are outstanding, at most 150 of them; with that
+  many the next request, taken already, waits for one. Its next instruction is the stop where it could be a request too.
+  Having taken the stop it sends no more requests, drops the answers still to come without hashing or checking them, and
+  ends with `MsgDone`; a stop that comes while a request waits at the limit is taken after that request is sent
+  ([`leiosFetchClientPeerPipelined`](https://github.com/IntersectMBO/ouroboros-consensus/blob/ee9649b0/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client.hs#L81-L187)).
+  The cases of the reference's `LeiosFetch/Client.hs` run against it (`LeiosFetchPipelinedSuite`), but for what they
+  check of a job's hooks, which it does not have (#1809).
 - The endorser block a node forges is held once it is written, so its closure is not fetched back from a peer.
 - What is acquired is reported once its write has landed, to chain selection, the voter, the LeiosNotify servers and
   the egress credit alike.
 
 Gaps:
 
-- The client sends a newly queued request only between answers, where the reference's pipelined client sends it at once
-  (#1688).
 - Every peer has the byte cap of an ordinary peer, also a big-ledger one, whose cap is larger in the reference, and the
   decision takes the peers in the order they connected, not by their addresses (#1688).
 - The LeiosNotify server drops an offer to a peer that has no credit left when the offer reaches its queue, and a

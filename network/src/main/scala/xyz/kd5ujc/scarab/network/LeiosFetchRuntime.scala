@@ -33,23 +33,34 @@ enum LeiosFetchJob[F[_]]:
       onReply: Vector[Bytes] => Raise[F, NetworkError] ?=> F[Unit]
   )
 
-/** The pipelined LeiosFetch client (`leiosFetchClientPeerPipelined`, `LeiosDemoOnlyTestFetch.hs`
-  * 587-683 at 2416493b), run by the reference's pipelined driver (`runPipelinedPeerWithLimits`).
-  * `next` is the next instruction: the client's result, which ends it once every answer outstanding
-  * has arrived, or a job; or, when neither is ready, the action that waits for one.
+/** The pipelined LeiosFetch client (`leiosFetchClientPeerPipelined`,
+  * `MiniProtocol/LeiosFetch/Client.hs:81-187` of ouroboros-consensus ee9649b0), run as the
+  * reference's driver runs it (`runPipelinedPeerWithDriver` over `progressDriverWithLimits`,
+  * `Network/NodeToNode/LeiosFetch.hs:214-225`). `next` waits for the next instruction: the client's
+  * result, which ends it once every answer outstanding has arrived, or a job. Where it could give
+  * either it gives the result, so that a client that could both stop and send stops.
   *
-  *   - With no answer outstanding a job is sent at once; at the pipeline's depth the client waits
-  *     for an answer first; below it, it collects an answer that has arrived, if one has, and
-  *     sends.
-  *   - With nothing ready, the client waits for an answer while any is outstanding, and for the
-  *     next instruction otherwise.
-  *   - With the result, the remaining answers are collected and not handed on (`AlreadyDraining`),
-  *     and the client sends `MsgDone`.
+  *   - The client collects every answer already handled and then waits for the next instruction,
+  *     also while answers are outstanding: a job is sent as soon as there is one, never after an
+  *     answer it does not need.
+  *   - Only at the pipeline's depth does a job wait for an answer. It has been taken from `next` by
+  *     then, so it is sent before a result that comes while it waits.
+  *   - With the result, the remaining answers are collected and not handed on (`AlreadyDraining`):
+  *     their continuations are not called at all. One already being handed on is not interrupted;
+  *     then the client sends `MsgDone`.
+  *
+  * The client waits on `next` alone, and cancels it only where the connection ends: the receiver
+  * failed, beside it, or the whole client is cancelled. So no job or result `next` has taken is
+  * lost while the client runs. With no answer outstanding nothing here sees the bearer close: the
+  * connection's owner cancels the client then, as it does every hot protocol's. Not here yet are
+  * the hooks of a job (`LeiosFetchJobActions`, `:52-56`): a job is not asked again before it is
+  * sent, as no job can be withdrawn (#1809).
   *
   * The answers are received by a receiver of their own, as the driver's receiver queue receives
   * them: each is handed to its job's continuation as it arrives, in the order sent, and counted as
   * arrived only after. Each is awaited under the Block or BlockTxs state's time limit and received
-  * under its byte limit (`timeLimitsLeiosFetch`, `byteLimitsLeiosFetch`, `:231-253`).
+  * under its byte limit (`byteLimitsLeiosFetch`, `timeLimitsLeiosFetch`,
+  * `MiniProtocol/LeiosFetch/Type.hs:245-264`).
   */
 object LeiosFetchPipelined:
   /** `leiosFetchPipelineDepth` (`Ouroboros/Consensus/Network/NodeToNode.hs` 2148-2168 at 2416493b):
@@ -66,7 +77,7 @@ object LeiosFetchPipelined:
 
   def run[F[_], A](
       channel: MuxChannel[F],
-      next: F[Either[F[Instruction[F, A]], Instruction[F, A]]],
+      next: F[Instruction[F, A]],
       settings: Settings = Settings()
   )(using F: Async[F], raise: Raise[F, NetworkError]): F[A] =
     val id = Protocols.LeiosFetch
@@ -80,12 +91,9 @@ object LeiosFetchPipelined:
       draining <- Ref.of[F, Boolean](false)
       result <- Deferred[F, A]
       sender = Fibers.scoped[F, NetworkError, Unit](NetworkError.Defect(_)) {
+        // `n` answers are outstanding, the handled ones not yet collected among them
         def go1(n: Int): F[Unit] =
-          next.flatMap {
-            case Left(waiting) =>
-              if n == 0 then waiting.flatMap(go2(0, _)) else arrived.take *> go1(n - 1)
-            case Right(instruction) => go2(n, instruction)
-          }
+          arrived.tryTake.flatMap(_.fold(next.flatMap(go2(n, _)))(_ => go1(n - 1)))
         def go2(n: Int, instruction: Instruction[F, A]): F[Unit] = instruction match
           case Left(a) =>
             draining.set(true) *> arrived.take.replicateA_(n) *> send(LeiosFetch.Message.Done) *>
@@ -102,7 +110,8 @@ object LeiosFetchPipelined:
         go1(0)
       }
       receiver = Fibers.scoped[F, NetworkError, Unit](NetworkError.Defect(_)) {
-        def handed(action: F[Unit]): F[Unit] = draining.get.ifM(F.unit, action)
+        // by name: while draining the continuation is not called, so nothing of it is computed
+        def handed(action: => F[Unit]): F[Unit] = draining.get.ifM(F.unit, action)
         def receive(state: LeiosFetch.State, limit: Int): F[LeiosFetch.Message] =
           Timed.within(settings.busyTimeout, id, state.toString)(
             channel.recv(limit)(LeiosFetch.incremental(state))

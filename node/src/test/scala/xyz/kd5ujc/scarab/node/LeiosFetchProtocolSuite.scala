@@ -105,18 +105,21 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
       ).flatMap(r => served.tryGet.map(r -> _.flatten))
     }
 
-  /** The client run over `jobs` in turn, then stopped once every answer has been handled: with no
-    * job left the client waits, so it collects every answer before it stops. A result given while
-    * answers are outstanding would leave them unhandled, as the reference's drain does.
+  /** The client run over `jobs` in turn, then stopped once the last answer has been handled: the
+    * stop is queued by its handler. A stop given while answers are outstanding would leave them
+    * unhandled, as the reference's drain does.
     */
-  private def fetch(channel: MuxChannel[IO], jobs: Vector[LeiosFetchJob[IO]])(using
+  private def fetch(channel: MuxChannel[IO], jobs: NonEmptyVector[LeiosFetchJob[IO]])(using
       Net
   ): IO[Unit] =
-    Queue.unbounded[IO, LeiosFetchJob[IO]].flatMap { q =>
-      jobs.traverse_(q.offer) *> LeiosFetchPipelined.run[IO, Unit](
-        channel,
-        q.tryTake.map(_.fold(Left(IO.pure(Left(()))))(j => Right(Right(j))))
-      )
+    Queue.unbounded[IO, LeiosFetchPipelined.Instruction[IO, Unit]].flatMap { q =>
+      val stopping = jobs.last match
+        case LeiosFetchJob.Block(p, onReply) =>
+          LeiosFetchJob.Block[IO](p, eb => onReply(eb) *> q.offer(Left(())))
+        case LeiosFetchJob.BlockTxs(p, bits, onReply) =>
+          LeiosFetchJob.BlockTxs[IO](p, bits, txs => onReply(txs) *> q.offer(Left(())))
+      (jobs.init :+ stopping).traverse_(job => q.offer(Right(job))) *>
+        LeiosFetchPipelined.run[IO, Unit](channel, q.take)
     }
 
   private def bitmaps(offsets: Int*): TxBitmaps =
@@ -145,7 +148,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
         result <- connected(store)(ch =>
           fetch(
             ch,
-            Vector(
+            NonEmptyVector.of(
               LeiosFetchJob.Block[IO](p, bytes => listed.update(_ :+ bytes)),
               LeiosFetchJob.BlockTxs[IO](p, bitmaps((0 until 70)*), txs => got.update(_ :+ txs)),
               LeiosFetchJob.BlockTxs[IO](p, bitmaps(1, 63, 64, 69), txs => got.update(_ :+ txs))
@@ -171,11 +174,13 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
         result <- connected(store)(ch =>
           fetch(
             ch,
-            Vector.tabulate(n)(i =>
-              LeiosFetchJob.BlockTxs[IO](
-                p,
-                bitmaps(i % 3),
-                txs => order.update(_ :+ i) *> IO(assertEquals(txs, Vector(tx(i % 3))))
+            NonEmptyVector.fromVectorUnsafe(
+              Vector.tabulate(n)(i =>
+                LeiosFetchJob.BlockTxs[IO](
+                  p,
+                  bitmaps(i % 3),
+                  txs => order.update(_ :+ i) *> IO(assertEquals(txs, Vector(tx(i % 3))))
+                )
               )
             )
           )
@@ -196,7 +201,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
       .evalTap(s => ok(LeiosFetchRig.write(s, partial, eb, Vector(0 -> tx(0)))))
       .use { store =>
         def refusal(job: LeiosFetchJob[IO]) =
-          connected(store)(ch => fetch(ch, Vector(job))).map {
+          connected(store)(ch => fetch(ch, NonEmptyVector.one(job))).map {
             case (Left(_), Some(NetworkError.LeiosFetchRefused(r))) => Some(r)
             case _                                                  => None
           }
@@ -233,7 +238,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
           )
           // the pipelined client keeps the limit of BlockTxs, 550,000 bytes, and refuses it
           pipelined <- connected(store)(ch =>
-            fetch(ch, Vector(LeiosFetchJob.BlockTxs[IO](p, all, _ => IO.unit)))
+            fetch(ch, NonEmptyVector.one(LeiosFetchJob.BlockTxs[IO](p, all, _ => IO.unit)))
           )
         yield
           assertEquals(
@@ -283,31 +288,23 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
   test("the stop is the client's next instruction, whatever was queued before or after it") {
     typed {
       for
-        // polled: a request queued after the stop is not taken
+        // ready: a request queued after the stop is not taken
         after <- LeiosRequestsToSend.create[IO]
         _ <- after.terminate *> after.offer(NonEmptyVector.one(blockRequest))
-        polledAfter <- LeiosFetchJobs.next(after, job)
-        // polled: nor is one queued before it
+        readyAfter <- LeiosFetchJobs.next(after, job)
+        // ready: nor is one queued before it
         before <- LeiosRequestsToSend.create[IO]
         _ <- before.offer(NonEmptyVector.one(blockRequest)) *> before.terminate
-        polledBefore <- LeiosFetchJobs.next(before, job)
-        // awaited: the wait the client was given ends with the stop, not with the request queued
-        // after it
-        awaited <- LeiosRequestsToSend.create[IO]
-        instruction <- LeiosFetchJobs.next(awaited, job)
-        waiting <- instruction.fold(IO.pure, ready => IO(fail(s"ready at once: $ready")))
-        _ <- awaited.terminate *> awaited.offer(NonEmptyVector.one(blockRequest))
-        woken <- waiting
+        readyBefore <- LeiosFetchJobs.next(before, job)
         // without a stop the request is the job
         open <- LeiosRequestsToSend.create[IO]
         _ <- open.offer(NonEmptyVector.one(blockRequest))
         sent <- LeiosFetchJobs.next(open, job)
       yield
-        assertEquals(polledAfter.map(_.left.toOption), Right(Some(())))
-        assertEquals(polledBefore.map(_.left.toOption), Right(Some(())))
-        assertEquals(woken.left.toOption, Some(()))
+        assertEquals(readyAfter.left.toOption, Some(()))
+        assertEquals(readyBefore.left.toOption, Some(()))
         sent match
-          case Right(Right(LeiosFetchJob.Block(point, _))) =>
+          case Right(LeiosFetchJob.Block(point, _)) =>
             assertEquals(point, EbPoint(slot(3), EbHash.fromBytes(Bytes(Vector.fill(32)(5)))))
           case other => fail(s"not the request's job: $other")
     }.map(r => assert(r.isRight, r.toString))
@@ -363,41 +360,6 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
       assert(runs.nonEmpty)
       runs.foreach((ops, seen) => assertEquals(seen, model(ops), ops.toString))
     }
-  }
-
-  test("a stop before a request queued after it puts MsgDone next on the wire") {
-    typed(
-      linked(protocols = Set(Protocols.LeiosFetch)).use { (c, s) =>
-        for
-          cc <- c.channel(Protocols.LeiosFetch)
-          sc <- s.channel(Protocols.LeiosFetch)
-          requests <- LeiosRequestsToSend.create[IO]
-          waiting <- Deferred[IO, Unit]
-          // the client's instruction, noting when the client is given the wait
-          next = LeiosFetchJobs
-            .next(requests, job)
-            .flatTap(_.fold(_ => waiting.complete(()).void, _ => IO.unit))
-          // the client's failure is a value of its own scope, and it is cancelled when the test
-          // ends, whatever the first message was
-          client = Fibers.scoped[IO, NetworkError, Unit](NetworkError.Defect(_))(
-            LeiosFetchPipelined.run[IO, Unit](cc, next)
-          )
-          seen <- client.background.use { joined =>
-            for
-              _ <- waiting.get
-              _ <- requests.terminate *> requests.offer(NonEmptyVector.one(blockRequest))
-              first <- sc.recv(LeiosFetchServer.IdleByteLimit)(
-                LeiosFetch.incremental(LeiosFetch.State.Idle)
-              )
-              // the client ends only once it has sent MsgDone: anything else is not waited for
-              ended <- first match
-                case LeiosFetch.Message.Done => joined.flatMap(_.embedNever).map(Some(_))
-                case _                       => IO.pure(None)
-            yield (first, ended)
-          }
-        yield seen
-      }
-    ).map(r => assertEquals(r, Right((LeiosFetch.Message.Done, Some(Right(()))))))
   }
 
   test("the W49 node-to-node wire numbers, pipeline depths and ingress limits agree") {
