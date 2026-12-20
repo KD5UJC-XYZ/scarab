@@ -33,6 +33,18 @@
     {
      "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/lane/HandoffPropertySuite.scala",
      "test": "a hand-off answers every offer and take as a bounded FIFO of its capacity"
+    },
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/lane/HandoffPropertySuite.scala",
+     "test": "a hand-off never holds more than its capacity, however many fibers wait to take"
+    },
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/lane/HandoffPropertySuite.scala",
+     "test": "a canceled take costs a hand-off no value and no room"
+    },
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/lane/HandoffPropertySuite.scala",
+     "test": "a take canceled as a value is offered has the value, or leaves it: never both, nor neither"
     }
    ]
   }
