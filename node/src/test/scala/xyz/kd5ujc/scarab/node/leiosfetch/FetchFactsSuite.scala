@@ -135,12 +135,27 @@ class FetchFactsSuite extends FailsOnUncaught:
       facts <- created
       client <- need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(IO.pure))
       gone <- faults(facts.next(client))
-      other <- need(facts.client(1, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(IO.pure))
-      _ <- facts.stop(other)
-      stopped <- need(facts.next(other))
-    yield
-      assertEquals(gone, Left(RuntimeError.ClientClosed))
-      assertEquals(stopped, Next.Stop[Int]())
+    yield assertEquals(gone, Left(RuntimeError.ClientClosed))
+  }
+
+  test("a stopped client whose session is gone is told to stop") {
+    withClient((facts, client) =>
+      for
+        _ <- facts.closePeer(0)
+        _ <- facts.stop(client)
+        stopped <- need(facts.next(client))
+      yield assertEquals(stopped, Next.Stop[Int]())
+    )
+  }
+
+  // A stop can come just after its client was torn down; it must not stay for the runtime's life.
+  test("a stop that comes after its client's teardown leaves nothing behind") {
+    for
+      facts <- created
+      client <- need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(IO.pure))
+      _ <- facts.stop(client)
+      held <- facts.controlled
+    yield assertEquals(held, Set.empty[ClientRef[Int]])
   }
 
   // The reference's client retries its transaction on any change to what it read, signal or not.

@@ -21,7 +21,7 @@
   },
   "def node.leiosfetch.FetchFacts#client": {
    "class": "Mirror",
-   "digest": "6d710e8fd3b0fc43",
+   "digest": "be170a916ed80245",
    "evidence": [
     "FetchFactsSuite"
    ],
@@ -71,7 +71,7 @@
   },
   "def node.leiosfetch.FetchFacts#next": {
    "class": "Mirror",
-   "digest": "c27a4f1278f70e5f",
+   "digest": "a7827f3f8072b19e",
    "evidence": [
     "FetchFactsSuite"
    ],
@@ -92,7 +92,7 @@
   },
   "def node.leiosfetch.FetchFacts.create": {
    "class": "Mirror",
-   "digest": "1b0ea1a55b8be940",
+   "digest": "737c89d32d5f967f",
    "evidence": [
     "FetchFactsSuite"
    ],
@@ -171,6 +171,13 @@
     "type node.leiosfetch.FetchFacts.RoundTrips"
    ],
    "reason": "what the Ref holds, the answer of next (Either a job), and how a client reads its round trip"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#controlled",
+    "enum node.leiosfetch.FetchFacts.Control"
+   ],
+   "reason": "whether a client in use was told to stop, the value of the reference's ControlMessage the client waits on (awaitTerminate, Client/Replies.hs at ee9649b0), and a test's read of which clients' controls are held"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/FetchFacts.scala"

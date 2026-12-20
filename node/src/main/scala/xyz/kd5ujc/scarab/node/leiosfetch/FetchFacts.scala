@@ -30,7 +30,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
 }
 import xyz.kd5ujc.scarab.protocol.EbPoint
 
-import FetchFacts.{Held, Next, RoundTrips, Waited}
+import FetchFacts.{Control, Held, Next, RoundTrips, Waited}
 import FetchRuntime.given
 
 /** The facts the fetch clients and the coordinator share, in one `Ref` (`Runtime`,
@@ -92,17 +92,36 @@ final class FetchFacts[F[_], P] private (
   /** What the facts are now. */
   def facts: F[RuntimeState[RoundTrips[F], P]] = cell.get.map(_.state)
 
+  /** The clients whose control is held here, for a test of their teardown. */
+  private[leiosfetch] def controlled: F[Set[ClientRef[P]]] = cell.get.map(_.clients.keySet)
+
   /** The earliest deadline of a head (`nextDeadline`, `Runtime.hs:633-643` at ee9649b0). */
   def nextDeadline: F[Option[MonotonicTime]] = facts.map(_.nextDeadline)
 
   /** A client of `peer` while the resource is in use (`openClient` and `closeClient`,
-    * `Runtime.hs:215-250` and `789-794` at ee9649b0). Closing it forgets that it was told to stop.
+    * `Runtime.hs:215-250` and `789-794` at ee9649b0), with its control: whether it was told to stop
+    * is kept while the resource is in use and goes with it, as the reference's control message goes
+    * with its connection.
     */
   def client(peer: P, peerSize: IsBigLedgerPeer, roundTrips: RoundTrips[F])(using
       Raise[F, RuntimeError]
   ): Resource[F, ClientRef[P]] =
-    Resource.make(attempt(runtime.openClient[Tx](peer, peerSize, roundTrips)))(opened =>
-      commit(held => run(held.copy(stops = held.stops - opened), runtime.closeClient[Step](opened)))
+    Resource.make(
+      commitOrRaise(held =>
+        val (after, ((opened, woken), notice)) =
+          tryRun(held, runtime.openClient[Tx](peer, peerSize, roundTrips))
+        (
+          opened.fold(
+            _ => after,
+            client => after.copy(clients = after.clients.updated(client, Control.Running))
+          ),
+          ((opened, woken), notice)
+        )
+      )
+    )(opened =>
+      commit(held =>
+        run(held.copy(clients = held.clients - opened), runtime.closeClient[Step](opened))
+      )
     )
 
   /** `closePeer` (`Runtime.hs:256-270` at ee9649b0). */
@@ -134,12 +153,15 @@ final class FetchFacts[F[_], P] private (
     */
   def next(client: ClientRef[P])(using Raise[F, RuntimeError]): F[Next[P]] =
     await(held =>
-      if held.stops.contains(client) then Next.Stop[P]().some.pure[Tx]
+      if held.clients.get(client).contains(Control.Stopping) then Next.Stop[P]().some.pure[Tx]
       else runtime.takeRequest[Tx](client).map(_.map(Next.Request(_, _)))
     )
 
-  /** Tells the client to stop: its waiting [[next]] returns, and the next one at once. */
-  def stop(client: ClientRef[P]): F[Unit] = beside(held => held.copy(stops = held.stops + client))
+  /** Tells the client to stop: its waiting [[next]] returns, and the next one at once. A client
+    * whose resource was released has no control left to tell.
+    */
+  def stop(client: ClientRef[P]): F[Unit] =
+    beside(held => held.copy(clients = held.clients.updatedWith(client)(_.as(Control.Stopping))))
 
   /** The runtime is closing: no new client or request is admitted (`runtimeClosing`,
     * `Runtime.hs:107-108` at ee9649b0). Waiting clients look again.
@@ -314,9 +336,13 @@ object FetchFacts:
   final case class Held[F[_], P](
       state: RuntimeState[RoundTrips[F], P],
       admission: Admission,
-      stops: Set[ClientRef[P]],
+      clients: Map[ClientRef[P], Control],
       watching: Option[Deferred[F, Unit]]
   )
+
+  /** Whether a client in use was told to stop (the control message its client waits on). */
+  enum Control derives CanEqual:
+    case Running, Stopping
 
   private enum Waited[F[_], A]:
     case Done(result: Either[RuntimeError, A], woken: Option[Deferred[F, Unit]])
@@ -335,7 +361,7 @@ object FetchFacts:
         refused.raise,
         config =>
           (
-            F.ref(Held[F, P](RuntimeState.empty, Admission.Open, Set.empty, None)),
+            F.ref(Held[F, P](RuntimeState.empty, Admission.Open, Map.empty, None)),
             Readiness.create[F]
           ).mapN(new FetchFacts(_, _, config))
       )
