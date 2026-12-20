@@ -1225,6 +1225,21 @@
     },
     {
       "module": "consensus",
+      "path": "consensus/leios/fetch",
+      "responsibility": "The pure parts of the LeiosFetch client of rc-2026w51, not used by the node yet: its checked configuration and a request",
+      "entryPoints": [
+        "FetchConfig",
+        "FetchRequest"
+      ],
+      "suites": [
+        "FetchConfigSuite"
+      ],
+      "docs": [
+        "docs/leios.md"
+      ]
+    },
+    {
+      "module": "consensus",
       "path": "consensus/state",
       "responsibility": "Extended ledger state, chain-dependent state, era history, telescope, state mirror",
       "entryPoints": [
