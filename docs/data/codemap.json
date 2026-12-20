@@ -1226,19 +1226,21 @@
     {
       "module": "consensus",
       "path": "consensus/leios/fetch",
-      "responsibility": "The pure parts of the LeiosFetch client of rc-2026w51, not used by the node yet: its checked configuration, a request, the ledger of live requests, a request's deadline and a peer's stall score",
+      "responsibility": "The pure parts of the LeiosFetch client of rc-2026w51, not used by the node yet: its checked configuration, a request, the ledger of live requests, a request's deadline, a peer's stall score and the origins of a closure",
       "entryPoints": [
         "FetchConfig",
         "FetchRequest",
         "RequestLedger",
         "RequestClock",
-        "PeerPenalty"
+        "PeerPenalty",
+        "ClosureCoverage"
       ],
       "suites": [
         "FetchConfigSuite",
         "RequestLedgerSuite",
         "RequestTimingSuite",
-        "PeerPenaltySuite"
+        "PeerPenaltySuite",
+        "ClosureCoverageSuite"
       ],
       "docs": [
         "docs/leios.md"
