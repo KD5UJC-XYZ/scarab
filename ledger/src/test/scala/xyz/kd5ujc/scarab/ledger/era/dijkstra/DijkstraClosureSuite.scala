@@ -788,3 +788,431 @@ class DijkstraClosureSuite extends FunSuite:
     )
     assert(EbReferences.decode(asList).isLeft)
   }
+
+  // ---- validated EB and EBLEDGERS rules (cardano-ledger 8261c3ff, `EbSpec.hs`) --------------------
+
+  private def validatedEb(
+      eb: EndorserBlock,
+      state: xyz.kd5ujc.scarab.ledger.state.LedgerState[Dijkstra],
+      tip: BigInt,
+      pp: PParams[Dijkstra] = testnetPParams,
+      evaluator: xyz.kd5ujc.scarab.plutus.ScriptEvaluator[cats.Id] = ScarabEvaluator.default
+  ) =
+    DijkstraBlockRun.applyEndorserBlock(
+      globals,
+      SlotNo.fromUnsigned(tip.toLong),
+      pp,
+      account,
+      eb,
+      context(flat.TxEnv.Validation.All),
+      state,
+      noProposals,
+      evaluator,
+      flat.Verdicts.Direct,
+      ScarabEvaluator.defaultDecoder,
+      slot => Right(slot * 1000)
+    )
+
+  private def mapEbReferences(
+      eb: EndorserBlock
+  )(f: Vector[(Bytes, Long)] => Vector[(Bytes, Long)]): EndorserBlock =
+    val mapped = f(eb.references.txRefs.toVector.map((h, sz) => h.bytes -> sz.value.toLong))
+    eb.copy(references = ok(EbReferences.decode(referencesBytes(mapped))))
+
+  private def modifyEbReferenceAt(
+      eb: EndorserBlock,
+      idx: Int
+  )(f: (Bytes, Long) => (Bytes, Long)): EndorserBlock =
+    mapEbReferences(eb)(_.zipWithIndex.map { case (ref, i) =>
+      if i == idx then f(ref._1, ref._2) else ref
+    })
+
+  private def w32(n: Long): flat.Unsigned[flat.Unsigned.Width.W32] =
+    flat.Unsigned.wrapping[flat.Unsigned.Width.W32](BigInt(n))
+
+  /** `makeSimpleEb` (`EbSpec.hs:176-178`, cardano-ledger 8261c3ff): `count` signed transactions
+    * that pass every LEDGER predicate cleanly under `ValidateAll`, paired with the UTxO they spend.
+    */
+  private def makeSimpleEb(count: Int): (EndorserBlock, UTxO[Dijkstra]) =
+    val entries = Vector.tabulate(count) { i =>
+      val input = B.fresh(0x80 + i)
+      val body = B.body(
+        0 -> B.set(input.node),
+        1 -> B.arr(paid(4000000 - i * 1000)),
+        2 -> B.uint(1000000 + i * 1000)
+      )
+      val built = B.topTx(body, B.witnesses(body, Vector(payer)))
+      val raw = DijkstraTx.forBlockInclusion(built)
+      val decoded = ok(DijkstraClosure.deserializeTxForLeios(raw))
+      (decoded, input -> paid(5000000))
+    }
+    val txs = entries.map(_._1)
+    val refs = ok(
+      EbReferences.decode(
+        referencesBytes(
+          txs.map(t =>
+            DijkstraTx.hashAnnotated(t).bytes -> DijkstraTx.originalBytesSize32(t).value.toLong
+          )
+        )
+      )
+    )
+    (EndorserBlock(refs, txs), B.utxo(entries.map(_._2)*))
+
+  test("validated EB produces the same state as applyEndorserBlockNoValidation") {
+    val (eb, utxo) = makeSimpleEb(4)
+    val tip = BigInt(300692)
+    val before = holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announcementOf(eb, tip)))
+    val noVal = ok(ok(appliedEb(eb, before, tip)))
+    val withVal = ok(ok(validatedEb(eb, before, tip)))
+    assertEquals(withVal, noVal)
+    assertEquals(withVal._1.lastEbAnnouncement, Some(announcementOf(eb, tip, applied = true)))
+  }
+
+  test("EBLEDGERS fails when an EB transaction does not match the hash of its reference") {
+    val (eb, utxo) = makeSimpleEb(4)
+    val tip = BigInt(300692)
+    val idx = 2
+    val targetTx = eb.transactions(idx)
+    val txIx = TxIx.txIxFromIntegral(idx).getOrElse(fail(s"bad txIx $idx"))
+    val wrongHash = LeiosTxHash.fromBytes(Bytes.fromArray(Array.fill(32)(0xab.toByte)))
+    val tampered = modifyEbReferenceAt(eb, idx)((_, sz) => (wrongHash.bytes, sz))
+    val before =
+      holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announcementOf(tampered, tip)))
+    assertEquals(
+      ok(validatedEb(tampered, before, tip)),
+      Left(
+        cats.data.NonEmptyChain.one(
+          EbPredFailure.EbLedgersFailure(
+            EbLedgersPredFailure.EbLedgersEbTxHashMismatch(
+              txIx,
+              Mismatch[RelEQ, LeiosTxHash](DijkstraTx.hashAnnotated(targetTx), wrongHash)
+            )
+          )
+        )
+      )
+    )
+  }
+
+  test("EBLEDGERS fails when an EB transaction does not match the size of its reference") {
+    val (eb, utxo) = makeSimpleEb(4)
+    val tip = BigInt(300692)
+    val idx = 1
+    val targetTx = eb.transactions(idx)
+    val txIx = TxIx.txIxFromIntegral(idx).getOrElse(fail(s"bad txIx $idx"))
+    val actualSize = DijkstraTx.originalBytesSize32(targetTx)
+    val wrongSize = w32(actualSize.value.toLong + 1L)
+    val tampered = modifyEbReferenceAt(eb, idx)((h, _) => (h, wrongSize.value.toLong))
+    val before =
+      holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announcementOf(tampered, tip)))
+    assertEquals(
+      ok(validatedEb(tampered, before, tip)),
+      Left(
+        cats.data.NonEmptyChain.one(
+          EbPredFailure.EbLedgersFailure(
+            EbLedgersPredFailure.EbLedgersEbTxSizeMismatch(
+              txIx,
+              Mismatch[RelEQ, flat.Unsigned[flat.Unsigned.Width.W32]](actualSize, wrongSize)
+            )
+          )
+        )
+      )
+    )
+  }
+
+  test("EBLEDGERS fails when the EB transactions do not match the number of references") {
+    val (eb, utxo) = makeSimpleEb(4)
+    val tip = BigInt(300692)
+    val n = eb.transactions.size
+
+    // fewer references than transactions (EbSpec.hs:366-376, cardano-ledger 8261c3ff)
+    val fewerRefs = mapEbReferences(eb)(_.take(n - 1))
+    val beforeFewer =
+      holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announcementOf(fewerRefs, tip)))
+    assertEquals(
+      ok(validatedEb(fewerRefs, beforeFewer, tip, evaluator = refusing)),
+      Left(
+        cats.data.NonEmptyChain.one(
+          EbPredFailure.EbLedgersFailure(
+            EbLedgersPredFailure.EbLedgersEbTxsCountMismatch(
+              Mismatch[RelEQ, Long](n.toLong, (n - 1).toLong)
+            )
+          )
+        )
+      )
+    )
+
+    // more references than transactions: count check still stops before per-tx checks
+    val fewerTxs = eb.copy(transactions = eb.transactions.drop(1))
+    val beforeMore =
+      holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announcementOf(fewerTxs, tip)))
+    assertEquals(
+      ok(validatedEb(fewerTxs, beforeMore, tip, evaluator = refusing)),
+      Left(
+        cats.data.NonEmptyChain.one(
+          EbPredFailure.EbLedgersFailure(
+            EbLedgersPredFailure.EbLedgersEbTxsCountMismatch(
+              Mismatch[RelEQ, Long]((n - 1).toLong, n.toLong)
+            )
+          )
+        )
+      )
+    )
+  }
+
+  test("EBLEDGERS reports hash then size mismatch on a transaction and stops before the next") {
+    val (eb, utxo) = makeSimpleEb(4)
+    val tip = BigInt(300692)
+    val tx0 = eb.transactions(0)
+    val ix0 = TxIx.minBound
+    val wrongHash0 = LeiosTxHash.fromBytes(Bytes.fromArray(Array.fill(32)(0x11.toByte)))
+    val wrongHash1 = LeiosTxHash.fromBytes(Bytes.fromArray(Array.fill(32)(0x22.toByte)))
+    val actualSize0 = DijkstraTx.originalBytesSize32(tx0)
+    val wrongSize0 = w32(actualSize0.value.toLong + 5L)
+    val tampered = modifyEbReferenceAt(
+      modifyEbReferenceAt(eb, 0)((_, _) => (wrongHash0.bytes, wrongSize0.value.toLong)),
+      1
+    )((_, sz) => (wrongHash1.bytes, sz + 7L))
+    val before =
+      holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announcementOf(tampered, tip)))
+    assertEquals(
+      ok(validatedEb(tampered, before, tip)),
+      Left(
+        cats.data.NonEmptyChain(
+          EbPredFailure.EbLedgersFailure(
+            EbLedgersPredFailure.EbLedgersEbTxHashMismatch(
+              ix0,
+              Mismatch[RelEQ, LeiosTxHash](DijkstraTx.hashAnnotated(tx0), wrongHash0)
+            )
+          ),
+          EbPredFailure.EbLedgersFailure(
+            EbLedgersPredFailure.EbLedgersEbTxSizeMismatch(
+              ix0,
+              Mismatch[RelEQ, flat.Unsigned[flat.Unsigned.Width.W32]](actualSize0, wrongSize0)
+            )
+          )
+        )
+      )
+    )
+  }
+
+  test(
+    "EBLEDGERS hashes and sizes each transaction by its original decoded bytes, indefinite outer list included"
+  ) {
+    val (singleEb, utxo) = makeSimpleEb(1)
+    val definite = DijkstraTx.originalBytes(singleEb.transactions.head)
+    assertEquals(definite.byteOr(0)(0.toByte)(identity), 0x84.toByte)
+    val indefinite =
+      Bytes.fromArray(Array(0x9f.toByte)) ++ definite.drop(1) ++ Bytes.fromArray(Array(0xff.toByte))
+    val indefTx = ok(DijkstraClosure.deserializeTxForLeios(indefinite))
+    val defHash = LeiosTxHash.fromBytes(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(definite))
+    val indefHash = LeiosTxHash.fromBytes(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(indefinite))
+    assertNotEquals(defHash, indefHash)
+    assertEquals(DijkstraTx.hashAnnotated(indefTx), indefHash)
+    assertEquals(DijkstraTx.originalBytesSize32(indefTx), w32(indefinite.size.toLong))
+
+    val tip = BigInt(300692)
+    val matchingRefs =
+      ok(EbReferences.decode(referencesBytes(Vector(indefHash.bytes -> indefinite.size.toLong))))
+    val matchingEb = EndorserBlock(matchingRefs, Vector(indefTx))
+    val beforeMatch =
+      holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announcementOf(matchingEb, tip)))
+    assert(ok(validatedEb(matchingEb, beforeMatch, tip)).isRight)
+
+    val defRefs =
+      ok(EbReferences.decode(referencesBytes(Vector(defHash.bytes -> definite.size.toLong))))
+    val mismatchedEb = EndorserBlock(defRefs, Vector(indefTx))
+    val beforeMismatch =
+      holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announcementOf(mismatchedEb, tip)))
+    assertEquals(
+      ok(validatedEb(mismatchedEb, beforeMismatch, tip)),
+      Left(
+        cats.data.NonEmptyChain(
+          EbPredFailure.EbLedgersFailure(
+            EbLedgersPredFailure.EbLedgersEbTxHashMismatch(
+              TxIx.minBound,
+              Mismatch[RelEQ, LeiosTxHash](indefHash, defHash)
+            )
+          ),
+          EbPredFailure.EbLedgersFailure(
+            EbLedgersPredFailure.EbLedgersEbTxSizeMismatch(
+              TxIx.minBound,
+              Mismatch[RelEQ, flat.Unsigned[flat.Unsigned.Width.W32]](
+                w32(indefinite.size.toLong),
+                w32(definite.size.toLong)
+              )
+            )
+          )
+        )
+      )
+    )
+  }
+
+  test(
+    "EBLEDGERS enforces maxEndorserBlockTxsSize and stops at the first exceeding tx, only with validation"
+  ) {
+    val (eb, utxo) = makeSimpleEb(4)
+    val tip = BigInt(300692)
+    val before = holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announcementOf(eb, tip)))
+    val firstSize = DijkstraTx.originalBytesSize32(eb.transactions.head)
+    val dp = DijkstraEraPParams.dijkstra
+    val zeroLimit = PParams
+      .lensHKD[Dijkstra]
+      .andThen(dp.hkdMaxEndorserBlockTxsSizeL[Identity])
+      .replace(w32(0L))(testnetPParams)
+    assertEquals(
+      ok(validatedEb(eb, before, tip, pp = zeroLimit)),
+      Left(
+        cats.data.NonEmptyChain.one(
+          EbPredFailure.EbLedgersFailure(
+            EbLedgersPredFailure.EbLedgersEbTxsSizeTooBig(
+              Mismatch[RelLTEQ, flat.Unsigned[flat.Unsigned.Width.W32]](firstSize, w32(0L))
+            )
+          )
+        )
+      )
+    )
+    val withoutVal = ok(ok(appliedEb(eb, before, tip, pp = zeroLimit)))
+    val withRoom = ok(ok(appliedEb(eb, before, tip)))
+    assertEquals(withoutVal, withRoom)
+  }
+
+  test("EB enforces announcement slot under ValidateAll and ignores it under ValidateNone") {
+    val utxo = UTxO[Dijkstra](sampleBlock.take(1).flatMap(_.utxo.unUTxO).toMap)
+    val tip = sampleBlock.head.ebSlot
+    val eb = endorserBlockOf(sampleBlock.take(1))
+    val otherSlot = SlotNo.fromUnsigned((tip + 1).toLong)
+    val announced = announcementOf(eb, tip + 1)
+    val before = holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announced))
+    assertEquals(
+      ok(validatedEb(eb, before, tip, evaluator = refusing)),
+      Left(
+        cats.data.NonEmptyChain.one(
+          EbPredFailure.EbAnnouncementSlotMismatchInEB(
+            Mismatch[RelEQ, SlotNo](SlotNo.fromUnsigned(tip.toLong), otherSlot)
+          )
+        )
+      )
+    )
+    assert(ok(appliedEb(eb, before, tip)).isRight)
+  }
+
+  test(
+    "EbLedgersPredFailure and EbPredFailure CBOR match cardano-ledger 8261c3ff tags and shapes"
+  ) {
+    given DecodeAt = DecodeAt(
+      flat.DecoderVersion.of(xyz.kd5ujc.scarab.protocol.Era.Dijkstra),
+      flat.DecodeField.EbLedgersPredFailure
+    )
+    val ledgerStub = DijkstraLedgerPredFailure.DijkstraTxRefScriptsSizeTooBig[Dijkstra](
+      Mismatch[RelLTEQ, Long](10L, 5L)
+    )
+    given EncCBOR[LedgerPredFailure[Dijkstra]] = _ => Encoding.encodeInteger(BigInt(99))
+    given DecCBOR[LedgerPredFailure[Dijkstra]] with
+      def decCBOR(n: xyz.kd5ujc.scarab.codec.Node)(using DecodeAt) =
+        flat.CborRead
+          .uint(n, flat.DecodeField.EbLedgersPredFailure)
+          .flatMap(v =>
+            Either.cond(
+              v == BigInt(99),
+              ledgerStub,
+              flat.LedgerDecodeError.UnknownTag(flat.DecodeField.EbLedgersPredFailure, v)
+            )
+          )
+
+    val h1 = LeiosTxHash.fromBytes(Bytes.fromArray(Array.fill(32)(0xaa.toByte)))
+    val h2 = LeiosTxHash.fromBytes(Bytes.fromArray(Array.fill(32)(0xbb.toByte)))
+    val ix = TxIx.txIxFromIntegral(7).getOrElse(fail("bad ix"))
+    val cases: Vector[(Int, EbLedgersPredFailure[Dijkstra], Option[String])] = Vector(
+      (0, EbLedgersPredFailure.EbLedgersLedgerFailure[Dijkstra](ledgerStub), Some("82001863")),
+      (
+        1,
+        EbLedgersPredFailure.EbLedgersEbTxsSizeTooBig[Dijkstra](Mismatch(w32(100L), w32(50L))),
+        Some("82018218641832")
+      ),
+      (
+        2,
+        EbLedgersPredFailure.EbLedgersEbExUnitsTooBig[Dijkstra](
+          Mismatch(
+            xyz.kd5ujc.scarab.plutus.ExUnits(BigInt(10), BigInt(20)),
+            xyz.kd5ujc.scarab.plutus.ExUnits(BigInt(5), BigInt(15))
+          )
+        ),
+        Some("820282820a1482050f")
+      ),
+      (
+        3,
+        EbLedgersPredFailure.EbLedgersEbRefScriptsSizeTooBig[Dijkstra](Mismatch(12L, 8L)),
+        Some("8203820c08")
+      ),
+      (
+        4,
+        EbLedgersPredFailure.EbLedgersEbTxsCountMismatch[Dijkstra](Mismatch(5L, 4L)),
+        Some("8204820504")
+      ),
+      (
+        5,
+        EbLedgersPredFailure.EbLedgersEbTxHashMismatch[Dijkstra](ix, Mismatch(h1, h2)),
+        Some("82058207825820" + "aa" * 32 + "5820" + "bb" * 32)
+      ),
+      (
+        6,
+        EbLedgersPredFailure
+          .EbLedgersEbTxSizeMismatch[Dijkstra](ix, Mismatch(w32(200L), w32(201L))),
+        Some("820682078218c818c9")
+      )
+    )
+    cases.foreach { (tag, failure, expectedHex) =>
+      val encoded = EncCBOR[EbLedgersPredFailure[Dijkstra]].encCBOR(failure).bytes
+      expectedHex.foreach(h => assertEquals(encoded.hex, h, s"tag $tag"))
+      val node = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(encoded))
+      assertEquals(
+        DecCBOR[EbLedgersPredFailure[Dijkstra]].decCBOR(node),
+        Right(failure),
+        s"roundtrip tag $tag"
+      )
+      val wrapped: EbPredFailure[Dijkstra] = EbPredFailure.EbLedgersFailure(failure)
+      val wrappedBytes = EncCBOR[EbPredFailure[Dijkstra]].encCBOR(wrapped).bytes
+      val wrappedNode = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(wrappedBytes))
+      assertEquals(
+        DecCBOR[EbPredFailure[Dijkstra]].decCBOR(wrappedNode),
+        Right(wrapped),
+        s"EB wrap tag $tag"
+      )
+    }
+
+    // EbTxHashMismatch / EbTxSizeMismatch standalone record encodings (`encodeListLen 2 <> ix <> mismatch`)
+    val hashMismatchBytes = EbLedgersPredFailure.encodeTxHashMismatch(ix, Mismatch(h1, h2)).bytes
+    assertEquals(hashMismatchBytes.hex, "8207825820" + "aa" * 32 + "5820" + "bb" * 32)
+    assertEquals(
+      EbLedgersPredFailure.decodeTxHashMismatch(
+        ok(xyz.kd5ujc.scarab.codec.Cbor.decode(hashMismatchBytes))
+      ),
+      Right((ix, Mismatch[RelEQ, LeiosTxHash](h1, h2)))
+    )
+    val sizeMismatchBytes =
+      EbLedgersPredFailure.encodeTxSizeMismatch(ix, Mismatch(w32(200L), w32(201L))).bytes
+    assertEquals(sizeMismatchBytes.hex, "82078218c818c9")
+    assertEquals(
+      EbLedgersPredFailure.decodeTxSizeMismatch(
+        ok(xyz.kd5ujc.scarab.codec.Cbor.decode(sizeMismatchBytes))
+      ),
+      Right((ix, Mismatch[RelEQ, flat.Unsigned[flat.Unsigned.Width.W32]](w32(200L), w32(201L))))
+    )
+
+    // Invalid tag, wrong arity, out-of-range TxIx, and wrong hash length are refused
+    val badTag = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("820700"))))
+    assertEquals(
+      DecCBOR[EbLedgersPredFailure[Dijkstra]].decCBOR(badTag),
+      Left(flat.LedgerDecodeError.UnknownTag(flat.DecodeField.EbLedgersPredFailure, BigInt(7)))
+    )
+    val badLen = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("830482050400"))))
+    assertEquals(
+      DecCBOR[EbLedgersPredFailure[Dijkstra]].decCBOR(badLen),
+      Left(flat.LedgerDecodeError.ArrayLength(flat.DecodeField.EbLedgersPredFailure, 2, 3))
+    )
+    val badTxIx =
+      ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("8206821a00010000820102"))))
+    assert(DecCBOR[EbLedgersPredFailure[Dijkstra]].decCBOR(badTxIx).isLeft)
+    val badHash = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("820582008241aa41bb"))))
+    assert(DecCBOR[EbLedgersPredFailure[Dijkstra]].decCBOR(badHash).isLeft)
+  }
