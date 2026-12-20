@@ -82,6 +82,11 @@ which run a whole node against a simulated peer, are not ported.
   help either.
 - A transaction of another size than its endorser block declares is refused with its job, whose commitment covers
   hashes and sizes.
+- An endorser block that a verified certificate names is asked for first, the oldest first, also where it is too old to
+  vote on and while the node syncs: the block that certifies it cannot be selected without its closure. Next come those
+  still worth voting on, oldest first, and then the rest, freshest first. The three tiers are rc-2026w51's
+  ([`fetchPriorityTiers`](https://github.com/IntersectMBO/ouroboros-consensus/blob/ee9649b0/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs#L688-L725)),
+  with its cases in `LeiosFetchLogicSuite`.
 - A slot is worth voting on for `3 L_hdr + L_vote + L_diff`, as the ledger at the current slot has them.
 - The endorser block a node forges is held once it is written, so its closure is not fetched back from a peer.
 - What is acquired is reported once its write has landed, to chain selection, the voter, the LeiosNotify servers and
