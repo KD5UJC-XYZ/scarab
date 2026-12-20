@@ -11,8 +11,8 @@ import FetchRuntimeSuite.{at, bodyRequest, env, jobRequest, point, Key, Reader, 
 
 /** What every sequence of transitions keeps: the credit in use is the sum of the live requests a
   * model counts from the commands and their answers alone, and every lease has its request and its
-  * live session. Stale clients, repeated releases, closing and reopening, faults and refused
-  * requests are all among the commands.
+  * live session. Stale clients, repeated releases, closing and reopening, faults, refused requests,
+  * local forges and local owners are all among the commands.
   */
 class FetchRuntimeLawsSuite extends ScalaCheckSuite:
   import FetchRuntimeLawsSuite.*
@@ -73,6 +73,11 @@ object FetchRuntimeLawsSuite:
     case Settle(key: Int)
     case Expire
     case Toggle
+    case Forge(slot: Long)
+    case Unforge(slot: Long)
+    case Transfer(key: Int)
+    case SettleLocal(slot: Long, token: Int)
+    case Publish(client: Int, input: InputPublication)
 
   /** The leases the commands and their answers imply, and which requests were committed. */
   final case class Model(
@@ -102,6 +107,7 @@ object FetchRuntimeLawsSuite:
       model: Model,
       clients: Vector[ClientRef[Int]],
       keys: Vector[Key],
+      tokens: Vector[LocalToken],
       now: Long
   ):
     private def client(i: Int): Option[ClientRef[Int]] = recent(clients, i)
@@ -210,6 +216,17 @@ object FetchRuntimeLawsSuite:
           later.copy(admission = admission match
             case Admission.Open    => Admission.Closing
             case Admission.Closing => Admission.Open)
+        case Forge(slot)   => later.run(rt.claimLocalForge[Tx](point(slot)))._1
+        case Unforge(slot) => later.run(rt.releaseLocalForge[Tx](point(slot)))._1
+        case Transfer(j) =>
+          key(j).fold(later)(k =>
+            val (next, token) = later.run(rt.transferBodyClaim[Tx](k))
+            token.flatten.fold(next)(t => next.copy(tokens = next.tokens :+ t))
+          )
+        case SettleLocal(slot, i) =>
+          recent(tokens, i).fold(later)(t => later.run(rt.settleLocalBody[Tx](point(slot), t))._1)
+        case Publish(i, input) =>
+          client(i).fold(later)(c => later.run(rt.publishInput[Tx](c, input))._1)
 
     /** The work of an admitted request, from the request the model saw; a key not leased any more
       * names a body, as a late callback may.
@@ -222,6 +239,7 @@ object FetchRuntimeLawsSuite:
       RuntimeState.empty,
       Admission.Open,
       Model(Map.empty, Map.empty, Set.empty),
+      Vector.empty,
       Vector.empty,
       Vector.empty,
       0
@@ -255,7 +273,12 @@ object FetchRuntimeLawsSuite:
     1 -> index.map(Command.Clear(_)),
     1 -> index.map(Command.Settle(_)),
     2 -> Gen.const(Command.Expire),
-    1 -> Gen.const(Command.Toggle)
+    1 -> Gen.const(Command.Toggle),
+    1 -> Gen.choose(0L, 5L).map(Command.Forge(_)),
+    1 -> Gen.choose(0L, 5L).map(Command.Unforge(_)),
+    1 -> index.map(Command.Transfer(_)),
+    1 -> Gen.zip(Gen.choose(0L, 5L), index).map(Command.SettleLocal(_, _)),
+    1 -> Gen.zip(index, Gen.oneOf(InputPublication.values.toList)).map(Command.Publish(_, _))
   )
   val commandsGen: Gen[List[Command]] =
     Gen.choose(0, 120).flatMap(Gen.listOfN(_, commandGen))
