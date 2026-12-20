@@ -5,25 +5,35 @@ import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.pq.{PqKind, PqObject, PqShim, PqShimLibrary, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{
+  PqKind,
+  PqObject,
+  PqShim,
+  PqShimLibrary,
+  PqVerifier,
+  VrfParamsSeed
+}
 
-/** Development tool: the JVM's post-quantum verifications ([[Signatures]], [[FnDsa512]]) on
+/** Development tool: the JVM's post-quantum verifications ([[JvmVerifier]], [[FnDsa512]]) on
   * recorded inputs and gouroboros's verdicts on them, and the library of `native/pqshim` on the
   * same where it is built. The inputs are tab-separated lines written by a Go probe over gouroboros
   * 21e6ecb575, go-fn-dsa v0.3.0 and circl v1.6.5: `scheme origin case key message signature context
   * verdict aux`, the bytes in hex, the verdict `1`, `0`, `E` (an error: malformed) or `P` (the
   * library gave no verdict), `aux` the KES period as 8 bytes. `scheme` is `OBJECT` (key and
   * signature objects, `VerifyObject`), `KES` (a raw root key and a signature object,
-  * `KESVerifyObject`), or a signature scheme with raw key and signature: `FN-DSA-512`, `ML-DSA-44`
-  * or `SLH-DSA-SHA2-128s`. Key generation lines are skipped, and so are raw ML-DSA and SLH-DSA
-  * lines with a context, which no object carries.
+  * `KESVerifyObject`), `VRF` (a key object, the VRF input, a proof object and the 128-byte output
+  * in `aux`, `VRFParams.Verify`), or a signature scheme with raw key and signature: `FN-DSA-512`,
+  * `ML-DSA-44` or `SLH-DSA-SHA2-128s`. Key generation lines are skipped, and so are raw ML-DSA and
+  * SLH-DSA lines with a context, which no object carries. VRF lines are verified with the setup of
+  * `--setup=<hex>`, all zeros if it is not given.
   *
-  * `tools/runMain xyz.kd5ujc.scarab.crypto.pq.jvm.PqVectorReplay <file.tsv>...`
+  * `tools/runMain xyz.kd5ujc.scarab.crypto.pq.jvm.PqVectorReplay [--setup=<hex>] <file.tsv>...`
   *
   * It prints one `RESULT` line per file, scheme and origin with the number of lines, how many the
   * JVM and the library answer as gouroboros did, and, for the lines gouroboros accepts, the same
-  * with one byte of the signature or of the message changed: how many the JVM refuses and how many
-  * it answers as the library does. Up to five lines where they differ follow.
+  * with one byte of the signature (the proof), of the message or of a VRF output changed: how many
+  * the JVM refuses and how many it answers as the library does. Up to five lines where they differ
+  * follow.
   */
 object PqVectorReplay extends IOApp:
   private enum Expected:
@@ -31,11 +41,13 @@ object PqVectorReplay extends IOApp:
     case Malformed
     case NoVerdict
 
-  /** What a line asks: `VerifyObject`, `KESVerifyObject`, or a raw signature of the scheme `alg`.
+  /** What a line asks: `VerifyObject`, `KESVerifyObject`, `VRFParams.Verify`, or a raw signature of
+    * the scheme `alg`.
     */
   private enum Question:
     case Object
     case Kes
+    case Vrf
     case Raw(alg: Int)
     case KeyGeneration
 
@@ -61,6 +73,7 @@ object PqVectorReplay extends IOApp:
           case (_, "keygen")            => Some(Question.KeyGeneration)
           case ("OBJECT", _)            => Some(Question.Object)
           case ("KES", _)               => Some(Question.Kes)
+          case ("VRF", _)               => Some(Question.Vrf)
           case ("FN-DSA-512", _)        => Some(Question.Raw(0xf001))
           case ("ML-DSA-44", _)         => Some(Question.Raw(0x0001))
           case ("SLH-DSA-SHA2-128s", _) => Some(Question.Raw(0x0004))
@@ -92,26 +105,26 @@ object PqVectorReplay extends IOApp:
         PqObject.parseAs(signature, PqKind.Signature).isRight
     )((key, signature))
 
-  /** The question a line asks, of any verifier with these two operations. */
-  private def asked(
-      l: Line,
-      verify: (Bytes, Bytes, Bytes) => Either[PqShim.Failure, Boolean],
-      kes: (Bytes, Long, Bytes, Bytes) => Either[PqShim.Failure, Boolean]
-  ): Option[Either[PqShim.Failure, Boolean]] =
+  /** The question a line asks, of a verifier. */
+  private def asked(l: Line, verifier: PqVerifier): Option[Either[PqShim.Failure, Boolean]] =
     l.question match
-      case Question.Object => Some(verify(l.key, l.message, l.signature))
+      case Question.Object => Some(verifier.verifyObject(l.key, l.message, l.signature))
       case Question.Kes =>
-        l.aux.bigEndian(0, 8).map(period => kes(l.key, period, l.message, l.signature))
-      case Question.Raw(alg)      => objects(l, alg).map((k, s) => verify(k, l.message, s))
+        l.aux
+          .bigEndian(0, 8)
+          .map(period => verifier.kesVerifyObject(l.key, period, l.message, l.signature))
+      case Question.Vrf => Some(verifier.vrfVerify(l.key, l.message, l.aux, l.signature))
+      case Question.Raw(alg) =>
+        objects(l, alg).map((k, s) => verifier.verifyObject(k, l.message, s))
       case Question.KeyGeneration => None
 
   /** The JVM's answer; to a raw FN-DSA-512 line, that of the raw verifier, as the probe asked it.
     */
-  private def jvm(l: Line): Option[Either[PqShim.Failure, Boolean]] =
+  private def jvm(l: Line, verifier: JvmVerifier): Option[Either[PqShim.Failure, Boolean]] =
     l.question match
       case Question.Raw(0xf001) =>
         Some(Right(FnDsa512.verdict(l.key, l.context, l.message, l.signature).isRight))
-      case _ => asked(l, Signatures.verifyObject, Signatures.kesVerifyObject)
+      case _ => asked(l, verifier)
 
   /** Whether an answer is gouroboros's; where the library gave none, the answer must be "no". */
   private def agrees(answer: Either[PqShim.Failure, Boolean], expected: Expected): Boolean =
@@ -122,16 +135,20 @@ object PqVectorReplay extends IOApp:
       case _                                                    => false
 
   /** `l` with one byte of its signature changed, past an object's header, and with one byte of its
-    * message changed, the positions taken from the line's ordinal `n`.
+    * message changed, and of a VRF line's output, the positions taken from the line's ordinal `n`.
     */
   private def changed(l: Line, n: Long): Vector[Line] =
     val skip = l.question match
-      case Question.Object | Question.Kes           => 4
-      case Question.Raw(_) | Question.KeyGeneration => 0
+      case Question.Object | Question.Kes | Question.Vrf => 4
+      case Question.Raw(_) | Question.KeyGeneration      => 0
     def flip(b: Bytes, from: Int): Bytes =
       val at = from + (n % math.max(1, b.size - from)).toInt
       b.take(at) ++ Bytes.wrap(Array((b.lift(at).fold(0)(_ ^ 1)).toByte)) ++ b.drop(at + 1)
-    Vector(l.copy(signature = flip(l.signature, skip)), l.copy(message = flip(l.message, 0)))
+    val output = l.question match
+      case Question.Vrf => Vector(l.copy(aux = flip(l.aux, 0)))
+      case Question.Object | Question.Kes | Question.Raw(_) | Question.KeyGeneration => Vector.empty
+    Vector(l.copy(signature = flip(l.signature, skip)), l.copy(message = flip(l.message, 0))) ++
+      output
 
   private final case class Tally(
       lines: Long = 0,
@@ -159,15 +176,20 @@ object PqVectorReplay extends IOApp:
 
   private def count(b: Boolean): Long = if b then 1 else 0
 
-  private def judged(l: Line, n: Long, library: Option[PqShim.Network]): Option[Tally] =
-    def theirs(of: Line) = library.flatMap(lib => asked(of, lib.verifyObject, lib.kesVerifyObject))
-    jvm(l).map { ours =>
+  private def judged(
+      l: Line,
+      n: Long,
+      verifier: JvmVerifier,
+      library: Option[PqShim.Network]
+  ): Option[Tally] =
+    def theirs(of: Line) = library.flatMap(asked(of, _))
+    jvm(l, verifier).map { ours =>
       val jvmAgrees = agrees(ours, l.expected)
       val libraryAgrees = theirs(l).exists(agrees(_, l.expected))
       val mutants = l.expected match
         case Expected.Verdict(true)                                            => changed(l, n)
         case Expected.Verdict(false) | Expected.Malformed | Expected.NoVerdict => Vector.empty
-      val answers = mutants.flatMap(c => jvm(c).map(j => (j, theirs(c))))
+      val answers = mutants.flatMap(c => jvm(c, verifier).map(j => (j, theirs(c))))
       Tally(
         lines = 1,
         jvm = count(jvmAgrees),
@@ -187,7 +209,11 @@ object PqVectorReplay extends IOApp:
       )
     }
 
-  private def replay(file: String, library: Option[PqShim.Network]): IO[Unit] =
+  private def replay(
+      file: String,
+      verifier: JvmVerifier,
+      library: Option[PqShim.Network]
+  ): IO[Unit] =
     Files[IO]
       .readUtf8Lines(Path(file))
       .filter(_.nonEmpty)
@@ -195,7 +221,7 @@ object PqVectorReplay extends IOApp:
       .unNone
       .zipWithIndex
       .parEvalMapUnordered(Runtime.getRuntime.availableProcessors())((l, n) =>
-        IO(judged(l, n, library).map(t => (l.scheme, l.origin) -> t))
+        IO(judged(l, n, verifier, library).map(t => (l.scheme, l.origin) -> t))
       )
       .unNone
       .fold(Map.empty[(String, String), Tally])((m, kt) =>
@@ -214,15 +240,21 @@ object PqVectorReplay extends IOApp:
       .compile
       .drain
 
+  private val SetupFlag = "--setup="
+
   def run(args: List[String]): IO[ExitCode] =
-    val setup = VrfParamsSeed.fromBytes(Bytes.wrap(new Array[Byte](32)))
-    val library =
-      if PqShimLibrary.present then
-        setup.fold(cats.effect.Resource.pure[IO, Option[PqShim.Network]](None))(s =>
-          PqShimLibrary.network(s).map(_.toOption)
-        )
-      else cats.effect.Resource.pure[IO, Option[PqShim.Network]](None)
-    library.use(found =>
-      IO.println(s"HOST library=${found.fold("absent")(_ => PqShimLibrary.path.toString)}") *>
-        args.traverse_(replay(_, found)).as(ExitCode.Success)
-    )
+    val (flags, files) = args.partition(_.startsWith(SetupFlag))
+    val setup = flags.lastOption
+      .fold(Some(Bytes.wrap(new Array[Byte](VrfParamsSeed.Size))))(f => hex(f.drop(SetupFlag.size)))
+      .flatMap(VrfParamsSeed.fromBytes)
+    setup.fold(IO.println(s"usage: ${SetupFlag}<32 bytes in hex>").as(ExitCode(2))) { s =>
+      val library =
+        if PqShimLibrary.present then PqShimLibrary.network(s).map(_.toOption)
+        else cats.effect.Resource.pure[IO, Option[PqShim.Network]](None)
+      library.use(found =>
+        IO.println(s"HOST library=${found.fold("absent")(_ => PqShimLibrary.path.toString)}") *>
+          IO(JvmVerifier(s))
+            .flatMap(verifier => files.traverse_(replay(_, verifier, found)))
+            .as(ExitCode.Success)
+      )
+    }
