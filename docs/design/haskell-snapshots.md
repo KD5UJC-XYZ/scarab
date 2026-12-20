@@ -692,8 +692,8 @@ selects a layout (`StateLayout`, in `protocol` since step b); several builds may
 layout's codec (`ReferenceLayout`) is the only way to a snapshot format, an import or an export. In
 step a the Leios build was refused at start for want of its layout's codec; since step b
 (section 14) `ReferenceLayout.of` gives the Leios build its codec. `follow` refused the Leios build with
-`ConfigProblem.ReferenceBuildNotYet(ReferenceBuildNotYet.Rules(...))` until its Dijkstra blocks were applied
-under it (#54); it now runs it (`ReferenceBuildFlag.follows`), after it has logged `referenceBuild` with the pins and, for an unstable build without
+a typed configuration error until its Dijkstra blocks were applied
+under it (#54); it now runs it, after it has logged `referenceBuild` with the pins and, for an unstable build without
 `ExperimentalHardForksEnabled`, `unstableReferenceBuild`. The naming rule and every place a new
 build touches are in [the playbook](../playbooks/add-a-reference-build.md).
 
@@ -897,7 +897,7 @@ makes cardano-node 11.2.1 the reference target and keeps both release lines. `Re
 (`11.2`, pre-release, pinned at 11.2.1: cardano-ledger 29a7d656, ouroboros-consensus 808e4005) is named,
 parsed and listed in the help, and V10 would record it as `0431312e32`, but its `state` layout is
 not implemented: it is neither 11.1's nor the Leios build's. `StateLayout.of` and
-`ReferenceLayout.of` refuse it (`ReferenceBuildNotYet.Layout`), so `follow`,
+`ReferenceLayout.of` refuse it, typed, so `follow`,
 `import-ledger-snapshot` and `export-ledger-snapshot` all stop at start before they read or write
 any state. The node's setup refuses it, because the genesis state is built in the build's layout
 (`NodeSetup`); the two snapshot commands log `referenceBuild` with its pins, then refuse it. No
@@ -920,17 +920,18 @@ committee of non-zero size or with a seat, and a fourth item that holds a key ar
 `DijkstraNotYet.BlsKey`, `LeiosCommittee` or `PoolParamsBlsKey`. `StateLayout.of` gives the layout, so
 `import-ledger-snapshot`, `export-ledger-snapshot` and a native snapshot recorded as `11.2` read and write it.
 Every build now has a layout, so `StateLayout.of` and `ReferenceLayout.of` are total, and the refusal of a build
-whose layout was not implemented (`ReferenceBuildNotYet.Layout`, §15) is gone.
+whose layout was not implemented (§15) is gone.
 
-The rules are not followed yet. `StateLayout.followed` refuses `11.2` (`ReferenceBuildNotYet.Rules`), and `run` and
-`follow` refuse it at start, before the genesis is read; POOL's registrations and re-registrations and the run-time
-hand-over from Byron (`Handover.layoutOf`) refuse the build too. The rules of the build's state mirror 11.2.4's: SNAP
-records the epoch in the new mark (`Snap.hs`), the hand-over builds the layout's empty snapshots, and the genesis of
+The build's rules are followed: `run` and `follow` run it, and the refusal that stood while only its layout was read
+and written is gone with every defect it raised. Dijkstra stays
+refused, as under `11.1`. POOL registers and re-registers a pool in the 11.2 layout, the place of a voting key empty.
+SNAP records the epoch in the new mark (`Snap.hs`), the hand-over builds the layout's empty snapshots, and the genesis of
 a chain that starts after Byron takes the mark from the genesis stake as 11.1's does, after which the build's
 consensus seeds the set and go snapshots by the start era's trigger (`seedInitialStakeSnapshots`, consensus
-`Cardano/Node.hs:378-411`; `InitialStakeSnapshots`), so the import reads such a chain. The node-to-client answers
-of the current parameters, the governance state and the Leios queries refuse the layout. A rule whose value is
-11.1's shares 11.1's arm: the boundary's pool distribution and the reward minimums; the era history's bounds carry
-the next Peras round, as the Leios build's. The 11.2.4 `state` files of
+`Cardano/Node.hs:378-411`; `InitialStakeSnapshots`), so the import reads such a chain. The node-to-client answers of
+the current parameters and the governance state are 11.2.4's bytes (`MirrorAnswersSuite`, on the three captures); the
+Leios queries are not in its decoder. The era history's bounds carry the next Peras round at version 23 and are
+cardano-node 11.1.3's, three items, at versions 16 to 22 (`EraHistory.answered`), under the Leios build too. A rule whose value is
+11.1's shares 11.1's arm: the boundary's pool distribution and the reward minimums. The 11.2.4 `state` files of
 `fixtures/haskell-state-11.2` are read and written byte for byte (`Node11_2LayoutSuite`), and
 `fixtures/snapshot-v10-bodies/node11_2-conway.cbor` is a V10 body recorded as `11.2`.

@@ -5,21 +5,13 @@ import io.circe.Json
 import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, GenesisPoolFields, TestLedger}
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.protocol.{
-  DijkstraNotYet,
-  ReferenceBuild,
-  ReferenceBuildNotYet,
-  StateLayout
-}
+import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, StateLayout}
 
-/** The rules a state of the 11.2 layout meets while `run` and `follow` still refuse the 11.2 build
-  * (#1002): the hand-over, SNAP and the genesis's own seeding step give 11.2.4's values, the build
-  * itself is still not followed ([[ReferenceBuildNotYet.Rules]]), and a genesis pool's BLS key,
-  * which this build does not hold, is refused.
+/** The rules a state of the 11.2 layout meets (#1002): the hand-over, SNAP and the genesis's own
+  * seeding step give 11.2.4's values, and a genesis pool's BLS key, which this build does not hold,
+  * is refused.
   */
 class Node11_2RulesSuite extends FunSuite:
-  private val rulesNotYet = ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
-
   private val epoch = EpochNo.fromUnsigned(7)
 
   private val es: EpochState[Conway] =
@@ -67,15 +59,6 @@ class Node11_2RulesSuite extends FunSuite:
       EraLedger.activeStake(staked.es.ls),
       EraLedger.pState(staked.es.ls).stakePools
     )
-
-  test("the 11.2 build is still not followed: its layout is read and written, its rules seeded") {
-    assertEquals(StateLayout.of(ReferenceBuild.Release11_2), StateLayout.Node11_2)
-    assertEquals(StateLayout.followed(ReferenceBuild.Release11_2), Left(rulesNotYet))
-    assertEquals(
-      Handover.layoutOf(ReferenceBuild.Release11_2),
-      Left(TickFailure.LayoutNotYet(rulesNotYet))
-    )
-  }
 
   test(
     "the hand-over from Byron builds 11.1's state in the 11.2 layout (ByronTranslation.hs:110, 149)"

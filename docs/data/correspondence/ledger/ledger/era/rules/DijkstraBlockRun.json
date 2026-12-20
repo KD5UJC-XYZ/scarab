@@ -2,9 +2,10 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.era.rules.DijkstraBlockRun.applyEndorserBlock",
     "def ledger.era.rules.DijkstraBlockRun.endorserBlock"
    ],
-   "reason": "Runs the mapped ledger applyEndorserBlockNoValidation under the node's concrete rule capabilities and translates the resulting judgment into the block runner's typed result."
+   "reason": "Runs the mapped ledger applyEndorserBlockNoValidation and dijkstraEbTransition under the node's concrete rule capabilities and translates the resulting judgment into the block runner's typed result."
   },
   {
    "definitions": [

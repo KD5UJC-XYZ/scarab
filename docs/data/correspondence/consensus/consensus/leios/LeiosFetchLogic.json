@@ -12,11 +12,11 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      871,
-      882
+      706,
+      725
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "fetchPriorityTiers"
     }
    ]
@@ -150,6 +150,7 @@
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
+   "note": "the decision of d6856cd1, peer by peer, over the three tiers of ee9649b0: a peer's offers of focused points ranked as orderedOffers ranks the tracked points",
    "structure": "same",
    "upstream": [
     {
@@ -191,6 +192,16 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "assignClosure"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      883,
+      892
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "orderedOffers"
     }
    ]
   },
@@ -310,21 +321,20 @@
   },
   "def consensus.leios.LeiosFetchLogic.priorityTiers": {
    "class": "Mirror",
-   "digest": "6551d9dc3699bd2f",
+   "digest": "0924e5146470ca7a",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
-   "note": "the sum modulo 2^64 as the reference's Word64",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      871,
-      882
+      706,
+      725
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "fetchPriorityTiers"
     }
    ]

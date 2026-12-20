@@ -99,7 +99,13 @@ class ContextRefusalReasonSuite extends FunSuite:
     )
     val params = Horizon.Params(100, 1000, 30, 30)
     val history = Horizon
-      .History(Vector.empty, Horizon.Edge(0, 0, 0), params, Some(params))
+      .History(
+        xyz.kd5ujc.scarab.protocol.StateLayout.Leios,
+        Vector.empty,
+        Horizon.Edge(0, 0, 0),
+        params,
+        Some(params)
+      )
       .at(Horizon.Transition.Unknown(Some(env.slot)))
     val clock = env.clock.getOrElse(fail("the environment has no clock"))
     val judged = EraLedgerRun.ledger(

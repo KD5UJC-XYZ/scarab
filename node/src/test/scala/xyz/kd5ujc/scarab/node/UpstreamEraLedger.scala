@@ -106,6 +106,7 @@ private[node] object UpstreamEraLedger:
   def epochInfo(geometry: EpochGeometry): Horizon =
     val window = geometry.stabilityWindow.toBigInt
     Horizon(
+      xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1,
       NonEmptyVector.one(
         Horizon.Era(
           Horizon.Edge(0, 0, 0),

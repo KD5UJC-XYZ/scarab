@@ -342,9 +342,8 @@ object GenesisStart:
   ): Either[GenesisStartError, EraNes] =
     for
       epoch <- EpochNo.fromBigInt(globals.ledger.firstEpoch).leftMap(GenesisStartError.Vocab(_))
-      // the genesis is built in the build's layout, the 11.2 build's too: its start is seeded by its
-      // consensus (`InitialStakeSnapshots`), while its other rules are not followed yet and `run`
-      // and `follow` refuse it before any block
+      // the genesis is built in the build's layout; the 11.2 build's start is seeded by its
+      // consensus (`InitialStakeSnapshots`)
       shelley <- Handover
         .toShelley(context, epoch, byronUtxo, StateLayout.of(globals.ledger.referenceBuild))
         .leftMap(GenesisStartError.Translation(_))

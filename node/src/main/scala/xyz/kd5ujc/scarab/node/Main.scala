@@ -1166,33 +1166,26 @@ object Main extends IOApp:
     yield done
 
   /** The node configuration and genesis the options point to. Those of `--network` are read once
-    * [[official]] has named them as `--config` would. A build whose rules are not followed yet is
-    * refused first, before its genesis is read: the start of its chain is part of its rules
-    * ([[ReferenceBuildFlag.follows]]; 11.2's, #1002). A gRPC server without the node's socket is
+    * [[official]] has named them as `--config` would. A gRPC server without the node's socket is
     * refused here, before a genesis is read or a socket touched, as the reference's
     * `makeNodeConfiguration` refuses it.
     */
   private[node] def nodeSetup(options: Options): Either[ConfigError, NodeSetup] =
-    ReferenceBuildFlag
-      .follows(options.referenceBuild)
-      .flatMap(_ =>
-        options.configFile match
-          case Some(file) =>
-            for
-              config <- NodeSetup.readConfig(options.referenceBuild)(file)
-              _ <- config.settings.rpc.withNodeSocket(options.localSocket).leftMap(_.refusal)
-              setup <- NodeSetup
-                .fromConfig(options.referenceBuild)(config, file, options.genesisDir)
-            yield setup
-          case None =>
-            options.genesisDir
-              .toRight(
-                ConfigError(
-                  ConfigProblem.RequiredOneOf(Set("--config", "--genesis-dir", "--network"))
-                )
-              )
-              .flatMap(NodeSetup.fromDirectory(options.referenceBuild))
-      )
+    options.configFile match
+      case Some(file) =>
+        for
+          config <- NodeSetup.readConfig(options.referenceBuild)(file)
+          _ <- config.settings.rpc.withNodeSocket(options.localSocket).leftMap(_.refusal)
+          setup <- NodeSetup.fromConfig(options.referenceBuild)(config, file, options.genesisDir)
+        yield setup
+      case None =>
+        options.genesisDir
+          .toRight(
+            ConfigError(
+              ConfigProblem.RequiredOneOf(Set("--config", "--genesis-dir", "--network"))
+            )
+          )
+          .flatMap(NodeSetup.fromDirectory(options.referenceBuild))
 
   /** The top-level keys of the configuration the node does not read, which it reports at start for
     * a genesis directory's configuration (`--genesis-dir` alone), its own way to be configured. A
@@ -1703,20 +1696,16 @@ object Main extends IOApp:
     yield code
 
   /** The reference build the node mirrors, logged with its pins, and a warning when an unstable
-    * build runs without `ExperimentalHardForksEnabled`; then the codec of its layout, or the
-    * refusal of a build whose rules are not implemented yet, before any store opens.
+    * build runs without `ExperimentalHardForksEnabled`; then the codec of its layout.
     */
   private def referenceLayout(build: ReferenceBuild, experimentalHardForksEnabled: Boolean)(using
-      Handle[IO, NodeError],
       Log[IO]
   ): IO[ReferenceLayout] =
     Log[IO].emit[NodeEvent](NodeEvent.ReferenceBuildChosen(build)) *>
       Log[IO]
         .emit[NodeEvent](NodeEvent.UnstableReferenceBuild(build))
-        .whenA(ReferenceBuildFlag.warns(build, experimentalHardForksEnabled)) *>
-      ReferenceBuildFlag
-        .follows(build)
-        .fold(e => Handle[IO, NodeError].raise[NodeError, ReferenceLayout](e), IO.pure)
+        .whenA(ReferenceBuildFlag.warns(build, experimentalHardForksEnabled))
+        .as(ReferenceBuildFlag.layout(build))
 
   /** The database ownership lock, Scalus VM admission check, storage preflight and network-identity
     * admission, and durable Scalus VM marker that every node startup opens before touching storage
@@ -3158,10 +3147,7 @@ object Main extends IOApp:
           NodeToNodeServer.Settings(
             mux = Mux.Config(
               role = Mux.Role.Responder,
-              ingress = IngressLimits.accepted(
-                options.referenceBuild,
-                IngressLimits.Parameters.window(options.chainSyncWindow.high)
-              )
+              ingress = IngressLimits.ofWindow(options.referenceBuild, options.chainSyncWindow.high)
             ),
             offerPeerSharing = peerSharing,
             maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),

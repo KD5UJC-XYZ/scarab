@@ -266,7 +266,7 @@ class FollowerProcessTest(unittest.TestCase):
         seen = {}
 
         def container(args, root, classpath, main, program, mounts=(), name=None, classes=None, **_kw):
-            seen.update(program=program, mounts=mounts, name=name, classes=classes)
+            seen.update(program=cluster.node_program(args, program), mounts=mounts, name=name, classes=classes)
             if "--topology" in program:
                 top = pathlib.Path(program[program.index("--topology") + 1])
                 seen["topology"] = json.loads((root / "genesis" / top.name).read_text())
@@ -332,6 +332,15 @@ class FollowerProcessTest(unittest.TestCase):
         for argv in (None, ["follow"]):
             seen, _ = self.follow(argv)
             self.assertNotIn("--reference-build", seen["program"])
+
+    def test_every_scenario_gives_its_node_the_reference_build_and_no_other_program(self):
+        args = types.SimpleNamespace(name="n", reference_build="11.2")
+        with patch.object(cluster, "jdk_image", return_value="scarab-jdk:test"):
+            def command(program):
+                return cluster.scala_container(args, pathlib.Path("/run"), "/run/classes/node", "Main", program)
+            self.assertEqual(command(["follow", "--db", "/db"])[-5:],
+                             ["follow", "--db", "/db", "--reference-build", "11.2"])
+            self.assertNotIn("--reference-build", command(["--db", "/db"]))
 
     def test_the_child_cli_names_no_evaluator_and_no_instance(self):
         with patch.object(follower.subprocess, "Popen") as launch:

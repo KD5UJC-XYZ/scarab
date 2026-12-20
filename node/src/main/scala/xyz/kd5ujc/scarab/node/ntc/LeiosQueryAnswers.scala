@@ -97,8 +97,8 @@ object LeiosQueryAnswers:
     committees.write(result).leftMap(_ => Unanswered.Unwritable)
 
   /** `toQueryResultStakePoolState` (`Api/State/Query.hs:642-660`, cardano-ledger 9df9f98c): the
-    * voting key of the Leios layout's state; a pool's state of the 11.1 layout has none to report,
-    * nor does one of the 11.2 layout, which the 11.2 build's rules (not followed yet) would report.
+    * voting key of the Leios layout's state; a pool's state of the release builds' layouts has none
+    * to report, and neither release's decoder reads the query ([[QueryTable]]).
     */
   private def result(
       s: StakePoolState,

@@ -70,7 +70,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.state.{Allegra, Alonzo, Babbage, Conway, Mary, Shelley}
 import xyz.kd5ujc.scarab.protocol.Era
-import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet, StateLayout}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import cats.data.NonEmptyChain
 import xyz.kd5ujc.scarab.ledger.rules.TickFailure
 import xyz.kd5ujc.scarab.ledger.state.VocabError
@@ -805,12 +805,11 @@ class SessionFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
-  // the four defects of a transaction the flat rules refuse a block for stay a refusal on the
+  // the three defects of a transaction the flat rules refuse a block for stay a refusal on the
   // era rules: the switch reclassifies nothing (#85)
   Vector[LedgerDefect](
     LedgerFailure.Vocab(pot),
     LedgerFailure.Undecodable(Bytes.empty, TxDefect.GovernanceFieldsBeforeConway),
-    LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)),
     LedgerFailure.PoolParamsLayout(Bytes.empty, StateLayout.Leios, StateLayout.Node11_1)
   ).foreach { defect =>
     test(
@@ -968,11 +967,10 @@ class SessionFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
-  // the four defects of a transaction the flat rules refuse a block for stay a refusal
+  // the three defects of a transaction the flat rules refuse a block for stay a refusal
   Vector[LedgerDefect](
     LedgerFailure.Vocab(pot),
     LedgerFailure.Undecodable(Bytes.empty, TxDefect.GovernanceFieldsBeforeConway),
-    LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)),
     LedgerFailure.PoolParamsLayout(Bytes.empty, StateLayout.Leios, StateLayout.Node11_1)
   ).foreach { defect =>
     test(
@@ -1141,13 +1139,10 @@ class SessionFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
-  // a layout the node's build does not implement, and a pool's parameters in another layout than the
-  // node's own state of the pool, are the node's: the block withheld, no peer blamed, the node going
-  // on (the peer-penalty rule), where the flat rules refused the block
+  // a pool's parameters in another layout than the node's own state of the pool are the node's: the
+  // block withheld, no peer blamed, the node going on (the peer-penalty rule), where the flat rules
+  // refused the block
   Vector[ShelleyBlockDefect](
-    ShelleyBlockDefect.LayoutNotYet(
-      LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2))
-    ),
     ShelleyBlockDefect.PoolParamsLayout(
       LedgerFailure.PoolParamsLayout(Bytes.empty, StateLayout.Leios, StateLayout.Node11_1)
     )
@@ -1156,7 +1151,6 @@ class SessionFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       s"a ${held.productPrefix} on Shelley's, Allegra's or Mary's rules withholds it, no blame"
     ) {
       val cause: LedgerDefect = held match
-        case ShelleyBlockDefect.LayoutNotYet(c)     => c
         case ShelleyBlockDefect.PoolParamsLayout(c) => c
         case other                                  => fail(s"not a layout defect: $other")
       preAlonzoEras.traverse_[IO, Unit] { era =>

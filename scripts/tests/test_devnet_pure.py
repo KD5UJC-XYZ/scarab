@@ -459,6 +459,59 @@ class ProjectionTest(unittest.TestCase):
                 "protocol-state": {"total": 0, "matched": 0}}
         self.assertEqual(ntc.incomplete_cli_comparisons(rows), ["ledger-state", "protocol-state"])
 
+    def test_two_failed_cli_commands_compare_nothing(self):
+        def compared(h, s):
+            with patch.object(ntc, "point_of", return_value=(1, "aa")), \
+                    patch.object(ntc, "cli", side_effect=lambda args, which, text: h if which == "h" else s), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                return ntc.cli_comparison(None, None, [("tip", "query tip")], patience=0)["tip"]
+        self.assertEqual(compared((0, "x"), (0, "x"))["matched"], 1)
+        self.assertEqual(compared((0, "x"), (0, "y"))["matched"], 0)
+        failed = compared((1, "x"), (1, "x"))
+        self.assertEqual((failed["matched"], failed["exitCodes"]), (0, {"reference": 1, "scala": 1}))
+        self.assertEqual(ntc.incomplete_cli_comparisons({"tip": failed}), ["tip"])
+
+    def test_the_rule_of_a_missing_withdrawal_account_follows_the_build(self):
+        certs, ledger = "WithdrawalsNotInRewardsCERTS", "ConwayWithdrawalsMissingAccounts"
+        for build, rules in ((None, [certs, ledger]), ("11.1", [certs, ledger]), ("11.2", [ledger, ledger])):
+            self.assertEqual([ntccases.missing_withdrawal_rule(major, build) for major in (10, 11)], rules)
+
+    def test_a_command_both_nodes_refuse_for_now_is_run_again(self):
+        def compared(*pairs):
+            outputs = iter([output for pair in pairs for output in pair])
+            with patch.object(ntc, "point_of", return_value=(1, "aa")), \
+                    patch.object(ntc, "cli", side_effect=lambda *_: next(outputs)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                return ntc.cli_comparison(None, None, [("next", "leadership-schedule --next")])["next"]
+        early, late = (1, "PastHorizon"), (0, "[]")
+        row = compared((early, early), (early, early), (late, late))
+        self.assertEqual((row["matched"], row["failedAlike"]), (1, 2))
+        for last in ((late, early), (early, (1, "other")), (late, (0, "[1]"))):
+            self.assertEqual(compared((early, early), last)["matched"], 0)
+
+    def test_a_minute_into_the_chain_is_a_whole_second(self):
+        for start in ("2026-12-20T18:08:46.791997159Z", "2026-12-20T18:08:46Z"):
+            self.assertEqual(ntc.minute_in(start), "2026-12-20T18:09:46Z")
+
+    def test_failed_mempool_info_is_no_sample(self):
+        text = '{\n    "numberOfTxs": 4\n}\n@@@1@@@\n' * 5
+        with patch.object(ntc, "cli_script", side_effect=lambda *_: ntc.cli_answers(text)):
+            sample = ntc.cli_mempool(None, "ab")
+        self.assertEqual((sample["bracketed"], sample["nonEmpty"]), (False, False))
+
+    def test_two_failed_mempool_commands_compare_nothing(self):
+        info = '{\n    "numberOfTxs": 4\n}'
+
+        def compared(failed):
+            outputs = [info, "{}", "Invalid option", "{}", info]
+            text = "".join(f"{o}\n@@@{int(failed and o == 'Invalid option')}@@@\n" for o in outputs)
+            with patch.object(ntc, "cli_script", side_effect=lambda *_: ntc.cli_answers(text)):
+                return ntc.cli_mempool(None, "ab")
+        self.assertTrue(all(compared(False)["equal"].values()))
+        failed = compared(True)
+        self.assertTrue(failed["bracketed"] and failed["nonEmpty"])
+        self.assertEqual([k for k, equal in failed["equal"].items() if not equal], ["tx-exists held"])
+
     def test_reward_update_absence_is_not_a_computed_update(self):
         computed = {"rs": {"stake": 5}}
         self.assertEqual(compare.diff({"rewardUpdate": None}, {"rewardUpdate": computed}),
@@ -570,6 +623,12 @@ class ProjectionOmissionTest(unittest.TestCase):
         delegated = pool[:9] + [[[0, b"\x04" * 28]]]
         self.assertEqual(eraview.pool_params(pool), eraview.pool_params(delegated))
 
+    def test_a_pool_state_with_a_voting_key_reads_as_one_without(self):
+        pool = [b"\x01" * 32, 0, 340, Fraction(1, 10), [0, b"\x02" * 28], [b"\x03" * 28], [], None, 500, []]
+        keyed = pool[:1] + [[]] + pool[1:]
+        self.assertEqual(eraview.pool_params(keyed), eraview.pool_params(pool))
+        self.assertEqual(eraview.pool_state(keyed)[8], 500)
+
     def test_committee_member_status(self):
         self.declared("committeeMemberStatus")
         member = {"hotCredsAuthStatus": {"tag": "MemberAuthorized", "contents": {"keyHash": "cd"}},
@@ -602,6 +661,25 @@ class ProjectionOmissionTest(unittest.TestCase):
             self.declared(name)
         self.assertEqual(compare.reference_view(self.conway_ledger({"url": "u"}, 1), {}),
                          compare.reference_view(self.conway_ledger(None, 0), {}))
+
+    def test_the_snapshots_of_11_2_4_are_read_inside_their_records(self):
+        stake = {"keyHash-x": {"swdStake": 7, "swdDelegation": "aa"}}
+        held = {"activeStake": stake, "stakePoolsSnapShot": {"aa": {}}}
+        older, newer = self.conway_ledger(None, 0), self.conway_ledger(None, 0)
+        older["stateBefore"]["esSnapshots"] = {"pstakeMark": held, "pstakeSet": held, "pstakeGo": held, "feeSS": 0}
+        newer["stateBefore"]["esSnapshots"] = {
+            "pstakeMark": {"snapShot": held, "epochNo": 2, "leiosCommitteeSize": 0},
+            "pstakeSet": {"snapShot": held, "leiosCommittee": None}, "pstakeGo": {"snapShot": held}, "feeSS": 0}
+        view = compare.reference_view(newer, {})
+        self.assertEqual(view, compare.reference_view(older, {}))
+        self.assertEqual(view["snapshots"]["go"], {"stake": {"keyHash-x": 7}, "delegations": {"keyHash-x": "aa"},
+                                                   "pools": ["aa"]})
+
+    def test_a_snapshot_without_its_stake_is_no_empty_snapshot(self):
+        ledger = self.conway_ledger(None, 0)
+        ledger["stateBefore"]["esSnapshots"]["pstakeGo"] = {"another": {}}
+        with self.assertRaises(KeyError):
+            compare.reference_view(ledger, {})
 
     def test_cost_models(self):
         self.declared("costModels")
@@ -2392,6 +2470,10 @@ class NtcQueriesTest(unittest.TestCase):
         self.assertTrue(ntc.names_constructor(text, "Withdrawals"))
         self.assertFalse(ntc.names_constructor(text, "WithdrawalsMissing"))
         self.assertFalse(ntc.names_constructor("BabbageOutputTooSmallUTxO", "OutputTooSmallUTxO"))
+        # 11.2.4's name of the same failure, as a whole identifier too
+        self.assertTrue(ntc.names_constructor("(DelegAccountAlreadyRegistered (KeyHashObj", "StakeKeyRegisteredDELEG"))
+        self.assertTrue(ntc.names_constructor("(StakeKeyRegisteredDELEG (KeyHashObj", "StakeKeyRegisteredDELEG"))
+        self.assertFalse(ntc.names_constructor("XDelegAccountAlreadyRegistered", "StakeKeyRegisteredDELEG"))
 
 
 class NtcQuerySessionTest(unittest.TestCase):

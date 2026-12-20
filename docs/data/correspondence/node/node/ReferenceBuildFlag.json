@@ -1,7 +1,6 @@
 {
  "baseline": {
   "def node.ReferenceBuildFlag.fields": null,
-  "def node.ReferenceBuildFlag.follows": null,
   "def node.ReferenceBuildFlag.layout": null,
   "def node.ReferenceBuildFlag.parse": null,
   "def node.ReferenceBuildFlag.warns": null,

@@ -93,10 +93,13 @@ def reference_view(ls, utxo):
     snaps = es["esSnapshots"]
 
     def snapshot(s):
-        active = s.get("activeStake", {})
+        # cardano-node 11.2.4 holds the snapshot beside its epoch and committee, under "snapShot" (cardano-ledger
+        # 29a7d656 `State/SnapShots.hs`); a key that is missing fails the comparison, it is never an empty snapshot
+        held = s["snapShot"] if "snapShot" in s else s
+        active = held["activeStake"]
         return {"stake": {c: v["swdStake"] for c, v in active.items()},
                 "delegations": {c: v["swdDelegation"] for c, v in active.items()},
-                "pools": sorted(s.get("stakePoolsSnapShot", {}))}
+                "pools": sorted(held["stakePoolsSnapShot"])}
 
     ru = ls.get("possibleRewardUpdate")
     rewards = None

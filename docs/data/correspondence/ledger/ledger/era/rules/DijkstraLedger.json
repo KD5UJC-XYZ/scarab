@@ -109,6 +109,46 @@
     }
    ]
   },
+  "def ledger.era.rules.DijkstraLedgerPredFailure.decodeWith": {
+   "class": "Mirror",
+   "digest": "bddf8370ef0c5d6b",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
+     "lines": [
+      270,
+      279
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "DijkstraLedgerPredFailure"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraLedgerPredFailure.encodeWith": {
+   "class": "Mirror",
+   "digest": "09795a7562682c36",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
+     "lines": [
+      252,
+      261
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "DijkstraLedgerPredFailure"
+    }
+   ]
+  },
   "def ledger.era.rules.DijkstraLedgers.ledgersTransition": {
    "class": "Mirror",
    "digest": "a6542be3e81f0ace",
@@ -360,6 +400,46 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "DijkstraLedgerPredFailure"
+    }
+   ]
+  },
+  "given ledger.era.rules.DijkstraLedgerPredFailure.given_decCBOR_E_EraTag_using": {
+   "class": "Mirror",
+   "digest": "0ae1e5b4b0432ddd",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
+     "lines": [
+      270,
+      279
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "DijkstraLedgerPredFailure"
+    }
+   ]
+  },
+  "given ledger.era.rules.DijkstraLedgerPredFailure.given_encCBOR_E_EraTag_using": {
+   "class": "Mirror",
+   "digest": "e126794f9d40d32f",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
+     "lines": [
+      252,
+      261
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "DijkstraLedgerPredFailure"
     }
    ]

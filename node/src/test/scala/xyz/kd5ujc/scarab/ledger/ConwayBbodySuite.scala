@@ -443,6 +443,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
         eraBlock,
         globals.systemStart,
         Horizon(
+          xyz.kd5ujc.scarab.protocol.StateLayout.of(globals.ledger.referenceBuild),
           cats.data.NonEmptyVector.one(
             Horizon.Era(
               Horizon.Edge(0, 0, 0),

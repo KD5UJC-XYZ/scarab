@@ -61,14 +61,6 @@ enum TickFailure derives Eq, Show:
     */
   case LeiosCommittee(cause: xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError)
 
-  /** The hand-over to Shelley, or SNAP, for a reference build whose rules this build does not
-    * follow yet ([[xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet.Rules]]): 11.2's, whose `state`
-    * layout is read and written. `run` and `follow` refuse such a build (`Main.nodeSetup`), so the
-    * rules of a running node never meet it; the start of a chain after Byron, which the setup of
-    * the tools makes too, does.
-    */
-  case LayoutNotYet(cause: xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet)
-
   /** The node's flat record of a governance state does not read into the era's where a translation
     * or a rule reads it: a Conway record into Dijkstra's, a Mary record's parameters into Mary's
     * where the chain enters Alonzo, a Conway record's proposals into Conway's where Conway's EPOCH
@@ -86,8 +78,6 @@ object TickFailure:
   private given Show[TxIn] = Show.fromToString
   private given Eq[xyz.kd5ujc.scarab.protocol.DijkstraNotYet] = Eq.fromUniversalEquals
   private given Show[xyz.kd5ujc.scarab.protocol.DijkstraNotYet] = Show.fromToString
-  private given Eq[xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet] = Eq.fromUniversalEquals
-  private given Show[xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet] = Show.show(_.message)
   private given Eq[xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError] = Eq.fromUniversalEquals
   private given Show[xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError] = Show.fromToString
   private given Eq[xyz.kd5ujc.scarab.ledger.era.StoredGovError] = Eq.fromUniversalEquals

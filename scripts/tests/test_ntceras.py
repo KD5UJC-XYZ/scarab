@@ -142,6 +142,18 @@ class BatteryTest(unittest.TestCase):
                              for _, q, _ in ntcqueries.battery(universe(), 6)))
         self.assertFalse(ntcqueries.conway_only(ntcqueries.inner_of([1]), 2))
 
+    def test_the_queries_the_newer_releases_no_longer_read(self):
+        refused = {label for label, query, _ in ntcqueries.battery(universe(), 6)
+                   if ntcqueries.refused_at_decode(ntcqueries.inner_of(query), 6, retired=True)}
+        self.assertEqual(refused, {
+            "GetProposedPParamsUpdates", "GetCBOR/GetProposedPParamsUpdates", "GetStakeDistribution",
+            "GetPoolDistr/all", "GetPoolDistr/some", "GetPoolDistr/empty", "GetLedgerPeerSnapshot/legacy",
+            "GetCBOR/GetLedgerPeerSnapshot/legacy"})
+        self.assertFalse(any(ntcqueries.refused_at_decode(ntcqueries.inner_of(q), 6)
+                             for _, q, _ in ntcqueries.battery(universe(), 6)))
+        self.assertEqual([ntcqueries.drops_retired(b) for b in (None, "11.1", "11.2", "leios-rc-2026w51")],
+                         [False, False, True, True])
+
     def test_the_legacy_forms(self):
         self.assertEqual([(label, block(query)) for label, query, _ in ntcqueries.legacy_battery(2)],
                          [("GetCurrentPParams", [3]), ("GetGenesisConfig", [11]),
@@ -420,7 +432,7 @@ class SamePointTest(unittest.TestCase):
         # and the scenario counts it: a query that differs, which fails its verdict
         stats = {}
         clock = iter([0, 1])
-        args = type("Args", (), {"name": "n"})()
+        args = type("Args", (), {"name": "n", "reference_build": None})()
         with mock.patch.object(ntc, "compare_round", return_value=(point, results)), \
                 mock.patch.object(ntc.time, "monotonic", side_effect=lambda: next(clock)), \
                 mock.patch.object(ntc.time, "sleep"), mock.patch("builtins.print"):
@@ -496,7 +508,7 @@ class SamePointTest(unittest.TestCase):
     def test_the_scenario_collects_each_switched_point_of_its_rounds(self):
         switched = []
         clock = iter([0, 1])
-        args = type("Args", (), {"name": "n"})()
+        args = type("Args", (), {"name": "n", "reference_build": None})()
         with mock.patch.object(ntc, "compare_round", return_value=(POINT, [])) as compare, \
                 mock.patch.object(ntc.time, "monotonic", side_effect=lambda: next(clock)), \
                 mock.patch.object(ntc.time, "sleep"), mock.patch("builtins.print"):

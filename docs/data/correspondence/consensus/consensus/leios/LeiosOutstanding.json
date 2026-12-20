@@ -2,11 +2,12 @@
  "entries": {
   "class consensus.leios.LeiosOutstanding": {
    "class": "Mirror",
-   "digest": "3bd45b1b12abead7",
+   "digest": "237e6400d7960717",
    "evidence": [
     "LeiosFetchArrivalSuite",
     "LeiosFetchLogicSuite"
    ],
+   "note": "the fields of d6856cd1, with an election's focus as ee9649b0 keeps it (ElectionFocus)",
    "structure": "same",
    "upstream": [
     {
@@ -18,6 +19,16 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "LeiosOutstanding"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      196,
+      212
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "elFocus"
     }
    ]
   },
@@ -65,7 +76,7 @@
   },
   "def consensus.leios.LeiosOutstanding#focusCertifiedEb": {
    "class": "Mirror",
-   "digest": "8aba295b9ee64167",
+   "digest": "7b895b5bfe2267fc",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
@@ -74,18 +85,18 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      503,
-      509
+      496,
+      502
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "focusCertifiedEb"
     }
    ]
   },
   "def consensus.leios.LeiosOutstanding#focusElection": {
    "class": "Mirror",
-   "digest": "c31f7276d38588bb",
+   "digest": "3b18b0b0bb6ff013",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
@@ -94,18 +105,18 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      548,
-      552
+      538,
+      542
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "focusElection"
     }
    ]
   },
   "def consensus.leios.LeiosOutstanding#focusElectionIfUnfocused": {
    "class": "Mirror",
-   "digest": "294c87acd9bdebee",
+   "digest": "b21a90c609d0c2c4",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
@@ -114,11 +125,11 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      485,
-      489
+      478,
+      482
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "focusElectionIfUnfocused"
     }
    ]
@@ -146,7 +157,7 @@
   },
   "def consensus.leios.LeiosOutstanding#isFocused": {
    "class": "Mirror",
-   "digest": "a75ac9efd39cf790",
+   "digest": "924bd8a6114a26c2",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
@@ -155,12 +166,32 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      559,
-      564
+      549,
+      552
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "isFocusedPoint"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosOutstanding#pointFocus": {
+   "class": "Mirror",
+   "digest": "ed68e9f6e606bcf4",
+   "evidence": [
+    "LeiosFetchLogicSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      556,
+      568
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pointFocus"
     }
    ]
   },
@@ -263,15 +294,36 @@
      "symbol": "initializeLeiosOutstanding"
     }
    ]
+  },
+  "enum consensus.leios.ElectionFocus": {
+   "class": "Mirror",
+   "digest": "312c8bb400ab6ca8",
+   "evidence": [
+    "LeiosFetchLogicSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      253,
+      256
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ElectionFocus"
+    }
+   ]
   }
  },
  "glue": [
   {
    "definitions": [
+    "def consensus.leios.ElectionFocus#ebHash",
     "def consensus.leios.LeiosOutstanding#isPruned",
     "object consensus.leios.LeiosOutstanding"
    ],
-   "reason": "the Leios fetch state's Scala plumbing with no counterpart of its own: the companions, Word32's conversions and order on BytesSize, the orders as Scala Orderings, the equalities, the tests of an offer's halves and of a pruned slot, the job id's constructor, and the decision's result triple as a named record (#54)"
+   "reason": "the Leios fetch state's Scala plumbing with no counterpart of its own: the companions, Word32's conversions and order on BytesSize, the orders as Scala Orderings, the equalities, the tests of an offer's halves and of a pruned slot, the hash either focus holds, the job id's constructor, and the decision's result triple as a named record (#54)"
   }
  ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosOutstanding.scala"

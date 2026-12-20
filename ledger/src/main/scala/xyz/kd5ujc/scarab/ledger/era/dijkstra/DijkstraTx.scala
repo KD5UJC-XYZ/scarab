@@ -3,7 +3,9 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{DecodeField, DecodeSite, LedgerDecodeError}
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.{DecodeField, DecodeSite, LedgerDecodeError, Unsigned}
+import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.dijkstra.V12
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoEraTx,
@@ -23,7 +25,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
 import xyz.kd5ujc.scarab.ledger.state.{Coin, Dijkstra}
 import xyz.kd5ujc.scarab.plutus.ExUnits
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.protocol.{LeiosTxHash, ReferenceBuild}
 
 /** A Dijkstra transaction of level `L`: `Tx l DijkstraEra` (`data DijkstraTx l era`,
   * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs:97-110`, cardano-ledger 9df9f98c): its
@@ -63,12 +65,16 @@ object DijkstraTx:
   private[dijkstra] def auxDataOf(n: Node): Either[EraTxError, DijkstraTxAuxData] =
     DijkstraTxAuxData.read(n)
 
-  /** A top-level transaction (`DijkstraTx`, `Tx.hs:98-104`, cardano-ledger 9df9f98c). */
+  /** A top-level transaction (`DijkstraTx`, `Tx.hs:98-104`, cardano-ledger 9df9f98c;
+    * `MkDijkstraTopTx (MemoBytes (DijkstraTopTxRaw era))`, `Tx.hs:150-165`, cardano-ledger
+    * 8261c3ff), carrying the block-format bytes it was decoded from or encoded as (`original`).
+    */
   final class TopTx private[DijkstraTx] (
       topBody: DijkstraTxBody[TxLevel.Top],
       topWits: DijkstraTxWits,
       val isValid: IsPhase2Valid,
-      topAuxData: Option[DijkstraTxAuxData]
+      topAuxData: Option[DijkstraTxAuxData],
+      val original: Bytes
   ) extends DijkstraTx[TxLevel.Top](topBody, topWits, topAuxData):
     // Not a case class: its derived `Mirror` would make one from any fields, whatever its bytes.
     private def fields: Any = (body, wits, isValid, auxData)
@@ -99,6 +105,43 @@ object DijkstraTx:
   def isValid(tx: DijkstraTx[TxLevel.Top]): IsPhase2Valid = tx match
     case t: TopTx => t.isValid
 
+  private def encodeBlockForm(
+      body: DijkstraTxBody[TxLevel.Top],
+      wits: DijkstraTxWits,
+      isValid: IsPhase2Valid,
+      auxData: Option[DijkstraTxAuxData]
+  ): Bytes =
+    import xyz.kd5ujc.scarab.ledger.HeaderBodyEncoding.{False, Null, True, join, list}
+    join(
+      Vector(
+        list(4),
+        body.raw.toArray,
+        wits.raw.toArray,
+        auxData.fold(Null)(_.raw.toArray),
+        isValid match
+          case IsPhase2Valid.Phase2Valid   => True
+          case IsPhase2Valid.Phase2Invalid => False
+      )
+    )
+
+  /** `originalBytes` of `SafeToHash (Tx TopTx DijkstraEra)` (`Tx.hs:233-236, 555-558`,
+    * cardano-ledger 8261c3ff): the memoized block-format bytes of the transaction.
+    */
+  def originalBytes(tx: DijkstraTx[TxLevel.Top]): Bytes = tx match
+    case t: TopTx => t.original
+
+  /** `hashAnnotated` of `HashAnnotated (Tx TopTx DijkstraEra) EraIndependentTx` (`Tx.hs:163-164,
+    * 238-239, 560-561`, cardano-ledger 8261c3ff): Blake2b-256 of [[originalBytes]].
+    */
+  def hashAnnotated(tx: DijkstraTx[TxLevel.Top]): LeiosTxHash =
+    LeiosTxHash.fromBytes(Blake2b.hash256.hash(originalBytes(tx)))
+
+  /** `originalBytesSize32` (`Hashes.hs:481-489`, cardano-ledger 8261c3ff): the length of
+    * [[originalBytes]] as a `Word32`.
+    */
+  def originalBytesSize32(tx: DijkstraTx[TxLevel.Top]): Unsigned[W32] =
+    Unsigned.wrapping[W32](BigInt(originalBytes(tx).size))
+
   /** `toCBORForBlockInclusion` (`Tx.hs:527-533`, cardano-ledger 9df9f98c): `[body, witnesses,
     * auxiliary_data / null, is_valid]`, the body, the witness set and the auxiliary data each
     * written as the bytes it memoizes, the phase-two flag last. The reference keeps no bytes of the
@@ -107,20 +150,8 @@ object DijkstraTx:
     * only, as the reference's is.
     */
   def forBlockInclusion(tx: DijkstraTx[TxLevel.Top]): Bytes =
-    import xyz.kd5ujc.scarab.ledger.HeaderBodyEncoding.{False, Null, True, join, list}
     tx match
-      case t: TopTx =>
-        join(
-          Vector(
-            list(4),
-            t.body.raw.toArray,
-            t.wits.raw.toArray,
-            t.auxData.fold(Null)(_.raw.toArray),
-            t.isValid match
-              case IsPhase2Valid.Phase2Valid   => True
-              case IsPhase2Valid.Phase2Invalid => False
-          )
-        )
+      case t: TopTx => encodeBlockForm(t.body, t.wits, t.isValid, t.auxData)
 
   /** `decodeDijkstraTopTxInBlock` (`Tx.hs:175-182`, cardano-ledger 9df9f98c): a transaction of a
     * block body, its validity flag last, read from its item straight into Dijkstra's types in one
@@ -138,7 +169,9 @@ object DijkstraTx:
           DijkstraTxWits.read(xs(1)),
           nullable(xs(2)),
           V12.bool(xs(3), DecodeField.IsValid).leftMap(EraTxError.Decode(_))
-        ).mapN((body, wits, aux, valid) => TopTx(body, wits, IsPhase2Valid.of(valid), aux))
+        ).mapN((body, wits, aux, valid) =>
+          TopTx(body, wits, IsPhase2Valid.of(valid), aux, n.original)
+        )
       )
 
   /** `decodeDijkstraTopTx @era False` (`Tx.hs:138-158`, cardano-ledger f649f975): release 11.1
@@ -157,7 +190,15 @@ object DijkstraTx:
           ),
           DijkstraTxWits.read(xs(1), ReferenceBuild.Release11_1),
           nullable(xs(2))
-        ).mapN((body, wits, aux) => TopTx(body, wits, IsPhase2Valid.Phase2Valid, aux))
+        ).mapN((body, wits, aux) =>
+          TopTx(
+            body,
+            wits,
+            IsPhase2Valid.Phase2Valid,
+            aux,
+            encodeBlockForm(body, wits, IsPhase2Valid.Phase2Valid, aux)
+          )
+        )
       )
 
   /** `decodeDijkstraTopTx` (`Tx.hs:152-169`, cardano-ledger 9df9f98c): a transaction as a client or
@@ -258,7 +299,15 @@ object DijkstraTx:
         auxNode <- member(size - 1)
         aux <- nullable(auxNode)
         _ <- Either.cond(xs.sizeIs == size, (), lengthError)
-      yield (body, witnesses).mapN(TopTx(_, _, IsPhase2Valid.Phase2Valid, aux))
+      yield (body, witnesses).mapN((b, w) =>
+        TopTx(
+          b,
+          w,
+          IsPhase2Valid.Phase2Valid,
+          aux,
+          encodeBlockForm(b, w, IsPhase2Valid.Phase2Valid, aux)
+        )
+      )
     }
 
   // `decodeNullStrictMaybe` of auxiliary data.
@@ -318,7 +367,14 @@ object DijkstraTx:
     */
   def withIsValid(tx: DijkstraTx[TxLevel.Top], isValid: IsPhase2Valid): DijkstraTx[TxLevel.Top] =
     tx match
-      case t: TopTx => TopTx(t.body, t.wits, isValid, t.auxData)
+      case t: TopTx =>
+        TopTx(
+          t.body,
+          t.wits,
+          isValid,
+          t.auxData,
+          encodeBlockForm(t.body, t.wits, isValid, t.auxData)
+        )
 
   /** `TranslateEra DijkstraEra (Tx TopTx)` (`eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/
     * Translation.hs:53-68`, cardano-ledger 9df9f98c): the body, the witness set and the auxiliary
@@ -345,7 +401,13 @@ object DijkstraTx:
       aux <- conway.auxData.traverse(a =>
         throughCbor(DijkstraTxPart.TxAuxData, a.raw)(DijkstraTxAuxData.decode)
       )
-    yield TopTx(body, wits, conway.isValid, aux)
+    yield TopTx(
+      body,
+      wits,
+      conway.isValid,
+      aux,
+      encodeBlockForm(body, wits, conway.isValid, aux)
+    )
 
   // A part's bytes read whole as one item, with no budget of items, string bytes or nesting
   // (`translateViaCBORAnnotator`, `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary.hs:60-70`,

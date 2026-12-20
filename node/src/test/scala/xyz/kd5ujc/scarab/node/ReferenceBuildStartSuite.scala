@@ -7,10 +7,9 @@ import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand
 import xyz.kd5ujc.scarab.storage.StorageTestKit
 
-/** `follow --reference-build` end to end (#826): a build whose rules are not followed yet is
-  * refused at start, before the database is touched; an unknown one is refused with the usage.
-  * `11.2` 's layout is read and written (#1002), so `export-ledger-snapshot` takes it as it takes
-  * `11.1`.
+/** `follow --reference-build` end to end (#826): `11.2` runs as `11.1` does (#1002), a Leios build
+  * without a database directory is refused at start, and an unknown build with the usage. `11.2` 's
+  * layout is read and written (#1002), so `export-ledger-snapshot` takes it as it takes `11.1`.
   */
 class ReferenceBuildStartSuite extends CatsEffectSuite:
   private def follow(db: String, build: String): List[String] =
@@ -28,20 +27,16 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
       build
     )
 
-  private def untouched(dir: fs2.io.file.Path): Unit =
-    val listing = Files.list(dir.toNioPath)
-    try assertEquals(listing.toArray.toVector, Vector.empty)
-    finally listing.close()
-
-  // the Leios build runs (#54); 11.2's layout is read and written, its rules not followed yet
-  // (`ReferenceBuildNotYet.Rules`, #1002)
-  List("11.2").foreach { build =>
-    test(s"$build is refused at start, before any store, lease or file of the database") {
+  List("11.1", "11.2").foreach { build =>
+    test(s"follow runs under $build and records it in the database it opens") {
       StorageTestKit.tempDir.use { dir =>
-        Main.run(follow((dir / "db").toString, build)).map { code =>
-          assertEquals(code, ExitCode(1))
-          untouched(dir)
-        }
+        val db = dir / "db"
+        for
+          code <- Main.run(follow(db.toString, build))
+          opened <- cats.effect.IO.blocking(Files.isDirectory(db.toNioPath))
+        yield
+          assertEquals(code, ExitCode.Success)
+          assert(opened, "no database directory")
       }
     }
   }

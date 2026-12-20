@@ -169,8 +169,8 @@ class RpcSettingsSuite extends FunSuite:
         .fold(e => fail(e.message), identity)
       Main.nodeSetup(options).map(_.config.settings.rpc)
     val path = "SocketPath" -> Json.fromString("node.sock")
-    // the check is one for every build; 11.2 is refused before its files are read until it runs (#1002)
-    List(ReferenceBuild.Release11_1, ReferenceBuild.Leios).foreach { build =>
+    // the check is one for every build
+    ReferenceBuild.values.foreach { build =>
       assertEquals(
         cause(started(build, Seq(enabled, path))),
         Some(RpcConfigError.NodeSocketMissing),

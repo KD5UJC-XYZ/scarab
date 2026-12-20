@@ -63,22 +63,19 @@ class IngressLimitsSuite extends FunSuite:
   private def at(p: Int) =
     (release11_2.limit(p, Mux.Role.Initiator), release11_2.limit(p, Mux.Role.Responder))
 
-  test(
-    "an accepted connection under 11.2 follows the ChainSync window; under 11.1 and Leios it keeps the default"
-  ):
-    val window = IngressLimits.Parameters.window(600)
-    assertEquals(
-      IngressLimits
-        .accepted(ReferenceBuild.Release11_2, window)
-        .limit(Protocols.ChainSync, Mux.Role.Initiator),
-      929280L
+  test("a connection's limits follow the node's ChainSync window under every build"):
+    def chainSync(build: ReferenceBuild, requests: Int) =
+      IngressLimits.ofWindow(build, requests).limit(Protocols.ChainSync, Mux.Role.Initiator)
+    val expected = Map(
+      ReferenceBuild.Release11_1 -> (462000L, 924000L),
+      ReferenceBuild.Release11_2 -> (464640L, 929280L),
+      ReferenceBuild.Leios -> (462000L, 924000L)
     )
-    for build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Leios) do
-      assertEquals(
-        IngressLimits.accepted(build, window).limit(Protocols.ChainSync, Mux.Role.Initiator),
-        IngressLimits.release11_1()(Protocols.ChainSync),
-        build.name
-      )
+    for build <- ReferenceBuild.values do
+      val (default, wide) = expected(build)
+      assertEquals(chainSync(build, 1), default, s"${build.name}: 300 is the least")
+      assertEquals(chainSync(build, 300), default, build.name)
+      assertEquals(chainSync(build, 600), wide, build.name)
 
   test("11.2: SDU headers count toward the limit"):
     assertEquals(release11_2.accounting, IngressLimits.Accounting.Framed)

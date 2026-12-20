@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node.ntc
 import xyz.kd5ujc.scarab.node.mempool.{heldAsValidated, readOf}
 import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import cats.data.NonEmptyList
 import cats.syntax.all.*
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
@@ -12,7 +13,7 @@ import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.state.{EraHistory, MirrorClock, Past, Placement}
 import xyz.kd5ujc.scarab.consensus.ForkTrigger
-import xyz.kd5ujc.scarab.ledger.{PosixClock, TxEnv, TxIn, TxOut, Utxo}
+import xyz.kd5ujc.scarab.ledger.{Horizon, PosixClock, TxEnv, TxIn, TxOut, Utxo}
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoContextError,
   AlonzoStAnnTx,
@@ -27,9 +28,11 @@ import xyz.kd5ujc.scarab.ledger.era.{
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayContextError, ConwayPParams, ConwayTx, ConwayUTxO}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxo,
+  ConwayLedgerPredFailure,
   ConwayUtxo,
   ConwayUtxoPredFailure,
   ConwayUtxosPredFailure,
+  ConwayUtxowPredFailure,
   LedgerEnv,
   UtxoContext,
   UtxoEnv
@@ -305,6 +308,57 @@ class PastHorizonReferenceSuite extends FunSuite:
         case other                  => fail(s"$other")
       assertEquals(horizon(ours), horizon(expected))
     }
+  }
+
+  // 11.2.4 shows the same exception with a call stack and bounds of its own; its devnet's genesis has
+  // the eras and the geometry of the recorded Conway devnet's
+  test("under 11.2, the refusal carries the text cardano-node 11.2.4 sent") {
+    val json = parse(
+      Files.readString(Path.of("fixtures/reference/plutus-past-horizon-11.2.4/refusal.json"))
+    ).fold(e => fail(e.message), identity).hcursor
+    def ok[A](r: Either[io.circe.DecodingFailure, A]): A = r.fold(e => fail(e.message), identity)
+    val reason = ok(json.get[String]("reason"))
+    val upper = ok(json.get[BigInt]("upperBound"))
+    val tip = ok(json.downField("tip").get[BigInt]("slot"))
+    val genesis = recorded.find(_.era == Era.Conway).getOrElse(fail("no Conway corpus")).dir
+    def refusal(build: ReferenceBuild): String =
+      val setup = NodeSetup
+        .fromDirectory(build)(genesis.resolve("genesis"))
+        .fold(e => fail(e.message), identity)
+      val placement = Placement(setup.geometry, setup.byronHistory, setup.praos.forks)
+      // the mirror at the start of the chain places the eras; the end of the last follows the tip
+      val begun = MirrorClock.horizon(setup.mirrorStart, placement, Era.Conway, 0)
+      val current = begun.eras.last
+      val horizon = Horizon
+        .History(begun.layout, begun.eras.init, current.start, current.params, None)
+        .at(Horizon.Transition.Unknown(Some(tip)))
+      val translation = PosixClock.Forecast(setup.globals.systemStart, horizon).posix(upper) match
+        case Left(e)     => e
+        case Right(time) => fail(s"slot $upper has the time $time")
+      val failure: ConwayUtxosPredFailure[Conway] = ConwayUtxosPredFailure.CollectErrors[Conway](
+        NonEmptyList.one(
+          CollectError.BadTranslation[Conway](
+            ConwayContextError.BabbageContextError[Conway](
+              BabbageContextError.AlonzoContextError[Conway](
+                AlonzoContextError.TimeTranslationPastHorizon[Conway](translation)
+              )
+            )
+          )
+        )
+      )
+      ConwayFailureCbor
+        .applyTxError(
+          NonEmptyList.one(
+            ConwayLedgerPredFailure.ConwayUtxowFailure[Conway](
+              ConwayUtxowPredFailure.UtxoFailure[Conway](
+                ConwayUtxoPredFailure.UtxosFailure[Conway](failure)
+              )
+            )
+          )
+        )
+        .fold(e => fail(s"$e"), _.hex)
+    assertEquals(refusal(ReferenceBuild.Release11_2), reason)
+    assertNotEquals(refusal(ReferenceBuild.Release11_1), reason)
   }
 
   // the era-typed UTXO whole, on what the reference judged: its refusal is UTXOS's, the collection's

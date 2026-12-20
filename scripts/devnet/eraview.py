@@ -41,9 +41,17 @@ def untuple(x):
     return list(x) if isinstance(x, tuple) else x
 
 
+def pool_state(p):
+    """The pool state [vrf, pledge, cost, margin, [net, reward], owners, relays, metadata, deposit, delegators], from
+    that record or from cardano-ledger 29a7d656's (cardano-node 11.2.4), which has the voting key after the VRF hash
+    (`Cardano/Ledger/State/StakePool.hs:220-234`)."""
+    return p[:1] + p[2:] if len(p) == 11 else p
+
+
 def pool_params(p):
-    """Pool state [vrf, pledge, cost, margin, [net, reward], owners, relays, metadata, deposit, delegators]
-    or, for future parameters, plain parameters [operator, vrf, pledge, cost, margin, reward account, ...]."""
+    """Those of a pool state (`pool_state`) or, for future parameters, of plain parameters
+    [operator, vrf, pledge, cost, margin, reward account, ...]."""
+    p = pool_state(p)
     if len(p) == 9:  # StakePoolParams: operator first, reward account as 29 raw bytes
         rw = p[5][1:] if isinstance(p[5], bytes) else p[5][1]
         p = [p[1], p[2], p[3], p[4], [0, rw], p[6]]
@@ -52,6 +60,11 @@ def pool_params(p):
 
 
 def snapshot(s):
+    """A stake snapshot `[active stake, pools]`. From cardano-ledger 29a7d656 (cardano-node 11.2.4) each of the three
+    holds it as its first field, mark `[snapshot, epoch, committee size]`, set `[snapshot, committee]` and go
+    `[snapshot]` (`Cardano/Ledger/State/SnapShots.hs:397-403, 439-447, 479-483`)."""
+    if not isinstance(s[0], dict):
+        s = s[0]
     stake, delegations = {}, {}
     for c, (coin, pool) in s[0].items():
         stake[cred(c)] = coin
@@ -230,7 +243,7 @@ def reference_pre_conway(era, session, protocol_params):
         "utxo": {f"{k[0].hex()}#{k[1]}": tx_out(v) for k, v in utxo.items()},
         "fees": ust[2], "deposited": ust[1], "treasury": treasury, "reserves": reserves,
         "accounts": accounts,
-        "pools": {p.hex(): {"deposit": v[8], "vrf": v[0].hex()} for p, v in pstate[1].items()},
+        "pools": {p.hex(): {"deposit": pool_state(v)[8], "vrf": v[0].hex()} for p, v in pstate[1].items()},
         "poolParams": {p.hex(): pool_params(v) for p, v in pstate[1].items()},
         "futurePools": {p.hex(): pool_params(v) for p, v in pstate[2].items()},
         "retiring": {p.hex(): e for p, e in pstate[3].items()},

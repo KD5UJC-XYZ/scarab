@@ -43,21 +43,22 @@
   },
   "class ledger.era.dijkstra.DijkstraTx.TopTx": {
    "class": "Mirror",
-   "digest": "09e304b3136a0cce",
+   "digest": "fed91dad53501bd0",
    "evidence": [
-    "DijkstraTxSuite"
+    "DijkstraTxSuite",
+    "DijkstraClosureSuite"
    ],
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
      "lines": [
-      98,
-      104
+      150,
+      165
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "DijkstraTx"
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "DijkstraTopTx"
     }
    ]
   },
@@ -156,7 +157,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.forBlockInclusion": {
    "class": "Mirror",
-   "digest": "2e4b6cb6289af93c",
+   "digest": "4a003ee516aa9b23",
    "evidence": [
     "DijkstraTxSuite",
     "LeiosEncodingSuite",
@@ -199,14 +200,36 @@
     }
    ]
   },
+  "def ledger.era.dijkstra.DijkstraTx.hashAnnotated": {
+   "class": "Mirror",
+   "digest": "c2f5c3a603c79629",
+   "evidence": [
+    "DijkstraClosureSuite",
+    "EbRebuildSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
+     "lines": [
+      560,
+      561
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "hashAnnotated"
+    }
+   ]
+  },
   "def ledger.era.dijkstra.DijkstraTx.inBlock": {
    "class": "Mirror",
-   "digest": "afcf692463a5a6e4",
+   "digest": "0f8e438b8c4c2f2f",
    "evidence": [
     "DijkstraOnePassSuite",
-    "DijkstraTxSuite"
+    "DijkstraTxSuite",
+    "DijkstraClosureSuite"
    ],
-   "note": "read from the item straight into the era's types in one pass (DijkstraTxBody.readTop, DijkstraTxWits.read, DijkstraTxAuxData.read), with the Leios build's block decoder's refusals in its order; its sub-transactions at the sub-transaction level in the order read and by id; the decoder refuses an id twice (`decodeNonEmptySetLikeEnforceNoDuplicatesAnn (flip OMap.|>)`, `TxBody.hs:467-471`), and the ordered map refuses it again; its verdicts on every recorded transaction, on fixed mutants of them, and on written cases (competing refusals across the parts and within one, the first reported; every form of Plutus data in datums and redeemers; a fault at each key of a body, a sub-transaction's body, a witness set and auxiliary data) are those of the two passes it replaced (the flat block decoder and its projection), recorded before they were deleted (DijkstraOnePassExpected); every refusal is the decoder's (EraTxError.Decode); caveat: the node is trusted to be the CBOR parser's, its value the reading of its bytes, as every decoder of a node assumes, since a node built by hand can hold a value its bytes are not (https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6999001864)",
+   "note": "read from the item straight into the era's types in one pass (DijkstraTxBody.readTop, DijkstraTxWits.read, DijkstraTxAuxData.read), preserving the item's original bytes (`n.original`), with the Leios build's block decoder's refusals in its order; its sub-transactions at the sub-transaction level in the order read and by id; the decoder refuses an id twice (`decodeNonEmptySetLikeEnforceNoDuplicatesAnn (flip OMap.|>)`, `TxBody.hs:467-471`), and the ordered map refuses it again; its verdicts on every recorded transaction, on fixed mutants of them, and on written cases (competing refusals across the parts and within one, the first reported; every form of Plutus data in datums and redeemers; a fault at each key of a body, a sub-transaction's body, a witness set and auxiliary data) are those of the two passes it replaced (the flat block decoder and its projection), recorded before they were deleted (DijkstraOnePassExpected); every refusal is the decoder's (EraTxError.Decode); caveat: the node is trusted to be the CBOR parser's, its value the reading of its bytes, as every decoder of a node assumes, since a node built by hand can hold a value its bytes are not (https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6999001864)",
    "structure": "differs",
    "upstream": [
     {
@@ -223,7 +246,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.inRelease11_1Block": {
    "class": "Mirror",
-   "digest": "453ff9cf9999b700",
+   "digest": "08db741127a42325",
    "evidence": [
     "FetchedBlockIntegritySuite"
    ],
@@ -258,6 +281,47 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "isPhase2ValidDijkstraTxL"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.DijkstraTx.originalBytes": {
+   "class": "Mirror",
+   "digest": "8146fa317d54b8dc",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
+     "lines": [
+      555,
+      558
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "originalBytes"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.DijkstraTx.originalBytesSize32": {
+   "class": "Mirror",
+   "digest": "59b00bccd5bcec68",
+   "evidence": [
+    "DijkstraClosureSuite",
+    "EbRebuildSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Hashes.hs",
+     "lines": [
+      481,
+      489
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "originalBytesSize32"
     }
    ]
   },
@@ -316,7 +380,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.submittedFrame": {
    "class": "Mirror",
-   "digest": "e2ef98d74fb52c0a",
+   "digest": "8d1948c5c3036bbd",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite",
@@ -389,7 +453,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.translate": {
    "class": "Mirror",
-   "digest": "300d6ebd290958dc",
+   "digest": "bc26598cf4a0e9ff",
    "evidence": [
     "DijkstraTxTranslationSuite"
    ],
@@ -410,22 +474,22 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.withIsValid": {
    "class": "Mirror",
-   "digest": "3009519f1be255e1",
+   "digest": "43acc734a1ff70fa",
    "evidence": [
     "DijkstraMempoolSuite"
    ],
-   "note": "the lens's setter on a top-level transaction; the era's transaction keeps no bytes of the whole, so its parts' memoised bytes, its size and its id are unchanged",
+   "note": "the lens's setter on a top-level transaction; updates the memoized block-format bytes as `isPhase2ValidDijkstraTopTxL` (`lensMemoRawType`) does, keeping its parts' bytes, its size and its id unchanged",
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
      "lines": [
-      279,
-      283
+      177,
+      179
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "isPhase2ValidDijkstraTxL"
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "isPhase2ValidDijkstraTopTxL"
     }
    ]
   },
@@ -536,6 +600,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "dtIsPhase2Valid"
+    }
+   ]
+  },
+  "val ledger.era.dijkstra.DijkstraTx.TopTx#original": {
+   "class": "Mirror",
+   "digest": "055a5a9168923734",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
+     "lines": [
+      150,
+      152
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "DijkstraTopTx"
     }
    ]
   },

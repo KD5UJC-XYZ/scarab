@@ -138,6 +138,13 @@ object IngressLimits:
       case ReferenceBuild.Release11_2 =>
         Ingress(directional(parameters), Accounting.Framed, IdleInitiator.Refused)
 
+  /** The node-to-node limits of `build` for a node whose ChainSync client keeps up to `requests`
+    * requests in flight ([[Parameters.window]]): those of every connection, dialled or accepted,
+    * since the client may run on an accepted one too ([[NodeToNode.attach]]).
+    */
+  def ofWindow(build: ReferenceBuild, requests: Int): Ingress =
+    nodeToNode(build, Parameters.window(requests))
+
   /** `smallByteLimit` (`Ouroboros/Network/Protocol/Limits.hs:109`, ouroboros-network f4bf3dd0). */
   val SmallByteLimit = 0xffffL
 
@@ -250,14 +257,5 @@ object IngressLimits:
     * every build.
     */
   val nodeToClient: Int => Long = _ => NodeToClientBytes
-
-  /** The limits of a connection the node accepts. A duplex connection's initiator may run on it
-    * ([[NodeToNode.attach]]), so under the `11.2` build they are those of an outbound connection
-    * with the same parameters, the node's ChainSync window among them. Under `11.1` and Leios an
-    * accepted connection keeps the default parameters, as it did before.
-    */
-  def accepted(build: ReferenceBuild, parameters: Parameters): Ingress = build match
-    case ReferenceBuild.Release11_2                        => nodeToNode(build, parameters)
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => nodeToNode(build)
 
   val NodeToClientBytes = 0xffffffffL

@@ -107,10 +107,6 @@ def follow(args):
             else:
                 program += ["--peer", f"127.0.0.1:{port}"]
         program += configuration(root, mode, [port], site=site)
-        build = getattr(args, "reference_build", None)
-        if build is not None:
-            # the build the cluster's reference runs, named as the node takes it; without the flag the node's default
-            program += ["--reference-build", build]
         plutus_vm = getattr(args, "plutus_vm", None)
         if plutus_vm is not None:
             program += ["--plutus-vm", plutus_vm]
@@ -214,12 +210,13 @@ def follow(args):
 
 
 def start_follower(name, root, oracle=False, scala_cpus=None, consensus_mode=None, local_socket=False,
-                   site=SINGLE_FOLLOWER, plutus_vm=None, launch_id=None, run_id=None):
+                   site=SINGLE_FOLLOWER, plutus_vm=None, launch_id=None, run_id=None, reference_build=None):
     """The `devnet.py follow` process of one follower (`site`) of the run."""
     cmd = [sys.executable, str(ENTRY), "--name", name, "follow",
            *(["--instance", site.key] if site.key is not None else []),
            *(["--plutus-vm", plutus_vm] if plutus_vm is not None else []),
            *(["--consensus-mode", consensus_mode] if consensus_mode is not None else []),
+           *(["--reference-build", reference_build] if reference_build is not None else []),
            *(["--dump-state"] if oracle else []),
            *(["--local-socket"] if local_socket else []),
            *(["--scala-cpus", str(scala_cpus)] if scala_cpus is not None else [])]

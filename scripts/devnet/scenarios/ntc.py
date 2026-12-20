@@ -32,11 +32,13 @@ Three comparisons on one cluster, the Scala node following it with `--local-sock
      on both, and each transaction id an era's decoder refuses, and each prefix of one it fails on before the
      id ends, must end the connection on both.
 """
+import calendar
 import contextlib
 import enum
 import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -50,10 +52,10 @@ from ..ntclocal import (Session, backlog_follow, compare_follow, first_instructi
                         byron_submissions)
 from ..eraload import names_constructor
 from ..cluster import (create_scala_container, database_mounts, freeze_classes, freeze_classes_owned,
-                       log_copy_script, owns_run_dir, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
+                       log_copy_script, node_images, owns_run_dir, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
                        teardown_lock, up)
 from ..ntccases import CLI, Builder, corpus
-from ..ntcqueries import compare_round
+from ..ntcqueries import compare_round, drops_retired
 from ..ntcversions import compare_versions
 from ..util import ENTRY, ENV, MAGIC, QUERY_PORT, REFERENCE_IMAGE, SINGLE_FOLLOWER, USER, data_root, docker, in_ref, query, read_log, ref
 import threading
@@ -63,7 +65,8 @@ SCALA_CLI = "/opt/reference/bin/cardano-cli"
 # Further LocalTxMonitor bursts allowed when no burst snapshot was bracketed with a non-empty mempool (#517).
 MONITOR_EXTRA_BURSTS = 6
 
-# `cardano-cli conway query` commands compared as text; {addr} is a funded address, {pool} a pool id
+# `cardano-cli conway query` commands compared as text; {addr} is a funded address, {pool} a pool id, {start} a time
+# a minute into the chain (one before its start is refused)
 CLI_QUERIES = [
     ("protocol-parameters", "protocol-parameters"),
     ("utxo --whole-utxo", "utxo --whole-utxo"),
@@ -88,7 +91,7 @@ CLI_QUERIES = [
     ("spo-stake-distribution", "spo-stake-distribution --all-spos"),
     ("era-history", "era-history"),
     ("tip", "tip"),
-    ("slot-number", "slot-number 2026-01-01T00:00:00Z"),
+    ("slot-number", "slot-number {start}"),
     ("protocol-state", "protocol-state"),
     ("ledger-state", "ledger-state"),
     # `--current` asks `GetCBOR (GetPoolDistr2 {pool})`, `--next` the whole `GetCBOR DebugEpochState`, an answer
@@ -110,6 +113,13 @@ LEADER_ARGUMENTS = (f"--genesis {LEADER_DIR}/shelley-genesis.json --stake-pool-v
 
 # The same-point raw protocol battery checks ledger-state byte-exactly. CLI output also
 # participates whenever its reference-before/after bracket establishes comparable state.
+
+
+def minute_in(system_start):
+    """The time a minute after a genesis' `systemStart`, in the whole seconds `slot-number` takes; the genesis may
+    have a fraction of one."""
+    start = calendar.timegm(time.strptime(re.split("[.Z]", system_start)[0], "%Y-%m-%dT%H:%M:%S"))
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(start + 60))
 
 
 def incomplete_cli_comparisons(results):
@@ -152,7 +162,8 @@ def start_scala(args, root, launch_tokens=None, expected_launch=None, ref_target
 
 
 def start_cli_container(args, root, launch_tokens=None, expected_launch=None):
-    """A long-lived reference-image container with the Scala socket mounted, to run `cardano-cli` in."""
+    """A long-lived container of pool 1's image (`--node-image`, else the reference image) with the Scala socket
+    mounted, to run the `cardano-cli` of the release the Scala node is compared with."""
     if not expected_launch:
         raise SystemExit(f"expected_launch is required to start ntc CLI container under {root}")
     cli_launch = uuid.uuid4().hex
@@ -165,7 +176,8 @@ def start_cli_container(args, root, launch_tokens=None, expected_launch=None):
         started = docker("run", "-d", "--name", f"{args.name}-cli", "--pull=never",
                          *container_labels("devnet", args.name), "--label", f"{LABEL}.launch={cli_launch}",
                          "--user", USER, "-v", f"{root / 'scala-sock'}:/sock", "--entrypoint", "/bin/sh",
-                         REFERENCE_IMAGE, "-c", "sleep infinity", pass_fds=(lock_fd,))
+                         node_images(getattr(args, "node_image", None)).get(1, REFERENCE_IMAGE),
+                         "-c", "sleep infinity", pass_fds=(lock_fd,))
         cli_cid = (started.stdout or "").strip() if started is not None else ""
         if cli_cid:
             (root / "cli.cid").write_text(cli_cid + "\n")
@@ -243,7 +255,8 @@ def query_rounds(args, root, stats, until, every, ledger_states=None, switched=N
         try:
             point, results = compare_round(args.name, f"{ENV}/socket/node1/sock",
                                            str(root / "scala-sock" / "node.socket"), dump_dir=root,
-                                           ledger_states=ledger_states, switched=switched)
+                                           ledger_states=ledger_states, switched=switched,
+                                           retired=drops_retired(args.reference_build))
         except (RuntimeError, EOFError, OSError) as e:
             print(json.dumps({"round": "failed", "error": str(e)[:200]}), flush=True)
             time.sleep(1)
@@ -268,13 +281,16 @@ def query_rounds(args, root, stats, until, every, ledger_states=None, switched=N
     return rounds
 
 
-def cli_comparison(args, root, subjects, attempts=20):
-    """Run each command against both sockets until a pair is bracketed by identical tips."""
+def cli_comparison(args, root, subjects, attempts=20, patience=120):
+    """Run each command against both sockets until a pair is bracketed by identical tips. A pair that failed alike
+    compared nothing and is run again for `patience` seconds, more than two of the devnet's epochs: the next epoch's
+    leadership schedule, for one, is past the horizon until the tip is close enough to it. Two failures that differ
+    are a difference at once."""
     out = {}
     for label, text in subjects:
-        record = {"matched": 0, "total": 0, "unbracketed": 0, "scalaFailed": 0}
-        outcome = None
-        for _ in range(attempts):
+        record = {"matched": 0, "total": 0, "unbracketed": 0}
+        outcome, deadline = None, time.monotonic() + patience
+        while record["unbracketed"] < attempts and (outcome is None or time.monotonic() < deadline):
             before = (point_of(args, "h", root), point_of(args, "s", root))
             h, s = cli(args, "h", text), cli(args, "s", text)
             after = (point_of(args, "h", root), point_of(args, "s", root))
@@ -282,15 +298,20 @@ def cli_comparison(args, root, subjects, attempts=20):
                 record["unbracketed"] += 1
                 continue
             outcome = (h, s)
-            break
+            if h[0] == 0 or h != s:
+                break
+            record["failedAlike"] = record.get("failedAlike", 0) + 1
         if outcome is not None:
             record["total"] = 1
-            record["matched"] = int(outcome[0] == outcome[1])
-            if outcome[0] != outcome[1]:
+            # a command that failed compared nothing, however alike the two failures are
+            record["matched"] = int(outcome[0] == outcome[1] and outcome[0][0] == 0)
+            if not record["matched"]:
+                record["exitCodes"] = {"reference": outcome[0][0], "scala": outcome[1][0]}
+                record["equalTexts"] = outcome[0][1] == outcome[1][1]
                 record["reference"] = outcome[0][1][:400]
                 record["scala"] = outcome[1][1][:400]
         out[label] = record
-        print(json.dumps({"cli": label, **{k: v for k, v in record.items() if k in ("matched", "total", "unbracketed")}}),
+        print(json.dumps({"cli": label, **{k: v for k, v in record.items() if k in ("matched", "total", "unbracketed", "failedAlike")}}),
               flush=True)
     return out
 
@@ -391,7 +412,7 @@ def submissions(args, root, attempts=20):
     """Each refused case through both sockets, raw (LocalTxSubmission) and as text (`cardano-cli`), repeated
     until one round of the four submissions is bracketed by one tip on both nodes. Returns (Refusal, row) per
     case; the row is the JSON evidence, with the outcome's value."""
-    cases = corpus(args.name, f"{ENV}/socket/node1/sock")
+    cases = corpus(args.name, f"{ENV}/socket/node1/sock", args.reference_build)
     results = []
     for case in cases:
         unbracketed, raw, text = 0, None, None
@@ -637,22 +658,30 @@ def extra_bursts(builder, chains, count, sampled):
 
 
 def cli_script(args, which, commands):
-    """The outputs of several `cardano-cli conway` commands run in one `docker exec` against one socket."""
+    """The `(exit code, output)` of several `cardano-cli conway` commands run in one `docker exec` against one
+    socket."""
     if which == "h":
         calls = [f"{CLI} {c} --testnet-magic {MAGIC} --socket-path {ENV}/socket/node1/sock 2>&1" for c in commands]
         container = ref(args.name)
     else:
         calls = [f"{SCALA_CLI} conway {c} --testnet-magic {MAGIC} --socket-path /sock/node.socket 2>&1" for c in commands]
         container = f"{args.name}-cli"
-    script = "( " + "; echo @@@; ".join(calls) + " )"
+    script = "; ".join(f'{call}; echo "@@@$?@@@"' for call in calls)
     r = docker("exec", container, "/bin/sh", "-c", script, check=False, timeout=120)
-    return [part.strip() for part in r.stdout.split("@@@")]
+    return cli_answers(r.stdout)
+
+
+def cli_answers(text):
+    """The `(exit code, output)` pairs of `cli_script`'s output: each command's output, then its code between marks."""
+    parts = text.split("@@@")
+    return [(int(code), output.strip()) for output, code in zip(parts[::2], parts[1::2])]
 
 
 def cli_mempool(args, ident):
     """`cardano-cli conway query tx-mempool info | next-tx | tx-exists` on both sockets, run at the same
     time (one `docker exec` each): counted when `info` is the same on both before and after, so the
-    mempool did not change in between, and then every output must be equal."""
+    mempool did not change in between, and then every output must be equal. Two commands that fail alike are no
+    answer, and never equal."""
     labels = ["info", "next-tx", "tx-exists held", "tx-exists absent", "info after"]
     commands = ["query tx-mempool info", "query tx-mempool next-tx", f"query tx-mempool tx-exists {ident}",
                 f"query tx-mempool tx-exists {'0' * 64}", "query tx-mempool info"]
@@ -664,10 +693,15 @@ def cli_mempool(args, ident):
         t.join()
     h, s = outputs["h"], outputs["s"]
     complete = len(h) == len(s) == len(commands)
-    bracketed = complete and h[0] == s[0] == h[-1] == s[-1]
-    return {"bracketed": bracketed, "nonEmpty": complete and '"numberOfTxs": 0' not in h[0],
-            "equal": {label: h[i] == s[i] for i, label in enumerate(labels)} if complete else {},
-            "answers": {label: [h[i][:160], s[i][:160]] for i, label in enumerate(labels)} if complete else {"h": h, "s": s}}
+
+    def equal(i):
+        return h[i][0] == 0 and h[i] == s[i]
+    bracketed = complete and equal(0) and equal(len(commands) - 1) and h[0] == h[-1]
+    return {"bracketed": bracketed, "nonEmpty": complete and equal(0) and '"numberOfTxs": 0' not in h[0][1],
+            "equal": {label: equal(i) for i, label in enumerate(labels)} if complete else {},
+            "exitCodes": {"h": [code for code, _ in h], "s": [code for code, _ in s]},
+            "answers": {label: [h[i][1][:160], s[i][1][:160]] for i, label in enumerate(labels)} if complete
+            else {"h": h, "s": s}}
 
 
 def monitor_comparison(args, root, out):
@@ -775,8 +809,10 @@ def ntc(args):
             loader.wait()
         loaders = []
         print(json.dumps({"settled": settle(args, root)}), flush=True)
+        genesis = json.loads(in_ref(args.name, f"cat {ENV}/shelley-genesis.json").stdout)
         versions = compare_versions(args.name, f"{ENV}/socket/node1/sock",
-                                   str(root / "scala-sock" / "node.socket"), root)
+                                   str(root / "scala-sock" / "node.socket"), root, genesis["securityParam"],
+                                   retired=drops_retired(args.reference_build))
         print(json.dumps({"queryVersions": versions}), flush=True)
         if versions["matched"] != versions["compared"] or not all(versions["boundary"].values()):
             failures.append("node-to-client answers at the negotiated versions differ")
@@ -789,6 +825,7 @@ def ntc(args):
         delegator = f"{ENV}/stake-delegators/delegator1/staking.vkey"
         info["stake"] = in_ref(args.name, f"{CLI} stake-address build --stake-verification-key-file {delegator} "
                                           f"--testnet-magic {MAGIC}").stdout.strip()
+        info["start"] = minute_in(genesis["systemStart"])
         info["leader"] = LEADER_ARGUMENTS
         info["opcert"] = f"{LEADER_DIR}/opcert.cert"
         share_leader_files(args)

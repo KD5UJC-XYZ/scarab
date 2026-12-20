@@ -6,7 +6,7 @@ import cats.Id
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.state.{VocabError, Word64}
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
-import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 /** What a decoded transaction holds that its era cannot have. The reference ledger refuses all of
   * these in its transaction decoder (a `DecoderError`), before any rule runs, so none is a
@@ -60,7 +60,6 @@ sealed trait LedgerFailure extends DomainError:
     case LedgerFailure.Vocab(e)            => s"transaction outside the state's vocabulary: $e"
     case LedgerFailure.StateOutOfRange(id, e) =>
       s"tx ${id.hex.take(16)}: a quantity of the ledger state is out of range: $e"
-    case LedgerFailure.LayoutNotYet(cause) => cause.message
     case LedgerFailure.PoolParamsLayout(pool, params, state) =>
       s"pool ${pool.hex.take(16)}: parameters of the $params layout for a state of the $state layout"
 
@@ -102,13 +101,6 @@ object LedgerFailure:
     * ([[BlockFailure.stateOutOfRange]]). A value of the transaction itself is [[Vocab]].
     */
   final case class StateOutOfRange(txId: Bytes, error: VocabError) extends LedgerDefect
-
-  /** A rule that builds a record in the layout of the build the ledger follows, for a build whose
-    * rules are not followed yet ([[ReferenceBuildNotYet.Rules]], `StateLayout.followed`): 11.2's,
-    * whose `state` layout is read and written. `run` and `follow` refuse such a build before any
-    * rule runs (`Main.nodeSetup`), so the rules never meet it.
-    */
-  final case class LayoutNotYet(cause: ReferenceBuildNotYet) extends LedgerDefect
 
   /** A pool's registration parameters of one build's layout (`sppBlsKey`'s place,
     * [[xyz.kd5ujc.scarab.ledger.state.PoolParamsBlsKey]]) for a pool state of the other's: a

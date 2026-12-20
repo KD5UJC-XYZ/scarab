@@ -26,7 +26,9 @@ written in the layout of the reference build the node mirrors, with one exceptio
 `--reference-build 11.2`, whose reference defines node-to-client V23 only, a client at V16 to V22 is
 answered in cardano-node 11.1.3's form, the 11.1 layout, so that its decoder reads it. That form has no
 place for the epoch the 11.2 layout records with the mark snapshot, so each such answer is logged as
-`debugStateInOlderLayout` ([logging](logging.md)); the answer's bytes cannot carry a label. The UTxO
+`debugStateInOlderLayout` ([logging](logging.md)); the answer's bytes cannot carry a label. The era
+history (`era-history`, `GetEraStart`) follows the version the same way, under the Leios build too: the next Peras
+round of each bound is written at V23 only. The UTxO
 queries (`utxo` whole, by address and by input) are answered in every Shelley-based era as well, each
 output in its era's encoding, and so is `GetRewardProvenance`, which the reference answers with the
 default provenance whatever the state, written at the era's encoding version. So are the queries that read
@@ -47,7 +49,8 @@ the retired `GetStakeDistribution`), the pools' reward information and the non-m
 untagged before Conway as the reference writes them. The top-level `DebugLedgerConfig` is answered from
 node-to-client version 20, in every era, with the ledger configuration the node read at start (the era
 parameters and each era's genesis configuration, `Globals` and hard-fork trigger), as the reference
-answers it; below version 20 it ends the connection, as the reference refuses it there.
+answers it; below version 20 it ends the connection, as the reference refuses it there. Under the 11.2 build,
+V23 is answered in cardano-node 11.2.4's form and V20 to V22 in 11.1.3's.
 The `ntc` gate requires the complete answer bytes to match at the same acquired point. It does not
 mask historical state gaps: any remaining difference fails the comparison and must be resolved.
 Earlier qualified measurements are retained in [compatibility.md](../compatibility.md). From Shelley to
