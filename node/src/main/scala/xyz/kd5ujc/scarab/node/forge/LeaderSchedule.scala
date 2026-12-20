@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node.forge
 
 import cats.Eq
 import cats.effect.{Async, Clock, Deferred}
+import cats.effect.syntax.all.*
 import cats.syntax.all.*
 import fs2.Stream
 import fs2.concurrent.{Signal, SignallingRef}
@@ -38,7 +39,8 @@ final class LeaderSchedule[F[_]: Async] private (
     now: F[Instant],
     sleep: FiniteDuration => F[Unit],
     keys: Leadership.Keys[F],
-    state: SignallingRef[F, LeaderSchedule.Schedules]
+    state: SignallingRef[F, LeaderSchedule.Schedules],
+    mode: LeaderSchedule.Walk
 ):
   import LeaderSchedule.*
   private val F = Async[F]
@@ -109,47 +111,85 @@ final class LeaderSchedule[F[_]: Async] private (
         Stream.emit(added) ++ Stream.exec(pause(target, added)) ++ walk(inputs, target)
     }
 
-  /** The next chunk of the epoch of `inputs`, decided and added to its schedule, if the schedule
-    * has these inputs and has slots left and the VRF key they name is in force, with the time its
-    * decisions took.
+  /** The next chunks of the epoch of `inputs` (one, or as many as the walk decides at once,
+    * [[Walk]]), decided and added to its schedule in the order of their slots, if the schedule has
+    * these inputs and has slots left and the VRF key they name is in force, with the time their
+    * decisions took. Each chunk is decided under a lease of its own; the chunks after one that the
+    * key was not lent for, or that ends at a slot whose check failed, are dropped, so that what is
+    * added is what deciding them one after another adds.
     */
   private def step(inputs: EpochInputs): F[Step] =
     for
       at <- now
       clock = inputs.geometry.slotAt(at)
       current <- state.get
-      result <- current.of(inputs).flatMap(_.next(clock)) match
-        case None => F.pure(Step.Ended)
-        case Some((from, until)) =>
-          keys.evaluating(inputs.vrf)(decided(inputs, from, until, _)).flatMap {
-            case None => F.pure(Step.Ended)
-            case Some(chunk) =>
-              for
-                done <- now
-                took = Pacing.elapsed(at, done)
-                next <- state.modify { s =>
-                  s.pruned(clock).added(chunk) match
-                    case None => (s, Step.Ended)
-                    case Some((updated, schedule)) =>
-                      val added = Added(schedule, done, took)
-                      val next = chunk.failure match
-                        case Some(_) => Step.Last(added)
-                        case None =>
-                          if schedule.complete then Step.Last(added) else Step.Paced(added)
-                      (updated, next)
-                }
-              yield next
-          }
+      ranges = current.of(inputs).fold(Vector.empty)(_.ahead(clock, mode.chunks))
+      decide = (range: (BigInt, BigInt)) =>
+        keys.evaluating(inputs.vrf)(decided(inputs, range._1, range._2, _))
+      decisions <- mode match
+        case Walk.Paced    => ranges.traverse(decide)
+        case Walk.Eager(_) => ranges.parTraverseN(mode.chunks)(decide)
+      chunks = taken(decisions)
+      done <- now
+      took = Pacing.elapsed(at, done)
+      result <- state.modify { s =>
+        chunks.foldLeft((s.pruned(clock), Option.empty[EpochSchedule])) {
+          case ((schedules, last), chunk) =>
+            schedules
+              .added(chunk)
+              .fold((schedules, last))((next, schedule) => (next, Some(schedule)))
+        } match
+          case (_, None) => (s, Step.Ended)
+          case (updated, Some(schedule)) =>
+            val added = Added(schedule, done, took)
+            val ends = schedule.complete || chunks.exists(_.failure.isDefined) ||
+              chunks.sizeIs < ranges.size
+            (updated, if ends then Step.Last(added) else Step.Paced(added))
+      }
     yield result
 
   private def pause(target: Pacing.Target, added: Added): F[Unit] =
-    now.flatMap(at =>
-      sleep(Pacing.pause(added.schedule.inputs.geometry, target, at, added.schedule, added.took))
-    )
+    mode match
+      case Walk.Eager(_) => F.unit
+      case Walk.Paced =>
+        now.flatMap(at =>
+          sleep(
+            Pacing.pause(added.schedule.inputs.geometry, target, at, added.schedule, added.took)
+          )
+        )
 
 object LeaderSchedule:
   /** The slots decided between two pauses. */
   val ChunkSlots: BigInt = 100
+
+  /** How an epoch is walked. The decisions are the same either way, each slot's as
+    * [[Leadership.check]] makes it; what differs is when they are known.
+    */
+  enum Walk:
+    /** One chunk at a time, the work spread over the time left ([[Pacing]]): for a key whose
+      * evaluation of a slot is cheap.
+      */
+    case Paced
+
+    /** `parallelism` chunks at a time, each on a thread of its own, with no pause, from the clock's
+      * slot on: for a key whose evaluation of a slot is a whole proof (LaV, about a tenth of a
+      * second), where one chunk at a time would know an epoch's led slots only hours after the walk
+      * began.
+      */
+    case Eager(parallelism: Int)
+
+    /** The chunks decided at once. */
+    def chunks: Int = this match
+      case Paced              => 1
+      case Eager(parallelism) => parallelism.max(1)
+
+  /** The chunks that count of those decided at once, in the order of their slots: those up to the
+    * first the key was not lent for, and none after one that ends at a failed check.
+    */
+  private[forge] def taken(decisions: Vector[Option[Decided]]): Vector[Decided] =
+    val lent = decisions.takeWhile(_.isDefined).flatten
+    val (whole, rest) = lent.span(_.failure.isEmpty)
+    whole ++ rest.take(1)
 
   /** What the schedule says of a slot. */
   enum Answer:
@@ -241,6 +281,14 @@ object LeaderSchedule:
     private[forge] def next(clock: BigInt): Option[(BigInt, BigInt)] =
       val start = until.max(clock)
       Option.when(start < inputs.end)(start -> (start + ChunkSlots).min(inputs.end))
+
+    /** The slots of the next `chunks` chunks, one after another from where [[next]] starts. */
+    private[forge] def ahead(clock: BigInt, chunks: Int): Vector[(BigInt, BigInt)] =
+      val start = until.max(clock)
+      Vector
+        .tabulate(chunks)(i => start + i * ChunkSlots)
+        .filter(_ < inputs.end)
+        .map(from => from -> (from + ChunkSlots).min(inputs.end))
 
     /** The schedule with `chunk` added, if the chunk was decided under its inputs and starts where
       * it ends, or later, past slots it drops.
@@ -406,7 +454,8 @@ object LeaderSchedule:
       geometry: EpochGeometry,
       keys: Leadership.Keys[F],
       now: Option[F[Instant]] = None,
-      sleep: Option[FiniteDuration => F[Unit]] = None
+      sleep: Option[FiniteDuration => F[Unit]] = None,
+      mode: Walk = Walk.Paced
   ): F[LeaderSchedule[F]] =
     SignallingRef
       .of[F, Schedules](Schedules.empty)
@@ -416,6 +465,7 @@ object LeaderSchedule:
           now.getOrElse(Clock[F].realTimeInstant),
           sleep.getOrElse(d => Async[F].sleep(d)),
           keys,
-          state
+          state,
+          mode
         )
       )

@@ -42,6 +42,11 @@ trait PoolKeys:
       .leftMap(KeyFiles.unreadable(file.toString))
       .flatten
 
+  /** How the leader schedule of a VRF key of this network is walked on a machine of `processors`
+    * processors.
+    */
+  def scheduleWalk(processors: Int): LeaderSchedule.Walk
+
   /** The operational certificate of an envelope's text and the cold verification key beside it. */
   def opCert(file: String, text: String): Either[ForgeError, (Header.OpCert, Bytes)]
 
@@ -57,6 +62,8 @@ object PoolKeys:
       * and no file's at a read.
       */
     def admitted(file: Path): Either[ForgeError, Unit] = Right(())
+
+    def scheduleWalk(processors: Int): LeaderSchedule.Walk = LeaderSchedule.Walk.Paced
 
     def kesSigningKeyRead(
         file: String,
@@ -98,6 +105,13 @@ object PoolKeys:
     */
   final class PostQuantum(network: PqShim.Network, setting: PqCrypto.Enabled) extends PoolKeys:
     def admitted(file: Path): Either[ForgeError, Unit] = KeyFilePermissions.ownerOnly(file)
+
+    /** A LaV evaluation is a proof: every processor but one decides chunks, as Dingo's schedule
+      * evaluates its slots on as many goroutines as it has processors (dingo 6153434
+      * `ledger/leader/schedule.go:485`).
+      */
+    def scheduleWalk(processors: Int): LeaderSchedule.Walk =
+      LeaderSchedule.Walk.Eager((processors - 1).max(1))
 
     def vrfSigningKey(file: Path): Either[ForgeError, VrfSigningKey] =
       val name = file.toString
