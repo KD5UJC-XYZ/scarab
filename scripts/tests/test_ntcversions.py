@@ -42,10 +42,18 @@ class Session:
 
 class VersionMatrixTest(unittest.TestCase):
     def test_a_closed_session_is_opened_and_acquired_again_for_the_next_form(self):
-        log, replies = [], [b"\x01", None, b"\x03"]
+        log, replies = [], [None, None, b"\x03"]
         answers = ntcversions.ask_each(lambda: Session(replies, log), "point", ["a", "b", "c"])
-        self.assertEqual(answers, [b"\x01", None, b"\x03"])
-        self.assertEqual(log, ["open", ("acquire", "point"), "close", "open", ("acquire", "point"), "close"])
+        self.assertEqual(answers, [None, None, b"\x03"])
+        self.assertEqual(log, ["open", ("acquire", "point"), "close"] * 3)
+
+    def test_a_close_after_an_answer_is_a_refusal_only_on_a_session_of_its_own(self):
+        # the first close is a session that ended after its answer, taking the query into a pipe nobody reads
+        for again in (None, b"\x02"):
+            log, replies = [], [b"\x01", None, again]
+            answers = ntcversions.ask_each(lambda: Session(replies, log), "point", ["a", "b"])
+            self.assertEqual(answers, [b"\x01", again])
+            self.assertEqual((log.count("open"), replies), (2, []))
 
     def test_a_close_never_matches(self):
         self.assertFalse(ntcversions.row("q", None, None)["matched"])

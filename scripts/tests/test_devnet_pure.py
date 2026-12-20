@@ -471,6 +471,16 @@ class ProjectionTest(unittest.TestCase):
         self.assertEqual((failed["matched"], failed["exitCodes"]), (0, {"reference": 1, "scala": 1}))
         self.assertEqual(ntc.incomplete_cli_comparisons({"tip": failed}), ["tip"])
 
+    def test_a_minute_into_the_chain_is_a_whole_second(self):
+        for start in ("2026-12-20T18:08:46.791997159Z", "2026-12-20T18:08:46Z"):
+            self.assertEqual(ntc.minute_in(start), "2026-12-20T18:09:46Z")
+
+    def test_failed_mempool_info_is_no_sample(self):
+        text = '{\n    "numberOfTxs": 4\n}\n@@@1@@@\n' * 5
+        with patch.object(ntc, "cli_script", side_effect=lambda *_: ntc.cli_answers(text)):
+            sample = ntc.cli_mempool(None, "ab")
+        self.assertEqual((sample["bracketed"], sample["nonEmpty"]), (False, False))
+
     def test_two_failed_mempool_commands_compare_nothing(self):
         info = '{\n    "numberOfTxs": 4\n}'
 

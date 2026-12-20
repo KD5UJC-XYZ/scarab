@@ -32,11 +32,13 @@ Three comparisons on one cluster, the Scala node following it with `--local-sock
      on both, and each transaction id an era's decoder refuses, and each prefix of one it fails on before the
      id ends, must end the connection on both.
 """
+import calendar
 import contextlib
 import enum
 import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -63,8 +65,8 @@ SCALA_CLI = "/opt/reference/bin/cardano-cli"
 # Further LocalTxMonitor bursts allowed when no burst snapshot was bracketed with a non-empty mempool (#517).
 MONITOR_EXTRA_BURSTS = 6
 
-# `cardano-cli conway query` commands compared as text; {addr} is a funded address, {pool} a pool id, {start} the
-# time of slot 0 (a time before it is refused)
+# `cardano-cli conway query` commands compared as text; {addr} is a funded address, {pool} a pool id, {start} a time
+# a minute into the chain (one before its start is refused)
 CLI_QUERIES = [
     ("protocol-parameters", "protocol-parameters"),
     ("utxo --whole-utxo", "utxo --whole-utxo"),
@@ -111,6 +113,13 @@ LEADER_ARGUMENTS = (f"--genesis {LEADER_DIR}/shelley-genesis.json --stake-pool-v
 
 # The same-point raw protocol battery checks ledger-state byte-exactly. CLI output also
 # participates whenever its reference-before/after bracket establishes comparable state.
+
+
+def minute_in(system_start):
+    """The time a minute after a genesis' `systemStart`, in the whole seconds `slot-number` takes; the genesis may
+    have a fraction of one."""
+    start = calendar.timegm(time.strptime(re.split("[.Z]", system_start)[0], "%Y-%m-%dT%H:%M:%S"))
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(start + 60))
 
 
 def incomplete_cli_comparisons(results):
@@ -682,7 +691,7 @@ def cli_mempool(args, ident):
     def equal(i):
         return h[i][0] == 0 and h[i] == s[i]
     bracketed = complete and equal(0) and equal(len(commands) - 1) and h[0] == h[-1]
-    return {"bracketed": bracketed, "nonEmpty": complete and '"numberOfTxs": 0' not in h[0][1],
+    return {"bracketed": bracketed, "nonEmpty": complete and equal(0) and '"numberOfTxs": 0' not in h[0][1],
             "equal": {label: equal(i) for i, label in enumerate(labels)} if complete else {},
             "exitCodes": {"h": [code for code, _ in h], "s": [code for code, _ in s]},
             "answers": {label: [h[i][1][:160], s[i][1][:160]] for i, label in enumerate(labels)} if complete
@@ -809,7 +818,7 @@ def ntc(args):
         delegator = f"{ENV}/stake-delegators/delegator1/staking.vkey"
         info["stake"] = in_ref(args.name, f"{CLI} stake-address build --stake-verification-key-file {delegator} "
                                           f"--testnet-magic {MAGIC}").stdout.strip()
-        info["start"] = json.loads(in_ref(args.name, f"cat {ENV}/shelley-genesis.json").stdout)["systemStart"]
+        info["start"] = minute_in(json.loads(in_ref(args.name, f"cat {ENV}/shelley-genesis.json").stdout)["systemStart"])
         info["leader"] = LEADER_ARGUMENTS
         info["opcert"] = f"{LEADER_DIR}/opcert.cert"
         share_leader_files(args)

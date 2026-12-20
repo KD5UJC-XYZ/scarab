@@ -65,7 +65,9 @@ CASES = [
 def ask_each(open_session, point, queries):
     """The raw answer to each query, None where the node closed the connection, `Unread` where neither came; after
     either the session is opened and acquired again for the next query, so that one close does not decide the rows
-    after it."""
+    after it. A close on a session that has answered before may have come before the query was read (the pipe to a
+    relay takes a query its node never sees), so the query is asked once more, first on a session of its own, and
+    that answer counts."""
     answers = []
     with contextlib.ExitStack() as stack:
         def opened():
@@ -74,9 +76,10 @@ def ask_each(open_session, point, queries):
             return session
         session = None
         for query in queries:
+            answered = session is not None
             session = session or opened()
             answer = ask(session, query)
-            if isinstance(answer, Unsent):  # the close was not of this query: once more, on a session of its own
+            if answered and (answer is None or isinstance(answer, Unsent)):
                 stack.close()
                 session = opened()
                 answer = ask(session, query)
