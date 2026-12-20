@@ -3151,10 +3151,7 @@ object Main extends IOApp:
           NodeToNodeServer.Settings(
             mux = Mux.Config(
               role = Mux.Role.Responder,
-              ingress = IngressLimits.accepted(
-                options.referenceBuild,
-                IngressLimits.Parameters.window(options.chainSyncWindow.high)
-              )
+              ingress = IngressLimits.ofWindow(options.referenceBuild, options.chainSyncWindow.high)
             ),
             offerPeerSharing = peerSharing,
             maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
