@@ -150,7 +150,7 @@
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
-   "note": "the decision of d6856cd1, peer by peer, over the three tiers of ee9649b0: a peer's offers of focused points ranked as orderedOffers ranks the tracked points",
+   "note": "the decision of d6856cd1, peer by peer, over the three tiers of ee9649b0: a peer's offers of focused points ranked as orderedOffers ranks the tracked points; a peer's offer of a closure is kept while jobs of its point remain, as ee9649b0's assignRequestsObserved reads every source's offer at each pass, so a job a write did not confirm is asked of it again",
    "structure": "same",
    "upstream": [
     {
@@ -202,6 +202,16 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "orderedOffers"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      816,
+      854
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "assignRequestsObserved"
     }
    ]
   },
