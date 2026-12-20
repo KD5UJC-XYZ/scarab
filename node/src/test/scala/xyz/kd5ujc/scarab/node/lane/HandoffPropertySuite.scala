@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.lane
 
-import cats.effect.{Deferred, IO, Outcome, Ref}
+import cats.effect.{IO, Outcome}
 import cats.effect.std.QueueSource
 import cats.effect.testkit.TestControl
 import cats.effect.unsafe.IORuntimeConfig
 import cats.syntax.all.*
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.Base64
-import munit.CatsEffectSuite
 import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import scala.collection.immutable.Queue as Fifo
+import scala.concurrent.duration.DurationInt
+import xyz.kd5ujc.scarab.network.{FailsOnUncaught, Settled}
 
 /** The bounded hand-off against a model, a FIFO of at most its capacity (TST-6): for any sequence
   * of offers and takes, each offer is taken exactly when the model has room, each take gives the
@@ -19,7 +20,7 @@ import scala.collection.immutable.Queue as Fifo
   * fixed seeds, and each runs in the effect the suite returns, so a regression that waits fails the
   * test by its timeout instead of blocking a thread.
   */
-class HandoffPropertySuite extends CatsEffectSuite:
+class HandoffPropertySuite extends FailsOnUncaught:
   private enum Step:
     case Offer(value: Int)
     case Take
@@ -75,27 +76,6 @@ class HandoffPropertySuite extends CatsEffectSuite:
     }
   }
 
-  /** Runs `law` under `TestControl`. It is given a step that returns once no other fiber can run:
-    * each time the program has gone idle, the step it waits on is released.
-    */
-  private def settling(law: IO[Unit] => IO[Unit]): IO[Unit] =
-    Ref.of[IO, Option[Deferred[IO, Unit]]](None).flatMap { idle =>
-      val settle = IO.deferred[Unit].flatMap(d => idle.set(Some(d)) *> d.get)
-      TestControl.execute(law(settle)).flatMap { control =>
-        def go: IO[Unit] =
-          control.tick *> control.results.flatMap {
-            case Some(Outcome.Succeeded(_)) => IO.unit
-            case Some(Outcome.Errored(e))   => IO.raiseError(e)
-            case Some(Outcome.Canceled())   => IO(fail("the program was canceled"))
-            case None =>
-              idle
-                .getAndSet(None)
-                .flatMap(_.fold(IO(fail("the program waits for ever")))(_.complete(()) *> go))
-          }
-        go
-      }
-    }
-
   /** A law at every capacity of 1 to 5, each with a hand-off of its own. */
   private def atEachCapacity(
       law: (Int, Handoff[IO, Int], QueueSource[IO, Int], IO[Unit]) => IO[Unit]
@@ -104,7 +84,7 @@ class HandoffPropertySuite extends CatsEffectSuite:
       Handoff.Capacity(n) match
         case None => IO(fail(s"a capacity of $n is refused"))
         case Some(capacity) =>
-          settling(settle =>
+          Settled(settle =>
             Handoff
               .bounded[IO, Int](capacity)
               .flatMap((handoff, lower) => law(n, handoff, lower, settle))
@@ -154,32 +134,68 @@ class HandoffPropertySuite extends CatsEffectSuite:
     }
   }
 
-  test(
-    "a take canceled as a value is offered has the value, or leaves it: never both, nor neither"
-  ) {
+  /** `race` with a hand-off of one value, under `TestControl`, for each of 200 seeds. A fiber gives
+    * way after every two steps, and the seed draws which runs next, so a cancelation falls at any
+    * step. The race says which way it went, and the seeds reach both.
+    */
+  private def bothWays(race: (Handoff[IO, Int], QueueSource[IO, Int], Long) => IO[Boolean]) =
     Handoff.Capacity(1) match
-      case None           => fail("a capacity of 1 is refused")
+      case None => IO(fail("a capacity of 1 is refused"))
       case Some(capacity) =>
-        // a fiber gives way after every two steps, and the seed draws which runs next
-        def at(seed: Long): IO[Boolean] =
-          TestControl
-            .executeEmbed(
-              for
-                (handoff, lower) <- Handoff.bounded[IO, Int](capacity)
-                had <- IO.ref(List.empty[Int])
-                taker <- IO
-                  .uncancelable(poll => poll(lower.take).flatMap(v => had.update(v :: _)))
-                  .start
-                _ <- handoff.tryOffer(1).both(taker.cancel)
-                taken <- had.get
-                left <- lower.tryTakeN(None)
-              yield
-                assertEquals(taken ++ left, List(1), s"seed $seed: taken $taken, left $left")
-                taken.nonEmpty
-              ,
+        (1L to 200L).toList
+          .traverse(seed =>
+            TestControl.executeEmbed(
+              Handoff
+                .bounded[IO, Int](capacity)
+                .flatMap((handoff, lower) => race(handoff, lower, seed)),
               IORuntimeConfig(1, 2),
               Some(Base64.getEncoder.encodeToString(seed.toString.getBytes(UTF_8)))
             )
-        // the schedules reach both
-        (1L to 200L).toList.traverse(at).map(took => assertEquals(took.toSet, Set(true, false)))
+          )
+          .map(went => assertEquals(went.toSet, Set(true, false)))
+
+  test(
+    "a take canceled as a value is offered has the value, or leaves it: never both, nor neither"
+  ) {
+    bothWays { (handoff, lower, seed) =>
+      for
+        had <- IO.ref(List.empty[Int])
+        taker <- IO
+          .uncancelable(poll => poll(lower.take).flatMap(v => had.update(v :: _)))
+          .start
+        (offered, _) <- handoff.tryOffer(1).both(taker.cancel)
+        outcome <- taker.join
+        taken <- had.get
+        left <- lower.tryTakeN(None)
+      yield
+        assertEquals(offered, Handoff.Offered.Taken, s"seed $seed")
+        assert(
+          outcome match
+            case Outcome.Errored(_)                        => false
+            case Outcome.Succeeded(_) | Outcome.Canceled() => true
+          ,
+          s"seed $seed: the taker, $outcome"
+        )
+        assertEquals(taken ++ left, List(1), s"seed $seed: taken $taken, left $left")
+        taken.nonEmpty
+    }
+  }
+
+  test(
+    "an offer canceled at any step is whole: the fiber that waits has the value, or none is held"
+  ) {
+    bothWays { (handoff, lower, seed) =>
+      for
+        taker <- lower.take.start
+        offerer <- handoff.tryOffer(1).start
+        _ <- offerer.cancel
+        outcome <- offerer.join
+        // the clock moves only when no fiber can run, so the taker has the value here, or waits
+        got <- taker.joinWithNever.timeoutTo(1.second, IO.pure(0)).map(v => Option.when(v > 0)(v))
+        held <- lower.tryTake
+      yield
+        assertEquals(held, None, s"seed $seed: held, with a fiber waiting; the offer, $outcome")
+        assert(got.forall(_ == 1), s"seed $seed: $got")
+        got.nonEmpty
+    }
   }

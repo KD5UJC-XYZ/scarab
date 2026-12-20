@@ -28,8 +28,9 @@ object Handoff:
     *
     * It is not a `Queue.bounded`, whose `tryOffer` does not keep to what a critical component needs
     * (cats-effect 3.7.1 `Queue.scala`): at a capacity of 1 it takes a value for each waiting taker
-    * before it looks at the room, and at a capacity that is not a power of two its ring's index
-    * goes wrong after 2^31^ values, when an offer never returns.
+    * before it looks at the room. At a capacity of 2 to 65,533 in an `Async` effect it is a ring,
+    * whose index goes wrong after 2^31^ values unless the capacity is a power of two, when an offer
+    * never returns.
     */
   def bounded[F[_]: Concurrent, A](capacity: Capacity): F[(Handoff[F, A], QueueSource[F, A])] =
     Ref[F]

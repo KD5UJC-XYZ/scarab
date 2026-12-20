@@ -45,6 +45,10 @@
     {
      "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/lane/HandoffPropertySuite.scala",
      "test": "a take canceled as a value is offered has the value, or leaves it: never both, nor neither"
+    },
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/lane/HandoffPropertySuite.scala",
+     "test": "an offer canceled at any step is whole: the fiber that waits has the value, or none is held"
     }
    ]
   }
