@@ -535,6 +535,24 @@ class ReadinessSuite extends FailsOnUncaught:
     }
   }
 
+  // `registerDelayCancellable` raises in the waiter if the timer cannot be set.
+  test("a timer that cannot be set ends the wait with its error") {
+    val refused = new IllegalStateException("timer refused")
+    for
+      counter <- TimerCounter.endingFirst(IO.raiseError(refused))
+      ready <- Readiness.create[IO](using counter)
+      control <- TestControl.execute(ready.waitForWakeup(Some(MonotonicTime.of(200.millis))))
+      _ <- control.tick
+      result <- control.results
+      left <- control.nextInterval
+    yield
+      assertEquals(
+        result,
+        Some(Outcome.Errored[cats.Id, Throwable, WakeReason](refused))
+      )
+      assertEquals(left, Duration.Zero)
+  }
+
   // The reference has one coordinator; this is what "one signal" means with two.
   test("a signal wakes one of two waiters, and the other goes on to its own deadline") {
     (1L to 100L).toList.traverse_(seed =>
