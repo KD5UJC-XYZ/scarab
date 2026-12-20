@@ -223,6 +223,37 @@ class PqShimSuite extends CatsEffectSuite:
       }
     }
 
+  withNetworks(
+    "an FN-DSA-512 signature whose compressed data runs past the buffer is refused by the network's verifier"
+  ) { (network, _) =>
+    import xyz.kd5ujc.scarab.crypto.pq.jvm.{CompressedEncoding, FnDsa512}
+    val shim = network.shim
+    val message = bytes(32, 0x5a)
+    val key = get(shim.publicKeyObject(PqAlgorithm.FnDsa512, bytes(32, 7)))
+    val signature = get(shim.signObject(PqAlgorithm.FnDsa512, bytes(32, 7), message))
+    val header = signature.size - FnDsa512.SignatureSize
+    val past = signature.take(header) ++ CompressedEncoding.runningPastEnd(signature.drop(header))
+    assertEquals(network.verifyObject(key, message, signature), Right(true))
+    assertEquals(network.verifyObject(key, message, past), Right(false))
+    // the library itself gives no verdict on it
+    assert(shim.verifyObject(key, message, past).isLeft)
+    // an object the library refuses as malformed is still its to refuse
+    assertEquals(
+      network.verifyObject(key, message, past.take(past.size - 1)),
+      Left(Failure.Malformed)
+    )
+    List(PqKesScheme.Sum6FnDsa512, PqKesScheme.HashedCompactSum6FnDsa512).foreach { scheme =>
+      val (root, kes) = get(shim.kesSignAt(scheme, bytes(32, 9), 3L, message))
+      val start = kes.size - PqObject.kesSignature(kes).fold(fail(s"$scheme"))(_.body.size)
+      val leaf = kes.slice(start, start + FnDsa512.SignatureSize)
+      val pastLeaf = kes.take(start) ++ CompressedEncoding.runningPastEnd(leaf) ++
+        kes.drop(start + FnDsa512.SignatureSize)
+      assertEquals(network.kesVerifyObject(root, 3L, message, kes), Right(true), s"$scheme")
+      assertEquals(network.kesVerifyObject(root, 3L, message, pastLeaf), Right(false), s"$scheme")
+      assert(shim.kesVerifyObject(root, 3L, message, pastLeaf).isLeft, s"$scheme")
+    }
+  }
+
   withNetworks("VRF: a proof verifies for its message, output, key and setup only") {
     (network, other) =>
       val message = bytes(32, 0x5a)
