@@ -76,6 +76,83 @@ class ShimDifferentialSuite extends CatsEffectSuite with ScalaCheckSuite:
       get(shim.shim.signObject(algorithm, seed, m))
     )
 
+  /** The library's operation of the same work as each of the JVM's verifications. */
+  private val sameWork: Map[JvmOperation, PqShim.Operation] = Map(
+    JvmOperation.VerifyMlDsa44 -> PqShim.Operation.VerifyMlDsa44,
+    JvmOperation.VerifyFnDsa512 -> PqShim.Operation.VerifyFnDsa512,
+    JvmOperation.VerifyOther -> PqShim.Operation.VerifyOther,
+    JvmOperation.KesVerify -> PqShim.Operation.KesVerify,
+    JvmOperation.VrfVerify -> PqShim.Operation.VrfVerify
+  )
+
+  test("the JVM counts each verification under the operation the library counts it under") {
+    import cats.effect.IO
+    import cats.syntax.all.*
+    val shim = library
+    val jvm =
+      JvmVerifier(VrfParamsSeed.fromBytes(Bytes.wrap(new Array[Byte](32))).getOrElse(fail("")))
+    val made = schemes.map((algorithm, n) =>
+      signed(shim, algorithm, Bytes.wrap(Array.fill[Byte](n)(3)), Bytes.wrap(Array[Byte](1, 2)))
+    )
+    // the keys of every scheme, and keys too short, of another version or naming no scheme
+    val keys = made.map(_.key) ++ Vector(
+      Bytes.empty,
+      Bytes.wrap(Array[Byte](1)),
+      Bytes.wrap(Array[Byte](1, 0)),
+      Bytes.wrap(Array[Byte](1, 0, 1)),
+      Bytes.wrap(Array[Byte](9, 0xf0.toByte, 1, 1)),
+      Bytes.wrap(Array[Byte](1, 0x7f, 0x7f, 1))
+    )
+    def counted[A](call: => A): IO[(Map[PqShim.Operation, Long], Map[JvmOperation, Long])] =
+      def read = (shim.shim.stats[IO], jvm.calls.stats[IO]).tupled
+      for
+        before <- read
+        _ <- IO(call)
+        after <- read
+      yield
+        val (b, a) = (get(before._1), get(after._1))
+        (
+          a.zip(b).map((x, y) => x.operation -> (x.calls - y.calls)).toMap.filter(_._2 != 0),
+          after._2.zip(before._2).map((x, y) => x._1 -> (x._2 - y._2)).toMap.filter(_._2 != 0)
+        )
+    def same(what: String)(delta: (Map[PqShim.Operation, Long], Map[JvmOperation, Long])) =
+      val (library, ours) = delta
+      assertEquals(ours.values.toList, List(2L), what)
+      assertEquals(ours.map((op, n) => sameWork(op) -> n), library.map((op, n) => op -> n), what)
+    val signature = made(0).signature
+    val (root, kes) =
+      get(
+        shim.shim.kesSignAt(
+          PqKesScheme.Sum6FnDsa512,
+          Bytes.wrap(Array.fill[Byte](32)(4)),
+          1L,
+          made(0).message
+        )
+      )
+    for
+      _ <- keys.traverse_(key =>
+        counted {
+          shim.shim.verifyObject(key, made(0).message, signature)
+          jvm.verifyObject(key, made(0).message, signature)
+          shim.shim.verifyObject(key, made(0).message, signature)
+          jvm.verifyObject(key, made(0).message, signature)
+        }.map(same(key.hex))
+      )
+      _ <- counted {
+        (1 to 2).foreach { _ =>
+          shim.shim.kesVerifyObject(root, 1L, made(0).message, kes)
+          jvm.kesVerifyObject(root, 1L, made(0).message, kes)
+        }
+      }.map(same("KES"))
+      _ <- counted {
+        (1 to 2).foreach { _ =>
+          shim.vrfVerify(Bytes.empty, made(0).message, Bytes.empty, Bytes.empty)
+          jvm.vrfVerify(Bytes.empty, made(0).message, Bytes.empty, Bytes.empty)
+        }
+      }.map(same("VRF"))
+    yield ()
+  }
+
   /** The verdicts of both on one input; the library's through its network verifier. */
   private def both(shim: PqShim.Network, key: Bytes, m: Bytes, signature: Bytes) =
     (Signatures.verifyObject(key, m, signature), shim.verifyObject(key, m, signature))
