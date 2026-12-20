@@ -1,0 +1,179 @@
+{
+ "entries": {
+  "class node.leiosfetch.FetchFacts": {
+   "class": "Gap",
+   "digest": "05b7d92753368b0c",
+   "note": "the runtime's TVar of RuntimeState, its readiness and runtimeClosing in one Ref: each transition is one Readiness.publish of a pure FetchRuntime step, so what is one STM transaction there is one modify here; a transaction composed with state outside the runtime (the kernel's peers, OwnedWork, receipt tasks) is not one step; FetchFactsSuite runs the Wait.hs cases through it, and no suite compares the two (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      101,
+      113
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Runtime"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#client": {
+   "class": "Mirror",
+   "digest": "6d710e8fd3b0fc43",
+   "evidence": [
+    "FetchFactsSuite"
+   ],
+   "note": "openClient on acquire and closeClient on release, as the kernel brackets a client",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      215,
+      250
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "openClient"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      789,
+      794
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "closeClient"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#enqueue": {
+   "class": "Mirror",
+   "digest": "34e8d42166d4621c",
+   "evidence": [
+    "FetchFactsSuite"
+   ],
+   "note": "the round-trip sample read before the step, as an STM read of the keep-alive TVar would be part of it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      314,
+      366
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "enqueueRequest"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#next": {
+   "class": "Mirror",
+   "digest": "c27a4f1278f70e5f",
+   "evidence": [
+    "FetchFactsSuite"
+   ],
+   "note": "awaitStop orElse awaitJob, with the job the session's takeRequest; retried on any change to the facts, as STM retries",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client.hs",
+     "lines": [
+      102,
+      103
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "next"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts.create": {
+   "class": "Mirror",
+   "digest": "6be78360f8f43425",
+   "evidence": [
+    "FetchFactsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      209,
+      213
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newRuntime"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#facts",
+    "def node.leiosfetch.FetchFacts#nextDeadline",
+    "def node.leiosfetch.FetchFacts#roundTrip",
+    "val node.leiosfetch.FetchFacts#readiness",
+    "val node.leiosfetch.FetchFacts#runtime"
+   ],
+   "reason": "reads of the Ref and the parts it is built from (readTVar of the runtime's state)"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#atomically",
+    "def node.leiosfetch.FetchFacts#attempt",
+    "def node.leiosfetch.FetchFacts#awaitAnswer"
+   ],
+   "reason": "run a transaction the caller composes from FetchRuntime transitions as one step, as atomically runs several STM actions (awaitAnswer retries on None, as retry)"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#acceptReply",
+    "def node.leiosfetch.FetchFacts#claimLocalForge",
+    "def node.leiosfetch.FetchFacts#claimUseful",
+    "def node.leiosfetch.FetchFacts#clearUnsubmitted",
+    "def node.leiosfetch.FetchFacts#closeClient",
+    "def node.leiosfetch.FetchFacts#closePeer",
+    "def node.leiosfetch.FetchFacts#commitRequest",
+    "def node.leiosfetch.FetchFacts#completeWire",
+    "def node.leiosfetch.FetchFacts#discardAttempt",
+    "def node.leiosfetch.FetchFacts#expireHeads",
+    "def node.leiosfetch.FetchFacts#finishHandler",
+    "def node.leiosfetch.FetchFacts#installReceiver",
+    "def node.leiosfetch.FetchFacts#observeSend",
+    "def node.leiosfetch.FetchFacts#publishInput",
+    "def node.leiosfetch.FetchFacts#receiverAttempt",
+    "def node.leiosfetch.FetchFacts#releaseAttempt",
+    "def node.leiosfetch.FetchFacts#releaseLocalForge",
+    "def node.leiosfetch.FetchFacts#settleLocalBody",
+    "def node.leiosfetch.FetchFacts#settleReceipt",
+    "def node.leiosfetch.FetchFacts#takeRequest",
+    "def node.leiosfetch.FetchFacts#transferBodyClaim"
+   ],
+   "reason": "runs the FetchRuntime transition of the same name as one step of the Ref, with its signal"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#close",
+    "def node.leiosfetch.FetchFacts#stop"
+   ],
+   "reason": "the awaitStop of one client and runtimeClosing, held beside the state so a waiting client sees them in the same step"
+  },
+  {
+   "definitions": [
+    "class node.leiosfetch.FetchFacts.Held",
+    "enum node.leiosfetch.FetchFacts.Next",
+    "object node.leiosfetch.FetchFacts",
+    "type node.leiosfetch.FetchFacts.RoundTrips"
+   ],
+   "reason": "what the Ref holds, the answer of next (Either a job), and how a client reads its round trip"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/FetchFacts.scala"
+}

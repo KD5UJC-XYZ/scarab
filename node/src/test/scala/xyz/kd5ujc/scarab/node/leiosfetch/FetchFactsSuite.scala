@@ -1,0 +1,450 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node.leiosfetch
+
+import cats.effect.{IO, Outcome}
+import cats.effect.kernel.Temporal
+import cats.effect.testkit.TestControl
+import cats.effect.unsafe.IORuntimeConfig
+import cats.mtl.{Handle, Raise, Stateful}
+import cats.syntax.all.*
+import java.nio.charset.StandardCharsets
+import java.util.Base64
+import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds, IsBigLedgerPeer}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  Acceptance,
+  AttemptKey,
+  ClientRef,
+  Expiry,
+  FetchConfig,
+  FetchRequest,
+  MonotonicTime,
+  PendingClaim,
+  PendingOwner,
+  Pipelining,
+  RequestClock,
+  RttObservation,
+  RttSource,
+  RuntimeError,
+  RuntimeState,
+  TimeSpan,
+  TimingSnapshot,
+  Work
+}
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+import xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.given
+
+import FetchFacts.Next
+import Readiness.WakeReason
+
+/** [[FetchFacts]]: the two cases of `Test/Consensus/Leios/LeiosFetch/Wait.hs` (ouroboros-consensus
+  * ee9649b0) that drive the wait through the runtime, on the virtual clock, as `ReadinessSuite`
+  * runs the others; and what holding the runtime in one `Ref` must keep: the signal of each
+  * transition, a client's wait for its next request, and steps that happen whole or not at all.
+  */
+class FetchFactsSuite extends FailsOnUncaught:
+  import FetchFactsSuite.*
+
+  test("no-op runtime release floods do not create planning wakeups") {
+    def loop(
+        facts: FetchFacts[IO, Int],
+        clock: RequestClock,
+        wakes: Int
+    ): IO[(FiniteDuration, Int)] =
+      facts.readiness.waitForWakeup(deadlineOf(clock)) >> IO.monotonic.flatMap(now =>
+        clock.expire(MonotonicTime.of(now)) match
+          case Some(_) => IO.pure((now, wakes + 1))
+          case None    => loop(facts, clock, wakes + 1)
+      )
+    runtimeFixture.use((facts, key) =>
+      for
+        _ <- facts.releaseAttempt(key) >> facts.readiness.await
+        control <- TestControl.execute(loop(facts, initialClock, 0))
+        _ <- control.tick
+        _ <- (control.advanceAndTick(5.millis) >> facts.releaseAttempt(key) >> control.tick)
+          .replicateA_(100)
+        result <- ended(control)
+      yield assertEquals(result, (200.millis, 1))
+    )
+  }
+
+  test("real runtime credit release wakes before the fixed deadline") {
+    runtimeFixture.use((facts, key) =>
+      for
+        control <- TestControl.execute(
+          for
+            first <- observedWait(facts.readiness, Some(200.millis))
+            _ <- facts.releaseAttempt(key)
+            second <- observedWait(facts.readiness, Some(200.millis))
+          yield (first, second)
+        )
+        _ <- control.tick
+        _ <- control.advanceAndTick(100.millis)
+        _ <- facts.releaseAttempt(key)
+        _ <- run(control)
+        result <- ended(control)
+      yield assertEquals(
+        result,
+        ((100.millis, WakeReason.Signalled), (200.millis, WakeReason.DeadlineDue))
+      )
+    )
+  }
+
+  // Beyond the reference's cases: what one Ref must keep of its transactions.
+
+  test("a transition's notice is the coordinator's signal, and a quiet one gives none") {
+    withClient((facts, client) =>
+      for
+        _ <- takeReady(facts)
+        key <- admit(facts, client, 0)
+        admitted <- takeReady(facts)
+        _ <- facts.releaseAttempt(stale)
+        afterStale <- takeReady(facts)
+        _ <- facts.releaseAttempt(key)
+        afterRelease <- takeReady(facts)
+        _ <- facts.claimLocalForge(point(0)) >> takeReady(facts) >> facts.claimLocalForge(point(0))
+        again <- takeReady(facts)
+      yield assertEquals(
+        List(admitted, afterStale, afterRelease, again),
+        List(false, false, true, false)
+      )
+    )
+  }
+
+  test("a stop goes before a queued request, which stays queued") {
+    withClient((facts, client) =>
+      for
+        key <- admit(facts, client, 0)
+        _ <- facts.stop(client)
+        first <- need(facts.next(client))
+        second <- need(facts.next(client))
+        queued <- need(facts.takeRequest(client))
+      yield
+        assertEquals(List(first, second), List(Next.Stop[Int](), Next.Stop[Int]()))
+        assertEquals(queued.map(_._1), Some(key))
+    )
+  }
+
+  test("a client that is gone and was not stopped is told so") {
+    for
+      facts <- FetchFacts.create[IO, Int](FetchConfig.default)
+      client <- need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(IO.pure))
+      gone <- faults(facts.next(client))
+      other <- need(facts.client(1, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(IO.pure))
+      _ <- facts.stop(other)
+      stopped <- need(facts.next(other))
+    yield
+      assertEquals(gone, Left(RuntimeError.ClientClosed))
+      assertEquals(stopped, Next.Stop[Int]())
+  }
+
+  // The reference's client retries its transaction on any change to what it read, signal or not.
+  List[(String, (FetchFacts[IO, Int], ClientRef[Int]) => IO[Either[RuntimeError, Next[Int]]])](
+    "a request admitted without a signal" -> ((facts, client) =>
+      admit(facts, client, 0).map(Next.Request(_, body(0)).asRight)
+    ),
+    "its stop" -> ((facts, client) => facts.stop(client).as(Next.Stop[Int]().asRight)),
+    "its peer's removal" -> ((facts, _) => facts.closePeer(0).as(RuntimeError.ClientClosed.asLeft))
+  ).foreach((name, wake) =>
+    test(s"a waiting client is woken by $name") {
+      withClient((facts, client) =>
+        for
+          control <- TestControl.execute(faults(facts.next(client)))
+          _ <- control.tick
+          waiting <- control.results
+          expected <- wake(facts, client)
+          _ <- control.tick
+          result <- control.results
+        yield
+          assertEquals(waiting, None)
+          assertEquals(
+            result,
+            Some(Outcome.Succeeded[cats.Id, Throwable, Either[RuntimeError, Next[Int]]](expected))
+          )
+      )
+    }
+  )
+
+  test("a composed wait is woken by a change that gives no signal") {
+    withClient((facts, client) =>
+      for
+        key <- admit(facts, client, 0)
+        control <- TestControl.execute(
+          need(
+            facts.awaitAnswer(
+              Stateful[Transaction, RuntimeState[FetchFacts.RoundTrips[IO], Int]]
+                .inspect(_.pending.get(Work.Body(point(0))))
+            )
+          )
+        )
+        _ <- control.tick
+        waiting <- control.results
+        claimed <- facts.claimUseful(key)
+        _ <- control.tick
+        result <- control.results
+      yield
+        assert(claimed)
+        assertEquals(waiting, None)
+        assertEquals(
+          result,
+          Some(
+            Outcome.Succeeded[cats.Id, Throwable, PendingClaim[Int]](
+              PendingClaim(PendingOwner.Network(key), Acceptance.Submitting)
+            )
+          )
+        )
+    )
+  }
+
+  // The reference's transaction returns the request it takes: a client cancelled at any step either
+  // has the request or left it queued.
+  test("a client cancelled while it takes its next request has it or left it queued") {
+    def cancelled(facts: FetchFacts[IO, Int]) =
+      need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).allocated).flatMap(
+        (client, _) =>
+          for
+            key <- admit(facts, client, 0)
+            waiter <- facts.next(client)(using failing).start
+            _ <- waiter.cancel
+            outcome <- waiter.join
+            returned <- outcome.fold(IO.none, IO.raiseError, _.map(Some(_)))
+            queued <- need(facts.takeRequest(client))
+          yield (key, returned, queued.map(_._1))
+      )
+    val instances = List[(String, IO[Temporal[IO]])](
+      "IO" -> IO.pure(Temporal[IO]),
+      "map as flatMap" -> TimerCounter.create.widen
+    )
+    (for
+      (instance, created) <- instances
+      seed <- 1L to 200L
+    yield (instance, created, seed))
+      .traverse[IO, Boolean]((instance, created, seed) =>
+        for
+          temporal <- created
+          facts <- {
+            given Temporal[IO] = temporal
+            FetchFacts.create[IO, Int](FetchConfig.default)
+          }
+          control <- TestControl.execute(cancelled(facts), EveryStep, Some(seedOf(seed)))
+          _ <- control.tick
+          result <- control.results
+          (key, returned, queued) <- result match
+            case Some(Outcome.Succeeded(value)) => IO.pure(value)
+            case other => IO.raiseError(new AssertionError(s"the test did not end: $other"))
+        yield
+          assert(
+            (returned, queued) == (Some(Next.Request(key, body(0))), None) ||
+              (returned, queued) == (None, Some(key)),
+            s"$instance, seed $seed: $returned, $queued"
+          )
+          returned.isDefined
+      )
+      .map(returned => assertEquals(returned.toSet, Set(true, false)))
+  }
+
+  test("a replacement client's admission reads its own session's round trip") {
+    val sample = RttObservation(TimeSpan.of(100.millis), MonotonicTime.of(Duration.Zero))
+    def admitted(facts: FetchFacts[IO, Int], roundTrips: FetchFacts.RoundTrips[IO]) =
+      need(
+        facts
+          .client(0, IsBigLedgerPeer.NotBigLedgerPeer, roundTrips)
+          .use(client =>
+            admit(facts, client, 0)
+              .flatMap(k => facts.facts.map(_.attempts.get(k).map(_.clock.snapshot.source)))
+          )
+      )
+    for
+      facts <- FetchFacts.create[IO, Int](FetchConfig.default)
+      first <- admitted(facts, IO.some(sample))
+      replacement <- admitted(facts, IO.none)
+    yield assertEquals(
+      List(first, replacement),
+      List(Some(RttSource.KeepAliveSample), Some(RttSource.MissingRtt))
+    )
+  }
+
+  test("an admitted request's clock has its session's round trip") {
+    val sample = RttObservation(TimeSpan.of(100.millis), MonotonicTime.of(Duration.Zero))
+    for
+      facts <- FetchFacts.create[IO, Int](FetchConfig.default)
+      snapshot <- need(
+        facts
+          .client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.some(sample))
+          .use(client =>
+            admit(facts, client, 0)
+              .flatMap(k => facts.facts.map(_.attempts.get(k).map(_.clock.snapshot)))
+          )
+      )
+    yield
+      assertEquals(snapshot.map(_.roundTrip), Some(TimeSpan.of(150.millis)))
+      assertEquals(snapshot.map(_.source), Some(RttSource.KeepAliveSample))
+  }
+
+  test("a composed transaction that fails changes nothing and gives no signal") {
+    withClient((facts, client) =>
+      for
+        key <- admit(facts, client, 0)
+        _ <- takeReady(facts)
+        before <- facts.facts
+        failed <- faults(
+          facts.attempt(
+            facts.runtime.releaseAttempt[Transaction](key) >>
+              facts.runtime.installReceiver[Transaction](client, stale)
+          )
+        )
+        after <- facts.facts
+        signalled <- takeReady(facts)
+      yield
+        assertEquals(failed, Left(RuntimeError.ClientClosed))
+        assertEquals(after.ledger, before.ledger)
+        assertEquals(after.sessions.keySet, before.sessions.keySet)
+        assert(!signalled)
+    )
+  }
+
+  test("a composed transaction is one step") {
+    withClient((facts, client) =>
+      for
+        key <- admit(facts, client, 0)
+        token <- facts.atomically(
+          facts.runtime
+            .claimUseful[Total](key)
+            .flatMap(claimed =>
+              if claimed then facts.runtime.transferBodyClaim[Total](key) else none.pure[Total]
+            )
+        )
+        after <- facts.facts
+      yield
+        val local = token.getOrElse(fail("no token"))
+        assertEquals(
+          after.pending.get(Work.Body(point(0))),
+          Some(PendingClaim(PendingOwner.Local(local), Acceptance.Submitting))
+        )
+    )
+  }
+
+object FetchFactsSuite:
+  type Transaction[A] =
+    xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Transact[FetchFacts.RoundTrips[IO], Int, A]
+  type Total[A] =
+    xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Step[FetchFacts.RoundTrips[IO], Int, A]
+
+  /** A runtime whose fibers yield every other step, the most often there is. */
+  private val EveryStep: IORuntimeConfig = IORuntimeConfig(1, 2)
+
+  private def seedOf(n: Long): String =
+    Base64.getEncoder.encodeToString(n.toString.getBytes(StandardCharsets.UTF_8))
+
+  /** The result of a fault-free program, or its fault. */
+  def faults[A](body: Raise[IO, RuntimeError] ?=> IO[A]): IO[Either[RuntimeError, A]] =
+    Handle.allow[RuntimeError](body.map(_.asRight[RuntimeError])).rescue(e => IO.pure(e.asLeft[A]))
+
+  /** A fault fails the test, with nothing after the step that raised it: for a fiber whose body
+    * must end where the transition does.
+    */
+  val failing: Raise[IO, RuntimeError] = new Raise[IO, RuntimeError]:
+    def functor: cats.Functor[IO] = cats.Functor[IO]
+    def raise[E2 <: RuntimeError, A](e: E2): IO[A] =
+      IO.raiseError(new AssertionError(s"runtime fault: $e"))
+
+  def need[A](body: Raise[IO, RuntimeError] ?=> IO[A]): IO[A] =
+    faults(body).flatMap(
+      _.fold(e => IO.raiseError(new AssertionError(s"runtime fault: $e")), IO.pure)
+    )
+
+  /** `takeRuntimeReady`: takes the signal if it is given, with no timer. */
+  def takeReady(facts: FetchFacts[IO, Int]): IO[Boolean] =
+    facts.readiness
+      .waitForWakeup(Some(MonotonicTime.of(Duration.Zero)))
+      .map(_ == WakeReason.Signalled)
+
+  def withClient[A](test: (FetchFacts[IO, Int], ClientRef[Int]) => IO[A]): IO[A] =
+    FetchFacts
+      .create[IO, Int](FetchConfig.default)
+      .flatMap(facts =>
+        need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(test(facts, _)))
+      )
+
+  /** `runtimeFixture`: a client of peer 0 with a body of 1000 bytes admitted, and the signal taken.
+    */
+  def runtimeFixture: cats.effect.Resource[IO, (FetchFacts[IO, Int], AttemptKey[Int])] =
+    for
+      facts <- cats.effect.Resource.eval(FetchFacts.create[IO, Int](FetchConfig.default))
+      client <- cats.effect.Resource
+        .eval(
+          need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).allocated)
+        )
+        .flatMap((client, release) => cats.effect.Resource.make(IO.pure(client))(_ => release))
+      key <- cats.effect.Resource.eval(admit(facts, client, 0) <* facts.readiness.await)
+    yield (facts, key)
+
+  def admit(facts: FetchFacts[IO, Int], client: ClientRef[Int], slot: Long): IO[AttemptKey[Int]] =
+    need(facts.enqueue(client, MonotonicTime.of(Duration.Zero), body(slot))).flatMap(
+      _.fold(reason => IO.raiseError(new AssertionError(s"admission rejected: $reason")), IO.pure)
+    )
+
+  private val hash: EbHash = EbHash.fromBytes(Bytes(Vector.fill(32)(0.toByte)))
+  def point(slot: Long): EbPoint = EbPoint(Word64.fromUnsigned(slot), hash)
+  def body(slot: Long): FetchRequest =
+    FetchRequest.Body(point(slot), BytesSize.wrap(1000L), EbBounds.zero)
+
+  /** A request no client made. */
+  val stale: AttemptKey[Int] =
+    AttemptKey(
+      99,
+      xyz.kd5ujc.scarab.consensus.leios.fetch.Invocation.first,
+      xyz.kd5ujc.scarab.consensus.leios.fetch.Ordinal.first
+    )
+
+  /** `observedWait`: what ended the wait, and when. */
+  def observedWait(
+      ready: Readiness[IO],
+      deadline: Option[FiniteDuration]
+  ): IO[(FiniteDuration, WakeReason)] =
+    ready.waitForWakeup(deadline.map(MonotonicTime.of)).flatMap(r => IO.monotonic.tupleRight(r))
+
+  /** `clockDeadline`. */
+  def deadlineOf(clock: RequestClock): Option[MonotonicTime] = clock.expiry match
+    case Expiry.Fired   => None
+    case Expiry.Pending => clock.deadline
+
+  /** `initialClock`: overdue at 200 ms. */
+  val initialClock: RequestClock = RequestClock
+    .of(
+      TimingSnapshot(
+        TimeSpan.of(100.millis),
+        TimeSpan.of(50.millis),
+        TimeSpan.of(100.millis),
+        RttSource.KeepAliveSample
+      )
+    )
+    .sent(MonotonicTime.of(Duration.Zero), Pipelining.Continuous)
+    .activate(None, None)
+
+  /** The result of a program that has ended, with no timer of its left. */
+  def ended[A](control: TestControl[A])(using munit.Location): IO[A] =
+    for
+      result <- control.results
+      left <- control.nextInterval
+      value <- result match
+        case Some(Outcome.Succeeded(value)) => IO.pure(value)
+        case other => IO.raiseError(new AssertionError(s"the wait did not end: $other"))
+    yield
+      munit.Assertions.assertEquals(left, Duration.Zero, "a timer outlives the wait")
+      value
+
+  /** Moves the clock from timer to timer until the program ends. */
+  def run(control: TestControl[?]): IO[Unit] =
+    control.tick >> control.results
+      .map(_.isEmpty)
+      .ifM(
+        control.nextInterval.flatMap(next =>
+          IO.raiseWhen(next == Duration.Zero)(new AssertionError("the wait never ends")) >>
+            control.advance(next) >> run(control)
+        ),
+        IO.unit
+      )
