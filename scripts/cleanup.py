@@ -141,6 +141,7 @@ class ReferenceTree:
     incomplete: bool
     locked: bool = False  # registered as a worktree of its clone and locked (`git worktree lock`)
     orphaned: bool = False  # registered as a worktree of its clone, without its `.git` file
+    unlisted: bool = False  # its clone's worktrees could not be listed
     fingerprint: str = ""  # every entry's identity and change times when listed, before its files were compared
 
 
@@ -296,6 +297,8 @@ def reference_verdict(tree: ReferenceTree, facts: Facts, root: str | None, named
         return False, "holds another user's files"
     if tree.incomplete:
         return False, "could not read all of it"
+    if tree.unlisted:
+        return False, "its clone's worktrees could not be listed"
     if tree.locked:
         return False, "a locked worktree of its clone"
     if tree.orphaned:
@@ -574,6 +577,8 @@ def reference_trees(refs: Path, only: Iterable[str] | None = None) -> list[Refer
             continue
         clone = refs / f"git-{match.group(1)}"
         linked = clone_worktrees(clone)
+        unlisted = linked is None
+        linked = linked or {}
         registered = os.path.realpath(entry) in linked
         worktree = registered and (entry / ".git").is_file()
         _, foreign, _, incomplete = scan(entry)
@@ -582,7 +587,7 @@ def reference_trees(refs: Path, only: Iterable[str] | None = None) -> list[Refer
                                   revision=match.group(2), clone=str(clone), worktree=worktree, foreign=foreign,
                                   incomplete=incomplete or not listed, fingerprint=listed,
                                   locked=registered and linked[os.path.realpath(entry)],
-                                  orphaned=registered and not worktree))
+                                  orphaned=registered and not worktree, unlisted=unlisted))
     return rows
 
 
@@ -619,12 +624,16 @@ def fingerprint(path: Path) -> str | None:
     return digest.hexdigest()
 
 
-def clone_worktrees(clone: Path) -> dict[str, bool]:
+def clone_worktrees(clone: Path) -> dict[str, bool] | None:
     """The linked worktrees of `clone`, as Git lists them (paths canonical, relative links resolved, read as bytes, so
-    any name can be read), and whether each is locked; none when it is not a clone."""
+    any name can be read), and whether each is locked; none when it is not a clone, and None when Git cannot list
+    them, as then any tree might be one of them."""
     if not clone_ok(clone):
         return {}
-    listing = quiet_git("worktree", "list", "--porcelain", "-z", cwd=clone, raw=True).stdout.split(b"\0\0")
+    run = quiet_git("worktree", "list", "--porcelain", "-z", cwd=clone, raw=True)
+    if run.returncode != 0:
+        return None
+    listing = run.stdout.split(b"\0\0")
     found = {}
     for record in listing[1:]:
         fields = [field for field in record.split(b"\0") if field]

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
+import io
 import os
 import sys
 import unittest
@@ -866,6 +867,13 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         self.assertEqual(self.run_git("worktree", "list", "--porcelain", cwd=self.clone).count("worktree "), 1)
         self.assertIsNone(cleanup.clone_gap(with_ref(clone=str(self.clone), revision=self.first[:8])))
 
+    def test_a_tree_is_kept_when_its_clone_cannot_list_its_worktrees(self):
+        self.run_git("config", "worktree.guessRemote", "maybe", cwd=self.clone)
+        tree = self.trees()[self.worktree.name]
+        self.assertTrue(tree.unlisted)
+        self.assertEqual(reference(tree=tree, pins=cleanup.Pins({}, {}), evidence=unasked),
+                         (False, "its clone's worktrees could not be listed"))
+
     def test_a_locked_worktree_is_kept_even_without_its_git_file(self):
         self.run_git("worktree", "lock", "--reason", "in use", str(self.worktree), cwd=self.clone)
         tree = self.trees()[self.worktree.name]
@@ -912,9 +920,11 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
             return busy_state
 
         busy_state = with_facts(used=frozenset({str(aside / "Forge.hs")}))
-        with mock.patch.object(cleanup, "facts", lambda: (taken(), [])), mock.patch("sys.stderr"):
+        with mock.patch.object(cleanup, "facts", lambda: (taken(), [])), \
+             mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
             self.assertEqual(cleanup.remove_reference(trees[self.copy.name]),
                              "kept on recheck (a process works or holds a file in it)")
+        self.assertIn(f"the tree is kept as {aside}", stderr.getvalue())
         self.assertTrue(aside.exists(), "kept under its aside name, as reported")
         self.copy.rmdir()
         aside.rename(self.copy)
