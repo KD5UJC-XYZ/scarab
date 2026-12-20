@@ -24,10 +24,10 @@ import FetchRuntimeSuite.*
   * flag is the notices told since it was last taken.
   *
   * Not here: "charge and blocked traces replay captured ownership exactly once" needs the traces
-  * (S13), and "obsolete and unfocused TX heads keep physical debt without a failure penalty" needs
-  * `workStillNeeded` over the outstanding state (S9). The cases whose fixture asks
-  * `workStillNeeded` of TX work it holds as needed take that answer as a predicate until S9 can ask
-  * it.
+  * (S13). "Obsolete and unfocused TX heads keep physical debt without a failure penalty" builds its
+  * four variants from the outstanding state (S9); here it runs on their common answer, that the job
+  * is not needed. The cases whose fixture asks `workStillNeeded` of TX work take its answer as a
+  * predicate until S9 can ask it.
   */
 class FetchRuntimeSuite extends munit.FunSuite:
 
@@ -718,6 +718,22 @@ class FetchRuntimeSuite extends munit.FunSuite:
           expireHeadsObserved(at(10000), stillNeeded)(acceptedElsewhere(before, point))._2,
           Nil
         )
+      )
+    )
+  }
+
+  // "obsolete and unfocused TX heads keep physical debt without a failure penalty", with the answer
+  // of `workStillNeeded` given: its four variants (completed, pruned, unfocused, all jobs
+  // completed) all answer that the overdue job is needed no more, which S9 derives from the
+  // outstanding state.
+  test("an overdue TX head nobody needs keeps its physical debt without a failure penalty") {
+    withTxHeads((_, _, _) =>
+      facts.map(before =>
+        val (expired, charges) = expireHeadsObserved(at(10000), _ => false)(before)
+        assertEquals(charges, Nil)
+        assertEquals(score(expired), 0.0)
+        assert(expired.blocked(0), "keeps FIFO debt")
+        assertEquals(expired.ledger, before.ledger)
       )
     )
   }
