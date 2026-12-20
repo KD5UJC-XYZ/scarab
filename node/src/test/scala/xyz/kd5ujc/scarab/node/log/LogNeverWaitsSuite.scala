@@ -369,7 +369,15 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   test(
     "the law: the router's critical log, its tell, completes in no virtual time while every sink is stalled"
   ) {
-    LogLaws.criticalTellNeverWaits(criticalStalled, many).map(assertEquals(_, Duration.Zero))
+    LogLaws.criticalTellNeverWaits(criticalStalled, many, extended(many.size)).map {
+      (took, probed) =>
+        assertEquals(took, Duration.Zero)
+        assertEquals(
+          probed.map(_.sinks.toList.toSet),
+          Some(Sink.values.toSet),
+          "the tells filled every sink's queue"
+        )
+    }
   }
 
   test(
@@ -388,7 +396,9 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   test("the law: the critical log that drops every line never waits") {
     (
-      LogLaws.criticalTellNeverWaits(Resource.pure(CriticalLogs.none[IO]), many),
+      LogLaws
+        .criticalTellNeverWaits(Resource.pure(CriticalLogs.none[IO]), many, extended(many.size))
+        .map(_._1),
       LogLaws.criticalOfferNeverWaits(Resource.pure(CriticalLogs.none[IO]), many).map(_._1)
     ).mapN((tell, offer) => assertEquals((tell, offer), (Duration.Zero, Duration.Zero)))
   }

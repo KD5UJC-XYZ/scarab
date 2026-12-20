@@ -31,11 +31,22 @@ object LogLaws:
       )
     )
 
-  /** The same law for the `tell` of a [[CriticalLog]]. */
-  def criticalTellNeverWaits(log: Resource[IO, CriticalLog[IO]], lines: List[Line]): IO[Duration] =
+  /** The same law for the `tell` of a [[CriticalLog]]: what it took, and what an `offer` of `probe`
+    * gives after the tells, the sinks that drop it or none, which shows whether the tells reached
+    * the sinks' queues.
+    */
+  def criticalTellNeverWaits(
+      log: Resource[IO, CriticalLog[IO]],
+      lines: List[Line],
+      probe: Line
+  ): IO[(Duration, Option[Log.Dropped])] =
     TestControl.executeEmbed(
       log.use(l =>
-        IO.monotonic.flatMap(start => lines.traverse_(l.tell) *> IO.monotonic.map(_ - start))
+        IO.monotonic.flatMap(start =>
+          lines.traverse_(l.tell) *> IO.monotonic
+            .map(_ - start)
+            .product(l.offer(probe)(none[Log.Dropped], Some(_)))
+        )
       )
     )
 
