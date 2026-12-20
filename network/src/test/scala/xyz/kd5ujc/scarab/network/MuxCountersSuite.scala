@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import cats.effect.{Deferred, IO, Outcome, Resource}
+import cats.effect.{Deferred, IO, Outcome, Ref, Resource}
 import cats.syntax.all.*
 import cats.effect.testkit.TestControl
 import cats.mtl.Handle
-import scala.concurrent.duration.Duration
-import fs2.Chunk
+import scala.concurrent.duration.{Duration, FiniteDuration}
+import fs2.{Chunk, Stream}
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.network.egress.{EgressGrants, EgressLane}
 import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
 import xyz.kd5ujc.scarab.protocol.Mux as WireMux
 import xyz.kd5ujc.scarab.protocol.{Handshake, LocalTxSubmission, ReferenceBuild}
@@ -459,6 +460,68 @@ class MuxCountersSuite extends FailsOnUncaught:
     counted(Mux.Role.Responder, small) { (_, raw) =>
       raw.write(sdu(2, WireMux.Direction.Initiator))
     }.map(counts => assertEquals(counts.received, Map.empty))
+
+  test("the scheduled writer counts a batch by mini-protocol, and not its raw handshake"):
+    def bytes(n: Int) = Bytes(Vector.fill(n)(1.toByte))
+    for
+      counters <- MuxCounters.make[IO]
+      entered <- Deferred[IO, Unit]
+      release <- Deferred[IO, Unit]
+      writes <- Ref.of[IO, Vector[Int]](Vector.empty)
+      // the application's first write is held, so that what both mini-protocols then send is one batch
+      grants = new EgressGrants[IO]:
+        def beforeWrite(
+            lane: EgressLane,
+            size: Int,
+            protocols: Map[Int, Int],
+            waited: FiniteDuration,
+            wrote: FiniteDuration
+        ) = entered.complete(()) *> release.get
+        def afterWrite(lane: EgressLane, size: Int, completed: FiniteDuration) = IO.unit
+      bearer = new Bearer[IO]:
+        def reads =
+          Stream.chunk(sdu(Protocols.Handshake, WireMux.Direction.Responder)) ++ Stream.never[IO]
+        def close = IO.unit
+        def write(written: Chunk[Byte]) = writes.update(_ :+ written.size)
+      ended <- TestControl.executeEmbed(typed {
+        Mux
+          .handshakeResource(
+            bearer,
+            Set(Protocols.Handshake, 2, 3),
+            Mux.Config(ingress = release11_2),
+            scheduling = Some(
+              Mux.Scheduling(grants, (_, _) => EgressLane.Scheduled, sliceEnabled = false)
+            ),
+            counters = Some(counters)
+          )
+          .use { mux =>
+            for
+              handshake <- mux.channel(Protocols.Handshake)
+              _ <- handshake.send(bytes(5)) *> handshake.recvPrefix(5)(exactly(5))
+              _ <- mux.installApplication(Set(2, 3), Set.empty)
+              two <- mux.channel(2)
+              three <- mux.channel(3)
+              _ <- two.send(bytes(1)) *> entered.get
+              _ <- two.send(bytes(6)) *> three.send(bytes(4))
+              _ <- release.complete(())
+              _ <- two.flush *> three.flush
+            yield ()
+          }
+      })
+      written <- writes.get
+      counts <- counters.snapshot
+    yield
+      val header = WireMux.HeaderBytes
+      assertEquals(ended, Right(()))
+      assertEquals(written, Vector(header + 5, header + 1, 2 * header + 6 + 4))
+      assertEquals(
+        counts.sent,
+        Map(
+          (2, Mux.Role.Initiator) -> (2L * header + 1 + 6),
+          (3, Mux.Role.Initiator) -> (header + 4L)
+        )
+      )
+      assertEquals(counts.received, Map.empty)
 
   test("a mux's bytes are counted once, while it runs and after it ends, and the sets' sum grows"):
     for
