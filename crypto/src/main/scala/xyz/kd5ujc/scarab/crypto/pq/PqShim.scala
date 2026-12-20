@@ -433,7 +433,8 @@ object PqShim:
     */
   final class Network private[PqShim] (val shim: PqShim, setup: Long) extends PqVerifier:
     def verifyObject(key: Bytes, message: Bytes, signature: Bytes): Either[Failure, Boolean] =
-      shim.verifyObject(key, message, signature)
+      if ShimInputs.signatureRunsPastEnd(key, signature) then Right(false)
+      else shim.verifyObject(key, message, signature)
 
     def kesVerifyObject(
         root: Bytes,
@@ -441,7 +442,8 @@ object PqShim:
         message: Bytes,
         signature: Bytes
     ): Either[Failure, Boolean] =
-      shim.kesVerifyObject(root, period, message, signature)
+      if ShimInputs.kesLeafRunsPastEnd(signature) then Right(false)
+      else shim.kesVerifyObject(root, period, message, signature)
 
     def vrfVerify(
         key: Bytes,
