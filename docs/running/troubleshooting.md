@@ -64,7 +64,8 @@ ends that connection as `PeerError.ConnectionDefect`, uncharged, and the node go
 `ShutdownPeer` default does; exit 7 is for an exception of the node's own code outside a connection, such as
 a commit (`ChainError.CommitDefect`) or a failure to read the node's state.
 
-The multiplexer's ingress limits are the reference's and are not configurable
+The multiplexer's ingress limits are the reference's and are not configurable. Those of the `11.2` and Leios
+builds differ by side ([the relay](../architecture/relay.md)); those of the `11.1` build are
 (`IngressLimits`, ouroboros-network 1.2.0.0, network-mux 0.11.0.0): ChainSync 462,000 bytes, BlockFetch
 23,068,694, TxSubmission2 721,424, KeepAlive 1,408, Handshake/PeerSharing 5,760; each node-to-client queue has the reference local-interface ceiling of 4,294,967,295 bytes. A
 `--chain-sync-high` above the reference's pipelining high mark of 300 raises the ChainSync ingress limit with it.
