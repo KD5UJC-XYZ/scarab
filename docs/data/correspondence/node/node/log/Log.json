@@ -14,6 +14,12 @@
  "glue": [
   {
    "definitions": [
+    "type node.log.Log.In"
+   ],
+   "reason": "The lanes of ADR 0029 (#1147), internal structure the reference does not have, approved as an Optimisation (REF-6; decisions register, 2026-12-16): the log a component of a lane takes: a CriticalLog in the critical lane, any log elsewhere; held by LaneSuite"
+  },
+  {
+   "definitions": [
     "def node.log.Log.storage"
    ],
    "reason": "routes the storage's events to the log, with the reference's TookSnapshot line beside a written snapshot (#1742)"

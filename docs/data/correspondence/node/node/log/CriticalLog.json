@@ -1,0 +1,13 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.log.CriticalLog",
+    "def node.log.CriticalLog#offer",
+    "def node.log.CriticalLog#tell"
+   ],
+   "reason": "The lanes of ADR 0029 (#1147), internal structure the reference does not have, approved as an Optimisation (REF-6; decisions register, 2026-12-16): the log a critical component is given, a nominal type constructed only in the log's package from a router's log, which never waits (ADR 0028); held by LogNeverWaitsSuite and LaneSuite"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/CriticalLog.scala"
+}

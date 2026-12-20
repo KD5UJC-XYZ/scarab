@@ -63,6 +63,12 @@
     "def node.log.LogRouter.hostFor"
    ],
    "reason": "Scarab's plumbing of the log's reference format: which sinks name a host, and looking the host up only when one does (#1742); held by LogRouterSuite; no upstream counterpart"
+  },
+  {
+   "definitions": [
+    "def node.log.LogRouter.Router#critical"
+   ],
+   "reason": "The lanes of ADR 0029 (#1147), internal structure the reference does not have, approved as an Optimisation (REF-6; decisions register, 2026-12-16): the router's log as a critical component is given it (CriticalLog); held by LogNeverWaitsSuite"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogRouter.scala"
