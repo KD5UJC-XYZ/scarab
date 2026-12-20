@@ -40,8 +40,8 @@
   },
   "def node.leiosfetch.Readiness#publish": {
    "class": "Gap",
-   "digest": "3902c95709d6b4b7",
-   "note": "the change and its signal in one uncancelable step, where the reference calls notifyReadiness inside the transaction that changes the state; the change is published before the signal, so a coordinator that takes it sees the change; ReadinessSuite runs a producer cancelled between the two, and no suite compares the two",
+   "digest": "0f79cdbc15e12e23",
+   "note": "one modify of the producer's Ref by a pure transition that yields its notice, and the signal, in one uncancelable step, where the reference calls notifyReadiness inside the transaction that changes the state; nothing that can fail runs between them, so a coordinator that takes the signal sees the change and a change that fails changes nothing; ReadinessSuite cancels a producer at every step, and no suite compares the two",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [

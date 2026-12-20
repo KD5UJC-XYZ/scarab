@@ -460,39 +460,55 @@ class ReadinessSuite extends FailsOnUncaught:
       .map(returned => assertEquals(returned.toSet, Set(true, false)))
   }
 
-  // The reference changes the state and notifies in one transaction.
-  test("a producer cancelled while it publishes still gives the signal for its change") {
-    def cancelledProducer(notice: Notice) =
+  // The reference changes the state and notifies in one transaction: a producer cancelled at any
+  // step has published its change and its signal, or neither.
+  test(
+    "a producer cancelled while it publishes gives the signal for its change, or changes nothing"
+  ) {
+    def cancelledProducer(notice: Notice, seed: Long) =
       for
         ready <- Readiness.create[IO]
         state <- IO.ref(0)
-        changed <- Deferred[IO, Unit]
-        held <- Deferred[IO, Unit]
-        requested <- Deferred[IO, Unit]
         control <- TestControl.execute(
           for
-            producer <- ready
-              .publish(state.set(1) >> changed.complete(()) >> held.get.as(((), notice)))
-              .start
-            _ <- changed.get
-            // The cancellation is asked for while the change is held, before the signal.
-            cancelling <- (requested.complete(()) >> producer.cancel).start
-            _ <- requested.get
-            _ <- held.complete(())
-            _ <- cancelling.join
-            woken <- observedWait(ready, None)
+            producer <- ready.publish(state)(_ => (1, ((), notice))).start
+            _ <- producer.cancel
+            woken <- observedWait(ready, Some(Duration.Zero))
             seen <- state.get
-          yield (woken, seen)
+          yield (seen, woken._2),
+          EveryStep,
+          Some(seedOf(seed))
         )
         _ <- run(control)
         result <- ended(control)
       yield result
+    List(Notice.Notify -> WakeReason.Signalled, Notice.Quiet -> WakeReason.DeadlineDue)
+      .traverse_((notice, published) =>
+        (1L to 200L).toList
+          .traverse(seed =>
+            cancelledProducer(notice, seed).map { result =>
+              assert(
+                result == (1, published) || result == (0, WakeReason.DeadlineDue),
+                s"$notice, seed $seed: $result"
+              )
+              result._1
+            }
+          )
+          .map(seen => assertEquals(seen.toSet, Set(0, 1), notice))
+      )
+  }
+
+  test("a change that fails is published with its signal or not at all") {
+    val refused = new IllegalStateException("change refused")
     for
-      notified <- cancelledProducer(Notice.Notify)
-      quiet <- cancelledProducer(Notice.Quiet)
+      ready <- Readiness.create[IO]
+      state <- IO.ref(0)
+      raised <- ready.publish(state)(_ => throw refused).attempt
+      seen <- state.get
+      woken <- TestControl.executeEmbed(observedWait(ready, Some(Duration.Zero)))
     yield
-      assertEquals(notified, ((Duration.Zero, WakeReason.Signalled), 1))
-      assertEquals(quiet, ((500.millis, WakeReason.Idle), 1))
+      assertEquals(raised, Left(refused))
+      assertEquals((seen, woken), (0, (Duration.Zero, WakeReason.DeadlineDue)))
   }
 
   test("two changes notify if either does") {
