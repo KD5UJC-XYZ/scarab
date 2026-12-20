@@ -246,7 +246,7 @@ def query_rounds(args, root, stats, until, every, ledger_states=None, switched=N
             point, results = compare_round(args.name, f"{ENV}/socket/node1/sock",
                                            str(root / "scala-sock" / "node.socket"), dump_dir=root,
                                            ledger_states=ledger_states, switched=switched,
-                                           retired=drops_retired(getattr(args, "reference_build", None)))
+                                           retired=drops_retired(args.reference_build))
         except (RuntimeError, EOFError, OSError) as e:
             print(json.dumps({"round": "failed", "error": str(e)[:200]}), flush=True)
             time.sleep(1)
@@ -779,7 +779,8 @@ def ntc(args):
         loaders = []
         print(json.dumps({"settled": settle(args, root)}), flush=True)
         versions = compare_versions(args.name, f"{ENV}/socket/node1/sock",
-                                   str(root / "scala-sock" / "node.socket"), root)
+                                   str(root / "scala-sock" / "node.socket"), root,
+                                   retired=drops_retired(args.reference_build))
         print(json.dumps({"queryVersions": versions}), flush=True)
         if versions["matched"] != versions["compared"] or not all(versions["boundary"].values()):
             failures.append("node-to-client answers at the negotiated versions differ")

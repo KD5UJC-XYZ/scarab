@@ -4,15 +4,17 @@
 The reference answers every block query it decodes at every negotiated version: its decoder ignores the
 version (`decodeNodeToClient _ _ = decodeShelleyQuery`, Shelley/Node/Serialisation.hs:372, ouroboros-consensus
 82ecba32), and the supported-version table binds its client encoder only. The version selects the encoding of
-some answers. Every form below is asked of both nodes at every version from 16 to 23 and compared byte for
-byte; a form either node does not answer fails the comparison, and the rows say which side closed.
+some answers. Every form below is asked of both nodes at every version the reference defines, 16 to 23 for 11.1.3
+and 23 alone for the releases after it (`ntcqueries.drops_retired`), and compared byte for byte; a form either node
+does not answer fails the comparison, and the rows say which side closed. The forms the later releases no longer read
+are the exception: both nodes have to end the connection on them.
 """
 import contextlib
 import json
 
 from . import ntcquery
 from .eraview import ERA_INDEX
-from .ntcqueries import ask, hfc, sset, tip_point
+from .ntcqueries import ask, hfc, inner_of, refused_at_decode, sset, tip_point
 from .util import MAGIC
 
 
@@ -78,15 +80,22 @@ def ask_each(open_session, point, queries):
     return answers
 
 
-def row(label, expected, got):
+def versions_of(retired):
+    """The node-to-client versions the reference defines: 16 to 23, or, for a release that dropped the retired
+    queries (`retired`), 23 alone."""
+    return range(23, 24) if retired else range(16, 24)
+
+
+def row(label, expected, got, refused=False):
     """The comparison of one form at one version: equal only when the reference answered and the Scala node's
-    answer is the same bytes, so that two closes never count as a match."""
-    return {"query": label, "matched": expected is not None and got == expected,
+    answer is the same bytes, so that two closes never count as a match, but for a form both have to refuse
+    (`refused`), which matches only when both closed."""
+    return {"query": label, "matched": got == expected and (expected is None) == refused,
             "referenceAnswered": expected is not None, "scalaAnswered": got is not None,
             "referenceBytes": len(expected or b""), "scalaBytes": len(got or b"")}
 
 
-def compare_versions(name, ref_socket, scala_socket, dump_dir):
+def compare_versions(name, ref_socket, scala_socket, dump_dir, retired=False):
     def reference(version):
         return lambda: ntcquery.LocalStateQuery(f"{name}-ref", ref_socket, MAGIC, version=version)
 
@@ -100,13 +109,13 @@ def compare_versions(name, ref_socket, scala_socket, dump_dir):
     results = {"point": [point[0], point[1].hex()], "compared": 0, "matched": 0,
                "referenceUnanswered": 0, "scalaUnanswered": 0, "perVersion": {}}
     answers = {}
-    for version in range(16, 24):
+    for version in versions_of(retired):
         expected_all = ask_each(reference(version), point, queries)
         got_all = ask_each(scala(version), point, queries)
         rows = []
-        for (label, _), expected, got in zip(CASES, expected_all, got_all):
+        for (label, query), expected, got in zip(CASES, expected_all, got_all):
             answers[(version, label)] = expected
-            rows.append(row(label, expected, got))
+            rows.append(row(label, expected, got, refused_at_decode(inner_of(query), query[1][1][0], retired)))
             matched = rows[-1]["matched"]
             results["compared"] += 1
             results["matched"] += int(matched)
@@ -121,7 +130,8 @@ def compare_versions(name, ref_socket, scala_socket, dump_dir):
     def same(a, b, label):
         return answers[(a, label)] is not None and answers[(a, label)] == answers[(b, label)]
 
-    results["boundary"] = {
+    # what changes at 21, for a reference that defines 20 and 21
+    results["boundary"] = {} if retired else {
         "ConwayPParamsEqual": same(20, 21, "GetCurrentPParams"),
         "genesisDiffers": answers[(20, "GetGenesisConfig")] is not None
         and answers[(21, "GetGenesisConfig")] is not None

@@ -432,7 +432,7 @@ class SamePointTest(unittest.TestCase):
         # and the scenario counts it: a query that differs, which fails its verdict
         stats = {}
         clock = iter([0, 1])
-        args = type("Args", (), {"name": "n"})()
+        args = type("Args", (), {"name": "n", "reference_build": None})()
         with mock.patch.object(ntc, "compare_round", return_value=(point, results)), \
                 mock.patch.object(ntc.time, "monotonic", side_effect=lambda: next(clock)), \
                 mock.patch.object(ntc.time, "sleep"), mock.patch("builtins.print"):
@@ -508,7 +508,7 @@ class SamePointTest(unittest.TestCase):
     def test_the_scenario_collects_each_switched_point_of_its_rounds(self):
         switched = []
         clock = iter([0, 1])
-        args = type("Args", (), {"name": "n"})()
+        args = type("Args", (), {"name": "n", "reference_build": None})()
         with mock.patch.object(ntc, "compare_round", return_value=(POINT, [])) as compare, \
                 mock.patch.object(ntc.time, "monotonic", side_effect=lambda: next(clock)), \
                 mock.patch.object(ntc.time, "sleep"), mock.patch("builtins.print"):

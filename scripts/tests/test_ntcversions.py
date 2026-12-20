@@ -52,6 +52,15 @@ class VersionMatrixTest(unittest.TestCase):
         self.assertFalse(ntcversions.row("q", b"\x01", b"\x02")["matched"])
         self.assertTrue(ntcversions.row("q", b"\x01", b"\x01")["matched"])
 
+    def test_a_form_both_refuse_matches_only_when_both_closed(self):
+        self.assertTrue(ntcversions.row("q", None, None, refused=True)["matched"])
+        self.assertFalse(ntcversions.row("q", b"\x01", b"\x01", refused=True)["matched"])
+        self.assertFalse(ntcversions.row("q", None, b"\x01", refused=True)["matched"])
+
+    def test_a_release_that_dropped_the_retired_queries_defines_version_23_alone(self):
+        self.assertEqual(list(ntcversions.versions_of(False)), list(range(16, 24)))
+        self.assertEqual(list(ntcversions.versions_of(True)), [23])
+
     def test_every_form_is_a_block_query_envelope(self):
         self.assertTrue(all(q[0] == 0 and q[1][0] == 0 for _, q in ntcversions.CASES))
         self.assertEqual(len({label for label, _ in ntcversions.CASES}), len(ntcversions.CASES))
