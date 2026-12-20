@@ -1703,6 +1703,16 @@
     },
     {
       "module": "tools",
+      "path": "crypto/pq",
+      "responsibility": "Hand-run timing of the post-quantum primitives through the library of `native/pqshim`, in the `crypto.pq` package for its package-private access: signature verification and signing, the LaV VRF, and both KES schemes, with the library's own time beside the JVM's",
+      "entryPoints": [
+        "PqPrimitiveTiming"
+      ],
+      "suites": [],
+      "docs": []
+    },
+    {
+      "module": "tools",
       "path": "crypto/witness",
       "responsibility": "Hand-run benchmarks for the `crypto.witness` package (its package, for its package-private access): the allocation and time of one Ed25519 verification, through `VartimeEd25519` and through the vendored objects",
       "entryPoints": [
