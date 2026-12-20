@@ -18,9 +18,9 @@ import xyz.kd5ujc.scarab.storage.haskell.state.AncillaryManifest
 
 object LedgerSnapshotImportCommand:
   /** The verification key of the snapshot's manifest could not be read from `file`. */
-  private final case class KeyUnread(file: String, cause: AncillaryManifest.Error)
+  private final case class KeyUnread(file: String, cause: AncillaryManifest.KeyFailure)
       extends WordedError:
-    def message: String = s"no verification key in $file: $cause"
+    def message: String = s"no verification key in $file: ${cause.message}"
 
   val Usage =
     "usage: import-ledger-snapshot --haskell-ledger <dir> --db <dir> (--config <file> | --genesis-dir <dir>) [--ancillary-manifest <file>] (--ancillary-verification-key <file> | --no-verify-ancillary) [--reference-build <build>]\n" +
