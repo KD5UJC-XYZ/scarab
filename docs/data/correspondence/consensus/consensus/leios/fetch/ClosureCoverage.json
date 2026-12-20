@@ -1,0 +1,156 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.ClosureSummary": {
+   "class": "Mirror",
+   "digest": "4d1faa9dc5b52f54",
+   "evidence": [
+    "ClosureCoverageSuite"
+   ],
+   "note": "the Word32 count of offsets, below 2^31 in either, as an Int",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Coverage.hs",
+     "lines": [
+      21,
+      35
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ClosureSummary"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.ClosureCoverage#confirm": {
+   "class": "Mirror",
+   "digest": "7e3093f342030d00",
+   "evidence": [
+    "ClosureCoverageSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Coverage.hs",
+     "lines": [
+      53,
+      62
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "confirmNetwork"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.ClosureCoverage#finish": {
+   "class": "Mirror",
+   "digest": "ede80c406420ac4f",
+   "evidence": [
+    "ClosureCoverageSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Coverage.hs",
+     "lines": [
+      64,
+      71
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "finishCoverage"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.ClosureCoverage.begin": {
+   "class": "Mirror",
+   "digest": "fd7506d58f34dc16",
+   "evidence": [
+    "ClosureCoverageSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Coverage.hs",
+     "lines": [
+      44,
+      48
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "beginCoverage"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.ClosureCoverage.beginForged": {
+   "class": "Mirror",
+   "digest": "378dfa28a5014e25",
+   "evidence": [
+    "ClosureCoverageSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Coverage.hs",
+     "lines": [
+      50,
+      51
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "beginForgedCoverage"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.ClosureCompletion": {
+   "class": "Mirror",
+   "digest": "05c72dead049f1e1",
+   "evidence": [
+    "ClosureCoverageSuite"
+   ],
+   "note": "the Bool closureCompletedByForge",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Coverage.hs",
+     "lines": [
+      21,
+      35
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "closureCompletedByForge"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.ClosureCoverage": {
+   "class": "Mirror",
+   "digest": "b97e406cd6926db2",
+   "evidence": [
+    "ClosureCoverageSuite"
+   ],
+   "note": "nothing in the node uses it until the fetch runtime is ported (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Coverage.hs",
+     "lines": [
+      37,
+      42
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Coverage"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object consensus.leios.fetch.ClosureCoverage"
+   ],
+   "reason": "the companion object of a type; its members are listed by their own keys"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/ClosureCoverage.scala"
+}
