@@ -38,11 +38,13 @@ Reference trees are the copies of upstream repositories at one revision, `Inters
 removed when it is no longer needed and removing it loses nothing that its clone does not hold: its revision is not a
 pin of a reference build, in force or pending, in this checkout or in `origin/main` (the pins of `ReferenceBuild` and
 the inventory scope, every slot of each build's newest inventory and both sides of a pending one, so the pins taken
-from `cabal.project` too); no tracked file of either names it (a test may read it); the clone `git-<name>` holds its
+from `cabal.project` too), nor a revision their pin registry records; no tracked file of either, or tracked symbolic
+link's target, names it (a test may read it); the clone `git-<name>` holds its
 commit and every file of its tree; and the tree holds nothing beyond that revision. Its files are compared byte for
 byte with the revision's, with no index, filter or hook involved: a file that differs or that the revision lacks (an
 ignored one, one under a submodule's path, any `.git` but a worktree's own) keeps it, as do, for a worktree of its
-clone, a lock, a HEAD elsewhere, staged changes and a missing tracked file. It is also kept while the pins or the
+clone, a lock, a HEAD elsewhere, staged changes, a missing tracked file, a Git operation in progress (a bisect, a
+merge, a rebase, ...) and refs of its own. It is also kept while the pins or the
 tracked files cannot be read, a build has no inventory scope, a slot of its repository has no pin known as a commit,
 the reference directory is or lies under a symbolic link, a process works or holds a file in it, a container mounts
 it, something is mounted inside it, it holds another user's files, or part of it could not be read or is on another
@@ -65,7 +67,7 @@ import argparse
 import hashlib
 import io
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import json
 import os
@@ -151,6 +153,7 @@ class Pins:
     `unknown` names each repository with a slot whose pin is not known as a commit, and why."""
     revisions: Mapping[str, frozenset[str]]
     unknown: Mapping[str, str]
+    registered: Mapping[str, frozenset[str]] = field(default_factory=dict)  # every commit the pin registry records
 
 
 @dataclass(frozen=True)
@@ -290,6 +293,8 @@ def reference_verdict(tree: ReferenceTree, facts: Facts, root: str | None, named
         return False, pins.unknown[tree.repository]
     if any(pin.startswith(tree.revision) for pin in pins.revisions.get(tree.repository, ())):
         return False, "a pin of a reference build, in force or pending"
+    if any(pin.startswith(tree.revision) for pin in pins.registered.get(tree.repository, ())):
+        return False, "a revision the pin registry records"
     busy = in_use(tree.path, facts)
     if busy:
         return False, busy
@@ -306,7 +311,7 @@ def reference_verdict(tree: ReferenceTree, facts: Facts, root: str | None, named
     gap = evidence()
     if gap is not None:
         return False, gap
-    return True, "not a pin in force or pending, named by no tracked file, and its clone holds all of it"
+    return True, "not a pin, named by no tracked file, and its clone holds all of it"
 
 
 def git(*args: str, cwd: Path | None = None, check: bool = True) -> str:
@@ -676,6 +681,31 @@ def clone_gap(tree: ReferenceTree) -> str | None:
     return f"its clone lacks {missing} of its files" if missing else None
 
 
+# What a worktree's own administrative directory records of an operation under way; `git worktree remove` deletes it.
+OPERATIONS = {"BISECT_LOG": "a bisect", "BISECT_START": "a bisect", "MERGE_HEAD": "a merge",
+              "rebase-merge": "a rebase", "rebase-apply": "a rebase or an am", "CHERRY_PICK_HEAD": "a cherry-pick",
+              "REVERT_HEAD": "a revert", "sequencer": "a cherry-pick or a revert"}
+
+
+def worktree_state(path: str) -> str | None:
+    """What removing the worktree at `path` would lose of its own Git state, beyond its files: an operation in
+    progress (a bisect's log and decisions among them) or refs of its own (`refs/bisect`, `refs/worktree`); None
+    when nothing, or why it cannot be read."""
+    run = quiet_git("rev-parse", "--git-dir", cwd=path)
+    if run.returncode != 0:
+        return f"its Git directory could not be read: {run.stderr.strip()[:200]}"
+    admin = Path(path) / run.stdout.strip()
+    under_way = sorted({what for name, what in OPERATIONS.items() if os.path.lexists(admin / name)})
+    if under_way:
+        return f"{' and '.join(under_way)} in progress in its worktree"
+    refs = quiet_git("for-each-ref", "--format=%(refname)", "refs/bisect/", "refs/worktree/", cwd=path)
+    if refs.returncode != 0:
+        return f"its refs could not be read: {refs.stderr.strip()[:200]}"
+    if refs.stdout.strip():
+        return f"refs of its own in its worktree: {refs.stdout.split()[0]}"
+    return None
+
+
 def local_content(tree: ReferenceTree) -> str | None:
     """What the tree holds beyond its revision, None when nothing: removing it then loses nothing its clone does not
     hold. Its files are compared byte for byte with the revision's (`git ls-tree`), with no index, filter or hook of
@@ -691,6 +721,9 @@ def local_content(tree: ReferenceTree) -> str | None:
             return f"a worktree of its clone at {head[:12] or 'no commit'}, not at {tree.revision}"
         if quiet_git("diff-index", "--cached", "--quiet", "HEAD", "--", cwd=tree.path).returncode != 0:
             return "changes staged in its worktree"
+        state = worktree_state(tree.path)
+        if state is not None:
+            return state
     listing = quiet_git("ls-tree", "-r", "-z", "--full-tree", f"{tree.revision}^{{commit}}", cwd=clone, raw=True)
     algorithm = quiet_git("rev-parse", "--show-object-format", cwd=clone).stdout.strip() or "sha1"
     if listing.returncode != 0:
@@ -799,7 +832,12 @@ def pins_at(root: Path) -> Pins | str:
                     unknown.setdefault(repository, f"a pin of {build}'s {slot} is not a commit: "
                                                    f"{', '.join(sorted(values - commits))}")
                 revisions.setdefault(repository, set()).update(commits)
-        return Pins({repository: frozenset(commits) for repository, commits in revisions.items()}, unknown)
+        recorded: dict[str, set[str]] = {}
+        for entry in registry:
+            if REVISION.fullmatch(str(entry.get("revision", ""))):
+                recorded.setdefault(entry["repository"], set()).add(entry["revision"])
+        return Pins({repository: frozenset(commits) for repository, commits in revisions.items()}, unknown,
+                    {repository: frozenset(commits) for repository, commits in recorded.items()})
     except (ri.InventoryError, OSError, KeyError, ValueError, TypeError) as error:
         return str(error) or type(error).__name__
 
@@ -826,16 +864,55 @@ def reference_pins() -> Pins | str:
         return problems[0]
     return Pins({repository: frozenset().union(*(pins.revisions.get(repository, frozenset()) for pins in found))
                  for repository in {r for pins in found for r in pins.revisions}},
-                {repository: reason for pins in found for repository, reason in pins.unknown.items()})
+                {repository: reason for pins in found for repository, reason in pins.unknown.items()},
+                {repository: frozenset().union(*(pins.registered.get(repository, frozenset()) for pins in found))
+                 for repository in {r for pins in found for r in pins.registered}})
+
+
+def link_targets(revision: str | None) -> list[tuple[bytes, bytes]] | str:
+    """The tracked symbolic links of this checkout (`revision` None, read from the work tree) or of `revision`, as
+    (path, target); why not, when they cannot be read."""
+    command = ["ls-files", "-s", "-z"] if revision is None else ["ls-tree", "-r", "-z", "--full-tree", revision]
+    run = quiet_git(*command, cwd=ROOT, raw=True)
+    if run.returncode != 0:
+        return run.stderr.decode(errors="replace").strip()[:200] or "git failed"
+    links = []
+    for record in run.stdout.split(b"\0"):
+        meta, _, path = record.partition(b"\t")
+        fields = meta.split(b" ")
+        if fields[0] != b"120000":
+            continue
+        oid = fields[1] if revision is None else fields[2]
+        if revision is None:
+            try:
+                links.append((path, os.readlink(os.path.join(os.fsencode(str(ROOT)), path))))
+                continue
+            except OSError:
+                pass
+        target = quiet_git("cat-file", "blob", oid.decode(), cwd=ROOT, raw=True)
+        if target.returncode != 0:
+            return target.stderr.decode(errors="replace").strip()[:200] or "git failed"
+        links.append((path, target.stdout))
+    return links
 
 
 def tree_names(trees: Iterable[ReferenceTree]) -> dict[str, str]:
-    """Reference tree name -> a tracked file of this checkout or of `origin/main` that names it, or why the files
-    could not be searched. File names only (`-l -z`), so no setting of `git grep` changes what is read."""
+    """Reference tree name -> a tracked file of this checkout or of `origin/main` that names it, binary files and the
+    targets of symbolic links included, or why the files could not be searched. File names only (`-l -z`), so no
+    setting of `git grep` changes what is read."""
     named: dict[str, str] = {}
+    links = {where: link_targets(where[0] if where else None) for where in ((), (MAIN,))}
     for name in sorted({Path(tree.path).name for tree in trees}):
         for where in ((), (MAIN,)):
-            run = subprocess.run(["git", "-C", str(ROOT), *READ_ONLY, "grep", "-l", "-z", "-I", "-F", "--no-color",
+            targets = links[where]
+            if isinstance(targets, str):
+                named[name] = f"the tracked links could not be read: {targets}"
+                break
+            linked = [path for path, target in targets if os.fsencode(name) in target]
+            if linked:
+                named[name] = f"named by the link {os.fsdecode(linked[0])}"
+                break
+            run = subprocess.run(["git", "-C", str(ROOT), *READ_ONLY, "grep", "-l", "-z", "-a", "-F", "--no-color",
                                   "-e", name, *where, "--"], capture_output=True, text=True,
                                  env={**os.environ, **READ_ONLY_ENV})
             if run.returncode == 0:
@@ -862,6 +939,9 @@ def remove_reference(tree: ReferenceTree) -> str:
         busy = in_use(str(path), facts()[0])
         if busy:
             return f"kept on recheck ({busy})"
+        state = worktree_state(str(path))
+        if state is not None:
+            return f"kept on recheck ({state})"
         git("worktree", "remove", str(path), cwd=Path(tree.clone))
         return "removed (a worktree of its clone; the clone is kept)"
     aside = path.with_name(f".removing-{path.name}")

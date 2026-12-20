@@ -491,7 +491,7 @@ def unasked():
 
 class ReferenceTreeTest(unittest.TestCase):
     def test_a_tree_no_longer_needed_is_removed(self):
-        self.assertEqual(reference(), (True, "not a pin in force or pending, named by no tracked file, and its clone "
+        self.assertEqual(reference(), (True, "not a pin, named by no tracked file, and its clone "
                                              "holds all of it"))
 
     def test_each_need_or_doubt_keeps_it_and_says_why(self):
@@ -508,6 +508,8 @@ class ReferenceTreeTest(unittest.TestCase):
              "the pin of X's ledger is not known here"),
             (dict(tree=with_ref(revision=PIN[:8])), "a pin of a reference build, in force or pending"),
             (dict(tree=with_ref(revision=PIN[:7])), "a pin of a reference build, in force or pending"),
+            (dict(pins=cleanup.Pins({}, {}, {"IntersectMBO/cardano-ledger": frozenset({REF.revision + "0" * 32})})),
+             "a revision the pin registry records"),
             (dict(facts=with_facts(used=frozenset({REF.path + "/x.hs"}))), "a process works or holds a file in it"),
             (dict(facts=with_facts(mounted=(REF.path,))), "mounted by a container"),
             (dict(tree=with_ref(foreign=True)), "holds another user's files"),
@@ -521,7 +523,9 @@ class ReferenceTreeTest(unittest.TestCase):
 
     def test_the_pins_cover_every_slot_of_every_build_of_this_checkout_and_main(self):
         import reference_inventory as ri
-        pins = cleanup.reference_pins()
+        # This checkout stands in for `origin/main`, which a CI checkout of the pull request's merge lacks.
+        with mock.patch.object(cleanup, "MAIN", "HEAD"):
+            pins = cleanup.reference_pins()
         self.assertIsInstance(pins, cleanup.Pins)
         scope = ri.load_scope(cleanup.ROOT)
         for build in ri.reference_builds(cleanup.ROOT):
@@ -530,6 +534,8 @@ class ReferenceTreeTest(unittest.TestCase):
                     self.assertTrue(spec["repository"] in pins.unknown or pins.revisions.get(spec["repository"]))
         for revisions in pins.revisions.values():
             self.assertTrue(all(cleanup.REVISION.fullmatch(revision) for revision in revisions), revisions)
+        # The network reference of the 11.1 build fills no inventory slot; the pin registry records it.
+        self.assertIn("c45735a56c567fa977969173d18943bac6bb3821", pins.registered["IntersectMBO/ouroboros-network"])
 
 
 class PinsTest(unittest.TestCase):
@@ -600,20 +606,33 @@ class TreeNamesTest(unittest.TestCase):
         for setting in ("grep.lineNumber", "grep.column", "color.grep"):
             run("config", setting, "true" if setting != "color.grep" else "always")
         (repo / "reads.py").write_text("tree = 'IntersectMBO-demo-aaaaaaaa'\n")
-        run("add", "reads.py")
+        (repo / "fixture.bin").write_bytes(b"\0\1IntersectMBO-demo-eeeeeeee\0")
+        run("add", "reads.py", "fixture.bin")
         run("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "main")
         run("update-ref", "refs/remotes/origin/main", "HEAD")
         (repo / "reads.py").write_text("tree = 'IntersectMBO-demo-bbbbbbbb'\n")
-        run("add", "reads.py")
+        (repo / "fixture").symlink_to("../.workspace/reference/IntersectMBO-demo-dddddddd/Forge.hs")
+        run("add", "reads.py", "fixture")
         run("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "branch")
-        trees = [with_ref(path=f"/w/IntersectMBO-demo-{x}") for x in ("aaaaaaaa", "bbbbbbbb", "cccccccc")]
+        trees = [with_ref(path=f"/w/IntersectMBO-demo-{x}")
+                 for x in ("aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd", "eeeeeeee")]
         with mock.patch.object(cleanup, "ROOT", repo):
             named = cleanup.tree_names(trees)
         self.assertEqual(named, {"IntersectMBO-demo-aaaaaaaa": "named by origin/main:reads.py",
-                                 "IntersectMBO-demo-bbbbbbbb": "named by reads.py"})
+                                 "IntersectMBO-demo-bbbbbbbb": "named by reads.py",
+                                 "IntersectMBO-demo-dddddddd": "named by the link fixture",
+                                 "IntersectMBO-demo-eeeeeeee": "named by fixture.bin"})
+        # A link only `origin/main` tracks is read from its blob.
+        run("update-ref", "refs/remotes/origin/main", "HEAD")
+        run("rm", "-q", "fixture")
+        run("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "unlinked")
+        with mock.patch.object(cleanup, "ROOT", repo):
+            self.assertEqual(cleanup.tree_names(trees[3:4]),
+                             {"IntersectMBO-demo-dddddddd": "named by the link fixture"})
         for stderr, shown in (("fatal: short read", "fatal: short read"), ("\n", "")):
             failed = subprocess.CompletedProcess([], 1, "", stderr)
-            with mock.patch.object(cleanup.subprocess, "run", return_value=failed):
+            with mock.patch.object(cleanup, "link_targets", return_value=[]), \
+                 mock.patch.object(cleanup.subprocess, "run", return_value=failed):
                 self.assertEqual(cleanup.tree_names(trees[:1]),
                                  {"IntersectMBO-demo-aaaaaaaa": f"the tracked files could not be searched: {shown}"})
 
@@ -867,6 +886,21 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         self.assertEqual(self.run_git("worktree", "list", "--porcelain", cwd=self.clone).count("worktree "), 1)
         self.assertIsNone(cleanup.clone_gap(with_ref(clone=str(self.clone), revision=self.first[:8])))
 
+    def test_a_worktree_with_a_bisect_or_refs_of_its_own_is_kept_and_rechecked(self):
+        tree = self.trees()[self.worktree.name]
+        self.assertIsNone(cleanup.local_content(tree))
+        other = next(commit for commit in self.run_git("rev-list", "--all", cwd=self.worktree).split()
+                     if not commit.startswith(tree.revision))
+        self.run_git("bisect", "start", "--no-checkout", other, tree.revision, cwd=self.worktree)
+        self.assertEqual(cleanup.local_content(tree), "a bisect in progress in its worktree")
+        with mock.patch.object(cleanup, "facts", lambda: (with_facts(), [])):
+            self.assertEqual(cleanup.remove_reference(tree),
+                             "kept on recheck (a bisect in progress in its worktree)")
+        self.assertTrue(self.worktree.exists())
+        self.run_git("bisect", "reset", cwd=self.worktree)
+        self.run_git("update-ref", "refs/worktree/mark", "HEAD", cwd=self.worktree)
+        self.assertEqual(cleanup.local_content(tree), "refs of its own in its worktree: refs/worktree/mark")
+
     def test_a_tree_is_kept_when_its_clone_cannot_list_its_worktrees(self):
         self.run_git("config", "worktree.guessRemote", "maybe", cwd=self.clone)
         tree = self.trees()[self.worktree.name]
@@ -948,6 +982,7 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
                                           data_dir=Path(self.refs) / "data")
         with mock.patch.object(cleanup, "references_dir", lambda: (self.refs, None)), \
              mock.patch.object(cleanup, "reference_pins", lambda: cleanup.Pins({}, {})), \
+             mock.patch.object(cleanup, "tree_names", lambda trees: {}), \
              mock.patch.object(cleanup, "containers", lambda: []):
             rows = cleanup.assess(args, None, {})
         self.assertEqual(sorted((kind, Path(tree.path).name, remove) for remove, kind, tree, _ in rows),
