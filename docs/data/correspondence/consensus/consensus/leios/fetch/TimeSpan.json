@@ -1,0 +1,22 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.fetch.TimeSpan.andHalf",
+    "def consensus.leios.fetch.TimeSpan.of",
+    "def consensus.leios.fetch.TimeSpan.picoseconds",
+    "def consensus.leios.fetch.TimeSpan.times",
+    "def consensus.leios.fetch.TimeSpan.toFiniteDurationCeiling",
+    "def consensus.leios.fetch.TimeSpan.toPicoseconds",
+    "given consensus.leios.fetch.TimeSpan.given_CanEqual_TimeSpan_TimeSpan",
+    "given consensus.leios.fetch.TimeSpan.given_Order_TimeSpan",
+    "object consensus.leios.fetch.TimeSpan",
+    "type consensus.leios.fetch.TimeSpan",
+    "val consensus.leios.fetch.TimeSpan.PicosPerSecond",
+    "val consensus.leios.fetch.TimeSpan.zero"
+   ],
+   "reason": "the picosecond DiffTime of the time library, with the operations the fetch policy uses; network.DiffTime is of a module this one does not see"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/TimeSpan.scala"
+}
