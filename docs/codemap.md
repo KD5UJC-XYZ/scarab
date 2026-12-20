@@ -58,6 +58,7 @@ Hashes, signatures, VRF, KES, BLS (jblst, with its start-up check), operational 
 | crypto/vrf/secret | The secret steps of VRF proving: the key's seed, kept between operations, and every value computed from it, in working storage | `Draft03Key` | `Draft03KeySuite` | [threat-model](security/threat-model.md) |
 | crypto/witness | Strict Ed25519 witness verification | `StrictEd25519`, `VerificationResult`, `VerificationError` | `StrictEd25519Suite`, `StrictEd25519DifferentialSuite`, `WitnessGoldenSuite`, `VartimeEd25519Suite`, `VartimeEd25519DifferentialSuite` | [ADR 0001](adr/0001-haskell-node-as-reference.md) |
 | crypto/pq | The post-quantum prototype of Dingo's devnet, followed on the pq-prototype branch only: the versioned objects, the genesis setting, and the binding of the Go library of `native/pqshim` that verifies signatures, KES signatures and VRF proofs | `PqObject`, `PqCrypto`, `PqShim`, `PqVerifier` | `PqObjectSuite`, `PqShimSuite` |  |
+| crypto/pq/jvm | FN-DSA-512 verification on the JVM as go-fn-dsa decides it, an implementation independent of the Go library's, variable time and not for production; the shim's network verifier reads its decoder to refuse a signature whose compressed data runs past the buffer | `FnDsa512` | `FnDsa512Suite` |  |
 
 ## protocol
 

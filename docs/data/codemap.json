@@ -242,6 +242,18 @@
       "docs": []
     },
     {
+      "module": "crypto",
+      "path": "crypto/pq/jvm",
+      "responsibility": "FN-DSA-512 verification on the JVM as go-fn-dsa decides it, an implementation independent of the Go library's, variable time and not for production; the shim's network verifier reads its decoder to refuse a signature whose compressed data runs past the buffer",
+      "entryPoints": [
+        "FnDsa512"
+      ],
+      "suites": [
+        "FnDsa512Suite"
+      ],
+      "docs": []
+    },
+    {
       "module": "protocol",
       "path": "protocol",
       "responsibility": "Pure mini-protocol codecs and state machines, versions, era and header tags",
