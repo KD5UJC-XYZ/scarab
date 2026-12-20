@@ -91,17 +91,20 @@ final class Readiness[F[_]] private (signals: Ref[F, Signal[F]])(using F: Tempor
 
   /** A timer for `target` (`withTimerAt`, `Wait.hs:114-125` at ee9649b0). The timer's own fiber
     * reads the clock and sets it for the time left then, or ends at once if the target has passed,
-    * as the reference reads the clock where it registers the timer.
+    * as the reference reads the clock where it registers the timer. A timer that cannot be set ends
+    * the wait with its error, as the reference's registration raises in the waiter.
     */
   private def timerAt(target: MonotonicTime): F[Timer[F]] =
-    F.deferred[Unit]
+    F.deferred[Either[Throwable, Unit]]
       .flatMap(ended =>
         F.start(
           Readiness
             .now[F]
             .flatMap(now => F.sleep((target - now).toFiniteDurationCeiling).unlessA(target <= now))
-            >> ended.complete(()).void
-        ).map(fiber => Timer(ended.get, fiber.cancel))
+            .attempt
+            .flatMap(ended.complete)
+            .void
+        ).map(fiber => Timer(ended.get.rethrow, fiber.cancel))
       )
 
   /** Ends once the signal is given, and leaves it. */

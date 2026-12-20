@@ -2,7 +2,7 @@
  "entries": {
   "class node.leiosfetch.Readiness": {
    "class": "Gap",
-   "digest": "f0af8ea69a741235",
+   "digest": "7251d74bbd6990b7",
    "note": "a Ref that holds the signal or the Deferred the next one completes, for the TVar Bool; ReadinessSuite runs the reference's cases on a virtual clock, and no suite compares the two; nothing in the node uses it until the fetch runtime is ported (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
