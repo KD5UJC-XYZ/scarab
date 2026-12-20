@@ -2,7 +2,7 @@
  "entries": {
   "class node.leiosfetch.FetchFacts": {
    "class": "Gap",
-   "digest": "7f5ef53ba6739cb1",
+   "digest": "1c8ed1fe8b5d8d46",
    "note": "the runtime's TVar of RuntimeState, its readiness and runtimeClosing in one Ref: each transition is one Readiness.publish of a pure FetchRuntime step, so what is one STM transaction there is one modify here; a transaction composed with state outside the runtime (the kernel's peers, OwnedWork, receipt tasks) is not one step; FetchFactsSuite runs the Wait.hs cases through it, and no suite compares the two (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -71,11 +71,11 @@
   },
   "def node.leiosfetch.FetchFacts#next": {
    "class": "Mirror",
-   "digest": "a7827f3f8072b19e",
+   "digest": "e7f77741713b4e10",
    "evidence": [
     "FetchFactsSuite"
    ],
-   "note": "awaitStop orElse awaitJob, with the job the session's takeRequest; retried on any change to the facts, as STM retries",
+   "note": "awaitStop orElse nextLeiosFetchJob, with the job the session's takeRequest gives, built in the same step (a job that cannot be built leaves the request queued); retried on any change to the facts, as STM retries",
    "structure": "same",
    "upstream": [
     {
@@ -87,6 +87,16 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "next"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      397,
+      451
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "nextLeiosFetchJob"
     }
    ]
   },

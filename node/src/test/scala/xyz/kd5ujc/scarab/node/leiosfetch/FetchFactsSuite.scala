@@ -121,11 +121,11 @@ class FetchFactsSuite extends FailsOnUncaught:
       for
         key <- admit(facts, client, 0)
         _ <- facts.stop(client)
-        first <- need(facts.next(client))
-        second <- need(facts.next(client))
+        first <- need(facts.next(client)(asRequest))
+        second <- need(facts.next(client)(asRequest))
         queued <- need(facts.takeRequest(client))
       yield
-        assertEquals(List(first, second), List(Next.Stop[Int](), Next.Stop[Int]()))
+        assertEquals(List(first, second), List(Next.Stop[Request](), Next.Stop[Request]()))
         assertEquals(queued.map(_._1), Some(key))
     )
   }
@@ -134,7 +134,7 @@ class FetchFactsSuite extends FailsOnUncaught:
     for
       facts <- created
       client <- need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(IO.pure))
-      gone <- faults(facts.next(client))
+      gone <- faults(facts.next(client)(asRequest))
     yield assertEquals(gone, Left(RuntimeError.ClientClosed))
   }
 
@@ -143,8 +143,8 @@ class FetchFactsSuite extends FailsOnUncaught:
       for
         _ <- facts.closePeer(0)
         _ <- facts.stop(client)
-        stopped <- need(facts.next(client))
-      yield assertEquals(stopped, Next.Stop[Int]())
+        stopped <- need(facts.next(client)(asRequest))
+      yield assertEquals(stopped, Next.Stop[Request]())
     )
   }
 
@@ -159,17 +159,17 @@ class FetchFactsSuite extends FailsOnUncaught:
   }
 
   // The reference's client retries its transaction on any change to what it read, signal or not.
-  List[(String, (FetchFacts[IO, Int], ClientRef[Int]) => IO[Either[RuntimeError, Next[Int]]])](
+  List[(String, (FetchFacts[IO, Int], ClientRef[Int]) => IO[Either[RuntimeError, Next[Request]]])](
     "a request admitted without a signal" -> ((facts, client) =>
-      admit(facts, client, 0).map(Next.Request(_, body(0)).asRight)
+      admit(facts, client, 0).map(k => Next.Job((k, body(0))).asRight)
     ),
-    "its stop" -> ((facts, client) => facts.stop(client).as(Next.Stop[Int]().asRight)),
+    "its stop" -> ((facts, client) => facts.stop(client).as(Next.Stop[Request]().asRight)),
     "its peer's removal" -> ((facts, _) => facts.closePeer(0).as(RuntimeError.ClientClosed.asLeft))
   ).foreach((name, wake) =>
     test(s"a waiting client is woken by $name") {
       withClient((facts, client) =>
         for
-          control <- TestControl.execute(faults(facts.next(client)))
+          control <- TestControl.execute(faults(facts.next(client)(asRequest)))
           _ <- control.tick
           waiting <- control.results
           expected <- wake(facts, client)
@@ -179,7 +179,9 @@ class FetchFactsSuite extends FailsOnUncaught:
           assertEquals(waiting, None)
           assertEquals(
             result,
-            Some(Outcome.Succeeded[cats.Id, Throwable, Either[RuntimeError, Next[Int]]](expected))
+            Some(
+              Outcome.Succeeded[cats.Id, Throwable, Either[RuntimeError, Next[Request]]](expected)
+            )
           )
       )
     }
@@ -194,7 +196,7 @@ class FetchFactsSuite extends FailsOnUncaught:
         _ <- need(facts.takeRequest(client))
         _ <- facts.commitRequest(client, key)
         _ <- need(facts.installReceiver(client, key))
-        control <- TestControl.execute(faults(facts.next(client)))
+        control <- TestControl.execute(faults(facts.next(client)(asRequest)))
         _ <- control.tick
         parked <- facts.watcher
         _ <- need(facts.receiverAttempt(client))
@@ -245,10 +247,11 @@ class FetchFactsSuite extends FailsOnUncaught:
   // body is the call alone: what the caller does with the request after it returns is the caller's
   // (a request lost after that goes with the client's session).
   test("a client cancelled while it takes its next request has it or left it queued") {
-    type Taking = (FetchFacts[IO, Int], ClientRef[Int]) => IO[Option[Next[Int]]]
-    val next: Taking = (facts, client) => facts.next(client)(using failing).map(Some(_))
+    type Taking = (FetchFacts[IO, Int], ClientRef[Int]) => IO[Option[Next[Request]]]
+    val next: Taking =
+      (facts, client) => facts.next(client)(asRequest)(using failing, failing).map(Some(_))
     val take: Taking =
-      (facts, client) => facts.takeRequest(client)(using failing).map(_.map(Next.Request(_, _)))
+      (facts, client) => facts.takeRequest(client)(using failing).map(_.map(Next.Job(_)))
     def cancelled(facts: FetchFacts[IO, Int], taking: Taking, before: Boolean) =
       need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).allocated).flatMap(
         (client, _) =>
@@ -289,7 +292,7 @@ class FetchFactsSuite extends FailsOnUncaught:
             case other => IO.raiseError(new AssertionError(s"the test did not end: $other"))
         yield
           assert(
-            (returned, queued) == (Some(Next.Request(key, body(0))), None) ||
+            (returned, queued) == (Some(Next.Job((key, body(0)))), None) ||
               (returned, queued) == (None, Some(key)),
             s"$instance, seed $seed, queued before it looked: $before: $returned, $queued"
           )
@@ -300,6 +303,23 @@ class FetchFactsSuite extends FailsOnUncaught:
           .groupMap(_._1)(_._2)
           .foreach((group, returned) => assertEquals(returned.toSet, Set(true, false), group))
       )
+  }
+
+  // The reference builds the wire job in the transaction that takes the request
+  // (`nextLeiosFetchJob`, `Client/Replies.hs:397-451` at ee9649b0): a job that cannot be built
+  // throws, and the request stays queued.
+  test("a request whose job cannot be built stays queued") {
+    withClient((facts, client) =>
+      for
+        key <- admit(facts, client, 0)
+        built <- faults(
+          facts.next(client)((_, _) => RuntimeError.InvalidRequestGeometry.asLeft[Unit])
+        )
+        queued <- need(facts.takeRequest(client))
+      yield
+        assertEquals(built, Left(RuntimeError.InvalidRequestGeometry))
+        assertEquals(queued.map(_._1), Some(key))
+    )
   }
 
   test("a closing runtime admits no client and no request") {
@@ -410,6 +430,11 @@ class FetchFactsSuite extends FailsOnUncaught:
   }
 
 object FetchFactsSuite:
+  /** A request taken, as the job the tests build from it. */
+  type Request = (AttemptKey[Int], FetchRequest)
+  val asRequest: (AttemptKey[Int], FetchRequest) => Either[RuntimeError, Request] =
+    (key, request) => (key, request).asRight
+
   type Transaction[A] =
     xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Transact[FetchFacts.RoundTrips[IO], Int, A]
   type Total[A] =

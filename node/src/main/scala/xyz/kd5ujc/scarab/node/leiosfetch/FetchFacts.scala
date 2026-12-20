@@ -81,7 +81,7 @@ final class FetchFacts[F[_], P] private (
     */
   def awaitAnswer[A](transaction: FetchRuntime.Transact[RoundTrips[F], P, Option[A]])(using
       Raise[F, RuntimeError]
-  ): F[A] = await(_ => transaction)
+  ): F[A] = await[Nothing, A](_ => transaction.map(_.map(_.asRight[Nothing])), absurd => absurd)
 
   /** The round trip the client's live session reads, to admit a request in a composed transaction
     * (`connectionRtt`).
@@ -148,16 +148,24 @@ final class FetchFacts[F[_], P] private (
   ): F[Option[(AttemptKey[P], FetchRequest)]] =
     attempt(runtime.takeRequest[Tx](client))
 
-  /** The client's next step: told to stop, or its next request, waiting for one (`next`,
-    * `Client.hs` at ee9649b0: `awaitStop` or else `nextLeiosFetchJob`). A stop goes first. Only the
-    * wait can be cancelled: a request taken is returned. A caller cancelled after `next` returns
-    * loses the request, as the reference's client does when it is killed after its transaction; its
-    * lease goes when the client's session closes.
+  /** The client's next step: told to stop, or the job of its next request, waiting for one (`next`,
+    * `Client.hs:102-103` at ee9649b0: `awaitStop` or else `nextLeiosFetchJob`). A stop goes first.
+    * The job is built from the request in the step that takes it, as the reference builds it in
+    * that transaction (`Client/Replies.hs:397-451`): a request whose job cannot be built stays
+    * queued, and the fault is raised. Only the wait can be cancelled: a job taken is returned. A
+    * caller cancelled after `next` returns loses the request, as the reference's client does when
+    * it is killed after its transaction; its lease goes when the client's session closes.
     */
-  def next(client: ClientRef[P])(using Raise[F, RuntimeError]): F[Next[P]] =
-    await(held =>
-      if held.clients.get(client).contains(Control.Stopping) then Next.Stop[P]().some.pure[Tx]
-      else runtime.takeRequest[Tx](client).map(_.map(Next.Request(_, _)))
+  def next[E, J](client: ClientRef[P])(job: (AttemptKey[P], FetchRequest) => Either[E, J])(using
+      Raise[F, RuntimeError],
+      Raise[F, E]
+  ): F[Next[J]] =
+    await[E, Next[J]](
+      held =>
+        if held.clients.get(client).contains(Control.Stopping) then
+          Next.Stop[J]().asRight[E].some.pure[Tx]
+        else runtime.takeRequest[Tx](client).map(_.map(job(_, _).map(Next.Job(_)))),
+      Raise[F, E].raise
     )
 
   /** Tells the client to stop: its waiting [[next]] returns, and the next one at once. A client
@@ -305,10 +313,13 @@ final class FetchFacts[F[_], P] private (
       (change(held).copy(watching = None), (((), held.watching), Readiness.Notice.Quiet))
     )
 
-  /** Runs the transaction, built from what is held, until it answers; see [[awaitAnswer]]. */
-  private def await[A](transaction: Held[F, P] => Tx[Option[A]])(using
-      Raise[F, RuntimeError]
-  ): F[A] =
+  /** Runs the transaction, built from what is held, until it answers; see [[awaitAnswer]]. An
+    * answer that is refused changes nothing, and the refusal is raised.
+    */
+  private def await[E, A](
+      transaction: Held[F, P] => Tx[Option[Either[E, A]]],
+      refused: E => F[A]
+  )(using Raise[F, RuntimeError]): F[A] =
     F.uncancelable(poll =>
       F.untilDefinedM(
         F.deferred[Unit]
@@ -323,16 +334,17 @@ final class FetchFacts[F[_], P] private (
                     held.copy(watching = Some(watcher)),
                     (Waited.Retry(watcher), Readiness.Notice.Quiet)
                   )
-                case Right((told, state, Some(value))) =>
-                  (
-                    held.copy(state = state, watching = None),
-                    (Waited.Done(value.asRight, held.watching), notice(told))
-                  )
+                case Right((_, _, Some(Left(refusal)))) =>
+                  (held, (Waited.Done(refusal.asLeft.asRight, None), Readiness.Notice.Quiet))
+                case Right((told, state, Some(Right(value)))) =>
+                  val (after, ((answer, woken), notice)) = changed(held, state, value, told)
+                  (after, (Waited.Done(answer.asRight.asRight, woken), notice))
             )
           )
           .flatMap {
             case Waited.Done(result, woken) =>
-              woken.traverse_(_.complete(())) >> raised(result).map(Some(_))
+              woken.traverse_(_.complete(())) >>
+                raised(result).flatMap(_.fold(refused, F.pure)).map(Some(_))
             case Waited.Retry(watcher) => poll(watcher.get).as(None)
           }
       )
@@ -342,10 +354,10 @@ object FetchFacts:
   /** How a session reads its connection's last round trip (`connectionRtt`). */
   type RoundTrips[F[_]] = F[Option[RttObservation]]
 
-  /** The client's next step (`next`, `Client.hs` at ee9649b0). */
-  enum Next[P] derives CanEqual:
+  /** The client's next step (`next`, `Client.hs:102-103` at ee9649b0): stop, or a job. */
+  enum Next[J] derives CanEqual:
     case Stop()
-    case Request(key: AttemptKey[P], request: FetchRequest)
+    case Job(job: J)
 
   /** The state, what is read beside it, and the waiters to wake at its next change. */
   final case class Held[F[_], P](
@@ -359,8 +371,8 @@ object FetchFacts:
   enum Control derives CanEqual:
     case Running, Stopping
 
-  private enum Waited[F[_], A]:
-    case Done(result: Either[RuntimeError, A], woken: Option[Deferred[F, Unit]])
+  private enum Waited[F[_], E, A]:
+    case Done(result: Either[RuntimeError, Either[E, A]], woken: Option[Deferred[F, Unit]])
     case Retry(watcher: Deferred[F, Unit])
 
   /** Empty facts and their signal, for settings checked against what the mux admits unread, or
