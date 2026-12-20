@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node.leiosfetch
 
 import cats.Applicative
-import cats.effect.kernel.{Clock, Deferred, Ref, Temporal}
+import cats.effect.kernel.{Clock, Deferred, Poll, Ref, Temporal}
 import cats.effect.syntax.all.*
 import cats.syntax.all.*
 import scala.concurrent.duration.*
@@ -32,9 +32,9 @@ final class Readiness[F[_]] private (signals: Ref[F, Signal[F]])(using F: Tempor
   }
 
   /** Waits for the signal and takes it, with no timer (`awaitReadiness`, `Wait.hs:39-44` at
-    * ee9649b0).
+    * ee9649b0). Only the wait can be cancelled: once the signal is taken, it is returned.
     */
-  def await: F[Unit] = F.untilDefinedM(pending >> take(None)).void
+  def await: F[Unit] = F.uncancelable(poll => F.untilDefinedM(poll(pending) >> take(None))).void
 
   /** Waits for the signal, for `deadline` or for half a second, whichever is first, and takes the
     * signal if it is given (`waitForWakeup`, `Wait.hs:76-125` at ee9649b0). The signal goes before
@@ -45,26 +45,34 @@ final class Readiness[F[_]] private (signals: Ref[F, Signal[F]])(using F: Tempor
     * wait ends when its timer does, which may be before the target, as the reference's may: the
     * time is not given, and the caller reads the clock and looks at every deadline whatever woke
     * it.
+    *
+    * Only the wait itself can be cancelled. A signal it took is returned to the caller, as the
+    * reference's transaction returns the reason with the signal it takes; a caller cancelled after
+    * that has it, as an exception after the reference's `atomically` has.
     */
   def waitForWakeup(deadline: Option[MonotonicTime]): F[WakeReason] =
-    for
-      started <- Readiness.now[F]
-      fallback = started + Readiness.FallbackInterval
-      (target, onTimer) = deadline.filter(_ <= fallback) match
-        case Some(at) => (at, WakeReason.DeadlineDue)
-        case None     => (fallback, WakeReason.Idle)
-      immediate <- take(Option.when(target <= started)(onTimer))
-      reason <- immediate.fold(timerAt(target).flatMap(waitFor(_, onTimer)))(_.pure[F])
-    yield reason
+    F.uncancelable(poll =>
+      for
+        started <- Readiness.now[F]
+        fallback = started + Readiness.FallbackInterval
+        (target, onTimer) = deadline.filter(_ <= fallback) match
+          case Some(at) => (at, WakeReason.DeadlineDue)
+          case None     => (fallback, WakeReason.Idle)
+        immediate <- take(Option.when(target <= started)(onTimer))
+        reason <- immediate.fold(timerAt(target).flatMap(waitFor(poll, _, onTimer)))(_.pure[F])
+      yield reason
+    )
 
   /** The signal or the timer, the signal first if both are there. A wait the signal ended goes on,
     * with the same timer, if another waiter took the signal.
     */
-  private def waitFor(timer: Timer[F], onTimer: WakeReason): F[WakeReason] =
-    F.untilDefinedM(F.race(pending, timer.ended).flatMap {
+  private def waitFor(poll: Poll[F], timer: Timer[F], onTimer: WakeReason): F[WakeReason] =
+    F.untilDefinedM(poll(F.race(pending, timer.ended)).flatMap {
       case Left(())  => take(None)
       case Right(()) => take(Some(onTimer))
-    }).guarantee(timer.stop)
+    }).onCancel(timer.stop)
+      .onError(_ => timer.stop)
+      .flatTap(_ => timer.stop)
 
   /** A timer for `target` (`withTimerAt`, `Wait.hs:114-125` at ee9649b0), set for the time left
     * when it is set, or none if the target has passed.
