@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.leiosfetch
 
-import cats.{Applicative, Monoid}
+import cats.Monoid
 import cats.effect.kernel.{Clock, Deferred, Poll, Ref, Temporal}
 import cats.effect.syntax.all.*
 import cats.syntax.all.*
@@ -89,20 +89,19 @@ final class Readiness[F[_]] private (signals: Ref[F, Signal[F]])(using F: Tempor
       .onError(_ => timer.stop)
       .flatTap(_ => timer.stop)
 
-  /** A timer for `target` (`withTimerAt`, `Wait.hs:114-125` at ee9649b0), set for the time left
-    * when it is set, or none if the target has passed.
+  /** A timer for `target` (`withTimerAt`, `Wait.hs:114-125` at ee9649b0). The timer's own fiber
+    * reads the clock and sets it for the time left then, or ends at once if the target has passed,
+    * as the reference reads the clock where it registers the timer.
     */
   private def timerAt(target: MonotonicTime): F[Timer[F]] =
-    Readiness
-      .now[F]
-      .flatMap(now =>
-        if target <= now then Timer.ended[F].pure[F]
-        else
-          F.deferred[Unit]
-            .flatMap(ended =>
-              F.start(F.sleep((target - now).toFiniteDurationCeiling) >> ended.complete(()).void)
-                .map(fiber => Timer(ended.get, fiber.cancel))
-            )
+    F.deferred[Unit]
+      .flatMap(ended =>
+        F.start(
+          Readiness
+            .now[F]
+            .flatMap(now => F.sleep((target - now).toFiniteDurationCeiling).unlessA(target <= now))
+            >> ended.complete(()).void
+        ).map(fiber => Timer(ended.get, fiber.cancel))
       )
 
   /** Ends once the signal is given, and leaves it. */
@@ -169,10 +168,6 @@ object Readiness:
 
   /** A timer that is set: it ends at its target, and is stopped when the wait ends. */
   private final case class Timer[F[_]](ended: F[Unit], stop: F[Unit])
-
-  private object Timer:
-    /** The timer of a target that has passed. */
-    def ended[F[_]](using F: Applicative[F]): Timer[F] = Timer(F.unit, F.unit)
 
   /** One whose signal is not given (`newReadiness`, `Wait.hs:34-37` at ee9649b0). */
   def create[F[_]](using F: Temporal[F]): F[Readiness[F]] =
