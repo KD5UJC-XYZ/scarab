@@ -12,9 +12,11 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
 import xyz.kd5ujc.scarab.consensus.leios.{
   AcquiredFrom,
+  AnnouncementFields,
   BytesSize,
   EbBounds,
   EbFetchState,
+  ElectionFocus,
   ElId,
   IsBigLedgerPeer,
   LeiosAcquisition,
@@ -130,7 +132,10 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
         sent: Vector[Bytes] = txs
     ): IO[Either[NetworkError, Unit]] = typed(arrival.blockTxs(peer, request, sent))
 
-    def forge: IO[Unit] = arrival.forged(election, forged)
+    def forge: IO[Unit] = arrival.forged(
+      LeiosAnnouncementToFocus(AnnouncementFields(election, point.hash, size(eb)), None),
+      forged
+    )
 
     /** One request for every job left at the point (`closureRequest`). */
     def closureRequest: IO[LeiosFetchRequest.BlockTxs] =
@@ -403,6 +408,60 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
         assertEquals(acquired, acquiredForged)
         assert(!after.isFocused(point), "fixture selects another EB for network fetch")
     )
+  )
+
+  // the forge's announcement takes its election's focus before the write is submitted
+  // (`registerAnnouncement` then `submitForge`, `Kernel.hs:569-591, 660-673` at ee9649b0), whatever
+  // the write then reports
+  dirs.test("an unavailable local forge focuses its election as its announcement does")(dir =>
+    stored(dir).use(store =>
+      for
+        _ <- retire(store)
+        r <- rig(store, LeiosOutstanding.empty[Id](StdGen.mk(0), slot(0)))
+        _ <- r.forge
+        after <- r.shared.outstanding.get
+        _ <- assertRetired(r)
+      yield assertEquals(after.pointFocus(point), Some(ElectionFocus.Announced(point.hash)))
+    )
+  )
+
+  dirs.test("an unavailable local forge leaves a certified focus of its election as it is")(dir =>
+    val other = EbPoint(point.slot, LeiosStoreSuite.hash(7))
+    stored(dir).use(store =>
+      for
+        _ <- retire(store)
+        r <- rig(
+          store,
+          LeiosOutstanding.empty[Id](StdGen.mk(0), slot(0)).focusCertifiedEb(election, other.hash)
+        )
+        _ <- r.forge
+        after <- r.shared.outstanding.get
+      yield
+        assertEquals(after.elFocus.get(election), Some(ElectionFocus.Certified(other.hash)))
+        assert(!after.isFocused(point))
+    )
+  )
+
+  dirs.test("the forge's focus is taken before an announcement that arrives during its write")(
+    dir =>
+      val other = LeiosStoreSuite.hash(7)
+      stored(dir).use(store =>
+        for
+          during <- Deferred[IO, IO[Unit]]
+          r <- rig(
+            Telling(store, body = receipt => during.get.flatten.as(receipt)),
+            LeiosOutstanding.empty[Id](StdGen.mk(0), slot(0))
+          )
+          // a peer's announcement of another endorser block of the election, which the focuser
+          // takes in while the forge's write runs
+          _ <- during.complete(
+            r.shared.outstanding.update(_.focusElectionIfUnfocused(election, other))
+          )
+          _ <- r.forge
+          after <- r.shared.outstanding.get
+          _ <- assertHeld(r)
+        yield assertEquals(after.elFocus.get(election), Some(ElectionFocus.Announced(point.hash)))
+      )
   )
 
   // --- what is recorded, and when ---

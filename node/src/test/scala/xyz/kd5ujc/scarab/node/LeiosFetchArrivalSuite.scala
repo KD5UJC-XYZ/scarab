@@ -1518,6 +1518,16 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     }
   }
 
+  /** The announcement of `forged` in the issuer's election of slot `at`, its onset unknown. */
+  private def announcing(
+      at: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64,
+      forged: ForgedLeiosEb
+  ): LeiosAnnouncementToFocus =
+    LeiosAnnouncementToFocus(
+      AnnouncementFields(ElId(at, issuer), forged.point.hash, size(forged.body)),
+      None
+    )
+
   /** The endorser block of [[closureTxs]], as the node's own forge produces it in slot `at`. */
   private def forgedAt(at: Long): ForgedLeiosEb =
     ForgedLeiosEb.forge(
@@ -1541,7 +1551,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       for
         r <- rig(store, asking)
         requests <- acquired(r, eb, request)
-        _ <- r.arrival.forged(ElId(p.slot, issuer), forged)
+        _ <- r.arrival.forged(announcing(p.slot, forged), forged)
         notes <- r.acquired
         // the peer's transactions then come for nothing
         late <- requests.traverse(req => typed(r.arrival.blockTxs(peer, req, txs)))
@@ -1563,7 +1573,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     val eb = forgedAt(10).body
     def at(n: Long): EbPoint = EbPoint(slot(n), LeiosEb.hashOf(eb.transactions.toVector))
     def forge(r: Rig, n: Long): IO[Vector[LeiosAcquisition]] =
-      r.arrival.forged(ElId(slot(n), issuer), forgedAt(n)) *> r.acquired
+      r.arrival.forged(announcing(slot(n), forgedAt(n)), forgedAt(n)) *> r.acquired
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, LeiosOutstanding.empty[Id](StdGen.mk(4), slot(0)))

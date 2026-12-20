@@ -16,7 +16,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   EbFetchState,
   EbState,
-  ElId,
   LeiosAcquisition,
   LeiosFetchLogic,
   LeiosFetchRequest,
@@ -209,20 +208,24 @@ final class LeiosFetchArrival[F[_], P](
     }
 
   /** `acquireForgedEb` (`Client/Replies.hs:576-648` at d6856cd1): an endorser block the node's own
-    * forge produced in the election `el`, taken in as one that arrived with no peer. Its body goes
+    * forge produced, announced by `anc`, taken in as one that arrived with no peer. Its body goes
     * into the transaction cache and is written together with its whole closure; once that landed,
     * the closure's transactions are recorded as validated under the forge's version, the endorser
     * block is held with no job left, and what was not yet reported at its point is. Its bytes are
     * not checked: the forge built the body from these very transactions.
     *
-    * One already pruned is neither cached nor written (`submitForge` of `withLeiosFetchWorkers`,
-    * `Kernel.hs:660-673` at ee9649b0). At a point the store has nothing at, promotion having passed
-    * it, nothing is recorded or reported, and nothing is fetched there. One pruned during the write
-    * is left alone, whatever the store says. A write confirmed in part at a point still current is
-    * the store's defect, which stops the node (`settleForgedEb`, `Client/Replies.hs:839-934` at
-    * ee9649b0).
+    * The announcement first takes its election's focus, as a peer's would, unless the election is
+    * pruned or focused already, and before anything is written (`registerAnnouncement`, which
+    * `submitForge` of `withLeiosFetchWorkers` waits for, `Kernel.hs:569-591, 660-673` at ee9649b0):
+    * so the election is focused whatever the write then reports. One already pruned is neither
+    * cached nor written (`submitForge`). At a point the store has nothing at, promotion having
+    * passed it, nothing is recorded or reported, and nothing is fetched there. One pruned during
+    * the write is left alone, whatever the store says. A write confirmed in part at a point still
+    * current is the store's defect, which stops the node (`settleForgedEb`,
+    * `Client/Replies.hs:839-934` at ee9649b0).
     */
-  def forged(el: ElId, eb: ForgedLeiosEb): F[Unit] =
+  def forged(anc: LeiosAnnouncementToFocus, eb: ForgedLeiosEb): F[Unit] =
+    val el = anc.fields.election
     val point = EbPoint(el.slot, eb.point.hash)
     val refs = references(eb.body)
     val written = shared.txCache.insertBody(point, eb.body) *> landed(
@@ -255,7 +258,8 @@ final class LeiosFetchArrival[F[_], P](
         shared.settle(o => (LeiosReceiptSettlement.retireForged(point, o), Vector.empty)) *>
           shared.wake
     }
-    shared.outstanding.get.map(_.isPruned(point.slot)).ifM(F.unit, written)
+    shared.outstanding.modify(_.announced(anc.fields, anc.onset)).flatMap(shared.wake.whenA(_)) *>
+      shared.outstanding.get.map(_.isPruned(point.slot)).ifM(F.unit, written)
 
   /** What the write of a forged endorser block listing `offsets` left at its point. */
   private def forgedWrite(
