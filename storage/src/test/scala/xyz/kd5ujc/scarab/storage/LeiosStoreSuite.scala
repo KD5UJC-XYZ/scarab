@@ -1059,22 +1059,29 @@ class LeiosStoreSuite extends CatsEffectSuite:
   dirs.test("the copies of a promotion cut short are dropped at the next open, and made again") {
     dir =>
       val points = Vector(point(5, 1), point(6, 2))
+      // at the copied slot, in the volatile partition only: which partition its receipt is read
+      // from tells where the promoted slot is
+      val aside = point(6, 3)
       object Cut extends RuntimeException with scala.util.control.NoStackTrace
       for
-        (cut, copied, held) <- store(dir / "leios").use(s =>
+        (cut, copied, held, live) <- store(dir / "leios").use(s =>
           ok(
             for
               _ <- points.traverse_(s.writeEbBody(_, body(2), Vector.empty, txsOf(2)))
+              _ <- s.writeEbBody(aside, body(2), Vector.empty, SortedMap.empty)
               cut <- s.promoteToImmutableThen(slot(7), points)(IO.raiseError(Cut)).attempt
               copied <- s.points(Immutable)
               // the promoted slot has not moved: a write there is still taken
               held <- s.writeEbBody(points(0), body(2), Vector.empty, SortedMap.empty)
-            yield (cut, copied, held)
+              live <- s.writeTxs(aside, txsOf(2))
+            yield (cut, copied, held, live)
           )
         )
-        (left, closures) <- store(dir / "leios").use(s =>
+        (reopened, left, closures) <- store(dir / "leios").use(s =>
           ok(
             (
+              // the open takes the slot after the newest copy
+              s.writeTxs(aside, txsOf(2)),
               s.truncateImmutable(slot(5)) *> s.points(Immutable),
               s.promoteToImmutable(slot(7), points) *> s.garbageCollect *>
                 points.traverse(s.lookupEbClosure(_).map(_.isDefined))
@@ -1083,6 +1090,8 @@ class LeiosStoreSuite extends CatsEffectSuite:
         )
       yield
         assertEquals((cut, copied, held), (Left(Cut), points, present(0, 1)))
+        assertEquals(live, confirmed(0, 1)(), "the volatile partition is still read at slot 6")
+        assertEquals(reopened, TxWriteReceipt.BodyUnavailable, "the immutable one, once reopened")
         assertEquals((left, closures), (Vector.empty, Vector(true, true)))
   }
 
