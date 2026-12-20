@@ -3,7 +3,6 @@ package xyz.kd5ujc.scarab.node
 
 import io.circe.{parser, Json}
 import munit.FunSuite
-import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -115,36 +114,56 @@ class RpcSettingsSuite extends FunSuite:
     }
   }
 
-  test("EnableRpc without the node's socket flag stops the start, whatever the file's SocketPath") {
-    val dir = Path.of("fixtures/eras/genesis")
+  private val genesis = FunFixture[Path](
+    _ => Files.createTempDirectory("scarab-rpc-keys"),
+    dir =>
+      Files.list(dir).toArray.foreach { case file: Path => Files.delete(file) }
+      Files.delete(dir)
+  )
+
+  genesis.test(
+    "EnableRpc without the node's socket flag is refused as the configuration is read, whatever " +
+      "the file's SocketPath"
+  ) { dir =>
+    // `nodeSetup` is the step before the start removes a stale socket
+    val committed = Path.of("fixtures/eras/genesis")
+    Files.list(committed).toArray.foreach { case file: Path =>
+      Files.copy(file, dir.resolve(file.getFileName))
+    }
+    val configuration = parser
+      .parse(Files.readString(committed.resolve("configuration.yaml")))
+      .fold(e => fail(e.message), identity)
     def started(build: ReferenceBuild, fields: Seq[(String, Json)], flags: String*) =
-      val setup = NodeSetup
-        .fromFiles(build) { name =>
-          Option.when(Files.exists(dir.resolve(name))) {
-            val bytes = Files.readAllBytes(dir.resolve(name))
-            if name == "configuration.yaml" then
-              parser
-                .parse(new String(bytes, UTF_8))
-                .fold(e => fail(e.message), _.deepMerge(Json.obj(fields*)))
-                .noSpaces
-                .getBytes(UTF_8)
-            else bytes
-          }
-        }
-        .fold(e => fail(e.message), identity)
+      val config = dir.resolve("config.json")
+      Files.writeString(config, configuration.deepMerge(Json.obj(fields*)).noSpaces)
       val options = Main
-        .parse(List("run", "--peer", "127.0.0.1:3001") ++ flags)
+        .parse(
+          List("run", "--peer", "127.0.0.1:3001", "--reference-build", build.name) ++
+            List("--config", config.toString, "--genesis-dir", dir.toString) ++ flags
+        )
         .fold(e => fail(e.message), identity)
-      Main.completed(options, setup, None).map(_ => RpcSettings.Enabled)
-    val file = Seq("--config", "c.json")
+      Main.nodeSetup(options).map(_.config.settings.rpc)
     val path = "SocketPath" -> Json.fromString("node.sock")
-    ReferenceBuild.values.foreach { build =>
+    // the check is one for every build; 11.2 is refused before its files are read until it runs (#1002)
+    List(ReferenceBuild.Release11_1, ReferenceBuild.Leios).foreach { build =>
       assertEquals(
-        cause(started(build, Seq(enabled, path), file*)),
+        cause(started(build, Seq(enabled, path))),
         Some(RpcConfigError.NodeSocketMissing),
         build.name
       )
-      assert(started(build, Seq(enabled), (file ++ Seq("--local-socket", "n.sock"))*).isRight)
-      assert(started(build, Seq(path), file*).isRight)
+      assertEquals(
+        started(build, Seq(enabled), "--local-socket", "n.sock"),
+        Right(RpcSettings.Enabled),
+        build.name
+      )
+      assertEquals(started(build, Seq(path)), Right(RpcSettings.Disabled), build.name)
     }
+  }
+
+  test("the keys are refused before the mempool's time limits") {
+    val limit = "MempoolTimeoutSoft" -> Json.fromInt(1)
+    assertEquals(
+      cause(read(ReferenceBuild.Release11_2, limit, socket, port)),
+      Some(RpcConfigError.SocketWithPort)
+    )
   }

@@ -1168,7 +1168,9 @@ object Main extends IOApp:
   /** The node configuration and genesis the options point to. Those of `--network` are read once
     * [[official]] has named them as `--config` would. A build whose rules are not followed yet is
     * refused first, before its genesis is read: the start of its chain is part of its rules
-    * ([[ReferenceBuildFlag.follows]]; 11.2's, #1002).
+    * ([[ReferenceBuildFlag.follows]]; 11.2's, #1002). A gRPC server without the node's socket is
+    * refused here, before the start touches a socket, as the reference's `makeNodeConfiguration`
+    * refuses it.
     */
   private[node] def nodeSetup(options: Options): Either[ConfigError, NodeSetup] =
     ReferenceBuildFlag
@@ -1176,7 +1178,11 @@ object Main extends IOApp:
       .flatMap(_ =>
         options.configFile match
           case Some(file) =>
-            NodeSetup.fromConfigFile(options.referenceBuild)(file, options.genesisDir)
+            NodeSetup
+              .fromConfigFile(options.referenceBuild)(file, options.genesisDir)
+              .flatTap(
+                _.config.settings.rpc.withNodeSocket(options.localSocket).leftMap(_.refusal)
+              )
           case None =>
             options.genesisDir
               .toRight(
@@ -1215,9 +1221,6 @@ object Main extends IOApp:
   ): Either[ConfigError, (Options, NodeSetup, Option[Topology])] =
     for
       _ <- outboundLimitFits(options, setup)
-      _ <- Option
-        .when(options.configFile.isDefined)(setup.config.settings.rpc)
-        .traverse_(_.withNodeSocket(options.localSocket).leftMap(_.refusal))
       (roots, snapshot) <- topologyRoots(options, setup, topology)
       settings = setup.config.settings
       fromFile = options.configFile.isDefined

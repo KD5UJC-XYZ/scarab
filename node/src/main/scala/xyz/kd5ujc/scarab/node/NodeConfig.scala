@@ -774,6 +774,9 @@ object NodeConfig:
       socket <- k.opt[String]("SocketPath")
       database <- k.opt[String]("DatabasePath")
       mempool <- capacity(k)
+      // a key's own refusal comes before the timeouts', which the reference checks once every key is
+      // read (`POM.hs:889-897` at cardano-node 11.1.3)
+      rpc <- RpcSettings.parse(fields, build)
       mempoolTimeouts <- timeouts(k)
       targets <- (
         fields.int("TargetNumberOfRootPeers"),
@@ -824,7 +827,6 @@ object NodeConfig:
       // (`POM.hs:862-864` at cardano-node 11.1.3) and only compares the active big ledger peers
       // with it (`GovernorState.outboundConnectionsState`); absent is its default, 5
       minBigLedgerPeers <- fields.int("MinBigLedgerPeersForTrustedState").map(_.getOrElse(5L))
-      rpc <- RpcSettings.parse(fields, build)
       required = (name: String, present: Boolean) =>
         Either.cond(
           present || !strict,

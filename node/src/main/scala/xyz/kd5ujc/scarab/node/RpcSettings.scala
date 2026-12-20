@@ -72,7 +72,7 @@ object RpcSettings:
   private def readable(value: Json): Either[ConfigError, Unit] = value.asString match
     case None => refused(RpcConfigError.AddressNotText(value))
     case Some(text) =>
-      ReadIp.readMaybe(text).toRight(RpcConfigError.AddressUnread(text).refusal).void
+      ReadIp.readCharacters(text).toRight(RpcConfigError.AddressUnread(text).refusal).void
 
   /** `parseRpcTlsFiles`: whether the certificate and its key are given. Both are, or neither. */
   private def tlsFiles(

@@ -123,6 +123,18 @@ class ReadIpSuite extends FunSuite:
     }
   }
 
+  test("an address read by its characters may end in any white space, not only a byte's") {
+    Seq("::1\u00a0", "::1\u2003 ", "::1").foreach { input =>
+      assertEquals(
+        ReadIp.readCharacters(input).map(rendered),
+        Some("v6 00000000000000000000000000000001"),
+        s"${input.toList}"
+      )
+    }
+    assertEquals(ReadIp.readMaybe("::1\u00a0"), None)
+    assertEquals(ReadIp.readCharacters("\u00a0::1"), None)
+  }
+
   test("a long input is read on a small stack") {
     val spaces = " " * 200000
     xyz.kd5ujc.scarab.ledger.PreprodDeepTx.onSmallStack {

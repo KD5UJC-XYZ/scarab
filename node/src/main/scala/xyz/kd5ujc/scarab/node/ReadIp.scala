@@ -26,7 +26,15 @@ import scala.annotation.tailrec
 object ReadIp:
   /** The address `text` is, when the reference's `readMaybe` reads one. */
   def readMaybe(text: String): Option[IpAddress] =
-    val input = text.getBytes(StandardCharsets.UTF_8).toList.map(b => (b & 0xff).toChar)
+    read(text.getBytes(StandardCharsets.UTF_8).toList.map(b => (b & 0xff).toChar))
+
+  /** The address `text` is, read by its characters: `readMaybe (Text.unpack t)`, as cardano-node
+    * reads an address of its own (`FromJSON NodeHostIPAddress`,
+    * `cardano-node/src/Cardano/Node/Configuration/NodeAddress.hs:133-140`, cardano-node 11.2.4).
+    */
+  def readCharacters(text: String): Option[IpAddress] = read(text.toList)
+
+  private def read(input: List[Char]): Option[IpAddress] =
     val parsed = ip4.run(input) match
       case (Some(ip), rest) => Some((ip: IpAddress) -> rest)
       case (None, _) =>
@@ -35,10 +43,13 @@ object ReadIp:
           case (None, _)        => None
     parsed.collect { case (ip, rest) if rest.forall(isSpace) => ip }
 
-  /** `isSpace` of GHC's `Data.Char` for a character below 0x100, which `readMaybe` 's `skipSpaces`
-    * skips: the space, the five controls from tab to carriage return, and the no-break space.
+  /** `isSpace` of GHC's `Data.Char`, which `readMaybe` 's `skipSpaces` skips: the space, the five
+    * controls from tab to carriage return, the no-break space, and above 0xff the characters of the
+    * category `Space`.
     */
-  private def isSpace(c: Char): Boolean = c == ' ' || (c >= '\t' && c <= '\r') || c == ' '
+  private def isSpace(c: Char): Boolean =
+    c == ' ' || (c >= '\t' && c <= '\r') || c == '\u00a0' ||
+      (c > '\u00ff' && Character.getType(c) == Character.SPACE_SEPARATOR)
 
   /** The four octets `ip4'` reads, each from 0 to 255. */
   private final case class Octets(a: Int, b: Int, c: Int, d: Int):
