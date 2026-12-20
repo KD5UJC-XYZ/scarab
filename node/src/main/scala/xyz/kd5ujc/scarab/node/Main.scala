@@ -3814,6 +3814,16 @@ object Main extends IOApp:
           )
           .flatMap(gone => logged(NodeEvent.ForgotLeiosCertBlocks(gone.size)))
       }
+    // the mux counters' loop runs while the network and its servers do, from before they accept
+    // until they end, as the reference's `withCounters` races it with diffusion: whichever ends
+    // first ends the other, and a failure of the loop's ends the run as a diffusion error does
+    def counted[A](raise: Raise[IO, DiffusionFailure])(body: IO[A]): IO[A] =
+      NodeMuxCounters.during(
+        instruments.muxCounters,
+        metrics,
+        (set, counts) => logged(NodeEvent.MuxCountersRead(set, counts)),
+        cause => raise.raise(DiffusionFailure.Defect(cause))
+      )(body)
     val running = (raise: Raise[IO, DiffusionFailure]) =>
       decisionMaintenance
         // the expiry worker's failure stops the node, raised here (FIB-2)
@@ -3845,7 +3855,7 @@ object Main extends IOApp:
             forgetCertifying
           )
         )
-        .surround(network.use { net =>
+        .surround(counted(raise)(network.use { net =>
           val reloadTopology: IO[Unit] =
             reloadNetwork(
               options,
@@ -3917,16 +3927,10 @@ object Main extends IOApp:
             .flatTap(_ => supply.voting)
             .flatTap(_ => reporting)
             .flatTap(_ => watching)
-            // the mux counters' loop runs while the network and its servers do, as the reference's
-            // `withCounters` races it with diffusion: whichever ends first ends the other
             .use(serverStopped =>
-              NodeMuxCounters.during(
-                instruments.muxCounters,
-                metrics,
-                (set, counts) => logged(NodeEvent.MuxCountersRead(set, counts))
-              )(IO.race(sync, serverStopped.flatMap(raise.raise[DiffusionFailure, Unit])).void)
+              IO.race(sync, serverStopped.flatMap(raise.raise[DiffusionFailure, Unit])).void
             )
-        })
+        }))
     for
       _ <- metrics.set(
         Catalogue.buildInfo,

@@ -131,29 +131,37 @@ class NodeMuxCountersSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       sets = Some(NodeMuxCounters(remote, None))
       // a body of 20 s: snapshots at 7 s and 14 s, none once it has ended
       value <- TestControl.executeEmbed(
-        NodeMuxCounters.during(sets, metrics, traced)(IO.sleep(20.seconds).as(5)) <*
+        NodeMuxCounters.during(sets, metrics, traced, IO.raiseError)(IO.sleep(20.seconds).as(5)) <*
           IO.sleep(30.seconds)
       )
       whileRunning <- traces.getAndSet(Vector.empty)
       // a body that fails at 10 s ends the loop after one snapshot
       failed <- TestControl
         .executeEmbed(
-          NodeMuxCounters.during(sets, metrics, traced)(
+          NodeMuxCounters.during(sets, metrics, traced, IO.raiseError)(
             IO.sleep(10.seconds) *> IO.raiseError[Unit](Ended("body"))
           ) <* IO.sleep(30.seconds)
         )
         .attempt
       beforeFailure <- traces.getAndSet(Vector.empty)
-      // a loop that fails at its first snapshot ends a body that would run on
+      // a loop that fails at its first snapshot cancels a body that would run on, and its failure is
+      // the one `failed` makes of it
+      cancelled <- Ref.of[IO, Boolean](false)
       loopFailed <- TestControl
         .executeEmbed(
           NodeMuxCounters
-            .during(sets, metrics, (_, _) => IO.raiseError[Unit](Ended("loop")))(IO.never[Unit])
+            .during(
+              sets,
+              metrics,
+              (_, _) => IO.raiseError[Unit](Ended("loop")),
+              cause => IO.raiseError(Ended(s"failed: ${cause.getMessage}"))
+            )(IO.never[Unit].onCancel(cancelled.set(true)))
         )
         .attempt
+      bodyCancelled <- cancelled.get
       // without sets the body runs alone
       alone <- TestControl.executeEmbed(
-        NodeMuxCounters.during(None, metrics, traced)(IO.sleep(20.seconds).as(3))
+        NodeMuxCounters.during(None, metrics, traced, IO.raiseError)(IO.sleep(20.seconds).as(3))
       )
       withoutSets <- traces.get
     yield
@@ -161,6 +169,7 @@ class NodeMuxCountersSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(whileRunning, Vector(7.seconds, 14.seconds))
       assertEquals(failed, Left(Ended("body")))
       assertEquals(beforeFailure, Vector(7.seconds))
-      assertEquals(loopFailed, Left(Ended("loop")))
+      assertEquals(loopFailed, Left(Ended("failed: loop")))
+      assert(bodyCancelled)
       assertEquals(alone, 3)
       assertEquals(withoutSets, Vector.empty)

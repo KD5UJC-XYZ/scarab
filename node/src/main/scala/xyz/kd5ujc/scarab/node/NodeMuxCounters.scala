@@ -65,12 +65,16 @@ object NodeMuxCounters:
 
   /** `body` with the loop of the sets ([[gauging]]) raced beside it, as `withCounters` races
     * `countersLoop` with diffusion (`Counters.hs` 433-446, `Ouroboros/Network/Diffusion.hs` 259-268
-    * at f4bf3dd0): the loop runs only while `body` does, and whichever ends first, by its value or
-    * its failure, ends the other. Without sets it is `body` alone.
+    * at f4bf3dd0): the loop runs only while `body` does, and whichever ends first ends the other.
+    * The loop ends only by failing, which `failed` turns into the caller's own failure, as the
+    * reference's runner reports an exception of diffusion's. Without sets it is `body` alone.
     */
   def during[F[_]: Temporal, A](
       counters: Option[NodeMuxCounters[F]],
       metrics: Metrics[F],
-      traced: (MuxSet, MuxCounters.Counts) => F[Unit]
+      traced: (MuxSet, MuxCounters.Counts) => F[Unit],
+      failed: Throwable => F[Nothing]
   )(body: F[A]): F[A] =
-    counters.fold(body)(sets => Temporal[F].race(gauging(sets, metrics, traced), body).map(_.merge))
+    counters.fold(body)(sets =>
+      Temporal[F].race(gauging(sets, metrics, traced).handleErrorWith(failed), body).map(_.merge)
+    )
