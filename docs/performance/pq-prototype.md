@@ -6,11 +6,12 @@ Part of [Performance](../performance.md).
 ## 78. LaV-128-FS verification on the JVM: boxing and the products modulo 61
 
 The prototype branch verifies the LaV-128-FS VRF of Dingo's post-quantum devnet on the JVM as well as through the Go
-library (`crypto/pq/jvm/Lav.scala`, a port of gouroboros 21e6ecb575 `internal/lav/internal/core`). The first port was
-about 8 times slower than the library. Times are from `PqTiming --only=LaV128Fs --warmup=6 --rounds=200` in a fresh
-JVM (JDK 25, a container with 4 CPUs, an i7-10875H shared with other work), one certificate of the library's
-making under the public network's setup, batches of about 50 ms alternating the two implementations. The library's
-time includes the foreign call. Profiles are JFR (`settings=profile`) execution samples of the same runs.
+library (`Lav` of the `crypto.pq.jvm` package, a port of gouroboros 21e6ecb575 `internal/lav/internal/core`). The
+first port was about 8 times slower than the library. Times are from
+`PqTiming --only=LaV128Fs --warmup=6 --rounds=200` in a fresh JVM (JDK 25, a container with 4 CPUs, an i7-10875H
+shared with other work), one certificate of the library's making under the public network's setup, batches of about
+50 ms alternating the two implementations. The library's time includes the foreign call. Profiles are JFR
+(`settings=profile`) execution samples of the same runs.
 
 <!-- register:table perf-84.t1 -->
 | Build | JVM median (10th-90th percentile), ms | Library median, ms | JVM / library |
