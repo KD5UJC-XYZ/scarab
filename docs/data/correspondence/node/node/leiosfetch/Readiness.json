@@ -21,7 +21,7 @@
   },
   "def node.leiosfetch.Readiness#await": {
    "class": "Gap",
-   "digest": "60e6783eb7aa4187",
+   "digest": "e514699c896816a6",
    "note": "waits for the Deferred and then takes the signal, and waits again if another waiter took it, where STM retries; only the wait can be cancelled, so a signal taken is returned, as the transaction returns it; ReadinessSuite runs the reference's cases on a virtual clock, and no suite compares the two",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
