@@ -8,3 +8,6 @@
 - Under the Leios build data a peer sends to one of the node's initiators while it is not running, or that an
   initiator's run leaves unread, ends the connection with `UnexpectedIngress`, as a rc-2026w51 node does. The `11.1`
   build queues such data as before.
+- `tools`: `TxSubmitPeer` reports a handshake refusal of up to the handshake's 5,760 bytes as the peer gave it; under
+  the `11.2` and Leios builds one within 8 bytes of that size ended in an ingress limit. `LeiosProbe` and
+  `LeiosChainProbe` run under the Leios build's ingress limits, not the `11.1` build's.

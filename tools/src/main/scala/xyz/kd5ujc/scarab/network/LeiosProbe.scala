@@ -6,7 +6,7 @@ import cats.mtl.Handle
 import com.comcast.ip4s.*
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, StandardOpenOption}
-import xyz.kd5ujc.scarab.protocol.{Handshake, LeiosFetch, LeiosNotify}
+import xyz.kd5ujc.scarab.protocol.{Handshake, LeiosFetch, LeiosNotify, ReferenceBuild}
 import scala.concurrent.duration.*
 
 /** Read-only probe of a public Leios relay: handshake, KeepAlive, then LeiosNotify (18) pulls for a
@@ -21,6 +21,11 @@ object LeiosProbe extends IOApp:
   // a throwaway probe records what it receives: it checks an announcement's envelope only, as the
   // network module cannot reach the ledger's era decoders (the node's reader is `AnnouncedHeaders`)
   private given LeiosNotify.AnnouncementReader = _ => Right(())
+
+  /** The Leios build's ingress limits, as the node's connections have. */
+  private val leios = Mux.Config(ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios))
+
+  private val protocols = Set(Protocols.KeepAlive, Protocols.LeiosNotify, Protocols.LeiosFetch)
 
   private final case class Tally(counts: Map[String, Int], fetched: Int)
 
@@ -47,20 +52,20 @@ object LeiosProbe extends IOApp:
     Handle
       .allow[NetworkError] {
         val addr = SocketAddress(Host.fromString(host).get, Port.fromInt(port).get)
-        val protocols =
-          Set(Protocols.Handshake, Protocols.KeepAlive, Protocols.LeiosNotify, Protocols.LeiosFetch)
+        // the Leios build's versions (rc-2026w49: 14 to 17, the Peras flag from 17)
+        val offers =
+          Vector(14, 15, 16, 17).map(_ -> Handshake.Data(magic, initiatorOnly = false))
         (for
           bearer <- Bearer.tcp[IO](addr, 10.seconds)
-          mux <- Mux.resource[IO](bearer, protocols, Mux.Config(duplex = true))
-        yield mux).use { mux =>
+          connection <- ToolConnection.resource(
+            bearer,
+            protocols,
+            offers,
+            leios.copy(duplex = true),
+            Handshake.Suite.LeiosNodeToNode
+          )
+        yield connection).use { case ToolConnection(mux, agreed) =>
           for
-            hs <- mux.channel(Protocols.Handshake, Mux.Role.Initiator)
-            // the Leios build's versions (rc-2026w49: 14 to 17, the Peras flag from 17)
-            agreed <- HandshakeClient.run(
-              hs,
-              Vector(14, 15, 16, 17).map(_ -> Handshake.Data(magic, initiatorOnly = false)),
-              suite = Handshake.Suite.LeiosNodeToNode
-            )
             _ <- IO.println(s"duplex handshake: version ${agreed.version} data ${agreed.data}")
             ka <- mux.channel(Protocols.KeepAlive, Mux.Role.Initiator)
             n <- mux.channel(Protocols.LeiosNotify, Mux.Role.Responder)
@@ -93,14 +98,16 @@ object LeiosProbe extends IOApp:
     Handle
       .allow[NetworkError] {
         val addr = SocketAddress(Host.fromString(host).get, Port.fromInt(port).get)
-        val protocols =
-          Set(Protocols.Handshake, Protocols.KeepAlive, Protocols.LeiosNotify, Protocols.LeiosFetch)
+        val offers = (if peras then Vector(17) else Vector(14, 15, 16, 17)).map(
+          _ -> Handshake.Data(magic, initiatorOnly = true, peras = peras)
+        )
         val resources =
           for
             bearer <- Bearer.tcp[IO](addr, 10.seconds)
-            mux <- Mux.resource[IO](bearer, protocols)
-          yield mux
-        resources.use { mux =>
+            connection <- ToolConnection
+              .resource(bearer, protocols, offers, leios, Handshake.Suite.LeiosNodeToNode)
+          yield connection
+        resources.use { case ToolConnection(mux, agreed) =>
           for
             start <- IO.monotonic
             log = (protocol: Int, kind: String, hex: String) =>
@@ -115,11 +122,6 @@ object LeiosProbe extends IOApp:
                   )
                 ).void
               }
-            hs <- mux.channel(Protocols.Handshake)
-            offers = (if peras then Vector(17) else Vector(14, 15, 16, 17)).map(
-              _ -> Handshake.Data(magic, initiatorOnly = true, peras = peras)
-            )
-            agreed <- HandshakeClient.run(hs, offers, suite = Handshake.Suite.LeiosNodeToNode)
             _ <- IO.println(s"handshake: version ${agreed.version}")
             ka <- mux.channel(Protocols.KeepAlive)
             tally <- Ref.of[IO, Tally](Tally(Map.empty, 0))

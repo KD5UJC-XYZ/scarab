@@ -14,12 +14,12 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.network.{
   Bearer,
-  HandshakeClient,
   IngressLimits,
   KeepAliveClient,
   Mux,
   NetworkError,
   Protocols,
+  ToolConnection,
   TxSubmissionClient
 }
 import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
@@ -278,20 +278,17 @@ object TxSubmitPeer extends IOApp:
         // told after each reply is sent, so the last body counts only once it has gone
         val served = (bytes: Long) =>
           sent.updateAndGet(_ + bytes).flatMap(s => all.complete(()).void.whenA(s >= batch.bytes))
-        val protocols = Set(Protocols.Handshake, Protocols.KeepAlive, Protocols.TxSubmission2)
+        val protocols = Set(Protocols.KeepAlive, Protocols.TxSubmission2)
+        val offers = Vector(14, 15, 16).map(_ -> Handshake.Data(magic, initiatorOnly = true))
         val remaining = IO.monotonic.map(now => (limit - (now - start)).max(Duration.Zero))
         Handle
           .allow[NetworkError] {
             (for
               bearer <- Bearer.tcp[IO](peer, 10.seconds)
-              mux <- Mux.resource[IO](bearer, protocols, Mux.Config(ingress = ingress))
-            yield mux).use { mux =>
+              connection <- ToolConnection
+                .resource(bearer, protocols, offers, Mux.Config(ingress = ingress))
+            yield connection).use { case ToolConnection(mux, agreed) =>
               for
-                hs <- mux.channel(Protocols.Handshake)
-                agreed <- HandshakeClient.run(
-                  hs,
-                  Vector(14, 15, 16).map(_ -> Handshake.Data(magic, initiatorOnly = true))
-                )
                 _ <- IO.println(s"handshake with $peer: version ${agreed.version}")
                 ka <- mux.channel(Protocols.KeepAlive)
                 outcome <- (
