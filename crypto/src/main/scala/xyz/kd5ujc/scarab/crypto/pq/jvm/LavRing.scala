@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.crypto.pq.jvm
 
+import scala.annotation.tailrec
+import xyz.kd5ujc.scarab.codec.Bytes
+
 /** The rings of LaV-128-FS as gouroboros 21e6ecb575 computes in them (`internal/lav/internal/core/
   * ring.go`, `ring_hat.go`, `ring_roots.go`): the outer ring Z/(61 p)[X]/(X^32 + 1) as a pair of
   * residues ([[Crt]]), the P part Plantard-scaled and transformed by an NTT, and the LANES ring
@@ -30,34 +33,73 @@ private[jvm] object LavRing:
 
   private def u(decimal: String): Long = java.lang.Long.parseUnsignedLong(decimal)
 
-  /** `mulConst` (`ring.go:28-31`): the first product wraps modulo 2^64 by design. */
-  def mulConst(a: Long, b: Long, q: Long): Long = ((((a * b) >>> 32) + 1) * q) >>> 32
+  /** `n` values, `f` of each index: the array is filled by the JDK's `Arrays.setAll` and frozen at
+    * once, so no value is boxed (`IArray.tabulate` boxes each). FUN-2 (a): the hot path of the LaV
+    * verifier, 9x the library's time before (profile in `performance/pq-prototype.md`); the array
+    * is local to the call and never seen before it is frozen.
+    */
+  inline def longs(n: Int)(inline f: Int => Long): IArray[Long] =
+    val out = new Array[Long](n)
+    java.util.Arrays.setAll(out, i => f(i))
+    IArray.unsafeFromArray(out)
 
-  def pProduct(a: Long, b: Long): Long = mulConst(a, b * u("5206161166958592001"), P)
-  def hatProduct(a: Long, b: Long): Long = mulConst(a, b * u("4458602998682878017"), QHat)
-  def hatConvert(a: Long): Long = mulConst(a, u("5855145954016288630"), QHat)
+  /** `n` bytes, `f` of each index, written into a fresh array and wrapped at once (FUN-2 (a), as
+    * [[longs]]: `Array.tabulate` boxes each byte).
+    */
+  inline def bytes(n: Int)(inline f: Int => Byte): Bytes =
+    val out = new Array[Byte](n)
+    @tailrec def go(i: Int): Unit = if i < n then
+      out(i) = f(i)
+      go(i + 1)
+    go(0)
+    Bytes.wrap(out)
+
+  /** The sum of `f(i)` for `i` from `from` until `until`, with no boxing. */
+  inline def sumOver(from: Int, until: Int)(inline f: Int => Long): Long =
+    @tailrec def go(i: Int, acc: Long): Long = if i >= until then acc else go(i + 1, acc + f(i))
+    go(from, 0L)
+
+  /** `step` folded over `from` until `until` from `initial`, with no boxing. */
+  inline def foldOver(from: Int, until: Int, initial: Long)(
+      inline step: (Long, Int) => Long
+  ): Long =
+    @tailrec def go(i: Int, acc: Long): Long = if i >= until then acc else go(i + 1, step(acc, i))
+    go(from, initial)
+
+  private val PScale = u("5206161166958592001")
+  private val HatScale = u("4458602998682878017")
+  private val HatToScale = u("5855145954016288630")
+  private val PInverseScale = u("17870283321658773263")
+  private val HatInverseScale = u("1292252848315686915")
+  private val InverseOf61 = u("9157516120954838369")
+
+  /** `mulConst` (`ring.go:28-31`): the first product wraps modulo 2^64 by design. */
+  inline def mulConst(a: Long, b: Long, q: Long): Long = ((((a * b) >>> 32) + 1) * q) >>> 32
+
+  inline def pProduct(a: Long, b: Long): Long = mulConst(a, b * PScale, P)
+  inline def hatProduct(a: Long, b: Long): Long = mulConst(a, b * HatScale, QHat)
+  def hatConvert(a: Long): Long = mulConst(a, HatToScale, QHat)
 
   /** `correct` (`ring.go:62`): `r` in [-q, q) to [0, q). */
-  def correct(r: Long, q: Long): Long = r + ((r >> 63) & q)
+  inline def correct(r: Long, q: Long): Long = r + ((r >> 63) & q)
 
   private val ReciprocalQ0 = java.lang.Long.divideUnsigned(-1L, Q0)
   private val ReciprocalP = java.lang.Long.divideUnsigned(-1L, P)
   private val ReciprocalQHat = java.lang.Long.divideUnsigned(-1L, QHat)
 
-  /** `reduceSigned` (`ring.go:48-55`): the canonical residue of `a` modulo `q`. */
-  def reduceSigned(a: Long, q: Long): Long =
-    val reciprocal = q match
-      case Q0   => ReciprocalQ0
-      case P    => ReciprocalP
-      case QHat => ReciprocalQHat
-      case _    => java.lang.Long.divideUnsigned(-1L, q)
+  /** `reduceSigned` (`ring.go:48-55`): the canonical residue of `a` modulo `q`, by the reciprocal
+    * the reference precomputes for `q`.
+    */
+  private inline def reduceSigned(a: Long, q: Long, reciprocal: Long): Long =
     val sign = a >> 63
     val magnitude = (a ^ sign) - sign
     val quotient = Math.unsignedMultiplyHigh(magnitude, reciprocal)
     val r = correct(magnitude - quotient * q - q, q)
     correct((r ^ sign) - sign, q)
 
-  def hatReduceCoeff(a: Long): Long = reduceSigned(a, QHat)
+  def reduceQ0(a: Long): Long = reduceSigned(a, Q0, ReciprocalQ0)
+  def reduceP(a: Long): Long = reduceSigned(a, P, ReciprocalP)
+  def hatReduceCoeff(a: Long): Long = reduceSigned(a, QHat, ReciprocalQHat)
 
   private val PRoots: IArray[Long] = IArray(
     "0",
@@ -203,12 +245,12 @@ private[jvm] object LavRing:
       q: Long,
       groups: Int,
       firstScale: Long
-  ) =
+  ): IArray[Long] =
     val half = a.length / (2 * groups)
-    def x(j: Int) = if groups == 1 && firstScale != 0 then mulConst(a(j), firstScale, q) else a(j)
-    IArray.tabulate(a.length) { k =>
-      val group = k / (2 * half)
-      val twiddle = roots(groups + group)
+    val scaled = groups == 1 && firstScale != 0
+    def x(j: Int) = if scaled then mulConst(a(j), firstScale, q) else a(j)
+    longs(a.length) { k =>
+      val twiddle = roots(groups + k / (2 * half))
       if k % (2 * half) < half then correct(x(k) + mulConst(a(k + half), twiddle, q) - q, q)
       else correct(x(k - half) - mulConst(a(k), twiddle, q), q)
     }
@@ -220,11 +262,10 @@ private[jvm] object LavRing:
       q: Long,
       groups: Int,
       lastScale: Long
-  ) =
+  ): IArray[Long] =
     val half = a.length / (2 * groups)
-    IArray.tabulate(a.length) { k =>
-      val group = k / (2 * half)
-      val twiddle = roots(groups + group)
+    longs(a.length) { k =>
+      val twiddle = roots(groups + k / (2 * half))
       if k % (2 * half) < half then
         val sum = correct(a(k) + a(k + half) - q, q)
         if groups == 1 then mulConst(sum, lastScale, q) else sum
@@ -239,104 +280,121 @@ private[jvm] object LavRing:
 
   /** `pNTT`, `pINTT`, `hatNTT`, `hatINTT` (`ring.go:102-105`). */
   def pNtt(a: IArray[Long]): IArray[Long] = forward(a, PRoots, P, 0L)
-  def pIntt(a: IArray[Long]): IArray[Long] = inverse(a, PInvRoots, P, u("17870283321658773263"))
-  def hatNtt(a: Hat): Hat = forward(a, HatRoots, QHat, u("5855145954016288630"))
-  def hatIntt(a: Hat): Hat = inverse(a, HatInvRoots, QHat, u("1292252848315686915"))
+  def pIntt(a: IArray[Long]): IArray[Long] = inverse(a, PInvRoots, P, PInverseScale)
+  def hatNtt(a: Hat): Hat = forward(a, HatRoots, QHat, HatToScale)
+  def hatIntt(a: Hat): Hat = inverse(a, HatInvRoots, QHat, HatInverseScale)
 
   private val ToReference = u("12191446746712278813")
 
   /** `toCRT` (`ring.go:107-114`). */
   def toCrt(a: Poly): Crt =
-    Crt(a.map(x => reduceSigned(x, Q0)), a.map(x => mulConst(reduceSigned(x, P), ToReference, P)))
+    Crt(longs(32)(i => reduceQ0(a(i))), longs(32)(i => mulConst(reduceP(a(i)), ToReference, P)))
 
   /** `roundToCRT` (`ring.go:116-121`): 61 a, its residue modulo 61 zero. */
   def roundToCrt(a: Poly): Crt =
-    Crt(IArray.fill(32)(0L), a.map(x => mulConst(reduceSigned(x * Q0, P), ToReference, P)))
+    Crt(longs(32)(_ => 0L), longs(32)(i => mulConst(reduceP(a(i) * Q0), ToReference, P)))
 
   /** `crtRound` (`ring.go:123-132`): floor(x / 61) of the canonical lift x. */
   def crtRound(a: Crt): Poly =
-    IArray.tabulate(32) { i =>
+    longs(32) { i =>
       val delta = pProduct(a.p(i), 1) - a.q0(i) + P
-      mulConst(mulConst(delta, u("9157516120954838369"), P), ToReference, P)
+      mulConst(mulConst(delta, InverseOf61, P), ToReference, P)
     }
 
   /** `fromCRT` (`ring.go:134-140`). */
   def fromCrt(a: Crt): Poly =
     val rounded = crtRound(a)
-    IArray.tabulate(32)(i => rounded(i) * Q0 + a.q0(i))
+    longs(32)(i => rounded(i) * Q0 + a.q0(i))
 
   def crtAdd(a: Crt, b: Crt): Crt =
     Crt(
-      IArray.tabulate(32)(i => correct(a.q0(i) + b.q0(i) - Q0, Q0)),
-      IArray.tabulate(32)(i => correct(a.p(i) + b.p(i) - P, P))
+      longs(32)(i => correct(a.q0(i) + b.q0(i) - Q0, Q0)),
+      longs(32)(i => correct(a.p(i) + b.p(i) - P, P))
     )
 
   def crtSub(a: Crt, b: Crt): Crt =
     Crt(
-      IArray.tabulate(32)(i => correct(a.q0(i) - b.q0(i), Q0)),
-      IArray.tabulate(32)(i => correct(a.p(i) - b.p(i), P))
+      longs(32)(i => correct(a.q0(i) - b.q0(i), Q0)),
+      longs(32)(i => correct(a.p(i) - b.p(i), P))
     )
 
-  /** The negacyclic product of two length-32 sequences under `times`, before reduction: entry `k`
-    * is the sum over i + j = k less the sum over i + j = k + 32.
+  /** Entry `k` of the negacyclic product of two length-32 sequences under `times`, before
+    * reduction: the sum over i + j = k less the sum over i + j = k + 32.
     */
-  private def negacyclic(
-      a: IArray[Long],
-      b: IArray[Long],
-      times: (Long, Long) => Long
-  ): IArray[Long] =
-    IArray.tabulate(32) { k =>
-      val low = (0 to k).foldLeft(0L)((s, i) => s + times(a(i), b(k - i)))
-      val high = (k + 1 until 32).foldLeft(0L)((s, i) => s + times(a(i), b(k + 32 - i)))
-      low - high
-    }
+  private inline def negacyclicAt(a: IArray[Long], b: IArray[Long], k: Int)(
+      inline times: (Long, Long) => Long
+  ): Long =
+    sumOver(0, k + 1)(i => times(a(i), b(k - i))) -
+      sumOver(k + 1, 32)(i => times(a(i), b(k + 32 - i)))
 
   /** `mulQ0` (`ring.go:158-169`). */
   private def mulQ0(a: IArray[Long], b: IArray[Long]): IArray[Long] =
-    negacyclic(a, b, _ * _).map(reduceSigned(_, Q0))
+    longs(32)(k => reduceQ0(negacyclicAt(a, b, k)(_ * _)))
 
   /** `crtMul` (`ring.go:171-183`): both parts by the schoolbook product. */
   def crtMul(a: Crt, b: Crt): Crt =
-    Crt(mulQ0(a.q0, b.q0), negacyclic(a.p, b.p, pProduct).map(reduceSigned(_, P)))
+    Crt(mulQ0(a.q0, b.q0), longs(32)(k => reduceP(negacyclicAt(a.p, b.p, k)(pProduct(_, _)))))
 
   /** `crtMulNTT` (`ring.go:185-191`): the P parts in the NTT domain, the 61 parts not. */
   def crtMulNtt(a: Crt, b: Crt): Crt =
-    Crt(mulQ0(a.q0, b.q0), IArray.tabulate(32)(i => pProduct(a.p(i), b.p(i))))
+    Crt(mulQ0(a.q0, b.q0), longs(32)(i => pProduct(a.p(i), b.p(i))))
 
-  /** `crtDot` and `crtDotNTT` (`ring.go:193-213`). */
-  def crtDot(a: Seq[Crt], b: Seq[Crt]): Crt =
-    a.lazyZip(b).foldLeft(Crt.zero) { case (s, (x, y)) => crtAdd(s, crtMul(x, y)) }
-  def crtDotNtt(a: Seq[Crt], b: Seq[Crt]): Crt =
-    a.lazyZip(b).foldLeft(Crt.zero) { case (s, (x, y)) => crtAdd(s, crtMulNtt(x, y)) }
+  /** The parts of `crts`, for indexing in the products' inner loops. */
+  private def parts(crts: IndexedSeq[Crt], part: Crt => IArray[Long]): IArray[IArray[Long]] =
+    IArray.from(crts.map(part))
+
+  /** `crtDot` (`ring.go:193-202`): the sum of `crtMul` over the pairs. Every term is a canonical
+    * residue and `crtAdd` keeps the sum one, so each part is the residue of the whole sum, reduced
+    * once here (the same value, exactly).
+    */
+  def crtDot(a: IndexedSeq[Crt], b: IndexedSeq[Crt]): Crt =
+    val n = math.min(a.length, b.length)
+    val (aq, bq, ap, bp) = (parts(a, _.q0), parts(b, _.q0), parts(a, _.p), parts(b, _.p))
+    Crt(
+      longs(32)(k => reduceQ0(sumOver(0, n)(j => negacyclicAt(aq(j), bq(j), k)(_ * _)))),
+      longs(32)(k => reduceP(sumOver(0, n)(j => negacyclicAt(ap(j), bp(j), k)(pProduct(_, _)))))
+    )
+
+  /** `crtDotNTT` (`ring.go:204-213`). The 61 parts as in [[crtDot]]; the P parts are products the
+    * reference does not reduce, so their sum is taken step by step, as `crtAdd` takes it.
+    */
+  def crtDotNtt(a: IndexedSeq[Crt], b: IndexedSeq[Crt]): Crt =
+    val n = math.min(a.length, b.length)
+    val (aq, bq, ap, bp) = (parts(a, _.q0), parts(b, _.q0), parts(a, _.p), parts(b, _.p))
+    Crt(
+      longs(32)(k => reduceQ0(sumOver(0, n)(j => negacyclicAt(aq(j), bq(j), k)(_ * _)))),
+      longs(32)(i => foldOver(0, n, 0L)((s, j) => correct(s + pProduct(ap(j)(i), bp(j)(i)) - P, P)))
+    )
 
   /** `polyMul` and `polyAdd` (`ring.go:215-233`), in the integers. */
-  def polyMul(a: Poly, b: Poly): Poly = negacyclic(a, b, _ * _)
-  def polyAdd(a: Poly, b: Poly): Poly = IArray.tabulate(32)(i => a(i) + b(i))
+  def polyMul(a: Poly, b: Poly): Poly = longs(32)(k => negacyclicAt(a, b, k)(_ * _))
+  def polyAdd(a: Poly, b: Poly): Poly = longs(32)(i => a(i) + b(i))
 
   /** `hatMul` (`ring_hat.go:3-26`): factor k has X^4 = zeta for even k, -zeta for odd. */
   def hatMul(a: Hat, b: Hat): Hat =
-    IArray.tabulate(128) { index =>
-      val (k, i) = (index / 4, index % 4)
-      def at(x: Hat, j: Int) = x(4 * k + j)
-      val low = (0 to i).foldLeft(0L)((s, p) => s + hatProduct(at(a, p), at(b, i - p)))
-      val high = (i + 1 to 3).foldLeft(0L)((s, p) => s + hatProduct(at(a, p), at(b, 4 + i - p)))
+    longs(128) { index =>
+      val k = index >>> 2
+      val i = index & 3
+      val base = 4 * k
+      val low = sumOver(0, i + 1)(p => hatProduct(a(base + p), b(base + i - p)))
       val folded =
         if i == 3 then low
         else
+          val high = sumOver(i + 1, 4)(p => hatProduct(a(base + p), b(base + 4 + i - p)))
           val hi = mulConst(high, HatRoots(16 + k / 2), QHat)
           if k % 2 == 0 then low + hi else low - hi
       hatReduceCoeff(folded)
     }
 
-  def hatReduce(a: Hat): Hat = a.map(hatReduceCoeff)
-  def hatAdd(a: Hat, b: Hat): Hat = IArray.tabulate(128)(i => hatReduceCoeff(a(i) + b(i)))
-  def hatSub(a: Hat, b: Hat): Hat = IArray.tabulate(128)(i => hatReduceCoeff(a(i) - b(i)))
+  def hatReduce(a: Hat): Hat = longs(a.length)(i => hatReduceCoeff(a(i)))
+  def hatAdd(a: Hat, b: Hat): Hat = longs(128)(i => hatReduceCoeff(a(i) + b(i)))
+  def hatSub(a: Hat, b: Hat): Hat = longs(128)(i => hatReduceCoeff(a(i) - b(i)))
 
   /** `hatRow` (`ring_hat.go:42-56`): the identity column `index` and the columns from `start`. */
   private def hatRow(row: IndexedSeq[Hat], x: IndexedSeq[Hat], index: Int, start: Int): Hat =
     hatReduce((start until row.length).foldLeft(x(index)) { (out, i) =>
       val t = hatMul(row(i), x(i))
-      IArray.tabulate(128)(j => out(j) + t(j))
+      longs(128)(j => out(j) + t(j))
     })
 
   def hatB0(row: IndexedSeq[Hat], x: IndexedSeq[Hat], index: Int): Hat = hatRow(row, x, index, 7)
@@ -344,7 +402,7 @@ private[jvm] object LavRing:
     hatRow(row, x, 7 + index, 16)
 
   /** `canonicalHat` (`lanes.go:49`): a signed coefficient in (-qhat, qhat) to [0, qhat). */
-  def canonicalHat(x: Long): Long = x + ((x >> 63) & QHat)
+  inline def canonicalHat(x: Long): Long = x + ((x >> 63) & QHat)
 
   /** `shortNTT` (`lanes.go:51-57`). */
-  def shortNtt(s: IArray[Long]): Hat = hatNtt(s.map(canonicalHat))
+  def shortNtt(s: IArray[Long]): Hat = hatNtt(longs(s.length)(i => canonicalHat(s(i))))

@@ -106,4 +106,5 @@ One row per measurement section, in the order the sections were written; the sec
 | 75 | 2026-12-10 | Vote-time EB validation by closure size on Musashi Dojo W49, December 10 | #79, #1380, #1677 | [Leios voting on Musashi Dojo](performance/leios-voting.md#75-vote-time-eb-validation-by-closure-size-on-musashi-dojo-w49-december-10) |
 | 76 | 2026-12-11 | Vote-time EB validation on Musashi Dojo W49 after changes to Scarab's check, December 11 | #79, #1380, #1677 | [Leios voting on Musashi Dojo](performance/leios-voting.md#76-vote-time-eb-validation-on-musashi-dojo-w49-after-changes-to-scarabs-check-december-11) |
 | 77 | 2026-12-11 | The Praos BlockFetch loop waits for a change (#1742) | #1742 | [Peers, connections and the network path](performance/peers-and-network.md#77-the-praos-blockfetch-loop-waits-for-a-change-1742) |
+| 78 | 2026-12-20 | LaV-128-FS verification on the JVM: boxing and the products modulo 61 |  | [The post-quantum prototype's JVM verifier](performance/pq-prototype.md#78-lav-128-fs-verification-on-the-jvm-boxing-and-the-products-modulo-61) |
 <!-- /register -->

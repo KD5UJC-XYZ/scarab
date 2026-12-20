@@ -46,11 +46,12 @@ object LavProof:
   private final case class Cursor(data: Bytes, position: Int):
     def bits(width: Int): Option[(Long, Cursor)] =
       Option.when(position + width <= 8 * data.size) {
-        val value = (0 until width).foldLeft(0L) { (out, i) =>
-          val at = position + i
-          (out << 1) | data.byteOr(at / 8)(0L)(b => ((b >> (7 - at % 8)) & 1).toLong)
-        }
-        (value, copy(position = position + width))
+        @tailrec def go(i: Int, out: Long): Long =
+          if i >= width then out
+          else
+            val at = position + i
+            go(i + 1, (out << 1) | data.byteOr(at / 8)(0L)(b => ((b >> (7 - at % 8)) & 1).toLong))
+        (go(0, 0L), copy(position = position + width))
       }
 
     /** `truncated` (`encoding.go:73-87`): a value below `short` in `width` bits, the rest in one

@@ -122,8 +122,7 @@ object Lav:
     val b = hashToCrts(SecretRank, message)
     val w = reconstruct(params, proof, key)
     val statement = fsStatement(params.seed, key.t, value, message)
-    val rho = Bytes.wrap(w.flatMap(highBits).toArray)
-    plusVerify(params, b, value, proof, statement, rho)
+    plusVerify(params, b, value, proof, statement, highBits(w))
 
   /** `reconstruct` (`core/lav.go:108-124`) with `transformed` (`core/lav.go:100-106`). */
   private def reconstruct(params: Params, proof: LavProof, key: VerifyingKey): Vector[Poly] =
@@ -137,8 +136,11 @@ object Lav:
     }
 
   /** `writeHigh` (`core/lav.go:126-132`): each coefficient's high bits, 16 bits little-endian. */
-  private def highBits(poly: Poly): IndexedSeq[Byte] =
-    (0 until 32).flatMap(i => le((poly(i) + (1L << (RoundBits - 1)) - 1) >> RoundBits, 2))
+  private def highBits(polys: Vector[Poly]): Bytes =
+    bytes(polys.length * 64) { i =>
+      val high = (polys(i / 64)((i % 64) / 2) + (1L << (RoundBits - 1)) - 1) >> RoundBits
+      (high >>> (8 * (i % 2))).toByte
+    }
 
   /** `negOne` (`rounding.go:43-48`): -1 with its p part in the Plantard representation. */
   private val NegativeOne: Crt =
@@ -162,12 +164,16 @@ object Lav:
       proof: LavProof,
       statement: Bytes
   ): Bytes =
-    def int40(x: Long) = le(x, 5)
+    ascii(Domain + "outer\u0000") ++ statement ++ params.matrixBytes ++
+      crtBytes(b :+ NegativeOne :+ roundToCrt(value)) ++ GadgetBytes ++ hatBytes(
+        proof.t0 ++ proof.t
+      )
+
+  /** The gadgets G1 and G2 as `prefix` writes them, each entry 40 bits little-endian. */
+  private val GadgetBytes: Bytes =
     val gadgets = (0 until 32).flatMap(i => (0 until 32).map(g1(i, _))) ++
       (0 until 32).flatMap(i => (0 until 128).map(g2(i, _)))
-    ascii(Domain + "outer\u0000") ++ statement ++ params.matrixBytes ++
-      crtBytes(b :+ NegativeOne :+ roundToCrt(value)) ++
-      Bytes.wrap(gadgets.flatMap(int40).toArray) ++ hatBytes(proof.t0 ++ proof.t)
+    Bytes.wrap(gadgets.flatMap(le(_, 5)).toArray)
 
   /** `plusVerify` (`plus.go:187-212`). */
   private def plusVerify(
@@ -316,22 +322,29 @@ object Lav:
   private def ascii(s: String): Bytes = Bytes.wrap(s.getBytes(US_ASCII))
 
   /** `outerPolyHash` (`fs.go:23-29`): each coefficient as 64 bits little-endian. */
-  private def outer(polys: Vector[Poly]): Bytes = words(polys.flatten, 8)
+  private def outer(polys: Vector[Poly]): Bytes = words(polys, 8)
 
   /** `innerPolyHash` and `appendHat` (`fs.go:31-37`, `plus.go:39-43`): 32 bits little-endian. */
-  private def hatBytes(polys: Seq[Hat]): Bytes = words(polys.flatten, 4)
+  private def hatBytes(polys: Vector[Hat]): Bytes = words(polys, 4)
 
   /** `appendCRT` (`plus.go:82-88`): per coefficient the residue modulo 61 in a byte, then the p
     * part in 32 bits little-endian.
     */
   private def crtBytes(polys: Vector[Crt]): Bytes =
-    Bytes.wrap(
-      polys.flatMap(p => (0 until 32).flatMap(i => p.q0(i).toByte +: le(p.p(i), 4))).toArray
-    )
+    bytes(polys.length * 160) { i =>
+      val p = polys(i / 160)
+      val k = (i % 160) / 5
+      val b = i % 5
+      if b == 0 then p.q0(k).toByte else (p.p(k) >>> (8 * (b - 1))).toByte
+    }
 
   private def le(x: Long, width: Int): IndexedSeq[Byte] =
     (0 until width).map(i => (x >>> (8 * i)).toByte)
 
-  private def words(values: Seq[Long], width: Int): Bytes =
-    val v = values.toIndexedSeq
-    Bytes.wrap(Array.tabulate(v.size * width)(i => (v(i / width) >>> (8 * (i % width))).toByte))
+  /** The coefficients of `polys`, all of one size, each in `width` bytes little-endian. */
+  private def words(polys: Vector[IArray[Long]], width: Int): Bytes =
+    val size = polys.headOption.fold(0)(_.length)
+    bytes(polys.length * size * width) { i =>
+      val c = i / width
+      (polys(c / size)(c % size) >>> (8 * (i % width))).toByte
+    }

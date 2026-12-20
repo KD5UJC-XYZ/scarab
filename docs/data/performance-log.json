@@ -66,6 +66,11 @@
    "file": "docs/performance/leios-voting.md",
    "title": "Leios voting on Musashi Dojo",
    "prefix": "leios-voting"
+  },
+  {
+   "file": "docs/performance/pq-prototype.md",
+   "title": "The post-quantum prototype's JVM verifier",
+   "prefix": "pq-prototype"
   }
  ],
  "entries": [
@@ -7778,6 +7783,93 @@
        "59.9",
        "39.1",
        "11.0 to 13.6"
+      ]
+     ]
+    }
+   ],
+   "listings": []
+  },
+  {
+   "id": "perf-84",
+   "section": "78",
+   "heading": "78. LaV-128-FS verification on the JVM: boxing and the products modulo 61",
+   "subject": "LaV-128-FS verification on the JVM: boxing and the products modulo 61",
+   "date": "2026-12-20",
+   "dateSource": "text",
+   "issues": [],
+   "commits": [],
+   "links": [],
+   "page": "pq-prototype",
+   "results": [
+    {
+     "id": "perf-84.t1",
+     "header": [
+      "Build",
+      "JVM median (10th-90th percentile), ms",
+      "Library median, ms",
+      "JVM / library"
+     ],
+     "separator": "|---|---:|---:|---:|",
+     "rows": [
+      [
+       "before: `IArray.tabulate` and folds over ranges",
+       "35.08 (34.31-35.99)",
+       "4.17",
+       "8.4"
+      ],
+      [
+       "ring arithmetic without boxing, constants read once",
+       "7.34 (7.17-7.48)",
+       "4.18",
+       "1.76"
+      ],
+      [
+       "transcript bytes written without boxing, the gadgets once",
+       "5.65 (5.55-5.82)",
+       "4.17",
+       "1.35"
+      ],
+      [
+       "the dot products' parts indexed as arrays",
+       "5.16 (5.06-5.27)",
+       "4.18",
+       "1.24"
+      ]
+     ]
+    },
+    {
+     "id": "perf-84.t2",
+     "header": [
+      "Where the time went",
+      "before",
+      "after"
+     ],
+     "separator": "|---|---:|---:|",
+     "rows": [
+      [
+       "`reconstruct` (the 48 x 40 outer products), inclusive",
+       "64.7%",
+       "30.5%"
+      ],
+      [
+       "of which `crtDotNtt`",
+       "62.5%",
+       "25.7%"
+      ],
+      [
+       "`plusVerify` (transcript, outer challenge, LANES), inclusive",
+       "22.5%",
+       "39.1%"
+      ],
+      [
+       "SHAKE256 (Bouncy Castle Keccak), self",
+       "1.8%",
+       "17.6%"
+      ],
+      [
+       "the proof decoder (`LavProof.decode`), inclusive",
+       "3.4%",
+       "13.0%"
       ]
      ]
     }
