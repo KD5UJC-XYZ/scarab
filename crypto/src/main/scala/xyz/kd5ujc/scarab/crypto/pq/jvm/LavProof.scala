@@ -183,6 +183,21 @@ object LavProof:
       p.slice(59, 81)
     )
 
+  /** The proof [[LavProver]] built (`RoundProof`, `rounding.go:3-6`), which `EncodeProof` writes as
+    * it is.
+    */
+  private[jvm] def built(
+      c: IArray[Long],
+      z: Vector[IArray[Long]],
+      f: IArray[Long],
+      t0: Vector[IArray[Long]],
+      t: Vector[IArray[Long]],
+      tn: Vector[IArray[Long]],
+      h: IArray[Long],
+      seed: Bytes,
+      innerZ: Vector[IArray[Long]]
+  ): LavProof = LavProof(c, z, f, t0, t, tn, h, seed, innerZ)
+
   /** `EncodeProof` (`encoding.go:15-22`) of a seed and the polynomials of [[Layout]], in its order;
     * the bits padded with zeros to a whole byte. Values outside a code's range are written as the
     * encoder writes them, which the decoder refuses.

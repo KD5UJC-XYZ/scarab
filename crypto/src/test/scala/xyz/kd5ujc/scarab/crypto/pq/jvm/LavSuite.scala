@@ -9,15 +9,15 @@ import xyz.kd5ujc.scarab.crypto.pq.{PqAlgorithm, PqShim, PqShimLibrary, VrfParam
 
 /** [[Lav]] against the C reference's known answers that gouroboros 21e6ecb575 checks its port with
   * (`internal/lav/testdata/lav-kats.rsp`, `internal/core/interop_test.go:63-88`): the public
-  * setup's outer matrix and a key derived under it, and the VRF's value on a message; and against
-  * the library of `native/pqshim` (gouroboros's `VRFParams`): on certificates the library makes,
-  * and on the same with a byte changed anywhere in the key, the message, the output or the proof,
-  * or a coefficient changed in any field of the proof and the proof encoded again, the two answer
-  * alike, refusals included. The library parts are skipped where it is not built.
+  * setup's outer matrix and a key derived under it ([[LavProver.provingKey]]), and the VRF's value
+  * on a message ([[LavProver.evaluate]]); and against the library of `native/pqshim` (gouroboros's
+  * `VRFParams`): on certificates the library makes, and on the same with a byte changed anywhere in
+  * the key, the message, the output or the proof, or a coefficient changed in any field of the
+  * proof and the proof encoded again, the two answer alike, refusals included. The library parts
+  * are skipped where it is not built.
   */
 class LavSuite extends CatsEffectSuite with ScalaCheckSuite:
   import LavRing.*
-  import LavSampling.*
 
   override def scalaCheckTestParameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(200)
@@ -43,31 +43,6 @@ class LavSuite extends CatsEffectSuite with ScalaCheckSuite:
   private lazy val jvm = JvmVerifier(setup)
 
   // the known answers
-
-  /** `NewProvingKey` (`core/lav.go:64-81`), for the known answers only: the ternary secret from the
-    * key seed's stream (`sampleTernary`, `random.go:80-87`), and t = round(A s).
-    */
-  private def keyOf(p: Lav.Params, seed: Bytes): (Vector[Poly], Vector[Poly]) =
-    val (coefficients, _) =
-      (0 until 40 * 32).foldLeft((Vector.empty[Long], Draw.start(Prg(seed, 0)))) {
-        case ((out, d), _) =>
-          val (x, next) = below(d, 1, 255)
-          (out :+ (x % 3 - 1), next)
-      }
-    val s = coefficients.grouped(32).map(IArray.from).toVector
-    val sNtt = s.map(x => toCrt(x)).map(c => c.copy(p = pNtt(c.p)))
-    val t = p.a.map { row =>
-      val x = crtDotNtt(row, sNtt)
-      crtRound(x.copy(p = pIntt(x.p)))
-    }
-    (s, t)
-
-  /** The VRF's value (`Prove`, `core/lav.go:163-169`): round(<g(msg), s>). */
-  private def valueOf(s: Vector[Poly], message: Bytes): Poly =
-    crtRound(crtDot(hashToCrts(40, message), s.map(x => toCrt(x))))
-
-  private def words(polys: Seq[Poly]): Bytes =
-    Bytes.wrap(polys.flatten.flatMap(x => (0 until 4).map(i => (x >>> (8 * i)).toByte)).toArray)
 
   /** The two distinct cases of the file (its cases 0 and 1 differ only in the proof's coins): the
     * seeds and message as written, the key as the Blake2b-256 of its 6144 bytes, the value in full.
@@ -97,9 +72,15 @@ class LavSuite extends CatsEffectSuite with ScalaCheckSuite:
 
   test("the C reference's known answers: the setup, a key under it and the VRF's value") {
     known.foreach { (paramSeed, keySeed, message, keyDigest, value) =>
-      val (s, t) = keyOf(Lav.Params.expand(setupOf(paramSeed)), hex(keySeed))
-      assertEquals(Blake2b.hash256.hash(words(t)).hex, keyDigest, paramSeed)
-      assertEquals(words(Vector(valueOf(s, hex(message)))).hex, value, paramSeed)
+      val key = LavProver
+        .provingKey(Lav.Params.expand(setupOf(paramSeed)), hex(keySeed))
+        .getOrElse(fail("no key"))
+      assertEquals(Blake2b.hash256.hash(key.verifyingKey.bytes).hex, keyDigest, paramSeed)
+      assertEquals(
+        LavProver.outputBytes(LavProver.evaluate(key, hex(message))).hex,
+        value,
+        paramSeed
+      )
     }
   }
 

@@ -17,12 +17,12 @@ object Lav:
   import LavRing.*
   import LavSampling.*
 
-  private val SecretRank = 40
-  private val PublicRank = 48
-  private val RoundBits = 26
+  private[jvm] val SecretRank = 40
+  private[jvm] val PublicRank = 48
+  private[jvm] val RoundBits = 26
   val OutputSize: Int = 32 * 4
   val VerifyingKeySize: Int = PublicRank * OutputSize
-  private val LanesNormBound = 403616040L
+  private[jvm] val LanesNormBound = 403616040L
 
   /** `fsDomain` (`fs.go:13`). */
   private val Domain = "BlinkLabs/LaV/Lav128FS/v1/"
@@ -65,7 +65,9 @@ object Lav:
       new Params(seed, b0, b, a)
 
   /** A verification key, the 48 polynomials `t` (`ParseVerifyingKey`, `core/lav.go:257-271`). */
-  final case class VerifyingKey private (t: Vector[Poly])
+  final case class VerifyingKey private[jvm] (t: Vector[Poly]):
+    /** `VerifyingKey.Bytes` (`core/lav.go:246-255`): each coefficient in 32 bits little-endian. */
+    def bytes: Bytes = words(t, 4)
 
   object VerifyingKey:
     def parse(body: Bytes): Option[VerifyingKey] =
@@ -120,14 +122,18 @@ object Lav:
       proof: LavProof
   ): Boolean =
     val b = hashToCrts(SecretRank, message)
-    val w = reconstruct(params, proof, key)
+    val w = reconstruct(params, proof, transformedKey(key))
     val statement = fsStatement(params.seed, key.t, value, message)
     plusVerify(params, b, value, proof, statement, highBits(w))
 
-  /** `reconstruct` (`core/lav.go:108-124`) with `transformed` (`core/lav.go:100-106`). */
-  private def reconstruct(params: Params, proof: LavProof, key: VerifyingKey): Vector[Poly] =
-    def transformed(x: Crt) = x.copy(p = pNtt(x.p))
-    val qt = key.t.map(t => transformed(roundToCrt(t)))
+  private def transformed(x: Crt): Crt = x.copy(p = pNtt(x.p))
+
+  /** `transformed` (`core/lav.go:100-106`): 61 t, its P parts in the NTT domain. */
+  private[jvm] def transformedKey(key: VerifyingKey): Vector[Crt] =
+    key.t.map(t => transformed(roundToCrt(t)))
+
+  /** `reconstruct` (`core/lav.go:108-124`): A z - c 61 t, from the key as [[transformedKey]]. */
+  private[jvm] def reconstruct(params: Params, proof: LavProof, qt: Vector[Crt]): Vector[Poly] =
     val z = proof.z.map(p => transformed(toCrt(p)))
     val c = transformed(toCrt(proof.c))
     params.a.lazyZip(qt).map { (row, q) =>
@@ -136,14 +142,14 @@ object Lav:
     }
 
   /** `writeHigh` (`core/lav.go:126-132`): each coefficient's high bits, 16 bits little-endian. */
-  private def highBits(polys: Vector[Poly]): Bytes =
+  private[jvm] def highBits(polys: Vector[Poly]): Bytes =
     bytes(polys.length * 64) { i =>
       val high = (polys(i / 64)((i % 64) / 2) + (1L << (RoundBits - 1)) - 1) >> RoundBits
       (high >>> (8 * (i % 2))).toByte
     }
 
   /** `negOne` (`rounding.go:43-48`): -1 with its p part in the Plantard representation. */
-  private val NegativeOne: Crt =
+  private[jvm] val NegativeOne: Crt =
     Crt(
       IArray.tabulate(32)(i => if i == 0 then 60L else 0L),
       IArray.tabulate(32)(i => if i == 0 then 773725730L else 0L)
@@ -157,17 +163,16 @@ object Lav:
   /** The part of the outer transcript that does not depend on the proof's opening (`prefix`,
     * `plus.go:35-80`), the relation of `roundingRelation` (`rounding.go:43-48`).
     */
-  private def prefix(
+  private[jvm] def prefix(
       params: Params,
       b: Vector[Crt],
       value: Poly,
-      proof: LavProof,
+      t0: Vector[Hat],
+      t: Vector[Hat],
       statement: Bytes
   ): Bytes =
     ascii(Domain + "outer\u0000") ++ statement ++ params.matrixBytes ++
-      crtBytes(b :+ NegativeOne :+ roundToCrt(value)) ++ GadgetBytes ++ hatBytes(
-        proof.t0 ++ proof.t
-      )
+      crtBytes(b :+ NegativeOne :+ roundToCrt(value)) ++ GadgetBytes ++ hatBytes(t0 ++ t)
 
   /** The gadgets G1 and G2 as `prefix` writes them, each entry 40 bits little-endian. */
   private val GadgetBytes: Bytes =
@@ -195,13 +200,14 @@ object Lav:
       val t = roundToCrt(value)
       val w =
         crtSub(crtAdd(crtDot(b, zCrt), crtMul(NegativeOne, toCrt(f))), crtMul(toCrt(proof.c), t))
-      val (c, digest) = outerChallenge(prefix(params, b, value, proof, statement), w, rho)
+      val (c, digest) =
+        outerChallenge(prefix(params, b, value, proof.t0, proof.t, statement), w, rho)
       c.sameElements(proof.c) &&
       lanesVerify(params, proof, fsInnerStatement(digest, proof.z, proof.f))
     }
 
   /** `outerChallenge` (`plus.go:90-105`): a coefficient of +-1 to +-16 from each digest byte. */
-  private def outerChallenge(prefix: Bytes, w: Crt, rho: Bytes): (IArray[Long], Bytes) =
+  private[jvm] def outerChallenge(prefix: Bytes, w: Crt, rho: Bytes): (IArray[Long], Bytes) =
     val digest = Shake256(32)(prefix, crtBytes(Vector(w)), rho)
     val c = IArray.tabulate(32)(i =>
       digest.byteOr(i)(0L) { byte =>
@@ -215,7 +221,7 @@ object Lav:
     * then zeros): the first block enforces u + c m = f in the negacyclic ring, the second G1 m - G2
     * v = 0.
     */
-  private def innerRelation(c: IArray[Long]): (Int, Int) => Long =
+  private[jvm] def innerRelation(c: IArray[Long]): (Int, Int) => Long =
     (row, column) =>
       if row < 32 then
         if column == row then 1L
@@ -271,7 +277,7 @@ object Lav:
     hatSub(hatAdd(cubic, hatB(params.b(7), z, 7)), hatMul(c, proof.tn(1)))
 
   /** `linearCombination` (`lanes.go:80-91`): A^T gamma and u^T gamma, in the reference's order. */
-  private def linearCombination(
+  private[jvm] def linearCombination(
       a: (Int, Int) => Long,
       u: Int => Long,
       gamma: IArray[Long]
@@ -287,27 +293,32 @@ object Lav:
     (phi.map(v => hatConvert(32 * v)), hatConvert(uGamma))
 
   /** `addLinearForm` (`lanes.go:94-102`): each of the 192 scalars in its quartic block. */
-  private def addLinearForm(acc: Hat, phi: IArray[Long], values: Vector[Hat]): Hat =
+  private[jvm] def addLinearForm(acc: Hat, phi: IArray[Long], values: Vector[Hat]): Hat =
     hatReduce(IArray.tabulate(128) { j =>
       (0 until 6).foldLeft(acc(j))((s, i) => s + hatProduct(phi(32 * i + j / 4), values(i)(j)))
     })
 
   /** `fsHash` (`fs.go:16-21`): SHAKE256 of the domain, the label, a zero byte and `initial`. */
-  private def fsHash(label: String, initial: Bytes): Bytes =
+  private[jvm] def fsHash(label: String, initial: Bytes): Bytes =
     ascii(Domain + label + "\u0000") ++ initial
 
   /** `fsStatement` (`fs.go:46-54`). */
-  private def fsStatement(setup: Bytes, key: Vector[Poly], value: Poly, message: Bytes): Bytes =
+  private[jvm] def fsStatement(
+      setup: Bytes,
+      key: Vector[Poly],
+      value: Poly,
+      message: Bytes
+  ): Bytes =
     Shake256(32)(fsHash("statement", setup), outer(key :+ value), message)
 
   /** `fsInnerStatement` (`fs.go:63-70`). */
-  private def fsInnerStatement(outerDigest: Bytes, z: Vector[Poly], f: Poly): Bytes =
+  private[jvm] def fsInnerStatement(outerDigest: Bytes, z: Vector[Poly], f: Poly): Bytes =
     Shake256(32)(fsHash("inner", outerDigest), outer(z :+ f))
 
   /** `fsFirstRound` (`fs.go:75-85`): its digest, the four membership challenges alpha and the 64
     * linear-relation challenges gamma.
     */
-  private def fsFirstRound(
+  private[jvm] def fsFirstRound(
       base: Bytes,
       tn0: Hat,
       w: Vector[Hat]
@@ -316,7 +327,7 @@ object Lav:
     (seed, hats(4, Prg(seed, 0))._1, hatCoefficients(64, Draw.start(Prg(seed, 1)))._1)
 
   /** `fsLastRound` (`fs.go:89-95`). */
-  private def fsLastRound(first: Bytes, tn: Vector[Hat], h: Hat, v: Hat, vPrime: Hat): Bytes =
+  private[jvm] def fsLastRound(first: Bytes, tn: Vector[Hat], h: Hat, v: Hat, vPrime: Hat): Bytes =
     Shake256(32)(fsHash("round2", first), hatBytes(Vector(tn(1), tn(2), h, v, vPrime)))
 
   private def ascii(s: String): Bytes = Bytes.wrap(s.getBytes(US_ASCII))
@@ -342,7 +353,7 @@ object Lav:
     (0 until width).map(i => (x >>> (8 * i)).toByte)
 
   /** The coefficients of `polys`, all of one size, each in `width` bytes little-endian. */
-  private def words(polys: Vector[IArray[Long]], width: Int): Bytes =
+  private[jvm] def words(polys: Vector[IArray[Long]], width: Int): Bytes =
     val size = polys.headOption.fold(0)(_.length)
     bytes(polys.length * size * width) { i =>
       val c = i / width

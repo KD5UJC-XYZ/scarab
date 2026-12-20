@@ -8,8 +8,9 @@ import xyz.kd5ujc.scarab.codec.Bytes
 
 /** LaV-128-FS's randomness as gouroboros 21e6ecb575 draws it (`internal/lav/internal/core/
   * random.go`): an AES-256-CTR stream per 32-byte seed and 64-bit nonce, read through draw sessions
-  * of 64-byte blocks, and SHAKE256 for hashing a message to the outer ring. A prototype, not for
-  * production use.
+  * of 64-byte blocks, and SHAKE256 for hashing a message to the outer ring. The proving key's
+  * secret is drawn here too ([[ternary]]), by a loop that branches on the stream: variable time; a
+  * prototype, not for production use.
   */
 private[jvm] object LavSampling:
   import LavRing.*
@@ -27,6 +28,17 @@ private[jvm] object LavSampling:
           (0 until 8).map(b => ((4 * index + j) >>> (8 * (7 - b))).toByte)
       )
       IArray.unsafeFromArray(Prg.ecb(seed, counters.toArray))
+
+    /** The next `size` bytes of the stream, a whole number of 64-byte blocks (`fill`,
+      * `random.go:26-31`, as the samplers that fill whole batches call it), and the stream after.
+      */
+    def take(size: Int): (IArray[Byte], Prg) =
+      val count = size / 64
+      val counters = (0 until 4 * count).flatMap(j =>
+        (0 until 8).map(b => (nonce >>> (8 * b)).toByte) ++
+          (0 until 8).map(b => ((4 * blocks + j) >>> (8 * (7 - b))).toByte)
+      )
+      (IArray.unsafeFromArray(Prg.ecb(seed, counters.toArray)), copy(blocks = blocks + count))
 
   object Prg:
     def apply(seed: Bytes, nonce: Long): Prg = Prg(seed, nonce, 0L)
@@ -102,6 +114,17 @@ private[jvm] object LavSampling:
   def hats(count: Int, prg: Prg): (Vector[Hat], Prg) =
     val (values, last) = hatCoefficients(128 * count, Draw.start(prg))
     (values.grouped(128).toVector, last.end)
+
+  /** `sampleTernary` (`random.go:80-87`): `count` polynomials of coefficients in {-1, 0, 1}, a byte
+    * below 255 modulo 3 each, in one draw session.
+    */
+  def ternary(count: Int, prg: Prg): Vector[Poly] =
+    val (values, _) = (0 until 32 * count).foldLeft((Vector.empty[Long], Draw.start(prg))) {
+      case ((out, d), _) =>
+        val (x, next) = below(d, 1, 255)
+        (out :+ ((x & 0xffffffffL) % 3 - 1), next)
+    }
+    values.grouped(32).map(IArray.from).toVector
 
   /** The SHAKE256 stream of `msg`, read a word at a time (`gCRT`, `random.go:70-78`). */
   final case class Shake(message: Bytes, output: Bytes, position: Int)
