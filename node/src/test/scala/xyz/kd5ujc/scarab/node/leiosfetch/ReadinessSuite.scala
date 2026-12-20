@@ -510,6 +510,31 @@ class ReadinessSuite extends FailsOnUncaught:
     )
   }
 
+  // `withTimerAt` reads the clock and registers the timer in one action: a timer that starts late
+  // is set for what is left when it starts, or ends at once.
+  test("a timer that starts late is set for the time left then") {
+    List(
+      150.millis -> (List(50.millis), (150.millis, WakeReason.Signalled)),
+      250.millis -> (Nil, (250.millis, WakeReason.DeadlineDue))
+    ).traverse_ { case (held, (expectedTimers, expected)) =>
+      for
+        released <- Deferred[IO, Unit]
+        counter <- TimerCounter.holdingFirstStart(released.get)
+        ready <- Readiness.create[IO](using counter)
+        control <- TestControl.execute(observedWait(ready, Some(200.millis)))
+        _ <- control.tick
+        _ <- control.advanceAndTick(held)
+        _ <- released.complete(())
+        _ <- control.tick
+        armed <- counter.armed
+        _ <- ready.signal >> control.tick
+        result <- ended(control)
+      yield
+        assertEquals(armed, expectedTimers, s"started after $held")
+        assertEquals(result, expected, s"started after $held")
+    }
+  }
+
   // The reference has one coordinator; this is what "one signal" means with two.
   test("a signal wakes one of two waiters, and the other goes on to its own deadline") {
     (1L to 100L).toList.traverse_(seed =>
