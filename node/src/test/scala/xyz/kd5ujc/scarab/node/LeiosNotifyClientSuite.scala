@@ -18,6 +18,7 @@ import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncingHeader,
   BytesSize,
+  ElectionFocus,
   IsBigLedgerPeer,
   LeiosFetchRequest,
   LeiosNotifyPeerState,
@@ -235,7 +236,10 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           accepted <- fetch.shared.announcements.get
         yield
           assertEquals(result, relayed(first))
-          assertEquals(outstanding.elFocus.get(first.fields.election), Some(first.fields.ebHash))
+          assertEquals(
+            outstanding.elFocus.get(first.fields.election),
+            Some(ElectionFocus.Announced(first.fields.ebHash))
+          )
           // accepted at the time its age was read, before its header was validated, so the voter
           // reads the age the client did (`announcementValidity`, ouroboros-consensus a65b396b
           // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:335-346`)

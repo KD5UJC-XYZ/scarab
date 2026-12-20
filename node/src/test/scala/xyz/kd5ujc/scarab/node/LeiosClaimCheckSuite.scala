@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, Praos2, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncementFields,
   ElId,
+  ElectionFocus,
   LeiosCertification,
   LeiosOutstanding,
   LeiosRollForward,
@@ -439,7 +440,21 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
       after <- outstanding.get
       wakes <- woken.get
     yield
-      assertEquals(after.elFocus.get(el), Some(fields.ebHash))
+      assertEquals(after.elFocus.get(el), Some(ElectionFocus.Certified(fields.ebHash)))
       assert(after.ebState.contains(fields.point))
       // the start's empty claims, the repeated claims and a pruning are no pass: one
       assertEquals(wakes, 1)
+
+  test("the certificate of the endorser block its election fetches already marks it certified"):
+    val (announced, _) = LeiosOutstanding
+      .empty[Long](StdGen.mk(0), Word64.clamped(0))
+      .announced(fields, None)
+    val claims = LeiosValidClaims.empty.inserted(Word64.clamped(BigInt(100)), Some(fields), rb)
+    for
+      outstanding <- AtomicCell[IO].of(announced)
+      _ <- LeiosFocus.run(Stream(claims), outstanding, IO.unit)
+      after <- outstanding.get
+    yield
+      assertEquals(announced.pointFocus(fields.point), Some(ElectionFocus.Announced(fields.ebHash)))
+      assertEquals(after.pointFocus(fields.point), Some(ElectionFocus.Certified(fields.ebHash)))
+      assertEquals(after.ebState, announced.ebState)

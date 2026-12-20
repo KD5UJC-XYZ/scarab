@@ -52,7 +52,8 @@ object LeiosFetchLogic:
     * d6856cd1): each peer in turn, in the peers' order, is given the bodies and closure jobs of the
     * points some election fetches, until one does not fit in its budget. `forecastEbBounds` gives
     * the ledger's bounds forecast from the immutable tip to a slot, for an offer that brought none.
-    * `horizon` is unknown while the node syncs, and then the oldest are fetched first.
+    * `horizon` is unknown while the node syncs, and then the oldest are fetched first, after those
+    * a certificate names.
     */
   def iteration[P: Order, E](
       env: LeiosFetchStaticEnv,
@@ -91,27 +92,31 @@ object LeiosFetchLogic:
       case IsBigLedgerPeer.NotBigLedgerPeer => env.maxRequestedBytesSizePerPeer
     cap.toLong - acc.requestedBytesSizePerPeer.getOrElse(peer, BytesSize.zero).toLong
 
-  /** `fetchPriorityTiers` (`Decision.hs:871-882` at d6856cd1): the points still worth voting on,
-    * oldest first, and then the rest, freshest first. While the horizon is unknown every point is
-    * in the high tier. A point is stale if its slot plus the window is before the current slot, the
-    * sum a `Word64` as the reference's. Both sorts are stable, over the order the offers are given
-    * in.
+  /** `fetchPriorityTiers` (`Decision.hs:706-725` at ee9649b0), in the order they are fetched: the
+    * points a verified certificate names, oldest first, as no block certifying one can be selected
+    * until the node holds its closure; then those still worth voting on, oldest first; then the
+    * rest, freshest first. While the horizon is unknown every uncertified point is in the second
+    * tier. A point is stale if its slot plus the window is before the current slot, the sum not
+    * wrapping at the greatest slot. The sorts are stable, over the order the offers are given in.
     */
   def priorityTiers[V](
       horizon: Option[LeiosVotingHorizon],
-      offers: Vector[(Word64, V)]
-  ): (Vector[V], Vector[V]) =
-    def stale(slot: Word64): Boolean =
-      horizon.exists(h =>
-        (slot.toBigInt + h.window.toBigInt).mod(Word64Modulus) < h.current.toBigInt
-      )
-    val (low, high) = offers.partition((slot, _) => stale(slot))
-    (
-      high.sortBy(_._1.toBigInt).map(_._2),
-      low.sortBy(_._1.toBigInt)(using Ordering[BigInt].reverse).map(_._2)
+      offers: Vector[(EbPoint, ElectionFocus, V)]
+  ): (Vector[V], Vector[V], Vector[V]) =
+    def slotOf(offer: (EbPoint, ElectionFocus, V)): BigInt = offer._1.slot.toBigInt
+    def stale(slot: BigInt): Boolean =
+      horizon.exists(h => slot + h.window.toBigInt < h.current.toBigInt)
+    val (certified, uncertified) = offers.partition((_, focus, _) =>
+      focus match
+        case ElectionFocus.Certified(_) => true
+        case ElectionFocus.Announced(_) => false
     )
-
-  private val Word64Modulus = BigInt(1) << 64
+    val (low, high) = uncertified.partition(offer => stale(slotOf(offer)))
+    (
+      certified.sortBy(slotOf).map(_._3),
+      high.sortBy(slotOf).map(_._3),
+      low.sortBy(slotOf)(using Ordering[BigInt].reverse).map(_._3)
+    )
 
   /** A peer's walk: the state, its requests in the order decided and what of its offers to prune.
     */
@@ -130,10 +135,11 @@ object LeiosFetchLogic:
     case Continue(walk: Walk[P])
     case Saturated(walk: Walk[P])
 
-  /** `assignPeer` (`Decision.hs:897-979` at d6856cd1): the peer's offers of focused points, the
-    * high tier and then the low, each classified until a request does not fit in the peer's budget.
-    * The walk ends there rather than going on to smaller ones, so that those cannot keep it
-    * waiting. An offer of a point no election focuses is skipped, not pruned.
+  /** `assignPeer` (`Decision.hs:897-979` at d6856cd1): the peer's offers of focused points, one
+    * tier after the other ([[priorityTiers]], three of them as `orderedOffers` has at ee9649b0,
+    * `:883-892`), each classified until a request does not fit in the peer's budget. The walk ends
+    * there rather than going on to smaller ones, so that those cannot keep it waiting. An offer of
+    * a point no election focuses is skipped, not pruned.
     */
   private def assignPeer[P: Order, E](
       env: LeiosFetchStaticEnv,
@@ -145,8 +151,10 @@ object LeiosFetchLogic:
       acc: LeiosOutstanding[P]
   ): Walk[P] =
     // in the points' order, as the reference's `Map` lists them, whatever order the given map keeps
-    val focused = offers.toVector.filter((point, _) => acc.isFocused(point)).sortBy(_._1)
-    val (high, low) = priorityTiers(horizon, focused.map(o => (o._1.slot, o)))
+    val focused = offers.toVector
+      .sortBy(_._1)
+      .flatMap((point, offer) => acc.pointFocus(point).map(focus => (point, focus, (point, offer))))
+    val (certified, high, low) = priorityTiers(horizon, focused)
     @scala.annotation.tailrec
     def go(walk: Walk[P], rest: List[(EbPoint, PeerOffer)]): Walk[P] = rest match
       case Nil => walk
@@ -154,7 +162,7 @@ object LeiosFetchLogic:
         classify(env, forecast, isBig, peer, point, offer, walk) match
           case Step.Saturated(ended) => ended
           case Step.Continue(next)   => go(next, more)
-    go(Walk(acc, Vector.empty, SortedMap.empty), (high ++ low).toList)
+    go(Walk(acc, Vector.empty, SortedMap.empty), (certified ++ high ++ low).toList)
 
   private def classify[P: Order, E](
       env: LeiosFetchStaticEnv,
