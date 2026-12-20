@@ -2047,7 +2047,7 @@ object Main extends IOApp:
             topology,
             store,
             warm,
-            leios,
+            leios.map(LeiosCacheRetirement(txCache, _)),
             txCache,
             cache,
             scheduling,
