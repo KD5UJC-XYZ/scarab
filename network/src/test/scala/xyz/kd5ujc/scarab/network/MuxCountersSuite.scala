@@ -483,12 +483,12 @@ class MuxCountersSuite extends FailsOnUncaught:
           Stream.chunk(sdu(Protocols.Handshake, WireMux.Direction.Responder)) ++ Stream.never[IO]
         def close = IO.unit
         def write(written: Chunk[Byte]) = writes.update(_ :+ written.size)
+      // an SDU of 5 bytes, so that the second message of protocol 2 takes two of the batch
       ended <- TestControl.executeEmbed(typed {
         Mux
           .handshakeResource(
             bearer,
             Set(Protocols.Handshake, 2, 3),
-            // the second message of protocol 2 takes two SDUs of the batch
             Mux.Config(ingress = release11_2, sduSize = 5),
             scheduling = Some(
               Mux.Scheduling(grants, (_, _) => EgressLane.Scheduled, sliceEnabled = false)
