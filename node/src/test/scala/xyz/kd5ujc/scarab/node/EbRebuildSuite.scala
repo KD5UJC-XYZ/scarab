@@ -5,9 +5,11 @@ import io.circe.parser
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.Unsigned
+import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx, Mismatch, Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.EbAnnouncement as LedgerEbAnnouncement
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.EbReferences
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraTx, EbReferences}
 import xyz.kd5ujc.scarab.ledger.era.rules.EbPredFailure
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, EbAnnouncement, Hash32, SlotNo}
 import xyz.kd5ujc.scarab.node.LeiosClosureCheck.{EbLimits, Rebuild}
@@ -122,38 +124,40 @@ class EbRebuildSuite extends FunSuite:
     DijkstraRead.submitted(raw).fold(e => fail(e.toString), _.tx)
 
   private val units: ExUnits = EraTx.dijkstra.getTotalExUnits[TxLevel.Top](tx)(using BothLevels.Top)
+  private val txHash: LeiosTxHash = DijkstraTx.hashAnnotated(tx)
+  private val txSize: Long = DijkstraTx.originalBytesSize32(tx).value.toLong
 
-  /** The stored transaction at position 0: its bytes' hash is `hashOf(1)`, and it is 100 bytes. */
+  private def w32(n: Long): Unsigned[W32] = Unsigned.wrapping[W32](BigInt(n))
+
   private def rebuild(limits: EbLimits, refs: (LeiosTxHash, Long)*): Rebuild =
-    Rebuild(refs.toVector, Vector(hashOf(1) -> 100L), limits)
+    Rebuild(refs.toVector.map((h, n) => (h, w32(n))), limits)
 
   test("a transaction is its reference's: the hash, then the size, at its position") {
-    val ok = rebuild(roomy, hashOf(1) -> 100L)
+    val ok = rebuild(roomy, txHash -> txSize)
     assertEquals(
-      LeiosClosureCheck.snoc(ok, 0, hashOf(1), tx, 0L, ExUnits.zero, 7L),
-      Right((100L, units, 7L))
+      LeiosClosureCheck.snoc(ok, 0, tx, 0L, ExUnits.zero, 7L),
+      Right((txSize, units, 7L))
     )
-    // the stored bytes' own hash against the reference, whatever label they are stored under
+    // the transaction's own hash against the reference, whatever label it is stored under
     assertEquals(
       LeiosClosureCheck.snoc(
-        rebuild(roomy, hashOf(2) -> 100L),
+        rebuild(roomy, hashOf(2) -> txSize),
         0,
-        hashOf(2),
         tx,
         0L,
         ExUnits.zero,
         0L
       ),
-      Left(EbRefusal.TxHashMismatch(0, Mismatch(hashOf(1), hashOf(2))))
+      Left(EbRefusal.TxHashMismatch(0, Mismatch(txHash, hashOf(2))))
     )
 
     assertEquals(
       LeiosClosureCheck
-        .snoc(rebuild(roomy, hashOf(1) -> 99L), 0, hashOf(1), tx, 0L, ExUnits.zero, 0L),
-      Left(EbRefusal.TxSizeMismatch(0, Mismatch(100L, 99L)))
+        .snoc(rebuild(roomy, txHash -> (txSize - 1)), 0, tx, 0L, ExUnits.zero, 0L),
+      Left(EbRefusal.TxSizeMismatch(0, Mismatch(txSize, txSize - 1)))
     )
     assertEquals(
-      LeiosClosureCheck.snoc(ok, 1, hashOf(1), tx, 0L, ExUnits.zero, 0L),
+      LeiosClosureCheck.snoc(ok, 1, tx, 0L, ExUnits.zero, 0L),
       Left(EbRefusal.NoSuchReference(1))
     )
   }
@@ -161,19 +165,18 @@ class EbRebuildSuite extends FunSuite:
   test("the transactions so far within the endorser block's bytes, units and reference scripts") {
     def at(limits: EbLimits, txsSize: Long, refScripts: Long) =
       LeiosClosureCheck.snoc(
-        rebuild(limits, hashOf(1) -> 100L),
+        rebuild(limits, txHash -> txSize),
         0,
-        hashOf(1),
         tx,
         txsSize,
         ExUnits.zero,
         refScripts
       )
     assertEquals(
-      at(roomy.copy(txs = 149L), 50L, 0L),
-      Left(EbRefusal.TxsSizeTooBig(Mismatch(150L, 149L)))
+      at(roomy.copy(txs = 50L + txSize - 1), 50L, 0L),
+      Left(EbRefusal.TxsSizeTooBig(Mismatch(50L + txSize, 50L + txSize - 1)))
     )
-    assertEquals(at(roomy.copy(txs = 150L), 50L, 0L).map(_._1), Right(150L))
+    assertEquals(at(roomy.copy(txs = 50L + txSize), 50L, 0L).map(_._1), Right(50L + txSize))
     assertEquals(
       at(roomy.copy(refScripts = 9L), 0L, 10L),
       Left(EbRefusal.RefScriptsSizeTooBig(Mismatch(10L, 9L)))
@@ -183,9 +186,8 @@ class EbRebuildSuite extends FunSuite:
     val fewer = ExUnits(so.mem + units.mem - 1, so.steps + units.steps)
     assertEquals(
       LeiosClosureCheck.snoc(
-        rebuild(roomy.copy(units = fewer), hashOf(1) -> 100L),
+        rebuild(roomy.copy(units = fewer), txHash -> txSize),
         0,
-        hashOf(1),
         tx,
         0L,
         so,
@@ -196,9 +198,8 @@ class EbRebuildSuite extends FunSuite:
     assertEquals(
       LeiosClosureCheck
         .snoc(
-          rebuild(roomy.copy(units = so + units), hashOf(1) -> 100L),
+          rebuild(roomy.copy(units = so + units), txHash -> txSize),
           0,
-          hashOf(1),
           tx,
           0L,
           so,
