@@ -15,10 +15,10 @@ import Readiness.{Signal, Timer, WakeReason}
   * `MiniProtocol/LeiosFetch/Wait.hs:28-51`).
   *
   * Whoever changes what the coordinator reads does it through [[publish]], which signals after the
-  * change with no cancellation between them. The reference does both in one transaction; with the
-  * signal after the change, a coordinator that takes the signal sees the change, and one that saw
-  * the change early is only woken once more. A signal given while the coordinator plans stays for
-  * its next wait.
+  * change with nothing between them that can be cancelled or fail. The reference does both in one
+  * transaction; with the signal after the change, a coordinator that takes the signal sees the
+  * change, and one that saw the change early is only woken once more. A signal given while the
+  * coordinator plans stays for its next wait.
   *
   * It has one waiter. A second one is safe, as each signal is taken once, but which of them takes
   * it is not determined.
@@ -32,15 +32,16 @@ final class Readiness[F[_]] private (signals: Ref[F, Signal[F]])(using F: Tempor
     case Signal.Clear(next)         => (Signal.Pending(), next.complete(()).void)
   }
 
-  /** Runs `change` and gives the signal if its [[Readiness.Notice]] says so, with no cancellation
-    * between the two: the reference changes the state and notifies in one transaction
-    * (`releaseAttempt`, `Runtime.hs:625-631` at ee9649b0), so the coordinator never misses a change
-    * that was published. Every producer publishes through it. `change` must not wait, as it cannot
-    * be cancelled.
+  /** Changes `cell` by the transition `change` and gives the signal if its [[Readiness.Notice]]
+    * says so, as one step that cannot be cancelled: the reference changes the state and notifies in
+    * one transaction (`releaseAttempt`, `Runtime.hs:625-631` at ee9649b0), so the coordinator never
+    * misses a change that was published. Every producer publishes through it. The change is one
+    * `modify`, so nothing that can fail runs between it and the signal: a change that fails changes
+    * nothing.
     */
-  def publish[A](change: F[(A, Readiness.Notice)]): F[A] =
+  def publish[S, A](cell: Ref[F, S])(change: S => (S, (A, Readiness.Notice))): F[A] =
     F.uncancelable(_ =>
-      change.flatMap {
+      cell.modify(change).flatMap {
         case (result, Readiness.Notice.Notify) => signal.as(result)
         case (result, Readiness.Notice.Quiet)  => result.pure[F]
       }
