@@ -17,11 +17,11 @@ class ForwardingLeiosStore(underlying: LeiosStore[IO]) extends LeiosStore[IO]:
       body: LeiosEb,
       fills: Vector[LocalFill],
       txs: SortedMap[Int, Bytes]
-  )(using Raise[IO, LeiosStoreError]): IO[SortedSet[Int]] =
+  )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] =
     underlying.writeEbBody(point, body, fills, txs)
   def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
       Raise[IO, LeiosStoreError]
-  ): IO[Unit] = underlying.writeTxs(point, txs)
+  ): IO[TxWriteReceipt] = underlying.writeTxs(point, txs)
   def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]): IO[Option[Bytes]] =
     underlying.lookupEbBody(point)
   def lookupEbClosure(point: EbPoint)(using
@@ -56,10 +56,10 @@ class UnexpectedLeiosStore(why: String) extends LeiosStore[IO]:
       body: LeiosEb,
       fills: Vector[LocalFill],
       txs: SortedMap[Int, Bytes]
-  )(using Raise[IO, LeiosStoreError]): IO[SortedSet[Int]] = unexpected
+  )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] = unexpected
   def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
       Raise[IO, LeiosStoreError]
-  ): IO[Unit] = unexpected
+  ): IO[TxWriteReceipt] = unexpected
   def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]): IO[Option[Bytes]] =
     unexpected
   def lookupEbClosure(point: EbPoint)(using

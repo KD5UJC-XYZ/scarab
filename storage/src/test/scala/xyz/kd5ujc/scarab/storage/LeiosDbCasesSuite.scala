@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, TxLocation}
 
 /** The reference's own LeiosDB test suite against [[RocksLeiosStore]]: every case of
-  * ouroboros-consensus d6856cd1
+  * ouroboros-consensus ee9649b0
   * `ouroboros-consensus/test/leios-storage-test/Test/Ouroboros/Storage/LeiosDB.hs`, under its name
   * there and in its order. Its in-memory implementation, which that suite holds to agree with
   * SQLite, is [[LeiosDbModel]], and the last case holds the store to agree with it.
@@ -23,10 +23,18 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, TxLocation}
   * when the handle is made, that a file of zero bytes gets one, and that a truncation runs on the
   * immutable file. [[LeiosStoreSuite]] has the store's own cases of a first open. The reference
   * counts rows in its files where a case here lists a partition's points.
+  *
+  * Of the receipts' cases, two drive SQLite's transactions from a second connection and have none
+  * either: a commit held back by another connection's write lock, and one its deferred foreign key
+  * refuses. A write here commits inside the call that gives the receipt, which has none to give if
+  * the commit fails. The two cases of the transaction cache, which the reference runs over each of
+  * its two caches, are in the node's `LeiosCacheRetirementSuite`, over the one cache here. Where
+  * the reference pauses its tracer inside a promotion or a truncation, a case here runs at the same
+  * place.
   */
 class LeiosDbCasesSuite extends CatsEffectSuite:
   import LeiosDbCasesSuite.*
-  import LeiosStoreSuite.{allowing, attempt, eb, entry, ok, point, slot, word32}
+  import LeiosStoreSuite.{allowing, attempt, confirmed, eb, entry, ok, point, present, slot, word32}
   import RocksLeiosStore.Partition.{Immutable, Volatile}
 
   override def munitIOTimeout = scala.concurrent.duration.Duration(180, "s")
@@ -132,8 +140,8 @@ class LeiosDbCasesSuite extends CatsEffectSuite:
     val txs = allTxs(eb)
     for
       _ <- s.body(point(1, 1), eb)
-      // an offset the body does not declare, and wrong-sized bytes
-      _ <- s.writeTxs(
+      // an offset the body does not declare, and wrong-sized bytes, which alone are reported
+      dropped <- s.writeTxs(
         point(1, 1),
         SortedMap(2 -> txs(0), 0 -> Bytes(txs(0).value :+ 0.toByte), 1 -> txs(1).take(1))
       )
@@ -143,6 +151,7 @@ class LeiosDbCasesSuite extends CatsEffectSuite:
       _ <- s.writeTxs(point(1, 1), txs.drop(1))
       closure <- s.closure(point(1, 1))
     yield
+      assertEquals(dropped, confirmed()(0, 1))
       assertEquals(none, SortedMap.empty[Int, Bytes])
       assertEquals(one, txs.take(1))
       assertEquals(closure, Some(txs.values.toVector))
@@ -427,7 +436,12 @@ class LeiosDbCasesSuite extends CatsEffectSuite:
       _ <- s.body(point(5, 1), testEb(2))
       failed <- attempt(s.promoteToImmutable(slot(6), Vector(point(5, 1))))
       immutable <- s.points(Immutable)
+      // the failure kept the old slot and left no lock held: the same one is completed and promoted
+      _ <- s.writeTxs(point(5, 1), allTxs(testEb(2)))
+      _ <- s.promoteToImmutable(slot(6), Vector(point(5, 1)))
+      retried <- s.isImmutable(point(5, 1))
     yield
+      assert(retried)
       assertEquals(
         failed,
         Left(LeiosStoreError.IncompleteClosures(NonEmptyVector.one(point(5, 1))))
@@ -572,6 +586,222 @@ class LeiosDbCasesSuite extends CatsEffectSuite:
     s.closure(at).map(assertEquals(_, None, seed))
   )
 
+  // --- confirmed receipts ---
+
+  dbTest("present empty body, absent retired target and complete immutable target differ") { s =>
+    val eb = testEb(2)
+    val (live, complete) = (point(950, 1), point(940, 2))
+    def write(at: EbPoint, txs: SortedMap[Int, Bytes] = SortedMap.empty) =
+      s.writeEbBody(at, eb, Vector.empty, txs)
+    for
+      bare <- write(live)
+      whole <- write(complete, allTxs(eb))
+      _ <- s.promoteToImmutable(slot(1000), Vector(complete))
+      retired <- write(live)
+      promoted <- write(complete)
+      _ <- s.garbageCollect
+      bodies <- (s.lookupEbBody(live), s.lookupEbBody(complete)).tupled
+    yield
+      assertEquals(bare, present())
+      assertEquals(whole, present(0, 1))
+      assertEquals(retired, BodyWriteReceipt.BodyUnavailable)
+      assertEquals(promoted, present(0, 1))
+      assertEquals(bodies, (None, Some(eb.encoded)))
+  }
+
+  dbTest("only held submitted txs confirm, with separate wrong-size diagnostics") { s =>
+    val eb = testEb(2)
+    val txs = allTxs(eb)
+    val at = point(5, 1)
+    def oversized(o: Int) = o -> (txs(o) ++ Bytes(Vector(0.toByte)))
+    def write(of: (Int, Bytes)*) = s.writeTxs(at, SortedMap(of*))
+    for
+      absent <- write(0 -> txs(0))
+      _ <- s.body(at, eb)
+      some <- write(0 -> txs(0), oversized(1), -1 -> Bytes.empty, 2 -> Bytes.empty)
+      all <- write(0 -> txs(0), 1 -> txs(1))
+      // bytes of another size are not confirmed because a valid copy was written before
+      replaced <- write(oversized(0))
+      _ <- s.promoteToImmutable(slot(6), Vector(at)) *> s.garbageCollect
+      promoted <- write(0 -> txs(0))
+      _ <- s.truncateImmutable(slot(5)) *> s.promoteToImmutable(slot(6), Vector.empty)
+      retired <- write(0 -> txs(0))
+    yield
+      assertEquals(absent, TxWriteReceipt.BodyUnavailable)
+      assertEquals(some, confirmed(0)(1))
+      assertEquals(all, confirmed(0, 1)())
+      assertEquals(replaced, confirmed()(0))
+      assertEquals(promoted, confirmed(0)())
+      assertEquals(retired, TxWriteReceipt.BodyUnavailable)
+  }
+
+  dbTest("offset spans preserve exact receipts and bytes for variable-sized TXs") { s =>
+    val eb = ofSizes(Vector(1, 17, 3, 64, 2, 97, 11, 5, 31))
+    val txs = allTxs(eb)
+    val offsets = txs.keySet.to(SortedSet)
+    val prior = txs.filter((o, _) => Set(0, 4, 8)(o))
+    def good(of: Int*) = SortedMap.from(of.map(o => o -> txs(o)))
+    def oversized(o: Int) = o -> (txs(o) ++ Bytes(Vector(0.toByte)))
+    def empty(of: Int*) = of.map(_ -> Bytes.empty)
+    val cases = Vector(
+      ("empty", good(), confirmed()()),
+      ("all invalid", good() ++ empty(Int.MinValue, -1, 9, Int.MaxValue), confirmed()()),
+      ("first", good(0), confirmed(0)()),
+      ("last", good(8), confirmed(8)()),
+      ("interior", good(3), confirmed(3)()),
+      ("contiguous", good(2, 3, 4), confirmed(2, 3, 4)()),
+      ("terminal boundary", good(7, 8), confirmed(7, 8)()),
+      ("sparse with held gap", good(1, 7), confirmed(1, 7)()),
+      ("mixed invalid", good(5) ++ empty(-1, 9), confirmed(5)()),
+      ("wrong held size", good(2, 8) ++ empty(4), confirmed(2, 8)(4)),
+      ("wrong last size", good(3) + oversized(8), confirmed(3)(8)),
+      ("only wrong size", good() + oversized(4), confirmed()(4))
+    ).zipWithIndex.map { case ((label, submitted, receipt), i) =>
+      (point(5, 10 + i), label, submitted, receipt)
+    }
+    for
+      _ <- cases.traverse_ { (at, label, submitted, receipt) =>
+        for
+          initial <- s.writeEbBody(at, eb, Vector.empty, prior)
+          written <- s.writeTxs(at, submitted)
+          read <- s.batchRetrieveTxs(at, offsets)
+          complete <- s.writeTxs(at, txs)
+        yield
+          assertEquals(initial, present(0, 4, 8), label)
+          assertEquals(written, receipt, label)
+          val landed = submitted.filter((o, tx) => txs.get(o).contains(tx))
+          assertEquals(read, prior ++ landed, label)
+          assertEquals(complete, TxWriteReceipt.BodyPresent(offsets, SortedSet.empty), label)
+      }
+      _ <- s.promoteToImmutable(slot(6), cases.map(_._1)) *> s.garbageCollect
+      _ <- cases.traverse_ { (at, label, submitted, receipt) =>
+        (s.writeTxs(at, submitted), s.batchRetrieveTxs(at, offsets)).mapN { (again, read) =>
+          assertEquals(again, receipt, label)
+          assertEquals(read, txs, label)
+        }
+      }
+      // without a body there is nothing to judge a size by
+      absent <- s.writeTxs(point(1, 200), good(3) + oversized(8))
+    yield assertEquals(absent, TxWriteReceipt.BodyUnavailable)
+  }
+
+  dbTest("a captured fill remains usable after metadata retirement, until collection") { s =>
+    val eb = testEb(1)
+    val filled = fills(0 -> (point(1, 1), 0))
+    for
+      _ <- s.body(point(1, 1), eb, txs = allTxs(eb))
+      _ <- s.promoteToImmutable(slot(5), Vector.empty)
+      first <- s.writeEbBody(point(10, 1), eb, filled, SortedMap.empty)
+      _ <- s.garbageCollect
+      next <- s.writeEbBody(point(11, 1), eb, filled, SortedMap.empty)
+    yield assertEquals((first, next), (present(0), present()))
+  }
+
+  dbTest("write and promotion choose one valid receipt order") { s =>
+    val eb = testEb(1)
+    val at = point(950, 1)
+    for
+      (receipt, _) <- IO.both(
+        s.writeEbBody(at, eb, Vector.empty, allTxs(eb)),
+        s.promoteToImmutable(slot(1000), Vector.empty)
+      )
+      after <- s.writeTxs(at, allTxs(eb))
+      body <- s.lookupEbBody(at)
+    yield
+      assert(receipt == BodyWriteReceipt.BodyUnavailable || receipt == present(0), s"$receipt")
+      assertEquals(after, TxWriteReceipt.BodyUnavailable)
+      assertEquals(body, None)
+  }
+
+  dbTest("confirmation and truncation choose one valid receipt order") { s =>
+    val eb = testEb(1)
+    val at = point(5, 1)
+    for
+      _ <- s.body(at, eb, txs = allTxs(eb))
+      _ <- s.promoteToImmutable(slot(6), Vector(at)) *> s.garbageCollect
+      (receipt, _) <- IO.both(s.writeTxs(at, allTxs(eb)), s.truncateImmutable(slot(5)))
+      gone <- s.lookupEbBody(at)
+      bare <- s.writeEbBody(at, eb, Vector.empty, SortedMap.empty)
+      again <- s.writeTxs(at, allTxs(eb))
+    yield
+      assert(receipt == TxWriteReceipt.BodyUnavailable || receipt == confirmed(0)(), s"$receipt")
+      assertEquals(gone, None)
+      assertEquals(bare, present())
+      assertEquals(again, confirmed(0)())
+  }
+
+  dbTest("late volatile markers cannot confirm a retired target") { s =>
+    val eb = testEb(1)
+    val at = point(950, 1)
+    for
+      _ <- s.promoteToImmutable(slot(1000), Vector.empty)
+      // what a write leaves that looked at the slot before that promotion and committed after it
+      _ <- s.importEb(Volatile, at, eb, allTxs(eb))
+      body <- s.writeEbBody(at, eb, Vector.empty, SortedMap.empty)
+      txs <- s.writeTxs(at, allTxs(eb))
+    yield
+      assertEquals(body, BodyWriteReceipt.BodyUnavailable)
+      assertEquals(txs, TxWriteReceipt.BodyUnavailable)
+  }
+
+  dbTest("body and TX receipts progress before promotion publishes its boundary") { s =>
+    val eb = testEb(2)
+    val txs = allTxs(eb)
+    val (promoted, live) = (point(5, 1), point(10, 1))
+    for
+      _ <- s.body(promoted, eb, txs = txs)
+      during <- IO.deferred[(BodyWriteReceipt, TxWriteReceipt)]
+      _ <- s.promoteToImmutableThen(slot(6), Vector(promoted))(
+        (s.writeEbBody(live, eb, Vector.empty, txs.take(1)), s.writeTxs(live, txs.drop(1))).tupled
+          .flatMap(during.complete(_).void)
+      )
+      receipts <- during.get
+      _ <- s.garbageCollect
+      after <- s.writeEbBody(promoted, eb, Vector.empty, SortedMap.empty)
+      read <- s.batchRetrieveTxs(live, SortedSet(0, 1))
+    yield
+      assertEquals(receipts, (present(0), confirmed(1)()))
+      assertEquals(after, present(0, 1))
+      assertEquals(read, txs)
+  }
+
+  dbTest("receipts progress while truncation tracing is paused") { s =>
+    val eb = testEb(1)
+    val at = point(5, 1)
+    for
+      _ <- s.body(at, eb, txs = allTxs(eb))
+      _ <- s.promoteToImmutable(slot(6), Vector(at)) *> s.garbageCollect
+      during <- IO.deferred[(BodyWriteReceipt, TxWriteReceipt)]
+      _ <- s.truncateImmutableThen(slot(5))(
+        IO.unit,
+        (s.writeEbBody(at, eb, Vector.empty, SortedMap.empty), s.writeTxs(at, allTxs(eb))).tupled
+          .flatMap(during.complete(_).void)
+      )
+      receipts <- during.get
+    yield assertEquals(receipts, (present(), confirmed(0)()))
+  }
+
+  dbTest("interrupted promotion releases its locks without advancing the boundary") { s =>
+    val eb = testEb(1)
+    val (promoted, omitted) = (point(5, 1), point(5, 2))
+    for
+      _ <- s.body(promoted, eb, txs = allTxs(eb))
+      copied <- IO.deferred[Unit]
+      promotion <- s
+        .promoteToImmutableThen(slot(6), Vector(promoted))(copied.complete(()) *> IO.never)
+        .start
+      _ <- copied.get *> promotion.cancel
+      // unavailable, had the canceled promotion moved the slot
+      before <- s.writeEbBody(omitted, eb, Vector.empty, allTxs(eb))
+      _ <- s.promoteToImmutable(slot(6), Vector(promoted)) *> s.garbageCollect
+      held <- s.writeTxs(promoted, allTxs(eb))
+      after <- s.writeEbBody(omitted, eb, Vector.empty, SortedMap.empty)
+    yield
+      assertEquals(before, present(0))
+      assertEquals(held, confirmed(0)())
+      assertEquals(after, BodyWriteReceipt.BodyUnavailable)
+  }
+
   // --- the two implementations agree ---
 
   test("the two implementations agree on what a reader sees") {
@@ -604,7 +834,7 @@ class LeiosDbCasesSuite extends CatsEffectSuite:
       )
   }
 
-  /** `op` on the store: what a body write reports, or the points an incomplete promotion names. */
+  /** `op` on the store: a write's receipt, or the points an incomplete promotion names. */
   private def applied(
       s: RocksLeiosStore[IO],
       pool: Pool,
@@ -614,8 +844,8 @@ class LeiosDbCasesSuite extends CatsEffectSuite:
   ): IO[Result] =
     op match
       case Op.Body(at, fills, held) =>
-        s.body(at, pool.at(at).eb, fills, pool.at(at).txs(held)).map(Result.Holds(_))
-      case Op.Txs(at, offsets) => s.writeTxs(at, pool.at(at).txs(offsets)).as(Result.Done)
+        s.writeEbBody(at, pool.at(at).eb, fills, pool.at(at).txs(held)).map(Result.Body(_))
+      case Op.Txs(at, offsets) => s.writeTxs(at, pool.at(at).txs(offsets)).map(Result.Txs(_))
       case Op.Promote(to, points) =>
         attempt(s.promoteToImmutable(slot(to), points)).flatMap {
           case Right(_) => IO.pure(Result.Done)
@@ -686,15 +916,20 @@ object LeiosDbCasesSuite:
   )
 
   extension (s: RocksLeiosStore[IO])
+    /** A body's write, and the offsets its receipt holds, none without a body (`heldOffsets`). */
     private def body(
         at: EbPoint,
         eb: LeiosEb,
         fills: Vector[LocalFill] = Vector.empty,
         txs: SortedMap[Int, Bytes] = SortedMap.empty
-    )(using Handle[IO, LeiosStoreError]): IO[SortedSet[Int]] = s.writeEbBody(at, eb, fills, txs)
+    )(using Handle[IO, LeiosStoreError]): IO[SortedSet[Int]] =
+      s.writeEbBody(at, eb, fills, txs).map {
+        case BodyWriteReceipt.BodyPresent(held) => held
+        case BodyWriteReceipt.BodyUnavailable   => SortedSet.empty[Int]
+      }
 
     private def whole(at: EbPoint, eb: LeiosEb)(using Handle[IO, LeiosStoreError]): IO[Unit] =
-      s.writeEbBody(at, eb, Vector.empty, SortedMap.empty) *> s.writeTxs(at, allTxs(eb))
+      s.writeEbBody(at, eb, Vector.empty, SortedMap.empty) *> s.writeTxs(at, allTxs(eb)).void
 
     private def closure(at: EbPoint)(using
         Handle[IO, LeiosStoreError]
@@ -753,7 +988,8 @@ object LeiosDbCasesSuite:
   /** What an operation answers. */
   enum Result derives CanEqual:
     case Done
-    case Holds(offsets: SortedSet[Int])
+    case Body(receipt: BodyWriteReceipt)
+    case Txs(receipt: TxWriteReceipt)
     case Incomplete(points: Vector[EbPoint])
 
   private val slots = Vector(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L)
@@ -882,9 +1118,9 @@ object LeiosDbCasesSuite:
       case Op.Body(at, fills, held) =>
         model
           .writeEbBody(at, pool.at(at).eb, fills, pool.at(at).txs(held))
-          .map(Result.Holds(_))
+          .map(Result.Body(_))
       case Op.Txs(at, offsets) =>
-        model.writeTxs(at, pool.at(at).txs(offsets)) -> Result.Done
+        model.writeTxs(at, pool.at(at).txs(offsets)).map(Result.Txs(_))
       case Op.Promote(to, points) =>
         model
           .promoteToImmutable(to, points)
@@ -892,8 +1128,8 @@ object LeiosDbCasesSuite:
       case Op.Collect      => model.garbageCollect -> Result.Done
       case Op.Truncate(at) => model.truncateImmutable(at) -> Result.Done
 
-  /** The reference's in-memory LeiosDB (ouroboros-consensus d6856cd1
-    * `Storage/LeiosDB/Impl/InMemory.hs:68-330`): a row per point in each partition, and the
+  /** The reference's in-memory LeiosDB (ouroboros-consensus ee9649b0
+    * `Storage/LeiosDB/Impl/InMemory.hs:69-380`): a row per point in each partition, and the
     * promoted slot.
     */
   final case class LeiosDbModel(
@@ -925,8 +1161,9 @@ object LeiosDbCasesSuite:
         eb: LeiosEb,
         fills: Vector[LocalFill],
         held: SortedMap[Int, Bytes]
-    ): (LeiosDbModel, SortedSet[Int]) =
-      if isPromoted(at) then this -> SortedSet.empty
+    ): (LeiosDbModel, BodyWriteReceipt) =
+      def receipt(row: Row) = BodyWriteReceipt.BodyPresent(row.txs.keySet.to(SortedSet))
+      if isPromoted(at) then this -> rowAt(at).fold(BodyWriteReceipt.BodyUnavailable)(receipt)
       else
         val row = volatile.getOrElse(at, Row(eb, SortedMap.empty))
         val filled = SortedMap.from(for
@@ -936,14 +1173,23 @@ object LeiosDbCasesSuite:
           if LeiosEb.hashTx(tx) == listed && tx.size.toLong == size.toLong
         yield o -> tx)
         val written = row.copy(txs = filled ++ Row(eb, SortedMap.empty).sized(held) ++ row.txs)
-        copy(volatile = volatile.updated(at, written)) -> written.txs.keySet.to(SortedSet)
+        copy(volatile = volatile.updated(at, written)) -> receipt(written)
 
-    def writeTxs(at: EbPoint, txs: SortedMap[Int, Bytes]): LeiosDbModel =
-      volatile
+    def writeTxs(at: EbPoint, txs: SortedMap[Int, Bytes]): (LeiosDbModel, TxWriteReceipt) =
+      val next = volatile
         .get(at)
         .filterNot(_ => isPromoted(at))
         .fold(this)(row =>
           copy(volatile = volatile.updated(at, row.copy(txs = row.txs ++ row.sized(txs))))
+        )
+      next -> next
+        .rowAt(at)
+        .fold(TxWriteReceipt.BodyUnavailable)(row =>
+          val (sized, others) = txs.partition((o, tx) => row.sized(SortedMap(o -> tx)).nonEmpty)
+          TxWriteReceipt.BodyPresent(
+            sized.keySet.filter(row.txs.contains).to(SortedSet),
+            others.keySet.filter(row.eb.declared(_).isDefined).to(SortedSet)
+          )
         )
 
     def promoteToImmutable(

@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.storage
 
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref, Resource}
+import cats.effect.testkit.TestControl
 import cats.mtl.Handle
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -10,6 +11,7 @@ import fs2.io.file.{Files, Path}
 import munit.CatsEffectSuite
 import org.rocksdb.{ColumnFamilyDescriptor, ColumnFamilyHandle, DBOptions, Options, RocksDB}
 import scala.collection.immutable.{SortedMap, SortedSet}
+import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{DecodeField, LedgerDecodeError}
@@ -47,7 +49,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
         points <- s.scanEbPoints
         stored <- points.traverse(s.stored(Volatile, _))
       yield
-        assertEquals((first, again), (SortedSet.empty[Int], SortedSet.empty[Int]))
+        assertEquals((first, again), (present(), present()))
         assertEquals(points, Vector(point(10, 2), point(20, 1), EbPoint(highest, hash(1))))
         assertEquals(
           stored,
@@ -211,7 +213,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
         yield
           assertEquals(read, SortedMap(0 -> zero, 1 -> led))
           assertEquals(closure.map(_.map(_._2)), Some(Vector(zero, led)))
-          assertEquals(filled, SortedSet(0))
+          assertEquals(filled, present(0))
           assertEquals(complete, Vector(point(1, 1), point(2, 2))))
       }
   }
@@ -237,7 +239,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
           )
           stored <- s.stored(Volatile, point(2, 2))
         yield
-          assertEquals(held, SortedSet(0, 2))
+          assertEquals(held, present(0, 2))
           assertEquals(stored.map(_._2), Some(SortedMap(0 -> tx(0), 2 -> tx(2)))))
       }
   }
@@ -256,8 +258,8 @@ class LeiosStoreSuite extends CatsEffectSuite:
         promoted <- s.writeEbBody(point(4, 2), body(2), from(point(1, 1)), SortedMap.empty)
         there <- s.writeEbBody(point(5, 3), body(2), from(point(3, 1)), SortedMap.empty)
       yield
-        assertEquals(promoted, SortedSet.empty[Int], "the immutable partition holds it")
-        assertEquals(there, SortedSet(0)))
+        assertEquals(promoted, present(), "the immutable partition holds it")
+        assertEquals(there, present(0)))
     }
   }
 
@@ -290,7 +292,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
     yield
       assertEquals(complete, Vector(point(5, 1), point(9, 2)))
       assertEquals(read, Vector(false, true, true))
-      assertEquals(late, Vector(SortedSet.empty[Int], SortedSet(0, 1)))
+      assertEquals(late, Vector(BodyWriteReceipt.BodyUnavailable, present(0, 1)))
       assertEquals(points, Vector(point(6, 4), point(9, 2)))
   }
 
@@ -974,7 +976,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
       ok(
         for
           _ <- s.writeEbBody(promoted, body(2), Vector.empty, txsOf(2))
-          held <- IO.deferred[SortedSet[Int]]
+          held <- IO.deferred[BodyWriteReceipt]
           _ <- s.promoteToImmutableThen(slot(6), Vector(promoted))(
             s.writeEbBody(other, body(3), Vector.empty, txsOf(1)).flatMap(held.complete(_).void)
           )
@@ -983,10 +985,75 @@ class LeiosStoreSuite extends CatsEffectSuite:
           _ <- s.garbageCollect
           left <- (s.points(Volatile), s.points(Immutable)).tupled
         yield
-          assertEquals((during, after), (SortedSet(0), SortedSet.empty[Int]))
+          assertEquals((during, after), (present(0), BodyWriteReceipt.BodyUnavailable))
           assertEquals(left, (Vector.empty, Vector(promoted)))
       )
     )
+  }
+
+  dirs.test("a receipt is of the partition the point's reads go to once its write committed") {
+    dir =>
+      val (left, taken, cut) = (point(5, 1), point(5, 2), point(15, 3))
+      def write(s: RocksLeiosStore[IO], at: EbPoint)(between: IO[Unit])(using
+          Handle[IO, LeiosStoreError]
+      ) = s.writeEbBodyThen(at, body(2), Vector.empty, txsOf(2))(between)
+      store(dir / "leios").use(s =>
+        ok(
+          for
+            // a promotion passes the point between its write and its receipt, leaving it out, then
+            // one that takes it along
+            omitted <- write(s, left)(s.promoteToImmutable(slot(6), Vector.empty))
+            volatile <- s.stored(Volatile, left)
+            _ <- s.truncateImmutable(slot(0))
+            promoted <- write(s, taken)(s.promoteToImmutable(slot(6), Vector(taken)))
+            // and the same of transactions, whose point a promotion passed as it left it out
+            _ <- s.writeEbBody(cut, body(2), Vector.empty, SortedMap.empty)
+            txs <- s.writeTxsThen(cut, txsOf(2))(s.promoteToImmutable(slot(16), Vector.empty))
+            // a truncation takes the promoted copy away between the two
+            _ <- s.garbageCollect
+            truncated <- s.writeTxsThen(taken, txsOf(2))(s.truncateImmutable(slot(5)))
+          yield
+            assertEquals(omitted, BodyWriteReceipt.BodyUnavailable)
+            assertEquals(volatile, Some(body(2).encoded -> txsOf(2)), "the write had landed")
+            assertEquals(promoted, present(0, 1))
+            assertEquals(txs, TxWriteReceipt.BodyUnavailable)
+            assertEquals(truncated, TxWriteReceipt.BodyUnavailable)
+        )
+      )
+  }
+
+  dirs.test("no receipt is read between a truncation's deletion and the slot it goes back to") {
+    dir =>
+      // the volatile partition keeps the endorser block: it is held before the truncation in the
+      // one partition and after it in the other, and in neither's reads in between
+      val at = point(5, 1)
+      store(dir / "leios").use(s =>
+        TestControl.executeEmbed(
+          for
+            _ <- ok(s.writeEbBody(at, body(2), Vector.empty, whole))
+            _ <- ok(s.promoteToImmutable(slot(6), Vector(at)))
+            receipt <- IO.deferred[TxWriteReceipt]
+            // the clock moves only once nothing else can run: a receipt that can be read here is
+            between = ok(s.writeTxs(at, whole)).flatMap(receipt.complete).start *>
+              receipt.get.void.timeoutTo(1.second, IO.unit)
+            _ <- ok(s.truncateImmutableThen(slot(5))(between, IO.unit))
+            read <- receipt.get
+          yield assertEquals(read, confirmed(0, 1)())
+        )
+      )
+  }
+
+  dirs.test("a dropped write confirms nothing at a point that a truncation then brings back") {
+    dir =>
+      val at = point(5, 1)
+      store(dir / "leios").use(s =>
+        for
+          _ <- ok(s.writeEbBody(at, body(2), Vector.empty, SortedMap(0 -> tx(0))))
+          // passed and left out: the volatile partition still has the body and one transaction
+          _ <- ok(s.promoteToImmutable(slot(6), Vector.empty))
+          receipt <- ok(s.writeTxsThen(at, whole)(ok(s.truncateImmutable(slot(5)))))
+        yield assertEquals(receipt, confirmed(0)())
+      )
   }
 
   dirs.test("the copies of a promotion cut short are dropped at the next open, and made again") {
@@ -1015,7 +1082,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
           )
         )
       yield
-        assertEquals((cut, copied, held), (Left(Cut), points, SortedSet(0, 1)))
+        assertEquals((cut, copied, held), (Left(Cut), points, present(0, 1)))
         assertEquals((left, closures), (Vector.empty, Vector(true, true)))
   }
 
@@ -1065,7 +1132,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
       yield
         assertEquals(refused, Left(LeiosStoreError.IncompleteClosures(lacking)))
         assertEquals(immutable, Vector.empty)
-        assertEquals(late, SortedSet(0, 1))
+        assertEquals(late, present(0, 1))
         assertEquals(kept, Vector.fill(2)(Some(body(2).encoded -> whole)))
     }
   }
@@ -1118,6 +1185,13 @@ object LeiosStoreSuite:
   /** A body of transactions `0` to `n - 1`. */
   def body(n: Int): LeiosEb =
     eb(NonEmptyVector.fromVectorUnsafe(Vector.tabulate(n)(i => entry(tx(i)))))
+
+  /** The receipt of a body's write at a point that then holds the transactions at `held`. */
+  def present(held: Int*): BodyWriteReceipt = BodyWriteReceipt.BodyPresent(SortedSet(held*))
+
+  /** The receipt of a write of transactions at a point whose body is there. */
+  def confirmed(held: Int*)(wrongSize: Int*): TxWriteReceipt =
+    TxWriteReceipt.BodyPresent(SortedSet(held*), SortedSet(wrongSize*))
 
   def eb(transactions: NonEmptyVector[(LeiosTxHash, Word32)]): LeiosEb =
     LeiosEb.from(transactions).fold(e => throw new AssertionError(e.toString), identity)

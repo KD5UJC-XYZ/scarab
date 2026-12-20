@@ -58,6 +58,7 @@ import xyz.kd5ujc.scarab.protocol.{
 }
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 import xyz.kd5ujc.scarab.storage.{
+  BodyWriteReceipt,
   ForwardingLeiosStore,
   LeiosEb,
   LeiosStore,
@@ -65,7 +66,8 @@ import xyz.kd5ujc.scarab.storage.{
   LeiosStoreLocks,
   LeiosStoreSuite,
   LocalFill,
-  RocksLeiosStore
+  RocksLeiosStore,
+  TxWriteReceipt
 }
 
 import Peers.*
@@ -963,7 +965,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           yield
             assertEquals(stale.map(_.jobs.length), Vector(2), "one request covers both jobs")
             assertEquals(late, Vector(Right(())), "the peer answered what it was asked")
-            assertEquals(lateWrites, Vector(Written.Txs(Vector.empty)), "nothing of it is ingested")
+            assertEquals(lateWrites, Vector.empty, "nothing of it is written")
             assertJobsLeft(replaced, again.point)
             assertEquals(held(afterLate, again.point), held(replaced, again.point))
             assert(afterLate.requestedJobsPerPeer.isEmpty, "its jobs are no longer in flight")
@@ -1772,7 +1774,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         body: LeiosEb,
         fills: Vector[LocalFill],
         txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]): IO[SortedSet[Int]] = error.raise[IO, SortedSet[Int]]
+    )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] = error.raise[IO, BodyWriteReceipt]
 
   /** A gate of [[Gated]]: told each write that reaches it, and what they wait for. */
   private final case class BodyGate(reached: Queue[IO, Unit], open: Deferred[IO, Unit])
@@ -1785,7 +1787,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         body: LeiosEb,
         fills: Vector[LocalFill],
         txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]): IO[SortedSet[Int]] =
+    )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] =
       gate.reached.offer(()) *> gate.open.get *> underlying.writeEbBody(point, body, fills, txs)
 
   /** A gate of [[GatedTxs]]: completed when a write reaches it, and the write's wait. */
@@ -1798,7 +1800,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       extends ForwardingLeiosStore(underlying):
     override def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
         Raise[IO, LeiosStoreError]
-    ): IO[Unit] =
+    ): IO[TxWriteReceipt] =
       gates
         .modify(left => (left.drop(1), left.headOption))
         .flatMap(_.traverse_(g => g.reached.complete(()) *> g.open.get)) *>
@@ -1817,10 +1819,10 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         body: LeiosEb,
         fills: Vector[LocalFill],
         txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]): IO[SortedSet[Int]] =
+    )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] =
       underlying.writeEbBody(point, body, fills, txs) <*
         log.update(_ :+ Written.Body(txs.keys.toVector, fills))
     override def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
         Raise[IO, LeiosStoreError]
-    ): IO[Unit] =
+    ): IO[TxWriteReceipt] =
       underlying.writeTxs(point, txs) <* log.update(_ :+ Written.Txs(txs.keys.toVector))
