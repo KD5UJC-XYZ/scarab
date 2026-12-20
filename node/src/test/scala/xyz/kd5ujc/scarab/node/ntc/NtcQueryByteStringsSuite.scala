@@ -81,17 +81,36 @@ class NtcQueryByteStringsSuite extends FunSuite:
     )
   }
 
-  test("a Dijkstra query reads a chunked key hash: its arguments read at version 12 (#720)") {
-    assert(
-      NtcQuery
-        .decode(chunkedDRepKeyHash(QueryEra.Dijkstra.index))
-        .exists {
-          case NtcQuery.IfCurrent(
-                xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SDijkstra,
-                BlockQuery.GetDRepDelegations(dreps)
-              ) =>
-            dreps.size == 3
-          case _ => false
-        }
+  test(
+    "a Dijkstra query reads a chunked key hash under 11.1 and 11.2, and refuses it under Leios (#720, #1871)"
+  ) {
+    val v23 = xyz.kd5ujc.scarab.protocol.NtcVersion.V23
+    val txid = Bytes(Vector.fill(32)(0x11.toByte))
+    val chunkedTxIn = ifCurrent(QueryEra.Dijkstra.index)(w =>
+      w.array(2).uint(15).set(1).array(2).raw(chunked(txid)).uint(2)
+    )
+    Vector(QueryTable.Node11_1, QueryTable.Node11_2).foreach { table =>
+      assert(
+        NtcQuery
+          .decode(chunkedDRepKeyHash(QueryEra.Dijkstra.index), table, v23)
+          .exists {
+            case NtcQuery.IfCurrent(
+                  xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SDijkstra,
+                  BlockQuery.GetDRepDelegations(dreps)
+                ) =>
+              dreps.size == 3
+            case _ => false
+          },
+        table.toString
+      )
+      assert(NtcQuery.decode(chunkedTxIn, table, v23).isRight, s"$table GetUTxOByTxIn")
+    }
+    assertEquals(
+      NtcQuery.decode(chunkedDRepKeyHash(QueryEra.Dijkstra.index), QueryTable.Leios, v23),
+      Left(NtcQuery.Error.IndefiniteBytes("key hash"))
+    )
+    assertEquals(
+      NtcQuery.decode(chunkedTxIn, QueryTable.Leios, v23),
+      Left(NtcQuery.Error.InvalidTxIn(LedgerDecodeError.IndefiniteLength(DecodeField.InputId)))
     )
   }

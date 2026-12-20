@@ -79,6 +79,10 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * reference, which no recording holds.
   */
 class DijkstraCertsSuite extends FunSuite:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   private given BothLevels[TxLevel.Top] = BothLevels.Top
   private val b = EraTxBody.dijkstra
   private val c = EraCertState.dijkstra
@@ -317,9 +321,10 @@ class DijkstraCertsSuite extends FunSuite:
         ).left.map(_.toChain.toVector)
       )
     }
-    // the corpus's four registrations with a voting key were recorded with its compressed form,
-    // which cardano-ledger cf400247 refuses ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]])
-    assertEquals(recordedRegistrations.size, 12)
+    // the corpus's four registrations with a voting key were recorded with its compressed form
+    // (cf400247), and one registration carries a chunked relay DNS name (8261c3ff)
+    // ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]])
+    assertEquals(recordedRegistrations.size, 11)
     // the decoder admits a metadata hash of any size; POOL refuses one past Blake2b-256's, and that
     // alone
     val tooBig = "tx pool metadata with a hash of 70 bytes"
@@ -337,7 +342,7 @@ class DijkstraCertsSuite extends FunSuite:
         case PoolParamsBlsKey.Leios(None) | PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 =>
           None
     }
-    assertEquals(keyed.size, 11)
+    assertEquals(keyed.size, 10)
     // none with a voting key until the corpus is recorded again
     assertEquals(keyed.flatten.size, 0)
   }
@@ -474,7 +479,8 @@ class DijkstraCertsSuite extends FunSuite:
       .flatMap { j =>
         val h = j.hcursor
         val accepted =
-          h.get[String]("kind").contains("tx") && h.get[Boolean]("accepted").contains(true)
+          h.get[String]("kind").contains("tx") && h.get[Boolean]("accepted").contains(true) &&
+            h.get[String]("name").exists(xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged)
         Option.when(accepted)(j).iterator.flatMap { _ =>
           val tx =
             ok(DijkstraTx.inBlock(node(hex(h.get[String]("bytes").getOrElse(fail("bytes"))))))

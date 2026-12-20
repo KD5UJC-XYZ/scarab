@@ -61,7 +61,7 @@
   },
   "def ledger.LeiosBlock.certificate": {
    "class": "Mirror",
-   "digest": "6614b5fed19d84f4",
+   "digest": "37f66a8418436377",
    "evidence": [
     "LeiosBlockSuite",
     "FetchedBlockIntegritySuite"

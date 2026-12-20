@@ -37,6 +37,10 @@ import xyz.kd5ujc.scarab.protocol.Era
   *     reference's own property writes.
   */
 class DijkstraNativeScriptSuite extends ScalaCheckSuite:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
   private def lines(path: String): Vector[Json] =

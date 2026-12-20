@@ -81,6 +81,11 @@ import xyz.kd5ujc.scarab.plutus.PlutusLanguage
   */
 class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private given ReferenceBuild = ReferenceBuild.Leios
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.ByteStrings.forBuild(
+      xyz.kd5ujc.scarab.ledger.DecoderVersion.Dijkstra,
+      ReferenceBuild.Leios
+    )
 
   private given Raise[IO, StorageError] with
     def functor = cats.Functor[IO]

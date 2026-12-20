@@ -1791,3 +1791,30 @@ class TxSubmission2Suite extends munit.FunSuite:
       )
     }
   }
+
+  test(
+    "eraCodec refuses chunked Dijkstra GenTxId under Leios and accepts it under 11.1 and 11.2 (#1871)"
+  ) {
+    val chunkedDijkstraId = s"82075f5810${id.hex.take(32)}5810${id.hex.drop(32)}ff"
+    val requestTxs = hex(s"82029f${chunkedDijkstraId}ff")
+    def readerFor(build: ReferenceBuild): TxSubmission2.TransactionReader =
+      TxSubmission2.TransactionReader.of((b, _) => Right(b), (b, _) => Right(b), build)
+
+    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+      val c = TxSubmission2.eraCodec(readerFor(build))
+      assertEquals(
+        c.decodePrefix(State.Idle, Role.Server, requestTxs),
+        DecodeResult.Decoded(
+          TxSubmission2Engine.Message.RequestTxs(Vector(TxSubmission2.EraTxId(Era.Dijkstra, id))),
+          requestTxs.size
+        ),
+        build.toString
+      )
+    }
+
+    val leiosCodec = TxSubmission2.eraCodec(readerFor(ReferenceBuild.Leios))
+    assertEquals(
+      leiosCodec.decodePrefix(State.Idle, Role.Server, requestTxs),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
+  }

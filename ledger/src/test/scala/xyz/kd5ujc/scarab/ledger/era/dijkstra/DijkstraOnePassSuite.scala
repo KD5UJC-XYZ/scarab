@@ -191,14 +191,16 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
     assertEquals(counts("devnet blocks")._1, Map(Accepted -> 1))
     assertEquals(counts("endorser block closure"), (Map(Accepted -> 323), Map(Accepted -> 323)))
     // the Leios build's verdicts: the 273 transactions it accepted at cardano-ledger 9df9f98c and
-    // the 263 it refused, five of them not one item of CBOR, less the seven its new pins refuse
-    // (three at 2db03976, four registrations with a compressed voting key at cf400247)
-    assertEquals(DijkstraOnePassExpected.corpusAtPin.size, 7)
+    // the 263 it refused, five of them not one item of CBOR, less the 17 its new pins refuse
+    // (three at 2db03976, four registrations with a compressed voting key at cf400247, ten chunked
+    // byte or text strings at 8261c3ff; plus two previously-refused chunked cases whose refusal
+    // becomes IndefiniteLength, making 19 entries in corpusAtPin)
+    assertEquals(DijkstraOnePassExpected.corpusAtPin.size, 19)
     assertEquals(
       counts("Leios corpus transactions")._1,
-      Map(Accepted -> (273 - 7), Refused -> (258 + 7), NotCbor -> 5)
+      Map(Accepted -> (273 - 7 - 10), Refused -> (258 + 7 + 10), NotCbor -> 5)
     )
-    assertEquals(counts("Leios corpus blocks")._1, Map(Accepted -> 63))
+    assertEquals(counts("Leios corpus blocks")._1, Map(Accepted -> (63 - 2)))
     assertEquals(counts("script contexts")._1, Map(Accepted -> 11))
     assertEquals(counts("chain script contexts")._1, Map(Accepted -> 200))
     assertEquals(counts("context refusals")._1, Map(Accepted -> 22))
@@ -255,10 +257,11 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
       )
     )
     assertEquals(refusedAtPin, Vector(DijkstraOnePassExpected.redeemerTwice))
-    // the 258 refusals of the corpus and the seven of the new pins (three at 2db03976, four
-    // compressed voting keys at cf400247), its five items that are not CBOR, and its seven without
-    // a mempool form: the five, a block form of three items and a list of four that is indefinite
-    assertEquals((corpus.size, corpusNotCbor.size, corpusNoMempoolForm.size), (258 + 7, 5, 7))
+    // the 258 refusals of the corpus and the 17 newly refused at the new pins (three at 2db03976,
+    // four compressed voting keys at cf400247, ten chunked byte/text strings at 8261c3ff), its five
+    // items that are not CBOR, and its seven without a mempool form: the five, a block form of
+    // three items and a list of four that is indefinite
+    assertEquals((corpus.size, corpusNotCbor.size, corpusNoMempoolForm.size), (258 + 7 + 10, 5, 7))
   }
 
   // ---- mutants
@@ -465,7 +468,10 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
       val got = DijkstraOnePassExpected.code(decoded)
       assertEquals(got.take(1) == "A", o == Outcome.Accepted, s"mutant $i ($part)")
       val atPin =
-        if recorded(i) != "N" && DijkstraOnePassExpected.compressedKeyAtPin(decoded) then got
+        if recorded(i) != "N" &&
+          (DijkstraOnePassExpected.compressedKeyAtPin(decoded) ||
+            DijkstraOnePassExpected.indefiniteLengthAtPin(decoded))
+        then got
         else DijkstraOnePassExpected.atPin(recorded(i), got)
       assertEquals(got, atPin, s"mutant $i ($part)")
       Option.when(got != recorded(i))((recorded(i), got))
@@ -537,12 +543,16 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
     // as recorded: each mutant's outcome, in order, its refusal, and their tally; an acceptance
     // recorded at cardano-ledger 9df9f98c that the new pin refuses with one of its new refusals is
     // that refusal ([[DijkstraOnePassExpected.atPin]])
-    val codes =
-      mutants.map((_, raw) => DijkstraOnePassExpected.code(node(raw).map(DijkstraTx.inBlock)))
+    val decodedMutants = mutants.map((_, raw) => node(raw).map(DijkstraTx.inBlock))
+    val codes = decodedMutants.map(DijkstraOnePassExpected.code)
     assertEquals(codes.size, DijkstraOnePassExpected.textMutantCodes.size)
     codes.zip(DijkstraOnePassExpected.textMutantCodes).zipWithIndex.foreach {
       case ((got, want), i) =>
-        assertEquals(got, DijkstraOnePassExpected.atPin(want, got), s"${mutants(i)._1} mutant $i")
+        val atPin =
+          if want != "N" && DijkstraOnePassExpected.indefiniteLengthAtPin(decodedMutants(i)) then
+            got
+          else DijkstraOnePassExpected.atPin(want, got)
+        assertEquals(got, atPin, s"${mutants(i)._1} mutant $i")
     }
     val letters = DijkstraOnePassExpected.textMutants
       .zip(codes.zip(DijkstraOnePassExpected.textMutantCodes))
@@ -555,7 +565,7 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
     val flips = mutants
       .map(_._1)
       .zip(codes.zip(DijkstraOnePassExpected.textMutantCodes))
-      .collect { case (kind, (got, want)) if got != want => kind }
+      .collect { case (kind, (got, want)) if want == "A" && got != want => kind }
       .groupBy(identity)
       .view
       .mapValues(_.size)

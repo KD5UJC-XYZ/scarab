@@ -160,11 +160,11 @@ class DijkstraTxOutMemPackSuite extends FunSuite:
   }
 
   test("a script the build reads in another form packs its bytes as the era reads them") {
-    // an indefinite record, a tag in a wider head, a chunked program
+    // an indefinite record and a tag in a wider head (chunked program bytes are refused at
+    // rc-2026w51, cardano-ledger 8261c3ff)
     Vector(
       "9f04" + "4401020304" + "ff",
-      "8218" + "04" + "4401020304",
-      "8204" + "5f420102420304ff"
+      "8218" + "04" + "4401020304"
     ).foreach { script =>
       val packed = packChecked(script, stored(withScript(script)))
       assertEquals(

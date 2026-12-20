@@ -94,7 +94,7 @@
   },
   "def ledger.era.dijkstra.EbReferences.decode": {
    "class": "Mirror",
-   "digest": "55c9b985f814f51c",
+   "digest": "e2b11e2e09a96309",
    "evidence": [
     "DijkstraClosureSuite"
    ],

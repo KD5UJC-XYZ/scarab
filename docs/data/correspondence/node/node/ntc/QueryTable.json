@@ -4,5 +4,13 @@
   "enum node.ntc.QueryTable": null,
   "object node.ntc.QueryTable": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ntc.QueryTable#build"
+   ],
+   "reason": "maps each QueryTable to its ReferenceBuild so NtcQuery.Reading.of applies that build's ByteStrings policy (#1871)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/QueryTable.scala"
 }

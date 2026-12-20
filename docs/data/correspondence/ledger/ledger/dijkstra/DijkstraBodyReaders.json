@@ -6,7 +6,7 @@
  "entries": {
   "def ledger.dijkstra.DijkstraBodyReaders.accountMap": {
    "class": "Mirror",
-   "digest": "dc62291b5bbbc5cd",
+   "digest": "b4fbdd740465068c",
    "evidence": [
     "DijkstraTxSuite"
    ],
@@ -48,7 +48,7 @@
   },
   "def ledger.dijkstra.DijkstraBodyReaders.guards": {
    "class": "Mirror",
-   "digest": "f6a29c633d3db178",
+   "digest": "0fdb55a17323639b",
    "evidence": [
     "DijkstraTxSuite"
    ],

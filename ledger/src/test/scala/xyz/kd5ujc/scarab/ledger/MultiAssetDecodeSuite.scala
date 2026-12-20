@@ -255,10 +255,17 @@ class MultiAssetDecodeSuite extends FunSuite:
   }
 
   test("an asset name of 33 bytes is refused in every version") {
+    val longName = Bytes(Vector.fill(33)(0.toByte))
     both.foreach { d =>
       assertEquals(
         read(value(1, assets(1 -> Seq("00" * 33 -> uint(1)))), d).map(_ => ()),
-        Left(LedgerDecodeError.AssetNameLength(DecodeField.Value, 33))
+        Left(
+          LedgerDecodeError.AssetNameLength(
+            DecodeField.Value,
+            longName,
+            xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+          )
+        )
       )
     }
   }

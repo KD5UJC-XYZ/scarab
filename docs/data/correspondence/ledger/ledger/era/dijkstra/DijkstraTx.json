@@ -223,7 +223,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.inBlock": {
    "class": "Mirror",
-   "digest": "0f8e438b8c4c2f2f",
+   "digest": "6a27bddfdb8c693c",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite",
@@ -246,7 +246,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.inRelease11_1Block": {
    "class": "Mirror",
-   "digest": "08db741127a42325",
+   "digest": "c4252c5ca1c21f4b",
    "evidence": [
     "FetchedBlockIntegritySuite"
    ],
@@ -380,7 +380,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.submittedFrame": {
    "class": "Mirror",
-   "digest": "8d1948c5c3036bbd",
+   "digest": "19d830adf188791c",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite",
@@ -685,6 +685,12 @@
     "enum ledger.era.dijkstra.DijkstraTx.Annotations"
    ],
    "reason": "Selects the existing block reader or the submitted transaction's annotation checks."
+  },
+  {
+   "definitions": [
+    "def ledger.era.dijkstra.DijkstraTx.inBlockFor"
+   ],
+   "reason": "build-parameterized one-pass Dijkstra block transaction reader shared by inBlock (Leios) and release 11.2 Dijkstra block decoding (#1871)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/dijkstra/DijkstraTx.scala"

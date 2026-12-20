@@ -129,7 +129,13 @@ private[dijkstra] object DijkstraOnePassExpected:
     127 -> D(L.Empty(S.Within(F.OutputValue, S.Qualifier.Assets))),
     128 -> D(L.ZeroQuantity(F.OutputValue)),
     129 -> D(L.Expected(F.OutputValue, L.Shape.Unsigned, V.NInt(b("-1")))),
-    132 -> D(L.AssetNameLength(F.OutputValue, 33)),
+    132 -> D(
+      L.AssetNameLength(
+        F.OutputValue,
+        hex("01" * 33),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+      )
+    ),
     134 -> D(L.ByteLength(S.Within(F.OutputValue, S.Qualifier.Policy), 28, 27)),
     135 -> D(L.DuplicateElement(S.Within(F.OutputValue, S.Qualifier.Key))),
     136 -> D(
@@ -492,14 +498,49 @@ private[dijkstra] object DijkstraOnePassExpected:
       true
     case _ => false
 
-  /** The corpus transactions, by index, the new pin refuses where 9df9f98c accepted them
-    * ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]]), with the refusal.
+  /** Whether `read` is the refusal of an indefinite-length byte string or text string, which
+    * rc-2026w51 refuses at every decoder version (cardano-ledger 8261c3ff, cardano-ledger#6326): a
+    * transaction recorded here with chunked bytes or text, accepted or refused for a fault the
+    * decoder reaches later, is refused there with `IndefiniteLength`.
+    */
+  def indefiniteLengthAtPin(read: Option[Either[EraTxError, ?]]): Boolean = read match
+    case Some(Left(EraTxError.Decode(L.IndefiniteLength(_)))) => true
+    case _                                                    => false
+
+  /** The corpus transactions whose chunked byte or text strings rc-2026w51 refuses (cardano-ledger
+    * 8261c3ff, cardano-ledger#6326), by case name with the refusal.
+    */
+  private val chunkedAtPin: Map[String, EraTxError] = Map(
+    "tx input id chunked" -> D(L.IndefiniteLength(F.InputId)),
+    "tx output inline datum chunked" -> D(L.IndefiniteLength(F.InlineDatum)),
+    "tx output reference script chunked program" -> D(L.IndefiniteLength(F.PlutusScript)),
+    "tx output address chunked" -> D(L.IndefiniteLength(F.OutputAddress)),
+    "tx output value with an asset name chunked" -> D(
+      L.IndefiniteLength(S.Within(F.OutputValue, S.Qualifier.AssetName))
+    ),
+    "tx output value with an asset name in two encodings" -> D(
+      L.IndefiniteLength(S.Within(F.OutputValue, S.Qualifier.AssetName))
+    ),
+    "tx script integrity hash chunked" -> D(L.IndefiniteLength(F.ScriptDataHash)),
+    "tx certificate anchor url chunked" -> D(L.IndefiniteLength(F.AnchorUrl)),
+    "tx pool registration with a voting key chunked" -> D(L.IndefiniteLength(F.BlsKey)),
+    "tx pool relay dns name chunked" -> D(L.IndefiniteLength(F.PoolRelay)),
+    "tx withdrawals from an account chunked" -> D(L.IndefiniteLength(F.Withdrawals)),
+    "tx witnesses vkey chunked" -> D(L.IndefiniteLength(F.Vkey)),
+    "tx witnesses plutus script chunked and not" -> D(L.IndefiniteLength(F.PlutusScript))
+  )
+
+  /** The corpus transactions, by index, the new pin refuses where 9df9f98c accepted them (or
+    * refuses earlier with `IndefiniteLength`, [[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]]), with
+    * the refusal.
     */
   lazy val corpusAtPin: Map[Int, EraTxError] =
     DijkstraCorpus.leiosCorpusRecorded
       .filter(j => DijkstraCorpus.str(j, "kind") == "tx")
       .zipWithIndex
       .collect {
+        case (j, i) if chunkedAtPin.contains(DijkstraCorpus.str(j, "name")) =>
+          i -> chunkedAtPin(DijkstraCorpus.str(j, "name"))
         case (j, i) if DijkstraCorpus.str(j, "name") == "tx guards empty" => i -> emptyGuards
         case (j, i) if compressedBlsKeys(DijkstraCorpus.str(j, "name"))   => i -> compressedBlsKey
         case (j, i)

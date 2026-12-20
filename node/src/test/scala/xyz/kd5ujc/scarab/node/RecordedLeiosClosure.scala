@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 import java.util.zip.GZIPInputStream
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{TxIn, Utxo}
+import xyz.kd5ujc.scarab.ledger.{ByteStrings, DecoderVersion, TxIn, Utxo}
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraTxIn
 import xyz.kd5ujc.scarab.ledger.era.{EraStake, StoredTxOut, UTxO}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraCorpus, DijkstraTxOut}
@@ -25,6 +25,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LeiosStateCodecs}
   * the W44 chain.
   */
 object RecordedLeiosClosure extends munit.Assertions:
+  private given ByteStrings = ByteStrings.forBuild(DecoderVersion.Dijkstra, ReferenceBuild.Leios)
   private def right[E, A](e: Either[E, A]): A = e.fold(x => fail(x.toString), identity)
 
   private val testnet = Path.of("fixtures", "leios", "testnet")

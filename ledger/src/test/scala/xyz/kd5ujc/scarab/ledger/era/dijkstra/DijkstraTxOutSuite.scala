@@ -45,6 +45,10 @@ import xyz.kd5ujc.scarab.protocol.Era
   *   - the era's families reduce at Dijkstra to these types.
   */
 class DijkstraTxOutSuite extends FunSuite:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
   private def lines(path: String): Vector[Json] =
@@ -79,7 +83,7 @@ class DijkstraTxOutSuite extends FunSuite:
       .outputItems(tx)
       .map(o =>
         string(r, "name") -> node(o)
-          .flatMap(FlatDijkstraTxOut.decode)
+          .flatMap(FlatDijkstraTxOut.decode(_))
           .fold(e => fail(s"${string(r, "name")}: $e"), identity)
       )
   }
@@ -239,9 +243,10 @@ class DijkstraTxOutSuite extends FunSuite:
       val theirs = node(raw).flatMap(FlatDijkstraScript.script)
       assertEquals(ours.map(DijkstraScript.instance.hashScript), theirs.map(_.hash), h)
     }
-    // five are refused (tag 5, an item too few or too many, a text program, a malformed native
-    // script); an indefinite list and a tag in a wider head are read at version 12
-    assertEquals(scriptForms.count(h => node(hex(h)).flatMap(DijkstraScript.read).isLeft), 5)
+    // six are refused (chunked Plutus V4 bytes at rc-2026w51, tag 5, an item too few or too many,
+    // a text program, a malformed native script); an indefinite list and a tag in a wider head are
+    // read at version 12
+    assertEquals(scriptForms.count(h => node(hex(h)).flatMap(DijkstraScript.read).isLeft), 6)
   }
 
   test("a Plutus V4 script has the prefix 4 and the era's newest language") {
@@ -382,5 +387,5 @@ class DijkstraTxOutSuite extends FunSuite:
         true
       case _ => false
     })
-    assertEquals(ours.left.toOption, node(raw).flatMap(FlatDijkstraTxOut.decode).left.toOption)
+    assertEquals(ours.left.toOption, node(raw).flatMap(FlatDijkstraTxOut.decode(_)).left.toOption)
   }

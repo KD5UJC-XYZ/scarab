@@ -66,6 +66,10 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *     yet (#796), and the flat failures have no form for them.
   */
 class DijkstraSubUtxowSuite extends FunSuite:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   private given ReferenceBuild = ReferenceBuild.Leios
 
   private given BothLevels[TxLevel.Top] = BothLevels.Top

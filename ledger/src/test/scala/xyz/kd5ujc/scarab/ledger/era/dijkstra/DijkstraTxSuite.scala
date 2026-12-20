@@ -198,10 +198,11 @@ class DijkstraTxSuite extends FunSuite:
     val txs = corpus.filter(j => str(j, "kind") == "tx")
     val tally = txs.map(j => inBlock(hex(str(j, "bytes")), str(j, "name"))).foldLeft(none)(_ + _)
     // the corpus's 536 transactions alone: the 273 the build accepted at cardano-ledger 9df9f98c,
-    // less the seven its new pins refuse (`DijkstraCorpus.leiosCorpus`: three at 2db03976, four
-    // registrations with a compressed voting key at cf400247), 12 of which register a pool, each
-    // read with its parameters, with 20 sub-transactions among them, and the 263 it refuses
-    assertEquals(tally, Tally(txs = 273 - 7, subs = 20, pools = 12, refused = 263))
+    // less the 17 its new pins refuse (`DijkstraCorpus.leiosCorpus`: three at 2db03976, four
+    // registrations with a compressed voting key at cf400247, ten chunked byte/text strings at
+    // 8261c3ff), 11 of which register a pool (the relay-DNS-chunked one is refused), each read with
+    // its parameters, with 20 sub-transactions among them, and the 263 it refuses
+    assertEquals(tally, Tally(txs = 273 - 7 - 10, subs = 20, pools = 11, refused = 263))
     // among them a parameter change, whose proposal keeps the flat Dijkstra proposal it was read as
     val changes = txs
       .flatMap(j => CborRead.decode(hex(str(j, "bytes")), V12.nestedLimits).toOption)
@@ -223,9 +224,10 @@ class DijkstraTxSuite extends FunSuite:
         case PoolParamsBlsKey.Leios(key) => key.isDefined
         case PoolParamsBlsKey.Node11_1   => fail("a Dijkstra registration of the 11.1 layout")
         case PoolParamsBlsKey.Node11_2   => fail("a Dijkstra registration of the 11.2 layout"))
-    // the corpus's four with a voting key hold it compressed, which cf400247 refuses
+    // the corpus's four with a voting key hold it compressed, which cf400247 refuses, and the
+    // chunked relay DNS registration is refused at 8261c3ff
     // ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]])
-    assertEquals((keys.count(identity), keys.count(!_)), (0, 12))
+    assertEquals((keys.count(identity), keys.count(!_)), (0, 11))
   }
 
   test(
@@ -235,8 +237,9 @@ class DijkstraTxSuite extends FunSuite:
     val tally = blocks
       .map(j => LeiosBlockRead(hex(str(j, "bytes")), str(j, "name")))
       .foldLeft(none)(_ + _)
-    // the transactions of every block the corpus's blocks decode as
-    assertEquals(tally, Tally(txs = 63, subs = 0, pools = 0, refused = 0))
+    // the transactions of every block the corpus's blocks decode as (less the two blocks with
+    // chunked Peras/Leios certificate bytes refused at 8261c3ff)
+    assertEquals(tally, Tally(txs = 63 - 2, subs = 0, pools = 0, refused = 0))
   }
 
   private def LeiosBlockRead(raw: Bytes, what: String): Tally =

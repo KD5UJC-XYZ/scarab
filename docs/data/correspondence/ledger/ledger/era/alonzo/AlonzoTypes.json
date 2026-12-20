@@ -149,7 +149,7 @@
   },
   "def ledger.era.alonzo.AlonzoTxOut.read": {
    "class": "Mirror",
-   "digest": "03f15cacc904f809",
+   "digest": "f84cea36628d7a1d",
    "evidence": [
     "AlonzoTypesSuite"
    ],

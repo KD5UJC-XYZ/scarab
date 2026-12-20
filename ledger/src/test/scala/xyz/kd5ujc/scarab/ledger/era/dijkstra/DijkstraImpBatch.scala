@@ -17,6 +17,10 @@ import xyz.kd5ujc.scarab.ledger.state.Dijkstra
   * signatures, a collateral input, the script integrity hash) a test gives itself.
   */
 object DijkstraImpBatch extends munit.Assertions:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   def leaf(v: Value): Node = Node(v, Bytes.empty)
   def uint(n: BigInt): Node = leaf(Value.UInt(n))
   def bytes(b: Bytes): Node = leaf(Value.ByteString(b))

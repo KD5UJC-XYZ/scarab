@@ -73,6 +73,10 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash, ReferenceBuild}
   *     them, which no fixture holds).
   */
 class DijkstraClosureSuite extends FunSuite:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   private given BothLevels[TxLevel.Top] = BothLevels.Top
   private val tx = EraTx.dijkstra
   private val bodies = EraTxBody.dijkstra

@@ -29,6 +29,10 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * the crossing corpus (`fixtures/reference/dijkstra-crossing`).
   */
 object DijkstraCorpus extends Assertions:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
   def node(raw: Bytes): Node =
