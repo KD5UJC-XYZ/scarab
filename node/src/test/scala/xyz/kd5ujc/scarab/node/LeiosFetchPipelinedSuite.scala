@@ -8,6 +8,7 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import java.nio.charset.StandardCharsets.US_ASCII
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicInteger
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds, LeiosFetchRequest}
@@ -68,7 +69,8 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
       settle *> (received.get, handled.get, ended.tryGet).tupled
 
   /** `test` beside the client, run over the requests `test` offers from the state `before` leaves.
-    * `onReply` is what a request does with its reply, once the reply is recorded.
+    * `onReply` is called with each reply handed on, and what it gives is run once the reply is
+    * recorded.
     */
   private def running[A](
       settle: IO[Unit],
@@ -97,7 +99,8 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
                   _,
                   (asked, _) =>
                     val n = asked.point.slot.toBigInt.toInt
-                    handled.update(_ :+ n) *> onReply(n)
+                    val handling = onReply(n)
+                    handled.update(_ :+ n) *> handling
                   ,
                   (_, _) => IO.unit
                 )
@@ -220,6 +223,34 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
           assertEquals(stopped, (sent(1, 2), Vector.empty[Int], None))
           assertEquals(draining, (sent(1, 2), Vector.empty[Int], None))
           assertEquals(drained, (sent(1, 2) :+ None, Vector.empty[Int], Some(Right(()))))
+      }
+    )
+  }
+
+  test("a reply drained after the stop is not given to its request at all") {
+    // counted as the callback is called, not as what it gives is run: the node's hashes the body
+    // before it gives anything (`LeiosFetchArrival.block`)
+    val calls = new AtomicInteger(0)
+    Settled(settle =>
+      running(
+        settle,
+        onReply = _ =>
+          calls.incrementAndGet()
+          IO.unit
+      ) { run =>
+        for
+          _ <- run.offer(1, 2, 3)
+          _ <- settle *> run.answer
+          before <- run.observed
+          handedOn <- IO(calls.get)
+          _ <- run.requests.terminate *> settle *> run.answer *> run.answer
+          after <- run.observed
+          drained <- IO(calls.get)
+        yield
+          assertEquals(before, (sent(1, 2, 3), Vector(1), None))
+          assertEquals(handedOn, 1)
+          assertEquals(after, (sent(1, 2, 3) :+ None, Vector(1), Some(Right(()))))
+          assertEquals(drained, 1)
       }
     )
   }

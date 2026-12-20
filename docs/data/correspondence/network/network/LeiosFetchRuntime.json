@@ -2,7 +2,7 @@
  "entries": {
   "def network.LeiosFetchPipelined.run": {
    "class": "Mirror",
-   "digest": "c6674b79bde806ea",
+   "digest": "2d91edc88d64d490",
    "evidence": [
     "LeiosFetchPipelinedSuite",
     "LeiosFetchProtocolSuite"

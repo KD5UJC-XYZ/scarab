@@ -84,7 +84,9 @@ which run a whole node against a simulated peer, are not ported.
   hashes and sizes.
 - A slot is worth voting on for `3 L_hdr + L_vote + L_diff`, as the ledger at the current slot has them.
 - The client sends each request as soon as it has one, also while answers are outstanding, at most 150 of them; with that
-  many it waits for one. Told to stop it sends nothing more, ignores the answers still to come and ends with `MsgDone`
+  many the next request, taken already, waits for one. Its next instruction is the stop where it could be a request too.
+  Having taken the stop it sends no more requests, drops the answers still to come without hashing or checking them, and
+  ends with `MsgDone`; a stop that comes while a request waits at the limit is taken after that request is sent
   ([`leiosFetchClientPeerPipelined`](https://github.com/IntersectMBO/ouroboros-consensus/blob/ee9649b0/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client.hs#L81-L187)).
   The cases of the reference's `LeiosFetch/Client.hs` run against it (`LeiosFetchPipelinedSuite`), but for what they
   check of a job's hooks, which it does not have (#1809).
