@@ -402,6 +402,55 @@ class ReadinessSuite extends FailsOnUncaught:
     }
   }
 
+  // The reference takes the signal in the transaction that returns the reason; an exception can
+  // reach the coordinator only after that transaction, when it has the reason. Here a waiter
+  // cancelled with one signal given, and no second one, returned it or left it.
+  test("a cancelled wait either returned the signal or left it") {
+    def cancelled(
+        ready: Readiness[IO],
+        waiting: IO[WakeReason],
+        before: Boolean
+    ): IO[(Option[WakeReason], (FiniteDuration, WakeReason))] =
+      for
+        _ <- ready.signal.whenA(before)
+        waiter <- waiting.start
+        _ <- ready.signal.whenA(!before)
+        _ <- waiter.cancel
+        outcome <- waiter.join
+        returned <- outcome.fold(IO.none, IO.raiseError, _.map(Some(_)))
+        next <- observedWait(ready, None)
+      yield (returned, next)
+    val waits = List[(String, Readiness[IO] => IO[WakeReason])](
+      "a wait with a deadline" -> (_.waitForWakeup(Some(MonotonicTime.of(200.millis)))),
+      "a wait without one" -> (_.waitForWakeup(None)),
+      "await" -> (_.await.as(WakeReason.Signalled))
+    )
+    (for
+      (name, waiting) <- waits
+      before <- List(true, false)
+      seed <- 1L to 200L
+    yield (name, waiting, before, seed))
+      .traverse((name, waiting, before, seed) =>
+        for
+          ready <- Readiness.create[IO]
+          control <- TestControl.execute(
+            cancelled(ready, waiting(ready), before),
+            EveryStep,
+            Some(seedOf(seed))
+          )
+          _ <- run(control)
+          result <- ended(control)
+        yield
+          assert(
+            result == (Some(WakeReason.Signalled), (500.millis, WakeReason.Idle)) ||
+              result == (None, (Duration.Zero, WakeReason.Signalled)),
+            s"$name, seed $seed, given before the wait: $before: $result"
+          )
+          result._1.isDefined
+      )
+      .map(returned => assertEquals(returned.toSet, Set(true, false)))
+  }
+
   // The reference has one coordinator; this is what "one signal" means with two.
   test("a signal wakes one of two waiters, and the other goes on to its own deadline") {
     (1L to 100L).toList.traverse_(seed =>
