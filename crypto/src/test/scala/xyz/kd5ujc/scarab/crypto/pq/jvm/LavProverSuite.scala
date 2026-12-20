@@ -97,6 +97,18 @@ class LavProverSuite extends CatsEffectSuite with ScalaCheckSuite:
       }
   }
 
+  test("the library refuses the seeds the JVM refuses") {
+    val shim = library
+    List(Bytes.empty, Bytes.wrap(Array.fill[Byte](31)(1)), Bytes.wrap(Array.fill[Byte](33)(1)))
+      .foreach { bad =>
+        assertEquals(shim.vrfPublicKeyObject(bad.toArray), LavProver.publicKeyObject(params)(bad))
+        assertEquals(
+          shim.vrfProve(bad.toArray, bad),
+          LavProver.vrfProve(params)(bad, bad, Bytes.wrap(Array.fill[Byte](32)(1)))
+        )
+      }
+  }
+
   private def bytes(n: Int): Gen[Bytes] =
     Gen.listOfN(n, Gen.choose(Byte.MinValue, Byte.MaxValue)).map(l => Bytes.wrap(l.toArray))
   private val message: Gen[Bytes] =

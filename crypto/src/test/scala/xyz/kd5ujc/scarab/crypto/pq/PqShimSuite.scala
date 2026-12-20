@@ -275,6 +275,19 @@ class PqShimSuite extends CatsEffectSuite:
       assertEquals(network.vrfVerify(key, message, output, bytes(80, 1)), Left(Failure.Malformed))
   }
 
+  withNetworks(
+    "VRF: a seed of another size than 32 bytes is malformed, for the key and the proof"
+  ) { (network, _) =>
+    val message = bytes(32, 0x5a)
+    List(0, 1, 31, 33, 64).foreach { size =>
+      val seed = bytes(size, 0x33).toArray
+      assertEquals(network.vrfPublicKeyObject(seed), Left(Failure.Malformed), s"$size bytes")
+      assertEquals(network.vrfProve(seed, message), Left(Failure.Malformed), s"$size bytes")
+    }
+    // and the same bytes at 32 are a key
+    assert(network.vrfPublicKeyObject(bytes(32, 0x33).toArray).isRight)
+  }
+
   test("VRF: a setup that was released verifies nothing more, as a defect and not a verdict") {
     assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
     PqShimLibrary.network(seedOf(0x42)).use(IO.pure).map { released =>

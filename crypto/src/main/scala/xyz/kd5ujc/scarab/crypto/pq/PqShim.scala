@@ -389,8 +389,15 @@ final class PqShim private (handles: PqShim.Handles):
         .flatMap(PqShim.verdict)
     }
 
+  /** The library reads `pqcrypto.VRFSeedSize` bytes from the seed's address whatever was passed
+    * (`bytesOf(seed, pqcrypto.VRFSeedSize)`, `native/pqshim/shim.go`), so a seed of another size is
+    * refused here, before the call, as [[Failure.Malformed]].
+    */
+  private def vrfSeed(seed: Array[Byte]): Either[Failure, Array[Byte]] =
+    Either.cond(seed.length == Sizes.VrfSeed, seed, Failure.Malformed)
+
   private def vrfPublicKeyObject(setup: Long, seed: Array[Byte]): Either[Failure, Bytes] =
-    withSecret(seed) { (arena, key) =>
+    vrfSeed(seed).flatMap(withSecret(_) { (arena, key) =>
       val out = arena.allocate(Sizes.Object.toLong)
       PqShim
         .call(
@@ -401,14 +408,14 @@ final class PqShim private (handles: PqShim.Handles):
           long(Sizes.Object)
         )
         .flatMap(written(out, Sizes.Object, _))
-    }
+    })
 
   private def vrfProve(
       setup: Long,
       seed: Array[Byte],
       message: Bytes
   ): Either[Failure, (Bytes, Bytes)] =
-    withSecret(seed) { (arena, key) =>
+    vrfSeed(seed).flatMap(withSecret(_) { (arena, key) =>
       val value = arena.allocate(Sizes.VrfOutput.toLong)
       val out = arena.allocate(Sizes.VrfProof.toLong)
       PqShim
@@ -424,7 +431,7 @@ final class PqShim private (handles: PqShim.Handles):
         )
         .flatMap(written(out, Sizes.VrfProof, _))
         .map(proof => (read(value, Sizes.VrfOutput), proof))
-    }
+    })
 
 object PqShim:
   /** The library with the VRF setup of one network: what verifies for the rules ([[PqVerifier]])
@@ -453,14 +460,15 @@ object PqShim:
     ): Either[Failure, Boolean] =
       shim.vrfVerify(setup, key, message, output, proof)
 
-    /** `VRFParams.PublicKeyObject` (`pqcrypto/vrf.go:42-45`): the LaV key object of a 32-byte seed.
+    /** `VRFParams.PublicKeyObject` (`pqcrypto/vrf.go:42-45`): the LaV key object of a 32-byte seed;
+      * a seed of another size is [[Failure.Malformed]].
       */
     private[scarab] def vrfPublicKeyObject(seed: Array[Byte]): Either[Failure, Bytes] =
       shim.vrfPublicKeyObject(setup, seed)
 
     /** `VRFParams.Prove` (`pqcrypto/vrf.go:49-60`): the 128-byte output and the proof object. The
       * proof is randomised, so this is no function: [[PqVrfKey]] calls it for the forger, inside
-      * its effect.
+      * its effect. A seed of another size than 32 bytes is [[Failure.Malformed]].
       */
     private[scarab] def vrfProve(
         seed: Array[Byte],
@@ -548,6 +556,9 @@ object PqShim:
     /** The largest proof object (`algSpecs`, `pqcrypto/object.go:137-141`). */
     val VrfProof: Int = PqObject.HeaderSize + 24 * 1024
     val VrfOutput: Int = 128
+
+    /** `pqcrypto.VRFSeedSize` (`pqcrypto/vrf.go:25`, `lav.SeedSize`). */
+    val VrfSeed: Int = 32
     val KesRoot: Int = 32
 
   final private[pq] case class Handles(
