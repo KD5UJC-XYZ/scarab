@@ -465,25 +465,28 @@ final class FetchRuntime[R, P: Order]:
                   case work @ Work.Job(point, _) =>
                     needed(work) && !acc.localForges.contains(point) && !acc.pending.contains(work)
                   case Work.Body(_) => false)
-                val previous = session.closurePenalty
-                val following = previous.charge(now)
-                val updated = acc.copy(
-                  attempts = acc.attempts.updated(key, attempt.copy(clock = clock)),
-                  sessions =
-                    if charged then
-                      acc.sessions.updatedWith(peer)(_.map(_.copy(closurePenalty = following)))
-                    else acc.sessions
-                )
-                val captured = PenaltyCharge(
-                  key,
-                  attempt.work,
-                  RuntimeState.bytesOf(attempt.request),
-                  now,
-                  previous.snapshot,
-                  previous.effectiveScore(now),
-                  following.snapshot
-                )
-                (updated, if charged then captured :: reports else reports)
+                val clocked =
+                  acc.copy(attempts = acc.attempts.updated(key, attempt.copy(clock = clock)))
+                // The charge and its report are worked out only for a head that earns one.
+                if charged then
+                  val previous = session.closurePenalty
+                  val following = previous.charge(now)
+                  val captured = PenaltyCharge(
+                    key,
+                    attempt.work,
+                    RuntimeState.bytesOf(attempt.request),
+                    now,
+                    previous.snapshot,
+                    previous.effectiveScore(now),
+                    following.snapshot
+                  )
+                  (
+                    clocked.copy(sessions =
+                      clocked.sessions.updatedWith(peer)(_.map(_.copy(closurePenalty = following)))
+                    ),
+                    captured :: reports
+                  )
+                else (clocked, reports)
         }
       change[G](_ => expired).as(charges.reverse)
     )
