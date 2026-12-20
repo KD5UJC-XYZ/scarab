@@ -80,9 +80,24 @@ class Side:
             return True
         self.close()
         session = self.stack.enter_context(self.open_session())
-        session.acquire(point)
+        session.acquire(point[:2])
         self.session, self.point = session, point
         return False
+
+    def tip_block(self):
+        """The block number of the node's tip, on a session of its own (`GetChainBlockNo`, `[1, number]`)."""
+        with self.open_session() as session:
+            session.acquire()
+            return session.query_raw([2])[1]
+
+    def refuses(self, point):
+        """Whether the node refuses to acquire `point` on a session of its own."""
+        with self.open_session() as session:
+            try:
+                session.acquire(point[:2])
+                return False
+            except ntcquery.AcquireRefused:
+                return True
 
     def ask(self, point, query):
         """The raw answer, None where the node closed the connection, `Unread` where neither came. A close on a
@@ -100,22 +115,43 @@ class Side:
         return answer
 
 
-def ask_both(reference, scala, fresh_point, queries, attempts=10):
-    """Both nodes' answers to each query, the two at one point, and the points asked at. The chain goes on while the
-    queries are asked, and a point older than the security parameter's blocks can no longer be acquired: then both
-    are asked the query again at a new point. The last refusal is raised after `attempts` points for one query."""
+def ask_both(reference, scala, fresh_point, security_param, queries, attempts=10):
+    """Both nodes' answers to each query, the two at one point (slot, hash, block number), and the points asked at.
+    The chain goes on while the queries are asked, so a point grows too old to acquire, or leaves the chain: then
+    both are asked the query again at a new point, at most `attempts` for one query. A refusal that the refusing
+    node's own chain does not explain (`explained`) is raised: the other node's answer must not be lost with it."""
     answers, points = [], [fresh_point()]
+
+    def once(query):
+        for side, other in ((reference, scala), (scala, reference)):
+            try:
+                yield side.ask(points[-1], query)
+            except ntcquery.AcquireRefused as refusal:
+                if not explained(refusal, points[-1], side, other, security_param):
+                    raise
+                return
+
     with contextlib.closing(reference), contextlib.closing(scala):
         for query in queries:
-            for left in reversed(range(attempts)):
-                try:
-                    answers.append((reference.ask(points[-1], query), scala.ask(points[-1], query)))
+            for _ in range(attempts):
+                pair = tuple(once(query))
+                if len(pair) == 2:
+                    answers.append(pair)
                     break
-                except ntcquery.AcquireRefused:
-                    if not left:
-                        raise
-                    points.append(fresh_point())
+                points.append(fresh_point())
+            else:
+                raise RuntimeError(f"no point both nodes acquire in {attempts} tries: {points[-1]}")
     return answers, points
+
+
+def explained(refusal, point, side, other, security_param):
+    """Whether `side` was right to refuse `point`: too old once more than the security parameter's blocks are on top
+    of it; not on the chain where its chain has not got so far or has another block there, or where the other node
+    has given the point up as well."""
+    on_top = side.tip_block() - point[2]
+    if refusal.failure == "PointTooOld":
+        return on_top > security_param
+    return on_top <= 0 or other.refuses(point)
 
 
 def versions_of(retired):
@@ -139,7 +175,17 @@ def row(label, expected, got, refused=False):
             "scalaBytes": len(got) if answered(got) else 0, **({"unread": unread} if unread else {})}
 
 
-def compare_versions(name, ref_socket, scala_socket, dump_dir, retired=False):
+def boundary(pparams, genesis, wrapped):
+    """What changes between two versions, from the pairs of answers to the parameters, the genesis and the wrapped
+    genesis: the genesis alone. An answer that is not bytes agrees with nothing."""
+    def answered(pair):
+        return all(isinstance(answer, bytes) for answer in pair)
+    return {"ConwayPParamsEqual": answered(pparams) and pparams[0] == pparams[1],
+            "genesisDiffers": answered(genesis) and genesis[0] != genesis[1],
+            "wrappedGenesisEqual": answered(wrapped) and wrapped[0] == wrapped[1]}
+
+
+def compare_versions(name, ref_socket, scala_socket, dump_dir, security_param, retired=False):
     def reference(version):
         return lambda: ntcquery.LocalStateQuery(f"{name}-ref", ref_socket, MAGIC, version=version)
 
@@ -149,18 +195,17 @@ def compare_versions(name, ref_socket, scala_socket, dump_dir, retired=False):
     def fresh_point():
         with ntcquery.LocalStateQuery(None, scala_socket, MAGIC, host=True) as probe:
             probe.acquire()
-            return tip_point(probe)
+            return [*tip_point(probe), probe.query_raw([2])[1]]
 
     queries = [query for _, query in CASES]
     results = {"points": {}, "compared": 0, "matched": 0,
                "referenceUnanswered": 0, "scalaUnanswered": 0, "perVersion": {}}
-    answers = {}
     for version in versions_of(retired):
-        asked, points = ask_both(Side(reference(version)), Side(scala(version)), fresh_point, queries)
-        results["points"][str(version)] = [[slot, block.hex()] for slot, block in points]
+        asked, points = ask_both(Side(reference(version)), Side(scala(version)), fresh_point, security_param,
+                                 queries)
+        results["points"][str(version)] = [[slot, block.hex(), number] for slot, block, number in points]
         rows = []
         for (label, query), (expected, got) in zip(CASES, asked):
-            answers[(version, label)] = expected
             rows.append(row(label, expected, got, refused_at_decode(inner_of(query), query[1][1][0], retired)))
             matched = rows[-1]["matched"]
             results["compared"] += 1
@@ -173,15 +218,12 @@ def compare_versions(name, ref_socket, scala_socket, dump_dir, retired=False):
                 (dump_dir / f"{stem}.scala").write_bytes(got)
         results["perVersion"][str(version)] = rows
 
-    def same(a, b, label):
-        return isinstance(answers[(a, label)], bytes) and answers[(a, label)] == answers[(b, label)]
-
-    # what changes at 21, for a reference that defines 20 and 21
-    results["boundary"] = {} if retired else {
-        "ConwayPParamsEqual": same(20, 21, "GetCurrentPParams"),
-        "genesisDiffers": all(isinstance(answers[(v, "GetGenesisConfig")], bytes) for v in (20, 21))
-        and answers[(20, "GetGenesisConfig")] != answers[(21, "GetGenesisConfig")],
-        "wrappedGenesisEqual": same(20, 21, "GetCBOR/GetGenesisConfig"),
-    }
+    # what changes at 21, for a reference that defines 20 and 21: its answers at both versions, at one point
+    results["boundary"] = {}
+    if not retired:
+        pparams, genesis, wrapped = ask_both(
+            Side(reference(20)), Side(reference(21)), fresh_point, security_param,
+            [dict(CASES)[label] for label in ("GetCurrentPParams", "GetGenesisConfig", "GetCBOR/GetGenesisConfig")])[0]
+        results["boundary"] = boundary(pparams, genesis, wrapped)
     (dump_dir / "ntc-versions.json").write_text(json.dumps(results, indent=2))
     return results

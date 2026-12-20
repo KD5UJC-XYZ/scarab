@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The version matrix of the `ntc` scenario: one close does not decide the rows after it, and a close never matches."""
 import contextlib
+import itertools
 import pathlib
 import sys
 import unittest
@@ -41,10 +42,44 @@ class Session:
         return reply
 
 
+P0 = ("slot", "hash", 1)
+
+
 def asked(open_session, queries):
     """One node's answers to the queries, all at one point."""
     with contextlib.closing(ntcversions.Side(open_session)) as side:
-        return [side.ask("point", query) for query in queries]
+        return [side.ask(P0, query) for query in queries]
+
+
+P1, P2 = ("p1", "h1", 5), ("p2", "h2", 12)
+
+
+def both(refusals, tip, refusing=0, other_refuses=False):
+    """Two nodes asked a query they refuse and one they answer. From its second acquire of a point on, the node
+    `refusing` refuses it with the code `refusals` gives, and its tip is at block `tip`; the other node does so as
+    well with `other_refuses`."""
+    class Node(Session):
+        def __init__(self, replies, log, refuses):
+            super().__init__(replies, log)
+            self.refuses = refuses
+
+        def acquire(self, point=None):
+            if self.refuses and point and (point[0] != "p1" or ("acquire", point) in self.log):
+                if point[0] in refusals:
+                    raise ntcquery.AcquireRefused(refusals[point[0]])
+            super().acquire(point)
+
+        def query_raw(self, query):
+            assert query == [2]
+            return [1, tip]
+    points, logs = itertools.chain([P1], itertools.repeat(P2)), ([], [])
+    sides = []
+    for at, log in enumerate(logs):
+        replies = [None, b"\x02", b"\x02"]
+        sides.append(ntcversions.Side(
+            lambda replies=replies, log=log, at=at: Node(replies, log, at == refusing or other_refuses)))
+    answers, used = ntcversions.ask_both(*sides, lambda: next(points), 5, ["a", "b"])
+    return answers, used, logs
 
 
 class VersionMatrixTest(unittest.TestCase):
@@ -52,7 +87,7 @@ class VersionMatrixTest(unittest.TestCase):
         log, replies = [], [None, None, b"\x03"]
         answers = asked(lambda: Session(replies, log), ["a", "b", "c"])
         self.assertEqual(answers, [None, None, b"\x03"])
-        self.assertEqual(log, ["open", ("acquire", "point"), "close"] * 3)
+        self.assertEqual(log, ["open", ("acquire", P0[:2]), "close"] * 3)
 
     def test_a_close_after_an_answer_is_a_refusal_only_on_a_session_of_its_own(self):
         # the first close is a session that ended after its answer, taking the query into a pipe nobody reads
@@ -63,29 +98,32 @@ class VersionMatrixTest(unittest.TestCase):
             self.assertEqual((log.count("open"), replies), (2, []))
 
     def test_a_point_that_became_too_old_is_replaced_for_both(self):
-        class Aging(Session):
-            """Acquires the first point once, then no longer."""
-            def acquire(self, point):
-                if (point, "open") == ("p1", self.log[-1]) and ("acquire", "p1") in self.log:
-                    raise ntcquery.AcquireRefused(0)
-                super().acquire(point)
-        points = iter(["p1", "p2"])
-        ref_replies, scala_replies = [None, b"\x02"], [None, b"\x02"]
-        ref_log, scala_log = [], []
-        answers, used = ntcversions.ask_both(
-            ntcversions.Side(lambda: Aging(ref_replies, ref_log)),
-            ntcversions.Side(lambda: Session(scala_replies, scala_log)), lambda: next(points), ["a", "b"])
-        self.assertEqual((answers, used), ([(None, None), (b"\x02", b"\x02")], ["p1", "p2"]))
-        for log in (ref_log, scala_log):
-            self.assertEqual([e for e in log if e[0] == "acquire"], [("acquire", "p1"), ("acquire", "p2")])
+        answers, used, logs = both(refusals={"p1": 0}, tip=11)
+        self.assertEqual((answers, used), ([(None, None), (b"\x02", b"\x02")], [P1, P2]))
+        for log in logs:
+            self.assertEqual([e for e in log if e[0] == "acquire" and e[1]], [("acquire", P1[:2]), ("acquire", P2[:2])])
+
+    def test_a_refusal_the_nodes_chain_does_not_explain_is_an_error(self):
+        # too old with no more than the security parameter's five blocks on it; off the chain one block below the tip
+        # while the other node still has it
+        for code, tip in ((0, 10), (1, 6)):
+            for refusing in (0, 1):
+                with self.assertRaises(ntcquery.AcquireRefused):
+                    both(refusals={"p1": code}, tip=tip, refusing=refusing)
+
+    def test_a_point_the_chain_left_is_replaced(self):
+        self.assertEqual(both(refusals={"p1": 1}, tip=5)[1], [P1, P2])  # not so far yet, or another block there
+        self.assertEqual(both(refusals={"p1": 1}, tip=6, other_refuses=True)[1], [P1, P2])
 
     def test_a_point_refused_every_time_is_an_error(self):
-        class Refusing(Session):
-            def acquire(self, point):
-                raise ntcquery.AcquireRefused(1)
-        with self.assertRaises(ntcquery.AcquireRefused):
-            ntcversions.ask_both(ntcversions.Side(lambda: Refusing([], [])),
-                                 ntcversions.Side(lambda: Session([], [])), lambda: "p", ["a"], attempts=3)
+        with self.assertRaisesRegex(RuntimeError, "no point both nodes acquire in 10 tries"):
+            both(refusals={"p1": 0, "p2": 0}, tip=99)
+
+    def test_the_boundary_of_two_versions_is_the_genesis_alone(self):
+        a, b = b"\x01", b"\x02"
+        self.assertTrue(all(ntcversions.boundary((a, a), (a, b), (b, b)).values()))
+        self.assertFalse(any(ntcversions.boundary((a, b), (a, a), (a, b)).values()))
+        self.assertFalse(any(ntcversions.boundary((None, None), (None, a), (None, None)).values()))
 
     def test_a_close_never_matches(self):
         self.assertFalse(ntcversions.row("q", None, None)["matched"])

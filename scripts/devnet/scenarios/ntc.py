@@ -290,7 +290,7 @@ def cli_comparison(args, root, subjects, attempts=20, patience=120):
     for label, text in subjects:
         record = {"matched": 0, "total": 0, "unbracketed": 0}
         outcome, deadline = None, time.monotonic() + patience
-        while record["unbracketed"] < attempts:
+        while record["unbracketed"] < attempts and (outcome is None or time.monotonic() < deadline):
             before = (point_of(args, "h", root), point_of(args, "s", root))
             h, s = cli(args, "h", text), cli(args, "s", text)
             after = (point_of(args, "h", root), point_of(args, "s", root))
@@ -298,7 +298,7 @@ def cli_comparison(args, root, subjects, attempts=20, patience=120):
                 record["unbracketed"] += 1
                 continue
             outcome = (h, s)
-            if h[0] == 0 or h != s or time.monotonic() >= deadline:
+            if h[0] == 0 or h != s:
                 break
             record["failedAlike"] = record.get("failedAlike", 0) + 1
         if outcome is not None:
@@ -809,8 +809,9 @@ def ntc(args):
             loader.wait()
         loaders = []
         print(json.dumps({"settled": settle(args, root)}), flush=True)
+        genesis = json.loads(in_ref(args.name, f"cat {ENV}/shelley-genesis.json").stdout)
         versions = compare_versions(args.name, f"{ENV}/socket/node1/sock",
-                                   str(root / "scala-sock" / "node.socket"), root,
+                                   str(root / "scala-sock" / "node.socket"), root, genesis["securityParam"],
                                    retired=drops_retired(args.reference_build))
         print(json.dumps({"queryVersions": versions}), flush=True)
         if versions["matched"] != versions["compared"] or not all(versions["boundary"].values()):
@@ -824,7 +825,7 @@ def ntc(args):
         delegator = f"{ENV}/stake-delegators/delegator1/staking.vkey"
         info["stake"] = in_ref(args.name, f"{CLI} stake-address build --stake-verification-key-file {delegator} "
                                           f"--testnet-magic {MAGIC}").stdout.strip()
-        info["start"] = minute_in(json.loads(in_ref(args.name, f"cat {ENV}/shelley-genesis.json").stdout)["systemStart"])
+        info["start"] = minute_in(genesis["systemStart"])
         info["leader"] = LEADER_ARGUMENTS
         info["opcert"] = f"{LEADER_DIR}/opcert.cert"
         share_leader_files(args)
