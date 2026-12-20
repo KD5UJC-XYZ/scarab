@@ -709,7 +709,7 @@ object ConwayTxBody:
         f.get(4)
           .traverse(
             CborRead.oset(_, DecodeField.Certificates, version)(
-              ConwayTxCert.read(_, version)
+              ConwayTxCert.read(_, version, layout)
             )(ConwayTxCert.Parsed.identity)
           )
       )

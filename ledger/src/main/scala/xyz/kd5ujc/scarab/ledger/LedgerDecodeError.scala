@@ -172,11 +172,17 @@ object LedgerDecodeError:
       NotYet(DijkstraNotYet.Rules)
     )
 
+  // `mkAssetName` (`cardano-ledger` 8261c3ff `Mary/Value.hs:134`) formats `"AssetName exceeds 32 bytes: "`
+  // followed by `show (BS16.encode ...)` (double-quoted lowercase hex). Releases 11.1 (`f649f975`
+  // `Mary/Value.hs:132`) and 11.2 (`29a7d656` `Mary/Value.hs:137`) raise
+  // `DecoderErrorCustom "asset name exceeds 32 bytes:" (assetNameToTextAsHex ...)`, rendered by
+  // `cardano-binary` (`cardano-base` 060819b5 `FromCBOR.hs:135-144`) as
+  // `"An error occured while decoding asset name exceeds 32 bytes:.\nError: <hex>"`.
   private def assetNameDiagnostic(name: Bytes, build: ReferenceBuild): String = build match
     case ReferenceBuild.Leios =>
-      s"AssetName exceeds 32 bytes: ${name.hex}"
+      s"""AssetName exceeds 32 bytes: "${name.hex}""""
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
-      s"asset name exceeds 32 bytes: ${name.hex}"
+      s"An error occured while decoding asset name exceeds 32 bytes:.\nError: ${name.hex}"
 
   private def repr(x: Any): String = x match
     case site: DecodeSite            => site.show

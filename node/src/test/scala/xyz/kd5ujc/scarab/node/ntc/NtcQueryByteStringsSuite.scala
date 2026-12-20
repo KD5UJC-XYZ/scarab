@@ -113,4 +113,13 @@ class NtcQueryByteStringsSuite extends FunSuite:
       NtcQuery.decode(chunkedTxIn, QueryTable.Leios, v23),
       Left(NtcQuery.Error.InvalidTxIn(LedgerDecodeError.IndefiniteLength(DecodeField.InputId)))
     )
+    // Through session dispatch (`StateLayout.Leios`): V23 uses QueryTable.Leios (definite-only),
+    // while V22 retains the approved QueryTable.Node11_1 fallback (#826)
+    val v22 = xyz.kd5ujc.scarab.protocol.NtcVersion.V22
+    val leiosLayout = xyz.kd5ujc.scarab.protocol.StateLayout.Leios
+    assertEquals(
+      NtcQuery.decode(chunkedTxIn, leiosLayout, v23),
+      Left(NtcQuery.Error.InvalidTxIn(LedgerDecodeError.IndefiniteLength(DecodeField.InputId)))
+    )
+    assert(NtcQuery.decode(chunkedTxIn, leiosLayout, v22).isRight)
   }

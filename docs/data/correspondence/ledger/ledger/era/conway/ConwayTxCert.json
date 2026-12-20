@@ -9,7 +9,7 @@
  "entries": {
   "def ledger.era.conway.ConwayTxCert.read": {
    "class": "Mirror",
-   "digest": "7d068181ac6966f1",
+   "digest": "92f123bfda08ff56",
    "evidence": [
     "ConwayEraReferenceSuite",
     "EraConwaySuite"

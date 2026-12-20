@@ -498,14 +498,76 @@ private[dijkstra] object DijkstraOnePassExpected:
       true
     case _ => false
 
-  /** Whether `read` is the refusal of an indefinite-length byte string or text string, which
-    * rc-2026w51 refuses at every decoder version (cardano-ledger 8261c3ff, cardano-ledger#6326): a
-    * transaction recorded here with chunked bytes or text, accepted or refused for a fault the
-    * decoder reaches later, is refused there with `IndefiniteLength`.
+  private def parseIndexed(raw: Vector[String]): Map[Int, String] =
+    raw.mkString
+      .split(',')
+      .iterator
+      .map { s =>
+        val k = s.indexOf(':')
+        s.substring(0, k).toInt -> s.substring(k + 1)
+      }
+      .toMap
+
+  /** The exact indices in [[fixedMutants]] whose verdict changes to `IndefiniteLength` under
+    * rc-2026w51 (`cardano-ledger 8261c3ff`, `cardano-ledger#6326`), mapped to their fixed refusal
+    * code ([[code]]).
     */
-  def indefiniteLengthAtPin(read: Option[Either[EraTxError, ?]]): Boolean = read match
-    case Some(Left(EraTxError.Decode(L.IndefiniteLength(_)))) => true
-    case _                                                    => false
+  val fixedMutantsIndefiniteAtPin: Map[Int, String] = parseIndexed(
+    Vector(
+      "124:740a3316,126:17055715,154:5ebfba02,227:5ebfba02,231:5ebfba02,244:5ebfba02,",
+      "250:9bcd90dd,303:9bcd90dd,398:5ebfba02,446:9bcd90dd,474:9bcd90dd,511:9bcd90dd,",
+      "512:5ebfba02,521:13dbf66c,532:ca5280a8,549:189a6b7a,558:0c4e003a,578:aa83053e,",
+      "641:13dbf66c,648:9bcd90dd,678:5ebfba02,682:9bcd90dd,691:5ebfba02,818:5ebfba02,",
+      "849:9bcd90dd,854:9bcd90dd,905:740a3316,919:740a3316,950:5ebfba02,951:22fd6e4e,",
+      "966:9bcd90dd,1045:17055715,1063:740a3316,1084:6537db61,1397:5ebfba02,1437:9bcd90dd,",
+      "1531:9bcd90dd,1533:826da9b2,1552:9bcd90dd,1562:9bcd90dd,1563:9bcd90dd,1581:17055715,",
+      "1655:5ebfba02,1669:5ebfba02,1693:6c771f74,1709:5ebfba02,1727:5ebfba02,1779:5ebfba02,",
+      "1784:5ebfba02,1785:a6dd9c78,1792:13dbf66c,1794:13dbf66c,1803:ca5280a8,1836:daaee511,",
+      "1849:aa83053e,1864:9bcd90dd,1967:6e441e1f,1995:9bcd90dd,1996:5ebfba02,2027:5ebfba02,",
+      "2030:740a3316,2061:9bcd90dd,2066:0d399ec1,2101:5ebfba02,2154:aa83053e,2176:b9413aae,",
+      "2190:5ebfba02,2193:22fd6e4e,2220:9bcd90dd,2242:22fd6e4e,2296:9bcd90dd,2303:740a3316,",
+      "2318:5ebfba02,2377:1b2796c7,2385:5ebfba02,2597:826da9b2,2616:5ebfba02,2618:826da9b2,",
+      "2634:17055715,2777:9bcd90dd,2797:17055715,2810:17055715,2816:826da9b2,2853:5ebfba02,",
+      "2878:9bcd90dd,2887:17055715,2894:5ebfba02,2897:17055715,2899:5ebfba02,2928:9bcd90dd,",
+      "2940:5ebfba02,2962:5ebfba02,2988:9bcd90dd,2999:b9413aae,3073:8be8c0f2,3074:5ebfba02,",
+      "3181:13dbf66c,3289:9bcd90dd,3342:9bcd90dd,3343:9bcd90dd,3352:5ebfba02,3411:5ebfba02,",
+      "3416:28b77eb7,3418:5ebfba02,3419:22fd6e4e,3464:0d399ec1,3489:9bcd90dd,3586:9bcd90dd,",
+      "3602:5ebfba02,3650:5ebfba02,3971:740a3316,4073:826da9b2,4211:5ebfba02,4221:5ebfba02,",
+      "4238:9bcd90dd,4252:9bcd90dd,4270:b9413aae,4297:9bcd90dd,4345:ca5280a8,4378:daaee511,",
+      "4391:aa83053e,4404:6537db61,4454:13dbf66c,4516:9bcd90dd,4569:5ebfba02,4571:17055715,",
+      "4574:fa0865e9,4688:b9413aae,4711:740a3316,4792:0d399ec1,4798:9bcd90dd,4821:0b898a86,",
+      "4845:5ebfba02,4854:dc618af6,4858:17055715,4868:9bcd90dd,4885:5ebfba02,4896:dc618af6,",
+      "4899:13dbf66c,5158:17055715,5168:5ebfba02,5297:826da9b2,5320:826da9b2,5322:740a3316,",
+      "5327:9bcd90dd,5330:740a3316,5338:17055715,5390:5ebfba02,5391:17055715,5430:740a3316,",
+      "5454:9bcd90dd,5522:0d399ec1,5541:b9413aae,5545:b9413aae,5547:b9413aae,5558:22fd6e4e,",
+      "5616:ca5280a8,5623:ca5280a8,5672:9bcd90dd,5692:9bcd90dd,5716:440e7dff,5718:610726f8,",
+      "5754:6e441e1f,5765:9bcd90dd,5773:a6dd9c78,5817:5ebfba02,5840:740a3316,5906:9bcd90dd,",
+      "5922:9bcd90dd,5924:5ebfba02,5942:5ebfba02,5963:28b77eb7,5985:740a3316"
+    )
+  )
+
+  /** The exact indices in [[textMutantCodes]] whose verdict changes to `IndefiniteLength` under
+    * rc-2026w51 (`cardano-ledger 8261c3ff`, `cardano-ledger#6326`), mapped to their fixed refusal
+    * code ([[code]]).
+    */
+  val textMutantsIndefiniteAtPin: Map[Int, String] = parseIndexed(
+    Vector(
+      "1:13dbf66c,2:13dbf66c,3:13dbf66c,4:13dbf66c,5:13dbf66c,6:13dbf66c,",
+      "7:13dbf66c,8:daaee511,9:daaee511,10:daaee511,11:daaee511,12:daaee511,",
+      "15:1c9595d4,16:1c9595d4,17:daaee511,18:daaee511,20:13dbf66c,21:13dbf66c,",
+      "22:13dbf66c,23:13dbf66c,24:13dbf66c,25:13dbf66c,26:13dbf66c,27:13dbf66c,",
+      "28:13dbf66c,31:13dbf66c,32:13dbf66c,33:13dbf66c,36:13dbf66c,38:13dbf66c,",
+      "39:13dbf66c,40:13dbf66c,42:13dbf66c,45:13dbf66c,46:13dbf66c,47:13dbf66c,",
+      "48:13dbf66c,52:13dbf66c,53:13dbf66c,54:13dbf66c,55:13dbf66c,56:13dbf66c,",
+      "69:13dbf66c,70:13dbf66c,73:13dbf66c,75:13dbf66c,77:13dbf66c,78:13dbf66c,",
+      "79:13dbf66c,80:13dbf66c,83:13dbf66c,85:13dbf66c,89:13dbf66c,92:13dbf66c,",
+      "96:13dbf66c,98:13dbf66c,99:13dbf66c,100:13dbf66c,101:13dbf66c,102:13dbf66c,",
+      "103:13dbf66c,104:13dbf66c,105:13dbf66c,131:13dbf66c,133:13dbf66c,134:13dbf66c,",
+      "135:13dbf66c,138:13dbf66c,139:13dbf66c,140:13dbf66c,141:13dbf66c,142:13dbf66c,",
+      "143:13dbf66c,144:13dbf66c,145:13dbf66c,147:13dbf66c,172:13dbf66c,339:13dbf66c,",
+      "346:13dbf66c,354:13dbf66c"
+    )
+  )
 
   /** The corpus transactions whose chunked byte or text strings rc-2026w51 refuses (cardano-ledger
     * 8261c3ff, cardano-ledger#6326), by case name with the refusal.

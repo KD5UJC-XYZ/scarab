@@ -89,7 +89,7 @@ private[ledger] object V12:
   def bytesN(n: Node, size: Int, what: DecodeSite)(using ByteStrings): Result[Bytes] =
     CborRead.bytesN(n, size, what)
 
-  /** `decodeStringDefOrIndef` (`29a7d656` `Decoder.hs:1086-1091`): a definite text or a chunked
+  /** `decodeStringDefOrIndef` (`29a7d656` `Decoder.hs:1585-1590`): a definite text or a chunked
     * one, each chunk definite and UTF-8 on its own, which the decode of the item has already
     * checked.
     */
@@ -103,9 +103,9 @@ private[ledger] object V12:
   def text(n: Node, what: DecodeSite): Result[String] =
     text(n, what, ReferenceBuild.Leios)
 
-  /** `decodeString` at version 12 for `build`: release 11.1 (`048b78d2` `Decoder.hs:1115-1116`) and
+  /** `decodeString` at version 12 for `build`: release 11.1 (`048b78d2` `Decoder.hs:1614-1615`) and
     * Leios (`8261c3ff`, cardano-ledger#6326) require definite CBOR text, while release 11.2
-    * (`29a7d656` `Decoder.hs:1056-1061`) accepts chunked text at version 12.
+    * (`29a7d656` `Decoder.hs:1555-1560`) accepts chunked text at version 12.
     */
   def text(n: Node, what: DecodeSite, build: ReferenceBuild): Result[String] =
     build match

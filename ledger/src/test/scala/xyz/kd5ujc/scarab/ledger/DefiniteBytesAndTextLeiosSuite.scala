@@ -6,6 +6,7 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.ledger.dijkstra.{DijkstraBlsKey, DijkstraCert, DijkstraRelay, V12}
 import xyz.kd5ujc.scarab.ledger.era.EraTxError
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraTx, EbReferences}
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
@@ -341,10 +342,11 @@ class DefiniteBytesAndTextLeiosSuite extends FunSuite:
         Some(EraTxError.Decode(LedgerDecodeError.IndefiniteLength(site))),
         s"Leios tx: $label"
       )
+      val tx3 = arr(minBody(4 -> arr(cert)), cborMap(), hex("f6"))
       assertEquals(
-        DijkstraTx.inBlockFor(ReferenceBuild.Release11_1)(n).left.toOption,
+        DijkstraTx.inRelease11_1Block(node(tx3)).left.toOption,
         Some(EraTxError.Decode(LedgerDecodeError.IndefiniteLength(site))),
-        s"11.1 tx: $label"
+        s"11.1 inRelease11_1Block: $label"
       )
       assert(
         DijkstraTx.inBlockFor(ReferenceBuild.Release11_2)(n).isRight,
@@ -630,11 +632,25 @@ class DefiniteBytesAndTextLeiosSuite extends FunSuite:
         )
       )
 
-    // 32-byte definite name is accepted on every build
+    // 32-byte definite name is accepted on every build (11.1 via 3-element `inRelease11_1Block`)
+    val okTx3 = node(
+      arr(
+        minBody(
+          1 -> arr(
+            arr(
+              defBytes(addr29),
+              arr(u(1000000), cborMap(defBytes(h28) -> cborMap(defBytes(name32) -> u(1))))
+            )
+          )
+        ),
+        cborMap(),
+        hex("f6")
+      )
+    )
+    assert(DijkstraTx.inRelease11_1Block(okTx3).isRight, "11.1 should accept 32-byte asset name")
     val okTx = node(txWithAsset(defBytes(name32)))
-    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach {
-      b =>
-        assert(DijkstraTx.inBlockFor(b)(okTx).isRight, s"$b should accept 32-byte asset name")
+    Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { b =>
+      assert(DijkstraTx.inBlockFor(b)(okTx).isRight, s"$b should accept 32-byte asset name")
     }
 
     // Definite 33-byte name under Leios (rc-2026w51, cardano-ledger 8261c3ff `mkAssetName`)
@@ -644,29 +660,54 @@ class DefiniteBytesAndTextLeiosSuite extends FunSuite:
       name33,
       ReferenceBuild.Leios
     )
+    val leiosMsg = s"""AssetName exceeds 32 bytes: "${name33.hex}""""
     assertEquals(
       DijkstraTx.inBlockFor(ReferenceBuild.Leios)(tooLong),
       Left(EraTxError.Decode(expectedLeios))
     )
-    assertEquals(expectedLeios.message, s"AssetName exceeds 32 bytes: ${name33.hex}")
-    assertEquals(expectedLeios.show, s"AssetName exceeds 32 bytes: ${name33.hex}")
-    assertEquals(expectedLeios.toString, s"AssetName exceeds 32 bytes: ${name33.hex}")
+    assertEquals(expectedLeios.message, leiosMsg)
+    assertEquals(expectedLeios.show, leiosMsg)
+    assertEquals(expectedLeios.toString, leiosMsg)
 
-    // Definite 33-byte name under Release11_1 and Release11_2 (`DecCBOR AssetName` at f649f975 / 29a7d656)
-    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { b =>
-      val expectedRelease = LedgerDecodeError.AssetNameLength(DecodeField.OutputValue, name33, b)
-      assertEquals(
-        DijkstraTx.inBlockFor(b)(tooLong),
-        Left(EraTxError.Decode(expectedRelease)),
-        b.toString
+    // Definite 33-byte name under Release11_1 (3-element block tx via `inRelease11_1Block`) and
+    // Release11_2 (4-element block tx via `inBlockFor`), matching `DecCBOR AssetName` at
+    // f649f975 / 29a7d656 and `cardano-binary` `FromCBOR.hs:135-144`
+    val releaseMsg =
+      s"An error occured while decoding asset name exceeds 32 bytes:.\nError: ${name33.hex}"
+    val tooLong3 = node(
+      arr(
+        minBody(
+          1 -> arr(
+            arr(
+              defBytes(addr29),
+              arr(u(1000000), cborMap(defBytes(h28) -> cborMap(defBytes(name33) -> u(1))))
+            )
+          )
+        ),
+        cborMap(),
+        hex("f6")
       )
-      assertEquals(
-        expectedRelease.message,
-        s"asset name exceeds 32 bytes: ${name33.hex}",
-        b.toString
-      )
-      assertEquals(expectedRelease.show, s"asset name exceeds 32 bytes: ${name33.hex}", b.toString)
-    }
+    )
+    val expected11_1 = LedgerDecodeError.AssetNameLength(
+      DecodeField.OutputValue,
+      name33,
+      ReferenceBuild.Release11_1
+    )
+    assertEquals(DijkstraTx.inRelease11_1Block(tooLong3), Left(EraTxError.Decode(expected11_1)))
+    assertEquals(expected11_1.message, releaseMsg)
+    assertEquals(expected11_1.show, releaseMsg)
+
+    val expected11_2 = LedgerDecodeError.AssetNameLength(
+      DecodeField.OutputValue,
+      name33,
+      ReferenceBuild.Release11_2
+    )
+    assertEquals(
+      DijkstraTx.inBlockFor(ReferenceBuild.Release11_2)(tooLong),
+      Left(EraTxError.Decode(expected11_2))
+    )
+    assertEquals(expected11_2.message, releaseMsg)
+    assertEquals(expected11_2.show, releaseMsg)
 
     // Pre-Dijkstra Mary..Conway Value.decode carries the build's diagnostic too
     val flatValueNode =
@@ -722,5 +763,184 @@ class DefiniteBytesAndTextLeiosSuite extends FunSuite:
           )
         )
       )
+    )
+  }
+
+  test(
+    "BlockTransport preserves the selected ReferenceBuild for fetched pre-Dijkstra transactions"
+  ) {
+    val name33 = Bytes.fromArray(Array.fill[Byte](33)(0x01.toByte))
+    val txBody = minBody(
+      1 -> arr(
+        arr(
+          defBytes(addr29),
+          arr(u(1000000), cborMap(defBytes(h28) -> cborMap(defBytes(name33) -> u(1))))
+        )
+      )
+    )
+    val bodyHash = xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(
+      xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(arr(txBody)) ++
+        xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(arr(cborMap())) ++
+        xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(cborMap()) ++
+        xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(arr())
+    )
+    val conwayHdrBody = arr(
+      u(1),
+      u(20),
+      defBytes(h32),
+      defBytes(vkey32),
+      defBytes(vkey32),
+      arr(defBytes(vrfOut64), defBytes(vrfProof80)),
+      u(100),
+      defBytes(bodyHash),
+      arr(defBytes(vkey32), u(0), u(0), defBytes(sig64)),
+      arr(u(10), u(0))
+    )
+    val hdrRaw = arr(conwayHdrBody, defBytes(kes448))
+    val announced = Header
+      .fromRaw(Era.Conway, hdrRaw, DecoderVersion.of(Era.Conway))
+      .fold(e => fail(e.toString), identity)
+    val blockRaw = arr(u(7), arr(hdrRaw, arr(txBody), arr(cborMap()), cborMap(), arr()))
+
+    val leiosRes = BlockTransport.check(announced, blockRaw, ReferenceBuild.Leios)
+    leiosRes match
+      case Left(
+            BlockTransportError.TransactionDecode(
+              _,
+              e @ LedgerDecodeError.AssetNameLength(
+                DecodeField.OutputValue,
+                n,
+                ReferenceBuild.Leios
+              )
+            )
+          ) =>
+        assertEquals(n, name33)
+        assertEquals(e.message, s"""AssetName exceeds 32 bytes: "${name33.hex}"""")
+      case other => fail(s"expected Leios AssetNameLength from BlockTransport, got: $other")
+
+    val releaseRes = BlockTransport.check(announced, blockRaw, ReferenceBuild.Release11_1)
+    releaseRes match
+      case Left(
+            BlockTransportError.TransactionDecode(
+              _,
+              e @ LedgerDecodeError.AssetNameLength(
+                DecodeField.OutputValue,
+                n,
+                ReferenceBuild.Release11_1
+              )
+            )
+          ) =>
+        assertEquals(n, name33)
+        assertEquals(
+          e.message,
+          s"An error occured while decoding asset name exceeds 32 bytes:.\nError: ${name33.hex}"
+        )
+      case other => fail(s"expected Release11_1 AssetNameLength from BlockTransport, got: $other")
+  }
+
+  test(
+    "ConwayTx explicit-version decoding at v12 enforces definite witnesses, aux scripts and certs under Leios"
+  ) {
+    val plutusProg = hex("4e4d01000022220011")
+    val chunkedVkeyTx = arr(
+      minBody(),
+      cborMap(u(0) -> arr(arr(chunkedBytes(vkey32), defBytes(sig64)))),
+      hex("f5"),
+      hex("f6")
+    )
+    val chunkedPlutusTx = arr(
+      minBody(),
+      cborMap(u(7) -> arr(chunkedBytes(plutusProg))),
+      hex("f5"),
+      hex("f6")
+    )
+    val chunkedAuxScriptTx = arr(
+      minBody(),
+      cborMap(),
+      hex("f5"),
+      tag(259, cborMap(u(3) -> arr(chunkedBytes(plutusProg))))
+    )
+    val chunkedCertTx = arr(
+      minBody(4 -> arr(arr(u(7), arr(u(0), chunkedBytes(h28)), u(2000000)))),
+      cborMap(),
+      hex("f5"),
+      hex("f6")
+    )
+    val cases = Vector(
+      ("witness vkey", chunkedVkeyTx, DecodeField.Vkey),
+      ("witness Plutus script", chunkedPlutusTx, DecodeField.PlutusScript),
+      ("aux Plutus script", chunkedAuxScriptTx, DecodeField.AuxiliaryPlutusScript),
+      ("certificate credential", chunkedCertTx, DecodeField.CertificateCredential)
+    )
+    cases.foreach { (label, raw, site) =>
+      assertEquals(
+        ConwayTx.fromEnvelopeAt(raw, StateLayout.Leios, DecoderVersion.Dijkstra).left.toOption,
+        Some(EraTxError.Decode(LedgerDecodeError.IndefiniteLength(site))),
+        s"Leios ConwayTx at v12: $label"
+      )
+      assert(
+        ConwayTx.fromEnvelopeAt(raw, StateLayout.Node11_1, DecoderVersion.Dijkstra).isRight,
+        s"11.1 ConwayTx at v12 should accept $label"
+      )
+      val parts = TxEnvelope
+        .parts(node(raw), Era.Conway)
+        .fold(e => fail(s"$label: $e"), identity)
+      assertEquals(
+        ConwayTx.decodeAt(parts, StateLayout.Leios, DecoderVersion.Dijkstra).left.toOption,
+        Some(EraTxError.Decode(LedgerDecodeError.IndefiniteLength(site))),
+        s"Leios ConwayTx.decodeAt v12: $label"
+      )
+      assert(
+        ConwayTx.decodeAt(parts, StateLayout.Node11_1, DecoderVersion.Dijkstra).isRight,
+        s"11.1 ConwayTx.decodeAt v12 should accept $label"
+      )
+    }
+  }
+
+  test(
+    "Block.decodeShelley dispatches 11.1 (3-element) and 11.2 (4-element) Dijkstra blocks with their byte/text rules"
+  ) {
+    val praosBody = arr(
+      u(1),
+      u(20),
+      defBytes(h32),
+      defBytes(vkey32),
+      defBytes(vkey32),
+      arr(defBytes(vrfOut64), defBytes(vrfProof80)),
+      u(100),
+      defBytes(h32),
+      arr(defBytes(vkey32), u(0), u(0), defBytes(sig64)),
+      arr(u(12), u(0))
+    )
+    val hdrRaw = arr(praosBody, defBytes(kes448))
+    val bodyChunkedIn = minBody(0 -> arr(arr(chunkedBytes(h32), u(0))))
+    val bodyChunkedUrl = minBody(
+      4 -> arr(
+        arr(
+          u(16),
+          arr(u(0), defBytes(h28)),
+          u(500000000),
+          arr(chunkedText("https://example.org/drep.json"), defBytes(h32))
+        )
+      )
+    )
+    def release11_1Block(txBody: Bytes): Bytes =
+      arr(
+        u(8),
+        arr(hdrRaw, arr(hex("f6"), arr(arr(txBody, cborMap(), hex("f6"))), hex("f6"), hex("f6")))
+      )
+    def release11_2Block(txBody: Bytes): Bytes =
+      arr(
+        u(8),
+        arr(hdrRaw, arr(arr(arr(txBody, cborMap(), hex("f6"), hex("f5"))), hex("f6"), hex("f6")))
+      )
+
+    // Release 11.1: accepts chunked bytes at v12, refuses chunked text at every version
+    assert(Block.decodeShelley(release11_1Block(bodyChunkedIn), ReferenceBuild.Release11_1).isRight)
+    assert(Block.decodeShelley(release11_1Block(bodyChunkedUrl), ReferenceBuild.Release11_1).isLeft)
+    // Release 11.2: accepts both chunked bytes and chunked text at v12
+    assert(Block.decodeShelley(release11_2Block(bodyChunkedIn), ReferenceBuild.Release11_2).isRight)
+    assert(
+      Block.decodeShelley(release11_2Block(bodyChunkedUrl), ReferenceBuild.Release11_2).isRight
     )
   }

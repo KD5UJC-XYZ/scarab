@@ -468,11 +468,11 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
       val got = DijkstraOnePassExpected.code(decoded)
       assertEquals(got.take(1) == "A", o == Outcome.Accepted, s"mutant $i ($part)")
       val atPin =
-        if recorded(i) != "N" &&
-          (DijkstraOnePassExpected.compressedKeyAtPin(decoded) ||
-            DijkstraOnePassExpected.indefiniteLengthAtPin(decoded))
-        then got
-        else DijkstraOnePassExpected.atPin(recorded(i), got)
+        DijkstraOnePassExpected.fixedMutantsIndefiniteAtPin.getOrElse(
+          i,
+          if recorded(i) != "N" && DijkstraOnePassExpected.compressedKeyAtPin(decoded) then got
+          else DijkstraOnePassExpected.atPin(recorded(i), got)
+        )
       assertEquals(got, atPin, s"mutant $i ($part)")
       Option.when(got != recorded(i))((recorded(i), got))
     }.flatten
@@ -549,9 +549,8 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
     codes.zip(DijkstraOnePassExpected.textMutantCodes).zipWithIndex.foreach {
       case ((got, want), i) =>
         val atPin =
-          if want != "N" && DijkstraOnePassExpected.indefiniteLengthAtPin(decodedMutants(i)) then
-            got
-          else DijkstraOnePassExpected.atPin(want, got)
+          DijkstraOnePassExpected.textMutantsIndefiniteAtPin
+            .getOrElse(i, DijkstraOnePassExpected.atPin(want, got))
         assertEquals(got, atPin, s"${mutants(i)._1} mutant $i")
     }
     val letters = DijkstraOnePassExpected.textMutants

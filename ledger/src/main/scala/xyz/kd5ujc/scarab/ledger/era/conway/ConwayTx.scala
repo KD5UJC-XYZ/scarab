@@ -82,8 +82,8 @@ object ConwayTx:
   ): Either[EraTxError, ConwayTx] =
     (
       ConwayTxBody.decodeAt(t.body, layout, version),
-      ConwayTxWits.decodeAt(t.witnesses, version),
-      t.auxiliaryData.traverse(ConwayTxAuxData.decodeAt(_, version))
+      ConwayTxWits.decodeAt(t.witnesses, version, layout),
+      t.auxiliaryData.traverse(ConwayTxAuxData.decodeAt(_, version, layout))
     ).mapN((body, wits, aux) => ConwayTx(body, wits, IsPhase2Valid.of(t.isValid), aux))
 
   /** A whole Conway transaction as a client or a peer submits it (`decodeRecordNamed "AlonzoTx"`,
@@ -130,10 +130,10 @@ object ConwayTx:
     TxEnvelope.decodeRecordWithBodyId(node, Era.Conway)(
       if detached then n => ConwayTxBody.decodeAt(n.original, layout, version)
       else ConwayTxBody.fromItemAt(_, layout, version),
-      if detached then n => ConwayTxWits.decodeAt(n.original, version)
-      else ConwayTxWits.fromItemAt(_, version),
-      if detached then n => ConwayTxAuxData.decodeAt(n.original, version)
-      else ConwayTxAuxData.fromItemAt(_, version)
+      if detached then n => ConwayTxWits.decodeAt(n.original, version, layout)
+      else ConwayTxWits.fromItemAt(_, version, layout),
+      if detached then n => ConwayTxAuxData.decodeAt(n.original, version, layout)
+      else ConwayTxAuxData.fromItemAt(_, version, layout)
     )((parts, b, w, valid, a) => (parts, ConwayTx(b, w, IsPhase2Valid.of(valid), a)))
 
   /** `TranslateEra ConwayEra (Tx TopTx)` (`eras/conway/impl/src/Cardano/Ledger/Conway/

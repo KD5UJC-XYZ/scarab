@@ -45,9 +45,9 @@ object ByteStrings:
     if version.atLeast(12) then Chunked else Definite
 
   /** The byte-string policy of `version` under `build`:
-    *   - `Release11_1` (`cardano-ledger-binary` `048b78d2`, `Decoder.hs:355-373, 930-946`) and
-    *     `Release11_2` (`29a7d656`, `Decoder.hs:358-363, 880-885`) accept chunked byte strings and
-    *     byte arrays from version 12 (`ifDecoderVersionAtLeast (natVersion @12)`);
+    *   - `Release11_1` (`cardano-ledger-binary` `048b78d2`, `Decoder.hs:355-373, 1429-1445`) and
+    *     `Release11_2` (`29a7d656`, `Decoder.hs:358-363, 1379-1384`) accept chunked byte strings
+    *     and byte arrays from version 12 (`ifDecoderVersionAtLeast (natVersion @12)`);
     *   - `Leios` (`cardano-ledger` `8261c3ff`, `rc-2026w51`, cardano-ledger#6326) reads definite
     *     byte strings and byte arrays only at every version.
     */

@@ -192,9 +192,10 @@ object ConwayTxCert:
     */
   private[ledger] def read(
       n: Node,
-      version: DecoderVersion = DecoderVersion.of(Era.Conway)
+      version: DecoderVersion = DecoderVersion.of(Era.Conway),
+      layout: StateLayout = StateLayout.Node11_1
   ): Either[LedgerDecodeError, Parsed] =
-    given ByteStrings = ByteStrings.of(version)
+    given ByteStrings = ByteStrings.forLayout(version, layout)
     def cred(node: Node) = FlatCredential.decode(node, DecodeField.CertificateCredential)
     def pool(node: Node) = CborRead.bytesN(node, 28, DecodeField.PoolId)
     def coin(node: Node) = CborRead.uint(node, DecodeField.CertificateCoin)
@@ -330,7 +331,7 @@ object ConwayTxCert:
       layout: StateLayout,
       version: DecoderVersion
   ): Either[EraTxError, ConwayTxCert] =
-    read(n, version).leftMap(EraTxError.Decode(_)).flatMap(build(_, version, layout))
+    read(n, version, layout).leftMap(EraTxError.Decode(_)).flatMap(build(_, version, layout))
 
   // A credential of role `R`: the decoder read its hash as 28 bytes, so it is one.
   private def credential[R <: KeyRole](c: FlatCredential): Either[EraTxError, Credential[R]] =
