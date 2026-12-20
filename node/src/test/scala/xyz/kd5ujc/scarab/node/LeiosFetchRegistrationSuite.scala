@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Outcome, Resource}
+import cats.effect.{Deferred, IO, Outcome, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.mtl.Raise
 import cats.syntax.all.*
@@ -29,6 +29,7 @@ import xyz.kd5ujc.scarab.network.{
   FailsOnUncaught,
   HotBundle,
   LeiosFetchInitiator,
+  LeiosFetchRequestHandler,
   LeiosNotifyServer,
   Mux,
   MuxChannel,
@@ -52,6 +53,7 @@ import xyz.kd5ujc.scarab.protocol.{
   LeiosNotify,
   LeiosWireError,
   ProtocolError,
+  TxBitmaps,
   TxSubmission2Fixtures
 }
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
@@ -118,14 +120,13 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
   /** Our side of the connection over `bearer`, initiator only, its hot protocols activated with
     * `leios` 's LeiosFetch client, until `use` ends.
     */
-  private def activated[A](bearer: Bearer[IO], bundle: HotBundle, leios: LeiosFetchInitiator[IO])(
+  private def activated[A](bearer: Bearer[IO], leios: LeiosFetchInitiator[IO])(
       use: IO[A]
-  )(using Net): IO[A] = activatedWith(bearer, bundle, leios)(_ => use)
+  )(using Net): IO[A] = activatedWith(bearer, leios)(_ => use)
 
   /** The same, `use` given the connection's protocol results. */
   private def activatedWith[A](
       bearer: Bearer[IO],
-      bundle: HotBundle,
       leios: LeiosFetchInitiator[IO]
   )(use: ProtocolResults[IO, Unit] => IO[A])(using Net): IO[A] =
     NodeToNode
@@ -134,7 +135,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
         magic,
         ChainSyncFixtures.rawItem,
         (),
-        NodeToNode.Settings(bundle = bundle)
+        LeiosFetchRig.dialling
       )
       .flatMap(warm =>
         Resource
@@ -196,11 +197,11 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                     b,
                     magic,
                     handlers(Some(LeiosFetchStoreHandler(theirs))),
-                    NodeToNodeServer.Settings(bundle = HotBundle.Leios)
+                    LeiosFetchRig.accepting
                   )
                   .background
                   .surround(
-                    activated(a, HotBundle.Leios, node.initiator(connection))(
+                    activated(a, node.initiator(connection))(
                       node.shared
                         .bracketPeer(connection, IsBigLedgerPeer.NotBigLedgerPeer)((_, vars) =>
                           LeiosFetchRig
@@ -251,7 +252,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
           (a, b) <- Bearer.inMemory[IO](64)
           // the activation is released as soon as the hot protocols are told to stop
           stoppedAtOnce = (net: Net) ?=>
-            activatedWith(a, HotBundle.Leios, node.initiator(connection))(results =>
+            activatedWith(a, node.initiator(connection))(results =>
               results.terminateHot.as(results)
             ).flatMap(_.snapshot.map(_.entries.get(Protocols.LeiosFetch).map(_.result)))
           ended <- typed(
@@ -260,7 +261,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                 b,
                 magic,
                 handlers(Some(LeiosFetchStoreHandler(theirs))),
-                NodeToNodeServer.Settings(bundle = HotBundle.Leios)
+                LeiosFetchRig.accepting
               )
               .background
               .surround(stoppedAtOnce)
@@ -288,7 +289,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
               b,
               magic,
               handlers(Some(LeiosFetchStoreHandler(theirs))),
-              NodeToNodeServer.Settings(bundle = HotBundle.Leios)
+              LeiosFetchRig.accepting
             )
             .background
             .surround(
@@ -298,7 +299,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                   magic,
                   ChainSyncFixtures.rawItem,
                   (),
-                  NodeToNode.Settings(bundle = HotBundle.Leios)
+                  LeiosFetchRig.dialling
                 )
                 .use(warm =>
                   (warm.applications.activateHot *>
@@ -343,6 +344,128 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
     }
   }
 
+  /** An endorser block a peer offers whole, with its transactions. */
+  private final case class Offered(eb: LeiosEb, txs: Vector[Bytes], slotNo: Int):
+    val point: EbPoint = EbPoint(slot(slotNo), LeiosEb.hashOf(eb.transactions.toVector))
+    val size: BytesSize = BytesSize.wrap(eb.encoded.size.toLong)
+    val announced: AnnouncementFields =
+      AnnouncementFields(ElId(point.slot, issuer), point.hash, size)
+    val offer: PeerOffer = PeerOffer(
+      Some(
+        EbBounds(
+          size,
+          BytesSize.wrap(txs.map(_.size.toLong).sum),
+          xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(-1L)
+        )
+      ),
+      OfferedHalves.BodyAndClosure(size)
+    )
+
+  private def offered(slotNo: Int, from: Int): Offered =
+    val txs = Vector.tabulate(40)(i => tx(from + i))
+    Offered(LeiosFetchRig.endorsing(NonEmptyVector.fromVectorUnsafe(txs)), txs, slotNo)
+
+  dirs.test(
+    "a reply held across a hot demotion is collected, and the next activation fetches on the bearer"
+  ) { dir =>
+    val blocks = Vector(offered(9, 0), offered(10, 100))
+    (store(dir / "a"), store(dir / "b")).tupled.use { (ours, theirs) =>
+      for
+        _ <- blocks.traverse_(o =>
+          ok(LeiosFetchRig.write(theirs, o.point, o.eb, o.txs.zipWithIndex.map((t, i) => i -> t)))
+        )
+        acquired <- LeiosAcquired.create[IO]
+        node <- LeiosFetchRig.node(ours, acquired.acquisitions)
+        _ <- blocks.traverse_(o =>
+          node.shared.outstanding.update(_.announced(o.announced, None)._1)
+        )
+        (a, b) <- Bearer.inMemory[IO](64)
+        demote <- Deferred[IO, Unit]
+        demoted <- Deferred[IO, Unit]
+        asked <- Ref.of[IO, Int](0)
+        gates <- Deferred[IO, Unit].replicateA(2)
+        served = LeiosFetchStoreHandler(theirs)
+        // the first two body requests, one for each endorser block, wait for a gate each
+        holding = new LeiosFetchRequestHandler[IO]:
+          def block(point: EbPoint)(using Raise[IO, NetworkError]) =
+            asked.getAndUpdate(_ + 1).flatMap(n => gates.get(n.toLong).traverse_(_.get)) *>
+              served.block(point)
+          def blockTxs(point: EbPoint, bitmaps: TxBitmaps)(using Raise[IO, NetworkError]) =
+            served.blockTxs(point, bitmaps)
+        program = typed(
+          Served
+            .accept(b, magic, handlers(Some(holding)), LeiosFetchRig.accepting)
+            .background
+            .surround(
+              NodeToNode
+                .warmOverWithResults[IO, Bytes, Unit](
+                  a,
+                  magic,
+                  ChainSyncFixtures.rawItem,
+                  (),
+                  LeiosFetchRig.dialling
+                )
+                .use { warm =>
+                  // an activation whose client is offered both endorser blocks, demoted after
+                  // `until` as the governor demotes it, with the hot protocols' results
+                  def activation[A](until: IO[A]) =
+                    (warm.applications.activateHot *>
+                      warm.applications.startHot(false, leiosFetch = true))
+                      .flatMap(results =>
+                        warm
+                          .startHotProtocols(
+                            results,
+                            None,
+                            None,
+                            ChainSyncTimeouts.PeerTrust.Untrustable,
+                            None,
+                            leiosFetch = Some(node.initiator(connection))
+                          )
+                          .use(hot =>
+                            node.shared.bracketPeer(connection, IsBigLedgerPeer.NotBigLedgerPeer)(
+                              (_, vars) =>
+                                blocks.traverse_(o =>
+                                  node.shared.recordOffer(vars, o.point, o.offer)
+                                ) *> until <*
+                                  warm.applications.terminateHot <* hot.finishGracefully(false)
+                            )
+                          )
+                      )
+                      .product(warm.applications.awaitAll(Set(ProtocolResults.Temperature.Hot)))
+                  LeiosFetchRig
+                    .running(node, Some(slot(10)))
+                    .surround(
+                      (
+                        activation(demote.get) <* demoted.complete(()),
+                        activation(acquired.next.replicateA(2).map(_.toSet))
+                      ).tupled
+                    )
+                }
+            )
+        )
+        control <- TestControl.execute(program)
+        // each step runs all that can run before the next: both requests are sent, the client is
+        // told to stop, and it has the first answer and the stop with the second answer to come
+        _ <- control.tickFor(1.second)
+        _ <- demote.complete(()) *> control.tickFor(1.second)
+        _ <- gates.headOption.traverse_(_.complete(())) *> control.tickFor(1.second)
+        held <- (asked.get, demoted.tryGet, control.results).tupled
+        _ <- gates.traverse_(_.complete(())) *> control.tickFor(30.seconds)
+        outcome <- control.results
+        whole <- blocks.traverse(o => ok(ours.lookupEbClosure(o.point)))
+      yield
+        assertEquals(held, (2, None, None))
+        val ended = ProtocolResults.LastToFinish.AllSucceeded(
+          Map(Protocols.ChainSync -> (), Protocols.BlockFetch -> (), Protocols.LeiosFetch -> ())
+        )
+        outcome match
+          case Some(Outcome.Succeeded(results)) =>
+            assertEquals(results, Right((((), ended), (blocks.map(_.point).toSet, ended))))
+          case other => fail(s"the second activation did not fetch: $other")
+        assertEquals(whole.map(_.map(_.map(_._2))), blocks.map(o => Some(o.txs)))
+    }
+  }
+
   dirs.test("an activation released with its LeiosFetch client running ends it with the cause") {
     dir =>
       (store(dir / "a"), store(dir / "b")).tupled.use { (ours, theirs) =>
@@ -351,7 +474,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
           (a, b) <- Bearer.inMemory[IO](64)
           // released neither ended on the wire nor told to stop
           released = (net: Net) ?=>
-            activatedWith(a, HotBundle.Leios, node.initiator(connection))(IO.pure)
+            activatedWith(a, node.initiator(connection))(IO.pure)
               .flatMap(_.snapshot.map(_.entries.get(Protocols.LeiosFetch).map(_.result)))
           ended <- typed(
             Served
@@ -359,7 +482,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                 b,
                 magic,
                 handlers(Some(LeiosFetchStoreHandler(theirs))),
-                NodeToNodeServer.Settings(bundle = HotBundle.Leios)
+                LeiosFetchRig.accepting
               )
               .background
               .surround(released)
@@ -422,7 +545,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
       use: (NotifyClient, IO[ConnectionEnd]) => IO[A]
   )(using Net): IO[A] =
     Served
-      .accept(b, magic, handlers(None), NodeToNodeServer.Settings(bundle = HotBundle.Leios))
+      .accept(b, magic, handlers(None), LeiosFetchRig.accepting)
       .background
       .use(end =>
         NodeToNode
@@ -431,7 +554,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
             magic,
             ChainSyncFixtures.rawItem,
             (),
-            NodeToNode.Settings(bundle = HotBundle.Leios)
+            LeiosFetchRig.dialling
           )
           .use(warm =>
             warm.mux
@@ -499,7 +622,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
           Served
             .accept(b, magic, handlers(None), NodeToNodeServer.Settings())
             .background
-            .use(end => activated(a, HotBundle.Leios, sending)(end.flatMap(_.embedNever)))
+            .use(end => activated(a, sending)(end.flatMap(_.embedNever)))
         )
       yield ended match
         case Right(

@@ -46,10 +46,8 @@ import xyz.kd5ujc.scarab.network.{
   ChainSyncTimeouts,
   FailsOnUncaught,
   HotBundle,
-  IngressLimits,
   LeiosNotification,
   LeiosNotifyServer,
-  Mux,
   NetworkError,
   NodeToNode,
   NodeToNodeServer,
@@ -61,13 +59,7 @@ import xyz.kd5ujc.scarab.network.{
   TxSubmissionServer
 }
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.Reply
-import xyz.kd5ujc.scarab.protocol.{
-  ChainSyncFixtures,
-  EbPoint,
-  HfcHeader,
-  ReferenceBuild,
-  TxSubmission2Fixtures
-}
+import xyz.kd5ujc.scarab.protocol.{ChainSyncFixtures, EbPoint, HfcHeader, TxSubmission2Fixtures}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
@@ -87,14 +79,6 @@ import Peers.*
   */
 class LeiosNotifyClientSuite extends FailsOnUncaught:
   import LeiosStoreSuite.allowing
-
-  /** A dialled connection of the Leios build, with its ingress limits: a reply to a client that is
-    * not running ends the connection.
-    */
-  private val leiosDialling = NodeToNode.Settings(
-    bundle = HotBundle.Leios,
-    mux = Mux.Config(ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios))
-  )
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
   private val connection = 7L
@@ -1096,7 +1080,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                   magic,
                   ChainSyncFixtures.rawItem,
                   (),
-                  leiosDialling
+                  LeiosFetchRig.dialling
                 )
                 .use { warm =>
                   (warm.applications.activateHot *>
@@ -1201,7 +1185,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                   magic,
                   ChainSyncFixtures.rawItem,
                   (),
-                  leiosDialling
+                  LeiosFetchRig.dialling
                 )
                 .use { warm =>
                   def notifyEnded: IO[NetworkError] =

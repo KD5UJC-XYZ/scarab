@@ -8,7 +8,8 @@ import fs2.Stream
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{EbBounds, LeiosVotingHorizon, StdGen}
-import xyz.kd5ujc.scarab.protocol.EbPoint
+import xyz.kd5ujc.scarab.network.{HotBundle, IngressLimits, Mux, NodeToNode, NodeToNodeServer}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError, LeiosStoreSuite}
 
@@ -16,6 +17,20 @@ import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError, LeiosSto
   * acquires readable in order.
   */
 object LeiosFetchRig:
+  private val ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios)
+
+  /** A connection the Leios build dials, with its ingress limits: a reply to a client that is not
+    * running ends it.
+    */
+  val dialling: NodeToNode.Settings =
+    NodeToNode.Settings(bundle = HotBundle.Leios, mux = Mux.Config(ingress = ingress))
+
+  /** A connection the Leios build accepts, with the same limits. */
+  val accepting: NodeToNodeServer.Settings = NodeToNodeServer.Settings(
+    bundle = HotBundle.Leios,
+    mux = Mux.Config(role = Mux.Role.Responder, ingress = ingress)
+  )
+
   /** The node's fetch over `store`, from its complete closures, acquiring on `acquisitions`. */
   def node(
       store: LeiosStore[IO],
