@@ -243,7 +243,7 @@ class W49ConsensusGoldenSuite extends munit.FunSuite:
           )
       }
       .fold(e => fail(e.message), identity)
-    val encoded = setup.ledgerConfig.fold(e => fail(e.message), identity)
+    val encoded = setup.ledgerConfig.fold(e => fail(e.message), _.at(NtcVersion.LatestReleased))
     Cbor.decode(encoded, HaskellState.limits).fold(e => fail(e.message), identity)
 
   private def child(n: Node, indices: Int*): Node =

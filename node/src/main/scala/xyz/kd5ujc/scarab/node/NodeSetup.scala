@@ -86,7 +86,10 @@ final case class NodeSetup(
     byronConfig: Option[ByronRules.Config] = None,
     identity: NetworkIdentity,
     chainStoreK: ChainStoreK,
-    ledgerConfig: Either[xyz.kd5ujc.scarab.node.ntc.LedgerConfig.Error, Bytes]
+    ledgerConfig: Either[
+      xyz.kd5ujc.scarab.node.ntc.LedgerConfig.Error,
+      xyz.kd5ujc.scarab.node.ntc.LedgerConfig.Answer
+    ]
 ):
   def geometry: EpochGeometry = genesis.geometry
   def byronRules: Option[ByronRules.Config] = byronConfig

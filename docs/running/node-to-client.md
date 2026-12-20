@@ -47,7 +47,8 @@ the retired `GetStakeDistribution`), the pools' reward information and the non-m
 untagged before Conway as the reference writes them. The top-level `DebugLedgerConfig` is answered from
 node-to-client version 20, in every era, with the ledger configuration the node read at start (the era
 parameters and each era's genesis configuration, `Globals` and hard-fork trigger), as the reference
-answers it; below version 20 it ends the connection, as the reference refuses it there.
+answers it; below version 20 it ends the connection, as the reference refuses it there. Under the 11.2 build,
+V23 is answered in cardano-node 11.2.4's form and V20 to V22 in 11.1.3's.
 The `ntc` gate requires the complete answer bytes to match at the same acquired point. It does not
 mask historical state gaps: any remaining difference fails the comparison and must be resolved.
 Earlier qualified measurements are retained in [compatibility.md](../compatibility.md). From Shelley to

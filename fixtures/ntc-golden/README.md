@@ -204,3 +204,31 @@ answer changes only with the genesis files, the configuration or the reference.
 
 Provenance: produced by the unmodified reference node from public genesis files of this repository; no
 keys, no secrets. Licence of the file: Apache-2.0 (this repository).
+
+## `debug-ledger-config-11.2.4.json`: `DebugLedgerConfig` of cardano-node 11.2.4
+
+`debug-ledger-config-11.2.4.json` holds what the Haskell `cardano-node` 11.2.4 (git revision `20629111`, the
+unmodified reference image `cardano-reference-11.2.4:local`) answered to the same query on 2026-12-20, recorded
+as above: one node per configuration, started with no network and a local root it could not reach, queried on its
+socket at genesis. It offers node-to-client version 23 only and refused the handshake at 16, 19, 20, 21 and 22
+(`refused`), where 11.1.3 refuses only the query, below 20.
+
+- `directories`: the five directories above, unedited. The size and SHA-256 of each answer, and of the first its
+  bytes in hex: 8,017, 7,989, 11,325, 11,567 and 11,357 bytes. Decoded, each differs from 11.1.3's answer in three
+  places only: a fifth item, 90 (the Peras round length), in Dijkstra's era parameters; Conway's trigger, `[0, 12]`
+  for `[2]`; and the Dijkstra genesis, 24 fields for four, the first four equal.
+- `configured`: two of the directories with `config` laid over their configuration file and `dijkstra` as the
+  `DijkstraGenesisFile`, a synthetic genesis made for this fixture in which every field has a value of its own
+  (negative and extreme PlutusV4 parameters, and as the cost per multi-asset policy a value beyond 64 bits in the
+  first and a negative one in the second). The first sets `TestDijkstraHardForkAtEpoch` (trigger `[1, 500]`), the
+  second does not (`[0, 12]`), and leaves out the pledge leverage and the bootstrap round. Each holds 11.2.4's
+  answer and, as `olderResult`, 11.1.3's on the same files, at the versions of `olderAnswered` (it refused the query
+  at 16 and 19).
+
+A node started on the first configuration without `ExperimentalHardForksEnabled` answered the bytes of the unedited
+directory. The same run recorded 11.1.3 again on the five directories, with the bytes of `debug-ledger-config.json`.
+`LedgerConfigSuite` requires 11.2.4's bytes of the 11.2 build at version 23 and 11.1.3's at versions 20 to 22.
+
+Provenance: produced by the unmodified reference nodes from public genesis files of this repository and the
+synthetic Dijkstra genesis the fixture itself holds; no keys, no secrets. Licence of the file: Apache-2.0 (this
+repository).

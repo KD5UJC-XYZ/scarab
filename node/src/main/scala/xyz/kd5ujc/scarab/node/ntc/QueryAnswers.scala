@@ -55,12 +55,12 @@ import xyz.kd5ujc.scarab.codec.Rational
 
 /** What the answers to a query depend on besides the acquired state: the chain's static
   * configuration and the era transitions this node has seen. `ledgerConfig` is the answer to
-  * `DebugLedgerConfig` ([[LedgerConfig]]), written once from the configuration, or why it has none.
-  * `reference` is the reference build the node mirrors with its state layout ([[ReferenceLayout]],
-  * [[StateLayout.of]]), so the two cannot disagree. `layout`, the state layout: a Dijkstra state's
-  * answers are written with its codecs, and the 11.1 line's has none of them. `referenceBuild`, the
-  * build: `GetGenesisConfig` reads the genesis numbers as its aeson reads them
-  * ([[xyz.kd5ujc.scarab.ledger.json.ExponentBounds]]).
+  * `DebugLedgerConfig` at each version ([[LedgerConfig]]), written once from the configuration, or
+  * why it has none. `reference` is the reference build the node mirrors with its state layout
+  * ([[ReferenceLayout]], [[StateLayout.of]]), so the two cannot disagree. `layout`, the state
+  * layout: a Dijkstra state's answers are written with its codecs, and the 11.1 line's has none of
+  * them. `referenceBuild`, the build: `GetGenesisConfig` reads the genesis numbers as its aeson
+  * reads them ([[xyz.kd5ujc.scarab.ledger.json.ExponentBounds]]).
   */
 final case class QueryEnv(
     systemStart: Instant,
@@ -72,7 +72,7 @@ final case class QueryEnv(
     mirror: MirrorEnv,
     observedEras: Map[Era, BigInt] = Map.empty,
     networkMagic: Long,
-    ledgerConfig: Either[Unanswered, Bytes],
+    ledgerConfig: Either[Unanswered, LedgerConfig.Answer],
     reference: ReferenceLayout
 ):
   def layout: StateLayout = reference.layout
@@ -377,7 +377,7 @@ object QueryAnswers:
           })
         }
       case NtcQuery.ChainPoint        => plain(Right(CborOut.build(point(_, view.point))))
-      case NtcQuery.DebugLedgerConfig => plain(env.ledgerConfig)
+      case NtcQuery.DebugLedgerConfig => plain(env.ledgerConfig.map(_.at(version)))
       case NtcQuery.HardFork(HardForkQuery.GetCurrentEra) =>
         plain {
           Right(CborOut.build(_.uint(view.era.index)))

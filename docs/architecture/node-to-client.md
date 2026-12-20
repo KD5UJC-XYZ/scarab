@@ -69,7 +69,9 @@ stake distributions, the reward information and the non-myopic member rewards of
 (`EraFacts.currentStake`, the snapshot SNAP would take, with the pointer stake before Conway) and the ledger
 peer snapshots, the distributions written at the era's lowest version; a query for another era gets the combinator's mismatch reply.
 `DebugLedgerConfig` reads no state: `LedgerConfig` writes the hard-fork combinator's ledger configuration once,
-from what `NodeSetup` read of the configuration and the genesis files, and `QueryEnv` holds it; the decoder
+from what `NodeSetup` read of the configuration and the genesis files, and `QueryEnv` holds it; under the 11.2
+build it holds two forms, cardano-node 11.2.4's for V23 and 11.1.3's for V22 and below, and the negotiated version
+chooses (`LedgerConfig.Answer`); the decoder
 refuses it below node-to-client version 20, as the reference's `requireVersion` does. The era history is built
 from the configured hard-fork epochs, the transitions this run observed and the safe zone of the
 current era (`EraHistory`); a version-triggered hard fork that happened before this run cannot be
