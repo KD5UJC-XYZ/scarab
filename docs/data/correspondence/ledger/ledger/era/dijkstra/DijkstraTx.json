@@ -246,7 +246,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.inBlockFor": {
    "class": "Mirror",
-   "digest": "b5fba86acd5c48f2",
+   "digest": "c65f11011cedfaf4",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite"
@@ -268,7 +268,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.inRelease11_1Block": {
    "class": "Mirror",
-   "digest": "c4252c5ca1c21f4b",
+   "digest": "518c285f68820503",
    "evidence": [
     "FetchedBlockIntegritySuite"
    ],
@@ -402,7 +402,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.submittedFrame": {
    "class": "Mirror",
-   "digest": "19d830adf188791c",
+   "digest": "0738f3ed47b865af",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite",
