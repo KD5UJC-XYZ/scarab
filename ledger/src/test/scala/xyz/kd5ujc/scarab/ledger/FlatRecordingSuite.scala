@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.era.Mismatch as EraMismatch
 import xyz.kd5ujc.scarab.ledger.era.rules.{ShelleyUtxoEvent, ShelleyUtxoPredFailure}
 import xyz.kd5ujc.scarab.ledger.state.{Coin, Shelley}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** A cell of the recordings of deleted code's judgments ([[FlatRecording.cell]]) tells apart the
   * values the comparisons it replaces told apart: a failure's field, one failure among several and
@@ -193,6 +194,20 @@ class FlatRecordingSuite extends munit.FunSuite:
     )
     // the same text as a text leaf is refused, rather than given the vector's cell
     intercept[munit.FailException](FlatRecording.cell(summaries.toString))
+  }
+
+  test("a past horizon of the 11.1 layout has the cell it was recorded with, any other its own") {
+    val eras = cats.data.NonEmptyVector.one(
+      Horizon.Era(Horizon.Edge(0, 0, 0), None, Horizon.Params(1, 1, 1, 1))
+    )
+    assertEquals(
+      FlatRecording.canonical(Horizon(StateLayout.Node11_1, eras)),
+      s"P7:Horizon1(${FlatRecording.canonical(eras)})"
+    )
+    assertNotEquals(
+      FlatRecording.cell(Horizon(StateLayout.Node11_2, eras)),
+      FlatRecording.cell(Horizon(StateLayout.Node11_1, eras))
+    )
   }
 
   test("a script failure's cause is content-free by design, its term left out of the cell") {

@@ -16,7 +16,7 @@ its symbols, not its lines.
 ## 1. The problem
 
 `ReferenceBuild` (`protocol`) is a run-time enum with three cases: `Release11_1` (`11.1`, the default),
-`Release11_2` (`11.2`, whose layout is not read or written yet) and `Leios` (`leios-rc-2026w51`). Its value
+`Release11_2` (`11.2`) and `Leios` (`leios-rc-2026w51`). Its value
 reaches the code in four ways.
 
 - **Two rules match on the build.** Each era's injection of Shelley's UTXO failures

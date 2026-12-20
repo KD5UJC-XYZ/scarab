@@ -86,14 +86,14 @@ FAILS = {"type": "PlutusScriptV3", "description": "",
 
 
 def script_tx(b, w, collateral, script, account="testnet", invalid=False, fee=1500000, skew_cost_model=False,
-               withdraw=True, withdrawal_key=f"{ENV}/stake-delegators/delegator1/staking"):
+               withdraw=True, withdrawal_key=f"{ENV}/stake-delegators/delegator1/staking", upper=None):
     """A transaction that mints one token under the Plutus policy `script`, with a withdrawal of nothing
     from the reward account of `withdrawal_key` on the network `account` ("testnet" or
     "mainnet"); `collateral` (a wallet other than `w`) pays the collateral. `invalid` sets the validity
     flag of the transaction. `skew_cost_model` builds the transaction against parameters whose Plutus V3 cost
     model differs by one in its first value, so that its script data hash is not the ledger's. Returns the
     signed bytes and the collateral input. `withdraw` False leaves out the withdrawal, so that the transaction
-    breaks no rule but the one `skew_cost_model` provokes."""
+    breaks no rule but the one `skew_cost_model` provokes. `upper` sets the validity upper bound, in slots."""
     b.n += 1
     n = b.n
     network = f"--testnet-magic {MAGIC}" if account == "testnet" else "--mainnet"
@@ -116,6 +116,7 @@ def script_tx(b, w, collateral, script, account="testnet", invalid=False, fee=15
          f"--mint-execution-units '(1000000000,2000000)' --tx-in-collateral {collateral['txin']} "
          f"--tx-total-collateral {held} --tx-out-return-collateral {collateral['addr']}+{kept} "
          f"{f'--withdrawal {stake}+0 ' if withdraw else ''}--protocol-params-file /work/pp{n}.json "
+         f"{f'--invalid-hereafter {upper} ' if upper is not None else ''}"
          f"{'--script-invalid' if invalid else ''} --out-file {base}.body")
     signers = (w["skey"], collateral["skey"], f"{withdrawal_key}.skey") if withdraw else (w["skey"], collateral["skey"])
     keys = " ".join(f"--signing-key-file {k}" for k in signers)
@@ -123,7 +124,17 @@ def script_tx(b, w, collateral, script, account="testnet", invalid=False, fee=15
     return bytes.fromhex(json.loads(b.sh(f"cat {base}.signed"))["cborHex"]), collateral["txin"]
 
 
-def corpus(name, socket):
+def missing_withdrawal_rule(major, reference_build):
+    """The failure of a withdrawal from an account the ledger does not hold, at protocol version `major`. In
+    cardano-node 11.1.3 LEDGER refuses it from version 11 and CERTS below (cardano-ledger f649f975
+    Conway/Rules/Ledger.hs:125 and :383, Conway/Rules/Certs.hs:116, the switch
+    `hardforkConwayMoveWithdrawalsAndDRepChecksToLedgerRule` at Conway/Era.hs:283-284). The releases after it have no
+    such switch, and LEDGER refuses it at every version (29a7d656 Conway/Rules/Ledger.hs:129 and :398)."""
+    below = reference_build in (None, "11.1") and major < 11
+    return "WithdrawalsNotInRewardsCERTS" if below else "ConwayWithdrawalsMissingAccounts"
+
+
+def corpus(name, socket, reference_build=None):
     """The refusal cases, in a fixed order."""
     b = Builder(name, socket)
     w = b.wallet(1)
@@ -202,16 +213,16 @@ def corpus(name, socket):
     add("script-integrity-hash-mismatch",
         "ScriptIntegrityHashMismatch" if major >= 11 else "PPViewHashesDontMatch",
         script_tx(b, w, other, SUCCEEDS, skew_cost_model=True, withdraw=False)[0])
+    # a slot no era history reaches: the refusal carries the text of the hard-fork combinator's
+    # `PastHorizonException`, whose call stack and bounds are the build's (`Horizon.pastHorizonText`)
+    add("plutus-upper-bound-past-horizon", "TimeTranslationPastHorizon",
+        script_tx(b, w, other, SUCCEEDS, withdraw=False, upper=100_000_000)[0])
     add("withdrawal-network-flag-false", "WrongNetworkWithdrawal",
         script_tx(b, w, other, FAILS, account="mainnet", invalid=True)[0])
-    # from protocol version 11 LEDGER refuses a withdrawal from an account it does not hold
-    # (`ConwayWithdrawalsMissingAccounts`, cardano-ledger f649f975 Conway/Rules/Ledger.hs:125 and :383, the
-    # switch `hardforkConwayMoveWithdrawalsAndDRepChecksToLedgerRule` at Conway/Era.hs:283-284); below 11
-    # CERTS does (`WithdrawalsNotInRewardsCERTS`, Conway/Rules/Certs.hs:116). UTXO adds
-    # `WrongNetworkWithdrawal`, and both rules record every failure (#412), so the whole refusal is compared.
-    # The ntc devnet runs at 11 or later; the refusal below 11 has not been observed.
-    add("withdrawal-network-flag-true",
-        "ConwayWithdrawalsMissingAccounts" if major >= 11 else "WithdrawalsNotInRewardsCERTS",
+    # UTXO adds `WrongNetworkWithdrawal`, and both rules record every failure (#412), so the whole refusal is
+    # compared. The ntc devnet reaches version 11 when the governance load's fork is enacted; 11.1.3's refusal below
+    # 11 has not been observed.
+    add("withdrawal-network-flag-true", missing_withdrawal_rule(major, reference_build),
         script_tx(b, w, other, SUCCEEDS, account="mainnet")[0])
     # a datum in the witnesses that no spent Plutus input requires and no output carries (#330): a key-only
     # spend with the right script data hash, so that `NotAllowedSupplementalDatums` is its only failure

@@ -203,7 +203,7 @@
 {"case":"chains|fixtures/eras block 52 (Release11_2) (Release11_2)#0","r":"A:afe3f781a4e6eea9:e3b0c44298fc1c14"}
 {"case":"chains|fixtures/eras block 53 (Release11_2) (Release11_2)#0","r":"A:7293fab88b54b81a:e3b0c44298fc1c14"}
 {"case":"chains|fixtures/eras block 54 (Release11_2) (Release11_2)#0","r":"A:c81fb30e9282e0f0:e3b0c44298fc1c14"}
-{"case":"chains|fixtures/eras block 55 (Release11_2) (Release11_2)#0","r":"S:1e7e873102aed93e"}
+{"case":"chains|fixtures/eras block 55 (Release11_2) (Release11_2)#0","r":"A:1320ba28a9c946a4:e3b0c44298fc1c14"}
 {"case":"chains|fixtures/eras block 56 (Release11_2) (Release11_2)#0","r":"A:e110d3ff0268dc26:e3b0c44298fc1c14"}
 {"case":"chains|fixtures/eras block 57 (Release11_2) (Release11_2)#0","r":"A:059a92a1c7e37e0b:e3b0c44298fc1c14"}
 {"case":"chains|fixtures/eras block 58 (Release11_2) (Release11_2)#0","r":"A:9a3953d541863b1d:e3b0c44298fc1c14"}
@@ -303,7 +303,7 @@
 {"case":"chains|fixtures/chain-dep block 51 (Release11_2) (Release11_2)#0","r":"A:485ce8bb588074ae:e3b0c44298fc1c14"}
 {"case":"chains|fixtures/chain-dep block 52 (Release11_2) (Release11_2)#0","r":"A:96ee2d404fa953d3:e3b0c44298fc1c14"}
 {"case":"chains|fixtures/chain-dep block 53 (Release11_2) (Release11_2)#0","r":"A:9a9236fb90539ec0:e3b0c44298fc1c14"}
-{"case":"chains|fixtures/chain-dep block 54 (Release11_2) (Release11_2)#0","r":"S:1e7e873102aed93e"}
+{"case":"chains|fixtures/chain-dep block 54 (Release11_2) (Release11_2)#0","r":"A:73d6f82ca8a90bf0:e3b0c44298fc1c14"}
 {"case":"chains|fixtures/chain-dep block 55 (Release11_2) (Release11_2)#0","r":"A:91cc95fef8438172:e3b0c44298fc1c14"}
 {"case":"chains|fixtures/chain-dep block 56 (Release11_2) (Release11_2)#0","r":"A:47812bb4ae5bd72a:e3b0c44298fc1c14"}
 {"case":"chains|fixtures/chain-dep block 57 (Release11_2) (Release11_2)#0","r":"A:e9bfd2a8a0bdef78:e3b0c44298fc1c14"}

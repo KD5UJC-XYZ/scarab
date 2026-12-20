@@ -2861,7 +2861,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     before it (`MirrorRules.conwayDefect`): a script named by its transaction, a phase-1 script the decoder cannot
     judge and a verifier's failure keep the flat routes, the block withheld; a quantity of the state out of range is
     withheld as on the flat rules; the transaction defects the flat rules refuse a block for (`Vocab`,
-    `Undecodable`, `LayoutNotYet`, `PoolParamsLayout`; `NativeScriptUnread`, which nothing raised once the flat
+    `Undecodable`, `PoolParamsLayout`, and `LayoutNotYet` until #1002 removed it; `NativeScriptUnread`, which nothing raised once the flat
     checks went, was removed with them) stay refusals, so the switch
     reclassifies nothing; the rest, an unnamed script, the node's readings that disagree, parameters that are not
     Conway's, a stored output the era does not read, too many proposals and a record of the proposals that does not
@@ -4247,8 +4247,8 @@ Conway's rules on the classes follow as the rest of stage 2.
       transactions each capture, update proposals, so PPUP and the write-back run), each on the state the node ticks it
       to, under the 11.1 and the 11.2 builds;
     - Preview's first 20 blocks from Origin (`fixtures/preview/alonzo-first-20.hex`, two transactions), replayed from
-      Preview's genesis, under both builds; under 11.2, whose state layout is not implemented yet, the block holding a
-      pool's registration stops both ways on that defect (the era run's `LayoutNotYet`, the flat rules' same failure);
+      Preview's genesis, under both builds; under 11.2, whose rules were not followed then, the block holding a
+      pool's registration stopped both ways on that defect; since #1002 it is judged as under 11.1;
       `babbage-transition.hex` and `alonzo-txs.hex` have no state before them and are not judged;
     - blocks built of the V1-context submissions the reference accepted, 6 at Alonzo and 4 at Babbage (two of each era
       flagged invalid, their scripts failing), and of the forecast-horizon cases, 2 at Alonzo (both accepted, as the
@@ -4492,8 +4492,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     `MaryBbody`), the peer that served it treated as for any invalid block. A defect with no failure before it
     (`MirrorRules.shelleyDefect`, total): a verifier's failure, a quantity of the state out of range and the three
     defects of a transaction's own bytes the flat rules refuse a block for keep the flat routes; a stored output the
-    era does not read, parameters that are not the era's, a governance record that does not read into the era's, a
-    layout the node's build does not implement (`LedgerFailure.LayoutNotYet`) and a pool's parameters in another
+    era does not read, parameters that are not the era's, a governance record that does not read into the era's
+    and a pool's parameters in another
     layout than the node's state of the pool (`LedgerFailure.PoolParamsLayout`, which only the node's own state can
     hold), none of them a fault of the peer, withhold the block while the node follows its peers, with nobody blamed
     and no stop (`ChainError.ShelleyBlock`, `BlockNoVerdict.ofShelley`, issue 567); on a restart's replay of the

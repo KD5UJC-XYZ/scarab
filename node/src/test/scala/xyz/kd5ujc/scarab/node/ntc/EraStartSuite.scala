@@ -17,7 +17,7 @@ import xyz.kd5ujc.scarab.ledger.state.Word64
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, ReferenceBuild}
 
 /** `GetEraStart` (`QueryAnytime`) as the whole answer, `Serialise (Maybe Bound)`, over a chain in
   * Byron whose Shelley starts at epoch 1 (`fixtures/eras`, `TestShelleyHardForkAtEpoch: 1`), under
@@ -32,6 +32,7 @@ class EraStartSuite extends FunSuite:
   private def setupOf(build: ReferenceBuild): NodeSetup =
     NodeSetup.fromDirectory(build)(dir).fold(e => fail(e.message), identity)
 
+  // the layout the node keeps its state in, which the form of an answer follows
   private def envOf(setup: NodeSetup): QueryEnv = QueryEnv(
     setup.byronParams
       .map(_.startTime)
@@ -44,16 +45,27 @@ class EraStartSuite extends FunSuite:
     setup.mirrorEnv().ledger,
     networkMagic = setup.genesis.networkMagic.toLong,
     ledgerConfig = LedgerConfig.answer(setup.ledgerConfig),
-    reference = xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout.Release11_1
+    reference = xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
+      .of(setup.globals.referenceBuild)
   )
 
-  private def answerOf(setup: NodeSetup, state: MirrorState, query: NtcQuery): String =
+  private def answerOf(
+      setup: NodeSetup,
+      state: MirrorState,
+      query: NtcQuery,
+      version: NtcVersion = NtcVersion.V23
+  ): String =
     QueryAnswers
-      .answer(envOf(setup), QueryView(Point.Origin, None, state), Map.empty, query)
-      .fold(fail(s"$query is not answered"))(_.hex)
+      .answered(envOf(setup), QueryView(Point.Origin, None, state), Map.empty, query, version)
+      .fold(e => fail(s"$query is not answered: $e"), _.bytes.hex)
 
-  private def answered(setup: NodeSetup, state: MirrorState, era: QueryEra): String =
-    answerOf(setup, state, NtcQuery.EraStart(era))
+  private def answered(
+      setup: NodeSetup,
+      state: MirrorState,
+      era: QueryEra,
+      version: NtcVersion = NtcVersion.V23
+  ): String =
+    answerOf(setup, state, NtcQuery.EraStart(era), version)
 
   private val interpreter = NtcQuery.HardFork(HardForkQuery.GetInterpreter)
 
@@ -74,6 +86,38 @@ class EraStartSuite extends FunSuite:
     assertEquals(answered(setup, start, QueryEra.Byron), "81" + "8400000000")
     assertEquals(answered(setup, start, QueryEra.Shelley), "81" + "84" + shelleyStart + "00")
     assertEquals(answered(setup, start, QueryEra.Allegra), "80")
+  }
+
+  test("11.2: the bounds with their next Peras round, as the Leios build's") {
+    val setup = setupOf(ReferenceBuild.Release11_2)
+    val start = setup.mirrorStart
+    assertEquals(answered(setup, start, QueryEra.Byron), "81" + "8400000000")
+    assertEquals(answered(setup, start, QueryEra.Shelley), "81" + "84" + shelleyStart + "00")
+    assertEquals(answered(setup, start, QueryEra.Allegra), "80")
+  }
+
+  test("versions 16 to 22 are answered cardano-node 11.1.3's history under every build") {
+    val older = NtcVersion.values.toVector.filter(_.number < NtcVersion.V23.number)
+    assert(older.nonEmpty)
+    val release11_1 = setupOf(ReferenceBuild.Release11_1)
+    ReferenceBuild.values.foreach { build =>
+      val setup = setupOf(build)
+      older.foreach { version =>
+        val label = s"$build at $version"
+        val start = setup.mirrorStart
+        assertEquals(answered(setup, start, QueryEra.Byron, version), "81" + "83000000", label)
+        assertEquals(
+          answered(setup, start, QueryEra.Shelley, version),
+          "81" + "83" + shelleyStart,
+          label
+        )
+        assertEquals(
+          answerOf(setup, start, interpreter, version),
+          answerOf(release11_1, release11_1.mirrorStart, interpreter, version),
+          label
+        )
+      }
+    }
   }
 
   test("11.1: a stored PerasEnabled round is written, a fourth item, as 82ecba32 writes it") {

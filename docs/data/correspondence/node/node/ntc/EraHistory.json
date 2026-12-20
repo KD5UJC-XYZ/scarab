@@ -5,5 +5,13 @@
   "def node.ntc.EraHistory.params": null,
   "object node.ntc.EraHistory": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ntc.EraHistory.answered"
+   ],
+   "reason": "the older form of the era history for a client at node-to-client versions 16 to 22, which the 11.2 and Leios references do not offer: cardano-node 11.1.3's, as the decisions of 2026-11-15 (#1002) and 2026-11-18 (#826) have it; each reference writes one form"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/EraHistory.scala"
 }

@@ -87,7 +87,7 @@
   },
   "def ledger.era.rules.DijkstraPOOL.poolTransition": {
    "class": "Mirror",
-   "digest": "3b3fa4f4909b2f4c",
+   "digest": "75208da949214761",
    "evidence": [
     "DijkstraRulesOracleSuite",
     "DijkstraCertsSuite"

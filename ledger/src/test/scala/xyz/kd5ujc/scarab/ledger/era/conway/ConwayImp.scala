@@ -276,6 +276,7 @@ object ConwayImp extends Assertions:
     val g = globals.geometry
     val window = g.stabilityWindow.toBigInt
     Horizon(
+      xyz.kd5ujc.scarab.protocol.StateLayout.of(globals.ledger.referenceBuild),
       NonEmptyVector.one(
         Horizon.Era(
           Horizon.Edge(0, 0, 0),

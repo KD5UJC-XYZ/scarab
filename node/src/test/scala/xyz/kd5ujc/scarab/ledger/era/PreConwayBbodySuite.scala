@@ -465,6 +465,9 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       }
       ._2
 
+  /** The case of `block` on the state before it, ticked to its slot, its pool parameters read in
+    * the layout of the rules' build, as the node under that build reads them.
+    */
   private def ticked(
       what: String,
       setup: NodeSetup,
@@ -495,7 +498,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
               transition,
               globals.systemStart,
               horizon,
-              before.ext.layout.stateLayout
+              StateLayout.of(globals.ledger.referenceBuild)
             )
           )
 
@@ -1768,12 +1771,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         val blocks = Path.of("fixtures/preview", file)
         val cases = recorded(genesis, blocks, build)
         assertEquals(cases.size, counts(file), s"$build: blocks judged")
-        // under 11.2, whose rules are not followed yet (the node's setup refuses the build
-        // before any rule runs), the block with a pool's registration stops both ways
-        val stopped =
-          cases.map(judged).collect { case Left(Vector(Compared.Stopped(cause))) => cause }
-        assertEquals(stopped.size, counts(s"$file stopped $build"), s"$build: stopped")
-        assert(stopped.forall(_.isInstanceOf[xyz.kd5ujc.scarab.ledger.LedgerFailure.LayoutNotYet]))
+        assertEquals(cases.map(judged).count(_.isLeft), 0, s"$build: refused")
         assertEquals(
           cases.map(_.flat.transactions.size).sum,
           counts(s"$file transactions"),
@@ -1822,9 +1820,7 @@ class AlonzoBbodySuite
         "fixtures/chain-dep" -> 198,
         "fixtures/chain-dep transactions" -> 2,
         "alonzo-first-20.hex" -> 20,
-        "alonzo-first-20.hex transactions" -> 2,
-        "alonzo-first-20.hex stopped Release11_1" -> 0,
-        "alonzo-first-20.hex stopped Release11_2" -> 1
+        "alonzo-first-20.hex transactions" -> 2
       ),
       7,
       Vector("alonzo-first-20.hex")

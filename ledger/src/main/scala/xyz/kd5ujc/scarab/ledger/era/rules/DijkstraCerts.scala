@@ -7,7 +7,7 @@ import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, MinSig, ProofOfPossession, VerificationKey}
-import xyz.kd5ujc.scarab.ledger.{Committee, LedgerDefect, LedgerFailure, RewardAccount, TxEnv}
+import xyz.kd5ujc.scarab.ledger.{Committee, LedgerDefect, RewardAccount, TxEnv}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{
@@ -151,11 +151,7 @@ object DijkstraPOOL:
                   blsKeyUsedByAnotherPool(ps.blsKeyHashes, Nil)
                 )(blsKey => fail(DijkstraPoolPredFailure.BlsKeyAlreadyRegistered(sppId, blsKey)))
                 _ <- tell(PoolEvent.RegisterPool(sppId))
-                layout <- Sts.lift[F, LedgerDefect, StateLayout](
-                  StateLayout
-                    .followed(globals.ledger.referenceBuild)
-                    .leftMap(LedgerFailure.LayoutNotYet(_))
-                )
+                layout = StateLayout.of(globals.ledger.referenceBuild)
                 _ <- sameLayout[F](stakePoolParams, layout)
                 pool <- vocab[F, StakePoolState](
                   Convert.poolState(
@@ -220,12 +216,6 @@ object DijkstraPOOL:
                   blsKeyUsedByAnotherPool(ps.blsKeyHashes, List(activeBlsKeyHash, futureBlsKeyHash))
                 )(blsKey => fail(DijkstraPoolPredFailure.BlsKeyAlreadyRegistered(sppId, blsKey)))
                 _ <- tell(PoolEvent.ReregisterPool(sppId))
-                // a build whose rules are not followed yet re-registers no pool either (#1002)
-                _ <- Sts.lift[F, LedgerDefect, StateLayout](
-                  StateLayout
-                    .followed(globals.ledger.referenceBuild)
-                    .leftMap(LedgerFailure.LayoutNotYet(_))
-                )
                 // the parameters wait in the layout of the pool's state
                 _ <- sameLayout[F](stakePoolParams, stakePoolState.blsKey.stateLayout)
               yield ps.copy(

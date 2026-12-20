@@ -312,11 +312,12 @@ object FlatRecordings:
   def refused(failures: Iterable[ConwayLedgerPredFailure[Conway]])(using Location): String =
     "R:" + digest(ConwayFailureCborCheck.direct(failures))
 
-  /** The layout an admission's state is written in, for a judgment under `build`: the build's own,
-    * and 11.1's for 11.2's, whose rules are not followed yet (`ReferenceBuildNotYet.Rules`).
+  /** The layout an admission's state is written in, for a judgment under `build`: the Leios build's
+    * own, and 11.1's for the release builds', as the recording was made.
     */
-  def layoutOf(build: ReferenceBuild): StateLayout =
-    StateLayout.followed(build).getOrElse(StateLayout.Node11_1)
+  def layoutOf(build: ReferenceBuild): StateLayout = build match
+    case ReferenceBuild.Leios                                    => StateLayout.Leios
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => StateLayout.Node11_1
 
   /** An admission's cell: `A:` and the digest of the ledger state it leaves, in the Haskell state's
     * encoding of `layout` at protocol version 9, then the counters of the scripts it ran: those

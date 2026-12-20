@@ -161,7 +161,13 @@ class ConwayLedgerChecksSuite extends FunSuite:
   private def historyAt(tip: BigInt): Horizon =
     val params = Horizon.Params(100, 1000, 30, 30)
     Horizon
-      .History(Vector.empty, Horizon.Edge(0, 0, 0), params, Some(params))
+      .History(
+        xyz.kd5ujc.scarab.protocol.StateLayout.Leios,
+        Vector.empty,
+        Horizon.Edge(0, 0, 0),
+        params,
+        Some(params)
+      )
       .at(Horizon.Transition.Unknown(Some(tip)))
 
   private def globalsOf(s: Seen, build: ReferenceBuild): Globals =
@@ -404,11 +410,10 @@ class ConwayLedgerChecksSuite extends FunSuite:
         case other => fail(s"$label: $other")
 
   /** The cases that register a new pool. The era POOL writes a new pool's state in the layout of
-    * the build whose rules it follows: 11.2's rules are not followed yet
-    * (`ReferenceBuildNotYet.Rules`), and the Leios build's is not that of the recorded state,
-    * 11.1's (`LedgerFailure.PoolParamsLayout`). Under those two builds the era LEDGER reaches no
-    * verdict on them, a defect each, named here; under 11.1, the corpora's own, it refuses them
-    * (`ReferenceRefusalSuite` compares the refusals with the reference's).
+    * the build whose rules it follows: 11.2's and the Leios build's are not that of the recorded
+    * state and parameters, 11.1's (`LedgerFailure.PoolParamsLayout`). Under those two builds the
+    * era LEDGER reaches no verdict on them, a defect each, named here; under 11.1, the corpora's
+    * own, it refuses them (`ReferenceRefusalSuite` compares the refusals with the reference's).
     */
   private val NewPools: Set[String] = Set(
     "conway-constructors/pool-reward-account-wrong-network",
@@ -426,17 +431,15 @@ class ConwayLedgerChecksSuite extends FunSuite:
       validation <- TxEnv.Validation.values.toVector
     do
       val what = s"${s.label}, $validation"
-      assertEquals(
-        eraLedger(s, ReferenceBuild.Release11_2, validation).left.toOption,
-        Some(
-          EraLedgerRun.Defect.Ledger(
-            xyz.kd5ujc.scarab.ledger.LedgerFailure.LayoutNotYet(
-              xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
-            )
-          )
-        ),
-        s"$what under 11.2"
-      )
+      eraLedger(s, ReferenceBuild.Release11_2, validation) match
+        case Left(
+              EraLedgerRun.Defect.Ledger(
+                xyz.kd5ujc.scarab.ledger.LedgerFailure
+                  .PoolParamsLayout(_, StateLayout.Node11_1, StateLayout.Node11_2)
+              )
+            ) =>
+          ()
+        case other => fail(s"$what under 11.2: $other")
       eraLedger(s, ReferenceBuild.Leios, validation) match
         case Left(
               EraLedgerRun.Defect.Ledger(

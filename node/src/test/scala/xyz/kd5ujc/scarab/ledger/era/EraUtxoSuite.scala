@@ -129,7 +129,13 @@ class EraUtxoSuite extends munit.FunSuite:
   private def historyAt(tip: BigInt): Horizon =
     val params = Horizon.Params(100, 1000, 30, 30)
     Horizon
-      .History(Vector.empty, Horizon.Edge(0, 0, 0), params, Some(params))
+      .History(
+        xyz.kd5ujc.scarab.protocol.StateLayout.Leios,
+        Vector.empty,
+        Horizon.Edge(0, 0, 0),
+        params,
+        Some(params)
+      )
       .at(Horizon.Transition.Unknown(Some(tip)))
 
   private val scarab: ScriptEvaluator[Id] = ScarabEvaluator.default

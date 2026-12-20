@@ -75,6 +75,16 @@ class ConsensusModeTests(unittest.TestCase):
                 self.assertIn("--db", command)
         self.assertEqual(arguments(SimpleNamespace()), [])
 
+    def test_the_build_reaches_every_follow_process_a_scenario_starts(self):
+        args = SimpleNamespace(name="scarab-1002-build", consensus_mode=None, reference_build="11.2")
+        self.assertEqual(arguments(args), ["--reference-build", "11.2"])
+        with patch.object(restart.subprocess, "Popen") as spawn:
+            restart._start(args)
+            self.assertEqual(spawn.call_args.args[0][-2:], ["--reference-build", "11.2"])
+        with patch.object(follower.subprocess, "Popen") as spawn:
+            follower.start_follower("scarab-1002-build", pathlib.Path("unused"), reference_build="11.2")
+            self.assertEqual(spawn.call_args.args[0][-2:], ["--reference-build", "11.2"])
+
     def test_era_walking_follower_keeps_mode_oracle_and_cpu_bound(self):
         with patch.object(follower.subprocess, "Popen") as spawn:
             follower.start_follower("scarab-33-mode", pathlib.Path("unused"),

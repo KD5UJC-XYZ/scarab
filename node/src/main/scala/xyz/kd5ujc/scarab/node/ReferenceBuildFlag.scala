@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 
 /** `--reference-build <build>` of `follow`, `import-haskell-db`, `import-ledger-snapshot` and
@@ -38,19 +38,10 @@ object ReferenceBuildFlag:
         )
     )
 
-  /** The codec of `build` 's layout: what `import-ledger-snapshot` and `export-ledger-snapshot` add
-    * or strip Scarab's envelope with.
+  /** The codec of `build` 's layout: what `run` and `follow` keep their database in, and what
+    * `import-ledger-snapshot` and `export-ledger-snapshot` add or strip Scarab's envelope with.
     */
   def layout(build: ReferenceBuild): ReferenceLayout = ReferenceLayout.of(build)
-
-  /** The codec of `build` 's layout for `run` and `follow`, or the refusal of a build whose rules
-    * this build does not run yet ([[ReferenceBuildNotYet.Rules]], #826 step c: 11.2's, whose layout
-    * is read and written, #1002). The Leios build's Dijkstra runs on the era rules (#54).
-    */
-  def follows(build: ReferenceBuild): Either[ConfigError, ReferenceLayout] = build match
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => Right(layout(build))
-    case ReferenceBuild.Release11_2 =>
-      Left(ConfigError(ConfigProblem.ReferenceBuildNotYet(ReferenceBuildNotYet.Rules(build))))
 
   /** The fields of the line that names the build a command runs with: its name, stability and pins,
     * the exact pinned release among them.

@@ -26,7 +26,9 @@ written in the layout of the reference build the node mirrors, with one exceptio
 `--reference-build 11.2`, whose reference defines node-to-client V23 only, a client at V16 to V22 is
 answered in cardano-node 11.1.3's form, the 11.1 layout, so that its decoder reads it. That form has no
 place for the epoch the 11.2 layout records with the mark snapshot, so each such answer is logged as
-`debugStateInOlderLayout` ([logging](logging.md)); the answer's bytes cannot carry a label. The UTxO
+`debugStateInOlderLayout` ([logging](logging.md)); the answer's bytes cannot carry a label. The era
+history (`era-history`, `GetEraStart`) follows the version the same way, under the Leios build too: the next Peras
+round of each bound is written at V23 only. The UTxO
 queries (`utxo` whole, by address and by input) are answered in every Shelley-based era as well, each
 output in its era's encoding, and so is `GetRewardProvenance`, which the reference answers with the
 default provenance whatever the state, written at the era's encoding version. So are the queries that read

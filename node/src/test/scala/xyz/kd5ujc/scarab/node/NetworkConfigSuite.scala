@@ -29,7 +29,7 @@ import xyz.kd5ujc.scarab.network.selection.{
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
 import xyz.kd5ujc.scarab.node.log.{EventKind, Line, Log}
-import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** What a running build's start makes of a topology shape (#1554). */
 private enum StartShape:
@@ -186,23 +186,9 @@ class NetworkConfigSuite extends FailsOnUncaught:
         .map(_.zip(ReferenceBuild.values).foreach { (results, build) =>
           results.foreach { (name, expected, result) =>
             val clue = s"${build.name}: $name"
-            build match
-              case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
-                expected match
-                  case NoLocalRoots => assert(noLocalRoots(result), clue)
-                  case Read         => assertEquals(result, Right(Some(read)), clue)
-              // 11.2's start stops on its rules, which Scarab does not follow yet, before it
-              // reads the topology, whatever the file holds
-              case ReferenceBuild.Release11_2 =>
-                assertEquals(
-                  result,
-                  Left(
-                    ConfigProblem.ReferenceBuildNotYet(
-                      ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
-                    )
-                  ),
-                  clue
-                )
+            expected match
+              case NoLocalRoots => assert(noLocalRoots(result), clue)
+              case Read         => assertEquals(result, Right(Some(read)), clue)
           }
         })
     }
@@ -275,24 +261,11 @@ class NetworkConfigSuite extends FailsOnUncaught:
         .map(_.zip(ReferenceBuild.values).foreach { (results, build) =>
           results.foreach { (name, text, expected, result) =>
             val clue = s"${build.name}: $name"
-            build match
-              case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
-                val read = parseTopology(text).fold(e => fail(s"$clue: ${e.message}"), identity)
-                assertEquals(result, Right(Some(read)), clue)
-                val points = read.localRoots.flatMap(_.accessPoints) ++
-                  read.publicRoots.flatMap(_.accessPoints) ++ read.bootstrapPeers.toVector.flatten
-                assert(points.contains(expected), clue)
-              // 11.2's start stops on its rules before it reads the topology (#1554, #1002)
-              case ReferenceBuild.Release11_2 =>
-                assertEquals(
-                  result,
-                  Left(
-                    ConfigProblem.ReferenceBuildNotYet(
-                      ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
-                    )
-                  ),
-                  clue
-                )
+            val read = parseTopology(text).fold(e => fail(s"$clue: ${e.message}"), identity)
+            assertEquals(result, Right(Some(read)), clue)
+            val points = read.localRoots.flatMap(_.accessPoints) ++
+              read.publicRoots.flatMap(_.accessPoints) ++ read.bootstrapPeers.toVector.flatten
+            assert(points.contains(expected), clue)
           }
         })
     }

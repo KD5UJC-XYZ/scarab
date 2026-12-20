@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger
 
 import cats.data.NonEmptyVector
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** The hard-fork combinator's summary of the era history at a ledger tip (`Summary xs`,
   * `HardFork/History/Summary.hs`): the eras up to the one the tip is in, each with its start and
@@ -15,11 +16,14 @@ import cats.data.NonEmptyVector
   * Sources: ouroboros-consensus `82ecba329d7d054340bf707d44fe6e9ac27cec40` (4.2.1.0),
   * cardano-ledger `f649f9751074d2ab3de033fc3912f29c9862c1f5`.
   *
+  * @param layout
+  *   the state layout of the build whose history this is: it decides only how the summary is shown
+  *   ([[pastHorizonText]]), never what the summary covers
   * @param eras
   *   the eras in order; every era but the last ends where the next begins, and the last is open
   *   only where the reference's is (`EraUnbounded`, never for a Cardano era)
   */
-final case class Horizon(eras: NonEmptyVector[Horizon.Era]):
+final case class Horizon(layout: StateLayout, eras: NonEmptyVector[Horizon.Era]):
 
   /** The time of the start of `slot` since the system start, in picoseconds, or none where the
     * summary does not cover it. This is the query that `epochInfoSlotToRelativeTime` runs,
@@ -40,15 +44,15 @@ final case class Horizon(eras: NonEmptyVector[Horizon.Era]):
   /** The text of the reference's `PastHorizonException` for `slot`: `show` of it, which the ledger
     * keeps as the `Text` of `TimeTranslationPastHorizon` (consensus `Shelley/Ledger/Ledger.hs`
     * `completeLedgerConfig`: `hoistEpochInfo (… T.pack . show …)`). It names the call stack of the
-    * query, the expression and the summary.
+    * query, the expression and the summary, each as the build of [[layout]] has them.
     */
   def pastHorizonText(slot: BigInt): String =
     val expression =
       s"Some (EPair (ERelToAbsTime (ERelSlotToTime (EAbsToRelSlot (ELit (SlotNo $slot))))) " +
         s"(ESlotLength (ELit (SlotNo $slot))))"
-    s"PastHorizon {pastHorizonCallStack = ${Horizon.CallStack}, " +
+    s"PastHorizon {pastHorizonCallStack = ${Horizon.callStack(layout)}, " +
       s"pastHorizonExpression = $expression, " +
-      s"pastHorizonSummary = [${eras.toVector.map(_.show).mkString(",")}]}"
+      s"pastHorizonSummary = [${eras.toVector.map(_.show(layout)).mkString(",")}]}"
 
 object Horizon:
 
@@ -56,9 +60,21 @@ object Horizon:
     * time since the system start in picoseconds, the slot and the epoch.
     */
   final case class Edge(timePs: BigInt, slot: BigInt, epoch: BigInt):
-    def show: String =
+
+    /** `show` of the bound as the build of `layout` has it. 11.1.3's last field is the Peras round
+      * of an era with rounds (`boundPerasRound`), none in every era up to Conway; 11.2.4's is the
+      * number of the next round (`boundNextPerasRound`, `Summary.hs:90-100`, ouroboros-consensus
+      * 88ae3dbc), which an era without rounds leaves as it was, so 0 in every era up to Conway, the
+      * last the release builds enter. The Leios build's is 11.2.4's by its source, and is shown as
+      * 11.1.3's with the rest of its text ([[callStack]]).
+      */
+    def show(layout: StateLayout): String =
+      val peras = layout match
+        case StateLayout.Node11_1 | StateLayout.Leios =>
+          "boundPerasRound = MkPerasEnabled Nothing"
+        case StateLayout.Node11_2 => "boundNextPerasRound = PerasRoundNo 0"
       s"Bound {boundTime = RelativeTime ${showSeconds(timePs)}, boundSlot = SlotNo $slot, " +
-        s"boundEpoch = EpochNo $epoch, boundPerasRound = MkPerasEnabled Nothing}"
+        s"boundEpoch = EpochNo $epoch, $peras}"
 
   /** `EraParams` (`EraParams.hs`) of an era.
     *
@@ -107,9 +123,9 @@ object Horizon:
     /** Whether the translation of `slot` can be answered in this era. */
     def covers(slot: BigInt): Boolean = slot >= start.slot && end.forall(slot < _.slot)
 
-    def show: String =
-      val ending = end.fold("EraUnbounded")(e => s"EraEnd (${e.show})")
-      s"EraSummary {eraStart = ${start.show}, eraEnd = $ending, eraParams = ${params.show}}"
+    def show(layout: StateLayout): String =
+      val ending = end.fold("EraUnbounded")(e => s"EraEnd (${e.show(layout)})")
+      s"EraSummary {eraStart = ${start.show(layout)}, eraEnd = $ending, eraParams = ${params.show}}"
 
   /** What the ledger tip tells of the end of the era it is in (`TransitionInfo`,
     * `HardFork/Combinator/State/Infra.hs`).
@@ -124,6 +140,8 @@ object Horizon:
   /** The eras of the chain up to the tip's, without what the tip tells (`reconstructSummary` takes
     * the rest, [[Transition]], separately).
     *
+    * @param layout
+    *   the state layout of the build whose history this is ([[Horizon.layout]])
     * @param past
     *   the eras before the current one, each with its end
     * @param start
@@ -133,7 +151,13 @@ object Horizon:
     * @param next
     *   the parameters of the era after the current one, where the code of the node has one
     */
-  final case class History(past: Vector[Era], start: Edge, current: Params, next: Option[Params]):
+  final case class History(
+      layout: StateLayout,
+      past: Vector[Era],
+      start: Edge,
+      current: Params,
+      next: Option[Params]
+  ):
 
     /** `reconstructSummary` (`State/Infra.hs:194-262`, ouroboros-consensus 82ecba32): the summary
       * at a tip whose era's end is `transition`.
@@ -151,11 +175,11 @@ object Horizon:
           // even a safe zone of zero starts at the slot after the tip
           val after = tip.fold(BigInt(0))(_ + 1)
           Vector(Era(start, Some(current.safeEnd(start, after)), current))
-      Horizon(NonEmptyVector.fromVectorUnsafe(past ++ tail))
+      Horizon(layout, NonEmptyVector.fromVectorUnsafe(past ++ tail))
 
   /** A history of one open-ended era from the start of time, with the parameters `params`. */
-  def single(params: Params): History =
-    History(Vector.empty, Edge(0, 0, 0), params, None)
+  def single(layout: StateLayout, params: Params): History =
+    History(layout, Vector.empty, Edge(0, 0, 0), params, None)
 
   private val PsPerMilli = BigInt(1000000000)
 
@@ -170,17 +194,59 @@ object Horizon:
     val trimmed = fraction.reverse.dropWhile(_ == '0').reverse
     if trimmed.isEmpty then s"${whole}s" else s"$whole.${trimmed}s"
 
-  /** The `CallStack` of the reference's query, as `show` renders it: the frames from `runQuery`
+  /** The `CallStack` of the reference's query, as `show` renders it: the frames from the query
     * through the epoch info of the hard-fork combinator and the `EpochInfo` API of cardano-slotting
-    * to `slotToPOSIXTime` of the ledger. The source locations are those of the reference node
-    * 11.1.3's build (ouroboros-consensus 4.2.1.0, cardano-slotting 0.2.2.0, cardano-ledger-core
-    * 1.21.0.0), the package names with the unit hashes of that build; the constant is what the
+    * to `slotToPOSIXTime` of the ledger. The source locations are those of the reference node's
+    * build, the package names with the unit hashes of that build; each constant is what that
     * reference's refusal contains, byte for byte. It is the same on every path that translates a
     * transaction's time, the block rules and the mempool alike: the stack ends at the call in
-    * `slotToPOSIXTime` (cardano-ledger f649f975 `Cardano/Ledger/Plutus/TxInfo.hs:164-171`), which
-    * has no `HasCallStack`, so no frame of its callers is recorded.
+    * `slotToPOSIXTime` (`Cardano/Ledger/Plutus/TxInfo.hs:164-171` at cardano-ledger f649f975,
+    * `:165-172` at 29a7d656), which has no `HasCallStack`, so no frame of its callers is recorded.
+    *
+    *   - 11.1.3: ouroboros-consensus 4.2.1.0, cardano-slotting 0.2.2.0, cardano-ledger-core
+    *     1.21.0.0; the stack starts at `runQuery`.
+    *   - 11.2.4: ouroboros-consensus 5.5.0.0, cardano-slotting 0.2.2.0, cardano-ledger-core
+    *     1.23.0.0; `runQuery` asks through two functions that record frames of their own, `tryEra`
+    *     and `runQueryEraIndexed` (`Qry.hs:495-573`, ouroboros-consensus 88ae3dbc).
+    *   - the Leios build: 11.1.3's. Its own names the unit hashes of its packages, which only its
+    *     refusal tells, and none is recorded (#826).
     */
-  private val CallStack: String =
+  private def callStack(layout: StateLayout): String = layout match
+    case StateLayout.Node11_1 | StateLayout.Leios => CallStack11_1
+    case StateLayout.Node11_2                     => CallStack11_2
+
+  private lazy val CallStack11_1: String =
+    stack(
+      consensus = "ouroboros-consensus-4.2.1.0-FyOKMtU9KSI3k5ajYD0kou",
+      slotting = "cardano-slotting-0.2.2.0-7HLAaDHPOB6J12nDlytzL1",
+      ledger = "cardano-ledger-core-1.21.0.0-8OWkWokxAiZ2JD113WfJdK",
+      queries = List(("runQuery", 487, 44, 52)),
+      toUtcTime = 171
+    )
+
+  private lazy val CallStack11_2: String =
+    stack(
+      consensus = "ouroboros-consensus-5.5.0.0-Jjg3WwwE0176jH9IEZARBD",
+      slotting = "cardano-slotting-0.2.2.0-1wtUZTqshiVLjB21eTdczq",
+      ledger = "cardano-ledger-core-1.23.0.0-33DG9NEtJJ82oZYuLI5Znd",
+      queries = List(
+        ("tryEra", 505, 36, 42),
+        ("runQueryEraIndexed", 539, 22, 40),
+        ("runQuery", 571, 44, 52)
+      ),
+      toUtcTime = 172
+    )
+
+  /** The frames of a build: its three packages, the functions of `Qry.hs` with the line and the
+    * columns of each call, and the line of `slotToPOSIXTime` 's call in the ledger's `TxInfo.hs`.
+    */
+  private def stack(
+      consensus: String,
+      slotting: String,
+      ledger: String,
+      queries: List[(String, Int, Int, Int)],
+      toUtcTime: Int
+  ): String =
     def frame(
         name: String,
         pkg: String,
@@ -193,9 +259,6 @@ object Horizon:
       s"""("$name",SrcLoc {srcLocPackage = "$pkg", srcLocModule = "$module", """ +
         s"""srcLocFile = "$file", srcLocStartLine = $line, srcLocStartCol = $col, """ +
         s"srcLocEndLine = $line, srcLocEndCol = $end})"
-    val consensus = "ouroboros-consensus-4.2.1.0-FyOKMtU9KSI3k5ajYD0kou"
-    val slotting = "cardano-slotting-0.2.2.0-7HLAaDHPOB6J12nDlytzL1"
-    val ledger = "cardano-ledger-core-1.21.0.0-8OWkWokxAiZ2JD113WfJdK"
     val qry = "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/History"
     val api = "src/Cardano/Slotting/EpochInfo/API.hs"
     val apiModule = "Cardano.Slotting.EpochInfo.API"
@@ -203,16 +266,18 @@ object Horizon:
     val inner = frame("epochInfoSlotToRelativeTime_", slotting, apiModule, api, 55, 5, 33)
     val use =
       frame("a use of `epochInfoSlotToRelativeTime_'", slotting, apiModule, api, 114, 31, 59)
-    List(
+    val asked = queries.map((name, line, col, end) =>
       frame(
-        "runQuery",
+        name,
         consensus,
         "Ouroboros.Consensus.HardFork.History.Qry",
         s"$qry/Qry.hs",
-        487,
-        44,
-        52
-      ),
+        line,
+        col,
+        end
+      )
+    )
+    (asked ++ List(
       frame("interpretQuery", consensus, infoModule, s"$qry/EpochInfo.hs", 40, 48, 62),
       frame("interpretQuery'", consensus, infoModule, s"$qry/EpochInfo.hs", 35, 9, 24),
       inner,
@@ -226,8 +291,8 @@ object Horizon:
         ledger,
         "Cardano.Ledger.Plutus.TxInfo",
         "src/Cardano/Ledger/Plutus/TxInfo.hs",
-        171,
+        toUtcTime,
         9,
         31
       )
-    ).mkString("[", ",", "]")
+    )).mkString("[", ",", "]")

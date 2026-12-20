@@ -162,39 +162,6 @@ class DijkstraCertsSuite extends FunSuite:
       )
     )
 
-  test("a re-registration under the 11.2 build, whose rules are not followed yet, is a defect") {
-    val node11_2: Globals =
-      TestLedger.globals.copy(ledger =
-        TestLedger.globals.ledger.copy(referenceBuild = ReferenceBuild.Release11_2)
-      )
-    val p = Build.stakePoolParams(flatParams(9, 8), PoolParamsBlsKey.Node11_2)
-    val registered = Convert
-      .poolState(
-        flatParams(9, 8),
-        PoolBlsKey.Node11_2,
-        CompactCoin.zero,
-        Sorted.emptySet[Credential[Staking]]
-      )
-      .fold(e => fail(s"$e"), identity)
-    // registered as an imported 11.2 state holds it, its VRF key counted once: without the
-    // build's refusal the certificate would be a valid re-registration
-    val before = Translate.populateVRFKeyHashes(
-      Empty.pState.copy(stakePools = Empty.pState.stakePools.updated(p.id, registered))
-    )
-    assertEquals(
-      EraCertsRun
-        .dijkstraPool(node11_2, PoolEnv[Dijkstra](epoch5, pp), before, PoolCert.RegPool(p))
-        .map(_.map(_._1.future.size)),
-      Left(
-        Right(
-          xyz.kd5ujc.scarab.ledger.LedgerFailure.LayoutNotYet(
-            xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
-          )
-        )
-      )
-    )
-  }
-
   test("a pool registered with a devnet pool's voting key and its proof holds the key from now") {
     val p = params(9, 8, Some(devnetKey))
     pool(Empty.pState, p) match

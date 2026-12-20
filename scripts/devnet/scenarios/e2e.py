@@ -974,6 +974,7 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
                 site.launch_record(root, launch_id).write_text("launched\n")
                 followers[site] = start_follower(args.name, root, oracle=args.oracle, scala_cpus=args.scala_cpus,
                                                  consensus_mode=getattr(args, "consensus_mode", None),
+                                                 reference_build=getattr(args, "reference_build", None),
                                                  local_socket=True, site=site, plutus_vm=vm, launch_id=launch_id,
                                                  run_id=run_id)
 

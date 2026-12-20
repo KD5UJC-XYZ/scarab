@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import java.time.Instant
 import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.Horizon.{Edge, Era, History, Params, Transition}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** The forecast horizon of the era history at a ledger tip: `reconstructSummary` and the
   * `slotToWallclock` query of ouroboros-consensus `82ecba329d7d054340bf707d44fe6e9ac27cec40`
@@ -14,7 +15,7 @@ class HorizonSuite extends FunSuite:
   // 1 s slots, 100-slot epochs, a safe zone of 30 slots
   private val params = Params(100, 1000, 30, 30)
   private val start = Edge(0, 0, 0)
-  private val history = History(Vector.empty, start, params, Some(params))
+  private val history = History(StateLayout.Node11_1, Vector.empty, start, params, Some(params))
 
   private def horizon(transition: Transition) = history.at(transition)
 
@@ -65,7 +66,7 @@ class HorizonSuite extends FunSuite:
   }
 
   test("a known transition without a next era in the code ends the history at the transition") {
-    val h = History(Vector.empty, start, params, None).at(Transition.Known(3))
+    val h = History(StateLayout.Node11_1, Vector.empty, start, params, None).at(Transition.Known(3))
     assertEquals(h.eras.length, 1)
     assert(h.timePs(299).isDefined)
     assertEquals(h.timePs(300), None)
@@ -75,7 +76,9 @@ class HorizonSuite extends FunSuite:
     val slot = Params(10, 20000, 6, 6)
     val past = Era(Edge(0, 0, 0), Some(Edge(BigInt(200) * BigInt("1000000000000"), 10, 1)), slot)
     val started = Edge(BigInt(200) * BigInt("1000000000000"), 10, 1)
-    val h = History(Vector(past), started, params, None).at(Transition.Unknown(Some(20)))
+    val h = History(StateLayout.Node11_1, Vector(past), started, params, None).at(
+      Transition.Unknown(Some(20))
+    )
     // 21 + 30 - 10 = 41 slots from the start of the era: epochs of 100, so its end is 100 slots on
     assertEquals(h.eras.last.end.map(_.slot), Some(BigInt(110)))
     // a slot of the first era is 20 s long

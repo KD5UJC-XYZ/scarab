@@ -85,12 +85,10 @@ import xyz.kd5ujc.scarab.node.ntc.FlatRecordings
   *     flat BBODY, block for block. The era-typed state is threaded from block to block (each
   *     block's typed ledger state and blocks made, in the node's state after it, ticked to the next
   *     block by the node's tick), restarting from the node's state at the era's first block
-  *     (Shelley's built from the final Byron UTxO as the node builds it) and after a block with no
-  *     verdict; each block gives the flat BBODY's verdict and state, and, under 11.1, the build the
-  *     node replayed the chain under, the node's state after it. Under 11.2, whose rules this build
-  *     does not follow yet, a block that registers a pool has no verdict either way
-  *     (`LayoutNotYet`; one Shelley block per chain); under Leios a block's pool parameters are
-  *     read in the Leios layout, as the node under that build reads them;
+  *     (Shelley's built from the final Byron UTxO as the node builds it); each block gives the flat
+  *     BBODY's verdict and state, and, under 11.1, the build the node replayed the chain under, the
+  *     node's state after it. Under 11.2 and Leios a block's pool parameters are read in that
+  *     build's layout, as the node under it reads them;
   *   - refusals crafted from a captured block's header: another declared body size, hash, or both
   *     (both recorded, the size's first, `:222-224`, the reference reporting the last recorded
   *     first), each as the flat BBODY refuses it; and the block counted for its issuer where the
@@ -143,12 +141,6 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
   /** TPraos's header classes at the era. */
   protected def header
       : EraBlockHeader[TPraosBlockHeader, E] & TPraosEraBlockHeader[TPraosBlockHeader, E]
-
-  /** The captured blocks of the era each chain's rules give no verdict on under a build: those that
-    * register a pool under 11.2, whose rules this build does not follow yet
-    * (`LedgerFailure.LayoutNotYet`, the flat rules' too; the node's setup refuses that build).
-    */
-  protected def stopped: Map[(String, ReferenceBuild), Int]
 
   /** An era failure of UTXO as the flat failure it projects to. */
   // ---- one block both ways
@@ -400,7 +392,7 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
         // node's state after it, the next block ticked from it where it is the era's block just
         // before; the era's first block ticked from the node's state, of the era before
         val (_, counted) =
-          chain.blocks.foldLeft((Option.empty[(Int, NewEpochState[E])], (0, 0))) {
+          chain.blocks.foldLeft((Option.empty[(Int, NewEpochState[E])], 0)) {
             case ((typed, counted), block) =>
               val what = s"${chain.dir} block ${block.index} ($build)"
               val from = typed
@@ -414,22 +406,14 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
                     block.after.copy[E](bcur = made, es = block.after.es.copy[E](ls = ls))
                   (
                     Some(block.index -> threaded),
-                    (counted._1 + (if made != c.ticked.bcur then 1 else 0), counted._2)
+                    counted + (if made != c.ticked.bcur then 1 else 0)
                   )
-                // no verdict, as the flat rules give none under this build (`judged`); the node,
-                // which runs 11.1, applied it, and the next block is ticked from its state
-                case Norm.Stopped(_) => (None, (counted._1, counted._2 + 1))
-                case other           => fail(s"$what: $other")
+                case other => fail(s"$what: $other")
           }
         assertEquals(
-          (chain.blocks.size, chain.blocks.map(_.flat.transactions.size).sum, counted._1),
+          (chain.blocks.size, chain.blocks.map(_.flat.transactions.size).sum, counted),
           counts(chain.dir),
           s"${chain.dir} ($build): blocks of the era, their transactions, blocks counted"
-        )
-        assertEquals(
-          counted._2,
-          stopped.getOrElse((chain.dir, build), 0),
-          s"${chain.dir} ($build): blocks with no verdict ${counted._2}"
         )
       }
     }
@@ -477,16 +461,23 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
     tickedCase(what, chain, globals, block, nodeBefore(what, chain, globals, block))
 
   /** The first captured block of the era with a transaction that the era run admits under every
-    * build (a block that registers a pool has no verdict under 11.2, [[stopped]]).
+    * build and that registers no pool, the block the recording was made on.
     */
   private lazy val template: (Replayed, Captured) =
     val chain = chains.head
     chain -> chain.blocks
       .find(b =>
         b.flat.transactions.nonEmpty &&
-          builds.forall(build => eraRun(nodeCase(chain, b, build)).isInstanceOf[Norm.Applied])
+          builds.forall { build =>
+            val c = nodeCase(chain, b, build)
+            eraRun(c) match
+              case Norm.Applied(ls, _) => poolsOf(ls) == poolsOf(c.ticked.es.ls)
+              case _                   => false
+          }
       )
       .getOrElse(fail("no captured block of the era with a transaction admitted every way"))
+
+  private def poolsOf(ls: LedgerState[E]) = LedgerState.pState[E].get(ls).stakePools.keySet
 
   private def templateCase(build: ReferenceBuild): Case =
     val (chain, block) = template
@@ -692,11 +683,6 @@ class ShelleyEraBbodySuite
       Map("fixtures/eras" -> (100, 2, 0), "fixtures/chain-dep" -> (100, 2, 0))
     ):
   protected val run: ShelleyBbodyBlockRun[Shelley] = ShelleyBlockRun
-  protected def stopped: Map[(String, ReferenceBuild), Int] =
-    Map(
-      ("fixtures/eras", ReferenceBuild.Release11_2) -> 1,
-      ("fixtures/chain-dep", ReferenceBuild.Release11_2) -> 1
-    )
   protected def readBlock(
       raw: Bytes,
       layout: StateLayout
@@ -715,7 +701,6 @@ class AllegraEraBbodySuite
       Map("fixtures/eras" -> (100, 1, 0), "fixtures/chain-dep" -> (100, 1, 0))
     ):
   protected val run: ShelleyBbodyBlockRun[Allegra] = AllegraBlockRun
-  protected def stopped: Map[(String, ReferenceBuild), Int] = Map.empty
   protected def readBlock(
       raw: Bytes,
       layout: StateLayout
@@ -734,7 +719,6 @@ class MaryEraBbodySuite
       Map("fixtures/eras" -> (98, 1, 98), "fixtures/chain-dep" -> (96, 1, 96))
     ):
   protected val run: ShelleyBbodyBlockRun[Mary] = MaryBlockRun
-  protected def stopped: Map[(String, ReferenceBuild), Int] = Map.empty
   protected def readBlock(
       raw: Bytes,
       layout: StateLayout

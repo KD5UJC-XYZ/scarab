@@ -1312,7 +1312,13 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     val j = withTtl(caseNamed("alonzo-pv6-v1-plain"))
     val params = xyz.kd5ujc.scarab.ledger.Horizon.Params(100, 1000, 30, 30)
     val horizon = xyz.kd5ujc.scarab.ledger.Horizon
-      .History(Vector.empty, xyz.kd5ujc.scarab.ledger.Horizon.Edge(0, 0, 0), params, Some(params))
+      .History(
+        xyz.kd5ujc.scarab.protocol.StateLayout.Leios,
+        Vector.empty,
+        xyz.kd5ujc.scarab.ledger.Horizon.Edge(0, 0, 0),
+        params,
+        Some(params)
+      )
       .at(xyz.kd5ujc.scarab.ledger.Horizon.Transition.Unknown(Some(150)))
     val pastHorizon: BigInt => Either[TranslationError, BigInt] =
       slot => Left(TranslationError.PastHorizon(slot, horizon))

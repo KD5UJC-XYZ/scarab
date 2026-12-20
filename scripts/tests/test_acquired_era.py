@@ -35,6 +35,17 @@ class FakeSession:
         raise Stop
 
 
+class SnapshotTest(unittest.TestCase):
+    def test_the_three_snapshots_read_the_same_in_both_releases_forms(self):
+        flat = [{(0, b"\x01"): [5, b"\xaa"]}, {b"\xaa": []}]
+        read = eraview.snapshot(flat)
+        self.assertEqual(read["pools"], ["aa"])
+        self.assertEqual(list(read["stake"].values()), [5])
+        # cardano-node 11.2.4: mark with its epoch and committee size, set with its committee, go alone
+        for nested in ([flat, 3, 900], [flat, []], [flat]):
+            self.assertEqual(eraview.snapshot(nested), read)
+
+
 class AcquiredEraTest(unittest.TestCase):
     def named_by(self, caller, acquired):
         session = FakeSession(acquired)

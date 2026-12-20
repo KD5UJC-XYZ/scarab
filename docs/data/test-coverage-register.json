@@ -1895,7 +1895,7 @@
       "id": "forecast-horizon-refusals",
       "classification": "native-parity",
       "status": "covered",
-      "scope": "Plutus validity upper bounds at the forecast horizon, submitted to the reference node 11.1.3 on throwaway devnets, at least one corpus for each era from protocol 5.",
+      "scope": "Plutus validity upper bounds at the forecast horizon, submitted to the reference node 11.1.3 on throwaway devnets, at least one corpus for each era from protocol 5; and one Conway refusal of cardano-node 11.2.4, whose text is its own.",
       "assertion": "Scarab's rules and the era-typed LEDGER give the reference's verdict, a refusal byte for byte; the era-typed UTXO refuses each Conway case for the collection's translation past the horizon.",
       "rationale": "The horizon's checks differ in structure from the reference's; the recorded refusals are the comparison.",
       "owner": "Scarab maintainers",
@@ -1904,7 +1904,8 @@
       "evidence": [
         "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/PastHorizonReferenceSuite.scala",
         "fixtures/reference/plutus-forecast-horizon/conway-past-horizon/corpus.json",
-        "fixtures/reference/plutus-forecast-horizon/README.md"
+        "fixtures/reference/plutus-forecast-horizon/README.md",
+        "fixtures/reference/plutus-past-horizon-11.2.4/refusal.json"
       ],
       "candidateRequired": false
     },

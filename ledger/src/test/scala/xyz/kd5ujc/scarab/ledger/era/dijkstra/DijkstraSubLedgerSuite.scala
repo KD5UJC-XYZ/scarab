@@ -154,7 +154,13 @@ class DijkstraSubLedgerSuite extends FunSuite:
   private lazy val history: Horizon =
     val params = Horizon.Params(epochSize, slotLength * 1000, BigInt(10).pow(9), BigInt(10).pow(9))
     Horizon
-      .History(Vector.empty, Horizon.Edge(0, 0, 0), params, Some(params))
+      .History(
+        xyz.kd5ujc.scarab.protocol.StateLayout.Leios,
+        Vector.empty,
+        Horizon.Edge(0, 0, 0),
+        params,
+        Some(params)
+      )
       .at(Horizon.Transition.Unknown(Some(BigInt(0))))
 
   private def context(validation: TxEnv.Validation) =

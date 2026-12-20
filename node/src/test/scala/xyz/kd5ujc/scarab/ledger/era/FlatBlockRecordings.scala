@@ -9,6 +9,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   BlocksMade,
   EraTag,
   LedgerState,
+  PoolBlsKey,
+  PoolParamsBlsKey,
   ProtVer,
   ShelleyBasedEra,
   Word64
@@ -31,10 +33,34 @@ object FlatBlockRecordings:
     * node's UTxO set whole ([[utxoText]]), then the state's canonical text ([[canonical]]: every
     * field the state's equality compares, the pools' BLS keys, which the 11.1 encoding drops, and
     * the stored parameters whole, the fields out of the era among them, which the era's encoding
-    * omits), the first 16 hex digits of the SHA-256 of the three.
+    * omits), the first 16 hex digits of the SHA-256 of the three. The place of a voting key that
+    * the 11.2 layout has and leaves empty is taken as the 11.1 layout's absent one
+    * ([[in11_1Layout]]), so a state judged under 11.2 is held to what the flat path gave under
+    * 11.1.
     */
   def state[E <: EraTag](ls: LedgerState[E])(using sbe: ShelleyBasedEra[E]): String =
-    stateBy(ls, canonical)
+    stateBy(in11_1Layout(ls), canonical)
+
+  /** `ls` with each pool's empty voting-key place of the 11.2 layout as the 11.1 layout's absent
+    * one, every other field and a Leios layout's key as it is.
+    */
+  private def in11_1Layout[E <: EraTag: ShelleyBasedEra](ls: LedgerState[E]): LedgerState[E] =
+    LedgerState
+      .pState[E]
+      .modify(p =>
+        p.copy(
+          stakePools = p.stakePools.transform((_, s) =>
+            s.blsKey match
+              case PoolBlsKey.Node11_2                       => s.copy(blsKey = PoolBlsKey.Node11_1)
+              case PoolBlsKey.Node11_1 | PoolBlsKey.Leios(_) => s
+          ),
+          future = p.future.transform((_, f) =>
+            f.blsKey match
+              case PoolParamsBlsKey.Node11_2 => f.copy(blsKey = PoolParamsBlsKey.Node11_1)
+              case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Leios(_) => f
+          )
+        )
+      )(ls)
 
   /** [[state]] with the canonical text `canon`: [[canonical]] for the flat block recordings,
     * [[xyz.kd5ujc.scarab.ledger.FlatRecording.canonical]] for the flat rules' (`FlatRuleCells`).

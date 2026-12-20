@@ -658,6 +658,7 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     val params = Horizon.Params(g.epochSize, g.slotLengthMillis, window, window)
     def bounded(last: BigInt) =
       Horizon(
+        xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1,
         cats.data.NonEmptyVector.one(
           Horizon.Era(Horizon.Edge(0, 0, 0), Some(Horizon.Edge(0, last, 0)), params)
         )

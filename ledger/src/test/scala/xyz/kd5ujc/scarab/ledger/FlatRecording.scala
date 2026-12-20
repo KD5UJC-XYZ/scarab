@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import munit.Assertions
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** What the recordings of judgments made by deleted code share (`fixtures/pre-conway-flat-blocks`,
   * `fixtures/pre-conway-flat-rules`, #85): the digest of a cell, the canonical text of a value, and
@@ -164,7 +165,9 @@ object FlatRecording:
       text
 
   /** Both sets of recordings predate W49. Omit its two new fields when empty, retaining the
-    * recorded product arity and field order. A populated field still contributes its full value.
+    * recorded product arity and field order. A populated field still contributes its full value. A
+    * past horizon's layout (#1002) is omitted where it is the 11.1 layout, the only one the
+    * recordings were made in.
     */
   private def recordedFields(p: Product): (Int, Iterator[Any]) =
     def without(name: String): (Int, Iterator[Any]) =
@@ -177,8 +180,9 @@ object FlatRecording:
     p match
       case ls: state.LedgerState[?] if ls.lastEbAnnouncement.isEmpty =>
         without("lastEbAnnouncement")
-      case ps: state.PState if ps.blsKeyHashes.isEmpty => without("blsKeyHashes")
-      case _                                           => (p.productArity, p.productIterator)
+      case ps: state.PState if ps.blsKeyHashes.isEmpty    => without("blsKeyHashes")
+      case h: Horizon if h.layout == StateLayout.Node11_1 => without("layout")
+      case _                                              => (p.productArity, p.productIterator)
 
   /** The cell of a value: the digest of its canonical text. */
   def cell(a: Any): String = digest(canonical(a))

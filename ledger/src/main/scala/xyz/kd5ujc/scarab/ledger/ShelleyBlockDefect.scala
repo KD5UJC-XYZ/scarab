@@ -10,9 +10,8 @@ import xyz.kd5ujc.scarab.ledger.era.rules.UtxoStateDefect
   * is recorded invalid ([[ChainError.ShelleyBlock]]), and the follower withholds the block and goes
   * on (issue 567); a restart's replay of the stored tail stops on it before adopting the tail.
   * These eras run no Plutus script (`era.rules.ShelleyRuleDefect`), so no case is a script without
-  * a verdict. A record the node's own build or state cannot hold in its layout is no fault of the
-  * peer either: the build's layout not implemented ([[LedgerFailure.LayoutNotYet]]) and a pool's
-  * parameters in another layout than the node's state of the pool
+  * a verdict. A record the node's own state cannot hold in its layout is no fault of the peer
+  * either: a pool's parameters in another layout than the node's state of the pool
   * ([[LedgerFailure.PoolParamsLayout]]) are here, the block withheld. The other defects the era
   * rules raise that the flat rules' routes already place are not here: a verifier's failure and a
   * quantity of the state out of range keep those routes, and the defects of a transaction's own
@@ -32,11 +31,6 @@ enum ShelleyBlockDefect:
   /** A stored output the era does not read ([[UtxoStateDefect.StoredOutput]]). */
   case UtxoState(cause: UtxoStateDefect.StoredOutput)
 
-  /** The node's build has no implementation of the layout a rule builds a record in
-    * ([[LedgerFailure.LayoutNotYet]]).
-    */
-  case LayoutNotYet(cause: LedgerFailure.LayoutNotYet)
-
   /** A pool's registration parameters in another layout than the node's state of the pool
     * ([[LedgerFailure.PoolParamsLayout]]): the node's state, not the block, holds the other layout.
     */
@@ -52,5 +46,4 @@ enum ShelleyBlockDefect:
     case Params(cause)           => s"the parameters in force are not the era's: $cause"
     case UtxoState(cause)        => s"the UTxO state cannot be changed: $cause"
     case GovStateRead(cause)     => s"the governance state cannot be read: $cause"
-    case LayoutNotYet(cause)     => cause.message
     case PoolParamsLayout(cause) => s"the node's pool state is in another layout: ${cause.message}"

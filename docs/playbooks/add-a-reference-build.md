@@ -90,11 +90,10 @@ as 4.2.1.0 does (`ntc/GenesisConfig.scala`).
 
    `StateLayout.of` is total, an exhaustive match over the builds, so a new value does not compile
    until it names its layout: a new layout case, or an existing one the build writes unchanged.
-   (`11.2` was named before its layout landed, refused through a `ReferenceBuildNotYet.Layout` that
+   (`11.2` was named before its layout landed, refused through a typed error that
    was removed once every build had a layout, #1002; to name a build first again, bring such a
-   refusal back.) A layout may land before the build's rules: then `StateLayout.followed` refuses the value (`ReferenceBuildNotYet.Rules`), `run` and
-   `follow` refuse it at start, and every rule that would differ from another layout's refuses it
-   too, as `11.2`'s are.
+   refusal back.) A layout may land before the build's rules, as `11.2`'s did: give the build a refusal
+   of its own, typed, that `run` and `follow` raise at start, and remove it with the rules (#1002).
 
    The snapshot format does not change: V10 records the name as text.
 4. **The rules.** The value also selects the ledger and consensus rules. `NodeSetup` sets it on
@@ -104,9 +103,8 @@ as 4.2.1.0 does (`ntc/GenesisConfig.scala`).
    #832; `HardFork.populateVRFKeyHashes`), as does the admission of a restored or imported ledger
    state (`StateAdmission.admit`, whose arm says whether that build's rules would carry a state no
    chain of it reaches to another state than the reference's): give the new value its arm in each.
-   The rest of the rules follow the build from #826 step c. Until then `ReferenceBuildFlag.follows` refuses it at start with
-   `ReferenceBuildNotYet.Rules`, while `import-ledger-snapshot` and `export-ledger-snapshot` read
-   and write its layout; the rules this build runs produce values of the 11.1 layout.
+   The rest of the rules follow the build from #826 step c. A rule that builds a record of the state
+   builds it in the build's layout (`StateLayout.of`).
 5. **The help text.** `ReferenceBuildFlag.Help` lists the values from the enum; check the usage lines
    of `follow`, `import-ledger-snapshot` and `export-ledger-snapshot` read correctly.
 6. **The docs and the register.** The `--reference-build` row of
