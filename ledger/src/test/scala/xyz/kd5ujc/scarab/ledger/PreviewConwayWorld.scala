@@ -238,6 +238,7 @@ object PreviewConwayWorld:
     */
   private def utxoContext(ctx: TxEnv): era.rules.UtxoContext[Conway] =
     val epochInfo = Horizon(
+      xyz.kd5ujc.scarab.protocol.StateLayout.of(ctx.referenceBuild),
       cats.data.NonEmptyVector.one(
         Horizon.Era(
           Horizon.Edge(0, 0, 0),

@@ -84,7 +84,13 @@ object DijkstraRecordedBlocks extends Assertions:
   lazy val history: flat.Horizon =
     val params = flat.Horizon.Params(21600, 1000, 3000000, 3000000)
     flat.Horizon
-      .History(Vector.empty, flat.Horizon.Edge(0, 0, 0), params, Some(params))
+      .History(
+        xyz.kd5ujc.scarab.protocol.StateLayout.Leios,
+        Vector.empty,
+        flat.Horizon.Edge(0, 0, 0),
+        params,
+        Some(params)
+      )
       .at(flat.Horizon.Transition.Unknown(Some(BigInt(0))))
 
   private def items(n: Node): Vector[Node] = n.value match

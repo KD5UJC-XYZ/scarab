@@ -46,7 +46,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.ledger.state.Credential as StateCredential
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** What a fixture's transaction is judged with by Conway's era rules: the ledger state at the
   * fixture's point, what LEDGER's environment holds ([[env]]: the slot, the point's epoch, the
@@ -152,7 +152,7 @@ object LedgerRulesState:
     val end = era.end.fold(params.boundAt(start, epoch + 1))(edge)
     PosixClock.Forecast(
       SystemStart(Instant.EPOCH),
-      Horizon(NonEmptyVector.one(Horizon.Era(start, Some(end), params)))
+      Horizon(StateLayout.Node11_1, NonEmptyVector.one(Horizon.Era(start, Some(end), params)))
     )
 
   /** `buildGlobals`: the security parameter is the one whose stability window (`3k/f`) the fixture

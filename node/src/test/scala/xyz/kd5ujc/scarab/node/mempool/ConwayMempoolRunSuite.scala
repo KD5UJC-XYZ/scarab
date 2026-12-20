@@ -105,7 +105,13 @@ class ConwayMempoolRunSuite extends FunSuite:
   private def historyAt(tip: BigInt): Horizon =
     val params = Horizon.Params(100, 1000, 30, 30)
     Horizon
-      .History(Vector.empty, Horizon.Edge(0, 0, 0), params, Some(params))
+      .History(
+        xyz.kd5ujc.scarab.protocol.StateLayout.Leios,
+        Vector.empty,
+        Horizon.Edge(0, 0, 0),
+        params,
+        Some(params)
+      )
       .at(Horizon.Transition.Unknown(Some(tip)))
 
   /** The codecs of each corpus case's state, in the layout of the build that recorded it. */
@@ -352,6 +358,7 @@ class ConwayMempoolRunSuite extends FunSuite:
         env.globals.network,
         env.globals.systemStart,
         Horizon(
+          xyz.kd5ujc.scarab.protocol.StateLayout.of(env.globals.referenceBuild),
           NonEmptyVector.one(
             Horizon.Era(
               Horizon.Edge(0, 0, 0),

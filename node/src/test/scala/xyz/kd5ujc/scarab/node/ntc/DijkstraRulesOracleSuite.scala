@@ -200,7 +200,13 @@ class DijkstraRulesOracleSuite extends FunSuite:
   private val history: xyz.kd5ujc.scarab.ledger.Horizon =
     val params = xyz.kd5ujc.scarab.ledger.Horizon.Params(100, 1000, 30, 30)
     xyz.kd5ujc.scarab.ledger.Horizon
-      .History(Vector.empty, xyz.kd5ujc.scarab.ledger.Horizon.Edge(0, 0, 0), params, Some(params))
+      .History(
+        xyz.kd5ujc.scarab.protocol.StateLayout.Leios,
+        Vector.empty,
+        xyz.kd5ujc.scarab.ledger.Horizon.Edge(0, 0, 0),
+        params,
+        Some(params)
+      )
       .at(xyz.kd5ujc.scarab.ledger.Horizon.Transition.Unknown(Some(BigInt(1000))))
 
   private def eraUtxow(c: Json): Verdict =

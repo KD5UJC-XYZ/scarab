@@ -286,7 +286,7 @@ object EraHistory:
     * `HardFork/Combinator/State/Infra.hs`): every era has the parameters of the configuration
     * (Byron's own, the Shelley-based ones' 3k/f safe zone and genesis window,
     * `Shelley/Ledger/Ledger.hs` `shelleyEraParams`), and the last era the node knows (Dijkstra) has
-    * no successor.
+    * no successor. The layout of the history is that of the state's bounds.
     */
   def horizonHistory(
       geometry: EpochGeometry,
@@ -299,7 +299,13 @@ object EraHistory:
       Horizon.Era(edge(p.start), Some(edge(p.end)), params(geometry, byron, Era.values(i)))
     }
     val next = Era.values.lift(era.index + 1).map(params(geometry, byron, _))
-    Horizon.History(closed, edge(start), params(geometry, byron, era), next)
+    Horizon.History(
+      start.layout.stateLayout,
+      closed,
+      edge(start),
+      params(geometry, byron, era),
+      next
+    )
 
   /** What the ledger state at a tip tells of the end of its era (`singleEraTransition`,
     * `Shelley/ShelleyHFC.hs`, as `mostRecentTransitionInfo` reads it): a configured epoch of the

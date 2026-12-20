@@ -118,7 +118,13 @@ class DijkstraUtxowSuite extends FunSuite:
     val epochSize = fixture.hcursor.get[BigInt]("epochSize").fold(e => fail(e.message), identity)
     val params = Horizon.Params(epochSize, slotLength * 1000, BigInt(10).pow(9), BigInt(10).pow(9))
     Horizon
-      .History(Vector.empty, Horizon.Edge(0, 0, 0), params, Some(params))
+      .History(
+        xyz.kd5ujc.scarab.protocol.StateLayout.Leios,
+        Vector.empty,
+        Horizon.Edge(0, 0, 0),
+        params,
+        Some(params)
+      )
       .at(Horizon.Transition.Unknown(Some(BigInt(0))))
 
   private def read(c: io.circe.Json): (DijkstraTx[TxLevel.Top], UTxO[Dijkstra]) =
@@ -605,7 +611,13 @@ class DijkstraUtxowSuite extends FunSuite:
         Network.Testnet,
         xyz.kd5ujc.scarab.ledger.SystemStart(Instant.EPOCH),
         Horizon
-          .History(Vector.empty, Horizon.Edge(0, 0, 0), params, Some(params))
+          .History(
+            xyz.kd5ujc.scarab.protocol.StateLayout.Leios,
+            Vector.empty,
+            Horizon.Edge(0, 0, 0),
+            params,
+            Some(params)
+          )
           .at(Horizon.Transition.Unknown(Some(BigInt(1000)))),
         TxEnv.Validation.All
       ),
@@ -719,7 +731,13 @@ class DijkstraUtxowSuite extends FunSuite:
         Network.Testnet,
         xyz.kd5ujc.scarab.ledger.SystemStart(Instant.EPOCH),
         Horizon
-          .History(Vector.empty, Horizon.Edge(0, 0, 0), params, Some(params))
+          .History(
+            xyz.kd5ujc.scarab.protocol.StateLayout.Leios,
+            Vector.empty,
+            Horizon.Edge(0, 0, 0),
+            params,
+            Some(params)
+          )
           .at(Horizon.Transition.Unknown(Some(BigInt(1000)))),
         validation
       ),
@@ -993,7 +1011,13 @@ class DijkstraUtxowSuite extends FunSuite:
     */
   private def horizonAfter(tip: BigInt): Horizon =
     Horizon
-      .History(Vector.empty, Horizon.Edge(0, 0, 0), Horizon.Params(1, 1000, 10, 10), None)
+      .History(
+        xyz.kd5ujc.scarab.protocol.StateLayout.Leios,
+        Vector.empty,
+        Horizon.Edge(0, 0, 0),
+        Horizon.Params(1, 1000, 10, 10),
+        None
+      )
       .at(Horizon.Transition.Unknown(Some(tip)))
 
   /** A chain transaction with redeemers and an end to its validity interval, and that end. */

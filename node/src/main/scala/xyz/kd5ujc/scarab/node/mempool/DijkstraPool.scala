@@ -20,7 +20,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{DijkstraRuleDefect, DijkstraUtxoConte
 import xyz.kd5ujc.scarab.ledger.rules.Globals
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, Network}
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** A Dijkstra transaction as a client or a peer submitted it, read once from its mempool form
   * (`decodeDijkstraTopTx`, cardano-ledger 9df9f98c `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/
@@ -141,6 +141,7 @@ object DijkstraPoolEnv:
         (
           rules.systemStart,
           Horizon(
+            StateLayout.of(rules.ledger.referenceBuild),
             NonEmptyVector.one(
               Horizon.Era(
                 Horizon.Edge(0, 0, 0),
