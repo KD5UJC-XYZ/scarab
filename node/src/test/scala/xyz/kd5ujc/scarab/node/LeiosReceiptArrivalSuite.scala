@@ -275,10 +275,12 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
           acquired <- r.acquired
           after <- r.shared.outstanding.get
           fatal <- r.fatal.tryGet
+          cached <- r.cached
         yield
           assertEquals(acquired, Vector.empty)
           assert(after.ebState.isEmpty)
           assertEquals(fatal, None)
+          assertEquals(cached, uncached, "no transaction of it is published")
       )
     }
   )
