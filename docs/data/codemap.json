@@ -242,6 +242,23 @@
       "docs": []
     },
     {
+      "module": "crypto",
+      "path": "crypto/pq/jvm",
+      "responsibility": "The prototype's verifications on the JVM, an implementation independent of the Go library's, variable time and not for production: FN-DSA-512 as go-fn-dsa decides it, both Sum6KES forms, and the signature objects (ML-DSA and SLH-DSA through Bouncy Castle)",
+      "entryPoints": [
+        "FnDsa512",
+        "SumKes",
+        "Signatures"
+      ],
+      "suites": [
+        "FnDsa512Suite",
+        "SignaturesSuite",
+        "ShimDifferentialSuite",
+        "PqJvmVerdictsSuite"
+      ],
+      "docs": []
+    },
+    {
       "module": "protocol",
       "path": "protocol",
       "responsibility": "Pure mini-protocol codecs and state machines, versions, era and header tags",
@@ -1697,6 +1714,16 @@
       "responsibility": "Hand-run benchmarks for the `crypto.bls` package (its package, for its package-private access)",
       "entryPoints": [
         "BlsBenchmark"
+      ],
+      "suites": [],
+      "docs": []
+    },
+    {
+      "module": "tools",
+      "path": "crypto/pq/jvm",
+      "responsibility": "Hand-run replay of recorded post-quantum verification inputs through the JVM's verifications and the Go library, their agreement counted",
+      "entryPoints": [
+        "PqVectorReplay"
       ],
       "suites": [],
       "docs": []

@@ -58,6 +58,7 @@ Hashes, signatures, VRF, KES, BLS (jblst, with its start-up check), operational 
 | crypto/vrf/secret | The secret steps of VRF proving: the key's seed, kept between operations, and every value computed from it, in working storage | `Draft03Key` | `Draft03KeySuite` | [threat-model](security/threat-model.md) |
 | crypto/witness | Strict Ed25519 witness verification | `StrictEd25519`, `VerificationResult`, `VerificationError` | `StrictEd25519Suite`, `StrictEd25519DifferentialSuite`, `WitnessGoldenSuite`, `VartimeEd25519Suite`, `VartimeEd25519DifferentialSuite` | [ADR 0001](adr/0001-haskell-node-as-reference.md) |
 | crypto/pq | The post-quantum prototype of Dingo's devnet, followed on the pq-prototype branch only: the versioned objects, the genesis setting, and the binding of the Go library of `native/pqshim` that verifies signatures, KES signatures and VRF proofs | `PqObject`, `PqCrypto`, `PqShim`, `PqVerifier` | `PqObjectSuite`, `PqShimSuite` |  |
+| crypto/pq/jvm | The prototype's verifications on the JVM, an implementation independent of the Go library's, variable time and not for production: FN-DSA-512 as go-fn-dsa decides it, both Sum6KES forms, and the signature objects (ML-DSA and SLH-DSA through Bouncy Castle) | `FnDsa512`, `SumKes`, `Signatures` | `FnDsa512Suite`, `SignaturesSuite`, `ShimDifferentialSuite`, `PqJvmVerdictsSuite` |  |
 
 ## protocol
 
@@ -201,6 +202,7 @@ Programs run by hand, never as tests and never shipped: benchmarks, probes again
 | consensus | Hand-run benchmarks for the `consensus` package (its package, for its package-private access) | `DecideBenchMain` |  |  |
 | crypto | Hand-run benchmarks for the `crypto` package (its package, for its package-private access) | `VerifyBench` |  |  |
 | crypto/bls | Hand-run benchmarks for the `crypto.bls` package (its package, for its package-private access) | `BlsBenchmark` |  |  |
+| crypto/pq/jvm | Hand-run replay of recorded post-quantum verification inputs through the JVM's verifications and the Go library, their agreement counted | `PqVectorReplay` |  |  |
 | crypto/witness | Hand-run benchmarks for the `crypto.witness` package (its package, for its package-private access): the allocation and time of one Ed25519 verification, through `VartimeEd25519` and through the vendored objects | `VerifyAllocationBench` |  |  |
 | crypto/vrf | Timing test of the secret paths of VRF proving and KES signing, in the `crypto.vrf` package for its package-private access: a dudect-style fixed-against-random comparison of proving, the output, KES signing and evolution and the constant-time multiplications, with the controls that decide whether a run is conclusive; run by hand and nightly (`scripts/secret_timing.py`) | `SecretPathTiming` |  | [secret-timing](running/secret-timing.md) |
 | ledger | Hand-run benchmarks for the `ledger` package, and the ledger-rules report of node-diversity-conformance: the corpus's transaction fixtures judged by the mempool's decoder and rules (its package, for its package-private access) | `DetachedRecordsBench`, `LedgerRulesMain`, `RationalDecodeBench`, `UtxoChangesBench` | `LedgerRulesSuite` |  |
