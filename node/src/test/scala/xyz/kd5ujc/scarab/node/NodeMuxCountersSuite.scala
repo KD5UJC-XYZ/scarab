@@ -114,3 +114,53 @@ class NodeMuxCountersSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(chainSync, Some(1.0))
       assertEquals(blockFetch, None)
       assertEquals(local, None)
+
+  /** A failure of the loop's or of the body's, which [[NodeMuxCounters.during]] carries out. */
+  private final case class Ended(by: String) extends RuntimeException(by)
+
+  test(
+    "the loop runs only while its body does, and the body's end or failure ends it, as withCounters"
+  ):
+    import scala.concurrent.duration.*
+    for
+      metrics <- Metrics.create[IO](Catalogue.registered)
+      remote <- MuxCounters.make[IO]
+      traces <- Ref.of[IO, Vector[FiniteDuration]](Vector.empty)
+      traced = (_: MuxSet, _: MuxCounters.Counts) =>
+        IO.monotonic.flatMap(now => traces.update(_ :+ now))
+      sets = Some(NodeMuxCounters(remote, None))
+      // a body of 20 s: snapshots at 7 s and 14 s, none once it has ended
+      value <- TestControl.executeEmbed(
+        NodeMuxCounters.during(sets, metrics, traced)(IO.sleep(20.seconds).as(5)) <*
+          IO.sleep(30.seconds)
+      )
+      whileRunning <- traces.getAndSet(Vector.empty)
+      // a body that fails at 10 s ends the loop after one snapshot
+      failed <- TestControl
+        .executeEmbed(
+          NodeMuxCounters.during(sets, metrics, traced)(
+            IO.sleep(10.seconds) *> IO.raiseError[Unit](Ended("body"))
+          ) <* IO.sleep(30.seconds)
+        )
+        .attempt
+      beforeFailure <- traces.getAndSet(Vector.empty)
+      // a loop that fails at its first snapshot ends a body that would run on
+      loopFailed <- TestControl
+        .executeEmbed(
+          NodeMuxCounters
+            .during(sets, metrics, (_, _) => IO.raiseError[Unit](Ended("loop")))(IO.never[Unit])
+        )
+        .attempt
+      // without sets the body runs alone
+      alone <- TestControl.executeEmbed(
+        NodeMuxCounters.during(None, metrics, traced)(IO.sleep(20.seconds).as(3))
+      )
+      withoutSets <- traces.get
+    yield
+      assertEquals(value, 5)
+      assertEquals(whileRunning, Vector(7.seconds, 14.seconds))
+      assertEquals(failed, Left(Ended("body")))
+      assertEquals(beforeFailure, Vector(7.seconds))
+      assertEquals(loopFailed, Left(Ended("loop")))
+      assertEquals(alone, 3)
+      assertEquals(withoutSets, Vector.empty)

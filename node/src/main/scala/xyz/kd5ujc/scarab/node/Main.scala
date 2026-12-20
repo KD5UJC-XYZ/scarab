@@ -2127,18 +2127,10 @@ object Main extends IOApp:
         _ <- collectors.add(Collectors.logDropped(run.logDropped))
         _ <- collectors.add(Collectors.scheduling(scheduling.stats))
         _ <- collectors.add(Collectors.utxoReads(run.store, run.warm))
-        // the build's mux counters, into their gauges and the log every interval
+        // the build's mux counters, which the muxes count in; their loop runs with the peer network
+        // ([[NodeMuxCounters.during]])
         muxCounters <- NodeMuxCounters
           .forBuild[IO](options.referenceBuild, localSocket = options.localSocket.isDefined)
-        _ <- muxCounters.traverse_(counters =>
-          background(
-            NodeMuxCounters.gauging(
-              counters,
-              metrics,
-              (set, counts) => logged(NodeEvent.MuxCountersRead(set, counts))
-            )
-          )
-        )
       yield
         val followerLog = Log.follower[IO](Some(scheduling.stats))
         // an adoption's line, whose views hash the issuer's key, is built only where a sink wants it
@@ -3925,8 +3917,14 @@ object Main extends IOApp:
             .flatTap(_ => supply.voting)
             .flatTap(_ => reporting)
             .flatTap(_ => watching)
+            // the mux counters' loop runs while the network and its servers do, as the reference's
+            // `withCounters` races it with diffusion: whichever ends first ends the other
             .use(serverStopped =>
-              IO.race(sync, serverStopped.flatMap(raise.raise[DiffusionFailure, Unit])).void
+              NodeMuxCounters.during(
+                instruments.muxCounters,
+                metrics,
+                (set, counts) => logged(NodeEvent.MuxCountersRead(set, counts))
+              )(IO.race(sync, serverStopped.flatMap(raise.raise[DiffusionFailure, Unit])).void)
             )
         })
     for
