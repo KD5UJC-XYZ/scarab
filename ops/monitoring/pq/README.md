@@ -29,6 +29,12 @@ Do not give a `qd-*` container the labels `scarab.metrics.port` or `scarab.role`
 3. Write `targets.json` beside them from `targets.example.json`: one entry per node, with its address on that network, the `node` name the dashboard shows, and `implementation` (`scarab` or `dingo`). The collector reads the file again when it changes, so a replaced node needs no restart.
 4. `docker compose up -d`. Check `up{environment="quantum-dingo"}` in Prometheus and `{environment="quantum-dingo"}` in Loki.
 
+### A host where cAdvisor sees no container
+
+On Docker Desktop the collector's cgroup tree is the distribution's, not the containers', and cAdvisor gives no `container_*` series. There, set `PQ_CONTAINER_SOURCE=docker-stats` in `.env`, copy `docker_stats_exporter.py` beside `compose.yaml`, and start with `docker compose --profile docker-stats up -d`. The exporter reads the Docker API (`/containers/<id>/stats`) for the containers named `qd-*` and serves the metric names the dashboard reads, under the same labels; it holds the Docker socket, sends only GET requests, and only the collector can reach it. The collector takes one source, the one named, so no series arrives twice.
+
+What differs from cAdvisor: a container that shares another's network namespace has no network series; `container_fs_usage_bytes` is the writable layer only, read at most once a minute.
+
 When the nodes' ports are published to the host's loopback instead, replace `networks: [devnet]` and the `networks:` section in `compose.yaml` by `network_mode: host`, and name `127.0.0.1:<port>` in `targets.json`.
 
 The collector holds the Docker socket and reads `/var/lib/docker`, which holds the containers' file systems and volumes, key files in them included ([What the agent can reach](../README.md#what-the-agent-can-reach)).

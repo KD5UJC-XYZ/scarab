@@ -118,7 +118,8 @@ class PqCollectorTest(unittest.TestCase):
     config = re.sub(r"(?m)^\s*//.*\n", "", (MONITORING / "pq" / "collector.alloy").read_text())
 
     def test_the_collector_labels_what_the_dashboard_selects(self):
-        self.assertEqual(self.config.count('replacement  = "quantum-dingo"'), 3)  # nodes, containers, logs
+        # nodes, containers (either source), logs
+        self.assertEqual(self.config.count('replacement  = "quantum-dingo"'), 4)
         self.assertEqual(set(re.findall(r'job(?:_name)?\s*=\s*"([^"]+)"', self.config)), {"pq-prototype"})
         self.assertEqual(set(re.findall(r'target_label\s*=\s*"job"\s*replacement\s*=\s*"([^"]+)"', self.config)),
                          {"pq-prototype"})
@@ -126,6 +127,19 @@ class PqCollectorTest(unittest.TestCase):
         for target in targets:
             self.assertEqual(set(target), {"__address__", "node", "implementation"})
             self.assertIn(target["implementation"], {"scarab", "dingo"})
+
+    def test_the_containers_resources_come_from_one_source(self):
+        kept = re.findall(r'source_labels = \["__tmp_container_source"\]\s*regex\s*=\s*"([^"]+)"\s*action\s*=\s*"keep"',
+                          self.config)
+        self.assertEqual(sorted(kept), ["cadvisor", "docker-stats"])
+        self.assertEqual(self.config.count('replacement  = sys.env("PQ_CONTAINER_SOURCE")'), 2)
+        # both end in the relabelling that keeps qd-* and names the container
+        self.assertEqual(self.config.count("forward_to      = [prometheus.relabel.containers.receiver]"), 2)
+        compose = (MONITORING / "pq" / "compose.yaml").read_text()
+        self.assertIn("PQ_CONTAINER_SOURCE: ${PQ_CONTAINER_SOURCE:-cadvisor}", compose)
+        self.assertIn("profiles: [docker-stats]", compose)
+        self.assertIn('"--listen", "0.0.0.0:9417"', compose)
+        self.assertIn('{"__address__" = "docker-stats:9417"}', self.config)
 
     def test_no_series_leaves_with_a_label_the_general_queries_select(self):
         self.assertNotRegex(self.config, r'target_label\s*=\s*"(host|role)"')

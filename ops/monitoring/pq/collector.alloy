@@ -86,7 +86,12 @@ prometheus.relabel "nodes" {
   forward_to = [prometheus.remote_write.server.receiver]
 }
 
-// ---- the containers' resources (cAdvisor), qd-* only ----------------------------------------------------------
+// ---- the containers' resources, qd-* only ---------------------------------------------------------------------
+
+// One source, named by PQ_CONTAINER_SOURCE: "cadvisor" (below), or "docker-stats" (docker_stats_exporter.py, the
+// compose profile of that name) for a host where cAdvisor sees no container. Both give the same metric names
+// under `name`; the target of the source not named is dropped, so no series is sent twice and none is scraped
+// for nothing.
 
 prometheus.exporter.cadvisor "containers" {
   docker_host      = "unix:///var/run/docker.sock"
@@ -96,6 +101,15 @@ prometheus.exporter.cadvisor "containers" {
 
 discovery.relabel "containers" {
   targets = prometheus.exporter.cadvisor.containers.targets
+  rule {
+    target_label = "__tmp_container_source"
+    replacement  = sys.env("PQ_CONTAINER_SOURCE")
+  }
+  rule {
+    source_labels = ["__tmp_container_source"]
+    regex         = "cadvisor"
+    action        = "keep"
+  }
   rule {
     // the exporter's own job is integrations/cadvisor
     target_label = "job"
@@ -119,8 +133,42 @@ prometheus.scrape "containers" {
   forward_to      = [prometheus.relabel.containers.receiver]
 }
 
+discovery.relabel "stats" {
+  targets = [{"__address__" = "docker-stats:9417"}]
+  rule {
+    target_label = "__tmp_container_source"
+    replacement  = sys.env("PQ_CONTAINER_SOURCE")
+  }
+  rule {
+    source_labels = ["__tmp_container_source"]
+    regex         = "docker-stats"
+    action        = "keep"
+  }
+  rule {
+    target_label = "job"
+    replacement  = "pq-prototype"
+  }
+  rule {
+    target_label = "environment"
+    replacement  = "quantum-dingo"
+  }
+  rule {
+    target_label = "instance"
+    replacement  = sys.env("PQ_HOST")
+  }
+}
+
+prometheus.scrape "stats" {
+  targets         = discovery.relabel.stats.output
+  job_name        = "pq-prototype"
+  metrics_path    = "/metrics"
+  scrape_interval = "10s"
+  scrape_timeout  = "8s"
+  forward_to      = [prometheus.relabel.containers.receiver]
+}
+
 prometheus.relabel "containers" {
-  // cAdvisor names a container in `name`. Everything else (other containers, the machine, the scrape's own `up`)
+  // Either source names a container in `name`. Everything else (other containers, the machine, the scrape's own `up`)
   // is not sent.
   rule {
     source_labels = ["name"]

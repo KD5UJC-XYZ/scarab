@@ -25,6 +25,7 @@ services:
       PQ_HOST: ${PQ_HOST:?set PQ_HOST in .env}
       PROMETHEUS_PUSH_URL: ${PROMETHEUS_PUSH_URL:?set PROMETHEUS_PUSH_URL in .env}
       LOKI_PUSH_URL: ${LOKI_PUSH_URL:?set LOKI_PUSH_URL in .env}
+      PQ_CONTAINER_SOURCE: ${PQ_CONTAINER_SOURCE:-cadvisor}
     volumes:
       - ./collector.alloy:/etc/alloy/config.alloy:ro
       - ./targets.json:/etc/alloy/targets.json:ro
@@ -36,12 +37,31 @@ services:
       - /var/lib/docker:/var/lib/docker:ro
       - /run/containerd:/run/containerd:ro
     # the devnet's Docker network, so that targets.json names the nodes by container name and no port is published
-    networks: [devnet]
+    networks: [devnet, stats]
     # cAdvisor reads each container's network counters through its process, and every container's cgroup
     pid: host
     cgroup: host
 
+  # The containers' resources from the Docker API, for a host where cAdvisor sees no container (Docker Desktop):
+  # started with `--profile docker-stats`, and read when PQ_CONTAINER_SOURCE=docker-stats (README.md). It holds
+  # the Docker socket as the collector does, sends only GET requests, and is reachable by the collector alone.
+  docker-stats:
+    profiles: [docker-stats]
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+    restart: unless-stopped
+    command: ["python3", "-I", "/opt/docker_stats_exporter.py", "--listen", "0.0.0.0:9417", "--name", "qd-.*"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./docker_stats_exporter.py:/opt/docker_stats_exporter.py:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [stats]
+
 networks:
+  # the collector and the stats exporter only; no route outward
+  stats:
+    internal: true
   devnet:
     external: true
     name: ${PQ_DOCKER_NETWORK:?set PQ_DOCKER_NETWORK in .env}
