@@ -268,6 +268,12 @@ class ReferenceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
+        # Fixed dates make the commits, and so their abbreviations, the same on every run: each has a digit, as a
+        # citation needs (CITED).
+        dates = mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
+                                             "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"})
+        dates.start()
+        self.addCleanup(dates.stop)
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
         self.upstream = root / "upstream"
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.upstream)], check=True)
@@ -282,6 +288,8 @@ class ReferenceTests(unittest.TestCase):
         (self.upstream / "Forge.hs").write_text("module Forge where\n")
         subprocess.run(git + ["-C", str(self.upstream), "commit", "-qam", "two"], check=True)
         self.second = self.rev()
+        for revision in (self.first, self.second):
+            self.assertTrue(review.CITED.search(f"ouroboros-consensus {revision[:8]}"), revision)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -302,18 +310,42 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(review.lacking(self.refs / "git-ouroboros-consensus", self.second), [])
         self.assertEqual(unresolved, ["ouroboros-consensus 0badc0de1", "ouroboros-consensus 262016784"])
 
-    def test_a_fetch_that_does_not_end_in_time_leaves_the_revision_unresolved(self):
-        real = subprocess.run
+    def test_a_fetch_that_does_not_end_in_time_is_killed_with_what_it_started(self):
+        import select
+        clone = self.partial()
+        started = Path(self.tmp.name) / "upload-pack.pid"
+        # The remote end of the fetch: a process the fetch starts, which outlives a kill of the fetch alone. Git
+        # appends the repository's path to the command; the `#` makes it a comment.
+        subprocess.run(["git", "-C", str(clone), "config", "remote.origin.uploadpack",
+                        f"echo $$ > {started}; exec sleep 60 #"], check=True)
+        before = review.time.monotonic()
+        self.assertFalse(review.fetch(clone, "origin", deadline=before + 2))
+        self.assertLess(review.time.monotonic() - before, 10)
+        pid = int(started.read_text())
+        try:
+            handle = os.pidfd_open(pid)
+        except ProcessLookupError:
+            return
+        if Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[0] != b"sleep":
+            self.fail(f"process {pid} is not the remote end")
+        self.addCleanup(os.close, handle)
+        self.assertTrue(select.select([handle], [], [], 10)[0], "the fetch's remote end outlived the deadline")
 
-        def stalled(command, *args, **kwargs):
-            if "fetch" in command:
-                self.assertEqual(kwargs["env"]["GIT_TERMINAL_PROMPT"], "0")
-                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
-            return real(command, *args, **kwargs)
+    def test_a_fetch_that_fails_leaves_a_revision_lacking_files_unresolved(self):
+        clone = self.partial()
+        self.assertEqual(len(review.lacking(clone, self.second)), 1)
+        with mock.patch.object(review, "fetch", return_value=False) as fetch:
+            clones, unresolved = review.fetch_cited(f"+ ouroboros-network {self.second[:8]}\n", self.refs)
+        self.assertEqual(unresolved, [f"ouroboros-network {self.second[:8]}"])
+        self.assertTrue(fetch.call_args.kwargs["objects"])
 
-        with mock.patch.object(review.subprocess, "run", side_effect=stalled):
+    def test_a_git_older_than_the_options_need_checks_nothing_and_names_every_citation(self):
+        with mock.patch.object(review, "git_version", return_value=(2, 28)), \
+             mock.patch.object(review, "fetch") as fetch:
             clones, unresolved = review.fetch_cited(f"+ ouroboros-consensus {self.second[:8]}\n", self.refs)
         self.assertEqual(unresolved, [f"ouroboros-consensus {self.second[:8]}"])
+        fetch.assert_not_called()
+        self.assertGreaterEqual(review.git_version(), review.GIT_OLDEST)
 
     def test_clones_in_a_directory_the_reviewed_tree_tracks_are_not_used(self):
         work = Path(self.tmp.name) / "work"
@@ -402,14 +434,29 @@ class ReferenceTests(unittest.TestCase):
             name = subprocess.run(["git", "-C", str(clone), "rev-parse", spec], capture_output=True, text=True,
                                   check=True).stdout.strip()
             self.assertIsNone(review.lacking(clone, name[:8]))
-        with mock.patch.object(review.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+        sent = []
+
+        class Fetch:
+            returncode = 0
+
+            def __init__(self, command, **kwargs):
+                self.command, self.kwargs = command, kwargs
+
+            def communicate(self, data, timeout):
+                sent.append((self.command, self.kwargs, data))
+
+        with mock.patch.object(review.subprocess, "Popen", Fetch):
             review.fetch(Path("/c"), "origin", deadline=review.time.monotonic() + 5)
-            self.assertEqual(run.call_args.kwargs["env"]["GIT_SSH_COMMAND"], "ssh -o BatchMode=yes")
-            self.assertEqual(run.call_args.kwargs["input"], b"")
             review.fetch(Path("/c"), deadline=review.time.monotonic() + 5, objects=["a" * 40, "b" * 40])
-            self.assertIn("fetch.negotiationAlgorithm=noop", run.call_args.args[0])
-            self.assertIn("--stdin", run.call_args.args[0])
-            self.assertEqual(run.call_args.kwargs["input"], f"{'a' * 40}\n{'b' * 40}\n".encode())
+        for command, kwargs, _ in sent:
+            self.assertEqual(kwargs["env"]["GIT_SSH_COMMAND"], "ssh -o BatchMode=yes")
+            self.assertEqual(kwargs["env"]["GCM_INTERACTIVE"], "never")
+            self.assertIn("credential.helper=", command)
+            self.assertTrue(kwargs["start_new_session"])
+        self.assertEqual(sent[0][2], b"")
+        self.assertIn("fetch.negotiationAlgorithm=noop", sent[1][0])
+        self.assertIn("--stdin", sent[1][0])
+        self.assertEqual(sent[1][2], f"{'a' * 40}\n{'b' * 40}\n".encode())
 
     def test_no_clone_directory_means_no_clones_and_nothing_fetched(self):
         self.assertEqual(review.fetch_cited("+ ouroboros-consensus d6856cd1\n", self.refs / "absent"), ([], []))
