@@ -1226,21 +1226,24 @@
     {
       "module": "consensus",
       "path": "consensus/leios/fetch",
-      "responsibility": "The pure parts of the LeiosFetch client of rc-2026w51, not used by the node yet: its checked configuration, a request, the ledger of live requests, a request's deadline, a peer's stall score and the origins of a closure",
+      "responsibility": "The pure parts of the LeiosFetch client of rc-2026w51, not used by the node yet: its checked configuration, a request, the ledger of live requests, a request's deadline, a peer's stall score, the origins of a closure, and the request runtime's state and its transitions",
       "entryPoints": [
         "FetchConfig",
         "FetchRequest",
         "RequestLedger",
         "RequestClock",
         "PeerPenalty",
-        "ClosureCoverage"
+        "ClosureCoverage",
+        "FetchRuntime"
       ],
       "suites": [
         "FetchConfigSuite",
         "RequestLedgerSuite",
         "RequestTimingSuite",
         "PeerPenaltySuite",
-        "ClosureCoverageSuite"
+        "ClosureCoverageSuite",
+        "FetchRuntimeSuite",
+        "FetchRuntimeLawsSuite"
       ],
       "docs": [
         "docs/leios.md"
@@ -1576,12 +1579,14 @@
     {
       "module": "node",
       "path": "node/leiosfetch",
-      "responsibility": "The LeiosFetch client of rc-2026w51, not used by the node yet: the signal its coordinator waits for",
+      "responsibility": "The LeiosFetch client of rc-2026w51, not used by the node yet: the signal its coordinator waits for, and the facts its clients and coordinator share, in one Ref",
       "entryPoints": [
-        "Readiness"
+        "Readiness",
+        "FetchFacts"
       ],
       "suites": [
-        "ReadinessSuite"
+        "ReadinessSuite",
+        "FetchFactsSuite"
       ],
       "docs": [
         "docs/leios.md"

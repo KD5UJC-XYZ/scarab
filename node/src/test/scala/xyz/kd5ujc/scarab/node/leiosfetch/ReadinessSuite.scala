@@ -24,8 +24,8 @@ import Readiness.{Notice, WakeReason}
 /** `Test/Consensus/Leios/LeiosFetch/Wait.hs` of ouroboros-consensus ee9649b0, on the virtual clock:
   * the test gives the signals between two steps of the clock, where the reference's producer
   * sleeps. Its first two cases ("no-op runtime release floods do not create planning wakeups",
-  * "real runtime credit release wakes before the fixed deadline") are of the request runtime, which
-  * is not ported yet.
+  * "real runtime credit release wakes before the fixed deadline") drive the wait through the
+  * request runtime, and `FetchFactsSuite` runs them.
   */
 class ReadinessSuite extends FailsOnUncaught:
   import ReadinessSuite.*
