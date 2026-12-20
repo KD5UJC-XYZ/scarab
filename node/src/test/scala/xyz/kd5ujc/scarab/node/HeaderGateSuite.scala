@@ -174,7 +174,8 @@ class HeaderGateSuite extends CatsEffectSuite with ScalaCheckSuite:
     */
   private def aheadRig(
       horizon: Int,
-      bad: Set[Bytes] = Set.empty
+      bad: Set[Bytes] = Set.empty,
+      patience: Option[LimitOnPatience[IO]] = None
   ): IO[(Rig, Ref[IO, Vector[Int]], Ref[IO, Int])] =
     for
       chain <- Ref.of[IO, VolatileChain[BigInt]](VolatileChain.genesis(50, BigInt(-1)))
@@ -191,7 +192,8 @@ class HeaderGateSuite extends CatsEffectSuite with ScalaCheckSuite:
             Some(_ => singles.update(_ + 1))
           )
         ),
-        poll = 10.millis
+        poll = 10.millis,
+        patience = patience
       )
       start <- chain.get.map(_.tip)
       gate <- check.start(start)
@@ -224,10 +226,18 @@ class HeaderGateSuite extends CatsEffectSuite with ScalaCheckSuite:
     TestControl.executeEmbed(
       typed {
         for
-          (r, _, singles) <- aheadRig(horizon = 8)
+          trace <- Ref.of[IO, Vector[Bucket]](Vector.empty)
+          paused <- IO.deferred[Unit]
+          bucket = new LimitOnPatience[IO]:
+            private val recorded = recording(trace)
+            export recorded.{configure, jumpedTo, snapshot, validated}
+            def setPaused(reason: LimitOnPatience.PauseReason, on: Boolean): IO[Unit] =
+              paused.complete(()).whenA(on).void
+          (r, _, singles) <- aheadRig(horizon = 8, patience = Some(bucket))
           _ <- r.gate.accept(main.take(8).map(forward))
           fiber <- r.gate.accept(Vector(forward(main(8)))).start
-          _ <- IO.sleep(200.millis)
+          // the gate pauses the bucket when the header begins to wait
+          _ <- paused.get
           waiting <- singles.get
           _ <- r(main.take(4))
           _ <- fiber.joinWithNever
