@@ -5,7 +5,7 @@ import munit.{CatsEffectSuite, ScalaCheckSuite}
 import org.scalacheck.{Gen, Prop}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.crypto.pq.{PqShim, PqShimLibrary, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{PqShim, PqShimLibrary, PqVrfKey, VrfParamsSeed}
 
 /** [[LavProver]] against gouroboros 21e6ecb575: proofs it made under the public setup with given
   * coins, byte for byte, with their key objects and outputs; and the library of `native/pqshim`
@@ -107,6 +107,48 @@ class LavProverSuite extends CatsEffectSuite with ScalaCheckSuite:
           LavProver.vrfProve(params)(bad, bad, Bytes.wrap(Array.fill[Byte](32)(1)))
         )
       }
+  }
+
+  test(
+    "a JVM VRF key: the library's key object and outputs, proofs both verify, its calls counted"
+  ) {
+    val shim = library
+    val network = JvmVerifier(setup)
+    val seed = Array.fill[Byte](32)(7)
+    val key = get(JvmVrfKey.fromSeed(network, seed))
+    val theirs = get(PqVrfKey.fromSeed(shim, seed))
+    val messages = Vector(Bytes.empty, Bytes.wrap(Array.fill[Byte](32)(1)), hex("0c0b3bc95f4b"))
+    assertEquals(key.publicKey, theirs.publicKey)
+    messages.foreach { m =>
+      val output = get(key.output(m))
+      assertEquals(output, get(theirs.output(m)))
+      val proved = get(key.prove(m))
+      assertEquals(proved.output, output)
+      assertEquals(shim.vrfVerify(key.publicKey, m, output, proved.proof), Right(true))
+      assertEquals(network.vrfVerify(key.publicKey, m, output, proved.proof), Right(true))
+    }
+    // the coins are drawn afresh: another proof of the same output, which verifies as well
+    val again = get(key.prove(messages(1)))
+    assertNotEquals(again.proof, get(key.prove(messages(1))).proof)
+    assertEquals(shim.vrfVerify(key.publicKey, messages(1), again.output, again.proof), Right(true))
+    assert(key.sameKey(get(JvmVrfKey.fromSeed(network, seed))))
+    assert(!key.sameKey(theirs))
+    assertEquals(
+      JvmVrfKey.fromSeed(network, Array.fill[Byte](31)(7)).map(_.publicKey),
+      Left(PqVrfKey.Failure.SeedLength(31))
+    )
+    network.calls.stats[cats.effect.IO].map { stats =>
+      val calls = stats.toMap
+      assertEquals(calls(JvmOperation.VrfPublicKey), 2L)
+      assertEquals(calls(JvmOperation.VrfOutput), messages.size.toLong)
+      assertEquals(calls(JvmOperation.VrfProve), messages.size.toLong + 2)
+      assertEquals(calls(JvmOperation.VrfVerify), messages.size.toLong)
+      key.forget()
+      assertEquals(key.output(messages(0)), Left(PqVrfKey.Failure.Forgotten))
+      assertEquals(key.prove(messages(0)), Left(PqVrfKey.Failure.Forgotten))
+      assertEquals(key.toBytes, Bytes.wrap(new Array[Byte](32)))
+      assert(!key.sameKey(key))
+    }
   }
 
   private def bytes(n: Int): Gen[Bytes] =

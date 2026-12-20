@@ -71,9 +71,11 @@ object LavProver:
     * `Malformed`.
     */
   def publicKeyObject(params: Params)(seed: Bytes): Either[PqShim.Failure, Bytes] =
-    provingKey(params, seed)
-      .toRight(PqShim.Failure.Malformed)
-      .flatMap(key => lavObject(PqKind.PublicKey, key.verifyingKey.bytes))
+    provingKey(params, seed).toRight(PqShim.Failure.Malformed).flatMap(keyObject)
+
+  /** The key object of a proving key's verification key. */
+  def keyObject(key: ProvingKey): Either[PqShim.Failure, Bytes] =
+    lavObject(PqKind.PublicKey, key.verifyingKey.bytes)
 
   /** The output of `message`: the value `Prove` computes before its proof and returns unchanged
     * (`core/lav.go:163-169`), the rounding of b s for the message's b. The library has no
@@ -95,9 +97,21 @@ object LavProver:
     for
       key <- provingKey(params, seed).toRight(PqShim.Failure.Malformed)
       _ <- Either.cond(coins.size == SeedSize, (), PqShim.Failure.Malformed)
-      (value, proof) = prove(params, key, message, coins)
-      encoded <- lavObject(PqKind.VrfProof, proof.encoded)
-    yield (outputBytes(value), encoded)
+      proved <- vrfProveKey(params, key, message, coins)
+    yield proved
+
+  /** [[vrfProve]] with the proving key made: the 128-byte output and the proof object of 32 coins,
+    * `Malformed` where the proof's encoding is not an object of the scheme, as `Encode` returns an
+    * error (`pqcrypto/object.go:171-181`).
+    */
+  def vrfProveKey(
+      params: Params,
+      key: ProvingKey,
+      message: Bytes,
+      coins: Bytes
+  ): Either[PqShim.Failure, (Bytes, Bytes)] =
+    val (value, proof) = prove(params, key, message, coins)
+    lavObject(PqKind.VrfProof, proof.encoded).map((outputBytes(value), _))
 
   /** `Prove` (`core/lav.go:159-185`): the output, then attempts from the stream of the coins hedged
     * with the statement (`fsCoins`, `fs.go:56-61`) until one is a proof whose reconstructed

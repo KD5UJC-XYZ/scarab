@@ -63,6 +63,9 @@ final class PqVrfKey private (network: PqShim.Network, seed: Array[Byte], val pu
 object PqVrfKey:
   enum Failure:
     case Library(cause: PqShim.Failure)
+
+    /** The JVM's prover (`crypto.pq.jvm.JvmVrfKey`) failed where the library returns an error. */
+    case Jvm(cause: PqShim.Failure)
     case SeedLength(actual: Int)
     case Forgotten
 
