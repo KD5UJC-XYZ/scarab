@@ -1607,15 +1607,18 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
     ) *> run(IngressLimits.Accounting.Payload).map(r => assertEquals(r, Right(None)))
 
   /** A mux of the Leios build's limits over a raw bearer, its side of `protocol` being `role`, with
-    * `body` given what writes an SDU of the peer's for a mini-protocol.
+    * `body` given what writes an SDU of the peer's for a mini-protocol. The connection's own role
+    * is `owner`: the mux is duplex when the two differ, as a connection is that the peer dialled
+    * and our clients run on, or that we dialled and our servers run on.
     */
-  private def leiosMux[A](protocol: Int, role: Mux.Role)(
+  private def leiosMux[A](protocol: Int, role: Mux.Role, owner: Mux.Role)(
       body: (Mux[IO], (Int, Bytes) => IO[Unit]) => Handle[IO, NetworkError] ?=> IO[A]
   ): IO[Either[NetworkError, A]] =
     typed {
       Bearer.inMemory[IO]().flatMap { (ours, raw) =>
         val config = Mux.Config(
-          role = role,
+          role = owner,
+          duplex = owner != role,
           ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios)
         )
         val sender = role match
@@ -1651,8 +1654,13 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
     (Protocols.LeiosNotify, Mux.Role.Initiator, 1689600L),
     (Protocols.LeiosNotify, Mux.Role.Responder, 1689600L),
     (Protocols.LeiosFetch, Mux.Role.Responder, 1000000L)
-  ).foreach { (protocol, role, limit) =>
-    test(s"Leios: protocol $protocol queues $limit framed bytes for the $role, and not one more"):
+  ).flatMap((protocol, role, limit) =>
+    Mux.Role.values.toVector.map(owner => (protocol, role, owner, limit))
+  ).foreach { (protocol, role, owner, limit) =>
+    test(
+      s"Leios: protocol $protocol queues $limit framed bytes for the $role, and not one more, " +
+        s"where the connection's own role is $owner"
+    ):
       // SDUs of at most 12,288 bytes whose payloads and 8-byte headers come to the limit exactly;
       // the last two share what is left, so that neither is empty
       val sdu = IngressLimits.SduPayloadBytes + WireMux.HeaderBytes
@@ -1661,19 +1669,19 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       val before = Vector.fill(whole)(IngressLimits.SduPayloadBytes) :+
         (rest / 2 - WireMux.HeaderBytes)
       val last = rest - rest / 2 - WireMux.HeaderBytes
-      val within = leiosMux(protocol, role)((mux, write) =>
+      val within = leiosMux(protocol, role, owner)((mux, write) =>
         for
-          _ <- mux.channel(protocol)
-          marked <- mux.channel(marker)
+          _ <- mux.channel(protocol, role)
+          marked <- mux.channel(marker, role)
           _ <- (before :+ last).traverse_(size => write(protocol, payload(size.toInt)))
           _ <- write(marker, payload(1))
           _ <- marked.recvPrefix(1)(exactly(1))
           failure <- mux.failure
         yield failure
       )
-      val past = leiosMux(protocol, role)((mux, write) =>
+      val past = leiosMux(protocol, role, owner)((mux, write) =>
         for
-          _ <- mux.channel(protocol)
+          _ <- mux.channel(protocol, role)
           _ <- (before :+ (last + 1)).traverse_(size => write(protocol, payload(size.toInt)))
           ended <- mux.closed
         yield ended
@@ -1686,14 +1694,29 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         assertEquals(past, Right(NetworkError.IngressLimit(protocol, limit + 1)))
   }
 
+  test("Leios: a LeiosFetch client on a connection the peer dialled queues more than a server may"):
+    // the replies it asked for: its own limit is 66,000,000 bytes, a server's 1,000,000
+    val replies = Vector.fill(90)(IngressLimits.SduPayloadBytes)
+    leiosMux(Protocols.LeiosFetch, Mux.Role.Initiator, Mux.Role.Responder)((mux, write) =>
+      for
+        client <- mux.channel(Protocols.LeiosFetch, Mux.Role.Initiator)
+        marked <- mux.channel(marker, Mux.Role.Initiator)
+        _ <- replies.traverse_(size => write(Protocols.LeiosFetch, payload(size.toInt)))
+        _ <- write(marker, payload(1))
+        _ <- marked.recvPrefix(1)(exactly(1))
+        first <- client.recvPrefix(3)(exactly(3))
+        ended <- mux.failure
+      yield (first.size, ended)
+    ).map(r => assertEquals(r, Right((3, None))))
+
   Vector(Protocols.LeiosNotify, Protocols.LeiosFetch).foreach { protocol =>
     test(s"Leios: a reply on protocol $protocol ends the connection unless its client is running"):
       val unexpected = Right(NetworkError.UnexpectedIngress(protocol))
       for
-        before <- leiosMux(protocol, Mux.Role.Initiator)((mux, write) =>
+        before <- leiosMux(protocol, Mux.Role.Initiator, Mux.Role.Initiator)((mux, write) =>
           write(protocol, payload(3)) *> mux.closed
         )
-        after <- leiosMux(protocol, Mux.Role.Initiator)((mux, write) =>
+        after <- leiosMux(protocol, Mux.Role.Initiator, Mux.Role.Initiator)((mux, write) =>
           for
             client <- mux.channel(protocol)
             _ <- write(protocol, payload(3))
@@ -1710,7 +1733,7 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         assertEquals(after, unexpected)
 
     test(s"Leios: a request on protocol $protocol waits for its server, which starts on demand"):
-      leiosMux(protocol, Mux.Role.Responder)((mux, write) =>
+      leiosMux(protocol, Mux.Role.Responder, Mux.Role.Responder)((mux, write) =>
         for
           _ <- write(protocol, payload(3))
           _ <- write(marker, payload(1))
