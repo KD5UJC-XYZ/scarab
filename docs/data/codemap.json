@@ -1724,9 +1724,10 @@
     {
       "module": "tools",
       "path": "crypto/pq/jvm",
-      "responsibility": "Hand-run replay of recorded post-quantum verification inputs through the JVM's verifications and the Go library, their agreement counted",
+      "responsibility": "Hand-run replay of recorded post-quantum verification inputs through the JVM's verifications and the Go library, their agreement counted, and indicative timings of each verification in both",
       "entryPoints": [
-        "PqVectorReplay"
+        "PqVectorReplay",
+        "PqTiming"
       ],
       "suites": [],
       "docs": []
