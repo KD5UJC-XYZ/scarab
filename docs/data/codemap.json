@@ -244,16 +244,19 @@
     {
       "module": "crypto",
       "path": "crypto/pq/jvm",
-      "responsibility": "The prototype's verifications on the JVM, an implementation independent of the Go library's, variable time and not for production: FN-DSA-512 as go-fn-dsa decides it, both Sum6KES forms, and the signature objects (ML-DSA and SLH-DSA through Bouncy Castle)",
+      "responsibility": "The prototype's verifications on the JVM, an implementation independent of the Go library's, variable time and not for production: FN-DSA-512 as go-fn-dsa decides it, both Sum6KES forms, the signature objects (ML-DSA and SLH-DSA through Bouncy Castle) and the LaV-128-FS VRF, gathered for one network's setup behind PqVerifier",
       "entryPoints": [
+        "JvmVerifier",
         "FnDsa512",
         "SumKes",
-        "Signatures"
+        "Signatures",
+        "Lav"
       ],
       "suites": [
         "FnDsa512Suite",
         "SignaturesSuite",
         "ShimDifferentialSuite",
+        "LavSuite",
         "PqJvmVerdictsSuite"
       ],
       "docs": []
