@@ -63,7 +63,13 @@ object MaryTxOut:
     * version 9 drops a zero quantity and an empty policy), and then held as the store's output is
     * ([[fromStored]]): its bytes, address and value as they arrived.
     */
-  private[era] def read(n: Node, mode: Address.Mode, version: DecoderVersion)(using
+  private[era] def read(
+      n: Node,
+      mode: Address.Mode,
+      version: DecoderVersion,
+      build: xyz.kd5ujc.scarab.protocol.ReferenceBuild =
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+  )(using
       ByteStrings
   ): Either[EraTxError, MaryTxOut] =
     FlatTxOut
@@ -72,7 +78,8 @@ object MaryTxOut:
         mode,
         FlatTxOut.Forms.Pair,
         ScriptKind.Native,
-        FlatValue.Decoding.of(xyz.kd5ujc.scarab.protocol.Era.Mary, version)
+        FlatValue.Decoding.of(xyz.kd5ujc.scarab.protocol.Era.Mary, version),
+        build
       )
       .leftMap(e => EraTxError.Decode(e))
       .flatMap(fromStored)

@@ -3,9 +3,15 @@ package xyz.kd5ujc.scarab.ledger.dijkstra
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Node, Value}
-import xyz.kd5ujc.scarab.ledger.{Credential, DecodeField, LedgerDecodeError, RewardAccount}
+import xyz.kd5ujc.scarab.ledger.{
+  ByteStrings,
+  Credential,
+  DecodeField,
+  LedgerDecodeError,
+  RewardAccount
+}
 
-import V12.{Result, given}
+import V12.Result
 
 /** An account balance interval of a body (`AccountBalanceInterval`,
   * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Scripts.hs:670-675`, cardano-ledger 9df9f98c):
@@ -31,7 +37,7 @@ object DijkstraBodyReaders:
   /** A non-empty map of account addresses, none twice (`decodeMap`, then `failOnNull`). */
   private[ledger] def accountMap[A](n: Node, site: DecodeField)(
       value: Node => Result[A]
-  ): Result[Vector[(RewardAccount, A)]] =
+  )(using ByteStrings): Result[Vector[(RewardAccount, A)]] =
     V12.nonEmptyMap(n, site)(Account.decode(_, site))((_, v) => value(v))
 
   /** `decodePositiveCoin` (`libs/cardano-ledger-core/src/Cardano/Ledger/Coin.hs:226-232`,
@@ -57,7 +63,7 @@ object DijkstraBodyReaders:
     * all: a list makes every element a credential, anything else every element a key hash. No guard
     * twice.
     */
-  private[ledger] def guards(n: Node): Result[Vector[Credential]] =
+  private[ledger] def guards(n: Node)(using ByteStrings): Result[Vector[Credential]] =
     V12.setItems(n, DecodeField.Guards).flatMap { xs =>
       val credentials = xs.headOption.exists(V12.isList)
       xs.traverse(x =>

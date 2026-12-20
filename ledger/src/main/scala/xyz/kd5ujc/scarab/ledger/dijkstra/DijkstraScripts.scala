@@ -4,9 +4,9 @@ package xyz.kd5ujc.scarab.ledger.dijkstra
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, TreeFold}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{Credential, DecodeField, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{ByteStrings, Credential, DecodeField, LedgerDecodeError}
 
-import V12.{Result, given}
+import V12.Result
 
 /** A Plutus language of the Dijkstra era, with the tag that prefixes its scripts' hashes
   * (`plutusLanguageTag`) and the protocol version from which a block may carry it (`guardPlutus`,
@@ -45,7 +45,7 @@ object DijkstraScript:
     * an indefinite list. `m` is an `Int`. Nesting is unbounded, so the script is read on the heap
     * ([[TreeFold]], ADR 0011). The script is kept as its original bytes, which its hash is over.
     */
-  def native(n: Node): Result[DijkstraScript] =
+  def native(n: Node)(using ByteStrings): Result[DijkstraScript] =
     def leaf(read: Result[?]): Result[Vector[Node]] = read.as(Vector.empty)
     TreeFold
       .foldE[Node, Unit, LedgerDecodeError](n) { node =>
@@ -75,14 +75,14 @@ object DijkstraScript:
     * version 12), and `mkPlutusScript` takes every Dijkstra language (`Alonzo/Scripts.hs:695-702`,
     * `Dijkstra/Scripts.hs:487-492`). The program is not deserialised when a block is decoded.
     */
-  def plutus(n: Node, language: DijkstraLanguage): Result[DijkstraScript] =
+  def plutus(n: Node, language: DijkstraLanguage)(using ByteStrings): Result[DijkstraScript] =
     V12.bytes(n, DecodeField.PlutusScript).map(code => Plutus(language, code))
 
   /** `AlonzoScript` from version 12 (`Alonzo/Scripts.hs:727-764`): `decodeRecordSum` of a native
     * script `[0, script]` or a Plutus script `[1..4, bytes]` of PlutusV1 to PlutusV4. A reference
     * script of an output is one (`decodeCIC "Script"`).
     */
-  def script(n: Node): Result[DijkstraScript] =
+  def script(n: Node)(using ByteStrings): Result[DijkstraScript] =
     V12.sum(n, DecodeField.Script) {
       case t if t == 0 => (2, xs => native(xs(1)))
       case t if t == 1 => (2, xs => plutus(xs(1), DijkstraLanguage.PlutusV1))

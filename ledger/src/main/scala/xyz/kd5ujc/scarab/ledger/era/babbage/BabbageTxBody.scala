@@ -244,14 +244,15 @@ object BabbageTxBody:
       layout: StateLayout,
       version: DecoderVersion
   ): Either[EraTxError, Fields] =
-    given ByteStrings = ByteStrings.of(version)
+    given ByteStrings = ByteStrings.forLayout(version, layout)
+    val build = ByteStrings.buildOf(layout)
     val mode = Address.Mode.at(version)
     val values = FlatValue.Decoding.of(Era.Babbage, version)
     def decode[A](r: Either[LedgerDecodeError, A]): Either[EraTxError, A] =
       r.leftMap(EraTxError.Decode(_))
     def txIns(what: DecodeField) =
       decode(CborRead.set(n, what, version)(TxIn.decode)).map(SortedSet.from(_))
-    def output(x: Node) = BabbageTxOut.read(x, mode, values)
+    def output(x: Node) = BabbageTxOut.read(x, mode, values, build)
     def coin(site: DecodeField) = decode(CborRead.uint(n, site)).map(Coin(_))
     def hash(site: DecodeField) = decode(CborRead.bytesN(n, 32, site))
     key match
@@ -300,7 +301,7 @@ object BabbageTxBody:
         decode(KeptUpdate.decodeAt[Babbage](n, version)).map(u => fields.copy(update = Some(u)))
       case 7 => hash(DecodeField.AuxiliaryDataHash).map(h => fields.copy(auxDataHash = Some(h)))
       case 9 =>
-        decode(FlatValue.multiasset(n, DecodeField.Mint, signed = true, values))
+        decode(FlatValue.multiasset(n, DecodeField.Mint, signed = true, values, build))
           .map(m => fields.copy(mint = m))
       case 11 =>
         hash(DecodeField.ScriptDataHash).map(h => fields.copy(scriptIntegrityHash = Some(h)))

@@ -6,11 +6,12 @@ import scala.collection.immutable.SortedMap
 import cats.data.NonEmptyVector
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Node, Value}
-import xyz.kd5ujc.scarab.ledger.{DecodeField, LedgerDecodeError, Metadatum, Unsigned}
+import xyz.kd5ujc.scarab.ledger.{ByteStrings, DecodeField, LedgerDecodeError, Metadatum, Unsigned}
 import xyz.kd5ujc.scarab.ledger.dijkstra.{DijkstraLanguage as FlatLanguage, Sparse, V12}
 import xyz.kd5ujc.scarab.ledger.era.{AlonzoEraTxAuxData, AlonzoTxAuxDataRep, EraTxError}
 import xyz.kd5ujc.scarab.ledger.state.Dijkstra
 import xyz.kd5ujc.scarab.plutus.PlutusLanguage
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's auxiliary data: `AlonzoTxAuxData DijkstraEra` (`type TxAuxData DijkstraEra =
   * AlonzoTxAuxData DijkstraEra`, `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxAuxData.hs:24`,
@@ -46,9 +47,13 @@ object DijkstraTxAuxData extends AlonzoTxAuxDataRep.Fields[DijkstraTxAuxData, Di
     * Plutus V1 to V4 scripts (2 to 5). Each metadatum is read once, from the item, by
     * [[Metadatum.read]], and each native script by Dijkstra's reader.
     */
-  private[dijkstra] def read(n: Node)(using
+  private[dijkstra] def read(
+      n: Node,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  )(using
       @unused proof: DijkstraTx.FromBytes
   ): Either[EraTxError, DijkstraTxAuxData] =
+    given ByteStrings = V12.byteStrings(build)
     def of(
         metadata: Vector[(Unsigned[Unsigned.Width.W64], Metadatum)],
         natives: Vector[DijkstraNativeScript],
@@ -103,7 +108,9 @@ object DijkstraTxAuxData extends AlonzoTxAuxDataRep.Fields[DijkstraTxAuxData, Di
     read.leftMap(EraTxError.Decode(_))
 
   // `decodeStrictSeq` of native scripts, each read by Dijkstra's reader.
-  private def natives(n: Node): Either[LedgerDecodeError, Vector[DijkstraNativeScript]] =
+  private def natives(n: Node)(using
+      ByteStrings
+  ): Either[LedgerDecodeError, Vector[DijkstraNativeScript]] =
     V12.list(n, DecodeField.AuxiliaryNativeScripts).flatMap(_.traverse(DijkstraNativeScript.read))
 
   // `Map Word64 Metadatum` (`decodeMap`, no label twice), each value read from its item.

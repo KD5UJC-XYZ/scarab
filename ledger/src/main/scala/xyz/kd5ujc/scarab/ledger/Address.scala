@@ -9,7 +9,7 @@ import scala.collection.immutable.{HashMap, TreeMap}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Unique}
 import xyz.kd5ujc.scarab.ledger.DecodeSite.Qualifier
 import xyz.kd5ujc.scarab.ledger.state.Word64
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** A 28-byte key or script hash identifying who may spend or who owns stake. */
 enum Credential:
@@ -564,7 +564,8 @@ object Value:
       n: Node,
       what: DecodeSite,
       decoding: Decoding,
-      records: ConwayParam.Records
+      records: ConwayParam.Records,
+      build: ReferenceBuild = ReferenceBuild.Release11_1
   )(using ByteStrings): Either[LedgerDecodeError, Value] = n.value match
     case xyz.kd5ujc.scarab.codec.Value.UInt(c) => Right(coin(c))
     case _ if decoding == Decoding.CoinOnly    => Left(LedgerDecodeError.MultiAssetNotAllowed(what))
@@ -575,7 +576,7 @@ object Value:
           if decoding == Decoding.NonEmpty then CborRead.arrayN(n, 2, what)
           else records.record(n, 2, what)
         c <- CborRead.uint(xs(0), what)
-        assets <- multiasset(xs(1), what, signed = false, decoding)
+        assets <- multiasset(xs(1), what, signed = false, decoding, build)
       yield Value(c, assets)
 
   /** A multi-asset map: output quantities are `Word64` (`decodeWord64`; the unsigned integer item
@@ -586,7 +587,8 @@ object Value:
       n: Node,
       what: DecodeSite,
       signed: Boolean,
-      decoding: Decoding
+      decoding: Decoding,
+      build: ReferenceBuild = ReferenceBuild.Release11_1
   )(using ByteStrings): Either[LedgerDecodeError, Map[Bytes, Map[Bytes, BigInt]]] =
     for
       policies <- CborRead
@@ -601,7 +603,7 @@ object Value:
                 _ <- Either.cond(
                   assetName.size <= 32,
                   (),
-                  LedgerDecodeError.AssetNameLength(what, assetName.size)
+                  LedgerDecodeError.AssetNameLength(what, assetName, build)
                 )
                 quantity <-
                   if signed then CborRead.int(q, what).flatMap(int64(what, _))
@@ -884,13 +886,14 @@ object TxOut:
       mode: Address.Mode,
       forms: Forms,
       newest: ScriptKind,
-      values: Value.Decoding
+      values: Value.Decoding,
+      build: ReferenceBuild = ReferenceBuild.Release11_1
   )(using ByteStrings): Either[LedgerDecodeError, TxOut] =
     n.value match
       case xyz.kd5ujc.scarab.codec.Value.Arr(xs) if forms.arities.contains(xs.size) =>
         for
           a <- CborRead.bytes(xs(0), DecodeField.OutputAddress).flatMap(Address.decode(_, mode))
-          v <- Value.decode(xs(1), DecodeField.OutputValue, values, forms.records)
+          v <- Value.decode(xs(1), DecodeField.OutputValue, values, forms.records, build)
           d <-
             if xs.sizeIs == 3 then
               CborRead.bytesN(xs(2), 32, DecodeField.DatumHash).map(Datum.Hash(_))
@@ -908,7 +911,7 @@ object TxOut:
           vn <- f
             .get(1)
             .toRight(LedgerDecodeError.MissingField(DecodeField.Output, DecodeField.Value))
-          v <- Value.decode(vn, DecodeField.OutputValue, values, forms.records)
+          v <- Value.decode(vn, DecodeField.OutputValue, values, forms.records, build)
           _ <- Either.cond(
             f.keySet.subsetOf(Set(0, 1, 2, 3)),
             (),

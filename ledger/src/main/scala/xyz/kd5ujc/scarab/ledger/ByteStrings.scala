@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger
 
 import xyz.kd5ujc.scarab.codec.Node
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 /** The encodings of a byte string a ledger decoder reads. The reference reads a byte string with
   * `decodeBytes` or `decodeByteArray`, which take a definite-length string below decoder version 12
@@ -42,3 +43,24 @@ object ByteStrings:
     */
   def of(version: DecoderVersion): ByteStrings =
     if version.atLeast(12) then Chunked else Definite
+
+  /** The byte-string policy of `version` under `build`:
+    *   - `Release11_1` (`cardano-ledger-binary` `048b78d2`, `Decoder.hs:355-373, 930-946`) and
+    *     `Release11_2` (`29a7d656`, `Decoder.hs:358-363, 880-885`) accept chunked byte strings and
+    *     byte arrays from version 12 (`ifDecoderVersionAtLeast (natVersion @12)`);
+    *   - `Leios` (`cardano-ledger` `8261c3ff`, `rc-2026w51`, cardano-ledger#6326) reads definite
+    *     byte strings and byte arrays only at every version.
+    */
+  def forBuild(version: DecoderVersion, build: ReferenceBuild): ByteStrings = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => of(version)
+    case ReferenceBuild.Leios                                    => Definite
+
+  /** [[forBuild]] selected from `layout`. */
+  def forLayout(version: DecoderVersion, layout: StateLayout): ByteStrings =
+    forBuild(version, buildOf(layout))
+
+  /** The reference build corresponding to `layout`. */
+  private[ledger] def buildOf(layout: StateLayout): ReferenceBuild = layout match
+    case StateLayout.Node11_1 => ReferenceBuild.Release11_1
+    case StateLayout.Node11_2 => ReferenceBuild.Release11_2
+    case StateLayout.Leios    => ReferenceBuild.Leios

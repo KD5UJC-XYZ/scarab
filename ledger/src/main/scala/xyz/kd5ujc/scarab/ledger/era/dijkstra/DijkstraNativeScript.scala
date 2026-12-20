@@ -4,10 +4,11 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, TreeFold}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{Credential, DecodeField, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{ByteStrings, Credential, DecodeField, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.dijkstra.V12
 import xyz.kd5ujc.scarab.ledger.era.EraTxError
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTimelock
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's native script: `DijkstraNativeScript era`, a `MemoBytes` of its raw form at every
   * level (`newtype DijkstraNativeScript era = MkDijkstraNativeScript (MemoBytes
@@ -223,13 +224,19 @@ object DijkstraNativeScript:
     * `[6, credential]`; the nested scripts a definite or an indefinite list. The nesting is
     * unbounded, so the walk keeps its stack on the heap ([[TreeFold]], ADR 0011).
     */
-  def decode(n: Node): Either[EraTxError, DijkstraNativeScript] =
+  def decode(
+      n: Node,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  ): Either[EraTxError, DijkstraNativeScript] =
+    given ByteStrings = V12.byteStrings(build)
     read(n).leftMap(EraTxError.Decode(_))
 
   /** The script of `n`, its root memoizing its bytes (one copy of them, so the script keeps nothing
     * else it was read with alive) and its sub-scripts none.
     */
-  private[ledger] def read(n: Node): Either[LedgerDecodeError, DijkstraNativeScript] =
+  private[ledger] def read(n: Node)(using
+      ByteStrings
+  ): Either[LedgerDecodeError, DijkstraNativeScript] =
     TreeFold.foldE[(Node, Kept), DijkstraNativeScript, LedgerDecodeError]((n, Kept.Bytes))(level)
 
   /** What a level read from bytes keeps: its bytes, or none. */
@@ -289,11 +296,12 @@ object DijkstraNativeScript:
 
   private def level(
       at: (Node, Kept)
+  )(using
+      ByteStrings
   ): Either[
     LedgerDecodeError,
     TreeFold.Step[(Node, Kept), DijkstraNativeScript, LedgerDecodeError]
   ] =
-    import V12.given
     val (node, kept) = at
     val memo = kept match
       case Kept.Bytes   => Memo.Of(node.original.compact)

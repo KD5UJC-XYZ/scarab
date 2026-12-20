@@ -244,7 +244,13 @@ object AlonzoTxOut:
     * output is held to the form the store keeps of it, the flat output those fields make
     * ([[EraTxError.StoredOutputDiffers]]).
     */
-  private[alonzo] def read(n: Node, mode: Address.Mode, values: FlatValue.Decoding)(using
+  private[alonzo] def read(
+      n: Node,
+      mode: Address.Mode,
+      values: FlatValue.Decoding,
+      build: xyz.kd5ujc.scarab.protocol.ReferenceBuild =
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+  )(using
       ByteStrings
   ): Either[EraTxError, AlonzoTxOut] =
     val forms = xyz.kd5ujc.scarab.ledger.TxOut.Forms.PairOrDatumHash
@@ -252,7 +258,7 @@ object AlonzoTxOut:
       case CborValue.Arr(xs) if forms.arities.contains(xs.size) =>
         (for
           a <- CborRead.bytes(xs(0), DecodeField.OutputAddress).flatMap(Address.decode(_, mode))
-          v <- FlatValue.decode(xs(1), DecodeField.OutputValue, values, forms.records)
+          v <- FlatValue.decode(xs(1), DecodeField.OutputValue, values, forms.records, build)
           d <- xs.lift(2).traverse(CborRead.bytesN(_, 32, DecodeField.DatumHash))
         yield (a, v, d))
           .leftMap(EraTxError.Decode(_))

@@ -4,8 +4,17 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{Credential, DecodeField, LedgerDecodeError, TxIn, Unsigned, Voter}
+import xyz.kd5ujc.scarab.ledger.{
+  ByteStrings,
+  Credential,
+  DecodeField,
+  LedgerDecodeError,
+  TxIn,
+  Unsigned,
+  Voter
+}
 import xyz.kd5ujc.scarab.ledger.dijkstra.V12
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoScriptRep,
   DijkstraEraScript,
@@ -91,9 +100,16 @@ object DijkstraScript:
     * script `[0, script]` or a Plutus script `[1..4, bytes]` of Plutus V1 to V4, its bytes a byte
     * string, chunked from version 12, the program not deserialised.
     */
-  def decode(n: Node): Either[EraTxError, DijkstraScript] = read(n).leftMap(EraTxError.Decode(_))
+  def decode(
+      n: Node,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  ): Either[EraTxError, DijkstraScript] =
+    given ByteStrings = V12.byteStrings(build)
+    read(n).leftMap(EraTxError.Decode(_))
 
-  private[dijkstra] def read(n: Node): Either[LedgerDecodeError, DijkstraScript] =
+  private[dijkstra] def read(n: Node)(using
+      ByteStrings
+  ): Either[LedgerDecodeError, DijkstraScript] =
     def plutus(make: Bytes => DijkstraPlutusScript)(xs: Vector[Node]) =
       V12
         .bytes(xs(1), DecodeField.PlutusScript)

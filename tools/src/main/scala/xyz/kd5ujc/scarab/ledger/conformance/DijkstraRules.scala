@@ -53,7 +53,7 @@ import xyz.kd5ujc.scarab.ledger.era.dijkstra.{
 import xyz.kd5ujc.scarab.ledger.state.{ProtVer, Word64}
 import xyz.kd5ujc.scarab.models.runtime.Codec
 import xyz.kd5ujc.scarab.plutus.PlutusData
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.{
   ConwayCodecs,
   DijkstraCodecs,
@@ -79,7 +79,7 @@ object DijkstraRules:
     * take.
     */
   val version: DecoderVersion = DecoderVersion.high(era)
-  private given ByteStrings = ByteStrings.of(version)
+  private given ByteStrings = ByteStrings.forBuild(version, ReferenceBuild.Leios)
   private given ProtVer = ProtVer(Word64.fromUnsigned(version.value.toLong), Word64.zero)
 
   import Embedding.*
@@ -245,7 +245,7 @@ object DijkstraRules:
     )
 
   private def output(prefix: String, suffix: String)(sample: Bytes) =
-    read(DijkstraTxOut.decode)(hex(prefix) ++ sample ++ hex(suffix))
+    read(DijkstraTxOut.decode(_))(hex(prefix) ++ sample ++ hex(suffix))
 
   private val govActionCodec = Writing.Encoder("HaskellStateCodecs.govAction")
   private val valueCodec = Writing.Encoder("UtxoCodecs.value")
@@ -505,7 +505,7 @@ object DijkstraRules:
       "DijkstraTxOut.decode",
       Reach.Direct,
       Writing.Encoder("DijkstraCodecs.txOut")
-    )(read(DijkstraTxOut.decode))(
+    )(read(DijkstraTxOut.decode(_)))(
       written(DijkstraCodecs.txOut)
     ),
     "babbage_transaction_output" -> DatasetRule(
@@ -513,7 +513,7 @@ object DijkstraRules:
       Reach.Direct,
       Writing.Encoder("DijkstraCodecs.txOut")
     )(
-      read(DijkstraTxOut.decode)
+      read(DijkstraTxOut.decode(_))
     )(written(DijkstraCodecs.txOut)),
     "alonzo_transaction_output" -> DatasetRule(
       "DijkstraTxOut.decode (an array only)",
@@ -523,13 +523,13 @@ object DijkstraRules:
       written(DijkstraCodecs.txOut)
     ),
     "value" -> DatasetRule("DijkstraValue.decode", Reach.Direct, valueCodec)(
-      read(DijkstraValue.decode)
+      read(DijkstraValue.decode(_))
     )(v => written(UtxoCodecs.value)(Value(v.coin, v.assets))),
     "%multiasset<positive_coin>" -> DatasetRule(
       "DijkstraValue.decode",
       Reach.Embedded("[0, multiasset]"),
       multiassetCodec
-    )(b => read(DijkstraValue.decode)(hex("8200") ++ b))(v => writeMultiasset(v.assets)),
+    )(b => read(DijkstraValue.decode(_))(hex("8200") ++ b))(v => writeMultiasset(v.assets)),
     "mint" -> DatasetRule(
       "DijkstraTxBody.readTop",
       Reach.Embedded("a body's key 9"),

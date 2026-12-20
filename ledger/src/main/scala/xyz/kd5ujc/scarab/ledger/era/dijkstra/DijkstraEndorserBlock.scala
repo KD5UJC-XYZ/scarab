@@ -10,13 +10,14 @@ import xyz.kd5ujc.scarab.ledger.{
   CborRead,
   DecodeField,
   DecodeSite,
+  DecoderVersion,
   LedgerDecodeError,
   Unsigned
 }
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.era.{Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.state.Dijkstra
-import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash, ReferenceBuild}
 
 /** `DijkstraEbReferences era` (`eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser.hs:
   * 60-94`, cardano-ledger 2db03976): the references of an endorser block, each transaction's hash
@@ -51,16 +52,19 @@ object EbReferences:
   private val site: DecodeSite = DecodeField.EndorserBlockReferences
 
   /** `DecCBOR (Annotator (DijkstraEbReferences era))` (`Endorser.hs:66-72` and `:90-93`,
-    * cardano-ledger 2db03976, a158a6e5f) read whole (`decodeFullAnnotator`), at Dijkstra's decoder
-    * version 12: a map, definite or indefinite, of each transaction's hash, a byte string of 32
-    * bytes (`DecCBOR (PackedBytes 32)`, chunked from version 12, [[ByteStrings.Chunked]]), to its
-    * size, a `Word32` (`decodeWord32`), in the order of the map (`decodeOMap`,
+    * cardano-ledger 8261c3ff) read whole (`decodeFullAnnotator`), at Dijkstra's decoder version 12:
+    * a map, definite or indefinite, of each transaction's hash, a definite-length byte string of 32
+    * bytes under `Leios` (`cardano-ledger#6326`, [[ByteStrings.forBuild]]), to its size, a `Word32`
+    * (`decodeWord32`), in the order of the map (`decodeOMap`,
     * `libs/cardano-data/src/Data/SimpleOMap/Strict.hs:375-386`, cardano-ledger 2db03976); a hash
     * twice is refused (`decodeListLikeEnforceNoDuplicates`), and so is an empty map ("Empty
     * EbReferences are not allowed", `Endorser.hs:66-69`).
     */
-  def decode(bytes: Bytes): Either[LedgerDecodeError, EbReferences] =
-    given ByteStrings = ByteStrings.Chunked
+  def decode(
+      bytes: Bytes,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  ): Either[LedgerDecodeError, EbReferences] =
+    given ByteStrings = ByteStrings.forBuild(DecoderVersion.Dijkstra, build)
     for
       root <- CborRead.decode(bytes)
       entries <- CborRead.map(root, site)

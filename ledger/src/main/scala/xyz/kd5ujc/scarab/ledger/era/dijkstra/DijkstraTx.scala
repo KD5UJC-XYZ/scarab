@@ -58,12 +58,18 @@ object DijkstraTx:
   private given FromBytes = FromBytes()
 
   /** A witness set read from its item in the era's types ([[DijkstraTxWits.read]]). */
-  private[dijkstra] def witsOf(n: Node): Either[EraTxError, DijkstraTxWits] =
-    DijkstraTxWits.read(n)
+  private[dijkstra] def witsOf(
+      n: Node,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  ): Either[EraTxError, DijkstraTxWits] =
+    DijkstraTxWits.read(n, build)
 
   /** Auxiliary data read from its item in the era's types ([[DijkstraTxAuxData.read]]). */
-  private[dijkstra] def auxDataOf(n: Node): Either[EraTxError, DijkstraTxAuxData] =
-    DijkstraTxAuxData.read(n)
+  private[dijkstra] def auxDataOf(
+      n: Node,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  ): Either[EraTxError, DijkstraTxAuxData] =
+    DijkstraTxAuxData.read(n, build)
 
   /** A top-level transaction (`DijkstraTx`, `Tx.hs:98-104`, cardano-ledger 9df9f98c;
     * `MkDijkstraTopTx (MemoBytes (DijkstraTopTxRaw era))`, `Tx.hs:150-165`, cardano-ledger
@@ -160,14 +166,20 @@ object DijkstraTx:
     * node built by hand (`Node.apply`) can hold a value its bytes are not (#85).
     */
   def inBlock(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
+    inBlockFor(ReferenceBuild.Leios)(n)
+
+  /** [[inBlock]] for `build`. */
+  private[ledger] def inBlockFor(build: ReferenceBuild)(
+      n: Node
+  ): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
     V12
       .record(n, 4, DecodeField.Transaction)
       .leftMap(EraTxError.Decode(_))
       .flatMap(xs =>
         (
-          DijkstraTxBody.readTop(xs(0), subTx),
-          DijkstraTxWits.read(xs(1)),
-          nullable(xs(2)),
+          DijkstraTxBody.readTop(xs(0), subTxFor(build), build),
+          DijkstraTxWits.read(xs(1), build),
+          nullable(xs(2), build),
           V12.bool(xs(3), DecodeField.IsValid).leftMap(EraTxError.Decode(_))
         ).mapN((body, wits, aux, valid) =>
           TopTx(body, wits, IsPhase2Valid.of(valid), aux, n.original)
@@ -189,7 +201,7 @@ object DijkstraTx:
             ReferenceBuild.Release11_1
           ),
           DijkstraTxWits.read(xs(1), ReferenceBuild.Release11_1),
-          nullable(xs(2))
+          nullable(xs(2), ReferenceBuild.Release11_1)
         ).mapN((body, wits, aux) =>
           TopTx(
             body,
@@ -297,7 +309,7 @@ object DijkstraTx:
           EraTxError.Decode(LedgerDecodeError.InvalidFlagSubmitted)
         )
         auxNode <- member(size - 1)
-        aux <- nullable(auxNode)
+        aux <- nullable(auxNode, build)
         _ <- Either.cond(xs.sizeIs == size, (), lengthError)
       yield (body, witnesses).mapN((b, w) =>
         TopTx(
@@ -311,9 +323,12 @@ object DijkstraTx:
     }
 
   // `decodeNullStrictMaybe` of auxiliary data.
-  private def nullable(n: Node): Either[EraTxError, Option[DijkstraTxAuxData]] = n.value match
+  private def nullable(
+      n: Node,
+      build: ReferenceBuild
+  ): Either[EraTxError, Option[DijkstraTxAuxData]] = n.value match
     case Value.Null => Right(None)
-    case _          => DijkstraTxAuxData.read(n).map(Some(_))
+    case _          => DijkstraTxAuxData.read(n, build).map(Some(_))
 
   /** `DecCBOR (Annotator (DijkstraTx SubTx era))` (`Tx.hs:184-192`, cardano-ledger 9df9f98c):
     * `decodeRecordNamed "DijkstraSubTx" (const 3)` of a body of the sub-transaction level, a
@@ -329,7 +344,7 @@ object DijkstraTx:
       for
         body <- DijkstraTxBody.readSub(xs(0), build)
         witnesses <- DijkstraTxWits.read(xs(1), build)
-        aux <- nullable(xs(2))
+        aux <- nullable(xs(2), build)
       yield SubTx(body, witnesses, aux)
     }
 
@@ -351,7 +366,7 @@ object DijkstraTx:
           DijkstraTxWits.read(witnessNode, build, annotations)
         )
         auxNode <- member(2)
-        aux <- nullable(auxNode)
+        aux <- nullable(auxNode, build)
         _ <- Either.cond(xs.sizeIs == 3, (), lengthError)
         checkedBody <- body
         checkedWitnesses <- witnesses
