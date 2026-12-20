@@ -185,6 +185,29 @@ class FetchFactsSuite extends FailsOnUncaught:
     }
   )
 
+  // The reference's waiting client is retried by a write of what it read; a lookup or a release of
+  // nothing writes nothing (`receiverAttempt`, `releaseAttempt`, `Runtime.hs:465-470, 625-631`).
+  test("a waiting client is not woken by a step that changes nothing") {
+    withClient((facts, client) =>
+      for
+        key <- admit(facts, client, 0)
+        _ <- need(facts.takeRequest(client))
+        _ <- facts.commitRequest(client, key)
+        _ <- need(facts.installReceiver(client, key))
+        control <- TestControl.execute(faults(facts.next(client)))
+        _ <- control.tick
+        parked <- facts.watcher
+        _ <- need(facts.receiverAttempt(client))
+        _ <- facts.releaseAttempt(stale)
+        _ <- control.tick
+        woken <- parked.traverse(_.tryGet)
+        waiting <- control.results
+      yield
+        assertEquals(woken, Some(None))
+        assertEquals(waiting, None)
+    )
+  }
+
   test("a composed wait is woken by a change that gives no signal") {
     withClient((facts, client) =>
       for

@@ -95,6 +95,9 @@ final class FetchFacts[F[_], P] private (
   /** The clients whose control is held here, for a test of their teardown. */
   private[leiosfetch] def controlled: F[Set[ClientRef[P]]] = cell.get.map(_.clients.keySet)
 
+  /** What the waiting clients wait on, for a test of when they are woken. */
+  private[leiosfetch] def watcher: F[Option[Deferred[F, Unit]]] = cell.get.map(_.watching)
+
   /** The earliest deadline of a head (`nextDeadline`, `Runtime.hs:633-643` at ee9649b0). */
   def nextDeadline: F[Option[MonotonicTime]] = facts.map(_.nextDeadline)
 
@@ -252,17 +255,29 @@ final class FetchFacts[F[_], P] private (
   /** The facts after a change, its result with the waiters it wakes, and its notice. */
   private type Change[A] = (Held[F, P], ((A, Option[Deferred[F, Unit]]), Readiness.Notice))
 
-  /** A run of a transition that cannot fail; it wakes the waiters. */
+  /** A run of a transition that cannot fail. */
   private def run[A](held: Held[F, P], transition: Step[A]): Change[A] =
     val (told, state, value) = transition.run(env(held), held.state).value
-    (held.copy(state = state, watching = None), ((value, held.watching), notice(told)))
+    changed(held, state, value, told)
+
+  /** The facts after a run, which wakes the waiters only if it changed them: a transition leaves
+    * the very state it was given where the reference writes nothing, and a waiter's transaction is
+    * retried, as STM retries one, only on a write.
+    */
+  private def changed[A](
+      held: Held[F, P],
+      state: RuntimeState[RoundTrips[F], P],
+      value: A,
+      told: RuntimeNotice
+  ): Change[A] =
+    if state eq held.state then (held, ((value, None), notice(told)))
+    else (held.copy(state = state, watching = None), ((value, held.watching), notice(told)))
 
   /** A run of a transition that may fail: on a fault the facts stay as they were. */
   private def tryRun[A](held: Held[F, P], transition: Tx[A]): Change[Either[RuntimeError, A]] =
     transition.run(env(held), held.state) match
-      case Left(error) => (held, ((error.asLeft, None), Readiness.Notice.Quiet))
-      case Right((told, state, value)) =>
-        (held.copy(state = state, watching = None), ((value.asRight, held.watching), notice(told)))
+      case Left(error)                 => (held, ((error.asLeft, None), Readiness.Notice.Quiet))
+      case Right((told, state, value)) => changed(held, state, value.asRight, told)
 
   /** The change and its signal, then the waiters it woke, with nothing between that can be
     * cancelled.
