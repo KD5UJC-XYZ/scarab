@@ -488,7 +488,8 @@ class MuxCountersSuite extends FailsOnUncaught:
           .handshakeResource(
             bearer,
             Set(Protocols.Handshake, 2, 3),
-            Mux.Config(ingress = release11_2),
+            // the second message of protocol 2 takes two SDUs of the batch
+            Mux.Config(ingress = release11_2, sduSize = 5),
             scheduling = Some(
               Mux.Scheduling(grants, (_, _) => EgressLane.Scheduled, sliceEnabled = false)
             ),
@@ -513,11 +514,11 @@ class MuxCountersSuite extends FailsOnUncaught:
     yield
       val header = WireMux.HeaderBytes
       assertEquals(ended, Right(()))
-      assertEquals(written, Vector(header + 5, header + 1, 2 * header + 6 + 4))
+      assertEquals(written, Vector(header + 5, header + 1, 3 * header + 6 + 4))
       assertEquals(
         counts.sent,
         Map(
-          (2, Mux.Role.Initiator) -> (2L * header + 1 + 6),
+          (2, Mux.Role.Initiator) -> (3L * header + 1 + 6),
           (3, Mux.Role.Initiator) -> (header + 4L)
         )
       )
