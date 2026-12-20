@@ -2,6 +2,6 @@
 
 - `ConnectionManager.awaitOutboundDemotion` now reads through `changing` and waits for the exact
   remaining time-wait interval instead of reading the raw table and busy-polling every millisecond
-  after expiry, so a connection released into `Terminating` time-wait publishes
-  `Terminating -> Terminated`, purges its table entry and settles outbound demotion as soon as
-  time-wait expires without waiting for an unrelated table change.
+  after expiry, so an active outbound demotion waiter purges an expired `Terminating` entry
+  (`Terminating -> Terminated`) and settles as soon as time-wait expires without waiting for an
+  unrelated table change.

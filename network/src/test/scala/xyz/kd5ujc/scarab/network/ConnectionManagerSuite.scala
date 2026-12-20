@@ -786,6 +786,66 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
       )
   }
 
+  // a waiter started mid-way through time-wait waits only the remaining duration, not a fresh full
+  // `limits.timeWait`
+  test("awaitOutboundDemotion started mid-time-wait settles after only the remaining wait") {
+    val limits = ConnectionManager.Limits(timeWait = 60.seconds, outboundIdle = 5.seconds)
+    for
+      entered <- Deferred[IO, Unit]
+      startWaiter <- Deferred[IO, Unit]
+      demoted <- Deferred[IO, Unit]
+      control <- TestControl.execute(
+        managed(limits) { m =>
+          for
+            (c, _, release) <- dialled(m.cm, 1, DataFlow.Unidirectional)
+            _ <- c.releaseOutbound.background.use { releasing =>
+              for
+                _ <- c.stopped
+                _ <- release
+                _ <- entered.complete(())
+                _ <- startWaiter.get
+                _ <- c.awaitOutboundDemotion
+                _ <- demoted.complete(())
+                _ <- releasing.flatMap(_.embedNever)
+              yield ()
+            }
+            changesBeforeSnapshot <- m.changes
+            after <- m.cm.snapshot
+          yield (after, changesBeforeSnapshot)
+        }
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(5.seconds)
+      inTimeWait <- entered.tryGet
+      _ <- control.advanceAndTick(20.seconds)
+      _ <- startWaiter.complete(())
+      _ <- control.tick
+      beforeWait <- demoted.tryGet
+      remaining <- control.nextInterval
+      _ <- control.advanceAndTick(39999.millis)
+      justBeforeExpiry <- demoted.tryGet
+      nextBeforeExpiry <- control.nextInterval
+      _ <- control.advanceAndTick(1.millis)
+      afterExpiry <- demoted.tryGet
+      finished <- control.results
+    yield
+      assertEquals(inTimeWait, Some(()))
+      assertEquals(beforeWait, None)
+      assertEquals(remaining, 40.seconds)
+      assertEquals(justBeforeExpiry, None)
+      assertEquals(nextBeforeExpiry, 1.millis)
+      assertEquals(afterExpiry, Some(()))
+      val (after, changesBeforeSnapshot) = finished match
+        case Some(Outcome.Succeeded(r)) => result(r)
+        case other                      => fail(s"expected completed run, got $other")
+      assertEquals(after.connections, Vector.empty)
+      assertEquals(after.counters, Counters.zero)
+      assert(
+        changesBeforeSnapshot.contains(ConnectionState.Terminating -> ConnectionState.Terminated),
+        changesBeforeSnapshot.toString
+      )
+  }
+
   // `releaseInboundConnection` on `InboundState`, which the inbound governor should have demoted
   // first: the reference writes `TerminatingState` at once and reports the state as unsupported
   // (`Core.hs` 1203-1215), a move `verifyAbstractTransition` has no case for

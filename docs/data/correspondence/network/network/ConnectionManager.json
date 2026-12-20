@@ -5,6 +5,7 @@
   "class network.ConnectionManager.Live": null,
   "class network.ConnectionManager.Snapshot": null,
   "class network.Negotiated": null,
+  "def network.Connection#awaitOutboundDemotion": null,
   "def network.Connection#close": null,
   "def network.Connection#closed": null,
   "def network.Connection#connected": null,
@@ -48,39 +49,6 @@
   "trait network.ConnectionEvents": null,
   "trait network.ConnectionManager": null,
   "type network.ConnectionManager.Key": null
- },
- "entries": {
-  "def network.Connection#awaitOutboundDemotion": {
-   "class": "Mirror",
-   "digest": "8d1c486aaf36d96a",
-   "evidence": [
-    "ConnectionManagerSuite"
-   ],
-   "note": "waits until the outbound side no longer holds the connection, including purging an expired Terminating time-wait entry into Terminated without requiring an unrelated table change",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-network/framework/lib/Ouroboros/Network/ConnectionManager/Core.hs",
-     "lines": [
-      438,
-      457
-     ],
-     "repository": "IntersectMBO/ouroboros-network",
-     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
-     "symbol": "waitForOutboundDemotion"
-    },
-    {
-     "file": "ouroboros-network/framework/lib/Ouroboros/Network/ConnectionManager/Core.hs",
-     "lines": [
-      666,
-      702
-     ],
-     "repository": "IntersectMBO/ouroboros-network",
-     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
-     "symbol": "cleanup"
-    }
-   ]
-  }
  },
  "glue": [
   {
