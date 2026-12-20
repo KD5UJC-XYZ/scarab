@@ -1784,7 +1784,7 @@
       "id": "persistence-leios-store",
       "component": "Persistence: the Leios endorser-block store",
       "status": "partial",
-      "summary": "The endorser-block store of the Leios build (`leios/` in the node's database) holds bodies and transactions by point, slot and hash, in two partitions, as the reference's LeiosDB does (ouroboros-consensus d6856cd1), with its rules for promotion, collection and which partition a read goes to; its layout is version 2, and a version 1 store is refused and left as it is; the chain is not cut at open before a block whose endorser block is missing",
+      "summary": "The endorser-block store of the Leios build (`leios/` in the node's database) holds bodies and transactions by point, slot and hash, in two partitions, as the reference's LeiosDB does (ouroboros-consensus d6856cd1), with its rules for promotion, collection and which partition a read goes to, and answers a write with rc-2026w51's receipt of what the point then holds (ee9649b0); its layout is version 2, and a version 1 store is refused and left as it is; the chain is not cut at open before a block whose endorser block is missing",
       "evidence": {
         "suites": [
           "LeiosDbCasesSuite",

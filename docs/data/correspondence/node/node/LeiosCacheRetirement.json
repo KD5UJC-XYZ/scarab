@@ -1,0 +1,45 @@
+{
+ "entries": {
+  "class node.LeiosCacheRetirement": {
+   "class": "Mirror",
+   "digest": "d188c4dd93367dc4",
+   "evidence": [
+    "LeiosCacheRetirementSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Cache.hs",
+     "lines": [
+      9,
+      21
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withCacheRetirement"
+    }
+   ]
+  },
+  "def node.LeiosCacheRetirement#promoteToImmutable": {
+   "class": "Mirror",
+   "digest": "69e0833d85229b71",
+   "evidence": [
+    "LeiosCacheRetirementSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Cache.hs",
+     "lines": [
+      9,
+      21
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withCacheRetirement"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosCacheRetirement.scala"
+}

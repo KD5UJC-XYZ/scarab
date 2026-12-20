@@ -9,9 +9,15 @@ partial: the store of endorser blocks that a node of the Leios testnet build kee
 holds what the reference's LeiosDB holds, point by point: each partition has a row per (slot, hash), with the body and
 the transactions written there (ouroboros-consensus `d6856cd1` `Storage/LeiosDB/Impl/SQLite/Schema.hs:24-47`). A point
 older than the slot of the last promoted block is read from the immutable partition and any other from the volatile one,
-neither standing in for the other; a write at an older point is dropped; a promotion copies an endorser block at its
+neither standing in for the other; a write at an older point is dropped, and its receipt says what the immutable
+partition holds there; a promotion copies an endorser block at its
 point or refuses the whole batch; a collection deletes the volatile rows older than that slot, 16 a write; and the chain
 database deletes the immutable rows from its immutable tip on as it opens.
+
+A write's receipt is the reference's of rc-2026w51 (ouroboros-consensus `ee9649b0` `Storage/LeiosDB/API.hs:195-214`,
+`Impl/SQLite/Read.hs:152-190`): read after the commit, apart from a promotion's and a truncation's change of the
+promoted slot, it tells a point without a body from one with it, and names the transactions held and those refused for
+their size. It changes nothing on disk.
 
 The layout is version 2 (#1688). Version 1 kept bodies and transactions by hash: the store of a build that has it is
 refused (`LeiosStoreError.UnknownFormat`) and left as it is, and nothing migrates it, since a version 1 store can hold an
@@ -27,17 +33,18 @@ is (`LeiosImportByPointSuite`).
 
 ## Evidence
 
-- `LeiosDbCasesSuite`: the reference's own LeiosDB test suite at `d6856cd1`, ported but for three cases about SQLite's
-  files, each case run against this store, and a property that the store and an in-memory model of the reference's give
+- `LeiosDbCasesSuite`: the reference's own LeiosDB test suite at `ee9649b0`, ported but for three cases about SQLite's
+  files and two that hold back or fail a commit from a second SQLite connection, each case run against this store, and a property that the store and an in-memory model of the reference's give
   equal answers over generated sequences of
   writes, promotions, collections, truncations and reads, with one hash at several slots among them.
 - `LeiosStoreSuite`: opening, refusal, staging, reads that a promotion and a collection overtake, writes made during a promotion,
-  a promotion cut short, and an import that finds its staging directory taken.
+  receipts read while a promotion or a truncation runs, a promotion cut short, and an import that finds its staging directory taken.
 - `LeiosStoreLayoutSuite`: the bytes of every key and record of the layout.
 - `LeiosImportByPointSuite` and `LeiosReferenceDbSuite`: databases in the reference's schema, read back point by point.
 - `LeiosBackgroundSuite`: a copy to the immutable store stopped before each of its steps, and reopened; an open that cuts
   the immutable chain before a block whose endorser block the immutable partition lacks, with the mark and without it.
 - `ImmutableStoreSuite`: the open's check of the newest chunk and of every chunk, and the cut it makes.
+- `LeiosCacheRetirementSuite`: the suite's two cases of the transaction cache, over Scarab's one cache.
 - `HaskellImportSuite`: an import removes the mark before it stores a block.
 
 ## Explicitly unchecked or unconfirmed

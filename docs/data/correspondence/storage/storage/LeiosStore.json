@@ -210,35 +210,64 @@
   },
   "def storage.LeiosStore#writeEbBody": {
    "class": "Mirror",
-   "digest": "87eff83f828beaef",
+   "digest": "28d76d74b48e811d",
+   "evidence": [
+    "LeiosDbCasesSuite",
+    "LeiosStoreSuite"
+   ],
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      125,
-      153
+      141,
+      170
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "writeEbBody"
     }
    ]
   },
   "def storage.LeiosStore#writeTxs": {
    "class": "Mirror",
-   "digest": "68dd209d155a5470",
+   "digest": "2e2e9bcd9fdd5d9d",
+   "evidence": [
+    "LeiosDbCasesSuite",
+    "LeiosStoreSuite"
+   ],
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      154,
-      169
+      171,
+      190
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "writeTxs"
+    }
+   ]
+  },
+  "enum storage.BodyWriteReceipt": {
+   "class": "Mirror",
+   "digest": "5f4cf190fff74979",
+   "evidence": [
+    "LeiosDbCasesSuite",
+    "LeiosStoreSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "lines": [
+      194,
+      202
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "BodyWriteReceipt"
     }
    ]
   },
@@ -261,6 +290,28 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "maybeValidateAll"
+    }
+   ]
+  },
+  "enum storage.TxWriteReceipt": {
+   "class": "Mirror",
+   "digest": "9b9632dfb6f96fd2",
+   "evidence": [
+    "LeiosDbCasesSuite",
+    "LeiosStoreSuite"
+   ],
+   "note": "a case for a point without a body, where the reference has a record of two sets, both empty there, and a flag",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "lines": [
+      204,
+      214
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "TxWriteReceipt"
     }
    ]
   },
