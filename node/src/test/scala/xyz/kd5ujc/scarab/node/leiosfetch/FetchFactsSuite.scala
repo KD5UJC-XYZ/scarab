@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds, IsBigLedgerPeer}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   Acceptance,
+  AdmissionRejection,
   AttemptKey,
   ClientRef,
   Expiry,
@@ -200,17 +201,25 @@ class FetchFactsSuite extends FailsOnUncaught:
   }
 
   // The reference's transaction returns the request it takes: a client cancelled at any step either
-  // has the request or left it queued.
+  // has the request or left it queued, whether the request was queued before it looked or came
+  // while it waited; and so does a client that takes a queued request without waiting. The fiber's
+  // body is the call alone: what the caller does with the request after it returns is the caller's
+  // (a request lost after that goes with the client's session).
   test("a client cancelled while it takes its next request has it or left it queued") {
-    def cancelled(facts: FetchFacts[IO, Int]) =
+    type Taking = (FetchFacts[IO, Int], ClientRef[Int]) => IO[Option[Next[Int]]]
+    val next: Taking = (facts, client) => facts.next(client)(using failing).map(Some(_))
+    val take: Taking =
+      (facts, client) => facts.takeRequest(client)(using failing).map(_.map(Next.Request(_, _)))
+    def cancelled(facts: FetchFacts[IO, Int], taking: Taking, before: Boolean) =
       need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).allocated).flatMap(
         (client, _) =>
           for
-            key <- admit(facts, client, 0)
-            waiter <- facts.next(client)(using failing).start
+            early <- admit(facts, client, 0).whenA(before).as(before)
+            waiter <- taking(facts, client).start
+            key <- if early then facts.facts.map(_.attempts.firstKey) else admit(facts, client, 0)
             _ <- waiter.cancel
             outcome <- waiter.join
-            returned <- outcome.fold(IO.none, IO.raiseError, _.map(Some(_)))
+            returned <- outcome.fold(IO.none, IO.raiseError, identity)
             queued <- need(facts.takeRequest(client))
           yield (key, returned, queued.map(_._1))
       )
@@ -218,18 +227,25 @@ class FetchFactsSuite extends FailsOnUncaught:
       "IO" -> IO.pure(Temporal[IO]),
       "map as flatMap" -> TimerCounter.create.widen
     )
+    val takers = List[(String, Taking, List[Boolean])](
+      ("next", next, List(true, false)),
+      ("takeRequest", take, List(true))
+    )
     (for
       (instance, created) <- instances
+      (name, taking, befores) <- takers
+      before <- befores
       seed <- 1L to 200L
-    yield (instance, created, seed))
-      .traverse[IO, Boolean]((instance, created, seed) =>
+    yield (s"$name on $instance", created, taking, before, seed))
+      .traverse((instance, created, taking, before, seed) =>
         for
           temporal <- created
           facts <- {
             given Temporal[IO] = temporal
             FetchFacts.create[IO, Int](FetchConfig.default)
           }
-          control <- TestControl.execute(cancelled(facts), EveryStep, Some(seedOf(seed)))
+          control <- TestControl
+            .execute(cancelled(facts, taking, before), EveryStep, Some(seedOf(seed)))
           _ <- control.tick
           result <- control.results
           (key, returned, queued) <- result match
@@ -239,11 +255,29 @@ class FetchFactsSuite extends FailsOnUncaught:
           assert(
             (returned, queued) == (Some(Next.Request(key, body(0))), None) ||
               (returned, queued) == (None, Some(key)),
-            s"$instance, seed $seed: $returned, $queued"
+            s"$instance, seed $seed, queued before it looked: $before: $returned, $queued"
           )
-          returned.isDefined
+          ((instance, before), returned.isDefined)
       )
-      .map(returned => assertEquals(returned.toSet, Set(true, false)))
+      .map(outcomes =>
+        outcomes
+          .groupMap(_._1)(_._2)
+          .foreach((group, returned) => assertEquals(returned.toSet, Set(true, false), group))
+      )
+  }
+
+  test("a closing runtime admits no client and no request") {
+    withClient((facts, client) =>
+      for
+        _ <- facts.close
+        refused <- need(facts.enqueue(client, MonotonicTime.of(Duration.Zero), body(0)))
+        opened <- faults(facts.client(1, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(IO.pure))
+        stillOpen <- facts.facts.map(_.sessions.keySet)
+      yield
+        assertEquals(refused, Left(AdmissionRejection.SourceClosed))
+        assertEquals(opened, Left(RuntimeError.ClientClosed))
+        assertEquals(stillOpen, Set(0))
+    )
   }
 
   test("a replacement client's admission reads its own session's round trip") {

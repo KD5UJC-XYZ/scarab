@@ -51,13 +51,11 @@
    ]
   },
   "def node.leiosfetch.FetchFacts#enqueue": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "34e8d42166d4621c",
-   "evidence": [
-    "FetchFactsSuite"
-   ],
-   "note": "the round-trip sample read before the step, as an STM read of the keep-alive TVar would be part of it",
-   "structure": "same",
+   "note": "the round-trip sample is read just before the step, not in it as the reference reads connectionRtt inside enqueueRequest's transaction; a session replaced in between refuses the request (SourceClosed); FetchFactsSuite runs it, and no suite compares the two (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",

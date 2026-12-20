@@ -126,7 +126,9 @@ final class FetchFacts[F[_], P] private (
 
   /** The client's next step: told to stop, or its next request, waiting for one (`next`,
     * `Client.hs` at ee9649b0: `awaitStop` or else `nextLeiosFetchJob`). A stop goes first. Only the
-    * wait can be cancelled: a request taken is returned.
+    * wait can be cancelled: a request taken is returned. A caller cancelled after `next` returns
+    * loses the request, as the reference's client does when it is killed after its transaction; its
+    * lease goes when the client's session closes.
     */
   def next(client: ClientRef[P])(using Raise[F, RuntimeError]): F[Next[P]] =
     await(held =>
