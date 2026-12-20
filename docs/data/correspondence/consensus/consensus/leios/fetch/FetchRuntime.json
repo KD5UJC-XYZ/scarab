@@ -225,7 +225,7 @@
   "def consensus.leios.fetch.FetchRuntime#enqueueRequest": {
    "class": "Gap",
    "digest": "392e691b04795d99",
-   "note": "the session's connectionRtt sample is an argument, which FetchFacts reads just before the step rather than in it; the decisions are the reference's in its order, and FetchRuntimeSuite runs its cases (#1809)",
+   "note": "the session's connectionRtt sample is an argument, which FetchFacts reads from the facts it holds in the same step; the decisions are the reference's in its order, and FetchRuntimeSuite runs its cases (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [

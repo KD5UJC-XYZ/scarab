@@ -30,7 +30,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
 }
 import xyz.kd5ujc.scarab.protocol.EbPoint
 
-import FetchFacts.{Control, Held, Next, RoundTrips, Waited}
+import FetchFacts.{Connection, Control, Held, Next, Waited}
 import FetchRuntime.given
 
 /** The facts the fetch clients and the coordinator share, in one `Ref` (`Runtime`,
@@ -45,8 +45,9 @@ import FetchRuntime.given
   *
   * Two things the reference reads in its transactions are held beside the state: whether the
   * runtime is closing (`runtimeClosing`), and which clients were told to stop (the control message
-  * its client waits on). The round trip a session's connection measured is read just before the
-  * request is admitted, not in the same step; a session replaced in between refuses the request.
+  * its client waits on). The round trip each connection last measured is held here too, published
+  * by its KeepAlive through [[observeRoundTrip]], so that admission reads it in its own step, as
+  * the reference reads the connection's `TVar` in the admitting transaction.
   *
   * A caller composes transitions into one transaction with [[atomically]], [[attempt]] and
   * [[awaitAnswer]], as the reference composes them in one `atomically`; the methods named after the
@@ -59,38 +60,73 @@ final class FetchFacts[F[_], P] private (
     val readiness: Readiness[F],
     config: FetchConfig
 )(using F: Temporal[F], order: Order[P]):
-  private type Tx[A] = FetchRuntime.Transact[RoundTrips[F], P, A]
-  private type Step[A] = FetchRuntime.Step[RoundTrips[F], P, A]
+  private type Tx[A] = FetchRuntime.Transact[Connection, P, A]
+  private type Step[A] = FetchRuntime.Step[Connection, P, A]
 
   /** The transitions, for a composed transaction. */
-  val runtime: FetchRuntime[RoundTrips[F], P] = FetchRuntime[RoundTrips[F], P]
+  val runtime: FetchRuntime[Connection, P] = FetchRuntime[Connection, P]
 
   /** Runs a composed transaction that cannot fail as one step, with its signal. */
-  def atomically[A](transaction: FetchRuntime.Step[RoundTrips[F], P, A]): F[A] =
+  def atomically[A](transaction: FetchRuntime.Step[Connection, P, A]): F[A] =
     commit(run(_, transaction))
 
   /** Runs a composed transaction that may fail as one step, with its signal; a fault changes
     * nothing and is raised.
     */
-  def attempt[A](transaction: FetchRuntime.Transact[RoundTrips[F], P, A])(using
+  def attempt[A](transaction: FetchRuntime.Transact[Connection, P, A])(using
       Raise[F, RuntimeError]
   ): F[A] = commitOrRaise(tryRun(_, transaction))
 
   /** Runs a composed transaction until it answers, as STM retries one: a run with no answer changes
     * nothing and waits for the next change. Only that wait can be cancelled; an answer is returned.
     */
-  def awaitAnswer[A](transaction: FetchRuntime.Transact[RoundTrips[F], P, Option[A]])(using
+  def awaitAnswer[A](transaction: FetchRuntime.Transact[Connection, P, Option[A]])(using
       Raise[F, RuntimeError]
   ): F[A] = await[Nothing, A](_ => transaction.map(_.map(_.asRight[Nothing])), absurd => absurd)
 
-  /** The round trip the client's live session reads, to admit a request in a composed transaction
-    * (`connectionRtt`).
+  /** Runs a composed transaction that may fail, given the round trip the client's live session
+    * reads now (`connectionRtt`), as one step: to admit a request as the reference admits it, with
+    * the sample read in the same transaction.
     */
-  def roundTrip(client: ClientRef[P]): F[Option[RttObservation]] =
-    cell.get.flatMap(_.state.liveSession(client).flatTraverse(_.roundTrips))
+  def withRoundTrip[A](client: ClientRef[P])(
+      transaction: Option[RttObservation] => FetchRuntime.Transact[Connection, P, A]
+  )(using Raise[F, RuntimeError]): F[A] =
+    commitOrRaise(held => tryRun(held, transaction(sampleOf(held, client))))
+
+  /** A connection whose round trip the facts hold while the resource is in use: what its KeepAlive
+    * measures, published with [[observeRoundTrip]], none until its first sample.
+    */
+  def connection: Resource[F, Connection] =
+    Resource.make(
+      commit(held =>
+        val opened = Connection(held.nextConnection)
+        (
+          held.copy(
+            samples = held.samples.updated(opened, None),
+            nextConnection = held.nextConnection + 1
+          ),
+          ((opened, None), Readiness.Notice.Quiet)
+        )
+      )
+    )(opened =>
+      commit(held =>
+        (held.copy(samples = held.samples - opened), (((), None), Readiness.Notice.Quiet))
+      )
+    )
+
+  /** The connection's latest round trip, as its KeepAlive writes it; nothing reads it but an
+    * admission, so it wakes no one. A connection no longer in use has no sample to replace.
+    */
+  def observeRoundTrip(connection: Connection, sample: RttObservation): F[Unit] =
+    commit(held =>
+      (
+        held.copy(samples = held.samples.updatedWith(connection)(_.as(sample.some))),
+        (((), None), Readiness.Notice.Quiet)
+      )
+    )
 
   /** What the facts are now. */
-  def facts: F[RuntimeState[RoundTrips[F], P]] = cell.get.map(_.state)
+  def facts: F[RuntimeState[Connection, P]] = cell.get.map(_.state)
 
   /** The clients whose control is held here, for a test of their teardown. */
   private[leiosfetch] def controlled: F[Set[ClientRef[P]]] = cell.get.map(_.clients.keySet)
@@ -106,13 +142,13 @@ final class FetchFacts[F[_], P] private (
     * is kept while the resource is in use and goes with it, as the reference's control message goes
     * with its connection.
     */
-  def client(peer: P, peerSize: IsBigLedgerPeer, roundTrips: RoundTrips[F])(using
+  def client(peer: P, peerSize: IsBigLedgerPeer, connection: Connection)(using
       Raise[F, RuntimeError]
   ): Resource[F, ClientRef[P]] =
     Resource.make(
       commitOrRaise(held =>
         val (after, ((opened, woken), notice)) =
-          tryRun(held, runtime.openClient[Tx](peer, peerSize, roundTrips))
+          tryRun(held, runtime.openClient[Tx](peer, peerSize, connection))
         (
           opened.fold(
             _ => after,
@@ -133,14 +169,13 @@ final class FetchFacts[F[_], P] private (
   /** `closeClient` (`Runtime.hs:789-794` at ee9649b0). */
   def closeClient(client: ClientRef[P]): F[Unit] = step(runtime.closeClient[Step](client))
 
-  /** `enqueueRequest` (`Runtime.hs:314-366` at ee9649b0), reading the session's round trip first.
+  /** `enqueueRequest` (`Runtime.hs:314-366` at ee9649b0), with the round trip its session's
+    * connection holds in the same step.
     */
   def enqueue(client: ClientRef[P], now: MonotonicTime, request: FetchRequest)(using
       Raise[F, RuntimeError]
   ): F[Either[AdmissionRejection, AttemptKey[P]]] =
-    roundTrip(client).flatMap(sample =>
-      attempt(runtime.enqueueRequest[Tx](client, now, sample, request))
-    )
+    withRoundTrip(client)(runtime.enqueueRequest[Tx](client, now, _, request))
 
   /** `takeRequest` (`Runtime.hs:372-386` at ee9649b0). */
   def takeRequest(client: ClientRef[P])(using
@@ -256,6 +291,9 @@ final class FetchFacts[F[_], P] private (
 
   private def env(held: Held[F, P]): RuntimeEnv = RuntimeEnv(config, held.admission)
 
+  private def sampleOf(held: Held[F, P], client: ClientRef[P]): Option[RttObservation] =
+    held.state.liveSession(client).flatMap(session => held.samples.get(session.roundTrips)).flatten
+
   private def notice(told: RuntimeNotice): Readiness.Notice = told match
     case RuntimeNotice.Notify => Readiness.Notice.Notify
     case RuntimeNotice.Quiet  => Readiness.Notice.Quiet
@@ -274,7 +312,7 @@ final class FetchFacts[F[_], P] private (
     */
   private def changed[A](
       held: Held[F, P],
-      state: RuntimeState[RoundTrips[F], P],
+      state: RuntimeState[Connection, P],
       value: A,
       told: RuntimeNotice
   ): Change[A] =
@@ -351,8 +389,10 @@ final class FetchFacts[F[_], P] private (
     )
 
 object FetchFacts:
-  /** How a session reads its connection's last round trip (`connectionRtt`). */
-  type RoundTrips[F[_]] = F[Option[RttObservation]]
+  /** A connection whose last round trip the facts hold: what a session reads it by
+    * (`connectionRtt`).
+    */
+  final case class Connection private[FetchFacts] (number: BigInt) derives CanEqual
 
   /** The client's next step (`next`, `Client.hs:102-103` at ee9649b0): stop, or a job. */
   enum Next[J] derives CanEqual:
@@ -361,9 +401,11 @@ object FetchFacts:
 
   /** The state, what is read beside it, and the waiters to wake at its next change. */
   final case class Held[F[_], P](
-      state: RuntimeState[RoundTrips[F], P],
+      state: RuntimeState[Connection, P],
       admission: Admission,
       clients: Map[ClientRef[P], Control],
+      samples: Map[Connection, Option[RttObservation]],
+      nextConnection: BigInt,
       watching: Option[Deferred[F, Unit]]
   )
 
@@ -388,7 +430,9 @@ object FetchFacts:
         refused.raise,
         config =>
           (
-            F.ref(Held[F, P](RuntimeState.empty, Admission.Open, Map.empty, None)),
+            F.ref(
+              Held[F, P](RuntimeState.empty, Admission.Open, Map.empty, Map.empty, BigInt(0), None)
+            ),
             Readiness.create[F]
           ).mapN(new FetchFacts(_, _, config))
       )

@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds, IsBigLedgerPeer}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   Acceptance,
+  AdmissionError,
   AdmissionRejection,
   AttemptKey,
   ClientRef,
@@ -133,7 +134,7 @@ class FetchFactsSuite extends FailsOnUncaught:
   test("a client that is gone and was not stopped is told so") {
     for
       facts <- created
-      client <- need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(IO.pure))
+      client <- need(clientOf(facts, 0).use(IO.pure))
       gone <- faults(facts.next(client)(asRequest))
     yield assertEquals(gone, Left(RuntimeError.ClientClosed))
   }
@@ -152,7 +153,7 @@ class FetchFactsSuite extends FailsOnUncaught:
   test("a stop that comes after its client's teardown leaves nothing behind") {
     for
       facts <- created
-      client <- need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(IO.pure))
+      client <- need(clientOf(facts, 0).use(IO.pure))
       _ <- facts.stop(client)
       held <- facts.controlled
     yield assertEquals(held, Set.empty[ClientRef[Int]])
@@ -217,7 +218,7 @@ class FetchFactsSuite extends FailsOnUncaught:
         control <- TestControl.execute(
           need(
             facts.awaitAnswer(
-              Stateful[Transaction, RuntimeState[FetchFacts.RoundTrips[IO], Int]]
+              Stateful[Transaction, RuntimeState[FetchFacts.Connection, Int]]
                 .inspect(_.pending.get(Work.Body(point(0))))
             )
           )
@@ -253,17 +254,16 @@ class FetchFactsSuite extends FailsOnUncaught:
     val take: Taking =
       (facts, client) => facts.takeRequest(client)(using failing).map(_.map(Next.Job(_)))
     def cancelled(facts: FetchFacts[IO, Int], taking: Taking, before: Boolean) =
-      need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).allocated).flatMap(
-        (client, _) =>
-          for
-            early <- admit(facts, client, 0).whenA(before).as(before)
-            waiter <- taking(facts, client).start
-            key <- if early then facts.facts.map(_.attempts.firstKey) else admit(facts, client, 0)
-            _ <- waiter.cancel
-            outcome <- waiter.join
-            returned <- outcome.fold(IO.none, IO.raiseError, identity)
-            queued <- need(facts.takeRequest(client))
-          yield (key, returned, queued.map(_._1))
+      need(clientOf(facts, 0).allocated).flatMap((client, _) =>
+        for
+          early <- admit(facts, client, 0).whenA(before).as(before)
+          waiter <- taking(facts, client).start
+          key <- if early then facts.facts.map(_.attempts.firstKey) else admit(facts, client, 0)
+          _ <- waiter.cancel
+          outcome <- waiter.join
+          returned <- outcome.fold(IO.none, IO.raiseError, identity)
+          queued <- need(facts.takeRequest(client))
+        yield (key, returned, queued.map(_._1))
       )
     val instances = List[(String, IO[Temporal[IO]])](
       "IO" -> IO.pure(Temporal[IO]),
@@ -327,7 +327,7 @@ class FetchFactsSuite extends FailsOnUncaught:
       for
         _ <- facts.close
         refused <- need(facts.enqueue(client, MonotonicTime.of(Duration.Zero), body(0)))
-        opened <- faults(facts.client(1, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(IO.pure))
+        opened <- faults(clientOf(facts, 1).use(IO.pure))
         stillOpen <- facts.facts.map(_.sessions.keySet)
       yield
         assertEquals(refused, Left(AdmissionRejection.SourceClosed))
@@ -350,10 +350,9 @@ class FetchFactsSuite extends FailsOnUncaught:
 
   test("a replacement client's admission reads its own session's round trip") {
     val sample = RttObservation(TimeSpan.of(100.millis), MonotonicTime.of(Duration.Zero))
-    def admitted(facts: FetchFacts[IO, Int], roundTrips: FetchFacts.RoundTrips[IO]) =
+    def admitted(facts: FetchFacts[IO, Int], measured: Option[RttObservation]) =
       need(
-        facts
-          .client(0, IsBigLedgerPeer.NotBigLedgerPeer, roundTrips)
+        clientOf(facts, 0, measured)
           .use(client =>
             admit(facts, client, 0)
               .flatMap(k => facts.facts.map(_.attempts.get(k).map(_.clock.snapshot.source)))
@@ -361,12 +360,72 @@ class FetchFactsSuite extends FailsOnUncaught:
       )
     for
       facts <- created
-      first <- admitted(facts, IO.some(sample))
-      replacement <- admitted(facts, IO.none)
+      first <- admitted(facts, sample.some)
+      replacement <- admitted(facts, None)
     yield assertEquals(
       List(first, replacement),
       List(Some(RttSource.KeepAliveSample), Some(RttSource.MissingRtt))
     )
+  }
+
+  // The reference reads the connection's round trip in the transaction that admits: with the body
+  // credit full, a new sample published and then a release, an admission either comes before the
+  // release and is refused, or after both and freezes the new sample.
+  test("an admission freezes the round trip of the step that admits it") {
+    val old = RttObservation(TimeSpan.of(100.millis), MonotonicTime.of(Duration.Zero))
+    val fresh = RttObservation(TimeSpan.of(200.millis), MonotonicTime.of(Duration.Zero))
+    def raced(facts: FetchFacts[IO, Int]) =
+      for
+        connection <- facts.connection.allocated.map(_._1)
+        _ <- facts.observeRoundTrip(connection, old)
+        allocated <- need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, connection).allocated)
+        client = allocated._1
+        held <- (0L to 3L).toList.traverse(admit(facts, client, _))
+        publisher <- (facts.observeRoundTrip(connection, fresh) >> facts.releaseAttempt(
+          held.head
+        )).start
+        admitted <- need(facts.enqueue(client, MonotonicTime.of(Duration.Zero), body(4)))
+        _ <- publisher.join
+        clock <- admitted.traverse(k => facts.facts.map(_.attempts.get(k).map(_.clock.snapshot)))
+      yield clock.map(_.map(_.roundTrip))
+    (1L to 200L).toList
+      .traverse(seed =>
+        for
+          facts <- created
+          control <- TestControl.execute(raced(facts), EveryStep, Some(seedOf(seed)))
+          _ <- control.tick
+          result <- control.results
+          outcome <- result match
+            case Some(Outcome.Succeeded(value)) => IO.pure(value)
+            case other => IO.raiseError(new AssertionError(s"the test did not end: $other"))
+        yield
+          assert(
+            outcome == Left(
+              AdmissionRejection.ReservationRejected(AdmissionError.BodyCountLimit)
+            ) || outcome == Right(Some(TimeSpan.of(300.millis))),
+            s"seed $seed: $outcome"
+          )
+          outcome.isRight
+      )
+      .map(admitted => assertEquals(admitted.toSet, Set(true, false)))
+  }
+
+  // As the reference's connection takes its round-trip variable with it.
+  test("a connection's round trip goes with the connection") {
+    val sample = RttObservation(TimeSpan.of(100.millis), MonotonicTime.of(Duration.Zero))
+    for
+      facts <- created
+      gone <- facts.connection.use(c => facts.observeRoundTrip(c, sample).as(c))
+      _ <- facts.observeRoundTrip(gone, sample)
+      source <- need(
+        facts
+          .client(0, IsBigLedgerPeer.NotBigLedgerPeer, gone)
+          .use(client =>
+            admit(facts, client, 0)
+              .flatMap(k => facts.facts.map(_.attempts.get(k).map(_.clock.snapshot.source)))
+          )
+      )
+    yield assertEquals(source, Some(RttSource.MissingRtt))
   }
 
   test("an admitted request's clock has its session's round trip") {
@@ -374,8 +433,7 @@ class FetchFactsSuite extends FailsOnUncaught:
     for
       facts <- created
       snapshot <- need(
-        facts
-          .client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.some(sample))
+        clientOf(facts, 0, sample.some)
           .use(client =>
             admit(facts, client, 0)
               .flatMap(k => facts.facts.map(_.attempts.get(k).map(_.clock.snapshot)))
@@ -436,9 +494,9 @@ object FetchFactsSuite:
     (key, request) => (key, request).asRight
 
   type Transaction[A] =
-    xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Transact[FetchFacts.RoundTrips[IO], Int, A]
+    xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Transact[FetchFacts.Connection, Int, A]
   type Total[A] =
-    xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Step[FetchFacts.RoundTrips[IO], Int, A]
+    xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Step[FetchFacts.Connection, Int, A]
 
   /** A runtime whose fibers yield every other step, the most often there is. */
   private val EveryStep: IORuntimeConfig = IORuntimeConfig(1, 2)
@@ -477,9 +535,16 @@ object FetchFactsSuite:
 
   def withClient[A](test: (FetchFacts[IO, Int], ClientRef[Int]) => IO[A]): IO[A] =
     created
-      .flatMap(facts =>
-        need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(test(facts, _)))
-      )
+      .flatMap(facts => need(clientOf(facts, 0).use(test(facts, _))))
+
+  /** A client of `peer` on a connection of its own, which measured `measured` if anything. */
+  def clientOf(facts: FetchFacts[IO, Int], peer: Int, measured: Option[RttObservation] = None)(using
+      Raise[IO, RuntimeError]
+  ): cats.effect.Resource[IO, ClientRef[Int]] =
+    facts.connection.flatMap(connection =>
+      cats.effect.Resource.eval(measured.traverse_(facts.observeRoundTrip(connection, _))) >>
+        facts.client(peer, IsBigLedgerPeer.NotBigLedgerPeer, connection)
+    )
 
   /** `runtimeFixture`: a client of peer 0 with a body of 1000 bytes admitted, and the signal taken.
     */
@@ -488,7 +553,7 @@ object FetchFactsSuite:
       facts <- cats.effect.Resource.eval(created)
       client <- cats.effect.Resource
         .eval(
-          need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).allocated)
+          need(clientOf(facts, 0).allocated)
         )
         .flatMap((client, release) => cats.effect.Resource.make(IO.pure(client))(_ => release))
       key <- cats.effect.Resource.eval(admit(facts, client, 0) <* facts.readiness.await)
