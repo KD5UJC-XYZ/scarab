@@ -281,13 +281,16 @@ def query_rounds(args, root, stats, until, every, ledger_states=None, switched=N
     return rounds
 
 
-def cli_comparison(args, root, subjects, attempts=20):
-    """Run each command against both sockets until a pair is bracketed by identical tips."""
+def cli_comparison(args, root, subjects, attempts=20, patience=120):
+    """Run each command against both sockets until a pair is bracketed by identical tips. A pair that failed alike
+    compared nothing and is run again for `patience` seconds, more than two of the devnet's epochs: the next epoch's
+    leadership schedule, for one, is past the horizon until the tip is close enough to it. Two failures that differ
+    are a difference at once."""
     out = {}
     for label, text in subjects:
         record = {"matched": 0, "total": 0, "unbracketed": 0}
-        outcome = None
-        for _ in range(attempts):
+        outcome, deadline = None, time.monotonic() + patience
+        while record["unbracketed"] < attempts:
             before = (point_of(args, "h", root), point_of(args, "s", root))
             h, s = cli(args, "h", text), cli(args, "s", text)
             after = (point_of(args, "h", root), point_of(args, "s", root))
@@ -295,17 +298,20 @@ def cli_comparison(args, root, subjects, attempts=20):
                 record["unbracketed"] += 1
                 continue
             outcome = (h, s)
-            break
+            if h[0] == 0 or h != s or time.monotonic() >= deadline:
+                break
+            record["failedAlike"] = record.get("failedAlike", 0) + 1
         if outcome is not None:
             record["total"] = 1
             # a command that failed compared nothing, however alike the two failures are
             record["matched"] = int(outcome[0] == outcome[1] and outcome[0][0] == 0)
             if not record["matched"]:
                 record["exitCodes"] = {"reference": outcome[0][0], "scala": outcome[1][0]}
+                record["equalTexts"] = outcome[0][1] == outcome[1][1]
                 record["reference"] = outcome[0][1][:400]
                 record["scala"] = outcome[1][1][:400]
         out[label] = record
-        print(json.dumps({"cli": label, **{k: v for k, v in record.items() if k in ("matched", "total", "unbracketed")}}),
+        print(json.dumps({"cli": label, **{k: v for k, v in record.items() if k in ("matched", "total", "unbracketed", "failedAlike")}}),
               flush=True)
     return out
 

@@ -464,12 +464,25 @@ class ProjectionTest(unittest.TestCase):
             with patch.object(ntc, "point_of", return_value=(1, "aa")), \
                     patch.object(ntc, "cli", side_effect=lambda args, which, text: h if which == "h" else s), \
                     contextlib.redirect_stdout(io.StringIO()):
-                return ntc.cli_comparison(None, None, [("tip", "query tip")])["tip"]
+                return ntc.cli_comparison(None, None, [("tip", "query tip")], patience=0)["tip"]
         self.assertEqual(compared((0, "x"), (0, "x"))["matched"], 1)
         self.assertEqual(compared((0, "x"), (0, "y"))["matched"], 0)
         failed = compared((1, "x"), (1, "x"))
         self.assertEqual((failed["matched"], failed["exitCodes"]), (0, {"reference": 1, "scala": 1}))
         self.assertEqual(ntc.incomplete_cli_comparisons({"tip": failed}), ["tip"])
+
+    def test_a_command_both_nodes_refuse_for_now_is_run_again(self):
+        def compared(*pairs):
+            outputs = iter([output for pair in pairs for output in pair])
+            with patch.object(ntc, "point_of", return_value=(1, "aa")), \
+                    patch.object(ntc, "cli", side_effect=lambda *_: next(outputs)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                return ntc.cli_comparison(None, None, [("next", "leadership-schedule --next")])["next"]
+        early, late = (1, "PastHorizon"), (0, "[]")
+        row = compared((early, early), (early, early), (late, late))
+        self.assertEqual((row["matched"], row["failedAlike"]), (1, 2))
+        for last in ((late, early), (early, (1, "other")), (late, (0, "[1]"))):
+            self.assertEqual(compared((early, early), last)["matched"], 0)
 
     def test_a_minute_into_the_chain_is_a_whole_second(self):
         for start in ("2026-12-20T18:08:46.791997159Z", "2026-12-20T18:08:46Z"):
