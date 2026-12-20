@@ -19,7 +19,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
 }
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 
-import Readiness.WakeReason
+import Readiness.{Notice, WakeReason}
 
 /** `Test/Consensus/Leios/LeiosFetch/Wait.hs` of ouroboros-consensus ee9649b0, on the virtual clock:
   * the test gives the signals between two steps of the clock, where the reference's producer
@@ -449,6 +449,56 @@ class ReadinessSuite extends FailsOnUncaught:
           result._1.isDefined
       )
       .map(returned => assertEquals(returned.toSet, Set(true, false)))
+  }
+
+  // The reference changes the state and notifies in one transaction.
+  test("a producer cancelled while it publishes still gives the signal for its change") {
+    def cancelledProducer(notice: Notice) =
+      for
+        ready <- Readiness.create[IO]
+        state <- IO.ref(0)
+        changed <- Deferred[IO, Unit]
+        held <- Deferred[IO, Unit]
+        requested <- Deferred[IO, Unit]
+        control <- TestControl.execute(
+          for
+            producer <- ready
+              .publish(state.set(1) >> changed.complete(()) >> held.get.as(((), notice)))
+              .start
+            _ <- changed.get
+            // The cancellation is asked for while the change is held, before the signal.
+            cancelling <- (requested.complete(()) >> producer.cancel).start
+            _ <- requested.get
+            _ <- held.complete(())
+            _ <- cancelling.join
+            woken <- observedWait(ready, None)
+            seen <- state.get
+          yield (woken, seen)
+        )
+        _ <- run(control)
+        result <- ended(control)
+      yield result
+    for
+      notified <- cancelledProducer(Notice.Notify)
+      quiet <- cancelledProducer(Notice.Quiet)
+    yield
+      assertEquals(notified, ((Duration.Zero, WakeReason.Signalled), 1))
+      assertEquals(quiet, ((500.millis, WakeReason.Idle), 1))
+  }
+
+  test("two changes notify if either does") {
+    assertEquals(
+      for
+        a <- Notice.values.toList
+        b <- Notice.values.toList
+      yield (a, b) -> (a |+| b),
+      List(
+        (Notice.Notify, Notice.Notify) -> Notice.Notify,
+        (Notice.Notify, Notice.Quiet) -> Notice.Notify,
+        (Notice.Quiet, Notice.Notify) -> Notice.Notify,
+        (Notice.Quiet, Notice.Quiet) -> Notice.Quiet
+      )
+    )
   }
 
   // The reference has one coordinator; this is what "one signal" means with two.

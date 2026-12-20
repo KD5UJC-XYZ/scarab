@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.leiosfetch
 
-import cats.Applicative
+import cats.{Applicative, Monoid}
 import cats.effect.kernel.{Clock, Deferred, Poll, Ref, Temporal}
 import cats.effect.syntax.all.*
 import cats.syntax.all.*
@@ -14,10 +14,11 @@ import Readiness.{Signal, Timer, WakeReason}
   * is taken are one (`Readiness`, ouroboros-consensus ee9649b0
   * `MiniProtocol/LeiosFetch/Wait.hs:28-51`).
   *
-  * Whoever changes what the coordinator reads publishes the change first and signals after it. The
-  * reference does both in one transaction; with the signal after the change, a coordinator that
-  * takes the signal sees the change, and one that saw the change early is only woken once more. A
-  * signal given while the coordinator plans stays for its next wait.
+  * Whoever changes what the coordinator reads does it through [[publish]], which signals after the
+  * change with no cancellation between them. The reference does both in one transaction; with the
+  * signal after the change, a coordinator that takes the signal sees the change, and one that saw
+  * the change early is only woken once more. A signal given while the coordinator plans stays for
+  * its next wait.
   *
   * It has one waiter. A second one is safe, as each signal is taken once, but which of them takes
   * it is not determined.
@@ -30,6 +31,20 @@ final class Readiness[F[_]] private (signals: Ref[F, Signal[F]])(using F: Tempor
     case pending @ Signal.Pending() => (pending, F.unit)
     case Signal.Clear(next)         => (Signal.Pending(), next.complete(()).void)
   }
+
+  /** Runs `change` and gives the signal if its [[Readiness.Notice]] says so, with no cancellation
+    * between the two: the reference changes the state and notifies in one transaction
+    * (`releaseAttempt`, `Runtime.hs:625-631` at ee9649b0), so the coordinator never misses a change
+    * that was published. Every producer publishes through it. `change` must not wait, as it cannot
+    * be cancelled.
+    */
+  def publish[A](change: F[(A, Readiness.Notice)]): F[A] =
+    F.uncancelable(_ =>
+      change.flatMap {
+        case (result, Readiness.Notice.Notify) => signal.as(result)
+        case (result, Readiness.Notice.Quiet)  => result.pure[F]
+      }
+    )
 
   /** Waits for the signal and takes it, with no timer (`awaitReadiness`, `Wait.hs:39-44` at
     * ee9649b0). Only the wait can be cancelled: once the signal is taken, it is returned.
@@ -131,6 +146,21 @@ object Readiness:
     def tookSignal: Boolean = this match
       case Signalled          => true
       case DeadlineDue | Idle => false
+
+  /** Whether a change is one for the coordinator to look at (`notifyReadiness` in the transaction,
+    * or not). Two changes notify if either does.
+    */
+  enum Notice derives CanEqual:
+    case Notify, Quiet
+
+  object Notice:
+    given Monoid[Notice] = Monoid.instance(
+      Quiet,
+      {
+        case (Quiet, Quiet) => Quiet
+        case _              => Notify
+      }
+    )
 
   /** A signal that nobody took yet, or none, with what the next one completes. */
   private enum Signal[F[_]]:
