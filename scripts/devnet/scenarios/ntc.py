@@ -50,10 +50,10 @@ from ..ntclocal import (Session, backlog_follow, compare_follow, first_instructi
                         byron_submissions)
 from ..eraload import names_constructor
 from ..cluster import (create_scala_container, database_mounts, freeze_classes, freeze_classes_owned,
-                       log_copy_script, owns_run_dir, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
+                       log_copy_script, node_images, owns_run_dir, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
                        teardown_lock, up)
 from ..ntccases import CLI, Builder, corpus
-from ..ntcqueries import compare_round
+from ..ntcqueries import compare_round, drops_retired
 from ..ntcversions import compare_versions
 from ..util import ENTRY, ENV, MAGIC, QUERY_PORT, REFERENCE_IMAGE, SINGLE_FOLLOWER, USER, data_root, docker, in_ref, query, read_log, ref
 import threading
@@ -152,7 +152,8 @@ def start_scala(args, root, launch_tokens=None, expected_launch=None, ref_target
 
 
 def start_cli_container(args, root, launch_tokens=None, expected_launch=None):
-    """A long-lived reference-image container with the Scala socket mounted, to run `cardano-cli` in."""
+    """A long-lived container of pool 1's image (`--node-image`, else the reference image) with the Scala socket
+    mounted, to run the `cardano-cli` of the release the Scala node is compared with."""
     if not expected_launch:
         raise SystemExit(f"expected_launch is required to start ntc CLI container under {root}")
     cli_launch = uuid.uuid4().hex
@@ -165,7 +166,8 @@ def start_cli_container(args, root, launch_tokens=None, expected_launch=None):
         started = docker("run", "-d", "--name", f"{args.name}-cli", "--pull=never",
                          *container_labels("devnet", args.name), "--label", f"{LABEL}.launch={cli_launch}",
                          "--user", USER, "-v", f"{root / 'scala-sock'}:/sock", "--entrypoint", "/bin/sh",
-                         REFERENCE_IMAGE, "-c", "sleep infinity", pass_fds=(lock_fd,))
+                         node_images(getattr(args, "node_image", None)).get(1, REFERENCE_IMAGE),
+                         "-c", "sleep infinity", pass_fds=(lock_fd,))
         cli_cid = (started.stdout or "").strip() if started is not None else ""
         if cli_cid:
             (root / "cli.cid").write_text(cli_cid + "\n")
@@ -243,7 +245,8 @@ def query_rounds(args, root, stats, until, every, ledger_states=None, switched=N
         try:
             point, results = compare_round(args.name, f"{ENV}/socket/node1/sock",
                                            str(root / "scala-sock" / "node.socket"), dump_dir=root,
-                                           ledger_states=ledger_states, switched=switched)
+                                           ledger_states=ledger_states, switched=switched,
+                                           retired=drops_retired(getattr(args, "reference_build", None)))
         except (RuntimeError, EOFError, OSError) as e:
             print(json.dumps({"round": "failed", "error": str(e)[:200]}), flush=True)
             time.sleep(1)

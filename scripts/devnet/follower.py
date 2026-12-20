@@ -107,10 +107,6 @@ def follow(args):
             else:
                 program += ["--peer", f"127.0.0.1:{port}"]
         program += configuration(root, mode, [port], site=site)
-        build = getattr(args, "reference_build", None)
-        if build is not None:
-            # the build the cluster's reference runs, named as the node takes it; without the flag the node's default
-            program += ["--reference-build", build]
         plutus_vm = getattr(args, "plutus_vm", None)
         if plutus_vm is not None:
             program += ["--plutus-vm", plutus_vm]

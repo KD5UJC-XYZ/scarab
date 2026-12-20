@@ -28,6 +28,32 @@ object EraHistory:
     }
     w.break
 
+  /** The history as a connection whose queries `table` reads is answered it. Versions 16 to 22 are
+    * defined by cardano-node 11.1.3 alone, and the builds whose reference offers version 23 only
+    * answer them as its server does (the #1002 decision of 2026-11-15 for the 11.2 build and the
+    * #826 one of 2026-11-18 for the Leios build, `docs/decisions/networking-and-local-clients.md`):
+    * every era without Peras rounds (`NoPerasEnabled`), so three-item bounds (ouroboros-consensus
+    * 82ecba32 `Summary.hs:526-538`) and four-item parameters. The next Peras round those builds'
+    * states record, and Dijkstra's round length, have no place there. A bound of the 11.1 layout is
+    * written as it is read, at every version.
+    */
+  def answered(table: QueryTable, eras: NonEmptyVector[EraSummary]): NonEmptyVector[EraSummary] =
+    table match
+      case QueryTable.Node11_2 | QueryTable.Leios => eras
+      case QueryTable.Node11_1 =>
+        eras.map(e =>
+          e.copy(
+            start = release11_1(e.start),
+            end = e.end.map(release11_1),
+            perasRoundLength = None
+          )
+        )
+
+  private def release11_1(b: Bound): Bound = b.layout match
+    case Bound.Layout.Node11_1(_) => b
+    case Bound.Layout.Leios(_) | Bound.Layout.Node11_2(_) =>
+      b.copy(layout = Bound.Layout.Node11_1(None))
+
   /** `Serialise Bound` of the bound's layout: `[time in picoseconds, slot, epoch]` and the Peras
     * round where there is one, the time an `Integer` (`Serialise RelativeTime` writes
     * `toPicoseconds`), so a tag-2 big number once the chain is older than about 213 days. The 11.1

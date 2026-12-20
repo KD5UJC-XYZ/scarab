@@ -950,6 +950,13 @@ def database_mounts(db):
     return [f"{db}:/db", f"{lock}:/.db.scarab-lock"]
 
 
+def node_program(args, program):
+    """`program`, the arguments of a JVM of Scarab's, with the scenario's `--reference-build` where it runs the node
+    (`follow`): the value as given, which the node checks; without it, the node's default."""
+    build = getattr(args, "reference_build", None)
+    return program if build is None or program[:1] != ["follow"] else [*program, "--reference-build", build]
+
+
 def scala_container(args, root, classpath, main_class, program_args, mounts=(), name=None, cpus=None, classes=None,
                     launch_id=None, ref_target=None):
     """`docker run` arguments for a JVM of the frozen classes in the reference network namespace.
@@ -958,6 +965,7 @@ def scala_container(args, root, classpath, main_class, program_args, mounts=(), 
     `classes`, `<run dir>/classes` by default (`freeze_classes`). Pure command builder; callers use
     `create_scala_container` (or `follower.follow`) to publish tokens under lock.
     """
+    program_args = node_program(args, program_args)
     cpus = cpus if cpus is not None else getattr(args, "scala_cpus", 2)
     # MALLOC_ARENA_MAX=2: glibc's per-thread arenas fragment (roadmap K6); also set in the image
     launch_label = ["--label", f"{LABEL}.launch={launch_id}"] if launch_id else []

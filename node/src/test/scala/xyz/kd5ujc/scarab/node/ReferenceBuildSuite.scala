@@ -6,12 +6,7 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.node.tools.LedgerSnapshotImportCommand
-import xyz.kd5ujc.scarab.protocol.{
-  ReferenceBuild,
-  ReferenceBuildNotYet,
-  StateLayout,
-  UnknownReferenceBuild
-}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout, UnknownReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 
 /** `--reference-build` (#826): the closed list of builds, the flag strings, the pins and the
@@ -218,31 +213,12 @@ class ReferenceBuildSuite extends FunSuite:
     )
   }
 
-  test(
-    "every build's layout is read and written; 11.2's rules are not followed, so follow refuses it"
-  ) {
+  test("every build's layout is read and written, and only by the builds that write it") {
     assertEquals(StateLayout.of(ReferenceBuild.Release11_1), StateLayout.Node11_1)
     assertEquals(StateLayout.of(ReferenceBuild.Leios), StateLayout.Leios)
     assertEquals(StateLayout.of(ReferenceBuild.Release11_2), StateLayout.Node11_2)
-    val rulesNotYet = ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
-    assertEquals(StateLayout.followed(ReferenceBuild.Release11_2), Left(rulesNotYet))
-    assertEquals(StateLayout.followed(ReferenceBuild.Release11_1), Right(StateLayout.Node11_1))
-    assertEquals(StateLayout.followed(ReferenceBuild.Leios), Right(StateLayout.Leios))
     assertEquals(ReferenceBuildFlag.layout(ReferenceBuild.Leios).layout, StateLayout.Leios)
     assertEquals(ReferenceBuildFlag.layout(ReferenceBuild.Release11_2).layout, StateLayout.Node11_2)
-    assertEquals(
-      ReferenceBuildFlag.follows(ReferenceBuild.Release11_2).map(_.build),
-      Left(ConfigError(ConfigProblem.ReferenceBuildNotYet(rulesNotYet)))
-    )
-    assertEquals(
-      ReferenceBuildFlag.follows(ReferenceBuild.Release11_1).map(_.build),
-      Right(ReferenceBuild.Release11_1)
-    )
-    // the Leios build's Dijkstra runs on the era rules (#54)
-    assertEquals(
-      ReferenceBuildFlag.follows(ReferenceBuild.Leios).map(_.build),
-      Right(ReferenceBuild.Leios)
-    )
     assert(ReferenceLayout.Release11_1.reads(ReferenceBuild.Release11_1))
     assert(!ReferenceLayout.Release11_1.reads(ReferenceBuild.Leios))
     assert(!ReferenceLayout.Release11_1.reads(ReferenceBuild.Release11_2))
@@ -290,7 +266,7 @@ class ReferenceBuildSuite extends FunSuite:
 
   test("the ledger of every setup follows the rules of the build it is given (#832)") {
     val config = Path.of("fixtures", "preview", "genesis", "config.json").toString
-    ReferenceBuild.values.filter(b => StateLayout.followed(b).isRight).foreach { build =>
+    ReferenceBuild.values.foreach { build =>
       val options = Main
         .parse(
           List(
@@ -312,31 +288,6 @@ class ReferenceBuildSuite extends FunSuite:
         .fold(e => fail(e.message), identity)
       assertEquals(directory.globals.referenceBuild, build, build.name)
     }
-  }
-
-  test(
-    "run and follow refuse 11.2 before its genesis is read: its rules are not followed (#1002)"
-  ) {
-    val refused = Left(
-      ConfigError(
-        ConfigProblem.ReferenceBuildNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2))
-      )
-    )
-    val config = Path.of("fixtures", "preview", "genesis", "config.json").toString
-    val follow = Main
-      .parse(
-        List("follow", "--genesis-dir", "fixtures/preview/genesis", "--peer", "127.0.0.1:3001") ++
-          List("--reference-build", "11.2")
-      )
-      .fold(e => fail(e.message), identity)
-    assertEquals(Main.nodeSetup(follow).map(_.globals.referenceBuild), refused)
-    val run = Main
-      .parse(
-        List("run", "--config", config, "--topology", "t.json", "--database-path", "db") ++
-          List("--socket-path", "node.socket", "--reference-build", "11.2")
-      )
-      .fold(e => fail(e.message), identity)
-    assertEquals(Main.nodeSetup(run).map(_.globals.referenceBuild), refused)
   }
 
   test(

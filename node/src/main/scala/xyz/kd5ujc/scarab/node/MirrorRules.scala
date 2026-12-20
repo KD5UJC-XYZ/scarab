@@ -681,8 +681,7 @@ object MirrorRules:
           )
           epoch <- EpochNo.fromBigInt(first).leftMap(v => BlockFailure.Tick(TickFailure.Vocab(v)))
           nes <- Handover
-            .layoutOf(globals.referenceBuild)
-            .flatMap(Handover.toShelley(context, epoch, ledger.utxo, _))
+            .toShelley(context, epoch, ledger.utxo, StateLayout.of(globals.referenceBuild))
             .leftMap(BlockFailure.Tick(_))
           extras = state.consensus
         yield Pre(
@@ -1620,9 +1619,8 @@ object MirrorRules:
     * node (#85), placed as [[alonzoDefect]] places Alonzo's and Babbage's, by a total match with no
     * default: a quantity of the state out of range, a verifier's failure and the defects of a
     * transaction's own bytes keep the flat rules' routes ([[ledgerDefect]]); a stored output the
-    * era does not read, a record of the governance state that does not read into the era's, a
-    * layout the node's build does not implement (`LedgerFailure.LayoutNotYet`) and a pool's
-    * parameters in another layout than the node's state of the pool
+    * era does not read, a record of the governance state that does not read into the era's and a
+    * pool's parameters in another layout than the node's state of the pool
     * (`LedgerFailure.PoolParamsLayout`), which are the node's own and no fault of the peer, are no
     * verdict ([[ChainError.ShelleyBlock]], `BlockNoVerdict.ofShelley`; issue 567): the block
     * withheld and the node going on while it follows its peers, a restart's replay of the stored
@@ -1636,8 +1634,6 @@ object MirrorRules:
     def none(cause: ShelleyBlockDefect): Either[ChainError, BlockFailure] =
       Left(ChainError.ShelleyBlock(slot, era, cause))
     defect match
-      case ShelleyRuleDefect.Ledger(cause: LedgerFailure.LayoutNotYet) =>
-        none(ShelleyBlockDefect.LayoutNotYet(cause))
       case ShelleyRuleDefect.Ledger(cause: LedgerFailure.PoolParamsLayout) =>
         none(ShelleyBlockDefect.PoolParamsLayout(cause))
       case ShelleyRuleDefect.Ledger(cause) => ledgerDefect(slot, cause)
@@ -1660,7 +1656,7 @@ object MirrorRules:
         Left(ChainError.StateOutOfRange(slot, error))
       // refused, as the flat rules refuse the block for them
       case refused @ (_: LedgerFailure.Vocab | _: LedgerFailure.Undecodable |
-          _: LedgerFailure.LayoutNotYet | _: LedgerFailure.PoolParamsLayout) =>
+          _: LedgerFailure.PoolParamsLayout) =>
         Right(BlockFailure.Tx(refused))
 
   /** The node's bookkeeping after `announced` 's block, whose leadership `leader` established: the

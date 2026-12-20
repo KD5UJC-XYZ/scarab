@@ -151,6 +151,12 @@ def main():
     scala_options.add_argument("--max-starvation-warnings", type=int, default=None,
                                help="fail when the Scala node logged more cats-effect CPU-starvation warnings than this "
                                     "(default: only report them)")
+    scala_options.add_argument("--reference-build", metavar="BUILD",
+                               help="the cardano-node build the Scala node mirrors, passed on as the node's own "
+                                    "`follow --reference-build` (the node checks the value; without the flag, the "
+                                    "node's default): the build the cluster's reference runs, as 11.2 with "
+                                    "--node-image of cardano-node 11.2.4, or leios-rc-2026w51 for an `up-dijkstra` "
+                                    "cluster, with --db for its endorser-block store")
     sub = p.add_subparsers(dest="command", required=True)
     u = sub.add_parser("up", help="create genesis and start the 3-pool reference cluster")
     u.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
@@ -419,11 +425,6 @@ def main():
                                      "instead of the checkout's, to write a database in an older format "
                                      "(the environment variable SCARAB_FOLLOW_CLASSES does the same for the followers "
                                      "that other scenarios start, as `e2e --oracle`)")
-    f.add_argument("--reference-build", metavar="BUILD",
-                   help="the cardano-node build the cluster's reference runs, passed on as the node's own "
-                        "`follow --reference-build` (the node checks the value; without the flag, the node's "
-                        "default): leios-rc-2026w51 for an `up-dijkstra` cluster, with --db for its endorser-block "
-                        "store")
     f.add_argument("--listen", metavar="HOST:PORT", help="accept node-to-node connections at this address")
     f.add_argument("--voter-keys", metavar="DIR",
                    help="a directory of a pool's `vrf.skey`, `kes.skey`, `opcert.cert` and `bls.skey`: the follower "
@@ -528,7 +529,9 @@ def main():
     gv.add_argument("--stall-minutes", type=int, default=10, help="the node's --stall-minutes")
     gv.add_argument("--keep", action="store_true", help="leave the cluster running")
     gv.set_defaults(run=governor)
-    nt = sub.add_parser("ntc", help="node-to-client: LocalStateQuery, local ChainSync, LocalTxMonitor and transaction rejections against the reference")
+    nt = sub.add_parser("ntc", parents=[scala_options], help="node-to-client: LocalStateQuery, local ChainSync, LocalTxMonitor and transaction rejections against the reference")
+    nt.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
+                    help="pool N (every pool without N=) runs the cardano-node of IMAGE, as with up --node-image")
     nt.add_argument("--seconds", type=int, default=240, help="length of the LocalStateQuery comparison phase (with load)")
     nt.add_argument("--warmup", type=int, default=60, help="seconds of load before the first comparison round")
     nt.add_argument("--every", type=int, default=10, help="seconds between comparison rounds")

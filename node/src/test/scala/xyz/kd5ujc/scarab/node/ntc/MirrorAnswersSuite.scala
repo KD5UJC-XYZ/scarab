@@ -1373,6 +1373,101 @@ class MirrorAnswersSuite extends FunSuite:
     }
   }
 
+  /** The node at `path` of the arrays of a state cardano-node 11.2.4 wrote. */
+  private def writtenBy11_2(name: String, path: Int*): CborNode =
+    val raw =
+      Bytes.fromArray(Files.readAllBytes(Path.of(s"fixtures/haskell-state-11.2/$name/state")))
+    path.foldLeft(
+      Cbor.decode(raw, HaskellState.limits).fold(e => fail(s"$name: $e"), identity)
+    )(elementOf(_, _))
+
+  private def elementsOf(n: CborNode): Vector[CborNode] =
+    n.value match
+      case Value.Arr(xs) => xs
+      case other         => fail(s"not an array: $other")
+
+  private def elementOf(n: CborNode, i: Int): CborNode =
+    elementsOf(n).lift(i).getOrElse(fail(s"no element $i"))
+
+  /** Where a 11.2.4 state holds its hard-fork telescope: `[version, [ledger, header, Peras]]`, the
+    * ledger's eras in order, Conway's the seventh,
+    * `[start, [version, [tip, NewEpochState, transition]]]`.
+    */
+  private val telescopePath = Vector(1, 0)
+  private val conwayPath = telescopePath :+ 6
+
+  test(
+    "under the 11.2 build the parameters, governance and ratify states are cardano-node 11.2.4's bytes at every version"
+  ) {
+    // each answer is `toCBOR` of a part of the state (`encodeShelleyResult`, ouroboros-consensus
+    // 88ae3dbc `Shelley/Ledger/Query.hs:902, 920, 928`), which the node wrote the state with, so the part is where
+    // the state file holds it: the `UTxOState`'s governance state `[proposals, committee,
+    // constitution, current, previous, future, [snapshot, ratify state]]`
+    val govPath = conwayPath ++ Vector(1, 1, 1, 3, 1, 1, 3)
+    node11_2Captures.foreach { name =>
+      val (state, _) = node11_2(name)
+      val expected = Vector(
+        BlockQuery.GetCurrentPParams[mirror.Conway]() -> writtenBy11_2(name, (govPath :+ 3)*),
+        BlockQuery.GetGovState[mirror.Conway]() -> writtenBy11_2(name, govPath*),
+        BlockQuery.GetRatifyState[mirror.Conway]() -> writtenBy11_2(
+          name,
+          (govPath ++ Vector(6, 1))*
+        )
+      )
+      for
+        version <- NtcVersion.values.toVector
+        (query, bytes) <- expected
+      do
+        val answer = answeredAt(node11_2Env, state, query, version)
+        val label = s"$name: $query at $version"
+        assertEquals(result(answer.bytes).hex, bytes.original.hex, label)
+        assertEquals(answer.rewritten, None, label)
+    }
+  }
+
+  test(
+    "under the 11.2 build the era history's bounds are 11.2.4's at V23 and three items, as 11.1.3's, below it"
+  ) {
+    node11_2Captures.foreach { name =>
+      val (state, _) = node11_2(name)
+      // the start of each era as the node wrote it: Conway's, and the past eras' `[start, end]`
+      val starts = elementsOf(writtenBy11_2(name, telescopePath*)).map(elementOf(_, 0))
+      assertEquals(starts.size, 7, name)
+      def answered(query: NtcQuery, version: NtcVersion): CborNode =
+        QueryAnswers
+          .answered(node11_2Env, QueryView(Point.Origin, None, state), Map.empty, query, version)
+          .flatMap(a => Cbor.decode(a.bytes).left.map(e => fail(e.toString)))
+          .fold(e => fail(s"$name: $query at $version: $e"), identity)
+      def threeItems(bound: CborNode): Bytes =
+        CborOut.build(w =>
+          elementsOf(bound).take(3).foldLeft(w.array(3))((o, n) => o.raw(n.original))
+        )
+      NtcVersion.values.foreach { version =>
+        val expected =
+          if version == NtcVersion.V23 then starts.map(_.original) else starts.map(threeItems)
+        val history =
+          elementsOf(answered(NtcQuery.HardFork(HardForkQuery.GetInterpreter), version))
+        assertEquals(
+          history.take(7).map(era => elementOf(era, 0).original.hex),
+          expected.map(_.hex),
+          s"$name: GetInterpreter at $version"
+        )
+        // no era of the release has Peras rounds: four-item parameters at every version
+        assertEquals(
+          history.map(era => elementsOf(elementOf(era, 2)).size).distinct,
+          Vector(4),
+          s"$name: the parameters at $version"
+        )
+        val start = answered(NtcQuery.EraStart(QueryEra.Conway), version)
+        assertEquals(
+          elementsOf(start).map(_.original.hex),
+          Vector(expected(6).hex),
+          s"$name: GetEraStart at $version"
+        )
+      }
+    }
+  }
+
   test(
     "under the 11.1 build the debug states are answered in its layout at every version, unlabelled"
   ) {

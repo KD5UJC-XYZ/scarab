@@ -325,8 +325,7 @@ object Mempool:
       // kind of rejection is placed here by the compiler, not left open by a default
       case Rejection.Ledger(
             _: LedgerFailure.Undecodable | _: LedgerFailure.Vocab |
-            _: LedgerFailure.StateOutOfRange | _: LedgerFailure.LayoutNotYet |
-            _: LedgerFailure.PoolParamsLayout
+            _: LedgerFailure.StateOutOfRange | _: LedgerFailure.PoolParamsLayout
           ) =>
         None
       // no verdict on a transaction of an era from Shelley to Babbage, as on a Conway one

@@ -33,13 +33,15 @@ A cell is:
   block for that defect: `S:<digest>` in `PreAlonzoBbodySuite`, `R:S<digest>` in `PreConwayBbodySuite`, the
   digest of the defect's text; and `H:<failure>:<digest>` for such a defect after failures.
 
-Three judgments under `11.2` (`pre-alonzo-bbody-shelley.jsonl`'s two `S:` cells and `pre-conway-bbody-alonzo.jsonl`'s
-Preview block 16) are of the defect that stops a pool's registration under that build. Its text changed from
-`LayoutNotYet(Layout(Release11_2))` to `LayoutNotYet(Rules(Release11_2))` when the build's layout landed before its
-rules (#1002), so those three digests were changed to the new text's, the only edit since the recording.
+Three judgments under `11.2` (the `chains` cases of `fixtures/eras` block 55 and `fixtures/chain-dep` block 54 in
+`pre-alonzo-bbody-shelley.jsonl`, and Preview block 16 in `pre-conway-bbody-alonzo.jsonl`) were recorded as the defect
+that stopped a pool's registration while Scarab did not follow that build's rules. Since it follows them (#1002), their
+cells are those the flat block path gave on the same blocks under `11.1`, copied from this recording's own `11.1`
+rows: 11.2.4's POOL registers a pool as 11.1.3's does. They are the only edits since the recording.
 
 A digest is the first 16 hex digits of the SHA-256 of the bytes it names. The ledger state's bytes are the
-Haskell state's encoding of the ledger state in the 11.1 layout at protocol version 9, then the node's UTxO set
+Haskell state's encoding of the ledger state in the 11.1 layout at protocol version 9 (the empty place of a voting key
+that a pool has in the 11.2 layout taken as the 11.1 layout's absent one), then the node's UTxO set
 as text, every field its equality compares (each change with its block number, each output in the Haskell
 state's encoding, as the bytes it was read from, with its reference script and its address as read, the stake,
 the counts and stamps), then the state's canonical text (every field its equality compares, each map's entries

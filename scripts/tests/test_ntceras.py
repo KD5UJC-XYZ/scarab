@@ -142,6 +142,18 @@ class BatteryTest(unittest.TestCase):
                              for _, q, _ in ntcqueries.battery(universe(), 6)))
         self.assertFalse(ntcqueries.conway_only(ntcqueries.inner_of([1]), 2))
 
+    def test_the_queries_the_newer_releases_no_longer_read(self):
+        refused = {label for label, query, _ in ntcqueries.battery(universe(), 6)
+                   if ntcqueries.refused_at_decode(ntcqueries.inner_of(query), 6, retired=True)}
+        self.assertEqual(refused, {
+            "GetProposedPParamsUpdates", "GetCBOR/GetProposedPParamsUpdates", "GetStakeDistribution",
+            "GetPoolDistr/all", "GetPoolDistr/some", "GetPoolDistr/empty", "GetLedgerPeerSnapshot/legacy",
+            "GetCBOR/GetLedgerPeerSnapshot/legacy"})
+        self.assertFalse(any(ntcqueries.refused_at_decode(ntcqueries.inner_of(q), 6)
+                             for _, q, _ in ntcqueries.battery(universe(), 6)))
+        self.assertEqual([ntcqueries.drops_retired(b) for b in (None, "11.1", "11.2", "leios-rc-2026w51")],
+                         [False, False, True, True])
+
     def test_the_legacy_forms(self):
         self.assertEqual([(label, block(query)) for label, query, _ in ntcqueries.legacy_battery(2)],
                          [("GetCurrentPParams", [3]), ("GetGenesisConfig", [11]),

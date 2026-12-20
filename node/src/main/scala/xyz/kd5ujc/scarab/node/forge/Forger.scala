@@ -56,7 +56,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosCertification
 }
 import xyz.kd5ujc.scarab.ledger.StorageError
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.UtxoStore
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.network.Fibers
@@ -2353,9 +2353,11 @@ final class Forger[F[_]: Async, S](
                 ForgeError.LedgerViewUnavailable(slot, ForgeLedgerProblem.Vocabulary(v))
               )
             nes <- Handover
-              .layoutOf(globals.referenceBuild)
-              .flatMap(
-                Handover.toShelley(context, at, if withUtxo then last.utxo else Map.empty, _)
+              .toShelley(
+                context,
+                at,
+                if withUtxo then last.utxo else Map.empty,
+                StateLayout.of(globals.referenceBuild)
               )
               .leftMap(Forger.tickFault(slot, _))
           yield Forger.TipLedger.InEarlier(

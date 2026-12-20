@@ -387,7 +387,8 @@ object QueryAnswers:
           // `mkInterpreter (hardForkSummary cfg st)`: the eras the state has passed and the end its
           // tip tells of its own (`interpretQueryHardFork`, `HardFork/Combinator/Ledger/Query.hs:529`)
           val placement = Placement(geometry(env, view), env.byron, env.forks)
-          val eras = view.read.summary(view.state)(placement)
+          val eras = EraHistory
+            .answered(QueryTable.of(env.layout, version), view.read.summary(view.state)(placement))
           Right(CborOut.build(EraHistory.encode(_, eras)))
         }
       case NtcQuery.EraStart(index) =>
@@ -400,7 +401,8 @@ object QueryAnswers:
           // a later era. Written as `Serialise (Maybe Bound)`, `[]` or `[bound]`
           // (`encodeQueryAnytimeResult`, `:571-572`)
           val placement = Placement(geometry(env, view), env.byron, env.forks)
-          val eras = view.read.summary(view.state)(placement)
+          val eras = EraHistory
+            .answered(QueryTable.of(env.layout, version), view.read.summary(view.state)(placement))
           Right(CborOut.build { w =>
             eras.toVector.lift(index.index) match
               case Some(e) => EraHistory.bound(w.array(1), e.start)

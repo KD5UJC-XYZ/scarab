@@ -111,9 +111,7 @@ object HaskellImport:
   /** Whether the import stores the Dijkstra blocks of a source that `build` wrote, or refuses them
     * ([[HaskellImportError.EraNotYet]] with [[DijkstraNotYet.Rules]]). The Leios testnet's build
     * runs a chain that is in Dijkstra from its first block, and its blocks are stored as they are:
-    * storing a block applies no rule, and applying one stays refused where the rules are
-    * (`MirrorRules`, `BlockFailure.NotYet`), as following that build is
-    * (`ReferenceBuildNotYet.Rules`). A release build's network has no Dijkstra block.
+    * storing a block applies no rule. A release build's network has no Dijkstra block.
     */
   def storesDijkstra(build: ReferenceBuild): Boolean = build match
     case ReferenceBuild.Leios                                    => true

@@ -199,11 +199,7 @@ object POOL:
                     )
                   else Monad[F].unit
                 _ <- tell(PoolEvent.RegisterPool(sppId))
-                layout <- Sts.lift[F, LedgerDefect, StateLayout](
-                  StateLayout
-                    .followed(globals.ledger.referenceBuild)
-                    .leftMap(LedgerFailure.LayoutNotYet(_))
-                )
+                layout = StateLayout.of(globals.ledger.referenceBuild)
                 _ <- sameLayout[F](stakePoolParams, layout)
                 // `mkStakePoolState (pp ^. ppPoolDepositCompactL) mempty stakePoolParams`, in the
                 // layout of the build: in the Leios layout a new pool holds no voting key
@@ -231,12 +227,6 @@ object POOL:
                     )
                   else Monad[F].unit
                 _ <- tell(PoolEvent.ReregisterPool(sppId))
-                // a build whose rules are not followed yet re-registers no pool either (#1002)
-                _ <- Sts.lift[F, LedgerDefect, StateLayout](
-                  StateLayout
-                    .followed(globals.ledger.referenceBuild)
-                    .leftMap(LedgerFailure.LayoutNotYet(_))
-                )
                 // the parameters wait in the layout of the pool's state
                 _ <- sameLayout[F](stakePoolParams, stakePoolState.blsKey.stateLayout)
               yield

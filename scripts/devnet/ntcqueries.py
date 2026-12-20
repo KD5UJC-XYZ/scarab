@@ -85,6 +85,26 @@ def conway_only(query, era):
     return era < ERA_CONWAY and inner(query)[0] in CONWAY_ONLY
 
 
+# The block queries cardano-node 11.1.3 reads and 11.2.4 and the Leios build do not, whose decoders dropped them
+# (`decodeShelleyQuery`, `Shelley/Ledger/Query.hs` 810-889, ouroboros-consensus 88ae3dbc): the tags 4, 5 and 21
+# (`GetProposedPParamsUpdates`, `GetStakeDistribution`, `GetPoolDistr`) and the snapshot query without its peer kind.
+RETIRED_TAGS = (4, 5, 21)
+RETIRED_FORMS = ([34],)
+
+
+def drops_retired(reference_build):
+    """Whether the reference of `--reference-build` `reference_build` (None: the node's default, 11.1) refuses the
+    retired queries."""
+    return reference_build not in (None, "11.1")
+
+
+def refused_at_decode(query, era, retired=False):
+    """Whether both nodes refuse the block query `query` at decode in the era `era`: one of a later era
+    (`conway_only`), or, with `retired`, one the reference's release no longer reads."""
+    plain = inner(query)
+    return conway_only(query, era) or (retired and (plain[0] in RETIRED_TAGS or plain in RETIRED_FORMS))
+
+
 def expected_incomplete(tag, era):
     """Whether the ratchet expects a form of the block query of tag `tag` (inside its `GetCBOR` layers; None for a
     query that is not a block query) incomplete in the era `era` (`INCOMPLETE_BEFORE_CONWAY`)."""
@@ -556,7 +576,8 @@ WIDEST = Universe([bytes(28)], [(0, bytes(28))], [[0, bytes(28)]], [[0, bytes(28
                   [[bytes(32), 0]], [[0, bytes(28)]])
 
 
-def same_point(name, ref_socket, scala_socket, queries_for=battery, universe_of=universe, legacy=None):
+def same_point(name, ref_socket, scala_socket, queries_for=battery, universe_of=universe, legacy=None,
+               retired=False):
     """One round: the Scala node's volatile tip, acquired on both nodes, and every query of `queries_for` (and of
     `legacy`, at `LEGACY_VERSION`) asked of both at that point. The era of its block queries is that of the
     reference's state at the point (`GetCurrentEra`), which the Scala node's must equal (`Incomparable`). Every
@@ -615,9 +636,9 @@ def same_point(name, ref_socket, scala_socket, queries_for=battery, universe_of=
                                AtPoint(lambda: scala(LEGACY_VERSION), None, gate=gate, expires=expires)))
             for _, forms, on_scala, on_reference, at_tip in groups:
                 asked = [q for _, q, mark in forms if mark]
-                on_scala.spares = sum(1 for q in asked if conway_only(inner_of(q), era))
+                on_scala.spares = sum(1 for q in asked if refused_at_decode(inner_of(q), era, retired))
                 on_scala.wanted = (1 if asked else 0) + on_scala.spares
-                on_reference.spares = sum(1 for _, q, _ in forms if conway_only(inner_of(q), era))
+                on_reference.spares = sum(1 for _, q, _ in forms if refused_at_decode(inner_of(q), era, retired))
                 on_reference.wanted = 1 + on_reference.spares
                 at_tip.wanted = 0
                 sets.extend(s for s in (on_scala, on_reference, at_tip) if s not in sets)
@@ -634,7 +655,7 @@ def same_point(name, ref_socket, scala_socket, queries_for=battery, universe_of=
             for form in forms:
                 label, query, implemented = form
                 try:
-                    rows.append(Row(label, at, implemented, conway_only(inner_of(query), era),
+                    rows.append(Row(label, at, implemented, refused_at_decode(inner_of(query), era, retired),
                                     on_reference.ask(query), (on_scala if implemented else at_tip).ask(query),
                                     inner(inner_of(query))[0]))
                 except (Exception, SystemExit) as e:
@@ -648,13 +669,14 @@ def same_point(name, ref_socket, scala_socket, queries_for=battery, universe_of=
 
 
 def round_results(rnd, dump_dir=None, ledger_states=None):
-    """[(label, implemented, matched, reference_length, scala_length)] of a round, as the `ntc` scenario counts it:
+    """[(label, implemented, matched, reference_length, scala_length)] of a round, as the `ntc` scenario counts it,
+    the same refusal of both nodes a match as the same bytes are:
     the two answers of a query that differs are written to `dump_dir` when it is given, and `ledger_states`, when
     given, collects per-label exact comparison counts of the ledger states (`ledgercompare.add_to`)."""
     results = []
     for row in rnd.rows:
         outcome, verdict = judge(row)
-        matched = outcome is Outcome.MATCHED
+        matched = outcome.agrees
         if verdict is not None and ledger_states is not None:
             ledgercompare.add_to(ledger_states.setdefault(row.label, {}), verdict)
             if verdict.problems:
@@ -679,13 +701,14 @@ SWITCHED_ATTEMPTS = 4
 SWITCHED_PAUSE = 1
 
 
-def held_point(name, ref_socket, scala_socket, queries_for=battery, universe_of=universe, switched=None):
+def held_point(name, ref_socket, scala_socket, queries_for=battery, universe_of=universe, switched=None,
+               retired=False):
     """`same_point`, asked again at the Scala node's tip then while the reference refuses the round's point as not
     on its chain (`PointSwitched`), at most `SWITCHED_ATTEMPTS` rounds in all. Each refusal is printed and, when
     `switched` (a list) is given, added to it, the last one too, which is raised."""
     for attempt in range(1, SWITCHED_ATTEMPTS + 1):
         try:
-            return same_point(name, ref_socket, scala_socket, queries_for, universe_of)
+            return same_point(name, ref_socket, scala_socket, queries_for, universe_of, retired=retired)
         except PointSwitched as e:
             print(json.dumps({"roundPointSwitched": repr(e)[:300], "attempt": attempt,
                               "attempts": SWITCHED_ATTEMPTS}), flush=True)
@@ -697,7 +720,7 @@ def held_point(name, ref_socket, scala_socket, queries_for=battery, universe_of=
 
 
 def compare_round(name, ref_socket, scala_socket, queries_for=battery, universe_of=universe, dump_dir=None,
-                  ledger_states=None, switched=None):
+                  ledger_states=None, switched=None, retired=False):
     """One round of the `ntc` scenario (`held_point`). Returns (point, [(label, implemented, matched,
     reference_length, scala_length)]) (`round_results`). The ledger-state queries (`ledgercompare.LABELS`) require
     complete wire-byte equality. A round that ends with an error after its sessions were acquired keeps the rows
@@ -706,7 +729,7 @@ def compare_round(name, ref_socket, scala_socket, queries_for=battery, universe_
     one whose point the reference refused as not on its chain `SWITCHED_ATTEMPTS` times. `switched`, when given,
     collects each of those refusals (`held_point`), the ones a later point made up for too."""
     try:
-        rnd, ended = held_point(name, ref_socket, scala_socket, queries_for, universe_of, switched), None
+        rnd, ended = held_point(name, ref_socket, scala_socket, queries_for, universe_of, switched, retired), None
     except RoundError as e:
         rnd, ended = e.round, e
         print(json.dumps({"roundError": str(e)[:300], "slot": rnd.point[0]}), flush=True)

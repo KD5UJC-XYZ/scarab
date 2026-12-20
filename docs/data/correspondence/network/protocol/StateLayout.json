@@ -8,13 +8,5 @@
   "object protocol.StateLayout": null,
   "trait protocol.LayoutPart": null
  },
- "glue": [
-  {
-   "definitions": [
-    "def protocol.StateLayout.followed"
-   ],
-   "reason": "The builds whose rules the node follows (#1002): the 11.2 layout is read and written before its rules are followed, which the reference, one build, has no counterpart of."
-  }
- ],
  "source": "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/StateLayout.scala"
 }

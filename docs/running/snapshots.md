@@ -152,8 +152,7 @@ Historical builds that supported V4→V5 migration also emitted `formatMigrated`
 historical conversion evidence, not an automatic upgrade supported by this build.
 
 <a id="unreachable-ledger-state"></a>
-**A ledger state that no chain of the build reaches.** Under the `11.1` build (and the `11.2` build, once it
-runs: every command refuses it at start until its state layout exists) a ledger state below
+**A ledger state that no chain of the build reaches.** Under the `11.1` and `11.2` builds a ledger state below
 protocol version 11 whose pools' VRF key hashes are not empty is refused with `UnreachableLedgerState`,
 which names where it came from: a snapshot as the node restores it, whatever version it was written in
 and migrated from (the start stops); the `state` file that `import-ledger-snapshot` and `import-mithril`
@@ -334,8 +333,8 @@ restores that checkpoint and replays local blocks after the snapshot. Use the sa
 `--reference-build` for `follow` as for the import: starting with a different layout deletes the
 incompatible snapshot and its checkpoint, then tries an older snapshot or replays from genesis.
 The default is `11.1`; `--reference-build leios` imports, exports and follows the layout of the
-public Leios testnet's build ([Leios](../leios.md)). `11.2`'s layout (11.2.4's `state` files)
-is imported and exported, but `follow` refuses it until its rules are followed (#1002). Byron and non-Mem snapshots are refused. Import/export details and recovery of an interrupted staged import are in
+public Leios testnet's build ([Leios](../leios.md)). `--reference-build 11.2` imports, exports
+and follows the layout of cardano-node 11.2.4's `state` files (#1002). Byron and non-Mem snapshots are refused. Import/export details and recovery of an interrupted staged import are in
 [the accepted design](../design/haskell-snapshots.md#10-stage-3-as-built-offline-import); export and
 cross-node acceptance are recorded in Step D S4/S5 (#140).
 

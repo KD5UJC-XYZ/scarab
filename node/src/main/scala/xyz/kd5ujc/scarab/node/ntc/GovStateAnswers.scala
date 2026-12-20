@@ -72,13 +72,11 @@ object GovStateAnswers:
       case (
             ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
             ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway,
-            StateLayout.Node11_1 | StateLayout.Leios
+            StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios
           ) =>
         true
-      case (ShelleyBasedEra.SDijkstra, StateLayout.Leios)    => true
-      case (ShelleyBasedEra.SDijkstra, StateLayout.Node11_1) => false
-      // the 11.2 build's rules, its answers among them, are not followed yet (#1002)
-      case (_, StateLayout.Node11_2) => false
+      case (ShelleyBasedEra.SDijkstra, StateLayout.Leios)                           => true
+      case (ShelleyBasedEra.SDijkstra, StateLayout.Node11_1 | StateLayout.Node11_2) => false
 
   def evaluateCurrentPParams[E <: EraTag](
       fx: EraFacts[E],

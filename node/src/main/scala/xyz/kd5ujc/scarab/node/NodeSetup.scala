@@ -441,9 +441,8 @@ object NodeSetup:
         .traverse((name, bytes) =>
           AesonFile.decodeStrict(Bytes.fromArray(bytes))(DijkstraGenesis.read)(syntax(name))
         )
-      // the genesis state is built in the build's layout, 11.2's too, with its seeding of a chain
-      // that starts after Byron ([[InitialStakeSnapshots]]); 11.2's other rules are not followed
-      // yet, and `run` and `follow` refuse it before this (`Main.nodeSetup`)
+      // the genesis state is built in the build's layout, 11.2's with its seeding of a chain that
+      // starts after Byron ([[InitialStakeSnapshots]])
       layout = StateLayout.of(build)
       injections <- GenesisInjections.read(layout)(files)
       // the injections' entries and the extra cost models are read by the files' `FromJSON`
@@ -461,7 +460,7 @@ object NodeSetup:
       // version (`maxMajorProtVer = MaxMajorProtVer $ pvMajor cardanoProtocolVersion`,
       // `Cardano/Node.hs:548-549`, ouroboros-consensus 2416493b): 12 with
       // `ExperimentalHardForksEnabled`, so its chain enters Dijkstra (owner decision on #54,
-      // 2026-11-19); the 11.1 line's stays 11, with #788.
+      // 2026-11-19); the release lines' stays 11 (#788), as Dijkstra is refused under both.
       maxMajor = build match
         case ReferenceBuild.Leios => config.settings.protocolVersion(build)._1.toInt
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
