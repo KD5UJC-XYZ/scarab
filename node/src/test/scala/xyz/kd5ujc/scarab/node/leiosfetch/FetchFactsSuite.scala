@@ -189,7 +189,8 @@ class FetchFactsSuite extends FailsOnUncaught:
   )
 
   // The reference's waiting client is retried by a write of what it read; a lookup or a release of
-  // nothing writes nothing (`receiverAttempt`, `releaseAttempt`, `Runtime.hs:465-470, 625-631`).
+  // nothing writes nothing (`receiverAttempt`, `releaseAttempt`, `Runtime.hs:465-470, 625-631` at
+  // ee9649b0).
   test("a waiting client is not woken by a step that changes nothing") {
     withClient((facts, client) =>
       for
