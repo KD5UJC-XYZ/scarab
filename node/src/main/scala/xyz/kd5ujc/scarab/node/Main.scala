@@ -1533,12 +1533,12 @@ object Main extends IOApp:
               )
             )
           case PqBackend.Jvm =>
+            // a node that does not forge reads no key file and runs no forger (both take the keys
+            // only with `--forge`), so it asks no pool key: the classical keys stand in
             Resource
               .eval(IO(new Verdicts.PostQuantum(JvmVerifier(on.vrfParamsSeed), on)))
               .flatMap(verdicts =>
                 forge.fold(
-                  // a node that does not forge reads no key file and runs no forger (both take
-                  // the keys only with `--forge`), so no pool key is asked: the classical stand in
                   Resource.pure[IO, Cryptography](Cryptography(verdicts, PoolKeys.Classical))
                 )(_ =>
                   library(on)
