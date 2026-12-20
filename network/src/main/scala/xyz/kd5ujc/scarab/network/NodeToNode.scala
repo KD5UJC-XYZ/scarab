@@ -402,9 +402,7 @@ object NodeToNode:
     def pipelining(build: ReferenceBuild, requests: Int): Settings =
       copy(
         chainSync = chainSync.copy(pipelineCapacity = requests.max(1)),
-        mux = mux.copy(ingress =
-          IngressLimits.nodeToNode(build, IngressLimits.Parameters.window(requests))
-        )
+        mux = mux.copy(ingress = IngressLimits.ofWindow(build, requests))
       )
 
   /** Connect over TCP, run the handshake and start the mini-protocols. `P` is the ChainSync header
