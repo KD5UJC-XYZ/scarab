@@ -106,15 +106,28 @@ object EbLedgersPredFailure:
   given [E <: EraTag]: CanEqual[EbLedgersPredFailure[E], EbLedgersPredFailure[E]] =
     CanEqual.derived
 
+  /** The EBLEDGERS-owned predicate failures (tags 1 to 6), whose CBOR does not depend on a nested
+    * `LedgerPredFailure` codec.
+    */
+  type NonLedger[E <: EraTag] =
+    EbLedgersEbTxsSizeTooBig[E] | EbLedgersEbExUnitsTooBig[E] | EbLedgersEbRefScriptsSizeTooBig[E] |
+      EbLedgersEbTxsCountMismatch[E] | EbLedgersEbTxHashMismatch[E] | EbLedgersEbTxSizeMismatch[E]
+
   private type Result[A] = Either[LedgerDecodeError, A]
 
   private def encodeMismatch[R <: Relation, A](m: Mismatch[R, A])(enc: A => Encoding): Encoding =
     encodeListLen(2) |+| enc(m.supplied) |+| enc(m.expected)
 
+  /** `DecCBOR (Mismatch r a)` (`BaseTypes.hs:868-873`, `Decoding/Coders.hs:478-502`, cardano-ledger
+    * 8261c3ff): `RecD Mismatch <! From <! From` checks the definite 2-item array header before
+    * reading its two fields and refuses indefinite arrays.
+    */
   private def decodeMismatch[R <: Relation, A](n: Node, site: DecodeSite)(
       dec: Node => Result[A]
   ): Result[Mismatch[R, A]] =
-    DecCBOR.recordNamed(n, 2, site)((DecCBOR.field(dec), DecCBOR.field(dec)).mapN(Mismatch[R, A]))
+    CborRead
+      .enforceSize(n, 2, site)
+      .flatMap(xs => (dec(xs(0)), dec(xs(1))).mapN(Mismatch[R, A]))
 
   private def encodeExUnits(u: ExUnits): Encoding =
     encodeListLen(2) |+| encodeInteger(u.mem) |+| encodeInteger(u.steps)
@@ -130,8 +143,11 @@ object EbLedgersPredFailure:
           )
       )
 
-  private def decodeTxHash(n: Node, site: DecodeSite)(using at: DecodeAt): Result[LeiosTxHash] =
-    given ByteStrings = ByteStrings.of(at.version)
+  /** `DecCBOR (SafeHash EraIndependentTx)` (`Decoding/DecCBOR.hs:556-562`, `Decoder.hs:341-346`,
+    * cardano-ledger 8261c3ff): a definite-length byte string of 32 bytes.
+    */
+  private def decodeTxHash(n: Node, site: DecodeSite): Result[LeiosTxHash] =
+    given ByteStrings = ByteStrings.Definite
     CborRead.bytesN(n, 32, site).map(LeiosTxHash.fromBytes)
 
   private[rules] def decodeSummand[A](n: Node, site: DecodeSite)(
@@ -148,6 +164,20 @@ object EbLedgersPredFailure:
       yield value
     }
 
+  /** `EncCBOR (EbTxsCountMismatch era)` (`Dijkstra/Rules/EbLedgers.hs:130-132`, cardano-ledger
+    * 8261c3ff): `[supplied, expected]`.
+    */
+  def encodeTxsCountMismatch(mismatch: Mismatch[RelEQ, Long]): Encoding =
+    encodeMismatch(mismatch)(x => encodeInteger(BigInt(x)))
+
+  /** `DecCBOR (EbTxsCountMismatch era)` (`Dijkstra/Rules/EbLedgers.hs:130-132`, cardano-ledger
+    * 8261c3ff): `RecD Mismatch` of two 64-bit integers.
+    */
+  def decodeTxsCountMismatch(n: Node): Result[Mismatch[RelEQ, Long]] =
+    decodeMismatch[RelEQ, Long](n, DecodeField.EbLedgersPredFailure)(
+      V12.int64(_, DecodeField.EbLedgersPredFailure)
+    )
+
   /** `EncCBOR (EbTxHashMismatch era)` (`Dijkstra/Rules/EbLedgers.hs:140-142`, cardano-ledger
     * 8261c3ff): `[ix, [supplied, expected]]`.
     */
@@ -158,9 +188,7 @@ object EbLedgersPredFailure:
   /** `DecCBOR (EbTxHashMismatch era)` (`Dijkstra/Rules/EbLedgers.hs:144-147`, cardano-ledger
     * 8261c3ff): `decodeRecordNamed "EbTxHashMismatch" (const 2)`.
     */
-  def decodeTxHashMismatch(n: Node)(using
-      at: DecodeAt
-  ): Result[(TxIx, Mismatch[RelEQ, LeiosTxHash])] =
+  def decodeTxHashMismatch(n: Node): Result[(TxIx, Mismatch[RelEQ, LeiosTxHash])] =
     DecCBOR.recordNamed(n, 2, DecodeField.EbTxHashMismatch)(
       (
         DecCBOR.field(decodeTxIx),
@@ -196,14 +224,10 @@ object EbLedgersPredFailure:
       ).tupled
     )
 
-  /** `EncCBOR (EbLedgersPredFailure era)` (`Dijkstra/Rules/EbLedgers.hs:181-193`, cardano-ledger
-    * 8261c3ff): `[tag, payload]` for tags 0 to 6.
+  /** Concrete `EncCBOR` for the six EBLEDGERS-owned failure constructors (tags 1 to 6), usable
+    * without a nested `LedgerPredFailure` codec.
     */
-  given encCBOR[E <: EraTag](using
-      encLedger: EncCBOR[LedgerPredFailure[E]]
-  ): EncCBOR[EbLedgersPredFailure[E]] =
-    case EbLedgersLedgerFailure(f) =>
-      encodeListLen(2) |+| encodeInteger(BigInt(0)) |+| encLedger.encCBOR(f)
+  given nonLedgerEncCBOR[E <: EraTag]: EncCBOR[NonLedger[E]] =
     case EbLedgersEbTxsSizeTooBig(m) =>
       encodeListLen(2) |+| encodeInteger(BigInt(1)) |+| encodeMismatch(m)(encodeWord)
     case EbLedgersEbExUnitsTooBig(m) =>
@@ -212,12 +236,81 @@ object EbLedgersPredFailure:
       encodeListLen(2) |+| encodeInteger(BigInt(3)) |+|
         encodeMismatch(m)(x => encodeInteger(BigInt(x)))
     case EbLedgersEbTxsCountMismatch(m) =>
-      encodeListLen(2) |+| encodeInteger(BigInt(4)) |+|
-        encodeMismatch(m)(x => encodeInteger(BigInt(x)))
+      encodeListLen(2) |+| encodeInteger(BigInt(4)) |+| encodeTxsCountMismatch(m)
     case EbLedgersEbTxHashMismatch(ix, m) =>
       encodeListLen(2) |+| encodeInteger(BigInt(5)) |+| encodeTxHashMismatch(ix, m)
     case EbLedgersEbTxSizeMismatch(ix, m) =>
       encodeListLen(2) |+| encodeInteger(BigInt(6)) |+| encodeTxSizeMismatch(ix, m)
+
+  private def decodeNonLedgerTag[E <: EraTag](using
+      at: DecodeAt
+  ): BigInt => Option[Node => Result[NonLedger[E]]] =
+    val site = DecodeField.EbLedgersPredFailure
+    {
+      case t if t == 1 =>
+        Some(x =>
+          decodeMismatch[RelLTEQ, Unsigned[W32]](x, site)(
+            DecCBOR.unsigned[W32].decCBOR(_)(using at.at(site))
+          ).map(EbLedgersEbTxsSizeTooBig(_))
+        )
+      case t if t == 2 =>
+        Some(x =>
+          decodeMismatch[RelLTEQ, ExUnits](x, site)(
+            DecCBOR.exUnits.decCBOR(_)(using at.at(site)).map(_.units)
+          ).map(EbLedgersEbExUnitsTooBig(_))
+        )
+      case t if t == 3 =>
+        Some(x =>
+          decodeMismatch[RelLTEQ, Long](x, site)(V12.int64(_, site))
+            .map(EbLedgersEbRefScriptsSizeTooBig(_))
+        )
+      case t if t == 4 =>
+        Some(x => decodeTxsCountMismatch(x).map(EbLedgersEbTxsCountMismatch(_)))
+      case t if t == 5 =>
+        Some(x => decodeTxHashMismatch(x).map((ix, m) => EbLedgersEbTxHashMismatch(ix, m)))
+      case t if t == 6 =>
+        Some(x => decodeTxSizeMismatch(x).map((ix, m) => EbLedgersEbTxSizeMismatch(ix, m)))
+      case _ => None
+    }
+
+  /** Concrete `DecCBOR` for the six EBLEDGERS-owned failure constructors (tags 1 to 6), usable
+    * without a nested `LedgerPredFailure` codec.
+    */
+  given nonLedgerDecCBOR[E <: EraTag]: DecCBOR[NonLedger[E]] with
+    def decCBOR(n: Node)(using at: DecodeAt): Result[NonLedger[E]] =
+      decodeSummand(n, DecodeField.EbLedgersPredFailure)(decodeNonLedgerTag[E])
+
+  /** `EncCBOR (EbLedgersPredFailure era)` (`Dijkstra/Rules/EbLedgers.hs:181-193`, cardano-ledger
+    * 8261c3ff): `[tag, payload]` for tags 0 to 6, taking the nested ledger failure encoder
+    * explicitly.
+    */
+  def encodeWith[E <: EraTag](f: EbLedgersPredFailure[E])(
+      encLedger: LedgerPredFailure[E] => Encoding
+  ): Encoding = f match
+    case EbLedgersLedgerFailure(inner) =>
+      encodeListLen(2) |+| encodeInteger(BigInt(0)) |+| encLedger(inner)
+    case own: NonLedger[E] => nonLedgerEncCBOR[E].encCBOR(own)
+
+  /** `DecCBOR (EbLedgersPredFailure era)` (`Dijkstra/Rules/EbLedgers.hs:195-209`, cardano-ledger
+    * 8261c3ff): `Summands "EbLedgersPredFailure"` for tags 0 to 6, taking the nested ledger failure
+    * decoder explicitly.
+    */
+  def decodeWith[E <: EraTag](n: Node)(
+      decLedger: Node => Result[LedgerPredFailure[E]]
+  )(using at: DecodeAt): Result[EbLedgersPredFailure[E]] =
+    val site = DecodeField.EbLedgersPredFailure
+    val nonLedger = decodeNonLedgerTag[E]
+    decodeSummand(n, site) {
+      case t if t == 0 => Some(x => decLedger(x).map(EbLedgersLedgerFailure(_)))
+      case t           => nonLedger(t)
+    }
+
+  /** `EncCBOR (EbLedgersPredFailure era)` (`Dijkstra/Rules/EbLedgers.hs:181-193`, cardano-ledger
+    * 8261c3ff): `[tag, payload]` for tags 0 to 6.
+    */
+  given encCBOR[E <: EraTag](using
+      encLedger: EncCBOR[LedgerPredFailure[E]]
+  ): EncCBOR[EbLedgersPredFailure[E]] = encodeWith(_)(encLedger.encCBOR)
 
   /** `DecCBOR (EbLedgersPredFailure era)` (`Dijkstra/Rules/EbLedgers.hs:195-209`, cardano-ledger
     * 8261c3ff): `Summands "EbLedgersPredFailure"` for tags 0 to 6.
@@ -226,38 +319,7 @@ object EbLedgersPredFailure:
       decLedger: DecCBOR[LedgerPredFailure[E]]
   ): DecCBOR[EbLedgersPredFailure[E]] with
     def decCBOR(n: Node)(using at: DecodeAt): Result[EbLedgersPredFailure[E]] =
-      val site = DecodeField.EbLedgersPredFailure
-      decodeSummand(n, site) {
-        case t if t == 0 =>
-          Some(x => decLedger.decCBOR(x)(using at.at(site)).map(EbLedgersLedgerFailure(_)))
-        case t if t == 1 =>
-          Some(x =>
-            decodeMismatch[RelLTEQ, Unsigned[W32]](x, site)(
-              DecCBOR.unsigned[W32].decCBOR(_)(using at.at(site))
-            ).map(EbLedgersEbTxsSizeTooBig(_))
-          )
-        case t if t == 2 =>
-          Some(x =>
-            decodeMismatch[RelLTEQ, ExUnits](x, site)(
-              DecCBOR.exUnits.decCBOR(_)(using at.at(site)).map(_.units)
-            ).map(EbLedgersEbExUnitsTooBig(_))
-          )
-        case t if t == 3 =>
-          Some(x =>
-            decodeMismatch[RelLTEQ, Long](x, site)(V12.int64(_, site))
-              .map(EbLedgersEbRefScriptsSizeTooBig(_))
-          )
-        case t if t == 4 =>
-          Some(x =>
-            decodeMismatch[RelEQ, Long](x, site)(V12.int64(_, site))
-              .map(EbLedgersEbTxsCountMismatch(_))
-          )
-        case t if t == 5 =>
-          Some(x => decodeTxHashMismatch(x).map((ix, m) => EbLedgersEbTxHashMismatch(ix, m)))
-        case t if t == 6 =>
-          Some(x => decodeTxSizeMismatch(x).map((ix, m) => EbLedgersEbTxSizeMismatch(ix, m)))
-        case _ => None
-      }
+      decodeWith(n)(decLedger.decCBOR(_)(using at.at(DecodeField.EbLedgersPredFailure)))
 
 object EbPredFailure:
   import Encoding.*
@@ -272,23 +334,30 @@ object EbPredFailure:
   private def decodeMismatch[R <: Relation, A](n: Node, site: DecodeSite)(
       dec: Node => Result[A]
   ): Result[Mismatch[R, A]] =
-    DecCBOR.recordNamed(n, 2, site)((DecCBOR.field(dec), DecCBOR.field(dec)).mapN(Mismatch[R, A]))
+    CborRead
+      .enforceSize(n, 2, site)
+      .flatMap(xs => (dec(xs(0)), dec(xs(1))).mapN(Mismatch[R, A]))
 
-  private def decodeEbHash(n: Node, site: DecodeSite)(using at: DecodeAt): Result[EbHash] =
-    given ByteStrings = ByteStrings.of(at.version)
+  /** `DecCBOR (SafeHash EraIndependentEbReferences)` (`Decoding/DecCBOR.hs:556-562`,
+    * `Decoder.hs:341-346`, cardano-ledger 8261c3ff): a definite-length byte string of 32 bytes.
+    */
+  private def decodeEbHash(n: Node, site: DecodeSite): Result[EbHash] =
+    given ByteStrings = ByteStrings.Definite
     CborRead.bytesN(n, 32, site).map(EbHash.fromBytes)
 
   private def decodeSlotNo(n: Node, site: DecodeSite): Result[SlotNo] =
     V12.word64(n, site).map(w => SlotNo.fromUnsigned(w.toLong))
 
-  /** `EncCBOR (EbPredFailure era)` (`Dijkstra/Rules/Eb.hs:138-150`, cardano-ledger 8261c3ff):
-    * `[tag, payload]` for tags 0 to 6.
+  /** The EB-owned predicate failures (tags 1 to 6), whose CBOR does not depend on a nested
+    * `EbLedgersPredFailure` codec.
     */
-  given encCBOR[E <: EraTag](using
-      encEbLedgers: EncCBOR[EbLedgersPredFailure[E]]
-  ): EncCBOR[EbPredFailure[E]] =
-    case EbLedgersFailure(f) =>
-      encodeListLen(2) |+| encodeInteger(BigInt(0)) |+| encEbLedgers.encCBOR(f)
+  type NonLedgers[E <: EraTag] =
+    EbWasNotAnnouncedInEB[E] | EbReferencesSizeTooBigInEB[E] | EbAnnouncementSlotMismatchInEB[E] |
+      EbAnnouncementHashMismatchInEB[E] | EbAnnouncementSizeMismatchInEB[E] |
+      EbAlreadyAppliedInEB[E]
+
+  /** Concrete `EncCBOR` for the six EB-owned failure constructors (tags 1 to 6). */
+  given nonLedgersEncCBOR[E <: EraTag]: EncCBOR[NonLedgers[E]] =
     case EbWasNotAnnouncedInEB(h) =>
       encodeListLen(2) |+| encodeInteger(BigInt(1)) |+| encodeBytes(h.bytes)
     case EbReferencesSizeTooBigInEB(m) =>
@@ -306,6 +375,74 @@ object EbPredFailure:
     case EbAlreadyAppliedInEB(h) =>
       encodeListLen(2) |+| encodeInteger(BigInt(6)) |+| encodeBytes(h.bytes)
 
+  private def decodeNonLedgersTag[E <: EraTag](using
+      at: DecodeAt
+  ): BigInt => Option[Node => Result[NonLedgers[E]]] =
+    val site = DecodeField.EbPredFailure
+    {
+      case t if t == 1 =>
+        Some(x => decodeEbHash(x, site).map(EbWasNotAnnouncedInEB(_)))
+      case t if t == 2 =>
+        Some(x =>
+          decodeMismatch[RelLTEQ, Long](x, site)(
+            DecCBOR.unsigned[W32].decCBOR(_)(using at.at(site)).map(_.value.toLong)
+          ).map(EbReferencesSizeTooBigInEB(_))
+        )
+      case t if t == 3 =>
+        Some(x =>
+          decodeMismatch[RelEQ, SlotNo](x, site)(decodeSlotNo(_, site))
+            .map(EbAnnouncementSlotMismatchInEB(_))
+        )
+      case t if t == 4 =>
+        Some(x =>
+          decodeMismatch[RelEQ, EbHash](x, site)(decodeEbHash(_, site))
+            .map(EbAnnouncementHashMismatchInEB(_))
+        )
+      case t if t == 5 =>
+        Some(x =>
+          decodeMismatch[RelEQ, Long](x, site)(V12.int64(_, site))
+            .map(EbAnnouncementSizeMismatchInEB(_))
+        )
+      case t if t == 6 =>
+        Some(x => decodeEbHash(x, site).map(EbAlreadyAppliedInEB(_)))
+      case _ => None
+    }
+
+  /** Concrete `DecCBOR` for the six EB-owned failure constructors (tags 1 to 6). */
+  given nonLedgersDecCBOR[E <: EraTag]: DecCBOR[NonLedgers[E]] with
+    def decCBOR(n: Node)(using at: DecodeAt): Result[NonLedgers[E]] =
+      EbLedgersPredFailure.decodeSummand(n, DecodeField.EbPredFailure)(decodeNonLedgersTag[E])
+
+  /** `EncCBOR (EbPredFailure era)` (`Dijkstra/Rules/Eb.hs:138-150`, cardano-ledger 8261c3ff):
+    * `[tag, payload]` for tags 0 to 6, taking the nested EBLEDGERS encoder explicitly.
+    */
+  def encodeWith[E <: EraTag](f: EbPredFailure[E])(
+      encEbLedgers: EbLedgersPredFailure[E] => Encoding
+  ): Encoding = f match
+    case EbLedgersFailure(inner) =>
+      encodeListLen(2) |+| encodeInteger(BigInt(0)) |+| encEbLedgers(inner)
+    case own: NonLedgers[E] => nonLedgersEncCBOR[E].encCBOR(own)
+
+  /** `DecCBOR (EbPredFailure era)` (`Dijkstra/Rules/Eb.hs:152-166`, cardano-ledger 8261c3ff):
+    * `Summands "EbPredFailure"` for tags 0 to 6, taking the nested EBLEDGERS decoder explicitly.
+    */
+  def decodeWith[E <: EraTag](n: Node)(
+      decEbLedgers: Node => Result[EbLedgersPredFailure[E]]
+  )(using at: DecodeAt): Result[EbPredFailure[E]] =
+    val site = DecodeField.EbPredFailure
+    val nonLedgers = decodeNonLedgersTag[E]
+    EbLedgersPredFailure.decodeSummand(n, site) {
+      case t if t == 0 => Some(x => decEbLedgers(x).map(EbLedgersFailure(_)))
+      case t           => nonLedgers(t)
+    }
+
+  /** `EncCBOR (EbPredFailure era)` (`Dijkstra/Rules/Eb.hs:138-150`, cardano-ledger 8261c3ff):
+    * `[tag, payload]` for tags 0 to 6.
+    */
+  given encCBOR[E <: EraTag](using
+      encEbLedgers: EncCBOR[EbLedgersPredFailure[E]]
+  ): EncCBOR[EbPredFailure[E]] = encodeWith(_)(encEbLedgers.encCBOR)
+
   /** `DecCBOR (EbPredFailure era)` (`Dijkstra/Rules/Eb.hs:152-166`, cardano-ledger 8261c3ff):
     * `Summands "EbPredFailure"` for tags 0 to 6.
     */
@@ -313,37 +450,7 @@ object EbPredFailure:
       decEbLedgers: DecCBOR[EbLedgersPredFailure[E]]
   ): DecCBOR[EbPredFailure[E]] with
     def decCBOR(n: Node)(using at: DecodeAt): Result[EbPredFailure[E]] =
-      val site = DecodeField.EbPredFailure
-      EbLedgersPredFailure.decodeSummand(n, site) {
-        case t if t == 0 =>
-          Some(x => decEbLedgers.decCBOR(x)(using at.at(site)).map(EbLedgersFailure(_)))
-        case t if t == 1 =>
-          Some(x => decodeEbHash(x, site).map(EbWasNotAnnouncedInEB(_)))
-        case t if t == 2 =>
-          Some(x =>
-            decodeMismatch[RelLTEQ, Long](x, site)(
-              DecCBOR.unsigned[W32].decCBOR(_)(using at.at(site)).map(_.value.toLong)
-            ).map(EbReferencesSizeTooBigInEB(_))
-          )
-        case t if t == 3 =>
-          Some(x =>
-            decodeMismatch[RelEQ, SlotNo](x, site)(decodeSlotNo(_, site))
-              .map(EbAnnouncementSlotMismatchInEB(_))
-          )
-        case t if t == 4 =>
-          Some(x =>
-            decodeMismatch[RelEQ, EbHash](x, site)(decodeEbHash(_, site))
-              .map(EbAnnouncementHashMismatchInEB(_))
-          )
-        case t if t == 5 =>
-          Some(x =>
-            decodeMismatch[RelEQ, Long](x, site)(V12.int64(_, site))
-              .map(EbAnnouncementSizeMismatchInEB(_))
-          )
-        case t if t == 6 =>
-          Some(x => decodeEbHash(x, site).map(EbAlreadyAppliedInEB(_)))
-        case _ => None
-      }
+      decodeWith(n)(decEbLedgers.decCBOR(_)(using at.at(DecodeField.EbPredFailure)))
 
 /** `InvalidEndorserBlockReferences` (`Dijkstra/Block.hs:173-175`, cardano-ledger 8261c3ff): what
   * `applyEndorserBlockNoValidation` throws when the references of the endorser block it applies are
@@ -647,7 +754,7 @@ object DijkstraEb:
               cache = if validating then threaded.cache else Map.empty
               stAnnTx = DijkstraLedgers.mkStAnnTx(slotToPOSIXTime, pp)(utxo, cache, tx)
               txContext =
-                if validating then context
+                if validating then context.copy(validation = TxEnv.Validation.All)
                 else context.copy(validation = TxEnv.Validation.NonStatic)
               _ <- judge.nest(
                 DijkstraLedger.dijkstraLedgerTransitionOn[F](utxo)(

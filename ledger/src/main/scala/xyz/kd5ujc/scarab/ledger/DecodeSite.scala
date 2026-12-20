@@ -318,6 +318,7 @@ enum DecodeField(val label: String) extends DecodeSite:
   case EbPredFailure extends DecodeField("EB predicate failure")
   case EbTxHashMismatch extends DecodeField("EB transaction hash mismatch")
   case EbTxSizeMismatch extends DecodeField("EB transaction size mismatch")
+  case DijkstraLedgerPredFailure extends DecodeField("Dijkstra LEDGER predicate failure")
   case TxIx extends DecodeField("transaction index")
   case Header extends DecodeField("header")
   case LeiosBlock extends DecodeField("Leios block")

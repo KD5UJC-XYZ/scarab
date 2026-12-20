@@ -5,7 +5,16 @@ import cats.{Id, Monad}
 import cats.data.Chain
 import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.ledger.{LedgerDefect, TranslationError, Verdicts}
+import xyz.kd5ujc.scarab.codec.Node
+import xyz.kd5ujc.scarab.ledger.{
+  CborRead,
+  DecodeField,
+  LedgerDecodeError,
+  LedgerDefect,
+  TranslationError,
+  Verdicts
+}
+import xyz.kd5ujc.scarab.ledger.dijkstra.V12
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraStAnnTx, DijkstraUTxO}
@@ -60,8 +69,101 @@ object DijkstraLedgerEvent:
   given [E <: EraTag]: CanEqual[DijkstraLedgerEvent[E], DijkstraLedgerEvent[E]] = CanEqual.derived
 
 object DijkstraLedgerPredFailure:
+  import Encoding.*
+
   given [E <: EraTag]: CanEqual[DijkstraLedgerPredFailure[E], DijkstraLedgerPredFailure[E]] =
     CanEqual.derived
+
+  private type Result[A] = Either[LedgerDecodeError, A]
+
+  private def encodeMismatch[R <: Relation, A](m: Mismatch[R, A])(enc: A => Encoding): Encoding =
+    encodeListLen(2) |+| enc(m.supplied) |+| enc(m.expected)
+
+  private def decodeMismatch[R <: Relation, A](
+      n: Node
+  )(dec: Node => Result[A]): Result[Mismatch[R, A]] =
+    CborRead
+      .enforceSize(n, 2, DecodeField.DijkstraLedgerPredFailure)
+      .flatMap(xs => (dec(xs(0)), dec(xs(1))).mapN(Mismatch[R, A]))
+
+  /** `EncCBOR (DijkstraLedgerPredFailure era)` (`Dijkstra/Rules/Ledger.hs:252-265`, cardano-ledger
+    * 8261c3ff): tags 1 to 6, parameterized by the four sub-rule encoders.
+    */
+  def encodeWith[E <: EraTag](f: DijkstraLedgerPredFailure[E])(
+      encUtxow: UtxowPredFailure[E] => Encoding,
+      encEntities: EntitiesRuleFailure[E] => Encoding,
+      encGov: GovPredFailure[E] => Encoding,
+      encSubLedgers: SubLedgersPredFailure[E] => Encoding
+  ): Encoding = f match
+    case DijkstraUtxowFailure(x) =>
+      encodeListLen(2) |+| encodeInteger(BigInt(1)) |+| encUtxow(x)
+    case DijkstraEntitiesFailure(x) =>
+      encodeListLen(2) |+| encodeInteger(BigInt(2)) |+| encEntities(x)
+    case DijkstraGovFailure(x) =>
+      encodeListLen(2) |+| encodeInteger(BigInt(3)) |+| encGov(x)
+    case DijkstraTreasuryValueMismatch(mm) =>
+      encodeListLen(2) |+| encodeInteger(BigInt(4)) |+| encodeMismatch(mm)(EncCBOR.coin.encCBOR)
+    case DijkstraTxRefScriptsSizeTooBig(mm) =>
+      encodeListLen(2) |+| encodeInteger(BigInt(5)) |+|
+        encodeMismatch(mm)(x => encodeInteger(BigInt(x)))
+    case DijkstraSubLedgersFailure(w) =>
+      encodeListLen(2) |+| encodeInteger(BigInt(6)) |+| encSubLedgers(w)
+
+  /** `DecCBOR (DijkstraLedgerPredFailure era)` (`Dijkstra/Rules/Ledger.hs:267-278`, cardano-ledger
+    * 8261c3ff): `Summands "DijkstraLedgerPredFailure"` for tags 1 to 6.
+    */
+  def decodeWith[E <: EraTag](n: Node)(
+      decUtxow: Node => Result[UtxowPredFailure[E]],
+      decEntities: Node => Result[EntitiesRuleFailure[E]],
+      decGov: Node => Result[GovPredFailure[E]],
+      decSubLedgers: Node => Result[SubLedgersPredFailure[E]]
+  )(using at: DecodeAt): Result[DijkstraLedgerPredFailure[E]] =
+    val site = DecodeField.DijkstraLedgerPredFailure
+    EbLedgersPredFailure.decodeSummand(n, site) {
+      case t if t == 1 => Some(decUtxow(_).map(DijkstraUtxowFailure(_)))
+      case t if t == 2 => Some(decEntities(_).map(DijkstraEntitiesFailure(_)))
+      case t if t == 3 => Some(decGov(_).map(DijkstraGovFailure(_)))
+      case t if t == 4 =>
+        Some(
+          decodeMismatch[RelEQ, Coin](_)(DecCBOR.coin.decCBOR(_)(using at.at(site)))
+            .map(DijkstraTreasuryValueMismatch(_))
+        )
+      case t if t == 5 =>
+        Some(
+          decodeMismatch[RelLTEQ, Long](_)(V12.int64(_, site))
+            .map(DijkstraTxRefScriptsSizeTooBig(_))
+        )
+      case t if t == 6 => Some(decSubLedgers(_).map(DijkstraSubLedgersFailure(_)))
+      case _           => None
+    }
+
+  given encCBOR[E <: EraTag](using
+      encUtxow: EncCBOR[UtxowPredFailure[E]],
+      encEntities: EncCBOR[EntitiesRuleFailure[E]],
+      encGov: EncCBOR[GovPredFailure[E]],
+      encSubLedgers: EncCBOR[SubLedgersPredFailure[E]]
+  ): EncCBOR[DijkstraLedgerPredFailure[E]] = f =>
+    encodeWith(f)(
+      encUtxow.encCBOR,
+      encEntities.encCBOR,
+      encGov.encCBOR,
+      encSubLedgers.encCBOR
+    )
+
+  given decCBOR[E <: EraTag](using
+      decUtxow: DecCBOR[UtxowPredFailure[E]],
+      decEntities: DecCBOR[EntitiesRuleFailure[E]],
+      decGov: DecCBOR[GovPredFailure[E]],
+      decSubLedgers: DecCBOR[SubLedgersPredFailure[E]]
+  ): DecCBOR[DijkstraLedgerPredFailure[E]] with
+    def decCBOR(n: Node)(using at: DecodeAt): Result[DijkstraLedgerPredFailure[E]] =
+      val sub = at.at(DecodeField.DijkstraLedgerPredFailure)
+      decodeWith(n)(
+        decUtxow.decCBOR(_)(using sub),
+        decEntities.decCBOR(_)(using sub),
+        decGov.decCBOR(_)(using sub),
+        decSubLedgers.decCBOR(_)(using sub)
+      )
 
 /** The `Embed` instances of Dijkstra's LEDGER's sub-rules (`Dijkstra/Rules/Ledger.hs:489-508,
   * 520-528, 555-573`, cardano-ledger 9df9f98c): how the failures and events of UTXOW, ENTITIES, GOV

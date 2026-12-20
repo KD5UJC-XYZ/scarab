@@ -796,7 +796,8 @@ class DijkstraClosureSuite extends FunSuite:
       state: xyz.kd5ujc.scarab.ledger.state.LedgerState[Dijkstra],
       tip: BigInt,
       pp: PParams[Dijkstra] = testnetPParams,
-      evaluator: xyz.kd5ujc.scarab.plutus.ScriptEvaluator[cats.Id] = ScarabEvaluator.default
+      evaluator: xyz.kd5ujc.scarab.plutus.ScriptEvaluator[cats.Id] = ScarabEvaluator.default,
+      validation: flat.TxEnv.Validation = flat.TxEnv.Validation.All
   ) =
     DijkstraBlockRun.applyEndorserBlock(
       globals,
@@ -804,7 +805,7 @@ class DijkstraClosureSuite extends FunSuite:
       pp,
       account,
       eb,
-      context(flat.TxEnv.Validation.All),
+      context(validation),
       state,
       noProposals,
       evaluator,
@@ -1096,6 +1097,50 @@ class DijkstraClosureSuite extends FunSuite:
     assert(ok(appliedEb(eb, before, tip)).isRight)
   }
 
+  test("applyEndorserBlock enforces static ledger checks even when context requests NonStatic") {
+    val input = B.fresh(0x91)
+    val metaHash = Bytes.fromArray(Array.fill(32)(0x55.toByte))
+    val body = B.body(
+      0 -> B.set(input.node),
+      1 -> B.arr(paid(4000000)),
+      2 -> B.uint(1000000),
+      7 -> B.bytes(metaHash)
+    )
+    // body declares an auxiliary data hash without attaching auxiliary data: a static UTXOW check
+    // (`validateMetadata`, `Dijkstra/Rules/Utxow.hs:304-318`, cardano-ledger 8261c3ff)
+    val built = B.topTx(body, B.witnesses(body, Vector(payer)))
+    val tx = ok(DijkstraClosure.deserializeTxForLeios(DijkstraTx.forBlockInclusion(built)))
+    val refs = ok(
+      EbReferences.decode(
+        referencesBytes(
+          Vector(
+            DijkstraTx.hashAnnotated(tx).bytes -> DijkstraTx.originalBytesSize32(tx).value.toLong
+          )
+        )
+      )
+    )
+    val eb = EndorserBlock(refs, Vector(tx))
+    val utxo = B.utxo(input -> paid(5000000))
+    val tip = BigInt(300692)
+    val before = holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announcementOf(eb, tip)))
+    val refused = ok(validatedEb(eb, before, tip, validation = flat.TxEnv.Validation.NonStatic))
+    assert(
+      refused.left.exists(_.toChain.toVector.exists {
+        case EbPredFailure.EbLedgersFailure(
+              EbLedgersPredFailure.EbLedgersLedgerFailure(
+                DijkstraLedgerPredFailure.DijkstraUtxowFailure(
+                  DijkstraUtxowPredFailure.MissingTxMetadata(_)
+                )
+              )
+            ) =>
+          true
+        case _ => false
+      }),
+      s"expected MissingTxMetadata under NonStatic context, got: $refused"
+    )
+    assert(ok(appliedEb(eb, before, tip)).isRight)
+  }
+
   test(
     "EbLedgersPredFailure and EbPredFailure CBOR match cardano-ledger 8261c3ff tags and shapes"
   ) {
@@ -1103,31 +1148,84 @@ class DijkstraClosureSuite extends FunSuite:
       flat.DecoderVersion.of(xyz.kd5ujc.scarab.protocol.Era.Dijkstra),
       flat.DecodeField.EbLedgersPredFailure
     )
-    val ledgerStub = DijkstraLedgerPredFailure.DijkstraTxRefScriptsSizeTooBig[Dijkstra](
+    def unsupported[A](name: String): A => Encoding = _ => fail(s"unexpected $name encode")
+    def rejectSub(
+        tag: Int
+    ): xyz.kd5ujc.scarab.codec.Node => Either[flat.LedgerDecodeError, Nothing] =
+      _ =>
+        Left(
+          flat.LedgerDecodeError.UnknownTag(flat.DecodeField.DijkstraLedgerPredFailure, BigInt(tag))
+        )
+
+    def encLedger(f: LedgerPredFailure[Dijkstra]): Encoding =
+      DijkstraLedgerPredFailure.encodeWith(f)(
+        unsupported("Utxow"),
+        unsupported("Entities"),
+        unsupported("Gov"),
+        unsupported("SubLedgers")
+      )
+    def decLedger(
+        n: xyz.kd5ujc.scarab.codec.Node
+    )(using DecodeAt): Either[flat.LedgerDecodeError, LedgerPredFailure[Dijkstra]] =
+      DijkstraLedgerPredFailure.decodeWith[Dijkstra](n)(
+        rejectSub(1),
+        rejectSub(2),
+        rejectSub(3),
+        rejectSub(6)
+      )
+    def encEbLedgers(f: EbLedgersPredFailure[Dijkstra]): Encoding =
+      EbLedgersPredFailure.encodeWith(f)(encLedger)
+    def decEbLedgers(
+        n: xyz.kd5ujc.scarab.codec.Node
+    )(using DecodeAt): Either[flat.LedgerDecodeError, EbLedgersPredFailure[Dijkstra]] =
+      EbLedgersPredFailure.decodeWith[Dijkstra](n)(decLedger)
+    def encEb(f: EbPredFailure[Dijkstra]): Encoding =
+      EbPredFailure.encodeWith(f)(encEbLedgers)
+    def decEb(
+        n: xyz.kd5ujc.scarab.codec.Node
+    )(using DecodeAt): Either[flat.LedgerDecodeError, EbPredFailure[Dijkstra]] =
+      EbPredFailure.decodeWith[Dijkstra](n)(decEbLedgers)
+
+    val refScriptsFailure = DijkstraLedgerPredFailure.DijkstraTxRefScriptsSizeTooBig[Dijkstra](
       Mismatch[RelLTEQ, Long](10L, 5L)
     )
-    given EncCBOR[LedgerPredFailure[Dijkstra]] = _ => Encoding.encodeInteger(BigInt(99))
-    given DecCBOR[LedgerPredFailure[Dijkstra]] with
-      def decCBOR(n: xyz.kd5ujc.scarab.codec.Node)(using DecodeAt) =
-        flat.CborRead
-          .uint(n, flat.DecodeField.EbLedgersPredFailure)
-          .flatMap(v =>
-            Either.cond(
-              v == BigInt(99),
-              ledgerStub,
-              flat.LedgerDecodeError.UnknownTag(flat.DecodeField.EbLedgersPredFailure, v)
-            )
-          )
-
+    val treasuryFailure = DijkstraLedgerPredFailure.DijkstraTreasuryValueMismatch[Dijkstra](
+      Mismatch[RelEQ, Coin](Coin(100), Coin(200))
+    )
     val h1 = LeiosTxHash.fromBytes(Bytes.fromArray(Array.fill(32)(0xaa.toByte)))
     val h2 = LeiosTxHash.fromBytes(Bytes.fromArray(Array.fill(32)(0xbb.toByte)))
+    val ebH1 = EbHash.fromBytes(Bytes.fromArray(Array.fill(32)(0xcc.toByte)))
+    val ebH2 = EbHash.fromBytes(Bytes.fromArray(Array.fill(32)(0xdd.toByte)))
     val ix = TxIx.txIxFromIntegral(7).getOrElse(fail("bad ix"))
-    val cases: Vector[(Int, EbLedgersPredFailure[Dijkstra], Option[String])] = Vector(
-      (0, EbLedgersPredFailure.EbLedgersLedgerFailure[Dijkstra](ledgerStub), Some("82001863")),
+
+    // Nested DijkstraLedgerPredFailure goldens (`Dijkstra/Rules/Ledger.hs:252-278`, cardano-ledger 8261c3ff)
+    val nestedCases: Vector[(EbLedgersPredFailure[Dijkstra], String)] = Vector(
+      (
+        EbLedgersPredFailure.EbLedgersLedgerFailure[Dijkstra](refScriptsFailure),
+        "82008205820a05"
+      ),
+      (
+        EbLedgersPredFailure.EbLedgersLedgerFailure[Dijkstra](treasuryFailure),
+        "8200820482186418c8"
+      )
+    )
+    nestedCases.foreach { (failure, expectedHex) =>
+      val encoded = encEbLedgers(failure).bytes
+      assertEquals(encoded.hex, expectedHex)
+      val node = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(encoded))
+      assertEquals(decEbLedgers(node), Right(failure))
+      val wrapped: EbPredFailure[Dijkstra] = EbPredFailure.EbLedgersFailure(failure)
+      val wrappedBytes = encEb(wrapped).bytes
+      assertEquals(wrappedBytes.hex, "8200" + expectedHex)
+      assertEquals(decEb(ok(xyz.kd5ujc.scarab.codec.Cbor.decode(wrappedBytes))), Right(wrapped))
+    }
+
+    // Concrete production codecs for EBLEDGERS tags 1..6 (`NonLedger`) needing no nested ledger codec
+    val ownEbLedgersCases: Vector[(Int, EbLedgersPredFailure.NonLedger[Dijkstra], String)] = Vector(
       (
         1,
         EbLedgersPredFailure.EbLedgersEbTxsSizeTooBig[Dijkstra](Mismatch(w32(100L), w32(50L))),
-        Some("82018218641832")
+        "82018218641832"
       ),
       (
         2,
@@ -1137,50 +1235,92 @@ class DijkstraClosureSuite extends FunSuite:
             xyz.kd5ujc.scarab.plutus.ExUnits(BigInt(5), BigInt(15))
           )
         ),
-        Some("820282820a1482050f")
+        "820282820a1482050f"
       ),
       (
         3,
         EbLedgersPredFailure.EbLedgersEbRefScriptsSizeTooBig[Dijkstra](Mismatch(12L, 8L)),
-        Some("8203820c08")
+        "8203820c08"
       ),
       (
         4,
         EbLedgersPredFailure.EbLedgersEbTxsCountMismatch[Dijkstra](Mismatch(5L, 4L)),
-        Some("8204820504")
+        "8204820504"
       ),
       (
         5,
         EbLedgersPredFailure.EbLedgersEbTxHashMismatch[Dijkstra](ix, Mismatch(h1, h2)),
-        Some("82058207825820" + "aa" * 32 + "5820" + "bb" * 32)
+        "82058207825820" + "aa" * 32 + "5820" + "bb" * 32
       ),
       (
         6,
         EbLedgersPredFailure
           .EbLedgersEbTxSizeMismatch[Dijkstra](ix, Mismatch(w32(200L), w32(201L))),
-        Some("820682078218c818c9")
+        "820682078218c818c9"
       )
     )
-    cases.foreach { (tag, failure, expectedHex) =>
-      val encoded = EncCBOR[EbLedgersPredFailure[Dijkstra]].encCBOR(failure).bytes
-      expectedHex.foreach(h => assertEquals(encoded.hex, h, s"tag $tag"))
+    ownEbLedgersCases.foreach { (tag, failure, expectedHex) =>
+      val encoded = EncCBOR[EbLedgersPredFailure.NonLedger[Dijkstra]].encCBOR(failure).bytes
+      assertEquals(encoded.hex, expectedHex, s"tag $tag")
+      assertEquals(encEbLedgers(failure).bytes, encoded, s"encodeWith tag $tag")
       val node = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(encoded))
       assertEquals(
-        DecCBOR[EbLedgersPredFailure[Dijkstra]].decCBOR(node),
+        DecCBOR[EbLedgersPredFailure.NonLedger[Dijkstra]].decCBOR(node),
         Right(failure),
-        s"roundtrip tag $tag"
+        s"NonLedger roundtrip tag $tag"
       )
+      assertEquals(decEbLedgers(node), Right(failure), s"decodeWith roundtrip tag $tag")
       val wrapped: EbPredFailure[Dijkstra] = EbPredFailure.EbLedgersFailure(failure)
-      val wrappedBytes = EncCBOR[EbPredFailure[Dijkstra]].encCBOR(wrapped).bytes
+      val wrappedBytes = encEb(wrapped).bytes
       val wrappedNode = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(wrappedBytes))
-      assertEquals(
-        DecCBOR[EbPredFailure[Dijkstra]].decCBOR(wrappedNode),
-        Right(wrapped),
-        s"EB wrap tag $tag"
-      )
+      assertEquals(decEb(wrappedNode), Right(wrapped), s"EB wrap tag $tag")
     }
 
-    // EbTxHashMismatch / EbTxSizeMismatch standalone record encodings (`encodeListLen 2 <> ix <> mismatch`)
+    // Concrete production codecs for EB tags 1..6 (`NonLedgers`)
+    val ownEbCases: Vector[(Int, EbPredFailure.NonLedgers[Dijkstra], String)] = Vector(
+      (1, EbPredFailure.EbWasNotAnnouncedInEB[Dijkstra](ebH1), "82015820" + "cc" * 32),
+      (
+        2,
+        EbPredFailure.EbReferencesSizeTooBigInEB[Dijkstra](Mismatch(100L, 50L)),
+        "82028218641832"
+      ),
+      (
+        3,
+        EbPredFailure.EbAnnouncementSlotMismatchInEB[Dijkstra](
+          Mismatch(SlotNo.fromUnsigned(10L), SlotNo.fromUnsigned(11L))
+        ),
+        "8203820a0b"
+      ),
+      (
+        4,
+        EbPredFailure.EbAnnouncementHashMismatchInEB[Dijkstra](Mismatch(ebH1, ebH2)),
+        "8204825820" + "cc" * 32 + "5820" + "dd" * 32
+      ),
+      (5, EbPredFailure.EbAnnouncementSizeMismatchInEB[Dijkstra](Mismatch(12L, 14L)), "8205820c0e"),
+      (6, EbPredFailure.EbAlreadyAppliedInEB[Dijkstra](ebH2), "82065820" + "dd" * 32)
+    )
+    ownEbCases.foreach { (tag, failure, expectedHex) =>
+      val encoded = EncCBOR[EbPredFailure.NonLedgers[Dijkstra]].encCBOR(failure).bytes
+      assertEquals(encoded.hex, expectedHex, s"EB tag $tag")
+      assertEquals(encEb(failure).bytes, encoded, s"EB encodeWith tag $tag")
+      val node = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(encoded))
+      assertEquals(
+        DecCBOR[EbPredFailure.NonLedgers[Dijkstra]].decCBOR(node),
+        Right(failure),
+        s"EB NonLedgers roundtrip tag $tag"
+      )
+      assertEquals(decEb(node), Right(failure), s"EB decodeWith roundtrip tag $tag")
+    }
+
+    // EbTxsCountMismatch / EbTxHashMismatch / EbTxSizeMismatch standalone record encodings
+    val countMismatchBytes = EbLedgersPredFailure.encodeTxsCountMismatch(Mismatch(5L, 4L)).bytes
+    assertEquals(countMismatchBytes.hex, "820504")
+    assertEquals(
+      EbLedgersPredFailure.decodeTxsCountMismatch(
+        ok(xyz.kd5ujc.scarab.codec.Cbor.decode(countMismatchBytes))
+      ),
+      Right(Mismatch[RelEQ, Long](5L, 4L))
+    )
     val hashMismatchBytes = EbLedgersPredFailure.encodeTxHashMismatch(ix, Mismatch(h1, h2)).bytes
     assertEquals(hashMismatchBytes.hex, "8207825820" + "aa" * 32 + "5820" + "bb" * 32)
     assertEquals(
@@ -1199,20 +1339,55 @@ class DijkstraClosureSuite extends FunSuite:
       Right((ix, Mismatch[RelEQ, flat.Unsigned[flat.Unsigned.Width.W32]](w32(200L), w32(201L))))
     )
 
+    // `RecD Mismatch` refuses an indefinite-length inner array (`BaseTypes.hs:868-873`,
+    // `Decoding/Coders.hs:478-502`, cardano-ledger 8261c3ff), while `decodeRecordNamed` and
+    // `Summands` accept indefinite-length outer arrays around a definite inner `Mismatch`
+    val indefInnerCount = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("82049f0504ff"))))
+    assert(DecCBOR[EbLedgersPredFailure.NonLedger[Dijkstra]].decCBOR(indefInnerCount).isLeft)
+    val indefInnerEb = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("82059f0c0eff"))))
+    assert(DecCBOR[EbPredFailure.NonLedgers[Dijkstra]].decCBOR(indefInnerEb).isLeft)
+    val indefInnerLedger =
+      ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("820082059f0a05ff"))))
+    assert(decEbLedgers(indefInnerLedger).isLeft)
+    val indefOuterDefInner = ok(
+      xyz.kd5ujc.scarab.codec.Cbor.decode(
+        ok(Bytes.fromHex("9f059f07825820" + "aa" * 32 + "5820" + "bb" * 32 + "ffff"))
+      )
+    )
+    val expectedIndefOuter: EbLedgersPredFailure.NonLedger[Dijkstra] =
+      EbLedgersPredFailure.EbLedgersEbTxHashMismatch[Dijkstra](ix, Mismatch(h1, h2))
+    assertEquals(
+      DecCBOR[EbLedgersPredFailure.NonLedger[Dijkstra]].decCBOR(indefOuterDefInner),
+      Right(expectedIndefOuter)
+    )
+
+    // Pinned hash decoders require definite-length 32-byte strings (`Decoding/DecCBOR.hs:556-562`,
+    // `Decoding/Decoder.hs:341-346`, cardano-ledger 8261c3ff): a chunked 32-byte hash is refused
+    val chunked32 = "5f50" + "aa" * 16 + "50" + "aa" * 16 + "ff"
+    val chunkedTxHash = ok(
+      xyz.kd5ujc.scarab.codec.Cbor.decode(
+        ok(Bytes.fromHex("8205820782" + chunked32 + "5820" + "bb" * 32))
+      )
+    )
+    assert(DecCBOR[EbLedgersPredFailure.NonLedger[Dijkstra]].decCBOR(chunkedTxHash).isLeft)
+    val chunkedEbHash =
+      ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("8201" + chunked32))))
+    assert(DecCBOR[EbPredFailure.NonLedgers[Dijkstra]].decCBOR(chunkedEbHash).isLeft)
+
     // Invalid tag, wrong arity, out-of-range TxIx, and wrong hash length are refused
     val badTag = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("820700"))))
     assertEquals(
-      DecCBOR[EbLedgersPredFailure[Dijkstra]].decCBOR(badTag),
+      decEbLedgers(badTag),
       Left(flat.LedgerDecodeError.UnknownTag(flat.DecodeField.EbLedgersPredFailure, BigInt(7)))
     )
     val badLen = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("830482050400"))))
     assertEquals(
-      DecCBOR[EbLedgersPredFailure[Dijkstra]].decCBOR(badLen),
+      decEbLedgers(badLen),
       Left(flat.LedgerDecodeError.ArrayLength(flat.DecodeField.EbLedgersPredFailure, 2, 3))
     )
     val badTxIx =
       ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("8206821a00010000820102"))))
-    assert(DecCBOR[EbLedgersPredFailure[Dijkstra]].decCBOR(badTxIx).isLeft)
+    assert(decEbLedgers(badTxIx).isLeft)
     val badHash = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("820582008241aa41bb"))))
-    assert(DecCBOR[EbLedgersPredFailure[Dijkstra]].decCBOR(badHash).isLeft)
+    assert(decEbLedgers(badHash).isLeft)
   }

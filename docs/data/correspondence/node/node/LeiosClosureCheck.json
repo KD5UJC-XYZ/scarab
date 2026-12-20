@@ -94,6 +94,49 @@
     }
    ]
   },
+  "def node.LeiosClosureCheck.checkLimits": {
+   "class": "Mirror",
+   "digest": "b2317d3d7c64e687",
+   "evidence": [
+    "EbRebuildSuite"
+   ],
+   "note": "Check cumulative wrapping Word32 transaction bytes, execution units, and reference scripts against the endorser block limits.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
+     "lines": [
+      372,
+      380
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "validateBlockLimits"
+    }
+   ]
+  },
+  "def node.LeiosClosureCheck.checkReference": {
+   "class": "Mirror",
+   "digest": "d202564c57d246e8",
+   "evidence": [
+    "EbRebuildSuite",
+    "LeiosClosureCheckSuite"
+   ],
+   "note": "Look up the reference at the next transaction index and check its hash and original byte size via validateEbTxHash and validateEbTxSize.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
+     "lines": [
+      343,
+      387
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "validateClaimedSizeAndHash"
+    }
+   ]
+  },
   "def node.LeiosClosureCheck.goValidateWhile": {
    "class": "Mirror",
    "digest": "b81bd21781d0e65a",
@@ -150,7 +193,7 @@
   },
   "def node.LeiosClosureCheck.snoc": {
    "class": "Mirror",
-   "digest": "98682bda33eb2b60",
+   "digest": "fddf22522d50e41c",
    "note": "Check the declared hash and size at the next reference via validateEbTxHash and validateEbTxSize, then cumulative transaction-byte, execution-unit, and reference-script limits.",
    "structure": "same",
    "upstream": [

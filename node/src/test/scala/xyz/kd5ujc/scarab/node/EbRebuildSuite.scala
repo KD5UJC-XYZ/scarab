@@ -135,8 +135,8 @@ class EbRebuildSuite extends FunSuite:
   test("a transaction is its reference's: the hash, then the size, at its position") {
     val ok = rebuild(roomy, txHash -> txSize)
     assertEquals(
-      LeiosClosureCheck.snoc(ok, 0, tx, 0L, ExUnits.zero, 7L),
-      Right((txSize, units, 7L))
+      LeiosClosureCheck.snoc(ok, 0, tx, w32(0L), ExUnits.zero, 7L),
+      Right((w32(txSize), units, 7L))
     )
     // the transaction's own hash against the reference, whatever label it is stored under
     assertEquals(
@@ -144,7 +144,7 @@ class EbRebuildSuite extends FunSuite:
         rebuild(roomy, hashOf(2) -> txSize),
         0,
         tx,
-        0L,
+        w32(0L),
         ExUnits.zero,
         0L
       ),
@@ -153,17 +153,17 @@ class EbRebuildSuite extends FunSuite:
 
     assertEquals(
       LeiosClosureCheck
-        .snoc(rebuild(roomy, txHash -> (txSize - 1)), 0, tx, 0L, ExUnits.zero, 0L),
+        .snoc(rebuild(roomy, txHash -> (txSize - 1)), 0, tx, w32(0L), ExUnits.zero, 0L),
       Left(EbRefusal.TxSizeMismatch(0, Mismatch(txSize, txSize - 1)))
     )
     assertEquals(
-      LeiosClosureCheck.snoc(ok, 1, tx, 0L, ExUnits.zero, 0L),
+      LeiosClosureCheck.snoc(ok, 1, tx, w32(0L), ExUnits.zero, 0L),
       Left(EbRefusal.NoSuchReference(1))
     )
   }
 
   test("the transactions so far within the endorser block's bytes, units and reference scripts") {
-    def at(limits: EbLimits, txsSize: Long, refScripts: Long) =
+    def at(limits: EbLimits, txsSize: Unsigned[W32], refScripts: Long) =
       LeiosClosureCheck.snoc(
         rebuild(limits, txHash -> txSize),
         0,
@@ -173,12 +173,15 @@ class EbRebuildSuite extends FunSuite:
         refScripts
       )
     assertEquals(
-      at(roomy.copy(txs = 50L + txSize - 1), 50L, 0L),
+      at(roomy.copy(txs = 50L + txSize - 1), w32(50L), 0L),
       Left(EbRefusal.TxsSizeTooBig(Mismatch(50L + txSize, 50L + txSize - 1)))
     )
-    assertEquals(at(roomy.copy(txs = 50L + txSize), 50L, 0L).map(_._1), Right(50L + txSize))
     assertEquals(
-      at(roomy.copy(refScripts = 9L), 0L, 10L),
+      at(roomy.copy(txs = 50L + txSize), w32(50L), 0L).map(_._1),
+      Right(w32(50L + txSize))
+    )
+    assertEquals(
+      at(roomy.copy(refScripts = 9L), w32(0L), 10L),
       Left(EbRefusal.RefScriptsSizeTooBig(Mismatch(10L, 9L)))
     )
     // the units so far count: ten of each before the transaction's own
@@ -189,7 +192,7 @@ class EbRebuildSuite extends FunSuite:
         rebuild(roomy.copy(units = fewer), txHash -> txSize),
         0,
         tx,
-        0L,
+        w32(0L),
         so,
         0L
       ),
@@ -201,11 +204,23 @@ class EbRebuildSuite extends FunSuite:
           rebuild(roomy.copy(units = so + units), txHash -> txSize),
           0,
           tx,
-          0L,
+          w32(0L),
           so,
           0L
         )
         .map(_._2),
       Right(so + units)
+    )
+  }
+
+  test("cumulative transaction size wraps modulo 2^32 like EBLEDGERS (ConwayBlockBodyLimits)") {
+    val prior = w32(word32 - 5L)
+    val wrapped = w32((word32 - 5L + txSize) & word32)
+    assert(wrapped.value.toLong < txSize, s"expected wrap across 2^32, got $wrapped")
+    assertEquals(
+      LeiosClosureCheck
+        .snoc(rebuild(roomy.copy(txs = word32), txHash -> txSize), 0, tx, prior, ExUnits.zero, 0L)
+        .map(_._1),
+      Right(wrapped)
     )
   }
