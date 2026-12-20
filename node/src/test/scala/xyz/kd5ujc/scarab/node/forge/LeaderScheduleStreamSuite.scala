@@ -14,7 +14,11 @@ import java.util.concurrent.atomic.AtomicLong
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, PraosLeaderThreshold as Leader}
+import xyz.kd5ujc.scarab.crypto.vrf.{
+  Draft03Prover,
+  PraosLeaderThreshold as Leader,
+  PraosVrfCertificate as Vrf
+}
 import xyz.kd5ujc.scarab.ledger.{EpochGeometry, ForgeError, Nonce, TestGeometry}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 
@@ -78,7 +82,9 @@ class LeaderScheduleStreamSuite extends FailsOnUncaught:
       initial: InForce,
       done: Vector[(Instant, EpochSchedule)] => Boolean,
       onEach: (SignallingRef[IO, InForce], EpochSchedule) => IO[Unit] = (_, _) => IO.unit,
-      perEvaluation: FiniteDuration = 0.nanos
+      perEvaluation: FiniteDuration = 0.nanos,
+      mode: LeaderSchedule.Walk = LeaderSchedule.Walk.Paced,
+      failing: Bytes => Boolean = _ => false
   ): IO[(Vector[(Instant, EpochSchedule)], Schedules)] =
     TestControl.executeEmbed(
       for
@@ -88,11 +94,11 @@ class LeaderScheduleStreamSuite extends FailsOnUncaught:
           new Leadership.Evaluator:
             def output(alpha: Bytes): Either[VrfSigningFailure, Bytes] =
               spent.addAndGet(perEvaluation.toNanos)
-              k.output(alpha)
+              if failing(alpha) then Left(boom) else k.output(alpha)
             def prove(alpha: Bytes): Either[VrfSigningFailure, Draft03Prover.Proved] =
               k.prove(alpha)
         )
-        schedule <- LeaderSchedule.create[IO](g, keys, Some(now), None)
+        schedule <- LeaderSchedule.create[IO](g, keys, Some(now), None, mode)
         signal <- SignallingRef.of[IO, InForce](initial)
         log <- schedule
           .computed(signal)
@@ -105,6 +111,19 @@ class LeaderScheduleStreamSuite extends FailsOnUncaught:
         state <- schedule.schedules.get
       yield (log, state)
     )
+
+  private val boom = Draft03Prover.Failure.InternalFailure(new IllegalStateException("evaluation"))
+
+  /** The VRF input of `slot` under [[hashNonce]], as [[Leadership.decide]] makes it. */
+  private def alphaOf(slot: BigInt): Bytes =
+    (for
+      nonce <- hashNonce match
+        case Nonce.Hash(b) => Vrf.Hash32.fromBytes(b)
+        case Nonce.Neutral => Right(Vrf.NeutralNonce)
+      s <- Vrf.Slot.fromBigInt(slot)
+      input <- Vrf.Input.create(s, nonce)
+      alpha <- Vrf.alpha(input)
+    yield alpha).fold(e => fail(e.toString), identity)
 
   private def complete(i: EpochInputs)(log: Vector[(Instant, EpochSchedule)]): Boolean =
     log.exists((_, s) => s.inputs == i && s.complete)
@@ -220,6 +239,97 @@ class LeaderScheduleStreamSuite extends FailsOnUncaught:
       assert(!log.last._1.isAfter(g.slotStart(current.end - 100)), log.last._1.toString)
       assertEquals(mismatches(state, current, from = 750), Vector.empty)
     }
+  }
+
+  // ---- the eager walk: several chunks at once, the same schedule
+
+  private def ended(i: EpochInputs, until: BigInt)(log: Vector[(Instant, EpochSchedule)]) =
+    log.exists((_, s) => s.inputs == i && s.until >= until)
+
+  test(
+    "an eager walk decides what the paced walk decides, whatever its parallelism and the epoch"
+  ) {
+    // epochs shorter than a chunk, of whole chunks and not, fewer chunks than threads and more
+    val cases = for
+      length <- List(37L, 100L, 250L, 1000L, 1234L)
+      parallelism <- List(1, 2, 3, 7, 16)
+    yield (length, parallelism)
+    cases.traverse { (length, parallelism) =>
+      // the clock before the epoch, so that both walks cover it whole
+      val g = geometry(1000, length, 0.seconds)
+      val next = inputs(g, 1)
+      val value = InForce.of(0, next)
+      (
+        recorded(g, value, complete(next)),
+        recorded(g, value, complete(next), mode = LeaderSchedule.Walk.Eager(parallelism))
+      ).mapN { (paced, eager) =>
+        val clue = s"epoch of $length slots, $parallelism at once"
+        assertEquals(eager._2.of(next), paced._2.of(next), clue)
+        assert(eager._2.of(next).exists(s => s.complete && s.from == next.first), clue)
+        assertEquals(mismatches(eager._2, next), Vector.empty, clue)
+        // the chunks come in the order of their slots, each report further than the one before
+        assertEquals(eager._1.map(_._2.until), eager._1.map(_._2.until).sorted.distinct, clue)
+      }
+    }.void
+  }
+
+  test("an eager walk ends at the slot whose check fails, where the paced walk ends") {
+    // slot 1437 fails: in the fifth chunk of epoch 1, the third of a walk of three at once
+    val g = geometry(1000, 1000, 0.seconds)
+    val next = inputs(g, 1)
+    val value = InForce.of(0, next)
+    val failed = alphaOf(1437)
+    List(1, 2, 3, 7, 16).traverse { parallelism =>
+      (
+        recorded(g, value, ended(next, 1437), failing = _ == failed),
+        recorded(
+          g,
+          value,
+          ended(next, 1437),
+          mode = LeaderSchedule.Walk.Eager(parallelism),
+          failing = _ == failed
+        )
+      ).mapN { (paced, eager) =>
+        assertEquals(eager._2.of(next), paced._2.of(next), s"$parallelism at once")
+        assertEquals(eager._2.of(next).map(_.until), Some(BigInt(1437)), s"$parallelism at once")
+        assertEquals(eager._2.answer(1437, next), Answer.Uncovered)
+        assertEquals(eager._2.answer(1500, next), Answer.Uncovered)
+        assertEquals(
+          (next.first until BigInt(1437)).filter(s => eager._2.answer(s, next) != checked(s, next)),
+          Vector.empty
+        )
+      }
+    }.void
+  }
+
+  test("an eager walk of a begun epoch starts at the clock's slot, the nearest slots first") {
+    // 1 s slots, epochs of 5000, the clock at slot 1234: the first report covers three chunks from
+    // there, with no pause, and the slots before the clock stay uncovered
+    val g = geometry(1000, 5000, 1234.seconds)
+    val current = inputs(g, 0)
+    recorded(g, InForce.of(0, current), complete(current), mode = LeaderSchedule.Walk.Eager(3))
+      .map { (log, state) =>
+        assertEquals(log.headOption.map(_._2.from), Some(BigInt(1234)))
+        assertEquals(log.headOption.map(_._2.until), Some(BigInt(1534)))
+        assertEquals(log.map(_._1).distinct, Vector(at(0)))
+        assertEquals(mismatches(state, current, 1234), Vector.empty)
+        assertEquals(state.answer(1233, current), Answer.Uncovered)
+      }
+  }
+
+  test("the chunks decided at once that count: up to an unlent key, and one failed check") {
+    val g = geometry(1000, 1000, 0.seconds)
+    val i = inputs(g, 1)
+    def chunk(from: BigInt, failure: Option[ForgeError] = None) =
+      LeaderSchedule.Decided(i, from, from + 100, Vector.empty, failure)
+    val a = chunk(1000)
+    val b = chunk(1100)
+    val c = chunk(1200)
+    val failed = chunk(1100, Some(ForgeError.VrfProof(boom)))
+    assertEquals(LeaderSchedule.taken(Vector(Some(a), Some(b), Some(c))), Vector(a, b, c))
+    assertEquals(LeaderSchedule.taken(Vector(Some(a), None, Some(c))), Vector(a))
+    assertEquals(LeaderSchedule.taken(Vector(None, Some(b))), Vector.empty)
+    assertEquals(LeaderSchedule.taken(Vector(Some(a), Some(failed), Some(c))), Vector(a, failed))
   }
 
   test("a new value cancels the work under way, and a schedule of replaced inputs never answers") {

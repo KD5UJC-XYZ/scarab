@@ -1478,7 +1478,7 @@ object Main extends IOApp:
   /** The cryptography of a run, chosen once from the post-quantum setting of the network's genesis:
     * the verdicts the rules ask for, and how a block producer's key files are read.
     */
-  private final case class Cryptography(verdicts: Verdicts, keys: PoolKeys)
+  private final case class Cryptography(verdicts: Verdicts, keys: PoolKeys, shim: Option[PqShim])
 
   /** The cryptography of a network with the post-quantum setting `setting`: where it is on, the
     * verifier `backend` names ([[PqBackend]]), and, where it verifies or `forge` makes the node a
@@ -1522,14 +1522,15 @@ object Main extends IOApp:
         )
     setting match
       case PqCrypto.Disabled =>
-        Resource.pure(Cryptography(Verdicts.Direct, PoolKeys.Classical))
+        Resource.pure(Cryptography(Verdicts.Direct, PoolKeys.Classical, None))
       case on: PqCrypto.Enabled =>
         val made = backend match
           case PqBackend.Shim =>
             library(on).map(network =>
               Cryptography(
                 new Verdicts.PostQuantum(network, on),
-                new PoolKeys.PostQuantum(network, on)
+                new PoolKeys.PostQuantum(network, on),
+                Some(network.shim)
               )
             )
           case PqBackend.Jvm =>
@@ -1539,10 +1540,11 @@ object Main extends IOApp:
               .eval(IO(new Verdicts.PostQuantum(JvmVerifier(on.vrfParamsSeed), on)))
               .flatMap(verdicts =>
                 forge.fold(
-                  Resource.pure[IO, Cryptography](Cryptography(verdicts, PoolKeys.Classical))
+                  Resource.pure[IO, Cryptography](Cryptography(verdicts, PoolKeys.Classical, None))
                 )(_ =>
-                  library(on)
-                    .map(network => Cryptography(verdicts, new PoolKeys.PostQuantum(network, on)))
+                  library(on).map(network =>
+                    Cryptography(verdicts, new PoolKeys.PostQuantum(network, on), Some(network.shim))
+                  )
                 )
               )
         made.evalTap(_ =>
@@ -1794,6 +1796,7 @@ object Main extends IOApp:
           StallDiagnostics.abandoning(supervisor),
           credentials,
           crypto.keys,
+          crypto.shim,
           layout,
           listening,
           hup
@@ -1819,6 +1822,7 @@ object Main extends IOApp:
       scheduling: Scheduling[IO],
       credentials: Option[PoolCredentials],
       keys: PoolKeys,
+      shim: Option[PqShim],
       listening: Option[Listening],
       hangup: StartupHangup,
       layout: ReferenceLayout,
@@ -1974,6 +1978,7 @@ object Main extends IOApp:
       background: IO[Unit] => IO[Unit],
       credentials: Option[PoolCredentials],
       keys: PoolKeys,
+      shim: Option[PqShim],
       layout: ReferenceLayout,
       listening: Option[Listening],
       hangup: StartupHangup
@@ -2005,6 +2010,7 @@ object Main extends IOApp:
             scheduling,
             credentials,
             keys,
+            shim,
             listening,
             hangup,
             layout,
@@ -2078,6 +2084,7 @@ object Main extends IOApp:
         _ <- collectors.add(Collectors.jvm[IO])
         _ <- collectors.add(Collectors.scheduling(scheduling.stats))
         _ <- collectors.add(Collectors.utxoReads(run.store, run.warm))
+        _ <- run.shim.traverse_(shim => collectors.add(Collectors.pqShim(shim.stats[IO])))
         // the build's mux counters, into their gauges and the log every interval
         muxCounters <- NodeMuxCounters
           .forBuild[IO](options.referenceBuild, localSocket = options.localSocket.isDefined)
@@ -2483,7 +2490,10 @@ object Main extends IOApp:
       served = server.persistence[MirrorState]
       chainGate <- Mutex[IO]
       follower <- Follower.create[IO, MirrorState](
-        MeteredRules[IO, MirrorState](rules.rules),
+        MeteredRules[IO, MirrorState](
+          rules.rules,
+          Some((state, slot) => state.geometry(genesis.geometry).slotStart(slot))
+        ),
         instruments.followerEvents,
         genesis.geometry,
         NodeRules.observe(genesis.geometry),
@@ -2564,9 +2574,20 @@ object Main extends IOApp:
         headerRules,
         scheduling.compute,
         setup.retainedHeaders,
-        warm = Some((headers, state) =>
-          state.protocol.traverse_(protocol =>
-            rules.praosConfig.get.flatMap(cache.warmHeaders[IO](headers, protocol, _))
+        warm = Some(
+          HeaderCheck.Ahead(
+            (headers, state) =>
+              state.protocol.traverse_(protocol =>
+                rules.praosConfig.get.flatMap(
+                  cache.warmHeaders[IO](
+                    headers,
+                    protocol,
+                    _,
+                    Some(measured.headerVerified)
+                  )
+                )
+              ),
+            Some(measured.headerVerified)
           )
         ),
         observe = Some(counts =>

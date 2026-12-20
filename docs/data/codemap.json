@@ -1725,6 +1725,17 @@
     },
     {
       "module": "tools",
+      "path": "crypto/pq",
+      "responsibility": "Hand-run timing of the post-quantum primitives through the library of `native/pqshim`, in the `crypto.pq` package for its package-private access: signature verification and signing, the LaV VRF, and both KES schemes, with the library's own time beside the JVM's",
+      "entryPoints": [
+        "PqPrimitiveTiming"
+
+      ],
+      "suites": [],
+      "docs": []
+    },
+    {
+      "module": "tools",
       "path": "crypto/pq/jvm",
       "responsibility": "Hand-run replay of recorded post-quantum verification inputs through the JVM's verifications and the Go library, their agreement counted, of the library's LaV proofs through the JVM's prover, byte for byte, and indicative timings of each verification in both",
       "entryPoints": [
@@ -1883,8 +1894,9 @@
     {
       "module": "tools",
       "path": "node/forge",
-      "responsibility": "Hand-run comparison of a post-quantum pool's leader schedule for one epoch as the forger's check decides it with the Go library's VRF and with the JVM's",
+      "responsibility": "Hand-run checks of a post-quantum pool's leader slots, in the `node.forge` package for its package-private access: the slots of one epoch that a VRF key leads under given inputs, as the forger's leader check decides them, to compare with the list another node logs; and that epoch's schedule decided with the Go library's VRF and with the JVM's, compared slot by slot",
       "entryPoints": [
+        "PqLeaderSlots",
         "PqScheduleCompare"
       ],
       "suites": [],

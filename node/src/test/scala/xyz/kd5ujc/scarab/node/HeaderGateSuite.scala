@@ -169,6 +169,85 @@ class HeaderGateSuite extends CatsEffectSuite with ScalaCheckSuite:
     )
   }
 
+  /** A gate that records what it gives to [[HeaderCheck.Ahead]]: the sizes of the batches verified
+    * ahead, and how often a single header's check was timed.
+    */
+  private def aheadRig(
+      horizon: Int,
+      bad: Set[Bytes] = Set.empty,
+      patience: Option[LimitOnPatience[IO]] = None
+  ): IO[(Rig, Ref[IO, Vector[Int]], Ref[IO, Int])] =
+    for
+      chain <- Ref.of[IO, VolatileChain[BigInt]](VolatileChain.genesis(50, BigInt(-1)))
+      given Stateful[IO, VolatileChain[BigInt]] = RefStateful(chain)
+      verified <- Ref.of[IO, Vector[Int]](Vector.empty)
+      singles <- Ref.of[IO, Int](0)
+      seen <- Ref.of[IO, Vector[HeaderGate.Counts]](Vector.empty)
+      check = HeaderCheck.forChain[IO, BigInt, Int](
+        new Model(bad, horizon),
+        Compute.inline[IO],
+        warm = Some(
+          HeaderCheck.Ahead[IO, Int](
+            (headers, _) => verified.update(_ :+ headers.size),
+            Some(_ => singles.update(_ + 1))
+          )
+        ),
+        poll = 10.millis,
+        patience = patience
+      )
+      start <- chain.get.map(_.tip)
+      gate <- check.start(start)
+    yield (new Rig(chain, gate, seen), verified, singles)
+
+  test("a batch of several is verified ahead; a header that comes alone has its check timed once") {
+    val main = Fixtures.chain(8)
+    typed {
+      for
+        (r, verified, singles) <- aheadRig(horizon = 1000, bad = Set(main(7).hash))
+        _ <- r.gate.accept(main.take(4).map(forward))
+        afterBatch <- singles.get
+        _ <- r.gate.accept(Vector(forward(main(4))))
+        _ <- r.gate.accept(Vector(forward(main(5))))
+        // after a rollback the header is not among the leading ones, so it is not verified ahead
+        _ <- r.gate.accept(Vector(backward(main(4).point), forward(main(5))))
+        counts <- r.gate.counts
+        told <- singles.get
+        // a refusal is a verdict too
+        refused <- typed(r.gate.accept(Vector(forward(main(6))))) *>
+          typed(r.gate.accept(Vector(forward(main(7)))))
+        last <- singles.get
+        batches <- verified.get
+      yield (afterBatch, told, counts.validated, refused.isLeft, last, batches)
+    }.map(result => assertEquals(result, Right((0, 3, 7L, true, 5, Vector(4)))))
+  }
+
+  test("a single header that waits beyond the horizon is timed once, when it has its verdict") {
+    val main = Fixtures.chain(10)
+    TestControl.executeEmbed(
+      typed {
+        for
+          trace <- Ref.of[IO, Vector[Bucket]](Vector.empty)
+          paused <- IO.deferred[Unit]
+          bucket = new LimitOnPatience[IO]:
+            private val recorded = recording(trace)
+            export recorded.{configure, jumpedTo, snapshot, validated}
+            def setPaused(reason: LimitOnPatience.PauseReason, on: Boolean): IO[Unit] =
+              paused.complete(()).whenA(on).void
+          (r, _, singles) <- aheadRig(horizon = 8, patience = Some(bucket))
+          _ <- r.gate.accept(main.take(8).map(forward))
+          fiber <- r.gate.accept(Vector(forward(main(8)))).start
+          // the gate pauses the bucket when the header begins to wait
+          _ <- paused.get
+          waiting <- singles.get
+          _ <- r(main.take(4))
+          _ <- fiber.joinWithNever
+          counts <- r.gate.counts
+          told <- singles.get
+        yield (waiting, told, counts.validated, counts.waited)
+      }.map(result => assertEquals(result, Right((0, 1, 9L, 1L))))
+    )
+  }
+
   test("an invalid header raises InvalidHeader naming it; the headers before it were accepted") {
     val main = Fixtures.chain(8)
     typed {

@@ -42,6 +42,12 @@
     "def node.forge.Leadership.Evaluator#provedOutput"
    ],
    "reason": "Reuse a scheduled VRF certificate when the live key gives its output for the slot."
+  },
+  {
+   "definitions": [
+    "def node.forge.Leadership.Evaluator#evaluation"
+   ],
+   "reason": "Scala plumbing: a slot's output with the way to its proof, so that a key whose output comes only with a proof proves once (pq-prototype branch only)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Leadership.scala"

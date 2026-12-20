@@ -42,5 +42,16 @@
   "val node.forge.LeaderSchedule.InForce.none": null,
   "val node.forge.LeaderSchedule.Schedules.empty": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.LeaderSchedule.EpochSchedule#ahead",
+    "def node.forge.LeaderSchedule.Walk#chunks",
+    "def node.forge.LeaderSchedule.taken",
+    "enum node.forge.LeaderSchedule.Walk"
+   ],
+   "reason": "Scala plumbing: how many chunks of Scarab's own leader schedule are decided at once and which of them count, the decisions being those of the chunk-by-chunk walk (pq-prototype branch only)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/LeaderSchedule.scala"
 }

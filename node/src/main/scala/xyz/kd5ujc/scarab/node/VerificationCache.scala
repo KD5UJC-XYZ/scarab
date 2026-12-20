@@ -8,6 +8,7 @@ import cats.effect.syntax.all.*
 import cats.syntax.all.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
+import scala.concurrent.duration.FiniteDuration
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Nonce, OCertError, ProviderDefect}
@@ -235,11 +236,14 @@ final class VerificationCache private (
   /** Verify the signatures of the leading headers of a ChainSync batch in parallel and keep the
     * verdicts for [[forHeaders]]. `state` is the header state before the first header: its epoch
     * nonce serves the headers of that epoch (the others are verified by the rules in order).
+    * `measured` is told how long each header took, on the monotonic clock; it has no say in what is
+    * verified or kept.
     */
   def warmHeaders[F[_]: Async](
       batch: Vector[Header],
       state: xyz.kd5ujc.scarab.consensus.state.ProtocolState,
-      config: PraosConfig
+      config: PraosConfig,
+      measured: Option[FiniteDuration => F[Unit]] = None
   ): F[Unit] =
     val shelley = batch.collect { case h: Header.Shelley => h }
     shelley.headOption match
@@ -249,8 +253,8 @@ final class VerificationCache private (
         val nonce = xyz.kd5ujc.scarab.consensus.Praos.tick(state, first.era, epoch).epochNonce
         // warming is a guess at what will be asked: a failure here is the real check's to report
         shelley
-          .parTraverseN(parallelism)(h =>
-            Async[F].blocking {
+          .parTraverseN(parallelism) { h =>
+            val verified = Async[F].blocking {
               val _ = Either.catchNonFatal {
                 keepHeader(
                   HeaderKey(h.hash, config.slotsPerKesPeriod, config.maxKesEvolutions),
@@ -259,7 +263,10 @@ final class VerificationCache private (
                 warmVrf(h, config, (epoch, nonce)): Unit
               }
             }
-          )
+            measured.fold(verified)(tell =>
+              Async[F].timed(verified).flatMap((took, _) => tell(took))
+            )
+          }
           .void
 
   /** Whether every verdict of the block `hash` 's checks is here: a warming decoded it and kept the

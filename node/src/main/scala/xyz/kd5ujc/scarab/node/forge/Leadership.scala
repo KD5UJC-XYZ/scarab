@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{ForgeError, VrfCert}
 import xyz.kd5ujc.scarab.ledger.Nonce
 import xyz.kd5ujc.scarab.crypto.vrf.{
+  VrfEvaluation,
   Draft03Prover,
   VrfSigningFailure,
   VrfSigningKey,
@@ -33,11 +34,19 @@ object Leadership:
     ): Either[VrfSigningFailure, Draft03Prover.Proved] =
       prove(alpha)
 
+    /** What [[decide]] asks of a slot's input: its output, and the proof for a won slot. A key
+      * whose output comes only with its proof gives both from the one computation.
+      */
+    def evaluation(alpha: Bytes): Either[VrfSigningFailure, VrfEvaluation] =
+      output(alpha).map(o => VrfEvaluation(o, () => provedOutput(alpha, o)))
+
   private[forge] object Evaluator:
     def of(key: VrfSigningKey): Evaluator = new Evaluator:
       def output(alpha: Bytes): Either[VrfSigningFailure, Bytes] = key.output(alpha)
       def prove(alpha: Bytes): Either[VrfSigningFailure, Draft03Prover.Proved] =
         key.prove(alpha)
+      override def evaluation(alpha: Bytes): Either[VrfSigningFailure, VrfEvaluation] =
+        key.evaluation(alpha)
 
     /** The re-check of a slot the schedule leads (#1101, decision 5): `key` 's output evaluated
       * again, and the schedule's certificate `cert` for the proof, which the schedule built from
@@ -53,6 +62,17 @@ object Leadership:
       ): Either[VrfSigningFailure, Draft03Prover.Proved] =
         if output == cert.output then Right(Draft03Prover.Proved(cert.proof, cert.output))
         else key.prove(alpha)
+      override def evaluation(alpha: Bytes): Either[VrfSigningFailure, VrfEvaluation] =
+        key
+          .evaluation(alpha)
+          .map(e =>
+            VrfEvaluation(
+              e.output,
+              () =>
+                if e.output == cert.output then Right(Draft03Prover.Proved(cert.proof, cert.output))
+                else e.proved()
+            )
+          )
 
   /** The pool's VRF key as the forger lends it (#1418): for one evaluation at a time, under a lease
     * on the credentials in force ([[HotKeys]]), so that a reload never erases the key while it is
@@ -110,8 +130,10 @@ object Leadership:
               .flatMap(_ => proof(key, alpha))
           case EpochInputs.OverlaySlot.Stake =>
             for
-              output <- key.output(alpha).leftMap(ForgeError.VrfProof(_))
-              value <- Leader.rawLeaderValue(output).leftMap(ForgeError.LeaderThreshold(_))
+              evaluation <- key.evaluation(alpha).leftMap(ForgeError.VrfProof(_))
+              value <- Leader
+                .rawLeaderValue(evaluation.output)
+                .leftMap(ForgeError.LeaderThreshold(_))
               fraction <- (if inputs.stake <= 0 then Leader.Fraction.checked(0, 1)
                            else Leader.Fraction.checked(inputs.stake, inputs.total))
                 .leftMap(ForgeError.LeaderThreshold(_))
@@ -119,7 +141,7 @@ object Leadership:
                 .check(value, fraction, inputs.activeSlotsCoeff, Leader.Range512)
                 .leftMap(ForgeError.LeaderThreshold(_))
               _ <- Either.cond(decision == Leader.Decision.Eligible, (), ForgeError.NotLeader(slot))
-              proved <- key.provedOutput(alpha, output).leftMap(ForgeError.VrfProof(_))
+              proved <- evaluation.proved().leftMap(ForgeError.VrfProof(_))
             yield VrfCert(proved.output, proved.proof)
 
   private[forge] def proof(key: Evaluator, alpha: Bytes): Either[ForgeError, VrfCert] =
@@ -146,8 +168,8 @@ object Leadership:
       s <- Vrf.Slot.fromBigInt(slot).leftMap(ForgeError.VrfInput(_))
       input <- Vrf.Input.create(s, nonce).leftMap(ForgeError.VrfInput(_))
       alpha <- Vrf.alpha(input).leftMap(ForgeError.VrfInput(_))
-      output <- key.output(alpha).leftMap(ForgeError.VrfProof(_))
-      value <- Leader.leaderValue(output).leftMap(ForgeError.LeaderThreshold(_))
+      evaluation <- key.evaluation(alpha).leftMap(ForgeError.VrfProof(_))
+      value <- Leader.leaderValue(evaluation.output).leftMap(ForgeError.LeaderThreshold(_))
       fraction <- (if stake <= 0 then Leader.Fraction.checked(0, 1)
                    else Leader.Fraction.checked(stake, totalStake))
         .leftMap(ForgeError.LeaderThreshold(_))
@@ -155,5 +177,5 @@ object Leadership:
         .check(value, fraction, activeSlotsCoeff)
         .leftMap(ForgeError.LeaderThreshold(_))
       _ <- Either.cond(decision == Leader.Decision.Eligible, (), ForgeError.NotLeader(slot))
-      proved <- key.provedOutput(alpha, output).leftMap(ForgeError.VrfProof(_))
+      proved <- evaluation.proved().leftMap(ForgeError.VrfProof(_))
     yield VrfCert(proved.output, proved.proof)

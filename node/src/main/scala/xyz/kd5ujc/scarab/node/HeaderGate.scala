@@ -204,6 +204,21 @@ object HeaderCheck:
     def start(intersection: ChainSync.Point) = Applicative[F].pure(HeaderGate.none[F])
     def withLeios(leios: LeiosChainSync[F]): HeaderCheck[F] = this
 
+  /** What a check is given for the signatures of a batch's headers.
+    *
+    * @param verify
+    *   called with the leading headers of a batch of several and the header state before them, to
+    *   verify their signatures in parallel ahead of the sequential rules (see
+    *   [[VerificationCache.warmHeaders]])
+    * @param single
+    *   told how long the rules took over the header of a batch of one, which `verify` is not called
+    *   for, once the rules have a verdict on it; it has no say in the check
+    */
+  final case class Ahead[F[_], H](
+      verify: (Vector[Header], H) => F[Unit],
+      single: Option[FiniteDuration => F[Unit]] = None
+  )
+
   /** Every production header-first session uses the same canonical all-era state. Genesis also
     * shares these states across accepted CSJ jumps. The equality witness is supplied by the
     * compiler; arbitrary test state types cannot be recovered with an erased cast or installed as a
@@ -214,7 +229,7 @@ object HeaderCheck:
       compute: Compute[F],
       retained: Int,
       poll: FiniteDuration = 20.millis,
-      warm: Option[(Vector[Header], NodeHeaderState) => F[Unit]] = None,
+      warm: Option[Ahead[F, NodeHeaderState]] = None,
       observe: Option[HeaderGate.Counts => F[Unit]] = None,
       added: Option[HeaderGate.Counts => F[Unit]] = None,
       changes: Option[Changes[F]] = None
@@ -252,7 +267,7 @@ object HeaderCheck:
       compute: Compute[F],
       retained: Int,
       poll: FiniteDuration = 20.millis,
-      warm: Option[(Vector[Header], NodeHeaderState) => F[Unit]] = None,
+      warm: Option[Ahead[F, NodeHeaderState]] = None,
       observe: Option[HeaderGate.Counts => F[Unit]] = None,
       added: Option[HeaderGate.Counts => F[Unit]] = None,
       changes: Option[Changes[F]] = None
@@ -266,8 +281,7 @@ object HeaderCheck:
   /** Header-first validation against the node's own chain.
     *
     * @param warm
-    *   called with the headers of a batch and the header state before them, to verify their
-    *   signatures in parallel ahead of the sequential rules (see [[VerificationCache.warmHeaders]])
+    *   what verifies the signatures of a batch's headers ahead of the rules ([[Ahead]])
     * @param observe
     *   called with the running counts of the session after every batch
     * @param added
@@ -278,7 +292,7 @@ object HeaderCheck:
   def forChain[F[_]: Async, S, H](
       rules: HeaderRules[S, H],
       compute: Compute[F],
-      warm: Option[(Vector[Header], H) => F[Unit]] = None,
+      warm: Option[Ahead[F, H]] = None,
       poll: FiniteDuration = 20.millis,
       retained: Int = 4096,
       observe: Option[HeaderGate.Counts => F[Unit]] = None,
@@ -381,7 +395,7 @@ object HeaderCheck:
   private final class ChainCheck[F[_]: Async, S, H](
       rules: HeaderRules[S, H],
       compute: Compute[F],
-      warm: Option[(Vector[Header], H) => F[Unit]],
+      warm: Option[Ahead[F, H]],
       poll: FiniteDuration,
       retained: Int,
       observe: Option[HeaderGate.Counts => F[Unit]],
@@ -820,15 +834,16 @@ object HeaderCheck:
               case _                        => false
             }
             .collect { case SyncEvent.RollForward(h, _) => h }
+          val ahead = leading.sizeIs > 1
           tally.get.flatMap(before =>
             compute.within(
               state.get
-                .flatMap(hc => hc.tipState.traverse_(h => warm.traverse_(_(leading, h))))
-                .whenA(leading.sizeIs > 1) *>
+                .flatMap(hc => hc.tipState.traverse_(h => warm.traverse_(_.verify(leading, h))))
+                .whenA(ahead) *>
                 batch.traverse_ {
                   case SyncEvent.RollBackward(point, _) =>
                     rollback(point) *> publication.traverse_(_(Event.RolledBack(point)))
-                  case SyncEvent.RollForward(header, _) => forward(header)
+                  case SyncEvent.RollForward(header, _) => forward(header, measured = !ahead)
                 }
             ) *> tally.get.flatMap(c =>
               observe.traverse_(_(c)) *>
@@ -869,11 +884,12 @@ object HeaderCheck:
           }
 
         private def forward(
-            header: Header
+            header: Header,
+            measured: Boolean
         )(using Raise[F, PeerError], Raise[F, Reintersection]): F[Unit] =
           prepareHeader(header)
             .flatMap {
-              case HeaderGate.Acceptance.Accepted => resolve(header, waited = false)
+              case HeaderGate.Acceptance.Accepted => resolve(header, waited = false, measured)
               case HeaderGate.Acceptance.Restart(point) =>
                 Raise[F, Reintersection].raise(Reintersection.Lost(point))
               case HeaderGate.Acceptance.End(point) =>
@@ -936,22 +952,39 @@ object HeaderCheck:
           */
         private def resolve(
             header: Header,
-            waited: Boolean
+            waited: Boolean,
+            measured: Boolean
         )(using
             Raise[F, PeerError],
             Raise[F, Reintersection]
         ): F[(Outcome[H], Boolean, Option[H])] =
           (state.get, prepared.getAndSet(None)).tupled.flatMap {
             case (hc, Some((h, parent, previous, run))) if h == header && parent == hc.tipPoint =>
-              if hc.canExtend(header) then F.delay(run()).map((_, waited, Some(previous)))
+              if hc.canExtend(header) then
+                timed(measured)(F.delay(run())).map((_, waited, Some(previous)))
               else
                 protocol(PeerError.ProtocolProblem.HeaderDoesNotExtend(header.point, hc.tipPoint))
-            case _ => resolveFresh(header, waited)
+            case _ => resolveFresh(header, waited, measured)
           }
+
+        /** `check`, and when `measured` and it gave a verdict, how long it took told to
+          * [[Ahead.single]]: a check that must wait is asked again and is not counted.
+          */
+        private def timed(measured: Boolean)(check: F[Outcome[H]]): F[Outcome[H]] =
+          warm
+            .flatMap(_.single)
+            .filter(_ => measured)
+            .fold(check)(tell =>
+              F.timed(check).flatMap {
+                case (_, later @ Outcome.Later(_)) => F.pure(later)
+                case (took, outcome)               => tell(took).as(outcome)
+              }
+            )
 
         private def resolveFresh(
             header: Header,
-            waited: Boolean
+            waited: Boolean,
+            measured: Boolean
         )(using
             Raise[F, PeerError],
             Raise[F, Reintersection]
@@ -971,12 +1004,14 @@ object HeaderCheck:
                 val anchor = anchorOf(current, hc)
                 (tipState, anchor) match
                   case (Some(prev), Some((anchorState, tip))) =>
-                    F.delay(rules.validate(anchorState, tip, prev, header)).flatMap {
-                      case Outcome.Later(_) => wait(header, waited, hc, selected, version)
-                      case other            => F.pure((other, waited, Some(prev)))
-                    }
+                    timed(measured)(F.delay(rules.validate(anchorState, tip, prev, header)))
+                      .flatMap {
+                        case Outcome.Later(_) =>
+                          wait(header, waited, measured, hc, selected, version)
+                        case other => F.pure((other, waited, Some(prev)))
+                      }
                   // the parent's header state is not known until our chain applies it
-                  case (None, Some(_)) => wait(header, waited, hc, selected, version)
+                  case (None, Some(_)) => wait(header, waited, measured, hc, selected, version)
                   case (_, None) =>
                     Raise[F, Reintersection].raise(Reintersection.Lost(hc.tipPoint))
           yield result
@@ -1012,6 +1047,7 @@ object HeaderCheck:
         private def wait(
             header: Header,
             waited: Boolean,
+            measured: Boolean,
             hc: HeaderChain[H],
             selected: Option[ChainSelection.Local],
             version: Option[Long]
@@ -1023,7 +1059,7 @@ object HeaderCheck:
             case Some(problem) =>
               PeerError.Genesis(problem).raise[F, (Outcome[H], Boolean, Option[H])]
             case None =>
-              val waiting = waitForChange(version) *> resolve(header, waited = true)
+              val waiting = waitForChange(version) *> resolve(header, waited = true, measured)
               patience
                 .filter(_ => !waited)
                 .fold(waiting)(p =>

@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.ledger.{
   BlockRule,
   EpochGeometry,
   Fixtures,
+  Header,
   NodeError,
   ValidationError
 }
@@ -281,6 +282,104 @@ class CollectorsSuite extends CatsEffectSuite:
           case h: Family.Histogram => assertEquals(h.series(Nil).count, 1L)
           case other               => fail(s"not a histogram: $other")
         assertEquals(counter(s, Catalogue.validationErrors, BlockRule.Structure), None)
+    }
+  }
+
+  private def observed[L](s: Snapshot, d: HistogramDef[L], l: L): Option[(Long, Double)] =
+    s.families
+      .get(d.name)
+      .collect { case f: Family.Histogram =>
+        f.series.get(d.labels.values(l)).map(h => (h.count, h.sum))
+      }
+      .flatten
+
+  private def shaped(head: Int): Header.Shelley = header match
+    case h: Header.Shelley =>
+      h.copy(
+        raw = Bytes(Vector(0x82.toByte, head.toByte) ++ Vector.fill(98)(0.toByte)),
+        bodySize = 7
+      )
+    case other => fail(s"not a Shelley header: $other")
+
+  test("measured rules observe the sizes of an applied block by the form of its header") {
+    registry.flatMap { metrics =>
+      given Metrics[IO] = metrics
+      val metered = MeteredRules[IO, Int](accepted)
+      for
+        result <- withHandle {
+          metered(0, shaped(0x8c), Bytes(Vector.fill(300)(1.toByte))) *>
+            metered(1, shaped(0x8a), Bytes(Vector.fill(200)(1.toByte)))
+        }
+        s <- metrics.snapshot
+      yield
+        assertEquals(result, Right(2))
+        assertEquals(
+          observed(s, Catalogue.headerBytes, (HeaderFieldsLabel.Twelve, CertificateLabel.Signed)),
+          Some((1L, 100.0))
+        )
+        assertEquals(
+          observed(s, Catalogue.headerBytes, (HeaderFieldsLabel.Ten, CertificateLabel.Signed)),
+          Some((1L, 100.0))
+        )
+        assertEquals(observed(s, Catalogue.blockBodyBytes, ()), Some((2L, 14.0)))
+        assertEquals(observed(s, Catalogue.blockBytes, ()), Some((2L, 500.0)))
+        assertEquals(observed(s, Catalogue.blockArrivalDelay, ()).map(_._1), Some(0L))
+    }
+  }
+
+  test("measured rules observe no size for a block the rules refuse") {
+    registry.flatMap { metrics =>
+      given Metrics[IO] = metrics
+      for
+        _ <- withHandle {
+          MeteredRules[IO, Int](refusing(BlockFailure.BodyCommitment))(0, shaped(0x8c), Bytes.empty)
+        }
+        s <- metrics.snapshot
+      yield assertEquals(observed(s, Catalogue.blockBytes, ()).map(_._1), Some(0L))
+    }
+  }
+
+  test("measured rules observe the delays of a block near its slot and none of a catch-up") {
+    registry.flatMap { metrics =>
+      given Metrics[IO] = metrics
+      for
+        now <- IO.realTimeInstant
+        // slot 1 began two seconds ago, every other slot an hour ago
+        metered = MeteredRules[IO, Int](
+          accepted,
+          Some((_, slot) => if slot == 1 then now.minusSeconds(2) else now.minusSeconds(3600))
+        )
+        result <- withHandle {
+          metered(0, header, Bytes.empty) *> metered(1, Fixtures.header(2, 2, None), Bytes.empty)
+        }
+        s <- metrics.snapshot
+      yield
+        assertEquals(result, Right(2))
+        val arrival = observed(s, Catalogue.blockArrivalDelay, ())
+        val adoption = observed(s, Catalogue.blockAdoptionDelay, ())
+        assertEquals(arrival.map(_._1), Some(1L))
+        assertEquals(adoption.map(_._1), Some(1L))
+        assert(arrival.exists(_._2 >= 2.0), s"arrival $arrival")
+        assert(adoption.zip(arrival).exists((a, b) => a._2 >= b._2), s"$adoption before $arrival")
+    }
+  }
+
+  test("the post-quantum library's collector advances the calls and the time of each operation") {
+    import xyz.kd5ujc.scarab.crypto.pq.PqShim
+    registry.flatMap { metrics =>
+      given Metrics[IO] = metrics
+      def reading(calls: Long, nanos: Long) = IO.pure(
+        Vector(PqShim.CallStats(PqShim.Operation.VrfVerify, calls, nanos)).asRight[PqShim.Failure]
+      )
+      for
+        _ <- Collectors.pqShim(reading(2, 8_000_000L))
+        _ <- Collectors.pqShim(IO.pure(PqShim.Failure.Panicked.asLeft))
+        _ <- Collectors.pqShim(reading(3, 12_500_000L))
+        s <- metrics.snapshot
+      yield
+        assertEquals(counter(s, Catalogue.pqShimCalls, PqShim.Operation.VrfVerify), Some(3.0))
+        assertEquals(counter(s, Catalogue.pqShimSeconds, PqShim.Operation.VrfVerify), Some(0.0125))
+        assertEquals(counter(s, Catalogue.pqShimCalls, PqShim.Operation.VrfProve), None)
     }
   }
 

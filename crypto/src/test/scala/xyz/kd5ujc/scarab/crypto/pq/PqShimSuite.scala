@@ -82,6 +82,34 @@ class PqShimSuite extends CatsEffectSuite:
     assertEquals(PqShim.knownAnswers(shim), Right(()))
   }
 
+  test("the library counts its calls by operation, a verification by its key's scheme") {
+    assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
+    def calls(stats: Vector[PqShim.CallStats], operation: PqShim.Operation): Long =
+      stats.filter(_.operation == operation).map(_.calls).sum
+    val mlDsa44 = Cip0206Vectors.verification.filter(v =>
+      PqObject.parseAs(v.publicKey, PqKind.PublicKey).map(_.algorithm) == Right(PqAlgorithm.MlDsa44)
+    )
+    PqShimLibrary.loaded.flatMap(_.fold(why => IO(fail(why.message)), IO.pure)).flatMap { shim =>
+      for
+        before <- shim.stats[IO].map(get)
+        _ = mlDsa44.foreach(v => shim.verifyObject(v.publicKey, v.message, v.signature))
+        after <- shim.stats[IO].map(get)
+      yield
+        assert(mlDsa44.nonEmpty)
+        assertEquals(after.map(_.operation), PqShim.Operation.values.toVector)
+        assertEquals(
+          calls(after, PqShim.Operation.VerifyMlDsa44) -
+            calls(before, PqShim.Operation.VerifyMlDsa44),
+          mlDsa44.size.toLong
+        )
+        assertEquals(
+          calls(after, PqShim.Operation.VrfProve),
+          calls(before, PqShim.Operation.VrfProve)
+        )
+        assert(after.zip(before).forall((a, b) => a.nanos >= b.nanos && a.calls >= b.calls))
+    }
+  }
+
   withShim("the CIP-0206 verification vectors, as VerifyObject decides them") { shim =>
     assertEquals(Cip0206Vectors.verification.size, 16)
     Cip0206Vectors.verification.foreach { v =>
@@ -194,6 +222,37 @@ class PqShimSuite extends CatsEffectSuite:
         (one, other) => IO((one, other).tupled.fold(why => fail(why.toString), body.tupled))
       }
     }
+
+  withNetworks(
+    "an FN-DSA-512 signature whose compressed data runs past the buffer is refused by the network's verifier"
+  ) { (network, _) =>
+    import xyz.kd5ujc.scarab.crypto.pq.jvm.{CompressedEncoding, FnDsa512}
+    val shim = network.shim
+    val message = bytes(32, 0x5a)
+    val key = get(shim.publicKeyObject(PqAlgorithm.FnDsa512, bytes(32, 7)))
+    val signature = get(shim.signObject(PqAlgorithm.FnDsa512, bytes(32, 7), message))
+    val header = signature.size - FnDsa512.SignatureSize
+    val past = signature.take(header) ++ CompressedEncoding.runningPastEnd(signature.drop(header))
+    assertEquals(network.verifyObject(key, message, signature), Right(true))
+    assertEquals(network.verifyObject(key, message, past), Right(false))
+    // the library itself gives no verdict on it
+    assert(shim.verifyObject(key, message, past).isLeft)
+    // an object the library refuses as malformed is still its to refuse
+    assertEquals(
+      network.verifyObject(key, message, past.take(past.size - 1)),
+      Left(Failure.Malformed)
+    )
+    List(PqKesScheme.Sum6FnDsa512, PqKesScheme.HashedCompactSum6FnDsa512).foreach { scheme =>
+      val (root, kes) = get(shim.kesSignAt(scheme, bytes(32, 9), 3L, message))
+      val start = kes.size - PqObject.kesSignature(kes).fold(fail(s"$scheme"))(_.body.size)
+      val leaf = kes.slice(start, start + FnDsa512.SignatureSize)
+      val pastLeaf = kes.take(start) ++ CompressedEncoding.runningPastEnd(leaf) ++
+        kes.drop(start + FnDsa512.SignatureSize)
+      assertEquals(network.kesVerifyObject(root, 3L, message, kes), Right(true), s"$scheme")
+      assertEquals(network.kesVerifyObject(root, 3L, message, pastLeaf), Right(false), s"$scheme")
+      assert(shim.kesVerifyObject(root, 3L, message, pastLeaf).isLeft, s"$scheme")
+    }
+  }
 
   withNetworks("VRF: a proof verifies for its message, output, key and setup only") {
     (network, other) =>

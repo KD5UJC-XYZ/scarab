@@ -24,5 +24,13 @@
   "object node.metrics.Collectors.Registry": null,
   "object node.metrics.Jvm": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.metrics.Collectors.pqShim"
+   ],
+   "reason": "Scala plumbing: the scrape-time reading of the post-quantum library's own call counts into Scarab's metrics (pq-prototype branch only)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Collectors.scala"
 }

@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: Apache-2.0
+// Grafana Alloy beside the nodes of the post-quantum devnet: the nodes' /metrics, the resources and the logs of the
+// containers named qd-*, pushed to the monitoring server. An instance of its own, apart from the agent (../agent).
+//
+// Every series and stream leaves with environment="quantum-dingo" and job="pq-prototype", and none with a `host` or
+// `role` label: the general dashboards select host=~"$host" and the pool alert rules role="pool" or job="scarab"
+// (README.md, "What keeps these series out of the other dashboards and alerts").
+
+prometheus.remote_write "server" {
+  endpoint { url = sys.env("PROMETHEUS_PUSH_URL") }
+}
+loki.write "server" {
+  endpoint { url = sys.env("LOKI_PUSH_URL") }
+}
+
+// ---- the nodes' /metrics --------------------------------------------------------------------------------------
+
+// A JSON list of targets, one per node: {"__address__": "<host>:<port>", "node": "<name>",
+// "implementation": "scarab" or "dingo"} (targets.example.json). Read again when the file changes.
+local.file "nodes" { filename = "/etc/alloy/targets.json" }
+
+discovery.relabel "nodes" {
+  targets = encoding.from_json(local.file.nodes.content)
+  // what the targets file may not set
+  rule {
+    regex  = "host|role|container"
+    action = "labeldrop"
+  }
+  rule {
+    target_label = "job"
+    replacement  = "pq-prototype"
+  }
+  rule {
+    target_label = "environment"
+    replacement  = "quantum-dingo"
+  }
+  rule {
+    target_label = "instance"
+    replacement  = sys.env("PQ_HOST")
+  }
+}
+
+prometheus.scrape "nodes" {
+  targets         = discovery.relabel.nodes.output
+  job_name        = "pq-prototype"
+  metrics_path    = "/metrics"
+  scrape_interval = "10s"
+  scrape_timeout  = "8s"
+  forward_to      = [prometheus.relabel.nodes.receiver]
+}
+
+prometheus.relabel "nodes" {
+  // Two pool alert rules read a metric name with no label matcher, so a series of that name from here would be
+  // theirs: PoolNoHotPeers (cardano_node_metrics_peerSelection_Hot_int == 0) and PoolFollowerStalled
+  // (scarab_follower_stalled == 1). The PQ dashboard reads neither; they are not sent.
+  rule {
+    source_labels = ["__name__"]
+    regex         = "cardano_node_metrics_peerSelection_Hot_int|scarab_follower_stalled"
+    action        = "drop"
+  }
+  // PoolBehindPeers subtracts cardano_node_metrics_slotNum_int from scarab_peer_tip_slot, both without a matcher,
+  // paired on (host, container). The PQ dashboard needs both names, so the peer tip leaves with a container value
+  // that no slot series carries: the rule finds no pair for it and the alert cannot fire for these nodes.
+  rule {
+    source_labels = ["__name__"]
+    regex         = "scarab_peer_tip_slot"
+    target_label  = "container"
+    replacement   = "pq-peer-tip"
+  }
+  // A node's own `role` or `host` label (Dingo's dingo_chainsync_csj_peers has `role`) keeps its value under
+  // another name.
+  rule {
+    source_labels = ["role"]
+    regex         = "(.+)"
+    target_label  = "exported_role"
+  }
+  rule {
+    source_labels = ["host"]
+    regex         = "(.+)"
+    target_label  = "exported_host"
+  }
+  rule {
+    regex  = "role|host"
+    action = "labeldrop"
+  }
+  forward_to = [prometheus.remote_write.server.receiver]
+}
+
+// ---- the containers' resources, qd-* only ---------------------------------------------------------------------
+
+// One source, named by PQ_CONTAINER_SOURCE: "cadvisor" (below), or "docker-stats" (docker_stats_exporter.py, the
+// compose profile of that name) for a host where cAdvisor sees no container. Both give the same metric names
+// under `name`; the target of the source not named is dropped, so no series is sent twice and none is scraped
+// for nothing.
+
+prometheus.exporter.cadvisor "containers" {
+  docker_host      = "unix:///var/run/docker.sock"
+  storage_duration = "1m"
+  docker_only      = true
+}
+
+discovery.relabel "containers" {
+  targets = prometheus.exporter.cadvisor.containers.targets
+  rule {
+    target_label = "__tmp_container_source"
+    replacement  = sys.env("PQ_CONTAINER_SOURCE")
+  }
+  rule {
+    source_labels = ["__tmp_container_source"]
+    regex         = "cadvisor"
+    action        = "keep"
+  }
+  rule {
+    // the exporter's own job is integrations/cadvisor
+    target_label = "job"
+    replacement  = "pq-prototype"
+  }
+  rule {
+    target_label = "environment"
+    replacement  = "quantum-dingo"
+  }
+  rule {
+    target_label = "instance"
+    replacement  = sys.env("PQ_HOST")
+  }
+}
+
+prometheus.scrape "containers" {
+  targets         = discovery.relabel.containers.output
+  job_name        = "pq-prototype"
+  scrape_interval = "10s"
+  scrape_timeout  = "8s"
+  forward_to      = [prometheus.relabel.containers.receiver]
+}
+
+discovery.relabel "stats" {
+  targets = [{"__address__" = "docker-stats:9417"}]
+  rule {
+    target_label = "__tmp_container_source"
+    replacement  = sys.env("PQ_CONTAINER_SOURCE")
+  }
+  rule {
+    source_labels = ["__tmp_container_source"]
+    regex         = "docker-stats"
+    action        = "keep"
+  }
+  rule {
+    target_label = "job"
+    replacement  = "pq-prototype"
+  }
+  rule {
+    target_label = "environment"
+    replacement  = "quantum-dingo"
+  }
+  rule {
+    target_label = "instance"
+    replacement  = sys.env("PQ_HOST")
+  }
+}
+
+prometheus.scrape "stats" {
+  targets         = discovery.relabel.stats.output
+  job_name        = "pq-prototype"
+  metrics_path    = "/metrics"
+  scrape_interval = "10s"
+  scrape_timeout  = "8s"
+  forward_to      = [prometheus.relabel.containers.receiver]
+}
+
+prometheus.relabel "containers" {
+  // Either source names a container in `name`. Everything else (other containers, the machine, the scrape's own `up`)
+  // is not sent.
+  rule {
+    source_labels = ["name"]
+    regex         = "qd-.*"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["name"]
+    target_label  = "container"
+  }
+  rule {
+    regex  = "role|host"
+    action = "labeldrop"
+  }
+  forward_to = [prometheus.remote_write.server.receiver]
+}
+
+// ---- the containers' logs, qd-* only --------------------------------------------------------------------------
+
+discovery.docker "qd" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "30s"
+  filter {
+    // Docker matches this anywhere in a name; the rule below anchors it
+    name   = "name"
+    values = ["qd-"]
+  }
+}
+
+discovery.relabel "qd" {
+  targets = discovery.docker.qd.targets
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/qd-.*"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+  rule {
+    target_label = "environment"
+    replacement  = "quantum-dingo"
+  }
+  rule {
+    target_label = "instance"
+    replacement  = sys.env("PQ_HOST")
+  }
+}
+
+loki.source.docker "qd" {
+  host             = "unix:///var/run/docker.sock"
+  targets          = discovery.relabel.qd.output
+  labels           = { job = "pq-prototype" }
+  forward_to       = [loki.write.server.receiver]
+  refresh_interval = "30s"
+}

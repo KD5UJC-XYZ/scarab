@@ -9,6 +9,7 @@ import java.lang.management.ManagementFactory
 import scala.jdk.CollectionConverters.*
 import scala.util.Try
 import xyz.kd5ujc.scarab.consensus.{SchedulingStats, VolatileChain}
+import xyz.kd5ujc.scarab.crypto.pq.PqShim
 import xyz.kd5ujc.scarab.ledger.EpochGeometry
 import xyz.kd5ujc.scarab.network.{ConnectionManager, InboundGovernorCounters}
 import xyz.kd5ujc.scarab.network.selection.PeerMetrics
@@ -266,6 +267,17 @@ object Collectors:
           metrics.advance(forgeSkipped, label, skipped.getOrElse(label, 0L).toDouble)
         )
     }
+
+  /** The post-quantum library's own count of its calls and of the time they took, by operation. A
+    * reading that fails leaves the counters as they were.
+    */
+  def pqShim[F[_]: Monad](
+      stats: F[Either[PqShim.Failure, Vector[PqShim.CallStats]]]
+  )(using metrics: Metrics[F]): F[Unit] =
+    stats.flatMap(_.traverse_(_.traverse_ { s =>
+      metrics.advance(Catalogue.pqShimCalls, s.operation, s.calls.toDouble) *>
+        metrics.advance(Catalogue.pqShimSeconds, s.operation, s.nanos / 1e9)
+    }))
 
   /** The leader schedule (#1101, decision 7): of the epoch the clock is in and of the next, the led
     * slots found so far, the expected number and whether it is complete, each absent while that

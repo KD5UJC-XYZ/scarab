@@ -3662,14 +3662,21 @@ object Forger:
     // what is public of the credentials, taken before the hot keys own them
     (
       Async[F].delay(Pool.of(credentials)),
-      HotKeys.create[F](credentials, source, config, events, enabled, poolKeys)
-    ).flatMapN((pool, hot) =>
+      HotKeys.create[F](credentials, source, config, events, enabled, poolKeys),
+      Async[F].delay(Runtime.getRuntime.availableProcessors)
+    ).flatMapN((pool, hot, processors) =>
       (
         Ref.of[F, Option[Crossed]](None),
         Ref.of[F, Vector[((Option[Bytes], BigInt), LeaderView)]](Vector.empty),
         Ref.of[F, Vector[Forged]](Vector.empty),
         ForgeStats.create[F],
-        LeaderSchedule.create[F](config.geometry, hot.keys, Some(clockNow), Some(sleeping)),
+        LeaderSchedule.create[F](
+          config.geometry,
+          hot.keys,
+          Some(clockNow),
+          Some(sleeping),
+          poolKeys.scheduleWalk(processors)
+        ),
         Shared.create[F],
         Ref.of[F, Map[BigInt, PreparedForging.LookedAhead]](Map.empty)
       ).mapN { (cache, viewed, pending, stats, schedule, shared, lookedAhead) =>

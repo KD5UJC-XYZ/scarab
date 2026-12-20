@@ -3,5 +3,13 @@
   "def node.metrics.MeteredRules.apply": null,
   "object node.metrics.MeteredRules": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "val node.metrics.MeteredRules.CatchUp"
+   ],
+   "reason": "Scala plumbing: the bound past which a block's delay from its slot is a catch-up's and is not observed by Scarab's metrics (pq-prototype branch only)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/MeteredRules.scala"
 }

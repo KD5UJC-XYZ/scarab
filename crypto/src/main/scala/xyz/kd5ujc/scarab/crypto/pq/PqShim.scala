@@ -84,6 +84,34 @@ final class PqShim private (handles: PqShim.Handles):
 
   def abiVersion: Either[Failure, Long] = confined(_ => PqShim.call(handles.abiVersion))
 
+  /** The calls of each operation and the time they took inside the library since it was loaded, as
+    * the library counts them (`scarab_pq_stats`, `native/pqshim/shim.go`): a reading of a counter
+    * that moves, so an effect. The time is the library's own, without the copying of the arguments
+    * on this side of the call.
+    */
+  def stats[F[_]: Sync]: F[Either[Failure, Vector[PqShim.CallStats]]] =
+    Sync[F].delay {
+      confined { arena =>
+        val operations = PqShim.Operation.values
+        val out = arena.allocate(ValueLayout.JAVA_LONG, 2L * operations.length)
+        PqShim
+          .call(handles.stats, out, java.lang.Long.valueOf(2L * operations.length))
+          .flatMap { written =>
+            Either.cond(
+              written == operations.length.toLong,
+              operations.toVector.map(op =>
+                PqShim.CallStats(
+                  op,
+                  out.getAtIndex(ValueLayout.JAVA_LONG, 2L * op.ordinal),
+                  out.getAtIndex(ValueLayout.JAVA_LONG, 2L * op.ordinal + 1)
+                )
+              ),
+              PqShim.refusal(written)
+            )
+          }
+      }
+    }
+
   def verifyObject(key: Bytes, message: Bytes, signature: Bytes): Either[Failure, Boolean] =
     confined { arena =>
       PqShim
@@ -441,7 +469,19 @@ object PqShim:
       shim.vrfProve(setup, seed, message)
 
   /** The version `scarab_pq_abi_version` must return (`AbiVersion`, `native/pqshim/shim.go`). */
-  val AbiVersion: Long = 4L
+  val AbiVersion: Long = 5L
+
+  /** What the library counts its calls by, in the order of its `op` constants
+    * (`native/pqshim/shim.go`): a verification of a signature object by the scheme its key object
+    * names, and each other function.
+    */
+  enum Operation:
+    case VerifyMlDsa44, VerifyFnDsa512, VerifyOther, PublicKeyObject, SignObject, KesVerify,
+      KesSignAt, KesKeyGenerate, KesKeyRoot, KesKeySign, KesKeyUpdate, VrfSetupNew, VrfPublicKey,
+      VrfProve, VrfVerify
+
+  /** The calls of `operation` since the library was loaded and the nanoseconds they took. */
+  final case class CallStats(operation: Operation, calls: Long, nanos: Long)
 
   /** Why a call gave no verdict or no bytes. */
   enum Failure:
@@ -525,7 +565,8 @@ object PqShim:
       vrfSetupFree: MethodHandle,
       vrfPublicKeyObject: MethodHandle,
       vrfProve: MethodHandle,
-      vrfVerify: MethodHandle
+      vrfVerify: MethodHandle,
+      stats: MethodHandle
   )
 
   private val A = ValueLayout.ADDRESS
@@ -566,7 +607,8 @@ object PqShim:
       function("scarab_pq_vrf_setup_free", FunctionDescriptor.of(I, J)),
       function("scarab_pq_vrf_public_key_object", FunctionDescriptor.of(J, J, A, A, J)),
       function("scarab_pq_vrf_prove", FunctionDescriptor.of(J, J, A, A, J, A, A, J)),
-      function("scarab_pq_vrf_verify", FunctionDescriptor.of(I, J, A, J, A, J, A, J, A, J))
+      function("scarab_pq_vrf_verify", FunctionDescriptor.of(I, J, A, J, A, J, A, J, A, J)),
+      function("scarab_pq_stats", FunctionDescriptor.of(J, A, J))
     ).mapN(Handles.apply)
 
   /** The known answers. The keys of fixed seeds are deterministic, and their Blake2b-256 hashes are
