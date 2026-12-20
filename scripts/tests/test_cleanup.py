@@ -636,6 +636,13 @@ class TreeNamesTest(unittest.TestCase):
             self.assertEqual(cleanup.tree_names(trees[2:3]), {"IntersectMBO-demo-cccccccc": "named by fixture"})
         (repo / "fixture").unlink()
         run("checkout", "--", "fixture")
+        # A file marked assume-unchanged, which `git grep` reads from the index, is read from the disk.
+        run("update-index", "--assume-unchanged", "reads.py")
+        (repo / "reads.py").write_text("tree = 'IntersectMBO-demo-cccccccc'\n")
+        with mock.patch.object(cleanup, "ROOT", repo):
+            self.assertEqual(cleanup.tree_names(trees[2:3]), {"IntersectMBO-demo-cccccccc": "named by reads.py"})
+        run("update-index", "--no-assume-unchanged", "reads.py")
+        run("checkout", "--", "reads.py")
         # A link only `origin/main` tracks is read from its blob.
         run("update-ref", "refs/remotes/origin/main", "HEAD")
         run("rm", "-q", "fixture")
@@ -792,9 +799,13 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
     def test_a_worktree_of_its_clone_is_only_reported(self):
         tree = self.trees()[self.worktree.name]
         self.assertTrue(tree.worktree)
+        manual = (f"; a worktree of its clone, removed by hand: `git -C {self.clone} worktree remove {self.worktree}`, "
+                  f"once it is not needed")
         self.assertEqual(reference(tree=tree, pins=cleanup.Pins({}, {}), evidence=unasked),
-                         (False, f"a worktree of its clone, which keeps Git state of its own: remove it with `git -C "
-                                 f"{self.clone} worktree remove {self.worktree}` once it is not needed"))
+                         (False, f"it keeps Git state of its own{manual}"))
+        # Whatever else keeps it, the command comes with it.
+        self.assertEqual(reference(tree=tree, named={self.worktree.name: "named by t.py"}, evidence=unasked),
+                         (False, f"named by t.py{manual}"))
         with mock.patch.object(cleanup, "facts", lambda: (IDLE, [])):
             self.assertEqual(cleanup.remove_reference(tree),
                              "kept on recheck (it could not be confirmed as a plain copy, as listed)")
@@ -808,7 +819,18 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
                              f"{self.second}^{{tree}}", "-m", "fetched by its name alone", cwd=self.clone).strip()
         self.assertEqual(cleanup.clone_gap(with_ref(clone=str(self.clone), revision=loose[:8])),
                          f"no branch or tag of its clone reaches {loose[:8]}")
+        # A stash, or any ref but a branch or a tag, is dropped at will.
+        self.run_git("update-ref", "refs/stash", loose, cwd=self.clone)
+        self.assertEqual(cleanup.clone_gap(with_ref(clone=str(self.clone), revision=loose[:8])),
+                         f"no branch or tag of its clone reaches {loose[:8]}")
         self.assertIsNone(cleanup.clone_gap(with_ref(clone=str(self.clone), revision=self.first[:8])))
+
+    def test_a_clone_that_borrows_its_objects_keeps_the_copy(self):
+        borrower = self.refs / "git-borrow"
+        self.run_git("clone", "-q", "--shared", "--no-checkout", str(self.upstream), str(borrower), cwd=self.refs)
+        self.assertEqual(cleanup.clone_gap(with_ref(clone=str(borrower), revision=self.second[:8])),
+                         "its clone borrows objects from another repository, which may prune them")
+        self.assertIsNone(cleanup.clone_gap(with_ref(clone=str(self.clone), revision=self.second[:8])))
 
     def test_a_partial_clone_lacking_files_or_the_commit_keeps_the_tree(self):
         import shutil

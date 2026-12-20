@@ -78,6 +78,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -281,6 +282,16 @@ def run_dir_verdict(entry: RunDir, facts: Facts, cited: Mapping[str, str], scope
 
 def reference_verdict(tree: ReferenceTree, facts: Facts, root: str | None, named: Mapping[str, str],
                       pins: Pins | str, evidence: Callable[[], str | None]) -> tuple[bool, str]:
+    """`reference_keep`'s verdict; a worktree of its clone, never removed, is given the command that removes it."""
+    remove, reason = reference_keep(tree, facts, root, named, pins, evidence)
+    if tree.worktree and not remove:
+        command = f"git -C {shlex.quote(tree.clone)} worktree remove {shlex.quote(tree.path)}"
+        return False, f"{reason}; a worktree of its clone, removed by hand: `{command}`, once it is not needed"
+    return remove, reason
+
+
+def reference_keep(tree: ReferenceTree, facts: Facts, root: str | None, named: Mapping[str, str],
+                   pins: Pins | str, evidence: Callable[[], str | None]) -> tuple[bool, str]:
     """`(remove, reason)` for one reference tree. `root` is why the reference directory cannot be trusted, if it
     cannot; `named` maps a tree's name to a tracked file that names it, or to why that could not be searched; `pins`
     is the pins, or why they could not be read; `evidence()`, asked last as it reads the whole tree, is what the clone
@@ -308,8 +319,7 @@ def reference_verdict(tree: ReferenceTree, facts: Facts, root: str | None, named
     if tree.unlisted:
         return False, "its clone's worktrees could not be listed"
     if tree.worktree:
-        return False, (f"a worktree of its clone, which keeps Git state of its own: remove it with `git -C "
-                       f"{tree.clone} worktree remove {tree.path}` once it is not needed")
+        return False, "it keeps Git state of its own"
     gap = evidence()
     if gap is not None:
         return False, gap
@@ -661,10 +671,16 @@ def quiet_git(*args: str, cwd: Path | str, raw: bool = False) -> subprocess.Comp
 
 def clone_gap(tree: ReferenceTree) -> str | None:
     """What the tree's clone lacks of its revision, None when it holds the commit and every file and directory of its
-    tree, and a branch or tag of it reaches the commit. `rev-list --missing=print` lists a missing object instead of fetching it, so this reads no network; the
+    tree in its own object store, and a branch, remote-tracking branch or tag of it reaches the commit. `rev-list --missing=print` lists a missing object instead of fetching it, so this reads no network; the
     revision is peeled to a commit, so a file or directory that its name abbreviates is not taken for one."""
     if not clone_ok(Path(tree.clone)):
         return f"no clone {Path(tree.clone).name} beside it"
+    # A clone that borrows objects (`--shared`, `--reference`) may lose them when the lender prunes.
+    alternates = quiet_git("rev-parse", "--git-path", "objects/info/alternates", cwd=tree.clone).stdout.strip()
+    if not alternates:
+        return "its clone's object store could not be found"
+    if os.path.lexists(Path(tree.clone) / alternates) or os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+        return "its clone borrows objects from another repository, which may prune them"
     run = quiet_git("rev-list", "--objects", "--no-object-names", "--no-walk", "--missing=print",
                     f"{tree.revision}^{{commit}}", "--", cwd=tree.clone)
     lines = run.stdout.splitlines()
@@ -674,7 +690,8 @@ def clone_gap(tree: ReferenceTree) -> str | None:
     if missing:
         return f"its clone lacks {missing} of its files"
     # Only a branch or tag keeps the commit from being pruned, and so the tree from being made again.
-    kept = quiet_git("for-each-ref", "--count=1", "--format=%(refname)", "--contains", lines[0], cwd=tree.clone)
+    kept = quiet_git("for-each-ref", "--count=1", "--format=%(refname)", "--contains", lines[0], "refs/heads/",
+                     "refs/remotes/", "refs/tags/", cwd=tree.clone)
     if kept.returncode != 0 or not kept.stdout.strip():
         return f"no branch or tag of its clone reaches {tree.revision}"
     return None
@@ -828,9 +845,10 @@ def reference_pins() -> Pins | str:
 def link_targets(revision: str | None) -> list[tuple[bytes, bytes]] | str:
     """What `git grep` does not read of the tracked paths of this checkout (`revision` None) or of `revision`, as
     (path, bytes): a link's target. In this checkout each path is read as it is on disk, so a tracked file now a link
-    gives its target, and a tracked link now a file gives the file's contents, as `git grep` goes by the index;
+    gives its target, and a tracked link now a file, or a file marked assume-unchanged or skip-worktree, gives the
+    file's contents, as `git grep` goes by the index;
     a link missing from the disk gives its target as recorded. Why not, when they cannot be read."""
-    command = ["ls-files", "-s", "-z"] if revision is None else ["ls-tree", "-r", "-z", "--full-tree", revision]
+    command = ["ls-files", "-s", "-v", "-z"] if revision is None else ["ls-tree", "-r", "-z", "--full-tree", revision]
     run = quiet_git(*command, cwd=ROOT, raw=True)
     if run.returncode != 0:
         return run.stderr.decode(errors="replace").strip()[:200] or "git failed"
@@ -840,6 +858,10 @@ def link_targets(revision: str | None) -> list[tuple[bytes, bytes]] | str:
         fields = meta.split(b" ")
         if not path:
             continue
+        # In this checkout a tag comes first: lower case for a file marked assume-unchanged, `S` for skip-worktree,
+        # either of which `git grep` reads from the index, not the disk.
+        flagged = revision is None and (fields[0].islower() or fields[0] == b"S")
+        fields = fields[1:] if revision is None else fields
         link = fields[0] == b"120000"
         if revision is None:
             full = os.path.join(os.fsencode(str(ROOT)), path)
@@ -848,7 +870,7 @@ def link_targets(revision: str | None) -> list[tuple[bytes, bytes]] | str:
                 if stat.S_ISLNK(info.st_mode):
                     found.append((path, os.readlink(full)))
                     continue
-                if link and stat.S_ISREG(info.st_mode):
+                if (link or flagged) and stat.S_ISREG(info.st_mode):
                     with open(full, "rb") as handle:
                         found.append((path, handle.read()))
                     continue
