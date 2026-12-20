@@ -18,6 +18,7 @@ import xyz.kd5ujc.scarab.crypto.pq.{
   PqVrfKey,
   VrfParamsSeed
 }
+import xyz.kd5ujc.scarab.crypto.pq.jvm.{JvmOperation, JvmVerifier, JvmVrfKey}
 import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCertificate as Vrf}
 import xyz.kd5ujc.scarab.ledger.{
   ForgeError,
@@ -32,8 +33,9 @@ import xyz.kd5ujc.scarab.ledger.{
 
 /** A pool's key files as bursa 8421712 writes them for Dingo's post-quantum prototype, read, used
   * and written back by [[PoolKeys.PostQuantum]], and what they sign checked by the verdicts of the
-  * same network ([[Verdicts.PostQuantum]]). The keys are made here from fixed seeds through the
-  * library; skipped where the library of `native/pqshim` is not built.
+  * same network ([[Verdicts.PostQuantum]]), the VRF key proved by the library or by the JVM. The
+  * keys are made here from fixed seeds through the library; skipped where the library of
+  * `native/pqshim` is not built.
   */
 class PqPoolKeysSuite extends CatsEffectSuite:
   private def bytes(n: Int, b: Int): Bytes = Bytes(Vector.fill(n)(b.toByte))
@@ -395,4 +397,71 @@ class PqPoolKeysSuite extends CatsEffectSuite:
     assertEquals(verdict(inEveryHeader, reused), Left(OCertError.OpCertForm))
     assertEquals(verdict(Verdicts.Direct, reused), Left(OCertError.OpCertForm))
     assertEquals(verdict(Verdicts.Direct, introduced), Left(OCertError.OpCertForm))
+  }
+
+  test(
+    "a pool's key file proved on the JVM leads the slots it leads with the library, proofs only for those"
+  ) {
+    assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
+    val scheme = PqKesScheme.Sum6FnDsa512
+    val nonce = bytes(32, 0x5e)
+    val half = Leader.Fraction.checked(1, 2).toOption.get
+    val slots = (1000 until 1060).map(BigInt(_)).toVector
+    def alpha(slot: BigInt): Bytes =
+      Vrf.Input
+        .create(Vrf.Slot.fromBigInt(slot).toOption.get, Vrf.Hash32.fromBytes(nonce).toOption.get)
+        .flatMap(Vrf.alpha)
+        .toOption
+        .get
+    def schedule(key: xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey) =
+      slots.map(slot =>
+        slot -> (Leadership.check(slot, Nonce.Hash(nonce), key, 1, 1, half) match
+          case Right(cert)                   => Some(cert)
+          case Left(ForgeError.NotLeader(_)) => None
+          case Left(other)                   => fail(s"slot $slot: ${other.message}"))
+      )
+    PqShimLibrary.network(setup).use { found =>
+      val network = found.fold(why => fail(why.toString), identity)
+      for
+        jvm <- IO(JvmVerifier(setup))
+        led <- IO.blocking {
+          val files = written(network, scheme, Files.createTempDirectory("pq-pool-keys"), 0)
+          val library = new PoolKeys.PostQuantum(network, gate(scheme))
+          val onJvm = new PoolKeys.PostQuantum(network, gate(scheme), PoolKeys.VrfProver.Jvm(jvm))
+          val theirs = loaded(library.vrfSigningKey(files.vrf))
+          val ours = loaded(onJvm.vrfSigningKey(files.vrf))
+          assertEquals(ours.publicKey, theirs.publicKey)
+          // the credentials of a JVM block producer: the JVM's VRF key, the library's KES key
+          val c = {
+            given PoolKeys = onJvm
+            loaded(KeyFiles.load(files.vrf, files.kes, files.opCert))
+          }
+          assert(c.vrf.isInstanceOf[JvmVrfKey], c.vrf.getClass.toString)
+          assert(c.kes.isInstanceOf[PqKesKey], c.kes.getClass.toString)
+          val withLibrary = schedule(theirs)
+          val withJvm = schedule(ours)
+          val led = withLibrary.collect { case (slot, Some(_)) => slot }
+          assert(led.nonEmpty && led.sizeIs < slots.size, s"led ${led.size} of ${slots.size}")
+          assertEquals(withJvm.collect { case (slot, Some(_)) => slot }, led)
+          withLibrary.zip(withJvm).foreach { case ((slot, mine), (_, jvms)) =>
+            assertEquals(jvms.map(_.output), mine.map(_.output), s"slot $slot")
+            jvms.foreach { cert =>
+              assertEquals(
+                network.vrfVerify(ours.publicKey, alpha(slot), cert.output, cert.proof),
+                Right(true)
+              )
+              assertEquals(
+                jvm.vrfVerify(ours.publicKey, alpha(slot), cert.output, cert.proof),
+                Right(true)
+              )
+            }
+          }
+          led
+        }
+        calls <- jvm.calls.stats[IO].map(_.toMap)
+      yield
+        // every slot's output once, and a proof for each slot led only
+        assertEquals(calls(JvmOperation.VrfOutput), slots.size.toLong)
+        assertEquals(calls(JvmOperation.VrfProve), led.size.toLong)
+    }
   }

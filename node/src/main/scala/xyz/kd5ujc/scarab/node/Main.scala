@@ -1553,7 +1553,8 @@ object Main extends IOApp:
               )
             )
           case PqBackend.Jvm =>
-            // a node that does not forge loads no library and has no signing
+            // a node that does not forge loads no library and has no signing; one that forges
+            // proves its VRF certificates on the JVM and signs with the library
             Resource
               .eval(IO(JvmVerifier(on.vrfParamsSeed)))
               .flatMap { jvm =>
@@ -1569,7 +1570,7 @@ object Main extends IOApp:
                       Some(
                         Signing(
                           files,
-                          new PoolKeys.PostQuantum(network, on)
+                          new PoolKeys.PostQuantum(network, on, PoolKeys.VrfProver.Jvm(jvm))
                         )
                       ),
                       Some(network.shim),
@@ -1580,7 +1581,7 @@ object Main extends IOApp:
               }
         made.evalTap(_ =>
           Log[IO].emit[NodeEvent](
-            NodeEvent.PostQuantumCryptography(backend, forge.as(PqBackend.Shim))
+            NodeEvent.PostQuantumCryptography(backend, forge.as(backend), forge.as(PqBackend.Shim))
           )
         )
 

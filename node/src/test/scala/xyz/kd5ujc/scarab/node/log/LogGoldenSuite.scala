@@ -303,10 +303,13 @@ class LogGoldenSuite extends CatsEffectSuite:
         _ <- node(
           NodeEvent.PostQuantumCryptography(
             xyz.kd5ujc.scarab.node.PqBackend.Jvm,
+            Some(xyz.kd5ujc.scarab.node.PqBackend.Jvm),
             Some(xyz.kd5ujc.scarab.node.PqBackend.Shim)
           )
         )
-        _ <- node(NodeEvent.PostQuantumCryptography(xyz.kd5ujc.scarab.node.PqBackend.Shim, None))
+        _ <- node(
+          NodeEvent.PostQuantumCryptography(xyz.kd5ujc.scarab.node.PqBackend.Shim, None, None)
+        )
         _ <- node(
           NodeEvent.ConfigKeysIgnored(cats.data.NonEmptyList.of("MinNodeVersion", "TraceOptions"))
         )

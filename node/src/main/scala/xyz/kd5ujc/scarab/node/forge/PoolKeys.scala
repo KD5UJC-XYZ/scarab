@@ -8,6 +8,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.crypto.kes.KesSigningKey
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
 import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesKey, PqObject, PqShim, PqVrfKey}
+import xyz.kd5ujc.scarab.crypto.pq.jvm.{JvmVerifier, JvmVrfKey}
 import xyz.kd5ujc.scarab.crypto.secret.KeyText
 import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem, Header, KeyShape, OCertRules}
@@ -95,15 +96,32 @@ object PoolKeys:
     */
   val PostQuantumOpCertType = "NodeOperationalCertificatePQ_EXPERIMENTAL"
 
+  /** Which implementation a post-quantum pool's VRF key evaluates and proves with. Its KES key
+    * signs with the library either way.
+    */
+  enum VrfProver:
+    /** The library's ([[PqVrfKey]]), which has no output without its proof. */
+    case Library
+
+    /** The JVM's ([[JvmVrfKey]]), with the setup and the counters of `jvm`: an output alone for a
+      * slot it does not lead.
+      */
+    case Jvm(jvm: JvmVerifier)
+
   /** The keys Dingo's prototype writes (bursa 8421712 `pq.go`), of a network whose post-quantum
     * setting is `setting`, read as `loadPQCredentialsFromFiles` reads them (dingo 6153434
     * `ledger/forging/pq_keys.go:137-214`): the VRF key is a seed whose key object the network's
-    * setup derives, and the KES key is a key of the network's scheme at the period its file says.
+    * setup derives, evaluated and proved by `prover`, and the KES key is a key of the network's
+    * scheme at the period its file says.
     *
     * The KES key file's CBOR is an array, which the reader of [[KeyText]] does not take, so its
     * text and its decoded bytes pass through values that nothing erases, unlike a classical key's.
     */
-  final class PostQuantum(network: PqShim.Network, setting: PqCrypto.Enabled) extends PoolKeys:
+  final class PostQuantum(
+      network: PqShim.Network,
+      setting: PqCrypto.Enabled,
+      prover: VrfProver = VrfProver.Library
+  ) extends PoolKeys:
     def admitted(file: Path): Either[ForgeError, Unit] = KeyFilePermissions.ownerOnly(file)
 
     /** A LaV evaluation is a proof: every processor but one decides chunks, as Dingo's schedule
@@ -114,17 +132,25 @@ object PoolKeys:
       LeaderSchedule.Walk.Eager((processors - 1).max(1))
 
     def vrfSigningKey(file: Path): Either[ForgeError, VrfSigningKey] =
+      prover match
+        case VrfProver.Library  => vrfKeyRead(file, PqVrfKey.fromSeed(network, _))
+        case VrfProver.Jvm(jvm) => vrfKeyRead(file, JvmVrfKey.fromSeed(jvm, _))
+
+    private def vrfKeyRead[K <: VrfSigningKey: xyz.kd5ujc.scarab.crypto.secret.Public](
+        file: Path,
+        fromSeed: Array[Byte] => Either[PqVrfKey.Failure, K]
+    ): Either[ForgeError, VrfSigningKey] =
       val name = file.toString
       def failed(e: PqVrfKey.Failure): ForgeError = ForgeError.KeyFile(name, ForgeKeyProblem.Vrf(e))
       admitted(file) *> KeyFiles
         .keyRead(name, KeyText.file(file), PqVrfKey.EnvelopeType)(
-          PqVrfKey.fromSeed(network, _),
+          fromSeed,
           failed,
           text =>
             for
               raw <- KeyFiles.expect(name, text, PqVrfKey.EnvelopeType)
               seed <- KeyFiles.byteString(name, raw)
-              key <- PqVrfKey.fromSeed(network, seed.toArray).leftMap(failed)
+              key <- fromSeed(seed.toArray).leftMap(failed)
             yield key
         )
         .leftMap(KeyFiles.unreadable(name))

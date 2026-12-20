@@ -81,11 +81,12 @@ enum NodeEvent:
   case OfficialConfiguration(network: xyz.kd5ujc.scarab.node.OfficialNetwork)
 
   /** A network whose post-quantum setting is on: the implementation that verifies its objects
-    * (`--pq-crypto`), and the one a block producer signs and proves with, none for a node that does
-    * not forge.
+    * (`--pq-crypto`), the one a block producer proves its VRF certificates with and the one it
+    * signs its KES signatures with, none for a node that does not forge.
     */
   case PostQuantumCryptography(
       verifies: xyz.kd5ujc.scarab.node.PqBackend,
+      proves: Option[xyz.kd5ujc.scarab.node.PqBackend],
       signs: Option[xyz.kd5ujc.scarab.node.PqBackend]
   )
 
@@ -524,10 +525,11 @@ object NodeEvent:
         "revision" -> OfficialNetwork.Revision.asJson,
         "retrieved" -> OfficialNetwork.Retrieved.toString.asJson
       )
-    case PostQuantumCryptography(verifies, signs) =>
+    case PostQuantumCryptography(verifies, proves, signs) =>
       import xyz.kd5ujc.scarab.node.PqBackend
       EventKind.PostQuantumCryptography.line(
         "verifies" -> PqBackend.name(verifies).asJson,
+        "proves" -> proves.map(PqBackend.name).asJson,
         "signs" -> signs.map(PqBackend.name).asJson
       )
     case ConfigKeysIgnored(keys) => EventKind.ConfigKeysIgnored.line("keys" -> keys.toList.asJson)

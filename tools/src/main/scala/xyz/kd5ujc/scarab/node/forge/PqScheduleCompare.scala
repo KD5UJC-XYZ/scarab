@@ -8,11 +8,9 @@ import io.circe.Json
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqShim, PqShimLibrary, PqVrfKey}
-import xyz.kd5ujc.scarab.crypto.pq.jvm.{JvmVerifier, Lav, LavProver}
+import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqShim, PqShimLibrary}
+import xyz.kd5ujc.scarab.crypto.pq.jvm.JvmVerifier
 import xyz.kd5ujc.scarab.crypto.vrf.{
-  Draft03Prover,
   PraosLeaderThreshold as Leader,
   PraosVrfCertificate as Vrf,
   VrfSigningFailure,
@@ -21,12 +19,13 @@ import xyz.kd5ujc.scarab.crypto.vrf.{
 import xyz.kd5ujc.scarab.ledger.{ForgeError, GenesisPqCrypto, Nonce, VrfCert}
 
 /** Development tool: one epoch's leader schedule of a pool on a post-quantum network, decided by
-  * Scarab's forger check ([[Leadership.check]]) twice: with the pool's VRF key evaluated by the
-  * library of `native/pqshim` (which proves to get an output), and with the same key on the JVM
-  * ([[LavProver]]: the output alone, a proof only for a won slot). For every slot the two outputs
-  * must be the same bytes and the two decisions the same; each won slot's JVM proof is verified by
-  * the library, and the library's proof by the JVM ([[JvmVerifier]]). The JVM's proof coins are the
-  * Blake2b-256 of the key seed and the input, so a run is reproducible; the library draws its own.
+  * Scarab's forger check ([[Leadership.check]]) twice: with the pool's VRF key read as a node with
+  * `--pq-crypto shim` reads it, evaluated by the library of `native/pqshim` (which proves to get an
+  * output), and as a node with `--pq-crypto jvm` reads it, on the JVM (`crypto.pq.jvm.JvmVrfKey`:
+  * the output alone, a proof only for a won slot). For every slot the two outputs must be the same
+  * bytes and the two decisions the same; each won slot's JVM proof is verified by the library, and
+  * the library's proof by the JVM ([[JvmVerifier]]). Both draw their proofs' coins at random, so
+  * the proofs differ from run to run and the outputs do not.
   *
   * `tools/runMain xyz.kd5ujc.scarab.node.forge.PqScheduleCompare SHELLEY_GENESIS VRF_SKEY EPOCH NONCE POOL_STAKE TOTAL_STAKE [THREADS]`
   *
@@ -64,20 +63,6 @@ object PqScheduleCompare extends IOApp:
         case PqCrypto.Disabled => failed[PqCrypto.Enabled]("pqCrypto", "not enabled in the genesis")
       }
     yield Network(length, f, pq)
-
-  /** The pool's VRF key evaluated on the JVM. */
-  private final class JvmKey(params: Lav.Params, seed: Bytes, key: LavProver.ProvingKey)(
-      val publicKey: Bytes
-  ) extends VrfSigningKey:
-    def toBytes: Bytes = seed
-    def output(alpha: Bytes): Either[VrfSigningFailure, Bytes] =
-      Right(LavProver.outputBytes(LavProver.evaluate(key, alpha)))
-    def prove(alpha: Bytes): Either[VrfSigningFailure, Draft03Prover.Proved] =
-      LavProver
-        .vrfProve(params)(seed, alpha, Blake2b.hash256.hash(seed ++ alpha))
-        .bimap(PqVrfKey.Failure.Library(_), (output, proof) => Draft03Prover.Proved(proof, output))
-    def sameKey(other: VrfSigningKey): Boolean = other.publicKey == publicKey
-    def forget(): Unit = ()
 
   /** What the two keys make of one slot. */
   private final case class Slot(
@@ -165,15 +150,14 @@ object PqScheduleCompare extends IOApp:
               theirs <- got("the VRF key")(
                 new PoolKeys.PostQuantum(library, net.pq).vrfSigningKey(Path.of(skey))
               )
-              params <- IO(Lav.Params.expand(net.pq.vrfParamsSeed))
-              seed = theirs.toBytes
-              proving <- wanted("the JVM key")(LavProver.provingKey(params, seed))
-              publicKey <- got("the JVM key object")(LavProver.publicKeyObject(params)(seed))
-              ours = JvmKey(params, seed, proving)(publicKey)
-              _ <- IO.raiseUnless(publicKey == theirs.publicKey)(
+              verifier <- IO(JvmVerifier(net.pq.vrfParamsSeed))
+              ours <- got("the JVM's VRF key")(
+                new PoolKeys.PostQuantum(library, net.pq, PoolKeys.VrfProver.Jvm(verifier))
+                  .vrfSigningKey(Path.of(skey))
+              )
+              _ <- IO.raiseUnless(ours.publicKey == theirs.publicKey)(
                 new IllegalStateException("the JVM's key object is not the library's")
               )
-              verifier <- IO(JvmVerifier(net.pq.vrfParamsSeed))
               _ <- IO.println(
                 s"epoch $epoch: slots $first until ${first + net.epochLength}, stake $stake of " +
                   s"$total, $threads at once"
