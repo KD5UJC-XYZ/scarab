@@ -49,7 +49,7 @@ final class Readiness[F[_]] private (signals: Ref[F, Signal[F]])(using F: Tempor
   /** Waits for the signal and takes it, with no timer (`awaitReadiness`, `Wait.hs:39-44` at
     * ee9649b0). Only the wait can be cancelled: once the signal is taken, it is returned.
     */
-  def await: F[Unit] = F.uncancelable(poll => F.untilDefinedM(poll(pending) >> take(None))).void
+  def await: F[Unit] = F.uncancelable(poll => F.untilDefinedM(poll(pending) >> take(None)).void)
 
   /** Waits for the signal, for `deadline` or for half a second, whichever is first, and takes the
     * signal if it is given (`waitForWakeup`, `Wait.hs:76-125` at ee9649b0). The signal goes before

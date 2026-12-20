@@ -404,7 +404,9 @@ class ReadinessSuite extends FailsOnUncaught:
 
   // The reference takes the signal in the transaction that returns the reason; an exception can
   // reach the coordinator only after that transaction, when it has the reason. Here a waiter
-  // cancelled with one signal given, and no second one, returned it or left it.
+  // cancelled with one signal given, and no second one, returned it or left it: with `IO`'s own
+  // instance, and with one whose `map` is a `flatMap`, so that every step after the take could
+  // see the cancellation. The next wait has a deadline that is due, so that it sets no timer.
   test("a cancelled wait either returned the signal or left it") {
     def cancelled(
         ready: Readiness[IO],
@@ -418,21 +420,28 @@ class ReadinessSuite extends FailsOnUncaught:
         _ <- waiter.cancel
         outcome <- waiter.join
         returned <- outcome.fold(IO.none, IO.raiseError, _.map(Some(_)))
-        next <- observedWait(ready, None)
+        next <- observedWait(ready, Some(Duration.Zero))
       yield (returned, next)
     val waits = List[(String, Readiness[IO] => IO[WakeReason])](
       "a wait with a deadline" -> (_.waitForWakeup(Some(MonotonicTime.of(200.millis)))),
       "a wait without one" -> (_.waitForWakeup(None)),
       "await" -> (_.await.as(WakeReason.Signalled))
     )
+    val instances = List[(String, IO[Readiness[IO]])](
+      "IO" -> Readiness.create[IO],
+      "map as flatMap" -> TimerCounter.create.flatMap(counter =>
+        Readiness.create[IO](using counter)
+      )
+    )
     (for
+      (instance, created) <- instances
       (name, waiting) <- waits
       before <- List(true, false)
       seed <- 1L to 200L
-    yield (name, waiting, before, seed))
-      .traverse((name, waiting, before, seed) =>
+    yield (s"$name on $instance", created, waiting, before, seed))
+      .traverse((name, created, waiting, before, seed) =>
         for
-          ready <- Readiness.create[IO]
+          ready <- created
           control <- TestControl.execute(
             cancelled(ready, waiting(ready), before),
             EveryStep,
@@ -442,7 +451,7 @@ class ReadinessSuite extends FailsOnUncaught:
           result <- ended(control)
         yield
           assert(
-            result == (Some(WakeReason.Signalled), (500.millis, WakeReason.Idle)) ||
+            result == (Some(WakeReason.Signalled), (Duration.Zero, WakeReason.DeadlineDue)) ||
               result == (None, (Duration.Zero, WakeReason.Signalled)),
             s"$name, seed $seed, given before the wait: $before: $result"
           )
