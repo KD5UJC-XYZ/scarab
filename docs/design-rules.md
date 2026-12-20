@@ -455,11 +455,15 @@ replies with protocol deadlines) takes its capabilities as nominal types certifi
 the node's memory: a pipe, a disk, a socket, a client or a fiber of a lower lane (`NonWaiting`, such as
 `CriticalLog` and `Handoff`; `Log.In[Lane.Critical, F]`). It never takes an open trait a waiting interpreter also
 implements, nor a whole queue. Where it needs a lower lane's answer, it waits through the nominal capability of a
-catalogued must-deliver edge (`MustDeliver`).
+catalogued must-deliver edge (`MustDeliver`); a step's watch of a signal up to the step's own deadline is one such
+edge. Its dispatch loop, and no step, may wait for its next work through a catalogued input, a capability with the
+receiving end only.
 
 - **Scope:** main.
-- **Exceptions:** the must-deliver edges and the in-memory locks that `docs/data/lane-edges.json` lists, each with
-  its decision and its suites.
+- **Exceptions:** the waits that ADR 0029 admits, each listed in `docs/data/lane-edges.json` with its decision and
+  its suites: must-deliver edges, inputs, computations off the pool that keep to the node's memory, and in-memory
+  locks whose holders do bounded work. The catalogue has sections for must-deliver edges and locks; those for inputs
+  and computations off the pool come with the first component that needs them.
 - **Enforcement:** the compiler, wherever a type can express it: each capability's constructor is private to its
   certified interpreter's package, and `LaneSuite` shows that a critical component given a logger that can wait,
   or a queue's `offer`, does not compile. `scripts/check_lanes.py` checks what the types cannot: each non-waiting

@@ -11,7 +11,8 @@ sealed trait Lane
 object Lane:
   /** Forging, Leios voting, the selection of the chain they extend and the node-to-node replies
     * with protocol deadlines: given only capabilities that never wait on anything outside the
-    * node's memory ([[NonWaiting]]), and the catalogued must-deliver edges ([[MustDeliver]]).
+    * node's memory ([[NonWaiting]]), and the waits that ADR 0029 admits, each catalogued
+    * ([[MustDeliver]] among them).
     */
   sealed trait Critical extends Lane
 
@@ -31,9 +32,10 @@ object Lane:
 trait NonWaiting
 
 /** The capability of a must-deliver edge: a critical component that needs a lower lane's answer,
-  * and waits for it. The one kind of critical capability that waits, so each is a nominal type of
-  * its own, which only the node's wiring constructs, and has an entry in the catalogue
-  * (`docs/data/lane-edges.json`) with its decision or a Gap's issue, which `scripts/check_lanes.py`
-  * requires.
+  * and waits for it. Each is a nominal type of its own, which only the node's wiring constructs,
+  * and has an entry in the catalogue (`docs/data/lane-edges.json`) with its decision or a Gap's
+  * issue, which `scripts/check_lanes.py` requires. An input, which a critical component's dispatch
+  * loop waits on between its steps, is another kind (ADR 0029, amendment of 2026-12-18), with a
+  * type of its own.
   */
 trait MustDeliver
