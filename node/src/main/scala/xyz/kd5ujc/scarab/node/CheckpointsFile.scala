@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
 import io.circe.Json
-import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
+import xyz.kd5ujc.scarab.codec.{Bytes, WordedError}
 import xyz.kd5ujc.scarab.consensus.HeaderCheckpoints
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
@@ -11,7 +11,7 @@ import xyz.kd5ujc.scarab.ledger.json.{AesonFile, FromJson, NumberError}
 
 /** Cardano/Node/Protocol/Checkpoints.hs:56–114 at the pinned cardano-node 11.1.3. */
 object CheckpointsFile:
-  enum Problem extends DomainError:
+  enum Problem extends WordedError:
     case DuplicateBlockNumbers(numbers: Set[BigInt])
 
     /** The `blockNo` of the checkpoint at `index`, which `FromJSON BlockNo` refuses. */

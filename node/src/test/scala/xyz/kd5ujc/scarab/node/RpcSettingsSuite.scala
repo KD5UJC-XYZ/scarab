@@ -114,6 +114,31 @@ class RpcSettingsSuite extends FunSuite:
     }
   }
 
+  test("the operator reads the reference's words") {
+    def line(result: Either[ConfigError, RpcSettings]) = result.left.toOption.map(_.message)
+    // what cardano-node 11.1.3 and 11.2.4 print after "Error in creating the NodeConfiguration: "
+    assertEquals(
+      line(
+        RpcSettings.Enabled.withNodeSocket(None).left.map(_.refusal).map(_ => RpcSettings.Enabled)
+      ),
+      Some(
+        "config: Configuration error: gRPC endpoint was enabled but node socket file was not " +
+          "specified. Cannot run gRPC server without node socket."
+      )
+    )
+    // what cardano-node 11.2.4 prints after "Error in $: " and "Error in $.RpcListenAddress: "
+    later.foreach { build =>
+      assertEquals(
+        line(read(build, socket, port)),
+        Some("config: RpcSocketPath and RpcListenPort are mutually exclusive")
+      )
+      assertEquals(
+        line(read(build, port, "RpcListenAddress" -> Json.fromString("nowhere"))),
+        Some("config: Parsing of IP failed: nowhere")
+      )
+    }
+  }
+
   private val genesis = FunFixture[Path](
     _ => Files.createTempDirectory("scarab-rpc-keys"),
     dir =>

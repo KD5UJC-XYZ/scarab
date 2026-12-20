@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
 import io.circe.Json
-import xyz.kd5ujc.scarab.codec.DomainError
+import xyz.kd5ujc.scarab.codec.WordedError
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.json.JsonPreview
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -93,7 +93,7 @@ object RpcSettings:
     Left(cause.refusal)
 
 /** Why the reference refuses the gRPC keys of a configuration, in its own words. */
-private[node] enum RpcConfigError extends DomainError:
+private[node] enum RpcConfigError extends WordedError:
   case SocketWithAddress
   case SocketWithPort
   case SocketWithTls

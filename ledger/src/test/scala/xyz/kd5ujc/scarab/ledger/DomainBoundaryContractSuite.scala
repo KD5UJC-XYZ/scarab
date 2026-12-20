@@ -2,10 +2,13 @@
 package xyz.kd5ujc.scarab.ledger
 
 import munit.FunSuite
-import xyz.kd5ujc.scarab.codec.BinaryError
+import xyz.kd5ujc.scarab.codec.{BinaryError, WordedError}
 import xyz.kd5ujc.scarab.ledger.state.{MirrorError, Shape}
 
 class DomainBoundaryContractSuite extends FunSuite:
+  private final case class Worded(n: Int) extends WordedError:
+    def message: String = s"the cause $n"
+
   test("storage and mirror boundaries retain the exact admitted cause") {
     val binary = BinaryError.InvalidBoolean(2)
     assert(StorageError.Corrupt("snapshot", binary).cause eq binary)
@@ -16,7 +19,18 @@ class DomainBoundaryContractSuite extends FunSuite:
     assert(ConfigProblem.PeerTargets(binary).cause eq binary)
     assert(ConfigProblem.PeerAddress(binary).cause eq binary)
     assert(ConfigProblem.PeerSnapshot(binary).cause eq binary)
-    assert(ConfigProblem.Ancillary(binary).cause eq binary)
+    val worded = Worded(2)
+    assert(ConfigProblem.Ancillary(worded).cause eq worded)
+    // the boundary shows its cause's words
+    assertEquals(ConfigError(ConfigProblem.Ancillary(worded)).message, "config: the cause 2")
+  }
+
+  test("an ancillary configuration problem takes no cause without words of its own") {
+    assert(
+      compileErrors(
+        """xyz.kd5ujc.scarab.ledger.ConfigProblem.Ancillary(xyz.kd5ujc.scarab.codec.BinaryError.InvalidBoolean(2))"""
+      ).nonEmpty
+    )
   }
 
   test("storage corruption rejects strings options and tuples") {
