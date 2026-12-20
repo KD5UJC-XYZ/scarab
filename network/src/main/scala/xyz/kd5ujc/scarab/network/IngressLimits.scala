@@ -20,8 +20,10 @@ import xyz.kd5ujc.scarab.protocol.Mux as WireMux
   * 1.2.0.0, cardano-diffusion 1.4.1.0): each mini-protocol has one limit for what the local
   * initiator receives and one for what the local responder receives, each message is budgeted with
   * the SDU headers it takes (`framedSize`), and the multiplexer counts each SDU's header toward the
-  * limit ([[Accounting.Framed]]). The `11.1` and Leios builds keep the limits above, the same for
-  * both sides, whose count is of payload bytes only.
+  * limit ([[Accounting.Framed]]). The Leios build has those of rc-2026w51 (ouroboros-network
+  * b658ab88, network-mux 2.0.0.0, and ouroboros-consensus ee9649b0 for its own two protocols), one
+  * for each side and counted the same way ([[leios]]). The `11.1` build keeps the limits above, the
+  * same for both sides, whose count is of payload bytes only.
   */
 object IngressLimits:
   /** The parameters the limits are derived from (`defaultMiniProtocolParameters`).
@@ -70,15 +72,22 @@ object IngressLimits:
   /** LeiosNotify and LeiosFetch (protocols 18 and 19) come from the Leios build, not from
     * ouroboros-network: `leiosNotifyProtocolLimits`, a reply to every request the client may leave
     * outstanding, `leiosNotifyPipelineDepth` of them, each of `maxLeiosNotifyReplyBytes`
-    * (ouroboros-consensus a65b396b
-    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:267-277`),
-    * and `leiosFetchProtocolLimits`, `maxLeiosFetchIngressBytes`, the bytes of five closures of 12
-    * MB (`Network/NodeToNode/LeiosFetch.hs:181-184`, `Network/LeiosFetch.hs:39-40`), each with the
+    * (ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:281-286`),
+    * and, for what the LeiosFetch client receives, `maxLeiosFetchIngressBytes`
+    * (`Network/NodeToNode/LeiosFetch.hs:313-319`, `Network/LeiosFetch.hs:21-22`), each with the
     * margin added.
     */
   val LeiosNotifyBytes: Long =
     LeiosNotifyServer.PipelineDepth.toLong * xyz.kd5ujc.scarab.protocol.LeiosNotify.MaxReplyBytes
   val LeiosFetchBytes: Long = 5L * 12L * 1000L * 1000L
+
+  /** What the LeiosFetch server may have unread of its peer's requests, with no margin added: the
+    * reference's allowance for the 150 requests a client pipelines, each with the bitmaps of at
+    * most 17,142 transactions (`leiosFetchProtocolLimits`, ouroboros-consensus ee9649b0
+    * `Network/NodeToNode/LeiosFetch.hs:320-329`).
+    */
+  val LeiosFetchRequestBytes: Long = 1000L * 1000L
 
   /** How a mini-protocol's queued bytes are counted against its limit. */
   enum Accounting:
@@ -88,8 +97,8 @@ object IngressLimits:
     case Payload
 
     /** The payloads and each SDU's 8-byte header: network-mux 1.2.0.0 adds `msHeaderLength` to the
-      * count of every SDU (`Network/Mux/Ingress.hs:148`, ouroboros-network f4bf3dd0, from
-      * f824fb8a).
+      * count of every SDU (`Network/Mux/Ingress.hs:147`, ouroboros-network f4bf3dd0, from f824fb8a;
+      * the file is the same at b658ab88).
       */
     case Framed
 
@@ -109,8 +118,9 @@ object IngressLimits:
 
     /** Refused with [[NetworkError.UnexpectedIngress]], which ends the connection, and so are bytes
       * left unread when a run ends: network-mux 1.2.0.0 (`Network/Mux/Ingress.hs:138-143` and
-      * `Network/Mux.hs:375-380`, ouroboros-network f4bf3dd0, from e7d41c0c). A run that does not
-      * end, cancelled from outside, keeps its status (the killed status of 6e16532b is not yet
+      * `Network/Mux.hs:375-380`, ouroboros-network f4bf3dd0, from e7d41c0c) and 2.0.0.0
+      * (`Network/Mux/Ingress.hs:138-143` and `Network/Mux.hs:590-596`, b658ab88). A run that does
+      * not end, cancelled from outside, keeps its status (the killed status of 6e16532b is not yet
       * mirrored).
       */
     case Refused
@@ -133,8 +143,9 @@ object IngressLimits:
   /** The node-to-node limits of `build`. */
   def nodeToNode(build: ReferenceBuild, parameters: Parameters = Parameters()): Ingress =
     build match
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
-        Ingress.symmetric(release11_1(parameters))
+      case ReferenceBuild.Release11_1 => Ingress.symmetric(release11_1(parameters))
+      case ReferenceBuild.Leios =>
+        Ingress(leios(parameters), Accounting.Framed, IdleInitiator.Refused)
       case ReferenceBuild.Release11_2 =>
         Ingress(directional(parameters), Accounting.Framed, IdleInitiator.Refused)
 
@@ -222,6 +233,24 @@ object IngressLimits:
             Protocols.LocalTxMonitor =>
           NodeToClientBytes
         case _ => 4L * 1440L
+
+  /** The limits of the Leios build, rc-2026w51, by mini-protocol and side. Those of
+    * ouroboros-network b658ab88 (`cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:486-649`) are
+    * [[directional]]'s: the functions are f4bf3dd0's but for a version argument, and the
+    * tx-submission window they read for each version (`txSubmissionConfigForVersion`, lines
+    * 441-461) is 10 unless the node configures another. Those of LeiosNotify are the same for both
+    * sides, and those of LeiosFetch differ: the client holds the replies it asked for, the server
+    * the requests of one pipeline (ouroboros-consensus ee9649b0,
+    * `Network/NodeToNode/LeiosNotify.hs:281-286` and `Network/NodeToNode/LeiosFetch.hs:313-330`).
+    */
+  def leios(parameters: Parameters = Parameters()): (Int, Mux.Role) => Long =
+    val shared = directional(parameters)
+    (protocol, role) =>
+      (protocol, role) match
+        case (Protocols.LeiosNotify, _)                 => withMargin(LeiosNotifyBytes)
+        case (Protocols.LeiosFetch, Mux.Role.Initiator) => withMargin(LeiosFetchBytes)
+        case (Protocols.LeiosFetch, Mux.Role.Responder) => LeiosFetchRequestBytes
+        case _                                          => shared(protocol, role)
 
   /** The limits of cardano-node 11.1.3, the same for both sides: byte budgets by mini-protocol
     * number, with a small fallback for protocols without a dedicated formula. This function does
