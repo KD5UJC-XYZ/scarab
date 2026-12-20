@@ -27,7 +27,9 @@ import xyz.kd5ujc.scarab.crypto.pq.{
   * of the per-call times in microseconds, and the batch size; and the one-off cost of the JVM's
   * expansion of the LaV setup. Times on a shared machine are indicative only.
   *
-  * `tools/runMain xyz.kd5ujc.scarab.crypto.pq.jvm.PqTiming [--warmup=<s>] [--rounds=<n>]`
+  * `--only=<name>` times only the verification of that name (`LaV128Fs`, `FnDsa512`, ...).
+  *
+  * `tools/runMain xyz.kd5ujc.scarab.crypto.pq.jvm.PqTiming [--warmup=<s>] [--rounds=<n>] [--only=<name>]`
   */
 object PqTiming extends IOApp:
   private type Verdict = Either[PqShim.Failure, Boolean]
@@ -127,6 +129,7 @@ object PqTiming extends IOApp:
   def run(args: List[String]): IO[ExitCode] =
     val warmup = flag(args, "warmup").getOrElse(10).seconds
     val rounds = flag(args, "rounds").getOrElse(30)
+    val only = args.collectFirst { case a if a.startsWith("--only=") => a.drop("--only=".length) }
     val setup = VrfParamsSeed.fromBytes(Bytes.wrap(Array.fill[Byte](32)(1)))
     (setup, Option.when(PqShimLibrary.present)(())).tupled.fold(
       IO.println(s"the library ${PqShimLibrary.path} is not built").as(ExitCode(2))
@@ -150,7 +153,9 @@ object PqTiming extends IOApp:
             )
             jvm = expansions.lastOption.fold(JvmVerifier(s))(_._2)
             all <- cases(library)
-            _ <- all.traverse_(measure(jvm, library, _, warmup, rounds))
+            _ <- all
+              .filter(c => only.forall(_ == c.name))
+              .traverse_(measure(jvm, library, _, warmup, rounds))
           yield ExitCode.Success
       }
     }
