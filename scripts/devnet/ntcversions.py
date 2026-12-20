@@ -62,32 +62,60 @@ CASES = [
 ]
 
 
-def ask_each(open_session, point, queries):
-    """The raw answer to each query, None where the node closed the connection, `Unread` where neither came; after
-    either the session is opened and acquired again for the next query, so that one close does not decide the rows
-    after it. A close on a session that has answered before may have come before the query was read (the pipe to a
-    relay takes a query its node never sees), so the query is asked once more, first on a session of its own, and
-    that answer counts."""
-    answers = []
-    with contextlib.ExitStack() as stack:
-        def opened():
-            session = stack.enter_context(open_session())
-            session.acquire(point)
-            return session
-        session = None
+class Side:
+    """One node's answers to a list of queries. A session that the node closed, or whose answer did not come, is
+    opened and acquired again for the next query, so that one close does not decide the rows after it."""
+
+    def __init__(self, open_session):
+        self.open_session, self.stack = open_session, contextlib.ExitStack()
+        self.session = self.point = None
+
+    def close(self):
+        self.stack.close()
+        self.session = None
+
+    def opened(self, point):
+        """Makes sure of a session acquired at `point`, and says whether it has answered before."""
+        if self.session is not None and self.point == point:
+            return True
+        self.close()
+        session = self.stack.enter_context(self.open_session())
+        session.acquire(point)
+        self.session, self.point = session, point
+        return False
+
+    def ask(self, point, query):
+        """The raw answer, None where the node closed the connection, `Unread` where neither came. A close on a
+        session that has answered before may have come before the query was read (the pipe to a relay takes a query
+        its node never sees), so the query is asked once more, first on a session of its own, and that answer
+        counts."""
+        answered = self.opened(point)
+        answer = ask(self.session, query)
+        if answered and (answer is None or isinstance(answer, Unsent)):
+            self.close()
+            self.opened(point)
+            answer = ask(self.session, query)
+        if not isinstance(answer, bytes):
+            self.close()
+        return answer
+
+
+def ask_both(reference, scala, fresh_point, queries, attempts=10):
+    """Both nodes' answers to each query, the two at one point, and the points asked at. The chain goes on while the
+    queries are asked, and a point older than the security parameter's blocks can no longer be acquired: then both
+    are asked the query again at a new point. The last refusal is raised after `attempts` points for one query."""
+    answers, points = [], [fresh_point()]
+    with contextlib.closing(reference), contextlib.closing(scala):
         for query in queries:
-            answered = session is not None
-            session = session or opened()
-            answer = ask(session, query)
-            if answered and (answer is None or isinstance(answer, Unsent)):
-                stack.close()
-                session = opened()
-                answer = ask(session, query)
-            answers.append(answer)
-            if not isinstance(answer, bytes):
-                stack.close()
-                session = None
-    return answers
+            for left in reversed(range(attempts)):
+                try:
+                    answers.append((reference.ask(points[-1], query), scala.ask(points[-1], query)))
+                    break
+                except ntcquery.AcquireRefused:
+                    if not left:
+                        raise
+                    points.append(fresh_point())
+    return answers, points
 
 
 def versions_of(retired):
@@ -118,18 +146,20 @@ def compare_versions(name, ref_socket, scala_socket, dump_dir, retired=False):
     def scala(version):
         return lambda: ntcquery.LocalStateQuery(None, scala_socket, MAGIC, host=True, version=version)
 
-    with ntcquery.LocalStateQuery(None, scala_socket, MAGIC, host=True) as probe:
-        probe.acquire()
-        point = tip_point(probe)
+    def fresh_point():
+        with ntcquery.LocalStateQuery(None, scala_socket, MAGIC, host=True) as probe:
+            probe.acquire()
+            return tip_point(probe)
+
     queries = [query for _, query in CASES]
-    results = {"point": [point[0], point[1].hex()], "compared": 0, "matched": 0,
+    results = {"points": {}, "compared": 0, "matched": 0,
                "referenceUnanswered": 0, "scalaUnanswered": 0, "perVersion": {}}
     answers = {}
     for version in versions_of(retired):
-        expected_all = ask_each(reference(version), point, queries)
-        got_all = ask_each(scala(version), point, queries)
+        asked, points = ask_both(Side(reference(version)), Side(scala(version)), fresh_point, queries)
+        results["points"][str(version)] = [[slot, block.hex()] for slot, block in points]
         rows = []
-        for (label, query), expected, got in zip(CASES, expected_all, got_all):
+        for (label, query), (expected, got) in zip(CASES, asked):
             answers[(version, label)] = expected
             rows.append(row(label, expected, got, refused_at_decode(inner_of(query), query[1][1][0], retired)))
             matched = rows[-1]["matched"]

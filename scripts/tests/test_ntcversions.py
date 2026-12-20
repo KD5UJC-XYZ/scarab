@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """The version matrix of the `ntc` scenario: one close does not decide the rows after it, and a close never matches."""
+import contextlib
 import pathlib
 import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from devnet import ntcversions  # noqa: E402
+from devnet import ntcquery, ntcversions  # noqa: E402
 
 
 class Session:
@@ -40,10 +41,16 @@ class Session:
         return reply
 
 
+def asked(open_session, queries):
+    """One node's answers to the queries, all at one point."""
+    with contextlib.closing(ntcversions.Side(open_session)) as side:
+        return [side.ask("point", query) for query in queries]
+
+
 class VersionMatrixTest(unittest.TestCase):
     def test_a_closed_session_is_opened_and_acquired_again_for_the_next_form(self):
         log, replies = [], [None, None, b"\x03"]
-        answers = ntcversions.ask_each(lambda: Session(replies, log), "point", ["a", "b", "c"])
+        answers = asked(lambda: Session(replies, log), ["a", "b", "c"])
         self.assertEqual(answers, [None, None, b"\x03"])
         self.assertEqual(log, ["open", ("acquire", "point"), "close"] * 3)
 
@@ -51,9 +58,34 @@ class VersionMatrixTest(unittest.TestCase):
         # the first close is a session that ended after its answer, taking the query into a pipe nobody reads
         for again in (None, b"\x02"):
             log, replies = [], [b"\x01", None, again]
-            answers = ntcversions.ask_each(lambda: Session(replies, log), "point", ["a", "b"])
+            answers = asked(lambda: Session(replies, log), ["a", "b"])
             self.assertEqual(answers, [b"\x01", again])
             self.assertEqual((log.count("open"), replies), (2, []))
+
+    def test_a_point_that_became_too_old_is_replaced_for_both(self):
+        class Aging(Session):
+            """Acquires the first point once, then no longer."""
+            def acquire(self, point):
+                if (point, "open") == ("p1", self.log[-1]) and ("acquire", "p1") in self.log:
+                    raise ntcquery.AcquireRefused(0)
+                super().acquire(point)
+        points = iter(["p1", "p2"])
+        ref_replies, scala_replies = [None, b"\x02"], [None, b"\x02"]
+        ref_log, scala_log = [], []
+        answers, used = ntcversions.ask_both(
+            ntcversions.Side(lambda: Aging(ref_replies, ref_log)),
+            ntcversions.Side(lambda: Session(scala_replies, scala_log)), lambda: next(points), ["a", "b"])
+        self.assertEqual((answers, used), ([(None, None), (b"\x02", b"\x02")], ["p1", "p2"]))
+        for log in (ref_log, scala_log):
+            self.assertEqual([e for e in log if e[0] == "acquire"], [("acquire", "p1"), ("acquire", "p2")])
+
+    def test_a_point_refused_every_time_is_an_error(self):
+        class Refusing(Session):
+            def acquire(self, point):
+                raise ntcquery.AcquireRefused(1)
+        with self.assertRaises(ntcquery.AcquireRefused):
+            ntcversions.ask_both(ntcversions.Side(lambda: Refusing([], [])),
+                                 ntcversions.Side(lambda: Session([], [])), lambda: "p", ["a"], attempts=3)
 
     def test_a_close_never_matches(self):
         self.assertFalse(ntcversions.row("q", None, None)["matched"])
@@ -64,7 +96,7 @@ class VersionMatrixTest(unittest.TestCase):
 
     def test_a_wait_that_ran_out_is_not_a_refusal(self):
         log, replies = [], [TimeoutError("timed out"), b"\x02"]
-        late, after = ntcversions.ask_each(lambda: Session(replies, log), "point", ["a", "b"])
+        late, after = asked(lambda: Session(replies, log), ["a", "b"])
         self.assertIsInstance(late, ntcversions.Unread)
         self.assertEqual(after, b"\x02")
         self.assertEqual(log.count("open"), 2)
@@ -82,7 +114,7 @@ class VersionMatrixTest(unittest.TestCase):
                 self.closed = True
                 return reply
         log, replies = [], [b"\x01", None]
-        answers = ntcversions.ask_each(lambda: Closing(replies, log), "point", ["a", "b"])
+        answers = asked(lambda: Closing(replies, log), ["a", "b"])
         self.assertEqual(answers, [b"\x01", None])
         self.assertEqual((log.count("open"), replies), (2, []))
         gone = Session([], [])
