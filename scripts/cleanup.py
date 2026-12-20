@@ -660,13 +660,29 @@ def clone_ok(clone: Path) -> bool:
 # than 2.44 ignores, where only `rev-list --missing=print` is sure not to), no optional lock, no fsmonitor hook.
 READ_ONLY = ["-c", "core.fsmonitor=false"]
 READ_ONLY_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
+# What Git takes from the environment as the repository's own (its directory, object store, index, alternates,
+# grafts, configuration), which would let an inherited variable make a check read another repository; as `git
+# rev-parse --local-env-vars` lists them in Git 2.43 and 2.53, and whatever this Git adds.
+REPOSITORY_ENV = frozenset({"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
+                            "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE",
+                            "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS",
+                            "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR"})
+
+
+def read_only_env() -> dict[str, str]:
+    """The environment of every read of a repository here: none of the repository's own variables inherited, so
+    `-C` alone names the repository, and `READ_ONLY_ENV` set."""
+    listed = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True,
+                            env={key: value for key, value in os.environ.items() if key not in REPOSITORY_ENV})
+    local = REPOSITORY_ENV | set((listed.stdout or "").split())
+    return {**{key: value for key, value in os.environ.items() if key not in local}, **READ_ONLY_ENV}
 
 
 def quiet_git(*args: str, cwd: Path | str, raw: bool = False) -> subprocess.CompletedProcess:
     """A git command that reads only: none of these runs a hook or a filter, fetches or takes an optional lock.
     `raw` keeps the output as bytes, as a path may hold any byte but NUL."""
     return subprocess.run(["git", "-C", str(cwd), *READ_ONLY, *args], capture_output=True, text=not raw,
-                          env={**os.environ, **READ_ONLY_ENV})
+                          env=read_only_env())
 
 
 def clone_gap(tree: ReferenceTree) -> str | None:
@@ -675,11 +691,12 @@ def clone_gap(tree: ReferenceTree) -> str | None:
     revision is peeled to a commit, so a file or directory that its name abbreviates is not taken for one."""
     if not clone_ok(Path(tree.clone)):
         return f"no clone {Path(tree.clone).name} beside it"
-    # A clone that borrows objects (`--shared`, `--reference`) may lose them when the lender prunes.
+    # A clone that borrows objects (`--shared`, `--reference`) may lose them when the lender prunes. No inherited
+    # variable redirects its repository or objects (`read_only_env`).
     alternates = quiet_git("rev-parse", "--git-path", "objects/info/alternates", cwd=tree.clone).stdout.strip()
     if not alternates:
         return "its clone's object store could not be found"
-    if os.path.lexists(Path(tree.clone) / alternates) or os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+    if os.path.lexists(Path(tree.clone) / alternates):
         return "its clone borrows objects from another repository, which may prune them"
     run = quiet_git("rev-list", "--objects", "--no-object-names", "--no-walk", "--missing=print",
                     f"{tree.revision}^{{commit}}", "--", cwd=tree.clone)
@@ -826,7 +843,7 @@ def reference_pins() -> Pins | str:
     with tempfile.TemporaryDirectory() as scratch:
         archive = subprocess.run(["git", "-C", str(ROOT), *READ_ONLY, "archive", "--format=tar", MAIN, "--",
                                   ri.DIRECTORY, ri.PINS, ri.REFERENCE_BUILD], capture_output=True,
-                                 env={**os.environ, **READ_ONLY_ENV})
+                                 env=read_only_env())
         if archive.returncode != 0:
             return f"{MAIN} could not be read: {archive.stderr.decode(errors='replace').strip()[:200]}"
         with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
@@ -906,7 +923,7 @@ def tree_names(trees: Iterable[ReferenceTree]) -> dict[str, str]:
                 break
             run = subprocess.run(["git", "-C", str(ROOT), *READ_ONLY, "grep", "-l", "-z", "-a", "-F", "--no-color",
                                   "-e", name, *where, "--"], capture_output=True, text=True,
-                                 env={**os.environ, **READ_ONLY_ENV})
+                                 env=read_only_env())
             if run.returncode == 0:
                 named[name] = f"named by {run.stdout.split(chr(0))[0]}"
                 break

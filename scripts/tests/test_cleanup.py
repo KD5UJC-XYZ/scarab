@@ -799,13 +799,16 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
     def test_a_worktree_of_its_clone_is_only_reported(self):
         tree = self.trees()[self.worktree.name]
         self.assertTrue(tree.worktree)
-        manual = (f"; a worktree of its clone, removed by hand: `git -C {self.clone} worktree remove {self.worktree}`, "
-                  f"once it is not needed")
-        self.assertEqual(reference(tree=tree, pins=cleanup.Pins({}, {}), evidence=unasked),
-                         (False, f"it keeps Git state of its own{manual}"))
-        # Whatever else keeps it, the command comes with it.
-        self.assertEqual(reference(tree=tree, named={self.worktree.name: "named by t.py"}, evidence=unasked),
-                         (False, f"named by t.py{manual}"))
+        import shlex
+        for change, first in ((dict(pins=cleanup.Pins({}, {})), "it keeps Git state of its own"),
+                              (dict(named={self.worktree.name: "named by t.py"}), "named by t.py")):
+            remove, reason = reference(tree=tree, evidence=unasked, **change)
+            self.assertFalse(remove)
+            # Whatever keeps it, the command that removes it comes with it, as the shell reads it.
+            kept, _, command = reason.partition("; a worktree of its clone, removed by hand: `")
+            self.assertEqual(kept, first)
+            self.assertEqual(shlex.split(command.removesuffix("`, once it is not needed")),
+                             ["git", "-C", str(self.clone), "worktree", "remove", str(self.worktree)])
         with mock.patch.object(cleanup, "facts", lambda: (IDLE, [])):
             self.assertEqual(cleanup.remove_reference(tree),
                              "kept on recheck (it could not be confirmed as a plain copy, as listed)")
@@ -824,6 +827,17 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         self.assertEqual(cleanup.clone_gap(with_ref(clone=str(self.clone), revision=loose[:8])),
                          f"no branch or tag of its clone reaches {loose[:8]}")
         self.assertIsNone(cleanup.clone_gap(with_ref(clone=str(self.clone), revision=self.first[:8])))
+
+    def test_no_inherited_repository_variable_redirects_a_check(self):
+        loose = self.run_git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit-tree",
+                             f"{self.second}^{{tree}}", "-m", "only here", cwd=self.upstream).strip()
+        self.run_git("update-ref", "refs/heads/only-here", loose, cwd=self.upstream)
+        tree = with_ref(clone=str(self.clone), revision=loose[:8])
+        self.assertEqual(cleanup.clone_gap(tree), f"its clone lacks the commit {loose[:8]}")
+        elsewhere = {"GIT_DIR": str(self.upstream / ".git"),
+                     "GIT_OBJECT_DIRECTORY": str(self.upstream / ".git" / "objects")}
+        with mock.patch.dict(cleanup.os.environ, elsewhere):
+            self.assertEqual(cleanup.clone_gap(tree), f"its clone lacks the commit {loose[:8]}")
 
     def test_a_clone_that_borrows_its_objects_keeps_the_copy(self):
         borrower = self.refs / "git-borrow"
