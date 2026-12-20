@@ -39,12 +39,12 @@ removed when it is no longer needed and removing it loses nothing that its clone
 pin of a reference build, in force or pending, in this checkout or in `origin/main` (the pins of `ReferenceBuild` and
 the inventory scope, every slot of each build's newest inventory and both sides of a pending one, so the pins taken
 from `cabal.project` too), nor a revision their pin registry records; no tracked file of either, or tracked symbolic
-link's target, names it (a test may read it); the clone `git-<name>` holds its
+link's target (one in the work tree in place of a tracked file too), names it (a test may read it); the clone `git-<name>` holds its
 commit and every file of its tree; and the tree holds nothing beyond that revision. Its files are compared byte for
 byte with the revision's, with no index, filter or hook involved: a file that differs or that the revision lacks (an
 ignored one, one under a submodule's path, any `.git` but a worktree's own) keeps it, as do, for a worktree of its
 clone, a lock, a HEAD elsewhere, staged changes, a missing tracked file, a Git operation in progress (a bisect, a
-merge, a rebase, ...) and refs of its own. It is also kept while the pins or the
+merge, a rebase, a notes merge, ...), refs of its own and a HEAD reflog that names another commit. It is also kept while the pins or the
 tracked files cannot be read, a build has no inventory scope, a slot of its repository has no pin known as a commit,
 the reference directory is or lies under a symbolic link, a process works or holds a file in it, a container mounts
 it, something is mounted inside it, it holds another user's files, or part of it could not be read or is on another
@@ -684,12 +684,15 @@ def clone_gap(tree: ReferenceTree) -> str | None:
 # What a worktree's own administrative directory records of an operation under way; `git worktree remove` deletes it.
 OPERATIONS = {"BISECT_LOG": "a bisect", "BISECT_START": "a bisect", "MERGE_HEAD": "a merge",
               "rebase-merge": "a rebase", "rebase-apply": "a rebase or an am", "CHERRY_PICK_HEAD": "a cherry-pick",
-              "REVERT_HEAD": "a revert", "sequencer": "a cherry-pick or a revert"}
+              "REVERT_HEAD": "a revert", "sequencer": "a cherry-pick or a revert",
+              "NOTES_MERGE_PARTIAL": "a notes merge", "NOTES_MERGE_REF": "a notes merge",
+              "NOTES_MERGE_WORKTREE": "a notes merge"}
 
 
 def worktree_state(path: str) -> str | None:
     """What removing the worktree at `path` would lose of its own Git state, beyond its files: an operation in
-    progress (a bisect's log and decisions among them) or refs of its own (`refs/bisect`, `refs/worktree`); None
+    progress (a bisect's log and decisions among them), refs of its own (`refs/bisect`, `refs/worktree`), or a HEAD
+    reflog that names any commit but the one it is at (it may be the last reference to a commit made there); None
     when nothing, or why it cannot be read."""
     run = quiet_git("rev-parse", "--git-dir", cwd=path)
     if run.returncode != 0:
@@ -703,6 +706,13 @@ def worktree_state(path: str) -> str | None:
         return f"its refs could not be read: {refs.stderr.strip()[:200]}"
     if refs.stdout.strip():
         return f"refs of its own in its worktree: {refs.stdout.split()[0]}"
+    head = quiet_git("rev-parse", "HEAD", cwd=path).stdout.strip()
+    reflog = quiet_git("reflog", "show", "--format=%H", "HEAD", "--", cwd=path)
+    if reflog.returncode != 0 or not head:
+        return f"its HEAD reflog could not be read: {reflog.stderr.strip()[:200]}"
+    elsewhere = [commit for commit in reflog.stdout.split() if commit != head]
+    if elsewhere:
+        return f"its HEAD has been at other commits, which its reflog keeps: {elsewhere[0][:12]}"
     return None
 
 
@@ -880,6 +890,13 @@ def link_targets(revision: str | None) -> list[tuple[bytes, bytes]] | str:
     for record in run.stdout.split(b"\0"):
         meta, _, path = record.partition(b"\t")
         fields = meta.split(b" ")
+        if revision is None and fields[0] != b"120000" and path:
+            # A tracked file replaced by a link in the work tree, not yet staged, is read as the link it now is.
+            try:
+                links.append((path, os.readlink(os.path.join(os.fsencode(str(ROOT)), path))))
+            except OSError:
+                pass
+            continue
         if fields[0] != b"120000":
             continue
         oid = fields[1] if revision is None else fields[2]

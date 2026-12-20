@@ -622,6 +622,13 @@ class TreeNamesTest(unittest.TestCase):
                                  "IntersectMBO-demo-bbbbbbbb": "named by reads.py",
                                  "IntersectMBO-demo-dddddddd": "named by the link fixture",
                                  "IntersectMBO-demo-eeeeeeee": "named by fixture.bin"})
+        # A tracked file replaced by a link in the work tree, not staged, is read as the link.
+        (repo / "reads.py").unlink()
+        (repo / "reads.py").symlink_to("../.workspace/reference/IntersectMBO-demo-cccccccc/Forge.hs")
+        with mock.patch.object(cleanup, "ROOT", repo):
+            self.assertEqual(cleanup.tree_names(trees[2:3]),
+                             {"IntersectMBO-demo-cccccccc": "named by the link reads.py"})
+        run("checkout", "--", "reads.py")
         # A link only `origin/main` tracks is read from its blob.
         run("update-ref", "refs/remotes/origin/main", "HEAD")
         run("rm", "-q", "fixture")
@@ -900,6 +907,19 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         self.run_git("bisect", "reset", cwd=self.worktree)
         self.run_git("update-ref", "refs/worktree/mark", "HEAD", cwd=self.worktree)
         self.assertEqual(cleanup.local_content(tree), "refs of its own in its worktree: refs/worktree/mark")
+        self.run_git("update-ref", "-d", "refs/worktree/mark", cwd=self.worktree)
+        # A commit made there and left: the HEAD reflog may be its last reference.
+        self.run_git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "--allow-empty", "-m",
+                     "experiment", cwd=self.worktree)
+        self.run_git("checkout", "-q", "--detach", tree.revision, cwd=self.worktree)
+        self.assertTrue(cleanup.local_content(tree).startswith(
+            "its HEAD has been at other commits, which its reflog keeps: "))
+
+    def test_a_worktree_in_a_notes_merge_is_kept(self):
+        tree = self.trees()[self.worktree.name]
+        admin = Path(self.run_git("rev-parse", "--absolute-git-dir", cwd=self.worktree).strip())
+        (admin / "NOTES_MERGE_WORKTREE").mkdir()
+        self.assertEqual(cleanup.local_content(tree), "a notes merge in progress in its worktree")
 
     def test_a_tree_is_kept_when_its_clone_cannot_list_its_worktrees(self):
         self.run_git("config", "worktree.guessRemote", "maybe", cwd=self.clone)
