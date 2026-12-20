@@ -603,6 +603,25 @@ class ProjectionOmissionTest(unittest.TestCase):
         self.assertEqual(compare.reference_view(self.conway_ledger({"url": "u"}, 1), {}),
                          compare.reference_view(self.conway_ledger(None, 0), {}))
 
+    def test_the_snapshots_of_11_2_4_are_read_inside_their_records(self):
+        stake = {"keyHash-x": {"swdStake": 7, "swdDelegation": "aa"}}
+        held = {"activeStake": stake, "stakePoolsSnapShot": {"aa": {}}}
+        older, newer = self.conway_ledger(None, 0), self.conway_ledger(None, 0)
+        older["stateBefore"]["esSnapshots"] = {"pstakeMark": held, "pstakeSet": held, "pstakeGo": held, "feeSS": 0}
+        newer["stateBefore"]["esSnapshots"] = {
+            "pstakeMark": {"snapShot": held, "epochNo": 2, "leiosCommitteeSize": 0},
+            "pstakeSet": {"snapShot": held, "leiosCommittee": None}, "pstakeGo": {"snapShot": held}, "feeSS": 0}
+        view = compare.reference_view(newer, {})
+        self.assertEqual(view, compare.reference_view(older, {}))
+        self.assertEqual(view["snapshots"]["go"], {"stake": {"keyHash-x": 7}, "delegations": {"keyHash-x": "aa"},
+                                                   "pools": ["aa"]})
+
+    def test_a_snapshot_without_its_stake_is_no_empty_snapshot(self):
+        ledger = self.conway_ledger(None, 0)
+        ledger["stateBefore"]["esSnapshots"]["pstakeGo"] = {"another": {}}
+        with self.assertRaises(KeyError):
+            compare.reference_view(ledger, {})
+
     def test_cost_models(self):
         self.declared("costModels")
         self.assertEqual(eraview.params_view({"a": 1, "costModels": {"PlutusV1": [1]}}, 4),
