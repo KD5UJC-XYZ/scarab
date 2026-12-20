@@ -288,6 +288,8 @@ class ConfigDialectSuite extends FunSuite:
       // and removed the old backend selector; the release parser still owns the latter.
       val build =
         if Set("PreparedForging", "LeiosAnnouncementAgeLimits")(key) then ReferenceBuild.Leios
+        else if key.startsWith("RpcListen") || key.startsWith("RpcTls") then
+          ReferenceBuild.Release11_2
         else ReferenceBuild.Default
       assert(
         NodeConfig.parse(build)(wrong) match {
@@ -307,8 +309,13 @@ class ConfigDialectSuite extends FunSuite:
                     .ConfigNumber(_, xyz.kd5ujc.scarab.ledger.json.NumberError.TypeMismatch(_))
                 )
               ) | Left(ConfigError(ConfigProblem.ExpectedObject(_, _))) |
-              Left(ConfigError(ConfigProblem.JsonField(_, _, _))) |
-              Left(ConfigError(ConfigProblem.MempoolCapacity(_))) =>
+              Left(ConfigError(ConfigProblem.JsonField(_, _, _))) | Left(
+                ConfigError(
+                  ConfigProblem.Ancillary(
+                    RpcConfigError.AddressNotText(_) | RpcConfigError.ChainWithoutTls
+                  )
+                )
+              ) | Left(ConfigError(ConfigProblem.MempoolCapacity(_))) =>
             true
           case _ => false
         },

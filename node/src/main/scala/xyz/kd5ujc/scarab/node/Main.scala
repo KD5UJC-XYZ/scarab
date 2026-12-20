@@ -1215,6 +1215,9 @@ object Main extends IOApp:
   ): Either[ConfigError, (Options, NodeSetup, Option[Topology])] =
     for
       _ <- outboundLimitFits(options, setup)
+      _ <- Option
+        .when(options.configFile.isDefined)(setup.config.settings.rpc)
+        .traverse_(_.withNodeSocket(options.localSocket).leftMap(_.refusal))
       (roots, snapshot) <- topologyRoots(options, setup, topology)
       settings = setup.config.settings
       fromFile = options.configFile.isDefined
