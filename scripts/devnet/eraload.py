@@ -135,9 +135,16 @@ def failure_list(text):
     return [parts[0].strip()] + ([p.strip() for p in _split_top(rest, ",")] if rest.strip() else [])
 
 
+# Constructors the cases name as cardano-node 11.1.3 does (cardano-ledger f649f975) and 11.2.4 prints under another
+# name (29a7d656, `Conway/Rules/Deleg.hs:108`, for `:107` at f649f975): the same failure at the same tag.
+RENAMED = {"StakeKeyRegisteredDELEG": "DelegAccountAlreadyRegistered"}
+
+
 def names_constructor(text, name):
-    """`name` occurs in `text` as a whole Haskell identifier (not as part of a longer constructor)."""
-    return re.search(rf"(?<![A-Za-z0-9_']){re.escape(name)}(?![A-Za-z0-9_'])", text) is not None
+    """`name`, or what a later release renamed it to (`RENAMED`), occurs in `text` as a whole Haskell identifier (not
+    as part of a longer constructor)."""
+    names = "|".join(re.escape(n) for n in (name, RENAMED.get(name)) if n is not None)
+    return re.search(rf"(?<![A-Za-z0-9_'])(?:{names})(?![A-Za-z0-9_'])", text) is not None
 
 
 class ListMatch(enum.Enum):

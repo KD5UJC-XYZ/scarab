@@ -64,5 +64,9 @@ def trusted_pools(root, ports, site=SINGLE_FOLLOWER):
 
 
 def arguments(args):
+    """The scenario's options that the `follow` process it starts takes too: the consensus mode and the build the
+    Scala node mirrors."""
     mode = getattr(args, "consensus_mode", None)
-    return ["--consensus-mode", mode] if mode is not None else []
+    build = getattr(args, "reference_build", None)
+    return [*(["--consensus-mode", mode] if mode is not None else []),
+            *(["--reference-build", build] if build is not None else [])]

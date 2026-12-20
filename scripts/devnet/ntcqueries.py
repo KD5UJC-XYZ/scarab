@@ -12,6 +12,7 @@ import enum
 import json
 import threading
 import time
+from dataclasses import dataclass
 from typing import NamedTuple
 
 from . import ledgercompare, ntcquery
@@ -323,18 +324,29 @@ class Pair:
         return ntcquery.LocalStateQuery(None, socket, MAGIC, host=True)
 
 
+# How a node's connection ends when it does not answer a query: the end of its stream, read or written.
+CLOSED = (EOFError, BrokenPipeError, ConnectionResetError)
+
+
+@dataclass(frozen=True)
+class Unread:
+    """A query with no answer and no closed connection: a wait that ran out, or bytes that could not be read. It is
+    not a refusal, so it never compares as one."""
+    reason: str
+
+
 def ask(session, query):
-    """The raw bytes of the answer, or None when the node closed the connection."""
+    """The raw bytes of the answer, None when the node closed the connection, or why neither came (`Unread`)."""
     try:
         session._send(7, enc([3, query]))
         session._recv(7)
         return session.last_raw
-    except (EOFError, OSError, BrokenPipeError, ConnectionError, ValueError):
+    except CLOSED:
         return None
+    except (OSError, ValueError) as e:
+        return Unread(f"{type(e).__name__}: {e}"[:200])
 
 
-# How a node's connection ends when it does not answer a query: the end of its stream, read or written.
-CLOSED = (EOFError, BrokenPipeError, ConnectionResetError)
 DEADLINE = 45  # seconds a round may last, from its probe to its last answer: every session of it ends by then
 # Sessions acquired at once. A node's queue of connections not yet accepted holds 8 on the reference's local socket
 # (`localSnocket`, `ouroboros-network/framework/lib/Ouroboros/Network/Snocket.hs` 578, ouroboros-network c45735a5)

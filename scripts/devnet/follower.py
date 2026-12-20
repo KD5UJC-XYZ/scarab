@@ -210,12 +210,13 @@ def follow(args):
 
 
 def start_follower(name, root, oracle=False, scala_cpus=None, consensus_mode=None, local_socket=False,
-                   site=SINGLE_FOLLOWER, plutus_vm=None, launch_id=None, run_id=None):
+                   site=SINGLE_FOLLOWER, plutus_vm=None, launch_id=None, run_id=None, reference_build=None):
     """The `devnet.py follow` process of one follower (`site`) of the run."""
     cmd = [sys.executable, str(ENTRY), "--name", name, "follow",
            *(["--instance", site.key] if site.key is not None else []),
            *(["--plutus-vm", plutus_vm] if plutus_vm is not None else []),
            *(["--consensus-mode", consensus_mode] if consensus_mode is not None else []),
+           *(["--reference-build", reference_build] if reference_build is not None else []),
            *(["--dump-state"] if oracle else []),
            *(["--local-socket"] if local_socket else []),
            *(["--scala-cpus", str(scala_cpus)] if scala_cpus is not None else [])]

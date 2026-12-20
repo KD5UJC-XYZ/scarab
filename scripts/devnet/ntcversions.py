@@ -14,7 +14,7 @@ import json
 
 from . import ntcquery
 from .eraview import ERA_INDEX
-from .ntcqueries import ask, hfc, inner_of, refused_at_decode, sset, tip_point
+from .ntcqueries import Unread, ask, hfc, inner_of, refused_at_decode, sset, tip_point
 from .util import MAGIC
 
 
@@ -63,8 +63,9 @@ CASES = [
 
 
 def ask_each(open_session, point, queries):
-    """The raw answer to each query, None where the node closed the connection; a closed session is opened
-    and acquired again for the next query, so that one close does not decide the rows after it."""
+    """The raw answer to each query, None where the node closed the connection, `Unread` where neither came; after
+    either the session is opened and acquired again for the next query, so that one close does not decide the rows
+    after it."""
     answers = []
     with contextlib.ExitStack() as stack:
         session = None
@@ -74,7 +75,7 @@ def ask_each(open_session, point, queries):
                 session.acquire(point)
             answer = ask(session, query)
             answers.append(answer)
-            if answer is None:
+            if not isinstance(answer, bytes):
                 stack.close()
                 session = None
     return answers
@@ -89,10 +90,16 @@ def versions_of(retired):
 def row(label, expected, got, refused=False):
     """The comparison of one form at one version: equal only when the reference answered and the Scala node's
     answer is the same bytes, so that two closes never count as a match, but for a form both have to refuse
-    (`refused`), which matches only when both closed."""
-    return {"query": label, "matched": got == expected and (expected is None) == refused,
-            "referenceAnswered": expected is not None, "scalaAnswered": got is not None,
-            "referenceBytes": len(expected or b""), "scalaBytes": len(got or b"")}
+    (`refused`), which matches only when both closed. An answer that could not be read (`Unread`) never matches."""
+    def answered(answer):
+        return isinstance(answer, bytes)
+    matched = expected is None and got is None if refused else answered(expected) and got == expected
+    unread = {side: answer.reason for side, answer in (("reference", expected), ("scala", got))
+              if isinstance(answer, Unread)}
+    return {"query": label, "matched": matched,
+            "referenceAnswered": answered(expected), "scalaAnswered": answered(got),
+            "referenceBytes": len(expected) if answered(expected) else 0,
+            "scalaBytes": len(got) if answered(got) else 0, **({"unread": unread} if unread else {})}
 
 
 def compare_versions(name, ref_socket, scala_socket, dump_dir, retired=False):
@@ -119,16 +126,16 @@ def compare_versions(name, ref_socket, scala_socket, dump_dir, retired=False):
             matched = rows[-1]["matched"]
             results["compared"] += 1
             results["matched"] += int(matched)
-            results["referenceUnanswered"] += int(expected is None)
-            results["scalaUnanswered"] += int(got is None)
-            if not matched and expected is not None and got is not None:
+            results["referenceUnanswered"] += int(not rows[-1]["referenceAnswered"])
+            results["scalaUnanswered"] += int(not rows[-1]["scalaAnswered"])
+            if not matched and rows[-1]["referenceAnswered"] and rows[-1]["scalaAnswered"]:
                 stem = f"diff-v{version}-{label.replace('/', '_')}"
                 (dump_dir / f"{stem}.reference").write_bytes(expected)
                 (dump_dir / f"{stem}.scala").write_bytes(got)
         results["perVersion"][str(version)] = rows
 
     def same(a, b, label):
-        return answers[(a, label)] is not None and answers[(a, label)] == answers[(b, label)]
+        return isinstance(answers[(a, label)], bytes) and answers[(a, label)] == answers[(b, label)]
 
     # what changes at 21, for a reference that defines 20 and 21
     results["boundary"] = {} if retired else {

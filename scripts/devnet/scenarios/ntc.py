@@ -275,7 +275,7 @@ def cli_comparison(args, root, subjects, attempts=20):
     """Run each command against both sockets until a pair is bracketed by identical tips."""
     out = {}
     for label, text in subjects:
-        record = {"matched": 0, "total": 0, "unbracketed": 0, "scalaFailed": 0}
+        record = {"matched": 0, "total": 0, "unbracketed": 0}
         outcome = None
         for _ in range(attempts):
             before = (point_of(args, "h", root), point_of(args, "s", root))
@@ -288,8 +288,10 @@ def cli_comparison(args, root, subjects, attempts=20):
             break
         if outcome is not None:
             record["total"] = 1
-            record["matched"] = int(outcome[0] == outcome[1])
-            if outcome[0] != outcome[1]:
+            # a command that failed compared nothing, however alike the two failures are
+            record["matched"] = int(outcome[0] == outcome[1] and outcome[0][0] == 0)
+            if not record["matched"]:
+                record["exitCodes"] = {"reference": outcome[0][0], "scala": outcome[1][0]}
                 record["reference"] = outcome[0][1][:400]
                 record["scala"] = outcome[1][1][:400]
         out[label] = record

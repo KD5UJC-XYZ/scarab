@@ -52,6 +52,11 @@ def pool_params(p):
 
 
 def snapshot(s):
+    """A stake snapshot `[active stake, pools]`. From cardano-ledger 29a7d656 (cardano-node 11.2.4) each of the three
+    holds it as its first field, mark `[snapshot, epoch, committee size]`, set `[snapshot, committee]` and go
+    `[snapshot]` (`Cardano/Ledger/State/SnapShots.hs:397-403, 439-447, 479-483`)."""
+    if not isinstance(s[0], dict):
+        s = s[0]
     stake, delegations = {}, {}
     for c, (coin, pool) in s[0].items():
         stake[cred(c)] = coin

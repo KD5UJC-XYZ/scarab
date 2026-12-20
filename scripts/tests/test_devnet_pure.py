@@ -459,6 +459,18 @@ class ProjectionTest(unittest.TestCase):
                 "protocol-state": {"total": 0, "matched": 0}}
         self.assertEqual(ntc.incomplete_cli_comparisons(rows), ["ledger-state", "protocol-state"])
 
+    def test_two_failed_cli_commands_compare_nothing(self):
+        def compared(h, s):
+            with patch.object(ntc, "point_of", return_value=(1, "aa")), \
+                    patch.object(ntc, "cli", side_effect=lambda args, which, text: h if which == "h" else s), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                return ntc.cli_comparison(None, None, [("tip", "query tip")])["tip"]
+        self.assertEqual(compared((0, "x"), (0, "x"))["matched"], 1)
+        self.assertEqual(compared((0, "x"), (0, "y"))["matched"], 0)
+        failed = compared((1, "x"), (1, "x"))
+        self.assertEqual((failed["matched"], failed["exitCodes"]), (0, {"reference": 1, "scala": 1}))
+        self.assertEqual(ntc.incomplete_cli_comparisons({"tip": failed}), ["tip"])
+
     def test_reward_update_absence_is_not_a_computed_update(self):
         computed = {"rs": {"stake": 5}}
         self.assertEqual(compare.diff({"rewardUpdate": None}, {"rewardUpdate": computed}),
@@ -2411,6 +2423,10 @@ class NtcQueriesTest(unittest.TestCase):
         self.assertTrue(ntc.names_constructor(text, "Withdrawals"))
         self.assertFalse(ntc.names_constructor(text, "WithdrawalsMissing"))
         self.assertFalse(ntc.names_constructor("BabbageOutputTooSmallUTxO", "OutputTooSmallUTxO"))
+        # 11.2.4's name of the same failure, as a whole identifier too
+        self.assertTrue(ntc.names_constructor("(DelegAccountAlreadyRegistered (KeyHashObj", "StakeKeyRegisteredDELEG"))
+        self.assertTrue(ntc.names_constructor("(StakeKeyRegisteredDELEG (KeyHashObj", "StakeKeyRegisteredDELEG"))
+        self.assertFalse(ntc.names_constructor("XDelegAccountAlreadyRegistered", "StakeKeyRegisteredDELEG"))
 
 
 class NtcQuerySessionTest(unittest.TestCase):

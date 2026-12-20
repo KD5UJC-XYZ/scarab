@@ -31,6 +31,8 @@ class Session:
 
     def _recv(self, protocol):
         reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
         if reply is None:
             self.closed = True
             raise EOFError("node closed the connection")
@@ -51,6 +53,18 @@ class VersionMatrixTest(unittest.TestCase):
         self.assertFalse(ntcversions.row("q", b"\x01", None)["matched"])
         self.assertFalse(ntcversions.row("q", b"\x01", b"\x02")["matched"])
         self.assertTrue(ntcversions.row("q", b"\x01", b"\x01")["matched"])
+
+    def test_a_wait_that_ran_out_is_not_a_refusal(self):
+        log, replies = [], [TimeoutError("timed out"), b"\x02"]
+        late, after = ntcversions.ask_each(lambda: Session(replies, log), "point", ["a", "b"])
+        self.assertIsInstance(late, ntcversions.Unread)
+        self.assertEqual(after, b"\x02")
+        self.assertEqual(log.count("open"), 2)
+        for expected, got in ((late, late), (None, late), (late, None)):
+            row = ntcversions.row("q", expected, got, refused=True)
+            self.assertFalse(row["matched"])
+            self.assertIn("unread", row)
+        self.assertFalse(ntcversions.row("q", late, late)["matched"])
 
     def test_a_form_both_refuse_matches_only_when_both_closed(self):
         self.assertTrue(ntcversions.row("q", None, None, refused=True)["matched"])
