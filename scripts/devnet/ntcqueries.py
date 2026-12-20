@@ -335,10 +335,18 @@ class Unread:
     reason: str
 
 
+class Unsent(Unread):
+    """A query the connection did not take, closed since the query before it: the node never read this one."""
+
+
 def ask(session, query):
-    """The raw bytes of the answer, None when the node closed the connection, or why neither came (`Unread`)."""
+    """The raw bytes of the answer, None when the node closed the connection on the query, or why neither came
+    (`Unread`; `Unsent` when the query did not go out)."""
     try:
         session._send(7, enc([3, query]))
+    except (OSError, ValueError) as e:
+        return Unsent(f"{type(e).__name__}: {e}"[:200])
+    try:
         session._recv(7)
         return session.last_raw
     except CLOSED:

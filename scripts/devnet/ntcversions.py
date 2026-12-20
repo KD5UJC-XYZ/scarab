@@ -14,7 +14,7 @@ import json
 
 from . import ntcquery
 from .eraview import ERA_INDEX
-from .ntcqueries import Unread, ask, hfc, inner_of, refused_at_decode, sset, tip_point
+from .ntcqueries import Unread, Unsent, ask, hfc, inner_of, refused_at_decode, sset, tip_point
 from .util import MAGIC
 
 
@@ -68,12 +68,18 @@ def ask_each(open_session, point, queries):
     after it."""
     answers = []
     with contextlib.ExitStack() as stack:
+        def opened():
+            session = stack.enter_context(open_session())
+            session.acquire(point)
+            return session
         session = None
         for query in queries:
-            if session is None:
-                session = stack.enter_context(open_session())
-                session.acquire(point)
+            session = session or opened()
             answer = ask(session, query)
+            if isinstance(answer, Unsent):  # the close was not of this query: once more, on a session of its own
+                stack.close()
+                session = opened()
+                answer = ask(session, query)
             answers.append(answer)
             if not isinstance(answer, bytes):
                 stack.close()
@@ -140,8 +146,7 @@ def compare_versions(name, ref_socket, scala_socket, dump_dir, retired=False):
     # what changes at 21, for a reference that defines 20 and 21
     results["boundary"] = {} if retired else {
         "ConwayPParamsEqual": same(20, 21, "GetCurrentPParams"),
-        "genesisDiffers": answers[(20, "GetGenesisConfig")] is not None
-        and answers[(21, "GetGenesisConfig")] is not None
+        "genesisDiffers": all(isinstance(answers[(v, "GetGenesisConfig")], bytes) for v in (20, 21))
         and answers[(20, "GetGenesisConfig")] != answers[(21, "GetGenesisConfig")],
         "wrappedGenesisEqual": same(20, 21, "GetCBOR/GetGenesisConfig"),
     }

@@ -66,6 +66,23 @@ class VersionMatrixTest(unittest.TestCase):
             self.assertIn("unread", row)
         self.assertFalse(ntcversions.row("q", late, late)["matched"])
 
+    def test_a_close_before_the_query_went_out_is_not_its_refusal(self):
+        class Closing(Session):
+            """Answers once, then is gone without having read another query."""
+            def _recv(self, protocol):
+                reply = super()._recv(protocol)
+                self.closed = True
+                return reply
+        log, replies = [], [b"\x01", None]
+        answers = ntcversions.ask_each(lambda: Closing(replies, log), "point", ["a", "b"])
+        self.assertEqual(answers, [b"\x01", None])
+        self.assertEqual((log.count("open"), replies), (2, []))
+        gone = Session([], [])
+        gone.closed = True
+        unsent = ntcversions.ask(gone, [0])
+        self.assertIsInstance(unsent, ntcversions.Unsent)
+        self.assertFalse(ntcversions.row("q", None, unsent, refused=True)["matched"])
+
     def test_a_form_both_refuse_matches_only_when_both_closed(self):
         self.assertTrue(ntcversions.row("q", None, None, refused=True)["matched"])
         self.assertFalse(ntcversions.row("q", b"\x01", b"\x01", refused=True)["matched"])

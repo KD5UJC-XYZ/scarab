@@ -471,6 +471,19 @@ class ProjectionTest(unittest.TestCase):
         self.assertEqual((failed["matched"], failed["exitCodes"]), (0, {"reference": 1, "scala": 1}))
         self.assertEqual(ntc.incomplete_cli_comparisons({"tip": failed}), ["tip"])
 
+    def test_two_failed_mempool_commands_compare_nothing(self):
+        info = '{\n    "numberOfTxs": 4\n}'
+
+        def compared(failed):
+            outputs = [info, "{}", "Invalid option", "{}", info]
+            text = "".join(f"{o}\n@@@{int(failed and o == 'Invalid option')}@@@\n" for o in outputs)
+            with patch.object(ntc, "cli_script", side_effect=lambda *_: ntc.cli_answers(text)):
+                return ntc.cli_mempool(None, "ab")
+        self.assertTrue(all(compared(False)["equal"].values()))
+        failed = compared(True)
+        self.assertTrue(failed["bracketed"] and failed["nonEmpty"])
+        self.assertEqual([k for k, equal in failed["equal"].items() if not equal], ["tx-exists held"])
+
     def test_reward_update_absence_is_not_a_computed_update(self):
         computed = {"rs": {"stake": 5}}
         self.assertEqual(compare.diff({"rewardUpdate": None}, {"rewardUpdate": computed}),
@@ -581,6 +594,12 @@ class ProjectionOmissionTest(unittest.TestCase):
         pool = [b"\x01" * 32, 0, 340, Fraction(1, 10), [0, b"\x02" * 28], [], [], None, 500, []]
         delegated = pool[:9] + [[[0, b"\x04" * 28]]]
         self.assertEqual(eraview.pool_params(pool), eraview.pool_params(delegated))
+
+    def test_a_pool_state_with_a_voting_key_reads_as_one_without(self):
+        pool = [b"\x01" * 32, 0, 340, Fraction(1, 10), [0, b"\x02" * 28], [b"\x03" * 28], [], None, 500, []]
+        keyed = pool[:1] + [[]] + pool[1:]
+        self.assertEqual(eraview.pool_params(keyed), eraview.pool_params(pool))
+        self.assertEqual(eraview.pool_state(keyed)[8], 500)
 
     def test_committee_member_status(self):
         self.declared("committeeMemberStatus")
