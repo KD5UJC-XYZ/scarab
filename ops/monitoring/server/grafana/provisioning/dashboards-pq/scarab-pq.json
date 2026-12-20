@@ -800,8 +800,8 @@
     },
     {
       "type": "timeseries",
-      "title": "Scarab: post-quantum library, calls per second by operation",
-      "description": "",
+      "title": "Scarab: post-quantum calls per second by operation, library and JVM",
+      "description": "The same operation names under either implementation (--pq-crypto); the JVM's calls are not timed, and only it has vrf_output, an output without its proof.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -813,8 +813,17 @@
             "uid": "prometheus"
           },
           "expr": "sum by (node, operation) (rate(scarab_pq_shim_calls_total{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
-          "legendFormat": "{{node}} {{operation}}",
+          "legendFormat": "{{node}} library {{operation}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node, operation) (rate(scarab_pq_jvm_calls_total{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} jvm {{operation}}",
+          "refId": "B"
         }
       ],
       "fieldConfig": {

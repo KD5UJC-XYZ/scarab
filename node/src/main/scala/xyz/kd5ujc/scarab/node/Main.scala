@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.consensus.{
 import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.crypto.bls.{Blst, BlstProblem, BlstReport}
 import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqShim}
-import xyz.kd5ujc.scarab.crypto.pq.jvm.JvmVerifier
+import xyz.kd5ujc.scarab.crypto.pq.jvm.{JvmCalls, JvmVerifier}
 import xyz.kd5ujc.scarab.ledger.Verdicts
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
 import xyz.kd5ujc.scarab.ledger.{
@@ -1482,7 +1482,8 @@ object Main extends IOApp:
   private final case class Cryptography(
       verdicts: Verdicts,
       signing: Option[Signing],
-      shim: Option[PqShim]
+      shim: Option[PqShim],
+      jvm: Option[JvmCalls] = None
   )
 
   /** The key files `--forge` names and how they are read and signed with: made only where the
@@ -1554,19 +1555,29 @@ object Main extends IOApp:
           case PqBackend.Jvm =>
             // a node that does not forge loads no library and has no signing
             Resource
-              .eval(IO(new Verdicts.PostQuantum(JvmVerifier(on.vrfParamsSeed), on)))
-              .flatMap(verdicts =>
-                forge.fold(Resource.pure[IO, Cryptography](Cryptography(verdicts, None, None)))(
-                  files =>
-                    library(on).map(network =>
-                      Cryptography(
-                        verdicts,
-                        Some(Signing(files, new PoolKeys.PostQuantum(network, on))),
-                        Some(network.shim)
-                      )
+              .eval(IO(JvmVerifier(on.vrfParamsSeed)))
+              .flatMap { jvm =>
+                val verdicts = new Verdicts.PostQuantum(jvm, on)
+                forge.fold(
+                  Resource.pure[IO, Cryptography](
+                    Cryptography(verdicts, None, None, Some(jvm.calls))
+                  )
+                )(files =>
+                  library(on).map(network =>
+                    Cryptography(
+                      verdicts,
+                      Some(
+                        Signing(
+                          files,
+                          new PoolKeys.PostQuantum(network, on)
+                        )
+                      ),
+                      Some(network.shim),
+                      Some(jvm.calls)
                     )
+                  )
                 )
-              )
+              }
         made.evalTap(_ =>
           Log[IO].emit[NodeEvent](
             NodeEvent.PostQuantumCryptography(backend, forge.as(PqBackend.Shim))
@@ -1818,6 +1829,7 @@ object Main extends IOApp:
           StallDiagnostics.abandoning(supervisor),
           pool,
           crypto.shim,
+          crypto.jvm,
           layout,
           listening,
           hup
@@ -1843,6 +1855,7 @@ object Main extends IOApp:
       scheduling: Scheduling[IO],
       pool: Option[Pool],
       shim: Option[PqShim],
+      jvm: Option[JvmCalls],
       listening: Option[Listening],
       hangup: StartupHangup,
       layout: ReferenceLayout,
@@ -1999,6 +2012,7 @@ object Main extends IOApp:
       background: IO[Unit] => IO[Unit],
       pool: Option[Pool],
       shim: Option[PqShim],
+      jvm: Option[JvmCalls],
       layout: ReferenceLayout,
       listening: Option[Listening],
       hangup: StartupHangup
@@ -2030,6 +2044,7 @@ object Main extends IOApp:
             scheduling,
             pool,
             shim,
+            jvm,
             listening,
             hangup,
             layout,
@@ -2104,6 +2119,7 @@ object Main extends IOApp:
         _ <- collectors.add(Collectors.scheduling(scheduling.stats))
         _ <- collectors.add(Collectors.utxoReads(run.store, run.warm))
         _ <- run.shim.traverse_(shim => collectors.add(Collectors.pqShim(shim.stats[IO])))
+        _ <- run.jvm.traverse_(calls => collectors.add(Collectors.pqJvm(calls.stats[IO])))
         // the build's mux counters, into their gauges and the log every interval
         muxCounters <- NodeMuxCounters
           .forBuild[IO](options.referenceBuild, localSocket = options.localSocket.isDefined)

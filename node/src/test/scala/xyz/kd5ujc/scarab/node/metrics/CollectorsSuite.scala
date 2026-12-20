@@ -383,6 +383,32 @@ class CollectorsSuite extends CatsEffectSuite:
     }
   }
 
+  test(
+    "the JVM's post-quantum collector advances the calls of each operation, by the library's names"
+  ) {
+    import xyz.kd5ujc.scarab.crypto.pq.jvm.JvmOperation
+    registry.flatMap { metrics =>
+      given Metrics[IO] = metrics
+      def reading(outputs: Long, proofs: Long) = IO.pure(
+        Vector(JvmOperation.VrfOutput -> outputs, JvmOperation.VrfProve -> proofs)
+      )
+      for
+        _ <- Collectors.pqJvm(reading(40, 1))
+        _ <- Collectors.pqJvm(reading(90, 2))
+        s <- metrics.snapshot
+      yield
+        assertEquals(counter(s, Catalogue.pqJvmCalls, JvmOperation.VrfOutput), Some(90.0))
+        assertEquals(counter(s, Catalogue.pqJvmCalls, JvmOperation.VrfProve), Some(2.0))
+        assertEquals(counter(s, Catalogue.pqJvmCalls, JvmOperation.VrfVerify), None)
+        // the library's operation of the same work has the same label value
+        assertEquals(
+          summon[LabelValue[JvmOperation]].render(JvmOperation.VrfProve),
+          summon[LabelValue[xyz.kd5ujc.scarab.crypto.pq.PqShim.Operation]]
+            .render(xyz.kd5ujc.scarab.crypto.pq.PqShim.Operation.VrfProve)
+        )
+    }
+  }
+
   test("measured rules count a refusal under its rule family and raise the same error") {
     registry.flatMap { metrics =>
       given Metrics[IO] = metrics

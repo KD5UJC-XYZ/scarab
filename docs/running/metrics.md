@@ -97,6 +97,13 @@ Meanings and units worth knowing before building a dashboard:
   opened; `scarab_snapshot_last_write_seconds` and `_bytes` describe the last snapshot written.
 - `scarab_scheduling_*` and `scarab_cpu_*` are the whole-run measurements of `GET /scheduling` (roadmap D8): a
   timer that fires late means the node's threads were starved.
+- `scarab_pq_shim_calls_total{operation}` and `scarab_pq_jvm_calls_total{operation}` count the same work under
+  the same `operation` values, one family for each implementation (`--pq-crypto`), so a dashboard shows them side
+  by side by `operation`; only the JVM has `vrf_output`, and only the library has the operations the JVM does not
+  implement (`public_key`, `sign`, `kes_sign_at`, the `kes_key_*` operations and `vrf_setup`). The library times its own calls
+  (`scarab_pq_shim_seconds_total`); the JVM's are counted only, since most are made by the block rules, which
+  read no clock. The time of the same work under either is `scarab_header_verify_seconds` for a header's
+  verifications and `scarab_forge_block_seconds` for a block producer's leadership check and signature.
 - `scarab_txsubmission_served_bytes_total` counts the bytes of the transactions in every `MsgReplyTxs` this
   node has sent, as the transactions are held (each one's CBOR, without the reply's framing). The same figure
   per peer is in `GET /connections`: `sessions[].active.txBytesServed` for the running hot session (over the
@@ -213,6 +220,7 @@ section and the catalogue differ.
 | `scarab_block_adoption_delay_seconds` | histogram |  | Time from the start of a block's slot to the block being applied to the ledger state, for a block applied within ten minutes of its slot (a block of a catch-up is not observed). | none |
 | `scarab_pq_shim_calls_total` | counter | `operation` | Calls of the post-quantum library since the start, by operation, as the library counts them (only on a network whose genesis enables pqCrypto). | none |
 | `scarab_pq_shim_seconds_total` | counter | `operation` | Time spent inside the post-quantum library since the start, by operation, as the library measures it, without the copying of arguments on the JVM's side of a call. | none |
+| `scarab_pq_jvm_calls_total` | counter | `operation` | Calls of the JVM's post-quantum cryptography since the start, by operation, named as the library's operation of the same work (only on a network whose genesis enables pqCrypto, with `--pq-crypto jvm`): the verifications, and a JVM block producer's VRF key, whose `vrf_output` is an output computed without its proof, which the library has not. They are not timed (see the meanings above). | none |
 | `scarab_validation_errors_total` | counter | `rule` | Blocks the rules refused, by rule family. | none |
 | `scarab_peer_tip_slot` | gauge |  | Slot of the tip of the peer's chain, as the peer last announced it. | none |
 | `scarab_peer_tip_block` | gauge |  | Block number of the tip of the peer's chain, as the peer last announced it. | none |

@@ -140,8 +140,11 @@ def build():
     p.line(
         (12, series("Scarab: post-quantum library, mean time per call by operation", [
             (per_call(), "{{node}} {{operation}}")], "s")),
-        (12, series("Scarab: post-quantum library, calls per second by operation", [
-            (f"sum by (node, operation) ({rate(calls)})", "{{node}} {{operation}}")], "ops")))
+        (12, series("Scarab: post-quantum calls per second by operation, library and JVM", [
+            (f"sum by (node, operation) ({rate(calls)})", "{{node}} library {{operation}}"),
+            (f"sum by (node, operation) ({rate('scarab_pq_jvm_calls_total')})", "{{node}} jvm {{operation}}")],
+            "ops", "The same operation names under either implementation (--pq-crypto); the JVM's calls are not "
+                   "timed, and only it has vrf_output, an output without its proof.")))
     p.line(
         (12, series("Scarab: share of the post-quantum library's time by operation", [
             (f"sum by (node, operation) ({rate(shim)}) / ignoring (operation) group_left "

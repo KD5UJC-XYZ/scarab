@@ -10,6 +10,7 @@ import scala.jdk.CollectionConverters.*
 import scala.util.Try
 import xyz.kd5ujc.scarab.consensus.{SchedulingStats, VolatileChain}
 import xyz.kd5ujc.scarab.crypto.pq.PqShim
+import xyz.kd5ujc.scarab.crypto.pq.jvm.JvmOperation
 import xyz.kd5ujc.scarab.ledger.EpochGeometry
 import xyz.kd5ujc.scarab.network.{ConnectionManager, InboundGovernorCounters}
 import xyz.kd5ujc.scarab.network.selection.PeerMetrics
@@ -278,6 +279,16 @@ object Collectors:
       metrics.advance(Catalogue.pqShimCalls, s.operation, s.calls.toDouble) *>
         metrics.advance(Catalogue.pqShimSeconds, s.operation, s.nanos / 1e9)
     }))
+
+  /** The calls of the JVM's post-quantum cryptography by operation, under the operation names of
+    * the library's ([[pqShim]]).
+    */
+  def pqJvm[F[_]: Monad](
+      stats: F[Vector[(JvmOperation, Long)]]
+  )(using metrics: Metrics[F]): F[Unit] =
+    stats.flatMap(
+      _.traverse_((op, calls) => metrics.advance(Catalogue.pqJvmCalls, op, calls.toDouble))
+    )
 
   /** The leader schedule (#1101, decision 7): of the epoch the clock is in and of the next, the led
     * slots found so far, the expected number and whether it is complete, each absent while that

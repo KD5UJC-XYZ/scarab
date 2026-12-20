@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node.metrics
 
 import xyz.kd5ujc.scarab.crypto.pq.PqShim
+import xyz.kd5ujc.scarab.crypto.pq.jvm.JvmOperation
 import xyz.kd5ujc.scarab.ledger.{BlockRule, Header}
 import xyz.kd5ujc.scarab.node.forge.ForgeEpochStats
 import xyz.kd5ujc.scarab.network.selection.{Churn, GovernorState, Origin}
@@ -241,6 +242,21 @@ given LabelValue[PqShim.Operation] = LabelValue.instance {
   case PqShim.Operation.VrfPublicKey    => "vrf_public_key"
   case PqShim.Operation.VrfProve        => "vrf_prove"
   case PqShim.Operation.VrfVerify       => "vrf_verify"
+}
+
+/** An operation of the JVM's post-quantum cryptography ([[JvmOperation]]), by the name the
+  * library's operation of the same work has; the output of a LaV key without its proof, which the
+  * library has not, is `vrf_output`.
+  */
+given LabelValue[JvmOperation] = LabelValue.instance {
+  case JvmOperation.VerifyMlDsa44  => "verify_mldsa44"
+  case JvmOperation.VerifyFnDsa512 => "verify_fndsa512"
+  case JvmOperation.VerifyOther    => "verify_other"
+  case JvmOperation.KesVerify      => "kes_verify"
+  case JvmOperation.VrfPublicKey   => "vrf_public_key"
+  case JvmOperation.VrfOutput      => "vrf_output"
+  case JvmOperation.VrfProve       => "vrf_prove"
+  case JvmOperation.VrfVerify      => "vrf_verify"
 }
 
 /** Every metric the node exports: the identity of a metric is a value here, never a string at the
@@ -583,6 +599,11 @@ object Catalogue:
     MetricName("scarab_pq_shim_seconds_total"),
     "Time spent inside the post-quantum library since the start, by operation, as the library measures it, without the copying of arguments on the JVM's side of a call.",
     Labels.one[PqShim.Operation](LabelName("operation"))
+  )
+  val pqJvmCalls = CounterDef(
+    MetricName("scarab_pq_jvm_calls_total"),
+    "Calls of the JVM's post-quantum cryptography since the start, by operation, named as the library's operation of the same work (only on a network whose genesis enables pqCrypto, with --pq-crypto jvm). They are not timed.",
+    Labels.one[JvmOperation](LabelName("operation"))
   )
   val mempoolTxBytes = HistogramDef(
     MetricName("scarab_mempool_tx_bytes"),
@@ -1604,6 +1625,7 @@ object Catalogue:
     headerVerifySeconds,
     pqShimCalls,
     pqShimSeconds,
+    pqJvmCalls,
     mempoolTxBytes,
     forgeBlockSeconds,
     headersValidated,
