@@ -17,14 +17,11 @@ class ReferenceBuildSuite extends FunSuite:
     "configuration defaults follow the selected build through file, directory and absent config setup"
   ) {
     val dir = Path.of("fixtures", "preview", "genesis")
-    // 11.2's setup is refused for want of its layout (the test below); its configuration is read
-    assertEquals(
-      NodeSetup
-        .readConfig(ReferenceBuild.Release11_2)(dir.resolve("config.json"))
-        .map(_.settings.ledgerDb.snapshots.maximumDelaySeconds),
-      Right(BigInt(21600))
+    List(
+      ReferenceBuild.Release11_1 -> BigInt(600),
+      ReferenceBuild.Release11_2 -> BigInt(21600),
+      ReferenceBuild.Leios -> BigInt(21600)
     )
-    List(ReferenceBuild.Release11_1 -> BigInt(600), ReferenceBuild.Leios -> BigInt(21600))
       .foreach { (build, maximum) =>
         val options = Main
           .parse(
