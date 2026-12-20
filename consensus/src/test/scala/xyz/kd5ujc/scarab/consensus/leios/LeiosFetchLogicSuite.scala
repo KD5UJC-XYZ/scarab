@@ -398,6 +398,40 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     assertEquals(asked(certified, None, budget = 1500), Vector(fresh))
   }
 
+  test("offers of one slot keep their order in every tier, and the peer's are by point") {
+    def at(s: Long, c: Char, certified: Boolean): (EbPoint, ElectionFocus, Char) =
+      val focus =
+        if certified then ElectionFocus.Certified(eb(c)) else ElectionFocus.Announced(eb(c))
+      (point(s, c), focus, c)
+    val offers = Vector(
+      at(5, 'f', certified = false),
+      at(5, 'e', certified = false),
+      at(95, 'd', certified = false),
+      at(95, 'c', certified = false),
+      at(7, 'b', certified = true),
+      at(7, 'a', certified = true)
+    )
+    assertEquals(
+      LeiosFetchLogic.priorityTiers(horizon(100), offers),
+      (Vector('b', 'a'), Vector('d', 'c'), Vector('f', 'e'))
+    )
+    // two elections of a stale slot: the lower hash first, though the map given runs backwards
+    val (lower, higher) = (point(5, 'a'), point(5, 'b'))
+    val elsewhere = ElId(slot(5), Bytes(Vector.fill[Byte](28)(1)))
+    val listed = announced(empty, lower)
+      .recordReferencedPoint(higher, None)
+      .focusElectionIfUnfocused(elsewhere, higher.hash)
+    val backwards = SortedMap(
+      lower -> PeerOffer(None, OfferedHalves.Body(size(50))),
+      higher -> PeerOffer(None, OfferedHalves.Body(size(50)))
+    )(using Ordering[EbPoint].reverse)
+    assertEquals(backwards.keys.toVector, Vector(higher, lower))
+    assertEquals(
+      bodiesOf(decide(listed, backwards, current = 100).requests, peerA).map(_._1),
+      Vector(lower, higher)
+    )
+  }
+
   // the transactions of the reference's invariant fixtures
   private def txBytesOf(i: Int): Bytes = Bytes((i + 1).toByte +: Vector.fill[Byte](31)(0))
   private def txHashOf(i: Int): LeiosTxHash =
@@ -630,6 +664,55 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
       retired.focusCertifiedEb(election(10), eb('a')).elFocus,
       SortedMap.empty[ElId, ElectionFocus]
     )
+  }
+
+  test("the latest certificate of an election has its focus, and the one before keeps its state") {
+    val (pA, pB) = (point(10, 'a'), point(10, 'b'))
+    val pool = demoPool(Seq(0))
+    val first = empty.focusCertifiedEb(election(10), eb('a')).acquireEbBody(pA, pool)
+    val second = first.focusCertifiedEb(election(10), eb('b'))
+    assertEquals(first.pointFocus(pA), Some(ElectionFocus.Certified(eb('a'))))
+    assertEquals(second.elFocus.get(election(10)), Some(ElectionFocus.Certified(eb('b'))))
+    assertEquals(second.pointFocus(pA), None)
+    assertEquals(second.ebState.get(pA), Some(EbState(None, EbFetchState.BodyAcquired(pool))))
+    assertEquals(second.ebState.get(pB), Some(EbState(None, EbFetchState.NoBody)))
+  }
+
+  test("a certified closure takes the last of a peer's budget before an announced body") {
+    val (stale, fresh) = (point(5, 'a'), point(99, 'b'))
+    val o = announced(empty.focusCertifiedEb(election(5), eb('a')), fresh)
+      .acquireEbBody(stale, demoPool(Seq(0)))
+    val offers = offer(stale, OfferedHalves.Closure) ++ offer(fresh, OfferedHalves.Body(size(16)))
+    // room for the job's 32 bytes or the body's 16, not for both
+    def asked(o: LeiosOutstanding[Pid]): LeiosFetchDecision[Pid] =
+      LeiosFetchLogic.iteration(
+        env.copy(maxRequestedBytesSizePerPeer = size(40)),
+        anyBounds,
+        horizon(100),
+        SortedMap(peerA -> offers),
+        Map.empty,
+        o
+      )
+    val first = asked(o)
+    val requests = first.requests.get(peerA).toVector.flatMap(_.toVector)
+    assertEquals(
+      requests.map {
+        case LeiosFetchRequest.Block(p, _, _)    => p -> Vector.empty[Int]
+        case LeiosFetchRequest.BlockTxs(p, jobs) => p -> jobs.toSortedMap.keys.toVector
+      },
+      Vector(stale -> Vector(0))
+    )
+    // the job done and its bytes returned, the announced body is asked for
+    val done = txsOf(first.requests, peerA).foldLeft(first.outstanding)((acc, r) =>
+      LeiosFetchLogic.completeTxRequest(
+        peerA,
+        r,
+        LeiosFetchLogic.refundTxRequest(peerA, txSizeOf(0), acc)
+      )
+    )
+    val next = asked(done)
+    assertEquals(bodiesOf(next.requests, peerA), Vector(fresh -> size(16)))
+    assertEquals(txsOf(next.requests, peerA), Vector.empty[LeiosFetchRequest.BlockTxs])
   }
 
   test("certified points are pruned and cannot be reintroduced by an old certificate") {
