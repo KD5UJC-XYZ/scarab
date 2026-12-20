@@ -9,5 +9,6 @@
   from. If the store refuses transactions for their size, the peer that sent them is disconnected and that closure is not
   fetched any more.
 - The node stops if the store holds only part of an endorser block the node forged itself.
+- An endorser block the node forged is neither cached nor written once its slot has been pruned.
 - The cache of Leios transactions forgets the slots before a promotion's before the promotion starts.
 - The format of the store does not change.
