@@ -1,0 +1,14 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def node.PqBackend.name",
+    "enum node.PqBackend",
+    "object node.PqBackend",
+    "val node.PqBackend.byName"
+   ],
+   "reason": "Scala plumbing: the typed value of the node's --pq-crypto option, which implementation verifies the post-quantum objects, and its parser table (pq-prototype branch only); no upstream node has the option"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/PqBackend.scala"
+}

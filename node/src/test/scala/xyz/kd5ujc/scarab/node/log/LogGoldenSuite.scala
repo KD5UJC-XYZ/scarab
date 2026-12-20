@@ -301,6 +301,13 @@ class LogGoldenSuite extends CatsEffectSuite:
         _ <- xyz.kd5ujc.scarab.node.OfficialNetwork.values.toList
           .traverse_(n => node(NodeEvent.OfficialConfiguration(n)))
         _ <- node(
+          NodeEvent.PostQuantumCryptography(
+            xyz.kd5ujc.scarab.node.PqBackend.Jvm,
+            Some(xyz.kd5ujc.scarab.node.PqBackend.Shim)
+          )
+        )
+        _ <- node(NodeEvent.PostQuantumCryptography(xyz.kd5ujc.scarab.node.PqBackend.Shim, None))
+        _ <- node(
           NodeEvent.ConfigKeysIgnored(cats.data.NonEmptyList.of("MinNodeVersion", "TraceOptions"))
         )
         _ <- leiosNotify.traverse_(e => node(NodeEvent.LeiosNotify(e)))

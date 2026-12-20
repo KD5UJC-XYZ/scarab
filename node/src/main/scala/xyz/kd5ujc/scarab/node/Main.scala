@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.consensus.{
 import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.crypto.bls.{Blst, BlstProblem, BlstReport}
 import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqShim}
+import xyz.kd5ujc.scarab.crypto.pq.jvm.JvmVerifier
 import xyz.kd5ujc.scarab.ledger.Verdicts
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
 import xyz.kd5ujc.scarab.ledger.{
@@ -698,6 +699,9 @@ object Main extends IOApp:
     * @param leiosWire
     *   `--leios-wire all|none`: whether a node of the Leios build runs LeiosNotify and LeiosFetch
     *   with its peers ([[LeiosWire]])
+    * @param pqBackend
+    *   `--pq-crypto shim|jvm`: which implementation verifies a post-quantum network's objects
+    *   ([[PqBackend]])
     * @param keyLock
     *   `--key-lock on|off`: with `--forge`, hold an exclusive lock for the KES key file, taken
     *   before the credentials are read (see [[forge.KeyGuard]]).
@@ -778,6 +782,7 @@ object Main extends IOApp:
       keyLock: Boolean = true,
       producerSignal: ProducerSignal = ProducerSignal.Default,
       leiosWire: LeiosWire = LeiosWire.All,
+      pqBackend: PqBackend = PqBackend.Shim,
       referenceBuild: ReferenceBuild = ReferenceBuild.Default,
       startAsNonProducingNode: Boolean = false,
       assertionsFile: Option[Path] = None,
@@ -1476,50 +1481,75 @@ object Main extends IOApp:
   private final case class Cryptography(verdicts: Verdicts, keys: PoolKeys)
 
   /** The cryptography of a network with the post-quantum setting `setting`: where it is on, the
-    * library `SCARAB_PQSHIM` names is loaded and checked ([[PqShim.load]]) and bound to the
-    * network's VRF setup, which it holds until the node ends ([[PqShim.network]]); the node refuses
-    * to start without it ([[NativeLibraryError]]).
+    * verifier `backend` names ([[PqBackend]]), and, where it verifies or `forge` makes the node a
+    * block producer, which signs and proves with it, the library `SCARAB_PQSHIM` names, loaded and
+    * checked ([[PqShim.load]]) and bound to the network's VRF setup, which it holds until the node
+    * ends ([[PqShim.network]]); the node refuses to start without it ([[NativeLibraryError]]).
+    * Which verifies and which signs is logged once they are ready.
     */
   private def cryptography(
-      setting: PqCrypto
-  )(using Handle[IO, NodeError]): Resource[IO, Cryptography] =
+      setting: PqCrypto,
+      backend: PqBackend,
+      forge: Option[ForgeFiles]
+  )(using Handle[IO, NodeError], Log[IO]): Resource[IO, Cryptography] =
     def refuse[A](problem: NativeLibraryProblem): IO[A] =
       Handle[IO, NodeError].raise[NodeError, A](NativeLibraryError(problem))
+    def library(on: PqCrypto.Enabled): Resource[IO, PqShim.Network] =
+      Resource
+        .eval(
+          cats.effect.std
+            .Env[IO]
+            .get("SCARAB_PQSHIM")
+            .flatMap(
+              _.fold(refuse[PqShim](NativeLibraryProblem.PostQuantumNotNamed))(name =>
+                PqShim
+                  .loadEither[IO](java.nio.file.Path.of(name))
+                  .flatMap(
+                    _.fold(
+                      problem => refuse[PqShim](NativeLibraryProblem.PostQuantum(problem)),
+                      IO.pure
+                    )
+                  )
+              )
+            )
+        )
+        .flatMap(_.network[IO](on.vrfParamsSeed))
+        .evalMap(
+          _.fold(
+            failure => refuse[PqShim.Network](NativeLibraryProblem.PostQuantumSetup(failure)),
+            IO.pure
+          )
+        )
     setting match
       case PqCrypto.Disabled =>
         Resource.pure(Cryptography(Verdicts.Direct, PoolKeys.Classical))
       case on: PqCrypto.Enabled =>
-        Resource
-          .eval(
-            cats.effect.std
-              .Env[IO]
-              .get("SCARAB_PQSHIM")
-              .flatMap(
-                _.fold(refuse[PqShim](NativeLibraryProblem.PostQuantumNotNamed))(name =>
-                  PqShim
-                    .loadEither[IO](java.nio.file.Path.of(name))
-                    .flatMap(
-                      _.fold(
-                        problem => refuse[PqShim](NativeLibraryProblem.PostQuantum(problem)),
-                        IO.pure
-                      )
-                    )
+        val made = backend match
+          case PqBackend.Shim =>
+            library(on).map(network =>
+              Cryptography(
+                new Verdicts.PostQuantum(network, on),
+                new PoolKeys.PostQuantum(network, on)
+              )
+            )
+          case PqBackend.Jvm =>
+            Resource
+              .eval(IO(new Verdicts.PostQuantum(JvmVerifier(on.vrfParamsSeed), on)))
+              .flatMap(verdicts =>
+                forge.fold(
+                  // a node that does not forge reads no key file and runs no forger (both take
+                  // the keys only with `--forge`), so no pool key is asked: the classical stand in
+                  Resource.pure[IO, Cryptography](Cryptography(verdicts, PoolKeys.Classical))
+                )(_ =>
+                  library(on)
+                    .map(network => Cryptography(verdicts, new PoolKeys.PostQuantum(network, on)))
                 )
               )
+        made.evalTap(_ =>
+          Log[IO].emit[NodeEvent](
+            NodeEvent.PostQuantumCryptography(backend, forge.as(PqBackend.Shim))
           )
-          .flatMap(_.network[IO](on.vrfParamsSeed))
-          .evalMap(
-            _.fold(
-              failure => refuse[PqShim.Network](NativeLibraryProblem.PostQuantumSetup(failure)),
-              IO.pure
-            )
-          )
-          .map(network =>
-            Cryptography(
-              new Verdicts.PostQuantum(network, on),
-              new PoolKeys.PostQuantum(network, on)
-            )
-          )
+        )
 
   /** A start that fails says why on standard error as well as in the log, as the reference's
     * top-level handler does before it exits with 1 (cardano-node 11.1.3,
@@ -1590,7 +1620,7 @@ object Main extends IOApp:
         setup.config.settings.experimentalHardForksEnabled
       )
       // the network's cryptography before the credentials, which are read with it
-      code <- cryptography(setup.pqCrypto).use { crypto =>
+      code <- cryptography(setup.pqCrypto, requested.pqBackend, requested.forge).use { crypto =>
         given PoolKeys = crypto.keys
         requested.forge.traverse(files => credentials(files)).use { pool =>
           for
@@ -4057,7 +4087,7 @@ object Main extends IOApp:
       values.find(r => argument == s"--${r.flag}")
 
   private val Usage =
-    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--leios-wire all|none] [--assertions-file <path>] [--shutdown-on-slot-synced SLOT | --shutdown-on-block-synced BLOCK] " + LogSettings.Usage +
+    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--leios-wire all|none] [--pq-crypto shim|jvm] [--assertions-file <path>] [--shutdown-on-slot-synced SLOT | --shutdown-on-block-synced BLOCK] " + LogSettings.Usage +
       "\n" + ReferenceBuildFlag.Help
 
   private val RunUsage =
@@ -4112,6 +4142,7 @@ object Main extends IOApp:
     "key-lock",
     "producer-id",
     "leios-wire",
+    "pq-crypto",
     "reference-build",
     "assertions-file",
     ShutdownOn.SlotFlag,
@@ -4351,6 +4382,9 @@ object Main extends IOApp:
       leiosWire <- flags
         .get("leios-wire")
         .fold(Right(LeiosWire.All))(v => LeiosWire.byName.get(v).toRight(invalid("leios-wire")))
+      pqBackend <- flags
+        .get("pq-crypto")
+        .fold(Right(PqBackend.Shim))(v => PqBackend.byName.get(v).toRight(invalid("pq-crypto")))
       producerSignal <- flags
         .get("producer-id")
         .fold(Right(ProducerSignal.Default))(v =>
@@ -4463,6 +4497,7 @@ object Main extends IOApp:
       keyLock = keyLock,
       producerSignal = producerSignal,
       leiosWire = leiosWire,
+      pqBackend = pqBackend,
       referenceBuild = referenceBuild,
       startAsNonProducingNode =
         flags.contains("start-as-non-producing-node") || flags.contains("non-producing-node"),

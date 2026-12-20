@@ -224,6 +224,35 @@ class MainArgsSuite extends munit.FunSuite:
     })
   }
 
+  test("--pq-crypto defaults to shim, takes jvm, and refuses other values") {
+    assertEquals(Main.parse(base).map(_.pqBackend), Right(PqBackend.Shim))
+    assertEquals(
+      Main.parse(base ++ List("--pq-crypto", "shim")).map(_.pqBackend),
+      Right(PqBackend.Shim)
+    )
+    assertEquals(
+      Main.parse(base ++ List("--pq-crypto", "jvm")).map(_.pqBackend),
+      Right(PqBackend.Jvm)
+    )
+    assertEquals(
+      Main.parse("run" :: base.drop(1) ++ List("--pq-crypto", "jvm")).map(_.pqBackend),
+      Right(PqBackend.Jvm)
+    )
+    List("go", "JVM", "").foreach { value =>
+      assert(
+        Main.parse(base ++ List("--pq-crypto", value)) match {
+          case Left(
+                xyz.kd5ujc.scarab.ledger
+                  .ConfigError(ConfigProblem.WithUsage(ConfigProblem.FlagValue("pq-crypto", _), _))
+              ) =>
+            true
+          case _ => false
+        },
+        value
+      )
+    }
+  }
+
   test("--leios-wire defaults to all, takes none, and refuses other values") {
     assertEquals(Main.parse(base).map(_.leiosWire), Right(LeiosWire.All))
     assertEquals(
