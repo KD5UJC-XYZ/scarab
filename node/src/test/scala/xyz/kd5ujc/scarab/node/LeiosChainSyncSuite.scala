@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   ElId,
+  ElectionFocus,
   IsBigLedgerPeer,
   LeiosOutstanding,
   OfferedHalves,
@@ -228,7 +229,10 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
         assertEquals((queuedFirst, queuedAgain), (1, 0))
         assert(wakeFirst)
         assert(!wakeAgain)
-        assertEquals(outstanding.elFocus.get(election), Some(announcement.hash))
+        assertEquals(
+          outstanding.elFocus.get(election),
+          Some(ElectionFocus.Announced(announcement.hash))
+        )
         assertEquals(outstanding.ebState.keySet.toSet, Set(point))
         assertEquals(counted.selfPeer.live.keySet, Set(election))
         // an announcement is not this peer's offer: the roll-forward is not LeiosNotify

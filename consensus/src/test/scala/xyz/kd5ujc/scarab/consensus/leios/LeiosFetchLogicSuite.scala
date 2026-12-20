@@ -14,8 +14,9 @@ import LeiosOrders.given
 
 /** The Leios fetch decision against the reference's own cases, those of
   * `Test/Consensus/Leios/LeiosFetch/Decision.hs` of ouroboros-consensus d6856cd1, each built as the
-  * reference's fixture builds it (its `prop_bookkeeping` is [[LeiosFetchBookkeepingSuite]]); and
-  * cases of Scarab's own for what each point's state, job pool and answer check do.
+  * reference's fixture builds it (its `prop_bookkeeping` is [[LeiosFetchBookkeepingSuite]]), and
+  * the cases of the same file at ee9649b0 for the certified focus and the three tiers; and cases of
+  * Scarab's own for what each point's state, job pool and answer check do.
   */
 class LeiosFetchLogicSuite extends ScalaCheckSuite:
   private type Pid = Int
@@ -314,14 +315,87 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     assertEquals(d.prunes, SortedMap.empty[Pid, NonEmptyMap[EbPoint, OfferPrune]])
   }
 
-  test("freshest window oldest-first, then rest freshest-first") {
-    val offers = Vector[Long](0, 105, 90, 50, 100, 89, 101, 95).map(a => (slot(a), a))
-    val (hi, lo) = LeiosFetchLogic.priorityTiers(horizon(100), offers)
-    assertEquals(hi ++ lo, Vector[Long](90, 95, 100, 101, 105, 89, 50, 0))
-    // with the horizon unknown, everything is the high tier, oldest first
-    val (all, none) = LeiosFetchLogic.priorityTiers(None, offers)
-    assertEquals(all, Vector[Long](0, 50, 89, 90, 95, 100, 101, 105))
-    assertEquals(none, Vector.empty)
+  /** Offers of one endorser block at `slots`, the payload the slot: a certified focus at the slots
+    * of `certified`, an announced one at the others.
+    */
+  private def ranked(certified: Set[Long], slots: Long*): Vector[(EbPoint, ElectionFocus, Long)] =
+    slots.toVector.map { a =>
+      val p = point(a, 'x')
+      val focus =
+        if certified(a) then ElectionFocus.Certified(p.hash) else ElectionFocus.Announced(p.hash)
+      (p, focus, a)
+    }
+
+  test("consensus voting tiers precede freshest stale work") {
+    val offers = ranked(Set.empty, 0, 105, 90, 50, 100, 89, 101, 95)
+    assertEquals(
+      LeiosFetchLogic.priorityTiers(horizon(100), offers),
+      (Vector.empty[Long], Vector[Long](90, 95, 100, 101, 105), Vector[Long](89, 50, 0))
+    )
+    // with the horizon unknown, everything is worth voting on, oldest first
+    assertEquals(
+      LeiosFetchLogic.priorityTiers(None, offers),
+      (Vector.empty[Long], Vector[Long](0, 50, 89, 90, 95, 100, 101, 105), Vector.empty[Long])
+    )
+  }
+
+  test("certified points precede both other tiers, oldest first") {
+    assertEquals(
+      LeiosFetchLogic
+        .priorityTiers(
+          horizon(100),
+          ranked(Set(100, 0, 95), 0, 105, 90, 50, 100, 89, 101, 95)
+        ),
+      (Vector[Long](0, 95, 100), Vector[Long](90, 101, 105), Vector[Long](89, 50))
+    )
+  }
+
+  test("certified points precede other points while syncing") {
+    assertEquals(
+      LeiosFetchLogic.priorityTiers(None, ranked(Set(50, 95), 100, 95, 90, 50, 0)),
+      (Vector[Long](50, 95), Vector[Long](0, 90, 100), Vector.empty[Long])
+    )
+  }
+
+  test("priority window arithmetic does not wrap at the maximum slot") {
+    val last = Word64.fromUnsigned(-1L)
+    assertEquals(
+      LeiosFetchLogic.priorityTiers(
+        Some(LeiosVotingHorizon(last, last)),
+        Vector((EbPoint(last, eb('x')), ElectionFocus.Announced(eb('x')), ()))
+      ),
+      (Vector.empty[Unit], Vector(()), Vector.empty[Unit])
+    )
+  }
+
+  test("a peer is asked for what a certificate names first, then by age within the window") {
+    val (stale, old, fresh) = (point(5, 'a'), point(95, 'b'), point(99, 'c'))
+    val listed = Vector(stale, old, fresh).foldLeft(empty)(announced)
+    val offers = Vector(stale, old, fresh)
+      .map(_ -> PeerOffer(None, OfferedHalves.Body(size(1024))))
+      .to(SortedMap)
+    def asked(
+        o: LeiosOutstanding[Pid],
+        h: Option[LeiosVotingHorizon],
+        budget: Long = env.maxRequestedBytesSizePerPeer.toLong
+    ): Vector[EbPoint] =
+      val within = env.copy(maxRequestedBytesSizePerPeer = size(budget))
+      bodiesOf(
+        LeiosFetchLogic
+          .iteration(within, anyBounds, h, SortedMap(peerA -> offers), Map.empty, o)
+          .requests,
+        peerA
+      ).map(_._1)
+    assertEquals(asked(listed, horizon(100)), Vector(old, fresh, stale))
+    // certified, though it is too old to vote on: it is the one request a small budget holds
+    val recovering = listed.focusCertifiedEb(election(5), eb('a'))
+    assertEquals(asked(recovering, horizon(100)), Vector(stale, old, fresh))
+    assertEquals(asked(recovering, horizon(100), budget = 1500), Vector(stale))
+    // the same for a certified endorser block of the window, also while the horizon is unknown
+    val certified = listed.focusCertifiedEb(election(99), eb('c'))
+    assertEquals(asked(certified, horizon(100)), Vector(fresh, old, stale))
+    assertEquals(asked(certified, None), Vector(fresh, stale, old))
+    assertEquals(asked(certified, None, budget = 1500), Vector(fresh))
   }
 
   // the transactions of the reference's invariant fixtures
@@ -531,7 +605,7 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     val (o1, woke1) = empty.announced(AnnouncementFields(el, eb('a'), size(99)), None)
     val (o2, woke2) = o1.announced(AnnouncementFields(el, eb('b'), size(99)), None)
     assertEquals(o2.ebState.keySet, SortedSet(point(5, 'a')))
-    assertEquals(o2.elFocus.get(el), Some(eb('a')))
+    assertEquals(o2.elFocus.get(el), Some(ElectionFocus.Announced(eb('a'))))
     assert(woke1 && !woke2)
   }
 
@@ -539,8 +613,8 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     val (pA, pB) = (point(10, 'a'), point(10, 'b'))
     val listed = announced(empty, pA).focusElectionIfUnfocused(election(10), eb('b'))
     val certified = listed.focusCertifiedEb(election(10), eb('b'))
-    assertEquals(listed.elFocus.get(election(10)), Some(eb('a')))
-    assertEquals(certified.elFocus.get(election(10)), Some(eb('b')))
+    assertEquals(listed.elFocus.get(election(10)), Some(ElectionFocus.Announced(eb('a'))))
+    assertEquals(certified.elFocus.get(election(10)), Some(ElectionFocus.Certified(eb('b'))))
     assertEquals(certified.ebState.get(pB), Some(EbState(None, EbFetchState.NoBody)))
     // a peer offering both is asked for the certified one only, and its other offer is kept
     val body = OfferedHalves.Body(size(1024))
@@ -550,6 +624,66 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     // older than what has been pruned: nothing changes
     val pruned = LeiosOutstanding.empty[Pid](StdGen.mk(0), slot(20))
     assertEquals(pruned.focusCertifiedEb(election(10), eb('a')), pruned)
+    // nor does its first endorser block's certificate bring back an election pruned meanwhile
+    val retired = certified.prunedToImmTip(slot(11))
+    assertEquals(
+      retired.focusCertifiedEb(election(10), eb('a')).elFocus,
+      SortedMap.empty[ElId, ElectionFocus]
+    )
+  }
+
+  test("certified points are pruned and cannot be reintroduced by an old certificate") {
+    val pruned = empty
+      .focusCertifiedEb(election(20), eb('b'))
+      .focusCertifiedEb(election(10), eb('a'))
+      .prunedToImmTip(slot(20))
+    assertEquals(
+      pruned.elFocus,
+      SortedMap[ElId, ElectionFocus](election(20) -> ElectionFocus.Certified(eb('b')))
+    )
+    assertEquals(pruned.focusCertifiedEb(election(10), eb('a')).elFocus, pruned.elFocus)
+  }
+
+  test("a certificate promotes the same focused hash without disturbing acquisition") {
+    val p = point(10, 'a')
+    val held = announced(empty, p).acquireEbBody(p, demoPool(Seq(0)))
+    val certified = held.focusCertifiedEb(election(10), eb('a'))
+    assertEquals(held.pointFocus(p), Some(ElectionFocus.Announced(eb('a'))))
+    assertEquals(certified.pointFocus(p), Some(ElectionFocus.Certified(eb('a'))))
+    assertEquals(certified.ebState, held.ebState)
+    // a later announcement cannot demote the certified focus, of this endorser block or another
+    assertEquals(certified.focusElectionIfUnfocused(election(10), eb('b')), certified)
+    for c <- List('a', 'b') do
+      val later = AnnouncementFields(election(10), eb(c), size(99))
+      assertEquals(certified.announced(later, None), (certified, false))
+    // nor does the node's own forge of it
+    assertEquals(
+      certified.holdForgedEb(election(10), eb('a'), size(99), BigInt(0))._1.pointFocus(p),
+      Some(ElectionFocus.Certified(eb('a')))
+    )
+  }
+
+  test("certification wins over an announced match in either election order") {
+    val (announcedA, certifiedA) =
+      (ElectionFocus.Announced(eb('a')), ElectionFocus.Certified(eb('a')))
+    for focuses <- List(List(announcedA, certifiedA), List(certifiedA, announcedA)) do
+      val o = focuses.zipWithIndex.foldLeft(empty) { case (acc, (focus, n)) =>
+        acc.focusElection(ElId(slot(10), Bytes(Vector.fill[Byte](28)(n.toByte))), focus)
+      }
+      assertEquals(o.pointFocus(point(10, 'a')), Some(certifiedA))
+  }
+
+  test("certification of another hash or slot does not certify this point") {
+    val o = empty
+      .focusElection(election(9), ElectionFocus.Certified(eb('a')))
+      .focusElection(election(10), ElectionFocus.Announced(eb('a')))
+      .focusElection(
+        ElId(slot(10), Bytes(Vector.fill[Byte](28)(1))),
+        ElectionFocus.Certified(eb('b'))
+      )
+      .focusElection(election(11), ElectionFocus.Certified(eb('a')))
+    assertEquals(o.pointFocus(point(10, 'a')), Some(ElectionFocus.Announced(eb('a'))))
+    assertEquals(o.pointFocus(point(10, 'c')), None)
   }
 
   test("a certificate leaves a body we already hold held") {
@@ -560,9 +694,18 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
 
   test("a point is focused by an election of its own slot only, whichever pool's it is") {
     val o = empty
-      .focusElection(ElId(slot(5), Bytes(Vector.fill[Byte](28)(1))), eb('a'))
-      .focusElection(ElId(slot(5), Bytes(Vector.fill[Byte](28)(-1))), eb('b'))
-      .focusElection(ElId(slot(6), Bytes(Vector.fill[Byte](28)(1))), eb('c'))
+      .focusElection(
+        ElId(slot(5), Bytes(Vector.fill[Byte](28)(1))),
+        ElectionFocus.Announced(eb('a'))
+      )
+      .focusElection(
+        ElId(slot(5), Bytes(Vector.fill[Byte](28)(-1))),
+        ElectionFocus.Announced(eb('b'))
+      )
+      .focusElection(
+        ElId(slot(6), Bytes(Vector.fill[Byte](28)(1))),
+        ElectionFocus.Announced(eb('c'))
+      )
     assert(o.isFocused(point(5, 'a')) && o.isFocused(point(5, 'b')) && o.isFocused(point(6, 'c')))
     assert(
       !o.isFocused(point(6, 'a')) && !o.isFocused(point(5, 'c')) && !o.isFocused(point(4, 'a'))

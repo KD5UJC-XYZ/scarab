@@ -11,6 +11,24 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 import LeiosOrders.given
 
+/** How an election came to fetch its endorser block (`ElectionFocus`,
+  * `MiniProtocol/LeiosFetch/Decision.hs:253-256` of ouroboros-consensus ee9649b0). A verified
+  * certificate can mark the endorser block an election focuses already as certified, without
+  * changing its acquisition state. The points of certified focuses are fetched first
+  * ([[LeiosFetchLogic.priorityTiers]]).
+  */
+enum ElectionFocus derives CanEqual:
+  /** `AnnouncedFocus`: the first announcement of the election. */
+  case Announced(hash: EbHash)
+
+  /** `CertifiedFocus`: a verified certificate of the election. */
+  case Certified(hash: EbHash)
+
+  /** The endorser block the election fetches. */
+  def ebHash: EbHash = this match
+    case Announced(hash) => hash
+    case Certified(hash) => hash
+
 /** The state of the Leios fetch logic (`LeiosOutstanding`,
   * `MiniProtocol/LeiosFetch/Decision.hs:238-291` of ouroboros-consensus d6856cd1), over the peers'
   * identifiers `P`:
@@ -20,8 +38,9 @@ import LeiosOrders.given
   *     ([[trackCertifiedEb]]) and the start-up seeding ([[LeiosOutstanding.initialized]]); an offer
   *     never does. Each point is fetched on its own, also when another names the same endorser
   *     block, so the ledger's bounds an entry is held to are always those of its slot;
-  *   - `elFocus`: the endorser block each election fetches: a peer is asked for nothing of a point
-  *     no election of its slot focuses ([[isFocused]]);
+  *   - `elFocus`: the endorser block each election fetches, and whether a certificate names it
+  *     ([[ElectionFocus]], `Decision.hs:196-212` at ee9649b0): a peer is asked for nothing of a
+  *     point no election of its slot focuses ([[pointFocus]]);
   *   - `outstandingPrunedSlot`: the slot everything has been pruned up to;
   *   - `requestedEbPeers`: the peers each point's body was requested of, and `requestedEbsPerPeer`
   *     its inverse, so that cancelling a peer's requests touches only its own;
@@ -32,7 +51,7 @@ import LeiosOrders.given
   */
 final case class LeiosOutstanding[P] private[leios] (
     ebState: SortedMap[EbPoint, EbState],
-    elFocus: SortedMap[ElId, EbHash],
+    elFocus: SortedMap[ElId, ElectionFocus],
     outstandingPrunedSlot: Word64,
     requestedEbPeers: SortedMap[EbPoint, NonEmptySet[P]],
     requestedEbsPerPeer: SortedMap[P, NonEmptySet[EbPoint]],
@@ -40,14 +59,25 @@ final case class LeiosOutstanding[P] private[leios] (
     requestedJobsPerPeer: SortedMap[P, SortedMap[EbPoint, NonEmptySet[Int]]],
     prng: StdGen
 ):
-  /** `isFocusedPoint` (`Decision.hs:559-564` at d6856cd1): whether an election in the point's slot
-    * is fetching its endorser block. Elections order by slot first, so a slot's are a range.
+  /** `isFocusedPoint` (`Decision.hs:549-552` at ee9649b0): whether an election in the point's slot
+    * is fetching its endorser block.
     */
-  def isFocused(point: EbPoint): Boolean =
+  def isFocused(point: EbPoint): Boolean = pointFocus(point).isDefined
+
+  /** `pointFocus` (`Decision.hs:556-568` at ee9649b0): the focus on the point's endorser block
+    * among the elections of its slot, a certified one if any is. Elections order by slot first, so
+    * a slot's are a range.
+    */
+  def pointFocus(point: EbPoint): Option[ElectionFocus] =
     elFocus
       .iteratorFrom(ElId(point.slot, Bytes.empty))
       .takeWhile((el, _) => el.slot == point.slot)
-      .exists((_, h) => h == point.hash)
+      .map((_, focus) => focus)
+      .filter(_.ebHash == point.hash)
+      .foldLeft(Option.empty[ElectionFocus]) {
+        case (None | Some(ElectionFocus.Announced(_)), focus)  => Some(focus)
+        case (certified @ Some(ElectionFocus.Certified(_)), _) => certified
+      }
 
   /** `acquireEbBody` (`Decision.hs:366-380` at d6856cd1): the body's write is durable, so it is
     * held at this point, with the jobs the write still leaves to fetch. A point pruned meanwhile is
@@ -100,29 +130,31 @@ final case class LeiosOutstanding[P] private[leios] (
       case Some(EbState(None, fetch)) => tracked(point, EbState(onset, fetch))
       case Some(EbState(Some(_), _))  => this
 
-  /** `focusElectionIfUnfocused` (`Decision.hs:485-489` at d6856cd1): the first announcement of an
-    * election takes its focus; only a certificate overrules it.
+  /** `focusElectionIfUnfocused` (`Decision.hs:478-482` at ee9649b0): the first announcement of an
+    * election takes its focus, as an announced one; only a certificate overrules it, and no later
+    * announcement undoes a certified focus.
     */
   def focusElectionIfUnfocused(el: ElId, h: EbHash): LeiosOutstanding[P] =
-    if elFocus.contains(el) then this else focusElection(el, h)
+    if elFocus.contains(el) then this else focusElection(el, ElectionFocus.Announced(h))
 
-  /** `focusCertifiedEb` (`Decision.hs:503-509` at d6856cd1): a verified certificate moves its
-    * election's focus onto the endorser block it names, and tracks that endorser block; nothing for
-    * an election older than the pruning.
+  /** `focusCertifiedEb` (`Decision.hs:496-502` at ee9649b0): a verified certificate moves its
+    * election's focus onto the endorser block it names, as a certified one, also where the election
+    * focuses it already, and tracks that endorser block; nothing for an election older than the
+    * pruning.
     */
   def focusCertifiedEb(el: ElId, h: EbHash): LeiosOutstanding[P] =
     if isPruned(el.slot) then this
-    else trackCertifiedEb(EbPoint(el.slot, h)).focusElection(el, h)
+    else trackCertifiedEb(EbPoint(el.slot, h)).focusElection(el, ElectionFocus.Certified(h))
 
   /** `trackCertifiedEb` (`Decision.hs:523-526` at d6856cd1): tracked unless too old. */
   def trackCertifiedEb(point: EbPoint): LeiosOutstanding[P] =
     if isPruned(point.slot) then this else recordReferencedPoint(point, None)
 
-  /** `focusElection` (`Decision.hs:548-552` at d6856cd1): this election fetches this endorser
+  /** `focusElection` (`Decision.hs:538-542` at ee9649b0): this election fetches this endorser
     * block, whatever it fetched before. Nothing else about what it fetched before changes.
     */
-  def focusElection(el: ElId, h: EbHash): LeiosOutstanding[P] =
-    copy(elFocus = elFocus.updated(el, h))
+  def focusElection(el: ElId, focus: ElectionFocus): LeiosOutstanding[P] =
+    copy(elFocus = elFocus.updated(el, focus))
 
   /** The pure part of `onNewLeiosAnnouncement` (`MiniProtocol/LeiosFetch/Kernel.hs:486-512` at
     * d6856cd1): an announcement that takes its election's focus, and is not too old, lists its
