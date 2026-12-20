@@ -35,19 +35,25 @@ that must outlive a run belongs in a dated `.workspace/data/` directory, not her
 Reference trees are the copies of upstream repositories at one revision, `IntersectMBO-<name>-<revision>`, in
 `.workspace/reference` of the main checkout, beside the partial clones `git-<name>` that the reviews read
 (`codex_review.py`). Machine-wide cleanup and `--references` consider them; per-owner cleanup does not. A tree is
-removed when it is no longer needed and removing it loses nothing: its revision is not a pin of a reference build,
-in force or pending, in this checkout or in `origin/main` (the pins of `ReferenceBuild` and the inventory scope, every
-slot of each build's newest inventory and both sides of a pending one, so the pins taken from `cabal.project` too);
-no tracked file of either names it (a test may read it); the clone `git-<name>` holds its commit and every file of
-its tree; and the tree holds nothing beyond that revision: its files are compared byte for byte with the
-revision's, with no index, filter or hook involved, and a file that differs or that the revision lacks (an ignored
-one, one under a submodule's path, any `.git` but a worktree's own) keeps it. It is kept while the pins or the tracked files cannot be read, a build has no inventory scope, a slot of
-its repository has no pin known as a commit, the reference directory is or lies under a symbolic link, a process
-works or holds a file in it, a container mounts it, something is mounted inside it, it holds another user's files,
-or part of it could not be read or is on another device. Removal renames a tree aside first, so nothing can reach it by its name, and removes it only if it is still exactly
-as compared and unused; a worktree of its clone goes with its administrative directory in the clone, and the clone is
-kept. Either can be made again from the clone, offline: `git -C git-<name> worktree add --detach <tree> <revision>`.
-A symlink is not listed.
+removed when it is no longer needed and removing it loses nothing that its clone does not hold: its revision is not a
+pin of a reference build, in force or pending, in this checkout or in `origin/main` (the pins of `ReferenceBuild` and
+the inventory scope, every slot of each build's newest inventory and both sides of a pending one, so the pins taken
+from `cabal.project` too); no tracked file of either names it (a test may read it); the clone `git-<name>` holds its
+commit and every file of its tree; and the tree holds nothing beyond that revision. Its files are compared byte for
+byte with the revision's, with no index, filter or hook involved: a file that differs or that the revision lacks (an
+ignored one, one under a submodule's path, any `.git` but a worktree's own) keeps it, as do, for a worktree of its
+clone, a lock, a HEAD elsewhere, staged changes and a missing tracked file. It is also kept while the pins or the
+tracked files cannot be read, a build has no inventory scope, a slot of its repository has no pin known as a commit,
+the reference directory is or lies under a symbolic link, a process works or holds a file in it, a container mounts
+it, something is mounted inside it, it holds another user's files, or part of it could not be read or is on another
+device. A symlink is not listed.
+
+Like every other resource, a tree is checked again against fresh state immediately before its removal: it must be
+exactly as it was when its files were compared (a fingerprint of every entry, change times included), and unused. A
+worktree of its clone is removed with `git worktree remove`, which keeps the clone; a plain copy is renamed aside for
+its last checks and gets its name back on any doubt or error. Nothing guards against a process that writes in a tree
+while it is being removed. Either kind can be made again from the clone, offline: `git -C git-<name> worktree add
+--detach <tree> <revision>`.
 
 Every removal is checked again against fresh process, mount and container state immediately before it runs.
 Process use is read from `/proc` for the processes this user can inspect, so this runs on Linux only, and a
@@ -133,6 +139,7 @@ class ReferenceTree:
     worktree: bool  # a linked worktree of that clone; any other tree is a plain copy
     foreign: bool
     incomplete: bool
+    locked: bool = False  # as a worktree, locked (`git worktree lock`)
     fingerprint: str = ""  # every entry's identity and change times when listed, before its files were compared
 
 
@@ -288,6 +295,8 @@ def reference_verdict(tree: ReferenceTree, facts: Facts, root: str | None, named
         return False, "holds another user's files"
     if tree.incomplete:
         return False, "could not read all of it"
+    if tree.locked:
+        return False, "a locked worktree of its clone"
     gap = evidence()
     if gap is not None:
         return False, gap
@@ -561,13 +570,14 @@ def reference_trees(refs: Path, only: Iterable[str] | None = None) -> list[Refer
         if wanted is not None and str(entry) not in wanted:
             continue
         clone = refs / f"git-{match.group(1)}"
-        worktree = (entry / ".git").is_file() and clone_ok(clone) and git(
-            "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=entry, check=False).strip() == \
-            os.path.realpath(clone / ".git")
+        linked = clone_worktrees(clone)
+        worktree = (entry / ".git").is_file() and os.path.realpath(entry) in linked
         _, foreign, _, incomplete = scan(entry)
         listed = "" if incomplete else fingerprint(entry) or ""
-        rows.append(ReferenceTree(str(entry), f"IntersectMBO/{match.group(1)}", match.group(2), str(clone), worktree,
-                                  foreign, incomplete or not listed, listed))
+        rows.append(ReferenceTree(path=str(entry), repository=f"IntersectMBO/{match.group(1)}",
+                                  revision=match.group(2), clone=str(clone), worktree=worktree, foreign=foreign,
+                                  incomplete=incomplete or not listed, fingerprint=listed,
+                                  locked=worktree and linked[os.path.realpath(entry)]))
     return rows
 
 
@@ -577,13 +587,15 @@ def fingerprint(path: Path) -> str | None:
     of `path` itself, which renaming it changes; None if any part could not be read or lies on another device. The walk
     does not follow symbolic links."""
     digest, top = hashlib.sha256(), os.fsencode(path)
-    device = os.lstat(top).st_dev if os.path.lexists(top) else None
+    device = None
 
     def unreadable(error: OSError) -> None:
         raise error
 
     def add(full: bytes) -> os.stat_result:
+        nonlocal device
         info = os.lstat(full)
+        device = info.st_dev if device is None else device
         if info.st_dev != device:
             raise OSError(f"{os.fsdecode(full)} is on another device")
         ctime = 0 if full == top else info.st_ctime_ns
@@ -602,20 +614,19 @@ def fingerprint(path: Path) -> str | None:
     return digest.hexdigest()
 
 
-def worktree_admin(tree: ReferenceTree) -> Path | None:
-    """The administrative directory of a worktree of its clone (`<clone>/.git/worktrees/<id>`), from its `.git`
-    file, once that directory is confirmed to lie in the clone and to name this worktree back; None otherwise."""
-    try:
-        line = (Path(tree.path) / ".git").read_text().strip()
-        admin = Path(os.path.realpath(line.removeprefix("gitdir: ")))
-        named = os.path.realpath((admin / "gitdir").read_text().strip())
-    except (OSError, ValueError):
-        return None
-    worktrees = Path(os.path.realpath(Path(tree.clone) / ".git" / "worktrees"))
-    if not line.startswith("gitdir: ") or admin.parent != worktrees or named != os.path.realpath(
-            Path(tree.path) / ".git"):
-        return None
-    return admin
+def clone_worktrees(clone: Path) -> dict[str, bool]:
+    """The linked worktrees of `clone`, as Git lists them (paths canonical, relative links resolved), and whether each
+    is locked; none when it is not a clone."""
+    if not clone_ok(clone):
+        return {}
+    listing = quiet_git("worktree", "list", "--porcelain", "-z", cwd=clone).stdout.split("\0\0")
+    found = {}
+    for record in listing[1:]:
+        fields = [field for field in record.split("\0") if field]
+        if fields and fields[0].startswith("worktree "):
+            found[os.path.realpath(fields[0].removeprefix("worktree "))] = any(
+                field == "locked" or field.startswith("locked ") for field in fields)
+    return found
 
 
 def clone_ok(clone: Path) -> bool:
@@ -676,7 +687,7 @@ def local_content(tree: ReferenceTree) -> str | None:
             meta, _, path = record.partition(b"\t")
             mode, _, oid = meta.split(b" ")
             entries[path] = (mode, oid.decode())
-    differ, extra = [], []
+    differ, extra, seen = [], [], set()
     top = os.fsencode(tree.path)
 
     def unreadable(error: OSError) -> None:
@@ -710,6 +721,7 @@ def local_content(tree: ReferenceTree) -> str | None:
                 if relative not in entries or not (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)):
                     extra.append(relative)
                     continue
+                seen.add(relative)
                 if blob(full, info) != entries[relative]:
                     differ.append(relative)
             dirs[:] = [name for name in dirs if name != b".git" and not os.path.islink(os.path.join(base, name))]
@@ -720,6 +732,10 @@ def local_content(tree: ReferenceTree) -> str | None:
         return f"files that differ from its revision: {shown(differ)}"
     if extra:
         return f"files of its own: {shown(extra)}"
+    # `git worktree remove` refuses a worktree that lacks a tracked file; a submodule's path is a directory, not one.
+    missing = {path for path, (mode, _) in entries.items() if mode != b"160000"} - seen
+    if tree.worktree and missing:
+        return f"files missing from its worktree: {shown(missing)}"
     return None
 
 
@@ -818,30 +834,43 @@ def tree_names(trees: Iterable[ReferenceTree]) -> dict[str, str]:
 
 
 def remove_reference(tree: ReferenceTree) -> str:
-    """Remove a tree found removable. It is first renamed aside, in the same directory, so that nothing can reach it by
-    its name any more; then it must be exactly as it was when its files were compared (its fingerprint), and unused,
-    or it is renamed back and kept. Nothing written before the rename is missed, and nothing can be after it. A
-    worktree of its clone is removed with its administrative directory, which `worktree_admin` locates and confirms."""
+    """Remove a tree found removable, rechecked like every other resource just before: it must be exactly as it was
+    when its files were compared (its fingerprint), and unused. A worktree of its clone is removed with `git worktree
+    remove`, which refuses a locked or changed one and keeps the clone. A plain copy is first renamed aside in the same
+    directory, so that nothing reaches it by its name while it is checked; on any doubt or error it gets its name back.
+    Like the other resources, nothing guards against a process that writes in the tree while it is being removed."""
     path = Path(tree.path)
-    admin = worktree_admin(tree) if tree.worktree else None
-    if not tree.fingerprint or (tree.worktree and admin is None):
+    if not tree.fingerprint:
         return "kept on recheck (it could not be confirmed as listed)"
+    if tree.worktree:
+        if fingerprint(path) != tree.fingerprint:
+            return "kept on recheck (it changed while its files were compared)"
+        busy = in_use(str(path), facts()[0])
+        if busy:
+            return f"kept on recheck ({busy})"
+        git("worktree", "remove", str(path), cwd=Path(tree.clone))
+        return "removed (a worktree of its clone; the clone is kept)"
     aside = path.with_name(f".removing-{path.name}")
     if os.path.lexists(aside):
         return f"kept on recheck ({aside.name} already exists)"
     os.rename(path, aside)
-    if fingerprint(aside) != tree.fingerprint:
-        os.rename(aside, path)
-        return "kept on recheck (it changed while its files were compared)"
-    busy = in_use(str(aside), facts()[0])
-    if busy:
-        os.rename(aside, path)
-        return f"kept on recheck ({busy})"
-    shutil.rmtree(aside)
-    if admin is not None:
-        shutil.rmtree(admin)
-        return "removed, with its worktree entry in the clone; the clone is kept"
-    return "removed"
+    removed = False
+    try:
+        for check in ("use", "fingerprint", "use"):
+            if check == "fingerprint":
+                if fingerprint(aside) != tree.fingerprint:
+                    return "kept on recheck (it changed while its files were compared)"
+                continue
+            state = facts()[0]
+            busy = in_use(str(aside), state) or in_use(str(path), state)
+            if busy:
+                return f"kept on recheck ({busy})"
+        shutil.rmtree(aside)
+        removed = True
+        return "removed"
+    finally:
+        if not removed and os.path.lexists(aside) and not os.path.lexists(path):
+            os.rename(aside, path)
 
 
 def remove_worktree(tree: Worktree) -> str:

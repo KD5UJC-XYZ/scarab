@@ -778,7 +778,7 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         self.run_git("checkout", "-q", "--", "Forge.hs", cwd=self.worktree)
         self.assertIsNone(cleanup.local_content(worktree))
         (self.worktree / "Era1.hs").unlink()
-        self.assertIsNone(cleanup.local_content(worktree))
+        self.assertEqual(cleanup.local_content(worktree), "files missing from its worktree: Era1.hs")
         self.run_git("checkout", "-q", "--", "Era1.hs", cwd=self.worktree)
         self.run_git("rm", "-q", "--cached", "Era1.hs", cwd=self.worktree)
         self.assertEqual(cleanup.local_content(worktree), "changes staged in its worktree")
@@ -857,24 +857,48 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
                              "kept on recheck (it changed while its files were compared)")
         self.assertEqual((self.copy / "Forge.hs").read_text(), "saved just before\n")
 
-    def test_a_worktree_is_removed_with_its_entry_and_a_copy_deleted(self):
+    def test_a_worktree_is_removed_through_its_clone_and_a_copy_deleted(self):
         trees = self.trees()
-        admin = cleanup.worktree_admin(trees[self.worktree.name])
-        self.assertEqual(admin.parent, (self.clone / ".git" / "worktrees").resolve())
         with mock.patch.object(cleanup, "facts", lambda: (IDLE, [])):
             self.assertIn("the clone is kept", cleanup.remove_reference(trees[self.worktree.name]))
             self.assertEqual(cleanup.remove_reference(trees[self.copy.name]), "removed")
-        self.assertFalse(self.worktree.exists() or self.copy.exists() or admin.exists())
+        self.assertFalse(self.worktree.exists() or self.copy.exists())
         self.assertEqual(self.run_git("worktree", "list", "--porcelain", cwd=self.clone).count("worktree "), 1)
         self.assertIsNone(cleanup.clone_gap(with_ref(clone=str(self.clone), revision=self.first[:8])))
 
-    def test_a_worktree_whose_entry_does_not_name_it_back_is_kept(self):
+    def test_a_locked_worktree_is_kept(self):
+        self.run_git("worktree", "lock", "--reason", "in use", str(self.worktree), cwd=self.clone)
         tree = self.trees()[self.worktree.name]
-        (cleanup.worktree_admin(tree) / "gitdir").write_text("/elsewhere/.git\n")
-        self.assertIsNone(cleanup.worktree_admin(tree))
-        with mock.patch.object(cleanup, "facts", lambda: (IDLE, [])):
-            self.assertEqual(cleanup.remove_reference(tree), "kept on recheck (it could not be confirmed as listed)")
-        self.assertTrue(self.worktree.exists())
+        self.assertTrue(tree.worktree and tree.locked)
+        self.assertEqual(reference(tree=tree, pins=cleanup.Pins({}, {}), evidence=unasked),
+                         (False, "a locked worktree of its clone"))
+
+    def test_a_worktree_linked_with_relative_paths_is_recognised(self):
+        import subprocess
+        self.run_git("worktree", "remove", str(self.worktree), cwd=self.clone)
+        added = subprocess.run(["git", "-C", str(self.clone), "worktree", "add", "-q", "--relative-paths", "--detach",
+                                str(self.worktree), self.first], capture_output=True)
+        if added.returncode != 0:
+            self.skipTest("this Git has no --relative-paths")
+        tree = self.trees()[self.worktree.name]
+        self.assertTrue(tree.worktree)
+        self.assertIsNone(cleanup.evidence(tree))
+
+    def test_a_copy_gets_its_name_back_when_a_check_fails(self):
+        trees = self.trees()
+
+        def broken():
+            raise OSError("docker inspect failed")
+
+        with mock.patch.object(cleanup, "facts", broken), self.assertRaises(OSError):
+            cleanup.remove_reference(trees[self.copy.name])
+        self.assertTrue(self.copy.exists())
+        self.assertFalse(self.copy.with_name(f".removing-{self.copy.name}").exists())
+        mounted = with_facts(mounted=(str(self.copy),))
+        with mock.patch.object(cleanup, "facts", lambda: (mounted, [])):
+            self.assertEqual(cleanup.remove_reference(trees[self.copy.name]),
+                             "kept on recheck (mounted by a container)")
+        self.assertTrue(self.copy.exists())
 
     def test_references_mode_never_searches_for_run_directories(self):
         def searched(data):
