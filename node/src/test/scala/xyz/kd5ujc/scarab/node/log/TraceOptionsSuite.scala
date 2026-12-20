@@ -153,6 +153,26 @@ class TraceOptionsSuite extends munit.FunSuite:
     )
   }
 
+  test(
+    "a debug state answered in an older layout is Scarab's own Net line, let through by run's and follow's defaults"
+  ) {
+    val kind = EventKind.DebugStateInOlderLayout
+    assertEquals(ReferenceName.namespace(kind), "Scarab.Net.DebugStateInOlderLayout")
+    val run = TraceOptions.fromConfig(None).fold(e => fail(e.message), identity)
+    assertEquals(run(kind), Threshold.AtLeast(Severity.Notice))
+    assert(
+      LogSettings(stdout = Some(Format.Cardano), defaults = LogDefaults.Reference(run)).admits(kind)
+    )
+    assert(LogSettings().admits(kind))
+    // a file that silences Scarab's own lines silences it too
+    assertEquals(
+      thresholds(
+        """{"TraceOptions": {"": {"severity": "Notice"}, "Scarab": {"severity": "Silence"}}}"""
+      )(kind),
+      Threshold.Silence
+    )
+  }
+
   test("run writes stdout in the reference's format unless --log-stdout says otherwise") {
     def stdout(args: String*) =
       Main.parse(args.toList).fold(e => fail(e.message), o => (o.command, o.log.stdout))

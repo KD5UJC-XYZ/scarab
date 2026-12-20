@@ -52,6 +52,9 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{
   *   - a query for another era is the era mismatch, and Byron is refused.
   */
 class MirrorAnswersSuite extends FunSuite:
+  // the state query source logs a debug state it writes in an older layout; none is here
+  private given xyz.kd5ujc.scarab.node.log.Log[IO] = xyz.kd5ujc.scarab.node.log.Log.none[IO]
+
   private val fixtures = Path.of("fixtures/eras")
   private val setup: NodeSetup =
     NodeSetup
@@ -1260,4 +1263,180 @@ class MirrorAnswersSuite extends FunSuite:
       MirrorAnswers.epochState(view(block, state), StateLayout.Node11_1).left.toOption,
       Some(Unanswered.Unsupported)
     )
+  }
+
+  // ---- the 11.2 build: V16 to V22 in cardano-node 11.1.3's form, V23 in 11.2.4's ([[DebugStateForm]])
+
+  /** A state cardano-node 11.2.4 wrote (`fixtures/haskell-state-11.2`), as the 11.2 build holds it,
+    * with its Conway new-epoch state.
+    */
+  private def node11_2(name: String): (MirrorState, NewEpochState[mirror.Conway]) =
+    val raw =
+      Bytes.fromArray(Files.readAllBytes(Path.of(s"fixtures/haskell-state-11.2/$name/state")))
+    val file = HaskellLedgerFile
+      .decode(raw, StateLayout.Node11_2)
+      .fold(e => fail(s"$name: ${e.render}"), identity)
+    val ext = file.ext.getOrElse(fail(s"$name: no Shelley-based state"))
+    val nes = file.ledger.state match
+      case xyz.kd5ujc.scarab.storage.haskell.state.LedgerFileEra.Mirrored(
+            EraLedgerState.InShelleyEra(ShelleyBasedEra.SConway, s)
+          ) =>
+        s.nes
+      case other => fail(s"$name: not a Conway state: $other")
+    (MirrorState(ext, shelleyBased.head._2.extras, MirrorProvenance.complete, None), nes)
+
+  private lazy val node11_2Env: QueryEnv = queryEnv.copy(reference =
+    xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout.of(ReferenceBuild.Release11_2)
+  )
+
+  private val node11_2Captures = Vector("conway-317", "conway-1487", "conway-3184")
+
+  private def answeredAt(
+      env: QueryEnv,
+      state: MirrorState,
+      query: BlockQuery[mirror.Conway, ?],
+      version: NtcVersion
+  ): Answered =
+    QueryAnswers
+      .answered(
+        env,
+        QueryView(Point.Origin, None, state),
+        Map.empty,
+        NtcQuery.IfCurrent(ShelleyBasedEra.SConway, query),
+        version
+      )
+      .fold(e => fail(s"$query at $version: $e"), identity)
+
+  test(
+    "under the 11.2 build, V16 to V22 are answered the debug states in the 11.1 layout and V23 in the 11.2 layout, GetCBOR too"
+  ) {
+    val era = ShelleyBasedEra.SConway
+    node11_2Captures.foreach { name =>
+      val (state, nes) = node11_2(name)
+      def written[A](e: Either[Unanswered, A]): A = e.fold(u => fail(s"$name: $u"), identity)
+      val older = written(
+        MirrorAnswers.encodeNewEpochState(
+          era,
+          DebugStateForm.newEpochState11_1(era, nes),
+          StateLayout.Node11_1
+        )
+      )
+      val own = written(MirrorAnswers.encodeNewEpochState(era, nes, StateLayout.Node11_2))
+      val olderEpoch = written(
+        MirrorAnswers.encodeEpochState(
+          era,
+          DebugStateForm.epochState11_1(era, nes.es),
+          StateLayout.Node11_1
+        )
+      )
+      val ownEpoch = written(MirrorAnswers.encodeEpochState(era, nes.es, StateLayout.Node11_2))
+      assertNotEquals(older.hex, own.hex, name)
+      List(NtcVersion.V16, NtcVersion.V22).foreach { version =>
+        val label = s"$name at $version"
+        val nesAnswer = answeredAt(node11_2Env, state, BlockQuery.DebugNewEpochState(), version)
+        assertEquals(result(nesAnswer.bytes).hex, older.hex, label)
+        assertEquals(
+          nesAnswer.rewritten,
+          Some(DebugStateForm.Rewritten(DebugStateForm.Query.DebugNewEpochState, version)),
+          label
+        )
+        val esAnswer = answeredAt(node11_2Env, state, BlockQuery.DebugEpochState(), version)
+        assertEquals(result(esAnswer.bytes).hex, olderEpoch.hex, label)
+        assertEquals(
+          esAnswer.rewritten,
+          Some(DebugStateForm.Rewritten(DebugStateForm.Query.DebugEpochState, version)),
+          label
+        )
+        // inside GetCBOR the result is written at the latest version, its form at the negotiated one
+        val cbor =
+          answeredAt(
+            node11_2Env,
+            state,
+            BlockQuery.GetCBOR(BlockQuery.DebugNewEpochState()),
+            version
+          )
+        assertEquals(result(cbor.bytes).hex, wrapped(older), label)
+        assertEquals(cbor.rewritten.map(_.query), Some(DebugStateForm.Query.DebugNewEpochState))
+      }
+      val latest = answeredAt(node11_2Env, state, BlockQuery.DebugNewEpochState(), NtcVersion.V23)
+      assertEquals(result(latest.bytes).hex, own.hex, name)
+      assertEquals(latest.rewritten, None, name)
+      val latestEpoch = answeredAt(node11_2Env, state, BlockQuery.DebugEpochState(), NtcVersion.V23)
+      assertEquals(result(latestEpoch.bytes).hex, ownEpoch.hex, name)
+      assertEquals(latestEpoch.rewritten, None, name)
+      // another query is never labelled
+      assertEquals(
+        answeredAt(node11_2Env, state, BlockQuery.GetEpochNo(), NtcVersion.V22).rewritten,
+        None,
+        name
+      )
+    }
+  }
+
+  test(
+    "under the 11.1 build the debug states are answered in its layout at every version, unlabelled"
+  ) {
+    shelleyBased.groupBy(_._1.era).view.mapValues(_.head).toMap.foreach {
+      case (era, (block, state)) =>
+        witnessOf(era) match
+          case SomeEra.Of(w) =>
+            NtcVersion.values.foreach { version =>
+              val answer = QueryAnswers
+                .answered(
+                  queryEnv,
+                  view(block, state),
+                  Map.empty,
+                  NtcQuery.IfCurrent(w, BlockQuery.DebugNewEpochState()),
+                  version
+                )
+                .fold(e => fail(s"$era at $version: $e"), identity)
+              assertEquals(answer.rewritten, None, s"$era at $version")
+              assertEquals(
+                Some(answer.bytes),
+                ask(w, block, state, BlockQuery.DebugNewEpochState())
+              )
+            }
+    }
+  }
+
+  test(
+    "the state query source logs each debug state it answers in the older layout, and nothing else"
+  ) {
+    import cats.syntax.all.*
+    import xyz.kd5ujc.scarab.node.log.EventKind
+    val (state, _) = node11_2("conway-3184")
+    val conway = Era.Conway.index
+    // `[0, [0, [era, query]]]`: a block query of the era, if it is current
+    def ofConway(query: CborOut => CborOut): Bytes =
+      CborOut.build(w => query(w.array(2).uint(0).array(2).uint(0).array(2).uint(conway)))
+    val debugNes = ofConway(_.array(1).uint(12))
+    val epochNo = ofConway(_.array(1).uint(1))
+    def session(version: NtcVersion, queries: List[Bytes]): Vector[EventKind] =
+      val program = for
+        lines <- Ref.of[IO, Vector[xyz.kd5ujc.scarab.node.log.Line]](Vector.empty)
+        store <- MemoryUtxoStore[IO]
+        chain <- Ref.of[IO, VolatileChain[MirrorState]](
+          VolatileChain(5, Anchor(None, state), Vector.empty)
+        )
+        gate <- Mutex[IO]
+        _ <- {
+          given xyz.kd5ujc.scarab.node.log.Log[IO] =
+            new cats.mtl.Tell[IO, xyz.kd5ujc.scarab.node.log.Line]:
+              def functor = cats.Applicative[IO]
+              def tell(line: xyz.kd5ujc.scarab.node.log.Line) = lines.update(_ :+ line)
+          StateQuerySource(chain, IO.pure(node11_2Env), store, gate, node11_2Env.layout, version)
+            .acquire(LocalStateQuery.Target.ImmutableTip)
+            .use {
+              case Right(s)    => queries.traverse_(q => s.answer(q))
+              case Left(error) => IO.raiseError(new RuntimeException(error.toString))
+            }
+        }
+        logged <- lines.get
+      yield logged.map(_.kind)
+      program.unsafeRunSync()
+    assertEquals(
+      session(NtcVersion.V22, List(debugNes, epochNo, debugNes)),
+      Vector(EventKind.DebugStateInOlderLayout, EventKind.DebugStateInOlderLayout)
+    )
+    assertEquals(session(NtcVersion.V23, List(debugNes, epochNo)), Vector.empty)
   }

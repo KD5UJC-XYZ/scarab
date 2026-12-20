@@ -33,6 +33,9 @@ import fs2.io.file.Path as Fs2Path
   * ouroboros-consensus 82ecba3). Its interpretation must not depend on the JVM worker stack.
   */
 class DeepQuerySuite extends FailsOnUncaught:
+  // the state query source logs a debug state it writes in an older layout; none is here
+  private given xyz.kd5ujc.scarab.node.log.Log[IO] = xyz.kd5ujc.scarab.node.log.Log.none[IO]
+
   private type StorageF[A] = EitherT[IO, StorageError, A]
   private val depth = 20000
   private val setup = NodeSetup

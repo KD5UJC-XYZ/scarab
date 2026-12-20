@@ -1,0 +1,19 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.ntc.DebugStateForm.Rewritten",
+    "def node.ntc.DebugStateForm#written",
+    "def node.ntc.DebugStateForm.epochState11_1",
+    "def node.ntc.DebugStateForm.newEpochState11_1",
+    "def node.ntc.DebugStateForm.of",
+    "def node.ntc.DebugStateForm.rewritten",
+    "enum node.ntc.DebugStateForm",
+    "enum node.ntc.DebugStateForm.Query",
+    "object node.ntc.DebugStateForm"
+   ],
+   "reason": "Under the 11.2 build, the debug states at node-to-client V16 to V22, which cardano-node 11.2.4 does not define, written in the 11.1 layout as the cardano-node 11.1.3 server writes them (#1002 decisions of 2026-11-15 and 2026-12-19): the form by layout and negotiated version, a state of the 11.2 layout as the 11.1 layout holds it, and what is logged beside such an answer; the reference has no such projection"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/DebugStateForm.scala"
+}
