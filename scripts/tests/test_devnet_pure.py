@@ -471,6 +471,11 @@ class ProjectionTest(unittest.TestCase):
         self.assertEqual((failed["matched"], failed["exitCodes"]), (0, {"reference": 1, "scala": 1}))
         self.assertEqual(ntc.incomplete_cli_comparisons({"tip": failed}), ["tip"])
 
+    def test_the_rule_of_a_missing_withdrawal_account_follows_the_build(self):
+        certs, ledger = "WithdrawalsNotInRewardsCERTS", "ConwayWithdrawalsMissingAccounts"
+        for build, rules in ((None, [certs, ledger]), ("11.1", [certs, ledger]), ("11.2", [ledger, ledger])):
+            self.assertEqual([ntccases.missing_withdrawal_rule(major, build) for major in (10, 11)], rules)
+
     def test_a_command_both_nodes_refuse_for_now_is_run_again(self):
         def compared(*pairs):
             outputs = iter([output for pair in pairs for output in pair])

@@ -412,7 +412,7 @@ def submissions(args, root, attempts=20):
     """Each refused case through both sockets, raw (LocalTxSubmission) and as text (`cardano-cli`), repeated
     until one round of the four submissions is bracketed by one tip on both nodes. Returns (Refusal, row) per
     case; the row is the JSON evidence, with the outcome's value."""
-    cases = corpus(args.name, f"{ENV}/socket/node1/sock")
+    cases = corpus(args.name, f"{ENV}/socket/node1/sock", args.reference_build)
     results = []
     for case in cases:
         unbracketed, raw, text = 0, None, None
