@@ -16,11 +16,12 @@
     "def node.forge.PoolKeys.Classical.scheduleWalk",
     "def node.forge.PoolKeys.Classical.vrfSigningKey",
     "def node.forge.PoolKeys.PostQuantum#scheduleWalk",
+    "enum node.forge.PoolKeys.VrfProver",
     "object node.forge.PoolKeys",
     "object node.forge.PoolKeys.Classical",
     "trait node.forge.PoolKeys"
    ],
-   "reason": "Scala plumbing: the algebra that chooses a network's key files once from its pqCrypto setting (pq-prototype branch only), and its classical interpreter, which forwards to the readers of KeyFiles and to OperationalCertificate.verify unchanged"
+   "reason": "Scala plumbing: the algebra that chooses a network's key files once from its pqCrypto setting (pq-prototype branch only), and its classical interpreter, which forwards to the readers of KeyFiles and to OperationalCertificate.verify unchanged; and the choice of the implementation a post-quantum pool's VRF key proves with, the library's or the JVM's, which reads the same file"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/PoolKeys.scala"

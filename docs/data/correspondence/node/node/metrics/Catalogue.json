@@ -217,6 +217,7 @@
     "enum node.metrics.HeaderFieldsLabel",
     "given node.metrics.CertificateLabel.given_LabelValue_CertificateLabel",
     "given node.metrics.HeaderFieldsLabel.given_LabelValue_HeaderFieldsLabel",
+    "given node.metrics.given_LabelValue_JvmOperation",
     "given node.metrics.given_LabelValue_PqShim_Operation",
     "object node.metrics.CertificateLabel",
     "object node.metrics.HeaderFieldsLabel",
@@ -228,10 +229,11 @@
     "val node.metrics.Catalogue.headerBytes",
     "val node.metrics.Catalogue.headerVerifySeconds",
     "val node.metrics.Catalogue.mempoolTxBytes",
+    "val node.metrics.Catalogue.pqJvmCalls",
     "val node.metrics.Catalogue.pqShimCalls",
     "val node.metrics.Catalogue.pqShimSeconds"
    ],
-   "reason": "Scala plumbing: the definitions and label values of Scarab's own measurements of block and header sizes, delays from a slot's start, header verification, forging and the post-quantum library's calls; no upstream counterpart (pq-prototype branch only)"
+   "reason": "Scala plumbing: the definitions and label values of Scarab's own measurements of block and header sizes, delays from a slot's start, header verification, forging and the post-quantum library's and the JVM's post-quantum calls; no upstream counterpart (pq-prototype branch only)"
   },
   {
    "definitions": [
