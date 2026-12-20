@@ -599,30 +599,34 @@ object NodeConfig:
     }
 
   /** The mempool's time limits as cardano-node reads them (cardano-node 11.1.3
-    * `cardano-node/src/Cardano/Node/Configuration/POM.hs:400-402`, `889-897`; cardano-node 11.2.1
-    * `402-404`, `939-947`): each key a `DiffTime` ([[diffTime]]), `null` or absent as unset
-    * (`.:?`); all three set, or none, which is the defaults; some and not all refuse the
-    * configuration.
+    * `cardano-node/src/Cardano/Node/Configuration/POM.hs:400-402`; cardano-node 11.2.1 `402-404`):
+    * each key a `DiffTime` ([[diffTime]]), `null` or absent as unset (`.:?`). [[timeouts]] checks
+    * them together.
     */
-  private def timeouts(k: Keys)(using ReferenceBuild): Either[ConfigError, MempoolTimeouts] =
-    val names: Vector[TopLevelKey] =
-      Vector[TopLevelKey]("MempoolTimeoutSoft", "MempoolTimeoutHard", "MempoolTimeoutCapacity")
-    names
+  private def timeoutKeys(k: Keys)(using
+      ReferenceBuild
+  ): Either[ConfigError, List[(TopLevelKey, Option[DiffTime])]] =
+    List[TopLevelKey]("MempoolTimeoutSoft", "MempoolTimeoutHard", "MempoolTimeoutCapacity")
       .traverse((name: TopLevelKey) =>
-        k.opt[Json](name).flatMap(_.traverse(diffTimeAt("configuration", name)))
+        k.opt[Json](name).flatMap(_.traverse(diffTimeAt("configuration", name))).map(name -> _)
       )
-      .flatMap {
-        case Vector(Some(soft), Some(hard), Some(capacity)) =>
-          Right(MempoolTimeouts(soft, hard, capacity))
-        case values if values.forall(_.isEmpty) => Right(MempoolTimeouts.default)
-        case values =>
-          Left(
-            ConfigError(
-              ConfigProblem
-                .MempoolTimeouts(names.zip(values).collect { case (n, Some(_)) => n }.toSet[String])
-            )
-          )
-      }
+
+  /** The time limits of [[timeoutKeys]]: all three set, or none, which is the defaults; some and
+    * not all refuse the configuration. The reference checks it once every key is read
+    * (`makeNodeConfiguration`, `POM.hs:889-897` at cardano-node 11.1.3, `939-947` at 11.2.1).
+    */
+  private def timeouts(
+      read: List[(TopLevelKey, Option[DiffTime])]
+  ): Either[ConfigError, MempoolTimeouts] = read match
+    case List((_, Some(soft)), (_, Some(hard)), (_, Some(capacity))) =>
+      Right(MempoolTimeouts(soft, hard, capacity))
+    case _ =>
+      val named = read.collect { case (name, Some(_)) => name }.toSet[String]
+      Either.cond(
+        named.isEmpty,
+        MempoolTimeouts.default,
+        ConfigError(ConfigProblem.MempoolTimeouts(named))
+      )
 
   /** `MempoolCapacityBytesOverride` as the reference reads it (`parseMempoolCapacityBytesOverride`,
     * `cardano-node/src/Cardano/Node/Configuration/POM.hs:475-487` at cardano-node 11.1.3,
@@ -774,10 +778,9 @@ object NodeConfig:
       socket <- k.opt[String]("SocketPath")
       database <- k.opt[String]("DatabasePath")
       mempool <- capacity(k)
-      // a key's own refusal comes before the timeouts', which the reference checks once every key is
-      // read (`POM.hs:889-897` at cardano-node 11.1.3)
+      timeoutsRead <- timeoutKeys(k)
       rpc <- RpcSettings.parse(fields, build)
-      mempoolTimeouts <- timeouts(k)
+      mempoolTimeouts <- timeouts(timeoutsRead)
       targets <- (
         fields.int("TargetNumberOfRootPeers"),
         fields.int("TargetNumberOfKnownPeers"),

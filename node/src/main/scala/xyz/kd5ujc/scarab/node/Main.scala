@@ -1169,8 +1169,8 @@ object Main extends IOApp:
     * [[official]] has named them as `--config` would. A build whose rules are not followed yet is
     * refused first, before its genesis is read: the start of its chain is part of its rules
     * ([[ReferenceBuildFlag.follows]]; 11.2's, #1002). A gRPC server without the node's socket is
-    * refused here, before the start touches a socket, as the reference's `makeNodeConfiguration`
-    * refuses it.
+    * refused here, before a genesis is read or a socket touched, as the reference's
+    * `makeNodeConfiguration` refuses it.
     */
   private[node] def nodeSetup(options: Options): Either[ConfigError, NodeSetup] =
     ReferenceBuildFlag
@@ -1178,11 +1178,12 @@ object Main extends IOApp:
       .flatMap(_ =>
         options.configFile match
           case Some(file) =>
-            NodeSetup
-              .fromConfigFile(options.referenceBuild)(file, options.genesisDir)
-              .flatTap(
-                _.config.settings.rpc.withNodeSocket(options.localSocket).leftMap(_.refusal)
-              )
+            for
+              config <- NodeSetup.readConfig(options.referenceBuild)(file)
+              _ <- config.settings.rpc.withNodeSocket(options.localSocket).leftMap(_.refusal)
+              setup <- NodeSetup
+                .fromConfig(options.referenceBuild)(config, file, options.genesisDir)
+            yield setup
           case None =>
             options.genesisDir
               .toRight(

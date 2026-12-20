@@ -157,13 +157,20 @@ class RpcSettingsSuite extends FunSuite:
         build.name
       )
       assertEquals(started(build, Seq(path)), Right(RpcSettings.Disabled), build.name)
+      assertEquals(
+        cause(started(build, Seq(enabled, "ShelleyGenesisFile" -> Json.fromString("absent")))),
+        Some(RpcConfigError.NodeSocketMissing),
+        s"${build.name}: before a genesis is read"
+      )
     }
   }
 
-  test("the keys are refused before the mempool's time limits") {
-    val limit = "MempoolTimeoutSoft" -> Json.fromInt(1)
-    assertEquals(
-      cause(read(ReferenceBuild.Release11_2, limit, socket, port)),
-      Some(RpcConfigError.SocketWithPort)
-    )
+  test("the keys are refused after each of the mempool's time limits, before all of them") {
+    def limit(value: Json) =
+      read(ReferenceBuild.Release11_2, "MempoolTimeoutSoft" -> value, socket, port)
+    assertEquals(cause(limit(Json.fromInt(1))), Some(RpcConfigError.SocketWithPort))
+    limit(Json.fromString("1s")) match
+      case Left(ConfigError(ConfigProblem.Ancillary(e: ConfigFieldError))) =>
+        assert(e.message.contains("MempoolTimeoutSoft"), e.message)
+      case other => fail(s"read as $other")
   }

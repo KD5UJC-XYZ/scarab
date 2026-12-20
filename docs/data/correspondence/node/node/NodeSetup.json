@@ -27,5 +27,13 @@
   "type node.ChainStoreK": null,
   "val node.NodeSetup.ConfigNames": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.NodeSetup.fromConfig"
+   ],
+   "reason": "fromConfigFile after its file is read, so that the start can refuse a configuration before it reads a genesis."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeSetup.scala"
 }

@@ -276,13 +276,20 @@ object NodeSetup:
       config: Path,
       genesisDir: Option[Path] = None
   ): Either[ConfigError, NodeSetup] =
-    for
-      parsed <- readConfig(build)(config)
-      base = genesisDir.getOrElse(Option(config.toAbsolutePath.getParent).getOrElse(Path.of(".")))
-      read = (name: String) =>
-        Option.when(Files.exists(base.resolve(name)))(Files.readAllBytes(base.resolve(name)))
-      setup <- assemble(build)(parsed, read)
-    yield setup.mirroring(build)
+    readConfig(build)(config).flatMap(fromConfig(build)(_, config, genesisDir))
+
+  /** The setup of `parsed`, read from the file `config` ([[readConfig]]): the genesis files it
+    * names are read and checked.
+    */
+  private[node] def fromConfig(build: ReferenceBuild)(
+      parsed: NodeConfig,
+      config: Path,
+      genesisDir: Option[Path]
+  ): Either[ConfigError, NodeSetup] =
+    val base = genesisDir.getOrElse(Option(config.toAbsolutePath.getParent).getOrElse(Path.of(".")))
+    val read = (name: String) =>
+      Option.when(Files.exists(base.resolve(name)))(Files.readAllBytes(base.resolve(name)))
+    assemble(build)(parsed, read).map(_.mirroring(build))
 
   /** The configuration file alone, before any genesis file is read. */
   def readConfig(build: ReferenceBuild)(config: Path): Either[ConfigError, NodeConfig] =
