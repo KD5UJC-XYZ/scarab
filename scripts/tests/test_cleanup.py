@@ -778,7 +778,7 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         self.run_git("checkout", "-q", "--", "Forge.hs", cwd=self.worktree)
         self.assertIsNone(cleanup.local_content(worktree))
         (self.worktree / "Era1.hs").unlink()
-        self.assertEqual(cleanup.local_content(worktree), "files missing from its worktree: Era1.hs")
+        self.assertIsNone(cleanup.local_content(worktree))
         self.run_git("checkout", "-q", "--", "Era1.hs", cwd=self.worktree)
         self.run_git("rm", "-q", "--cached", "Era1.hs", cwd=self.worktree)
         self.assertEqual(cleanup.local_content(worktree), "changes staged in its worktree")
@@ -821,13 +821,15 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         with mock.patch.object(cleanup, "ROOT", repo):
             self.assertIsNone(cleanup.references_dir()[1])
 
-    def test_a_tree_in_use_or_changed_since_it_was_listed_is_kept_at_removal(self):
+    def test_a_tree_in_use_or_changed_since_it_was_listed_is_renamed_back_and_kept(self):
+        import os
         trees = self.trees()
-        busy = with_facts(used=frozenset({str(self.copy / "Forge.hs")}))
+        aside = self.copy.with_name(f".removing-{self.copy.name}")
+        busy = with_facts(used=frozenset({str(aside / "Forge.hs")}))
         with mock.patch.object(cleanup, "facts", lambda: (busy, [])):
             self.assertEqual(cleanup.remove_reference(trees[self.copy.name]),
                              "kept on recheck (a process works or holds a file in it)")
-        import os
+        self.assertTrue(self.copy.exists() and not aside.exists())
         # An overwrite that sets the old modification time back, as `cp -p` does, still changes the change time.
         before = (self.copy / "Forge.hs").stat()
         (self.copy / "Forge.hs").write_text("v9\n")
@@ -835,16 +837,53 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         with mock.patch.object(cleanup, "facts", lambda: (IDLE, [])):
             self.assertEqual(cleanup.remove_reference(trees[self.copy.name]),
                              "kept on recheck (it changed while its files were compared)")
-        self.assertTrue(self.copy.exists())
+        self.assertTrue(self.copy.exists() and not aside.exists())
+        aside.mkdir()
+        fresh = self.trees()[self.copy.name]
+        with mock.patch.object(cleanup, "facts", lambda: (IDLE, [])):
+            self.assertEqual(cleanup.remove_reference(fresh), f"kept on recheck ({aside.name} already exists)")
 
-    def test_a_worktree_is_removed_through_its_clone_and_a_copy_deleted(self):
+    def test_an_edit_before_the_rename_is_seen_after_it(self):
         trees = self.trees()
+        real = cleanup.fingerprint
+
+        def edited_then_read(path):
+            (path / "Forge.hs").write_text("saved just before\n")
+            return real(path)
+
+        with mock.patch.object(cleanup, "facts", lambda: (IDLE, [])), \
+             mock.patch.object(cleanup, "fingerprint", edited_then_read):
+            self.assertEqual(cleanup.remove_reference(trees[self.copy.name]),
+                             "kept on recheck (it changed while its files were compared)")
+        self.assertEqual((self.copy / "Forge.hs").read_text(), "saved just before\n")
+
+    def test_a_worktree_is_removed_with_its_entry_and_a_copy_deleted(self):
+        trees = self.trees()
+        admin = cleanup.worktree_admin(trees[self.worktree.name])
+        self.assertEqual(admin.parent, (self.clone / ".git" / "worktrees").resolve())
         with mock.patch.object(cleanup, "facts", lambda: (IDLE, [])):
             self.assertIn("the clone is kept", cleanup.remove_reference(trees[self.worktree.name]))
             self.assertEqual(cleanup.remove_reference(trees[self.copy.name]), "removed")
-        self.assertFalse(self.worktree.exists() or self.copy.exists())
-        self.assertNotIn(str(self.worktree), self.run_git("worktree", "list", cwd=self.clone))
+        self.assertFalse(self.worktree.exists() or self.copy.exists() or admin.exists())
+        self.assertEqual(self.run_git("worktree", "list", "--porcelain", cwd=self.clone).count("worktree "), 1)
         self.assertIsNone(cleanup.clone_gap(with_ref(clone=str(self.clone), revision=self.first[:8])))
+
+    def test_a_worktree_whose_entry_does_not_name_it_back_is_kept(self):
+        tree = self.trees()[self.worktree.name]
+        (cleanup.worktree_admin(tree) / "gitdir").write_text("/elsewhere/.git\n")
+        self.assertIsNone(cleanup.worktree_admin(tree))
+        with mock.patch.object(cleanup, "facts", lambda: (IDLE, [])):
+            self.assertEqual(cleanup.remove_reference(tree), "kept on recheck (it could not be confirmed as listed)")
+        self.assertTrue(self.worktree.exists())
+
+    def test_references_mode_never_searches_for_run_directories(self):
+        def searched(data):
+            raise AssertionError("--references reads no run directory citations")
+
+        with mock.patch.object(cleanup, "citations", searched), \
+             mock.patch.object(cleanup, "assess", lambda args, merged, cited, only=None: []), \
+             mock.patch("builtins.print"):
+            self.assertEqual(cleanup.main(["--references", "--apply"]), 0)
 
     def test_references_mode_lists_only_the_trees(self):
         args = cleanup.argparse.Namespace(owner=[], stale_days=None, references=True,
