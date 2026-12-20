@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.leiosfetch
 
+import cats.Applicative
 import cats.effect.kernel.{Clock, Deferred, Ref, Temporal}
+import cats.effect.syntax.all.*
 import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{MonotonicTime, TimeSpan}
 
-import Readiness.{Signal, WakeReason}
+import Readiness.{Signal, Timer, WakeReason}
 
 /** One signal for the fetch coordinator that there is something to look at: signals given before it
   * is taken are one (`Readiness`, ouroboros-consensus ee9649b0
@@ -32,7 +34,7 @@ final class Readiness[F[_]] private (signals: Ref[F, Signal[F]])(using F: Tempor
   /** Waits for the signal and takes it, with no timer (`awaitReadiness`, `Wait.hs:39-44` at
     * ee9649b0).
     */
-  def await: F[Unit] = (pending >> take).iterateUntil(identity).void
+  def await: F[Unit] = F.untilDefinedM(pending >> take(None)).void
 
   /** Waits for the signal, for `deadline` or for half a second, whichever is first, and takes the
     * signal if it is given (`waitForWakeup`, `Wait.hs:76-125` at ee9649b0). The signal goes before
@@ -40,7 +42,9 @@ final class Readiness[F[_]] private (signals: Ref[F, Signal[F]])(using F: Tempor
     * there already, no timer is set; the one that is set ends with the wait, however it ends.
     *
     * A deadline that is due returns at once, so the caller deals with it before it waits again. The
-    * time is not given: the caller reads the clock, and looks at every deadline whatever woke it.
+    * wait ends when its timer does, which may be before the target, as the reference's may: the
+    * time is not given, and the caller reads the clock and looks at every deadline whatever woke
+    * it.
     */
   def waitForWakeup(deadline: Option[MonotonicTime]): F[WakeReason] =
     for
@@ -49,23 +53,34 @@ final class Readiness[F[_]] private (signals: Ref[F, Signal[F]])(using F: Tempor
       (target, onTimer) = deadline.filter(_ <= fallback) match
         case Some(at) => (at, WakeReason.DeadlineDue)
         case None     => (fallback, WakeReason.Idle)
-      reason <- F.tailRecM(started)(wakeAt(target, onTimer))
+      immediate <- take(Option.when(target <= started)(onTimer))
+      reason <- immediate.fold(timerAt(target).flatMap(waitFor(_, onTimer)))(_.pure[F])
     yield reason
 
-  /** One look at the signal and the clock, and a wait for either if neither is there. The signal is
-    * looked at again when the timer ends, and the wait goes on if another waiter took it.
+  /** The signal or the timer, the signal first if both are there. A wait the signal ended goes on,
+    * with the same timer, if another waiter took the signal.
     */
-  private def wakeAt(target: MonotonicTime, onTimer: WakeReason)(
-      now: MonotonicTime
-  ): F[Either[MonotonicTime, WakeReason]] =
-    take.flatMap {
-      case true                   => WakeReason.Signalled.asRight.pure[F]
-      case false if target <= now => onTimer.asRight.pure[F]
-      case false =>
-        F.race(pending, F.sleep((target - now).toFiniteDurationCeiling)) >> Readiness
-          .now[F]
-          .map(_.asLeft)
-    }
+  private def waitFor(timer: Timer[F], onTimer: WakeReason): F[WakeReason] =
+    F.untilDefinedM(F.race(pending, timer.ended).flatMap {
+      case Left(())  => take(None)
+      case Right(()) => take(Some(onTimer))
+    }).guarantee(timer.stop)
+
+  /** A timer for `target` (`withTimerAt`, `Wait.hs:114-125` at ee9649b0), set for the time left
+    * when it is set, or none if the target has passed.
+    */
+  private def timerAt(target: MonotonicTime): F[Timer[F]] =
+    Readiness
+      .now[F]
+      .flatMap(now =>
+        if target <= now then Timer.ended[F].pure[F]
+        else
+          F.deferred[Unit]
+            .flatMap(ended =>
+              F.start(F.sleep((target - now).toFiniteDurationCeiling) >> ended.complete(()).void)
+                .map(fiber => Timer(ended.get, fiber.cancel))
+            )
+      )
 
   /** Ends once the signal is given, and leaves it. */
   private def pending: F[Unit] = signals.get.flatMap {
@@ -73,13 +88,16 @@ final class Readiness[F[_]] private (signals: Ref[F, Signal[F]])(using F: Tempor
     case Signal.Clear(next) => next.get
   }
 
-  /** Takes the signal, if it is given. */
-  private def take: F[Boolean] =
+  /** Takes the signal and says so if it is given, and gives `otherwise` if it is not: one step, as
+    * the reference takes it in the transaction that chooses the reason (`consume`, `Wait.hs:93-96`
+    * at ee9649b0).
+    */
+  private def take(otherwise: Option[WakeReason]): F[Option[WakeReason]] =
     F.deferred[Unit]
       .flatMap(next =>
         signals.modify {
-          case Signal.Pending()        => (Signal.Clear(next), true)
-          case clear @ Signal.Clear(_) => (clear, false)
+          case Signal.Pending()        => (Signal.Clear(next), Some(WakeReason.Signalled))
+          case clear @ Signal.Clear(_) => (clear, otherwise)
         }
       )
 
@@ -110,6 +128,13 @@ object Readiness:
   private enum Signal[F[_]]:
     case Pending()
     case Clear(next: Deferred[F, Unit])
+
+  /** A timer that is set: it ends at its target, and is stopped when the wait ends. */
+  private final case class Timer[F[_]](ended: F[Unit], stop: F[Unit])
+
+  private object Timer:
+    /** The timer of a target that has passed. */
+    def ended[F[_]](using F: Applicative[F]): Timer[F] = Timer(F.unit, F.unit)
 
   /** One whose signal is not given (`newReadiness`, `Wait.hs:34-37` at ee9649b0). */
   def create[F[_]](using F: Temporal[F]): F[Readiness[F]] =

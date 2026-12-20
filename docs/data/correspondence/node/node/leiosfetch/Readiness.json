@@ -2,7 +2,7 @@
  "entries": {
   "class node.leiosfetch.Readiness": {
    "class": "Gap",
-   "digest": "8f18a69fc1b7ae89",
+   "digest": "2244eef2c0cf091c",
    "note": "a Ref that holds the signal or the Deferred the next one completes, for the TVar Bool; ReadinessSuite runs the reference's cases on a virtual clock, and no suite compares the two; nothing in the node uses it until the fetch runtime is ported (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -21,7 +21,7 @@
   },
   "def node.leiosfetch.Readiness#await": {
    "class": "Gap",
-   "digest": "6018a935009c7228",
+   "digest": "1c51b2c99a1a91bf",
    "note": "waits for the Deferred and then takes the signal, and waits again if another waiter took it, where STM retries; ReadinessSuite runs the reference's cases on a virtual clock, and no suite compares the two",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -59,8 +59,8 @@
   },
   "def node.leiosfetch.Readiness#waitForWakeup": {
    "class": "Gap",
-   "digest": "00f63342e1b5ebad",
-   "note": "races the signal with one sleep and then takes the signal if it is there, where one transaction waits for either; the sleep is rounded up to a nanosecond, so a wait does not end before its deadline, which the reference's may; ReadinessSuite runs the reference's cases on a virtual clock, and no suite compares the two",
+   "digest": "a18ba37269b1f64b",
+   "note": "races the signal with the one timer and then takes the signal if it is there, where one transaction waits for either and takes it; the timer is set for the time left when it is set, none if the target has passed, and the wait ends when it does, as withTimerAt; a timer is in nanoseconds, so the time left is rounded up to one; ReadinessSuite runs the reference's cases on a virtual clock, and no suite compares the two",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [

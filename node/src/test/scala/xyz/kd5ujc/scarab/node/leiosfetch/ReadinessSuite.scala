@@ -359,15 +359,47 @@ class ReadinessSuite extends FailsOnUncaught:
     )
   }
 
-  // A deadline is in picoseconds and a timer in nanoseconds: it is set for the next one.
-  test("a deadline between two nanoseconds is not woken before") {
+  // `DeadlineWake`: "Timer resolution can wake it early; the caller rechecks the actual time."
+  test("a timer that ends early wakes the wait for its deadline") {
     for
-      ready <- Readiness.create[IO]
-      deadline = MonotonicTime.of(100.nanos) + TimeSpan.picoseconds(1)
-      control <- TestControl.execute(ready.waitForWakeup(Some(deadline)).product(IO.monotonic))
-      _ <- run(control)
+      early <- Deferred[IO, Unit]
+      counter <- TimerCounter.endingFirst(early.get)
+      ready <- Readiness.create[IO](using counter)
+      control <- TestControl.execute(observedWait(ready, Some(200.millis)))
+      _ <- control.tick
+      _ <- control.advanceAndTick(150.millis)
+      _ <- early.complete(())
+      _ <- control.tick
       result <- ended(control)
-    yield assertEquals(result, (WakeReason.DeadlineDue, 101.nanos))
+      armed <- counter.armed
+    yield
+      assertEquals(result, (150.millis, WakeReason.DeadlineDue))
+      assertEquals(armed, List(200.millis))
+  }
+
+  // `withTimerAt` reads the clock again when it sets the timer, and sets none for a target it passed.
+  // The timers here never end: the signal ends a wait that set one.
+  test("the timer is set for the time left when it is set") {
+    List(
+      150.millis -> (List(50.millis), (150.millis, WakeReason.Signalled)),
+      250.millis -> (Nil, (250.millis, WakeReason.DeadlineDue))
+    ).traverse_ { case (held, (expectedTimers, expected)) =>
+      for
+        released <- Deferred[IO, Unit]
+        counter <- TimerCounter.holdingFirstRead(released.get)
+        ready <- Readiness.create[IO](using counter)
+        control <- TestControl.execute(observedWait(ready, Some(200.millis)))
+        _ <- control.tick
+        _ <- control.advanceAndTick(held)
+        _ <- released.complete(())
+        _ <- control.tick
+        armed <- counter.armed
+        _ <- ready.signal >> control.tick
+        result <- ended(control)
+      yield
+        assertEquals(armed, expectedTimers, s"held for $held")
+        assertEquals(result, expected, s"held for $held")
+    }
   }
 
   // The reference has one coordinator; this is what "one signal" means with two.
