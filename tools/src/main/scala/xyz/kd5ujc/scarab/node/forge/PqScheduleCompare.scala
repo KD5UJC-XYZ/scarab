@@ -107,6 +107,17 @@ object PqScheduleCompare extends IOApp:
       alpha <- Vrf.alpha(input)
     yield alpha).toOption
 
+  /** Which implementation evaluated the key. */
+  private enum Side:
+    case Library
+    case Jvm
+
+  /** Why a slot was not decided. */
+  private enum Undecided:
+    case NoInput(slot: BigInt)
+    case NoOutput(slot: BigInt, cause: VrfSigningFailure)
+    case Refused(slot: BigInt, side: Side, cause: ForgeError)
+
   private def decided(
       slot: BigInt,
       nonce: Bytes,
@@ -116,15 +127,17 @@ object PqScheduleCompare extends IOApp:
       f: Leader.Fraction,
       library: PqShim.Network,
       jvm: JvmVerifier
-  ): Either[String, Slot] =
+  ): Either[Undecided, Slot] =
     val (theirs, ours) = keys
+    def check(key: VrfSigningKey, side: Side) =
+      led(Leadership.check(slot, Nonce.Hash(nonce), key, stake, total, f))
+        .leftMap(Undecided.Refused(slot, side, _))
     for
-      alpha <- alphaOf(slot, nonce).toRight(s"slot $slot: no VRF input")
-      outputs <- (theirs.output(alpha), ours.output(alpha)).tupled.leftMap(e => s"slot $slot: $e")
-      l <- led(Leadership.check(slot, Nonce.Hash(nonce), theirs, stake, total, f))
-        .leftMap(e => s"slot $slot library: $e")
-      j <- led(Leadership.check(slot, Nonce.Hash(nonce), ours, stake, total, f))
-        .leftMap(e => s"slot $slot jvm: $e")
+      alpha <- alphaOf(slot, nonce).toRight(Undecided.NoInput(slot))
+      outputs <- (theirs.output(alpha), ours.output(alpha)).tupled
+        .leftMap(Undecided.NoOutput(slot, _))
+      l <- check(theirs, Side.Library)
+      j <- check(ours, Side.Jvm)
     yield Slot(
       slot,
       outputs._1 == outputs._2,
