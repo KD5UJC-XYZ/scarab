@@ -16,12 +16,16 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   EbBounds,
   EbFetchState,
   ElId,
+  IsBigLedgerPeer,
   LeiosAcquisition,
   LeiosFetchRequest,
   LeiosFetchStaticEnv,
   LeiosJobId,
   LeiosJobPool,
   LeiosOutstanding,
+  LeiosVotingHorizon,
+  OfferedHalves,
+  PeerOffer,
   StdGen,
   TxState,
   VersionWord16
@@ -481,6 +485,92 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
         assertEquals(cached, (SortedSet(0), Vector(Some(TxState.Inserted(())), None)))
         assertEquals(prevalidated, Vector(0))
     )
+  }
+
+  /** The requests the decision queued for a peer, oldest first. */
+  private def queued(vars: LeiosPeerVars[IO]): IO[Vector[LeiosFetchRequest.BlockTxs]] =
+    Vector
+      .empty[LeiosFetchRequest]
+      .tailRecM(taken =>
+        vars.requestsToSend.tryTake.map {
+          case Some(LeiosRequestsToSend.Taken.Request(r))  => Left(taken :+ r)
+          case Some(LeiosRequestsToSend.Taken.Stop) | None => Right(taken)
+        }
+      )
+      .map(_.collect { case t: LeiosFetchRequest.BlockTxs => t })
+
+  /** One pass of the kernel's decision over the registered peers' offers. */
+  private def decide(r: Rig): IO[Unit] =
+    LeiosFetchKernel.step(
+      r.shared,
+      LeiosFetchStaticEnv.demo.copy(maxJobTxCount = 1),
+      IO.pure(Some(point.slot)),
+      IO.pure(
+        LeiosFetchKernel.Forecasts[Unit](
+          _ => Left(()),
+          current => Some(LeiosVotingHorizon(current, slot(10)))
+        )
+      )
+    )
+
+  private def offsetsOf(request: LeiosFetchRequest.BlockTxs): Vector[Int] =
+    request.jobs.toSortedMap.values.flatMap(_.offsets.toSortedSet).toVector.sorted
+
+  dirs.test("a job a write left unconfirmed is asked of its only source again, unannounced") {
+    dir =>
+      // the peer offers the closure once, and is given every job of it; the store confirms only the
+      // first transaction, so the other job goes back to the pool, and the next decision asks the
+      // same peer for it, as rc-2026w51 reads each source's offer at every pass
+      // (`assignRequestsObserved`, `Decision.hs:816-854` at ee9649b0)
+      stored(dir).use(store =>
+        for
+          partly <- IO.ref(true)
+          r <- rig(
+            Telling(
+              store,
+              txs = {
+                case TxWriteReceipt.BodyPresent(confirmed, wrongSize) =>
+                  partly
+                    .getAndSet(false)
+                    .map(once =>
+                      TxWriteReceipt
+                        .BodyPresent(
+                          if once then confirmed & SortedSet(0) else confirmed,
+                          wrongSize
+                        )
+                    )
+                case unavailable => IO.pure(unavailable)
+              }
+            )
+          )
+          _ <- r.sendBody
+          asked <- r.shared.bracketPeer(1, IsBigLedgerPeer.NotBigLedgerPeer)((id, vars) =>
+            def answered(requests: Vector[LeiosFetchRequest.BlockTxs]) =
+              requests.traverse(req => typed(r.arrival.blockTxs(id, req, offsetsOf(req).map(txs))))
+            for
+              _ <- vars.offerings.set(SortedMap(point -> PeerOffer(None, OfferedHalves.Closure)))
+              _ <- decide(r)
+              first <- queued(vars)
+              firstReplies <- answered(first)
+              _ <- decide(r)
+              second <- queued(vars)
+              secondReplies <- answered(second)
+            yield (
+              first.flatMap(offsetsOf),
+              second.flatMap(offsetsOf),
+              firstReplies ++ secondReplies
+            )
+          )
+          (first, second, replies) = asked
+          acquired <- r.acquired
+          after <- r.shared.outstanding.get
+        yield
+          assertEquals(first, Vector(0, 1), "every job is asked for at once")
+          assertEquals(second, Vector(1), "the unconfirmed job is asked of the same peer again")
+          assert(replies.forall(_ == Right(())), clue(replies))
+          assertEquals(acquired, Vector(fetchedBody, acquiredClosure))
+          assertEquals(jobs(after).map(_.isEmpty), Some(true))
+      )
   }
 
   dirs.test(

@@ -994,7 +994,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   ) { dir =>
     // the peer still owes the old point's jobs 0 and 1 and is the only one to offer the closure at
     // the newer one, whose job 0 is another job: the kernel's decision asks the peer for it before
-    // the late reply comes, so no new offer is needed once the decision drops this one
+    // the late reply comes, and keeps the offer while jobs remain there, as rc-2026w51 does
     val txs = Vector.tabulate(4)(tx)
     val eb = body(txs)
     val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
@@ -1039,7 +1039,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           whole <- ok(rocks.lookupEbClosure(again.point))
         yield
           assertEquals(fresh.flatMap(offsetsOf), Vector(2, 3), "the newer point's job is asked for")
-          assertEquals(offersLeft, SortedMap.empty[EbPoint, PeerOffer], "its offer is spent")
+          assertEquals(offersLeft, SortedMap(again.point -> closureOffer), "its offer is kept")
           assertEquals(late, stale.map(_ => Right(())))
           assertEquals(fetched, fresh.map(_ => Right(())))
           assertNoJobLeft(after, again.point)
