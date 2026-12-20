@@ -1,0 +1,169 @@
+{
+ "entries": {
+  "class node.leiosfetch.Readiness": {
+   "class": "Gap",
+   "digest": "8f18a69fc1b7ae89",
+   "note": "a Ref that holds the signal or the Deferred the next one completes, for the TVar Bool; ReadinessSuite runs the reference's cases on a virtual clock, and no suite compares the two; nothing in the node uses it until the fetch runtime is ported (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Wait.hs",
+     "lines": [
+      28,
+      32
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Readiness"
+    }
+   ]
+  },
+  "def node.leiosfetch.Readiness#await": {
+   "class": "Gap",
+   "digest": "6018a935009c7228",
+   "note": "waits for the Deferred and then takes the signal, and waits again if another waiter took it, where STM retries; ReadinessSuite runs the reference's cases on a virtual clock, and no suite compares the two",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Wait.hs",
+     "lines": [
+      39,
+      44
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "awaitReadiness"
+    }
+   ]
+  },
+  "def node.leiosfetch.Readiness#signal": {
+   "class": "Gap",
+   "digest": "2ef27dfef600adf7",
+   "note": "an effect of its own, given after the state it announces is published, where the reference may do both in one transaction; ReadinessSuite runs the reference's cases on a virtual clock, and no suite compares the two",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Wait.hs",
+     "lines": [
+      46,
+      51
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "notifyReadiness"
+    }
+   ]
+  },
+  "def node.leiosfetch.Readiness#waitForWakeup": {
+   "class": "Gap",
+   "digest": "00f63342e1b5ebad",
+   "note": "races the signal with one sleep and then takes the signal if it is there, where one transaction waits for either; the sleep is rounded up to a nanosecond, so a wait does not end before its deadline, which the reference's may; ReadinessSuite runs the reference's cases on a virtual clock, and no suite compares the two",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Wait.hs",
+     "lines": [
+      76,
+      125
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "waitForWakeup"
+    }
+   ]
+  },
+  "def node.leiosfetch.Readiness.WakeReason#tookSignal": {
+   "class": "Gap",
+   "digest": "d580dc102a6e2601",
+   "note": "readinessConsumed, which waitForWakeup sets exactly for ReadinessWake, read from the reason and not returned beside it; ReadinessSuite runs the reference's cases on a virtual clock, and no suite compares the two",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Wait.hs",
+     "lines": [
+      65,
+      74
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Wakeup"
+    }
+   ]
+  },
+  "def node.leiosfetch.Readiness.create": {
+   "class": "Mirror",
+   "digest": "681c60f7e5d9326c",
+   "evidence": [
+    "ReadinessSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Wait.hs",
+     "lines": [
+      34,
+      37
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newReadiness"
+    }
+   ]
+  },
+  "enum node.leiosfetch.Readiness.WakeReason": {
+   "class": "Mirror",
+   "digest": "1f363f870ebdd56c",
+   "evidence": [
+    "ReadinessSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Wait.hs",
+     "lines": [
+      53,
+      63
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "WakeReason"
+    }
+   ]
+  },
+  "val node.leiosfetch.Readiness.FallbackInterval": {
+   "class": "Mirror",
+   "digest": "5f51c0ecfc259bef",
+   "evidence": [
+    "ReadinessSuite"
+   ],
+   "note": "the literal 0.5 of waitForWakeup",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Wait.hs",
+     "lines": [
+      84,
+      92
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "waitForWakeup"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.leiosfetch.Readiness"
+   ],
+   "reason": "the companion object of a type; its members are listed by their own keys"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/Readiness.scala"
+}
