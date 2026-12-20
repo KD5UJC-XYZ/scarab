@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
-import xyz.kd5ujc.scarab.protocol.{NtcVersion, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{NtcVersion, ReferenceBuild, StateLayout}
 
 /** The ledger queries a session reads, by the reference whose decoder of queries it follows
   * (`decodeShelleyQuery`). The build the node mirrors and the negotiated node-to-client version
@@ -28,6 +28,12 @@ enum QueryTable:
     * 2026-11-15); [[of]] selects it for the 11.2 layout at that version.
     */
   case Node11_2
+
+  /** The reference build whose query table this is. */
+  def build: ReferenceBuild = this match
+    case Node11_1 => ReferenceBuild.Release11_1
+    case Node11_2 => ReferenceBuild.Release11_2
+    case Leios    => ReferenceBuild.Leios
 
 object QueryTable:
   /** The table of a session of the build whose layout is `layout`, at `version`. The 11.1 build

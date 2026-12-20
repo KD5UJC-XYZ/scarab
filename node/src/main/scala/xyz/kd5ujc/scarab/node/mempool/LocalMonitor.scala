@@ -7,7 +7,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.{Held, Snapshot}
 import xyz.kd5ujc.scarab.node.ntc.CborOut
-import xyz.kd5ujc.scarab.protocol.{Era, ProtocolError}
+import xyz.kd5ujc.scarab.protocol.{Era, ProtocolError, ReferenceBuild}
 
 /** The mempool as the node-to-client LocalTxMonitor sees it (ouroboros-consensus
   * `Ouroboros.Consensus.MiniProtocol.LocalTxMonitor.Server`): a frozen snapshot of the held
@@ -51,26 +51,35 @@ object LocalMonitor:
     * ouroboros-network c45735a5), which ends the connection: here a refusal of the decode, which
     * the server raises as one.
     */
-  def has(held: Set[Bytes])(item: Bytes): Either[ProtocolError, Boolean] =
-    GenTxId.decode(item).bimap(ProtocolError.UndecodableTxId(_), id => held(id.hash.bytes))
+  def has(
+      held: Set[Bytes],
+      build: ReferenceBuild = ReferenceBuild.Release11_1
+  )(item: Bytes): Either[ProtocolError, Boolean] =
+    GenTxId.decode(item, build).bimap(ProtocolError.UndecodableTxId(_), id => held(id.hash.bytes))
 
   /** The snapshot of a pool state. Pure. */
-  def snapshot(state: MempoolState): Snapshot =
+  def snapshot(
+      state: MempoolState,
+      build: ReferenceBuild = ReferenceBuild.Release11_1
+  ): Snapshot =
     val tickets = state.entries.map(_.ticket)
     val held = state.entries.toSet.map((e: Entry) => e.id)
     Snapshot(
       state.tipSlot + 1,
       state.entries.map(e => Held(wrapTx(e.era, e.raw), e.measure)),
-      has(held),
+      has(held, build),
       state.capacity,
       (state.tipSlot + 1, tickets)
     )
 
-  def source[F[_]: Async](mempool: Mempool[F]): LocalTxMonitorServer.Source[F] =
+  def source[F[_]: Async](
+      mempool: Mempool[F],
+      build: ReferenceBuild = ReferenceBuild.Release11_1
+  ): LocalTxMonitorServer.Source[F] =
     new LocalTxMonitorServer.Source[F]:
-      def acquire = mempool.snapshot.map(snapshot)
+      def acquire = mempool.snapshot.map(snapshot(_, build))
       def awaitChange(seen: Snapshot) =
         mempool
           .awaitChange(s => (s.tipSlot + 1, s.entries.map(_.ticket)) == seen.identity)
-          .map(snapshot)
-      def txIds = GenTxId.reader
+          .map(snapshot(_, build))
+      def txIds = GenTxId.readerFor(build)

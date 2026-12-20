@@ -176,4 +176,4 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
 
   /** Read the transaction with the ledger decoder selected by the node's reference build. */
   def of(build: ReferenceBuild): TxSubmission2.TransactionReader =
-    TxSubmission2.TransactionReader.of(bodyFor(build), readFor(build))
+    TxSubmission2.TransactionReader.of(bodyFor(build), readFor(build), build)
