@@ -244,19 +244,21 @@
     {
       "module": "crypto",
       "path": "crypto/pq/jvm",
-      "responsibility": "The prototype's verifications on the JVM, an implementation independent of the Go library's, variable time and not for production: FN-DSA-512 as go-fn-dsa decides it, both Sum6KES forms, the signature objects (ML-DSA and SLH-DSA through Bouncy Castle) and the LaV-128-FS VRF, gathered for one network's setup behind PqVerifier",
+      "responsibility": "The prototype's verifications on the JVM, an implementation independent of the Go library's, variable time and not for production: FN-DSA-512 as go-fn-dsa decides it, both Sum6KES forms, the signature objects (ML-DSA and SLH-DSA through Bouncy Castle) and the LaV-128-FS VRF, gathered for one network's setup behind PqVerifier; and LaV-128-FS key derivation, evaluation and proving, deterministic given the proof's coins",
       "entryPoints": [
         "JvmVerifier",
         "FnDsa512",
         "SumKes",
         "Signatures",
-        "Lav"
+        "Lav",
+        "LavProver"
       ],
       "suites": [
         "FnDsa512Suite",
         "SignaturesSuite",
         "ShimDifferentialSuite",
         "LavSuite",
+        "LavProverSuite",
         "PqJvmVerdictsSuite"
       ],
       "docs": []
@@ -1724,9 +1726,10 @@
     {
       "module": "tools",
       "path": "crypto/pq/jvm",
-      "responsibility": "Hand-run replay of recorded post-quantum verification inputs through the JVM's verifications and the Go library, their agreement counted, and indicative timings of each verification in both",
+      "responsibility": "Hand-run replay of recorded post-quantum verification inputs through the JVM's verifications and the Go library, their agreement counted, of the library's LaV proofs through the JVM's prover, byte for byte, and indicative timings of each verification in both",
       "entryPoints": [
         "PqVectorReplay",
+        "PqProveReplay",
         "PqTiming"
       ],
       "suites": [],
@@ -1873,6 +1876,16 @@
       "responsibility": "Hand-run checks and comparisons for the `node.differential` package (its package, for its package-private access)",
       "entryPoints": [
         "BoundaryTickMain"
+      ],
+      "suites": [],
+      "docs": []
+    },
+    {
+      "module": "tools",
+      "path": "node/forge",
+      "responsibility": "Hand-run comparison of a post-quantum pool's leader schedule for one epoch as the forger's check decides it with the Go library's VRF and with the JVM's",
+      "entryPoints": [
+        "PqScheduleCompare"
       ],
       "suites": [],
       "docs": []
