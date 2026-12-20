@@ -92,7 +92,7 @@
   },
   "def node.leiosfetch.FetchFacts.create": {
    "class": "Mirror",
-   "digest": "6be78360f8f43425",
+   "digest": "1b0ea1a55b8be940",
    "evidence": [
     "FetchFactsSuite"
    ],

@@ -15,7 +15,9 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   FetchConfig,
   FetchRequest,
   FetchRuntime,
+  FetchSettings,
   InputPublication,
+  InvalidFetchSettings,
   LocalToken,
   MonotonicTime,
   PenaltyCharge,
@@ -320,7 +322,20 @@ object FetchFacts:
     case Done(result: Either[RuntimeError, A], woken: Option[Deferred[F, Unit]])
     case Retry(watcher: Deferred[F, Unit])
 
-  /** Empty facts and their signal (`newRuntime`, `Runtime.hs:209-213` at ee9649b0). */
-  def create[F[_], P: Order](config: FetchConfig)(using F: Temporal[F]): F[FetchFacts[F, P]] =
-    (F.ref(Held[F, P](RuntimeState.empty, Admission.Open, Set.empty, None)), Readiness.create[F])
-      .mapN(new FetchFacts(_, _, config))
+  /** Empty facts and their signal, for settings checked against what the mux admits unread, or
+    * their refusal (`newRuntime`, `Runtime.hs:209-213` at ee9649b0, which throws `InvalidConfig`).
+    */
+  def create[F[_], P: Order](settings: FetchSettings)(using
+      F: Temporal[F],
+      refused: Raise[F, InvalidFetchSettings]
+  ): F[FetchFacts[F, P]] =
+    FetchConfig
+      .from(FetchConfig.MaxIngressBytes, settings)
+      .fold(
+        refused.raise,
+        config =>
+          (
+            F.ref(Held[F, P](RuntimeState.empty, Admission.Open, Set.empty, None)),
+            Readiness.create[F]
+          ).mapN(new FetchFacts(_, _, config))
+      )

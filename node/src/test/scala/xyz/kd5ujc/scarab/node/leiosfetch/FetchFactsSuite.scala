@@ -18,8 +18,9 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   AttemptKey,
   ClientRef,
   Expiry,
-  FetchConfig,
   FetchRequest,
+  FetchSettings,
+  InvalidFetchSettings,
   MonotonicTime,
   PendingClaim,
   PendingOwner,
@@ -35,7 +36,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
 }
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
-import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.given
 
 import FetchFacts.Next
@@ -131,7 +132,7 @@ class FetchFactsSuite extends FailsOnUncaught:
 
   test("a client that is gone and was not stopped is told so") {
     for
-      facts <- FetchFacts.create[IO, Int](FetchConfig.default)
+      facts <- created
       client <- need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(IO.pure))
       gone <- faults(facts.next(client))
       other <- need(facts.client(1, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(IO.pure))
@@ -232,18 +233,15 @@ class FetchFactsSuite extends FailsOnUncaught:
       ("takeRequest", take, List(true))
     )
     (for
-      (instance, created) <- instances
+      (instance, made) <- instances
       (name, taking, befores) <- takers
       before <- befores
       seed <- 1L to 200L
-    yield (s"$name on $instance", created, taking, before, seed))
-      .traverse((instance, created, taking, before, seed) =>
+    yield (s"$name on $instance", made, taking, before, seed))
+      .traverse((instance, made, taking, before, seed) =>
         for
-          temporal <- created
-          facts <- {
-            given Temporal[IO] = temporal
-            FetchFacts.create[IO, Int](FetchConfig.default)
-          }
+          temporal <- made
+          facts <- created(using temporal)
           control <- TestControl
             .execute(cancelled(facts, taking, before), EveryStep, Some(seedOf(seed)))
           _ <- control.tick
@@ -280,6 +278,18 @@ class FetchFactsSuite extends FailsOnUncaught:
     )
   }
 
+  // Default settings with 40 bodies need 60,267,344 bytes unread, more than the 60,000,000 the mux
+  // admits, though within 64,000,000.
+  test("settings beyond what the mux admits unread start no runtime") {
+    val settings = FetchSettings.default.copy(bodies = Word32.wrap(40L))
+    Handle
+      .allow[InvalidFetchSettings](
+        FetchFacts.create[IO, Int](settings).as(none[InvalidFetchSettings])
+      )
+      .rescue(e => IO.some(e))
+      .map(refusal => assertEquals(refusal, Some(InvalidFetchSettings.IngressLimitExceeded)))
+  }
+
   test("a replacement client's admission reads its own session's round trip") {
     val sample = RttObservation(TimeSpan.of(100.millis), MonotonicTime.of(Duration.Zero))
     def admitted(facts: FetchFacts[IO, Int], roundTrips: FetchFacts.RoundTrips[IO]) =
@@ -292,7 +302,7 @@ class FetchFactsSuite extends FailsOnUncaught:
           )
       )
     for
-      facts <- FetchFacts.create[IO, Int](FetchConfig.default)
+      facts <- created
       first <- admitted(facts, IO.some(sample))
       replacement <- admitted(facts, IO.none)
     yield assertEquals(
@@ -304,7 +314,7 @@ class FetchFactsSuite extends FailsOnUncaught:
   test("an admitted request's clock has its session's round trip") {
     val sample = RttObservation(TimeSpan.of(100.millis), MonotonicTime.of(Duration.Zero))
     for
-      facts <- FetchFacts.create[IO, Int](FetchConfig.default)
+      facts <- created
       snapshot <- need(
         facts
           .client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.some(sample))
@@ -373,6 +383,12 @@ object FetchFactsSuite:
   private def seedOf(n: Long): String =
     Base64.getEncoder.encodeToString(n.toString.getBytes(StandardCharsets.UTF_8))
 
+  /** Facts for the default settings, on the instance given. */
+  def created(using Temporal[IO]): IO[FetchFacts[IO, Int]] =
+    Handle
+      .allow[InvalidFetchSettings](FetchFacts.create[IO, Int](FetchSettings.default))
+      .rescue(e => IO.raiseError(new AssertionError(s"settings refused: $e")))
+
   /** The result of a fault-free program, or its fault. */
   def faults[A](body: Raise[IO, RuntimeError] ?=> IO[A]): IO[Either[RuntimeError, A]] =
     Handle.allow[RuntimeError](body.map(_.asRight[RuntimeError])).rescue(e => IO.pure(e.asLeft[A]))
@@ -397,8 +413,7 @@ object FetchFactsSuite:
       .map(_ == WakeReason.Signalled)
 
   def withClient[A](test: (FetchFacts[IO, Int], ClientRef[Int]) => IO[A]): IO[A] =
-    FetchFacts
-      .create[IO, Int](FetchConfig.default)
+    created
       .flatMap(facts =>
         need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).use(test(facts, _)))
       )
@@ -407,7 +422,7 @@ object FetchFactsSuite:
     */
   def runtimeFixture: cats.effect.Resource[IO, (FetchFacts[IO, Int], AttemptKey[Int])] =
     for
-      facts <- cats.effect.Resource.eval(FetchFacts.create[IO, Int](FetchConfig.default))
+      facts <- cats.effect.Resource.eval(created)
       client <- cats.effect.Resource
         .eval(
           need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, IO.none).allocated)
