@@ -1703,6 +1703,16 @@
     },
     {
       "module": "tools",
+      "path": "node/forge",
+      "responsibility": "Hand-run check of a post-quantum pool's leader slots, in the `node.forge` package for its package-private access: the slots of one epoch that a VRF key leads under given inputs, as the forger's leader check decides them, to compare with the list another node logs",
+      "entryPoints": [
+        "PqLeaderSlots"
+      ],
+      "suites": [],
+      "docs": []
+    },
+    {
+      "module": "tools",
       "path": "crypto/pq",
       "responsibility": "Hand-run timing of the post-quantum primitives through the library of `native/pqshim`, in the `crypto.pq` package for its package-private access: signature verification and signing, the LaV VRF, and both KES schemes, with the library's own time beside the JVM's",
       "entryPoints": [
