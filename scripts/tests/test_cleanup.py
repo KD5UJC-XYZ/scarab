@@ -899,18 +899,28 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         other = next(commit for commit in self.run_git("rev-list", "--all", cwd=self.worktree).split()
                      if not commit.startswith(tree.revision))
         self.run_git("bisect", "start", "--no-checkout", other, tree.revision, cwd=self.worktree)
-        self.assertEqual(cleanup.local_content(tree), "a bisect in progress in its worktree")
+        bisecting = cleanup.local_content(tree)
+        self.assertTrue(bisecting.startswith("Git state of its own in its worktree: ") and "BISECT_LOG" in bisecting,
+                        bisecting)
         with mock.patch.object(cleanup, "facts", lambda: (with_facts(), [])):
-            self.assertEqual(cleanup.remove_reference(tree),
-                             "kept on recheck (a bisect in progress in its worktree)")
+            self.assertEqual(cleanup.remove_reference(tree), f"kept on recheck ({bisecting})")
         self.assertTrue(self.worktree.exists())
         self.run_git("bisect", "reset", cwd=self.worktree)
         self.run_git("update-ref", "refs/worktree/mark", "HEAD", cwd=self.worktree)
-        self.assertEqual(cleanup.local_content(tree), "refs of its own in its worktree: refs/worktree/mark")
+        # A bisect reset leaves its refs directory empty, which keeps the worktree too.
+        self.assertEqual(cleanup.local_content(tree), "Git state of its own in its worktree: refs/bisect, "
+                                                      "refs/worktree, refs/worktree/mark")
         self.run_git("update-ref", "-d", "refs/worktree/mark", cwd=self.worktree)
+        admin = Path(self.run_git("rev-parse", "--absolute-git-dir", cwd=self.worktree).strip())
+        for empty in ("refs/bisect", "refs/worktree"):
+            if (admin / empty).is_dir():
+                (admin / empty).rmdir()
+        self.assertIsNone(cleanup.local_content(tree))
         # A commit made there and left: the HEAD reflog may be its last reference.
-        self.run_git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "--allow-empty", "-m",
-                     "experiment", cwd=self.worktree)
+        # Made with plumbing, which leaves nothing else in its Git directory (`commit` leaves COMMIT_EDITMSG).
+        experiment = self.run_git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit-tree",
+                                  "HEAD^{tree}", "-p", "HEAD", "-m", "experiment", cwd=self.worktree).strip()
+        self.run_git("update-ref", "--no-deref", "-m", "experiment", "HEAD", experiment, cwd=self.worktree)
         self.run_git("checkout", "-q", "--detach", tree.revision, cwd=self.worktree)
         self.assertTrue(cleanup.local_content(tree).startswith(
             "its HEAD has been at other commits, which its reflog keeps: "))
@@ -919,7 +929,11 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         tree = self.trees()[self.worktree.name]
         admin = Path(self.run_git("rev-parse", "--absolute-git-dir", cwd=self.worktree).strip())
         (admin / "NOTES_MERGE_WORKTREE").mkdir()
-        self.assertEqual(cleanup.local_content(tree), "a notes merge in progress in its worktree")
+        self.assertEqual(cleanup.local_content(tree), "Git state of its own in its worktree: NOTES_MERGE_WORKTREE")
+        (admin / "NOTES_MERGE_WORKTREE").rmdir()
+        (admin / "ORIG_HEAD").write_text("0" * 40 + "\n")
+        self.assertEqual(cleanup.local_content(tree),
+                         "Git state of its own in its worktree: ORIG_HEAD names another commit")
 
     def test_a_tree_is_kept_when_its_clone_cannot_list_its_worktrees(self):
         self.run_git("config", "worktree.guessRemote", "maybe", cwd=self.clone)

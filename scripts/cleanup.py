@@ -43,8 +43,8 @@ link's target (one in the work tree in place of a tracked file too), names it (a
 commit and every file of its tree; and the tree holds nothing beyond that revision. Its files are compared byte for
 byte with the revision's, with no index, filter or hook involved: a file that differs or that the revision lacks (an
 ignored one, one under a submodule's path, any `.git` but a worktree's own) keeps it, as do, for a worktree of its
-clone, a lock, a HEAD elsewhere, staged changes, a missing tracked file, a Git operation in progress (a bisect, a
-merge, a rebase, a notes merge, ...), refs of its own and a HEAD reflog that names another commit. It is also kept while the pins or the
+clone, a lock, a HEAD elsewhere, staged changes, a missing tracked file, a HEAD reflog that names another commit,
+and anything in its own Git directory beyond what a fresh detached worktree has (an operation under way, refs, ...). It is also kept while the pins or the
 tracked files cannot be read, a build has no inventory scope, a slot of its repository has no pin known as a commit,
 the reference directory is or lies under a symbolic link, a process works or holds a file in it, a container mounts
 it, something is mounted inside it, it holds another user's files, or part of it could not be read or is on another
@@ -56,6 +56,11 @@ worktree of its clone is removed with `git worktree remove`, which keeps the clo
 its last checks and gets its name back on any doubt or error. Nothing guards against a process that writes in a tree
 while it is being removed. Either kind can be made again from the clone, offline: `git -C git-<name> worktree add
 --detach <tree> <revision>`.
+
+What needs a tree is searched for in this checkout's tracked paths, as they are on disk, and in `origin/main`, with
+their pins and pin registry; untracked files, other worktrees and branches, and programs outside the repository are
+not searched. A tree is only removed when its clone holds all of it, so one such need missed is put right with the
+command above; what is lost for good, its own files and Git state, is never removed.
 
 Every removal is checked again against fresh process, mount and container state immediately before it runs.
 Process use is read from `/proc` for the processes this user can inspect, so this runs on Linux only, and a
@@ -681,34 +686,39 @@ def clone_gap(tree: ReferenceTree) -> str | None:
     return f"its clone lacks {missing} of its files" if missing else None
 
 
-# What a worktree's own administrative directory records of an operation under way; `git worktree remove` deletes it.
-OPERATIONS = {"BISECT_LOG": "a bisect", "BISECT_START": "a bisect", "MERGE_HEAD": "a merge",
-              "rebase-merge": "a rebase", "rebase-apply": "a rebase or an am", "CHERRY_PICK_HEAD": "a cherry-pick",
-              "REVERT_HEAD": "a revert", "sequencer": "a cherry-pick or a revert",
-              "NOTES_MERGE_PARTIAL": "a notes merge", "NOTES_MERGE_REF": "a notes merge",
-              "NOTES_MERGE_WORKTREE": "a notes merge"}
+# What `git worktree add --detach <revision>` leaves in a worktree's own administrative directory (Git 2.43 and 2.53,
+# files ref backend), `refs` an empty directory. Anything else there is state of its own, which `git worktree remove`
+# would delete: an operation under way (a bisect, a merge, a rebase, a notes merge), refs, a fetch, configuration.
+PRISTINE_ADMIN = frozenset({"HEAD", "ORIG_HEAD", "commondir", "gitdir", "index", "logs", "logs/HEAD", "refs"})
 
 
 def worktree_state(path: str) -> str | None:
-    """What removing the worktree at `path` would lose of its own Git state, beyond its files: an operation in
-    progress (a bisect's log and decisions among them), refs of its own (`refs/bisect`, `refs/worktree`), or a HEAD
-    reflog that names any commit but the one it is at (it may be the last reference to a commit made there); None
-    when nothing, or why it cannot be read."""
-    run = quiet_git("rev-parse", "--git-dir", cwd=path)
-    if run.returncode != 0:
-        return f"its Git directory could not be read: {run.stderr.strip()[:200]}"
-    admin = Path(path) / run.stdout.strip()
-    under_way = sorted({what for name, what in OPERATIONS.items() if os.path.lexists(admin / name)})
-    if under_way:
-        return f"{' and '.join(under_way)} in progress in its worktree"
-    refs = quiet_git("for-each-ref", "--format=%(refname)", "refs/bisect/", "refs/worktree/", cwd=path)
-    if refs.returncode != 0:
-        return f"its refs could not be read: {refs.stderr.strip()[:200]}"
-    if refs.stdout.strip():
-        return f"refs of its own in its worktree: {refs.stdout.split()[0]}"
+    """What removing the worktree at `path` would lose of its own Git state, beyond its files; None when its
+    administrative directory holds only what a fresh detached worktree has (`PRISTINE_ADMIN`), its `ORIG_HEAD`
+    is its HEAD and its HEAD reflog names no other commit (it may be the last reference to a commit made there).
+    It is read, not interpreted: anything else keeps it, and so does anything that cannot be read."""
+    run = quiet_git("rev-parse", "--absolute-git-dir", cwd=path)
     head = quiet_git("rev-parse", "HEAD", cwd=path).stdout.strip()
+    if run.returncode != 0 or not head:
+        return f"its Git directory could not be read: {run.stderr.strip()[:200]}"
+    admin = run.stdout.strip()
+
+    def unreadable(error: OSError) -> None:
+        raise error
+
+    try:
+        entries = sorted(os.path.relpath(os.path.join(base, name), admin)
+                         for base, dirs, files in os.walk(admin, onerror=unreadable) for name in dirs + files)
+        extra = [entry for entry in entries if entry not in PRISTINE_ADMIN]
+        if extra:
+            return f"Git state of its own in its worktree: {', '.join(extra[:3])}"
+        orig = Path(admin, "ORIG_HEAD")
+        if orig.exists() and orig.read_text().strip() != head:
+            return "Git state of its own in its worktree: ORIG_HEAD names another commit"
+    except OSError as error:
+        return f"its Git directory could not be read: {error}"
     reflog = quiet_git("reflog", "show", "--format=%H", "HEAD", "--", cwd=path)
-    if reflog.returncode != 0 or not head:
+    if reflog.returncode != 0:
         return f"its HEAD reflog could not be read: {reflog.stderr.strip()[:200]}"
     elsewhere = [commit for commit in reflog.stdout.split() if commit != head]
     if elsewhere:
