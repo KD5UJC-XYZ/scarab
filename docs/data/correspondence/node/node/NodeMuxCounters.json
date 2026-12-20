@@ -21,8 +21,8 @@
   },
   "def node.NodeMuxCounters.during": {
    "class": "Gap",
-   "digest": "d2901277f990cf85",
-   "note": "withCounters's race of countersLoop with its continuation, diffusion: the loop runs only while the network does, and either one's end or failure ends both (NodeMuxCountersSuite, not a differential comparison); the sets come from forBuild, by build, where withCounters makes them unless the interval is zero or less, which no configuration sets in cardano-node 11.2.4; no differential comparison yet",
+   "digest": "fc4997e1d059362a",
+   "note": "withCounters's race of countersLoop with its continuation, diffusion: the loop runs only while the network does, and either one's end ends both, a failure of the loop's turned into the caller's own (Main: DiffusionFailure.Defect, as the reference's runner traces diffusion's exception) (NodeMuxCountersSuite, not a differential comparison); the sets come from forBuild, by build, where withCounters makes them unless the interval is zero or less, which no configuration sets in cardano-node 11.2.4; no differential comparison yet",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
    "structure": "differs",
    "upstream": [
