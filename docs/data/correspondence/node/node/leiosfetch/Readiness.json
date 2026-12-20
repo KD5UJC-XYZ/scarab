@@ -38,6 +38,25 @@
     }
    ]
   },
+  "def node.leiosfetch.Readiness#publish": {
+   "class": "Gap",
+   "digest": "3902c95709d6b4b7",
+   "note": "the change and its signal in one uncancelable step, where the reference calls notifyReadiness inside the transaction that changes the state; the change is published before the signal, so a coordinator that takes it sees the change; ReadinessSuite runs a producer cancelled between the two, and no suite compares the two",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Wait.hs",
+     "lines": [
+      46,
+      51
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "notifyReadiness"
+    }
+   ]
+  },
   "def node.leiosfetch.Readiness#signal": {
    "class": "Gap",
    "digest": "2ef27dfef600adf7",
@@ -163,6 +182,14 @@
     "object node.leiosfetch.Readiness"
    ],
    "reason": "the companion object of a type; its members are listed by their own keys"
+  },
+  {
+   "definitions": [
+    "enum node.leiosfetch.Readiness.Notice",
+    "given node.leiosfetch.Readiness.Notice.given_Monoid_Notice",
+    "object node.leiosfetch.Readiness.Notice"
+   ],
+   "reason": "whether a change calls notifyReadiness, which the reference decides inside the transaction and publish is told; two changes notify if either does"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/Readiness.scala"
