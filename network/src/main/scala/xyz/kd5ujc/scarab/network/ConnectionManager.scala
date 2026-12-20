@@ -522,7 +522,10 @@ object ConnectionManager:
           .flatMap { now =>
             table.modify { held =>
               val (purged, gone) = purge(now)(held)
-              val (next, effects, result) = f(purged, now)
+              val base =
+                if purged.entries eq held.entries then purged
+                else purged.copy(version = held.version + 1)
+              val (next, effects, result) = f(base, now)
               val version = if next.entries eq held.entries then held.version else held.version + 1
               (next.copy(version = version), (Effects.log[F](gone) ++ effects, result))
             }
@@ -533,13 +536,15 @@ object ConnectionManager:
     /** Wait until the table changed from `version`, or a time-wait ended. */
     private def changedFrom(version: Long): F[Unit] =
       (table.get, F.monotonic).tupled.flatMap { (t, now) =>
-        val wake = t.entries.values
-          .flatMap(_.releasedAt.map(at => (at + limits.timeWait - now).max(Duration.Zero)))
-          .minOption
-        F.race(
-          table.waitUntil(_.version != version),
-          wake.fold(F.never[Unit])(d => F.sleep(d + 1.millis))
-        ).void
+        if t.version != version then F.unit
+        else
+          val wake = t.entries.values
+            .flatMap(_.releasedAt.map(at => (limits.timeWait - (now - at)).max(Duration.Zero)))
+            .minOption
+          wake match
+            case None                          => table.waitUntil(_.version != version)
+            case Some(d) if d <= Duration.Zero => F.unit
+            case Some(d) => F.race(table.waitUntil(_.version != version), F.sleep(d)).void
       }
 
     /** `mkPruneAction` (`Core.hs` 703-778) with the reference's `prunePolicy`
@@ -952,9 +957,12 @@ object ConnectionManager:
           OperationResult.Success(now)
         case other => OperationResult.Unsupported(Some(other))
 
+      // `waitForOutboundDemotion` (`Core.hs` 438-457) and time-wait cleanup (666-702): reading
+      // through `changing` purges expired time-wait entries (`Terminating → Terminated`) and
+      // publishes their removal without waiting for an unrelated table change.
       def awaitOutboundDemotion =
         F.tailRecM(()) { _ =>
-          table.get.flatMap { t =>
+          changing { (t, _) =>
             val demoted = t
               .locate(id)
               .forall((_, e) =>
@@ -963,9 +971,17 @@ object ConnectionManager:
                       ConnectionState.Terminated |
                       ConnectionState.Unnegotiated(Provenance.Inbound) =>
                     true
-                  case _ => false
+                  case ConnectionState.ReservedOutbound |
+                      ConnectionState.Unnegotiated(Provenance.Outbound) |
+                      ConnectionState.OutboundUni | ConnectionState.OutboundDup(_) |
+                      ConnectionState.OutboundIdle(_) | ConnectionState.Duplex |
+                      ConnectionState.Terminating =>
+                    false
               )
-            if demoted then F.pure(Right(())) else changedFrom(t.version).as(Left(()))
+            (t, Effects.none[F], Option.unless(demoted)(t.version))
+          }.flatMap {
+            case None          => F.pure(Right(()))
+            case Some(version) => changedFrom(version).as(Left(()))
           }
         }
 

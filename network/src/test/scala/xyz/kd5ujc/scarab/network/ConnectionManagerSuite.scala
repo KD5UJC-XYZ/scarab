@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.network
 
 import cats.effect.testkit.TestControl
-import cats.effect.{Deferred, IO, Ref, Resource}
+import cats.effect.{Deferred, IO, Outcome, Ref, Resource}
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -671,6 +671,179 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
         assertEquals(held.counters, Counters.zero.copy(terminating = 1))
         assertEquals(after.connections, Vector.empty)
       }
+  }
+
+  // `waitForOutboundDemotion` (`Core.hs` 438-457) and time-wait cleanup (666-702): without any
+  // unrelated manager operation, a connection released into time-wait settles outbound demotion as
+  // soon as the configured wait expires, publishing `Terminating -> Terminated`
+  test(
+    "awaitOutboundDemotion settles when time-wait expires without any unrelated manager operation"
+  ) {
+    val limits = ConnectionManager.Limits(timeWait = 60.seconds, outboundIdle = 5.seconds)
+    for
+      entered <- Deferred[IO, Unit]
+      demoted <- Deferred[IO, Unit]
+      control <- TestControl.execute(
+        managed(limits) { m =>
+          for
+            (c, _, release) <- dialled(m.cm, 1, DataFlow.Unidirectional)
+            _ <- c.releaseOutbound.background.use { releasing =>
+              for
+                _ <- c.stopped
+                _ <- release
+                _ <- entered.complete(())
+                _ <- c.awaitOutboundDemotion
+                _ <- demoted.complete(())
+                _ <- releasing.flatMap(_.embedNever)
+              yield ()
+            }
+            changesBeforeSnapshot <- m.changes
+            after <- m.cm.snapshot
+          yield (after, changesBeforeSnapshot)
+        }
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(5.seconds)
+      inTimeWait <- entered.tryGet
+      beforeWait <- demoted.tryGet
+      nextAtStart <- control.nextInterval
+      _ <- control.advanceAndTick(59999.millis)
+      justBeforeExpiry <- demoted.tryGet
+      nextBeforeExpiry <- control.nextInterval
+      _ <- control.advanceAndTick(1.millis)
+      afterExpiry <- demoted.tryGet
+      finished <- control.results
+    yield
+      assertEquals(inTimeWait, Some(()))
+      assertEquals(beforeWait, None)
+      assertEquals(nextAtStart, 60.seconds)
+      assertEquals(justBeforeExpiry, None)
+      assertEquals(nextBeforeExpiry, 1.millis)
+      assertEquals(afterExpiry, Some(()))
+      val (after, changesBeforeSnapshot) = finished match
+        case Some(Outcome.Succeeded(r)) => result(r)
+        case other                      => fail(s"expected completed run, got $other")
+      assertEquals(after.connections, Vector.empty)
+      assertEquals(after.counters, Counters.zero)
+      assert(
+        changesBeforeSnapshot.contains(ConnectionState.Terminating -> ConnectionState.Terminated),
+        changesBeforeSnapshot.toString
+      )
+  }
+
+  // `OutboundDup(Expired)` -> `OutboundIdle(Duplex)` -> `Commit` -> `Terminating`: an outbound
+  // demotion waiter already running before release settles once time-wait expires without any
+  // unrelated manager operation
+  test(
+    "an existing awaitOutboundDemotion waiter on an expired duplex connection settles when time-wait expires"
+  ) {
+    val limits = ConnectionManager.Limits(timeWait = 60.seconds, outboundIdle = 5.seconds)
+    for
+      entered <- Deferred[IO, Unit]
+      demoted <- Deferred[IO, Unit]
+      control <- TestControl.execute(
+        managed(limits) { m =>
+          for
+            (c, _, release) <- dialled(m.cm, 1, DataFlow.Duplex)
+            _ <- c.releaseInbound
+            _ <- (c.awaitOutboundDemotion *> demoted.complete(()).void).background.use { waiter =>
+              c.releaseOutbound.background.use { releasing =>
+                for
+                  _ <- c.stopped
+                  _ <- release
+                  _ <- entered.complete(())
+                  _ <- waiter.flatMap(_.embedNever)
+                  _ <- releasing.flatMap(_.embedNever)
+                yield ()
+              }
+            }
+            changesBeforeSnapshot <- m.changes
+            after <- m.cm.snapshot
+          yield (after, changesBeforeSnapshot)
+        }
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(5.seconds)
+      inTimeWait <- entered.tryGet
+      beforeWait <- demoted.tryGet
+      nextAtStart <- control.nextInterval
+      _ <- control.advanceAndTick(60.seconds)
+      afterExpiry <- demoted.tryGet
+      finished <- control.results
+    yield
+      assertEquals(inTimeWait, Some(()))
+      assertEquals(beforeWait, None)
+      assertEquals(nextAtStart, 60.seconds)
+      assertEquals(afterExpiry, Some(()))
+      val (after, changesBeforeSnapshot) = finished match
+        case Some(Outcome.Succeeded(r)) => result(r)
+        case other                      => fail(s"expected completed run, got $other")
+      assertEquals(after.connections, Vector.empty)
+      assertEquals(after.counters, Counters.zero)
+      assert(
+        changesBeforeSnapshot.contains(ConnectionState.Terminating -> ConnectionState.Terminated),
+        changesBeforeSnapshot.toString
+      )
+  }
+
+  // a waiter started mid-way through time-wait waits only the remaining duration, not a fresh full
+  // `limits.timeWait`
+  test("awaitOutboundDemotion started mid-time-wait settles after only the remaining wait") {
+    val limits = ConnectionManager.Limits(timeWait = 60.seconds, outboundIdle = 5.seconds)
+    for
+      entered <- Deferred[IO, Unit]
+      startWaiter <- Deferred[IO, Unit]
+      demoted <- Deferred[IO, Unit]
+      control <- TestControl.execute(
+        managed(limits) { m =>
+          for
+            (c, _, release) <- dialled(m.cm, 1, DataFlow.Unidirectional)
+            _ <- c.releaseOutbound.background.use { releasing =>
+              for
+                _ <- c.stopped
+                _ <- release
+                _ <- entered.complete(())
+                _ <- startWaiter.get
+                _ <- c.awaitOutboundDemotion
+                _ <- demoted.complete(())
+                _ <- releasing.flatMap(_.embedNever)
+              yield ()
+            }
+            changesBeforeSnapshot <- m.changes
+            after <- m.cm.snapshot
+          yield (after, changesBeforeSnapshot)
+        }
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(5.seconds)
+      inTimeWait <- entered.tryGet
+      _ <- control.advanceAndTick(20.seconds)
+      _ <- startWaiter.complete(())
+      _ <- control.tick
+      beforeWait <- demoted.tryGet
+      remaining <- control.nextInterval
+      _ <- control.advanceAndTick(39999.millis)
+      justBeforeExpiry <- demoted.tryGet
+      nextBeforeExpiry <- control.nextInterval
+      _ <- control.advanceAndTick(1.millis)
+      afterExpiry <- demoted.tryGet
+      finished <- control.results
+    yield
+      assertEquals(inTimeWait, Some(()))
+      assertEquals(beforeWait, None)
+      assertEquals(remaining, 40.seconds)
+      assertEquals(justBeforeExpiry, None)
+      assertEquals(nextBeforeExpiry, 1.millis)
+      assertEquals(afterExpiry, Some(()))
+      val (after, changesBeforeSnapshot) = finished match
+        case Some(Outcome.Succeeded(r)) => result(r)
+        case other                      => fail(s"expected completed run, got $other")
+      assertEquals(after.connections, Vector.empty)
+      assertEquals(after.counters, Counters.zero)
+      assert(
+        changesBeforeSnapshot.contains(ConnectionState.Terminating -> ConnectionState.Terminated),
+        changesBeforeSnapshot.toString
+      )
   }
 
   // `releaseInboundConnection` on `InboundState`, which the inbound governor should have demoted
