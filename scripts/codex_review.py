@@ -20,9 +20,8 @@ search is requested, and runs on the model's side, not in the sandbox; whether C
 app connectors and browser tools (`CODEX_DISABLED`), which act outside the sandbox, are turned off. Upstream sources
 are read from the local clones of the reference repositories (`REFERENCES`, beside the main checkout, `git-<name>`
 each): before the run the script fetches, outside the sandbox, with no prompt and within `FETCH_TIMEOUT`, any
-revision of such a repository that the diff's added lines cite and its clone lacks, and the files of a cited revision
-that its clone lacks, as the clones are partial and the sandbox cannot fetch one on demand (`fetch_cited`); the brief
-names the clones, and a revision still missing in part is named in the brief too, for web search. Clones in a directory that
+revision of such a repository that the diff's added lines cite and its clone lacks (`fetch_cited`), and the brief
+names the clones; a revision still missing is named in the brief too, for web search. Clones in a directory that
 holds files the reviewed tree tracks are not used (`outside`), so a change under review cannot supply one. Rules and requirements of the machine's system or managed configuration
 still apply, as they do to every Codex run there. Every setting is passed on the command line, and the user's Codex
 configuration is not loaded (`--ignore-user-config`): it cannot change the model, the effort or the sandbox, and a
@@ -204,35 +203,21 @@ def references(workdir):
     return common.parent / REFERENCES
 
 
-def lacking(clone, revision):
-    """What `clone` lacks of `revision`: None when it lacks the commit itself, else the names of the objects of its
-    tree (files and directories) that it lacks, as a partial clone (`blob:none`) does until a file is read. `rev-list
-    --missing=print` lists a missing object instead of fetching it, so this never reads the network, on any Git; the
-    revision is peeled to a commit, so a file or directory that it abbreviates is not taken for one."""
-    run = subprocess.run(["git", "-C", str(clone), "rev-list", "--objects", "--no-object-names", "--no-walk",
-                          "--missing=print", f"{revision}^{{commit}}", "--"], capture_output=True, text=True,
-                         env={**os.environ, **GIT_QUIET})
-    lines = run.stdout.splitlines()
-    if run.returncode != 0 or not lines or lines[0].startswith("?"):
-        return None
-    return [line[1:] for line in lines if line.startswith("?")]
+def has_commit(clone, revision):
+    """The clone holds `revision`; `--no-lazy-fetch`, since the clones may be partial and would otherwise fetch."""
+    return subprocess.run(["git", "--no-lazy-fetch", "-C", str(clone), "cat-file", "-e", f"{revision}^{{commit}}"],
+                          capture_output=True, env={**os.environ, **GIT_QUIET}).returncode == 0
 
 
-def fetch(clone, *args, deadline, objects=()):
+def fetch(clone, *args, deadline):
     """`git fetch` into `clone`, with no prompt and within what is left of `deadline` (a time.monotonic() value);
-    False when it failed or the time ran out. With `objects`, fetch those objects by name instead, as Git fetches
-    what a partial clone lacks: without negotiation, which would let the server leave out an object reachable from a
-    commit the clone holds."""
+    False when it failed or the time ran out."""
     left = deadline - time.monotonic()
     if left <= 0:
         return False
-    command = ["git", "-C", str(clone), "fetch", "--quiet", *args]
-    if objects:
-        command = ["git", "-C", str(clone), "-c", "fetch.negotiationAlgorithm=noop", "fetch", "--quiet", "--no-tags",
-                   "--no-write-fetch-head", "--recurse-submodules=no", "--filter=blob:none", "--stdin", "origin"]
     try:
-        return subprocess.run(command, input="".join(f"{name}\n" for name in objects).encode(), capture_output=True,
-                              timeout=left, env={**os.environ, **GIT_QUIET}).returncode == 0
+        return subprocess.run(["git", "-C", str(clone), "fetch", "--quiet", *args], capture_output=True, timeout=left,
+                              env={**os.environ, **GIT_QUIET}).returncode == 0
     except subprocess.TimeoutExpired:
         return False
 
@@ -255,28 +240,23 @@ def outside(refs, workdir):
 
 def fetch_cited(diff, refs):
     """Fetch into each clone `refs/git-<name>` the revisions of `<name>` that the added lines of `diff` cite
-    (`<name> <revision>`, `<name> @ <revision>` or `<name>/blob/<revision>/`) and that it lacks, then the files of
-    each such revision that it lacks; return the clones' names and the citations still unresolved, as `<name>
-    <revision>`, a revision whose files the clone still lacks in part among them. A failed fetch is not an error: the
-    reviewer is told the revision is missing."""
+    (`<name> <revision>`, `<name> @ <revision>` or `<name>/blob/<revision>/`) and that it lacks; return the clones'
+    names and the citations still unresolved, as `<name> <revision>`. A failed fetch is not an error: the reviewer is
+    told the revision is missing."""
     added = "\n".join(line[1:] for line in diff.split("\n") if line.startswith("+") and not line.startswith("+++"))
     clones = sorted(d.name.removeprefix("git-") for d in refs.glob("git-*") if d.is_dir()) if refs.is_dir() else []
     missing = {}
-    for name, revision in sorted(set(CITED.findall(added))):
-        if name in clones and lacking(refs / f"git-{name}", revision) != []:
+    for name, revision in CITED.findall(added):
+        if name in clones and not has_commit(refs / f"git-{name}", revision):
             missing.setdefault(name, set()).add(revision)
     unresolved, deadline = [], time.monotonic() + FETCH_TIMEOUT
     for name, revisions in sorted(missing.items()):
         clone = refs / f"git-{name}"
-        if any(lacking(clone, revision) is None for revision in revisions):
-            fetch(clone, "--tags", "origin", deadline=deadline)
+        fetch(clone, "--tags", "origin", deadline=deadline)
         for revision in sorted(revisions):
-            if len(revision) == 40 and lacking(clone, revision) is None:
+            if len(revision) == 40 and not has_commit(clone, revision):
                 fetch(clone, "origin", revision, deadline=deadline)
-            files = lacking(clone, revision)
-            if files:
-                fetch(clone, deadline=deadline, objects=files)
-            if lacking(clone, revision) != []:
+            if not has_commit(clone, revision):
                 unresolved.append(f"{name} {revision}")
     return clones, unresolved
 

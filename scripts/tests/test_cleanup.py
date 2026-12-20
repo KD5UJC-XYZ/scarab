@@ -866,12 +866,21 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         self.assertEqual(self.run_git("worktree", "list", "--porcelain", cwd=self.clone).count("worktree "), 1)
         self.assertIsNone(cleanup.clone_gap(with_ref(clone=str(self.clone), revision=self.first[:8])))
 
-    def test_a_locked_worktree_is_kept(self):
+    def test_a_locked_worktree_is_kept_even_without_its_git_file(self):
         self.run_git("worktree", "lock", "--reason", "in use", str(self.worktree), cwd=self.clone)
         tree = self.trees()[self.worktree.name]
         self.assertTrue(tree.worktree and tree.locked)
         self.assertEqual(reference(tree=tree, pins=cleanup.Pins({}, {}), evidence=unasked),
                          (False, "a locked worktree of its clone"))
+        (self.worktree / ".git").unlink()
+        tree = self.trees()[self.worktree.name]
+        self.assertTrue(tree.locked and not tree.worktree)
+        self.assertEqual(reference(tree=tree, pins=cleanup.Pins({}, {}), evidence=unasked),
+                         (False, "a locked worktree of its clone"))
+        self.run_git("worktree", "unlock", str(self.worktree), cwd=self.clone)
+        self.assertEqual(reference(tree=self.trees()[self.worktree.name], pins=cleanup.Pins({}, {}),
+                                   evidence=unasked),
+                         (False, "registered as a worktree of its clone, but without its .git file"))
 
     def test_a_worktree_linked_with_relative_paths_is_recognised(self):
         import subprocess
@@ -879,6 +888,8 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
         added = subprocess.run(["git", "-C", str(self.clone), "worktree", "add", "-q", "--relative-paths", "--detach",
                                 str(self.worktree), self.first], capture_output=True)
         if added.returncode != 0:
+            if b"relative-paths" not in added.stderr:
+                self.fail(added.stderr.decode())
             self.skipTest("this Git has no --relative-paths")
         tree = self.trees()[self.worktree.name]
         self.assertTrue(tree.worktree)
@@ -894,6 +905,19 @@ class ReferenceTreeRemovalTest(ReferenceTreeFixture):
             cleanup.remove_reference(trees[self.copy.name])
         self.assertTrue(self.copy.exists())
         self.assertFalse(self.copy.with_name(f".removing-{self.copy.name}").exists())
+        aside = self.copy.with_name(f".removing-{self.copy.name}")
+
+        def taken():
+            self.copy.mkdir()
+            return busy_state
+
+        busy_state = with_facts(used=frozenset({str(aside / "Forge.hs")}))
+        with mock.patch.object(cleanup, "facts", lambda: (taken(), [])), mock.patch("sys.stderr"):
+            self.assertEqual(cleanup.remove_reference(trees[self.copy.name]),
+                             "kept on recheck (a process works or holds a file in it)")
+        self.assertTrue(aside.exists(), "kept under its aside name, as reported")
+        self.copy.rmdir()
+        aside.rename(self.copy)
         mounted = with_facts(mounted=(str(self.copy),))
         with mock.patch.object(cleanup, "facts", lambda: (mounted, [])):
             self.assertEqual(cleanup.remove_reference(trees[self.copy.name]),

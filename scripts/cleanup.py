@@ -139,7 +139,8 @@ class ReferenceTree:
     worktree: bool  # a linked worktree of that clone; any other tree is a plain copy
     foreign: bool
     incomplete: bool
-    locked: bool = False  # as a worktree, locked (`git worktree lock`)
+    locked: bool = False  # registered as a worktree of its clone and locked (`git worktree lock`)
+    orphaned: bool = False  # registered as a worktree of its clone, without its `.git` file
     fingerprint: str = ""  # every entry's identity and change times when listed, before its files were compared
 
 
@@ -297,6 +298,8 @@ def reference_verdict(tree: ReferenceTree, facts: Facts, root: str | None, named
         return False, "could not read all of it"
     if tree.locked:
         return False, "a locked worktree of its clone"
+    if tree.orphaned:
+        return False, "registered as a worktree of its clone, but without its .git file"
     gap = evidence()
     if gap is not None:
         return False, gap
@@ -571,13 +574,15 @@ def reference_trees(refs: Path, only: Iterable[str] | None = None) -> list[Refer
             continue
         clone = refs / f"git-{match.group(1)}"
         linked = clone_worktrees(clone)
-        worktree = (entry / ".git").is_file() and os.path.realpath(entry) in linked
+        registered = os.path.realpath(entry) in linked
+        worktree = registered and (entry / ".git").is_file()
         _, foreign, _, incomplete = scan(entry)
         listed = "" if incomplete else fingerprint(entry) or ""
         rows.append(ReferenceTree(path=str(entry), repository=f"IntersectMBO/{match.group(1)}",
                                   revision=match.group(2), clone=str(clone), worktree=worktree, foreign=foreign,
                                   incomplete=incomplete or not listed, fingerprint=listed,
-                                  locked=worktree and linked[os.path.realpath(entry)]))
+                                  locked=registered and linked[os.path.realpath(entry)],
+                                  orphaned=registered and not worktree))
     return rows
 
 
@@ -615,17 +620,17 @@ def fingerprint(path: Path) -> str | None:
 
 
 def clone_worktrees(clone: Path) -> dict[str, bool]:
-    """The linked worktrees of `clone`, as Git lists them (paths canonical, relative links resolved), and whether each
-    is locked; none when it is not a clone."""
+    """The linked worktrees of `clone`, as Git lists them (paths canonical, relative links resolved, read as bytes, so
+    any name can be read), and whether each is locked; none when it is not a clone."""
     if not clone_ok(clone):
         return {}
-    listing = quiet_git("worktree", "list", "--porcelain", "-z", cwd=clone).stdout.split("\0\0")
+    listing = quiet_git("worktree", "list", "--porcelain", "-z", cwd=clone, raw=True).stdout.split(b"\0\0")
     found = {}
     for record in listing[1:]:
-        fields = [field for field in record.split("\0") if field]
-        if fields and fields[0].startswith("worktree "):
-            found[os.path.realpath(fields[0].removeprefix("worktree "))] = any(
-                field == "locked" or field.startswith("locked ") for field in fields)
+        fields = [field for field in record.split(b"\0") if field]
+        if fields and fields[0].startswith(b"worktree "):
+            found[os.path.realpath(os.fsdecode(fields[0].removeprefix(b"worktree ")))] = any(
+                field == b"locked" or field.startswith(b"locked ") for field in fields)
     return found
 
 
@@ -869,8 +874,11 @@ def remove_reference(tree: ReferenceTree) -> str:
         removed = True
         return "removed"
     finally:
-        if not removed and os.path.lexists(aside) and not os.path.lexists(path):
-            os.rename(aside, path)
+        if not removed and os.path.lexists(aside):
+            if os.path.lexists(path):
+                print(f"{path}: something now has its name; the tree is kept as {aside}", file=sys.stderr)
+            else:
+                os.rename(aside, path)
 
 
 def remove_worktree(tree: Worktree) -> str:
