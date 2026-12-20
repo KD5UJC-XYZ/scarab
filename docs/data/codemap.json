@@ -1575,6 +1575,20 @@
     },
     {
       "module": "node",
+      "path": "node/leiosfetch",
+      "responsibility": "The LeiosFetch client of rc-2026w51, not used by the node yet: the signal its coordinator waits for",
+      "entryPoints": [
+        "Readiness"
+      ],
+      "suites": [
+        "ReadinessSuite"
+      ],
+      "docs": [
+        "docs/leios.md"
+      ]
+    },
+    {
+      "module": "node",
       "path": "node/log",
       "responsibility": "Typed node log events, rendering, routing and severity",
       "entryPoints": [

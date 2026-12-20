@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node.leiosfetch
+
+import cats.effect.{Deferred, IO, Outcome}
+import cats.effect.testkit.TestControl
+import cats.effect.unsafe.IORuntimeConfig
+import cats.syntax.all.*
+import java.nio.charset.StandardCharsets
+import java.util.Base64
+import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  MonotonicTime,
+  Pipelining,
+  RequestClock,
+  RttSource,
+  TimeSpan,
+  TimingSnapshot
+}
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
+
+import Readiness.WakeReason
+
+/** `Test/Consensus/Leios/LeiosFetch/Wait.hs` of ouroboros-consensus ee9649b0, on the virtual clock:
+  * the test gives the signals between two steps of the clock, where the reference's producer
+  * sleeps. Its first two cases ("no-op runtime release floods do not create planning wakeups",
+  * "real runtime credit release wakes before the fixed deadline") are of the request runtime, which
+  * is not ported yet.
+  */
+class ReadinessSuite extends FailsOnUncaught:
+  import ReadinessSuite.*
+
+  /** The result of a program that has ended, with no timer of its left. */
+  private def ended[A](control: TestControl[A])(using munit.Location): IO[A] =
+    for
+      result <- control.results
+      left <- control.nextInterval
+      value <- result match
+        case Some(Outcome.Succeeded(value)) => IO.pure(value)
+        case other => IO.raiseError(new AssertionError(s"the wait did not end: $other"))
+    yield
+      assertEquals(left, Duration.Zero, "a timer outlives the wait")
+      value
+
+  /** Moves the clock from timer to timer until the program ends, and no further, so that a timer it
+    * left is still there for [[ended]] to find.
+    */
+  private def run(control: TestControl[?]): IO[Unit] =
+    control.tick >> control.results
+      .map(_.isEmpty)
+      .ifM(
+        control.nextInterval.flatMap(next =>
+          IO.raiseWhen(next == Duration.Zero)(new AssertionError("the wait never ends")) >>
+            control.advance(next) >> run(control)
+        ),
+        IO.unit
+      )
+
+  private def running(control: TestControl[?])(using munit.Location): IO[Unit] =
+    control.results.map(result => assertEquals(result.isEmpty, true))
+
+  /** A wait alone, with the signal given `signalled` after it starts, if it is. */
+  private def wait(
+      deadline: Option[FiniteDuration],
+      signalled: Option[FiniteDuration]
+  ): IO[(FiniteDuration, WakeReason)] =
+    for
+      ready <- Readiness.create[IO]
+      control <- TestControl.execute(observedWait(ready, deadline))
+      _ <- control.tick
+      _ <- signalled.traverse_(after => control.advanceAndTick(after) >> ready.signal)
+      _ <- run(control)
+      result <- ended(control)
+    yield result
+
+  // The reference explores the schedules of `IOSimPOR`. Here each seed is another order of the
+  // fibers' steps, two operations long. That some seeds set a timer and some do not shows
+  // that the signal falls on both sides of the look that decides it.
+  test("readiness racing timer registration is neither lost nor leaked") {
+    val race = for
+      counter <- TimerCounter.create
+      ready <- Readiness.create[IO](using counter)
+      result <- observedWait(ready, Some(200.millis)).background
+        .use(joined => ready.signal >> joined.flatMap(_.embedNever))
+      created <- counter.created
+    yield (result, created)
+    (1L to 400L).toList
+      .traverse(seed =>
+        for
+          control <- TestControl.execute(race, EveryStep, Some(seedOf(seed)))
+          _ <- control.tick
+          (result, created) <- ended(control)
+        yield
+          assertEquals(result, (Duration.Zero, WakeReason.Signalled), s"seed $seed")
+          created
+      )
+      .map(created => assertEquals(created.toSet, Set(0, 1)))
+  }
+
+  test("readiness at 100ms wakes before the deadline and fallback") {
+    val clock = initialClock
+    wait(Some(200.millis), Some(100.millis)).map { result =>
+      assertEquals(result, (100.millis, WakeReason.Signalled))
+      assertEquals(clock.expire(MonotonicTime.of(100.millis)), None)
+      assertEquals(clock.deadline, Some(MonotonicTime.of(200.millis)))
+    }
+  }
+
+  test("legacy parking consumes readiness without an idle timer") {
+    for
+      counter <- TimerCounter.create
+      ready <- Readiness.create[IO](using counter)
+      control <- TestControl.execute(
+        for
+          _ <- ready.await
+          now <- IO.monotonic
+          _ <- ready.signal
+          woken <- ready.waitForWakeup(None)
+        yield (now, woken)
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(100.millis)
+      _ <- running(control)
+      _ <- ready.signal
+      _ <- control.tick
+      result <- ended(control)
+      created <- counter.created
+    yield
+      assertEquals(result, (100.millis, WakeReason.Signalled))
+      assertEquals(created, 0)
+  }
+
+  test("deadline at 150ms wakes before the idle fallback") {
+    wait(Some(150.millis), None).map(assertEquals(_, (150.millis, WakeReason.DeadlineDue)))
+  }
+
+  test("idle fallback wakes at 500ms in SI seconds") {
+    wait(None, None).map(assertEquals(_, (500.millis, WakeReason.Idle)))
+  }
+
+  test("a distant deadline arms only the bounded idle fallback") {
+    for
+      ready <- Readiness.create[IO]
+      distant = MonotonicTime.of(Duration.Zero) + TimeSpan.picoseconds(BigInt(10).pow(24))
+      control <- TestControl.execute(ready.waitForWakeup(Some(distant)).product(IO.monotonic))
+      _ <- control.tick
+      armed <- control.nextInterval
+      _ <- run(control)
+      result <- ended(control)
+    yield
+      assertEquals(armed, 500.millis)
+      assertEquals(result, (WakeReason.Idle, 500.millis))
+  }
+
+  test("already-ready notifications coalesce without allocating a timer") {
+    val program = (ready: Readiness[IO]) =>
+      for
+        _ <- ready.signal.replicateA_(1000)
+        first <- observedWait(ready, None)
+        second <- observedWait(ready, None)
+      yield (first, second)
+    for
+      control <- TestControl.execute(Readiness.create[IO].flatMap(program))
+      _ <- run(control)
+      result <- ended(control)
+      counter <- TimerCounter.create
+      counted <- Readiness
+        .create[IO](using counter)
+        .flatMap(ready => TestControl.execute(program(ready)))
+      _ <- counted.tick
+      created <- counter.created
+    yield
+      assertEquals(
+        result,
+        ((Duration.Zero, WakeReason.Signalled), (500.millis, WakeReason.Idle))
+      )
+      assertEquals(created, 1) // Only the second, idle wait needs a registration.
+  }
+
+  test("readiness wins over an already-due deadline without allocating a timer") {
+    for
+      counter <- TimerCounter.create
+      ready <- Readiness.create[IO](using counter)
+      _ <- ready.signal
+      control <- TestControl.execute(
+        observedWait(ready, Some(Duration.Zero)).product(observedWait(ready, Some(Duration.Zero)))
+      )
+      _ <- control.tick
+      (first, second) <- ended(control)
+      created <- counter.created
+    yield
+      assertEquals(first, (Duration.Zero, WakeReason.Signalled))
+      // Beyond the reference's case: the deadline alone needs no timer either.
+      assertEquals(second, (Duration.Zero, WakeReason.DeadlineDue))
+      assertEquals(created, 0)
+  }
+
+  test("deadline wins a tie with the fallback") {
+    wait(Some(500.millis), None).map(assertEquals(_, (500.millis, WakeReason.DeadlineDue)))
+  }
+
+  test("readiness during planning remains pending for the next wait") {
+    for
+      ready <- Readiness.create[IO]
+      _ <- ready.signal
+      planned <- Deferred[IO, Unit]
+      control <- TestControl.execute(
+        for
+          first <- observedWait(ready, None)
+          _ <- planned.get
+          second <- observedWait(ready, None)
+          third <- observedWait(ready, None)
+        yield (first, second, third)
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(10.millis)
+      _ <- ready.signal
+      _ <- control.advanceAndTick(10.millis)
+      _ <- planned.complete(())
+      _ <- run(control)
+      result <- ended(control)
+    yield assertEquals(
+      result,
+      (
+        (Duration.Zero, WakeReason.Signalled),
+        (20.millis, WakeReason.Signalled),
+        (520.millis, WakeReason.Idle)
+      )
+    )
+  }
+
+  test("replacing the selected deadline cancels the obsolete timer") {
+    for
+      ready <- Readiness.create[IO]
+      control <- TestControl.execute(
+        for
+          first <- ready.waitForWakeup(Some(MonotonicTime.of(200.millis)))
+          second <- ready.waitForWakeup(Some(MonotonicTime.of(400.millis)))
+          now <- IO.monotonic
+        yield (now, first, second)
+      )
+      _ <- control.tick
+      obsolete <- control.nextInterval
+      _ <- control.advanceAndTick(100.millis)
+      _ <- ready.signal
+      _ <- control.tick
+      replacement <- control.nextInterval
+      _ <- control.advanceAndTick(replacement)
+      result <- ended(control)
+    yield
+      assertEquals(obsolete, 200.millis)
+      // Not the hundred milliseconds that were left of the first: that timer is gone.
+      assertEquals(replacement, 300.millis)
+      assertEquals(result, (400.millis, WakeReason.Signalled, WakeReason.DeadlineDue))
+  }
+
+  test("readiness flooding does not postpone the absolute deadline") {
+    def plan(ready: Readiness[IO], clock: RequestClock): IO[(FiniteDuration, RequestClock)] =
+      ready.waitForWakeup(clock.deadline) >> IO.monotonic.flatMap(now =>
+        clock.expire(MonotonicTime.of(now)) match
+          case Some(fired) => IO.pure((now, fired))
+          case None        => plan(ready, clock)
+      )
+    for
+      ready <- Readiness.create[IO]
+      control <- TestControl.execute(plan(ready, initialClock))
+      _ <- control.tick
+      _ <- (control.advanceAndTick(5.millis) >> ready.signal >> control.tick).replicateA_(100)
+      (now, _) <- ended(control)
+    yield assertEquals(now, 200.millis)
+  }
+
+  test("handled timing-ledger deadline is not rearmed in a busy loop") {
+    val clock = initialClock
+    for
+      ready <- Readiness.create[IO]
+      control <- TestControl.execute(
+        for
+          first <- ready.waitForWakeup(clock.deadline)
+          now <- IO.monotonic
+          // A clock that has fired has no deadline to wait for.
+          left = if clock.expire(MonotonicTime.of(now)).isDefined then None else Some(now)
+          second <- observedWait(ready, left)
+        yield (first, left, second)
+      )
+      _ <- run(control)
+      result <- ended(control)
+    yield assertEquals(
+      result,
+      (WakeReason.DeadlineDue, None, (700.millis, WakeReason.Idle))
+    )
+  }
+
+  test("readiness winner cancels its pending timer before returning") {
+    for
+      ready <- Readiness.create[IO]
+      control <- TestControl.execute(observedWait(ready, Some(400.millis)))
+      _ <- control.tick
+      armed <- control.nextInterval
+      _ <- control.advanceAndTick(100.millis)
+      _ <- ready.signal
+      _ <- control.tick
+      (now, _) <- ended(control)
+    yield
+      assertEquals(armed, 400.millis)
+      assertEquals(now, 100.millis)
+  }
+
+  test("deadline and fallback winners leave no outstanding timers") {
+    List(None, Some(150.millis)).traverse_(deadline =>
+      for
+        ready <- Readiness.create[IO]
+        control <- TestControl.execute(observedWait(ready, deadline))
+        _ <- control.tick
+        armed <- control.nextInterval
+        _ <- control.advanceAndTick(armed)
+        (now, _) <- ended(control)
+      yield
+        assertEquals(armed, deadline.getOrElse(500.millis))
+        assertEquals(now, armed)
+    )
+  }
+
+  test("shutdown cancels the timer owned by the interrupted waiter") {
+    for
+      ready <- Readiness.create[IO]
+      shutdown <- Deferred[IO, Unit]
+      control <- TestControl.execute(
+        ready
+          .waitForWakeup(Some(MonotonicTime.of(400.millis)))
+          .background
+          .use(_ => shutdown.get) >> IO.monotonic
+      )
+      _ <- control.tick
+      armed <- control.nextInterval
+      _ <- control.advanceAndTick(100.millis)
+      _ <- shutdown.complete(())
+      _ <- control.tick
+      now <- ended(control)
+      // The waiter took nothing with it: a signal after it is there for the next wait.
+      _ <- ready.signal
+      next <- TestControl.executeEmbed(observedWait(ready, None))
+    yield
+      assertEquals(armed, 400.millis)
+      assertEquals(now, 100.millis)
+      assertEquals(next, (Duration.Zero, WakeReason.Signalled))
+  }
+
+  // `chooseInt (1, 499)`: every value of it.
+  test("generated early readiness wakes at its publication time") {
+    (1 to 499).toList.traverse_(ms =>
+      wait(None, Some(ms.millis)).map(assertEquals(_, (ms.millis, WakeReason.Signalled)))
+    )
+  }
+
+  // A deadline is in picoseconds and a timer in nanoseconds: it is set for the next one.
+  test("a deadline between two nanoseconds is not woken before") {
+    for
+      ready <- Readiness.create[IO]
+      deadline = MonotonicTime.of(100.nanos) + TimeSpan.picoseconds(1)
+      control <- TestControl.execute(ready.waitForWakeup(Some(deadline)).product(IO.monotonic))
+      _ <- run(control)
+      result <- ended(control)
+    yield assertEquals(result, (WakeReason.DeadlineDue, 101.nanos))
+  }
+
+  // The reference has one coordinator; this is what "one signal" means with two.
+  test("a signal wakes one of two waiters, and the other goes on to its own deadline") {
+    (1L to 100L).toList.traverse_(seed =>
+      for
+        ready <- Readiness.create[IO]
+        control <- TestControl.execute(
+          IO.both(observedWait(ready, Some(200.millis)), observedWait(ready, Some(200.millis))),
+          EveryStep,
+          Some(seedOf(seed))
+        )
+        _ <- control.tick
+        _ <- control.advanceAndTick(100.millis)
+        _ <- ready.signal
+        _ <- run(control)
+        (a, b) <- ended(control)
+      yield assertEquals(
+        Set(a, b),
+        Set((100.millis, WakeReason.Signalled), (200.millis, WakeReason.DeadlineDue))
+      )
+    )
+  }
+
+  test("only a signalled wait took the signal") {
+    assertEquals(
+      WakeReason.values.toList.map(reason => reason -> reason.tookSignal),
+      List(
+        WakeReason.Signalled -> true,
+        WakeReason.DeadlineDue -> false,
+        WakeReason.Idle -> false
+      )
+    )
+  }
+
+object ReadinessSuite:
+  /** A runtime whose fibers yield every other step, the most often there is. */
+  private val EveryStep: IORuntimeConfig = IORuntimeConfig(1, 2)
+
+  /** `TestControl`'s seed, the Base64 of a number's digits. */
+  private def seedOf(n: Long): String =
+    Base64.getEncoder.encodeToString(n.toString.getBytes(StandardCharsets.UTF_8))
+
+  /** `observedWait`: what ended the wait, and when. */
+  private def observedWait(
+      ready: Readiness[IO],
+      deadline: Option[FiniteDuration]
+  ): IO[(FiniteDuration, WakeReason)] =
+    ready.waitForWakeup(deadline.map(MonotonicTime.of)).flatMap(r => IO.monotonic.tupleRight(r))
+
+  /** `initialClock`: overdue at 200 ms. */
+  private val initialClock: RequestClock = RequestClock
+    .of(
+      TimingSnapshot(
+        TimeSpan.of(100.millis),
+        TimeSpan.of(50.millis),
+        TimeSpan.of(100.millis),
+        RttSource.KeepAliveSample
+      )
+    )
+    .sent(MonotonicTime.of(Duration.Zero), Pipelining.Continuous)
+    .activate(None, None)
