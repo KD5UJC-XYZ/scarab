@@ -11,7 +11,7 @@ import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, GenesisFieldError, 
 import xyz.kd5ujc.scarab.ledger.json.{NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.VocabError
 import xyz.kd5ujc.scarab.node.NodeSetup
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.protocol.{NtcVersion, ReferenceBuild}
 
 /** `DebugLedgerConfig` on configurations the recorded ones do not exercise: the Conway devnet's or
   * the eras capture's genesis directory with a file edited, read as the node reads its
@@ -47,7 +47,7 @@ class LedgerConfigInputsSuite extends FunSuite:
       .fold(e => fail(e.message), identity)
 
   private def answer(setup: NodeSetup): Bytes =
-    setup.ledgerConfig.fold(e => fail(e.message), identity)
+    setup.ledgerConfig.fold(e => fail(e.message), _.at(NtcVersion.LatestReleased))
 
   private def decoded(b: Bytes): Node = Cbor.decode(b).fold(e => fail(e.message), identity)
 

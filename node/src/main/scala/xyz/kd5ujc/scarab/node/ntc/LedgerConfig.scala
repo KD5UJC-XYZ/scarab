@@ -5,6 +5,7 @@ import cats.syntax.all.*
 import io.circe.{ACursor, Json}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError, Rational}
 import xyz.kd5ujc.scarab.consensus.HardForkConfig
+import xyz.kd5ujc.scarab.consensus.state.EraHistory as StateEraHistory
 import xyz.kd5ujc.scarab.ledger.{
   ByronDelegation,
   ByronGenesis,
@@ -37,7 +38,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   VocabError
 }
 import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation}
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, Versions}
 
 /** The answer to `DebugLedgerConfig`: the ledger configuration of the hard-fork combinator, which
@@ -58,9 +59,13 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, Versions}
   *   - each Shelley-based era's, 13 items (`Shelley/Node/Serialisation.hs:270-331`): the compact
   *     genesis, the ten genesis fields of `Globals`, the era's translation context and its trigger.
   *     The trigger of each era is the next era's (`toTriggerHardFork`, `Node.hs:473-483`: the
-  *     configured epoch, or the next era's first major version). The release builds stop at Conway.
+  *     configured epoch, or the next era's first major version). The 11.1 build stops at Conway.
   *     W49 also supplies the trigger into Dijkstra (ouroboros-consensus d6856cd1
-  *     `Cardano/Node.hs:727`).
+  *     `Cardano/Node.hs:727`), as cardano-node 11.2.4 does (88ae3dbc `Cardano/Node.hs:764-768`).
+  *
+  * What the builds write apart is what they know of Dijkstra ([[Form]]). Under the 11.2 build,
+  * whose reference offers node-to-client version 23 only, the answer depends on the negotiated
+  * version ([[Answer]]).
   */
 object LedgerConfig:
   /** Why the answer cannot be written from the configuration. */
@@ -131,17 +136,51 @@ object LedgerConfig:
 
   private type R[A] = Either[Error, A]
 
+  /** The result item for each node-to-client version, written once from the configuration. */
+  enum Answer:
+    /** The same bytes at every version: the 11.1 and Leios builds'. */
+    case EveryVersion(bytes: Bytes)
+
+    /** The 11.2 build's: at V23 `v23`, as cardano-node 11.2.4 writes it, and at V16 to V22, which
+      * that release does not offer and Scarab keeps offering, `older`, as the cardano-node 11.1.3
+      * server writes it (the #1002 decision of 2026-11-15).
+      */
+    case ByVersion(older: Bytes, v23: Bytes)
+
+    /** The bytes for a connection that negotiated `negotiated`. */
+    def at(negotiated: NtcVersion): Bytes = this match
+      case EveryVersion(bytes) => bytes
+      case ByVersion(older, v23) =>
+        negotiated match
+          case NtcVersion.V16 | NtcVersion.V17 | NtcVersion.V18 | NtcVersion.V19 | NtcVersion.V20 |
+              NtcVersion.V21 | NtcVersion.V22 =>
+            older
+          case NtcVersion.V23 => v23
+
+  /** Whose encoders write the answer. They differ in the last era's parameters in the shape, the
+    * trigger out of Conway and the Dijkstra genesis. The numbers of the genesis files are read as
+    * the node's own build reads them, whichever form is written.
+    */
+  private enum Form:
+    case Node11_1, Node11_2, Leios
+
   /** The result item, or why there is none, as [[QueryEnv]] holds it. */
-  def answer(encoded: R[Bytes]): Either[Unanswered, Bytes] =
+  def answer(encoded: R[Answer]): Either[Unanswered, Answer] =
     encoded.leftMap(Unanswered.UnwritableLedgerConfig(_))
 
   /** The result item. Every value is checked against the range of the type it is written as before
     * it is written, so that a configuration this node read writes an answer or says why it has
     * none.
     */
-  def encode(s: Source)(using ReferenceBuild): R[Bytes] =
+  def encode(s: Source)(using build: ReferenceBuild): R[Answer] = build match
+    case ReferenceBuild.Release11_1 => written(s, Form.Node11_1).map(Answer.EveryVersion(_))
+    case ReferenceBuild.Release11_2 =>
+      (written(s, Form.Node11_1), written(s, Form.Node11_2)).mapN(Answer.ByVersion(_, _))
+    case ReferenceBuild.Leios => written(s, Form.Leios).map(Answer.EveryVersion(_))
+
+  private def written(s: Source, form: Form)(using ReferenceBuild): R[Bytes] =
     for
-      shape <- shape(s)
+      shape <- shape(s, form)
       byron <- byronConfig(s.byron, s.requiresMagic)
       compact <- GenesisConfig.compact(s.shelley).leftMap(Error.Shelley(_))
       stability <- bounded(s.geometry.stabilityWindow.toBigInt, WordWidth.W64)
@@ -150,13 +189,13 @@ object LedgerConfig:
       fromByron <- GenesisConfig.fromByronContext(s.shelley).leftMap(Error.Shelley(_))
       alonzo <- alonzoGenesis(s.alonzo)
       conway <- conwayGenesis(s.conway, s.delegs, s.initialDReps)
-      dijkstra <- summon[ReferenceBuild] match
-        case ReferenceBuild.Leios => leiosGenesis(s.dijkstra.getOrElse(DijkstraGenesis.emptyLeios))
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => dijkstraGenesis(s.dijkstra)
-      intoDijkstra <- summon[ReferenceBuild] match
-        case ReferenceBuild.Leios => trigger(s, Era.Dijkstra)
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
-          Right(notDuringThisExecution)
+      dijkstra <- form match
+        case Form.Leios    => leiosGenesis(s.dijkstra.getOrElse(DijkstraGenesis.emptyLeios))
+        case Form.Node11_2 => node11_2Genesis(s.dijkstra.getOrElse(emptyNode11_2))
+        case Form.Node11_1 => dijkstraGenesis(s.dijkstra)
+      intoDijkstra <- form match
+        case Form.Leios | Form.Node11_2 => trigger(s, Era.Dijkstra)
+        case Form.Node11_1              => Right(notDuringThisExecution)
       triggers <- Vector(Era.Shelley, Era.Allegra, Era.Mary, Era.Alonzo, Era.Babbage, Era.Conway)
         .traverse(trigger(s, _))
     yield
@@ -191,7 +230,7 @@ object LedgerConfig:
     * ouroboros-consensus 82ecba32); the Shelley ones the stability window, `ceiling (3k/f)` as a
     * `Word64` ([[EpochGeometry.stabilityWindow]]).
     */
-  private def shape(s: Source): R[Bytes] =
+  private def shape(s: Source, form: Form): R[Bytes] =
     for
       byronSize <- bounded(s.byron.epochSlots, WordWidth.W64)
       byronWindow <- bounded((2 * s.byron.securityParam).mod(word64), WordWidth.W64)
@@ -199,19 +238,44 @@ object LedgerConfig:
       window <- bounded(s.geometry.stabilityWindow.toBigInt, WordWidth.W64)
     yield CborOut.build { w =>
       w.array(Era.values.length)
-      eraParams(w, byronSize, s.byron.slotLengthMillis, byronWindow)
-      Era.values.toVector.drop(1).foreach { _ =>
-        eraParams(w, shelleySize, BigInt(s.geometry.slotLengthMillis), window)
+      eraParams(w, byronSize, s.byron.slotLengthMillis, byronWindow, None)
+      Era.values.toVector.drop(1).foreach { era =>
+        eraParams(
+          w,
+          shelleySize,
+          BigInt(s.geometry.slotLengthMillis),
+          window,
+          perasRoundLength(form, era)
+        )
       }
     }
 
-  /** `Serialise EraParams` as [[EraHistory.params]] writes it, of checked words: the safe zone and
-    * the genesis window are the same word in every era of the shape.
+  /** The Peras round length in the shape's parameters of `era` (`eraPerasRoundLength`), where
+    * `form` writes one: cardano-node 11.2.4 gives Dijkstra 90 slots, whatever the genesis
+    * (`shelleyEraParams`, `Shelley/Ledger/Ledger.hs:164-176`, ouroboros-consensus 88ae3dbc;
+    * [[StateEraHistory.perasRoundLength]]). The Leios build's reference gives it the same, which
+    * this answer does not write yet.
     */
-  private def eraParams(w: CborOut, size: BoundedWord, slotMillis: BigInt, window: BoundedWord) =
-    w.array(4).word(size).integer(slotMillis)
+  private def perasRoundLength(form: Form, era: Era): Option[BigInt] = form match
+    case Form.Node11_2              => StateEraHistory.perasRoundLength(StateLayout.Node11_2, era)
+    case Form.Node11_1 | Form.Leios => None
+
+  /** `Serialise EraParams` as [[EraHistory.params]] writes it, of checked words: the safe zone and
+    * the genesis window are the same word in every era of the shape. The Peras round length is the
+    * fifth item of an era that has rounds (`HardFork/History/EraParams.hs:253-266`,
+    * ouroboros-consensus 88ae3dbc).
+    */
+  private def eraParams(
+      w: CborOut,
+      size: BoundedWord,
+      slotMillis: BigInt,
+      window: BoundedWord,
+      perasRoundLength: Option[BigInt]
+  ) =
+    w.array(perasRoundLength.fold(4)(_ => 5)).word(size).integer(slotMillis)
     w.array(3).uint(0).word(window).array(1).uint(0)
     w.word(window)
+    perasRoundLength.fold(w)(w.uint)
 
   /** The trigger of the hard fork into `next` (`SerialiseNodeToClient TriggerHardFork`,
     * `HardFork/Simple.hs:41-45`, ouroboros-consensus 82ecba32): `[1, epoch]` for a configured
@@ -606,11 +670,35 @@ object LedgerConfig:
       _.array(1).array(4).word(blockLimit).word(txLimit).word(strideWord).ratio(multiplierRatio)
     )
 
+  /** `emptyDijkstraGenesis` of cardano-node 11.2.4 (`Cardano/Node/Protocol/Dijkstra.hs:51-106` at
+    * 20629111), what it takes without a Dijkstra genesis file: the Leios node's values, field for
+    * field, its 233 PlutusV4 parameters included.
+    */
+  private def emptyNode11_2: DijkstraGenesis = DijkstraGenesis.emptyLeios
+
   /** `EncCBOR (UpgradeDijkstraPParams Identity era)`, cardano-ledger 7e72138b
-    * `Dijkstra/PParams.hs:537-564`. The pledge leverage uses null, whereas a missing bootstrap
-    * round is the empty array of StrictMaybe. The V4 cost vector is signed.
+    * `Dijkstra/PParams.hs:537-564`, whose cost per multi-asset byte of the reference inputs is a
+    * `CoinPerByte`, a `Word64`.
     */
   private def leiosGenesis(g: DijkstraGenesis): R[Bytes] =
+    upgradeParams(
+      g,
+      bounded(g.refInputsCostPerMultiAssetByte, WordWidth.W64).map(v => CborOut.build(_.word(v)))
+    )
+
+  /** `EncCBOR (UpgradeDijkstraPParams Identity era)` as cardano-node 11.2.4 links it,
+    * cardano-ledger 29a7d656 `Dijkstra/PParams.hs:536-563`: the Leios build's fields, but for the
+    * reference inputs' cost, which is per multi-asset policy and a `Coin`, an `Integer`
+    * (`Coin.hs:93-106`), read as any integer.
+    */
+  private def node11_2Genesis(g: DijkstraGenesis): R[Bytes] =
+    upgradeParams(g, Right(CborOut.build(_.integer(g.refInputsCostPerMultiAssetByte))))
+
+  /** `[[the 24 fields]]` of the Dijkstra genesis, the last but one given. The pledge leverage uses
+    * null, whereas a missing bootstrap round is the empty array of StrictMaybe. The V4 cost vector
+    * is signed.
+    */
+  private def upgradeParams(g: DijkstraGenesis, refInputsCostPerMultiAsset: R[Bytes]): R[Bytes] =
     def word(n: BigInt, width: WordWidth): R[Bytes] =
       bounded(n, width).map(v => CborOut.build(_.word(v)))
     def w32(n: BigInt): R[Bytes] = word(n, WordWidth.W32)
@@ -646,7 +734,7 @@ object LedgerConfig:
       word(g.perasTargetCommitteeSize, WordWidth.W16),
       bootstrap,
       fraction(g.perasQuorumThresholdSafetyMargin),
-      word(g.refInputsCostPerMultiAssetByte, WordWidth.W64),
+      refInputsCostPerMultiAsset,
       word(g.refInputsCostPerDatumByte, WordWidth.W64)
     ).sequence.map(fields =>
       CborOut.build(_.array(1).raw(CborOut.array(fields)((w, b) => w.raw(b))))

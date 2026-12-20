@@ -30,13 +30,13 @@
  "entries": {
   "def node.ntc.LedgerConfig.encode": {
    "class": "Mirror",
-   "digest": "0e6bdef507ab18af",
+   "digest": "1f46322be0e9acb6",
    "evidence": [
     "W49ConsensusGoldenSuite",
     "LedgerConfigSuite",
     "LedgerConfigInputsSuite"
    ],
-   "note": "The negotiated build selects the Dijkstra upgrade-parameter layout and transition out of Conway. The W49 example checks the entire encoded Dijkstra genesis, and released 11.1 configurations retain their reference bytes.",
+   "note": "The build the node mirrors selects the form, and under the 11.2 build both 11.1.3's and 11.2.4's are written, one for node-to-client V16 to V22 and one for V23 (Answer). The forms differ in the last era's parameters, the transition out of Conway and the Dijkstra genesis. Recorded answers of cardano-node 11.1.3 and 11.2.4 are compared whole, with and without a configured Dijkstra genesis; the W49 example checks the entire encoded Dijkstra genesis.",
    "structure": "same",
    "upstream": [
     {
@@ -78,9 +78,58 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "encCBOR"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      764,
+      768
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "88ae3dbc203891130b77247d9efd0f5606da1533",
+     "symbol": "partialLedgerConfigConway"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      793,
+      822
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "88ae3dbc203891130b77247d9efd0f5606da1533",
+     "symbol": "ledgerConfig"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Ledger.hs",
+     "lines": [
+      164,
+      176
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "88ae3dbc203891130b77247d9efd0f5606da1533",
+     "symbol": "shelleyEraParams"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/PParams.hs",
+     "lines": [
+      536,
+      563
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "encCBOR"
     }
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ntc.LedgerConfig.Answer#at",
+    "enum node.ntc.LedgerConfig.Answer"
+   ],
+   "reason": "The answer written once for each node-to-client version: under the 11.2 build cardano-node 11.1.3's form at V16 to V22, which cardano-node 11.2.4 does not offer, and 11.2.4's at V23 (#1002 decision of 2026-11-15); the reference writes one form and has no such choice"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/LedgerConfig.scala"
 }
