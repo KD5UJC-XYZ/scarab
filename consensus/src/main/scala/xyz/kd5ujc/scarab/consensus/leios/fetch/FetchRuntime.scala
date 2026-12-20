@@ -142,14 +142,15 @@ final class FetchRuntime[R, P: Order]:
             ).as(key.asRight[AdmissionRejection])
 
   /** `takeRequest` (`Runtime.hs:372-386` at ee9649b0): the client's next admitted request, its
-    * stale keys dropped from the queue; none if the queue is empty.
+    * stale keys dropped from the queue; none, with nothing written, if the queue is empty.
     */
   def takeRequest[G[_]: Monad: Facts: Faults](
       client: ClientRef[P]
   ): G[Option[(AttemptKey[P], FetchRequest)]] =
     facts.flatMap(st =>
       st.liveSession(client) match
-        case None => fail(RuntimeError.ClientClosed)
+        case None                                    => fail(RuntimeError.ClientClosed)
+        case Some(session) if session.queued.isEmpty => none[(AttemptKey[P], FetchRequest)].pure[G]
         case Some(session) =>
           val (rest, next) = firstLive(st, client.peer, session.queued)
           change[G](

@@ -519,7 +519,7 @@
   },
   "def consensus.leios.fetch.FetchRuntime#takeRequest": {
    "class": "Mirror",
-   "digest": "be948193b0a975ea",
+   "digest": "8ba507277ab43b2d",
    "evidence": [
     "FetchRuntimeSuite"
    ],

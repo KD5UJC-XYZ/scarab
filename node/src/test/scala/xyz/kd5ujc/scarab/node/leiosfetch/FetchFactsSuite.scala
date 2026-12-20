@@ -212,6 +212,34 @@ class FetchFactsSuite extends FailsOnUncaught:
     )
   }
 
+  /** Whether `step` leaves a parked client waiting: a client of peer 0 parks in `next` after
+    * `setup`, and the watcher it waits on must stay uncompleted through the step.
+    */
+  def leavesParked[S](setup: FetchFacts[IO, Int] => IO[S])(
+      step: (FetchFacts[IO, Int], S) => IO[Unit]
+  ): IO[Unit] =
+    withClient((facts, client) =>
+      for
+        prepared <- setup(facts)
+        control <- TestControl.execute(faults(facts.next(client)(asRequest)))
+        _ <- control.tick
+        parked <- facts.watcher
+        _ <- step(facts, prepared)
+        _ <- control.tick
+        woken <- parked.traverse(_.tryGet)
+        waiting <- control.results
+      yield
+        assertEquals(woken, Some(None))
+        assertEquals(waiting, None)
+    )
+
+  // `takeRequest` on an empty queue writes nothing (`Runtime.hs:375-380` at ee9649b0).
+  test("a waiting client is not woken by another's take from an empty queue") {
+    leavesParked(facts => need(clientOf(facts, 1).allocated).map(_._1))((facts, other) =>
+      need(facts.takeRequest(other)).void
+    )
+  }
+
   test("a composed wait is woken by a change that gives no signal") {
     withClient((facts, client) =>
       for
