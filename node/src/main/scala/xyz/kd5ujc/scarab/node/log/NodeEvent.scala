@@ -82,6 +82,9 @@ enum NodeEvent:
     */
   case UnstableReferenceBuild(build: xyz.kd5ujc.scarab.protocol.ReferenceBuild)
 
+  /** A debug state answered in the 11.1 layout from the 11.2 layout ([[ntc.DebugStateForm]]). */
+  case DebugStateInOlderLayout(rewritten: xyz.kd5ujc.scarab.node.ntc.DebugStateForm.Rewritten)
+
   /** Lazy start-up check of `libscalus_crypto` passed under `--plutus-vm scalus` (ADR 0020). */
   case PlutusCrypto(report: NativeCryptoReport)
 
@@ -519,6 +522,14 @@ object NodeEvent:
       )
     case ReferenceBuildChosen(build) =>
       EventKind.ReferenceBuild.line(xyz.kd5ujc.scarab.node.ReferenceBuildFlag.fields(build)*)
+    case DebugStateInOlderLayout(rewritten) =>
+      EventKind.DebugStateInOlderLayout.line(
+        "query" -> rewritten.query.toString.asJson,
+        "version" -> rewritten.version.number.asJson,
+        "heldIn" -> xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_2.name.asJson,
+        "writtenIn" -> xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1.name.asJson,
+        "leftOut" -> List("markSnapshotEpoch").asJson
+      )
     case UnstableReferenceBuild(build) =>
       EventKind.UnstableReferenceBuild.line(
         "build" -> build.name.asJson,

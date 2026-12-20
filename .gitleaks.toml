@@ -8,9 +8,9 @@
 # - cardano-signing-key-file matches any *.skey path.
 # generic-api-key is the only default rule that fires on this repository, and every hit is public data that
 # merely looks like a key to an entropy check: Ed25519 verification keys, key hashes and SHA-256 file digests
-# in committed fixtures and in manifests. The allowlist is scoped to that one rule, and to named fixture
-# files, commits and exact public values. Every other rule still applies everywhere; the exact-value
-# exception does not hide different tokens in the same file.
+# in committed fixtures and in manifests. Every file-path allowlist uses `condition = "AND"` with a value or
+# match pattern for the public data that file holds, so a different generic token in the same file still scans.
+# The CHaP trust root is allowed only by its exact value, and the two scrubbed historical commits only by id.
 #
 # Do not allowlist signing material here: signing keys are never committed (see CONTRIBUTING.md and
 # .gitignore), and the custom rules exist to catch them.
@@ -24,20 +24,32 @@ useDefault = true
 id = "generic-api-key"
 
 [[rules.allowlists]]
-description = "public key hashes, verification keys, SHA-256 digests and exact CHaP trust root"
+description = "CHaP public repository trust root"
 # CHaP's public repository trust root, published in its README at pinned metadata b2f313b6.
 # Match only the complete extracted public value; other generic tokens in the same file still scan.
 regexTarget = "secret"
 regexes = ['''^3e0cce471cf09815f930210f7827266fd09045445d65923e6d0238a6cd15126f$''']
+
+[[rules.allowlists]]
+description = "historical commits from the 2026-10-16 scrubbed history rewrite"
+# The two commits as they stand after the history rewrite of 2026-10-16 (text scrubbed, content otherwise
+# equal). Their pre-rewrite ids are no longer ancestors of main and are not listed.
+commits = [
+  "3c0e74cb7ce8eeea25b3dc45cabbdc6a00417aac",
+  "58172e52dc4054e627a18647477c6bd6953361d7",
+]
+
+[[rules.allowlists]]
+description = "public Blake2b-224 key hashes in committed genesis, governance and query fixtures"
+# Fixtures are public chain data (fixtures/*/README.md and NOTICE record provenance). AND requires both the
+# listed path and a 28-byte lowercase hex `keyHash` or `key` field; any other token in the same file scans.
+condition = "AND"
+regexTarget = "match"
 paths = [
-  # Fixtures are public chain data (fixtures/*/README.md and NOTICE record provenance). One entry per file that
-  # the full-history scan reports for generic-api-key; a new fixture with a flagged value needs its own entry.
   '''^fixtures/devnet/lsq/genesis/shelley-genesis\.json$''',
   '''^fixtures/dijkstra-devnet/genesis/shelley-genesis\.json$''',
   '''^fixtures/leios/testnet/config/shelley-genesis\.json$''',
   '''^fixtures/leios/state/genesis/shelley-genesis\.json$''',
-  '''^fixtures/mainnet/byron-genesis-trimmed\.json$''',
-  '''^fixtures/mainnet/genesis/byron-genesis\.json$''',
   '''^fixtures/preview/conway-governance\.json$''',
   '''^fixtures/reference/byron-genesis-data/cases\.jsonl$''',
   '''^fixtures/reference/dijkstra-epoch/governance\.json$''',
@@ -54,25 +66,47 @@ paths = [
   '''^fixtures/reference/refusals/genesis/d5bf3b13714bb99cbf96d78d6bf0950fc59f89bfdeb35caedba2a18469226da4-shelley-genesis\.json$''',
   '''^fixtures/reference/refusals/genesis/ede55796f972a608728eac32bf6a39e3f87e87e7b9ec18a79657372b95b838b4-shelley-genesis\.json$''',
   '''^fixtures/reference/refusals/genesis/fb3803d294bc6f5d0f07bbdee88db55fb85e4b0e861b1b9dbe5f244d2b2c2cc9-shelley-genesis\.json$''',
-  '''^fixtures/reference/wallet-queries/manifest\.json$''',
-  # The official mainnet Byron genesis built into the node for `follow --network` (#1635; provenance in NOTICE and
-  # OfficialNetwork.scala), the same bytes as fixtures/mainnet/genesis/byron-genesis.json: the public delegation and
-  # VSS certificate keys of its genesis stakeholders.
+]
+regexes = ['''^key(?:Hash)?":[ \t]*"[0-9a-f]{56}"$''']
+
+[[rules.allowlists]]
+description = "official mainnet Byron genesis public stakeholder keys (vssCerts)"
+# Public Byron genesis stakeholder verification/VSS keys (the Byron genesis schema names the public extended
+# verification key `signingKey`). Both the fixtures and the embedded network resource (#1635) carry the same
+# seven public stakeholder records; any other generic token in these files still scans.
+condition = "AND"
+regexTarget = "match"
+paths = [
+  '''^fixtures/mainnet/byron-genesis-trimmed\.json$''',
+  '''^fixtures/mainnet/genesis/byron-genesis\.json$''',
   '''^node/src/main/resources/xyz/kd5ujc/scarab/node/networks/mainnet/byron-genesis\.json$''',
-  # A public operational-certificate verification key used as an expected value: the file now, and
-  # where it was before the package rename (the scan covers the whole history, so both paths stay).
+]
+regexes = ['''^(?:signingKey|vssKey)":[ \t]*"[A-Za-z0-9+/]+={0,2}"?$''']
+
+[[rules.allowlists]]
+description = "wallet-queries manifest RelayAccessPoint.hs SHA-256 digest"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^fixtures/reference/wallet-queries/manifest\.json$''']
+regexes = ['''^b7a21d3d86773ebe22b095f780aa6ec66436feb8bf98ac9a9fbdd7b09862148a$''']
+
+[[rules.allowlists]]
+description = "public test verification keys and mainnet transaction id in Scala test suites"
+# KeyFilesSuite (current and pre-rename path): public operational-certificate verification key.
+# ByronHandoverUtxoSuite: public mainnet transaction id held in a constant named Key.
+# SignaturesSuite: RFC 8032 section 7.1 test 1 published Ed25519 verification key.
+condition = "AND"
+regexTarget = "secret"
+paths = [
   '''^node/src/test/scala/xyz/kd5ujc/scarab/node/forge/KeyFilesSuite\.scala$''',
   '''^node/src/test/scala/lab/node/forge/KeyFilesSuite\.scala$''',
-  # A mainnet transaction id (public chain data) held in a constant named Key.
   '''^node/src/test/scala/xyz/kd5ujc/scarab/storage/ByronHandoverUtxoSuite\.scala$''',
-  # RFC 8032 section 7.1 test 1: the published Ed25519 verification key of its first test vector.
   '''^uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/builtin/extended/SignaturesSuite\.scala$''',
 ]
-commits = [
-  # The two commits as they stand after the history rewrite of 2026-10-16 (text scrubbed, content otherwise
-  # equal). Their pre-rewrite ids are no longer ancestors of main and are not listed.
-  "3c0e74cb7ce8eeea25b3dc45cabbdc6a00417aac",
-  "58172e52dc4054e627a18647477c6bd6953361d7",
+regexes = [
+  '''^4eddc30873000b596da9c7a6653bc8329548fe4b59b5e59f1c179bcde1de67f0$''',
+  '''^c1092b9c0375d8c19c50313a48d6b4ee15d92421eaa75f53c66736d0d41d3ef2$''',
+  '''^d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a$''',
 ]
 
 [[rules.allowlists]]

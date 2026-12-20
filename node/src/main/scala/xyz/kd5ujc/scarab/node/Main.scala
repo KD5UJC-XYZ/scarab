@@ -2869,6 +2869,7 @@ object Main extends IOApp:
             immutableTipSlot,
             LeiosMempoolTxs.of(chain.mempool.leiosTxIndex),
             run.txCache,
+            setup.config.settings.leios.announcementAges,
             prevalidation.map(LeiosPrevalidation.offer[IO])
           )(using summon, LeiosStorage.lifted[IO])
         }
@@ -3641,7 +3642,7 @@ object Main extends IOApp:
                 onForgedEb = leiosFetch.map(_.onForged),
                 ebCapacityScale = adaptiveScale.map(_.get),
                 certifying = memoized,
-                preparedForgingLeadSlots = setup.config.settings.leios.preparedForgingLeadSlots,
+                preparedForging = setup.config.settings.leios.preparedForging,
                 poolEnvironment = Some(chain.mempoolEnvironment.ask[MempoolEnv])
               )
             }
@@ -3655,7 +3656,8 @@ object Main extends IOApp:
         .whenA(forging.isEmpty)
       _ <- forging.traverse_(f =>
         collectors.add(Collectors.forging(f.stats)) *>
-          collectors.add(Collectors.schedule(f.scheduleView))
+          collectors.add(Collectors.schedule(f.scheduleView)) *>
+          collectors.add(Collectors.adoptionPending(f.adoptionView))
       )
       // the chain we start from is progress made: the watchdog counts from here
       _ <- ref.get.flatMap(c => c.tipRef.traverse_(t => watchdog.extended(t.blockNo)))

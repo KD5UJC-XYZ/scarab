@@ -29,18 +29,19 @@ enum ShouldRelay derives CanEqual:
   case DoRelay, DoNotRelay
 
 object ShouldRelay:
-  /** Whether what concerns an announcement `age` old is relayed: an announcement the node accepts
-    * is relayed where it is at most `maxAnnouncementAgeSend` old (`onValidAnnouncement`,
-    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/AnnounceState.hs:117-131`), on every
-    * path it is accepted by, and an offer at its point only until it is that old ("Do not relay an
-    * announcement older than this, nor offer at its point", `maxAnnouncementAgeSend`,
+  /** Whether what concerns an announcement `age` old is relayed under `limits`: an announcement the
+    * node accepts is relayed where it is at most `maxAnnouncementAgeSend` old
+    * (`onValidAnnouncement`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/AnnounceState.hs:117-131`), on every path it is accepted by, and an
+    * offer at its point only until it is that old ("Do not relay an announcement older than this,
+    * nor offer at its point", `maxAnnouncementAgeSend`,
     * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:447-449`; the
     * notify log keeps an offer exactly as long as the announcement at its point,
     * `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`). The bound is inclusive, as the log prunes
     * only what expired before the time it prunes at (`pruneNotifyLog`, `NotifyLog.hs:159-170`).
     */
-  def ofAge(age: FiniteDuration): ShouldRelay =
-    if age <= LeiosNotifyHandling.MaxAnnouncementAgeSend then DoRelay else DoNotRelay
+  def ofAge(limits: LeiosAnnouncementAgeLimits)(age: FiniteDuration): ShouldRelay =
+    if limits.relays(age) then DoRelay else DoNotRelay
 
 /** One downstream peer's LeiosNotify queue, its credits and what it has been announced
   * (`OutgoingLeiosNotify` and the credit counter, `NodeToNode.hs` 408-428 and 769-785 at
@@ -285,6 +286,7 @@ private[node] object LeiosNotifyRelay:
       immutableTip: F[Option[Word64]],
       slotOnset: BigInt => F[BigInt],
       voteDeadline: Word64 => F[Option[BigInt]],
+      limits: LeiosAnnouncementAgeLimits,
       depth: Int = LeiosNotifyServer.PipelineDepth
   )(using F: Async[F]): Resource[F, LeiosNotifyServer.Replies[F]] =
     for
@@ -354,7 +356,7 @@ private[node] object LeiosNotifyRelay:
                   point,
                   part,
                   reply,
-                  ShouldRelay.ofAge(LeiosNotifyHandling.age(onset, now))
+                  ShouldRelay.ofAge(limits)(LeiosNotifyHandling.age(onset, now))
                 )
             )
           case Right(vote) =>

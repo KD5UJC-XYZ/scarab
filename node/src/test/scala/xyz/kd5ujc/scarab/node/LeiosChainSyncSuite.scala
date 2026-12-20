@@ -116,7 +116,8 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
         vars,
         central,
         _ => IO.pure(None),
-        LeiosNotifyRelaySuite.justBegun
+        LeiosNotifyRelaySuite.justBegun,
+        LeiosAnnouncementAgeLimits.Default
       )
     yield Fixture(shared, vars, central, handling)
 

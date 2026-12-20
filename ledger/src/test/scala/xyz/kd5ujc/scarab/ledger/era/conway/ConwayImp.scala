@@ -51,7 +51,7 @@ object ConwayImp extends Assertions:
 
   private def ok[A](e: Either[?, A]): A = e.fold(v => fail(s"$v"), identity)
 
-  val layout: StateLayout = ok(StateLayout.of(ReferenceBuild.Release11_1))
+  val layout: StateLayout = StateLayout.of(ReferenceBuild.Release11_1)
 
   /** Conway's protocol versions, each of which every case runs at (`eraProtVersions`). */
   val versions: Vector[Int] = Vector(9, 10, 11)

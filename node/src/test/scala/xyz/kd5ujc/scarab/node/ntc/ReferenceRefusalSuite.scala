@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
-import xyz.kd5ujc.scarab.protocol.{
-  ReferenceBuild,
-  ReferenceBuildNotYet,
-  StateLayout,
-  UnknownReferenceBuild
-}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout, UnknownReferenceBuild}
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission.message
 import cats.Show
 import cats.syntax.all.*
@@ -82,9 +77,11 @@ class ReferenceRefusalSuite extends FunSuite:
 
   test("a corpus that names no build is 11.1's, and its node must be of the 11.1 line") {
     assertEquals(recordedBuild(None), Right(ReferenceBuild.Release11_1))
-    assertEquals(recordedBuild(Some("leios-rc-2026w50")), Right(ReferenceBuild.Leios))
-    // a former name of the same layout, which the active corpus was recorded under (#1799)
+    assertEquals(recordedBuild(Some("leios-rc-2026w51")), Right(ReferenceBuild.Leios))
+    // former names of the same layout, the first of which the active corpus was recorded under
+    // (#1799, #1865)
     assertEquals(recordedBuild(Some("leios-rc-2026w49")), Right(ReferenceBuild.Leios))
+    assertEquals(recordedBuild(Some("leios-rc-2026w50")), Right(ReferenceBuild.Leios))
     // the Leios build's former names before rc-2026w49 (#1365): rc-2026w49 changed the layout
     // (#1573), so no build reads them
     Vector("leios-b004fe0c", "leios-rc-2026w47").foreach(name =>
@@ -199,7 +196,7 @@ class ReferenceRefusalSuite extends FunSuite:
         }
         c.states.foreach { (file, bytes) =>
           test(s"${c.path}: the reference's state $file reads and writes back byte for byte") {
-            val codecs = stateCodecs(c.build).fold(e => fail(e.message), identity)
+            val codecs = stateCodecs(c.build)
             c.era match
               case RefusalEra.Shelley => roundTrip[Shelley](codecs, bytes)
               case RefusalEra.Allegra => roundTrip[Allegra](codecs, bytes)
@@ -427,12 +424,15 @@ object ReferenceRefusalSuite:
     named.fold(Right(ReferenceBuild.Release11_1))(ReferenceBuild.recorded)
 
   /** The node commit each former name of a build stood for (`ReferenceBuild.renamed`), as the
-    * corpora recorded under it name it in full (`refusalcorpus.RENAMED`): rc-2026w49's node, whose
-    * layout rc-2026w50 kept (#1799). The names before it are of the layout before rc-2026w49's,
-    * which no build reads (#1573).
+    * corpora recorded under it name it in full (`refusalcorpus.RENAMED`): rc-2026w49's node and
+    * rc-2026w50's, whose layout rc-2026w50 and rc-2026w51 kept (#1799, #1865). The names before
+    * them are of the layout before rc-2026w49's, which no build reads (#1573).
     */
   val formerCommits: Map[String, String] =
-    Map("leios-rc-2026w49" -> "2d43d1c55d653dcdea665f638d24bc5a5349391a")
+    Map(
+      "leios-rc-2026w49" -> "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+      "leios-rc-2026w50" -> "abef1282d116c90edf22b16b859412eb19dc345d"
+    )
 
   /** The active W49 recording of the bootstrap-attribute case. */
   final val W49Bootstrap = "conway-bootstrap-attributes-leios-w49"
@@ -461,9 +461,9 @@ object ReferenceRefusalSuite:
       case ReferenceBuild.Stability.Unstable =>
         recordedAs.flatMap(formerCommits.get).fold(revision == build.pins.node)(_ == revision)
 
-  /** The codecs of the reference's state in the layout `build` writes, or why there are none. */
-  def stateCodecs(build: ReferenceBuild): Either[ReferenceBuildNotYet, LedgerFileCodecs] =
-    StateLayout.of(build).map(HaskellLedgerFile.codecs)
+  /** The codecs of the reference's state in the layout `build` writes. */
+  def stateCodecs(build: ReferenceBuild): LedgerFileCodecs =
+    HaskellLedgerFile.codecs(StateLayout.of(build))
 
   /** The failures of a Conway `ApplyTxErr` `[[era, [failure, ...]]]`, as their bytes; none when the
     * item is not one.
@@ -528,7 +528,7 @@ object ReferenceRefusalSuite:
         .leftMap(ReplayProblem.Genesis(_))
       state <- c.states.get(rc.state).toRight(ReplayProblem.NoFile(rc.state))
       utxoBytes <- c.utxos.get(rc.utxo).toRight(ReplayProblem.NoFile(rc.utxo))
-      codecs <- stateCodecs(c.build).leftMap(ReplayProblem.Layout(_))
+      codecs = stateCodecs(c.build)
       nes <- codecs
         .newEpochState[E]
         .decodeBytes(state, HaskellState.limits)
@@ -560,7 +560,6 @@ object ReferenceRefusalSuite:
 
   enum ReplayProblem:
     case Genesis(error: ConfigError)
-    case Layout(cause: ReferenceBuildNotYet)
     case NoFile(file: String)
     case State(error: DecodeError)
     case Utxo(error: DecodeError)
@@ -575,7 +574,6 @@ object ReferenceRefusalSuite:
   object ReplayProblem:
     given Show[ReplayProblem] = Show.show {
       case Genesis(e)     => s"the corpus genesis does not set up a node: ${e.message}"
-      case Layout(e)      => s"the corpus's build has no state layout here: ${e.message}"
       case NoFile(f)      => s"the case names $f, which the corpus does not hold"
       case State(e)       => s"the reference's state does not decode: ${e.render}"
       case Utxo(e)        => s"the reference's UTxO does not decode: ${e.render}"

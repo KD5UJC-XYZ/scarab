@@ -18,7 +18,7 @@ reads. cardano-node 11.2.1 also reads a second form, the cardano-config envelope
 it as an empty configuration:
 
 - in a `--genesis-dir` directory, under every `--reference-build`, with `ConfigError` `CardanoConfigEnvelope`;
-- with `--config`, as the selected build's node tells the file apart: `11.2` and `leios-rc-2026w50` refuse it
+- with `--config`, as the selected build's node tells the file apart: `11.2` and `leios-rc-2026w51` refuse it
   with `CardanoConfigEnvelope`; `11.1`, the default, reads the file flat as cardano-node 11.1.3 does, and
   refuses it, as 11.1.3 does, for its missing `ByronGenesisFile`.
 
@@ -42,6 +42,8 @@ the reference's 64-bit `Int` does):
 | `DijkstraGenesisFile`/`Hash` | read only when experimental hard forks are enabled: the file is then required, its listed hash is verified, and it is parsed as the reference's `FromJSON DijkstraGenesis` (a file that does not parse stops start-up with a `ConfigError` naming the field). Otherwise both fields are ignored. The node does not enter the Dijkstra era |
 | `TestDijkstraHardForkAtEpoch`/`Version` | read as unsigned 64-bit values only with experimental hard forks enabled; retained without activating Dijkstra |
 | `EgressBudgetMbps`, `LeiosAdaptiveEndorsements` | W49 applies a positive egress budget and disables scheduling at nonpositive rates. W49 reads the adaptive endorsement settings for forging. |
+| `PreparedForging` | the Leios build reads a boolean (default true): true prepares a block one slot before a slot the pool leads; false forges every block at its slot, and such a block certifies and announces no endorser block. It replaces `PreparedForgingLeadSlots`, which is no longer read, as in the reference since rc-2026w50. The release builds ignore both |
+| `LeiosAnnouncementAgeLimits` | the Leios build reads an object of `Send` and `Receive`, both required, in seconds (defaults 300 and 600). An announcement older than `Send`, from its slot's onset, is not relayed, nor its endorser block offered; a peer that relays one older than `Receive` is disconnected. A negative `Send`, or a `Receive` not above `Send`, stops start-up. Every node's `Receive` must exceed its upstream peers' `Send`, so a test network that lowers them lowers them on all of its nodes. The release builds ignore it |
 | `LeiosDbConfig`, `LeiosMinOfferLead` | W49 ignores both keys. An existing configuration can retain `SQLite`, `InMemory` or any other value of `LeiosDbConfig`; the node opens its persistent endorser-block store at `<db>/leios`. Give `follow` a directory through `--db` or `DatabasePath`. The release builds keep validating the legacy backend selector and reporting it as unused. [Persistence](../architecture/persistence.md) |
 | `EgressPollInterval` | W49 reads seconds (default 0) and bounds the wait after an exhausted batch to 0–200 ms, including when the budget is disabled. The ordinary release and W47 writers retain their previous settings. |
 | `LedgerDB`, deprecated `SnapshotInterval`/`NumOfDiskSnapshots` | the reference's backend, query-batch and snapshot settings are parsed and retained; explicit settings are reported as recognised and unused, and do not configure Scarab's store |
@@ -88,7 +90,7 @@ Its other fields are still checked when `Enabled` is false. Optional `null` valu
 flat snapshot fields inside `LedgerDB`. A nested snapshot interval or count takes precedence over
 the deprecated top-level value; both values must parse. A named policy uses its complete defaults.
 The selected `--reference-build` supplies the default delay range: 300–600 seconds for `11.1`
-and 300–21600 seconds for `11.2` and `leios-rc-2026w50`, following `mithrilSnapshotPolicyArgs` in
+and 300–21600 seconds for `11.2` and `leios-rc-2026w51`, following `mithrilSnapshotPolicyArgs` in
 [release consensus](https://github.com/IntersectMBO/ouroboros-consensus/blob/82ecba329d7d054340bf707d44fe6e9ac27cec40/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Snapshots.hs#L673),
 [11.2 consensus](https://github.com/IntersectMBO/ouroboros-consensus/blob/808e400545729b1246ba4393c69326ec4a04a730/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Snapshots.hs#L672)
 and [Leios consensus](https://github.com/IntersectMBO/ouroboros-consensus/blob/34a515b82439260f08513b6a4655a32e0caf634b/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Snapshots.hs#L646).

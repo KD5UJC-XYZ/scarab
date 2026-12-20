@@ -34,7 +34,7 @@ class ConwayPlutusContextRefusalsSuite extends FunSuite:
     loaded.corpora
       .filter(c => c.era == RefusalEra.Conway && (!EraOnly(c.path) || c.path == W49Bootstrap))
       .flatMap { c =>
-        val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
+        val codecs = stateCodecs(c.build)
         c.cases.map { rc =>
           val what = s"${c.path}/${rc.label}"
           val bytes = right(s"$what item")(LocalSubmission.unwrap(rc.item)).raw

@@ -77,11 +77,11 @@ class ReferenceBuildSuite extends FunSuite:
     ReferenceBuild.values.foreach(b => assertEquals(ReferenceBuild.parse(b.name), Right(b)))
     assertEquals(
       ReferenceBuild.values.map(_.name).toVector,
-      Vector("11.1", "11.2", "leios-rc-2026w50")
+      Vector("11.1", "11.2", "leios-rc-2026w51")
     )
-    // none of these is a flag value; nor are the Leios build's former names: leios-rc-2026w49, read
-    // from files as the build it became (#1799), and leios-b004fe0c and leios-rc-2026w47, whose
-    // layout no build reads since rc-2026w49 (#1365, #1573)
+    // none of these is a flag value; nor are the Leios build's former names: leios-rc-2026w49 and
+    // leios-rc-2026w50, read from files as the build they became (#1799, #1865), and leios-b004fe0c
+    // and leios-rc-2026w47, whose layout no build reads since rc-2026w49 (#1365, #1573)
     Vector(
       "11.1.3",
       "11.1.0",
@@ -123,18 +123,20 @@ class ReferenceBuildSuite extends FunSuite:
 
   test("a name a file records is a current name or a former one, read as the value it became") {
     ReferenceBuild.values.foreach(b => assertEquals(ReferenceBuild.recorded(b.name), Right(b)))
-    // rc-2026w50 kept rc-2026w49's layout (#1799), so the former name is read as the Leios build;
-    // rc-2026w49 changed the layout before it (#1573), so the names before that are unknown, never
-    // read in the new layout
-    assertEquals(ReferenceBuild.renamed, Map("leios-rc-2026w49" -> ReferenceBuild.Leios))
+    // rc-2026w50 and rc-2026w51 kept rc-2026w49's layout (#1799, #1865), so the former names are
+    // read as the Leios build; rc-2026w49 changed the layout before it (#1573), so the names before
+    // that are unknown, never read in the new layout
+    assertEquals(
+      ReferenceBuild.renamed,
+      Map("leios-rc-2026w49" -> ReferenceBuild.Leios, "leios-rc-2026w50" -> ReferenceBuild.Leios)
+    )
     assertEquals(ReferenceBuild.recorded("leios-rc-2026w49"), Right(ReferenceBuild.Leios))
+    assertEquals(ReferenceBuild.recorded("leios-rc-2026w50"), Right(ReferenceBuild.Leios))
     Vector("leios-b004fe0c", "leios-rc-2026w47", "leios-0123abcd").foreach(text =>
       assertEquals(ReferenceBuild.recorded(text), Left(UnknownReferenceBuild(text)))
     )
     // a former name keeps the layout of the value it became, so its snapshots stay readable
-    ReferenceBuild.renamed.values.foreach(b =>
-      assertEquals(StateLayout.of(b), Right(StateLayout.Leios))
-    )
+    ReferenceBuild.renamed.values.foreach(b => assertEquals(StateLayout.of(b), StateLayout.Leios))
   }
 
   test(
@@ -158,7 +160,7 @@ class ReferenceBuildSuite extends FunSuite:
     )
     assertEquals(
       ReferenceBuild.Leios.describe,
-      "leios-rc-2026w50 (unstable, cardano-node abef1282)"
+      "leios-rc-2026w51 (unstable, cardano-node 644be620)"
     )
   }
 
@@ -204,14 +206,14 @@ class ReferenceBuildSuite extends FunSuite:
     registered("IntersectMBO/cardano-ledger", "revision", leios.binary)
     registered("IntersectMBO/ouroboros-consensus", "revision", leios.consensus)
     // the Leios build is named by the release it is pinned at (#1365)
-    assertEquals(ReferenceBuild.Leios.name, "leios-rc-2026w50")
+    assertEquals(ReferenceBuild.Leios.name, "leios-rc-2026w51")
     assertEquals(
       leios,
       ReferenceBuild.Pins(
-        "abef1282d116c90edf22b16b859412eb19dc345d",
-        "df9c580532e62a0a5dc819656586865c7c55819f",
-        "df9c580532e62a0a5dc819656586865c7c55819f",
-        "e77b540d075d2876ab73eabf35e51c44f4f221b6"
+        "644be6202a64dda12d2d622b90a712af0aeccc6d",
+        "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+        "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+        "ee9649b0d1e10ad522f925ea2f7ec4150e454e88"
       )
     )
   }
@@ -219,21 +221,15 @@ class ReferenceBuildSuite extends FunSuite:
   test(
     "every build's layout is read and written; 11.2's rules are not followed, so follow refuses it"
   ) {
-    assertEquals(StateLayout.of(ReferenceBuild.Release11_1), Right(StateLayout.Node11_1))
-    assertEquals(StateLayout.of(ReferenceBuild.Leios), Right(StateLayout.Leios))
-    assertEquals(StateLayout.of(ReferenceBuild.Release11_2), Right(StateLayout.Node11_2))
+    assertEquals(StateLayout.of(ReferenceBuild.Release11_1), StateLayout.Node11_1)
+    assertEquals(StateLayout.of(ReferenceBuild.Leios), StateLayout.Leios)
+    assertEquals(StateLayout.of(ReferenceBuild.Release11_2), StateLayout.Node11_2)
     val rulesNotYet = ReferenceBuildNotYet.Rules(ReferenceBuild.Release11_2)
     assertEquals(StateLayout.followed(ReferenceBuild.Release11_2), Left(rulesNotYet))
     assertEquals(StateLayout.followed(ReferenceBuild.Release11_1), Right(StateLayout.Node11_1))
     assertEquals(StateLayout.followed(ReferenceBuild.Leios), Right(StateLayout.Leios))
-    assertEquals(
-      ReferenceBuildFlag.layout(ReferenceBuild.Leios).map(_.layout),
-      Right(StateLayout.Leios)
-    )
-    assertEquals(
-      ReferenceBuildFlag.layout(ReferenceBuild.Release11_2).map(_.layout),
-      Right(StateLayout.Node11_2)
-    )
+    assertEquals(ReferenceBuildFlag.layout(ReferenceBuild.Leios).layout, StateLayout.Leios)
+    assertEquals(ReferenceBuildFlag.layout(ReferenceBuild.Release11_2).layout, StateLayout.Node11_2)
     assertEquals(
       ReferenceBuildFlag.follows(ReferenceBuild.Release11_2).map(_.build),
       Left(ConfigError(ConfigProblem.ReferenceBuildNotYet(rulesNotYet)))
@@ -250,22 +246,19 @@ class ReferenceBuildSuite extends FunSuite:
     assert(ReferenceLayout.Release11_1.reads(ReferenceBuild.Release11_1))
     assert(!ReferenceLayout.Release11_1.reads(ReferenceBuild.Leios))
     assert(!ReferenceLayout.Release11_1.reads(ReferenceBuild.Release11_2))
+    val leios = ReferenceLayout.of(ReferenceBuild.Leios)
     assertEquals(
-      ReferenceLayout
-        .of(ReferenceBuild.Leios)
-        .map(l => (l.reads(ReferenceBuild.Leios), l.reads(ReferenceBuild.Release11_2))),
-      Right((true, false))
+      (leios.reads(ReferenceBuild.Leios), leios.reads(ReferenceBuild.Release11_2)),
+      (true, false)
     )
     assertEquals(
-      ReferenceLayout
-        .of(ReferenceBuild.Release11_2)
-        .map(l => ReferenceBuild.values.toVector.map(b => b -> l.reads(b))),
-      Right(
-        Vector(
-          ReferenceBuild.Release11_1 -> false,
-          ReferenceBuild.Release11_2 -> true,
-          ReferenceBuild.Leios -> false
-        )
+      ReferenceBuild.values.toVector.map(b =>
+        b -> ReferenceLayout.of(ReferenceBuild.Release11_2).reads(b)
+      ),
+      Vector(
+        ReferenceBuild.Release11_1 -> false,
+        ReferenceBuild.Release11_2 -> true,
+        ReferenceBuild.Leios -> false
       )
     )
   }
@@ -275,7 +268,7 @@ class ReferenceBuildSuite extends FunSuite:
   test("follow takes --reference-build, 11.1 without it, and refuses an unknown one by type") {
     assertEquals(Main.parse(follow).map(_.referenceBuild), Right(ReferenceBuild.Release11_1))
     assertEquals(
-      Main.parse(follow ++ List("--reference-build", "leios-rc-2026w50")).map(_.referenceBuild),
+      Main.parse(follow ++ List("--reference-build", "leios-rc-2026w51")).map(_.referenceBuild),
       Right(ReferenceBuild.Leios)
     )
     assertEquals(
@@ -388,7 +381,7 @@ class ReferenceBuildSuite extends FunSuite:
     )
     assertEquals(
       LedgerSnapshotImportCommand
-        .parse(required ++ List("--reference-build", "leios-rc-2026w50"))
+        .parse(required ++ List("--reference-build", "leios-rc-2026w51"))
         .map(_.build),
       Right(ReferenceBuild.Leios)
     )

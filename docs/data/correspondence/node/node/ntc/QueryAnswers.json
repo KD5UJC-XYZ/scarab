@@ -100,6 +100,13 @@
  "glue": [
   {
    "definitions": [
+    "class node.ntc.Answered",
+    "def node.ntc.QueryAnswers.answered"
+   ],
+   "reason": "An answer's bytes with what is logged beside them, a debug state written in an older layout than the node holds it in (DebugStateForm, #1002 decisions of 2026-11-15 and 2026-12-19); answerOrWhy keeps the bytes alone"
+  },
+  {
+   "definitions": [
     "class node.ntc.QueryAnswers.LegacyPoolDistribution",
     "class node.ntc.QueryAnswers.LegacyPoolShare",
     "class node.ntc.QueryAnswers.MemberRow",

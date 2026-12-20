@@ -478,7 +478,7 @@ class LeiosSettingsSuite extends FunSuite:
   test("W49 ignores the removed LeiosDbConfig, including malformed former selectors") {
     // cardano-node 2d43d1c5, run with the W49 testnet config and a deliberately absent Byron
     // genesis: omitted, null, false, [], {Backend:3}, InMemory and SQLite reached the genesis
-    // open. PreparedForgingLeadSlots:false instead failed in the config parser.
+    // open. PreparedForgingLeadSlots:false, a key W50 removed, instead failed in the config parser.
     for value <- List(
         "null",
         "false",

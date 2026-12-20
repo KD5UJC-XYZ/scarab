@@ -12,6 +12,7 @@ import xyz.kd5ujc.scarab.protocol.LocalStateQuery.{Failure, Target}
 import xyz.kd5ujc.scarab.network.LocalStateQueryServer
 import xyz.kd5ujc.scarab.network.LocalStateQueryServer.Refusal
 import xyz.kd5ujc.scarab.consensus.VolatileChain
+import xyz.kd5ujc.scarab.node.log.{Log, NodeEvent}
 import xyz.kd5ujc.scarab.node.read.ChainRead
 import xyz.kd5ujc.scarab.ledger.{TxIn, TxOut}
 import xyz.kd5ujc.scarab.storage.{UtxoPinnedReadView, UtxoStore}
@@ -32,7 +33,7 @@ object StateQuerySource:
       chainGate: Mutex[F],
       layout: StateLayout,
       version: NtcVersion = NtcVersion.LatestReleased
-  ): LocalStateQueryServer.Source[F, StorageError] =
+  )(using Log[F]): LocalStateQueryServer.Source[F, StorageError] =
     new LocalStateQueryServer.Source[F, StorageError]:
       override def forVersion(agreed: NtcVersion): LocalStateQueryServer.Source[F, StorageError] =
         StateQuerySource(chain, env, store, chainGate, layout, agreed)
@@ -161,35 +162,33 @@ object StateQuerySource:
                     case Left(error) => Sync[F].pure(Left(error))
                     case Right(values) =>
                       Sync[F]
-                        .delay(QueryAnswers.answerOrWhy(e, view, values, query, version))
+                        .delay(QueryAnswers.answered(e, view, values, query, version))
                         .attempt
-                        .map {
-                          case Left(error)          => Right(Left(Refusal.Defect(shown, error)))
-                          case Right(Right(result)) => Right(Right(result))
-                          case Right(Left(Unanswered.Unsupported)) =>
-                            Right(Left(Refusal.Unsupported(shown)))
-                          case Right(Left(Unanswered.Refused(error))) =>
-                            Right(
-                              Left(Refusal.Unwritable(shown, error))
-                            )
-                          case Right(Left(error @ Unanswered.UnwritableState(_))) =>
-                            Right(Left(Refusal.Unwritable(shown, error)))
-                          case Right(Left(error @ Unanswered.StoredRelays(_))) =>
-                            Right(Left(Refusal.Unwritable(shown, error)))
-                          case Right(Left(Unanswered.UnwritableLedgerConfig(error))) =>
-                            Right(Left(Refusal.Unwritable(shown, error)))
-                          case Right(Left(Unanswered.UnwritableGenesisConfig(error))) =>
-                            Right(Left(Refusal.Unwritable(shown, error)))
-                          case Right(Left(Unanswered.UnselectableCommittee(error))) =>
-                            Right(Left(Refusal.Unwritable(shown, error)))
-                          case Right(Left(Unanswered.UnreadablePoolMetadata(error))) =>
-                            Right(Left(Refusal.Unwritable(shown, error)))
-                          case Right(Left(Unanswered.InvalidPParams(error))) =>
-                            Right(Left(Refusal.Unwritable(shown, error)))
-                          case Right(Left(Unanswered.Unwritable)) =>
-                            Right(Left(Refusal.OutOfRange(shown)))
+                        .flatMap {
+                          // a debug state written in an older layout than the node holds it in is
+                          // logged as it is handed over to be sent: its bytes have no place to say so
+                          case Right(Right(answered)) =>
+                            answered.rewritten
+                              .traverse_(r => Log[F].emit(NodeEvent.DebugStateInOlderLayout(r)))
+                              .as(Right(Right(answered.bytes)))
+                          case Right(Left(why)) => Sync[F].pure(Right(Left(refusal(shown, why))))
+                          case Left(error) =>
+                            Sync[F].pure(Right(Left(Refusal.Defect(shown, error))))
                         }
                 yield answer
+
+      /** The refusal of a query that has no answer. */
+      private def refusal(shown: String, why: Unanswered): Refusal = why match
+        case Unanswered.Unsupported                    => Refusal.Unsupported(shown)
+        case Unanswered.Refused(error)                 => Refusal.Unwritable(shown, error)
+        case error @ Unanswered.UnwritableState(_)     => Refusal.Unwritable(shown, error)
+        case error @ Unanswered.StoredRelays(_)        => Refusal.Unwritable(shown, error)
+        case Unanswered.UnwritableLedgerConfig(error)  => Refusal.Unwritable(shown, error)
+        case Unanswered.UnwritableGenesisConfig(error) => Refusal.Unwritable(shown, error)
+        case Unanswered.UnselectableCommittee(error)   => Refusal.Unwritable(shown, error)
+        case Unanswered.UnreadablePoolMetadata(error)  => Refusal.Unwritable(shown, error)
+        case Unanswered.InvalidPParams(error)          => Refusal.Unwritable(shown, error)
+        case Unanswered.Unwritable                     => Refusal.OutOfRange(shown)
 
       private def fetch(
           view: QueryView[S],

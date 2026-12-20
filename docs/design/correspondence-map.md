@@ -42,12 +42,9 @@ place, updated the digests of neighbouring entries or removed neighbouring basel
 changes its source, and its entry, glue line or baseline key is in that source's map file. Sorted keys and the one
 form keep a merge of two changes to one file line by line.
 
-The guard still reads the earlier layout (one `<area>.json` per area, and one baseline file beside the directory)
-in a base, so that a pull request whose base still has it compares its baseline with the base's. A file of the
-earlier layout in the working tree is refused. `scripts/migrate_correspondence.py` converted the map, checks that
-the earlier layout at a revision and the working tree hold the same map, and carries a pull request's changes made
-in the earlier layout over to this one (`--port BASE HEAD`). The script and the guard's reader of the earlier layout
-go once no open pull request's base has the earlier layout.
+The earlier layout's reader and migration script have been removed now that no open pull request's base uses
+the earlier layout ([#1515](https://github.com/KD5UJC-XYZ/scarab/issues/1515)); any stray file of the earlier
+layout (an area-level JSON file or monolithic baseline file) in the working tree is still refused.
 
 | Area | Roots | Reference |
 |---|---|---|
@@ -248,8 +245,9 @@ directory. Once the area is on the target branch, its baseline only shrinks.
 
 The base is the target branch on a pull request in CI: the merge commit's first parent, which the scripts job
 checks out two commits deep for this. Without it the check fails. Elsewhere the base is the merge base with
-`origin/main`, and without that history the check reports that it did not run. The base's baseline is read in
-either layout. A base with no baseline admits the first one.
+`origin/main`, and without that history the check reports that it did not run. A base predating the one-file-per-source
+migration is refused so the branch is rebased onto `main` before checking baseline growth. A base with no map admits
+the first baseline.
 
 ## The evidence baseline
 

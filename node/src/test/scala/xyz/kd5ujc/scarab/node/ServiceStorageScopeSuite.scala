@@ -24,6 +24,9 @@ import xyz.kd5ujc.scarab.storage.{MemoryUtxoStore, SnapshotFailure, UtxoPinnedRe
 
 /** Serving callbacks are invoked after their construction scope has ended, in a different fiber. */
 class ServiceStorageScopeSuite extends FailsOnUncaught:
+  // the state query source logs a debug state it writes in an older layout; none is here
+  private given xyz.kd5ujc.scarab.node.log.Log[IO] = xyz.kd5ujc.scarab.node.log.Log.none[IO]
+
   private given Assertions[IO] = Assertions.noop[IO]
   private val error = StorageError.Io("UTxO read", new IOException("disk unavailable"))
   private val setup = NodeSetup

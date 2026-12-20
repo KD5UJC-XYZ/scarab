@@ -248,6 +248,14 @@ enum EventKind(val area: Area, val severity: Severity):
   case AcceptError extends EventKind(Area.Net, Severity.Error)
   case ServerStopped extends EventKind(Area.Net, Severity.Notice)
   case ServerError extends EventKind(Area.Net, Severity.Critical)
+
+  /** A client at node-to-client V16 to V22 was answered `DebugNewEpochState` or `DebugEpochState`
+    * in the 11.1 layout, as cardano-node 11.1.3 answers, from a state the 11.2 build holds in the
+    * 11.2 layout, which leaves out the mark snapshot's epoch ([[ntc.DebugStateForm]]). Scarab's own
+    * line: the reference defines no such version, so it has no such trace. At `Notice`, so that the
+    * reference's default `TraceOptions` let it through under `run`.
+    */
+  case DebugStateInOlderLayout extends EventKind(Area.Net, Severity.Notice)
   // the node-to-node server's accept loop, the reference's `Net.Server.Remote` traces of the same
   // kinds and severities
   case RemoteAcceptError extends EventKind(Area.Net, Severity.Error)
@@ -346,6 +354,12 @@ enum EventKind(val area: Area, val severity: Severity):
   case Adopted extends EventKind(Area.Forge, Severity.Info)
   case Lost extends EventKind(Area.Forge, Severity.Notice)
   case NotKept extends EventKind(Area.Forge, Severity.Warning)
+
+  /** A forged block's wait for chain selection's verdict still pending at the onset of the next
+    * slot (ADR 0029's amendment of 2026-12-16, an approved Deviation); the reference waits
+    * silently.
+    */
+  case AdoptionPending extends EventKind(Area.Forge, Severity.Warning)
   case KesEvolved extends EventKind(Area.Forge, Severity.Info)
   case KesReloaded extends EventKind(Area.Forge, Severity.Notice)
   case KesReloadRefused extends EventKind(Area.Forge, Severity.Error)

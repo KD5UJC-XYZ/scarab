@@ -120,7 +120,7 @@ class SnapshotV10MigrationSuite extends CatsEffectSuite:
         sidecar,
         Bytes.wrap(Array(0xff.toByte))
       )
-    assertEquals(SnapshotV10.recordedOf(leios), Right("leios-rc-2026w50"))
+    assertEquals(SnapshotV10.recordedOf(leios), Right("leios-rc-2026w51"))
     assertEquals(
       SnapshotV10.decode(env, ReferenceLayout.Release11_1, leios).map(_.anchor),
       Left(
@@ -168,7 +168,7 @@ class SnapshotV10MigrationSuite extends CatsEffectSuite:
     // 2026-12-04) name the layout before rc-2026w49's, which changed it (#1573): no build reads
     // that layout, so their files are refused by name, never read in the new layout
     val v10 = content("fixtures/snapshot-v10", "eras/conway-730.bin")
-    val leiosLayout = ReferenceLayout.of(ReferenceBuild.Leios).fold(e => fail(e.message), identity)
+    val leiosLayout = ReferenceLayout.of(ReferenceBuild.Leios)
     Vector("leios-b004fe0c", "leios-rc-2026w47").foreach { name =>
       val former = name.getBytes("US-ASCII")
       val renamed = SnapshotV10.Magic ++ Array(former.length.toByte) ++ former ++

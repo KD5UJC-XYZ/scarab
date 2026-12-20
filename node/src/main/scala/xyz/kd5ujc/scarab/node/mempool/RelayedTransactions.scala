@@ -90,7 +90,7 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
       DetachedRecords.read(original, limits, DetachedRecords.Shapes.transaction(era))(
         ProtocolError.Codec(_)
       ) { root =>
-        decodeNode(root, era, detached, StateLayout.of(build).getOrElse(StateLayout.Node11_1)) match
+        decodeNode(root, era, detached, StateLayout.of(build)) match
           case Right(parts) => Right(parts.body)
           case Left((_, EraTxError.Decode(cause))) =>
             Left(ProtocolError.UndecodableTransaction(cause))

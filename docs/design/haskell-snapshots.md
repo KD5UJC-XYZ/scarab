@@ -677,8 +677,10 @@ envelope with the 11.1 codec only; nothing an existing node or file does changes
 Scarab mirrors, each with its stability and its pins, which `docs/data/reference-pins.json`
 registers with the enum as a dependent: `11.1`, the stable 11.1 release line behaving as its pinned
 release 11.1.3 (cardano-ledger f649f975, cardano-ledger-binary at 048b78d2, ouroboros-consensus
-82ecba32), and `leios-rc-2026w50`, the unstable public Leios testnet build (cardano-node abef1282,
-cardano-ledger df9c5805, ouroboros-consensus e77b540d, since 2026-12-16, #1799; before it `leios-rc-2026w49`, at
+82ecba32), and `leios-rc-2026w51`, the unstable public Leios testnet build (cardano-node 644be620,
+cardano-ledger 8261c3ff, ouroboros-consensus ee9649b0, since 2026-12-18, #1865; before it `leios-rc-2026w50`, at
+cardano-node abef1282, cardano-ledger df9c5805 and ouroboros-consensus e77b540d, since 2026-12-16, #1799, and
+`leios-rc-2026w49`, at
 cardano-node 2d43d1c5, cardano-ledger 7e72138b and ouroboros-consensus d6856cd1, of the same layout and read as it;
 before that `leios-rc-2026w47`, at cardano-node b9c1dbea,
 cardano-ledger 9df9f98c and ouroboros-consensus d91b3557, until 2026-12-04, #1573, and `leios-b004fe0c`, at
@@ -775,9 +777,9 @@ selected by the build (step c).
 
 ## 14. The Leios build's layout as built (#826 step b)
 
-The `state` file of `leios-rc-2026w50` (cardano-ledger df9c5805, ouroboros-consensus e77b540d; the layout of
-`leios-rc-2026w49`, cardano-ledger fa5547e6 and ouroboros-consensus 34a515b8, which the re-pin to rc-2026w50 kept,
-#1799) is read and written in every Shelley-based era up to Conway, and in Dijkstra (below). This section was written for the
+The `state` file of `leios-rc-2026w51` (cardano-ledger 8261c3ff, ouroboros-consensus ee9649b0; the layout of
+`leios-rc-2026w49`, cardano-ledger fa5547e6 and ouroboros-consensus 34a515b8, which the re-pins to rc-2026w50 and
+rc-2026w51 kept, #1799, #1865) is read and written in every Shelley-based era up to Conway, and in Dijkstra (below). This section was written for the
 layout of `leios-rc-2026w47` (cardano-ledger 9df9f98c, ouroboros-consensus 2416493b); the re-pin to rc-2026w49
 changed that layout, and its changes follow the table (**Re-pinned to rc-2026w49**). The encoders and decoders of every type a
 Shelley-to-Conway `state` file holds were diffed between the pins of the two builds, era by era; the
@@ -874,7 +876,7 @@ never written in the other: `HaskellLedgerFile.encode` returns `StateNotWritable
 conversion. Records that do not differ are shared.
 
 **The setting.** `ReferenceLayout.of` gives this build its codec; `import-ledger-snapshot` and
-`export-ledger-snapshot` take `leios-rc-2026w50` and add or strip the envelope as for `11.1`.
+`export-ledger-snapshot` take `leios-rc-2026w51` and add or strip the envelope as for `11.1`.
 `follow` runs it (`ReferenceBuildFlag.follows`), applying its Dijkstra blocks (#54); the rest of its rules are
 step c's (#826).
 
@@ -917,6 +919,8 @@ can a genesis pool's key, which the reference's genesis reader accepts and this 
 committee of non-zero size or with a seat, and a fourth item that holds a key are refused at the read with
 `DijkstraNotYet.BlsKey`, `LeiosCommittee` or `PoolParamsBlsKey`. `StateLayout.of` gives the layout, so
 `import-ledger-snapshot`, `export-ledger-snapshot` and a native snapshot recorded as `11.2` read and write it.
+Every build now has a layout, so `StateLayout.of` and `ReferenceLayout.of` are total, and the refusal of a build
+whose layout was not implemented (`ReferenceBuildNotYet.Layout`, §15) is gone.
 
 The rules are not followed yet. `StateLayout.followed` refuses `11.2` (`ReferenceBuildNotYet.Rules`), and `run` and
 `follow` refuse it at start, before the genesis is read; POOL's registrations and re-registrations and the run-time

@@ -166,10 +166,16 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks)))
 
   /** A node over a store of its own, with no offer lead. */
-  private def node(dir: Path): Resource[IO, (LeiosFetchNode[IO], RocksLeiosStore[IO])] =
+  private def node(
+      dir: Path,
+      limits: LeiosAnnouncementAgeLimits = LeiosAnnouncementAgeLimits.Default
+  ): Resource[IO, (LeiosFetchNode[IO], RocksLeiosStore[IO])] =
     store(dir)
       .evalMap { rocks =>
-        LeiosAcquisitions.create[IO].flatMap(LeiosFetchRig.node(rocks, _)).map(_ -> rocks)
+        LeiosAcquisitions
+          .create[IO]
+          .flatMap(LeiosFetchRig.node(rocks, _, limits = limits))
+          .map(_ -> rocks)
       }
 
   /** The handling of one peer's replies on `fetch`, its events in `events`, inside its bracket. */
@@ -317,6 +323,43 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         )
         // the refused one is not recorded
         assert(!outstanding.elFocus.contains(next.fields.election))
+    }
+  }
+
+  dirs.test(
+    "configured age limits bound what a peer's announcement relays and what ends the peer"
+  ) { dir =>
+    def at(age: FiniteDuration, name: String) =
+      node(dir / s"$name-${age.toNanos}", LeiosNotifyRelaySuite.limits(10, 20)).use { (fetch, _) =>
+        for
+          votes <- noCommittee
+          events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+          result <- handling(fetch, view(age), votes, events)((h, _) =>
+            peer(h.handle(announcement(name)))
+          )
+          told <- events.get
+        yield result.map(_ =>
+          told.collect { case LeiosNotifyEvent.Announced(_, _, relay, _) => relay }
+        )
+      }
+    (
+      at(10.seconds, "announcing"),
+      at(10.seconds + 1.nano, "announcing"),
+      at(20.seconds, "announcing"),
+      at(20.seconds + 1.nano, "announcing")
+    ).mapN { (relayed, late, last, past) =>
+      assertEquals(relayed, Right(Vector(ShouldRelay.DoRelay)))
+      assertEquals(late, Right(Vector(ShouldRelay.DoNotRelay)))
+      assertEquals(last, Right(Vector(ShouldRelay.DoNotRelay)))
+      assertEquals(
+        past,
+        Left(
+          PeerError.LeiosNotify(
+            LeiosNotifyFault
+              .Announcement(first.header.slot, first.headerHash, AnnouncementError.TooOld)
+          )
+        )
+      )
     }
   }
 

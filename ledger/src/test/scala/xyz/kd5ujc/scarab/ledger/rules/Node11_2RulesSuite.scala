@@ -69,7 +69,7 @@ class Node11_2RulesSuite extends FunSuite:
     )
 
   test("the 11.2 build is still not followed: its layout is read and written, its rules seeded") {
-    assertEquals(StateLayout.of(ReferenceBuild.Release11_2), Right(StateLayout.Node11_2))
+    assertEquals(StateLayout.of(ReferenceBuild.Release11_2), StateLayout.Node11_2)
     assertEquals(StateLayout.followed(ReferenceBuild.Release11_2), Left(rulesNotYet))
     assertEquals(
       Handover.layoutOf(ReferenceBuild.Release11_2),

@@ -28,6 +28,7 @@ import xyz.kd5ujc.scarab.ledger.{LeiosHeader, PeerError}
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash, SlotNo, WithOrigin}
 import xyz.kd5ujc.scarab.network.{
   Bearer,
+  DiffTime,
   ChainSyncServer,
   FailsOnUncaught,
   HotBundle,
@@ -343,7 +344,9 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
   private def served(
       central: LeiosChainSync.Central[IO],
       acquisitions: LeiosAcquisitions[IO],
-      tip: Option[Word64]
+      tip: Option[Word64],
+      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun,
+      limits: LeiosAnnouncementAgeLimits = LeiosAnnouncementAgeLimits.Default
   ): Resource[IO, LeiosNotifyServer.Replies[IO]] =
     LeiosNotifyRelay
       .server(
@@ -351,8 +354,9 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         acquisitions.subscribe,
         LeiosVotesSuite.noVotes,
         IO.pure(tip),
-        LeiosNotifyRelaySuite.justBegun,
-        LeiosNotifyRelaySuite.neverDue
+        slotOnset,
+        LeiosNotifyRelaySuite.neverDue,
+        limits
       )
       .flatTap(replies => replies.pump.background)
 
@@ -394,7 +398,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     */
   private def chainSyncOfA(
       central: LeiosChainSync.Central[IO],
-      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun
+      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun,
+      limits: LeiosAnnouncementAgeLimits = LeiosAnnouncementAgeLimits.Default
   ): IO[LeiosChainSync[IO]] =
     (
       LeiosFetchShared.create[IO, Int](
@@ -407,7 +412,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         vars,
         central,
         _ => IO.pure(None),
-        slotOnset
+        slotOnset,
+        limits
       )
     )
 
@@ -415,6 +421,15 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     Handle
       .allow[PeerError](run)
       .rescue(e => IO.raiseError(new AssertionError(e.toString)))
+
+  private def offerOf(point: EbPoint, eb: LeiosEb): Reply =
+    Reply.BlockOffer(point, word32(eb.encoded.size.toLong))
+
+  /** The replies up to `last`, with it. */
+  private def upToReply(replies: LeiosNotifyServer.Replies[IO], last: Reply): IO[Vector[Reply]] =
+    replies.next.flatMap(r =>
+      if r == last then IO.pure(Vector(r)) else upToReply(replies, last).map(r +: _)
+    )
 
   private def credited(replies: LeiosNotifyServer.Replies[IO], n: Int): IO[Unit] =
     replies.requested
@@ -501,6 +516,63 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         )
         // counted as the node's own, so a repeat is no news, and published locally
         assert(counted.selfPeer.extendLive(first.fields.election, first).isLeft)
+    }
+  }
+
+  test("configured age limits decide what ChainSync's announcements relay, and what is offered") {
+    // the announcing header's slot began eleven seconds ago, which the default limits relay and
+    // offer at, and these do not; the certifying header's began now
+    val tight = LeiosNotifyRelaySuite.limits(10, 20)
+    val old = first.fields.point
+    val fresh = next.fields.point
+    val onsets = (slot: BigInt) =>
+      LeiosNotifyRelaySuite
+        .justBegun(slot)
+        .map(now => if slot == announcing.slot then now - BigInt(10).pow(12) * 11 else now)
+    def replies(relaying: LeiosAnnouncementAgeLimits, offering: LeiosAnnouncementAgeLimits) =
+      LeiosAcquisitions.create[IO].flatMap { acquisitions =>
+        for
+          central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+          a <- chainSyncOfA(central, onsets, relaying)
+          replies <- served(central, acquisitions, None, onsets, offering).use { b =>
+            for
+              _ <- credited(b, 5)
+              _ <- peer(a.rolledForward(announcing.dijkstraView, after(certifying)))
+              _ <- peer(a.rolledForward(certifying.dijkstraView, after(announcing)))
+              _ <- acquisitions.emit(Vector(acquiredBody(old, body(1))))
+              _ <- acquisitions.emit(Vector(acquiredBody(fresh, body(2))))
+              // the fresh offer is the last reply, whatever came before it
+              upTo <- upToReply(b, offerOf(fresh, body(2)))
+              rest <- b.poll
+            yield (upTo, rest)
+          }
+        yield replies
+      }
+    val freshOffer = offerOf(fresh, body(2))
+    (
+      replies(LeiosAnnouncementAgeLimits.Default, LeiosAnnouncementAgeLimits.Default),
+      replies(tight, LeiosAnnouncementAgeLimits.Default),
+      replies(LeiosAnnouncementAgeLimits.Default, tight)
+    ).flatMapN { (untouched, notRelayed, notOffered) =>
+      IO {
+        assertEquals(
+          untouched,
+          (
+            Vector(
+              announcementOf(first),
+              announcementOf(next),
+              offerOf(old, body(1)),
+              freshOffer
+            ),
+            None
+          )
+        )
+        assertEquals(notRelayed, (Vector(announcementOf(next), freshOffer), None))
+        assertEquals(
+          notOffered,
+          (Vector(announcementOf(first), announcementOf(next), freshOffer), None)
+        )
+      }
     }
   }
 
@@ -606,7 +678,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             Resource.pure(voted),
             IO.pure(None),
             LeiosNotifyRelaySuite.justBegun,
-            LeiosNotifyRelaySuite.neverDue
+            LeiosNotifyRelaySuite.neverDue,
+            LeiosAnnouncementAgeLimits.Default
           )
           .use { b =>
             for
@@ -658,7 +731,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             Resource.pure(voted),
             IO.pure(None),
             LeiosNotifyRelaySuite.justBegun,
-            LeiosNotifyRelaySuite.neverDue
+            LeiosNotifyRelaySuite.neverDue,
+            LeiosAnnouncementAgeLimits.Default
           )
           .use { b =>
             for
@@ -711,7 +785,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             Resource.pure(voted),
             IO.pure(None),
             LeiosNotifyRelaySuite.justBegun,
-            LeiosNotifyRelaySuite.neverDue
+            LeiosNotifyRelaySuite.neverDue,
+            LeiosAnnouncementAgeLimits.Default
           )
           .use { b =>
             credited(b, credits + 1) *>
@@ -802,7 +877,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             LeiosVotesSuite.noVotes,
             IO.pure(None),
             LeiosNotifyRelaySuite.justBegun,
-            LeiosNotifyRelaySuite.neverDue
+            LeiosNotifyRelaySuite.neverDue,
+            LeiosAnnouncementAgeLimits.Default
           )
           .map(r =>
             new LeiosNotifyServer.Replies[IO]:
@@ -889,6 +965,15 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
   }
 
 object LeiosNotifyRelaySuite:
+  /** The limits of `send` and `receive` seconds. */
+  def limits(send: Int, receive: Int): LeiosAnnouncementAgeLimits =
+    LeiosAnnouncementAgeLimits
+      .of(
+        DiffTime.picoseconds(BigInt(10).pow(12) * send),
+        DiffTime.picoseconds(BigInt(10).pow(12) * receive)
+      )
+      .fold(e => throw new AssertionError(e.message), identity)
+
   /** The onset of every slot, in picoseconds since the Unix epoch, as the clock reads now: every
     * announcement and offer is as young as it can be, and relayed ([[ShouldRelay.ofAge]]).
     */

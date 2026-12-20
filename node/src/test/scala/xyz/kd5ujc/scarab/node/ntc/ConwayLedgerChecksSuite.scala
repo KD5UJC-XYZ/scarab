@@ -93,7 +93,7 @@ class ConwayLedgerChecksSuite extends FunSuite:
       val setup = right(s"${c.path} genesis")(
         RecordedLeiosSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
       )
-      val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
+      val codecs = stateCodecs(c.build)
       val env = MempoolEnv(
         setup.globals,
         setup.geometry,

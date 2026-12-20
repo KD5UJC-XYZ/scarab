@@ -4,6 +4,10 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import java.nio.file.{Files, Path}
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NumberError}
+import xyz.kd5ujc.scarab.network.DiffTime
+import xyz.kd5ujc.scarab.node.forge.PreparationLeadSlots
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.crypto.Blake2b
@@ -27,20 +31,117 @@ class LeiosTestnetConfigSuite extends FunSuite:
   private def read(name: String): Option[Array[Byte]] =
     Option.when(Files.exists(dir.resolve(name)))(Files.readAllBytes(dir.resolve(name)))
 
-  test("PreparedForgingLeadSlots defaults to one, accepts zero, and is ignored by release builds") {
+  test("PreparedForging defaults to one slot of preparation, and is ignored by release builds") {
     def parse(build: ReferenceBuild, json: String) = NodeConfig.parse(build)(json)
-    def lead(json: String) =
-      parse(ReferenceBuild.Leios, json).map(_.settings.leios.preparedForgingLeadSlots.toBigInt)
-    assertEquals(lead("{}"), Right(BigInt(1)))
-    assertEquals(lead("""{"PreparedForgingLeadSlots":null}"""), Right(BigInt(1)))
-    assertEquals(lead("""{"PreparedForgingLeadSlots":0}"""), Right(BigInt(0)))
-    assertEquals(lead("""{"PreparedForgingLeadSlots":3}"""), Right(BigInt(3)))
-    val invalid = """{"PreparedForgingLeadSlots":-1}"""
-    assert(lead(invalid).isLeft)
+    def prepared(json: String) =
+      parse(ReferenceBuild.Leios, json).map(_.settings.leios.preparedForging)
+    assertEquals(prepared("{}"), Right(PreparationLeadSlots.OneSlotBefore))
+    assertEquals(
+      prepared("""{"PreparedForging":null}"""),
+      Right(PreparationLeadSlots.OneSlotBefore)
+    )
+    assertEquals(
+      prepared("""{"PreparedForging":true}"""),
+      Right(PreparationLeadSlots.OneSlotBefore)
+    )
+    assertEquals(
+      prepared("""{"PreparedForging":false}"""),
+      Right(PreparationLeadSlots.NoPreparation)
+    )
+    val invalid = """{"PreparedForging":1}"""
+    parse(ReferenceBuild.Leios, invalid) match
+      case Left(ConfigError(ConfigProblem.JsonField(_, _, _))) => ()
+      case other => fail(s"expected a refused field, got $other")
+    List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+      assertEquals(parse(build, invalid).map(_.ignoredKeys), Right(List("PreparedForging")))
+    }
+  }
+
+  test("PreparedForgingLeadSlots, the key PreparedForging replaced, is ignored by every build") {
+    val replaced = """{"PreparedForgingLeadSlots":0}"""
+    ReferenceBuild.values.foreach { build =>
+      val read = NodeConfig.parse(build)(replaced)
+      assertEquals(read.map(_.ignoredKeys), Right(List("PreparedForgingLeadSlots")))
+      assertEquals(
+        read.map(_.settings.leios.preparedForging),
+        Right(PreparationLeadSlots.OneSlotBefore)
+      )
+    }
+  }
+
+  test("LeiosAnnouncementAgeLimits are read as the reference reads them, and kept to its bounds") {
+    def ages(value: String) =
+      NodeConfig
+        .parse(ReferenceBuild.Leios)(s"""{"LeiosAnnouncementAgeLimits":$value}""")
+        .map(_.settings.leios.announcementAges)
+    def picos(n: String) = DiffTime.picoseconds((BigDecimal(n) * BigDecimal(10).pow(12)).toBigInt)
+    def read(value: String) = ages(value).map(a => (a.send, a.receive))
+    assertEquals(ages("null"), Right(LeiosAnnouncementAgeLimits.Default))
+    assertEquals(read("null"), Right((picos("300"), picos("600"))))
+    assertEquals(read("""{"Send":60,"Receive":120}"""), Right((picos("60"), picos("120"))))
+    assertEquals(read("""{"Send":0,"Receive":0.5}"""), Right((picos("0"), picos("0.5"))))
+    def refused(value: String): ConfigProblem =
+      ages(value).fold(_.problem, a => fail(s"read as $a"))
+    def invalid(cause: LeiosAnnouncementAgeLimits.Invalid) =
+      ConfigProblem.Ancillary(
+        ConfigFieldError.AnnouncementAges("LeiosAnnouncementAgeLimits", cause)
+      )
+    import LeiosAnnouncementAgeLimits.Invalid
+    assertEquals(
+      refused("""{"Send":-1,"Receive":-2}"""),
+      invalid(Invalid.NegativeSend(picos("-1")))
+    )
+    assertEquals(
+      refused("""{"Send":60,"Receive":60}"""),
+      invalid(Invalid.ReceiveNotAboveSend(picos("60"), picos("60")))
+    )
+    assertEquals(
+      refused("""{"Send":10,"Receive":9}"""),
+      invalid(Invalid.ReceiveNotAboveSend(picos("10"), picos("9")))
+    )
+    // the reference's `show` of each, its whole message
+    assertEquals(Invalid.NegativeSend(picos("-1.5")).message, "NegativeAnnouncementAgeSend -1.5s")
+    assertEquals(
+      Invalid.ReceiveNotAboveSend(picos("60"), picos("9.25")).message,
+      "AnnouncementAgeRecvNotAboveSend 60s 9.25s"
+    )
+    List("""{"Send":60}""" -> "Receive", """{"Receive":60}""" -> "Send").foreach {
+      (value, missing) =>
+        refused(value) match
+          case ConfigProblem.MissingField(_, field) => assertEquals(field, missing)
+          case other                                => fail(s"unexpected refusal: $other")
+    }
+    def mistyped(field: String, found: JsonKind) = ConfigProblem.Ancillary(
+      ConfigFieldError
+        .Number("configuration.LeiosAnnouncementAgeLimits", field, NumberError.TypeMismatch(found))
+    )
+    assertEquals(
+      refused("""{"Send":"60","Receive":120}"""),
+      mistyped("Send", JsonKind.String)
+    )
+    assertEquals(refused("""{"Send":null,"Receive":20}"""), mistyped("Send", JsonKind.Null))
+    assertEquals(refused("""{"Send":20,"Receive":null}"""), mistyped("Receive", JsonKind.Null))
+    val notObject = List("[]", "300").map(refused)
+    // both settings malformed: the one the reference reads first is reported
+    val both = NodeConfig
+      .parse(ReferenceBuild.Leios)(
+        """{"LeiosAnnouncementAgeLimits":[],"LeiosAdaptiveEndorsements":[]}"""
+      )
+      .left
+      .map(_.problem)
+    val adaptive = NodeConfig
+      .parse(ReferenceBuild.Leios)("""{"LeiosAdaptiveEndorsements":[]}""")
+      .left
+      .map(_.problem)
+    assert(adaptive.isLeft)
+    assertEquals(both, adaptive)
+    assert(!notObject.map(Left(_)).contains(both), s"$notObject")
     List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
       assertEquals(
-        parse(build, invalid).map(_.ignoredKeys),
-        Right(List("PreparedForgingLeadSlots"))
+        NodeConfig
+          .parse(build)("""{"LeiosAnnouncementAgeLimits":[]}""")
+          .map(_.ignoredKeys),
+        Right(List("LeiosAnnouncementAgeLimits"))
       )
     }
   }

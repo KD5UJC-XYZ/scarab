@@ -9,14 +9,14 @@ Tracked in [#1063](https://github.com/KD5UJC-XYZ/scarab/issues/1063). **No persi
 programme** (§4).
 
 Pins: cardano-ledger f649f975 for the `11.1` build and cardano-ledger 9df9f98c for the Leios build (then
-`leios-rc-2026w47`; the build was `leios-rc-2026w49` at cardano-ledger fa5547e6 from 2026-12-04, #1573, and is `leios-rc-2026w50` at cardano-ledger df9c5805 since 2026-12-16, #1799) ([`docs/data/reference-pins.json`](../data/reference-pins.json) has every pin of each build).
+`leios-rc-2026w47`; the build was `leios-rc-2026w49` at cardano-ledger fa5547e6 from 2026-12-04, #1573, `leios-rc-2026w50` at cardano-ledger df9c5805 from 2026-12-16, #1799, and is `leios-rc-2026w51` at cardano-ledger 8261c3ff since 2026-12-18, #1865) ([`docs/data/reference-pins.json`](../data/reference-pins.json) has every pin of each build).
 Abbreviated reference paths are under `eras/<era>/impl/src/Cardano/Ledger/<Era>/`. Scarab code is named by
 its symbols, not its lines.
 
 ## 1. The problem
 
 `ReferenceBuild` (`protocol`) is a run-time enum with three cases: `Release11_1` (`11.1`, the default),
-`Release11_2` (`11.2`, whose layout is not read or written yet) and `Leios` (`leios-rc-2026w50`). Its value
+`Release11_2` (`11.2`, whose layout is not read or written yet) and `Leios` (`leios-rc-2026w51`). Its value
 reaches the code in four ways.
 
 - **Two rules match on the build.** Each era's injection of Shelley's UTXO failures

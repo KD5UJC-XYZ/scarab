@@ -306,7 +306,7 @@ java -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges -cp "$(cat node/
 [flags](flags.md) for the values). Its `state` file must decode completely in that build's layout,
 or the import is refused with a typed `error`; the bytes go into the snapshot unchanged, with the
 build recorded beside them. Nothing is converted between builds. The command first prints a
-`referenceBuild` line with the build and its pins. Under `leios-rc-2026w50` the state is read in the
+`referenceBuild` line with the build and its pins. Under `leios-rc-2026w51` the state is read in the
 Leios build's layout (every Shelley-based era, Dijkstra among them), and `11.1` refuses that
 layout's three-part extended state. A Dijkstra snapshot requires its exact ranking block in the
 destination immutable DB. Snapshot import does not populate certified endorser-block closures.
@@ -333,7 +333,7 @@ existing immutable files or overwrites ledger artifacts. JSON `importLedgerSnaps
 restores that checkpoint and replays local blocks after the snapshot. Use the same
 `--reference-build` for `follow` as for the import: starting with a different layout deletes the
 incompatible snapshot and its checkpoint, then tries an older snapshot or replays from genesis.
-The default is `11.1`; `--reference-build leios-rc-2026w50` imports, exports and follows the layout of the
+The default is `11.1`; `--reference-build leios` imports, exports and follows the layout of the
 public Leios testnet's build ([Leios](../leios.md)). `11.2`'s layout (11.2.4's `state` files)
 is imported and exported, but `follow` refuses it until its rules are followed (#1002). Byron and non-Mem snapshots are refused. Import/export details and recovery of an interrupted staged import are in
 [the accepted design](../design/haskell-snapshots.md#10-stage-3-as-built-offline-import); export and
@@ -353,7 +353,7 @@ java -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges -cp "$(cat node/
 The default is the newest snapshot; `--slot` selects an exact stored snapshot slot, an unsigned
 64-bit number. `--reference-build` names the build the output is for (`11.1` without it): the
 snapshot's recorded build must be of that build's layout, or the export is refused with a typed
-`error`; nothing is converted, so a snapshot imported under `leios-rc-2026w50` is exported under it.
+`error`; nothing is converted, so a snapshot imported under `leios-rc-2026w51` is exported under it.
 The command checks the existing V10 file's checksum and schema (a
 V9 file of a database this build has not opened yet is read as `11.1` bytes), preserves its
 Haskell state bytes, admits its checkpoint against the snapshot's binding and reads it without

@@ -57,14 +57,15 @@ object LeiosChainSync:
   /** The handling of `vars` ' connection, over the fetch logic's `shared` state, the node's
     * `central` announcements; `onset` places a slot on the wall clock since the system start, for
     * the age of the endorser blocks it announces, and `slotOnset` in picoseconds since the Unix
-    * epoch, for the age of an announcement, which decides whether it is relayed.
+    * epoch, for the age of an announcement, which decides under `limits` whether it is relayed.
     */
   def apply[F[_], P](
       shared: LeiosFetchShared[F, P],
       vars: LeiosPeerVars[F],
       central: Central[F],
       onset: BigInt => F[Option[FiniteDuration]],
-      slotOnset: BigInt => F[BigInt]
+      slotOnset: BigInt => F[BigInt],
+      limits: LeiosAnnouncementAgeLimits
   )(using F: Async[F]): LeiosChainSync[F] = new LeiosChainSync[F]:
     def rolledForwardLeios(header: LeiosHeader, predecessor: NodeHeaderState)(using
         Raise[F, PeerError]
@@ -151,7 +152,7 @@ object LeiosChainSync:
       (onset(header.slot), slotOnset(header.slot), Clock[F].realTimeInstant).flatMapN(
         (at, slotAt, now) =>
           processCentrally(shared, central)(
-            ShouldRelay.ofAge(LeiosNotifyHandling.age(slotAt, now)),
+            ShouldRelay.ofAge(limits)(LeiosNotifyHandling.age(slotAt, now)),
             anc,
             at,
             LeiosNotifyHandling.picos(now)
