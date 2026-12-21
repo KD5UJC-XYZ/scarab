@@ -31,14 +31,12 @@ import xyz.kd5ujc.scarab.network.{
   DiffTime,
   ChainSyncServer,
   FailsOnUncaught,
-  HotBundle,
   LeiosFetchClient,
   LeiosNotifyClient,
   LeiosNotifyServer,
   Mux,
   NetworkError,
   NodeToNode,
-  NodeToNodeServer,
   Peers,
   Protocols,
   Served,
@@ -904,7 +902,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         (x, y) <- Bearer.inMemory[IO](64)
         result <- typed(
           Served
-            .accept(y, magic, handlers, NodeToNodeServer.Settings(bundle = HotBundle.Leios))
+            .accept(y, magic, handlers, LeiosFetchRig.accepting)
             .background
             .use(_ =>
               NodeToNode
