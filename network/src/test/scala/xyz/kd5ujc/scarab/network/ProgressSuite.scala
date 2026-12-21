@@ -1,0 +1,767 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.network
+
+import cats.effect.{Deferred, IO, Ref}
+import cats.effect.testkit.TestControl
+import cats.syntax.all.*
+import fs2.concurrent.SignallingRef
+import munit.ScalaCheckSuite
+import org.scalacheck.{Gen, Prop}
+import org.scalacheck.Prop.forAll
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.protocol.{IncrementalDecoder, ProtocolError}
+import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
+import scala.concurrent.duration.*
+
+import Peers.*
+import Progress.{ChunkBound, MessageReceipt, ReceiveFailure, ReceiveScope, Trailing}
+
+/** [[MuxChannel.recvObserved]], with the cases of the reference's progress adapter
+  * (`Test.Ouroboros.Network.Driver.Progress`, ouroboros-network
+  * `framework/io-tests/Test/Ouroboros/Network/Driver/Progress.hs` 59-103 at b658ab88), each named
+  * by the property it ports. The reference reads a test's chunks from a scripted channel; here a
+  * chunk is a batch the channel takes from its ingress queue, so a case that needs its input in
+  * several chunks lets the peer send the next part once the receive has taken the last one
+  * (`receivedChunk`). The mux never queues an empty SDU, so the reference's empty reads have no
+  * counterpart; nor do its byte-representation, send-hook and byte-span cases
+  * (`prop_strictByteInput` in part, `prop_blockedSend`, `prop_cancelledSend`,
+  * `prop_byteSpanAnnotations`), which test the typed-protocols driver and codec utilities and not
+  * the channel: Scarab's sender reads the clock after `send` returns.
+  */
+class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
+  override def scalaCheckTestParameters =
+    super.scalaCheckTestParameters.withMinSuccessfulTests(25)
+
+  private val Protocol = 2
+
+  /** The reference fixture's reply, `MsgResp (Batch values)`. */
+  final case class Batch(values: List[Long])
+
+  /** The receive a hook ran for. */
+  enum Reply:
+    case A, B, Replacement
+
+  enum Hook:
+    case Acquired, Await, Chunk, Complete, Failed
+
+  // --- the fixture's codec: `[1, [values]]` in CBOR, as `encodeBatch` (Progress.hs 151-157) ---
+
+  private def word(value: Long): Vector[Byte] =
+    if value < 24 then Vector(value.toByte)
+    else if value < 256 then Vector(0x18.toByte, value.toByte)
+    else Vector(0x19.toByte, (value >> 8).toByte, value.toByte)
+
+  private def encodeReply(values: Long*): Bytes =
+    Bytes(
+      Vector(0x82.toByte, 0x01.toByte, (0x80 + values.size).toByte) ++ values.toVector
+        .flatMap(word)
+    )
+
+  private def raw(bytes: Int*): Bytes = Bytes(bytes.toVector.map(_.toByte))
+
+  private enum Parse[+A]:
+    case More
+    case Bad
+    case Got(value: A, next: Int)
+
+    def flatMap[B](f: (A, Int) => Parse[B]): Parse[B] = this match
+      case More             => More
+      case Bad              => Bad
+      case Got(value, next) => f(value, next)
+
+  /** A CBOR head of major type `major` at `at`: its argument and the offset after it. */
+  private def head(bytes: Bytes, at: Int, major: Int): Parse[Long] =
+    bytes.lift(at).map(_ & 0xff) match
+      case None                       => Parse.More
+      case Some(b) if b >> 5 != major => Parse.Bad
+      case Some(b) =>
+        val info = b & 0x1f
+        if info < 24 then Parse.Got(info.toLong, at + 1)
+        else if info == 24 || info == 25 then
+          val width = if info == 24 then 1 else 2
+          bytes.bigEndian(at + 1, width).fold(Parse.More)(Parse.Got(_, at + 1 + width))
+        else Parse.Bad
+
+  private def words(bytes: Bytes, at: Int, count: Long, acc: List[Long]): Parse[List[Long]] =
+    if count == 0 then Parse.Got(acc.reverse, at)
+    else head(bytes, at, 0).flatMap((value, next) => words(bytes, next, count - 1, value :: acc))
+
+  private def decodeBatch(bytes: Bytes): DecodeResult[Batch] =
+    val parsed =
+      head(bytes, 0, 4).flatMap { (outer, a) =>
+        head(bytes, a, 0).flatMap { (tag, b) =>
+          if outer != 2 || tag != 1 then Parse.Bad
+          else
+            head(bytes, b, 4).flatMap { (count, c) =>
+              if count <= 0 || count > 8 then Parse.Bad else words(bytes, c, count, Nil)
+            }
+        }
+      }
+    parsed match
+      case Parse.More              => DecodeResult.NeedMore
+      case Parse.Bad               => DecodeResult.Failed(ProtocolError.ExpectedTag)
+      case Parse.Got(values, next) => DecodeResult.Decoded(Batch(values), next)
+
+  private val batch: IncrementalDecoder[Batch] = PrefixDecoders.restarting(decodeBatch)
+
+  // --- scopes and the channel pair ---
+
+  private val quiet: ReceiveScope[IO] =
+    ReceiveScope(IO.unit, IO.unit, (_, _) => IO.unit, _ => IO.unit)
+
+  private def bound(bytes: Long): ChunkBound =
+    ChunkBound.from(bytes).fold(e => fail(s"invalid bound $e"), identity)
+
+  /** Run the receiving side against the sending side on a linked pair: the sender runs until the
+    * receiver ends, which cancels it. The receiver's typed failure is its value.
+    */
+  private def exchange[A](
+      receiver: MuxChannel[IO] => Net ?=> IO[A],
+      sender: MuxChannel[IO] => Net ?=> IO[Unit],
+      client: Mux.Config = Mux.Config()
+  ): IO[Either[NetworkError, A]] =
+    typed {
+      linked(Set(Protocol, 3), client = client).use { (c, s) =>
+        (c.channel(Protocol), s.channel(Protocol)).tupled.flatMap { (cc, sc) =>
+          IO.race(sender(sc) *> IO.never[Either[NetworkError, A]], typed(receiver(cc)))
+            .map(_.merge)
+        }
+      }
+    }.map(_.flatten)
+
+  private def observer(limit: Long = 4096): IO[Progress.Observer[IO]] =
+    Progress.Observer[IO](bound(limit))
+
+  // --- prop_capturedScope (Progress.hs 186-208) ---
+
+  test("a receive keeps the scope it acquired, whatever is installed later"):
+    for
+      completions <- Ref[IO].of(Vector.empty[Reply])
+      installed <- Ref[IO].of(Reply.A)
+      firstChunk <- Deferred[IO, Unit]
+      scope = (name: Reply) =>
+        quiet.copy(
+          awaiting = installed.set(Reply.Replacement),
+          receivedChunk = firstChunk.complete(()).void,
+          complete = (_, _) => completions.update(_ :+ name)
+        )
+      result <- observer().flatMap { obs =>
+        exchange(
+          c =>
+            for
+              _ <- installed.set(Reply.A)
+              a <- c.recvObserved(1024, obs, installed.get.map(scope))(batch)
+              _ <- installed.set(Reply.B)
+              b <- c.recvObserved(1024, obs, installed.get.map(scope))(batch)
+            yield List(a, b),
+          s =>
+            s.send(raw(0x82, 0x01, 0x82, 0x18)) *> firstChunk.get *>
+              s.send(raw(0x18, 0x18, 0x19) ++ encodeReply(3))
+        )
+      }
+      completed <- completions.get
+    yield
+      assertEquals(result, Right(List(Batch(List(24, 25)), Batch(List(3)))))
+      assertEquals(completed, Vector(Reply.A, Reply.B))
+
+  // --- prop_coalesced (Progress.hs 210-237) ---
+
+  test("coalesced replies retain separate scopes and receipts"):
+    val first = raw(0x82, 0x01, 0x81, 0x18, 0x01)
+    for
+      receipts <- Ref[IO].of(Vector.empty[(Reply, Long, Trailing)])
+      chunks <- Ref[IO].of(0)
+      scope = (name: Reply) =>
+        quiet.copy(
+          receivedChunk = chunks.update(_ + 1),
+          complete = (receipt, left) => receipts.update(_ :+ (name, receipt.bytes, left))
+        )
+      result <- observer().flatMap { obs =>
+        exchange(
+          c =>
+            (
+              c.recvObserved(1024, obs, IO.pure(scope(Reply.A)))(batch),
+              c.recvObserved(1024, obs, IO.pure(scope(Reply.B)))(batch)
+            ).tupled,
+          s => s.send(first ++ encodeReply(7, 8))
+        )
+      }
+      observed <- receipts.get
+      count <- chunks.get
+    yield
+      assertEquals(result, Right((Batch(List(1)), Batch(List(7, 8)))))
+      assertEquals(
+        observed,
+        Vector((Reply.A, 5L, Trailing.Buffered), (Reply.B, 5L, Trailing.Empty))
+      )
+      assertEquals(count, 1)
+
+  // --- prop_strictByteInput (Progress.hs 239-290), its read times and sizes ---
+
+  test("a reply decoded from input an earlier reply left keeps that input's read time"):
+    val wire = raw(0x82, 0x01, 0x81, 0x18, 0x01) ++ encodeReply(7, 8)
+    for
+      receipts <- Ref[IO].of(Vector.empty[(Reply, MessageReceipt, Trailing)])
+      chunks <- Ref[IO].of(0)
+      firstChunk <- Deferred[IO, Unit]
+      scope = (name: Reply) =>
+        quiet.copy(
+          receivedChunk = chunks.update(_ + 1) *> firstChunk.complete(()).void,
+          complete = (receipt, left) => receipts.update(_ :+ (name, receipt, left))
+        )
+      result <- observer().flatMap { obs =>
+        exchange(
+          c =>
+            (
+              c.recvObserved(1024, obs, IO.pure(scope(Reply.A)))(batch),
+              c.recvObserved(1024, obs, IO.pure(scope(Reply.B)))(batch)
+            ).tupled,
+          s => s.send(wire.take(2)) *> firstChunk.get *> s.send(wire.drop(2))
+        )
+      }
+      terminal <- receipts.get
+      count <- chunks.get
+    yield
+      assertEquals(result, Right((Batch(List(1)), Batch(List(7, 8)))))
+      terminal match
+        case Vector((Reply.A, ra, Trailing.Buffered), (Reply.B, rb, Trailing.Empty)) =>
+          assertEquals(rb.observedAt, ra.observedAt)
+          assertEquals(List(ra.bytes, rb.bytes), List(5L, 5L))
+        case other => fail(s"receipts $other")
+      assertEquals(count, 2)
+
+  // --- prop_trailingReadTimes (Progress.hs 351-426) ---
+
+  test("the channel preserves read times across trailing replies"):
+    val first = raw(0x82, 0x01, 0x81, 0x18, 0x01)
+    for
+      hooks <- Ref[IO].of(Vector.empty[(Reply, Hook)])
+      terminals <- Ref[IO].of(Vector.empty[(Reply, FiniteDuration, FiniteDuration, Trailing)])
+      note = (name: Reply, hook: Hook) => hooks.update(_ :+ (name, hook))
+      scope = (name: Reply) =>
+        quiet.copy(
+          awaiting = note(name, Hook.Await),
+          receivedChunk = note(name, Hook.Chunk),
+          complete = (receipt, left) =>
+            IO.monotonic.flatMap(decodedAt =>
+              note(name, Hook.Complete) *>
+                terminals.update(_ :+ (name, receipt.observedAt, decodedAt, left))
+            ),
+          failed = _ => IO.raiseError(new AssertionError("valid fixture failed"))
+        )
+      acquire = (name: Reply) => note(name, Hook.Acquired).as(scope(name))
+      result <- observer().flatMap { obs =>
+        exchange(
+          c =>
+            (
+              c.recvObserved(1024, obs, acquire(Reply.A))(batch),
+              c.recvObserved(1024, obs, acquire(Reply.B))(batch)
+            ).tupled,
+          s => s.send(first ++ encodeReply(7, 8))
+        )
+      }
+      completedAt <- terminals.get
+      called <- hooks.get
+    yield
+      assertEquals(result, Right((Batch(List(1)), Batch(List(7, 8)))))
+      completedAt match
+        case Vector((Reply.A, ta, da, Trailing.Buffered), (Reply.B, tb, db, Trailing.Empty)) =>
+          assertEquals(tb, ta)
+          // the reference's strict `da < db` rests on a 10 ms tracer delay, a sleep here (TST-2)
+          assert(ta <= da && da <= db, s"$ta $da $db")
+        case other => fail(s"terminals $other")
+      assertEquals(
+        called,
+        Vector(
+          (Reply.A, Hook.Acquired),
+          (Reply.A, Hook.Await),
+          (Reply.A, Hook.Chunk),
+          (Reply.A, Hook.Complete),
+          (Reply.B, Hook.Acquired),
+          (Reply.B, Hook.Complete)
+        )
+      )
+
+  // --- prop_readAhead (Progress.hs 428-449) ---
+
+  /** `batch`, which, having decoded its message, asks for one more input before it answers. */
+  private val readAhead: IncrementalDecoder[Batch] =
+    new IncrementalDecoder[Batch]:
+      type Cursor = Option[(Batch, Int, Int)]
+      def initial: Cursor = None
+      def resume(cursor: Cursor, input: Bytes): (Cursor, DecodeResult[Batch]) =
+        cursor match
+          case Some((value, end, seen)) if input.size > seen =>
+            (cursor, DecodeResult.Decoded(value, end))
+          case Some(_) => (cursor, DecodeResult.NeedMore)
+          case None =>
+            decodeBatch(input) match
+              case DecodeResult.Decoded(value, end) =>
+                (Some((value, end, input.size)), DecodeResult.NeedMore)
+              case other => (None, other)
+
+  test("a decoder which reads past its message's end fails the receive"):
+    for
+      failed <- Ref[IO].of(Vector.empty[ReceiveFailure])
+      firstChunk <- Deferred[IO, Unit]
+      scope = quiet.copy(
+        receivedChunk = firstChunk.complete(()).void,
+        failed = cause => failed.update(_ :+ cause)
+      )
+      result <- observer().flatMap { obs =>
+        exchange(
+          c => c.recvObserved(1024, obs, IO.pure(scope))(readAhead),
+          s => s.send(encodeReply(1)) *> firstChunk.get *> s.send(encodeReply(2))
+        )
+      }
+      failures <- failed.get
+    yield
+      val invalid = NetworkError.IllegalTransition(
+        Protocol,
+        NetworkError.RuntimeViolation.InvalidProgressTrailing
+      )
+      assertEquals(result, Left(invalid))
+      assertEquals(failures, Vector(ReceiveFailure.Raised(invalid)))
+
+  // --- prop_malformedTail (Progress.hs 505-535) ---
+
+  test("a malformed tail is reported to the original scope"):
+    for
+      terminals <- Ref[IO].of(Vector.empty[Reply])
+      failed <- Ref[IO].of(Vector.empty[Reply])
+      installed <- Ref[IO].of(Reply.A)
+      scope = (name: Reply) =>
+        quiet.copy(
+          receivedChunk = installed.set(Reply.Replacement),
+          complete = (_, _) => terminals.update(_ :+ name),
+          failed = _ => failed.update(_ :+ name)
+        )
+      result <- observer().flatMap { obs =>
+        exchange(
+          c =>
+            installed.set(Reply.A) *>
+              c.recvObserved(1024, obs, installed.get.map(scope))(batch) *>
+              installed.set(Reply.B) *>
+              c.recvObserved(1024, obs, installed.get.map(scope))(batch),
+          s => s.send(raw(0x82, 0x01, 0x82, 0x01, 0xff))
+        )
+      }
+      t <- terminals.get
+      f <- failed.get
+    yield
+      assertEquals(result, Left(NetworkError.Decode(Protocol, ProtocolError.ExpectedTag)))
+      assertEquals(t, Vector.empty)
+      assertEquals(f, Vector(Reply.A))
+
+  // --- prop_fragmentation (Progress.hs 574-602) ---
+
+  /** The wire cut at the given lengths, the last part the rest; empty parts are not sent. */
+  private def splitAtCuts(cuts: List[Int], bytes: Bytes): List[Bytes] = cuts match
+    case Nil => List(bytes)
+    case n :: rest =>
+      bytes.take(n.min(bytes.size)) :: splitAtCuts(rest, bytes.drop(n.min(bytes.size)))
+
+  private val cutsGen: Gen[List[Int]] = Gen.listOf(Gen.choose(0, 8))
+
+  private def sendCuts(s: MuxChannel[IO], parts: List[Bytes])(using Net): IO[Unit] =
+    parts.filter(_.size > 0).traverse_(s.send)
+
+  property("generated fragmentation preserves messages and receipts"):
+    forAll(cutsGen) { cuts =>
+      val wire = encodeReply(24, 25) ++ encodeReply(1)
+      val (result, observed) = (for
+        receipts <- Ref[IO].of(Vector.empty[(Reply, Long)])
+        scope = (name: Reply) =>
+          quiet.copy(complete = (receipt, _) => receipts.update(_ :+ (name, receipt.bytes)))
+        result <- observer().flatMap { obs =>
+          exchange(
+            c =>
+              (
+                c.recvObserved(1024, obs, IO.pure(scope(Reply.A)))(batch),
+                c.recvObserved(1024, obs, IO.pure(scope(Reply.B)))(batch)
+              ).tupled,
+            s => sendCuts(s, splitAtCuts(cuts, wire))
+          )
+        }
+        observed <- receipts.get
+      yield (result, observed)).unsafeRunSync()
+      Prop(
+        result == Right((Batch(List(24, 25)), Batch(List(1)))) &&
+          observed == Vector((Reply.A, 7L), (Reply.B, 4L))
+      ) :| s"$cuts $result $observed"
+    }
+
+  // --- the receive's outcome: Outcome and receiveOutcome (Progress.hs 604-623) ---
+
+  final case class Outcome(
+      result: Either[NetworkError, Batch],
+      chunks: Int,
+      failures: Vector[ReceiveFailure],
+      terminals: Int
+  )
+
+  /** One reply received with a fresh observer, the peer sending `sender`; the scope counts its
+    * callbacks, and the sender can wait for the count of the receive's chunks.
+    */
+  private def receiveOutcome(
+      protocolLimit: Int,
+      inputLimit: Long,
+      sender: (MuxChannel[IO], SignallingRef[IO, Int]) => Net ?=> IO[Unit]
+  ): IO[Outcome] =
+    for
+      chunks <- SignallingRef[IO].of(0)
+      failed <- Ref[IO].of(Vector.empty[ReceiveFailure])
+      completed <- Ref[IO].of(0)
+      scope = quiet.copy(
+        receivedChunk = chunks.update(_ + 1),
+        failed = cause => failed.update(_ :+ cause),
+        complete = (_, _) => completed.update(_ + 1)
+      )
+      result <- observer(inputLimit).flatMap { obs =>
+        exchange(
+          c => c.recvObserved(protocolLimit, obs, IO.pure(scope))(batch),
+          s => sender(s, chunks)
+        )
+      }
+      outcome <- (chunks.get, failed.get, completed.get).mapN(Outcome(result, _, _, _))
+    yield outcome
+
+  /** The receive failed with `expected`, told its scope so once, and never completed. */
+  private def failedReceive(expected: NetworkError, outcome: Outcome): Unit =
+    assertEquals(outcome.result, Left(expected), outcome)
+    assertEquals(outcome.failures, Vector(ReceiveFailure.Raised(expected)), outcome)
+    assertEquals(outcome.terminals, 0, outcome)
+
+  // --- prop_receiveBounds (Progress.hs 641-658) ---
+
+  test("protocol and input-chunk bounds fail the receive"):
+    val wire = encodeReply(24, 25) ++ encodeReply(3)
+    for
+      // the protocol limit is one byte short of the seven-byte reply
+      sized <- receiveOutcome(6, 4096, (s, _) => s.send(wire))
+      chunked <- receiveOutcome(1024, 2, (s, _) => s.send(wire))
+    yield
+      failedReceive(NetworkError.IngressLimit(Protocol, 7), sized)
+      assertEquals(sized.chunks, 1)
+      failedReceive(
+        NetworkError.IllegalTransition(
+          Protocol,
+          NetworkError.RuntimeViolation.ProgressInputLimit(11, 2)
+        ),
+        chunked
+      )
+      assertEquals(chunked.chunks, 0)
+
+  // --- prop_oversizedSplits (Progress.hs 660-670) ---
+
+  property("an oversized reply exceeds the size limit however it is split"):
+    forAll(cutsGen) { cuts =>
+      val wire = encodeReply(24, 25) ++ encodeReply(3)
+      val outcomes = List(5, 6)
+        .traverse(limit =>
+          receiveOutcome(limit, 4096, (s, _) => sendCuts(s, splitAtCuts(cuts, wire)))
+        )
+        .unsafeRunSync()
+      Prop(outcomes.forall { outcome =>
+        outcome.terminals == 0 && outcome.failures.size == 1 && (outcome.result match
+          case Left(NetworkError.IngressLimit(Protocol, _)) => true
+          case _                                            => false)
+      }) :| s"$cuts $outcomes"
+    }
+
+  // --- prop_outgrownReply (Progress.hs 672-696) ---
+
+  test("a reply that outgrows its size limit fails before the next read"):
+    val oneByte = encodeReply(24, 25).value.map(b => Bytes(Vector(b)))
+    for
+      // nothing else is sent: only the size limit can end this receive
+      waiting <- receiveOutcome(2, 4096, (s, _) => s.send(raw(0x82, 0x01, 0x82)))
+      // one-byte reads within a one-byte chunk bound: the second read outgrows the limit
+      fragmented <- receiveOutcome(
+        1,
+        1,
+        (s, read) =>
+          oneByte.zipWithIndex.traverse_ { (b, i) =>
+            read.waitUntil(_ >= i) *> s.send(b)
+          }
+      )
+    yield
+      failedReceive(NetworkError.IngressLimit(Protocol, 3), waiting)
+      assertEquals(waiting.chunks, 1)
+      failedReceive(NetworkError.IngressLimit(Protocol, 2), fragmented)
+      assertEquals(fragmented.chunks, 2)
+
+  // --- prop_scopeFailure (Progress.hs 698-712) ---
+
+  test("a failed scope acquisition surfaces unchanged and reaches no scope"):
+    val failure = new IllegalStateException("no scope for this reply")
+    exchange(
+      c =>
+        observer().flatMap { obs =>
+          c.recvObserved(1024, obs, IO.raiseError[ReceiveScope[IO]](failure))(batch)
+            .attempt
+            // nothing was read: the reply is still there for the next receive
+            .flatMap(first => c.recvObserved(1024, obs, IO.pure(quiet))(batch).map((first, _)))
+        },
+      s => s.send(encodeReply(1))
+    ).map(result => assertEquals(result, Right((Left(failure), Batch(List(1))))))
+
+  // --- prop_callbackFailures (Progress.hs 714-728) ---
+
+  test("callback exceptions abort the receive once"):
+    List(Hook.Await, Hook.Chunk, Hook.Complete).traverse_ { phase =>
+      val rejected = new IllegalStateException("consumer rejected input")
+      for
+        failed <- Ref[IO].of(Vector.empty[ReceiveFailure])
+        reject = (at: Hook) => IO.raiseError(rejected).whenA(phase == at)
+        scope = ReceiveScope[IO](
+          reject(Hook.Await),
+          reject(Hook.Chunk),
+          (_, _) => reject(Hook.Complete),
+          cause => failed.update(_ :+ cause)
+        )
+        result <- observer().flatMap { obs =>
+          exchange(
+            c => (c.recvObserved(1024, obs, IO.pure(scope))(batch).attempt, obs.get).tupled,
+            s => s.send(encodeReply(1, 2))
+          )
+        }
+        failures <- failed.get
+      yield
+        // the failed receive's input is forgotten (`recvFailed`, Driver/Progress.hs 319-330)
+        assertEquals(result, Right((Left(rejected), Progress.ObserverState.empty)), phase)
+        assertEquals(failures, Vector(ReceiveFailure.Defect(rejected)), phase)
+    }
+
+  // --- prop_asyncBoundaries (Progress.hs 730-751) ---
+
+  test("cancellation cleans up every receive boundary once"):
+    List(Hook.Await, Hook.Chunk, Hook.Complete).traverse_ { phase =>
+      for
+        entered <- Deferred[IO, Unit]
+        failed <- Ref[IO].of(Vector.empty[ReceiveFailure])
+        completed <- Ref[IO].of(0)
+        pause = (at: Hook) => (entered.complete(()) *> IO.never[Unit]).whenA(phase == at)
+        scope = ReceiveScope[IO](
+          pause(Hook.Await),
+          pause(Hook.Chunk),
+          (_, _) => pause(Hook.Complete) *> completed.update(_ + 1),
+          cause => failed.update(_ :+ cause)
+        )
+        _ <- observer().flatMap { obs =>
+          exchange(
+            c =>
+              typed(c.recvObserved(1024, obs, IO.pure(scope))(batch)).start
+                .flatMap(receiver => entered.get *> receiver.cancel),
+            s => s.send(encodeReply(1, 2))
+          )
+        }
+        failures <- failed.get
+        terminals <- completed.get
+      yield
+        assertEquals(failures, Vector(ReceiveFailure.Cancelled), phase)
+        assertEquals(terminals, 0, phase)
+    }
+
+  // --- prop_fatalTimeout (Progress.hs 753-765) ---
+
+  test("the receive's time limit aborts a stalled response"):
+    TestControl.executeEmbed(
+      for
+        failed <- Ref[IO].of(Vector.empty[ReceiveFailure])
+        scope = quiet.copy(failed = cause => failed.update(_ :+ cause))
+        result <- observer().flatMap { obs =>
+          exchange(
+            c =>
+              Timed.within(20.millis, Protocol, "busy")(
+                c.recvObserved(1024, obs, IO.pure(scope))(batch)
+              ),
+            _ => IO.unit
+          )
+        }
+        failures <- failed.get
+      yield
+        assertEquals(result, Left(NetworkError.Timeout(Protocol, "busy")))
+        assertEquals(failures, Vector(ReceiveFailure.Cancelled))
+    )
+
+  // --- prop_inputBoundaries (Progress.hs 784-830) ---
+
+  test("chunk and await hooks bracket fragmented decoding"):
+    for
+      events <- Ref[IO].of(Vector.empty[Hook])
+      terminalTimes <- Ref[IO].of(Vector.empty[(FiniteDuration, FiniteDuration)])
+      chunkTimes <- Ref[IO].of(Vector.empty[FiniteDuration])
+      protectedNow <- Ref[IO].of(false)
+      chunked <- SignallingRef[IO].of(0)
+      note = (event: Hook) => events.update(_ :+ event)
+      scope = ReceiveScope[IO](
+        note(Hook.Await) *> protectedNow.set(false),
+        note(Hook.Chunk) *> IO.monotonic.flatMap(now =>
+          protectedNow.set(true) *> chunkTimes.update(_ :+ now)
+        ) *> chunked.update(_ + 1),
+        (receipt, _) =>
+          protectedNow.get.flatMap(active =>
+            IO.raiseError(new AssertionError("completion had no protection")).unlessA(active)
+          ) *> note(Hook.Complete) *> IO.monotonic.flatMap(now =>
+            terminalTimes.update(_ :+ (receipt.observedAt, now))
+          ),
+        _ => IO.unit
+      )
+      // a consumer protects local decoding from the scope's acquisition
+      acquire = note(Hook.Acquired) *> protectedNow.set(true).as(scope)
+      result <- observer().flatMap { obs =>
+        exchange(
+          c => c.recvObserved(1024, obs, acquire)(batch),
+          s =>
+            s.send(raw(0x82, 0x01, 0x83, 0x01, 0x18)) *> chunked.waitUntil(_ >= 1) *>
+              s.send(raw(0x18, 0x18, 0x19))
+        )
+      }
+      observed <- events.get
+      terminals <- terminalTimes.get
+      chunks <- chunkTimes.get
+    yield
+      assertEquals(result, Right(Batch(List(1, 24, 25))))
+      assertEquals(
+        observed,
+        Vector(Hook.Acquired, Hook.Await, Hook.Chunk, Hook.Await, Hook.Chunk, Hook.Complete)
+      )
+      (chunks, terminals) match
+        case (Vector(_, lastRead), Vector((receipt, completedAt))) =>
+          assert(lastRead <= receipt && receipt <= completedAt, s"$chunks $terminals")
+        case other => fail(s"times $other")
+
+  // --- prop_emptyReads (Progress.hs 832-847): the end of the input reports no chunk ---
+
+  test("the connection's end reports no chunk and fails the receive"):
+    val reason = NetworkError.BearerClosed(NetworkError.Closure.Aborted)
+    for
+      hooks <- Ref[IO].of(Vector.empty[Hook])
+      waiting <- Deferred[IO, Unit]
+      note = (hook: Hook) => hooks.update(_ :+ hook)
+      scope = quiet.copy(
+        awaiting = note(Hook.Await) *> waiting.complete(()).void,
+        receivedChunk = note(Hook.Chunk),
+        failed = _ => note(Hook.Failed)
+      )
+      result <- typed {
+        linked(Set(Protocol)).use { (c, _) =>
+          (c.channel(Protocol), observer()).tupled.flatMap { (cc, obs) =>
+            (
+              typed(cc.recvObserved(1024, obs, IO.pure(scope))(batch)),
+              waiting.get *> c.abort(reason)
+            ).parTupled
+              .map(_._1)
+          }
+        }
+      }.map(_.flatten)
+      called <- hooks.get
+    yield
+      assertEquals(result, Left(reason))
+      assertEquals(called, Vector(Hook.Await, Hook.Failed))
+
+  // --- prop_chunkBounds (Progress.hs 555-572) ---
+
+  test("the input-chunk bound is positive and below ChunkBound.Max"):
+    assertEquals(
+      List(0L, ChunkBound.Max, Long.MaxValue, -1L).map(ChunkBound.from),
+      List(0L, ChunkBound.Max, Long.MaxValue, -1L).map(b => Left(Progress.InvalidChunkBound(b)))
+    )
+    exchange(
+      c =>
+        observer(ChunkBound.Max - 1).flatMap(obs =>
+          c.recvObserved(1024, obs, IO.pure(quiet))(batch)
+        ),
+      s => s.send(encodeReply(1))
+    ).map(result => assertEquals(result, Right(Batch(List(1)))))
+
+  // --- prop_fixedWidthBounds (Progress.hs 856-878) ---
+
+  test("the largest protocol limit compares without wrapping"):
+    for
+      receipts <- Ref[IO].of(Vector.empty[Long])
+      scope = quiet.copy(complete = (receipt, _) => receipts.update(_ :+ receipt.bytes))
+      result <- observer(11).flatMap { obs =>
+        exchange(
+          c => c.recvObserved(Int.MaxValue, obs, IO.pure(scope))(batch),
+          s => s.send(encodeReply(24, 25) ++ encodeReply(3))
+        )
+      }
+      terminal <- receipts.get
+    yield
+      assertEquals(result, Right(Batch(List(24, 25))))
+      assertEquals(terminal, Vector(7L))
+
+  // --- the channel's own chunk: one ingress batch ---
+
+  test("a batch of several SDUs taken at once is one chunk"):
+    val reply = encodeReply(300, 301, 302, 303, 304, 305, 306, 307)
+    for
+      chunks <- Ref[IO].of(Vector.empty[Hook])
+      receipts <- Ref[IO].of(Vector.empty[Long])
+      scope = quiet.copy(
+        awaiting = chunks.update(_ :+ Hook.Await),
+        receivedChunk = chunks.update(_ :+ Hook.Chunk),
+        complete = (receipt, _) => receipts.update(_ :+ receipt.bytes)
+      )
+      result <- typed {
+        linked(
+          Set(Protocol, 3),
+          client = Mux.Config(sduSize = 5),
+          server = Mux.Config(role = Mux.Role.Responder, sduSize = 5)
+        ).use { (c, s) =>
+          for
+            cc <- c.channel(Protocol)
+            c3 <- c.channel(3)
+            sc <- s.channel(Protocol)
+            s3 <- s.channel(3)
+            obs <- observer()
+            // the reply is written whole before the marker, and the reader routes in order: once
+            // the marker is here, every SDU of the reply is queued
+            _ <- sc.send(reply) *> sc.flush
+            _ <- s3.send(raw(1))
+            _ <- c3.recvPrefix(16)(b =>
+              if b.size >= 1 then DecodeResult.Decoded((), 1) else DecodeResult.NeedMore
+            )
+            got <- cc.recvObserved(1024, obs, IO.pure(scope))(batch)
+          yield got
+        }
+      }
+      hooks <- chunks.get
+      sizes <- receipts.get
+    yield
+      assertEquals(result, Right(Batch(List(300, 301, 302, 303, 304, 305, 306, 307))))
+      assertEquals(hooks, Vector(Hook.Await, Hook.Chunk))
+      assertEquals(sizes, Vector(reply.size.toLong))
+
+  // --- the observer's own transitions (Driver/Progress.hs 256-313) ---
+
+  test("a reply must end in the last chunk, and keeps its trailing input's read time"):
+    val state = Progress.ObserverState(12, Some(Progress.ChunkObservation(5, 3.seconds)))
+    assertEquals(
+      state.complete(2),
+      Right(
+        (
+          MessageReceipt(10, 3.seconds),
+          Trailing.Buffered,
+          Progress.ObserverState(2, Some(Progress.ChunkObservation(2, 3.seconds)))
+        )
+      )
+    )
+    assertEquals(
+      state.complete(0),
+      Right((MessageReceipt(12, 3.seconds), Trailing.Empty, Progress.ObserverState.empty))
+    )
+    assertEquals(state.complete(4).map(_._1), Right(MessageReceipt(8, 3.seconds)))
+    assertEquals(state.complete(5), Left(NetworkError.RuntimeViolation.InvalidProgressTrailing))
+    assertEquals(
+      Progress.ObserverState.empty.complete(0),
+      Left(NetworkError.RuntimeViolation.InvalidProgressTrailing)
+    )
+    assertEquals(
+      state.chunk(4, 7.seconds),
+      Progress.ObserverState(16, Some(Progress.ChunkObservation(4, 7.seconds)))
+    )
+    assertEquals(bound(4).admit(4), Right(4L))
+    assertEquals(bound(4).admit(5), Left(NetworkError.RuntimeViolation.ProgressInputLimit(5, 4)))

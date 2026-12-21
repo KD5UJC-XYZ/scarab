@@ -65,6 +65,24 @@ trait MuxChannel[F[_]]:
       Raise[F, NetworkError]
   ): F[A]
 
+  /** [[recv]], with the reply observed as the reference's progress driver observes it
+    * (`progressDriverWithLimits`, ouroboros-network
+    * `framework/lib/Ouroboros/Network/Driver/Progress.hs` 145-234 at b658ab88): `acquire` gives the
+    * reply's scope at the start of the receive; the scope is told each wait for input, each chunk
+    * (the batch the channel takes from its ingress queue at once) before its read time is taken and
+    * before the decoder sees it, and the reply's receipt, the read time of the chunk that held its
+    * last byte, which input left over by an earlier reply keeps. A chunk above `observer` 's bound
+    * fails the receive (`ProgressInputLimit`), and so does a reply that does not end in the last
+    * chunk (`InvalidProgressTrailing`); any failure is told to the scope once
+    * ([[Progress.observed]]). One `observer` serves one run of the protocol's receives, all made
+    * with this method; it counts only the input it observed.
+    */
+  def recvObserved[A](
+      maxBytes: Int,
+      observer: Progress.Observer[F],
+      acquire: F[Progress.ReceiveScope[F]]
+  )(decoder: IncrementalDecoder[A])(using Raise[F, NetworkError]): F[A]
+
 /** Multiplexer over one [[Bearer]]: a reader fiber routes SDUs into the ingress queue of their
   * mini-protocol and a writer fiber rotates complete SDUs between admitted outbound channels.
   *
@@ -257,6 +275,14 @@ object Mux:
     case Decode
     case Overrun(bytes: Long)
 
+  /** What a receive's look at its ingress queue found: a batch taken from it now, of `bytes`
+    * payload bytes, which is one read of the channel (one chunk of an observed receive), or the
+    * batch taken earlier and not yet fed to the decoder.
+    */
+  private enum Captured:
+    case Batch(bytes: Long)
+    case Held
+
   private final case class IngressState(
       frames: Chain[PendingFrame],
       pending: Chain[PendingFrame],
@@ -390,9 +416,9 @@ object Mux:
           else (st, false)
         }
 
-    def capturePending(single: Boolean): F[Option[Unit]] =
+    def capturePending(single: Boolean): F[Option[Captured]] =
       state.modify { st =>
-        if st.pending.nonEmpty then (st, Some(()))
+        if st.pending.nonEmpty then (st, Some(Captured.Held))
         else if st.frames.isEmpty then (st, None)
         else if single then
           st.frames.uncons match
@@ -407,9 +433,9 @@ object Mux:
                   bytes = st.bytes - size,
                   headerBytes = st.headerBytes - perSdu
                 ),
-                Some(())
+                Some(Captured.Batch(size))
               )
-        else (st.takeBatch, Some(()))
+        else (st.takeBatch, Some(Captured.Batch(st.bytes)))
       }
 
     // A clean restart may decode immediately from the old buffer. Its first recv takes the
@@ -420,6 +446,9 @@ object Mux:
     def headPending: F[Option[PendingFrame]] = state.get.map(_.pending.headOption)
 
     def hasPending: F[Boolean] = state.get.map(_.pending.nonEmpty)
+
+    /** The bytes of the captured batch not yet fed to the decoder. */
+    def pendingSize: F[Long] = state.get.map(_.pendingBytes)
 
     // the captured batch carries no charge: moving it into the channel buffer changes no count
     def advancePending(frameSeq: BigInt, rest: Bytes): F[Unit] =
@@ -1433,7 +1462,56 @@ object Mux:
     ): F[A] =
       receive(maxBytes, decoder.initial)(decoder.resumeForMux)
 
-    private def receive[S, A](maxBytes: Int, initial: S)(
+    def recvObserved[A](
+        maxBytes: Int,
+        observer: Progress.Observer[F],
+        acquire: F[Progress.ReceiveScope[F]]
+    )(decoder: IncrementalDecoder[A])(using Raise[F, NetworkError]): F[A] =
+      Progress.observed(observer, acquire)(scope =>
+        receive(maxBytes, decoder.initial, Some(Observing(observer, scope)))(decoder.resumeForMux)
+      )
+
+    /** An observed receive's observer and the scope of its reply. */
+    private final case class Observing(
+        observer: Progress.Observer[F],
+        scope: Progress.ReceiveScope[F]
+    ):
+      /** The decoder used up its input and the channel is about to take a new batch. */
+      def awaiting: F[Unit] = ingress.hasPending.ifM(F.unit, scope.awaiting)
+
+      /** A batch of `bytes` taken from the queue: within the bound, told to the scope, then timed
+        * and counted, before the decoder sees it (`recvChunk`, `Driver/Progress.hs` 256-273 at
+        * b658ab88).
+        */
+      def chunk(bytes: Long)(using Raise[F, NetworkError]): F[Unit] =
+        observer.bound
+          .admit(bytes)
+          .fold(
+            NetworkError.IllegalTransition(id, _).raise[F, Unit],
+            _ =>
+              scope.receivedChunk *>
+                Clock[F].monotonic.flatMap(at => observer.update(_.chunk(bytes, at)))
+          )
+
+      /** The reply is decoded and its bytes consumed: its receipt to the scope, then the input it
+        * left over, with its read time, kept for the next (`recvComplete`, `Driver/Progress.hs`
+        * 280-313 at b658ab88).
+        */
+      def complete(using Raise[F, NetworkError]): F[Unit] =
+        (F.delay(buffer.size.toLong), ingress.pendingSize).mapN(_ + _).flatMap { trailing =>
+          observer.get.flatMap(
+            _.complete(trailing).fold(
+              NetworkError.IllegalTransition(id, _).raise[F, Unit],
+              (receipt, left, next) => scope.complete(receipt, left) *> observer.set(next)
+            )
+          )
+        }
+
+    /** A receive under the channel's lock; with `observing`, the receive of
+      * [[MuxChannel.recvObserved]], which tells each wait, each batch taken and the reply's end to
+      * its scope.
+      */
+    private def receive[S, A](maxBytes: Int, initial: S, observing: Option[Observing] = None)(
         decode: (S, Bytes) => (S, Either[Unit, DecodeResult[A]])
     )(using
         Raise[F, NetworkError]
@@ -1469,7 +1547,7 @@ object Mux:
                     case None =>
                       F.uncancelable { _ =>
                         F.delay(buffer.consume(consumed))
-                      }.as(value)
+                      } *> observing.traverse_(_.complete).as(value)
               case Right((_, Right(DecodeResult.Failed(reason)))) =>
                 NetworkError.Decode(id, reason).raise[F, A]
               case Right((next, Right(DecodeResult.NeedMore))) =>
@@ -1488,21 +1566,21 @@ object Mux:
         // (`Network/Mux.hs:712-723`, ouroboros-network c45735a5) before feeding SDUs into `buffer`
         // one at a time on demand without cancellation windows between dequeue and insertion.
         def await(cursor: S): F[A] =
-          def takeOrWait: F[Unit] =
+          def takeOrWait: F[Captured] =
             permitted *> F
               .uncancelable { _ =>
                 queuedOrClosed(ingress.capturePending(handshakeInput.isDefined), closed.tryGet)
                   .flatMap {
-                    case Some(Right(()))    => F.pure(true)
-                    case Some(Left(reason)) => reason.raise[F, Boolean]
-                    case None               => F.pure(false)
+                    case Some(Right(captured)) => F.pure(Some(captured))
+                    case Some(Left(reason))    => reason.raise[F, Option[Captured]]
+                    case None                  => F.pure(None)
                   }
               }
               .flatMap {
-                case true => F.unit
-                case false =>
+                case Some(captured) => F.pure(captured)
+                case None =>
                   dispatch.waitChoice((id, role)).flatMap {
-                    case WaitChoice.Denied(err) => err.raise[F, Unit]
+                    case WaitChoice.Denied(err) => err.raise[F, Captured]
                     case WaitChoice.Configured =>
                       F.race(closed.get, ingress.awaitBytes) *> F.cede *> takeOrWait
                     case WaitChoice.Unconfigured =>
@@ -1534,7 +1612,10 @@ object Mux:
               case DrainStep.Decode         => decodeNow(cursor)
             }
 
-          takeOrWait *> drainPending
+          observing.traverse_(_.awaiting) *> takeOrWait.flatMap {
+            case Captured.Batch(bytes) => observing.traverse_(_.chunk(bytes))
+            case Captured.Held         => F.unit
+          } *> drainPending
 
         F.delay(buffer.size > 0)
           .ifM(
