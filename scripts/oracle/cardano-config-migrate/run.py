@@ -194,32 +194,6 @@ OWN = {
     "own/configuration-not-object": {"Configuration": ["x"], "ConsensusMode": "PraosMode"},
     "own/configuration-null": {"Configuration": None},
     "own/empty-object": {},
-    # Every property of every section, flat at the top level: the whole of componentPropertyNames.
-    "own/every-property-flat": {name: f"v-{name}" for name in [
-        "DatabasePath", "LedgerDB", "ConsensusMode", "LowLevelGenesisOptions",
-        "AlonzoGenesisFile", "AlonzoGenesisHash", "ByronGenesisFile", "ByronGenesisHash", "CheckpointsFile",
-        "CheckpointsFileHash", "ConwayGenesisFile", "ConwayGenesisHash", "RequiresNetworkMagic",
-        "ShelleyGenesisFile", "ShelleyGenesisHash", "StartAsNonProducingNode",
-        "AcceptedConnectionsLimit", "ChainSyncIdleTimeout", "DeadlineTargetNumberOfActiveBigLedgerPeers",
-        "DeadlineTargetNumberOfActivePeers", "DeadlineTargetNumberOfEstablishedBigLedgerPeers",
-        "DeadlineTargetNumberOfEstablishedPeers", "DeadlineTargetNumberOfKnownBigLedgerPeers",
-        "DeadlineTargetNumberOfKnownPeers", "DeadlineTargetNumberOfRootPeers", "DiffusionMode",
-        "EgressPollInterval", "ExperimentalProtocolsEnabled", "MaxConcurrencyBulkSync", "MaxConcurrencyDeadline",
-        "MinBigLedgerPeersForTrustedState", "PeerSharing", "ProtocolIdleTimeout", "ResponderCoreAffinityPolicy",
-        "SyncTargetNumberOfActiveBigLedgerPeers", "SyncTargetNumberOfActivePeers",
-        "SyncTargetNumberOfEstablishedBigLedgerPeers", "SyncTargetNumberOfEstablishedPeers",
-        "SyncTargetNumberOfKnownBigLedgerPeers", "SyncTargetNumberOfKnownPeers", "SyncTargetNumberOfRootPeers",
-        "TimeWaitTimeout", "TxSubmissionInitDelay", "TxSubmissionLogicVersion",
-        "EnableGrpc", "GrpcListenAddress", "GrpcListenPort", "GrpcSocketPath", "GrpcTlsCertificateFile",
-        "GrpcTlsChainCertificateFiles", "GrpcTlsPrivateKeyFile", "SocketPath",
-        "CapacityBytesOverride", "MempoolTimeoutCapacity", "MempoolTimeoutHard", "MempoolTimeoutSoft",
-        "DijkstraGenesisFile", "DijkstraGenesisHash", "ExperimentalHardForksEnabled",
-        "TestAllegraHardForkAtEpoch", "TestAllegraHardForkAtVersion", "TestAlonzoHardForkAtEpoch",
-        "TestAlonzoHardForkAtVersion", "TestBabbageHardForkAtEpoch", "TestBabbageHardForkAtVersion",
-        "TestConwayHardForkAtEpoch", "TestConwayHardForkAtVersion", "TestDijkstraHardForkAtEpoch",
-        "TestDijkstraHardForkAtVersion", "TestMaryHardForkAtEpoch", "TestMaryHardForkAtVersion",
-        "TestShelleyHardForkAtEpoch", "TestShelleyHardForkAtVersion",
-    ]},
     # Documents that are not objects come back unchanged.
     "own/array": [{"ConsensusMode": "PraosMode"}],
     "own/string": "config",
@@ -233,6 +207,19 @@ OWN = {
 def die(message):
     print(message, file=sys.stderr)
     sys.exit(1)
+
+
+def every_property_flat():
+    """Every property of every section of the pinned schema, flat at the top level, each a string: migrate moves
+    each into its section by componentPropertyNames, so the release checks the whole of that table."""
+    schema = json.loads(git_show(REFERENCE / "git-cardano-config", CONFIG_REVISION, "schemas/config.schema.json"))
+    sections = schema["properties"]["Configuration"]["properties"]
+    return {
+        name: f"v-{name}"
+        for section, body in sorted(sections.items())
+        if section != "HermodTracing"
+        for name in sorted(body.get("properties", {}))
+    }
 
 
 def git_show(repo, revision, path):
@@ -286,6 +273,8 @@ def inputs():
     ))
     for name, doc in OWN.items():
         out.append((name, "this exporter", doc, None))
+    out.append(("own/every-property-flat", f"this exporter, from cardano-config {CONFIG_REVISION} schemas/config.schema.json",
+                every_property_flat(), None))
     for name, path, doc in node_files():
         out.append((name, f"cardano-node {NODE_REVISION} {path}", doc, None))
     for path in REPOSITORY_FILES:

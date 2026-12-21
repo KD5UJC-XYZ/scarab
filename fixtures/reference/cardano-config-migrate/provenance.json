@@ -14,5 +14,5 @@
   },
   "command": "cardano-node config migrate -",
   "cases": 91,
-  "casesSha256": "c76a96d423f5bd4e4f773f7f7609654686421a81c3308ada595497b3cd81386d"
+  "casesSha256": "75da0a2fdbeed92446fa0d1b333684c4463aec51234402c020ce194388325d00"
 }

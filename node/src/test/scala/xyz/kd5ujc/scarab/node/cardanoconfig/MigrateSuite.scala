@@ -65,8 +65,17 @@ class MigrateSuite extends FunSuite:
       case Left(error) => fail(s"refused: ${error.message}")
 
   // `config resolve` runs cardano-config's reader first: a refusal of the reader's first steps opens its
-  // standard error, and so do the warnings when the reader read the whole file. A failure of a section, a genesis
-  // file or the tracing file comes later in the reader and prints no warning.
+  // standard error, and so do the warnings when the reader read the whole file. A failure of a section (or of a
+  // genesis file it names) or of the tracing file comes later in the reader and prints no warning; any other
+  // refusal is one of the steps ported here, which must have refused too.
+  private val readerWarningForms: List[String] = List(
+    "Warning: unrecognised configuration key(s)",
+    "Warning: the configuration was not in the current canonical format",
+    "Warning: the configuration is format version",
+    "Warning: both the old key",
+    "Warning: the key \""
+  )
+
   private def readAsResolved(name: String, document: JsonValue, resolved: JsonValue): Boolean =
     val stderr = lines(required(resolved, "stderr"))
     val config = text(required(resolved, "config"))
@@ -75,21 +84,30 @@ class MigrateSuite extends FunSuite:
         assertEquals(stderr.take(2), error.message.split('\n').toList, name)
         false
       case Right((_, warnings)) =>
-        val failedLater = stderr.headOption.exists(line =>
-          line.startsWith(
-            "Error parsing the cardano-node configuration"
-          ) || line == "YAML exception:"
-        )
-        if failedLater then false
-        else
-          // resolution's own warnings (ConsistencyWarning) may follow the reader's
-          val shown = stderr.takeWhile(_.startsWith("Warning: "))
-          assertEquals(
-            shown.take(warnings.size),
-            warnings.toList.map(w => s"Warning: ${w.message}"),
-            name
-          )
-          true
+        stderr.headOption match
+          case Some(header)
+              if header.startsWith("Error parsing the cardano-node configuration (section ") =>
+            false
+          case Some("YAML exception:") => false
+          case Some(header) =>
+            assert(
+              !header.startsWith("Error parsing the cardano-node configuration"),
+              s"$name: $header"
+            )
+            val shown = stderr.takeWhile(_.startsWith("Warning: "))
+            assertEquals(
+              shown.take(warnings.size),
+              warnings.toList.map(w => s"Warning: ${w.message}"),
+              name
+            )
+            // only resolution's own warnings (ConsistencyWarning) may follow the reader's
+            shown
+              .drop(warnings.size)
+              .foreach(line => assert(!readerWarningForms.exists(line.startsWith), s"$name: $line"))
+            true
+          case None =>
+            assert(warnings.isEmpty, s"$name: ${warnings.map(_.message)}")
+            true
 
   test("config resolve: every case read as the reader reads it, the warnings of most compared") {
     val compared =
