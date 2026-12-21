@@ -29,7 +29,7 @@
   },
   "def node.LeiosClaimCheck.forged": {
    "class": "Gap",
-   "digest": "c06c2e2cf71fc071",
+   "digest": "2063db66dd43ce63",
    "note": "The forge loop finds the value as it validates the header it forged, from the state it forged on. Scarab's forger does not hand the value to the add; it is found again when the block is added, by validating its header on the state after its predecessor on the selection. Where the predecessor has left the selection by then the value is unrevealed and the certificate goes to the backstop, the Gap of #1589.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1589",
    "structure": "differs",

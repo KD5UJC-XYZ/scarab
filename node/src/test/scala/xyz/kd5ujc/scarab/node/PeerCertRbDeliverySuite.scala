@@ -111,9 +111,9 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
         case other               => fail(s"block ${h.blockNo}: $other")
     }
     val after = rules.validate(anchor, Some(anchorTip), parent, certifyingHeader) match
-      case Outcome.Valid(next: NodeHeaderState.Shelley) => next.leiosView
+      case Outcome.Valid(next: NodeHeaderState.Shelley) => next
       case other                                        => fail(s"block 24193: $other")
-    NodeHeaderRules.certRbInfo(certifyingHeader, Some(headers(2).slot), after, parent)
+    NodeHeaderRules.certRbInfo(after.claimed, Some(headers(2).slot), after.leiosView, parent)
 
   private def tipOf(h: Header) =
     ChainSync.Tip(h.point, ChainSync.UInt64.saturating(h.blockNo))

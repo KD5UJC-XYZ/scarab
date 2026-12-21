@@ -61,11 +61,11 @@
  "entries": {
   "def node.HeaderCheck.certRbOf": {
    "class": "Mirror",
-   "digest": "987c16d3f2ed6a97",
+   "digest": "bd3be60437e75301",
    "evidence": [
     "LeiosCertificateFixtureSuite"
    ],
-   "note": "checkValid's hwtCertRbInfo: the predecessor's slot is the history's tip before the header (AF.headSlot theirFrag), the view the one the header was validated against, the chain-dependent state the predecessor's.",
+   "note": "checkValid's hwtCertRbInfo: the predecessor's slot is the history's tip before the header (AF.headSlot theirFrag), the view the one the header was validated against and the header's claim the one its validation read, both from the state the validation left, the chain-dependent state the predecessor's.",
    "structure": "same",
    "upstream": [
     {

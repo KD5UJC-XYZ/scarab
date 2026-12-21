@@ -10,7 +10,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   CertRbInfo,
   LeiosClaim,
   LeiosValidClaims,
-  LeiosView,
   TipCommittee
 }
 import xyz.kd5ujc.scarab.crypto.bls.{Certificate, RbHash}
@@ -94,10 +93,8 @@ object LeiosClaimCheck:
       val before = rules.at(state)
       rules.validate(state, tip, before, header) match
         case HeaderRules.Outcome.Valid(next) =>
-          val view = next match
-            case NodeHeaderState.Shelley(_, _, _, _, leiosView) => leiosView
-            case _: NodeHeaderState.Byron                       => LeiosView.WithoutLeios
-          NodeHeaderRules.certRbInfo(header, tip.map(_.slot), view, before)
+          val (view, claimed) = next.leios
+          NodeHeaderRules.certRbInfo(claimed, tip.map(_.slot), view, before)
         case HeaderRules.Outcome.Invalid(_) | HeaderRules.Outcome.Unverifiable(_) |
             HeaderRules.Outcome.Later(_) | HeaderRules.Outcome.Undecided(_) =>
           CertRb.Unrevealed

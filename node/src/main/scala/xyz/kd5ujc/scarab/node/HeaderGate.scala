@@ -12,7 +12,7 @@ import cats.effect.syntax.all.*
 import xyz.kd5ujc.scarab.network.genesis.LimitOnPatience
 import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.consensus.{HeaderChain, HeaderRules}
-import xyz.kd5ujc.scarab.consensus.leios.{CertRb, LeiosView}
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
 import scala.concurrent.duration.*
 
@@ -196,25 +196,24 @@ object HeaderCheck:
     case MissingSelection(point: ChainSync.Point)
     case MissingState(point: ChainSync.Point)
 
-  /** What validating `header`, which extends `history`, revealed of its block's certificate
-    * ([[NodeHeaderRules.certRbInfo]]): of the node's header states only, which `witness` names, and
-    * unrevealed for any other or where the state before the header is not known.
+  /** What validating a header, which extends `history` and left the state `next`, revealed of its
+    * block's certificate ([[NodeHeaderRules.certRbInfo]]), from what that state keeps of the
+    * header's validation (its view and the header's claim), so that the header is not decoded
+    * again: of the node's header states only, which `witness` names, and unrevealed for any other
+    * or where the state before the header is not known.
     */
   private[node] def certRbOf[H](
       witness: Option[H =:= NodeHeaderState],
-      header: Header,
       history: HeaderChain[H],
       previous: Option[H],
       next: H
   ): CertRb =
     (witness, previous).tupled.fold(CertRb.Unrevealed) { (node, before) =>
-      val view = node(next) match
-        case NodeHeaderState.Shelley(_, _, _, _, leiosView) => leiosView
-        case _: NodeHeaderState.Byron                       => LeiosView.WithoutLeios
+      val (view, claimed) = node(next).leios
       val slot = history.tipPoint match
         case ChainSync.Point.Block(slot, _) => Some(slot.value)
         case ChainSync.Point.Origin         => None
-      NodeHeaderRules.certRbInfo(header, slot, view, node(before))
+      NodeHeaderRules.certRbInfo(claimed, slot, view, node(before))
     }
 
   enum Event:
@@ -951,7 +950,7 @@ object HeaderCheck:
             hc.extend(
               header,
               Some(next),
-              HeaderCheck.certRbOf(stateWitness, header, hc, previous, next)
+              HeaderCheck.certRbOf(stateWitness, hc, previous, next)
             ).fold(
               _ =>
                 protocol[Unit](

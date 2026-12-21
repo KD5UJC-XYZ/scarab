@@ -74,7 +74,7 @@ private[node] object FetchCandidates:
 
     /** The Leios build: one value for each header of the candidate, in its order, as its
       * `HeaderWithTime` holds `hwtCertRbInfo` (ouroboros-consensus ee9649b0 `HeaderValidation.hs`
-      * 608-624).
+      * 608-623).
       */
     case Kept(values: Vector[CertRb])
 
