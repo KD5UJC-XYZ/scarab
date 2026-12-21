@@ -57,7 +57,7 @@ enum WorkStatus derives CanEqual:
   case Open, Draining, Failed
 
 /** A queued key whose entry is not waiting for a worker: the invariant the transitions keep, broken
-  * (the `error` of `withOwnedWorkN`'s dequeue, `OwnedWork.hs:177-178` at ee9649b0). A worker that
+  * (the `error` of `withOwnedWorkN` 's dequeue, `OwnedWork.hs:177-178` at ee9649b0). A worker that
   * meets it fails with it, as the reference's worker dies of that `error`.
   */
 case object QueuedWithoutOwner
@@ -205,7 +205,9 @@ final case class OwnedWork[K, V] private (
     * the entry a worker took, by its ticket, is settled: a queued one keeps its place.
     */
   def settled(key: K, ticket: Ticket, confirmed: Boolean): OwnedWork[K, V] =
-    entries.get(key).filter(entry => entry.ticket == ticket && entry.phase != WorkPhase.Queued) match
+    entries
+      .get(key)
+      .filter(entry => entry.ticket == ticket && entry.phase != WorkPhase.Queued) match
       case Some(_) =>
         copy(
           entries = entries - key,

@@ -194,7 +194,7 @@
   },
   "def consensus.leios.fetch.OwnedWork#settled": {
    "class": "Mirror",
-   "digest": "3d0fffbc9801b948",
+   "digest": "3b239a5391116f3f",
    "evidence": [
     "OwnedWorkSuite",
     "OwnershipSuite"
