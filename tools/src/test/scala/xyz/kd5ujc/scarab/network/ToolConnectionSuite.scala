@@ -38,7 +38,7 @@ class ToolConnectionSuite extends FailsOnUncaught:
         )
         raw.write(Chunk.concat(written)) *>
           ToolConnection
-            .resource(ours, Set(Protocols.LeiosNotify), offered, muxConfig, suite)
+            .resource(ours, Set(Protocols.LeiosNotify), offered, muxConfig, suite, Set.empty)
             .use(connection => use(connection.mux))
       }
     }

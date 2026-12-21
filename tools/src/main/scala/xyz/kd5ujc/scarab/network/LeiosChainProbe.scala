@@ -2,8 +2,8 @@
 package xyz.kd5ujc.scarab.network
 
 import xyz.kd5ujc.scarab.protocol.ProtocolError
-import cats.effect.{ExitCode, IO, IOApp}
-import cats.mtl.Handle
+import cats.effect.{ExitCode, IO, IOApp, Resource}
+import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import com.comcast.ip4s.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
@@ -103,6 +103,22 @@ object LeiosChainProbe extends IOApp:
         case _ => None
     yield EbPoint(slot, eb)
 
+  /** The probe's connection over `bearer`, offering `version` alone, initiator-only: ChainSync,
+    * BlockFetch and KeepAlive, and LeiosNotify and LeiosFetch when the version agreed has them
+    * ([[ToolConnection.Leios]]).
+    */
+  private[network] def connect(bearer: Bearer[IO], magic: Long, version: Int)(using
+      Raise[IO, NetworkError]
+  ): Resource[IO, ToolConnection] =
+    ToolConnection.resource(
+      bearer,
+      Set(Protocols.ChainSync, Protocols.BlockFetch, Protocols.KeepAlive),
+      Vector(version -> Handshake.Data(magic, initiatorOnly = true)),
+      Mux.Config(ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios)),
+      Handshake.Suite.LeiosNodeToNode,
+      LeiosProbe.leiosProtocols
+    )
+
   private def probe(
       addr: SocketAddress[Host],
       magic: Long,
@@ -110,20 +126,9 @@ object LeiosChainProbe extends IOApp:
       from: ChainSync.Point,
       step: Step
   ): IO[Unit] =
-    val protocols = Set(Protocols.ChainSync, Protocols.BlockFetch, Protocols.KeepAlive)
     Handle
       .allow[NetworkError] {
-        (for
-          bearer <- Bearer.tcp[IO](addr, 10.seconds)
-          connection <- ToolConnection.resource(
-            bearer,
-            protocols,
-            Vector(version -> Handshake.Data(magic, initiatorOnly = true)),
-            Mux.Config(ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios)),
-            Handshake.Suite.LeiosNodeToNode,
-            LeiosProbe.leiosProtocols
-          )
-        yield connection).use { connection =>
+        Bearer.tcp[IO](addr, 10.seconds).flatMap(connect(_, magic, version)).use { connection =>
           val ToolConnection(mux, agreed) = connection
           for
             _ <- IO.println(s"handshake: version ${agreed.version}")

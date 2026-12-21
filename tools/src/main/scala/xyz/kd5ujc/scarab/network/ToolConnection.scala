@@ -33,7 +33,8 @@ object ToolConnection:
     *   the connection is agreed duplex
     * @param leios
     *   the Leios mini-protocols, whether `protocols` names them or not: installed only when the
-    *   version agreed has them ([[Leios]])
+    *   version agreed has them ([[Leios]]). It has no default, nor has `suite`, so that a tool that
+    *   runs them cannot leave them out unnoticed; one that runs none passes the empty set
     * @param config
     *   the multiplexer's settings but its `duplex`: the multiplexer carries both sides of every
     *   mini-protocol whatever the offers, so that an SDU is refused first by whether the version
@@ -47,8 +48,8 @@ object ToolConnection:
       protocols: Set[Int],
       offers: Vector[(Int, Handshake.Data)],
       config: Mux.Config,
-      suite: Handshake.Suite = Handshake.Suite.NodeToNode,
-      leios: Set[Int] = Set.empty
+      suite: Handshake.Suite,
+      leios: Set[Int]
   )(using Raise[IO, NetworkError]): Resource[IO, ToolConnection] =
     for
       mux <- Mux.handshakeResource(

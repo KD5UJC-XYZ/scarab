@@ -301,7 +301,8 @@ object TxSubmitPeer extends IOApp:
                 protocols,
                 offers,
                 Mux.Config(ingress = IngressLimits.nodeToNode(build)),
-                ntn.suite
+                ntn.suite,
+                Set.empty
               )
             yield connection).use { case ToolConnection(mux, agreed) =>
               // the build's rule for a request past the window, at the version agreed, as the
