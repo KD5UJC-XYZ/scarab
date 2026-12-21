@@ -9,3 +9,10 @@
   duplex, and installs their responders only when the peer agreed a duplex connection, as the reference
   registers no responder direction on a unidirectional one. `LeiosProbe listen` reports at once that the
   peer agreed initiator-only, where it waited out its time and reported that nothing was received.
+
+### Fixed (tools, #1573)
+
+- `LeiosProbe` and `LeiosChainProbe` install LeiosNotify and LeiosFetch only when the version agreed has
+  them, from 16 as rc-2026w51 does, and below it report that the version has no Leios mini-protocols
+  instead of a connection error from the peer: a probe that pulls, `listen`, and `LeiosChainProbe`'s
+  `notify` and `fetch` steps stop there; a `ping-only` probe runs at any version.

@@ -48,8 +48,8 @@ class LeiosProbeSuite extends FailsOnUncaught:
           sent(raw).find(_.protocol == Protocols.KeepAlive).compile.drain *>
           raw.write(sdu(Protocols.LeiosNotify, Bytes(Vector(0.toByte))))
         peer.background.surround(
-          ToolConnection
-            .resource(ours, LeiosProbe.protocols, offers, LeiosProbe.leios, suite)
+          LeiosProbe
+            .connect(ours, offers)
             .use(LeiosProbe.session(_, 1.hour, pingOnly = true, (_, _, _) => IO.unit))
         )
       }
@@ -74,15 +74,8 @@ class LeiosProbeSuite extends FailsOnUncaught:
     val run = typed {
       Bearer.inMemory[IO]().flatMap { (ours, raw) =>
         raw.write(sdu(Protocols.Handshake, accepted)) *>
-          ToolConnection
-            .resource(
-              ours,
-              LeiosProbe.protocols,
-              duplex,
-              // as `listen` asked before
-              LeiosProbe.leios.copy(duplex = true),
-              suite
-            )
+          LeiosProbe
+            .connect(ours, duplex)
             .use(connection =>
               (IO.monotonic, LeiosProbe.listening(connection, 1.hour), IO.monotonic)
                 .mapN((start, heard, end) => (heard, end - start))
@@ -109,8 +102,8 @@ class LeiosProbeSuite extends FailsOnUncaught:
           .encode(WireMux.Sdu(0, Protocols.LeiosNotify, WireMux.Direction.Initiator, request))
           .fold(error => fail(error.message), b => Chunk.array(b.toArray))
         raw.write(sdu(Protocols.Handshake, accepted) ++ asked) *>
-          ToolConnection
-            .resource(ours, LeiosProbe.protocols, duplex, LeiosProbe.leios, suite)
+          LeiosProbe
+            .connect(ours, duplex)
             .use(LeiosProbe.listening(_, 1.hour))
       }
     }
@@ -122,4 +115,98 @@ class LeiosProbeSuite extends FailsOnUncaught:
           Right(LeiosProbe.Heard.Received(Observed(LeiosNotify.Message.RequestNext, request)))
         )
       )
+  }
+
+  // a peer without experimental protocols agrees 15 at most (`latestReleasedNodeVersion`,
+  // ouroboros-consensus ee9649b0
+  // `ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs:357`),
+  // a version without the Leios mini-protocols (`versionHasLeios`,
+  // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:1693-1695`)
+  private val probing = Vector(14, 15, 16, 17)
+  private def released(initiatorOnly: Boolean): Bytes =
+    val ours = probing.map(_ -> Handshake.Data(42L, initiatorOnly))
+    val theirs = Vector(14, 15).map(_ -> Handshake.Data(42L, initiatorOnly))
+    Handshake
+      .clientStart(suite, ours)
+      .flatMap((_, proposal) => Handshake.responder(suite, theirs, proposal))
+      .flatMap((answer, _) => Handshake.encode(suite, answer))
+      .fold(e => fail(e.message), identity)
+
+  test("only from version 16 has a connection the Leios mini-protocols") {
+    assertEquals(
+      Vector(14, 15, 16, 17).map(ToolConnection.Leios.at),
+      Vector(
+        ToolConnection.Leios.Absent,
+        ToolConnection.Leios.Absent,
+        ToolConnection.Leios.Present,
+        ToolConnection.Leios.Present
+      )
+    )
+  }
+
+  test("a run that pulls reports at once that version 15 has no Leios mini-protocols") {
+    val run = typed {
+      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        raw.write(sdu(Protocols.Handshake, released(initiatorOnly = true))) *>
+          LeiosProbe
+            .connect(ours, probing.map(_ -> Handshake.Data(42L, initiatorOnly = true)))
+            .use(connection =>
+              (
+                IO.monotonic,
+                LeiosProbe.session(connection, 1.hour, pingOnly = false, (_, _, _) => IO.unit),
+                IO.monotonic
+              ).mapN((start, ran, end) => (connection.agreed.version, ran, end - start))
+            )
+      }
+    }
+    TestControl
+      .executeEmbed(run)
+      .map(result => assertEquals(result, Right((15, LeiosProbe.Ran.NoLeios(15), Duration.Zero))))
+  }
+
+  test(
+    "a ping-only run runs at version 15, where a reply on LeiosNotify is of no mini-protocol " +
+      "of the connection"
+  ) {
+    val run = typed {
+      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        // the peer agrees 15 and, once the probe's first ping has come, replies on LeiosNotify,
+        // which a connection of version 15 does not have
+        val peer = raw.write(sdu(Protocols.Handshake, released(initiatorOnly = true))) *>
+          sent(raw).find(_.protocol == Protocols.KeepAlive).compile.drain *>
+          raw.write(sdu(Protocols.LeiosNotify, Bytes(Vector(0.toByte))))
+        peer.background.surround(
+          LeiosProbe
+            .connect(ours, probing.map(_ -> Handshake.Data(42L, initiatorOnly = true)))
+            .use(LeiosProbe.session(_, 1.hour, pingOnly = true, (_, _, _) => IO.unit))
+        )
+      }
+    }
+    TestControl
+      .executeEmbed(run)
+      .map(ended =>
+        assertEquals(
+          ended.map(_ => ()),
+          Left(
+            NetworkError.IllegalTransition(
+              Protocols.LeiosNotify,
+              NetworkError.RuntimeViolation.UnexpectedProtocol(Protocols.LeiosNotify)
+            )
+          )
+        )
+      )
+  }
+
+  test("a listening run reports at once that version 15 has no Leios mini-protocols") {
+    val run = typed {
+      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        raw.write(sdu(Protocols.Handshake, released(initiatorOnly = false))) *>
+          LeiosProbe
+            .connect(ours, probing.map(_ -> Handshake.Data(42L, initiatorOnly = false)))
+            .use(LeiosProbe.listening(_, 1.hour))
+      }
+    }
+    TestControl
+      .executeEmbed(run)
+      .map(heard => assertEquals(heard, Right(LeiosProbe.Heard.NoLeios(15))))
   }
