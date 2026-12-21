@@ -212,10 +212,10 @@
    "class": "Mirror",
    "digest": "28d76d74b48e811d",
    "evidence": [
-    "LeiosDbCasesSuite",
     "LeiosStoreSuite"
    ],
-   "structure": "same",
+   "note": "the reference's writeEbBody returns a Promise once the write is submitted to the writer's queue, and a write that fails raises when the caller awaits it; here the call returns once the write has committed, with the receipt, or raises the failure itself. The receipt is the reference's: LeiosDbCasesSuite runs the reference's cases of it, through the call; no suite compares a failure delivered on await (#1688)",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
@@ -233,10 +233,10 @@
    "class": "Mirror",
    "digest": "2e2e9bcd9fdd5d9d",
    "evidence": [
-    "LeiosDbCasesSuite",
     "LeiosStoreSuite"
    ],
-   "structure": "same",
+   "note": "the reference's writeTxs returns a Promise once the write is submitted to the writer's queue, and a write that fails raises when the caller awaits it; here the call returns once the write has committed, with the receipt, or raises the failure itself. The receipt is the reference's: LeiosDbCasesSuite runs the reference's cases of it, through the call; no suite compares a failure delivered on await (#1688)",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
