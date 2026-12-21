@@ -18,6 +18,7 @@ import xyz.kd5ujc.scarab.ledger.{
   ValidationError
 }
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.consensus.genesis.DiffusionPunishment
 import xyz.kd5ujc.scarab.consensus.{Background, ChainSelection, LeiosBlockInfo}
 import xyz.kd5ujc.scarab.network.selection.{BlockFetchPolicy, Fetched, FetchMode}
@@ -985,7 +986,8 @@ object BlockPool:
       attribution: AttributionPolicy,
       build: ReferenceBuild,
       selection: Option[F[ChainSelection.Local]] = None,
-      recovered: Option[Recovered[F]] = None
+      recovered: Option[Recovered[F]] = None,
+      claims: Option[LeiosClaims[F]] = None
   ): F[BlockPool[F]] =
     fs2.concurrent
       .SignallingRef[F, Slots[F]](Slots(Map.empty, 0L, 0L, Map.empty, 0, None))
@@ -1020,23 +1022,27 @@ object BlockPool:
             InvalidBlocks
               .create[F](cutoff =>
                 // the blocks without a verdict are pruned at the same cutoff as the invalid ones,
-                // and the acquired endorser blocks as the reference prunes them when it schedules
-                // the collection (`pruneAcquiredLeiosEbs`, `ChainDB/Impl/Background.hs:381-386` at
-                // ouroboros-consensus 2416493b)
-                noVerdict.pruneBefore(cutoff) *> leios.pruned(cutoff) *> slots.update { current =>
-                  val expired = current.headers.collect {
-                    case (hash, metadata)
-                        if metadata.header.slot < cutoff && !current.fresh(hash) =>
-                      hash
-                  }.toSet
-                  current.copy(
-                    entries = current.entries -- expired,
-                    headers = current.headers -- expired,
-                    fresh = current.fresh -- expired,
-                    pinned = current.pinned -- expired,
-                    processed = current.processed.collectedBelow(cutoff)
-                  )
-                }
+                // and the certified claims and the acquired endorser blocks as the reference prunes
+                // both in one transaction when it schedules the collection (`scheduleGC'`,
+                // `ChainDB/Impl/Background.hs` 379-385 at ouroboros-consensus ee9649b0): the claims
+                // first, so that once the acquired set is pruned, and its immutable tip reported, no
+                // claim older than the tip can be established
+                noVerdict.pruneBefore(cutoff) *>
+                  claims.traverse_(_.pruned(Word64.clamped(cutoff))) *>
+                  leios.pruned(cutoff) *> slots.update { current =>
+                    val expired = current.headers.collect {
+                      case (hash, metadata)
+                          if metadata.header.slot < cutoff && !current.fresh(hash) =>
+                        hash
+                    }.toSet
+                    current.copy(
+                      entries = current.entries -- expired,
+                      headers = current.headers -- expired,
+                      fresh = current.fresh -- expired,
+                      pinned = current.pinned -- expired,
+                      processed = current.processed.collectedBelow(cutoff)
+                    )
+                  }
               )
               .flatMap(invalid =>
                 BlockAdmissions

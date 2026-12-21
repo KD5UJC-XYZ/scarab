@@ -45,6 +45,7 @@
    "class": "Mirror",
    "digest": "efe5ea92bd1de674",
    "evidence": [
+    "LeiosClaimsPruningSuite",
     "LeiosFocusSuite"
    ],
    "structure": "same",

@@ -2720,7 +2720,8 @@ object Main extends IOApp:
               case Left(error)  => fatalSink(Fatal.Storage(error)) *> IO.never
             }
       // the run's build decides what a fetch request holds of its headers
-      // ([[FetchCoordinator.Matching]])
+      // ([[FetchCoordinator.Matching]]); the certified claims are pruned with the acquired
+      // endorser blocks, in the pool's collection
       blockPool <- BlockPool.create[IO](
         fetchPolicy,
         BlockPool.AttributionPolicy(),
@@ -2734,7 +2735,8 @@ object Main extends IOApp:
             received.invalidate,
             received.forgetLeiosCertsAtStartUpExcept
           )
-        )
+        ),
+        Some(rules.leiosClaims)
       )
       _ <- stall.reporter.install(
         StallDiagnostics.Sources(
@@ -3272,20 +3274,9 @@ object Main extends IOApp:
               // the Recovery Path (`leiosFetchCertificateFocuser`, `LeiosFetch/Kernel.hs` 764-796
               // at ee9649b0): each claim the check newly establishes focuses its election on the
               // endorser block it certifies, which is how one whose announcement was missed is
-              // fetched (issue 1566); the claims are pruned as the acquired set is, at the
-              // immutable tip (`pruneLeiosValidClaims`, `Background.hs` 384)
+              // fetched (issue 1566); the claims are pruned by the pool, with the acquired set
               LeiosFocus
                 .run(supply.leiosClaims.consume, node.shared.outstanding, node.shared.wake)
-                .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
-                .background *>
-              blockPool.leios.immutableSlots
-                .evalMap(slot =>
-                  supply.leiosClaims.pruned(
-                    xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(slot)
-                  )
-                )
-                .compile
-                .drain
                 .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
                 .background *> leiosGate.kept(
                 time,
