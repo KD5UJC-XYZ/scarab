@@ -1899,10 +1899,11 @@
     {
       "module": "tools",
       "path": "node/forge",
-      "responsibility": "Hand-run checks of a post-quantum pool's leader slots, in the `node.forge` package for its package-private access: the slots of one epoch that a VRF key leads under given inputs, as the forger's leader check decides them, to compare with the list another node logs; and that epoch's schedule decided with the Go library's VRF and with the JVM's, compared slot by slot",
+      "responsibility": "Hand-run checks of a post-quantum pool's leader slots, in the `node.forge` package for its package-private access: the slots of one epoch that a VRF key leads under given inputs, as the forger's leader check decides them, to compare with the list another node logs; that epoch's schedule decided with the Go library's VRF and with the JVM's, compared slot by slot; and the time each takes to decide it",
       "entryPoints": [
         "PqLeaderSlots",
-        "PqScheduleCompare"
+        "PqScheduleCompare",
+        "PqScheduleTiming"
       ],
       "suites": [],
       "docs": []
