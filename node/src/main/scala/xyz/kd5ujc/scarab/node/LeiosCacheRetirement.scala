@@ -21,7 +21,23 @@ import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
   */
 final class LeiosCacheRetirement[F[_]: FlatMap](cache: LeiosTxCache[F], store: LeiosStore[F])
     extends LeiosStore[F]:
-  export store.{promoteToImmutable as _, *}
+  // Named, not `*`: the forwarders of a wildcard export were emitted in an order that changed from
+  // one compilation to the next, so the release build was not reproducible. A member the store
+  // gains and this list lacks leaves the class abstract, which does not compile.
+  export store.{
+    writeEbBody,
+    writeTxs,
+    lookupEbBody,
+    lookupEbClosure,
+    batchRetrieveTxs,
+    scanEbPoints,
+    scanCompleteEbClosuresNotOlderThanSlot,
+    garbageCollect,
+    truncateImmutable,
+    isImmutable,
+    chainMark,
+    markChain
+  }
 
   def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
       Raise[F, LeiosStoreError]

@@ -7,6 +7,7 @@
   {"id": "text-policy", "title": "text policy guard", "argv": ["scripts/check_text_policy.py"]},
   {"id": "json-readers", "title": "a file the reference reads with aeson is not read with circe's parser", "argv": ["scripts/check_json_readers.py"]},
   {"id": "imperative", "title": "no new try/catch/finally in main sources", "argv": ["scripts/check_imperative.py"]},
+  {"id": "wildcard-exports", "title": "no wildcard export in main sources", "argv": ["scripts/check_wildcard_exports.py"]},
   {"id": "lanes", "title": "the lanes' catalogue holds each non-waiting capability's law, each must-deliver edge's decision and each critical source's waiting calls", "argv": ["scripts/check_lanes.py"]},
   {"id": "java-sources", "title": "the Java main sources are the recorded list, hold no Unicode escape or character javac ignores in a token, and no file has more throws than its baseline", "argv": ["scripts/check_java_sources.py"]},
   {"id": "test-sleeps", "title": "no new sleeps in tests", "argv": ["scripts/check_test_sleeps.py"]},
