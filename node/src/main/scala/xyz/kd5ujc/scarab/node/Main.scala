@@ -972,15 +972,92 @@ object Main extends IOApp:
       case Command.Run =>
         options.configFile
           .flatTraverse(file =>
-            IO.blocking(new String(Files.readAllBytes(file), "UTF-8")).attempt.map(_.toOption)
+            IO.blocking(new String(Files.readAllBytes(file), "UTF-8"))
+              .attempt
+              .map(_.toOption.map(file -> _))
           )
-          .map(text =>
-            log.TraceOptions
-              .fromConfig(text)
-              .map(thresholds =>
-                options.copy(log = options.log.copy(defaults = LogDefaults.Reference(thresholds)))
-              )
+          .flatMap {
+            case Some((file, text)) =>
+              envelopeTracing(options.referenceBuild, file, text)
+                .getOrElse(IO.pure(log.TraceOptions.fromConfig(Some(text))))
+            case None => IO.pure(log.TraceOptions.fromConfig(None))
+          }
+          .map(
+            _.map(thresholds =>
+              options.copy(log = options.log.copy(defaults = LogDefaults.Reference(thresholds)))
+            )
           )
+
+  /** The thresholds of an envelope configuration, under a build that reads one: cardano-config's
+    * `resolveTracingConfiguration` (`src/Cardano/Configuration/File/Tracing.hs` 117-127 at
+    * 6ab54503) of its `Configuration` 's `HermodTracing`, which the node takes as it is. None
+    * names, `mkConfiguration`; an object, its options over the root's fallback alone; a string, the
+    * file it names against the configuration's directory, read as trace-dispatcher reads it
+    * ([[tracingFile]]). Any other value sets the fallback here: the start's reading of the
+    * configuration refuses it. `None` for a flat file or a build that reads none.
+    */
+  private[node] def envelopeTracing(
+      build: ReferenceBuild,
+      file: Path,
+      text: String
+  ): Option[IO[Either[ConfigError, Map[log.EventKind, log.Threshold]]]] =
+    build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => None
+      case ReferenceBuild.Release11_2 =>
+        io.circe.parser
+          .parse(text)
+          .toOption
+          .flatMap(_.asObject)
+          .flatMap(_("Configuration"))
+          .map { configuration =>
+            val hermod = configuration.asObject.flatMap(_("HermodTracing"))
+            (hermod.flatMap(_.asString), hermod.flatMap(_.asObject)) match
+              case (Some(named), _) =>
+                tracingFile(
+                  Option(file.toAbsolutePath.getParent).getOrElse(Path.of(".")).resolve(named),
+                  TracingRedirects
+                )
+              case (None, Some(options)) =>
+                IO.pure(log.TraceOptions.thresholds(options, log.TraceOptions.Base.FallbackOnly))
+              case (None, None) => IO.pure(Right(log.TraceOptions.fallback))
+          }
+
+  /** The redirects trace-dispatcher follows from one tracing file to the next. */
+  private val TracingRedirects = 4
+
+  /** A tracing configuration file as trace-dispatcher reads one (`readConfigurationInt`'s `go`,
+    * trace-dispatcher 2.13.4 `src/Cardano/Logging/ConfigurationParser.hs` 226-232): an object whose
+    * `HermodTracing` is a string names the next file, against this one's directory, up to four
+    * times over; any other is read for its options over the root's fallback alone. The file is read
+    * as JSON (YAML is #1002's gap).
+    */
+  private def tracingFile(
+      file: Path,
+      redirects: Int
+  ): IO[Either[ConfigError, Map[log.EventKind, log.Threshold]]] =
+    IO.blocking(new String(Files.readAllBytes(file), "UTF-8")).attempt.flatMap {
+      case Left(error) => IO.pure(Left(ConfigError(ConfigProblem.FileRead(file.toString, error))))
+      case Right(text) =>
+        io.circe.parser.parse(text) match
+          case Left(failure) =>
+            IO.pure(Left(ConfigError(ConfigProblem.JsonSyntax(file.toString, failure))))
+          case Right(json) =>
+            val top = json.asObject
+            top.flatMap(_("HermodTracing")).flatMap(_.asString) match
+              case Some(next) if redirects > 0 =>
+                tracingFile(
+                  Option(file.getParent).getOrElse(Path.of(".")).resolve(next),
+                  redirects - 1
+                )
+              case Some(_) =>
+                IO.pure(Left(ConfigError(ConfigProblem.TracingRedirects(file.toString))))
+              case None =>
+                IO.pure(
+                  top
+                    .toRight(ConfigError(ConfigProblem.ExpectedObject(file.toString, json)))
+                    .flatMap(log.TraceOptions.thresholds(_, log.TraceOptions.Base.FallbackOnly))
+                )
+    }
 
   /** The node's Antithesis assertions: with `--assertions-file`, recorded to that file, appended
     * to; without it, none. A file that cannot be written is said once, as an `error` line, and the
@@ -1174,7 +1251,9 @@ object Main extends IOApp:
     options.configFile match
       case Some(file) =>
         for
-          config <- NodeSetup.readConfig(options.referenceBuild)(file)
+          config <- NodeSetup
+            .readConfigFile(options.referenceBuild)(file, configCommandLine(options))
+            .map(_.config)
           _ <- config.settings.rpc.withNodeSocket(options.localSocket).leftMap(_.refusal)
           setup <- NodeSetup.fromConfig(options.referenceBuild)(config, file, options.genesisDir)
         yield setup
@@ -1186,6 +1265,29 @@ object Main extends IOApp:
             )
           )
           .flatMap(NodeSetup.fromDirectory(options.referenceBuild))
+
+  /** The command line as cardano-config's `parseCliArgs` reads the flags the node shares with it,
+    * against which an envelope configuration is resolved ([[NodeSetup.readConfigFile]]): the
+    * database and socket paths, the forging credentials and `--start-as-non-producing-node`. The
+    * node has no gRPC flags.
+    */
+  private[node] def configCommandLine(options: Options): cardanoconfig.Resolve.CommandLine =
+    import cardanoconfig.Resolve.{Credentials, KesSource}
+    cardanoconfig.Resolve.CommandLine(
+      options.db.map(path => cardanoconfig.Sections.DatabasePaths.Single(path.toString)),
+      options.localSocket,
+      options.forge.fold(Credentials.empty)(files =>
+        Credentials.empty.copy(
+          shelleyKes = Some(KesSource.KeyFile(files.kesSkey.toString)),
+          shelleyVrfKey = Some(files.vrfSkey.toString),
+          shelleyOperationalCertificate = Some(files.opCert.toString),
+          shelleyBlsKey = files.blsSkey.map(_.toString)
+        )
+      ),
+      Option.when(options.startAsNonProducingNode)(true),
+      None,
+      None
+    )
 
   /** The top-level keys of the configuration the node does not read, which it reports at start for
     * a genesis directory's configuration (`--genesis-dir` alone), its own way to be configured. A
@@ -1670,8 +1772,13 @@ object Main extends IOApp:
       )
       // the configuration, then the VRF key's permissions, then the genesis and the credentials
       // (`Run.hs` 183-201)
+      // what reading it had to say, on stdout as the reference's early tracer writes it (`Run.hs`
+      // 203-205 at 206291115)
       _ <- requested.configFile.traverse_(file =>
-        IO.blocking(NodeSetup.readConfig(requested.referenceBuild)(file)).flatMap(admitted)
+        IO.blocking(
+          NodeSetup.readConfigFile(requested.referenceBuild)(file, configCommandLine(requested))
+        ).flatMap(admitted)
+          .flatMap(_.report.traverse_(IO.println))
       )
       _ <- requested.forge.traverse_(files =>
         KeyGuard.permissions[IO](files.vrfSkey, Log.sink[ForgeEvents, ForgeEvent, IO])

@@ -7,6 +7,8 @@ import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.json.{JsonKey, JsonObject, JsonValue, NativeJson}
+import xyz.kd5ujc.scarab.node.RpcSettings
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** Every case of `fixtures/reference/cardano-config-resolve`: a configuration file and a command
   * line run through `cardano-node config resolve` of the 11.2.4 release binary. Its documents are
@@ -356,6 +358,130 @@ class ResolveSuite extends FunSuite:
     val differing = verdicts.collect { case Left(d) => d }
     assert(differing.isEmpty, s"${differing.size} differ:\n${differing.take(15).mkString("\n")}")
     assert(verdicts.size >= 100, verdicts.size)
+  }
+
+  /** A scalar of the release's resolved configuration, as the adapter test compares it. */
+  private def scalar(value: JsonValue): String = value match
+    case JsonValue.String(_) => text(value)
+    case JsonValue.Bool(b)   => b.toString
+    case JsonValue.Number(n) =>
+      (BigDecimal(n.coefficient) * BigDecimal(10).pow(n.base10Exponent.toInt)).bigDecimal
+        .stripTrailingZeros()
+        .toPlainString
+    case other => fail(s"not a scalar: $other")
+
+  private def at(o: JsonObject, section: String, key: String): Option[String] =
+    o.get(JsonKey.fromString(section))
+      .flatMap(field(_, key))
+      .filterNot(_ == JsonValue.Null)
+      .map(scalar)
+
+  test(
+    "adapter: every configuration the release resolved adapts to the node's, with the release's genesis files, hashes, socket, magic, capacity, hard forks and gRPC; a split database is refused"
+  ) {
+    val eras = List(
+      Era.Shelley -> "Shelley",
+      Era.Allegra -> "Allegra",
+      Era.Mary -> "Mary",
+      Era.Alonzo -> "Alonzo",
+      Era.Babbage -> "Babbage",
+      Era.Conway -> "Conway"
+    )
+    val verdicts = cases.flatMap { c =>
+      val name = text(required(c, "name"))
+      val released = field(c, "resolved").collect { case JsonValue.Object(o) => o }
+      (released, field(c, "kept")) match
+        case (Some(theirs), None) =>
+          readFile(c).toOption
+            .filter(_ => readSections(c).isRight)
+            .flatMap((configuration, _) =>
+              Resolve
+                .resolve(commandLine(lines(required(c, "args"))), JsonValue.Object(configuration))
+                .toOption
+            )
+            .map { (resolved, _) =>
+              val split = theirs
+                .get(JsonKey.fromString("Storage"))
+                .flatMap(field(_, "DatabasePath"))
+                .exists { case JsonValue.Object(_) => true; case _ => false }
+              (Adapter.nodeConfig(resolved, ReferenceBuild.Release11_2), split) match
+                case (Left(Adapter.AdapterError.SplitDatabase(_, _)), true) => Right(false)
+                case (Right(config), false) =>
+                  val settings = config.settings
+                  val pairs = List(
+                    "ByronGenesisFile" -> Some(config.files.byron),
+                    "ShelleyGenesisFile" -> Some(config.files.shelley),
+                    "AlonzoGenesisFile" -> Some(config.files.alonzo),
+                    "ConwayGenesisFile" -> Some(config.files.conway),
+                    "CheckpointsFile" -> config.files.checkpoints,
+                    "ByronGenesisHash" -> config.hashes.byron.map(_.hex),
+                    "ShelleyGenesisHash" -> config.hashes.shelley.map(_.hex),
+                    "AlonzoGenesisHash" -> config.hashes.alonzo.map(_.hex),
+                    "ConwayGenesisHash" -> config.hashes.conway.map(_.hex),
+                    "CheckpointsFileHash" -> config.hashes.checkpoints.map(_.hex),
+                    "StartAsNonProducingNode" -> settings.startAsNonProducingNode.map(_.toString)
+                  ).map((key, ours) => (s"Protocol.$key", ours, at(theirs, "Protocol", key))) ++
+                    List(
+                      (
+                        "Protocol.RequiresNetworkMagic",
+                        config.requiresNetworkMagic
+                          .map(m => if m then "RequiresMagic" else "RequiresNoMagic"),
+                        at(theirs, "Protocol", "RequiresNetworkMagic")
+                          .orElse(Some("RequiresNoMagic"))
+                      ),
+                      (
+                        "Testing.DijkstraGenesisFile",
+                        config.files.dijkstra,
+                        at(theirs, "Testing", "DijkstraGenesisFile")
+                      ),
+                      (
+                        "Testing.DijkstraGenesisHash",
+                        config.hashes.dijkstra.map(_.hex),
+                        at(theirs, "Testing", "DijkstraGenesisHash")
+                      ),
+                      (
+                        "Testing.ExperimentalHardForksEnabled",
+                        Some(settings.experimentalHardForksEnabled.toString),
+                        at(theirs, "Testing", "ExperimentalHardForksEnabled")
+                      ),
+                      (
+                        "LocalConnections.SocketPath",
+                        settings.socketPath,
+                        at(theirs, "LocalConnections", "SocketPath")
+                      ),
+                      (
+                        "LocalConnections.EnableGrpc",
+                        Some((settings.rpc == RpcSettings.Enabled).toString),
+                        at(theirs, "LocalConnections", "EnableGrpc")
+                      ),
+                      (
+                        "Mempool.CapacityBytesOverride",
+                        settings.mempoolCapacityBytes.map(_.toLong.toString),
+                        // `ByteSize32 . fromIntegral`: the low 32 bits
+                        at(theirs, "Mempool", "CapacityBytesOverride")
+                          .map(n => (BigInt(n) & BigInt(0xffffffffL)).toString)
+                      )
+                    ) ++ eras.map((era, label) =>
+                      (
+                        s"Testing.Test${label}HardForkAtEpoch",
+                        config.hardForkEpochs.get(era).map(_.toString),
+                        at(theirs, "Testing", s"Test${label}HardForkAtEpoch")
+                      )
+                    )
+                  val differing = pairs.collect {
+                    case (key, ours, release) if ours != release =>
+                      s"$key ours $ours release $release"
+                  }
+                  Either.cond(differing.isEmpty, true, s"$name: ${differing.mkString("; ")}")
+                case (other, _) => Left(s"$name: split $split, adapted $other")
+            }
+        case _ => None
+    }
+    val differing = verdicts.collect { case Left(d) => d }
+    assert(differing.isEmpty, s"${differing.size} differ:\n${differing.take(15).mkString("\n")}")
+    // both ways: the examples' own split database, and the configurations the node takes
+    assert(verdicts.count(_ == Right(true)) >= 20, verdicts)
+    assert(verdicts.count(_ == Right(false)) >= 20, verdicts)
   }
 
   test("role defaults: each is the Configuration object of cardano-config's defaults file") {

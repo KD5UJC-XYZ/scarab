@@ -10,11 +10,12 @@ import xyz.kd5ujc.scarab.network.selection.ConsensusMode
 import xyz.kd5ujc.scarab.node.log.{EventKind, NodeEvent, Render, Traced}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
-/** The two dialects of a node configuration: the flat one, every key at the top level, which the
-  * node reads, and the cardano-config envelope of cardano-node 11.2.1, every setting nested under
-  * `Configuration`, which it does not read yet. An envelope is refused wherever the reference's
-  * dialect test (`classifyConfigurationFile`) applies, never read as an empty configuration; the
-  * keys of a genesis directory's configuration that the node does not read are reported.
+/** The two dialects of a node configuration: the flat one, every key at the top level, and the
+  * cardano-config envelope, every setting nested under `Configuration`. Under 11.2 a `--config`
+  * envelope is resolved with cardano-config; elsewhere an envelope is refused wherever the
+  * reference's dialect test (`classifyConfigurationFile`) applies, never read as an empty
+  * configuration. The keys of a genesis directory's configuration that the node does not read are
+  * reported.
   */
 class ConfigDialectSuite extends FunSuite:
   private val preview = Path.of("fixtures", "preview", "genesis")
@@ -95,7 +96,9 @@ class ConfigDialectSuite extends FunSuite:
     assertEquals(problem(Main.configured(options)), refused, "--genesis-dir, completed")
   }
 
-  test("with --config the envelope is refused as the selected build's node tells it apart") {
+  test(
+    "with --config the 11.2 build resolves the envelope, the Leios build refuses it, 11.1 reads it flat"
+  ) {
     val file = directory(envelope).resolve("config.json")
     // cardano-node 11.1.3 reads every file flat and stops at the first required key it misses
     assertEquals(
@@ -103,15 +106,40 @@ class ConfigDialectSuite extends FunSuite:
       Left(ConfigProblem.MissingField("configuration", "ByronGenesisFile (or GenesisFile)")),
       "11.1"
     )
-    // 11.2.1 and the Leios build tell the envelope by its Configuration key; it is not read yet
-    List(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
-      assertEquals(problem(NodeSetup.readConfig(build)(file)), refused, build.name)
-      assertEquals(
-        problem(NodeSetup.fromConfigFile(build)(file)),
-        refused,
-        s"${build.name}: the setup"
-      )
-    }
+    // 11.2.4 tells the envelope by its Configuration key and resolves it with cardano-config, as a
+    // relay with every setting from the file
+    NodeSetup.readConfigFile(ReferenceBuild.Release11_2)(
+      file,
+      cardanoconfig.Resolve.CommandLine.empty
+    ) match
+      case Right(NodeSetup.ConfigRead.Enveloped(resolved)) =>
+        assertEquals(resolved.config.settings.consensusMode, ConsensusMode.GenesisMode)
+        assertEquals(
+          resolved.config.files,
+          GenesisFiles(
+            "mainnet-byron-genesis.json",
+            "mainnet-shelley-genesis.json",
+            "mainnet-alonzo-genesis.json",
+            "mainnet-conway-genesis.json",
+            None,
+            Some("mainnet-checkpoints.json")
+          )
+        )
+        assertEquals(
+          resolved.report.headOption,
+          Some(
+            "cardano-config: resolved the configuration (the node's own parser was not run: this " +
+              "is a cardano-config envelope configuration, which it cannot read)"
+          )
+        )
+      case other => fail(s"11.2: $other")
+    // the Leios build's cardano-config is another (#1002): it tells the envelope apart and refuses it
+    assertEquals(problem(NodeSetup.readConfig(ReferenceBuild.Leios)(file)), refused, "Leios")
+    assertEquals(
+      problem(NodeSetup.fromConfigFile(ReferenceBuild.Leios)(file)),
+      refused,
+      "Leios: the setup"
+    )
     val options = Main
       .parse(
         List(
@@ -126,6 +154,32 @@ class ConfigDialectSuite extends FunSuite:
       )
       .fold(e => fail(e.message), identity)
     assertEquals(problem(Main.nodeSetup(options)), refused, "--config, Leios build")
+  }
+
+  test("under 11.2 an envelope is resolved against the command line's database, socket and role") {
+    val file = directory(envelope).resolve("config.json")
+    val options = Main
+      .parse(
+        List(
+          "run",
+          "--config",
+          file.toString,
+          "--database-path",
+          "/var/override-db",
+          "--socket-path",
+          "/run/override.socket",
+          "--start-as-non-producing-node",
+          "--reference-build",
+          ReferenceBuild.Release11_2.name
+        )
+      )
+      .fold(e => fail(e.message), identity)
+    val settings = NodeSetup
+      .readConfigFile(ReferenceBuild.Release11_2)(file, Main.configCommandLine(options))
+      .fold(e => fail(e.message), _.config.settings)
+    assertEquals(settings.databasePath, Some("/var/override-db"))
+    assertEquals(settings.socketPath, Some("/run/override.socket"))
+    assertEquals(settings.startAsNonProducingNode, Some(true))
   }
 
   test(

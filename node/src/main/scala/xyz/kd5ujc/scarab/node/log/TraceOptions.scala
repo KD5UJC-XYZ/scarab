@@ -51,7 +51,7 @@ object TraceOptions:
     text
       .flatMap(io.circe.parser.parse(_).toOption)
       .flatMap(_.asObject)
-      .fold(Right(chosen(Defaults)))(thresholds)
+      .fold(Right(chosen(Defaults)))(thresholds(_, Base.CardanoDefaults))
 
   /** The threshold of every kind under the options of `config`, the configuration file's object, in
     * the first of the three forms the reference reads that holds options it can read (`FromJSON
@@ -62,7 +62,10 @@ object TraceOptions:
     * refused, as the reference refuses to start without them (cardano-node 11.1.3
     * `Cardano/Node/Run.hs` 235-242). `HermodTracing` naming another file is not followed (#222).
     */
-  def thresholds(config: JsonObject): Either[ConfigError, Map[EventKind, Threshold]] =
+  def thresholds(
+      config: JsonObject,
+      base: Base
+  ): Either[ConfigError, Map[EventKind, Threshold]] =
     val forms = List(
       config("TraceOptions"),
       config("HermodTracing").flatMap(_.asObject).flatMap(_("Options")),
@@ -72,7 +75,27 @@ object TraceOptions:
       .collectFirst { case read @ Right(_) => read }
       .orElse(forms.headOption)
       .getOrElse(Left(problem(ConfigProblem.MissingField("configuration", "TraceOptions"))))
-      .map((any, own) => chosen(if any then own else Defaults))
+      .map((any, own) =>
+        chosen(base match
+          case Base.CardanoDefaults => if any then own else Defaults
+          case Base.FallbackOnly    => own)
+      )
+
+  /** What a configuration's options are taken over. cardano-node merges a flat file's over its own
+    * defaults (`readConfigurationWithDefault` with `defaultCardanoConfig`, 11.2.4
+    * `cardano-node/src/Cardano/Node/Tracing/API.hs` 86-91, at 206291115); an envelope's are read by
+    * cardano-config with `readConfiguration`, the root's fallback alone (trace-dispatcher 2.13.4
+    * `src/Cardano/Logging/ConfigurationParser.hs` 154-155), and the node takes them as they are
+    * (`rncTraceConfig`).
+    */
+  enum Base:
+    case CardanoDefaults, FallbackOnly
+
+  /** `mkConfiguration` (trace-dispatcher 2.13.4 `src/Cardano/Logging/ConfigurationParser.hs`
+    * 144-150): only the root, at `Notice`. cardano-config takes it for an envelope that names no
+    * `HermodTracing`.
+    */
+  val fallback: Map[EventKind, Threshold] = chosen(Map.empty)
 
   private def chosen(options: Map[Namespace, Threshold]): Map[EventKind, Threshold] =
     val rooted = options.updatedWith(Root)(_.orElse(Some(Threshold.AtLeast(Severity.Notice))))

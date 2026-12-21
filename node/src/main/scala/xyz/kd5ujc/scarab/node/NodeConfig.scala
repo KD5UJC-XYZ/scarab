@@ -429,8 +429,9 @@ object NodeConfig:
           case ReferenceBuild.Release11_1                        => FlatOnly
           case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => ByConfigurationKey
 
-  /** The flat dialect, the only one the node reads: an envelope, where `dialects` tells it apart,
-    * is refused ([[ConfigProblem.CardanoConfigEnvelope]]).
+  /** The flat dialect, the one this parser reads: an envelope, where `dialects` tells it apart, is
+    * refused ([[ConfigProblem.CardanoConfigEnvelope]]). Under 11.2 a `--config` envelope is
+    * resolved before it would reach here ([[NodeSetup.readConfigFile]]).
     */
   private def flat(dialects: Dialects, top: JsonObject): Either[ConfigError, Unit] =
     dialects match

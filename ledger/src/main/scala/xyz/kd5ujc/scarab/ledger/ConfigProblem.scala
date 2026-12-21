@@ -91,8 +91,10 @@ enum ConfigProblem:
   /** The configuration is a cardano-config envelope (`$schema`, `Version`, `MinNodeVersion` and
     * every setting nested under `Configuration`), which the reference tells from the flat dialect
     * by its top-level `Configuration` key (`classifyConfigurationFile`) and reads with
-    * cardano-config alone. The node reads only the flat dialect yet, so it refuses the file rather
-    * than read its top level as a configuration with every key absent.
+    * cardano-config alone. The node resolves one given with `--config` under the 11.2 build; the
+    * Leios build's cardano-config it does not read yet (#1002), nor an envelope in a genesis
+    * directory, so there it refuses the file rather than read its top level as a configuration with
+    * every key absent.
     */
   case CardanoConfigEnvelope
   case Selection(context: String, value: String, allowed: Set[String])
@@ -130,6 +132,12 @@ enum ConfigProblem:
   /** A problem of another module's own family, which this one shows in that family's words. */
   case Ancillary[E <: WordedError](cause: E)
   case FileRead(file: String, cause: Throwable)
+
+  /** A tracing configuration file that names another (`HermodTracing`) more than four times over,
+    * which trace-dispatcher stops at (`readConfigurationInt`, trace-dispatcher 2.13.4
+    * `src/Cardano/Logging/ConfigurationParser.hs` 204-232).
+    */
+  case TracingRedirects(file: String)
   case InvalidPath(value: String, cause: Throwable)
   case MissingGenesis
   case MissingGenesisParameters
@@ -217,7 +225,8 @@ enum ConfigProblem:
     case AesonSyntax(context, cause) => s"$context is not JSON: ${cause.message}"
     case CardanoConfigEnvelope =>
       "configuration: a cardano-config envelope (a top-level Configuration key), a dialect this " +
-        "node does not read yet; give it the flat configuration, with every key at the top level"
+        "node reads only from --config under the 11.2 reference build; give it the flat " +
+        "configuration, with every key at the top level"
     case CanonicalJsonSyntax(context, cause) =>
       s"$context is not canonical JSON: unexpected input at byte ${cause.offset}"
     case JsonField(context, field, cause) => s"$context $field: ${json.JsonPreview.failure(cause)}"
@@ -226,6 +235,7 @@ enum ConfigProblem:
     case MissingField(context, field) => s"$context: missing required field $field"
     case FileMissing(role, file)      => s"missing $role file $file"
     case FileRead(file, cause)        => s"cannot read $file: ${cause.getMessage}"
+    case TracingRedirects(_)          => "hermod.readConfigurationInt: too many redirects"
     case InvalidPath(value, cause: java.nio.file.InvalidPathException) =>
       s"cannot name the file $value: ${cause.getReason}"
     case InvalidPath(value, cause) => s"cannot name the file $value: ${cause.getMessage}"

@@ -43,8 +43,9 @@ object Envelope:
       case Reader(cause)       => cause.message
       case InSection(cause)    => cause.message
       case InTracing(cause)    => cause.message
-      case Resolution(cause)   => cause.message
-      case Adapter(cause)      => cause.message
+      // `NodeConfigurationError` 's `Show` (11.2.4 `CardanoConfigResolve.hs` 102-106)
+      case Resolution(cause) => s"Error in creating the NodeConfiguration: ${cause.message}"
+      case Adapter(cause)    => cause.message
 
   /** The configuration an envelope resolves to, the tracing it names, and the lines the node
     * reports at start (`rncReport`): that cardano-config read it, then each warning.
