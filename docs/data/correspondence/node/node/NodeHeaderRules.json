@@ -100,13 +100,11 @@
    ]
   },
   "def node.NodeHeaderRules.certRbInfo": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "20fd8cb30443ae43",
-   "evidence": [
-    "LeiosCertificateFixtureSuite"
-   ],
-   "note": "The view is the one the header was validated against, as checkValid passes it; a Dijkstra view the node could not make (LeiosView.Unknown) gives Unrevealed rather than SNothing, so the block is not refused for the node's own defect.",
-   "structure": "same",
+   "note": "certRbInfo as validating a header computes it, with the view the header was validated against, as checkValid passes it. Its result differs from the reference's for a Dijkstra view the node could not make (LeiosView.Unknown): Unrevealed, so that the block's certificate goes to the backstop, where the reference's SNothing makes chain selection refuse the block as LeiosCertWithoutCommittee. Refusing a block for the node's own missing view would be a refusal the reference does not make for that reason. Every other input gives the reference's result.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1589",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HeaderValidation.hs",

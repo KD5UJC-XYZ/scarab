@@ -467,7 +467,9 @@ object NodeHeaderRules:
     * part of the ledger view at the header's slot (that of the header state after it), and
     * `predecessor`, the header state as of its predecessor, whose chain-dependent state names the
     * announcement the certificate certifies (`getCertifiableLeiosAnnouncement`, which only a Praos2
-    * state answers). A view the node could not make leaves it [[CertRb.Unrevealed]].
+    * state answers). A view the node could not make leaves it [[CertRb.Unrevealed]], where the
+    * reference's `SNothing` would have chain selection refuse the block: the Gap of #1589, whose
+    * backstop judges the certificate instead.
     *
     * As in the reference, this does not validate the header: apply it only to a header known to be
     * valid.
