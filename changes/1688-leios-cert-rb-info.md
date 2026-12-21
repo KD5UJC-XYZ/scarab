@@ -7,6 +7,9 @@
   the endorser block it certifies was not focused.
 - Each claim a certificate newly establishes is queued, and the fetch focuses the election of the endorser block it
   certifies in the order the claims were established, as rc-2026w51's Recovery Path does. The claims are kept by slot
-  and hash, and are forgotten once the immutable tip passes their slot.
+  and hash, and are forgotten once the immutable tip passes their slot, in the step that forgets the acquired
+  endorser blocks, so that no claim older than the tip is established after it.
+- Under 11.1 and 11.2 a fetch request holds nothing of its headers, whose blocks carry no Leios certificate, and the
+  fetch decision reads its candidate once.
 - `leiosClaimNotRecorded` can name `NothingCertifiable`: a certifying block whose validated header revealed nothing
   to certify, which the reference refuses as `LeiosCertWithoutCommittee`.
