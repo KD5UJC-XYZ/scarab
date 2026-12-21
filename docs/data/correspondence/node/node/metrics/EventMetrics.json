@@ -20,6 +20,19 @@
  "glue": [
   {
    "definitions": [
+    "class node.metrics.EventMetrics.Processing",
+    "def node.metrics.EventMetrics#blockBegan",
+    "def node.metrics.EventMetrics#blockDelivered",
+    "def node.metrics.EventMetrics.Processing#began",
+    "def node.metrics.EventMetrics.Processing#committed",
+    "object node.metrics.EventMetrics.Processing",
+    "val node.metrics.EventMetrics.Processing.Limit",
+    "val node.metrics.EventMetrics.Processing.empty"
+   ],
+   "reason": "Scala plumbing: the observation of a block's delivery delay and of its time from validation to commit in Scarab's metrics, with the bounded memory of when the blocks being validated began (pq-prototype branch only)"
+  },
+  {
+   "definitions": [
     "def node.metrics.EventMetrics#headerVerified"
    ],
    "reason": "Scala plumbing: the observation of one header's verification time in Scarab's metrics (pq-prototype branch only)"

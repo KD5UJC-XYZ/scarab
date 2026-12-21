@@ -368,6 +368,14 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
       assertEquals(ours, ConnectionState.OutboundDup(TimeoutExpired.Ticking))
       assertEquals(inbound, ConnectionState.InboundIdle(DataFlow.Duplex))
       assertEquals(snapshot.connections.size, 2)
+      // each entry names the side that opened it, whatever its state says of its use
+      assertEquals(
+        snapshot.listed.map(l => l.state -> l.origin).toSet,
+        Set[(ConnectionState, Provenance)](
+          ConnectionState.OutboundDup(TimeoutExpired.Ticking) -> Provenance.Outbound,
+          ConnectionState.InboundIdle(DataFlow.Duplex) -> Provenance.Inbound
+        )
+      )
       assertEquals(snapshot.counters, Counters(0, 2, 0, 1, 1, 0))
     }
   }

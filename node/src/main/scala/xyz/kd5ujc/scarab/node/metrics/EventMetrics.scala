@@ -4,7 +4,9 @@ package xyz.kd5ujc.scarab.node.metrics
 import cats.effect.{Ref, Sync}
 import cats.syntax.all.*
 import java.time.{Duration, Instant}
+import scala.collection.immutable.Queue
 import scala.concurrent.duration.FiniteDuration
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent, FollowerEvents}
 import xyz.kd5ujc.scarab.network.{ConnectionEvent, ConnectionEvents}
 import xyz.kd5ujc.scarab.network.selection.{
@@ -18,6 +20,7 @@ import xyz.kd5ujc.scarab.network.selection.{
 }
 import xyz.kd5ujc.scarab.node.{
   HeaderGate,
+  HeaderWork,
   InboundEvent,
   InboundEvents,
   LedgerPeersTrace,
@@ -47,6 +50,7 @@ import xyz.kd5ujc.scarab.storage.{StorageEvent, StorageEvents}
 final class EventMetrics[F[_]: Sync] private (
     immutableCount: Ref[F, Long],
     leadershipCheck: Ref[F, Option[(BigInt, Instant)]],
+    processing: Ref[F, EventMetrics.Processing],
     demotions: HotDemotionGauges.Rule
 )(using metrics: Metrics[F]):
   import Catalogue.*
@@ -61,8 +65,10 @@ final class EventMetrics[F[_]: Sync] private (
 
   val follower: FollowerEvents[F] = new FollowerEvents[F]:
     def emit(event: FollowerEvent): F[Unit] = event match
-      case FollowerEvent.Extended(_, _, tip, era) =>
-        metrics.inc(blocksApplied, era) *>
+      case FollowerEvent.Extended(block, _, tip, era) =>
+        (Sync[F].monotonic, processing.modify(_.committed(block.hash))).flatMapN((now, began) =>
+          began.traverse_(at => metrics.observe(blockProcessSeconds, (now - at).toNanos / 1e9))
+        ) *> metrics.inc(blocksApplied, era) *>
           Era.values.toList.traverse_(e =>
             metrics.set(currentEra, e, if e == era then 1.0 else 0.0)
           ) *>
@@ -371,19 +377,63 @@ final class EventMetrics[F[_]: Sync] private (
       metrics.inc(headersUnchecked, (), added.unchecked.toDouble) *>
       metrics.inc(headersWaited, (), added.waited.toDouble)
 
-  /** One header's signatures were verified ahead of the rules in `took`
+  /** One header's signatures were checked ahead of the rules in `took`
     * ([[xyz.kd5ujc.scarab.node.VerificationCache.warmHeaders]]), or the rules took `took` over a
-    * header that came alone ([[xyz.kd5ujc.scarab.node.HeaderCheck.Ahead]]).
+    * header that came alone ([[xyz.kd5ujc.scarab.node.HeaderCheck.Ahead]]); `work` is what the
+    * check did.
     */
-  def headerVerified(took: FiniteDuration): F[Unit] =
-    metrics.observe(headerVerifySeconds, took.toNanos / 1e9)
+  def headerVerified(work: HeaderWork, took: FiniteDuration): F[Unit] =
+    metrics.observe(headerVerifySeconds, HeaderWorkLabel.of(work), took.toNanos / 1e9)
+
+  /** BlockFetch delivered a block at `arrived` whose slot began at `slotBegan`: the delay between
+    * them, unless the block belongs to a catch-up ([[MeteredRules.CatchUp]]).
+    */
+  def blockDelivered(slotBegan: Instant, arrived: Instant): F[Unit] =
+    val delay = Duration.between(slotBegan, arrived)
+    metrics
+      .observe(blockFetchDelay, delay.toNanos / 1e9)
+      .whenA(!delay.isNegative && delay.compareTo(MeteredRules.CatchUp) <= 0)
+
+  /** The block `hash` reached validation now ([[MeteredRules]]). */
+  def blockBegan(hash: Bytes): F[Unit] =
+    Sync[F].monotonic.flatMap(now => processing.update(_.began(hash, now)))
 
 object EventMetrics:
+  /** When the blocks being validated reached validation, on the monotonic clock, until their commit
+    * takes them. A block that is never committed (refused, or of a candidate not adopted) leaves
+    * its entry behind, so the oldest go once more than [[Processing.Limit]] were entered since. A
+    * block validated again starts again.
+    */
+  private[metrics] final case class Processing(
+      times: Map[Bytes, FiniteDuration],
+      order: Queue[(Bytes, FiniteDuration)]
+  ):
+    def began(hash: Bytes, at: FiniteDuration): Processing =
+      val added = Processing(times.updated(hash, at), order.enqueue(hash -> at))
+      if added.order.sizeIs <= Processing.Limit then added
+      else
+        val ((oldest, entered), rest) = added.order.dequeue
+        // an entry that was taken, or entered again since, is not this place's to remove
+        Processing(
+          if added.times.get(oldest).contains(entered) then added.times - oldest else added.times,
+          rest
+        )
+
+    def committed(hash: Bytes): (Processing, Option[FiniteDuration]) =
+      (copy(times = times - hash), times.get(hash))
+
+  private[metrics] object Processing:
+    val Limit = 4096
+    val empty: Processing = Processing(Map.empty, Queue.empty)
+
   /** @param demotions
     *   Whether the build's network sets the gauges of a hot demotion
     *   ([[HotDemotionGauges.Rule.of]]).
     */
   def create[F[_]: Sync](demotions: HotDemotionGauges.Rule)(using Metrics[F]): F[EventMetrics[F]] =
-    (Ref.of[F, Long](0L), Ref.of[F, Option[(BigInt, Instant)]](None))
-      .mapN(new EventMetrics(_, _, demotions))
+    (
+      Ref.of[F, Long](0L),
+      Ref.of[F, Option[(BigInt, Instant)]](None),
+      Ref.of[F, Processing](Processing.empty)
+    ).mapN(new EventMetrics(_, _, _, demotions))
       .flatTap(_.phase(PhaseLabel.Restoring))

@@ -235,6 +235,21 @@
   },
   {
    "definitions": [
+    "def node.metrics.HeaderWorkLabel.of",
+    "def node.metrics.OpenerLabel.counted",
+    "def node.metrics.OpenerLabel.of",
+    "enum node.metrics.HeaderWorkLabel",
+    "enum node.metrics.OpenerLabel",
+    "object node.metrics.HeaderWorkLabel",
+    "object node.metrics.OpenerLabel",
+    "val node.metrics.Catalogue.blockFetchDelay",
+    "val node.metrics.Catalogue.blockProcessSeconds",
+    "val node.metrics.Catalogue.connectionsByOpener"
+   ],
+   "reason": "Scarab's own metrics and their labels, which the reference does not export under these definitions: the delay of a block's delivery by BlockFetch, a block's time from validation to commit, the connections by the side that opened them and the work a header check did (pq-prototype branch only)"
+  },
+  {
+   "definitions": [
     "val node.metrics.Catalogue.registered"
    ],
    "reason": "the definitions the node's registry is seeded with, the mux counters' gauges left to their first set"

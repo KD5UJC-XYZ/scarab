@@ -175,7 +175,8 @@ class HeaderGateSuite extends CatsEffectSuite with ScalaCheckSuite:
   private def aheadRig(
       horizon: Int,
       bad: Set[Bytes] = Set.empty,
-      patience: Option[LimitOnPatience[IO]] = None
+      patience: Option[LimitOnPatience[IO]] = None,
+      asked: Option[Ref[IO, Vector[String]]] = None
   ): IO[(Rig, Ref[IO, Vector[Int]], Ref[IO, Int])] =
     for
       chain <- Ref.of[IO, VolatileChain[BigInt]](VolatileChain.genesis(50, BigInt(-1)))
@@ -189,7 +190,13 @@ class HeaderGateSuite extends CatsEffectSuite with ScalaCheckSuite:
         warm = Some(
           HeaderCheck.Ahead[IO, Int](
             (headers, _) => verified.update(_ :+ headers.size),
-            Some(_ => singles.update(_ + 1))
+            Some(header =>
+              asked
+                .traverse_(_.update(_ :+ s"asked ${header.slot}"))
+                .as(_ =>
+                  asked.traverse_(_.update(_ :+ s"told ${header.slot}")) *> singles.update(_ + 1)
+                )
+            )
           )
         ),
         poll = 10.millis,
@@ -219,6 +226,33 @@ class HeaderGateSuite extends CatsEffectSuite with ScalaCheckSuite:
         batches <- verified.get
       yield (afterBatch, told, counts.validated, refused.isLeft, last, batches)
     }.map(result => assertEquals(result, Right((0, 3, 7L, true, 5, Vector(4)))))
+  }
+
+  test("a single header's timer is asked before its check and told after, with that header") {
+    val main = Fixtures.chain(6)
+    typed {
+      for
+        asked <- Ref.of[IO, Vector[String]](Vector.empty)
+        (r, _, _) <- aheadRig(horizon = 1000, asked = Some(asked))
+        // a batch of several asks nothing
+        _ <- r.gate.accept(main.take(4).map(forward))
+        _ <- r.gate.accept(Vector(forward(main(4))))
+        _ <- r.gate.accept(Vector(forward(main(5))))
+        order <- asked.get
+      yield order
+    }.map(order =>
+      assertEquals(
+        order,
+        Right(
+          Vector(
+            s"asked ${main(4).slot}",
+            s"told ${main(4).slot}",
+            s"asked ${main(5).slot}",
+            s"told ${main(5).slot}"
+          )
+        )
+      )
+    )
   }
 
   test("a single header that waits beyond the horizon is timed once, when it has its verdict") {

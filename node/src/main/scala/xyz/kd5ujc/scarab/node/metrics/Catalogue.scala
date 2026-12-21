@@ -3,10 +3,12 @@ package xyz.kd5ujc.scarab.node.metrics
 
 import xyz.kd5ujc.scarab.crypto.pq.PqShim
 import xyz.kd5ujc.scarab.ledger.{BlockRule, Header}
+import xyz.kd5ujc.scarab.node.HeaderWork
 import xyz.kd5ujc.scarab.node.forge.ForgeEpochStats
 import xyz.kd5ujc.scarab.network.selection.{Churn, GovernorState, Origin}
 import xyz.kd5ujc.scarab.node.mempool.Rejection
 import xyz.kd5ujc.scarab.protocol.{ConnectionState, Era}
+import xyz.kd5ujc.scarab.protocol.ConnectionState.Provenance
 
 /** The closed sets that label a series. Each is an enum, so a series is labelled by a member and
   * the number of series per metric is bounded by the type; `derives LabelValue` writes the name of
@@ -48,6 +50,36 @@ object ConnectionStateLabel:
   */
 enum PhaseLabel derives LabelValue:
   case Restoring, Replaying, Following
+
+/** Which side opened a connection ([[xyz.kd5ujc.scarab.protocol.Provenance]]). */
+enum OpenerLabel derives LabelValue:
+  case Peer, Us
+
+object OpenerLabel:
+  def of(origin: Provenance): OpenerLabel = origin match
+    case Provenance.Inbound  => Peer
+    case Provenance.Outbound => Us
+
+  /** The opener of a connection in `state` that has agreed a version and is not being closed, the
+    * ones [[Catalogue.connectionsByOpener]] counts. A reservation is no connection yet.
+    */
+  def counted(state: ConnectionState, origin: Provenance): Option[OpenerLabel] = state match
+    case ConnectionState.OutboundUni | ConnectionState.OutboundDup(_) |
+        ConnectionState.OutboundIdle(_) | ConnectionState.InboundIdle(_) |
+        ConnectionState.Inbound(_) | ConnectionState.Duplex =>
+      Some(of(origin))
+    case ConnectionState.ReservedOutbound | ConnectionState.Unnegotiated(_) |
+        ConnectionState.Terminating | ConnectionState.Terminated =>
+      None
+
+/** What a check of a header's signatures did ([[xyz.kd5ujc.scarab.node.HeaderWork]]). */
+enum HeaderWorkLabel derives LabelValue:
+  case Verified, Reused
+
+object HeaderWorkLabel:
+  def of(work: HeaderWork): HeaderWorkLabel = work match
+    case HeaderWork.Verified => Verified
+    case HeaderWork.Reused   => Reused
 
 /** What the connection manager did ([[xyz.kd5ujc.scarab.network.ConnectionEvent]]). */
 enum ConnectionEventLabel derives LabelValue:
@@ -570,9 +602,21 @@ object Catalogue:
   )
   val headerVerifySeconds = HistogramDef(
     MetricName("scarab_header_verify_seconds"),
-    "Time to verify one header's operational certificate, KES signature and VRF proof ahead of the header rules, which then find the verdicts. A header whose verdicts were kept already takes almost none, and the VRF proof of a header of another epoch than the batch's first is left to the rules. A header that arrives alone, as at the tip, or after a rollback in its batch is not verified ahead: for it this is the time the header rules took, those verifications included.",
-    noLabels,
+    "Time of one check of a header's operational certificate, KES signature and VRF proof, by the work it did: verified when the header's operational certificate verdict was not kept when the check began, so the check verified the signatures, and reused when it was kept, so the check found the verdicts. Observed for each header of a batch of several, verified ahead of the header rules (the VRF proof of a header of another epoch than the batch's first is left to the rules), and for a header that arrives alone, as at the tip, or after a rollback in its batch: for that one this is the time the header rules took, those verifications included. Every peer that announces a header has it checked, so a block has one observation per announcing peer.",
+    Labels.one[HeaderWorkLabel](LabelName("work")),
     Buckets.exponential(0.0005, 2, 12)
+  )
+  val blockFetchDelay = HistogramDef(
+    MetricName("scarab_blockfetch_block_delay_seconds"),
+    "Time from the start of a block's slot to BlockFetch delivering the block, read as the block arrives and before it is checked, for a block delivered within ten minutes of its slot (a block of a catch-up is not observed).",
+    noLabels,
+    Buckets.of(0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 45, 60, 90, 120, 300, 600)
+  )
+  val blockProcessSeconds = HistogramDef(
+    MetricName("scarab_block_process_seconds"),
+    "Time from a block reaching validation to the block being committed: the block rules, the write of the block to the store and the publication of the new chain. Blocks committed together share the commit, so an earlier block of the batch waits for the rules of the later ones.",
+    noLabels,
+    Buckets.exponential(0.0005, 2, 16)
   )
   val pqShimCalls = CounterDef(
     MetricName("scarab_pq_shim_calls_total"),
@@ -876,6 +920,11 @@ object Catalogue:
     MetricName("scarab_connections"),
     "Connections the connection manager knows, by state.",
     Labels.one[ConnectionStateLabel](LabelName("state"))
+  )
+  val connectionsByOpener = GaugeDef(
+    MetricName("scarab_connections_opened"),
+    "Negotiated node-to-node connections by the side that opened them, each connection counted once whichever sides use it.",
+    Labels.one[OpenerLabel](LabelName("opener"))
   )
   val connectionEvents = CounterDef(
     MetricName("scarab_connection_events_total"),
@@ -1577,6 +1626,7 @@ object Catalogue:
     replayBlock,
     replaySlot,
     connectionsByState,
+    connectionsByOpener,
     connectionEvents,
     inboundEvents,
     peerTransitions,
@@ -1602,6 +1652,8 @@ object Catalogue:
     blockArrivalDelay,
     blockAdoptionDelay,
     headerVerifySeconds,
+    blockFetchDelay,
+    blockProcessSeconds,
     pqShimCalls,
     pqShimSeconds,
     mempoolTxBytes,

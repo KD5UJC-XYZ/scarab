@@ -8,7 +8,7 @@ import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent}
 import xyz.kd5ujc.scarab.network.{ConnectionEnd, ConnectionEvent}
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.network.selection.{Churn, ChurnMode, FetchMode}
-import xyz.kd5ujc.scarab.node.{HeaderGate, InboundEvent, Output, Peer}
+import xyz.kd5ujc.scarab.node.{HeaderGate, HeaderWork, InboundEvent, Output, Peer}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.forge.{
   BlockForgingState,
@@ -321,6 +321,97 @@ class EventMetricsSuite extends CatsEffectSuite:
         assertEquals(counter(s, Catalogue.headersUnchecked, ()), Some(5.0))
         assertEquals(counter(s, Catalogue.headersWaited, ()), Some(1.0))
     }
+  }
+
+  test("a header check is observed under the work it did") {
+    fixture.flatMap { (metrics, em) =>
+      for
+        _ <- em.headerVerified(HeaderWork.Verified, 4.millis)
+        _ <- em.headerVerified(HeaderWork.Reused, 10.micros)
+        _ <- em.headerVerified(HeaderWork.Reused, 12.micros)
+        s <- metrics.snapshot
+      yield
+        assertEquals(
+          observations(s, Catalogue.headerVerifySeconds, HeaderWorkLabel.Verified),
+          Some(1L)
+        )
+        assertEquals(
+          observations(s, Catalogue.headerVerifySeconds, HeaderWorkLabel.Reused),
+          Some(2L)
+        )
+    }
+  }
+
+  test("a delivered block's delay from its slot is observed, a catch-up's and an early one's not") {
+    val slot = java.time.Instant.parse("2026-12-20T00:00:00Z")
+    def delivered(after: java.time.Duration): IO[Option[(Long, Double)]] =
+      fixture.flatMap { (metrics, em) =>
+        em.blockDelivered(slot, slot.plus(after)) *> metrics.snapshot.map(s =>
+          s.families.get(Catalogue.blockFetchDelay.name).collect { case f: Family.Histogram =>
+            f.series.get(Nil).fold((0L, 0.0))(h => (h.count, h.sum))
+          }
+        )
+      }
+    for
+      near <- delivered(java.time.Duration.ofMillis(750))
+      limit <- delivered(MeteredRules.CatchUp)
+      late <- delivered(MeteredRules.CatchUp.plusMillis(1))
+      early <- delivered(java.time.Duration.ofMillis(-1))
+    yield
+      assertEquals(near, Some((1L, 0.75)))
+      assertEquals(limit.map(_._1), Some(1L))
+      assertEquals(late.map(_._1), Some(0L))
+      assertEquals(early.map(_._1), Some(0L))
+  }
+
+  test("the delivery delay's buckets hold Dingo's bounds, so shares at 1, 3 and 5 s pair") {
+    // dingo 6153434 `ouroboros/blockfetch_block_delay.go` 23-25
+    val dingo = Vector(0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 45, 60, 90, 120, 300)
+    assertEquals(dingo.filterNot(Catalogue.blockFetchDelay.buckets.bounds.contains), Vector.empty)
+  }
+
+  test("a block is timed from reaching validation to its commit, once, and only if it reached it") {
+    val other = Bytes.fromHex("cd" * 32).fold(e => fail(e.toString), identity)
+    fixture.flatMap { (metrics, em) =>
+      def process = metrics.snapshot.map(s =>
+        s.families.get(Catalogue.blockProcessSeconds.name).collect { case f: Family.Histogram =>
+          f.series.get(Nil).fold((0L, 0.0))(h => (h.count, h.sum))
+        }
+      )
+      for
+        _ <- em.blockBegan(hash)
+        _ <- em.follower.emit(FollowerEvent.Extended(block(1), 0, None, Era.Conway))
+        once <- process
+        // the same block announced as applied again has no start left
+        _ <- em.follower.emit(FollowerEvent.Extended(block(1), 0, None, Era.Conway))
+        // a block that never reached the measured rules
+        _ <- em.follower.emit(
+          FollowerEvent.Extended(BlockRef(BigInt(20), other, BigInt(2)), 0, None, Era.Conway)
+        )
+        after <- process
+      yield
+        assertEquals(once.map(_._1), Some(1L))
+        assert(once.exists(_._2 >= 0.0), once.toString)
+        assertEquals(after, once)
+    }
+  }
+
+  test("the starts of blocks never committed are bounded, and a start entered again is kept") {
+    import EventMetrics.Processing
+    def named(n: Int): Bytes = Bytes(Vector.tabulate(32)(i => ((n >> (8 * (i % 4))) & 0xff).toByte))
+    val filled =
+      (0 to Processing.Limit).foldLeft(Processing.empty)((p, n) => p.began(named(n), n.nanos))
+    // one more than the limit entered: the oldest is gone, the others stay
+    assertEquals(filled.times.size, Processing.Limit)
+    assertEquals(filled.committed(named(0))._2, None)
+    assertEquals(filled.committed(named(1))._2, Some(1.nanos))
+    // entered again, a start outlives the place of its first entry
+    val again = (2 to Processing.Limit).foldLeft(
+      Processing.empty.began(named(0), 1.nanos).began(named(0), 2.nanos)
+    )((p, n) => p.began(named(n), n.nanos))
+    assertEquals(again.committed(named(0))._2, Some(2.nanos))
+    // a committed block's start is taken
+    assertEquals(filled.committed(named(1))._1.committed(named(1))._2, None)
   }
 
   test("rolling replies count headers without inventing batch rounds or latencies") {

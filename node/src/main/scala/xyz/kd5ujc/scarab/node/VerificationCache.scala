@@ -58,6 +58,13 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
   *   the permits all warming shares, `parallelism` of them; a test may supply its own to observe
   *   the waits
   */
+/** What a check of a header's signatures does: `Verified` when the header's operational certificate
+  * verdict is not kept when the check begins, so the check asks the providers; `Reused` when it is
+  * kept, so the check finds it.
+  */
+enum HeaderWork:
+  case Verified, Reused
+
 final class VerificationCache private (
     val parallelism: Int,
     val direct: Verdicts,
@@ -236,14 +243,14 @@ final class VerificationCache private (
   /** Verify the signatures of the leading headers of a ChainSync batch in parallel and keep the
     * verdicts for [[forHeaders]]. `state` is the header state before the first header: its epoch
     * nonce serves the headers of that epoch (the others are verified by the rules in order).
-    * `measured` is told how long each header took, on the monotonic clock; it has no say in what is
-    * verified or kept.
+    * `measured` is told what each header's check did ([[headerWork]], read before it) and how long
+    * it took, on the monotonic clock; it has no say in what is verified or kept.
     */
   def warmHeaders[F[_]: Async](
       batch: Vector[Header],
       state: xyz.kd5ujc.scarab.consensus.state.ProtocolState,
       config: PraosConfig,
-      measured: Option[FiniteDuration => F[Unit]] = None
+      measured: Option[(HeaderWork, FiniteDuration) => F[Unit]] = None
   ): F[Unit] =
     val shelley = batch.collect { case h: Header.Shelley => h }
     shelley.headOption match
@@ -264,10 +271,24 @@ final class VerificationCache private (
               }
             }
             measured.fold(verified)(tell =>
-              Async[F].timed(verified).flatMap((took, _) => tell(took))
+              Async[F]
+                .delay(headerWork(h, config))
+                .flatMap(work => Async[F].timed(verified).flatMap((took, _) => tell(work, took)))
             )
           }
           .void
+
+  /** What a check of `header` 's signatures that begins now does ([[HeaderWork]]): a read of the
+    * map of kept operational certificate verdicts, which changes nothing. A header of no
+    * Shelley-family era has no such verdict to keep.
+    */
+  def headerWork(header: Header, config: PraosConfig): HeaderWork = header match
+    case h: Header.Shelley
+        if headers.containsKey(
+          HeaderKey(h.hash, config.slotsPerKesPeriod, config.maxKesEvolutions)
+        ) =>
+      HeaderWork.Reused
+    case _ => HeaderWork.Verified
 
   /** Whether every verdict of the block `hash` 's checks is here: a warming decoded it and kept the
     * verdict of each of its checks (none a provider failed on, its VRF under the epoch nonce noted

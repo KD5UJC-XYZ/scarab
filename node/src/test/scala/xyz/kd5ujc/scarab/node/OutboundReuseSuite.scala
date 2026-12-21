@@ -239,6 +239,8 @@ class OutboundReuseSuite extends FailsOnUncaught:
               // no dial: one connection, no second handshake
               assertEquals(dials, 0)
               assertEquals(snapshot.connections.size, 1)
+              // the one connection is the peer's, though we use it outbound
+              assertEquals(snapshot.listed.map(_.origin), Vector(Provenance.Inbound))
               allValid(changes)
               // the session's report names the connection it runs over, the peer's own
               assertEquals(

@@ -2461,7 +2461,8 @@ object Main extends IOApp:
       follower <- Follower.create[IO, MirrorState](
         MeteredRules[IO, MirrorState](
           rules.rules,
-          Some((state, slot) => state.geometry(genesis.geometry).slotStart(slot))
+          Some((state, slot) => state.geometry(genesis.geometry).slotStart(slot)),
+          Some(measured.blockBegan)
         ),
         instruments.followerEvents,
         genesis.geometry,
@@ -2556,7 +2557,11 @@ object Main extends IOApp:
                   )
                 )
               ),
-            Some(measured.headerVerified)
+            Some(header =>
+              rules.praosConfig.get
+                .flatMap(config => IO(cache.headerWork(header, config)))
+                .map(work => measured.headerVerified(work, _))
+            )
           )
         ),
         observe = Some(counts =>
@@ -2596,6 +2601,10 @@ object Main extends IOApp:
       Log[IO].emit(Traced.Timed[NodeEvent](NodeEvent.Diffusion(connection, event), at))
     val observePeer = (o: Peer.Observation) =>
       measured.peer(o) *> (o match
+        case Peer.Observation.BlockDownloaded(_, header, arrived) =>
+          slotClock.geometry
+            .flatMap(geometry => measured.blockDelivered(geometry.slotStart(header.slot), arrived))
+        case _ => IO.unit) *> (o match
         case Peer.Observation.Fetched(millis) =>
           logged(NodeEvent.SlowFetch(millis)).whenA(millis >= 250)
         case Peer.Observation.Round(requested, received, millis) =>

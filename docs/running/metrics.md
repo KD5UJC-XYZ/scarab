@@ -86,6 +86,32 @@ Meanings and units worth knowing before building a dashboard:
   them (buckets from 0.5 ms to 16.4 s, doubling), so the rate of applied blocks is
   `rate(scarab_blocks_applied_total[1m])` and the mean time to apply is
   `rate(scarab_block_apply_seconds_sum[5m]) / rate(scarab_block_apply_seconds_count[5m])`.
+- A block's way in, in the order it is measured. `scarab_blockfetch_block_delay_seconds` is read when BlockFetch
+  hands the block over, before it is checked (the session's block handler in `Peer.scala`), from the start of the
+  block's slot; `scarab_block_arrival_delay_seconds` and `scarab_block_adoption_delay_seconds` are read by the
+  measured block rules, when the block reaches them and when they return. The three leave out a block more than ten
+  minutes after its slot, so a catch-up observes none. `scarab_block_process_seconds` runs from the block
+  reaching the rules to the follower's `extended` event of its commit, after the block is written to the store and
+  the new chain is published; it is not limited to the tip, and blocks committed together (a catch-up's batch)
+  share the commit, so each of them but the last also waits for the rules of the later ones. A block the rules
+  did not see since the start (a stored block replayed) has no observation.
+- `scarab_header_verify_seconds{work}` has one observation per check of a header's signatures, and every peer
+  that announces a header has it checked. `work="Verified"` is a check that began with no operational
+  certificate verdict kept for the header, so it verified the signatures; `work="Reused"` one that found the
+  verdict. Where it is observed: for each header of a ChainSync batch of several, around the verification ahead of
+  the header rules (`VerificationCache.warmHeaders`); for a header that arrives alone or after a rollback in its
+  batch, around the header rules (`HeaderGate`). The real work per block is
+  `rate(scarab_header_verify_seconds_sum{work="Verified"}[5m]) / rate(scarab_blocks_applied_total[5m])`, and
+  the checks per block that verified again `rate(scarab_header_verify_seconds_count{work="Verified"}[5m])`
+  over the same rate. Two peers that announce a header at the same instant can both find no verdict and both
+  verify; both are `Verified`, as both did the work. The rules of a batch verified ahead run untimed afterwards
+  and find the verdicts. A header left to its block's validation (`scarab_headers_unchecked_total`) is verified
+  inside `scarab_block_apply_seconds`, not here.
+- `scarab_connections_opened{opener}` counts each node-to-node connection once, by the side that opened it
+  (`Peer`: accepted; `Us`: dialled), from its negotiation until it starts to close; a connection the peer opened
+  that this node also uses outbound is one connection of `Peer`. The by-use gauges
+  (`cardano_node_metrics_connectionManager_inboundConns_int` and the others) keep the reference's meaning, in
+  which a duplex connection counts in both directions.
 - Sync progress: `cardano_node_metrics_slotNum_int / scarab_peer_tip_slot`, or in blocks
   `cardano_node_metrics_blockNum_int / scarab_peer_tip_block` (the tip the peer last announced).
 - `scarab_era{era}` is 1 for the era of the tip and 0 for the other six.
@@ -136,11 +162,11 @@ or `Terminated` (`ConnectionManager/State.hs`, ouroboros-network `c45735a5`); `e
 `scarab_inbound_events_total`, `Accepted`, `Duplex`, `Unidirectional`, `Closed` or `Refused`; `reason` is, for `scarab_mempool_rejected_total`, `Malformed`,
 `AlreadyHeld`, `Ledger`, `Full`, `WrongEra`, `NoLedger`, `InputDefect`, `RulesDefect`, `TooSlow`, `TimedOut` or `NoVerdict` (no verdict on a Dijkstra transaction), and for `scarab_forge_skipped_total`, `SlotIsImmutable`,
 `BlockFromFuture`, `NoLedgerView` or `Other`; `kind` (snapshots) is `Skipped`, `Failed` or `Refused`; `over_ms` is
-`50` or `100`; `area` is `heap` or `nonheap`; `gc` is the name the JVM gives the collector (`G1 Young
+`50` or `100`; `opener` is `Peer` or `Us`; `work` is `Verified` or `Reused`; `area` is `heap` or `nonheap`; `gc` is the name the JVM gives the collector (`G1 Young
 Generation`, `G1 Old Generation`, `G1 Concurrent GC`); `version`, `scala_version` and `git_commit` of
 `scarab_build_info` are the build's (`git_commit` is `unknown` when the build could not read `.git`). The series
 of an enum label that never happened are absent, except `scarab_era` (written for every era after the first block),
-`scarab_connections` and, on a node that forges, `scarab_forge_skipped_total`, which are written for every member.
+`scarab_connections`, `scarab_connections_opened` and, on a node that forges, `scarab_forge_skipped_total`, which are written for every member.
 
 **Differences in meaning from the Haskell node's metrics of the same name.**
 
@@ -211,6 +237,8 @@ section and the catalogue differ.
 | `scarab_block_bytes` | histogram |  | Size of a block applied, as it was received. | none |
 | `scarab_block_arrival_delay_seconds` | histogram |  | Time from the start of a block's slot to the block reaching validation, for a block applied within ten minutes of its slot (a block of a catch-up is not observed). | none |
 | `scarab_block_adoption_delay_seconds` | histogram |  | Time from the start of a block's slot to the block being applied to the ledger state, for a block applied within ten minutes of its slot (a block of a catch-up is not observed). | none |
+| `scarab_blockfetch_block_delay_seconds` | histogram |  | Time from the start of a block's slot to BlockFetch delivering the block, read as the block arrives and before it is checked, for a block delivered within ten minutes of its slot (a block of a catch-up is not observed). | the Haskell node's `blockfetchclient_blockdelay` is a gauge of the last block's delay; Dingo's `dingo_blockfetch_block_delay_seconds` has the same bounds to 300 s |
+| `scarab_block_process_seconds` | histogram |  | Time from a block reaching validation to the block being committed: the block rules, the write of the block to the store and the publication of the new chain. Blocks committed together share the commit, so an earlier block of the batch waits for the rules of the later ones. | none |
 | `scarab_pq_shim_calls_total` | counter | `operation` | Calls of the post-quantum library since the start, by operation, as the library counts them (only on a network whose genesis enables pqCrypto). | none |
 | `scarab_pq_shim_seconds_total` | counter | `operation` | Time spent inside the post-quantum library since the start, by operation, as the library measures it, without the copying of arguments on the JVM's side of a call. | none |
 | `scarab_validation_errors_total` | counter | `rule` | Blocks the rules refused, by rule family. | none |
@@ -366,6 +394,7 @@ the operator's choice; a node whose metrics are public publishes its schedule.
 | `cardano_node_metrics_localMux_ingress_bytes_7_responder_int` | gauge |  | The same, of LocalStateQuery; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
 | `cardano_node_metrics_localMux_ingress_bytes_9_responder_int` | gauge |  | The same, of LocalTxMonitor; written once it is not zero. | same name; as `mux_peerClosed_int`, the reference's `localMux` side |
 | `scarab_connections` | gauge | `state` | Connections the connection manager knows, by state. | none |
+| `scarab_connections_opened` | gauge | `opener` | Negotiated node-to-node connections by the side that opened them, each connection counted once whichever sides use it. | Dingo's `cardano_node_metrics_connectionManager_incomingConns` and `outgoingConns` count by the same side |
 | `scarab_connection_events_total` | counter | `event` | What the connection manager did. | none |
 | `scarab_inbound_events_total` | counter | `event` | What the inbound governor did on accepted connections. | none |
 | `scarab_chainsync_rounds_total` | counter |  | Pipelined ChainSync rounds. | none |
@@ -373,7 +402,7 @@ the operator's choice; a node whose metrics are public publishes its schedule.
 | `scarab_chainsync_round_seconds` | histogram |  | Time of a pipelined ChainSync round, from the first request to the last reply. | none |
 | `scarab_blockfetch_seconds` | histogram |  | Time to fetch a block on its own, from the request to the block. | none |
 | `scarab_headers_validated_total` | counter |  | Headers that passed every header rule before their block was fetched. | none |
-| `scarab_header_verify_seconds` | histogram |  | Time to verify one header's operational certificate, KES signature and VRF proof ahead of the header rules, which then find the verdicts. A header whose verdicts were kept already takes almost none, and the VRF proof of a header of another epoch than the batch's first is left to the rules. A header that arrives alone, as at the tip, or after a rollback in its batch is not verified ahead: for it this is the time the header rules took, those verifications included. | none |
+| `scarab_header_verify_seconds` | histogram | `work` | Time of one check of a header's operational certificate, KES signature and VRF proof, by the work it did: verified when the header's operational certificate verdict was not kept when the check began, so the check verified the signatures, and reused when it was kept, so the check found the verdicts. Observed for each header of a batch of several, verified ahead of the header rules (the VRF proof of a header of another epoch than the batch's first is left to the rules), and for a header that arrives alone, as at the tip, or after a rollback in its batch: for that one this is the time the header rules took, those verifications included. Every peer that announces a header has it checked, so a block has one observation per announcing peer. | none |
 | `scarab_headers_unchecked_total` | counter |  | Headers left to the validation of their block. | none |
 | `scarab_headers_waited_total` | counter |  | Headers that waited for the chain to advance before they could be checked. | none |
 
