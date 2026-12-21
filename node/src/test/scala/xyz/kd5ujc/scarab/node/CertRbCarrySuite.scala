@@ -136,3 +136,41 @@ class CertRbCarrySuite extends FailsOnUncaught:
       val request = allocation.getOrElse(fail("nothing requested"))
       assertEquals(request.headers, chain.take(5))
       chain.take(5).foreach(h => assertEquals(request.certRbOf(h.hash), value(h), h.point))
+
+  test("a request merged with one its client has not taken keeps the values of both"):
+    // two decisions before the client takes its request: the second request's headers are
+    // merged into the first's (`addNewFetchRequest`'s `FetchRequest` semigroup)
+    val origin =
+      ChainSelection.Local(Point.Origin, SelectView(-1, 0, None, 0, None), Vector.empty)
+    def index(n: Int): FetchCandidates.Announced =
+      FetchCandidates.Announced.of(
+        ChainSelection.Candidate(Point.Origin, chain.take(n)),
+        history(chain.take(n)).certRbOf
+      )
+    for
+      coordinator <- FetchCoordinator.create[IO](selection = Some(IO.pure(origin)))
+      token <- IO.unique
+      allocation <- coordinator.session(0).use { session =>
+        for
+          _ <- session.announce(
+            Some(chain(2)),
+            FetchGsv.default,
+            index(3),
+            FetchCoordinator.Revision(token, 1)
+          )
+          _ <- coordinator.step
+          _ <- session.announce(
+            Some(chain(5)),
+            FetchGsv.default,
+            index(6),
+            FetchCoordinator.Revision(token, 2)
+          )
+          _ <- coordinator.step
+          taken <- session.acquire
+        yield taken
+      }
+    yield
+      val request = allocation.getOrElse(fail("nothing requested"))
+      assertEquals(request.headers, chain.take(6))
+      assertEquals(request.requests, 1, "not merged")
+      chain.take(6).foreach(h => assertEquals(request.certRbOf(h.hash), value(h), h.point))

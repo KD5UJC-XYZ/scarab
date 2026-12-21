@@ -42,7 +42,7 @@ final class LeiosClaims[F[_]] private (cell: SignallingRef[F, LeiosClaims.State]
         )
     )
 
-  /** `consumeNewLeiosValidClaims` (`NewValidClaims.hs` 44-46, 55): those queued since this last
+  /** `consumeNewLeiosValidClaims` (`NewValidClaims.hs` 44-46, 56): those queued since this last
     * returned, in the order queued, waiting until there is one. For its one consumer
     * ([[LeiosFocus]]): a batch taken is no longer queued, whatever then becomes of its consumer.
     */

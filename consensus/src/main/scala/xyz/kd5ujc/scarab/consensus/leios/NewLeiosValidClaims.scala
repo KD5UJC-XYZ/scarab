@@ -13,18 +13,18 @@ import cats.data.NonEmptyVector
 final case class NewLeiosValidClaims private (
     pending: Vector[(LeiosClaim, AnnouncementFields)]
 ):
-  /** `recordNewLeiosValidClaim` (`NewValidClaims.hs` 54): the claim and its announcement queued
+  /** `recordNewLeiosValidClaim` (`NewValidClaims.hs` 55): the claim and its announcement queued
     * last.
     */
   def recorded(claim: LeiosClaim, announcement: AnnouncementFields): NewLeiosValidClaims =
     NewLeiosValidClaims(pending :+ (claim -> announcement))
 
-  /** `consumeNewLeiosValidClaims` (`NewValidClaims.hs` 55): all those recorded, in the order
+  /** `consumeNewLeiosValidClaims` (`NewValidClaims.hs` 56): all those recorded, in the order
     * recorded, and the queue empty again; none while it holds none, where the reference blocks.
     */
   def consumed: Option[(NonEmptyVector[(LeiosClaim, AnnouncementFields)], NewLeiosValidClaims)] =
     NonEmptyVector.fromVector(pending).map(_ -> NewLeiosValidClaims.empty)
 
 object NewLeiosValidClaims:
-  /** `mkNewLeiosValidClaims` (`NewValidClaims.hs` 49-55): holding none yet. */
+  /** `mkNewLeiosValidClaims` (`NewValidClaims.hs` 50-57): holding none yet. */
   val empty: NewLeiosValidClaims = NewLeiosValidClaims(Vector.empty)
