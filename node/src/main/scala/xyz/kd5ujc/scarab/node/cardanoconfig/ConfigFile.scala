@@ -25,8 +25,8 @@ object ConfigFile:
       case NotWhole(n)    => s"expected an integer, got $n"
       case NotNumber      => "expected an integer"
 
-  /** A `ConfigurationParsingError` (`File/Error.hs:12-31` at 6ab54503) of these steps. `file` is the
-    * configuration file as it was named, for the message only.
+  /** A `ConfigurationParsingError` (`File/Error.hs:12-31` at 6ab54503) of these steps. `file` is
+    * the configuration file as it was named, for the message only.
     */
   enum ConfigFileError extends WordedError:
     case InvalidVersion(fault: VersionFault)
@@ -35,8 +35,8 @@ object ConfigFile:
     case NotAnObject
     case InvalidMinNodeVersion
 
-    /** The error's `Show` (`File/Error.hs:35-43` at 6ab54503), with aeson's `formatError` of its path. No error
-      * here names a section.
+    /** The error's `Show` (`File/Error.hs:35-43` at 6ab54503), with aeson's `formatError` of its
+      * path. No error here names a section.
       */
     def message: String =
       val (file, path, text) = this match
@@ -56,8 +56,9 @@ object ConfigFile:
         file.fold(" in the main configuration file")(f => s" in $f") +
         s":\n  Error in $path: $text"
 
-  /** `declaredFormatVersion` (`Merge.hs:250-260` at 6ab54503): an absent `Version` is the legacy 1, a present
-    * one an integer of at least 1 that fits a machine `Int`; a document that is not an object is 1.
+  /** `declaredFormatVersion` (`Merge.hs:250-260` at 6ab54503): an absent `Version` is the legacy 1,
+    * a present one an integer of at least 1 that fits a machine `Int`; a document that is not an
+    * object is 1.
     */
   def declaredFormatVersion(value: JsonValue): Either[ConfigFileError, Long] = value match
     case JsonValue.Object(top) =>
@@ -71,8 +72,9 @@ object ConfigFile:
         case Some(_) => Left(ConfigFileError.InvalidVersion(VersionFault.NotNumber))
     case _ => Right(1L)
 
-  /** `migrateConfiguration` (`File.hs:238-290` at 6ab54503): a version past the current one is refused before
-    * migrating; an older one is reported alone, and a current one only when migrating changed it.
+  /** `migrateConfiguration` (`File.hs:238-290` at 6ab54503): a version past the current one is
+    * refused before migrating; an older one is reported alone, and a current one only when
+    * migrating changed it.
     */
   def migrateConfiguration(
       file: Option[String],
@@ -97,8 +99,8 @@ object ConfigFile:
       )
       (main, changed ++ outdated ++ warnings)
 
-  /** `splitEnvelope` (`Merge.hs:215-236` at 6ab54503): the version, a `MinNodeVersion` that must be a string,
-    * and `Configuration`, or the whole document when it has none.
+  /** `splitEnvelope` (`Merge.hs:215-236` at 6ab54503): the version, a `MinNodeVersion` that must be
+    * a string, and `Configuration`, or the whole document when it has none.
     */
   def splitEnvelope(value: JsonValue): Either[ConfigFileError, Envelope] = value match
     case JsonValue.Object(top) =>
@@ -111,8 +113,8 @@ object ConfigFile:
       yield Envelope(version, minNodeVersion, top.get(Migrate.ConfigurationKey).getOrElse(value))
     case _ => Left(ConfigFileError.NotAnObject)
 
-  /** `recognisedKeys` (`Schema.hs:331-338` at 6ab54503): the envelope's keys, the sections' and the tracing
-    * key, the one property of the tracing codec (`File/Tracing.hs:82-92`).
+  /** `recognisedKeys` (`Schema.hs:331-338` at 6ab54503): the envelope's keys, the sections' and the
+    * tracing key, the one property of the tracing codec (`File/Tracing.hs:82-92`).
     */
   private val recognisedKeys: List[JsonKey] =
     Migrate.envelopeAnnotations ++ Section.values.toList.map(_.key) :+ Migrate.HermodTracingKey
@@ -125,8 +127,8 @@ object ConfigFile:
         .map(ConfigWarning.UnrecognisedKeys(_))
     case _ => None
 
-  /** `parseConfigurationFiles` up to its sections (`File.hs:224-230` at 6ab54503): the envelope and the
-    * warnings, those of migrating first.
+  /** `parseConfigurationFiles` up to its sections (`File.hs:224-230` at 6ab54503): the envelope and
+    * the warnings, those of migrating first.
     */
   def read(
       file: Option[String],

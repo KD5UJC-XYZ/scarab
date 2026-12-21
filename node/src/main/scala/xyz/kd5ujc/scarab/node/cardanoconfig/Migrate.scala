@@ -22,7 +22,9 @@ object Migrate:
   /** `currentFormatVersion` (`Schema.hs:372-373` at 6ab54503). */
   val CurrentFormatVersion: Long = 2
 
-  /** `schemaId "config.schema.json"` at the current version's tag (`Schema.hs:412-422` at 6ab54503). */
+  /** `schemaId "config.schema.json"` at the current version's tag (`Schema.hs:412-422` at
+    * 6ab54503).
+    */
   val SchemaId: String =
     "https://raw.githubusercontent.com/IntersectMBO/cardano-config/v2/schemas/config.schema.json"
 
@@ -305,8 +307,8 @@ object Migrate:
     case Both(earlier: JsonValue, later: JsonValue)
     case One(value: JsonValue)
 
-  /** `mergeValues` (`Merge.hs:86-88` at 6ab54503): two objects merged key by key, a key in both merged again;
-    * otherwise the later value.
+  /** `mergeValues` (`Merge.hs:86-88` at 6ab54503): two objects merged key by key, a key in both
+    * merged again; otherwise the later value.
     */
   private[cardanoconfig] def mergeValues(earlier: JsonValue, later: JsonValue): JsonValue =
     def unfold(seed: Merging): Layer[Merging] = seed match
