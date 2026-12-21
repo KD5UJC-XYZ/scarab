@@ -678,8 +678,8 @@
     },
     {
       "type": "timeseries",
-      "title": "Scarab: header verification",
-      "description": "The operational certificate, the KES signature and the VRF proof of one header, ahead of the header rules.",
+      "title": "Scarab: header checks by the work they did",
+      "description": "One check of a header's operational certificate, KES signature and VRF proof, per peer that announces the header. Verified: no operational certificate verdict was kept for the header when the check began, so the signatures were verified. Reused: the verdict was kept and the check found it.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -690,8 +690,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_header_verify_seconds_sum{environment=\"quantum-dingo\", node=~\"$node\"}[$window])) / sum by (node) (rate(scarab_header_verify_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
-          "legendFormat": "{{node}} mean",
+          "expr": "sum by (node, work) (rate(scarab_header_verify_seconds_sum{environment=\"quantum-dingo\", node=~\"$node\"}[$window])) / sum by (node, work) (rate(scarab_header_verify_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} {{work}} mean",
           "refId": "A"
         },
         {
@@ -699,18 +699,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (node, le) (rate(scarab_header_verify_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
-          "legendFormat": "{{node}} p50",
+          "expr": "histogram_quantile(0.99, sum by (node, work, le) (rate(scarab_header_verify_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} {{work}} p99",
           "refId": "B"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "histogram_quantile(0.99, sum by (node, le) (rate(scarab_header_verify_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
-          "legendFormat": "{{node}} p99",
-          "refId": "C"
         }
       ],
       "fieldConfig": {
@@ -1147,15 +1138,146 @@
       }
     },
     {
+      "type": "timeseries",
+      "title": "Scarab: header verification per applied block",
+      "description": "The time of the checks that verified signatures, and the number of checks of each kind, over the blocks applied in the same window. A header whose block is not applied (a fork's) is in the numerator only.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_header_verify_seconds_sum{environment=\"quantum-dingo\", node=~\"$node\", work=\"Verified\"}[$window])) / sum by (node) (rate(scarab_blocks_applied_total{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} seconds of verification per applied block",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node, work) (rate(scarab_header_verify_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window])) / ignoring (work) group_left sum by (node) (rate(scarab_blocks_applied_total{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} {{work}} checks per applied block",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 20,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 58
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Scarab: one block from validation to commit",
+      "description": "From a block reaching the block rules to the event of its commit: the rules, the write of the block to the store and the publication of the new chain. Blocks committed together share the commit, so in a catch-up an earlier block of a batch also waits for the rules of the later ones.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_block_process_seconds_sum{environment=\"quantum-dingo\", node=~\"$node\"}[$window])) / sum by (node) (rate(scarab_block_process_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} mean",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (node, le) (rate(scarab_block_process_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p50",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (node, le) (rate(scarab_block_process_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p99",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 21,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 58
+      }
+    },
+    {
       "type": "row",
       "title": "Resources",
-      "id": 20,
+      "id": 22,
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 58
+        "y": 66
       }
     },
     {
@@ -1202,12 +1324,12 @@
           "sort": "desc"
         }
       },
-      "id": 21,
+      "id": 23,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 59
+        "y": 67
       }
     },
     {
@@ -1263,12 +1385,12 @@
           "sort": "desc"
         }
       },
-      "id": 22,
+      "id": 24,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 59
+        "y": 67
       }
     },
     {
@@ -1315,12 +1437,12 @@
           "sort": "desc"
         }
       },
-      "id": 23,
+      "id": 25,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 67
+        "y": 75
       }
     },
     {
@@ -1376,12 +1498,12 @@
           "sort": "desc"
         }
       },
-      "id": 24,
+      "id": 26,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 67
+        "y": 75
       }
     },
     {
@@ -1437,12 +1559,12 @@
           "sort": "desc"
         }
       },
-      "id": 25,
+      "id": 27,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 67
+        "y": 75
       }
     },
     {
@@ -1489,12 +1611,12 @@
           "sort": "desc"
         }
       },
-      "id": 26,
+      "id": 28,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 75
+        "y": 83
       }
     },
     {
@@ -1568,12 +1690,12 @@
           "sort": "desc"
         }
       },
-      "id": 27,
+      "id": 29,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 75
+        "y": 83
       }
     },
     {
@@ -1620,24 +1742,24 @@
           "sort": "desc"
         }
       },
-      "id": 28,
+      "id": 30,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 75
+        "y": 83
       }
     },
     {
       "type": "row",
       "title": "Chain following",
-      "id": 29,
+      "id": 31,
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 83
+        "y": 91
       }
     },
     {
@@ -1684,12 +1806,12 @@
           "sort": "desc"
         }
       },
-      "id": 30,
+      "id": 32,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 84
+        "y": 92
       }
     },
     {
@@ -1736,12 +1858,12 @@
           "sort": "desc"
         }
       },
-      "id": 31,
+      "id": 33,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 84
+        "y": 92
       }
     },
     {
@@ -1797,12 +1919,12 @@
           "sort": "desc"
         }
       },
-      "id": 32,
+      "id": 34,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 84
+        "y": 92
       }
     },
     {
@@ -1858,12 +1980,12 @@
           "sort": "desc"
         }
       },
-      "id": 33,
+      "id": 35,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 92
+        "y": 100
       }
     },
     {
@@ -1910,12 +2032,12 @@
           "sort": "desc"
         }
       },
-      "id": 34,
+      "id": 36,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 92
+        "y": 100
       }
     },
     {
@@ -1962,12 +2084,12 @@
           "sort": "desc"
         }
       },
-      "id": 35,
+      "id": 37,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 92
+        "y": 100
       }
     },
     {
@@ -2032,12 +2154,12 @@
           "sort": "desc"
         }
       },
-      "id": 36,
+      "id": 38,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 100
+        "y": 108
       }
     },
     {
@@ -2102,12 +2224,12 @@
           "sort": "desc"
         }
       },
-      "id": 37,
+      "id": 39,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 100
+        "y": 108
       }
     },
     {
@@ -2154,24 +2276,164 @@
           "sort": "desc"
         }
       },
-      "id": 38,
+      "id": 40,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 100
+        "y": 108
       }
     },
     {
       "type": "row",
       "title": "Propagation",
-      "id": 39,
+      "id": 41,
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 108
+        "y": 116
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Scarab: slot start to BlockFetch delivery",
+      "description": "Blocks applied within ten minutes of their slot; a block of a catch-up is not observed.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (node, le) (rate(scarab_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p50",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (node, le) (rate(scarab_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p95",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (node, le) (rate(scarab_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p99",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 42,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 117
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Scarab: share of blocks with BlockFetch delivery within 1, 3 and 5 s",
+      "description": "Blocks applied within ten minutes of their slot; a block of a catch-up is not observed.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"1|1[.]0\"}[$window])) / sum by (node) (rate(scarab_blockfetch_block_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 1 s",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"3|3[.]0\"}[$window])) / sum by (node) (rate(scarab_blockfetch_block_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 3 s",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"5|5[.]0\"}[$window])) / sum by (node) (rate(scarab_blockfetch_block_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 5 s",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 43,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 117
       }
     },
     {
@@ -2236,12 +2498,12 @@
           "sort": "desc"
         }
       },
-      "id": 40,
+      "id": 44,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 109
+        "y": 125
       }
     },
     {
@@ -2258,7 +2520,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_block_arrival_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"1\"}[$window])) / sum by (node) (rate(scarab_block_arrival_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(scarab_block_arrival_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"1|1[.]0\"}[$window])) / sum by (node) (rate(scarab_block_arrival_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 1 s",
           "refId": "A"
         },
@@ -2267,7 +2529,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_block_arrival_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"3\"}[$window])) / sum by (node) (rate(scarab_block_arrival_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(scarab_block_arrival_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"3|3[.]0\"}[$window])) / sum by (node) (rate(scarab_block_arrival_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 3 s",
           "refId": "B"
         },
@@ -2276,7 +2538,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_block_arrival_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"5\"}[$window])) / sum by (node) (rate(scarab_block_arrival_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(scarab_block_arrival_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"5|5[.]0\"}[$window])) / sum by (node) (rate(scarab_block_arrival_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 5 s",
           "refId": "C"
         }
@@ -2306,12 +2568,12 @@
           "sort": "desc"
         }
       },
-      "id": 41,
+      "id": 45,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 109
+        "y": 125
       }
     },
     {
@@ -2376,12 +2638,12 @@
           "sort": "desc"
         }
       },
-      "id": 42,
+      "id": 46,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 117
+        "y": 133
       }
     },
     {
@@ -2398,7 +2660,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"1\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"1|1[.]0\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 1 s",
           "refId": "A"
         },
@@ -2407,7 +2669,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"3\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"3|3[.]0\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 3 s",
           "refId": "B"
         },
@@ -2416,7 +2678,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"5\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"5|5[.]0\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 5 s",
           "refId": "C"
         }
@@ -2446,12 +2708,12 @@
           "sort": "desc"
         }
       },
-      "id": 43,
+      "id": 47,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 117
+        "y": 133
       }
     },
     {
@@ -2516,12 +2778,12 @@
           "sort": "desc"
         }
       },
-      "id": 44,
+      "id": 48,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 125
+        "y": 141
       }
     },
     {
@@ -2538,7 +2800,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"1\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"1|1[.]0\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 1 s",
           "refId": "A"
         },
@@ -2547,7 +2809,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"3\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"3|3[.]0\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 3 s",
           "refId": "B"
         },
@@ -2556,7 +2818,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"5\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"5|5[.]0\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 5 s",
           "refId": "C"
         }
@@ -2586,12 +2848,12 @@
           "sort": "desc"
         }
       },
-      "id": 45,
+      "id": 49,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 125
+        "y": 141
       }
     },
     {
@@ -2638,12 +2900,12 @@
           "sort": "desc"
         }
       },
-      "id": 46,
+      "id": 50,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 133
+        "y": 149
       }
     },
     {
@@ -2708,12 +2970,12 @@
           "sort": "desc"
         }
       },
-      "id": 47,
+      "id": 51,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 133
+        "y": 149
       }
     },
     {
@@ -2760,24 +3022,24 @@
           "sort": "desc"
         }
       },
-      "id": 48,
+      "id": 52,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 133
+        "y": 149
       }
     },
     {
       "type": "row",
       "title": "Producer",
-      "id": 49,
+      "id": 53,
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 141
+        "y": 157
       }
     },
     {
@@ -2851,12 +3113,12 @@
           "sort": "desc"
         }
       },
-      "id": 50,
+      "id": 54,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 142
+        "y": 158
       }
     },
     {
@@ -2930,12 +3192,12 @@
           "sort": "desc"
         }
       },
-      "id": 51,
+      "id": 55,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 142
+        "y": 158
       }
     },
     {
@@ -2982,12 +3244,12 @@
           "sort": "desc"
         }
       },
-      "id": 52,
+      "id": 56,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 142
+        "y": 158
       }
     },
     {
@@ -3052,12 +3314,12 @@
           "sort": "desc"
         }
       },
-      "id": 53,
+      "id": 57,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 150
+        "y": 166
       }
     },
     {
@@ -3122,12 +3384,12 @@
           "sort": "desc"
         }
       },
-      "id": 54,
+      "id": 58,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 150
+        "y": 166
       }
     },
     {
@@ -3183,12 +3445,12 @@
           "sort": "desc"
         }
       },
-      "id": 55,
+      "id": 59,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 150
+        "y": 166
       }
     },
     {
@@ -3235,12 +3497,12 @@
           "sort": "desc"
         }
       },
-      "id": 56,
+      "id": 60,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 158
+        "y": 174
       }
     },
     {
@@ -3287,12 +3549,12 @@
           "sort": "desc"
         }
       },
-      "id": 57,
+      "id": 61,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 158
+        "y": 174
       }
     },
     {
@@ -3357,12 +3619,12 @@
           "sort": "desc"
         }
       },
-      "id": 58,
+      "id": 62,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 166
+        "y": 182
       }
     },
     {
@@ -3427,12 +3689,12 @@
           "sort": "desc"
         }
       },
-      "id": 59,
+      "id": 63,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 166
+        "y": 182
       }
     },
     {
@@ -3479,12 +3741,1546 @@
           "sort": "desc"
         }
       },
-      "id": 60,
+      "id": 64,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 166
+        "y": 182
+      }
+    },
+    {
+      "type": "row",
+      "title": "Dingo beside Scarab (same host)",
+      "id": 65,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 190
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: blocks behind the highest tip among the selected nodes",
+      "description": "The highest tip block number among the nodes selected less each node's own, both from cardano_node_metrics_blockNum_int, which each implementation sets to its ledger tip's block number.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "scalar(max(cardano_node_metrics_blockNum_int{environment=\"quantum-dingo\", node=~\"$node\"})) - cardano_node_metrics_blockNum_int{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} ({{implementation}})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 66,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 191
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: slots behind the highest tip among the selected nodes",
+      "description": "The highest tip slot among the nodes selected less each node's own, both from cardano_node_metrics_slotNum_int, the slot of each node's tip.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "scalar(max(cardano_node_metrics_slotNum_int{environment=\"quantum-dingo\", node=~\"$node\"})) - cardano_node_metrics_slotNum_int{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} ({{implementation}})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 67,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 191
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: growth of the tip block number, blocks per minute",
+      "description": "The slope of each node's tip block number over the rate window, the same gauge on both; a rollback lowers it. Neither node's own counter of applied blocks is used: Dingo's counts a block again when its apply is retried, Scarab's leaves out the replay at a start.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "60 * deriv(cardano_node_metrics_blockNum_int{environment=\"quantum-dingo\", node=~\"$node\"}[$window])",
+          "legendFormat": "{{node}} ({{implementation}})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 68,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 191
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: switches to another fork since each process started",
+      "description": "Scarab counts every rollback of its chain of at least one block; Dingo counts each time it admits a header after a rollback of its ChainSync client. Both start at zero when the process starts, so compare changes, not totals, between processes of different ages.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cardano_node_metrics_forks_counter{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} ({{implementation}})",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cardano_node_metrics_forks_int{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} ({{implementation}})",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 69,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 199
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: slot start to adoption, p50 and p95",
+      "description": "Wall clock less the start of the block's slot when the block is the node's ledger tip: Scarab once the block is applied to the ledger state, for a block applied within ten minutes of its slot; Dingo once the committed tip is visible, while it is at the tip. The two histograms have different buckets, so a quantile is the upper bound of a different bucket on each.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (node, le) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p50",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (node, le) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p95",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (node, le) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p50",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (node, le) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p95",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 70,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 199
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: share of blocks adopted within 1, 3 and 5 s",
+      "description": "The same two adoption delays, read at the bounds 1, 3 and 5 s, which are buckets of both histograms.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"1|1[.]0\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 1 s",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"3|3[.]0\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 3 s",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"5|5[.]0\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 5 s",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"1|1[.]0\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 1 s",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"3|3[.]0\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 3 s",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"5|5[.]0\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 5 s",
+          "refId": "F"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 71,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 199
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: slot start to BlockFetch delivery, p50 and p95",
+      "description": "Wall clock less the start of the block's slot when the BlockFetch client delivers the block, before it is validated, on both. Scarab leaves out a block delivered more than ten minutes after its slot; Dingo observes only while it is at the tip. Scarab's buckets are Dingo's and one more at 600 s.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (node, le) (rate(scarab_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p50",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (node, le) (rate(scarab_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p95",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (node, le) (rate(dingo_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p50",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (node, le) (rate(dingo_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p95",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 72,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 207
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: share of blocks delivered within 1, 3 and 5 s",
+      "description": "The same two delivery delays, read at the bounds 1, 3 and 5 s, which are buckets of both histograms.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"1|1[.]0\"}[$window])) / sum by (node) (rate(scarab_blockfetch_block_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 1 s",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"3|3[.]0\"}[$window])) / sum by (node) (rate(scarab_blockfetch_block_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 3 s",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"5|5[.]0\"}[$window])) / sum by (node) (rate(scarab_blockfetch_block_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 5 s",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(dingo_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"1|1[.]0\"}[$window])) / sum by (node) (rate(dingo_blockfetch_block_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 1 s",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(dingo_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"3|3[.]0\"}[$window])) / sum by (node) (rate(dingo_blockfetch_block_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 3 s",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(dingo_blockfetch_block_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"5|5[.]0\"}[$window])) / sum by (node) (rate(dingo_blockfetch_block_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} within 5 s",
+          "refId": "F"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 73,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 207
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: connections by who opened them",
+      "description": "Node-to-node connections counted once each, by the side that opened them. Scarab counts a connection from its negotiation until it starts to close; Dingo while its connection manager tracks it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "scarab_connections_opened{environment=\"quantum-dingo\", node=~\"$node\", opener=\"Peer\"}",
+          "legendFormat": "{{node}} opened by the peer",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "scarab_connections_opened{environment=\"quantum-dingo\", node=~\"$node\", opener=\"Us\"}",
+          "legendFormat": "{{node}} opened by the node",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cardano_node_metrics_connectionManager_incomingConns{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} opened by the peer",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cardano_node_metrics_connectionManager_outgoingConns{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} opened by the node",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 74,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 207
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Scarab: connections by use",
+      "description": "Counted by what a connection is used for now, as the Haskell node counts: a duplex connection both sides use is in both series, so their sum can exceed the number of connections. Dingo exports no such count.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cardano_node_metrics_connectionManager_inboundConns_int{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} inbound",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cardano_node_metrics_connectionManager_outboundConns_int{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} outbound",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 75,
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 215
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Scarab: header checks by the work they did",
+      "description": "One check of a header's operational certificate, KES signature and VRF proof, per peer that announces the header. Verified: no operational certificate verdict was kept for the header when the check began, so the signatures were verified. Reused: the verdict was kept and the check found it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node, work) (rate(scarab_header_verify_seconds_sum{environment=\"quantum-dingo\", node=~\"$node\"}[$window])) / sum by (node, work) (rate(scarab_header_verify_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} {{work}} mean",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (node, work, le) (rate(scarab_header_verify_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} {{work}} p99",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 76,
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 215
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Scarab: header verification per applied block",
+      "description": "The time of the checks that verified signatures, and the number of checks of each kind, over the blocks applied in the same window. A header whose block is not applied (a fork's) is in the numerator only.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_header_verify_seconds_sum{environment=\"quantum-dingo\", node=~\"$node\", work=\"Verified\"}[$window])) / sum by (node) (rate(scarab_blocks_applied_total{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} seconds of verification per applied block",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node, work) (rate(scarab_header_verify_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window])) / ignoring (work) group_left sum by (node) (rate(scarab_blocks_applied_total{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} {{work}} checks per applied block",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 77,
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 215
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Dingo: header verification stages of one block",
+      "description": "header_verify: the VRF, KES and signature checks of a fetched block's header on its arrival, or only the checks against state when ChainSync verified that header already. deferred_header_verify: the check, and the verification where it was left to the apply. Each once per block.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node, stage) (rate(dingo_ledger_block_stage_duration_seconds_sum{environment=\"quantum-dingo\", node=~\"$node\", stage=\"header_verify\"}[$window])) / sum by (node, stage) (rate(dingo_ledger_block_stage_duration_seconds_count{environment=\"quantum-dingo\", node=~\"$node\", stage=\"header_verify\"}[$window]))",
+          "legendFormat": "{{node}} {{stage}} mean",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (node, stage, le) (rate(dingo_ledger_block_stage_duration_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", stage=\"header_verify\"}[$window])))",
+          "legendFormat": "{{node}} {{stage}} p99",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node, stage) (rate(dingo_ledger_block_stage_duration_seconds_sum{environment=\"quantum-dingo\", node=~\"$node\", stage=\"deferred_header_verify\"}[$window])) / sum by (node, stage) (rate(dingo_ledger_block_stage_duration_seconds_count{environment=\"quantum-dingo\", node=~\"$node\", stage=\"deferred_header_verify\"}[$window]))",
+          "legendFormat": "{{node}} {{stage}} mean",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (node, stage, le) (rate(dingo_ledger_block_stage_duration_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", stage=\"deferred_header_verify\"}[$window])))",
+          "legendFormat": "{{node}} {{stage}} p99",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 78,
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 215
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Scarab: validation and application of one block",
+      "description": "The time of the block rules for one block: its validation and its application to the ledger state, without the commit.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_block_apply_seconds_sum{environment=\"quantum-dingo\", node=~\"$node\"}[$window])) / sum by (node) (rate(scarab_block_apply_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} mean",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (node, le) (rate(scarab_block_apply_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p99",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 79,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 223
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Scarab: one block from validation to commit",
+      "description": "From a block reaching the block rules to the event of its commit: the rules, the write of the block to the store and the publication of the new chain. Blocks committed together share the commit, so in a catch-up an earlier block of a batch also waits for the rules of the later ones.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(scarab_block_process_seconds_sum{environment=\"quantum-dingo\", node=~\"$node\"}[$window])) / sum by (node) (rate(scarab_block_process_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} mean",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (node, le) (rate(scarab_block_process_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p99",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 80,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 223
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Dingo: apply of one committed batch of blocks",
+      "description": "From the start of applying a batch of blocks in one database transaction to its tip being published, the commit included; a batch is one block at the tip and up to 50 in a catch-up. At the tip it is the pair of Scarab's validation to commit; in a catch-up it covers a batch.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(dingo_ledger_block_apply_batch_latency_seconds_sum{environment=\"quantum-dingo\", node=~\"$node\"}[$window])) / sum by (node) (rate(dingo_ledger_block_apply_batch_latency_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "legendFormat": "{{node}} mean",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (node, le) (rate(dingo_ledger_block_apply_batch_latency_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\"}[$window])))",
+          "legendFormat": "{{node}} p99",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 81,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 223
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: peers known, established and active",
+      "description": "The outbound governor's counts on both, under the Haskell node's names: known is every peer it holds, established those with a connection (warm or hot), active the hot ones.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cardano_node_metrics_peerSelection_KnownPeers_int{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} known",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cardano_node_metrics_peerSelection_EstablishedPeers_int{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} established",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cardano_node_metrics_peerSelection_ActivePeers_int{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} active",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cardano_node_metrics_peerSelection_KnownPeers{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} known",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cardano_node_metrics_peerSelection_EstablishedPeers{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} established",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cardano_node_metrics_peerSelection_ActivePeers{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} active",
+          "refId": "F"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 82,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 231
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: CPU of the process and of its container (cores)",
+      "description": "Process: the CPU time each process reports of itself. Container: the CPU time Docker accounts to the node's container, the same source for both implementations.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(process_cpu_seconds_total{environment=\"quantum-dingo\", node=~\"$node\"}[$window])",
+          "legendFormat": "{{node}} process",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (container) (rate(container_cpu_usage_seconds_total{environment=\"quantum-dingo\", container=~\"qd-$node\"}[$window]))",
+          "legendFormat": "{{container}} container",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 83,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 231
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: memory of the process and of its container",
+      "description": "Resident: the process's resident set as it reports it. Anonymous: the container's memory not backed by a file. Working set: the container's usage less inactive file pages, so it counts the page cache in use.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "process_resident_memory_bytes{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} process resident",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (container) (container_memory_rss{environment=\"quantum-dingo\", container=~\"qd-$node\"})",
+          "legendFormat": "{{container}} container anonymous",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (container) (container_memory_working_set_bytes{environment=\"quantum-dingo\", container=~\"qd-$node\"})",
+          "legendFormat": "{{container}} container working set",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 84,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 231
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: heap in use, by each runtime's own accounting",
+      "description": "JVM: the heap the JVM reports as used. Go: the bytes of allocated heap objects. Each includes garbage not yet collected, and neither includes memory outside the heap (JVM metaspace and code, Go stacks, memory a native library or a mapped file holds).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "jvm_memory_bytes_used{environment=\"quantum-dingo\", node=~\"$node\", area=\"heap\"}",
+          "legendFormat": "{{node}} JVM heap used",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "go_memstats_heap_alloc_bytes{environment=\"quantum-dingo\", node=~\"$node\"}",
+          "legendFormat": "{{node}} Go heap objects",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 85,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 239
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: share of time in garbage collection pauses",
+      "description": "Go: the runtime's total stop-the-world pause time. JVM: the collection time of G1's young and old collectors, whose collections stop the application; the concurrent collector's time is left out. The JVM's figure is in whole milliseconds per collector.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (node) (rate(jvm_gc_collection_seconds_total{environment=\"quantum-dingo\", node=~\"$node\", gc=~\"G1 (Young|Old) Generation\"}[$window]))",
+          "legendFormat": "{{node}} JVM, G1 young and old collections",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(go_gc_duration_seconds_sum{environment=\"quantum-dingo\", node=~\"$node\"}[$window])",
+          "legendFormat": "{{node}} Go, stop-the-world pauses",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 86,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 239
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Both: network and block IO of each container",
+      "description": "Bytes on all of the container's network interfaces and bytes read from and written to block devices, as Docker accounts them to each container; the same source for both implementations.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (container) (rate(container_network_receive_bytes_total{environment=\"quantum-dingo\", container=~\"qd-$node\"}[$window]))",
+          "legendFormat": "{{container}} received",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (container) (rate(container_network_transmit_bytes_total{environment=\"quantum-dingo\", container=~\"qd-$node\"}[$window]))",
+          "legendFormat": "{{container}} sent",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (container) (rate(container_fs_reads_bytes_total{environment=\"quantum-dingo\", container=~\"qd-$node\"}[$window]))",
+          "legendFormat": "{{container}} read from disk",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (container) (rate(container_fs_writes_bytes_total{environment=\"quantum-dingo\", container=~\"qd-$node\"}[$window]))",
+          "legendFormat": "{{container}} written to disk",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 87,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 239
       }
     }
   ],

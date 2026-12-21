@@ -343,6 +343,29 @@ class ProviderDefectBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncau
       .guarantee(IO(cache.shutdown()))
   }
 
+  test("a header's check is verified work until its verdict is kept, reused work while it is") {
+    val cache = VerificationCache.unsafe(2)
+    val state = forged.states(index - 1).protocol
+    val config = ForgedChain.config
+    (for
+      told <- Ref.of[IO, Vector[HeaderWork]](Vector.empty)
+      measured = Some((work: HeaderWork, _: FiniteDuration) => told.update(_ :+ work))
+      fresh <- IO(cache.headerWork(target, config))
+      _ <- cache.warmHeaders[IO](Vector(target), state, config, measured)
+      kept <- IO(cache.headerWork(target, config))
+      _ <- cache.warmHeaders[IO](Vector(target), state, config, measured)
+      // the block's own validation takes the verdict: a check after it verifies again
+      _ <- IO(cache.opCert(target, config.slotsPerKesPeriod, config.maxKesEvolutions))
+      taken <- IO(cache.headerWork(target, config))
+      works <- told.get
+    yield
+      assertEquals(fresh, HeaderWork.Verified)
+      assertEquals(kept, HeaderWork.Reused)
+      assertEquals(works, Vector(HeaderWork.Verified, HeaderWork.Reused))
+      assertEquals(taken, HeaderWork.Verified)
+    ).guarantee(IO(cache.shutdown()))
+  }
+
   test("warming headers: the VRF verdicts never pass a ceiling, and without one all are kept") {
     val batch = forged.headers.slice(index, index + 6)
     val state = forged.states(index - 1).protocol

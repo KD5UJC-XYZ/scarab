@@ -22,8 +22,11 @@ UID = "scarab-pq"
 ENVIRONMENT = 'environment="quantum-dingo"'
 NODE = ENVIRONMENT + ', node=~"$node"'
 CONTAINERS = ENVIRONMENT + ', container=~"qd-.*"'
+# the container of a selected node: the devnet names a node's container qd-<node>
+NODE_CONTAINERS = ENVIRONMENT + ', container=~"qd-$node"'
 WINDOW = "$window"
 SCARAB = 'implementation="scarab"'
+G1_PAUSES = 'gc=~"G1 (Young|Old) Generation"'
 
 # What a Dingo node exports of the names below (type; labels), as registered in its source.
 DINGO = {
@@ -35,6 +38,7 @@ DINGO = {
     "dingo_tip_gap_slots": "gauge",
     "dingo_chainsync_blockfetch_latency_seconds": "gauge; peer, connection_id",
     "dingo_ledger_block_adoption_delay_seconds": "histogram",
+    "dingo_blockfetch_block_delay_seconds": "histogram; kind",
     "dingo_metrics_blockForgingLatency_seconds": "histogram",
     "dingo_metrics_leader_vrf_eval_duration_seconds": "histogram",
     "dingo_forge_slot_battle_outcomes_total": "counter; result",
@@ -46,6 +50,11 @@ DINGO = {
     "cardano_node_metrics_blockfetchclient_blockdelay_cdfThree": "gauge",
     "cardano_node_metrics_blockfetchclient_blockdelay_cdfFive": "gauge",
     "cardano_node_metrics_blockfetchclient_lateblocks": "counter",
+    "cardano_node_metrics_connectionManager_incomingConns": "gauge",
+    "cardano_node_metrics_connectionManager_outgoingConns": "gauge",
+    "cardano_node_metrics_peerSelection_KnownPeers": "gauge",
+    "cardano_node_metrics_peerSelection_EstablishedPeers": "gauge",
+    "cardano_node_metrics_peerSelection_ActivePeers": "gauge",
     "cardano_node_metrics_Forge_node_is_leader_int": "counter",
     "cardano_node_metrics_Forge_forged_int": "counter",
     "cardano_node_metrics_Forge_adopted_int": "counter",
@@ -81,8 +90,10 @@ def quantile(q, name, by="node", extra=""):
 
 
 def within(seconds, name):
-    """The share of a delay histogram's observations at or under a bound that is one of its buckets."""
-    bound = 'le="' + str(seconds) + '"'
+    """The share of a delay histogram's observations at or under a whole number of seconds that is one of its
+    buckets. The bound is matched in both of its spellings: a node serves `le="1"` or `le="1.0"`, and the series
+    stored are of the second."""
+    bound = f'le=~"{seconds}|{seconds}[.]0"'
     return (f"sum by (node) ({rate(name + '_bucket', bound)}) / "
             f"sum by (node) ({rate(name + '_count')})")
 
@@ -132,11 +143,31 @@ def build():
             (f"sum by (node) ({rate('dingo_ledger_block_transactions_total')})", "{{node}}")], "ops")))
 
     p.row("Validation time and its parts")
+    verify = "scarab_header_verify_seconds"
+    header_work = [
+        (mean(verify, "node, work"), "{{node}} {{work}} mean"),
+        (quantile(0.99, verify, "node, work"), "{{node}} {{work}} p99")]
+    header_work_desc = (
+        "One check of a header's operational certificate, KES signature and VRF proof, per peer that announces "
+        "the header. Verified: no operational certificate verdict was kept for the header when the check began, "
+        "so the signatures were verified. Reused: the verdict was kept and the check found it.")
+    applied = f"sum by (node) ({rate('scarab_blocks_applied_total')})"
+    verified = 'work="Verified"'
+    header_per_block = [
+        (f"sum by (node) ({rate(verify + '_sum', verified)}) / {applied}",
+         "{{node}} seconds of verification per applied block"),
+        (f"sum by (node, work) ({rate(verify + '_count')}) / ignoring (work) group_left {applied}",
+         "{{node}} {{work}} checks per applied block")]
+    header_per_block_desc = (
+        "The time of the checks that verified signatures, and the number of checks of each kind, over the blocks "
+        "applied in the same window. A header whose block is not applied (a fork's) is in the numerator only.")
+    process_desc = (
+        "From a block reaching the block rules to the event of its commit: the rules, the write of the block to "
+        "the store and the publication of the new chain. Blocks committed together share the commit, so in a "
+        "catch-up an earlier block of a batch also waits for the rules of the later ones.")
     p.line(
         (12, series("Scarab: block validation and application", spread("scarab_block_apply_seconds"), "s")),
-        (12, series("Scarab: header verification", spread("scarab_header_verify_seconds"), "s",
-                    "The operational certificate, the KES signature and the VRF proof of one header, ahead of the "
-                    "header rules.")))
+        (12, series("Scarab: header checks by the work they did", header_work, "s", header_work_desc)))
     p.line(
         (12, series("Scarab: post-quantum library, mean time per call by operation", [
             (per_call(), "{{node}} {{operation}}")], "s")),
@@ -163,6 +194,11 @@ def build():
             (quantile(0.99, "dingo_ledger_block_stage_duration_seconds", "node, stage"), "{{node}} {{stage}}")], "s")),
         (8, series("Dingo: block apply batch latency",
                    spread("dingo_ledger_block_apply_batch_latency_seconds"), "s")))
+    p.line(
+        (12, series("Scarab: header verification per applied block", header_per_block, "none",
+                    header_per_block_desc)),
+        (12, series("Scarab: one block from validation to commit", spread("scarab_block_process_seconds"), "s",
+                    process_desc)))
 
     p.row("Resources")
     p.line(
@@ -224,7 +260,8 @@ def build():
 
     p.row("Propagation")
     delays = "Blocks applied within ten minutes of their slot; a block of a catch-up is not observed."
-    for title, name in (("arrival at validation", "scarab_block_arrival_delay_seconds"),
+    for title, name in (("BlockFetch delivery", "scarab_blockfetch_block_delay_seconds"),
+                        ("arrival at validation", "scarab_block_arrival_delay_seconds"),
                         ("adoption", "scarab_block_adoption_delay_seconds")):
         p.line(
             (12, series(f"Scarab: slot start to {title}", [
@@ -277,6 +314,135 @@ def build():
         (8, series("Dingo: slot battles by result, in the window", [
             (f"sum by (node, result) ({increase('dingo_forge_slot_battle_outcomes_total')})",
              "{{node}} {{result}}")], "short")))
+
+    p.row("Dingo beside Scarab (same host)")
+    both = "{{node}} ({{implementation}})"
+    p.line(
+        (8, series("Both: blocks behind the highest tip among the selected nodes", [
+            (f"scalar(max({tip_block})) - {tip_block}", both)], "short",
+            "The highest tip block number among the nodes selected less each node's own, both from "
+            "cardano_node_metrics_blockNum_int, which each implementation sets to its ledger tip's block number.")),
+        (8, series("Both: slots behind the highest tip among the selected nodes", [
+            (f"scalar(max({tip_slot})) - {tip_slot}", both)], "short",
+            "The highest tip slot among the nodes selected less each node's own, both from "
+            "cardano_node_metrics_slotNum_int, the slot of each node's tip.")),
+        (8, series("Both: growth of the tip block number, blocks per minute", [
+            (f"60 * deriv({sel('cardano_node_metrics_blockNum_int')}[{WINDOW}])", both)], "short",
+            "The slope of each node's tip block number over the rate window, the same gauge on both; a rollback "
+            "lowers it. Neither node's own counter of applied blocks is used: Dingo's counts a block again when "
+            "its apply is retried, Scarab's leaves out the replay at a start.")))
+    adoption = ("scarab_block_adoption_delay_seconds", "dingo_ledger_block_adoption_delay_seconds")
+    p.line(
+        (8, series("Both: switches to another fork since each process started", [
+            (sel("cardano_node_metrics_forks_counter"), both), (sel("cardano_node_metrics_forks_int"), both)],
+            "short",
+            "Scarab counts every rollback of its chain of at least one block; Dingo counts each time it admits a "
+            "header after a rollback of its ChainSync client. Both start at zero when the process starts, so "
+            "compare changes, not totals, between processes of different ages.")),
+        (8, series("Both: slot start to adoption, p50 and p95", [
+            (quantile(q, name), f"{{{{node}}}} p{round(q * 100)}") for name in adoption for q in (0.5, 0.95)], "s",
+            "Wall clock less the start of the block's slot when the block is the node's ledger tip: Scarab once "
+            "the block is applied to the ledger state, for a block applied within ten minutes of its slot; Dingo "
+            "once the committed tip is visible, while it is at the tip. The two histograms have different "
+            "buckets, so a quantile is the upper bound of a different bucket on each.")),
+        (8, series("Both: share of blocks adopted within 1, 3 and 5 s", [
+            (within(s, name), f"{{{{node}}}} within {s} s") for name in adoption for s in (1, 3, 5)],
+            "percentunit",
+            "The same two adoption delays, read at the bounds 1, 3 and 5 s, which are buckets of both histograms.")))
+    delivery = ("scarab_blockfetch_block_delay_seconds", "dingo_blockfetch_block_delay_seconds")
+    p.line(
+        (8, series("Both: slot start to BlockFetch delivery, p50 and p95", [
+            (quantile(q, name), f"{{{{node}}}} p{round(q * 100)}") for name in delivery for q in (0.5, 0.95)], "s",
+            "Wall clock less the start of the block's slot when the BlockFetch client delivers the block, before "
+            "it is validated, on both. Scarab leaves out a block delivered more than ten minutes after its slot; "
+            "Dingo observes only while it is at the tip. Scarab's buckets are Dingo's and one more at 600 s.")),
+        (8, series("Both: share of blocks delivered within 1, 3 and 5 s", [
+            (within(s, name), f"{{{{node}}}} within {s} s") for name in delivery for s in (1, 3, 5)],
+            "percentunit",
+            "The same two delivery delays, read at the bounds 1, 3 and 5 s, which are buckets of both histograms.")),
+        (8, series("Both: connections by who opened them", [
+            (sel("scarab_connections_opened", 'opener="Peer"'), "{{node}} opened by the peer"),
+            (sel("scarab_connections_opened", 'opener="Us"'), "{{node}} opened by the node"),
+            (sel("cardano_node_metrics_connectionManager_incomingConns"), "{{node}} opened by the peer"),
+            (sel("cardano_node_metrics_connectionManager_outgoingConns"), "{{node}} opened by the node")], "short",
+            "Node-to-node connections counted once each, by the side that opened them. Scarab counts a "
+            "connection from its negotiation until it starts to close; Dingo while its connection manager "
+            "tracks it.")))
+    p.line(
+        (6, series("Scarab: connections by use", [
+            (sel("cardano_node_metrics_connectionManager_inboundConns_int"), "{{node}} inbound"),
+            (sel("cardano_node_metrics_connectionManager_outboundConns_int"), "{{node}} outbound")], "short",
+            "Counted by what a connection is used for now, as the Haskell node counts: a duplex connection both "
+            "sides use is in both series, so their sum can exceed the number of connections. Dingo exports no "
+            "such count.")),
+        (6, series("Scarab: header checks by the work they did", header_work, "s", header_work_desc)),
+        (6, series("Scarab: header verification per applied block", header_per_block, "none",
+                   header_per_block_desc)),
+        (6, series("Dingo: header verification stages of one block", [
+            (expr, legend) for stage in ("header_verify", "deferred_header_verify")
+            for expr, legend in spread("dingo_ledger_block_stage_duration_seconds", "{{node}} {{stage}}", (0.99,),
+                                       "node, stage", f'stage="{stage}"')], "s",
+            "header_verify: the VRF, KES and signature checks of a fetched block's header on its arrival, or "
+            "only the checks against state when ChainSync verified that header already. deferred_header_verify: "
+            "the check, and the verification where it was left to the apply. Each once per block.")))
+    p.line(
+        (8, series("Scarab: validation and application of one block", spread("scarab_block_apply_seconds",
+                                                                              quantiles=(0.99,)), "s",
+                   "The time of the block rules for one block: its validation and its application to the ledger "
+                   "state, without the commit.")),
+        (8, series("Scarab: one block from validation to commit",
+                   spread("scarab_block_process_seconds", quantiles=(0.99,)), "s", process_desc)),
+        (8, series("Dingo: apply of one committed batch of blocks",
+                   spread("dingo_ledger_block_apply_batch_latency_seconds", quantiles=(0.99,)), "s",
+                   "From the start of applying a batch of blocks in one database transaction to its tip being "
+                   "published, the commit included; a batch is one block at the tip and up to 50 in a catch-up. "
+                   "At the tip it is the pair of Scarab's validation to commit; in a catch-up it covers a batch.")))
+    p.line(
+        (8, series("Both: peers known, established and active", [
+            (sel(f"cardano_node_metrics_peerSelection_{kind}Peers{suffix}"), "{{node}} " + kind.lower())
+            for suffix in ("_int", "") for kind in ("Known", "Established", "Active")], "short",
+            "The outbound governor's counts on both, under the Haskell node's names: known is every peer it "
+            "holds, established those with a connection (warm or hot), active the hot ones.")),
+        (8, series("Both: CPU of the process and of its container (cores)", [
+            (rate("process_cpu_seconds_total"), "{{node}} process"),
+            (f"sum by (container) ({rate('container_cpu_usage_seconds_total', scope=NODE_CONTAINERS)})",
+             "{{container}} container")], "none",
+            "Process: the CPU time each process reports of itself. Container: the CPU time Docker accounts to "
+            "the node's container, the same source for both implementations.")),
+        (8, series("Both: memory of the process and of its container", [
+            (sel("process_resident_memory_bytes"), "{{node}} process resident"),
+            (f"sum by (container) ({sel('container_memory_rss', scope=NODE_CONTAINERS)})",
+             "{{container}} container anonymous"),
+            (f"sum by (container) ({sel('container_memory_working_set_bytes', scope=NODE_CONTAINERS)})",
+             "{{container}} container working set")], "bytes",
+            "Resident: the process's resident set as it reports it. Anonymous: the container's memory not backed "
+            "by a file. Working set: the container's usage less inactive file pages, so it counts the page "
+            "cache in use.")))
+    p.line(
+        (8, series("Both: heap in use, by each runtime's own accounting", [
+            (sel("jvm_memory_bytes_used", 'area="heap"'), "{{node}} JVM heap used"),
+            (sel("go_memstats_heap_alloc_bytes"), "{{node}} Go heap objects")], "bytes",
+            "JVM: the heap the JVM reports as used. Go: the bytes of allocated heap objects. Each includes "
+            "garbage not yet collected, and neither includes memory outside the heap (JVM metaspace and code, "
+            "Go stacks, memory a native library or a mapped file holds).")),
+        (8, series("Both: share of time in garbage collection pauses", [
+            (f"sum by (node) ({rate('jvm_gc_collection_seconds_total', G1_PAUSES)})",
+             "{{node}} JVM, G1 young and old collections"),
+            (rate("go_gc_duration_seconds_sum"), "{{node}} Go, stop-the-world pauses")], "percentunit",
+            "Go: the runtime's total stop-the-world pause time. JVM: the collection time of G1's young and old "
+            "collectors, whose collections stop the application; the concurrent collector's time is left out. "
+            "The JVM's figure is in whole milliseconds per collector.")),
+        (8, series("Both: network and block IO of each container", [
+            (f"sum by (container) ({rate('container_network_receive_bytes_total', scope=NODE_CONTAINERS)})",
+             "{{container}} received"),
+            (f"sum by (container) ({rate('container_network_transmit_bytes_total', scope=NODE_CONTAINERS)})",
+             "{{container}} sent"),
+            (f"sum by (container) ({rate('container_fs_reads_bytes_total', scope=NODE_CONTAINERS)})",
+             "{{container}} read from disk"),
+            (f"sum by (container) ({rate('container_fs_writes_bytes_total', scope=NODE_CONTAINERS)})",
+             "{{container}} written to disk")], "Bps",
+            "Bytes on all of the container's network interfaces and bytes read from and written to block "
+            "devices, as Docker accounts them to each container; the same source for both implementations.")))
 
     nodes = f"label_values(up{{{ENVIRONMENT}}}, node)"
     return {

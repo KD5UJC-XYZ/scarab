@@ -194,7 +194,14 @@ class InboundGovernorSuite extends FailsOnUncaught:
     val json = InboundGovernor.json(
       ConnectionManager.Snapshot(
         ConnectionState.Counters.zero.copy(duplex = 1, inbound = 1),
-        Vector(ConnectionManager.Listed(remote, ConnectionState.InboundIdle(DataFlow.Duplex), 7L)),
+        Vector(
+          ConnectionManager.Listed(
+            remote,
+            ConnectionState.InboundIdle(DataFlow.Duplex),
+            7L,
+            ConnectionState.Provenance.Inbound
+          )
+        ),
         0
       )
     )

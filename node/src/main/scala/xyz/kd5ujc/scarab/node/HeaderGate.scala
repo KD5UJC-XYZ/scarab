@@ -211,12 +211,13 @@ object HeaderCheck:
     *   verify their signatures in parallel ahead of the sequential rules (see
     *   [[VerificationCache.warmHeaders]])
     * @param single
-    *   told how long the rules took over the header of a batch of one, which `verify` is not called
-    *   for, once the rules have a verdict on it; it has no say in the check
+    *   asked before the rules check the header of a batch of one, which `verify` is not called for;
+    *   what it answers is told how long the rules took, once they have a verdict on the header. It
+    *   has no say in the check
     */
   final case class Ahead[F[_], H](
       verify: (Vector[Header], H) => F[Unit],
-      single: Option[FiniteDuration => F[Unit]] = None
+      single: Option[Header => F[FiniteDuration => F[Unit]]] = None
   )
 
   /** Every production header-first session uses the same canonical all-era state. Genesis also
@@ -961,7 +962,7 @@ object HeaderCheck:
           (state.get, prepared.getAndSet(None)).tupled.flatMap {
             case (hc, Some((h, parent, previous, run))) if h == header && parent == hc.tipPoint =>
               if hc.canExtend(header) then
-                timed(measured)(F.delay(run())).map((_, waited, Some(previous)))
+                timed(header, measured)(F.delay(run())).map((_, waited, Some(previous)))
               else
                 protocol(PeerError.ProtocolProblem.HeaderDoesNotExtend(header.point, hc.tipPoint))
             case _ => resolveFresh(header, waited, measured)
@@ -970,15 +971,19 @@ object HeaderCheck:
         /** `check`, and when `measured` and it gave a verdict, how long it took told to
           * [[Ahead.single]]: a check that must wait is asked again and is not counted.
           */
-        private def timed(measured: Boolean)(check: F[Outcome[H]]): F[Outcome[H]] =
+        private def timed(header: Header, measured: Boolean)(
+            check: F[Outcome[H]]
+        ): F[Outcome[H]] =
           warm
             .flatMap(_.single)
             .filter(_ => measured)
-            .fold(check)(tell =>
-              F.timed(check).flatMap {
-                case (_, later @ Outcome.Later(_)) => F.pure(later)
-                case (took, outcome)               => tell(took).as(outcome)
-              }
+            .fold(check)(begin =>
+              begin(header).flatMap(tell =>
+                F.timed(check).flatMap {
+                  case (_, later @ Outcome.Later(_)) => F.pure(later)
+                  case (took, outcome)               => tell(took).as(outcome)
+                }
+              )
             )
 
         private def resolveFresh(
@@ -1004,7 +1009,7 @@ object HeaderCheck:
                 val anchor = anchorOf(current, hc)
                 (tipState, anchor) match
                   case (Some(prev), Some((anchorState, tip))) =>
-                    timed(measured)(F.delay(rules.validate(anchorState, tip, prev, header)))
+                    timed(header, measured)(F.delay(rules.validate(anchorState, tip, prev, header)))
                       .flatMap {
                         case Outcome.Later(_) =>
                           wait(header, waited, measured, hc, selected, version)

@@ -217,6 +217,13 @@ object Collectors:
       metrics.set(inboundConns, s.counters.inbound.toDouble) *>
         metrics.set(outboundConns, s.counters.outbound.toDouble) *>
         metrics.set(duplexConns, s.counters.duplex.toDouble) *>
+        OpenerLabel.values.toList.traverse_(label =>
+          metrics.set(
+            connectionsByOpener,
+            label,
+            s.listed.count(l => OpenerLabel.counted(l.state, l.origin).contains(label)).toDouble
+          )
+        ) *>
         ConnectionStateLabel.values.toList.traverse_(label =>
           metrics.set(connectionsByState, label, byState.getOrElse(label, 0).toDouble)
         )

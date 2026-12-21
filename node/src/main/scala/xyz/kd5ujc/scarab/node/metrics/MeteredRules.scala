@@ -25,10 +25,14 @@ object MeteredRules:
 
   /** @param slotStart
     *   When a slot starts by the geometry a state knows; without it no delay is observed.
+    * @param reached
+    *   told the hash of a block as it reaches the rules, before they run; it has no say in them
+    *   ([[EventMetrics.blockBegan]])
     */
   def apply[F[_]: MonadThrow: Clock: Defer, S](
       rules: BlockRules[F, S],
-      slotStart: Option[(S, BigInt) => Instant] = None
+      slotStart: Option[(S, BigInt) => Instant] = None,
+      reached: Option[Bytes => F[Unit]] = None
   )(using
       metrics: Metrics[F]
   ): BlockRules[F, S] = new BlockRules[F, S]:
@@ -59,6 +63,7 @@ object MeteredRules:
     ): F[S] =
       for
         arrived <- Clock[F].realTimeInstant
+        _ <- reached.traverse_(_(header.hash))
         began <- Clock[F].monotonic
         result <- Defer[F].defer {
           Handle

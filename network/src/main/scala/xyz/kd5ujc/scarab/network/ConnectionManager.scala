@@ -305,8 +305,15 @@ object ConnectionManager:
       closed: F[Unit]
   )
 
-  /** One entry of the table: its remote, its state and its generation ([[Connection.id]]). */
-  final case class Listed(remote: SocketAddress[IpAddress], state: ConnectionState, id: Long)
+  /** One entry of the table: its remote, its state, its generation ([[Connection.id]]) and the side
+    * that opened it (the peer for an accepted connection, this node for a dialled one).
+    */
+  final case class Listed(
+      remote: SocketAddress[IpAddress],
+      state: ConnectionState,
+      id: Long,
+      origin: Provenance
+  )
 
   /** The table: its counters, its entries, and the counted dials in outbound use, which the
     * outbound limit counts ([[OutboundLimit]]); the dials of local roots are not among them.
@@ -1340,7 +1347,7 @@ object ConnectionManager:
           Snapshot(
             counters(t),
             t.entries.toVector
-              .map((k, e) => Listed(k._1, e.state, e.id))
+              .map((k, e) => Listed(k._1, e.state, e.id, e.origin))
               .sortBy(l => (l.remote.toString, l.id)),
             t.dials.size
           )

@@ -474,4 +474,55 @@ class CollectorsSuite extends CatsEffectSuite:
       assertEquals(gauge(s, Catalogue.inboundGovernorIdle, ()), Some(2.0))
       assertEquals(gauge(s, Catalogue.inboundGovernorWarm, ()), Some(3.0))
       assertEquals(gauge(s, Catalogue.inboundGovernorHot, ()), Some(4.0))
+      // the ten accepted connections have agreed no version yet: none is counted by opener
+      assertEquals(gauge(s, Catalogue.connectionsByOpener, OpenerLabel.Peer), Some(0.0))
+      assertEquals(gauge(s, Catalogue.connectionsByOpener, OpenerLabel.Us), Some(0.0))
+  }
+
+  test("a connection is counted by its opener once negotiated and until it is closed") {
+    import xyz.kd5ujc.scarab.protocol.ConnectionState
+    import xyz.kd5ujc.scarab.protocol.ConnectionState.{DataFlow, Provenance, TimeoutExpired}
+    val counted = List[ConnectionState](
+      ConnectionState.OutboundUni,
+      ConnectionState.OutboundDup(TimeoutExpired.Ticking),
+      ConnectionState.OutboundIdle(DataFlow.Duplex),
+      ConnectionState.InboundIdle(DataFlow.Duplex),
+      ConnectionState.Inbound(DataFlow.Duplex),
+      ConnectionState.Duplex
+    )
+    val uncounted = List[ConnectionState](
+      ConnectionState.ReservedOutbound,
+      ConnectionState.Unnegotiated(Provenance.Inbound),
+      ConnectionState.Unnegotiated(Provenance.Outbound),
+      ConnectionState.Terminating,
+      ConnectionState.Terminated
+    )
+    // the opener is the entry's origin, never the direction its state names
+    counted.foreach { state =>
+      assertEquals(OpenerLabel.counted(state, Provenance.Inbound), Some(OpenerLabel.Peer), state)
+      assertEquals(OpenerLabel.counted(state, Provenance.Outbound), Some(OpenerLabel.Us), state)
+    }
+    uncounted.foreach { state =>
+      assertEquals(OpenerLabel.counted(state, Provenance.Inbound), None, state)
+      assertEquals(OpenerLabel.counted(state, Provenance.Outbound), None, state)
+    }
+  }
+
+  test("measured rules tell the block's hash before the rules run, whatever they answer") {
+    registry.flatMap { metrics =>
+      given Metrics[IO] = metrics
+      for
+        told <- Ref.of[IO, Vector[String]](Vector.empty)
+        ran = BlockRules.from[IO, Int]((state, _, _) => told.update(_ :+ "rules").as(state + 1))
+        reached = (hash: Bytes) => told.update(_ :+ hash.hex)
+        _ <- withHandle(MeteredRules[IO, Int](ran, reached = Some(reached))(0, header, Bytes.empty))
+        _ <- withHandle(
+          MeteredRules[IO, Int](
+            refusing(BlockFailure.BodyCommitment),
+            reached = Some(reached)
+          )(0, header, Bytes.empty)
+        )
+        order <- told.get
+      yield assertEquals(order, Vector(header.hash.hex, "rules", header.hash.hex))
+    }
   }
