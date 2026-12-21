@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.network
 
 import cats.effect.{Async, Clock, Ref, Resource, Sync, Temporal}
 import cats.effect.std.SecureRandom
+import cats.effect.syntax.all.*
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -81,13 +82,15 @@ object KeepAliveClient:
         def ping(using Raise[F, NetworkError]): F[FiniteDuration] = exchange.map(_.duration)
         def exchange(using Raise[F, NetworkError]): F[KeepAliveRtt] =
           for
+            // the round trip starts before the request is made, as the reference's client reads
+            // its start before it builds `SendMsgKeepAlive` (`KeepAlive.hs` 108-110 at b658ab88)
+            started <- Clock[F].monotonic
             n <- generator.modify(word16)
             cookie <- KeepAlive.Cookie.from(n).fold(illegal(_), F.pure)
             request = KeepAlive.Message.Request(cookie)
             bytes <- KeepAlive
               .encode(KeepAlive.State.Client, KeepAlive.Role.Client, request, settings.limits)
               .fold(illegal(_), F.pure)
-            started <- Clock[F].monotonic
             _ <- channel.send(bytes)
             response <- Timed.within(settings.responseTimeout, id, "server")(
               channel.recv(settings.limits.maxMessageBytes)(
@@ -126,13 +129,17 @@ object KeepAliveClient:
 
   /** The established application accepts Terminate, sends MsgDone after its current ping, and
     * publishes its result before mux failure can cancel its resource. PeerStateActions owns the
-    * result handle (c45735a5 PeerSelection/PeerStateActions.hs:1055–1077).
+    * result handle (c45735a5 PeerSelection/PeerStateActions.hs:1055–1077). `exited` runs as the
+    * client's action ends, however it ends, before the connection hears of its failure, as the
+    * reference's registration bracket retires the round trip when the client returns
+    * (`bracketRegistration`, `KeepAlive/Registry.hs` 126-151 at b658ab88).
     */
   def controlled[F[_]: Async](
       channel: MuxChannel[F],
       mux: Mux[F],
       settings: Settings,
       sample: Option[KeepAliveRtt => F[Unit]],
+      exited: F[Unit],
       completed: Either[NetworkError, Unit] => F[Unit],
       control: F[ProtocolResults.Control],
       terminated: F[Unit]
@@ -154,6 +161,7 @@ object KeepAliveClient:
               }
             }
           )
+          .guarantee(exited)
           // the connection ends, counted as this client's failure, before its result is published:
           // whoever the result releases then finds the connection ended by it
           .flatTap(

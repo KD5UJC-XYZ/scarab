@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import cats.effect.{Deferred, IO, Ref, Resource}
+import cats.effect.{Deferred, IO, Outcome, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
@@ -55,6 +55,39 @@ class KeepAliveRttSuite extends FailsOnUncaught:
           case _ => IO.unit
         }
     loop(0)
+
+  /** A message of the responder's side. */
+  private def answer(message: KeepAlive.Message): IO[xyz.kd5ujc.scarab.codec.Bytes] =
+    KeepAlive
+      .encode(KeepAlive.State.Server, KeepAlive.Role.Server, message)
+      .fold(e => IO.raiseError(new AssertionError(s"fixture: $e")), IO.pure)
+
+  /** The next request the responder receives on `channel`. */
+  private def request(channel: MuxChannel[IO])(using Net): IO[KeepAlive.Cookie] =
+    channel
+      .recvPrefix(65535)(KeepAlive.decodePrefix(KeepAlive.State.Client, KeepAlive.Role.Client, _))
+      .flatMap {
+        case KeepAlive.Message.Request(cookie) => IO.pure(cookie)
+        case other => IO.raiseError(new AssertionError(s"fixture: $other"))
+      }
+
+  /** A multiplexer that only hears of a mini-protocol's failure, telling `reported` and then
+    * holding the report until `released`.
+    */
+  private def reporting(
+      reported: Deferred[IO, NetworkError],
+      released: Deferred[IO, Unit]
+  ): Mux[IO] =
+    new Mux[IO]:
+      def installApplication(initiators: Set[Int], responders: Set[Int])(using Net) = IO.unit
+      def awaitResponderActivity(using Net) = IO.never[Unit]
+      def channel(protocol: Int)(using Net) = IO.never[MuxChannel[IO]]
+      def channel(protocol: Int, role: Mux.Role)(using Net) = IO.never[MuxChannel[IO]]
+      def closed = IO.never[NetworkError]
+      def failure = IO.pure(None)
+      def abort(reason: NetworkError) = IO.unit
+      override def miniProtocolFailed(protocol: Int, role: Mux.Role, error: NetworkError) =
+        reported.complete(error) *> released.get
 
   /** A warm connection to a responder that answers `answered` requests. */
   private def warm(answered: Int, requests: SignallingRef[IO, Int])(using
@@ -114,6 +147,56 @@ class KeepAliveRttSuite extends FailsOnUncaught:
         assertNotEquals(gsv, FetchGsv.default)
       case other => fail(s"no sample: $other")
     }
+
+  test("the raw RTT is the virtual time from the request's start to its response, exactly"):
+    // on the virtual clock: the request is made at 0 and answered 7 ms later
+    val delay = 7.millis
+    for
+      gate <- Deferred[IO, Unit]
+      control <- TestControl.execute(
+        typed {
+          linked(Set(Protocols.KeepAlive)).use { (client, server) =>
+            for
+              sample <- Deferred[IO, KeepAliveRtt]
+              channel <- client.channel(Protocols.KeepAlive)
+              serverChannel <- server.channel(Protocols.KeepAlive)
+              registration = KeepAliveRtt.Registration.resource[IO]
+              read <- registration.use { registration =>
+                KeepAliveClient
+                  .controlled(
+                    channel,
+                    client,
+                    KeepAliveClient.Settings(interval = 10.seconds),
+                    Some(rtt => registration.sampled(rtt, identity) *> sample.complete(rtt).void),
+                    registration.retire,
+                    _ => IO.unit,
+                    IO.pure(ProtocolResults.Control.Continue),
+                    IO.never
+                  )
+                  .surround(
+                    request(serverChannel).flatMap(cookie =>
+                      gate.get *> answer(KeepAlive.Message.Response(cookie))
+                        .flatMap(serverChannel.send)
+                    ) *> sample.get *> registration.reader.read
+                  )
+              }
+            yield read
+          }
+        }
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(delay)
+      _ <- gate.complete(())
+      _ <- control.tickAll
+      result <- control.results
+    yield assertEquals(
+      result,
+      Some(
+        Outcome.Succeeded[cats.Id, Throwable, Either[NetworkError, Option[KeepAliveRtt]]](
+          Right(Some(KeepAliveRtt(delay, delay)))
+        )
+      )
+    )
 
   // --- unit_latestRaw (KeepAlive.hs 150-163) ---
 
@@ -210,6 +293,7 @@ class KeepAliveRttSuite extends FailsOnUncaught:
                   client,
                   KeepAliveClient.Settings(interval = 10.seconds),
                   None,
+                  IO.unit,
                   outcome.complete(_).void,
                   control.get,
                   terminated.get
@@ -275,3 +359,49 @@ class KeepAliveRttSuite extends FailsOnUncaught:
         }
       yield result
     }.map(result => assertEquals(result, Right((true, None))))
+
+  test("a failed client retires its reader before the connection hears of the failure"):
+    typed {
+      linked(Set(Protocols.KeepAlive)).use { (client, server) =>
+        for
+          reported <- Deferred[IO, NetworkError]
+          released <- Deferred[IO, Unit]
+          sampled <- Deferred[IO, Unit]
+          channel <- client.channel(Protocols.KeepAlive)
+          serverChannel <- server.channel(Protocols.KeepAlive)
+          result <- KeepAliveRtt.Registration.resource[IO].use { registration =>
+            KeepAliveClient
+              .controlled(
+                channel,
+                reporting(reported, released),
+                settings.keepAlive,
+                Some(rtt => registration.sampled(rtt, identity) *> sampled.complete(()).void),
+                registration.retire,
+                _ => IO.unit,
+                IO.pure(ProtocolResults.Control.Continue),
+                IO.never
+              )
+              .surround(
+                for
+                  first <- request(serverChannel)
+                  _ <- answer(KeepAlive.Message.Response(first)).flatMap(serverChannel.send)
+                  _ <- sampled.get
+                  before <- registration.reader.read
+                  // the second answer carries the wrong cookie: the client fails
+                  second <- request(serverChannel)
+                  wrong <- IO.fromEither(
+                    KeepAlive.Cookie.from(second.value ^ 1).leftMap(e => new AssertionError(s"$e"))
+                  )
+                  _ <- answer(KeepAlive.Message.Response(wrong)).flatMap(serverChannel.send)
+                  error <- reported.get
+                  // the connection's report of the failure is held here
+                  after <- registration.reader.read
+                yield (before.isDefined, error, after)
+              )
+          }
+        yield result
+      }
+    }.map {
+      case Right((true, NetworkError.IllegalTransition(Protocols.KeepAlive, _), None)) => ()
+      case other => fail(s"unexpected $other")
+    }

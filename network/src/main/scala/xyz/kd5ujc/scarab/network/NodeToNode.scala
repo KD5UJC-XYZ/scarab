@@ -654,10 +654,16 @@ object NodeToNode:
       noInitiatorResult: A
   )(using Raise[F, NetworkError]): Resource[F, WarmConnection[F, P, A]] =
     for
-      // retired when the client ends, before its result is published, as the reference's bracket
-      // retires it when the client returns (`KeepAlive/Registry.hs` 145-151 at b658ab88), and
-      // again, to no effect, when released
+      // retired when the client's action ends, before the connection hears of its failure, as the
+      // reference's bracket retires it when the client returns (`KeepAlive/Registry.hs` 126-151 at
+      // b658ab88), and again, to no effect, when released
       keepAliveRegistration <- KeepAliveRtt.Registration.resource[F]
+      // the GSV is sampled from the round trip's own start and end, as the reference's client
+      // samples it (`KeepAlive.hs` 141-147 at b658ab88)
+      sampled = (rtt: KeepAliveRtt) =>
+        val endPicos = BigInt(rtt.completedAt.toNanos) * 1000
+        val measured = FetchGsv.fromSample(endPicos - BigInt(rtt.duration.toNanos) * 1000, endPicos)
+        keepAliveRegistration.sampled(rtt, previous => measured.update(previous))
       applications <- Resource.eval(ProtocolResults.create[F, A])
       keepAliveResult <- Resource.eval(
         applications.start(Protocols.KeepAlive, ProtocolResults.Temperature.Established)
@@ -667,16 +673,9 @@ object NodeToNode:
         keepAliveChannel,
         mux,
         settings.keepAlive,
-        Some(rtt =>
-          Async[F].monotonic.flatMap { end =>
-            val endPicos = BigInt(end.toNanos) * 1000
-            val measured =
-              FetchGsv.fromSample(endPicos - BigInt(rtt.duration.toNanos) * 1000, endPicos)
-            keepAliveRegistration.sampled(rtt, previous => measured.update(previous))
-          }
-        ),
-        outcome =>
-          keepAliveRegistration.retire *> keepAliveResult.complete(outcome.as(noInitiatorResult)),
+        Some(sampled),
+        keepAliveRegistration.retire,
+        outcome => keepAliveResult.complete(outcome.as(noInitiatorResult)),
         applications.control(ProtocolResults.Temperature.Established),
         applications.awaitTermination(ProtocolResults.Temperature.Established)
       )

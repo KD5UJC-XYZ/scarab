@@ -117,6 +117,7 @@ class KeepAliveCookieSuite extends FailsOnUncaught:
             mux,
             settings,
             Some(rtt => samples.update(_ :+ rtt)),
+            IO.unit,
             outcome.complete(_).void,
             IO.pure(ProtocolResults.Control.Continue),
             IO.never
@@ -139,6 +140,7 @@ class KeepAliveCookieSuite extends FailsOnUncaught:
                 mux,
                 settings,
                 Some(rtt => samples.update(_ :+ rtt)),
+                IO.unit,
                 outcome.complete(_).void,
                 pings
                   .getAndUpdate(_ + 1)
