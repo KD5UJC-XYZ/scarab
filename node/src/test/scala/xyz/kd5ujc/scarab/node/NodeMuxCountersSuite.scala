@@ -135,17 +135,17 @@ class NodeMuxCountersSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         TestControl.execute(
           NodeMuxCounters.during(counters, metrics, traced, IO.raiseError)(end.get.rethrow)
         )
-      // a body ended after 14 s: snapshots at 7 s and 14 s, none after it
+      // a body ended after 14 s, every timer run on the way: snapshots at 7 s and 14 s, none after it
       ended <- Deferred[IO, Either[Throwable, Int]]
       control <- run(sets, ended)
-      _ <- control.tick *> control.advanceAndTick(7.seconds) *> control.advanceAndTick(7.seconds)
+      _ <- control.tickFor(14.seconds)
       _ <- ended.complete(Right(5)) *> control.tick *> control.advanceAndTick(30.seconds)
       value <- control.results
       whileRunning <- traces.getAndSet(Vector.empty)
       // a body that fails at 7 s, after the first snapshot, ends the loop
       failing <- Deferred[IO, Either[Throwable, Int]]
       control <- run(sets, failing)
-      _ <- control.tick *> control.advanceAndTick(7.seconds)
+      _ <- control.tickFor(7.seconds)
       _ <- failing.complete(Left(Ended("body"))) *> control.tick *> control.advanceAndTick(
         30.seconds
       )
@@ -169,7 +169,7 @@ class NodeMuxCountersSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       // without sets the body runs alone
       alone <- Deferred[IO, Either[Throwable, Int]]
       control <- run(None, alone)
-      _ <- control.tick *> control.advanceAndTick(14.seconds)
+      _ <- control.tickFor(14.seconds)
       _ <- alone.complete(Right(3)) *> control.tick
       result <- control.results
       withoutSets <- traces.get
