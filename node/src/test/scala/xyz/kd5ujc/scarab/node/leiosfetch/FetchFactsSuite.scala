@@ -680,7 +680,11 @@ object FetchFactsSuite:
 
   /** The faults the facts' queues tell, as exceptions: these cases raise none of their own. */
   val faults: Faults[Throwable] =
-    Faults(identity, new IllegalStateException("a queued key without its entry"))
+    Faults(
+      identity,
+      new java.util.concurrent.CancellationException("the work was cancelled"),
+      new IllegalStateException("a queued key without its entry")
+    )
 
   /** A program on owned work, or its refusal. */
   def closedOrNot[A](body: Raise[IO, WorkClosed.type] ?=> IO[A]): IO[Either[WorkClosed.type, A]] =

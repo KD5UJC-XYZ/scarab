@@ -132,7 +132,13 @@ final class OwnedWorkers[F[_], S <: AnyRef, K, V](
     F.uncancelable(poll =>
       F.start(Fibers.failFast(List.fill(workers.count)(worker(faults, process))))
         .flatMap(group =>
-          val failure: F[E] = group.joinWith(F.never).flatMap(_.fold(F.pure, _ => F.never))
+          // The group ends only with a worker's fault; a group that ends otherwise while the scope
+          // is live is a fault too, as an exception the reference's link would carry.
+          val failure: F[E] = group.join.flatMap {
+            case Outcome.Succeeded(ended) => ended.flatMap(_.fold(F.pure, _ => F.never))
+            case Outcome.Errored(cause)   => F.pure(faults.defect(cause))
+            case Outcome.Canceled()       => F.pure(faults.cancelled)
+          }
           val drained: F[Unit] =
             shared.await[Unit, Unit](state =>
               Option.when(work.get(state).drained)((state, (), Readiness.Notice.Quiet))
@@ -183,9 +189,34 @@ final class OwnedWorkers[F[_], S <: AnyRef, K, V](
     next.iterateWhile(_.isRight)
 
   /** One entry: its first phase, its waiters answered, its settlement, and the entry let go; or the
-    * queue failed with its fault (`OwnedWork.hs:182-198` at ee9649b0).
+    * queue failed with its fault (`OwnedWork.hs:182-198` at ee9649b0). The entry runs on a fiber of
+    * its own, joined at once, so that its cancellation while the scope is live is read as a fault,
+    * [[Faults.cancelled]], as the reference's worker catches the asynchronous exception that
+    * interrupted it; the worker's own cancellation, by the scope's abort, cancels the entry with
+    * it.
     */
   private def run[E](
+      faults: Faults[E],
+      process: (K, V) => Handle[F, E] ?=> F[F[Boolean]]
+  )(key: K, payload: V, ticket: Ticket): F[Either[E, Unit]] =
+    F.uncancelable(poll =>
+      F.start(entry(faults, process)(key, payload, ticket))
+        .flatMap(running => poll(running.join).onCancel(running.cancel))
+    ).flatMap {
+      case Outcome.Succeeded(ended) => ended
+      case Outcome.Errored(cause)   => F.pure(faults.defect(cause).asLeft[Unit])
+      case Outcome.Canceled()       => F.pure(faults.cancelled.asLeft[Unit])
+    }.flatTap(
+      _.fold(
+        _ =>
+          shared
+            .commit(state => (put(state, work.get(state).failed), (), Readiness.Notice.Quiet)),
+        _ => F.unit
+      )
+    )
+
+  /** The entry's first phase, its waiters answered, its settlement, and the entry let go. */
+  private def entry[E](
       faults: Faults[E],
       process: (K, V) => Handle[F, E] ?=> F[F[Boolean]]
   )(key: K, payload: V, ticket: Ticket): F[Either[E, Unit]] =
@@ -203,14 +234,6 @@ final class OwnedWorkers[F[_], S <: AnyRef, K, V](
               )
             )
           )
-        )
-      )
-      .flatTap(
-        _.fold(
-          _ =>
-            shared
-              .commit(state => (put(state, work.get(state).failed), (), Readiness.Notice.Quiet)),
-          _ => F.unit
         )
       )
 

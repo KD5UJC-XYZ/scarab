@@ -7,7 +7,10 @@ package xyz.kd5ujc.scarab.node.leiosfetch
   *
   * @param defect
   *   an exception the work let escape
+  * @param cancelled
+  *   the work's cancellation while its scope is live, where the reference catches the asynchronous
+  *   exception that interrupted it
   * @param ownerless
   *   a queued key with no queued entry, the reference's `error` (`OwnedWork.hs:177-178`)
   */
-final case class Faults[E](defect: Throwable => E, ownerless: E)
+final case class Faults[E](defect: Throwable => E, cancelled: E, ownerless: E)

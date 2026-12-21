@@ -292,6 +292,27 @@ class OwnershipSuite extends FailsOnUncaught:
       .map(outcome => assertEquals(outcome, (Fault.Worker.asLeft[Unit], Some(()))))
   }
 
+  // A worker's cancellation while its scope is live is a fault of the queue, as the reference's
+  // worker catches the asynchronous exception that interrupts it (`OwnedWork.hs:182-198` at
+  // ee9649b0): the queue fails, its waiters are refused, and the scope ends with it. Not a case of
+  // the reference's suites.
+  test("a worker cancelled while its scope is live fails the queue and the scope") {
+    val program =
+      for
+        queue <- single
+        admission <- open(queue.workers.submit(0, ()))
+        result <- caught[Fault, Unit](
+          queue.workers.withOwnedWork(faults)((_, _) => IO.canceled >> IO.never)(IO.never)
+        )
+        refused <- caught[WorkClosed.type, Unit](queue.workers.awaitAdmission(admission))
+      yield (result, refused)
+    TestControl
+      .executeEmbed(program)
+      .map(outcome =>
+        assertEquals(outcome, (Fault.Cancelled.asLeft[Unit], WorkClosed.asLeft[Unit]))
+      )
+  }
+
   // `failedDependency`, `Ownership.hs:788-834` at ee9649b0. The parent's failure cancels the inner
   // scope here, where the reference's action catches it first; the dependent is released either way.
   test("failed owned work releases its dependent without another fatal cause") {
@@ -385,11 +406,12 @@ object OwnershipSuite:
   /** A fault of a test's worker or receipt, or an exception it did not expect. */
   enum Fault derives CanEqual:
     case Worker
+    case Cancelled
     case Ownerless
     case Defect(cause: Throwable)
 
   /** How the queues and receipts of these cases tell the faults they did not raise. */
-  val faults: Faults[Fault] = Faults(Fault.Defect(_), Fault.Ownerless)
+  val faults: Faults[Fault] = Faults(Fault.Defect(_), Fault.Cancelled, Fault.Ownerless)
 
   /** The failure of a test's own action, as the reference's `userError`. */
   case object Startup extends Exception("startup or action failure")
