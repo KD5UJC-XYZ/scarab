@@ -12,6 +12,7 @@ import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra}
 import xyz.kd5ujc.scarab.ledger.LedgerFailure
 import xyz.kd5ujc.scarab.node.ntc.{
   ConwayFailureCbor,
+  DijkstraFailureCbor,
   FailureCbor,
   LedgerFailureCbor,
   RefusalPresentationError
@@ -29,28 +30,24 @@ object LocalSubmission:
     * ends the connection), an implementation limit, a crypto provider that failed on a witness, a
     * decoder or the rules that threw on the transaction, a validation the hard time limit cut off
     * in an era with no error for it, no verdict on a transaction of an era from Shelley to Babbage,
-    * of Conway or of Dijkstra, or a refusal this build has no encoding for.
+    * of Conway or of Dijkstra, a refusal of the node's own under a Dijkstra ledger, or a failure
+    * this build has no encoding for.
     */
   type NoReply = Rejection.Malformed | LedgerFailure.Unavailable | LedgerFailure.Unverifiable |
     Rejection.InputDefect | Rejection.RulesDefect | Rejection.TimedOut | RefusalPresentationError |
-    DijkstraNoEncoding | Rejection.DijkstraUnjudged | Rejection.ConwayUnjudged |
-    ConwayFailureCbor.NoReferenceEncoding | Rejection.EarlierUnjudged |
+    DijkstraNoEncoding | DijkstraFailureCbor.NotEncoded | Rejection.DijkstraUnjudged |
+    Rejection.ConwayUnjudged | ConwayFailureCbor.NoReferenceEncoding | Rejection.EarlierUnjudged |
     LedgerFailureCbor.NoReferenceEncoding
 
-  /** A refusal under a Dijkstra ledger that this build cannot write: Dijkstra's `ApplyTxError` of
-    * MEMPOOL's failures (`DijkstraApplyTxError`, cardano-ledger 9df9f98c
-    * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra.hs:88-90`), which has no encoder of the era's
-    * types here yet; or a refusal of the node's own that the reference sends as free text in
-    * Conway, which Dijkstra has none of (`mkEraMkMempoolApplyTxError _prx = Nothing`,
-    * ouroboros-consensus 2416493b `Shelley/Eras.hs:273-281`). There is no reply.
+  /** A refusal of the node's own under a Dijkstra ledger, which the reference sends as free text in
+    * Conway: Dijkstra has no such text (`mkEraMkMempoolApplyTxError _prx = Nothing`,
+    * ouroboros-consensus ee9649b0 `Shelley/Eras.hs:325`), so there is no reply. A refusal of
+    * Dijkstra's rules is written by [[DijkstraFailureCbor]].
     */
   enum DijkstraNoEncoding extends DomainError:
-    case Refused(failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]])
     case Text(problem: MempoolProblem)
 
     def message: String = this match
-      case Refused(failures) =>
-        s"no Dijkstra encoding of the refusal: ${failures.toChain.toVector.mkString("; ")}"
       case Text(problem) => s"no Dijkstra text of the refusal: ${problem.message}"
 
   extension (reason: NoReply)
@@ -63,6 +60,7 @@ object LocalSubmission:
       case d: Rejection.TimedOut                    => d.message
       case d: RefusalPresentationError              => d.message
       case d: DijkstraNoEncoding                    => d.message
+      case d: DijkstraFailureCbor.NotEncoded        => d.message
       case d: Rejection.DijkstraUnjudged            => d.message
       case d: Rejection.ConwayUnjudged              => d.message
       case d: ConwayFailureCbor.NoReferenceEncoding => d.message
@@ -162,8 +160,8 @@ object LocalSubmission:
       case unjudged: Rejection.ConwayUnjudged                  => Left(unjudged)
       case unjudged: Rejection.EarlierUnjudged                 => Left(unjudged)
       case Rejection.EarlierRefused(_, refusal)                => earlierRefusal(refusal)
-      case Rejection.DijkstraRefused(_, failures) => Left(DijkstraNoEncoding.Refused(failures))
-      case Rejection.ConwayRefused(_, failures)   => conwayRefusal(failures.toNonEmptyList)
+      case Rejection.DijkstraRefused(_, failures)              => dijkstraRefusal(failures)
+      case Rejection.ConwayRefused(_, failures) => conwayRefusal(failures.toNonEmptyList)
       // Conway's `ConwayMempoolFailure` with the reference's text (`Mempool/Update.hs` 278-283)
       case Rejection.TooSlow(id, submitted, took) =>
         text(era, MempoolProblem.TooSlow(took, submitted, id))
@@ -201,6 +199,15 @@ object LocalSubmission:
       refusal: EarlierRefusal[E]
   ): Either[NoReply, Bytes] =
     LedgerFailureCbor.applyTxError(refusal.era, refusal.failures).leftMap[NoReply](identity)
+
+  /** Dijkstra's refusal in the era's types, by its own encoder (`EncCBOR (ApplyTxError
+    * DijkstraEra)`, [[DijkstraFailureCbor]]): MEMPOOL's failures, its own among them. A failure the
+    * node has no writer of yet ([[DijkstraFailureCbor.NotEncoded]]) has no reply.
+    */
+  private def dijkstraRefusal(
+      failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]]
+  ): Either[NoReply, Bytes] =
+    DijkstraFailureCbor.applyTxError(failures).leftMap[NoReply](identity)
 
   /** Conway's refusal in the era's types, by its own encoder (`EncCBOR (ApplyTxError ConwayEra)`,
     * `Conway.hs:50-53`, cardano-ledger f649f975). A failure the reference has no constructor for
@@ -260,6 +267,10 @@ object LocalSubmission:
             LocalTxSubmissionServer.Unavailable.Presentation(error)
           )
         case error: DijkstraNoEncoding =>
+          LocalTxSubmissionServer.Response.ServiceUnavailable(
+            LocalTxSubmissionServer.Unavailable.Presentation(error)
+          )
+        case error: DijkstraFailureCbor.NotEncoded =>
           LocalTxSubmissionServer.Response.ServiceUnavailable(
             LocalTxSubmissionServer.Unavailable.Presentation(error)
           )

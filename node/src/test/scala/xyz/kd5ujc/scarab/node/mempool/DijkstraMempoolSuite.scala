@@ -1020,7 +1020,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assert(!pool.snapshotAt(None, tip.slot + 1))
   }
 
-  test("TxSubmission2's Leios reader reads a Dijkstra transaction; LocalTxSubmission writes none") {
+  test(
+    "TxSubmission2's Leios reader reads a Dijkstra transaction; LocalTxSubmission answers its refusal"
+  ) {
     states.map { s =>
       val leios = RelayedTransactions.of(ReferenceBuild.Leios)
       val body = inBlock.body.raw
@@ -1048,19 +1050,22 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         leios.body(submitted, Era.Conway),
         RelayedTransactions.body(submitted, Era.Conway)
       )
-      // Dijkstra's refusal has no encoding here: no reply (#796)
+      // Dijkstra's refusal is answered with its reason, Dijkstra's `ApplyTxError` (#1597)
       val tip = tipOf(40)
       val refused = pool(ledgerOf(s(41), tip), tip)
         .add(dijkstra(submitted), envOf(s(41), tip), Source.Local)
         .fold(identity, _ => fail("admitted"))
-      LocalSubmission.response(Refused(refused, Some(Era.Dijkstra))) match
-        case LocalTxSubmissionServer.Response.ServiceUnavailable(
-              LocalTxSubmissionServer.Unavailable.Presentation(
-                LocalSubmission.DijkstraNoEncoding.Refused(_)
-              )
-            ) =>
-          ()
-        case other => fail(s"not without a reply: $other")
+      val failures = refused match
+        case Rejection.DijkstraRefused(_, fs) => fs
+        case other                            => fail(s"not refused by Dijkstra's rules: $other")
+      assertEquals(
+        LocalSubmission.response(Refused(refused, Some(Era.Dijkstra))),
+        LocalTxSubmissionServer.Response.Rejected(
+          xyz.kd5ujc.scarab.node.ntc.DijkstraFailureCbor
+            .applyTxError(failures)
+            .fold(e => fail(s"no encoding: $e"), identity)
+        )
+      )
     }
   }
 
