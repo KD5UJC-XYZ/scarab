@@ -1052,10 +1052,13 @@ object Main extends IOApp:
     */
   private def canonical(path: Path): Path =
     val count = path.getNameCount
-    (count to 1 by -1).iterator
+    // from the whole path down to the root alone, which always exists
+    (count to 0 by -1).iterator
       .map(n =>
         Either
-          .catchNonFatal(path.getRoot.resolve(path.subpath(0, n)).toRealPath())
+          .catchNonFatal(
+            (if n == 0 then path.getRoot else path.getRoot.resolve(path.subpath(0, n))).toRealPath()
+          )
           .toOption
           .map(real =>
             (n until count).iterator

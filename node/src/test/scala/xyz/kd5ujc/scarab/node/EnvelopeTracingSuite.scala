@@ -169,6 +169,21 @@ class EnvelopeTracingSuite extends munit.CatsEffectSuite:
         .map(silenced)
   }
 
+  test("an absolute path under a missing top directory drops its . components too") {
+    Main
+      .envelopeTracing(
+        ReferenceBuild.Release11_2,
+        Path.of("/config.json"),
+        envelope(Some(""""/scarab-absent-volume/./trace.json"""")).getBytes("UTF-8")
+      )
+      .fold(IO(fail("not read as an envelope")))(_.map(_.left.map(_.problem)))
+      .map {
+        case Left(ConfigProblem.FileRead(file, _)) =>
+          assertEquals(file, "/scarab-absent-volume/trace.json")
+        case other => fail(s"absent volume: $other")
+      }
+  }
+
   directory.test("four redirects are followed and a fifth is refused; a missing file is refused") {
     dir =>
       // hop0 names hop1, ..., hop4 names hop5: four redirects reach hop4's options, five hop5's
