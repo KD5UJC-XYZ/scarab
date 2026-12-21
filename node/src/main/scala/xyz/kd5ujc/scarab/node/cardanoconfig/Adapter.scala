@@ -50,7 +50,7 @@ object Adapter:
       */
     case SplitDatabase(immutable: String, volatile: String)
 
-    /** A duration whose power of ten, as picoseconds, lies outside a machine integer's range. The
+    /** A duration whose power of ten, as picoseconds, is past what the JVM's integers hold. The
       * reference takes `realToFrac` of it through a `Rational` (`diffTimeCodec`, cardano-config
       * 6ab54503 `src/Cardano/Configuration/Basic.hs:55-56`, of an unbounded `scientificCodec`),
       * whose `10 ^ exponent` it cannot hold in memory either, so it does not start on it.
@@ -70,14 +70,18 @@ object Adapter:
     */
   def diffTime(seconds: Scientific): Either[AdapterError, DiffTime] =
     val (coefficient, shift) = (seconds.coefficient, BigInt(seconds.base10Exponent) + 12)
-    if !shift.isValidInt then Left(AdapterError.DurationOutOfRange(seconds))
-    else if shift >= 0 then Right(DiffTime.picoseconds(coefficient * BigInt(10).pow(shift.toInt)))
     // a coefficient of fewer digits than the shift is less than one picosecond in size
-    else if -shift > coefficient.abs.toString.length then
+    if -shift > coefficient.abs.toString.length then
       Right(DiffTime.picoseconds(if coefficient.signum < 0 then BigInt(-1) else BigInt(0)))
-    else
+    else if shift < 0 then
       val (quotient, remainder) = coefficient /% BigInt(10).pow((-shift).toInt)
       Right(DiffTime.picoseconds(if remainder.signum < 0 then quotient - 1 else quotient))
+    else if !shift.isValidInt then Left(AdapterError.DurationOutOfRange(seconds))
+    else
+      // a power past the JVM's largest integer, about 10^646456992, raises ArithmeticException
+      Either
+        .catchOnly[ArithmeticException](coefficient * BigInt(10).pow(shift.toInt))
+        .bimap(_ => AdapterError.DurationOutOfRange(seconds), DiffTime.picoseconds)
 
   /** `fromCfgGenesisFlags`, each tuning left unset taking the node's default. */
   private def genesisSettings(flags: GenesisConfigFlags): Either[AdapterError, GenesisSettings] =

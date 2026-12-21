@@ -99,7 +99,9 @@ class EnvelopeTracingSuite extends munit.CatsEffectSuite:
         silenced(own)
         assertEquals(empty.map(_(forgeLoop)), Right(notice))
         assertEquals(
-          TraceOptions.fromConfig(Some("""{"Options": {}}""")).map(_(forgeLoop)),
+          TraceOptions
+            .fromConfig(Some("""{"Options": {}}"""), ReferenceBuild.Release11_2)
+            .map(_(forgeLoop)),
           Right(Threshold.AtLeast(Severity.Info))
         )
   }
@@ -146,6 +148,18 @@ class EnvelopeTracingSuite extends munit.CatsEffectSuite:
     written(dir, "profiles/options.json", """{"Options": {"Forge": {"severity": "Silence"}}}""")
     Files.createSymbolicLink(dir.resolve("tracing.json"), dir.resolve("profiles/base.json"))
     thresholds(ReferenceBuild.Release11_2, dir, envelope(Some(""""tracing.json""""))).map(silenced)
+  }
+
+  directory.test(
+    "a missing directory before .. is kept as written, as canonicalizePath keeps it: no file is named"
+  ) { dir =>
+    written(dir, "options.json", """{"Options": {"Forge": {"severity": "Silence"}}}""")
+    thresholds(ReferenceBuild.Release11_2, dir, envelope(Some(""""missing/../options.json"""")))
+      .map {
+        case Left(ConfigProblem.FileRead(file, _)) =>
+          assert(file.endsWith("missing/../options.json"), file)
+        case other => fail(s"missing/..: $other")
+      }
   }
 
   directory.test("four redirects are followed and a fifth is refused; a missing file is refused") {

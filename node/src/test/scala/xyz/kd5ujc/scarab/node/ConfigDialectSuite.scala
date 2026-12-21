@@ -233,6 +233,12 @@ class ConfigDialectSuite extends FunSuite:
         )
       )
     val file = configured(dir, grpc.noSpaces)
+    // the files the envelope names, from the mainnet fixtures, for the start to read them
+    val mainnet = Path.of("fixtures", "mainnet", "genesis")
+    List("byron", "shelley", "alonzo", "conway").foreach(era =>
+      Files.copy(mainnet.resolve(s"$era-genesis.json"), dir.resolve(s"mainnet-$era-genesis.json"))
+    )
+    Files.copy(mainnet.resolve("checkpoints.json"), dir.resolve("mainnet-checkpoints.json"))
     val options = Main
       .parse(
         List("run", "--config", file.toString, "--reference-build", ReferenceBuild.Release11_2.name)
@@ -242,6 +248,8 @@ class ConfigDialectSuite extends FunSuite:
       .readConfigFile(ReferenceBuild.Release11_2)(file, Main.configCommandLine(options))
       .fold(e => fail(e.message), identity)
     assertEquals(read.config.settings.rpc, RpcSettings.Enabled)
+    // the start admits it without --socket-path, as 11.2.4 does
+    assertEquals(problem(Main.nodeSetup(options)), Right(()))
     assertEquals(read.rpcSocket(None), Some("node.socket"))
     assertEquals(NodeSetup.ConfigRead.Flat(read.config).rpcSocket(None), None)
     assertEquals(

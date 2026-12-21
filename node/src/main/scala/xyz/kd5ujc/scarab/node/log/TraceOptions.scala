@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node.log
 import cats.syntax.all.*
 import io.circe.{Json, JsonObject}
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The severities a configuration file's `TraceOptions` sets, as cardano-node reads them
   * (`readConfigurationWithDefault` with `defaultCardanoConfig`, cardano-node 11.1.3
@@ -47,16 +48,20 @@ object TraceOptions:
     * `--network`), or one that could not be read or is not a JSON object, the defaults: the node's
     * start reads the file again and reports what is wrong with it.
     */
-  def fromConfig(text: Option[String]): Either[ConfigError, Map[EventKind, Threshold]] =
+  def fromConfig(
+      text: Option[String],
+      build: ReferenceBuild
+  ): Either[ConfigError, Map[EventKind, Threshold]] =
     text
       .flatMap(io.circe.parser.parse(_).toOption)
       .flatMap(_.asObject)
-      .fold(Right(chosen(Defaults)))(thresholds(_, Base.CardanoDefaults))
+      .fold(Right(chosen(Defaults)))(thresholds(_, Base.CardanoDefaults, build))
 
   /** The threshold of every kind under the options of `config`, the configuration file's object, in
-    * the first of the forms the reference reads that holds options it can read (`FromJSON
-    * ConfigRepresentation`, `ConfigurationParser.hs` 63-94): `TraceOptions` (`parseAsLegacy`);
-    * within `HermodTracing`, `Options` and then `TraceOptions` (`parseAsOuter`); or `Options`
+    * the first of the forms the reference under `build` reads that holds options it can read
+    * (`FromJSON ConfigRepresentation`, `ConfigurationParser.hs` 63-94): `TraceOptions`
+    * (`parseAsLegacy`); within `HermodTracing`, `Options` and, under the builds whose
+    * trace-dispatcher reads it, `TraceOptions` (`parseAsOuter`, [[outerLegacy]]); or `Options`
     * (`parseAsInner`); where none can be read, the first one's refusal. The file's own options when
     * it has any, else the defaults (`mergeWithDefault`, 235-246), the root at `Notice` where they
     * set it no severity (`applyFallback`, 261-283). A file with none of these forms is refused, as
@@ -65,13 +70,14 @@ object TraceOptions:
     */
   def thresholds(
       config: JsonObject,
-      base: Base
+      base: Base,
+      build: ReferenceBuild
   ): Either[ConfigError, Map[EventKind, Threshold]] =
     val outer = config("HermodTracing").flatMap(_.asObject)
     val forms = List(
       config("TraceOptions"),
       outer.flatMap(_("Options")),
-      outer.flatMap(_("TraceOptions")),
+      outer.filter(_ => outerLegacy(build)).flatMap(_("TraceOptions")),
       config("Options")
     ).flatten.map(options)
     forms
@@ -83,6 +89,17 @@ object TraceOptions:
           case Base.CardanoDefaults => if any then own else Defaults
           case Base.FallbackOnly    => own)
       )
+
+  /** Whether `parseAsOuter` reads the legacy `TraceOptions` within `HermodTracing` too, as the
+    * trace-dispatcher of the build's release does. cardano-node 11.1.3 links trace-dispatcher
+    * 2.13.0, whose `parseAsOuter` reads `Options` alone (hermod-tracing 3d7aeb85
+    * `trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs` 79-80); 11.2.4 and the Leios
+    * build's rc-2026w51 link 2.13.4, which tries `Options` and then `TraceOptions` (9b52e7bb,
+    * 79-80), each read from the release binary's unit ids.
+    */
+  private def outerLegacy(build: ReferenceBuild): Boolean = build match
+    case ReferenceBuild.Release11_1                        => false
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => true
 
   /** What a configuration's options are taken over. cardano-node merges a flat file's over its own
     * defaults (`readConfigurationWithDefault` with `defaultCardanoConfig`, 11.2.4

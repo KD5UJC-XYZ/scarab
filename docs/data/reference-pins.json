@@ -1106,11 +1106,12 @@
    "version": "2.13.0",
    "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
    "urlPattern": "https://github.com/IntersectMBO/hermod-tracing/commit/{revision}",
-   "role": "Trace formatter of the w49 reference build (cardano-node 2d43d1c5 requires trace-dispatcher ^>= 2.13.0; tag trace-dispatcher-2.13.0): the machine line and the host name the log's reference format mirrors (#1742).",
+   "role": "Trace formatter of the w49 reference build (cardano-node 2d43d1c5 requires trace-dispatcher ^>= 2.13.0; tag trace-dispatcher-2.13.0): the machine line and the host name the log's reference format mirrors (#1742). It is also the tracing configuration reader cardano-node 11.1.3 links, read from that release binary's unit ids, whose parseAsOuter reads Options alone (#1002).",
    "dependents": [
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/HostName.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogRouter.scala",
-    "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Render.scala"
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Render.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/log/TraceOptions.scala"
    ]
   },
   {
@@ -1119,7 +1120,7 @@
    "version": "2.13.4",
    "revision": "9b52e7bb2c1399f4e88c5bf7d914e9158ad53b18",
    "urlPattern": "https://github.com/IntersectMBO/hermod-tracing/commit/{revision}",
-   "role": "The tracing configuration reader of cardano-node 11.2.4, read from the release binary's unit ids (tag trace-dispatcher-2.13.4 at this commit, whose trace-dispatcher/src equals the CHaP archive file for file): how an envelope configuration's HermodTracing is read, over the root's fallback alone (#1002).",
+   "role": "The tracing configuration reader of cardano-node 11.2.4, read from the release binary's unit ids (tag trace-dispatcher-2.13.4 at this commit, whose trace-dispatcher/src equals the CHaP archive file for file): how an envelope configuration's HermodTracing is read, over the root's fallback alone (#1002). The Leios build's rc-2026w51 links it too, read the same way.",
    "dependents": [
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/TraceOptions.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala",

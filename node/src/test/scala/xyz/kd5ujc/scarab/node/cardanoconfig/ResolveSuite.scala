@@ -282,9 +282,9 @@ class ResolveSuite extends FunSuite:
             stderr.lift(1).exists(_.startsWith("  Error in $.ShelleyGenesisFile: extraConfig."))))
     )
 
-  // A refusal's lines, whole, without the empty lines the release ends some of them with (an
-  // `EitherCodec` failure's lines end in a newline)
-  private def whole(lines: List[String]): List[String] = lines.reverse.dropWhile(_.isEmpty).reverse
+  // A refusal's lines, whole: the release's stderr as recorded, line for line, trailing empty lines
+  // included
+  private def whole(lines: List[String]): List[String] = lines
 
   test("sections: every document is read, or refused, as config resolve reads or refuses it") {
     val verdicts = cases.map { c =>
@@ -500,7 +500,7 @@ class ResolveSuite extends FunSuite:
   }
 
   test(
-    "adapter: a duration floors to a picosecond, and one whose power of ten no machine integer holds is refused"
+    "adapter: a duration floors to a picosecond, however small, and one whose power of ten the JVM cannot hold is refused"
   ) {
     assertEquals(
       Adapter.diffTime(Scientific(15, -1)),
@@ -517,7 +517,16 @@ class ResolveSuite extends FunSuite:
       Adapter.diffTime(Scientific(-7, -2000000000L)),
       Right(DiffTime.picoseconds(BigInt(-1)))
     )
-    List(Scientific(1, Long.MaxValue), Scientific(1, Long.MinValue), Scientific(1, 1L << 40))
+    assertEquals(
+      Adapter.diffTime(Scientific(1, Long.MinValue)),
+      Right(DiffTime.picoseconds(BigInt(0)))
+    )
+    assertEquals(
+      Adapter.diffTime(Scientific(-1, Long.MinValue)),
+      Right(DiffTime.picoseconds(BigInt(-1)))
+    )
+    // past an Int's power, and past the JVM's largest integer, about 10^646456992
+    List(Scientific(1, Long.MaxValue), Scientific(1, 1L << 40), Scientific(1, 1000000000L))
       .foreach(seconds =>
         assertEquals(
           Adapter.diffTime(seconds),

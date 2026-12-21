@@ -31,11 +31,11 @@
   },
   "def node.cardanoconfig.Adapter.diffTime": {
    "class": "Mirror",
-   "digest": "362977058545edd9",
+   "digest": "9be4db9f8d188b9e",
    "evidence": [
     "ResolveSuite"
    ],
-   "note": "realToFrac of seconds to a DiffTime, floored to a picosecond; a power of ten beyond a machine integer is refused, where the reference cannot finish realToFrac",
+   "note": "realToFrac of seconds to a DiffTime, floored to a picosecond however small; a power of ten past what the JVM's integers hold is refused, where the reference cannot finish realToFrac either",
    "structure": "differs",
    "upstream": [
     {

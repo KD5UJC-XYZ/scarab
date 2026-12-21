@@ -980,9 +980,12 @@ object Main extends IOApp:
             case Some((file, bytes)) =>
               envelopeTracing(options.referenceBuild, file, bytes)
                 .getOrElse(
-                  IO.pure(log.TraceOptions.fromConfig(Some(new String(bytes, "UTF-8"))))
+                  IO.pure(
+                    log.TraceOptions
+                      .fromConfig(Some(new String(bytes, "UTF-8")), options.referenceBuild)
+                  )
                 )
-            case None => IO.pure(log.TraceOptions.fromConfig(None))
+            case None => IO.pure(log.TraceOptions.fromConfig(None, options.referenceBuild))
           }
           .map(
             _.map(thresholds =>
@@ -1020,15 +1023,15 @@ object Main extends IOApp:
                     .toCirce(xyz.kd5ujc.scarab.ledger.json.JsonValue.Object(options))
                     .asObject
                     .fold(Right(log.TraceOptions.fallback))(
-                      log.TraceOptions.thresholds(_, log.TraceOptions.Base.FallbackOnly)
+                      log.TraceOptions.thresholds(_, log.TraceOptions.Base.FallbackOnly, build)
                     )
                 )
               case Right(Some(cardanoconfig.Sections.TracingSource.File(named))) =>
                 beside(file.toAbsolutePath, named).fold(
                   refusal => IO.pure(Left(refusal)),
                   path =>
-                    IO.blocking(Either.catchNonFatal(path.toRealPath()).getOrElse(path.normalize))
-                      .flatMap(tracingFile(_, TracingRedirects))
+                    IO.blocking(canonical(path))
+                      .flatMap(tracingFile(build, _, TracingRedirects))
                 )
           )
 
@@ -1042,6 +1045,22 @@ object Main extends IOApp:
       )
       .leftMap(e => ConfigError(ConfigProblem.FileRead(named, e)))
 
+  /** `canonicalizePath` of an absolute `path` (directory 1.3.9.0, `System/Directory/OsPath.hs`):
+    * the longest prefix of it that exists, with its links resolved, and the rest of it as written,
+    * so that a missing directory followed by `..` still names no file.
+    */
+  private def canonical(path: Path): Path =
+    val count = path.getNameCount
+    (count to 1 by -1).iterator
+      .map(n =>
+        Either
+          .catchNonFatal(path.getRoot.resolve(path.subpath(0, n)).toRealPath())
+          .toOption
+          .map(real => if n == count then real else real.resolve(path.subpath(n, count)))
+      )
+      .collectFirst { case Some(resolved) => resolved }
+      .getOrElse(path)
+
   /** The redirects trace-dispatcher follows from one tracing file to the next. */
   private val TracingRedirects = 4
 
@@ -1052,6 +1071,7 @@ object Main extends IOApp:
     * as JSON (YAML is #1002's gap).
     */
   private def tracingFile(
+      build: ReferenceBuild,
       file: Path,
       redirects: Int
   ): IO[Either[ConfigError, Map[log.EventKind, log.Threshold]]] =
@@ -1067,7 +1087,7 @@ object Main extends IOApp:
               case Some(next) if redirects > 0 =>
                 beside(file, next).fold(
                   refusal => IO.pure(Left(refusal)),
-                  tracingFile(_, redirects - 1)
+                  tracingFile(build, _, redirects - 1)
                 )
               case Some(_) =>
                 IO.pure(Left(ConfigError(ConfigProblem.TracingRedirects(file.toString))))
@@ -1075,7 +1095,9 @@ object Main extends IOApp:
                 IO.pure(
                   top
                     .toRight(ConfigError(ConfigProblem.ExpectedObject(file.toString, json)))
-                    .flatMap(log.TraceOptions.thresholds(_, log.TraceOptions.Base.FallbackOnly))
+                    .flatMap(
+                      log.TraceOptions.thresholds(_, log.TraceOptions.Base.FallbackOnly, build)
+                    )
                 )
     }
 
