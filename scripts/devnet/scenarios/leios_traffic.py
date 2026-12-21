@@ -1292,7 +1292,7 @@ def _follow_end(args, root, follower, severities, deep, failure, log, deadline):
     refusal = None
     if failure is None:
         tx, why = refused_transaction(args.name)
-        refusal = (leios_follow.refused_submission(args.name, root, tx) if tx is not None
+        refusal = (leios_follow.refused_submission(args.name, root, tx, REFUSED_FEE) if tx is not None
                    else {"error": why, "kind": "build"})
         log({"followerRefusal": refusal})
     status = leios_follow.stop(args, follower)

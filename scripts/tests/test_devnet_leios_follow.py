@@ -487,7 +487,7 @@ class FollowEndTest(unittest.TestCase):
 
         with patch.multiple(lf, catch_up=step("catch_up", caught), near_tip=near_tip, stop=step("stop", 143),
                             ledger_state=step("ledger_state", matched()), final_log=lambda root: ([], []),
-                            refused_submission=lambda name, root, tx: (calls.append(("refused", tx)), REFUSED)[1]), \
+                            refused_submission=lambda name, root, tx, fee: (calls.append(("refused", tx, fee)), REFUSED)[1]), \
                 patch.object(lt, "refused_transaction", step("build", (b"tx", None))), \
                 patch.object(lt, "tip", lambda name, timeout: {"block": 190}), \
                 patch.object(lt.time, "monotonic", lambda: 1000.0):
@@ -497,7 +497,7 @@ class FollowEndTest(unittest.TestCase):
 
     def test_the_ledger_states_are_compared_once_the_follower_is_at_the_tip(self):
         calls, ended = self.end()
-        self.assertEqual(calls, ["catch_up", ("near_tip", 190, 100.0), "ledger_state", "build", ("refused", b"tx"),
+        self.assertEqual(calls, ["catch_up", ("near_tip", 190, 100.0), "ledger_state", "build", ("refused", b"tx", 1000),
                                  "stop"])
         self.assertEqual((ended["failure"], ended["ledgerState"], ended["refusedSubmission"]),
                          (None, matched(), REFUSED))
@@ -517,24 +517,73 @@ REFUSED = {"answers": {"fee-too-small": {"equal": True}}, "problems": []}
 class RefusedSubmissionTest(unittest.TestCase):
     """#1597: the follower's end submits a transaction both nodes refuse to both sockets; the answers judge it."""
 
-    def test_the_submission_is_the_signed_transaction_in_dijkstra_at_its_tag(self):
+    # the reason rc-2026w51's node 1 and the follower answered on the devnet of 2026-12-21: a fee of 1000 refused
+    FEE = "8202818207818201820182008205821903e81a00028129"
+    # MEMPOOL's `AllInputsAreSpent`, which the reference can answer before LEDGER runs
+    SPENT = "8202818207818103"
+
+    def submit(self, rows, tx=bytes.fromhex("84a0a0f5f6")):
         sent = {}
 
         def answers(open_h, open_s, items):
             sent.update(items)
-            return {"fee-too-small": {"equal": True}}, []
+            row = dict(rows)
+            row["equal"] = row["reference"].get("reply") is not None and \
+                row["reference"].get("reply") == row["scala"].get("reply")
+            problems = [] if row["equal"] and row["reference"]["reply"].startswith("8202") else ["differ"]
+            return {"fee-too-small": row}, problems
 
         with patch.object(lf.ntclocal, "submission_answers", answers):
-            result = lf.refused_submission("t", pathlib.Path("run"), bytes.fromhex("84a0a0f5f6"))
+            return lf.refused_submission("t", pathlib.Path("run"), tx, 1000), sent
+
+    def replied(self, reply):
+        return {"reference": {"closed": False, "reply": reply}, "scala": {"closed": False, "reply": reply}}
+
+    def test_the_submission_is_the_signed_transaction_in_dijkstra_at_its_tag(self):
+        result, sent = self.submit(self.replied(self.FEE))
         self.assertEqual(sent, {"fee-too-small": bytes.fromhex("8207d818458" "4a0a0f5f6")})
-        self.assertEqual(result, {"answers": {"fee-too-small": {"equal": True}}, "problems": []})
+        self.assertEqual(result["problems"], [])
+
+    def test_the_fee_refusal_is_read_from_the_reply(self):
+        self.assertTrue(lf.fee_refusal(self.FEE, 1000))
+        self.assertFalse(lf.fee_refusal(self.FEE, 999))
+        self.assertFalse(lf.fee_refusal(self.SPENT, 1000))
+        # a fee refusal beside another failure is still the fee's
+        self.assertTrue(lf.fee_refusal("8202818207828103" + self.FEE[12:], 1000))
+        self.assertFalse(lf.fee_refusal("82028182068182018201820082058219" "03e81a00028129", 1000))
+        self.assertFalse(lf.fee_refusal("8202", 1000))
+        self.assertFalse(lf.fee_refusal("zz", 1000))
+
+    def test_equal_answers_of_another_refusal_fail(self):
+        result, _ = self.submit(self.replied(self.SPENT))
+        self.assertEqual(len(result["problems"]), 1)
+        self.assertIn("not the fee of 1000", result["problems"][0])
+        self.assertEqual(lf.submission_verdict(result)["problems"], result["problems"])
+
+    def test_a_probe_that_never_sent_the_transaction_is_incomplete(self):
+        for stage in ("open", "send"):
+            rows = {"reference": {"closed": False, "stage": stage, "error": "FileNotFoundError()"},
+                    "scala": {"closed": False, "reply": self.FEE}}
+            result, _ = self.submit(rows)
+            self.assertEqual(result["kind"], "unsent")
+            verdict = lf.submission_verdict(result)
+            self.assertEqual((verdict["problems"], len(verdict["incomplete"])), ([], 1))
+
+    def test_a_node_that_closed_after_the_transaction_fails(self):
+        rows = {"reference": {"closed": False, "reply": self.FEE}, "scala": {"closed": True}}
+        result, _ = self.submit(rows)
+        self.assertNotIn("error", result)
+        self.assertEqual(lf.submission_verdict(result)["problems"], ["differ"])
+        timed = {"reference": {"closed": False, "reply": self.FEE},
+                 "scala": {"closed": False, "timedOut": True, "stage": "reply", "error": "Deadline()"}}
+        self.assertEqual(lf.submission_verdict(self.submit(timed)[0])["problems"], ["differ"])
 
     def test_a_harness_error_is_a_result(self):
         def broken(open_h, open_s, items):
             raise OSError("no socket")
 
         with patch.object(lf.ntclocal, "submission_answers", broken):
-            result = lf.refused_submission("t", pathlib.Path("run"), b"\x80")
+            result = lf.refused_submission("t", pathlib.Path("run"), b"\x80", 1000)
         self.assertEqual(result["kind"], "harness")
 
     def test_differing_answers_fail_and_a_missing_comparison_is_incomplete(self):
