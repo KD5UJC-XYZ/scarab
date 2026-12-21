@@ -38,10 +38,12 @@ import shutil
 import subprocess
 import sys
 import time
-from .. import compare, ledgercompare, leios_traces, refusalcorpus
+from .. import compare, ledgercompare, leios_traces, ntclocal, refusalcorpus
+from ..cbor import Tag, enc
 from ..cluster import class_sources, database_mounts, freeze_classes, scala_container
 from ..follower import given_classes
-from ..util import ENTRY, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log
+from ..dijkstra import socket as reference_socket
+from ..util import ENTRY, MAGIC, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log, ref
 
 # the Leios build's alias, which follows it across re-pins; another build's classes (`given_classes`) may predate the
 # alias, so they get the build's own name, `refusalcorpus.LEIOS`
@@ -505,6 +507,37 @@ def ledger_state(args):
                                    new_epoch_fields=ledgercompare.LEIOS_NEW_EPOCH_STATE_FIELDS)
     except Exception as e:  # a defect of the harness is a result to report, not the end of the run
         return {"error": repr(e)[:600], "kind": "harness"}
+
+
+def refused_submission(name, root, tx):
+    """The answers of reference node 1 and of the follower to one Dijkstra transaction both must refuse (#1597):
+    `tx`, the signed transaction's bytes, sent as LocalTxSubmission's `[7, #6.24(tx)]` on a connection of its own to
+    each node's socket (`ntclocal.submission_answers`); both must answer `MsgRejectTx` with the same bytes, the
+    reference's `ApplyTxError` of Dijkstra. Returns {"answers", "problems"} or {"error", "kind"}; never raises."""
+    item = enc([7, Tag(24, tx)])
+
+    def reference():
+        return ntclocal.Session(ref(name), reference_socket(), MAGIC, deadline=30, relay="perl")
+
+    def scala():
+        return ntclocal.Session(None, str(SINGLE_FOLLOWER.directory(root, "scala-sock") / "node.socket"), MAGIC,
+                                host=True, deadline=30)
+
+    try:
+        answers, problems = ntclocal.submission_answers(reference, scala, {"fee-too-small": item})
+    except Exception as e:  # a defect of the harness is a result to report, not the end of the run
+        return {"error": repr(e)[:600], "kind": "harness"}
+    return {"answers": answers, "problems": problems}
+
+
+def submission_verdict(result):
+    """{"problems", "incomplete"} of a `refused_submission` result: answers that differ, or a reply that is not
+    `MsgRejectTx`, fail; a submission not made, or a harness error, leaves the run incomplete (CNF-2)."""
+    if result is None:
+        return {"problems": [], "incomplete": ["no refused transaction was submitted to both nodes"]}
+    if "error" in result:
+        return {"problems": [], "incomplete": [f"the refused submission was not compared: {result['error']}"]}
+    return {"problems": result["problems"], "incomplete": []}
 
 
 def stop(args, process):

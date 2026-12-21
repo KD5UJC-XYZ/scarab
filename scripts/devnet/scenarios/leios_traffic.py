@@ -1140,6 +1140,11 @@ def _drive(args, root, started):
         if refusals["incomplete"] and judged["verdict"] == "passed":
             judged["verdict"] = "incomplete"
         follow["refusedRequests"] = refusals
+        submission = leios_follow.submission_verdict(follow["refusedSubmission"])
+        judged["problems"] = judged["problems"] + submission["problems"]
+        judged["incomplete"] = judged["incomplete"] + submission["incomplete"]
+        if submission["incomplete"] and judged["verdict"] == "passed":
+            judged["verdict"] = "incomplete"
         if restarting:
             restarted = (restart_verdict(events[restart["from"]:], store, restart, common) if restart is not None
                          else {"verdict": "failed", "problems": ["the follower was not restarted"]})
@@ -1245,6 +1250,31 @@ def _restart_follower(args, root, follower, severities, log, translating):
                                       "immutable_slot": immutable_slot(events)}, None
 
 
+# The fee of the transaction both nodes must refuse at the follower's end (#1597): far below any minimum fee, so the
+# refusal is UTXO's `FeeTooSmallUTxO`, the outputs balancing the input
+REFUSED_FEE = 1000
+
+
+def refused_transaction(name):
+    """A Dijkstra transaction the nodes must refuse, built offline and signed: utxo1's largest unspent output back to
+    its address, less a fee of `REFUSED_FEE`; its bytes, or None with the reason it could not be built."""
+    net = f"--testnet-magic {MAGIC} --socket-path {socket()}"
+    try:
+        address = in_ref(name, f"{CLI} address build --payment-verification-key-file "
+                               f"{ENV}/utxo-keys/utxo1/utxo.vkey --testnet-magic {MAGIC}").stdout.strip()
+        utxo = _json(name, f"{CLI} query utxo --address {address} {net} --output-json")
+        txin = max(utxo, key=lambda i: utxo[i]["value"]["lovelace"])
+        value = utxo[txin]["value"]["lovelace"]
+        signed = _json(name, f"mkdir -p {TX} && {CLI} transaction build-raw --tx-in {txin} "
+                             f"--tx-out {address}+{value - REFUSED_FEE} --fee {REFUSED_FEE} "
+                             f"--out-file {TX}/refused.body && {CLI} transaction sign --tx-body-file {TX}/refused.body "
+                             f"--signing-key-file {ENV}/utxo-keys/utxo1/utxo.skey --testnet-magic {MAGIC} "
+                             f"--out-file {TX}/refused.tx && cat {TX}/refused.tx")
+        return bytes.fromhex(signed["cborHex"]), None
+    except (subprocess.SubprocessError, ValueError, KeyError) as e:
+        return None, repr(e)[:400]
+
+
 def _follow_end(args, root, follower, severities, deep, failure, log, deadline):
     """The follower's end (`leios_follow`): its catch-up to block `deep` and then to the reference's tip, unless it
     failed already; the same-point ledger state while both run; its stop. The wait at the tip ends with the run's own time limit, `deadline`.
@@ -1259,9 +1289,15 @@ def _follow_end(args, root, follower, severities, deep, failure, log, deadline):
     caught_up = round(time.monotonic() - started)
     whole = leios_follow.ledger_state(args) if failure is None else None
     log({"followerLedgerState": leios_follow.whole_verdict(whole)})
+    refusal = None
+    if failure is None:
+        tx, why = refused_transaction(args.name)
+        refusal = (leios_follow.refused_submission(args.name, root, tx) if tx is not None
+                   else {"error": why, "kind": "build"})
+        log({"followerRefusal": refusal})
     status = leios_follow.stop(args, follower)
     events, _ = leios_follow.final_log(root)
     last = leios_follow.tip_block(events)
     log({"followerStopped": status, "lastBlock": last, "failure": failure})
     return {"node": args.follow_node, "target": deep, "lastBlock": last, "failure": failure,
-            "catchUpSeconds": caught_up, "ledgerState": whole, "exit": status}
+            "catchUpSeconds": caught_up, "ledgerState": whole, "refusedSubmission": refusal, "exit": status}
