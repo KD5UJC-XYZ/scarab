@@ -294,34 +294,49 @@ class ReceiptTasksSuite extends FailsOnUncaught:
   // action's own handlers run before the abort stops any producer. Not a case of the reference's
   // suites.
   test("the action's handlers run before the abort stops the producers") {
-    for
-      office <- office
-      tasks = office.tasks
-      entered <- Deferred[IO, Unit]
-      seen <- Deferred[IO, Map[BigInt, Producing]]
-      producer <- stoppable(
-        tasks.submitting(
-          entered.complete(()) >> summon[Producer[IO, Desk]].await[Unit, Unit](_ => None)(IO.pure)
-        )
-      ).start
-      _ <- entered.get
-      result <- caught[Fault, Unit](
-        tasks.withReceiptTasks(
-          stoppable(
-            tasks.submitting(tasks.forkReceipt(Raise[IO, Fault].raise[Fault, Unit](Fault.Worker)))
-          ) >>
-            IO.never[Unit]
-              .onCancel(
+    val program =
+      for
+        office <- office
+        tasks = office.tasks
+        entered <- Deferred[IO, Unit]
+        armed <- Deferred[IO, Unit]
+        seen <- Deferred[IO, Map[BigInt, Producing]]
+        producer <- stoppable(
+          tasks.submitting(
+            entered.complete(()) >> summon[Producer[IO, Desk]].await[Unit, Unit](_ => None)(IO.pure)
+          )
+        ).start
+        _ <- entered.get
+        result <- caught[Fault, Unit](
+          tasks.withReceiptTasks(
+            stoppable(
+              tasks.submitting(
+                tasks.forkReceipt(armed.get >> Raise[IO, Fault].raise[Fault, Unit](Fault.Worker))
+              )
+            ) >>
+              (armed.complete(()) >> IO.never[Unit]).onCancel(
                 office.shared.get.flatMap(state => seen.complete(state.receipts.producers)).void
               )
+          )
         )
-      )
-      inHandler <- seen.get
-      stopped <- producer.joinWithNever
-    yield
-      assertEquals(result, Left(Fault.Worker))
-      assertEquals(inHandler, Map(BigInt(0) -> Producing.Running), "the abort came first")
-      assertEquals(stopped, Left(Stopped))
+        inHandler <- seen.tryGet
+        stopped <- producer.joinWithNever
+      yield (result, inHandler, stopped)
+    (1L to 30L).toList.traverse_(seed =>
+      TestControl
+        .executeEmbed(program, EveryStep, Some(seedOf(seed)))
+        .map(outcome =>
+          assertEquals(
+            outcome,
+            (
+              Fault.Worker.asLeft[Unit],
+              Some(Map(BigInt(0) -> Producing.Running)),
+              Stopped.asLeft[Unit]
+            ),
+            s"seed $seed: the abort came first"
+          )
+        )
+    )
   }
 
   // A masked caller gives its `poll` (`processLeiosBlockTxs` calls `withReceiptSubmissionResult`
