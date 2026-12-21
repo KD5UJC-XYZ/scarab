@@ -127,21 +127,35 @@ object FnDsa512:
       message
     )
 
+  /** `n` values, `f` of each index: the array is filled by the JDK's `Arrays.setAll` and frozen at
+    * once, so no value is boxed (`IArray.tabulate` boxes each). FUN-2 (a): the hot path of
+    * FN-DSA-512 verification, which every KES signature of a post-quantum header asks, more than
+    * twice the library's time before (measurement 79 in `performance/pq-prototype.md`); the array
+    * is local to the call and never seen before it is frozen.
+    */
+  private inline def ints(n: Int)(inline f: Int => Int): IArray[Int] =
+    val out = new Array[Int](n)
+    java.util.Arrays.setAll(out, i => f(i))
+    IArray.unsafeFromArray(out)
+
+  /** The first index from `from` below `until` where `p` holds, if any, with no boxing. */
+  @tailrec private def firstWhere(from: Int, until: Int)(p: Int => Boolean): Option[Int] =
+    if from >= until then None else if p(from) then Some(from) else firstWhere(from + 1, until)(p)
+
   /** h, 14 bits a coefficient, little-endian, four coefficients in each 7 bytes, each below q
-    * (`modq_decode`). The key holds h in go-fn-dsa's NTT representation, which is kept.
+    * (`modq_decode`). The key holds h in go-fn-dsa's NTT representation, which is kept. The 14 bits
+    * of coefficient i are bits 14i to 14i + 13 of the bytes after the header, so they lie in the
+    * three bytes from the one that holds bit 14i. `key` has [[KeySize]] bytes ([[verdict]] checks
+    * it first): the byte past its end, read as zero, holds none of the last coefficient's bits.
     */
   private def keyPolynomial(key: Bytes): Either[Refusal, IArray[Int]] =
-    val h = IArray.tabulate(N)(i =>
-      key.littleEndian(1 + 7 * (i / 4), 7).fold(-1)(x => ((x >>> (14 * (i % 4))) & 0x3fff).toInt)
-    )
-    h.indices
-      .find(i => h(i) < 0 || h(i) >= Q)
-      .fold(Right(h))(i => Left(Refusal.KeyCoefficient(i, h(i))))
-
-  /** The decoder's state between two coefficients: the next byte `next`, the `pending` bits not yet
-    * read (`acc`, the low `pendingBits` of them) and the coefficients so far.
-    */
-  final private case class Decoding(next: Int, pending: Int, pendingBits: Int, out: Vector[Int])
+    def byte(at: Int): Int = key.byteOr(at)(0)(_ & 0xff)
+    val h = ints(N) { i =>
+      val bit = 14 * i
+      val at = 1 + (bit >>> 3)
+      ((byte(at) | (byte(at + 1) << 8) | (byte(at + 2) << 16)) >>> (bit & 7)) & 0x3fff
+    }
+    firstWhere(0, N)(i => h(i) >= Q).fold(Right(h))(i => Left(Refusal.KeyCoefficient(i, h(i))))
 
   /** s2 from the compressed part `src`: per coefficient a sign bit, the low 7 bits of its absolute
     * value and its high bits in unary, ended by a one, read from the least significant bit of each
@@ -149,46 +163,48 @@ object FnDsa512:
     * that needs a byte past the end is refused ([[Compression.RunsPastEnd]]).
     */
   private[jvm] def compressed(src: Bytes): Either[Refusal, IArray[Int]] =
-    def byte(at: Int): Option[Int] = src.byteOr(at)(Option.empty[Int])(b => Some(b & 0xff))
-    def coefficient(i: Int, d: Decoding): Either[Refusal, Decoding] =
-      for
-        first <- byte(d.next).toRight(Refusal.Compressed(i, Compression.RunsPastEnd))
-        acc = d.pending | (first << d.pendingBits)
-        sign = acc & 1
-        low = (acc >>> 1) & 0x7f
-        // the high bits' terminating one, within at most one more byte (`codec.go:221-233`)
-        unary <-
-          if (acc >>> 8) != 0 then Right((acc >>> 8, d.pendingBits, d.next + 1))
-          else
-            byte(d.next + 1)
-              .toRight(Refusal.Compressed(i, Compression.RunsPastEnd))
-              .map(b => (b << d.pendingBits, d.pendingBits + 8, d.next + 2))
-              .filterOrElse(_._1 != 0, Refusal.Compressed(i, Compression.OutOfRange))
-        (bits, bitCount, next) = unary
-        zeros = Integer.numberOfTrailingZeros(bits)
-        magnitude = low + (zeros << 7)
-        _ <- Either.cond(magnitude <= Bound, (), Refusal.Compressed(i, Compression.OutOfRange))
-        _ <- Either.cond(
-          !(sign == 1 && magnitude == 0),
-          (),
-          Refusal.Compressed(i, Compression.MinusZero)
-        )
-      yield Decoding(
-        next,
-        bits >>> (zeros + 1),
-        bitCount - (zeros + 1),
-        d.out :+ (if sign == 1 then -magnitude else magnitude)
-      )
-    @tailrec def all(i: Int, d: Decoding): Either[Refusal, Decoding] =
-      if i == N then Right(d)
+    def byte(at: Int): Int = src.byteOr(at)(-1)(_ & 0xff)
+    val out = new Array[Int](N)
+    // coefficient `i` and on, from the byte `next`, with the `pending` bits not yet read (`acc`,
+    // the low `pendingBits` of them): where the last one ends, the next byte and the bits left,
+    // each coefficient written into `out` (FUN-2 (a), as [[ints]])
+    @tailrec def from(
+        i: Int,
+        next: Int,
+        pending: Int,
+        pendingBits: Int
+    ): Either[Refusal, (Int, Int)] =
+      val first = byte(next)
+      if i == N then Right((next, pending))
+      else if first < 0 then Left(Refusal.Compressed(i, Compression.RunsPastEnd))
       else
-        coefficient(i, d) match
-          case Right(next)    => all(i + 1, next)
-          case left @ Left(_) => left
-    all(0, Decoding(0, 0, 0, Vector.empty)).flatMap(d =>
+        val acc = pending | (first << pendingBits)
+        val sign = acc & 1
+        val low = (acc >>> 1) & 0x7f
+        // the high bits' terminating one, within at most one more byte (`codec.go:221-233`)
+        val inAcc = (acc >>> 8) != 0
+        val second = if inAcc then 0 else byte(next + 1)
+        val bits = if inAcc then acc >>> 8 else second << pendingBits
+        if second < 0 then Left(Refusal.Compressed(i, Compression.RunsPastEnd))
+        else if bits == 0 then Left(Refusal.Compressed(i, Compression.OutOfRange))
+        else
+          val zeros = Integer.numberOfTrailingZeros(bits)
+          val magnitude = low + (zeros << 7)
+          if magnitude > Bound then Left(Refusal.Compressed(i, Compression.OutOfRange))
+          else if sign == 1 && magnitude == 0 then
+            Left(Refusal.Compressed(i, Compression.MinusZero))
+          else
+            out(i) = if sign == 1 then -magnitude else magnitude
+            from(
+              i + 1,
+              if inAcc then next + 1 else next + 2,
+              bits >>> (zeros + 1),
+              (if inAcc then pendingBits else pendingBits + 8) - (zeros + 1)
+            )
+    from(0, 0, 0, 0).flatMap((next, pending) =>
       Either.cond(
-        d.pending == 0 && (d.next until src.size).forall(at => byte(at).contains(0)),
-        IArray.from(d.out),
+        pending == 0 && firstWhere(next, src.size)(at => byte(at) != 0).isEmpty,
+        IArray.unsafeFromArray(out),
         Refusal.NonZeroPadding
       )
     )
@@ -201,13 +217,18 @@ object FnDsa512:
   @tailrec private def hashToPoint(seed: Bytes, length: Int = 3 * N): IArray[Int] =
     val stream = Shake256(length)(seed)
     def byte(at: Int): Int = stream.byteOr(at)(0)(_ & 0xff)
-    val values = (0 until length / 2).iterator
-      .map(k => byte(2 * k) | (byte(2 * k + 1) << 8))
-      .filter(_ < 5 * Q)
-      .map(_ % Q)
-      .take(N)
-      .toVector
-    if values.sizeIs == N then IArray.from(values) else hashToPoint(seed, 2 * length)
+    val out = new Array[Int](N)
+    // the values from the pair `k` on, `count` kept so far, written into `out` (FUN-2 (a), as
+    // [[ints]]): how many were kept
+    @tailrec def kept(k: Int, count: Int): Int =
+      if count == N || k >= length / 2 then count
+      else
+        val value = byte(2 * k) | (byte(2 * k + 1) << 8)
+        if value < 5 * Q then
+          out(count) = value % Q
+          kept(k + 1, count + 1)
+        else kept(k + 1, count)
+    if kept(0, 0) == N then IArray.unsafeFromArray(out) else hashToPoint(seed, 2 * length)
 
   /** Whether s1 = c - s2 h (mod q, x^512 + 1) and s2 are short (`vrfy.go:89-120`): every
     * coefficient of s1, centred, within [-840, 840], s2 not zero, and the squared norm of the two
@@ -215,12 +236,15 @@ object FnDsa512:
     * 512 * 840^2 each), so exact sums decide as they do.
     */
   private def short(h: IArray[Int], s2: IArray[Int], c: IArray[Int]): Either[Refusal, Unit] =
-    val s2h = Ntt.inverse(Ntt.pointwise(Ntt.forward(s2.map(Math.floorMod(_, Q))), h))
-    val s1 = IArray.tabulate(N)(i => centred(Math.floorMod(c(i) - s2h(i), Q)))
-    def squared(p: IArray[Int]): Long = p.foldLeft(0L)((sum, x) => sum + x.toLong * x)
+    val s2h = Ntt.inverse(Ntt.pointwise(Ntt.forward(ints(N)(i => Math.floorMod(s2(i), Q))), h))
+    val s1 = ints(N)(i => centred(Math.floorMod(c(i) - s2h(i), Q)))
+    def squared(p: IArray[Int]): Long =
+      @tailrec def sum(i: Int, total: Long): Long =
+        if i == N then total else sum(i + 1, total + p(i).toLong * p(i))
+      sum(0, 0L)
     for
       _ <- Either.cond(squared(s2) != 0L, (), Refusal.ZeroS2)
-      _ <- s1.indices.find(i => math.abs(s1(i)) > Bound).map(Refusal.S1OutOfRange(_)).toLeft(())
+      _ <- firstWhere(0, N)(i => math.abs(s1(i)) > Bound).map(Refusal.S1OutOfRange(_)).toLeft(())
       norm = squared(s1) + squared(s2)
       _ <- Either.cond(norm <= SquaredNormBound, (), Refusal.NormTooLarge(norm))
     yield ()
@@ -232,8 +256,9 @@ object FnDsa512:
     * `mqpoly_ntt_to_int`, `mq.go:140-191`), in plain rather than Montgomery representation: its
     * tables `mqgm` and `mqigm` (`mq.go:301-511`) hold g^rev10(k) * 2^32 and g^-rev10(k) * 2^31
     * modulo q with g = 7, a primitive 2048th root of unity (checked against both tables, all 1024
-    * entries), and the inverse halves at every layer. Values are in [0, q); products are taken in
-    * 64 bits, so every step is exact.
+    * entries), and the inverse halves at every layer. Values are in [0, q), so a product is below
+    * 2^31 and every step is exact in 32 bits. A layer's blocks are of a width that is a power of
+    * two, so an index's block and its place in it are a shift and a mask.
     */
   private[jvm] object Ntt:
     private val G = 7
@@ -244,18 +269,23 @@ object FnDsa512:
     private val InverseZeta: IArray[Int] =
       IArray.tabulate(1024)(k => power(BigInt(G).modInverse(Q).toInt, reverse10(k)))
 
-    private def times(a: Int, b: Int): Int = Math.floorMod(a.toLong * b, Q.toLong).toInt
-    private def plus(a: Int, b: Int): Int = Math.floorMod(a + b, Q)
+    private def times(a: Int, b: Int): Int = (a * b) % Q
+    private def plus(a: Int, b: Int): Int =
+      val sum = a + b
+      if sum >= Q then sum - Q else sum
+    private def minus(a: Int, b: Int): Int =
+      val difference = a - b
+      if difference < 0 then difference + Q else difference
 
     def forward(a: IArray[Int]): IArray[Int] =
       (0 until LogN).foldLeft(a)((x, layer) =>
         val blocks = 1 << layer
-        val width = N >> layer
-        val half = width >> 1
-        IArray.tabulate(N)(k =>
-          val zeta = Zeta(k / width + blocks)
-          if k % width < half then plus(x(k), times(x(k + half), zeta))
-          else plus(x(k - half), -times(x(k), zeta))
+        val widthBits = LogN - layer
+        val half = 1 << (widthBits - 1)
+        ints(N)(k =>
+          val zeta = Zeta((k >>> widthBits) + blocks)
+          if (k & half) == 0 then plus(x(k), times(x(k + half), zeta))
+          else minus(x(k - half), times(x(k), zeta))
         )
       )
 
@@ -263,12 +293,12 @@ object FnDsa512:
       (0 until LogN).foldLeft(a)((x, layer) =>
         val half = 1 << layer
         val blocks = 1 << (LogN - 1 - layer)
-        val width = half << 1
-        IArray.tabulate(N)(k =>
-          if k % width < half then times(plus(x(k), x(k + half)), Half)
-          else times(times(plus(x(k - half), -x(k)), InverseZeta(k / width + blocks)), Half)
+        val widthBits = layer + 1
+        ints(N)(k =>
+          if (k & half) == 0 then times(plus(x(k), x(k + half)), Half)
+          else times(times(minus(x(k - half), x(k)), InverseZeta((k >>> widthBits) + blocks)), Half)
         )
       )
 
     def pointwise(a: IArray[Int], b: IArray[Int]): IArray[Int] =
-      IArray.tabulate(N)(i => times(a(i), b(i)))
+      ints(N)(i => times(a(i), b(i)))
