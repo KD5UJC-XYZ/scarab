@@ -972,14 +972,16 @@ object Main extends IOApp:
       case Command.Run =>
         options.configFile
           .flatTraverse(file =>
-            IO.blocking(new String(Files.readAllBytes(file), "UTF-8"))
+            IO.blocking(Files.readAllBytes(file))
               .attempt
               .map(_.toOption.map(file -> _))
           )
           .flatMap {
-            case Some((file, text)) =>
-              envelopeTracing(options.referenceBuild, file, text)
-                .getOrElse(IO.pure(log.TraceOptions.fromConfig(Some(text))))
+            case Some((file, bytes)) =>
+              envelopeTracing(options.referenceBuild, file, bytes)
+                .getOrElse(
+                  IO.pure(log.TraceOptions.fromConfig(Some(new String(bytes, "UTF-8"))))
+                )
             case None => IO.pure(log.TraceOptions.fromConfig(None))
           }
           .map(
@@ -989,38 +991,56 @@ object Main extends IOApp:
           )
 
   /** The thresholds of an envelope configuration, under a build that reads one: cardano-config's
-    * `resolveTracingConfiguration` (`src/Cardano/Configuration/File/Tracing.hs` 117-127 at
-    * 6ab54503) of its `Configuration` 's `HermodTracing`, which the node takes as it is. None
-    * names, `mkConfiguration`; an object, its options over the root's fallback alone; a string, the
-    * file it names against the configuration's directory, read as trace-dispatcher reads it
-    * ([[tracingFile]]). Any other value sets the fallback here: the start's reading of the
-    * configuration refuses it. `None` for a flat file or a build that reads none.
+    * `resolveTracingConfiguration` (`src/Cardano/Configuration/File/Tracing.hs` 110-122 at
+    * 6ab54503) of the tracing source the reader finds ([[cardanoconfig.Envelope.tracingSource]]),
+    * which the node takes as it is. None names `mkConfiguration`; an object, its options over the
+    * root's fallback alone; a path, the file it names against the configuration's directory,
+    * canonicalised, read as trace-dispatcher reads it ([[tracingFile]]). A document the reader
+    * refuses sets the fallback here: the start's reading of the configuration refuses it, in the
+    * reader's words and order. `None` for a flat file or a build that reads none.
     */
   private[node] def envelopeTracing(
       build: ReferenceBuild,
       file: Path,
-      text: String
+      bytes: Array[Byte]
   ): Option[IO[Either[ConfigError, Map[log.EventKind, log.Threshold]]]] =
     build match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => None
       case ReferenceBuild.Release11_2 =>
-        io.circe.parser
-          .parse(text)
+        xyz.kd5ujc.scarab.ledger.json.NativeJson
+          .decodeStrict(xyz.kd5ujc.scarab.codec.Bytes.fromArray(bytes))
           .toOption
-          .flatMap(_.asObject)
-          .flatMap(_("Configuration"))
-          .map { configuration =>
-            val hermod = configuration.asObject.flatMap(_("HermodTracing"))
-            (hermod.flatMap(_.asString), hermod.flatMap(_.asObject)) match
-              case (Some(named), _) =>
-                tracingFile(
-                  Option(file.toAbsolutePath.getParent).getOrElse(Path.of(".")).resolve(named),
-                  TracingRedirects
+          .filter(cardanoconfig.Envelope.classify)
+          .map(document =>
+            cardanoconfig.Envelope.tracingSource(file.toString, document) match
+              case Left(_) | Right(None) => IO.pure(Right(log.TraceOptions.fallback))
+              case Right(Some(cardanoconfig.Sections.TracingSource.Inline(options))) =>
+                IO.pure(
+                  xyz.kd5ujc.scarab.ledger.json.AesonFile
+                    .toCirce(xyz.kd5ujc.scarab.ledger.json.JsonValue.Object(options))
+                    .asObject
+                    .fold(Right(log.TraceOptions.fallback))(
+                      log.TraceOptions.thresholds(_, log.TraceOptions.Base.FallbackOnly)
+                    )
                 )
-              case (None, Some(options)) =>
-                IO.pure(log.TraceOptions.thresholds(options, log.TraceOptions.Base.FallbackOnly))
-              case (None, None) => IO.pure(Right(log.TraceOptions.fallback))
-          }
+              case Right(Some(cardanoconfig.Sections.TracingSource.File(named))) =>
+                beside(file.toAbsolutePath, named).fold(
+                  refusal => IO.pure(Left(refusal)),
+                  path =>
+                    IO.blocking(Either.catchNonFatal(path.toRealPath()).getOrElse(path.normalize))
+                      .flatMap(tracingFile(_, TracingRedirects))
+                )
+          )
+
+  /** The file `named` against the directory of `file` (`takeDirectory file </> named`); a name the
+    * file system cannot hold is refused as a file that cannot be read.
+    */
+  private def beside(file: Path, named: String): Either[ConfigError, Path] =
+    Either
+      .catchOnly[InvalidPathException](
+        Option(file.getParent).getOrElse(Path.of(".")).resolve(named)
+      )
+      .leftMap(e => ConfigError(ConfigProblem.FileRead(named, e)))
 
   /** The redirects trace-dispatcher follows from one tracing file to the next. */
   private val TracingRedirects = 4
@@ -1045,9 +1065,9 @@ object Main extends IOApp:
             val top = json.asObject
             top.flatMap(_("HermodTracing")).flatMap(_.asString) match
               case Some(next) if redirects > 0 =>
-                tracingFile(
-                  Option(file.getParent).getOrElse(Path.of(".")).resolve(next),
-                  redirects - 1
+                beside(file, next).fold(
+                  refusal => IO.pure(Left(refusal)),
+                  tracingFile(_, redirects - 1)
                 )
               case Some(_) =>
                 IO.pure(Left(ConfigError(ConfigProblem.TracingRedirects(file.toString))))
@@ -1251,10 +1271,11 @@ object Main extends IOApp:
     options.configFile match
       case Some(file) =>
         for
-          config <- NodeSetup
-            .readConfigFile(options.referenceBuild)(file, configCommandLine(options))
-            .map(_.config)
-          _ <- config.settings.rpc.withNodeSocket(options.localSocket).leftMap(_.refusal)
+          read <- NodeSetup.readConfigFile(options.referenceBuild)(file, configCommandLine(options))
+          config = read.config
+          _ <- config.settings.rpc
+            .withNodeSocket(read.rpcSocket(options.localSocket))
+            .leftMap(_.refusal)
           setup <- NodeSetup.fromConfig(options.referenceBuild)(config, file, options.genesisDir)
         yield setup
       case None =>

@@ -177,7 +177,7 @@
   },
   "def node.cardanoconfig.Envelope.resolve": {
    "class": "Mirror",
-   "digest": "8e584a8f625ef318",
+   "digest": "f2ee636f0a652d33",
    "evidence": [
     "ResolveSuite"
    ],
@@ -193,6 +193,34 @@
      "repository": "IntersectMBO/cardano-node",
      "revision": "206291115de9cc2c6661827e60748468062f421b",
      "symbol": "buildFromCardanoConfigWith"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Envelope.tracingSource": {
+   "class": "Mirror",
+   "digest": "ebe7eaf3c0979e8d",
+   "note": "the reader's steps through the section Tracing, for its tracing source alone",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File.hs",
+     "lines": [
+      295,
+      379
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "parseConfigurationBody"
+    },
+    {
+     "file": "src/Cardano/Configuration/File.hs",
+     "lines": [
+      222,
+      233
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "parseConfigurationFiles"
     }
    ]
   },
@@ -239,7 +267,7 @@
   },
   "object node.cardanoconfig.Envelope": {
    "class": "Mirror",
-   "digest": "17c86a4ab733b17f",
+   "digest": "b7f56ed345266619",
    "evidence": [
     "ResolveSuite"
    ],

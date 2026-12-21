@@ -60,6 +60,39 @@ object Envelope:
         "cardano-config envelope configuration, which it cannot read)") +:
         warnings.map(w => s"cardano-config: ${w.message}")
 
+  /** What the reader makes of a document (`parseConfigurationFiles`): the migrated `Configuration`,
+    * its tracing source and the reader's warnings, once every section has been read.
+    */
+  private final case class Read(
+      configuration: JsonObject,
+      tracing: Option[Sections.TracingSource],
+      warnings: Vector[ConfigWarning]
+  )
+
+  private def readDocument(file: String, document: JsonValue): Either[EnvelopeError, Read] =
+    for
+      read <- ConfigFile.read(Some(file), document).leftMap(EnvelopeError.Reader(_))
+      (envelope, readerWarnings) = read
+      configuration = envelope.configuration match
+        case JsonValue.Object(o) => o
+        case _                   => JsonObject.empty
+      _ <- Sections.read(configuration).leftMap(EnvelopeError.InSection(_))
+      tracing <- Sections.tracing
+        .decode(JsonValue.Object(configuration))
+        .leftMap(f => EnvelopeError.InTracing(TracingFailure(f)))
+    yield Read(configuration, tracing, readerWarnings)
+
+  /** The tracing source of the envelope `document`, as the reader finds it: in the document as
+    * migrated, so that a legacy document's options moved into `HermodTracing` are the ones taken,
+    * and only once the reader's own checks (the version, each section) have passed, as they run
+    * first in the reference.
+    */
+  def tracingSource(
+      file: String,
+      document: JsonValue
+  ): Either[EnvelopeError, Option[Sections.TracingSource]] =
+    readDocument(file, document).map(_.tracing)
+
   /** The envelope `document` of the file named `file`, resolved against `cli` and adapted to the
     * node's configuration under `build`. The genesis files it names are read after, as the node
     * reads those of a flat configuration.
@@ -71,21 +104,13 @@ object Envelope:
       cli: Resolve.CommandLine
   ): Either[EnvelopeError, Resolved] =
     for
-      read <- ConfigFile.read(Some(file), document).leftMap(EnvelopeError.Reader(_))
-      (envelope, readerWarnings) = read
-      configuration = envelope.configuration match
-        case JsonValue.Object(o) => o
-        case _                   => JsonObject.empty
-      _ <- Sections.read(configuration).leftMap(EnvelopeError.InSection(_))
-      tracing <- Sections.tracing
-        .decode(JsonValue.Object(configuration))
-        .leftMap(f => EnvelopeError.InTracing(TracingFailure(f)))
+      read <- readDocument(file, document)
       resolved <- Resolve
-        .resolve(cli, JsonValue.Object(configuration))
+        .resolve(cli, JsonValue.Object(read.configuration))
         .leftMap(EnvelopeError.Resolution(_))
       (sections, resolutionWarnings) = resolved
       config <- Adapter.nodeConfig(sections, build).leftMap(EnvelopeError.Adapter(_))
-    yield Resolved(config, tracing, readerWarnings ++ resolutionWarnings)
+    yield Resolved(config, read.tracing, read.warnings ++ resolutionWarnings)
 
   /** [[resolve]] of the file's bytes. */
   def read(

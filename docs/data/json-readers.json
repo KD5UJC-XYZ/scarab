@@ -36,10 +36,10 @@
    "note": "the receipt lines mithril-client prints, which no reference node reads"
   },
   "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala": {
-   "count": 2,
+   "count": 1,
    "reason": "yaml",
    "issue": 1833,
-   "note": "an envelope configuration's HermodTracing and the tracing file it names, which the reference reads with Data.Yaml (cardano-node 11.2.4 classifyConfigurationFile's decodeFileEither, trace-dispatcher 2.13.4 readConfigurationInt's decodeFileEither), not aeson's parser"
+   "note": "the tracing file an envelope configuration's HermodTracing names, which the reference reads with Data.Yaml (trace-dispatcher 2.13.4 readConfigurationInt's decodeFileEither), not aeson's parser"
   }
  }
 }

@@ -54,21 +54,24 @@ object TraceOptions:
       .fold(Right(chosen(Defaults)))(thresholds(_, Base.CardanoDefaults))
 
   /** The threshold of every kind under the options of `config`, the configuration file's object, in
-    * the first of the three forms the reference reads that holds options it can read (`FromJSON
-    * ConfigRepresentation`, `ConfigurationParser.hs` 63-94): `TraceOptions`, `Options` within
-    * `HermodTracing`, or `Options`; where none can be read, the first one's refusal. The file's own
-    * options when it has any, else the defaults (`mergeWithDefault`, 235-246), the root at `Notice`
-    * where they set it no severity (`applyFallback`, 261-283). A file with none of the three is
-    * refused, as the reference refuses to start without them (cardano-node 11.1.3
-    * `Cardano/Node/Run.hs` 235-242). `HermodTracing` naming another file is not followed (#222).
+    * the first of the forms the reference reads that holds options it can read (`FromJSON
+    * ConfigRepresentation`, `ConfigurationParser.hs` 63-94): `TraceOptions` (`parseAsLegacy`);
+    * within `HermodTracing`, `Options` and then `TraceOptions` (`parseAsOuter`); or `Options`
+    * (`parseAsInner`); where none can be read, the first one's refusal. The file's own options when
+    * it has any, else the defaults (`mergeWithDefault`, 235-246), the root at `Notice` where they
+    * set it no severity (`applyFallback`, 261-283). A file with none of these forms is refused, as
+    * the reference refuses to start without them (cardano-node 11.1.3 `Cardano/Node/Run.hs`
+    * 235-242). `HermodTracing` naming another file is not followed (#222).
     */
   def thresholds(
       config: JsonObject,
       base: Base
   ): Either[ConfigError, Map[EventKind, Threshold]] =
+    val outer = config("HermodTracing").flatMap(_.asObject)
     val forms = List(
       config("TraceOptions"),
-      config("HermodTracing").flatMap(_.asObject).flatMap(_("Options")),
+      outer.flatMap(_("Options")),
+      outer.flatMap(_("TraceOptions")),
       config("Options")
     ).flatten.map(options)
     forms

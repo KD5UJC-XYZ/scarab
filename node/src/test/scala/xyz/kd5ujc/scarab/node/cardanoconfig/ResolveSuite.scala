@@ -6,7 +6,8 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.json.{JsonKey, JsonObject, JsonValue, NativeJson}
+import xyz.kd5ujc.scarab.ledger.json.{JsonKey, JsonObject, JsonValue, NativeJson, Scientific}
+import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.node.RpcSettings
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
@@ -281,17 +282,21 @@ class ResolveSuite extends FunSuite:
             stderr.lift(1).exists(_.startsWith("  Error in $.ShelleyGenesisFile: extraConfig."))))
     )
 
+  // A refusal's lines, whole, without the empty lines the release ends some of them with (an
+  // `EitherCodec` failure's lines end in a newline)
+  private def whole(lines: List[String]): List[String] = lines.reverse.dropWhile(_.isEmpty).reverse
+
   test("sections: every document is read, or refused, as config resolve reads or refuses it") {
     val verdicts = cases.map { c =>
       val name = text(required(c, "name"))
       val stderr = lines(required(c, "stderr")).filterNot(_.startsWith("Warning: "))
       readSections(c) match
         case Left(refusal) =>
-          val ours = refusal.message.split("\n", -1).toList
+          val ours = whole(refusal.message.split("\n", -1).toList)
           Either.cond(
-            ours == stderr.take(ours.length),
+            ours == whole(stderr),
             true,
-            s"$name:\n  ours: ${ours.mkString(" | ")}\n  release: ${stderr.take(ours.length).mkString(" | ")}"
+            s"$name:\n  ours: ${ours.mkString(" | ")}\n  release: ${whole(stderr).mkString(" | ")}"
           )
         case Right(_) =>
           val ok = field(c, "resolved").exists(_ != JsonValue.Null) || refusedLater(stderr)
@@ -339,13 +344,13 @@ class ResolveSuite extends FunSuite:
                 )
               )
             case (None, Left(error)) if inconsistent =>
-              val ourLines = error.message.split("\n", -1).toList
-              val theirs = stderr.dropWhile(_.startsWith("Warning: "))
+              val ourLines = whole(error.message.split("\n", -1).toList)
+              val theirs = whole(stderr.dropWhile(_.startsWith("Warning: ")))
               Some(
                 Either.cond(
-                  ourLines == theirs.take(ourLines.length),
+                  ourLines == theirs,
                   true,
-                  s"$name:\n  ours ${ourLines}\n  release ${theirs.take(ourLines.length)}"
+                  s"$name:\n  ours ${ourLines}\n  release ${theirs}"
                 )
               )
             case (None, _) if inconsistent =>
@@ -492,4 +497,32 @@ class ResolveSuite extends FunSuite:
         )
         assertEquals(RoleDefaults.of(role), required(shipped, "Configuration"), file)
       }
+  }
+
+  test(
+    "adapter: a duration floors to a picosecond, and one whose power of ten no machine integer holds is refused"
+  ) {
+    assertEquals(
+      Adapter.diffTime(Scientific(15, -1)),
+      Right(DiffTime.picoseconds(BigInt(1500000000000L)))
+    )
+    assertEquals(Adapter.diffTime(Scientific(1, -13)), Right(DiffTime.picoseconds(BigInt(0))))
+    assertEquals(Adapter.diffTime(Scientific(-1, -13)), Right(DiffTime.picoseconds(BigInt(-1))))
+    // below a picosecond by two billion orders of magnitude, without a power of ten that size
+    assertEquals(
+      Adapter.diffTime(Scientific(7, -2000000000L)),
+      Right(DiffTime.picoseconds(BigInt(0)))
+    )
+    assertEquals(
+      Adapter.diffTime(Scientific(-7, -2000000000L)),
+      Right(DiffTime.picoseconds(BigInt(-1)))
+    )
+    List(Scientific(1, Long.MaxValue), Scientific(1, Long.MinValue), Scientific(1, 1L << 40))
+      .foreach(seconds =>
+        assertEquals(
+          Adapter.diffTime(seconds),
+          Left(Adapter.AdapterError.DurationOutOfRange(seconds)),
+          seconds
+        )
+      )
   }

@@ -50,33 +50,52 @@ object Adapter:
       */
     case SplitDatabase(immutable: String, volatile: String)
 
+    /** A duration whose power of ten, as picoseconds, lies outside a machine integer's range. The
+      * reference takes `realToFrac` of it through a `Rational` (`diffTimeCodec`, cardano-config
+      * 6ab54503 `src/Cardano/Configuration/Basic.hs:55-56`, of an unbounded `scientificCodec`),
+      * whose `10 ^ exponent` it cannot hold in memory either, so it does not start on it.
+      */
+    case DurationOutOfRange(seconds: Scientific)
+
     def message: String = this match
       case SplitDatabase(immutable, volatile) =>
         s"DatabasePath splits the immutable database ($immutable) from the volatile one ($volatile); " +
           "the node keeps its chain in one directory (#1002)"
+      case DurationOutOfRange(seconds) =>
+        s"a duration of ${seconds.coefficient}e${seconds.base10Exponent} seconds is beyond what the " +
+          "node can represent"
 
   /** `realToFrac` of a number of seconds to a `DiffTime`: `fromRational`, floored to a picosecond
     * (`Fixed`'s `fromRational`).
     */
-  def diffTime(seconds: Scientific): DiffTime =
-    val shift = BigInt(seconds.base10Exponent) + 12
-    if shift >= 0 then DiffTime.picoseconds(seconds.coefficient * BigInt(10).pow(shift.toInt))
+  def diffTime(seconds: Scientific): Either[AdapterError, DiffTime] =
+    val (coefficient, shift) = (seconds.coefficient, BigInt(seconds.base10Exponent) + 12)
+    if !shift.isValidInt then Left(AdapterError.DurationOutOfRange(seconds))
+    else if shift >= 0 then Right(DiffTime.picoseconds(coefficient * BigInt(10).pow(shift.toInt)))
+    // a coefficient of fewer digits than the shift is less than one picosecond in size
+    else if -shift > coefficient.abs.toString.length then
+      Right(DiffTime.picoseconds(if coefficient.signum < 0 then BigInt(-1) else BigInt(0)))
     else
-      val (quotient, remainder) = seconds.coefficient /% BigInt(10).pow((-shift).toInt)
-      DiffTime.picoseconds(if remainder.signum < 0 then quotient - 1 else quotient)
+      val (quotient, remainder) = coefficient /% BigInt(10).pow((-shift).toInt)
+      Right(DiffTime.picoseconds(if remainder.signum < 0 then quotient - 1 else quotient))
 
   /** `fromCfgGenesisFlags`, each tuning left unset taking the node's default. */
-  private def genesisSettings(flags: GenesisConfigFlags): GenesisSettings =
+  private def genesisSettings(flags: GenesisConfigFlags): Either[AdapterError, GenesisSettings] =
     val defaults = GenesisSettings()
-    GenesisSettings(
-      flags.enableCsj,
-      flags.enableLoEAndGdd,
-      flags.enableLoP,
-      flags.blockFetchGracePeriod.fold(defaults.blockFetchGracePicos)(diffTime(_).toPicoseconds),
-      flags.bucketCapacity.getOrElse(defaults.bucketCapacity),
-      flags.bucketRate.fold(defaults.bucketRate)(Rational(_)),
-      flags.csjJumpSize.fold(defaults.jumpSlots)(_.toBigInt),
-      flags.gddRateLimit.fold(defaults.gddIntervalPicos)(diffTime(_).toPicoseconds)
+    (
+      flags.blockFetchGracePeriod.traverse(diffTime),
+      flags.gddRateLimit.traverse(diffTime)
+    ).mapN((grace, gdd) =>
+      GenesisSettings(
+        flags.enableCsj,
+        flags.enableLoEAndGdd,
+        flags.enableLoP,
+        grace.fold(defaults.blockFetchGracePicos)(_.toPicoseconds),
+        flags.bucketCapacity.getOrElse(defaults.bucketCapacity),
+        flags.bucketRate.fold(defaults.bucketRate)(Rational(_)),
+        flags.csjJumpSize.fold(defaults.jumpSlots)(_.toBigInt),
+        gdd.fold(defaults.gddIntervalPicos)(_.toPicoseconds)
+      )
     )
 
   /** `fromCfgSnapshotPolicy`: the options of the policy (`resolveSnapshotPolicy`), each unset one
@@ -137,7 +156,16 @@ object Adapter:
       case DatabasePaths.Single(path) => Right(path)
       case DatabasePaths.Split(immutable, volatile) =>
         Left(AdapterError.SplitDatabase(immutable, volatile))
-    database.map { path =>
+    for
+      path <- database
+      genesisFlags <- consensus.mode match
+        case ConsensusMode.Praos          => Right(None)
+        case ConsensusMode.Genesis(flags) => genesisSettings(flags).map(Some(_))
+      delay <- diffTime(network.acceptedConnectionsLimit.delay)
+      soft <- diffTime(mempool.timeoutSoft)
+      hard <- diffTime(mempool.timeoutHard)
+      capacityTimeout <- diffTime(mempool.timeoutCapacity)
+    yield
       val eras = List(
         Era.Shelley -> testing.shelley,
         Era.Allegra -> testing.allegra,
@@ -149,9 +177,9 @@ object Adapter:
       val limit = network.acceptedConnectionsLimit
       // `ByteSize32 . fromIntegral`: the low 32 bits of the override
       val capacity = mempool.capacityOverride.map(w => Word32.fromUnsigned(w.toBigInt.toInt))
-      val (mode, genesis) = consensus.mode match
-        case ConsensusMode.Praos          => (NodeConsensusMode.PraosMode, GenesisSettings())
-        case ConsensusMode.Genesis(flags) => (NodeConsensusMode.GenesisMode, genesisSettings(flags))
+      val (mode, genesis) = genesisFlags.fold((NodeConsensusMode.PraosMode, GenesisSettings()))(
+        (NodeConsensusMode.GenesisMode, _)
+      )
       NodeConfig(
         byronGenesisHash = Some(protocol.byron.file.hash.bytes),
         hardForkEpochs = eras.flatMap((era, at) => at.epoch.map(era -> _.toBigInt)).toMap,
@@ -207,18 +235,13 @@ object Adapter:
           acceptedConnectionsLimit = NodeAcceptedConnectionsLimit(
             Word32.fromUnsigned(limit.hard.toInt),
             Word32.fromUnsigned(limit.soft.toInt),
-            diffTime(limit.delay)
+            delay
           ),
           dijkstraHardForkEpoch = testing.dijkstra.epoch.map(_.toBigInt),
           dijkstraHardForkVersion = testing.dijkstra.version.map(_.toBigInt),
           ledgerDb = ledgerDb(storage.ledgerDb, build),
           startAsNonProducingNode = Some(protocol.startAsNonProducingNode),
-          mempoolTimeouts = MempoolTimeouts(
-            diffTime(mempool.timeoutSoft),
-            diffTime(mempool.timeoutHard),
-            diffTime(mempool.timeoutCapacity)
-          ),
+          mempoolTimeouts = MempoolTimeouts(soft, hard, capacityTimeout),
           rpc = if local.enableGrpc then RpcSettings.Enabled else RpcSettings.Disabled
         )
       )
-    }

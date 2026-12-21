@@ -65,6 +65,34 @@
     }
    ]
   },
+  "def node.NodeSetup.ConfigRead#rpcSocket": {
+   "class": "Mirror",
+   "digest": "901ad3e954141c69",
+   "note": "ncSocketPath for makeRpcConfig: a flat file's from the command line's SocketConfig alone, an envelope's as the adapter resolved it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      854,
+      1049
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "makeNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      105,
+      295
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "cardanoConfigToPartialNodeConfiguration"
+    }
+   ]
+  },
   "def node.NodeSetup.readConfigFile": {
    "class": "Gap",
    "digest": "b28c2584483f13b4",

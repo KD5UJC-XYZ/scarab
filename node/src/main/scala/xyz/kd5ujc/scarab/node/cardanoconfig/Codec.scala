@@ -81,7 +81,7 @@ enum Reason:
   /** `.:` of a missing key (`explicitParseField`, `FromJSON.hs`): `key "K" not found`. */
   case KeyNotFound(key: JsonKey)
 
-  /** `IntegerCodec` of a number with a fraction (`Decode.hs:100-102`, autodocodec 0.6.0.0). */
+  /** `IntegerCodec` of a number with a fraction (`Decode.hs:93-95`, autodocodec 0.6.0.0). */
   case NotInteger(value: Scientific)
 
   /** `checkBounds` (`Codec.hs:348-353`, autodocodec 0.6.0.0). */

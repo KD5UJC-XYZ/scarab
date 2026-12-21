@@ -5,6 +5,8 @@ import cats.data.NonEmptyList
 import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
+import scala.jdk.CollectionConverters.*
+import scala.util.Using
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigNumberField, ConfigProblem}
 import xyz.kd5ujc.scarab.network.selection.ConsensusMode
 import xyz.kd5ujc.scarab.node.log.{EventKind, NodeEvent, Render, Traced}
@@ -71,16 +73,30 @@ class ConfigDialectSuite extends FunSuite:
   private val refused: Either[ConfigProblem, Unit] = Left(ConfigProblem.CardanoConfigEnvelope)
   private def problem[A](result: Either[ConfigError, A]) = result.left.map(_.problem).map(_ => ())
 
-  /** A genesis directory: the preview genesis files with `config` as its `config.json`. */
-  private def directory(config: String): Path =
-    val dir = Files.createTempDirectory("config-dialect")
-    List("byron-genesis.json", "shelley-genesis.json", "alonzo-genesis.json", "conway-genesis.json")
-      .foreach(name => Files.copy(preview.resolve(name), dir.resolve(name)))
-    Files.writeString(dir.resolve("config.json"), config)
-    dir
+  /** A genesis directory of the preview genesis files, deleted with what the test wrote in it. */
+  private val genesisDir = FunFixture[Path](
+    _ =>
+      val dir = Files.createTempDirectory("config-dialect")
+      List(
+        "byron-genesis.json",
+        "shelley-genesis.json",
+        "alonzo-genesis.json",
+        "conway-genesis.json"
+      )
+        .foreach(name => Files.copy(preview.resolve(name), dir.resolve(name)))
+      dir
+    ,
+    dir => Using.resource(Files.walk(dir))(_.iterator.asScala.toList).reverse.foreach(Files.delete)
+  )
 
-  test("a genesis directory refuses the 11.2.1 envelope under every build, never reads it empty") {
-    val dir = directory(envelope)
+  /** The directory's `config.json`, written as `config`. */
+  private def configured(dir: Path, config: String): Path =
+    Files.writeString(dir.resolve("config.json"), config)
+
+  genesisDir.test(
+    "a genesis directory refuses the 11.2.1 envelope under every build, never reads it empty"
+  ) { dir =>
+    configured(dir, envelope)
     ReferenceBuild.values.foreach { build =>
       assertEquals(problem(NodeSetup.fromDirectory(build)(dir)), refused, build.name)
       assertEquals(
@@ -96,10 +112,10 @@ class ConfigDialectSuite extends FunSuite:
     assertEquals(problem(Main.configured(options)), refused, "--genesis-dir, completed")
   }
 
-  test(
+  genesisDir.test(
     "with --config the 11.2 build resolves the envelope, the Leios build refuses it, 11.1 reads it flat"
-  ) {
-    val file = directory(envelope).resolve("config.json")
+  ) { dir =>
+    val file = configured(dir, envelope)
     // cardano-node 11.1.3 reads every file flat and stops at the first required key it misses
     assertEquals(
       problem(NodeSetup.readConfig(ReferenceBuild.Release11_1)(file)),
@@ -156,30 +172,82 @@ class ConfigDialectSuite extends FunSuite:
     assertEquals(problem(Main.nodeSetup(options)), refused, "--config, Leios build")
   }
 
-  test("under 11.2 an envelope is resolved against the command line's database, socket and role") {
-    val file = directory(envelope).resolve("config.json")
-    val options = Main
-      .parse(
-        List(
-          "run",
-          "--config",
-          file.toString,
-          "--database-path",
-          "/var/override-db",
-          "--socket-path",
-          "/run/override.socket",
-          "--start-as-non-producing-node",
-          "--reference-build",
-          ReferenceBuild.Release11_2.name
+  genesisDir.test(
+    "under 11.2 an envelope is resolved against the command line's database, socket and role"
+  ) { dir =>
+    val file = configured(dir, envelope)
+    def settings(flags: String*) =
+      val options = Main
+        .parse(
+          List(
+            "run",
+            "--config",
+            file.toString,
+            "--reference-build",
+            ReferenceBuild.Release11_2.name
+          )
+            ++ flags
+        )
+        .fold(e => fail(e.message), identity)
+      NodeSetup
+        .readConfigFile(ReferenceBuild.Release11_2)(file, Main.configCommandLine(options))
+        .fold(e => fail(e.message), _.config.settings)
+    val overridden = settings(
+      "--database-path",
+      "/var/override-db",
+      "--socket-path",
+      "/run/override.socket",
+      "--start-as-non-producing-node"
+    )
+    assertEquals(overridden.databasePath, Some("/var/override-db"))
+    assertEquals(overridden.socketPath, Some("/run/override.socket"))
+    assertEquals(overridden.startAsNonProducingNode, Some(true))
+    // the role picks the defaults: a relay's PeerSharing is on, a block producer's off
+    // (cardano-config's defaults/config.relay.json and config.blockproducer.json)
+    assertEquals(settings().peerSharing, Some(true), "no credentials: a relay")
+    val producer = settings(
+      "--shelley-kes-key",
+      "kes.skey",
+      "--shelley-vrf-key",
+      "vrf.skey",
+      "--shelley-operational-certificate",
+      "opcert.cert"
+    )
+    assertEquals(producer.peerSharing, Some(false), "forging credentials: a block producer")
+  }
+
+  genesisDir.test(
+    "under 11.2 an envelope's gRPC server takes the socket the envelope resolves to; a flat file's needs the flag"
+  ) { dir =>
+    val grpc = parser
+      .parse(envelope)
+      .fold(e => fail(e.message), identity)
+      .deepMerge(
+        Json.obj(
+          "Configuration" -> Json.obj(
+            "LocalConnections" -> Json.obj(
+              "EnableGrpc" -> Json.True,
+              "SocketPath" -> Json.fromString("node.socket")
+            )
+          )
         )
       )
+    val file = configured(dir, grpc.noSpaces)
+    val options = Main
+      .parse(
+        List("run", "--config", file.toString, "--reference-build", ReferenceBuild.Release11_2.name)
+      )
       .fold(e => fail(e.message), identity)
-    val settings = NodeSetup
+    val read = NodeSetup
       .readConfigFile(ReferenceBuild.Release11_2)(file, Main.configCommandLine(options))
-      .fold(e => fail(e.message), _.config.settings)
-    assertEquals(settings.databasePath, Some("/var/override-db"))
-    assertEquals(settings.socketPath, Some("/run/override.socket"))
-    assertEquals(settings.startAsNonProducingNode, Some(true))
+      .fold(e => fail(e.message), identity)
+    assertEquals(read.config.settings.rpc, RpcSettings.Enabled)
+    assertEquals(read.rpcSocket(None), Some("node.socket"))
+    assertEquals(NodeSetup.ConfigRead.Flat(read.config).rpcSocket(None), None)
+    assertEquals(
+      NodeSetup.ConfigRead.Flat(read.config).rpcSocket(Some("cli.socket")),
+      Some("cli.socket")
+    )
   }
 
   test(
