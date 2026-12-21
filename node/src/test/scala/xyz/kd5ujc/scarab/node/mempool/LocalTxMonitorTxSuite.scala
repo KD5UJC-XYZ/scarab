@@ -128,8 +128,9 @@ class LocalTxMonitorTxSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             DecodedGenTx.Byron(sub.raw)
           case _ =>
             MempoolState.read(sub, ReferenceBuild.Leios) match
-              case Right(MempoolState.Read.Decoded(transaction)) => DecodedGenTx.Decoded(transaction)
-              case other                                          => fail(s"$era: not decoded: $other")
+              case Right(MempoolState.Read.Decoded(transaction)) =>
+                DecodedGenTx.Decoded(transaction)
+              case other => fail(s"$era: not decoded: $other")
 
   test("pre-Dijkstra monitor replies decode as GenTx: the GenTx bytes, era by era") {
     genTx.foreach { (era, item) =>
