@@ -40,6 +40,39 @@
   "val node.NodeConfig.TopLevelKeys": null,
   "val node.NodeConfig.empty": null
  },
+ "entries": {
+  "def node.ConfigSettings#ntcVersionOffer": {
+   "class": "Mirror",
+   "digest": "60c0636bd3e79d61",
+   "evidence": [
+    "LeiosNtcVersionTableSuite"
+   ],
+   "note": "The node-to-client versions offered under the build: up to 23 unless ExperimentalProtocolsEnabled is set, then the build's table, 24 under the Leios build.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Run.hs",
+     "lines": [
+      592,
+      602
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "644be6202a64dda12d2d622b90a712af0aeccc6d",
+     "symbol": "limitToLatestReleasedVersion"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      351,
+      355
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "supportedNodeToClientVersions"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

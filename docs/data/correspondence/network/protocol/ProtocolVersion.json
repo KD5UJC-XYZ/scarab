@@ -17,6 +17,203 @@
   "val protocol.NtnVersion.LatestReleased": null
  },
  "entries": {
+  "class protocol.NtcVersionOffer": {
+   "class": "Mirror",
+   "digest": "c531b7559f5657f1",
+   "evidence": [
+    "LeiosNtcVersionTableSuite"
+   ],
+   "note": "The versions a node offers: its build's supported versions limited to the latest released one unless experimental protocols are enabled.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      351,
+      355
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "supportedNodeToClientVersions"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Run.hs",
+     "lines": [
+      592,
+      602
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "644be6202a64dda12d2d622b90a712af0aeccc6d",
+     "symbol": "limitToLatestReleasedVersion"
+    }
+   ]
+  },
+  "def protocol.NtcVersion.known": {
+   "class": "Mirror",
+   "digest": "7e8f5a6afb5c8efc",
+   "evidence": [
+    "LeiosNtcVersionTableSuite"
+   ],
+   "note": "The version a negotiated number names, whichever build's table holds it.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs",
+     "lines": [
+      70,
+      77
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "NodeToClientVersion"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs",
+     "lines": [
+      86,
+      107
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "nodeToClientVersionCodec"
+    }
+   ]
+  },
+  "def protocol.NtcVersionOffer.of": {
+   "class": "Mirror",
+   "digest": "ccb4b2d3c1b4e885",
+   "evidence": [
+    "LeiosNtcVersionTableSuite"
+   ],
+   "note": "limitToLatestReleasedVersion over the build's table.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Run.hs",
+     "lines": [
+      592,
+      602
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "644be6202a64dda12d2d622b90a712af0aeccc6d",
+     "symbol": "limitToLatestReleasedVersion"
+    }
+   ]
+  },
+  "def protocol.NtcVersionTable#fromNumber": {
+   "class": "Mirror",
+   "digest": "6e96f97ca6ea9713",
+   "evidence": [
+    "LeiosNtcVersionTableSuite"
+   ],
+   "note": "A number outside the build's table is not one of its versions, as decodeTerm's unknown tag.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs",
+     "lines": [
+      86,
+      107
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "nodeToClientVersionCodec"
+    }
+   ]
+  },
+  "def protocol.NtcVersionTable#maximum": {
+   "class": "Mirror",
+   "digest": "5d195a89b209f74f",
+   "evidence": [
+    "LeiosNtcVersionTableSuite"
+   ],
+   "note": "Without experimental protocols every build offers up to 23, the latest released version; with them the table's latest, 24 under the Leios build.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      357,
+      357
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "latestReleasedNodeVersion"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Run.hs",
+     "lines": [
+      592,
+      602
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "644be6202a64dda12d2d622b90a712af0aeccc6d",
+     "symbol": "limitToLatestReleasedVersion"
+    }
+   ]
+  },
+  "def protocol.NtcVersionTable#newestEncoding": {
+   "class": "Mirror",
+   "digest": "9e820d7e58e29958",
+   "evidence": [
+    "LeiosQueryAnswersSuite"
+   ],
+   "note": "GetCBOR writes its result at maxBound of ShelleyNodeToClientVersion, 16 under the w51 Leios build, which version 24 maps to; 15 (version 23) under the release builds.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs",
+     "lines": [
+      370,
+      375
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "answerPureBlockQuery"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/NetworkProtocolVersion.hs",
+     "lines": [
+      17,
+      41
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ShelleyNodeToClientVersion"
+    }
+   ]
+  },
+  "def protocol.NtcVersionTable#versions": {
+   "class": "Mirror",
+   "digest": "cd58627be61c5686",
+   "evidence": [
+    "LeiosNtcVersionTableSuite"
+   ],
+   "note": "Every version of the build's table, in order.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs",
+     "lines": [
+      70,
+      77
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "NodeToClientVersion"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      351,
+      355
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "supportedNodeToClientVersions"
+    }
+   ]
+  },
   "def protocol.NtnVersion.known": {
    "class": "Mirror",
    "digest": "5a64240bc957ea3d",
@@ -278,6 +475,47 @@
     }
    ]
   },
+  "enum protocol.NtcVersionTable": {
+   "class": "Mirror",
+   "digest": "d55fb45bc245ebb6",
+   "evidence": [
+    "LeiosNtcVersionTableSuite"
+   ],
+   "note": "The w51 Leios network knows versions 23 and 24 and its consensus supports both; the release builds' table is 16 to 23. Under the Leios build Scarab keeps 16 to 22 beside them, the approved Deviation of #826.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs",
+     "lines": [
+      70,
+      77
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "NodeToClientVersion"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs",
+     "lines": [
+      86,
+      107
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "nodeToClientVersionCodec"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      351,
+      355
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "supportedNodeToClientVersions"
+    }
+   ]
+  },
   "enum protocol.NtnVersionTable": {
    "class": "Mirror",
    "digest": "da13534c78a211d1",
@@ -331,5 +569,18 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def protocol.NtcVersion.upTo",
+    "def protocol.NtcVersionOffer#versions",
+    "def protocol.NtcVersionTable.of",
+    "object protocol.NtcVersionOffer",
+    "object protocol.NtcVersionTable",
+    "val protocol.NtcVersionOffer.Release"
+   ],
+   "reason": "The build selector and its helpers: the reference binaries each compile one NodeToClientVersion type and one supportedNodeToClientVersions; here one binary selects the table of the build it mirrors. The wire table itself is mapped under NtcVersionTable."
+  }
+ ],
  "source": "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ProtocolVersion.scala"
 }
