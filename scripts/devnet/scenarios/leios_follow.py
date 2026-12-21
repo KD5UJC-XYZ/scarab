@@ -205,7 +205,7 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
     `unrecognised` the roll-backs to a point it did not hold (`follower_chain`), `store` what its endorser-block store
     holds of each EB point (`store_lines`), `events` and `other` its log (`read_log`), `kinds` the severities of
     `severities`, `whole` the result of `compare.whole_state`, `monitor` that of `monitor_comparison` (None when
-    the run did not ask it: not judged). `removed_upto`, after a restart whose endorser-block
+    the run did not make it: not compared, so a run that would pass is incomplete, CNF-2). `removed_upto`, after a restart whose endorser-block
     store the run removed (`leios_traffic --follow-restart`), is the follower's last immutable block then: a closure
     certified at or below it was applied before the removal and is not fetched again, so its absence is no problem.
 
@@ -433,18 +433,30 @@ def whole_verdict(whole):
 NO_NEXT_TX = b"\x81\x06"
 
 
+def next_tx_id(raw):
+    """The transaction id (hex) of one raw `MsgReplyNextTx` reply `[6, [era, #6.24(tx)]]`, read from the
+    transaction's body whatever its form (`ntclocal.raw_tx_id`). Raises on a reply not so framed: not `[6, item]`,
+    an item that is not an era and a byte string in tag 24 (`wrapCBORinCBOR`, ouroboros-consensus ee9649b0
+    `Shelley/Ledger/Mempool.hs:331-337`), or bytes after the reply."""
+    value, end = ntcquery.decode(raw, 0)
+    if end != len(raw) or not (isinstance(value, list) and len(value) == 2 and value[0] == 6):
+        raise ValueError("not [6, item]")
+    item = value[1]
+    if not (isinstance(item, list) and len(item) == 2 and type(item[0]) is int
+            and isinstance(item[1], ntcquery.Tagged) and item[1].tag == 24 and isinstance(item[1].value, bytes)):
+        raise ValueError("not [era, #6.24(bytes)]")
+    return ntclocal.raw_tx_id(item[1].value).hex()
+
+
 def next_tx_items(replies):
-    """({transaction id (hex): reply (hex)}, [malformed replies (hex)]) of the raw `MsgReplyNextTx` replies
-    `[6, [era, #6.24(tx)]]` (hex) of a walk, the id read from the transaction's body whatever its form
-    (`ntclocal.tx_id`). A reply not so framed (`wrapCBORinCBOR`, ouroboros-consensus ee9649b0
-    `Shelley/Ledger/Mempool.hs:331-337`), or whose transaction has no body to read, is kept as malformed."""
+    """({transaction id (hex): [its replies (hex)]}, [malformed replies (hex)]) of the raw `MsgReplyNextTx` replies
+    (hex) of a walk (`next_tx_id`). A reply not so framed, or whose transaction has no body to read, is kept as
+    malformed. Every reply of an id is kept: a snapshot lists each of its transactions once, as the server moves past
+    each one it returns (ouroboros-consensus ee9649b0 `LocalTxMonitor/Server.hs:56-63`)."""
     items, malformed = {}, []
     for r in replies:
-        raw = bytes.fromhex(r)
         try:
-            if raw[:2] != b"\x82\x06":
-                raise ValueError("not [6, item]")
-            items[ntclocal.tx_id(raw[2:]).hex()] = r
+            items.setdefault(next_tx_id(bytes.fromhex(r)), []).append(r)
         except Exception:  # whatever the decoder raises on bytes a node sent: the reply is the evidence
             malformed.append(r)
     return items, malformed
@@ -452,35 +464,45 @@ def next_tx_items(replies):
 
 def delivered(result):
     """Whether the reference node holds the transaction of a `monitor_comparison` result: it accepted the
-    submission, or its snapshot listed the transaction's id."""
-    if "txId" not in result or "reference" not in result:
-        return False
-    return result.get("referenceSubmission") == "accepted" or result["txId"] in next_tx_items(result["reference"])[0]
+    submission, or its snapshot listed the transaction's id. Read from what the comparison recorded before any later
+    step failed."""
+    if result.get("referenceSubmission") == "accepted":
+        return True
+    return "txId" in result and "reference" in result and result["txId"] in next_tx_items(result["reference"])[0]
 
 
 def monitor_verdict(result):
     """{"status": "matched" | "differs" | "not compared", "detail"} of a `monitor_comparison` result: the `NextTx`
-    replies of both nodes for the submitted transaction, byte for byte. A malformed reply of the follower is a
-    difference, kept; a transaction neither or only one node listed, or a malformed reply of the reference's, is not
-    compared (CNF-2), and so is a comparison not made (`None`). `blockForm` says whether the matched transaction is in its block form, a list of
-    four (`EraLocalTxMonitorTx DijkstraEra`, ouroboros-consensus ee9649b0 `Shelley/Eras.hs:312-314`)."""
+    replies of both nodes for the submitted transaction, byte for byte. A malformed reply of the follower, or its
+    listing the transaction more than once, is a difference, kept whatever failed after its walk; a transaction
+    neither or only one node listed, a walk not made, a malformed reply of the reference's or its listing the
+    transaction more than once, is not compared (CNF-2), and so is a comparison not made (`None`). `blockForm` says
+    whether the matched transaction is in its block form, a list of four (`EraLocalTxMonitorTx DijkstraEra`,
+    ouroboros-consensus ee9649b0 `Shelley/Eras.hs:312-314`)."""
     if result is None:
         return {"status": "not compared", "detail": "not asked"}
-    if "scala" not in result:
+    tx = result.get("txId")
+    if "scala" in result:
+        scala, malformed = next_tx_items(result["scala"])
+        if malformed:
+            return {"status": "differs", "detail": {"txId": tx, "malformedScalaReplies": malformed}}
+        if len(scala.get(tx, [])) > 1:
+            return {"status": "differs", "detail": {"txId": tx, "repeatedByScala": scala[tx]}}
+    if "scala" not in result or "reference" not in result:
         return {"status": "not compared",
-                "detail": {k: result[k] for k in ("skipped", "error", "refusals") if k in result}}
-    tx = result["txId"]
-    (scala, malformed), (reference, unread) = next_tx_items(result["scala"]), next_tx_items(result["reference"])
-    if malformed:
-        return {"status": "differs", "detail": {"txId": tx, "malformedScalaReplies": malformed}}
+                "detail": {k: result[k] for k in ("txId", "skipped", "error", "refusals") if k in result}}
+    reference, unread = next_tx_items(result["reference"])
     if unread:
         return {"status": "not compared", "detail": {"txId": tx, "malformedReferenceReplies": unread}}
+    if len(reference.get(tx, [])) > 1:
+        return {"status": "not compared", "detail": {"txId": tx, "repeatedByReference": reference[tx]}}
     missing = [node for node, items in (("scala", scala), ("reference", reference)) if tx not in items]
     if missing:
         return {"status": "not compared", "detail": {"txId": tx, "notListedBy": missing}}
-    if scala[tx] != reference[tx]:
-        return {"status": "differs", "detail": {"txId": tx, "scala": scala[tx], "reference": reference[tx]}}
-    value, _ = ntcquery.decode(bytes.fromhex(scala[tx])[2:], 0)
+    (ours,), (theirs,) = scala[tx], reference[tx]
+    if ours != theirs:
+        return {"status": "differs", "detail": {"txId": tx, "scala": ours, "reference": theirs}}
+    value, _ = ntcquery.decode(bytes.fromhex(ours)[2:], 0)
     inner = value[1].value
     return {"status": "matched", "detail": {"txId": tx, "era": value[0], "bytes": len(inner),
                                             "blockForm": inner[:1] == b"\x84", "flag": inner[-1:].hex()}}
@@ -502,12 +524,13 @@ def monitor_comparison(name, tx, root, relay="perl", site=SINGLE_FOLLOWER, attem
     most `awaits` times: a new block changes it too) until its snapshot lists `tx`, and walks it. The follower relays
     a transaction it holds to the reference node, so the reference's own submission may be refused as a duplicate;
     either way it holds `tx`. Returns {"txId", "scala", "reference", "referenceSubmission"} (the replies in hex),
-    {"skipped"} or {"error", ...}. Never raises."""
+    or {"skipped"}; a step that fails adds {"error", "refusals"} to what the steps before it recorded, each walk
+    recorded once it ends and the reference's answer to the submission as it comes. Never raises."""
     scala_socket = site.directory(root, "scala-sock") / "node.socket"
     if not scala_socket.exists():
         return {"skipped": "the Scala node has no node-to-client socket"}
     txid = ntclocal.raw_tx_id(tx).hex()
-    refusals = []
+    out, refusals = {"txId": txid}, []
     try:
         with ntclocal.Session(ref(name), compare.reference_socket(), MAGIC, deadline=180, relay=relay) as reference:
             reference.acquire_snapshot()
@@ -522,22 +545,23 @@ def monitor_comparison(name, tx, root, relay="perl", site=SINGLE_FOLLOWER, attem
                 refusals.append(reason.hex()[:300])
                 time.sleep(2)
             else:
-                return {"error": "the follower did not take the transaction", "txId": txid, "refusals": refusals[-3:]}
+                return out | {"error": "the follower did not take the transaction", "refusals": refusals[-3:]}
             with ntclocal.Session(None, str(scala_socket), MAGIC, host=True, deadline=60) as scala:
                 scala.acquire_snapshot()
-                scala_replies = walk(scala)
+                out["scala"] = walk(scala)
             submitted = reference.submit(tx, 7)
+            out["referenceSubmission"] = "accepted" if submitted is None else submitted.hex()[:300]
             reference_replies = []
             for _ in range(awaits):
                 reference.await_snapshot()
                 reference_replies = walk(reference)
                 if txid in next_tx_items(reference_replies)[0]:
                     break
+            out["reference"] = reference_replies
             reference.release_snapshot()
     except Exception as e:
-        return {"error": repr(e)[:300], "txId": txid, "refusals": refusals[-3:]}
-    return {"txId": txid, "scala": scala_replies, "reference": reference_replies,
-            "referenceSubmission": "accepted" if submitted is None else submitted.hex()[:300]}
+        return out | {"error": repr(e)[:300], "refusals": refusals[-3:]}
+    return out
 
 
 # ---------------------------------------------------------------- the follower's run

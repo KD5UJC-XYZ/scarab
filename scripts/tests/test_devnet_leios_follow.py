@@ -960,6 +960,36 @@ class MonitorVerdictTest(unittest.TestCase):
         self.assertFalse(lf.delivered({"error": "x", "txId": listed["txId"]}))
         self.assertFalse(lf.delivered({"skipped": "no socket"}))
 
+    def test_a_reply_not_in_tag_24_is_malformed_whatever_transaction_it_carries(self):
+        other = bytes.fromhex("84a300d901028001800201a0f6f5")  # another transaction: a fee of 1
+        tag25 = (b"\x82\x06" + cbor.enc([7, cbor.Tag(25, other)])).hex()
+        trailing = next_tx_reply(EXAMPLE_BLOCK) + "00"
+        for bad in (tag25, trailing):
+            v = lf.monitor_verdict(self.result([bad, next_tx_reply(EXAMPLE_BLOCK)], [next_tx_reply(EXAMPLE_BLOCK)]))
+            self.assertEqual((v["status"], v["detail"]["malformedScalaReplies"]), ("differs", [bad]))
+
+    def test_a_transaction_listed_twice_is_not_matched(self):
+        twice = [next_tx_reply(EXAMPLE_MEMPOOL), next_tx_reply(EXAMPLE_BLOCK)]
+        v = lf.monitor_verdict(self.result(twice, [next_tx_reply(EXAMPLE_BLOCK)]))
+        self.assertEqual((v["status"], v["detail"]["repeatedByScala"]), ("differs", twice))
+        w = lf.monitor_verdict(self.result([next_tx_reply(EXAMPLE_BLOCK)], [next_tx_reply(EXAMPLE_BLOCK)] * 2))
+        self.assertEqual(w["status"], "not compared")
+
+    def test_what_was_recorded_before_a_later_error_is_kept(self):
+        untagged = (b"\x82\x06" + cbor.enc([7, EXAMPLE_BLOCK])).hex()
+        txid = self.result([], [])["txId"]
+        # the reference accepted the transaction, then its walk timed out: delivered, and the follower's malformed
+        # reply still fails the comparison
+        late = {"txId": txid, "scala": [untagged], "referenceSubmission": "accepted", "error": "Deadline()"}
+        self.assertTrue(lf.delivered(late))
+        self.assertEqual(lf.monitor_verdict(late)["status"], "differs")
+        # the same with a well-formed reply: not compared, the error kept
+        v = lf.monitor_verdict(late | {"scala": [next_tx_reply(EXAMPLE_BLOCK)]})
+        self.assertEqual((v["status"], v["detail"]["error"]), ("not compared", "Deadline()"))
+        # both walks made, the release failing after them: compared
+        done = self.result([next_tx_reply(EXAMPLE_BLOCK)], [next_tx_reply(EXAMPLE_BLOCK)]) | {"error": "release"}
+        self.assertEqual(lf.monitor_verdict(done)["status"], "matched")
+
 
 if __name__ == "__main__":
     unittest.main()
