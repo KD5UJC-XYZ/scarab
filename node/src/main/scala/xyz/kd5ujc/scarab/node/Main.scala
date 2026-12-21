@@ -2127,18 +2127,10 @@ object Main extends IOApp:
         _ <- collectors.add(Collectors.logDropped(run.logDropped))
         _ <- collectors.add(Collectors.scheduling(scheduling.stats))
         _ <- collectors.add(Collectors.utxoReads(run.store, run.warm))
-        // the build's mux counters, into their gauges and the log every interval
+        // the build's mux counters, which the muxes count in; their loop runs with the peer network
+        // ([[NodeMuxCounters.during]])
         muxCounters <- NodeMuxCounters
           .forBuild[IO](options.referenceBuild, localSocket = options.localSocket.isDefined)
-        _ <- muxCounters.traverse_(counters =>
-          background(
-            NodeMuxCounters.gauging(
-              counters,
-              metrics,
-              (set, counts) => logged(NodeEvent.MuxCountersRead(set, counts))
-            )
-          )
-        )
       yield
         val followerLog = Log.follower[IO](Some(scheduling.stats))
         // an adoption's line, whose views hash the issuer's key, is built only where a sink wants it
@@ -3822,6 +3814,16 @@ object Main extends IOApp:
           )
           .flatMap(gone => logged(NodeEvent.ForgotLeiosCertBlocks(gone.size)))
       }
+    // the mux counters' loop runs while the network and its servers do, from before they accept
+    // until they end, as the reference's `withCounters` races it with diffusion: whichever ends
+    // first ends the other, and a failure of the loop's ends the run as a diffusion error does
+    def counted[A](raise: Raise[IO, DiffusionFailure])(body: IO[A]): IO[A] =
+      NodeMuxCounters.during(
+        instruments.muxCounters,
+        metrics,
+        (set, counts) => logged(NodeEvent.MuxCountersRead(set, counts)),
+        cause => raise.raise(DiffusionFailure.Defect(cause))
+      )(body)
     val running = (raise: Raise[IO, DiffusionFailure]) =>
       decisionMaintenance
         // the expiry worker's failure stops the node, raised here (FIB-2)
@@ -3853,7 +3855,7 @@ object Main extends IOApp:
             forgetCertifying
           )
         )
-        .surround(network.use { net =>
+        .surround(counted(raise)(network.use { net =>
           val reloadTopology: IO[Unit] =
             reloadNetwork(
               options,
@@ -3928,7 +3930,7 @@ object Main extends IOApp:
             .use(serverStopped =>
               IO.race(sync, serverStopped.flatMap(raise.raise[DiffusionFailure, Unit])).void
             )
-        })
+        }))
     for
       _ <- metrics.set(
         Catalogue.buildInfo,

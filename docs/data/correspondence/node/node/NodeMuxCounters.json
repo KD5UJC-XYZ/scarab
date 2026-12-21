@@ -3,7 +3,7 @@
   "class node.NodeMuxCounters": {
    "class": "Gap",
    "digest": "ea92bddccccadd53",
-   "note": "the remote set and, with a local socket, the local one; forBuild makes them and gauging is the loop that reads them, where withCounters does both and races the loop with the node; no differential comparison yet",
+   "note": "the remote set and, with a local socket, the local one; forBuild makes them, gauging is the loop that reads them and during races the loop with the node's network, where withCounters does all three; no differential comparison yet",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
    "structure": "differs",
    "upstream": [
@@ -16,6 +16,35 @@
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
      "symbol": "withCounters"
+    }
+   ]
+  },
+  "def node.NodeMuxCounters.during": {
+   "class": "Gap",
+   "digest": "fc4997e1d059362a",
+   "note": "withCounters's race of countersLoop with its continuation, diffusion: the loop runs only while the network does, and either one's end ends both, a failure of the loop's turned into the caller's own (Main: DiffusionFailure.Defect, as the reference's runner traces diffusion's exception) (NodeMuxCountersSuite, not a differential comparison); the sets come from forBuild, by build, where withCounters makes them unless the interval is zero or less, which no configuration sets in cardano-node 11.2.4; no differential comparison yet",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Counters.hs",
+     "lines": [
+      433,
+      446
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "withCounters"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion.hs",
+     "lines": [
+      259,
+      268
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "runM"
     }
    ]
   },
@@ -40,7 +69,7 @@
   },
   "def node.NodeMuxCounters.gauging": {
    "class": "Gap",
-   "digest": "d211a93925be9829",
+   "digest": "fdd18576ba8990fa",
    "note": "every interval, the remote set's snapshot and then the local one's traced, and their metrics set from them, as countersLoop and asMetrics do; the values differ at the bounds: a gauge is a Double, so a byte count past 2^53 is exported rounded where the reference's integer metric is exact, and the line's Long parts from the reference's Word64 past 2^63 (NodeMuxCountersSuite covers the ordinary range)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7793432480",
    "structure": "differs",

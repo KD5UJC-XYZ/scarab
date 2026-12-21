@@ -114,3 +114,74 @@ class NodeMuxCountersSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(chainSync, Some(1.0))
       assertEquals(blockFetch, None)
       assertEquals(local, None)
+
+  /** A failure of the loop's or of the body's, which [[NodeMuxCounters.during]] carries out. */
+  private final case class Ended(by: String) extends RuntimeException(by)
+
+  test(
+    "the loop runs only while its body does, and the body's end or failure ends it, as withCounters"
+  ):
+    import cats.effect.{Deferred, Outcome}
+    import scala.concurrent.duration.*
+    for
+      metrics <- Metrics.create[IO](Catalogue.registered)
+      remote <- MuxCounters.make[IO]
+      traces <- Ref.of[IO, Vector[FiniteDuration]](Vector.empty)
+      traced = (_: MuxSet, _: MuxCounters.Counts) =>
+        IO.monotonic.flatMap(now => traces.update(_ :+ now))
+      sets = Some(NodeMuxCounters(remote, None))
+      // the body ends when `end` is completed, with its value or by failing
+      run = (counters: Option[NodeMuxCounters[IO]], end: Deferred[IO, Either[Throwable, Int]]) =>
+        TestControl.execute(
+          NodeMuxCounters.during(counters, metrics, traced, IO.raiseError)(end.get.rethrow)
+        )
+      // a body ended after 14 s, every timer run on the way: snapshots at 7 s and 14 s, none after it
+      ended <- Deferred[IO, Either[Throwable, Int]]
+      control <- run(sets, ended)
+      _ <- control.tickFor(14.seconds)
+      _ <- ended.complete(Right(5)) *> control.tick *> control.advanceAndTick(30.seconds)
+      value <- control.results
+      whileRunning <- traces.getAndSet(Vector.empty)
+      // a body that fails at 7 s, after the first snapshot, ends the loop
+      failing <- Deferred[IO, Either[Throwable, Int]]
+      control <- run(sets, failing)
+      _ <- control.tickFor(7.seconds)
+      _ <- failing.complete(Left(Ended("body"))) *> control.tick *> control.advanceAndTick(
+        30.seconds
+      )
+      failed <- control.results
+      beforeFailure <- traces.getAndSet(Vector.empty)
+      // a loop that fails at its first snapshot cancels a body that would run on, and its failure is
+      // the one `failed` makes of it
+      cancelled <- Ref.of[IO, Boolean](false)
+      control <- TestControl.execute(
+        NodeMuxCounters
+          .during(
+            sets,
+            metrics,
+            (_, _) => IO.raiseError[Unit](Ended("loop")),
+            cause => IO.raiseError(Ended(s"failed: ${cause.getMessage}"))
+          )(IO.never[Unit].onCancel(cancelled.set(true)))
+      )
+      _ <- control.tick *> control.advanceAndTick(7.seconds)
+      loopFailed <- control.results
+      bodyCancelled <- cancelled.get
+      // without sets the body runs alone
+      alone <- Deferred[IO, Either[Throwable, Int]]
+      control <- run(None, alone)
+      _ <- control.tickFor(14.seconds)
+      _ <- alone.complete(Right(3)) *> control.tick
+      result <- control.results
+      withoutSets <- traces.get
+    yield
+      assertEquals(value, Some(Outcome.succeeded[cats.Id, Throwable, Int](5)))
+      assertEquals(whileRunning, Vector(7.seconds, 14.seconds))
+      assertEquals(failed, Some(Outcome.errored[cats.Id, Throwable, Int](Ended("body"))))
+      assertEquals(beforeFailure, Vector(7.seconds))
+      assertEquals(
+        loopFailed,
+        Some(Outcome.errored[cats.Id, Throwable, Unit](Ended("failed: loop")))
+      )
+      assert(bodyCancelled)
+      assertEquals(result, Some(Outcome.succeeded[cats.Id, Throwable, Int](3)))
+      assertEquals(withoutSets, Vector.empty)

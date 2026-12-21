@@ -45,13 +45,14 @@ object NodeMuxCounters:
     * runs, as the reference's loop traces each set's snapshot, which its metrics are set from
     * (`countersLoop`, `Counters.hs` 405-424): the first after one interval, the remote set first. A
     * gauge is a `Double`, so a byte count past 2^53 (8 PiB) is exported rounded, where the
-    * reference's integer metric is exact; the line keeps the exact `Long`.
+    * reference's integer metric is exact; the line keeps the exact `Long`. It ends only by failing;
+    * [[during]] runs it.
     */
   def gauging[F[_]: Temporal](
       counters: NodeMuxCounters[F],
       metrics: Metrics[F],
       traced: (MuxSet, MuxCounters.Counts) => F[Unit]
-  ): F[Unit] =
+  ): F[Nothing] =
     def read(which: MuxSet, side: MuxCountersGauges.Side, set: MuxCounters[F]): F[Unit] =
       set.snapshot.flatMap(counts =>
         side.values(counts).traverse_((gauge, n) => metrics.set(gauge, n.toDouble)) *>
@@ -60,4 +61,20 @@ object NodeMuxCounters:
     val snapshot =
       read(MuxSet.Remote, MuxCountersGauges.remote, counters.remote) *>
         counters.local.traverse_(read(MuxSet.Local, MuxCountersGauges.local, _))
-    (Temporal[F].sleep(Interval) *> snapshot).foreverM[Unit]
+    (Temporal[F].sleep(Interval) *> snapshot).foreverM[Nothing]
+
+  /** `body` with the loop of the sets ([[gauging]]) raced beside it, as `withCounters` races
+    * `countersLoop` with diffusion (`Counters.hs` 433-446, `Ouroboros/Network/Diffusion.hs` 259-268
+    * at f4bf3dd0): the loop runs only while `body` does, and whichever ends first ends the other.
+    * The loop ends only by failing, which `failed` turns into the caller's own failure, as the
+    * reference's runner reports an exception of diffusion's. Without sets it is `body` alone.
+    */
+  def during[F[_]: Temporal, A](
+      counters: Option[NodeMuxCounters[F]],
+      metrics: Metrics[F],
+      traced: (MuxSet, MuxCounters.Counts) => F[Unit],
+      failed: Throwable => F[Nothing]
+  )(body: F[A]): F[A] =
+    counters.fold(body)(sets =>
+      Temporal[F].race(gauging(sets, metrics, traced).handleErrorWith(failed), body).map(_.merge)
+    )
