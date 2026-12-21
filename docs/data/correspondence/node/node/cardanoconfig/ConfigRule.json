@@ -1,0 +1,165 @@
+{
+ "entries": {
+  "def node.cardanoconfig.ConfigRule#message": {
+   "class": "Mirror",
+   "digest": "a71c70d8d1fc295c",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "each validation's text, word for word",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      44,
+      50
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "hashCodec"
+    },
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      234,
+      257
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "toEndpoint"
+    },
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      261,
+      276
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "toTlsFiles"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      61,
+      81
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "SnapshotOptions"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      153,
+      171
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "sectionUserLayer"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.ConfigRule": {
+   "class": "Mirror",
+   "digest": "a12f27e6b402842c",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the validations of the codecs' bimapCodecs and of sectionUserLayer, as values",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      44,
+      50
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "hashCodec"
+    },
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      234,
+      257
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "toEndpoint"
+    },
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      261,
+      276
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "toTlsFiles"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      61,
+      81
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "SnapshotOptions"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      153,
+      171
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "sectionUserLayer"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.GenesisKeys": {
+   "class": "Mirror",
+   "digest": "432261c5d45d3016",
+   "note": "the file and hash keys each genesis is written under",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      55,
+      59
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "hashedGenesisObjectCodec"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      113,
+      118
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "byronGenesisObjectCodec"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      65,
+      79
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "optionalHashedGenesisObjectCodec"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ConfigRule.scala"
+}

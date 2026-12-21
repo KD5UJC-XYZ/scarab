@@ -1,0 +1,273 @@
+{
+ "entries": {
+  "class node.cardanoconfig.Envelope.Resolved": {
+   "class": "Mirror",
+   "digest": "d90996edcf9568b4",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the configuration, the tracing source and the warnings",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      89,
+      100
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "ResolvedNodeConfiguration"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Envelope.TracingFailure": {
+   "class": "Mirror",
+   "digest": "ac6fcc7cfb8ab835",
+   "note": "runCodec \"Tracing\" of the whole configuration",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File.hs",
+     "lines": [
+      295,
+      379
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "parseConfigurationBody"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      70,
+      80
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "runCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Envelope.EnvelopeError#message": {
+   "class": "Mirror",
+   "digest": "4b18452b0fe90c05",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "each step's text, resolution's under NodeConfigurationError's Show",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      103,
+      103
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "NodeConfigurationError"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      105,
+      106
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "Show"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Error.hs",
+     "lines": [
+      12,
+      31
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigurationParsingError"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Envelope.Resolved#report": {
+   "class": "Mirror",
+   "digest": "17f92164cfa41135",
+   "note": "rncReport: the resolved line, then each warning, prefixed cardano-config: ",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      196,
+      214
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "buildFromCardanoConfigWith"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Envelope.TracingFailure#message": {
+   "class": "Mirror",
+   "digest": "c2d1ddf74c4c58b5",
+   "note": "its Show, the section named \"Tracing\"",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      70,
+      80
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "runCodec"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Error.hs",
+     "lines": [
+      35,
+      43
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigurationParsingError"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Envelope.classify": {
+   "class": "Mirror",
+   "digest": "b860b8eb7bf51c1a",
+   "note": "an object with a top-level Configuration key",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      143,
+      147
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "classifyConfigurationFile"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Envelope.read": {
+   "class": "Mirror",
+   "digest": "ba5d5d8f273a9866",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "resolve of the file's bytes",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      196,
+      214
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "buildFromCardanoConfigWith"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Envelope.resolve": {
+   "class": "Mirror",
+   "digest": "8e584a8f625ef318",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "parseConfigurationFiles, resolveConfiguration and the adapter over the document; the genesis files are read after (gap)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      196,
+      214
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "buildFromCardanoConfigWith"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Envelope.EnvelopeError": {
+   "class": "Mirror",
+   "digest": "8189ebe9803edcf6",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the refusal of each step; the genesis files' are read later (gap)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      103,
+      103
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "NodeConfigurationError"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      105,
+      106
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "Show"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Error.hs",
+     "lines": [
+      12,
+      31
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigurationParsingError"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Envelope": {
+   "class": "Mirror",
+   "digest": "17c86a4ab733b17f",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the envelope path: the reader, resolution and the adapter",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      196,
+      214
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "buildFromCardanoConfigWith"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      143,
+      147
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "classifyConfigurationFile"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Envelope.scala"
+}

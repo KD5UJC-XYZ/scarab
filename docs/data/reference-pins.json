@@ -16,11 +16,13 @@
    "repository": "haskell/aeson",
    "version": "2.2.5.1",
    "urlPattern": "https://hackage.haskell.org/package/aeson-{version}",
-   "role": "JSON primitive instances of cardano-node 11.2.1 and the Leios build (rc-2026w44 and rc-2026w47), read from each release binary's unit ids: withBoundedScientific_ also refuses an exponent below -1024 (advisory HSEC-2026-0007), which the integral and Fixed readers take under those builds (#1544).",
+   "role": "JSON primitive instances of cardano-node 11.2.1 and the Leios build (rc-2026w44 and rc-2026w47), read from each release binary's unit ids: withBoundedScientific_ also refuses an exponent below -1024 (advisory HSEC-2026-0007), which the integral and Fixed readers take under those builds (#1544). Tag v2.2.5.1 is this commit, whose src/ equals the Hackage archive file for file; the cardano-config envelope reader cites it for the names aeson's parsers give in a refusal (#1002).",
    "dependents": [
     "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/json/FromJson.scala",
-    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisSchema.scala"
-   ]
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisSchema.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Codec.scala"
+   ],
+   "revision": "dfb14b8eac4d92d41a24827d4b892f221fca3394"
   },
   {
    "name": "aeson",
@@ -899,6 +901,18 @@
    ]
   },
   {
+   "name": "autodocodec",
+   "repository": "NorfairKing/autodocodec",
+   "version": "0.6.0.0",
+   "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+   "urlPattern": "https://hackage.haskell.org/package/autodocodec-{version}",
+   "role": "The codec library cardano-config 2.2.3.0 decodes its sections with, as cardano-node 11.2.4 links it: the commit that set version 0.6.0.0, whose autodocodec/src equals the Hackage archive file for file (the repository has no tag for it). The envelope reader's decoding and its refusals' words follow it (#1002).",
+   "dependents": [
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Codec.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Sections.scala"
+   ]
+  },
+  {
    "name": "cardano-config",
    "repository": "IntersectMBO/cardano-config",
    "version": "2.2.3.0",
@@ -907,11 +921,20 @@
    "role": "cardano-config 2.2.3.0, the configuration reader cardano-node 11.2.1 links and 11.1.3 does not (11.2.4 links it too: its `config schema` prints this commit's schema byte for byte) (CHaP builds it from this commit; the repository has no tag for 2.2.3.0), the reference target since the owner's decision of 2026-11-14 (ADR 0001 amendment); an area keeps its cardano-node 11.1.3 pins until its stage of the re-pin lands.",
    "dependents": [
     "docs/adr/0001-haskell-node-as-reference.md",
+    "fixtures/reference/cardano-config-defaults/README.md",
     "fixtures/reference/cardano-config-migrate/README.md",
+    "fixtures/reference/cardano-config-resolve/README.md",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Adapter.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Codec.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ConfigFile.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ConfigRule.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ConfigWarning.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Envelope.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Migrate.scala",
-    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Section.scala"
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Resolve.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/RoleDefaults.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Section.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Sections.scala"
    ]
   },
   {
@@ -1014,7 +1037,12 @@
     "scripts/prepare_reference_image.py",
     "docs/reference-image.md",
     "docs/adr/0001-haskell-node-as-reference.md",
-    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Adapter.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Envelope.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeSetup.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/log/TraceOptions.scala",
+    "fixtures/reference/cardano-config-resolve/README.md"
    ]
   },
   {
@@ -1083,6 +1111,20 @@
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/HostName.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogRouter.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Render.scala"
+   ]
+  },
+  {
+   "name": "trace-dispatcher",
+   "repository": "IntersectMBO/hermod-tracing",
+   "version": "2.13.4",
+   "revision": "9b52e7bb2c1399f4e88c5bf7d914e9158ad53b18",
+   "urlPattern": "https://github.com/IntersectMBO/hermod-tracing/commit/{revision}",
+   "role": "The tracing configuration reader of cardano-node 11.2.4, read from the release binary's unit ids (tag trace-dispatcher-2.13.4 at this commit, whose trace-dispatcher/src equals the CHaP archive file for file): how an envelope configuration's HermodTracing is read, over the root's fallback alone (#1002).",
+   "dependents": [
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/log/TraceOptions.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala",
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ConfigProblem.scala",
+    "node/src/test/scala/xyz/kd5ujc/scarab/node/EnvelopeTracingSuite.scala"
    ]
   },
   {

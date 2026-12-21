@@ -27,6 +27,103 @@
   "type node.ChainStoreK": null,
   "val node.NodeSetup.ConfigNames": null
  },
+ "entries": {
+  "def node.NodeSetup.ConfigRead#config": {
+   "class": "Mirror",
+   "digest": "a66ab4379da97866",
+   "note": "rncConfiguration",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      89,
+      100
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "ResolvedNodeConfiguration"
+    }
+   ]
+  },
+  "def node.NodeSetup.ConfigRead#report": {
+   "class": "Gap",
+   "digest": "be3b3ee986508190",
+   "note": "rncReport; none for a flat file, whose cross-check is not run",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907219551",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      89,
+      100
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "ResolvedNodeConfiguration"
+    }
+   ]
+  },
+  "def node.NodeSetup.readConfigFile": {
+   "class": "Gap",
+   "digest": "b28c2584483f13b4",
+   "note": "under 11.2 the dialect by the Configuration key, an envelope resolved; the flat path is not cross-checked",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907219551",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      113,
+      133
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "buildNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      143,
+      147
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "classifyConfigurationFile"
+    }
+   ]
+  },
+  "enum node.NodeSetup.ConfigRead": {
+   "class": "Gap",
+   "digest": "32cc19ace41fe2b5",
+   "note": "what a file was read as: flat, or an envelope with its report; a flat file's cross-check is not run",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907219551",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      89,
+      100
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "ResolvedNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      72,
+      77
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "ConfigurationDialect"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

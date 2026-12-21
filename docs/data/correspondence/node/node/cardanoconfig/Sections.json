@@ -1,0 +1,1248 @@
+{
+ "entries": {
+  "class node.cardanoconfig.Sections.AcceptedConnectionsLimit": {
+   "class": "Mirror",
+   "digest": "c96a30cdec014c73",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "hard, soft and delay, over a type constructor",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      96,
+      101
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "AcceptedConnectionsLimitConfig"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.ByronGenesis": {
+   "class": "Mirror",
+   "digest": "3d5b75293dc3bd8f",
+   "note": "the Byron file, its hash and RequiresNetworkMagic",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      107,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ByronGenesisConfiguration"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.Consensus": {
+   "class": "Mirror",
+   "digest": "e387b0ae6c2e53a8",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the consensus mode, over a type constructor",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Consensus.hs",
+     "lines": [
+      26,
+      26
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConsensusConfiguration"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.FromFile": {
+   "class": "Mirror",
+   "digest": "941581996bdfb4c4",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the sections as the file writes them; the genesis values are read apart (#1002)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File.hs",
+     "lines": [
+      133,
+      197
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "NodeConfigurationFromFile"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.GenesisConfigFlags": {
+   "class": "Mirror",
+   "digest": "64ba1637625ea2df",
+   "note": "the Genesis mode tunings",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Consensus.hs",
+     "lines": [
+      80,
+      91
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "GenesisConfigFlags"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.GrpcTlsFiles": {
+   "class": "Mirror",
+   "digest": "a2b0108461aa5cb0",
+   "note": "the certificate, the key and the chain",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      153,
+      161
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "GrpcTlsFiles"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.HardForkAt": {
+   "class": "Mirror",
+   "digest": "2958d75247c2cf9d",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "an era's epoch and version, which the reference holds as fields of their own",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Testing.hs",
+     "lines": [
+      19,
+      37
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "TestingConfiguration"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.Hash": {
+   "class": "Mirror",
+   "digest": "480cdde3b60f0a8c",
+   "note": "a Blake2b-256 hash's 32 bytes",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      44,
+      50
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "hashCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.Hashed": {
+   "class": "Mirror",
+   "digest": "d71dc378b0e2ba3a",
+   "note": "a file and its hash",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      29,
+      33
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "Hashed"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.LedgerDb": {
+   "class": "Mirror",
+   "digest": "1f0b5d3b708dbd30",
+   "note": "backend, query batch size and snapshots",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      212,
+      218
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "LedgerDbConfiguration"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.LocalConnections": {
+   "class": "Mirror",
+   "digest": "088a2176a1702551",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the socket path and the gRPC server, over a type constructor",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      398,
+      403
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "LocalConnectionsConfig"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.MaybeHashed": {
+   "class": "Mirror",
+   "digest": "946c030026f28338",
+   "note": "a file and perhaps its hash",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      36,
+      40
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "MaybeHashed"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.Mempool": {
+   "class": "Mirror",
+   "digest": "3f6987368034e3cc",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the capacity override and the three timeouts, over a type constructor",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Mempool.hs",
+     "lines": [
+      27,
+      33
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "MempoolConfiguration"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.Network": {
+   "class": "Mirror",
+   "digest": "4845ede2e8078206",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the Network section, its targets grouped by kind",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      149,
+      179
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "NetworkConfiguration"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.PeerTargets": {
+   "class": "Mirror",
+   "digest": "0f7aeb56e9965c3f",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the seven targets of one kind, Deadline or Sync, which the reference holds as fields of their own",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      149,
+      179
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "NetworkConfiguration"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.Protocol": {
+   "class": "Mirror",
+   "digest": "3a01ab42fa12e0d0",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the genesis files, StartAsNonProducingNode and the checkpoints, over a type constructor",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      125,
+      133
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ProtocolConfiguration"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.SectionFailure": {
+   "class": "Mirror",
+   "digest": "c767d7cd2a4b9907",
+   "note": "a section that did not parse, in the main configuration file",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Error.hs",
+     "lines": [
+      12,
+      31
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigurationParsingError"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.SnapshotOptions": {
+   "class": "Mirror",
+   "digest": "d8cca3810d1cb4fa",
+   "note": "the six snapshot options, each optional",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      44,
+      59
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "SnapshotOptions"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.Storage": {
+   "class": "Mirror",
+   "digest": "61659a8e9d4f15d8",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the database path and the ledger database, over a type constructor as the reference's f",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      260,
+      264
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "StorageConfiguration"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Sections.Testing": {
+   "class": "Mirror",
+   "digest": "07e62391c6d06573",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the Testing section, its eras' pairs grouped",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Testing.hs",
+     "lines": [
+      19,
+      37
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "TestingConfiguration"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Sections.SectionFailure#message": {
+   "class": "Mirror",
+   "digest": "5c8c4cb7069f9116",
+   "note": "its Show, with aeson's formatError of its path",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Error.hs",
+     "lines": [
+      35,
+      43
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigurationParsingError"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Sections.decode": {
+   "class": "Mirror",
+   "digest": "a4a7ff87ea87c637",
+   "note": "decodeSection: an absent section is {}",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      193,
+      201
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "decodeSection"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Sections.optionalHashedGenesis": {
+   "class": "Mirror",
+   "digest": "43057fc0b280e8bf",
+   "note": "a file with its hash, or neither",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      65,
+      79
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "optionalHashedGenesisObjectCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Sections.parse": {
+   "class": "Mirror",
+   "digest": "5b8486b662b7af06",
+   "note": "sectionUserLayer, then runCodec of the section",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      177,
+      185
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "parseSection"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      153,
+      171
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "sectionUserLayer"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      70,
+      80
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "runCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Sections.read": {
+   "class": "Mirror",
+   "digest": "4dc66941831a9113",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "parseConfigurationBody's sections, in its order; the genesis files are read after resolution (#1002)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File.hs",
+     "lines": [
+      295,
+      379
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "parseConfigurationBody"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Sections.ConsensusMode": {
+   "class": "Mirror",
+   "digest": "5ee4b1b5a9b14909",
+   "note": "Praos, or Genesis with its flags",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Consensus.hs",
+     "lines": [
+      20,
+      23
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConsensusMode"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Sections.DatabasePaths": {
+   "class": "Mirror",
+   "digest": "0a86e7e275b7fcc5",
+   "note": "one path, or the immutable and volatile ones",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      48,
+      54
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "NodeDatabasePaths"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Sections.DiffusionMode": {
+   "class": "Mirror",
+   "digest": "b0a38f63d99cd635",
+   "note": "InitiatorOnly or InitiatorAndResponder",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      57,
+      62
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "diffusionModeCodec"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Sections.GrpcEndpoint": {
+   "class": "Mirror",
+   "digest": "cec8b4e766b19f6e",
+   "note": "a Unix socket, HTTP or HTTPS",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      141,
+      149
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "GrpcEndpoint"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Sections.LedgerDbBackend": {
+   "class": "Mirror",
+   "digest": "19db6215be63c1de",
+   "note": "V2InMemory, or V2LSM with its two paths",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      155,
+      169
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "LedgerDbBackendSelector"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Sections.RequiresNetworkMagic": {
+   "class": "Mirror",
+   "digest": "fa885df8de3f8f60",
+   "note": "RequiresNoMagic or RequiresMagic",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      97,
+      101
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "RequiresNetworkMagic"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      103,
+      104
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "RequiresNetworkMagic"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Sections.ResponderCoreAffinityPolicy": {
+   "class": "Mirror",
+   "digest": "a84fa40e6bd68ec6",
+   "note": "with or without core affinity",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      78,
+      82
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ResponderCoreAffinityPolicy"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Sections.SnapshotPolicy": {
+   "class": "Mirror",
+   "digest": "a8be48714aa0fd5d",
+   "note": "Mithril, or custom options",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      85,
+      88
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "SnapshotPolicy"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Sections.TracingSource": {
+   "class": "Mirror",
+   "digest": "a678ef09c1a1d32e",
+   "note": "a file path, or the options inline",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Tracing.hs",
+     "lines": [
+      46,
+      51
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "TracingConfigSource"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Tracing.hs",
+     "lines": [
+      56,
+      64
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "TracingConfigSource"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Sections.TxSubmissionLogicVersion": {
+   "class": "Mirror",
+   "digest": "70088684b1289896",
+   "note": "the logic versions by name",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      89,
+      90
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "txSubmissionLogicVersionCodec"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Sections": {
+   "class": "Mirror",
+   "digest": "5ff85f426eba1708",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the sections and their codecs, from the modules under File/; a section's partial form is Option where the reference's is StrictMaybe",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File.hs",
+     "lines": [
+      133,
+      197
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "NodeConfigurationFromFile"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.DefaultGenesisConfigFlags": {
+   "class": "Mirror",
+   "digest": "3f1af2c5541d57cf",
+   "note": "def",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Consensus.hs",
+     "lines": [
+      93,
+      94
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "GenesisConfigFlags"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.DefaultGrpcListenAddress": {
+   "class": "Mirror",
+   "digest": "7ffe436d9bb72da6",
+   "note": "127.0.0.1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      165,
+      166
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "defaultGrpcListenAddress"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.MithrilSnapshotOptions": {
+   "class": "Mirror",
+   "digest": "d3c766f3a3618af2",
+   "note": "mithrilSnapshotOptions",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      126,
+      135
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "mithrilSnapshotOptions"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.consensus": {
+   "class": "Mirror",
+   "digest": "ca3e6997d71423d9",
+   "note": "the mode by name and its flags",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Consensus.hs",
+     "lines": [
+      54,
+      77
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConsensusConfiguration"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.databasePaths": {
+   "class": "Mirror",
+   "digest": "048ed1224bd07c51",
+   "note": "a path, or else an object of the two",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      60,
+      73
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "NodeDatabasePaths"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.filePath": {
+   "class": "Mirror",
+   "digest": "9f1205b7565f8668",
+   "note": "filePathCodec",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      36,
+      37
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "filePathCodec"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.genesisConfigFlags": {
+   "class": "Mirror",
+   "digest": "8e8c5b5c95a240fb",
+   "note": "the flags, each with its default",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Consensus.hs",
+     "lines": [
+      96,
+      116
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "GenesisConfigFlags"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.grpcEndpoint": {
+   "class": "Mirror",
+   "digest": "85e229d9789ff58b",
+   "note": "the endpoint fields, then toEndpoint",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      179,
+      180
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "grpcEndpointObjectCodec"
+    },
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      193,
+      230
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "grpcEndpointFieldsCodec"
+    },
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      234,
+      257
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "toEndpoint"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.hash": {
+   "class": "Mirror",
+   "digest": "59b43b5e608ecb44",
+   "note": "hashFromTextAsHex of 32 bytes",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      44,
+      50
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "hashCodec"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.int64": {
+   "class": "Mirror",
+   "digest": "fe017af020843377",
+   "note": "boundedIntegralCodec of the width",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1609,
+      1611
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "boundedIntegralCodec"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.ipAddress": {
+   "class": "Mirror",
+   "digest": "8ff7909477a3588e",
+   "note": "readMaybe of the text's characters",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Common.hs",
+     "lines": [
+      300,
+      303
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ipCodec"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.ledgerDb": {
+   "class": "Mirror",
+   "digest": "afaf0920aaa40944",
+   "note": "the LedgerDB object",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      220,
+      227
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "LedgerDbConfiguration"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.ledgerDbBackend": {
+   "class": "Mirror",
+   "digest": "9065bfaa0a13b384",
+   "note": "the backend by name, V2LSM with its paths",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      174,
+      209
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "LedgerDbBackendSelector"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.localConnections": {
+   "class": "Mirror",
+   "digest": "c66641954d4cc7dc",
+   "note": "the LocalConnections section",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      418,
+      425
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "LocalConnectionsConfig"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.mempool": {
+   "class": "Mirror",
+   "digest": "0abc5fa28f8aa6a7",
+   "note": "the Mempool section",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Mempool.hs",
+     "lines": [
+      48,
+      70
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "MempoolConfiguration"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.network": {
+   "class": "Mirror",
+   "digest": "3906ae6aca4abceb",
+   "note": "the Network section, in its fields' order",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      194,
+      272
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "NetworkConfiguration"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      120,
+      143
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "acceptedConnectionsLimitField"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.protocol": {
+   "class": "Mirror",
+   "digest": "52bc75dcb461101a",
+   "note": "the Protocol section, in its fields' order",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Protocol.hs",
+     "lines": [
+      148,
+      163
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ProtocolConfiguration"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.seconds": {
+   "class": "Mirror",
+   "digest": "730b76b1baad2176",
+   "note": "diffTimeCodec: seconds, a Scientific",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Basic.hs",
+     "lines": [
+      55,
+      56
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "diffTimeCodec"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.snapshotOptions": {
+   "class": "Mirror",
+   "digest": "d906ed26467a8881",
+   "note": "the options with validateDelays",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      61,
+      81
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "SnapshotOptions"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.snapshotPolicy": {
+   "class": "Mirror",
+   "digest": "1017097cbdbe1711",
+   "note": "the name Mithril, or else the options",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      97,
+      105
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "SnapshotPolicy"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.storage": {
+   "class": "Mirror",
+   "digest": "f8b1b88352b44e26",
+   "note": "the Storage section",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      279,
+      285
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "StorageConfiguration"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.testing": {
+   "class": "Mirror",
+   "digest": "2e42a173c6737305",
+   "note": "the Testing section, in its fields' order",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Testing.hs",
+     "lines": [
+      52,
+      103
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "TestingConfiguration"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.tracing": {
+   "class": "Mirror",
+   "digest": "dfa910c859f3125f",
+   "note": "the optional HermodTracing, a path or else an object",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Tracing.hs",
+     "lines": [
+      82,
+      93
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "TracingConfiguration"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Tracing.hs",
+     "lines": [
+      69,
+      70
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "inlineObjectCodec"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.word16": {
+   "class": "Mirror",
+   "digest": "ab6877d45484e83c",
+   "note": "boundedIntegralCodec of the width",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1609,
+      1611
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "boundedIntegralCodec"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.word32": {
+   "class": "Mirror",
+   "digest": "ed5fb7746d01acb3",
+   "note": "boundedIntegralCodec of the width",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1609,
+      1611
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "boundedIntegralCodec"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Sections.word64": {
+   "class": "Mirror",
+   "digest": "148b6e889cddd545",
+   "note": "boundedIntegralCodec of the width",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1609,
+      1611
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "boundedIntegralCodec"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "type node.cardanoconfig.Sections.Partial"
+   ],
+   "reason": "a section field's partial form, Option, where the reference's higher-kinded sections take StrictMaybe"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Sections.scala"
+}

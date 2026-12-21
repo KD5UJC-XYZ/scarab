@@ -1,0 +1,133 @@
+{
+ "entries": {
+  "def node.cardanoconfig.Adapter.AdapterError#message": {
+   "class": "Gap",
+   "digest": "f0024940cdaebcbd",
+   "note": "the node's own refusal of a split database",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907209752",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      298,
+      300
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "fromCfgDbPaths"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Adapter.diffTime": {
+   "class": "Mirror",
+   "digest": "d133d5e8fe4194a9",
+   "note": "realToFrac of seconds to a DiffTime, floored to a picosecond",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Basic.hs",
+     "lines": [
+      55,
+      56
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "diffTimeCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Adapter.nodeConfig": {
+   "class": "Mirror",
+   "digest": "3d056e10dd43b819",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "each setting the node's flat reader reads, as the adapter maps it; a split database is refused (gap)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      105,
+      295
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "cardanoConfigToPartialNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      360,
+      454
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "nodeProtocolConfigurationFromCardanoConfig"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Adapter.AdapterError": {
+   "class": "Gap",
+   "digest": "cfc4ef373648ef18",
+   "note": "a split database, which the reference maps to MultipleDbPaths and runs on",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907209752",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      298,
+      300
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "fromCfgDbPaths"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Adapter": {
+   "class": "Mirror",
+   "digest": "2f8b4e17561285a3",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "a resolved configuration as the node's, straight to NodeConfig where the reference goes through PartialNodeConfiguration",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      93,
+      95
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "cardanoConfigToNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      105,
+      295
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "cardanoConfigToPartialNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      360,
+      454
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "nodeProtocolConfigurationFromCardanoConfig"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Adapter.scala"
+}

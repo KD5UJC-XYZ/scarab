@@ -26,7 +26,7 @@ object Sections:
   val filePath: Codec[String] = text
 
   /** `HasCodec Word64`, `Word32`, `Word` (64 bits), `Int` (64 bits) and `PortNumber` (16 bits):
-    * `boundedIntegralCodec`.
+    * autodocodec 0.6.0.0's `boundedIntegralCodec`.
     */
   val word64: Codec[Word64] = unsigned(64).map(n => Word64.fromUnsigned(n.toLong))
   val word32: Codec[Long] = unsigned(32).map(_.toLong)

@@ -1,0 +1,738 @@
+{
+ "entries": {
+  "class node.cardanoconfig.Resolve.CommandLine": {
+   "class": "Mirror",
+   "digest": "94bbf0a1eca78ac1",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the settings of CliArgs resolution reads; the rest is the node's own",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/CliArgs.hs",
+     "lines": [
+      143,
+      160
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "CliArgs"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Resolve.Credentials": {
+   "class": "Mirror",
+   "digest": "23bdbd49e4c66c55",
+   "note": "the files a block producer signs with",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/CliArgs.hs",
+     "lines": [
+      116,
+      125
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "Credentials"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Resolve.Resolved": {
+   "class": "Mirror",
+   "digest": "fc73183b0ad2bfee",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the resolved sections; the genesis values and the command line's own settings are read apart",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      172,
+      215
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "NodeConfiguration"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.ConfigCheck#description": {
+   "class": "Mirror",
+   "digest": "f02764e0b5078abc",
+   "note": "each check's description, word for word",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      276,
+      321
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "defaultConfigChecks"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.ConfigCheck#holds": {
+   "class": "Mirror",
+   "digest": "828c48a60d8d037b",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "each check's predicate",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      229,
+      238
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigCheck"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      276,
+      321
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "defaultConfigChecks"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      339,
+      372
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "peerSelectionTargetsCheck"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.Credentials#role": {
+   "class": "Mirror",
+   "digest": "5e0ce9c22a37699b",
+   "note": "any credential makes a block producer",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      575,
+      588
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "roleFromCredentials"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.ResolutionError#message": {
+   "class": "Mirror",
+   "digest": "8ae95ca324651d90",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "its displayException",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      241,
+      257
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigResolutionError"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      259,
+      271
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "Exception"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.Violation#message": {
+   "class": "Mirror",
+   "digest": "632475400d270511",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "each reason's text, word for word",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      241,
+      257
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigResolutionError"
+    },
+    {
+     "file": "src/Cardano/Configuration/Basic.hs",
+     "lines": [
+      34,
+      35
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "requireField"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      390,
+      405
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "runConfigChecks"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.adjustDbPath": {
+   "class": "Mirror",
+   "digest": "847a1e2996a591d0",
+   "note": "the database path settled, V2LSM's own paths under it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      236,
+      247
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "adjustDbPath"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.finalizeLocalConnections": {
+   "class": "Mirror",
+   "digest": "807c27a6385e70f7",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "finalizeLocalConnections, its requirements in its order",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      429,
+      433
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "finalizeLocalConnections"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.finalizeMempool": {
+   "class": "Mirror",
+   "digest": "3d328befd6108fdf",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "finalizeMempool, its requirements in its order",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Mempool.hs",
+     "lines": [
+      76,
+      85
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "finalizeMempool"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.finalizeNetwork": {
+   "class": "Mirror",
+   "digest": "cd03110b65c08b5d",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "finalizeNetwork, its requirements in its order",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      288,
+      346
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "finalizeNetwork"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.finalizeTesting": {
+   "class": "Mirror",
+   "digest": "97fea7eb017ad464",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "finalizeTesting, its requirements in its order",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Testing.hs",
+     "lines": [
+      112,
+      141
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "finalizeTesting"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.grpcTlsDowngrade": {
+   "class": "Mirror",
+   "digest": "b5f135947411c323",
+   "note": "the command line's endpoint replacing a TLS one",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      549,
+      568
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "grpcTlsDowngradeWarning"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.mergeValues": {
+   "class": "Mirror",
+   "digest": "4f2d94a8c7adc86b",
+   "note": "objects merge key by key, the later value winning",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      86,
+      88
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "mergeValues"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.resolve": {
+   "class": "Mirror",
+   "digest": "7c32db3e8ae4fbf2",
+   "note": "resolveConfiguration: with the default checks",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      410,
+      414
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "resolveConfiguration"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.resolveSnapshotOptions": {
+   "class": "Mirror",
+   "digest": "f447f68447a30307",
+   "note": "a policy as the options it stands for",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      253,
+      257
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "resolveSnapshotOptions"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.resolveSnapshotPolicy": {
+   "class": "Mirror",
+   "digest": "a589f5ea9c7b735c",
+   "note": "a custom policy's unset settings are Mithril's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Storage.hs",
+     "lines": [
+      142,
+      152
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "resolveSnapshotPolicy"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.resolveWith": {
+   "class": "Mirror",
+   "digest": "9df3e43b9c01474e",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "resolution, in its order: Network, Testing, Mempool, LocalConnections, Storage, Protocol, Consensus",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      443,
+      538
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "resolveConfigurationWith"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Resolve.runConfigChecks": {
+   "class": "Mirror",
+   "digest": "b82c4aaf02eeadd8",
+   "note": "every failed error check refuses, in order; else every failed warning check warns",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      390,
+      405
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "runConfigChecks"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Resolve.CheckSeverity": {
+   "class": "Mirror",
+   "digest": "020f91f8097b32b4",
+   "note": "error or warning",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      220,
+      223
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "CheckSeverity"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Resolve.ConfigCheck": {
+   "class": "Mirror",
+   "digest": "73e1c5e8a158fc50",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "defaultConfigChecks as cases, in its order, each with its severity",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      229,
+      238
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigCheck"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      276,
+      321
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "defaultConfigChecks"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      339,
+      372
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "peerSelectionTargetsCheck"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Resolve.KesSource": {
+   "class": "Mirror",
+   "digest": "7af11f75f29e3ff7",
+   "note": "a key file or an agent socket",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/CliArgs.hs",
+     "lines": [
+      105,
+      108
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "KESSource"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Resolve.ResolutionError": {
+   "class": "Mirror",
+   "digest": "6db4301b28d5486f",
+   "note": "ConfigResolutionError",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      241,
+      257
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigResolutionError"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      259,
+      271
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "Exception"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Resolve.TargetGroup": {
+   "class": "Mirror",
+   "digest": "df7836665d040c52",
+   "note": "the target groups peerSelectionTargetsCheck checks",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      339,
+      372
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "peerSelectionTargetsCheck"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Resolve.Violation": {
+   "class": "Mirror",
+   "digest": "b3ebc97f80822bc0",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the reasons resolution refuses: a failed check, or a finalizer's ErrorMessage, as values",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      241,
+      257
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigResolutionError"
+    },
+    {
+     "file": "src/Cardano/Configuration/Basic.hs",
+     "lines": [
+      34,
+      35
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "requireField"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      390,
+      405
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "runConfigChecks"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Resolve": {
+   "class": "Mirror",
+   "digest": "704d678d1564d773",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "resolution: the defaults of the role under the user's sections, each finalized, then the checks",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      443,
+      538
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "resolveConfigurationWith"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Resolve.CommandLine": {
+   "class": "Mirror",
+   "digest": "0a1190995083dcdf",
+   "note": "the companion holding defaultCliArgs",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/CliArgs.hs",
+     "lines": [
+      205,
+      223
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "defaultCliArgs"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Resolve.ConfigCheck": {
+   "class": "Mirror",
+   "digest": "522a50b578bf2f12",
+   "note": "the companion holding the default checks",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      276,
+      321
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "defaultConfigChecks"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Resolve.Credentials": {
+   "class": "Mirror",
+   "digest": "465292dc5e8ebc94",
+   "note": "the companion holding emptyCredentials",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/CliArgs.hs",
+     "lines": [
+      130,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "emptyCredentials"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Resolve.CommandLine.empty": {
+   "class": "Mirror",
+   "digest": "59e1abcc6cb4871b",
+   "note": "defaultCliArgs: every setting from the file",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/CliArgs.hs",
+     "lines": [
+      205,
+      223
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "defaultCliArgs"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Resolve.ConfigCheck.defaults": {
+   "class": "Mirror",
+   "digest": "fe711825a21d8571",
+   "note": "defaultConfigChecks, in its order",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      276,
+      321
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "defaultConfigChecks"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Resolve.Credentials.empty": {
+   "class": "Mirror",
+   "digest": "2d8dfc6ba3b3577e",
+   "note": "emptyCredentials",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/CliArgs.hs",
+     "lines": [
+      130,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "emptyCredentials"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Resolve.scala"
+}

@@ -81,7 +81,8 @@ python3 scripts/prepare_reference_image.py --release 11.2.1 --download --pull-ba
 ```
 
 `cardano-testnet create-env` of 11.2.1 writes its `configuration.yaml` in the cardano-config
-envelope (`$schema`, `Configuration`), which cardano-node 11.1.3 and Scarab do not read yet; the flat
+envelope (`$schema`, `Configuration`), which cardano-node 11.1.3 does not read, and Scarab reads only under
+`--reference-build 11.2` and only from `--config`; the flat
 form that 11.1.3's `create-env` writes is still read by cardano-node 11.2.1, as its release notes
 say. So the devnet runs 11.2.1 pools with the 11.1.3 image's tools:
 `python3 scripts/devnet.py --name <yours> up --node-image cardano-reference-11.2.1:local` runs every

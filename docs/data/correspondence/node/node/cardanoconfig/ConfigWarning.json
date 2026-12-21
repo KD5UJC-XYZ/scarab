@@ -2,12 +2,13 @@
  "entries": {
   "def node.cardanoconfig.ConfigWarning#message": {
    "class": "Mirror",
-   "digest": "453458610195de7f",
+   "digest": "2a450f2b4c535597",
    "evidence": [
-    "MigrateSuite"
+    "MigrateSuite",
+    "ResolveSuite"
    ],
-   "note": "renderConfigWarning",
-   "structure": "same",
+   "note": "renderConfigWarning; a ConsistencyWarning's text is its check's description or the gRPC TLS downgrade's",
+   "structure": "differs",
    "upstream": [
     {
      "file": "src/Cardano/Configuration/File/Lint.hs",
@@ -18,14 +19,27 @@
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
      "symbol": "renderConfigWarning"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      549,
+      568
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "grpcTlsDowngradeWarning"
     }
    ]
   },
   "enum node.cardanoconfig.ConfigWarning": {
-   "class": "Gap",
-   "digest": "b9db31f7711f70e7",
-   "note": "every constructor but ConsistencyWarning, which resolution raises; UnrecognisedKeys's list non-empty",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "class": "Mirror",
+   "digest": "1b61a8579b30b735",
+   "evidence": [
+    "MigrateSuite",
+    "ResolveSuite"
+   ],
+   "note": "every constructor; UnrecognisedKeys's list non-empty; resolution's ConsistencyWarning is CheckFailed, a failed check's description, or GrpcTlsDowngrade, as grpcTlsDowngradeWarning writes it",
    "structure": "differs",
    "upstream": [
     {
@@ -37,6 +51,26 @@
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
      "symbol": "ConfigWarning"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      549,
+      568
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "grpcTlsDowngradeWarning"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      390,
+      405
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "runConfigChecks"
     }
    ]
   }

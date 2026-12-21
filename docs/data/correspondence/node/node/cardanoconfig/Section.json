@@ -20,7 +20,7 @@
   },
   "enum node.cardanoconfig.Section": {
    "class": "Mirror",
-   "digest": "2be82fd42b7fc96f",
+   "digest": "868b869eeaa70490",
    "evidence": [
     "MigrateSuite"
    ],

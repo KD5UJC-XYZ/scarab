@@ -11,25 +11,37 @@ and `--topology <topology.json>` its P2P topology (`Cardano.Node.Configuration.T
 Preview, preprod and mainnet files are the tests (`ConfigSuite` over `fixtures/<network>/genesis`).
 
 The node reads the flat configuration, every key at the top level, the only form cardano-node 11.1.3
-reads. cardano-node 11.2.1 also reads a second form, the cardano-config envelope (`$schema`, `Version`,
+reads. cardano-node 11.2.4 also reads a second form, the cardano-config envelope (`$schema`, `Version`,
 `MinNodeVersion` and every setting nested under `Configuration`), which its release ships as
 `configuration/cardano/mainnet-config.json`. It tells the two apart by a top-level `Configuration` key
-(`classifyConfigurationFile`). The node does not read the envelope yet, and refuses it rather than read
-it as an empty configuration:
+(`classifyConfigurationFile`). Which form the node reads depends on `--reference-build`:
 
-- in a `--genesis-dir` directory, under every `--reference-build`, with `ConfigError` `CardanoConfigEnvelope`;
-- with `--config`, as the selected build's node tells the file apart: `11.2` and `leios-rc-2026w51` refuse it
-  with `CardanoConfigEnvelope`; `11.1`, the default, reads the file flat as cardano-node 11.1.3 does, and
-  refuses it, as 11.1.3 does, for its missing `ByronGenesisFile`.
+- `11.2` reads both, as cardano-node 11.2.4 does. An envelope goes through cardano-config 2.2.3.0's reader and
+  resolution (its format version migrated, the role's defaults under the file's sections, the command line's
+  `--database-path`, `--socket-path`, `--start-as-non-producing-node` and `--forge` keys over the file, then the checks)
+  and is adapted to the node's configuration as 11.2.4's `CardanoConfigAdapter` adapts it. At start the node
+  prints the reference's `cardano-config:` lines: that it resolved the configuration, then each warning. The
+  envelope's `HermodTracing`, a file of its own or the options inline, sets the log severities over the root's
+  `Notice` alone, not over the node's defaults, as trace-dispatcher reads it. The genesis files are looked up
+  next to the configuration. What the node does not do yet is tracked in
+  [#1002](https://github.com/KD5UJC-XYZ/scarab/issues/1002): a `DatabasePath` that splits the immutable and
+  volatile databases is refused, and the reference's own command-line parse (its gRPC flags among them) is not
+  run.
+- `11.1`, the default, reads every file flat, as cardano-node 11.1.3 does, and refuses an envelope, as 11.1.3
+  does, for its missing `ByronGenesisFile`.
+- `leios-rc-2026w51` refuses an envelope with `ConfigError` `CardanoConfigEnvelope`.
 
-Use the network's flat configuration instead: for mainnet, `configuration/cardano/mainnet-config.json`
+In a `--genesis-dir` directory an envelope is refused under every `--reference-build`, with `ConfigError`
+`CardanoConfigEnvelope`.
+
+Under the other builds, use the network's flat configuration: for mainnet, `configuration/cardano/mainnet-config.json`
 of cardano-node 11.1.3; for any network, a published `config.json` without a top-level `Configuration`
-key. The genesis files and their hashes do not depend on the form, and cardano-node 11.2.1 reads the
+key. The genesis files and their hashes do not depend on the form, and cardano-node 11.2.4 reads the
 flat file too, so one flat file serves both nodes. Converting an envelope by hand takes more than
 moving each section's keys to the top level: cardano-config renames some keys
 (`TargetNumberOfRootPeers` is `DeadlineTargetNumberOfRootPeers` in the envelope,
 `MempoolCapacityBytesOverride` is `CapacityBytesOverride`) and drops `LastKnownBlockVersion-Major`
-and `-Minor`, which a flat `--config` file must name, with `-Alt`.
+and `-Minor`, which a flat `--config` file must name, with `-Alt`. The table below is the flat file's.
 
 What the configuration does (each number is read as the reference's `FromJSON` instance of its type reads it, so a
 number written as a JSON string is refused, and an exponent as written, `5e18446744073709551616` among them, wraps as
@@ -331,7 +343,7 @@ takes JVM options such as `-Xmx3g` on its command line. The release image and th
 JVM settings as [launcher.md](launcher.md) describes.
 
 (`--genesis-dir <preview config dir> --peer preview-node.play.dev.cardano.org:3001` still works, with a
-flat `config.json`; an envelope is refused, see [Configuration and topology files](#configuration-and-topology-files).)
+flat `config.json`; in a `--genesis-dir` directory an envelope is refused, see [Configuration and topology files](#configuration-and-topology-files).)
 The Preview genesis files (Byron, Shelley, Alonzo, Conway), `config.json`, `topology.json` and the
 `peer-snapshot.json` the topology names and the `checkpoints.json` the configuration names come from the official Cardano network configuration (`fixtures/preview/genesis/` holds a copy of all but the snapshot for the tests). Fetch them
 into the config directory, in a container like everything else:

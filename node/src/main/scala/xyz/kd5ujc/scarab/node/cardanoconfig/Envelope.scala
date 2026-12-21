@@ -9,8 +9,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** A cardano-config envelope configuration, read as cardano-node 11.2.4 reads one
   * (`buildFromCardanoConfig`, `Cardano/Node/Configuration/CardanoConfigResolve.hs` at 206291115):
-  * cardano-config's reader (`parseConfigurationFiles`), its resolution against the command line
-  * (`resolveConfiguration`) and the node's adapter (`cardanoConfigToNodeConfiguration`).
+  * cardano-config 2.2.3.0's reader (`parseConfigurationFiles`), its resolution against the command
+  * line (`resolveConfiguration`) and the node's adapter (`cardanoConfigToNodeConfiguration`).
   */
 object Envelope:
 

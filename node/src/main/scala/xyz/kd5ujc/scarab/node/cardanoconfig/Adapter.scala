@@ -34,11 +34,12 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** cardano-node 11.2.4's `cardanoConfigToPartialNodeConfiguration` and
   * `nodeProtocolConfigurationFromCardanoConfig`
-  * (`Cardano/Node/Configuration/CardanoConfigAdapter.hs` at 206291115): a resolved configuration as
-  * the node's own, which the node then runs on as it runs on a flat one. The settings the node's
-  * flat reader does not read either are left at what it leaves them: the timeouts of the
-  * mini-protocols and of `TxSubmission`, `EgressPollInterval`, the responder's core affinity and
-  * the `TxSubmission` logic version, and the gRPC endpoint beyond whether the server is enabled.
+  * (`Cardano/Node/Configuration/CardanoConfigAdapter.hs` at 206291115): a resolved cardano-config
+  * 2.2.3.0 configuration as the node's own, which the node then runs on as it runs on a flat one.
+  * The settings the node's flat reader does not read either are left at what it leaves them: the
+  * timeouts of the mini-protocols and of `TxSubmission`, `EgressPollInterval`, the responder's core
+  * affinity and the `TxSubmission` logic version, and the gRPC endpoint beyond whether the server is
+  * enabled.
   */
 object Adapter:
 
@@ -146,6 +147,8 @@ object Adapter:
         Era.Conway -> testing.conway
       )
       val limit = network.acceptedConnectionsLimit
+      // `ByteSize32 . fromIntegral`: the low 32 bits of the override
+      val capacity = mempool.capacityOverride.map(w => Word32.fromUnsigned(w.toBigInt.toInt))
       val (mode, genesis) = consensus.mode match
         case ConsensusMode.Praos          => (NodeConsensusMode.PraosMode, GenesisSettings())
         case ConsensusMode.Genesis(flags) => (NodeConsensusMode.GenesisMode, genesisSettings(flags))
@@ -183,9 +186,7 @@ object Adapter:
             case DiffusionMode.InitiatorAndResponder => NodeDiffusionMode.InitiatorAndResponder),
           socketPath = local.socketPath,
           databasePath = Some(path),
-          // `ByteSize32 . fromIntegral`: the low 32 bits of the override
-          mempoolCapacityBytes =
-            mempool.capacityOverride.map(w => Word32.fromUnsigned(w.toBigInt.toInt)),
+          mempoolCapacityBytes = capacity,
           hardForkVersions = eras.flatMap((era, at) => at.version.map(era -> _.toBigInt)).toMap,
           peerTargets = targets(network.deadlineTargets),
           syncPeerTargets = targets(
