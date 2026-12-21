@@ -18,7 +18,15 @@ The cases are:
   - `all-sections.json` with command-line overrides;
   - `all-sections.json` with one property of one section replaced by a value of another shape, for every
     property of the pinned schema; these record the change (`mutation`) rather than the document, and keep only
-    the property's section of a resolved configuration.
+    the property's section of a resolved configuration;
+  - `all-sections.json` with edits (`edits`, each a path from the document's root and the value set there) and,
+    for some, files of their own beside it (`files`, name and text): each section and `HermodTracing` as a value
+    that is not an object; tracing as a file that is missing and as a malformed object; genesis hashes in upper
+    case, of the wrong length and wrong; genesis files that are missing, malformed or lack a field, Byron's with
+    the other `RequiresNetworkMagic`, and the experimental genesis with the flag off and on;
+  - a peel of `all-sections.json`: every property of the schema set to `[1]`, then, run after run, the property
+    the refusal names restored (or every bad property of its section when the refusal names none), until the
+    document resolves; the steps pin the order in which the reader reports properties and sections.
 
 A block producer is given credential files that do not exist: resolution reads none, it only tells the role
 from whether any is named (`roleFromCredentials`).
@@ -231,6 +239,114 @@ def read_yaml(text):
     return value
 
 
+SHAPES = {"number": 5, "string": "x", "array": [], "bool": True, "null": None}
+SECTIONS = ["Storage", "Consensus", "Protocol", "Network", "LocalConnections", "Mempool", "Testing", "HermodTracing"]
+ERAS = {"Byron": "Protocol", "Shelley": "Protocol", "Alonzo": "Protocol", "Conway": "Protocol"}
+ZERO_HASH = "0" * 64
+PEEL_VALUE = [1]
+PEEL_KEY = re.compile(r"^  Error in \$(?:\.(?P<key>[A-Za-z0-9]+))?")
+PEEL_SECTION = re.compile(r'^Error parsing the cardano-node configuration \(section "(?P<section>[A-Za-z]+)"\)')
+
+
+def blake2b_256(data):
+    return hashlib.blake2b(data, digest_size=32).hexdigest()
+
+
+def edited_cases():
+    """(name, edits, files): `all-sections.json` with `edits`, and `files` written beside it."""
+    out = []
+    for section in SECTIONS:
+        for shape, value in SHAPES.items():
+            out.append((f"edit/section-shape/{section}/{shape}", [(["Configuration", section], value)], {}))
+    tracing = ["Configuration", "HermodTracing"]
+    out.append(("edit/tracing/missing-file", [(tracing, "no-such-tracing.json")], {}))
+    out.append(("edit/tracing/file", [(tracing, "tracing-sub.json")], {}))
+    out.append(("edit/tracing/options-number", [(tracing, {"Options": 5})], {}))
+    out.append(("edit/tracing/bad-severity", [(tracing, {"Options": {"": {"severity": "Bogus"}}})], {}))
+    protocol = ["Configuration", "Protocol"]
+    shelley_hash = "1a3be38bcbb7911969283716ad7aa550250226b76a61fc51cc9a9a35d9276d81"
+    byron_hash = "5f20df933584822601f9e3f8c024eb5eb252fe8cefb24d1317dc3d432e940ebb"
+    out.append(("edit/hash/upper-case", [(protocol + ["ShelleyGenesisHash"], shelley_hash.upper()),
+                                         (protocol + ["ByronGenesisHash"], byron_hash.upper())], {}))
+    out.append(("edit/hash/short", [(protocol + ["ShelleyGenesisHash"], shelley_hash[:62])], {}))
+    out.append(("edit/hash/odd-length", [(protocol + ["ShelleyGenesisHash"], shelley_hash[:63])], {}))
+    out.append(("edit/hash/not-hex", [(protocol + ["ShelleyGenesisHash"], "g" + shelley_hash[1:])], {}))
+    malformed, empty = "{", "{}\n"
+    for era in ERAS:
+        file_key, hash_key = protocol + [f"{era}GenesisFile"], protocol + [f"{era}GenesisHash"]
+        out.append((f"edit/genesis/{era}/wrong-hash", [(hash_key, ZERO_HASH)], {}))
+        out.append((f"edit/genesis/{era}/missing-file", [(file_key, "no-such-genesis.json")], {}))
+        out.append((f"edit/genesis/{era}/malformed", [(file_key, "malformed-genesis.json"),
+                                                     (hash_key, blake2b_256(malformed.encode()))],
+                    {"malformed-genesis.json": malformed}))
+        out.append((f"edit/genesis/{era}/empty-object", [(file_key, "empty-genesis.json"),
+                                                        (hash_key, blake2b_256(empty.encode()))],
+                    {"empty-genesis.json": empty}))
+    out.append(("edit/genesis/Byron/requires-magic", [(protocol + ["RequiresNetworkMagic"], "RequiresMagic")], {}))
+    testing = ["Configuration", "Testing"]
+    out.append(("edit/genesis/Dijkstra/flag-off-missing-file",
+                [(testing + ["ExperimentalHardForksEnabled"], False), (testing + ["DijkstraGenesisFile"], "no-such-genesis.json")], {}))
+    out.append(("edit/genesis/Dijkstra/missing-file", [(testing + ["DijkstraGenesisFile"], "no-such-genesis.json")], {}))
+    out.append(("edit/genesis/Dijkstra/wrong-hash", [(testing + ["DijkstraGenesisHash"], ZERO_HASH)], {}))
+    out.append(("edit/genesis/Dijkstra/malformed", [(testing + ["DijkstraGenesisFile"], "malformed-genesis.json"),
+                                                   (testing + ["DijkstraGenesisHash"], blake2b_256(malformed.encode()))],
+                {"malformed-genesis.json": malformed}))
+    out.append(("edit/genesis/Dijkstra/empty-object", [(testing + ["DijkstraGenesisFile"], "empty-genesis.json"),
+                                                      (testing + ["DijkstraGenesisHash"], blake2b_256(empty.encode()))],
+                {"empty-genesis.json": empty}))
+    return out
+
+
+def apply_edits(document, edits):
+    doc = copy.deepcopy(document)
+    for path, value in edits:
+        target = doc
+        for key in path[:-1]:
+            target = target.setdefault(key, {})
+        target[path[-1]] = value
+    return doc
+
+
+def edited_verdict(work, base, name, edits, files):
+    """Run `base` with `edits` in a directory of its own: the examples, the edited file and `files`."""
+    with tempfile.TemporaryDirectory(prefix="cardano-config-edit-") as scratch:
+        directory = Path(scratch) / "w"
+        shutil.copytree(work["examples"], directory)
+        os.chmod(directory, 0o755)
+        for file, text in files.items():
+            (directory / file).write_text(text)
+        (directory / "edited.json").write_text(json.dumps(apply_edits(base, edits), indent=2) + "\n")
+        case = {"name": name, "source": "this exporter, from all-sections.json", "config": "edited.json", "args": [],
+                "edits": [{"path": path, "value": value} for path, value in edits]}
+        if files:
+            case["files"] = files
+        case.update(resolve(directory, "edited.json", []))
+        return case
+
+
+def peel(work, base):
+    """The peel of `base`: every schema property `[1]`, then the one each refusal names restored, run by run."""
+    bad = [(section, prop) for section, prop in schema_properties(REFERENCE / "git-cardano-config")]
+    cases = []
+    for step in range(len(bad) + 10):
+        edits = [(["Configuration", section, prop], PEEL_VALUE) for section, prop in bad]
+        case = edited_verdict(work, base, f"peel/all-sections/{step:03d}", edits, {})
+        cases.append(case)
+        if case["exit"] == 0 or not bad:
+            return cases
+        header = next((PEEL_SECTION.match(line) for line in case["stderr"] if PEEL_SECTION.match(line)), None)
+        key = next((PEEL_KEY.match(line) for line in case["stderr"] if PEEL_KEY.match(line)), None)
+        if header is None or key is None:
+            die(f"peel step {step}: no section refusal in {case['stderr'][:3]}")
+        section = header.group("section")
+        named = [(s, p) for s, p in bad if s == section and p == key.group("key")]
+        restore = named or [(s, p) for s, p in bad if s == section]
+        if not restore:
+            die(f"peel step {step}: the refusal names nothing still bad: {case['stderr'][:3]}")
+        bad = [entry for entry in bad if entry not in restore]
+    die("the peel did not end")
+
+
 def resolve(directory, config, args):
     """`config resolve --config /w/<config>` with `directory` mounted read-only at /w."""
     run = subprocess.run(
@@ -314,8 +430,11 @@ def record_all():
         for directory in work.values():
             os.chmod(directory, 0o755)
         entries = plan(work)
+        base = json.loads((work["examples"] / "all-sections.json").read_text())
         with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
-            return list(pool.map(lambda e: verdict(work, e), entries))
+            planned = list(pool.map(lambda e: verdict(work, e), entries))
+            edited = list(pool.map(lambda e: edited_verdict(work, base, *e), edited_cases()))
+        return planned + edited + peel(work, base)
 
 
 def image_identity():

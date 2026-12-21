@@ -76,17 +76,53 @@ class ResolveSuite extends FunSuite:
             )
             JsonValue.Object(top.updated(Migrate.ConfigurationKey, JsonValue.Object(changed)))
           case other => fail(s"all-sections is not an object: $other")
+      case ("edit" | "peel") :: _ =>
+        val edits = field(c, "edits") match
+          case Some(JsonValue.Array(es)) =>
+            es.toList.map(e =>
+              (
+                required(e, "path") match
+                  case JsonValue.Array(ks) => ks.toList.map(text)
+                  case other               => fail(s"$name: a path that is not an array: $other")
+                ,
+                required(e, "value")
+              )
+            )
+          case other => fail(s"$name: edits that are not an array: $other")
+        edits.foldLeft(documents("examples/all-sections"))((doc, edit) =>
+          setAt(doc, edit._1, edit._2)
+        )
       case group :: base :: _ => documents(s"$group/$base")
       case _                  => fail(s"no document for $name")
+
+  /** `document` with `value` at `path`, each object on the way made if absent (the recorder's
+    * `apply_edits`).
+    */
+  private def setAt(document: JsonValue, path: List[String], value: JsonValue): JsonValue =
+    path match
+      case Nil => value
+      case key :: rest =>
+        val fields = document match
+          case JsonValue.Object(o) => o
+          case _                   => JsonObject.empty
+        val k = JsonKey.fromString(key)
+        JsonValue.Object(
+          fields.updated(
+            k,
+            setAt(fields.get(k).getOrElse(JsonValue.Object(JsonObject.empty)), rest, value)
+          )
+        )
 
   /** A refusal before resolution: the reader's or a section's. */
   private enum Refusal:
     case Reader(error: ConfigFile.ConfigFileError)
     case InSection(failure: Sections.SectionFailure)
+    case InTracing(failure: Envelope.TracingFailure)
 
     def message: String = this match
       case Reader(error)      => error.message
       case InSection(failure) => failure.message
+      case InTracing(failure) => failure.message
 
   /** The reader's result: the user's configuration and its warnings, or the reader's refusal. */
   private def readFile(c: JsonValue): Either[Refusal, (JsonObject, Vector[ConfigWarning])] =
@@ -101,7 +137,13 @@ class ResolveSuite extends FunSuite:
     */
   private def readSections(c: JsonValue): Either[Refusal, Sections.FromFile] =
     readFile(c).flatMap((configuration, _) =>
-      Sections.read(configuration).left.map(Refusal.InSection(_))
+      for
+        sections <- Sections.read(configuration).left.map(Refusal.InSection(_))
+        _ <- Sections.tracing
+          .decode(JsonValue.Object(configuration))
+          .left
+          .map(f => Refusal.InTracing(Envelope.TracingFailure(f)))
+      yield sections
     )
 
   /** The case's command line, as cardano-config's `parseCliArgs` reads the flags the corpus uses.
@@ -229,6 +271,9 @@ class ResolveSuite extends FunSuite:
       header.startsWith("The configuration is inconsistent") ||
         header.startsWith("AesonException ") ||
         header.startsWith("Missing: ") ||
+        // trace-dispatcher's reading of the tracing options, which the node does not port (#222)
+        header.startsWith("YAML exception:") ||
+        header.startsWith("Aeson exception:") ||
         (header.startsWith("Error parsing the cardano-node configuration (section ") &&
           (!header.endsWith(" in the main configuration file:") ||
             stderr.lift(1).exists(_.startsWith("  Error in $.ShelleyGenesisFile: extraConfig."))))
@@ -271,7 +316,7 @@ class ResolveSuite extends FunSuite:
         .headOption
         .contains("The configuration is inconsistent:")
       readFile(c).toOption
-        .filter((configuration, _) => Sections.read(configuration).isRight)
+        .filter(_ => readSections(c).isRight)
         .flatMap { (configuration, readerWarnings) =>
           val ours = Resolve.resolve(
             commandLine(lines(required(c, "args"))),

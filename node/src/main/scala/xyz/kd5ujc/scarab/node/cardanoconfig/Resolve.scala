@@ -400,7 +400,7 @@ object Resolve:
       case _                   => JsonObject.empty
     def section[A](s: Section, codec: Codec[A]): Either[ResolutionError, A] =
       Sections
-        .parse(merged, s, codec)
+        .decode(merged, s, codec)
         .leftMap(f => ResolutionError.SectionDecode(f.section, f.failure))
     def finalize[A](result: Either[Violation, A]): Either[ResolutionError, A] =
       result.leftMap(v => ResolutionError.ViolatedChecks(NonEmptyList.one(v)))

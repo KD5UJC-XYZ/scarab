@@ -12,6 +12,6 @@
     "version": "cardano-node 11.2.4 - linux-x86_64 - ghc-9.6\ngit rev 206291115de9cc2c6661827e60748468062f421b"
   },
   "command": "cardano-node config resolve --config <file> <args>",
-  "cases": 684,
-  "casesSha256": "60d821ba970a6df2525f3f6f5ca2fdd2fbec3b0f5c85ec59cba5c716accf56e0"
+  "cases": 828,
+  "casesSha256": "3278adcef4593327a7f8f5f3818850b9c47361fd1e3e32a91e842460053b9ad1"
 }

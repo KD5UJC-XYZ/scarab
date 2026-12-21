@@ -242,11 +242,15 @@ object Codec:
         items.zipWithIndex.traverse((v, i) => item.decode(v).leftMap(_.at(PathElement.Index(i))))
       case other => Left(fail(Reason.Mismatch(Some("Vector"), JsonType.Array, JsonType.of(other))))
 
-  /** `MapCodec valueCodec`: aeson's `FromJSON (Map Text Value)`, `withObject "Map"`. */
+  /** `MapCodec valueCodec`: aeson's `FromJSON (Map Text Value)`, whose `Text` keys are
+    * `FromJSONKeyCoerce`, so `withObject "Map ~Text"` (aeson 2.2.5.1
+    * `src/Data/Aeson/Types/FromJSON.hs:2015`).
+    */
   case object ObjectOfValues extends Codec[JsonObject]:
     def decode(value: JsonValue): Either[Failure, JsonObject] = value match
       case JsonValue.Object(fields) => Right(fields)
-      case other => Left(fail(Reason.Mismatch(Some("Map"), JsonType.Object, JsonType.of(other))))
+      case other =>
+        Left(fail(Reason.Mismatch(Some("Map ~Text"), JsonType.Object, JsonType.of(other))))
 
   /** `object name`: `ObjectOfCodec (Just name)`, `withObject name`. */
   final case class Object[A](name: String, fields: ObjectCodec[A]) extends Codec[A]:

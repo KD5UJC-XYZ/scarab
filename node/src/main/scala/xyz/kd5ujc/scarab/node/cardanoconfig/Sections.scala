@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node.cardanoconfig
 
 import cats.syntax.all.*
 import com.comcast.ip4s.{IpAddress, ipv4}
-import xyz.kd5ujc.scarab.codec.HaskellShow
+import xyz.kd5ujc.scarab.codec.{Bytes, HaskellShow}
 import xyz.kd5ujc.scarab.ledger.json.{JsonObject, JsonValue, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.Word64
 import xyz.kd5ujc.scarab.node.ReadIp
@@ -282,17 +282,16 @@ object Sections:
 
   // File/Protocol.hs ------------------------------------------------------------------------------
 
-  /** A Blake2b-256 hash as the file writes it: 32 bytes of hexadecimal. */
-  final case class Hash(hex: String)
+  /** A Blake2b-256 hash: its 32 bytes. */
+  final case class Hash(bytes: Bytes)
 
-  /** `hashFromTextAsHex` (cardano-crypto-class): base16 of either case, exactly 32 bytes. */
+  /** `hashCodec` (`File/Protocol.hs:44-50` at 6ab54503): `hashFromTextAsHex` of
+    * cardano-crypto-class, base16-bytestring's `decode` of the text, either case, then exactly the
+    * 32 bytes of the hash.
+    */
   val hash: Codec[Hash] =
     text.emap(s =>
-      Either.cond(
-        s.length == 64 && s.forall(c => Character.digit(c, 16) >= 0 && c < 128),
-        Hash(s),
-        ConfigRule.InvalidHash
-      )
+      Bytes.fromHex(s).toOption.filter(_.size == 32).map(Hash(_)).toRight(ConfigRule.InvalidHash)
     )
 
   final case class Hashed(file: String, hash: Hash)
@@ -535,6 +534,30 @@ object Sections:
       ).mapN(Testing[Partial].apply)
     )
 
+  // File/Tracing.hs ------------------------------------------------------------------------------
+
+  /** `TracingConfigSource`: `HermodTracing` as a path to a file of its own, or the object inline.
+    */
+  enum TracingSource:
+    case File(path: String)
+    case Inline(options: JsonObject)
+
+  /** `HasCodec TracingConfiguration`: the configuration's optional `HermodTracing`, a path or else
+    * an object of any values (`inlineObjectCodec`, `mapCodec valueCodec`). The reader runs it on
+    * the whole configuration as the section `Tracing` (`runCodec "Tracing"`).
+    */
+  val tracing: Codec[Option[TracingSource]] =
+    Object(
+      "TracingConfiguration",
+      optional(
+        "HermodTracing",
+        matchChoice(
+          filePath.map(TracingSource.File(_)),
+          ObjectOfValues.map(TracingSource.Inline(_))
+        )
+      )
+    )
+
   /** The sections as a file writes them, read in `parseConfigurationBody`'s order. */
   final case class FromFile(
       storage: Storage[Partial],
@@ -546,12 +569,6 @@ object Sections:
       testing: Testing[Partial]
   )
 
-  /** The key's value in the configuration, or an empty object (`sectionUserLayer`, after `migrate`
-    * has made every section inline).
-    */
-  private def sectionValue(configuration: JsonObject, section: Section): JsonValue =
-    configuration.get(section.key).getOrElse(JsonValue.Object(JsonObject.empty))
-
   /** A section that did not parse: its name and the failure, as `runCodec` reports it
     * (`File/Merge.hs:70-79` at 6ab54503), a `ConfigurationParsingError` with no file, shown as
     * `File/Error.hs:35-43` shows it.
@@ -561,12 +578,36 @@ object Sections:
       s"Error parsing the cardano-node configuration (section ${HaskellShow.text(section.name)}) in the main " +
         s"configuration file:\n  Error in ${PathElement.format(failure.path)}: ${failure.instanceMessage}"
 
+  /** `parseSection` (`File/Merge.hs` at 6ab54503): `sectionUserLayer`, the section's object or an
+    * empty one when it is absent, refusing any other value under its key; then the section's codec.
+    */
   def parse[A](
       configuration: JsonObject,
       section: Section,
       codec: Codec[A]
   ): Either[SectionFailure, A] =
-    codec.decode(sectionValue(configuration, section)).leftMap(SectionFailure(section, _))
+    configuration.get(section.key) match
+      case None                      => decode(configuration, section, codec)
+      case Some(JsonValue.Object(_)) => decode(configuration, section, codec)
+      case Some(_) =>
+        Left(
+          SectionFailure(
+            section,
+            Failure(List(PathElement.Key(section.key)), Reason.Rule(ConfigRule.SectionNotInline))
+          )
+        )
+
+  /** `decodeSection` (`File/Merge.hs:193-201` at 6ab54503), which resolution reads the merge with:
+    * the section's value, or an empty object when it is absent, through the section's codec.
+    */
+  def decode[A](
+      configuration: JsonObject,
+      section: Section,
+      codec: Codec[A]
+  ): Either[SectionFailure, A] =
+    codec
+      .decode(configuration.get(section.key).getOrElse(JsonValue.Object(JsonObject.empty)))
+      .leftMap(SectionFailure(section, _))
 
   /** `parseConfigurationBody`'s `parseSection`s (`File.hs:308-315` at 6ab54503), in its order. */
   def read(configuration: JsonObject): Either[SectionFailure, FromFile] =

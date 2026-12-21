@@ -41,6 +41,9 @@ enum ConfigRule:
   case GrpcAddressWithoutPort
   case GrpcTlsWithoutPort
   case GrpcChainWithoutPair
+
+  /** `sectionUserLayer` (`File/Merge.hs` at 6ab54503): a section whose value is not an object. */
+  case SectionNotInline
   case GrpcCertificateAndKeyApart
 
   def message: String = this match
@@ -59,5 +62,8 @@ enum ConfigRule:
     case GrpcTlsWithoutPort     => "the GrpcTls* keys require GrpcListenPort to be set"
     case GrpcChainWithoutPair =>
       "GrpcTlsChainCertificateFiles requires GrpcTlsCertificateFile and GrpcTlsPrivateKeyFile to be set"
+    case SectionNotInline =>
+      "expected an inline configuration object. A path to a separate file is no longer accepted: copy that " +
+        "file's contents in here."
     case GrpcCertificateAndKeyApart =>
       "GrpcTlsCertificateFile and GrpcTlsPrivateKeyFile must be set together"
