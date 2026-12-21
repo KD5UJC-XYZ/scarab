@@ -48,6 +48,17 @@ object LeiosProbe extends IOApp:
         .as(ExitCode.Success)
     case _ => IO.println("usage: LeiosProbe host port magic seconds outfile").as(ExitCode.Error)
 
+  /** What a run that listens heard. */
+  private[network] enum Heard derives CanEqual:
+    /** The connection was agreed initiator-only: the peer runs no client on it. */
+    case Declined
+
+    /** No message of the peer's LeiosNotify client in the time given. */
+    case Silent
+
+    /** The first message of the peer's LeiosNotify client. */
+    case Received(first: Observed[LeiosNotify.Message])
+
   /** Duplex connection that only listens: does the relay start its own LeiosNotify client toward
     * us?
     */
@@ -64,30 +75,45 @@ object LeiosProbe extends IOApp:
             bearer,
             protocols,
             offers,
-            leios.copy(duplex = true),
+            leios,
             Handshake.Suite.LeiosNodeToNode
           )
-        yield connection).use { case ToolConnection(mux, agreed) =>
-          for
-            _ <- IO.println(s"duplex handshake: version ${agreed.version} data ${agreed.data}")
-            ka <- mux.channel(Protocols.KeepAlive, Mux.Role.Initiator)
-            n <- mux.channel(Protocols.LeiosNotify, Mux.Role.Responder)
-            f <- mux.channel(Protocols.LeiosFetch, Mux.Role.Responder)
-            first = n.recvPrefix(2500000)(bytes =>
-              LeiosDecode.result(LeiosNotify.decodePrefix(LeiosNotify.State.Idle, bytes), bytes)
-            )
-            _ <- KeepAliveClient.background[IO](ka, mux).use { _ =>
-              IO.race(IO.sleep(duration), first).flatMap {
-                case Left(_) => IO.println("listen: nothing received on 18")
-                case Right(o) =>
-                  IO.println(s"listen: received on 18: ${o.message} ${o.raw.hex.take(120)}")
-              }
-            }
-            _ <- IO.println(f.protocol.toString)
-          yield ()
+        yield connection).use { connection =>
+          IO.println(
+            s"duplex handshake: version ${connection.agreed.version} data ${connection.agreed.data}"
+          ) *> listening(connection, duration).flatMap {
+            case Heard.Declined =>
+              IO.println("listen: the peer agreed initiator-only, so it runs no client toward us")
+            case Heard.Silent => IO.println("listen: nothing received on 18")
+            case Heard.Received(o) =>
+              IO.println(s"listen: received on 18: ${o.message} ${o.raw.hex.take(120)}")
+          }
         }
       }
       .rescue(e => IO.println(s"ERROR ${e.message}"))
+
+  /** A run that listens on `connection` for `duration`, KeepAlive pinging, for the first message of
+    * the peer's LeiosNotify client: at once [[Heard.Declined]] if the connection was agreed
+    * initiator-only, where the peer has no client to start.
+    */
+  private[network] def listening(connection: ToolConnection, duration: FiniteDuration)(using
+      Raise[IO, NetworkError]
+  ): IO[Heard] =
+    val mux = connection.mux
+    if connection.agreed.data.initiatorOnly then IO.pure(Heard.Declined)
+    else
+      for
+        ka <- mux.channel(Protocols.KeepAlive, Mux.Role.Initiator)
+        n <- mux.channel(Protocols.LeiosNotify, Mux.Role.Responder)
+        // the peer's LeiosFetch client may start too; nothing is read from it
+        _ <- mux.channel(Protocols.LeiosFetch, Mux.Role.Responder)
+        first = n.recvPrefix(2500000)(bytes =>
+          LeiosDecode.result(LeiosNotify.decodePrefix(LeiosNotify.State.Idle, bytes), bytes)
+        )
+        heard <- KeepAliveClient.background[IO](ka, mux).use { _ =>
+          IO.race(IO.sleep(duration), first).map(_.fold(_ => Heard.Silent, Heard.Received(_)))
+        }
+      yield heard
 
   private def probe(
       host: String,

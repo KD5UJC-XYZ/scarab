@@ -3,10 +3,11 @@ package xyz.kd5ujc.scarab.network
 
 import cats.effect.IO
 import cats.effect.testkit.TestControl
+import cats.syntax.all.*
 import fs2.{Chunk, Stream}
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Handshake, Mux as WireMux}
+import xyz.kd5ujc.scarab.protocol.{Handshake, LeiosNotify, Mux as WireMux}
 
 import Peers.typed
 
@@ -59,6 +60,66 @@ class LeiosProbeSuite extends FailsOnUncaught:
         assertEquals(
           ended.map(_ => ()),
           Left(NetworkError.UnexpectedIngress(Protocols.LeiosNotify))
+        )
+      )
+  }
+
+  test("a listening run reports at once that the peer agreed initiator-only") {
+    val duplex = Vector(16 -> Handshake.Data(42L, initiatorOnly = false))
+    val accepted = Handshake
+      .clientStart(suite, duplex)
+      .flatMap((_, proposal) => Handshake.responder(suite, offers, proposal))
+      .flatMap((answer, _) => Handshake.encode(suite, answer))
+      .fold(e => fail(e.message), identity)
+    val run = typed {
+      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        raw.write(sdu(Protocols.Handshake, accepted)) *>
+          ToolConnection
+            .resource(
+              ours,
+              LeiosProbe.protocols,
+              duplex,
+              // as `listen` asked before
+              LeiosProbe.leios.copy(duplex = true),
+              suite
+            )
+            .use(connection =>
+              (IO.monotonic, LeiosProbe.listening(connection, 1.hour), IO.monotonic)
+                .mapN((start, heard, end) => (heard, end - start))
+            )
+      }
+    }
+    TestControl
+      .executeEmbed(run)
+      .map(result => assertEquals(result, Right((LeiosProbe.Heard.Declined, Duration.Zero))))
+  }
+
+  test("a listening run on a connection agreed duplex hears the peer's LeiosNotify client") {
+    val duplex = Vector(16 -> Handshake.Data(42L, initiatorOnly = false))
+    val accepted = Handshake
+      .clientStart(suite, duplex)
+      .flatMap((_, proposal) => Handshake.responder(suite, duplex, proposal))
+      .flatMap((answer, _) => Handshake.encode(suite, answer))
+      .fold(e => fail(e.message), identity)
+    val request =
+      LeiosNotify.encode(LeiosNotify.Message.RequestNext).fold(e => fail(e.toString), identity)
+    val run = typed {
+      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+        val asked = WireMux
+          .encode(WireMux.Sdu(0, Protocols.LeiosNotify, WireMux.Direction.Initiator, request))
+          .fold(error => fail(error.message), b => Chunk.array(b.toArray))
+        raw.write(sdu(Protocols.Handshake, accepted) ++ asked) *>
+          ToolConnection
+            .resource(ours, LeiosProbe.protocols, duplex, LeiosProbe.leios, suite)
+            .use(LeiosProbe.listening(_, 1.hour))
+      }
+    }
+    TestControl
+      .executeEmbed(run)
+      .map(heard =>
+        assertEquals(
+          heard,
+          Right(LeiosProbe.Heard.Received(Observed(LeiosNotify.Message.RequestNext, request)))
         )
       )
   }
