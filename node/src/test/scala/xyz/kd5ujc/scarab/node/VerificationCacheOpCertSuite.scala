@@ -15,9 +15,10 @@ import xyz.kd5ujc.scarab.node.read.ChainRead.given
   * header-first validation of every peer that sends it and by its block, at once or later, and the
   * cache computes the verdict once for all of them, always the one [[Verdicts.Direct]] gives. An
   * ask that finds the verdict being computed waits for it, and its check is reused work
-  * ([[HeaderWork]]); the verdict stays after its block's ask; a map past its count drops its older
-  * half; a provider defect is never handed to another ask, nor counted as reused work; a
-  * computation that fails leaves the verdict to the next ask; a warming never waits.
+  * ([[HeaderWork]]), as is one of two checks that begin at once; the verdict stays after its
+  * block's ask; a map past its count drops its older half; a provider defect is never handed to
+  * another ask, nor counted as reused work; a computation that fails leaves the verdict to the next
+  * ask; a warming never waits.
   */
 class VerificationCacheOpCertSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   override def munitIOTimeout: FiniteDuration = 60.seconds
@@ -123,6 +124,25 @@ class VerificationCacheOpCertSuite extends xyz.kd5ujc.scarab.network.FailsOnUnca
       assertEquals(provider.calls, 1)
       assert(!provider.waitedOut.get)
     }
+  }
+
+  test("two measured checks that begin before either asks are one verified and one reused") {
+    val provider = immediate()
+    val cache = VerificationCache.unsafe(2, provider)
+    val check = cache.headerCheck[IO](forged.headers(index), config)
+    (for
+      // two peers' checks of the header, both begun before either asked for the verdict
+      both <- check.use(first => check.use(second => IO.pure((first, second))))
+      // neither asked: no verdict is there and no check is under way, so the next one verifies
+      after <- check.use(IO.pure)
+      _ <- IO(headerAsk(cache, index))
+      kept <- check.use(IO.pure)
+    yield
+      assertEquals(both, (HeaderWork.Verified, HeaderWork.Reused))
+      assertEquals(after, HeaderWork.Verified)
+      assertEquals(kept, HeaderWork.Reused)
+      assertEquals(provider.calls, 1)
+    ).guarantee(IO(cache.shutdown()))
   }
 
   test("the block's ask finds the verdict being computed and waits: one computation") {

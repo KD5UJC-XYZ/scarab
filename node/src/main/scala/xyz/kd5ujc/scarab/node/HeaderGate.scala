@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.consensus.{BlockRef, ChainSelection, Compute, SelectView, VolatileChain}
 import xyz.kd5ujc.scarab.ledger.{GenesisInternalProblem, Header, PeerError, VerificationDefect}
 import cats.Applicative
-import cats.effect.{Async, Ref}
+import cats.effect.{Async, Ref, Resource}
 import cats.mtl.{Ask, Handle, Raise, Stateful, Tell}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -211,13 +211,13 @@ object HeaderCheck:
     *   verify their signatures in parallel ahead of the sequential rules (see
     *   [[VerificationCache.warmHeaders]])
     * @param single
-    *   asked before the rules check the header of a batch of one, which `verify` is not called for;
-    *   what it answers is told how long the rules took, once they have a verdict on the header. It
-    *   has no say in the check
+    *   held while the rules check the header of a batch of one, which `verify` is not called for,
+    *   acquired before the check; what it gives is told how long the rules took, once they have a
+    *   verdict on the header. It has no say in the check
     */
   final case class Ahead[F[_], H](
       verify: (Vector[Header], H) => F[Unit],
-      single: Option[Header => F[FiniteDuration => F[Unit]]] = None
+      single: Option[Header => Resource[F, FiniteDuration => F[Unit]]] = None
   )
 
   /** Every production header-first session uses the same canonical all-era state. Genesis also
@@ -978,7 +978,7 @@ object HeaderCheck:
             .flatMap(_.single)
             .filter(_ => measured)
             .fold(check)(begin =>
-              begin(header).flatMap(tell =>
+              begin(header).use(tell =>
                 F.timed(check).flatMap {
                   case (_, later @ Outcome.Later(_)) => F.pure(later)
                   case (took, outcome)               => tell(took).as(outcome)

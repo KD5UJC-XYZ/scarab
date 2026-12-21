@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import scala.annotation.unused
 import xyz.kd5ujc.scarab.consensus.{BlockRef, Compute, VolatileChain}
 import xyz.kd5ujc.scarab.ledger.{Fixtures, Header, PeerError}
-import cats.effect.{IO, Ref}
+import cats.effect.{IO, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.mtl.{Handle, Stateful}
 import cats.syntax.all.*
@@ -191,11 +191,13 @@ class HeaderGateSuite extends CatsEffectSuite with ScalaCheckSuite:
           HeaderCheck.Ahead[IO, Int](
             (headers, _) => verified.update(_ :+ headers.size),
             Some(header =>
-              asked
-                .traverse_(_.update(_ :+ s"asked ${header.slot}"))
-                .as(_ =>
-                  asked.traverse_(_.update(_ :+ s"told ${header.slot}")) *> singles.update(_ + 1)
-                )
+              Resource.eval(
+                asked
+                  .traverse_(_.update(_ :+ s"asked ${header.slot}"))
+                  .as(_ =>
+                    asked.traverse_(_.update(_ :+ s"told ${header.slot}")) *> singles.update(_ + 1)
+                  )
+              )
             )
           )
         ),

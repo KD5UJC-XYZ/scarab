@@ -149,9 +149,10 @@ def build():
         (quantile(0.99, verify, "node, work"), "{{node}} {{work}} p99")]
     header_work_desc = (
         "One check of a header's operational certificate, KES signature and VRF proof, per peer that announces "
-        "the header. Verified: no operational certificate verdict was kept or being computed for the header when "
-        "the check began, so the signatures were verified. Reused: the verdict was kept and the check found it, "
-        "or another check was computing it and this one waited for that.")
+        "the header. Verified: when the check began, no operational certificate verdict was kept or being "
+        "computed for the header and no other check of it was under way, so the signatures were verified. "
+        "Reused: the verdict was kept, or another check of the header was under way, and this one found its "
+        "verdicts or waited for them.")
     applied = f"sum by (node) ({rate('scarab_blocks_applied_total')})"
     verified = 'work="Verified"'
     header_per_block = [

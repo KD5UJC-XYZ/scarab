@@ -2625,8 +2625,9 @@ object Main extends IOApp:
                 )
               ),
             Some(header =>
-              rules.praosConfig.get
-                .flatMap(config => IO(cache.headerWork(header, config)))
+              Resource
+                .eval(rules.praosConfig.get)
+                .flatMap(config => cache.headerCheck[IO](header, config))
                 .map(work => measured.headerVerified(work, _))
             )
           )

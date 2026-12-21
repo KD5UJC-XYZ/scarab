@@ -19,10 +19,11 @@ import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyUtxow
 import xyz.kd5ujc.scarab.ledger.state.EraTag
 import xyz.kd5ujc.scarab.protocol.StateLayout
 
-/** What a check of a header's signatures does: `Verified` when the header's operational certificate
-  * verdict is neither kept nor being computed when the check begins, so the check asks the
-  * providers; `Reused` when it is kept, so the check finds it, or being computed by another check,
-  * which this one waits for ([[VerificationCache.headerWork]]).
+/** What a check of a header's signatures does: `Verified` when, as the check begins, the header's
+  * operational certificate verdict is neither kept nor being computed and no other check of the
+  * header is under way, so the check asks the providers; `Reused` when the verdict is kept, so the
+  * check finds it, or being computed, or another check is under way, which this one waits for
+  * ([[VerificationCache.headerCheck]]).
   */
 enum HeaderWork:
   case Verified, Reused
@@ -389,8 +390,8 @@ final class VerificationCache private (
   /** Verify the signatures of the leading headers of a ChainSync batch in parallel and keep the
     * verdicts for [[forHeaders]]. `state` is the header state before the first header: its epoch
     * nonce serves the headers of that epoch (the others are verified by the rules in order).
-    * `measured` is told what each header's check did ([[headerWork]], read before it) and how long
-    * it took, on the monotonic clock; it has no say in what is verified or kept.
+    * `measured` is told what each header's check did ([[headerCheck]], decided as it began) and how
+    * long it took, on the monotonic clock; it has no say in what is verified or kept.
     */
   def warmHeaders[F[_]: Async](
       batch: Vector[Header],
@@ -417,9 +418,9 @@ final class VerificationCache private (
               }
             }
             measured.fold(verified)(tell =>
-              Async[F]
-                .delay(headerWork(h, config))
-                .flatMap(work => Async[F].timed(verified).flatMap((took, _) => tell(work, took)))
+              headerCheck[F](h, config)
+                .use(work => Async[F].timed(verified).map((took, _) => (work, took)))
+                .flatMap((work, took) => tell(work, took))
             )
           }
           .void
@@ -438,6 +439,30 @@ final class VerificationCache private (
         ) =>
       HeaderWork.Reused
     case _ => HeaderWork.Verified
+
+  // The measured checks of a header's signatures under way ([[headerCheck]]), by the header's key:
+  // the metric's own, which no verdict is read from or kept in.
+  private val checking = ConcurrentHashMap.newKeySet[HeaderKey]()
+
+  /** A measured check of `header` 's signatures, held while it runs, and what it does
+    * ([[HeaderWork]]), decided as it begins: `Verified` where no other measured check of the header
+    * is under way and [[headerWork]] says so, `Reused` otherwise. Of two checks of a header that
+    * begin at once, as two peers' checks of a header both announce do, one is each, though both
+    * read the verdict as not there: the second waits for the first's computation or finds its
+    * verdict. (A check under way that is refused before it asks for the verdict leaves the work to
+    * a check counted `Reused`, an invalid header's case.) The checks under way are the metric's own
+    * and have no say in what is checked or kept.
+    */
+  def headerCheck[F[_]: Sync](header: Header, config: PraosConfig): Resource[F, HeaderWork] =
+    header match
+      case h: Header.Shelley =>
+        val key = HeaderKey(h.hash, config.slotsPerKesPeriod, config.maxKesEvolutions)
+        Resource
+          .make(Sync[F].delay(checking.add(key)))(only =>
+            Sync[F].delay(if only then checking.remove(key): Unit)
+          )
+          .map(only => if only then headerWork(h, config) else HeaderWork.Reused)
+      case other => Resource.eval(Sync[F].delay(headerWork(other, config)))
 
   /** Whether every verdict of the block `hash` 's checks is here: a warming decoded it and kept the
     * verdict of each of its checks (none a provider failed on, its VRF under the epoch nonce noted

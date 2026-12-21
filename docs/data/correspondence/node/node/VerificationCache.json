@@ -49,10 +49,11 @@
   },
   {
    "definitions": [
+    "def node.VerificationCache#headerCheck",
     "def node.VerificationCache#headerWork",
     "enum node.HeaderWork"
    ],
-   "reason": "Scarab's own verdict memory, which the reference does not have: whether a header's check finds its operational certificate verdict kept or being computed, read for the metrics only (pq-prototype branch only)"
+   "reason": "Scarab's own verdict memory, which the reference does not have: whether a header's check finds its operational certificate verdict kept or being computed, or another check of the header under way, read for the metrics only (pq-prototype branch only)"
   },
   {
    "definitions": [
