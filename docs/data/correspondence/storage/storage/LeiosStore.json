@@ -209,12 +209,13 @@
    ]
   },
   "def storage.LeiosStore#writeEbBody": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "28d76d74b48e811d",
    "evidence": [
     "LeiosStoreSuite"
    ],
    "note": "the reference's writeEbBody returns a Promise once the write is submitted to the writer's queue, and a write that fails raises when the caller awaits it; here the call returns once the write has committed, with the receipt, or raises the failure itself. The receipt is the reference's: LeiosDbCasesSuite runs the reference's cases of it, through the call; no suite compares a failure delivered on await (#1688)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
    "structure": "differs",
    "upstream": [
     {
@@ -230,12 +231,13 @@
    ]
   },
   "def storage.LeiosStore#writeTxs": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "2e2e9bcd9fdd5d9d",
    "evidence": [
     "LeiosStoreSuite"
    ],
    "note": "the reference's writeTxs returns a Promise once the write is submitted to the writer's queue, and a write that fails raises when the caller awaits it; here the call returns once the write has committed, with the receipt, or raises the failure itself. The receipt is the reference's: LeiosDbCasesSuite runs the reference's cases of it, through the call; no suite compares a failure delivered on await (#1688)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
    "structure": "differs",
    "upstream": [
     {
