@@ -509,6 +509,15 @@ final class FetchRuntime[R, P: Order]:
         .whenA(st.localForges.contains(point)) >> wakeIf(st.localForges.contains(point))
     )
 
+  /** The forge claims all go when the node's fetch workers end, as the kernel writes the facts
+    * directly there (`withLeiosFetchWorkers`, `Kernel.hs:656` at ee9649b0): no coordinator is
+    * woken, and nothing is written when there are none.
+    */
+  def clearLocalForges[G[_]: Monad: Facts]: G[Unit] =
+    facts.flatMap(st =>
+      change[G](_.copy(localForges = st.localForges.empty)).whenA(st.localForges.nonEmpty)
+    )
+
   /** `transferBodyClaim` (`Runtime.hs:827-842` at ee9649b0): the request's unaccepted claim of a
     * body goes to a new local owner, whose token is returned.
     */

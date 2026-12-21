@@ -975,6 +975,42 @@ class FetchRuntimeSuite extends munit.FunSuite:
     )
   }
 
+  // `Ownership.hs:593-607` at ee9649b0: "queued forge suppresses both body and TX dispatch".
+  test("queued forge suppresses both body and TX dispatch") {
+    val (body, transactions, committed) = withClient(client =>
+      for
+        key <- admit(client, 0)
+        _ <- need(rt.claimLocalForge[Tx](bodyWork(0).point))
+        st <- facts
+        committed <- need(rt.commitRequest[Tx](client, key))
+      yield (
+        st.workEligible(bodyWork(0)),
+        st.workEligible(Work.Job(point(0), LeiosJobId(0))),
+        committed
+      )
+    )
+    assertEquals((body, transactions, committed), (false, false, false))
+  }
+
+  // `withLeiosFetchWorkers` (`Kernel.hs:656` at ee9649b0) clears the forge claims directly.
+  test("the forge claims all go at once, waking nobody, and none to clear writes nothing") {
+    withClient(_ =>
+      for
+        _ <- need(rt.claimLocalForge[Tx](bodyWork(0).point))
+        _ <- need(rt.claimLocalForge[Tx](bodyWork(1).point))
+        _ <- takeReady
+        _ <- need(rt.clearLocalForges[Tx])
+        cleared <- facts
+        woken <- takeReady
+        _ <- need(rt.clearLocalForges[Tx])
+        again <- facts
+      yield
+        assertEquals(cleared.localForges.toList, Nil)
+        assert(!woken, "clearing the claims woke the coordinator")
+        assert(again eq cleared, "clearing no claims wrote the facts")
+    )
+  }
+
   test("a request done with before it was taken is skipped") {
     withClient(client =>
       for

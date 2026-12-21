@@ -79,6 +79,27 @@
     }
    ]
   },
+  "def consensus.leios.fetch.FetchRuntime#clearLocalForges": {
+   "class": "Mirror",
+   "digest": "81b35f795dd2120f",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "note": "the kernel's direct write of localForges = mempty when its workers end; no notice",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      656,
+      656
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "localForges"
+    }
+   ]
+  },
   "def consensus.leios.fetch.FetchRuntime#clearUnsubmitted": {
    "class": "Mirror",
    "digest": "d322936b5436ec00",
