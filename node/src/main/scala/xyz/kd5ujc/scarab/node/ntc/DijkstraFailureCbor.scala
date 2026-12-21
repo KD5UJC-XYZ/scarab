@@ -85,7 +85,8 @@ object DijkstraFailureCbor:
   /** What the node has no writer of yet: values of Dijkstra's that Conway's writers do not take. */
   enum NotEncoded extends DomainError:
     /** UTXOW's `MissingRedeemers`: each purpose with its item (`EncCBORGroup (DijkstraPlutusPurpose
-      * AsItem era)`, `Dijkstra/Scripts.hs:190-200`), a certificate among them.
+      * AsItem era)`, `Dijkstra/Scripts.hs:190-200`, cardano-ledger 8261c3ff), a certificate among
+      * them.
       */
     case Purposes(failure: DijkstraUtxowPredFailure[Dijkstra])
 

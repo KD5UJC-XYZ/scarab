@@ -185,7 +185,8 @@ class DijkstraRejectionSuite extends FunSuite:
 
   test("a SUBCERTS failure adds no tag, SUBCERT's 1 around DELEG's") {
     // [[7, [[1, [6, [2, [0, [1, [1, 5]]]]]]]]]: SUBENTITIES' 0, SUBCERTS' newtype, SUBCERT's DELEG 1
-    // (`SubCert.hs:95-107`, `SubCerts.hs:71-75`), DELEG's incorrect deposit 1 (`Deleg.hs:128-146`)
+    // (`SubCert.hs:95-107`, `SubCerts.hs:71-75`), DELEG's incorrect deposit 1 (`Deleg.hs:128-146`),
+    // cardano-ledger 8261c3ff
     assertEquals(
       answer(
         subEntities(
