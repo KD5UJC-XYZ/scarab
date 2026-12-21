@@ -10,5 +10,7 @@
   fetched any more.
 - The node stops if the store holds only part of an endorser block the node forged itself.
 - An endorser block the node forged is neither cached nor written once its slot has been pruned.
+- The announcement of an endorser block the node forged takes its election's focus before the block is written, as a
+  peer's would, so the election stays focused when the store says the block is unavailable.
 - The cache of Leios transactions forgets the slots before a promotion's before the promotion starts.
 - The format of the store does not change.
