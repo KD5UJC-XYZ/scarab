@@ -19,7 +19,7 @@
    "evidence": [
     "IngressLimitsSuite"
    ],
-   "note": "the 11.2 build's limits: chainSyncProtocolLimits, blockFetchProtocolLimits, txSubmissionProtocolLimits, keepAliveProtocolLimits and peerSharingProtocolLimits as DirectionalLimits, the initiator's and the responder's by the side that receives; the Peras protocols are not run, and the Leios and node-to-client numbers keep the other builds' limits",
+   "note": "the 11.2 build's limits: chainSyncProtocolLimits, blockFetchProtocolLimits, txSubmissionProtocolLimits, keepAliveProtocolLimits and peerSharingProtocolLimits as DirectionalLimits, the initiator's and the responder's by the side that receives; the Peras protocols are not run, and the Leios numbers, which 11.2 does not run, and the node-to-client ones keep the 11.1 function's; the Leios build reads the same formulas through leios",
    "structure": "same",
    "upstream": [
     {
@@ -55,13 +55,55 @@
     }
    ]
   },
+  "def network.IngressLimits.leios": {
+   "class": "Mirror",
+   "digest": "961f222cb9fd6bd0",
+   "evidence": [
+    "IngressLimitsSuite",
+    "MuxSuite"
+   ],
+   "note": "the Leios build's limits, rc-2026w51's: ouroboros-network's mini-protocols as directional gives them, whose reference functions differ from f4bf3dd0's only by a version argument and by the tx-submission window read for each version, here the default of 10 (the configured window is tracked on #1813); LeiosNotify the same for both sides, LeiosFetch 60 MB with the margin to the initiator and 1 MB without it to the responder. The Peras protocols are not run",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/lib/Cardano/Network/NodeToNode.hs",
+     "lines": [
+      486,
+      649
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "chainSyncProtocolLimits"
+    },
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs",
+     "lines": [
+      278,
+      286
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosNotifyProtocolLimits"
+    },
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
+     "lines": [
+      309,
+      330
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosFetchProtocolLimits"
+    }
+   ]
+  },
   "def network.IngressLimits.release11_1": {
    "class": "Mirror",
    "digest": "a0deeee30b508528",
    "evidence": [
     "IngressLimitsSuite"
    ],
-   "note": "the 11.1 and Leios builds' limits: chainSyncProtocolLimits and its neighbours as cardano-node 11.1.3 links them, one MiniProtocolLimits for both sides, with the Leios protocols' limits and node-to-client's maximumMiniProtocolLimits beside them",
+   "note": "the 11.1 build's limits: chainSyncProtocolLimits and its neighbours as cardano-node 11.1.3 links them, one MiniProtocolLimits for both sides, with the Leios protocols' limits and node-to-client's maximumMiniProtocolLimits beside them",
    "structure": "same",
    "upstream": [
     {
@@ -82,7 +124,7 @@
    "evidence": [
     "MuxSuite"
    ],
-   "note": "whether the demuxer adds msHeaderLength to a queue's count for each SDU: Framed as network-mux 1.2.0.0 does (f824fb8a), Payload as 0.11.0.0 did",
+   "note": "whether the demuxer adds msHeaderLength to a queue's count for each SDU: Framed as network-mux 1.2.0.0 (f824fb8a) and 2.0.0.0 do, Payload as 0.11.0.0 did",
    "structure": "same",
    "upstream": [
     {
@@ -94,6 +136,16 @@
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
      "symbol": "demuxer"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Ingress.hs",
+     "lines": [
+      104,
+      149
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "demuxer"
     }
    ]
   },
@@ -103,7 +155,7 @@
    "evidence": [
     "MuxSuite"
    ],
-   "note": "the demuxer's check of an eagerly started mini-protocol's status (StartEagerly: data while not StatusRunning is UnexpectedIngress) and the job's check of its queue and remainder as it goes idle, under 11.2; Queued is network-mux 0.11.0.0, which queues every SDU. The StatusKilled branch (6e16532b) is not mirrored yet",
+   "note": "the demuxer's check of an eagerly started mini-protocol's status (StartEagerly: data while not StatusRunning is UnexpectedIngress) and the job's check of its queue and remainder as it goes idle, under 11.2 and the Leios build; Queued is network-mux 0.11.0.0, which queues every SDU. The StatusKilled branch (6e16532b) is not mirrored yet",
    "structure": "same",
    "upstream": [
     {
@@ -125,6 +177,26 @@
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
      "symbol": "jobAction"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Ingress.hs",
+     "lines": [
+      104,
+      143
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "demuxer"
+    },
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      573,
+      605
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "jobAction"
     }
    ]
   },
@@ -132,30 +204,63 @@
    "class": "Mirror",
    "digest": "f5cd395b487fc56a",
    "evidence": [
+    "IngressLimitsSuite",
     "LeiosFetchProtocolSuite"
    ],
-   "note": "maxLeiosFetchIngressBytes, the bytes of five closures of 12 MB, the margin added where nodeToNode reads it",
+   "note": "maxLeiosFetchIngressBytes, 60,000,000 bytes of replies, the margin added where the limits read it",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
      "lines": [
-      180,
-      184
+      309,
+      330
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "leiosFetchProtocolLimits"
     },
     {
      "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/LeiosFetch.hs",
      "lines": [
-      39,
-      40
+      19,
+      22
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "maxLeiosFetchIngressBytes"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Config.hs",
+     "lines": [
+      56,
+      59
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "maxIngressBytes"
+    }
+   ]
+  },
+  "val network.IngressLimits.LeiosFetchRequestBytes": {
+   "class": "Mirror",
+   "digest": "57d16967b936a480",
+   "evidence": [
+    "IngressLimitsSuite",
+    "MuxSuite"
+   ],
+   "note": "the responder's maximumIngressQueue, 1000 * 1000, with no margin added",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
+     "lines": [
+      309,
+      330
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosFetchProtocolLimits"
     }
    ]
   },
@@ -163,19 +268,20 @@
    "class": "Mirror",
    "digest": "6f0ae5733f2fdca6",
    "evidence": [
+    "IngressLimitsSuite",
     "LeiosFetchProtocolSuite"
    ],
-   "note": "leiosNotifyPipelineDepth replies of maxLeiosNotifyReplyBytes, the margin added where nodeToNode reads it",
+   "note": "leiosNotifyPipelineDepth replies of maxLeiosNotifyReplyBytes, the margin added where the limits read it",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs",
      "lines": [
-      272,
-      277
+      278,
+      286
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "leiosNotifyProtocolLimits"
     }
    ]

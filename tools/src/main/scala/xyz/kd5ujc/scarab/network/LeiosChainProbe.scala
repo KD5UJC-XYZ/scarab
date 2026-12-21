@@ -14,7 +14,8 @@ import xyz.kd5ujc.scarab.protocol.{
   Handshake,
   LeiosFetch,
   LeiosNotify,
-  LeiosWord
+  LeiosWord,
+  ReferenceBuild
 }
 import scala.concurrent.duration.*
 
@@ -97,7 +98,6 @@ object LeiosChainProbe extends IOApp:
       step: String
   ): IO[Unit] =
     val protocols = Set(
-      Protocols.Handshake,
       Protocols.ChainSync,
       Protocols.BlockFetch,
       Protocols.KeepAlive,
@@ -106,17 +106,17 @@ object LeiosChainProbe extends IOApp:
     )
     Handle
       .allow[NetworkError] {
-        Bearer.tcp[IO](addr, 10.seconds).flatMap(Mux.resource[IO](_, protocols)).use { mux =>
+        (for
+          bearer <- Bearer.tcp[IO](addr, 10.seconds)
+          connection <- ToolConnection.resource(
+            bearer,
+            protocols,
+            Vector(version -> Handshake.Data(magic, initiatorOnly = true)),
+            Mux.Config(ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios)),
+            Handshake.Suite.LeiosNodeToNode
+          )
+        yield connection).use { case ToolConnection(mux, agreed) =>
           for
-            agreed <- mux
-              .channel(Protocols.Handshake)
-              .flatMap(
-                HandshakeClient.run(
-                  _,
-                  Vector(version -> Handshake.Data(magic, initiatorOnly = true)),
-                  suite = Handshake.Suite.LeiosNodeToNode
-                )
-              )
             _ <- IO.println(s"handshake: version ${agreed.version}")
             _ <- NodeToNode.clients[IO, Bytes](mux, Mux.Role.Initiator, agreed.version, raw).use {
               conn =>

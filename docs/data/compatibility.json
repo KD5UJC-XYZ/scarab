@@ -366,15 +366,18 @@
           "MuxSuite",
           "ClientSuite",
           "ServerSuite",
-          "PeerSuite"
+          "PeerSuite",
+          "IngressLimitsSuite"
         ],
         "issues": [
-          82
+          82,
+          1813
         ]
       },
       "limitations": {
         "issues": [
-          180
+          180,
+          1813
         ]
       },
       "page": "docs/compatibility/network-resource-limits.md"

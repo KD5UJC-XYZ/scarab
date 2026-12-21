@@ -23,16 +23,18 @@ holds no error capability: `send`, `recv` and the clients over it (`ChainSyncCli
 `KeepAliveClient`) raise through the `Raise` of the fiber that calls them. The reader routes each SDU into the
 ingress queue of its mini-protocol and side, counted in bytes against a limit (`IngressLimits`); it never waits
 for a slow protocol, and a peer past the limit ends the connection with `NetworkError.IngressLimit`, the
-reference's `IngressQueueOverRun`. Under the `11.1` and Leios builds the limit is one per protocol, ChainSync
+reference's `IngressQueueOverRun`. Under the `11.1` build the limit is one per protocol, ChainSync
 462,000, BlockFetch 23,068,694, TxSubmission2 721,424 and KeepAlive 1,408 (`Cardano.Network.NodeToNode` of
 ouroboros-network 1.2.0.0). Under the `11.2` build each side has the limit of cardano-node 11.2.4
 (`IngressLimits.directional`, ouroboros-network f4bf3dd0): ChainSync 464,640 to the client and 72,141 to the
 server, BlockFetch 23,083,962 and 78,586, TxSubmission2 101,926 to the outbound and 722,084 to the inbound. The
-Leios build's limits are still rc-2026w49's: rc-2026w50's ouroboros-network 610b560d has limits per direction and
-the idle initiator's rule below, as 11.2 does, and a w50 peer holds what this node sends to them (#1813). Under the
-`11.2` build an initiator, which the node starts eagerly, may receive data only while it runs, from the taking
-of its channel to its `drain`: data before, or bytes it leaves unread, end the connection with
-`NetworkError.UnexpectedIngress`, as network-mux 1.2.0.0 does (`Network/Mux/Ingress.hs:133-143` at f4bf3dd0). The
+Leios build has rc-2026w51's (`IngressLimits.leios`): the same for these protocols (ouroboros-network b658ab88),
+LeiosNotify 1,689,600 for both sides, and LeiosFetch 66,000,000 of replies to the client and 1,000,000 of requests
+to the server (ouroboros-consensus ee9649b0). What else rc-2026w51's network layer changes is tracked on #1813. Under the
+`11.2` and Leios builds an initiator, which the node starts eagerly, may receive data only while it runs, from the
+taking of its channel to its `drain`: data before, or bytes it leaves unread, end the connection with
+`NetworkError.UnexpectedIngress`, as network-mux 1.2.0.0 and 2.0.0.0 do (`Network/Mux/Ingress.hs:133-143`, the same
+at f4bf3dd0 and b658ab88). The
 writer's queue is bounded in messages and `send` waits for room. `Mux.closed` is the typed reason the
 connection ended with (a closed bearer, a framing error, an overrun, a limit of the protocol), and every
 pending operation raises it. Each fiber the connection starts (the KeepAlive pinger, the TxSubmission2 client,
@@ -86,8 +88,8 @@ of an item, the elements of a list, a handshake's terms, a query's detached reco
 verdict on a prefix is its codec's `decodePrefix` on it, and `BaseDifferentialSuite` compares those verdicts with
 the decoders' before they resumed. The Leios clients, which only the hand-run Leios probe uses, read each prefix
 from its start. The ingress queue counts payload bytes against its limit as the reference's does
-(`Network/Mux/Ingress.hs:119-133`, both pins), and under the `11.2` build each SDU's 8-byte header too, as
-network-mux 1.2.0.0 does (`Network/Mux/Ingress.hs:148` at f4bf3dd0); the heap a queued SDU takes beside its payload is not measured
+(`Network/Mux/Ingress.hs:119-133`, both pins), and under the `11.2` and Leios builds each SDU's 8-byte header too,
+as network-mux 1.2.0.0 and 2.0.0.0 do (`Network/Mux/Ingress.hs:147` at f4bf3dd0 and b658ab88); the heap a queued SDU takes beside its payload is not measured
 against the reference's.
 
 **Handshake** (`HandshakeServer`). Reads the proposal, answers through the pure

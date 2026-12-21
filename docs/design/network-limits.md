@@ -68,6 +68,10 @@ direction/mini-protocol has its own counter; a slow consumer never blocks the de
 On overrun, the connection ends with `NetworkError.IngressLimit`. Zero-byte SDUs are rejected by
 the framing codec, so counting positive payload bytes also bounds the number of queued SDUs.
 
+Under the Leios build the budgets are rc-2026w51's, one per side with the SDU headers counted, as `11.2`'s, but for
+LeiosFetch's, which differ by side (`IngressLimits.leios`). A peer of the `11.2` or the Leios build holds 72,141
+bytes of ChainSync requests, 7,214 `MsgRequestNext` each in an SDU of its own, whatever `--chain-sync-high` is here.
+
 Egress admission holds at most 65 messages/fences by default: the configured 64 queue slots plus
 one writer allowance. One semaphore covers the inbox, staged per-channel queues and the current
 write, so importing work never frees admission capacity. The default message ceiling is 2500000

@@ -45,12 +45,10 @@ import xyz.kd5ujc.scarab.network.{
   ChainSyncServer,
   ChainSyncTimeouts,
   FailsOnUncaught,
-  HotBundle,
   LeiosNotification,
   LeiosNotifyServer,
   NetworkError,
   NodeToNode,
-  NodeToNodeServer,
   Peers,
   Protocols,
   ProtocolResults,
@@ -1071,7 +1069,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         (a, b) <- Bearer.inMemory[IO](64)
         result <- typed(
           Served
-            .accept(b, magic, handlers, NodeToNodeServer.Settings(bundle = HotBundle.Leios))
+            .accept(b, magic, handlers, LeiosFetchRig.accepting)
             .background
             .surround(
               NodeToNode
@@ -1080,7 +1078,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                   magic,
                   ChainSyncFixtures.rawItem,
                   (),
-                  NodeToNode.Settings(bundle = HotBundle.Leios)
+                  LeiosFetchRig.dialling
                 )
                 .use { warm =>
                   (warm.applications.activateHot *>
@@ -1176,7 +1174,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         (a, b) <- Bearer.inMemory[IO](64)
         ended <- typed(
           Served
-            .accept(b, magic, handlers, NodeToNodeServer.Settings(bundle = HotBundle.Leios))
+            .accept(b, magic, handlers, LeiosFetchRig.accepting)
             .background
             .surround(
               NodeToNode
@@ -1185,7 +1183,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                   magic,
                   ChainSyncFixtures.rawItem,
                   (),
-                  NodeToNode.Settings(bundle = HotBundle.Leios)
+                  LeiosFetchRig.dialling
                 )
                 .use { warm =>
                   def notifyEnded: IO[NetworkError] =

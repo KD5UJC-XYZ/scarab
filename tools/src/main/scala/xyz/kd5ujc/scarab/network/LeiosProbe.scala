@@ -2,11 +2,13 @@
 package xyz.kd5ujc.scarab.network
 
 import cats.effect.{ExitCode, IO, IOApp, Ref}
-import cats.mtl.Handle
+import cats.mtl.{Handle, Raise}
+import cats.mtl.syntax.all.*
+import cats.syntax.all.*
 import com.comcast.ip4s.*
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, StandardOpenOption}
-import xyz.kd5ujc.scarab.protocol.{Handshake, LeiosFetch, LeiosNotify}
+import xyz.kd5ujc.scarab.protocol.{Handshake, LeiosFetch, LeiosNotify, ReferenceBuild}
 import scala.concurrent.duration.*
 
 /** Read-only probe of a public Leios relay: handshake, KeepAlive, then LeiosNotify (18) pulls for a
@@ -22,7 +24,13 @@ object LeiosProbe extends IOApp:
   // network module cannot reach the ledger's era decoders (the node's reader is `AnnouncedHeaders`)
   private given LeiosNotify.AnnouncementReader = _ => Right(())
 
-  private final case class Tally(counts: Map[String, Int], fetched: Int)
+  /** The Leios build's ingress limits, as the node's connections have. */
+  private[network] val leios = Mux.Config(ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios))
+
+  private[network] val protocols =
+    Set(Protocols.KeepAlive, Protocols.LeiosNotify, Protocols.LeiosFetch)
+
+  private[network] final case class Tally(counts: Map[String, Int], fetched: Int)
 
   def run(args: List[String]): IO[ExitCode] = args match
     case host :: port :: magic :: seconds :: _ :: rest if rest.contains("listen") =>
@@ -47,20 +55,20 @@ object LeiosProbe extends IOApp:
     Handle
       .allow[NetworkError] {
         val addr = SocketAddress(Host.fromString(host).get, Port.fromInt(port).get)
-        val protocols =
-          Set(Protocols.Handshake, Protocols.KeepAlive, Protocols.LeiosNotify, Protocols.LeiosFetch)
+        // the Leios build's versions (rc-2026w49: 14 to 17, the Peras flag from 17)
+        val offers =
+          Vector(14, 15, 16, 17).map(_ -> Handshake.Data(magic, initiatorOnly = false))
         (for
           bearer <- Bearer.tcp[IO](addr, 10.seconds)
-          mux <- Mux.resource[IO](bearer, protocols, Mux.Config(duplex = true))
-        yield mux).use { mux =>
+          connection <- ToolConnection.resource(
+            bearer,
+            protocols,
+            offers,
+            leios.copy(duplex = true),
+            Handshake.Suite.LeiosNodeToNode
+          )
+        yield connection).use { case ToolConnection(mux, agreed) =>
           for
-            hs <- mux.channel(Protocols.Handshake, Mux.Role.Initiator)
-            // the Leios build's versions (rc-2026w49: 14 to 17, the Peras flag from 17)
-            agreed <- HandshakeClient.run(
-              hs,
-              Vector(14, 15, 16, 17).map(_ -> Handshake.Data(magic, initiatorOnly = false)),
-              suite = Handshake.Suite.LeiosNodeToNode
-            )
             _ <- IO.println(s"duplex handshake: version ${agreed.version} data ${agreed.data}")
             ka <- mux.channel(Protocols.KeepAlive, Mux.Role.Initiator)
             n <- mux.channel(Protocols.LeiosNotify, Mux.Role.Responder)
@@ -93,17 +101,18 @@ object LeiosProbe extends IOApp:
     Handle
       .allow[NetworkError] {
         val addr = SocketAddress(Host.fromString(host).get, Port.fromInt(port).get)
-        val protocols =
-          Set(Protocols.Handshake, Protocols.KeepAlive, Protocols.LeiosNotify, Protocols.LeiosFetch)
+        val offers = (if peras then Vector(17) else Vector(14, 15, 16, 17)).map(
+          _ -> Handshake.Data(magic, initiatorOnly = true, peras = peras)
+        )
         val resources =
           for
             bearer <- Bearer.tcp[IO](addr, 10.seconds)
-            mux <- Mux.resource[IO](bearer, protocols)
-          yield mux
-        resources.use { mux =>
-          for
-            start <- IO.monotonic
-            log = (protocol: Int, kind: String, hex: String) =>
+            connection <- ToolConnection
+              .resource(bearer, protocols, offers, leios, Handshake.Suite.LeiosNodeToNode)
+          yield connection
+        resources.use { connection =>
+          IO.monotonic.flatMap { start =>
+            val log = (protocol: Int, kind: String, hex: String) =>
               IO.monotonic.flatMap { now =>
                 val line = s"${(now - start).toMillis}\t$protocol\t$kind\t$hex\n"
                 IO.blocking(
@@ -115,60 +124,77 @@ object LeiosProbe extends IOApp:
                   )
                 ).void
               }
-            hs <- mux.channel(Protocols.Handshake)
-            offers = (if peras then Vector(17) else Vector(14, 15, 16, 17)).map(
-              _ -> Handshake.Data(magic, initiatorOnly = true, peras = peras)
-            )
-            agreed <- HandshakeClient.run(hs, offers, suite = Handshake.Suite.LeiosNodeToNode)
-            _ <- IO.println(s"handshake: version ${agreed.version}")
-            ka <- mux.channel(Protocols.KeepAlive)
-            tally <- Ref.of[IO, Tally](Tally(Map.empty, 0))
-            notify <- mux.channel(Protocols.LeiosNotify).map(LeiosNotifyClient[IO](_))
-            fetch <- mux.channel(Protocols.LeiosFetch).map(LeiosFetchClient[IO](_))
-            count = (k: String) =>
-              tally.update(t => t.copy(counts = t.counts.updated(k, t.counts.getOrElse(k, 0) + 1)))
-            pullOnce: IO[Unit] =
-              notify.requestNext.flatMap { obs =>
-                val kind = obs.message match
-                  case LeiosNotify.Message.Canceled             => "canceled"
-                  case _: LeiosNotify.Message.BlockAnnouncement => "announcement"
-                  case _: LeiosNotify.Message.BlockOffer        => "block-offer"
-                  case _: LeiosNotify.Message.BlockTxsOffer     => "txs-offer"
-                  case _: LeiosNotify.Message.Votes             => "votes"
-                  case _                                        => "other"
-                for
-                  _ <- log(Protocols.LeiosNotify, kind, obs.raw.hex)
-                  _ <- count(kind)
-                  _ <- IO.println(s"notify: $kind (${obs.raw.size} bytes)")
-                  _ <- obs.message match
-                    case LeiosNotify.Message.BlockOffer(point, size) =>
-                      tally.get.flatMap { t =>
-                        if t.fetched >= 3 then IO.unit
-                        else
-                          tally.update(x => x.copy(fetched = x.fetched + 1)) *>
-                            fetch.block(point).flatMap { b =>
-                              val k = b.message match
-                                case LeiosFetch.Message.Block(bytes) =>
-                                  s"block(${bytes.size} bytes, offered $size bytes)"
-                                case _ => "other"
-                              log(Protocols.LeiosFetch, k, b.raw.hex) *> IO.println(
-                                s"fetch: $k (${b.raw.size} bytes)"
-                              )
-                            }
-                      }
-                    case _ => IO.unit
-                yield ()
-              }
-            pings = KeepAliveClient
-              .background[IO](ka, mux)
-              .use(_ =>
-                IO.race(IO.sleep(duration), if pingOnly then IO.never else pullOnce.foreverM).void
+            IO.println(s"handshake: version ${connection.agreed.version}") *>
+              session(connection, duration, pingOnly, log).flatMap(t =>
+                IO.println(s"done after $duration: ${t.counts}, fetched ${t.fetched}")
               )
-            _ <- pings
-            t <- tally.get
-            _ <- IO.println(s"done after $duration: ${t.counts}, fetched ${t.fetched}")
-          yield ()
+          }
         }
       }
       .rescue(e => IO.println(s"ERROR ${e.message}"))
+
+  /** A probe's run over `connection` for `duration`: KeepAlive pings and, unless `pingOnly`,
+    * LeiosNotify pulls with a LeiosFetch block request for each of the first three blocks offered,
+    * every message received given to `log` as its protocol, kind and hex. Only a run that pulls
+    * takes the Leios channels, so under the Leios limits a ping-only run's connection ends with
+    * [[NetworkError.UnexpectedIngress]] if the peer sends on one, as the reference's does; the
+    * connection's end ends the run with its error.
+    */
+  private[network] def session(
+      connection: ToolConnection,
+      duration: FiniteDuration,
+      pingOnly: Boolean,
+      log: (Int, String, String) => IO[Unit]
+  )(using Raise[IO, NetworkError]): IO[Tally] =
+    val mux = connection.mux
+    for
+      ka <- mux.channel(Protocols.KeepAlive)
+      tally <- Ref.of[IO, Tally](Tally(Map.empty, 0))
+      count = (k: String) =>
+        tally.update(t => t.copy(counts = t.counts.updated(k, t.counts.getOrElse(k, 0) + 1)))
+      pullOnce = (notify: LeiosNotifyClient[IO], fetch: LeiosFetchClient[IO]) =>
+        notify.requestNext.flatMap { obs =>
+          val kind = obs.message match
+            case LeiosNotify.Message.Canceled             => "canceled"
+            case _: LeiosNotify.Message.BlockAnnouncement => "announcement"
+            case _: LeiosNotify.Message.BlockOffer        => "block-offer"
+            case _: LeiosNotify.Message.BlockTxsOffer     => "txs-offer"
+            case _: LeiosNotify.Message.Votes             => "votes"
+            case _                                        => "other"
+          for
+            _ <- log(Protocols.LeiosNotify, kind, obs.raw.hex)
+            _ <- count(kind)
+            _ <- IO.println(s"notify: $kind (${obs.raw.size} bytes)")
+            _ <- obs.message match
+              case LeiosNotify.Message.BlockOffer(point, size) =>
+                tally.get.flatMap { t =>
+                  if t.fetched >= 3 then IO.unit
+                  else
+                    tally.update(x => x.copy(fetched = x.fetched + 1)) *>
+                      fetch.block(point).flatMap { b =>
+                        val k = b.message match
+                          case LeiosFetch.Message.Block(bytes) =>
+                            s"block(${bytes.size} bytes, offered $size bytes)"
+                          case _ => "other"
+                        log(Protocols.LeiosFetch, k, b.raw.hex) *> IO.println(
+                          s"fetch: $k (${b.raw.size} bytes)"
+                        )
+                      }
+                }
+              case _ => IO.unit
+          yield ()
+        }
+      pulls =
+        if pingOnly then IO.never[Unit]
+        else
+          (
+            mux.channel(Protocols.LeiosNotify).map(LeiosNotifyClient[IO](_)),
+            mux.channel(Protocols.LeiosFetch).map(LeiosFetchClient[IO](_))
+          ).flatMapN((notify, fetch) => pullOnce(notify, fetch).foreverM)
+      ended = mux.closed.flatMap(_.raise[IO, Unit])
+      _ <- KeepAliveClient
+        .background[IO](ka, mux)
+        .use(_ => IO.race(IO.sleep(duration), IO.race(ended, pulls)).void)
+      t <- tally.get
+    yield t
 end LeiosProbe

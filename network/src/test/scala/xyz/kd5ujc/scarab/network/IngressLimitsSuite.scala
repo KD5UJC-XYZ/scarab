@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
+import cats.syntax.all.*
 import munit.FunSuite
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.protocol.{
+  EbHash,
+  EbPoint,
+  LeiosFetch,
+  LeiosWord,
+  ReferenceBuild,
+  TxBitmaps
+}
+import xyz.kd5ujc.scarab.protocol.Mux as WireMux
 
 /** The ingress queue limits are those of the reference (ouroboros-network 1.2.0.0,
   * `Cardano.Network.NodeToNode`, with the default mini-protocol parameters).
@@ -34,26 +44,25 @@ class IngressLimitsSuite extends FunSuite:
     assertEquals(IngressLimits.nodeToClient(Protocols.LocalStateQuery), 0xffffffffL)
     assertEquals(limit(Protocols.LocalTxMonitor), 0xffffffffL)
 
-  test("the 11.1 and Leios builds keep these limits for both sides, counted in payload bytes"):
-    List(ReferenceBuild.Release11_1, ReferenceBuild.Leios).foreach { build =>
-      val ingress = IngressLimits.nodeToNode(build)
-      assertEquals(ingress.accounting, IngressLimits.Accounting.Payload)
-      List(
-        Protocols.ChainSync,
-        Protocols.BlockFetch,
-        Protocols.TxSubmission2,
-        Protocols.KeepAlive,
-        Protocols.PeerSharing,
-        Protocols.Handshake,
-        Protocols.LeiosNotify,
-        Protocols.LeiosFetch
-      )
-        .foreach { p =>
-          List(Mux.Role.Initiator, Mux.Role.Responder).foreach { role =>
-            assertEquals(ingress.limit(p, role), limit(p), s"$build $p $role")
-          }
+  test("the 11.1 build keeps these limits for both sides, counted in payload bytes"):
+    val ingress = IngressLimits.nodeToNode(ReferenceBuild.Release11_1)
+    assertEquals(ingress.accounting, IngressLimits.Accounting.Payload)
+    assertEquals(ingress.idleInitiator, IngressLimits.IdleInitiator.Queued)
+    List(
+      Protocols.ChainSync,
+      Protocols.BlockFetch,
+      Protocols.TxSubmission2,
+      Protocols.KeepAlive,
+      Protocols.PeerSharing,
+      Protocols.Handshake,
+      Protocols.LeiosNotify,
+      Protocols.LeiosFetch
+    )
+      .foreach { p =>
+        List(Mux.Role.Initiator, Mux.Role.Responder).foreach { role =>
+          assertEquals(ingress.limit(p, role), limit(p), s"$p $role")
         }
-    }
+      }
 
   /** cardano-node 11.2.4's limits (`chainSyncProtocolLimits` and its neighbours,
     * `cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:338-516`, ouroboros-network f4bf3dd0),
@@ -69,7 +78,7 @@ class IngressLimitsSuite extends FunSuite:
     val expected = Map(
       ReferenceBuild.Release11_1 -> (462000L, 924000L),
       ReferenceBuild.Release11_2 -> (464640L, 929280L),
-      ReferenceBuild.Leios -> (462000L, 924000L)
+      ReferenceBuild.Leios -> (464640L, 929280L)
     )
     for build <- ReferenceBuild.values do
       val (default, wide) = expected(build)
@@ -108,6 +117,62 @@ class IngressLimitsSuite extends FunSuite:
       )
     assertEquals(deeper.limit(Protocols.ChainSync, Mux.Role.Initiator), 929280L)
     assertEquals(deeper.limit(Protocols.ChainSync, Mux.Role.Responder), 72141L)
+
+  /** rc-2026w51's limits, worked out by hand from the default parameters: ouroboros-network
+    * b658ab88 `cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:486-649`, and for the Leios
+    * protocols ouroboros-consensus ee9649b0 `Network/NodeToNode/LeiosNotify.hs:281-286` and
+    * `Network/NodeToNode/LeiosFetch.hs:313-330`.
+    */
+  private val leios = IngressLimits.nodeToNode(ReferenceBuild.Leios)
+  private def atLeios(p: Int) =
+    (leios.limit(p, Mux.Role.Initiator), leios.limit(p, Mux.Role.Responder))
+
+  test("Leios: SDU headers count toward the limit, and an idle initiator receives nothing"):
+    assertEquals(leios.accounting, IngressLimits.Accounting.Framed)
+    assertEquals(leios.idleInitiator, IngressLimits.IdleInitiator.Refused)
+
+  test("Leios: the limits of ouroboros-network's mini-protocols, by side"):
+    assertEquals(atLeios(Protocols.Handshake), (5760L, 5760L))
+    assertEquals(atLeios(Protocols.ChainSync), (464640L, 72141L))
+    assertEquals(atLeios(Protocols.BlockFetch), (23083962L, 78586L))
+    assertEquals(atLeios(Protocols.TxSubmission2), (101926L, 722084L))
+    assertEquals(atLeios(Protocols.KeepAlive), (1416L, 1416L))
+    assertEquals(atLeios(Protocols.PeerSharing), (5760L, 1584L))
+
+  test("Leios LeiosNotify: 1.1 * 1000 replies of 1536 bytes, for both sides"):
+    assertEquals(atLeios(Protocols.LeiosNotify), (1689600L, 1689600L))
+
+  test("Leios LeiosFetch: 1.1 * 60 MB of replies to the client, 1 MB of requests to the server"):
+    assertEquals(atLeios(Protocols.LeiosFetch), (66000000L, 1000000L))
+
+  test("Leios: the limits follow the parameters they are derived from"):
+    val deeper = IngressLimits
+      .nodeToNode(
+        ReferenceBuild.Leios,
+        IngressLimits.Parameters(chainSyncPipeliningHighMark = 600)
+      )
+    assertEquals(deeper.limit(Protocols.ChainSync, Mux.Role.Initiator), 929280L)
+    assertEquals(deeper.limit(Protocols.ChainSync, Mux.Role.Responder), 72141L)
+
+  test("Leios: a full pipeline of the largest LeiosFetch requests fits the server's limit"):
+    // what this node's client may leave unread at a peer: as many requests as it pipelines, each
+    // naming every transaction of the largest endorser block, each in an SDU of its own
+    val hash = EbHash.fromBytes(Bytes(Vector.fill(32)(0xff.toByte)))
+    val bytes = for
+      slot <- LeiosWord.Word64.from(LeiosWord.Word64.Max)
+      full <- LeiosWord.Word64.from(LeiosWord.Word64.Max)
+      windows <- (0 until LeiosFetch.MaxBitmapEntries).toVector
+        .traverse(i => LeiosWord.Word16.from(i).map(_ -> full))
+      request <- LeiosFetch.encode(
+        LeiosFetch.Message.BlockTxsRequest(EbPoint(slot, hash), TxBitmaps(windows))
+      )
+    yield request.size.toLong
+    assertEquals(bytes, Right(2984L))
+    val pipeline = bytes.map(size =>
+      LeiosFetchPipelined.PipelineDepth.toLong * (size + WireMux.HeaderBytes.toLong)
+    )
+    assertEquals(pipeline, Right(448800L))
+    assert(pipeline.exists(_ < leios.limit(Protocols.LeiosFetch, Mux.Role.Responder)))
 
   /** The upstream cases of the 11.2 limits, whole (`NodeToNode ingress limits`,
     * `cardano-diffusion/tests/sim/Test/Cardano/Network/NodeToNode.hs:12-62`, ouroboros-network
