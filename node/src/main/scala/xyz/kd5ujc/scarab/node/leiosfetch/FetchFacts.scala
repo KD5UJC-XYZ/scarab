@@ -74,7 +74,7 @@ import FetchRuntime.given
 final class FetchFacts[F[_], P, A, G, E] private (
     shared: Shared[F, Held[F, P, A, G, E]],
     config: FetchConfig,
-    defect: Throwable => E
+    faults: Faults[E]
 )(using F: Temporal[F], order: Order[P]):
   private type Tx[X] = FetchRuntime.Transact[RoundTrips, P, X]
   private type Step[X] = FetchRuntime.Step[RoundTrips, P, X]
@@ -116,7 +116,7 @@ final class FetchFacts[F[_], P, A, G, E] private (
     ReceiptTasks(
       shared,
       Lens[State, ReceiptState[F, E]](_.receipts)(r => _.copy(receipts = r)),
-      defect
+      faults
     )
 
   /** A body's abandonment, for [[bodies]]' abort: its exact local claim released
@@ -485,13 +485,13 @@ object FetchFacts:
 
   /** Empty facts and their signal, for settings checked against what the mux admits unread, or
     * their refusal (`newRuntime`, `Runtime.hs:209-213` at ee9649b0, which throws `InvalidConfig`),
-    * with empty queues of the capacities given (`Kernel.hs:284-286`) and no receipt; `defect` gives
-    * a receipt's unexpected exception its type.
+    * with empty queues of the capacities given (`Kernel.hs:284-286`) and no receipt; `faults` gives
+    * a receipt's unexpected exception and cancellation their type.
     */
   def create[F[_], P: Order, A, G, E](
       settings: FetchSettings,
       capacities: WorkCapacities,
-      defect: Throwable => E
+      faults: Faults[E]
   )(using
       F: Temporal[F],
       refused: Raise[F, InvalidFetchSettings]
@@ -519,5 +519,5 @@ object FetchFacts:
                 readiness
               )
             )
-            .map(new FetchFacts(_, config, defect))
+            .map(new FetchFacts(_, config, faults))
       )

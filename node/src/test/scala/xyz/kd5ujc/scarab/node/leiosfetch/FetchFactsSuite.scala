@@ -185,8 +185,14 @@ class FetchFactsSuite extends FailsOnUncaught:
       opened <- faults(clientOf(facts, 0).use(IO.pure))
       _ <- facts.claimLocalForge(point(0))
       release = BodyWork[IO, Int](IO.unit, facts.runtime.releaseLocalForge[Total](point(0)))
-      transferred <- facts.receipts.withReceiptTransfer(facts.abandonBody(release))(
-        Raise[IO, Throwable].raise[Throwable, Unit](new Exception("transfer failed"))
+      transferred <- unstopped(
+        facts.receipts
+          .withReceiptSubmissionResult(
+            facts.receipts.withReceiptTransfer(facts.abandonBody(release))(
+              Raise[IO, Throwable].raise[Throwable, Unit](new Exception("transfer failed"))
+            )
+          )
+          .map(_.flatten)
       )
       refused <- faults(clientOf(facts, 1).use(IO.pure))
       claims <- facts.facts.map(_.localForges.toList)
@@ -202,6 +208,38 @@ class FetchFactsSuite extends FailsOnUncaught:
       assertEquals(refused.map(_ => ()), Left(RuntimeError.ClientClosed))
       assertEquals(queues, List.fill(3)(Left(WorkClosed)))
   }
+
+  // `failedReceiptTransfer` (`Wire.hs:374-450` at ee9649b0) on the facts' own claims: a write
+  // the writer accepted, whose transfer to a receipt owner fails before it installs the owner, or
+  // is interrupted at its blocking wait by its peer's cancellation or by the node's abort. Each
+  // closes admission before the accepted claim, the request's `(NetworkOwner key, True)`, is
+  // released, in one step; the replacement copy is refused; the producer is joined; and the scope
+  // ends with the original cause. Here the release runs only if, in its step, admission is closed
+  // and the claim is the accepted one, so a release seen is the reference's `cleaned`; the
+  // replacement is tried once the scope ends, admission's closing being for good. Of the
+  // reference's `withTxCopies` (`Wire.hs:160-203`), the block processed and the planner's
+  // assignment are replaced by admitting the transactions request to each of the two clients
+  // directly, and `writeTxs` (`Wire.hs:411`) by nothing, as no writer is part of these facts. The reference's
+  // producer returns `Nothing` when its peer's `ThreadKilled` is caught there; a cancelled fiber
+  // here ends cancelled.
+  List(Transfer.InstallFault, Transfer.PeerCancelled, Transfer.ScopeAborted).foreach(failure =>
+    test(s"a failed receipt transfer of an accepted write releases its claim: $failure") {
+      (1L to 20L).toList.traverse_(seed =>
+        TestControl
+          .executeEmbed(failedReceiptTransfer(failure), EveryStep, Some(seedOf(seed)))
+          .map((original, joined, cleaned, replacement) =>
+            assert(original, s"seed $seed: the original cause was lost")
+            assert(joined, s"seed $seed: the producer was not joined")
+            assert(cleaned, s"seed $seed: the accepted claim was not released after closing")
+            assertEquals(
+              replacement,
+              Left(AdmissionRejection.SourceClosed),
+              s"seed $seed: the replacement was admitted"
+            )
+          )
+      )
+    }
+  )
 
   test("the kernel's close closes every queue, and the receipts stay open") {
     for
@@ -244,7 +282,7 @@ class FetchFactsSuite extends FailsOnUncaught:
         .allow[Throwable](
           facts.bodies.withOwnedWorkN(
             OwnedWorkers.Workers.One,
-            faults,
+            workFaults,
             (_, work) => facts.abandonBody(work)
           )((_, work) => started.complete(()) >> work.run.as(IO.pure(false)))(
             started.get >> IO.raiseError[Unit](new Exception("node stopped"))
@@ -500,7 +538,7 @@ class FetchFactsSuite extends FailsOnUncaught:
     Handle
       .allow[InvalidFetchSettings](
         FetchFacts
-          .create[IO, Int, Unit, Unit, Throwable](settings, WorkCapacities.default, identity)
+          .create[IO, Int, Unit, Unit, Throwable](settings, WorkCapacities.default, workFaults)
           .as(none[InvalidFetchSettings])
       )
       .rescue(e => IO.some(e))
@@ -666,6 +704,133 @@ object FetchFactsSuite:
   private def seedOf(n: Long): String =
     Base64.getEncoder.encodeToString(n.toString.getBytes(StandardCharsets.UTF_8))
 
+  /** How `failedReceiptTransfer` 's transfer fails (`TransferFailure`, `Wire.hs:379` at ee9649b0).
+    */
+  enum Transfer derives CanEqual:
+    case InstallFault, PeerCancelled, ScopeAborted
+
+  /** `TransferFault` (`Wire.hs:374-377` at ee9649b0). */
+  case object TransferFault extends Exception("the transfer failed")
+
+  /** A producer's wait that only an interruption ends. */
+  def parked[S <: AnyRef](using
+      producer: ReceiptTasks.Producer[IO, S],
+      stop: Raise[IO, ReceiptTasks.Stopped.type]
+  ): IO[Unit] = producer.interruptible(IO.never[Unit])
+
+  /** `failedReceiptTransfer` (`Wire.hs:385-442` at ee9649b0): whether the scope ended with the
+    * original cause, the producer was joined, the accepted claim was released after admission
+    * closed, and the replacement copy's admission.
+    */
+  def failedReceiptTransfer(
+      failure: Transfer
+  ): IO[(Boolean, Boolean, Boolean, Either[AdmissionRejection, AttemptKey[Int]])] =
+    created.flatMap(facts =>
+      val now = MonotonicTime.of(Duration.Zero)
+      val request = FetchRequest.Transactions(
+        point(0),
+        cats.data.NonEmptyMap.one(
+          0,
+          xyz.kd5ujc.scarab.consensus.leios.LeiosJob(
+            cats.data.NonEmptySet.one(0),
+            BytesSize.wrap(1000L),
+            xyz.kd5ujc.scarab.consensus.leios.JobCommitment.of(Nil)
+          )
+        )
+      )
+      val work = xyz.kd5ujc.scarab.consensus.leios.fetch.RuntimeState.workOf(request)
+      // `dispatchTx` (`Wire.hs:199-205` at ee9649b0).
+      def dispatch(client: ClientRef[Int], key: AttemptKey[Int]): IO[Unit] =
+        need(facts.takeRequest(client)) >> facts
+          .commitRequest(client, key)
+          .flatMap(committed =>
+            IO(munit.Assertions.assert(committed, "the request was not committed"))
+          ) >> facts.observeSend(client, now) >> need(facts.installReceiver(client, key))
+      def copy(client: ClientRef[Int]): IO[AttemptKey[Int]] =
+        need(facts.enqueue(client, now, request)).flatMap(
+          _.fold(
+            reason => IO.raiseError(new AssertionError(s"admission rejected: $reason")),
+            IO.pure
+          )
+        )
+      need(
+        (clientOf(facts, 0), clientOf(facts, 1), clientOf(facts, 2)).tupled.use((a, b, candidate) =>
+          for
+            // `withTxCopies` (`Wire.hs:163-183` at ee9649b0): the first copy dispatched to `a`,
+            // whose head then expires, and the second to `b`.
+            key <- copy(a)
+            _ <- dispatch(a, key)
+            _ <- facts.expireHeads(MonotonicTime.of(1.hour), _ => true)
+            second <- copy(b)
+            _ <- dispatch(b, second)
+            // The other physical copy goes, so a replacement would be admitted if closing and the
+            // release of the accepted claim were wrongly separated.
+            _ <- facts.closeClient(b)
+            start <- IO.deferred[Unit]
+            entered <- IO.deferred[Unit]
+            // `abandonAccepted` is `settleReceipt` (`Client/Replies.hs:230` at ee9649b0).
+            abandon = (held: FetchFacts.Held[IO, Int, Unit, Unit, Throwable]) =>
+              val accepted = PendingClaim(PendingOwner.Network(key), Acceptance.Accepted)
+              if facts.receipts.closingIn(held) && held.state.pending.get(work).contains(accepted)
+              then
+                facts.abandonBody(BodyWork(IO.unit, facts.runtime.settleReceipt[Total](key, work)))(
+                  held
+                )
+              else (held, Readiness.Notice.Quiet)
+            producer <- (start.get >> OwnershipSuite.caught[ReceiptTasks.Stopped.type, Unit](
+              facts.receipts.withReceiptSubmission(
+                facts.completeWire(a, key, now) >> facts
+                  .claimUseful(key)
+                  .flatMap(claimed =>
+                    IO(munit.Assertions.assert(claimed, "useful transfer never claimed its job"))
+                  ) >>
+                  facts.receipts
+                    .withReceiptTransfer(abandon)(
+                      facts.acceptReply(key, work) >> entered.complete(()) >> (failure match
+                        case Transfer.InstallFault =>
+                          Raise[IO, Throwable].raise[Throwable, Unit](TransferFault)
+                        case _ => parked)
+                    )
+                    .flatMap(transferred =>
+                      IO(
+                        munit.Assertions.assertEquals(
+                          transferred,
+                          None,
+                          "failed transfer acquired a receipt owner"
+                        )
+                      )
+                    )
+              )
+            )).start
+            outcome <- OwnershipSuite
+              .caught[Throwable, Unit](
+                facts.receipts.withReceiptTasks(
+                  start.complete(()) >> entered.get >> (failure match
+                    case Transfer.InstallFault  => IO.never[Unit]
+                    case Transfer.PeerCancelled => producer.cancel >> IO.never[Unit]
+                    case Transfer.ScopeAborted  => IO.raiseError[Unit](TransferFault))
+                )
+              )
+              .attempt
+            // The producer returns, its transfer having caught the stop, but where its peer
+            // cancelled it.
+            joined <- (failure, producer.join) match
+              case (Transfer.PeerCancelled, ended) => ended.map(_.isCanceled)
+              case (_, ended) =>
+                ended.flatMap(_.fold(IO.pure(false), _ => IO.pure(false), _.map(_ == Right(()))))
+            pending <- facts.facts.map(_.pending.get(work))
+            replacement <- need(facts.enqueue(candidate, now, request))
+          yield
+            val original = (failure, outcome) match
+              case (Transfer.InstallFault, Right(Left(cause)))  => cause eq TransferFault
+              case (Transfer.PeerCancelled, Right(Left(cause))) => cause eq workFaults.cancelled
+              case (Transfer.ScopeAborted, Left(cause))         => cause eq TransferFault
+              case _                                            => false
+            (original, joined, pending.isEmpty, replacement)
+        )
+      )
+    )
+
   /** Facts for the default settings, on the instance given. */
   def created(using Temporal[IO]): IO[Facts] =
     Handle
@@ -673,18 +838,24 @@ object FetchFactsSuite:
         FetchFacts.create[IO, Int, Unit, Unit, Throwable](
           FetchSettings.default,
           WorkCapacities.default,
-          identity
+          workFaults
         )
       )
       .rescue(e => IO.raiseError(new AssertionError(s"settings refused: $e")))
 
   /** The faults the facts' queues tell, as exceptions: these cases raise none of their own. */
-  val faults: Faults[Throwable] =
+  val workFaults: Faults[Throwable] =
     Faults(
       identity,
       new java.util.concurrent.CancellationException("the work was cancelled"),
       new IllegalStateException("a queued key without its entry")
     )
+
+  /** A producer's program, which no abort stops. */
+  def unstopped[A](body: Raise[IO, ReceiptTasks.Stopped.type] ?=> IO[A]): IO[A] =
+    Handle
+      .allow[ReceiptTasks.Stopped.type](body)
+      .rescue(_ => IO.raiseError(new AssertionError("the producer was stopped")))
 
   /** A program on owned work, or its refusal. */
   def closedOrNot[A](body: Raise[IO, WorkClosed.type] ?=> IO[A]): IO[Either[WorkClosed.type, A]] =

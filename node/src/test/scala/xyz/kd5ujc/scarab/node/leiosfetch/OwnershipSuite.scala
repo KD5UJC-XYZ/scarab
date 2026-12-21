@@ -376,7 +376,7 @@ class OwnershipSuite extends FailsOnUncaught:
         .flatMap(Shared.create(Trio(empty, empty, ReceiptState.empty), _))
       left = OwnedWorkers(shared, Trio.left, _ => false)
       right = OwnedWorkers(shared, Trio.right, _ => false)
-      tasks = ReceiptTasks(shared, Trio.receipts, Fault.Defect(_))
+      tasks = ReceiptTasks(shared, Trio.receipts, faults)
       gate <- Deferred[IO, Unit]
       entered <- CountDownLatch[IO](count)
       joined <- Ref[IO].of(0)
@@ -389,8 +389,13 @@ class OwnershipSuite extends FailsOnUncaught:
       producer = (_: Int, _: Unit) => (r: Handle[IO, Fault]) ?=> failAfterGate(r).as(IO.pure(false))
       result <- caught[Fault, Unit](
         tasks.withReceiptTasks(
-          tasks
-            .withReceiptSubmission(tasks.forkReceipt(failAfterGate(summon[Handle[IO, Fault]])))
+          ReceiptTasksSuite
+            .stoppable(
+              tasks.withReceiptSubmission(
+                tasks.forkReceipt(failAfterGate(summon[Handle[IO, Fault]]))
+              )
+            )
+            .void
             .whenA(receiptAlso) >>
             left.withOwnedWork(faults)(producer)(
               right.withOwnedWork(faults)(producer)(

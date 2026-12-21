@@ -2,8 +2,8 @@
  "entries": {
   "class node.leiosfetch.ReceiptTasks.ReceiptState": {
    "class": "Gap",
-   "digest": "d3c35af385b21c43",
-   "note": "closing and aborting as one phase; each producer's stop in place of its ThreadId; each receipt's fiber in place of its Async",
+   "digest": "60afa9d15549de08",
+   "note": "closing and aborting as one phase; the running producers as identities, which the aborting phase stops at their next blocking wait, in place of their ThreadIds; each receipt's fiber in place of its Async",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -64,7 +64,7 @@
   },
   "def node.leiosfetch.ReceiptTasks#forkReceipt": {
    "class": "Gap",
-   "digest": "c16445fc64715954",
+   "digest": "ba32031ca3334a19",
    "note": "a receipt that ends well removes itself from the children in its last step, where the reference reaps finished handles on the next fork; a receipt ends with its fault as a value, which it records",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -105,7 +105,7 @@
   },
   "def node.leiosfetch.ReceiptTasks#withReceiptSubmission": {
    "class": "Mirror",
-   "digest": "1838a7b723d805da",
+   "digest": "a4a1ed3c450fd23e",
    "evidence": [
     "ReceiptTasksSuite",
     "OwnershipSuite"
@@ -126,8 +126,8 @@
   },
   "def node.leiosfetch.ReceiptTasks#withReceiptSubmissionResult": {
    "class": "Gap",
-   "digest": "86e57cdf9bd621b9",
-   "note": "an abort stops a running producer by completing the stop it registered, which cancels its action and its caller, where the reference throws ThreadKilled to its thread; the action is cancelable by its caller, where the reference runs it under mask_ and it is interruptible only where it blocks",
+   "digest": "6a2dbf8923913c2e",
+   "note": "the action runs masked as under mask_, interruptible only at the blocking waits its Producer runs; an abort stops a running producer at such a wait, which sees the aborting phase and raises Stopped, where the reference throws ThreadKilled to its thread, so a masked caller does not keep it from ending",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -163,15 +163,11 @@
    ]
   },
   "def node.leiosfetch.ReceiptTasks#withReceiptTransfer": {
-   "class": "Mirror",
-   "digest": "365222cb4bb7a357",
-   "evidence": [
-    "ReceiptTasksSuite",
-    "OwnershipSuite",
-    "FetchFactsSuite"
-   ],
-   "note": "a fault of the transfer, typed or a defect, is recorded with the accepted claim's release in one transaction",
-   "structure": "same",
+   "class": "Gap",
+   "digest": "04d5f2dfb0b29518",
+   "note": "a fault of the transfer, typed or a defect, the abort's Stopped at a blocking wait, or the caller's cancellation, is recorded with the accepted claim's release in one transaction, a cancellation as Faults.cancelled; a producer whose caller cancelled it ends cancelled, where the reference's catches ThreadKilled and returns Nothing (failedReceiptTransfer, Wire.hs:374-450, run in ReceiptTasksSuite and FetchFactsSuite)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
@@ -187,7 +183,7 @@
   },
   "def node.leiosfetch.ReceiptTasks.ReceiptState.empty": {
    "class": "Mirror",
-   "digest": "403aa2c9d729af0a",
+   "digest": "4b9512736168b415",
    "evidence": [
     "ReceiptTasksSuite",
     "OwnershipSuite"
@@ -230,6 +226,15 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "class node.leiosfetch.ReceiptTasks.Producer",
+    "def node.leiosfetch.ReceiptTasks.Producer#await",
+    "def node.leiosfetch.ReceiptTasks.Producer#interruptible",
+    "object node.leiosfetch.ReceiptTasks.Stopped"
+   ],
+   "reason": "a producer's blocking waits, the only points of its masked action that its caller's cancellation and the scope's abort reach, as a blocking STM transaction or call is interruptible under mask_; and the abort's stop they raise, the reference's ThreadKilled from withReceiptTasks' abort (ReceiptTasks.hs:160-168)"
+  },
   {
    "definitions": [
     "class node.leiosfetch.ReceiptTasks",

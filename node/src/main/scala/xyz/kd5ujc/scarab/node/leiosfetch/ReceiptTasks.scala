@@ -2,34 +2,42 @@
 package xyz.kd5ujc.scarab.node.leiosfetch
 
 import cats.Defer
-import cats.effect.kernel.{Deferred, Fiber, Outcome, Temporal}
+import cats.effect.kernel.{Fiber, Outcome, Poll, Temporal}
 import cats.effect.syntax.all.*
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import monocle.Lens
 import xyz.kd5ujc.scarab.network.Fibers
 
-import ReceiptTasks.{Phase, ReceiptState}
+import ReceiptTasks.{Phase, Producer, ReceiptState, Stopped}
 
 /** The node's owners of accepted writes, which outlive the client that submitted them
   * (`ReceiptTasks`, ouroboros-consensus ee9649b0 `MiniProtocol/LeiosFetch/ReceiptTasks.hs`). A
   * handler submits inside [[withReceiptSubmission]]; once the writer has accepted its write, it
-  * hands what is left, the wait for the write and the settlement after it, to [[forkReceipt]] and
-  * returns. [[withReceiptTasks]] encloses the node's use of them: on a normal end it closes
-  * admission, waits for the submitting handlers and joins the receipts; on a fault it cancels both.
+  * hands what is left, the wait for the write and the settlement after it, to [[forkReceipt]]
+  * inside [[withReceiptTransfer]], and returns. [[withReceiptTasks]] encloses the node's use of
+  * them: on a normal end it closes admission, waits for the submitting handlers and joins the
+  * receipts; on a fault it stops both.
   *
   * Its state is the part of `S` that `receipts` focuses on, in the state the fetch shares, so that
   * a failure is recorded in the same transaction as the claim it abandons, and the runtime reads
   * whether it closes in its own transactions, as the reference reads `receiptClosing` there.
   *
+  * A producer runs masked, as the reference's runs under `mask_`: only the waits it marks as
+  * blocking, through its [[ReceiptTasks.Producer]], let in its caller's cancellation and the
+  * scope's abort, as only a blocking STM transaction or call is interruptible under `mask_`. So the
+  * writer's acceptance and the transfer to a receipt owner cannot be parted. The abort's stop is
+  * [[ReceiptTasks.Stopped]], raised at the producer's next blocking wait whatever its caller's
+  * mask, where the reference throws `ThreadKilled` to its thread.
+  *
   * A receipt ends with a value: its fault, an `E`, is recorded as the first failure and raised in
-  * the fiber of [[withReceiptTasks]], which cancels the rest first. Only the first counts; one
+  * the fiber of [[withReceiptTasks]], which stops the rest first. Only the first counts; one
   * recorded while the scope aborts is expected and dropped (`recordFailure`).
   */
 final class ReceiptTasks[F[_], S <: AnyRef, E](
     shared: Shared[F, S],
     receipts: Lens[S, ReceiptState[F, E]],
-    defect: Throwable => E
+    faults: Faults[E]
 )(using F: Temporal[F]):
 
   /** Suspends a program built from the scope's effects, for [[Fibers.scoped]]. */
@@ -48,6 +56,8 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
   /** `atomically receiptClosing`. */
   def closing: F[Boolean] = shared.get.map(closingIn)
 
+  private def abortingIn(state: S): Boolean = receipts.get(state).phase == Phase.Aborting
+
   /** `recordFailure` (`ReceiptTasks.hs:101-104` at ee9649b0) as part of a transaction: the first
     * failure closes admission; one recorded while aborting, or after another, is dropped.
     */
@@ -57,71 +67,73 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
     else put(state, part.copy(phase = Phase.Closing, failure = Some(fault)))
 
   /** `withReceiptSubmission` (`ReceiptTasks.hs:59-63` at ee9649b0). */
-  def withReceiptSubmission(action: F[Unit]): F[Unit] = withReceiptSubmissionResult(action).void
+  def withReceiptSubmission(action: Producer[F, S] ?=> F[Unit]): F[Unit] =
+    withReceiptSubmissionResult(action).void
 
   /** `withReceiptSubmissionResult` (`ReceiptTasks.hs:65-83` at ee9649b0): `action` as a producer,
     * registered in the transaction that checks admission is open, and unregistered once it ends;
-    * `None` if admission is closed. An abort stops a producer still running: `action` is cancelled,
-    * and so is its caller, as the reference kills the producer's thread.
+    * `None` if admission is closed. The whole runs masked: `action` is interruptible only at the
+    * blocking waits it runs through its [[Producer]]. An abort stops it there with [[Stopped]],
+    * which reaches the caller once the producer is unregistered.
     */
-  def withReceiptSubmissionResult[A](action: F[A]): F[Option[A]] =
+  def withReceiptSubmissionResult[A](action: Producer[F, S] ?=> F[A]): F[Option[A]] =
     F.uncancelable(poll =>
-      F.deferred[Unit]
-        .flatMap(stop =>
-          shared
-            .commit(state =>
-              val part = receipts.get(state)
-              if part.phase != Phase.Open then quiet(state, none[BigInt])
-              else
-                quiet(
-                  put(
-                    state,
-                    part.copy(
-                      nextId = part.nextId + 1,
-                      producers = part.producers.updated(part.nextId, stop)
-                    )
-                  ),
-                  part.nextId.some
-                )
+      shared
+        .commit(state =>
+          val part = receipts.get(state)
+          if part.phase != Phase.Open then quiet(state, none[BigInt])
+          else
+            quiet(
+              put(
+                state,
+                part.copy(nextId = part.nextId + 1, producers = part.producers + part.nextId)
+              ),
+              part.nextId.some
             )
-            .flatMap(
-              _.traverse(id =>
-                poll(
-                  F.race(stop.get, action).flatMap(_.fold(_ => F.canceled >> F.never[A], F.pure))
+        )
+        .flatMap(
+          _.traverse(id =>
+            action(using Producer(poll, shared, abortingIn))
+              .guarantee(
+                shared.commit(state =>
+                  val part = receipts.get(state)
+                  quiet(put(state, part.copy(producers = part.producers - id)), ())
                 )
-                  .guarantee(
-                    shared.commit(state =>
-                      val part = receipts.get(state)
-                      quiet(put(state, part.copy(producers = part.producers - id)), ())
-                    )
-                  )
               )
-            )
+          )
         )
     )
 
   /** `withReceiptTransfer` (`ReceiptTasks.hs:85-99` at ee9649b0): `transfer` installs the accepted
-    * write's receipt owner and returns; if it fails first, its fault is recorded and the exact
-    * accepted claim released by `abandonAccepted`, in one transaction, and `None` says the fatal
-    * teardown owns the write.
+    * write's receipt owner and returns, in the producer's mask. If it fails first, its fault is
+    * recorded and the exact accepted claim released by `abandonAccepted`, in one transaction, and
+    * `None` says the fatal teardown owns the write. So is it if a blocking wait of `transfer` is
+    * where the abort's stop, or the caller's cancellation, reaches it, as the reference catches
+    * `ThreadKilled` there: the stop is dropped as the scope aborts, the cancellation is recorded as
+    * [[Faults.cancelled]], and the cancellation goes on, a cancelled fiber not returning. Only a
+    * producer transfers, in its mask, which this adds nothing to: its own `uncancelable` would
+    * leave `transfer` 's blocking waits uninterruptible.
     */
   def withReceiptTransfer[A](abandonAccepted: S => (S, Readiness.Notice))(
-      transfer: Handle[F, E] ?=> F[A]
-  ): F[Option[A]] =
-    F.uncancelable(_ =>
-      Fibers
-        .scoped[F, E, A](defect)(transfer)
-        .flatMap(
-          _.fold(
-            fault =>
-              shared.commit(state =>
-                val (after, notice) = abandonAccepted(recordFailureIn(state, fault))
-                (after, none[A], notice)
-              ),
-            done => F.pure(done.some)
-          )
-        )
-    )
+      transfer: (Handle[F, E], Raise[F, Stopped.type]) ?=> F[A]
+  )(using @scala.annotation.unused producer: Producer[F, S]): F[Option[A]] =
+    def failed(fault: E): F[Option[A]] =
+      shared.commit(state =>
+        val (after, notice) = abandonAccepted(recordFailureIn(state, fault))
+        (after, none[A], notice)
+      )
+    Fibers
+      .scoped[F, E, Either[Stopped.type, A]](faults.defect)(
+        Handle
+          .allow[Stopped.type](transfer.map(_.asRight[Stopped.type]))
+          .rescue(stopped => F.pure(stopped.asLeft[A]))
+      )
+      .onCancel(failed(faults.cancelled).void)
+      .flatMap {
+        case Left(fault)         => failed(fault)
+        case Right(Left(_))      => failed(faults.cancelled)
+        case Right(Right(value)) => F.pure(value.some)
+      }
 
   /** `forkReceipt` (`ReceiptTasks.hs:106-128` at ee9649b0): `action` as a receipt of the node, on a
     * fiber of its own that starts only once it is installed, so that a fast receipt cannot end
@@ -135,7 +147,7 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
           F.start(
             started.get.flatMap(id =>
               Fibers
-                .scoped[F, E, Unit](defect)(action)
+                .scoped[F, E, Unit](faults.defect)(action)
                 .flatMap(
                   _.fold[F[Unit]](
                     fault => shared.commit(state => quiet(recordFailureIn(state, fault), ())),
@@ -214,16 +226,14 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
         .flatMap(Fibers.land(_))
     )
 
-  /** `abort`: admission closes, every producer is stopped and waited for, and every receipt is
-    * cancelled and joined.
+  /** `abort`: admission closes, every producer is stopped at its next blocking wait and waited for,
+    * and every receipt is cancelled and joined.
     */
   private def abort: F[Unit] =
-    shared
-      .commit(state =>
-        val part = receipts.get(state)
-        quiet(put(state, part.copy(phase = Phase.Aborting)), part.producers.values.toList)
-      )
-      .flatMap(_.traverse_(_.complete(()).void)) >>
+    shared.commit(state =>
+      val part = receipts.get(state)
+      quiet(put(state, part.copy(phase = Phase.Aborting)), ())
+    ) >>
       shared
         .await[List[Fiber[F, Throwable, Unit]], List[Fiber[F, Throwable, Unit]]](state =>
           val part = receipts.get(state)
@@ -244,13 +254,13 @@ object ReceiptTasks:
     case Open, Closing, Aborting
 
   /** `ReceiptState` (`ReceiptTasks.hs:38-51` at ee9649b0): the phase; the next identity of a
-    * producer or receipt, never sent; each running producer's stop; each installed receipt; and the
-    * first failure, kept until the scope ends.
+    * producer or receipt, never sent; the running producers, which the abort's phase stops; each
+    * installed receipt; and the first failure, kept until the scope ends.
     */
   final case class ReceiptState[F[_], E](
       phase: Phase,
       nextId: BigInt,
-      producers: Map[BigInt, Deferred[F, Unit]],
+      producers: Set[BigInt],
       children: Map[BigInt, Fiber[F, Throwable, Unit]],
       failure: Option[E]
   )
@@ -258,4 +268,57 @@ object ReceiptTasks:
   object ReceiptState:
     /** `newReceiptTasks` (`ReceiptTasks.hs:53-54` at ee9649b0). */
     def empty[F[_], E]: ReceiptState[F, E] =
-      ReceiptState(Phase.Open, BigInt(0), Map.empty, Map.empty, None)
+      ReceiptState(Phase.Open, BigInt(0), Set.empty, Map.empty, None)
+
+  /** The scope stopped a producer: its abort, which the reference delivers as `ThreadKilled` to the
+    * producer's thread (`ReceiptTasks.hs:160-168` at ee9649b0).
+    */
+  case object Stopped
+
+  /** A producer's blocking waits: what lets its caller's cancellation and the scope's abort into a
+    * producer that runs masked, as a blocking STM transaction or call is interruptible under the
+    * reference's `mask_`. Made only by [[ReceiptTasks.withReceiptSubmissionResult]], with its own
+    * `poll`: a wait inside another `uncancelable` of the producer's lets in the abort, not the
+    * cancellation.
+    */
+  final class Producer[F[_], S <: AnyRef] private[ReceiptTasks] (
+      poll: Poll[F],
+      shared: Shared[F, S],
+      aborting: S => Boolean
+  )(using F: Temporal[F]):
+
+    /** A blocking transaction over the shared state, as an STM transaction that retries: it waits
+      * until `attempt` answers, which is committed and given to `answer` in the producer's mask; or
+      * the caller's cancellation, or the abort's [[Stopped]], ends the wait first, with nothing
+      * committed.
+      */
+    def await[A, B](attempt: S => Option[(S, A, Readiness.Notice)])(answer: A => F[B])(using
+        Raise[F, Stopped.type]
+    ): F[B] =
+      shared.awaitWithin[Either[Stopped.type, A], B](poll)(state =>
+        if aborting(state) then Some((state, Stopped.asLeft[A], Readiness.Notice.Quiet))
+        else
+          attempt(state).map((after, value, notice) => (after, value.asRight[Stopped.type], notice))
+      )(_.fold(Raise[F, Stopped.type].raise, answer))
+
+    /** A blocking call outside the shared state, such as the writer's admission: the caller's
+      * cancellation cancels it, and the abort cancels it and raises [[Stopped]], unless it ended
+      * first, whose result is kept. A call that ends as its caller is cancelled is cancelled with
+      * it, its result not seen: it must take effect wholly or not at all when cancelled, or be a
+      * transaction over the shared state, run with [[await]].
+      */
+    def interruptible[A](call: F[A])(using Raise[F, Stopped.type]): F[A] =
+      val stopped: F[Unit] =
+        shared.await[Unit, Unit](state =>
+          Option.when(aborting(state))((state, (), Readiness.Notice.Quiet))
+        )(F.pure)
+      poll(F.racePair(stopped, call)).flatMap {
+        case Left((_, running)) =>
+          running.cancel >> running.join.flatMap(ended(_, Raise[F, Stopped.type].raise(Stopped)))
+        case Right((waiting, outcome)) =>
+          waiting.cancel >> ended(outcome, Raise[F, Stopped.type].raise(Stopped))
+      }
+
+    /** A call's end: its value, its error as it came, or, cancelled, `cancelled`. */
+    private def ended[A](outcome: Outcome[F, Throwable, A], cancelled: F[A]): F[A] =
+      outcome.fold(cancelled, F.raiseError, identity)

@@ -3,10 +3,11 @@
   {
    "definitions": [
     "def node.leiosfetch.Shared#await",
+    "def node.leiosfetch.Shared#awaitWithin",
     "def node.leiosfetch.Shared#commit",
     "def node.leiosfetch.Shared#write"
    ],
-   "reason": "atomically, a transaction that retries until it answers (STM retry, woken by any write), and a write that no transaction waits on"
+   "reason": "atomically, a transaction that retries until it answers (STM retry, woken by any write), and a write that no transaction waits on; the same for a caller already masked, whose poll it is given"
   },
   {
    "definitions": [

@@ -2,7 +2,7 @@
  "entries": {
   "class node.leiosfetch.FetchFacts": {
    "class": "Gap",
-   "digest": "a0c8145e9af0df7a",
+   "digest": "9637060675c758ee",
    "note": "the runtime's TVar of RuntimeState, its readiness, the kernel's workClosing, the three queues of owned work and the receipt tasks in one Shared state: each transition is one Readiness.publish of a pure step, so what is one STM transaction there is one modify here; a transaction composed with state outside these (the kernel's peers, the announcement state, LeiosOutstanding) is not one step; FetchFactsSuite runs the Wait.hs cases and OwnershipSuite the kernel-free Ownership.hs cases through it, and no suite compares the two (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -188,7 +188,7 @@
   },
   "def node.leiosfetch.FetchFacts.create": {
    "class": "Mirror",
-   "digest": "26e0340a557ef0c3",
+   "digest": "a09dc58c809b2888",
    "evidence": [
     "FetchFactsSuite"
    ],
