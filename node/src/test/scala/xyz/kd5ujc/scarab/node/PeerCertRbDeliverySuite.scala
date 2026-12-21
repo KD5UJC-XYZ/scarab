@@ -125,10 +125,11 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
     for
       requested <- Deferred[IO, Unit]
       release <- Deferred[IO, Unit]
+      // the four headers, then the peer's rollback past the predecessor once the certifying
+      // block is requested
       batches <- Ref.of[IO, List[IO[Vector[ChainSyncClient.Update[NtNHeader]]]]](
         List(
           IO.pure(wires.map(ChainSyncClient.Update.RollForward(_, tip))),
-          // the peer's rollback past the predecessor, once the certifying block is requested
           requested.get.as(Vector(ChainSyncClient.Update.RollBackward(anchorPoint, tip)))
         )
       )
