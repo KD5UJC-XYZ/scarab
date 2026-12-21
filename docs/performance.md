@@ -108,4 +108,5 @@ One row per measurement section, in the order the sections were written; the sec
 | 77 | 2026-12-11 | The Praos BlockFetch loop waits for a change (#1742) | #1742 | [Peers, connections and the network path](performance/peers-and-network.md#77-the-praos-blockfetch-loop-waits-for-a-change-1742) |
 | 78 | 2026-12-20 | LaV-128-FS verification on the JVM: boxing and the products modulo 61 |  | [The post-quantum prototype's JVM verifier](performance/pq-prototype.md#78-lav-128-fs-verification-on-the-jvm-boxing-and-the-products-modulo-61) |
 | 79 | 2026-12-20 | FN-DSA-512 verification on the JVM: boxing, the NTT's remainders and the decoder |  | [The post-quantum prototype's JVM verifier](performance/pq-prototype.md#79-fn-dsa-512-verification-on-the-jvm-boxing-the-ntts-remainders-and-the-decoder) |
+| 80 | 2026-12-20 | A header's VRF proof verified once, however many peers send it |  | [The post-quantum prototype's JVM verifier](performance/pq-prototype.md#80-a-headers-vrf-proof-verified-once-however-many-peers-send-it) |
 <!-- /register -->

@@ -7982,6 +7982,108 @@
     }
    ],
    "listings": []
+  },
+  {
+   "id": "perf-86",
+   "section": "80",
+   "heading": "80. A header's VRF proof verified once, however many peers send it",
+   "subject": "A header's VRF proof verified once, however many peers send it",
+   "date": "2026-12-20",
+   "dateSource": "text",
+   "issues": [],
+   "commits": [],
+   "links": [],
+   "page": "pq-prototype",
+   "results": [
+    {
+     "id": "perf-86.t1",
+     "header": [
+      "Build",
+      "Backend",
+      "Peers",
+      "`vrf_verify`",
+      "a block",
+      "`kes_verify`",
+      "headers validated"
+     ],
+     "separator": "|---|---|---:|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "before (5936b39c3)",
+       "jvm",
+       "1",
+       "6,884",
+       "1.00",
+       "6,884",
+       "6,884"
+      ],
+      [
+       "before (5936b39c3)",
+       "jvm",
+       "2",
+       "13,646",
+       "1.98",
+       "10,328",
+       "13,768"
+      ],
+      [
+       "before (5936b39c3), the host more loaded",
+       "jvm",
+       "2",
+       "12,729",
+       "1.85",
+       "7,823",
+       "13,768"
+      ],
+      [
+       "feat/pq-prototype (9ed156457)",
+       "shim",
+       "2",
+       "13,504",
+       "1.96",
+       "9,454",
+       "13,768"
+      ],
+      [
+       "after (17f7421cd)",
+       "jvm",
+       "1",
+       "6,884",
+       "1.00",
+       "6,884",
+       "6,884"
+      ],
+      [
+       "after (17f7421cd)",
+       "jvm",
+       "2",
+       "6,884",
+       "1.00",
+       "13,425",
+       "13,768"
+      ],
+      [
+       "after, with measurement 79 (edb15e3aa), the host more loaded",
+       "jvm",
+       "2",
+       "6,884",
+       "1.00",
+       "9,210",
+       "13,768"
+      ],
+      [
+       "after, with measurement 79 (edb15e3aa), the host more loaded",
+       "shim",
+       "2",
+       "6,886",
+       "1.00",
+       "9,096",
+       "13,768"
+      ]
+     ]
+    }
+   ],
+   "listings": []
   }
  ]
 }

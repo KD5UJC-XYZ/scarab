@@ -103,3 +103,48 @@ SHAKE256 is now the largest single part: `mu` and `hashToPoint` absorb the key's
 verification, through Bouncy Castle's Keccak as before. The FN-DSA, KES and differential suites against the library
 gave the same answers, and so did the replay of the recorded chains (the public devnet's 6,085 KES signatures and
 their 12,170 one-byte changes among them) and of the crafted and mutated vectors.
+
+## 80. A header's VRF proof verified once, however many peers send it
+
+A follower of the public devnet with two relays and `--pq-crypto jvm` counted 22,778 `vrf_verify` calls for 9,913
+blocks, 2.3 a block, and a LaV verification is the largest cost of its sync. The count is reproduced here by a
+replay: two Scarab nodes serve the recorded public chain (6,884 blocks to slot 146,869, epochs 0 and 1), and a third
+syncs it from origin from one or both on a Docker network of their own, each with 4 CPUs of an i7-10875H shared with
+other work. The counts are `scarab_pq_jvm_calls_total` (`scarab_pq_shim_calls_total` with `shim`) at the tip.
+
+<!-- register:table perf-86.t1 -->
+| Build | Backend | Peers | `vrf_verify` | a block | `kes_verify` | headers validated |
+|---|---|---:|---:|---:|---:|---:|
+| before (5936b39c3) | jvm | 1 | 6,884 | 1.00 | 6,884 | 6,884 |
+| before (5936b39c3) | jvm | 2 | 13,646 | 1.98 | 10,328 | 13,768 |
+| before (5936b39c3), the host more loaded | jvm | 2 | 12,729 | 1.85 | 7,823 | 13,768 |
+| feat/pq-prototype (9ed156457) | shim | 2 | 13,504 | 1.96 | 9,454 | 13,768 |
+| after (17f7421cd) | jvm | 1 | 6,884 | 1.00 | 6,884 | 6,884 |
+| after (17f7421cd) | jvm | 2 | 6,884 | 1.00 | 13,425 | 13,768 |
+| after, with measurement 79 (edb15e3aa), the host more loaded | jvm | 2 | 6,884 | 1.00 | 9,210 | 13,768 |
+| after, with measurement 79 (edb15e3aa), the host more loaded | shim | 2 | 6,886 | 1.00 | 9,096 | 13,768 |
+<!-- /register -->
+
+Each peer's header-first validation checks the header, and the block's validation asks for the same verdicts
+through the verification cache. Three things made a proof verified again. The second peer's validation often asked
+while the first peer's verification of the same proof was still running (about 5 ms on the JVM): a diagnostic build
+(not kept) counted 5,839 such asks in 6,500 blocks. The block's validation took the answer out of the cache (a
+verdict was taken once), so a peer that reached the header after the block computed it again. And on the public
+follower, of the 22,778 verifications, 9,913 are one a block and at most 4,172 are second validations (14,085
+header validations less 9,913); the other 8,693 or more are the block side's (its validation or its warming) for
+headers already verified, which the post-quantum bound accounts for (inferred, not counted): at 1,024 VRF answers
+the whole map was cleared while ChainSync ran up to about 3k headers (1,296 at k = 432) ahead of the blocks. The shim backend shows the same pattern, so it is the cache's, not
+the JVM's.
+
+Now an answer is a lazy value put once per key: an ask that finds it being computed waits for it, the block's ask
+leaves it for a later one, and a full map drops its older half, not all of it; a warming never waits, and an
+answer that is a provider's defect is not handed to another ask. The post-quantum bound is 4,096 answers. The
+verdicts, and the order in which the rules come to them, are the same. Five mutants of the change (no waiting, the
+block taking the answer, clearing the whole map, handing a defect over, a warming that waits) each fail at least one
+of the seven tests of `VerificationCacheVrfSuite`. The two calls above 6,884 with `shim` are the library's own check
+at load, which verifies one proof twice.
+
+The KES signatures are verified 1.1 to 1.95 times a block with two peers. Their cache is unchanged; that the count
+rose with the change is presumably because a peer that waits for the other's VRF answer reaches the KES check at
+the same moment as the other (not measured). At the 55 to 64 us of measurement 79, the 6,541 repeated
+verifications of the worst run are about 0.4 s of the sync.
