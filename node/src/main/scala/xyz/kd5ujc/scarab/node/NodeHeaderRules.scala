@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.LeiosView
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
+import xyz.kd5ujc.scarab.consensus.leios.{CertRb, CertRbInfo, LeiosRollForward}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.*
 import xyz.kd5ujc.scarab.consensus.HeaderRules.{ForecastReason, Outcome, Prepared}
@@ -35,38 +38,6 @@ enum NodeHeaderState:
   def protocol: Option[ProtocolState] = this match
     case Shelley(state, _, _, _, _) => Some(state)
     case _: Byron                   => None
-
-/** The Leios ledger view a header state's tip was validated against, or that its applied ledger has
-  * at its tip: `hswtLedgerView` (`HeaderStateHistory.hs:155-170` at ouroboros-consensus 2416493b),
-  * which the next header carries as its predecessor's (`hwtLedgerViewOfPredecessor`,
-  * `HeaderValidation.hs:607-640`): the Leios fetch reads its bound on an endorser block's
-  * transactions (`getLeiosMaxEbTxsSizeFromView`) and the certificate precheck its committee
-  * (`getLeiosCommitteeFromView`), each of the view a certifying header's predecessor carries.
-  */
-enum LeiosView:
-  /** What a Praos2 view says of Leios: its bound on an endorser block's transactions
-    * (`plvMaxEbTxsSize`), its committee and its quorum (`plvCommittee`, `plvQuorumStakeThreshold`).
-    * The view's pool distribution, which only the header's own checks read, is not kept with the
-    * header state.
-    */
-  case Of(
-      bounds: EbBounds,
-      committee: xyz.kd5ujc.scarab.consensus.Praos2.CommitteeSeats,
-      quorum: xyz.kd5ujc.scarab.codec.Rational
-  )
-
-  /** The view of an era without Leios, whose bound is 0 (`Storage/LedgerDB/Forker.hs` 975-987). */
-  case WithoutLeios
-
-  /** A Dijkstra view the node could not make: a defect of its own, on which no offer is recorded,
-    * so that no peer is asked for a closure against a bound that is not the reference's.
-    */
-  case Unknown
-
-object LeiosView:
-  /** What `view` says of Leios. */
-  def of(view: xyz.kd5ujc.scarab.consensus.Praos2.LedgerView): LeiosView =
-    Of(EbBounds.fromView(view), view.committee, view.quorum)
 
 /** Header validation never counts an unchecked header. Its Byron ledger forecast is the native
   * exclusive NOW+1+2k bound (Byron/Ledger/Ledger.hs:268–320), and its first Shelley view uses the
@@ -488,3 +459,43 @@ final class NodeHeaderRules[S](
           Some(first),
           Some(ledger)
         )
+
+object NodeHeaderRules:
+  /** `certRbInfo` (`HeaderValidation.hs` 638-665 at ouroboros-consensus ee9649b0): what checking
+    * the certificate of the block whose header is `header` takes, if the header claims that its
+    * block contains one, given its predecessor's slot (`None` at the origin), `view`, the Leios
+    * part of the ledger view at the header's slot (that of the header state after it), and
+    * `predecessor`, the header state as of its predecessor, whose chain-dependent state names the
+    * announcement the certificate certifies (`getCertifiableLeiosAnnouncement`, which only a Praos2
+    * state answers). A view the node could not make leaves it [[CertRb.Unrevealed]], where the
+    * reference's `SNothing` would have chain selection refuse the block: the Gap of #1589, whose
+    * backstop judges the certificate instead.
+    *
+    * As in the reference, this does not validate the header: apply it only to a header known to be
+    * valid.
+    */
+  def certRbInfo(
+      header: Header,
+      predecessorSlot: Option[BigInt],
+      view: LeiosView,
+      predecessor: NodeHeaderState
+  ): CertRb =
+    val certifiable = predecessor match
+      case NodeHeaderState.Shelley(protocol, _, _, _, _) =>
+        protocol.dep match
+          case ChainDepState.Praos2(state) => LeiosRollForward.stateAnnouncement(state)
+          case ChainDepState.Praos(_) | ChainDepState.TPraos(_) | ChainDepState.PBft(_) => None
+      case _: NodeHeaderState.Byron => None
+    val claimed = for
+      leios <- LeiosChainSync.leiosHeader(header)
+      if leios.leios.blockBodyContainsLeiosCert
+      slot <- predecessorSlot
+      announcement <- certifiable
+    yield (slot, announcement)
+    claimed.fold(CertRb.Revealed(None))((slot, announcement) =>
+      view match
+        case of: LeiosView.Of =>
+          CertRb.Revealed(Some(CertRbInfo(Word64.clamped(slot), announcement, of)))
+        case LeiosView.WithoutLeios => CertRb.Revealed(None)
+        case LeiosView.Unknown      => CertRb.Unrevealed
+    )

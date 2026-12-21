@@ -162,7 +162,7 @@ private[scarab] object ReceivedBlockRecovery:
         )
       )
       delivered <- BlockPool.Delivered
-        .checkedWith(header, raw, BlockPool.Predecessor.Unknown, build, readTx)
+        .checkedWith(header, raw, BlockPool.Matched.unrevealed, build, readTx)
         .leftMap {
           case PeerError.ProtocolProblem.FetchedBlockIntegrity(cause) =>
             transport(cause, header.hash, StorageError.Corrupt("received block transport", cause))

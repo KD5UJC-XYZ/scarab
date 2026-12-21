@@ -2,11 +2,17 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.Monad
-import cats.effect.Ref
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.consensus.VolatileChain
-import xyz.kd5ujc.scarab.consensus.leios.{AnnouncementFields, LeiosValidClaims, TipCommittee}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, HeaderRules, VolatileChain}
+import xyz.kd5ujc.scarab.consensus.leios.{
+  CertRb,
+  CertRbInfo,
+  LeiosClaim,
+  LeiosValidClaims,
+  LeiosView,
+  TipCommittee
+}
 import xyz.kd5ujc.scarab.crypto.bls.{Certificate, RbHash}
 import xyz.kd5ujc.scarab.ledger.{
   Block,
@@ -20,24 +26,24 @@ import xyz.kd5ujc.scarab.ledger.state.LeiosCommittee
 import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
-/** The claim recording of the certificate precheck (`precheckLeiosCert`, ouroboros-consensus
-  * 2416493b `Storage/ChainDB/Impl/ChainSel.hs:762-835`), run on a block added to the received log
-  * before chain selection reaches it, as `chainSelAddBlock` runs it after `putBlock` (`:484-506`).
+/** The certificate check of a block as it is added (`checkLeiosCert`, ouroboros-consensus ee9649b0
+  * `Storage/ChainDB/Impl/ChainSel.hs` 1515-1558), run on a block added to the received log before
+  * chain selection reaches it, as `chainSelSync` runs it (`ChainSel.hs` 527-546).
   *
-  * A certifying block's claim is decided ([[LeiosValidClaims.decide]]) against its predecessor, the
-  * announcing block, with the committee of that block's slot, which the predecessor the block was
-  * added with gives ([[BlockPool.Predecessor]]): the view the predecessor's header was validated
-  * against (`getLeiosCommitteeFromView`), or for a block forged here the state of the block it
-  * extends. An established claim is recorded with what the announcing block announced, as the
-  * received log's index has it (`getBlockInfo`), which the `leiosFocus` thread ([[LeiosFocus]])
-  * turns into an endorser block to fetch.
+  * The block is checked with what validating its header revealed ([[CertRb]], `CertRbInfo`): its
+  * predecessor's slot, the announcement it certifies and the Leios view at its slot, whose
+  * committee must have signed the certificate. A fetched block has it from the header it was
+  * matched against ([[BlockPool.Matched]]), which keeps it however the session's header history
+  * moves after; a block forged here from the block it extends on the selection ([[forged]]), as the
+  * forge does. A claim not held is verified, inserted and, if new, queued with that announcement in
+  * one step ([[LeiosClaims.established]]), which the Recovery Path ([[LeiosFocus]]) turns into an
+  * endorser block to fetch.
   *
-  * A rejected claim makes the block invalid, as `checkLeiosCert` makes it at ouroboros-consensus
-  * d6856cd1 (`Storage/ChainDB/Impl/ChainSel.hs:518-540, 1503-1545`): its refusal ([[refusal]]) is
-  * recorded and its sender blamed by the selection worker, which runs no chain selection for it. A
-  * certificate whose claim is not held when its block is applied (one this check did not decide,
-  * for an unknown predecessor or a committee or backend defect; a forged block's; one of a block
-  * the start applies again) is judged again before the endorser block is applied ([[backstop]]).
+  * A rejected claim makes the block invalid: its refusal ([[refusal]]) is recorded and its sender
+  * blamed by the selection worker, which runs no chain selection for it. A certificate whose claim
+  * is not held when its block is applied (one this check did not decide, a block of which nothing
+  * was revealed, or a committee or backend defect; one of a block the start applies again) is
+  * judged again before the endorser block is applied ([[backstop]]).
   */
 object LeiosClaimCheck:
   /** The announcing block of a block whose predecessor is `previous`, when it is on `chain`, its
@@ -66,14 +72,45 @@ object LeiosClaimCheck:
         case _: Block.Shelley | _: Block.Byron => None
       }
 
+  /** What checking the certificate of `header`, forged here, takes (`certRbInfo` after
+    * `validateHeader`, `NodeKernel/Forge.hs` 404-421 at ouroboros-consensus ee9649b0): of the block
+    * it extends, found on `chain` with its state, the slot and the header state (`at`, the unticked
+    * `preparedHeaderState`), and the Leios view at the forged slot, which validating the header on
+    * that state gives. Nothing is revealed where the predecessor is not on `chain` (the selection
+    * has moved on since the block was forged) or its header does not validate there.
+    */
+  def forged[S](rules: HeaderRules[S, NodeHeaderState])(
+      chain: VolatileChain[S],
+      header: Header
+  ): CertRb =
+    val extended: Option[(Option[BlockRef], S)] = header.prevHash match
+      case Some(previous) =>
+        val anchor = chain.anchor.block.map(_ -> chain.anchor.state)
+        (anchor.toVector ++ chain.blocks)
+          .findLast(_._1.hash == previous)
+          .map((ref, state) => Some(ref) -> state)
+      case None => Option.when(chain.anchor.block.isEmpty)(None -> chain.anchor.state)
+    extended.fold(CertRb.Unrevealed) { (tip, state) =>
+      val before = rules.at(state)
+      rules.validate(state, tip, before, header) match
+        case HeaderRules.Outcome.Valid(next) =>
+          val view = next match
+            case NodeHeaderState.Shelley(_, _, _, _, leiosView) => leiosView
+            case _: NodeHeaderState.Byron                       => LeiosView.WithoutLeios
+          NodeHeaderRules.certRbInfo(header, tip.map(_.slot), view, before)
+        case HeaderRules.Outcome.Invalid(_) | HeaderRules.Outcome.Unverifiable(_) |
+            HeaderRules.Outcome.Later(_) | HeaderRules.Outcome.Undecided(_) =>
+          CertRb.Unrevealed
+    }
+
   /** What a recording did, for the trace. */
   enum Outcome derives CanEqual:
     /** The block carries no certificate. */
     case NotCertifying
 
-    /** What the block was added with does not give its predecessor's committee: a block whose
-      * predecessor's view is not known ([[BlockPool.Predecessor.Unknown]]), or one forged on a
-      * block no longer on the selection.
+    /** Nothing was revealed of what checking the certificate takes ([[CertRb.Unrevealed]]): a block
+      * the start holds, one whose slot's view the node could not make, or one forged on a block no
+      * longer on the selection.
       */
     case PredecessorUnknown
 
@@ -108,7 +145,8 @@ object LeiosClaimCheck:
         ("established", s"${at.toBigInt} ${rb.bytes.hex}")
       case Outcome.Decided(LeiosValidClaims.Verdict.Rejected(rejection)) =>
         rejection match
-          case LeiosValidClaims.Rejection.AfterGenesis => ("rejected", "AfterGenesis")
+          case LeiosValidClaims.Rejection.AfterGenesis       => ("rejected", "AfterGenesis")
+          case LeiosValidClaims.Rejection.NothingCertifiable => ("rejected", "NothingCertifiable")
           case LeiosValidClaims.Rejection.MissingCommittee(rb) =>
             ("rejected", s"MissingCommittee ${rb.bytes.hex}")
           case LeiosValidClaims.Rejection.InvalidCertificate(rb, error) =>
@@ -130,19 +168,19 @@ object LeiosClaimCheck:
         Outcome.Undecided(_) =>
       None
 
-  /** The check of a block `header` with body `raw`, added with `predecessor`, as it arrives: its
+  /** The check of a block `header` with body `raw`, added with `matched`, as it arrives: its
     * precheck's outcome (`outcome`, [[precheck]]) traced (`traced`), a recorded claim as
     * [[log.NodeEvent.LeiosValidClaim]] and any other outcome of a certifying block as
     * [[log.NodeEvent.LeiosClaimNotRecorded]], and the block's invalidity, if the claim is rejected
     * ([[refusal]]): what the selection worker refuses the block with
-    * ([[BlockSelection.Before.delivered]], `checkLeiosCert` at ouroboros-consensus d6856cd1,
-    * `Storage/ChainDB/Impl/ChainSel.hs:518-540`).
+    * ([[BlockSelection.Before.delivered]], `chainSelSync` at ouroboros-consensus ee9649b0,
+    * `Storage/ChainDB/Impl/ChainSel.hs` 527-546).
     */
   def arrival[F[_]: Monad](
-      outcome: (Header, Bytes, BlockPool.Predecessor) => F[Outcome],
+      outcome: (Header, Bytes, BlockPool.Matched) => F[Outcome],
       traced: log.NodeEvent => F[Unit]
-  )(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor): F[Option[ValidationError]] =
-    outcome(header, raw, predecessor)
+  )(header: Header, raw: Bytes, matched: BlockPool.Matched): F[Option[ValidationError]] =
+    outcome(header, raw, matched)
       .flatTap {
         case Outcome.Recorded(at, rb, size) =>
           traced(
@@ -195,92 +233,87 @@ object LeiosClaimCheck:
           None
     )
 
-  /** The precheck of a block `header` with body `raw`, added with `predecessor`: its certificate,
-    * if it carries one, [[recorded]].
+  /** The check of a block `header` with body `raw`, added with `matched`: its certificate, if it
+    * carries one, [[recorded]] with what validating the header revealed, that of a block forged
+    * here found by `forged` ([[LeiosClaimCheck.forged]]).
     *
-    * @param committee
-    *   the committee of a state of the selection (the rules' `committeeOf`)
     * @param seated
     *   the committee of a view's seated committee and quorum (the rules' `seated`)
-    * @param announced
-    *   what a held block announced, as the received log's index has it, none for a block it does
-    *   not hold or holds forgotten
     */
-  def precheck[F[_]: Monad, S](
-      claims: Ref[F, LeiosValidClaims],
-      chain: F[VolatileChain[S]],
-      committee: S => F[Option[Either[LeiosCertificationDefect, Option[TipCommittee]]]],
+  def precheck[F[_]: Monad](
+      claims: LeiosClaims[F],
       seated: (LeiosCommittee, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]],
-      announced: F[Bytes => Option[AnnouncementFields]]
-  )(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor): F[Outcome] =
-    certificate(header, raw).fold(Outcome.NotCertifying.pure[F])(
-      recorded(claims, chain, committee, seated, announced)(_, header.prevHash, predecessor)
+      forged: Header => F[CertRb]
+  )(header: Header, raw: Bytes, matched: BlockPool.Matched): F[Outcome] =
+    certificate(header, raw).fold(Outcome.NotCertifying.pure[F])(cert =>
+      (matched match
+        case BlockPool.Matched.Validated(certRb) => certRb.pure[F]
+        case BlockPool.Matched.Forged            => forged(header)
+      ).flatMap(recorded(claims, seated)(cert, header.prevHash, _))
     )
 
-  /** The claim of a block certifying with `cert`, whose predecessor is `previous`, decided against
-    * the announcing block `announcingOf` makes of them, and recorded in `claims` if established. A
-    * recorded claim is not checked again, nor its committee asked for (`decideClaim`).
+  /** `checkLeiosCert` (`ChainSel.hs` 1532-1558 at ouroboros-consensus ee9649b0) of a block
+    * certifying with `cert`, whose predecessor is `previous`, with what validating its header
+    * revealed: none checkable rejects it ([[LeiosValidClaims.Rejection.NothingCertifiable]]); the
+    * claim of its predecessor's hash and slot (`leiosClaim`) is held already, or is verified
+    * against the committee the view seats (`verifyLeiosClaim`) and, if established, inserted and
+    * queued with the announcement it certifies in one step. A held claim is not checked again, nor
+    * its committee asked for. Nothing revealed is no verdict ([[Outcome.PredecessorUnknown]]).
     */
-  def recorded[F[_]: Monad, S](
-      claims: Ref[F, LeiosValidClaims],
-      chain: F[VolatileChain[S]],
-      committee: S => F[Option[Either[LeiosCertificationDefect, Option[TipCommittee]]]],
-      seated: (LeiosCommittee, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]],
-      announced: F[Bytes => Option[AnnouncementFields]]
-  )(cert: Certificate, previous: Option[Bytes], predecessor: BlockPool.Predecessor): F[Outcome] =
-    def decided(announcing: LeiosValidClaims.Announcing): F[Outcome] =
-      claims.get.flatMap(held =>
-        LeiosValidClaims.decide(held, announcing, cert) match
-          case Left(native) => Outcome.Undecided(Right(native.cause)).pure[F]
-          case Right(LeiosValidClaims.Verdict.Established(at, rb)) =>
-            // what the announcing block announced, none if the log no longer holds it
-            announced.flatMap(fields =>
-              claims
-                .updateAndGet(_.inserted(at, previous.flatMap(fields), rb))
-                .map(now => Outcome.Recorded(at, rb, now.size))
-            )
-          case Right(other) => Outcome.Decided(other).pure[F]
-      )
-    // the committee of the announcing block's slot, asked for only where its claim is not held
-    def block(slot: Word64, rb: RbHash)(
-        seat: => F[Either[Outcome, Option[TipCommittee]]]
-    ): F[Outcome] =
-      claims.get.flatMap(held =>
-        if held.contains(rb) then
+  def recorded[F[_]: Monad](
+      claims: LeiosClaims[F],
+      seated: (LeiosCommittee, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]]
+  )(cert: Certificate, previous: Option[Bytes], certRb: CertRb): F[Outcome] =
+    def undecided(defect: LeiosCertificationDefect): Outcome = Outcome.Undecided(Left(defect))
+    def checked(info: CertRbInfo, rb: RbHash): F[Outcome] =
+      val claim = LeiosClaim(info.predecessorSlot, rb)
+      claims.held.flatMap(held =>
+        if held.contains(claim) then
           Outcome.Decided(LeiosValidClaims.Verdict.AlreadyEstablished).pure[F]
         else
-          seat.flatMap(
-            _.fold(_.pure[F], c => decided(LeiosValidClaims.Announcing.Block(slot, rb, c)))
-          )
+          info.leiosLedgerView.committee.committee
+            .fold(
+              e => Left(undecided(LeiosCertificationDefect.Seating(e))).pure[F],
+              seated(_, info.leiosLedgerView.quorum).map(_.leftMap(undecided))
+            )
+            .flatMap {
+              case Left(outcome) => outcome.pure[F]
+              case Right(committee) =>
+                LeiosValidClaims.decide(
+                  held,
+                  LeiosValidClaims.Announcing.Block(claim.slot, rb, Some(committee)),
+                  cert
+                ) match
+                  case Left(native) => Outcome.Undecided(Right(native.cause)).pure[F]
+                  case Right(LeiosValidClaims.Verdict.Established(at, hash)) =>
+                    // none inserted: established meanwhile, or older than the slot pruned to
+                    claims
+                      .established(claim, info.certifiedAnnouncement)
+                      .map(
+                        _.fold(Outcome.Decided(LeiosValidClaims.Verdict.AlreadyEstablished))(now =>
+                          Outcome.Recorded(at, hash, now.size)
+                        )
+                      )
+                  case Right(other) => Outcome.Decided(other).pure[F]
+            }
       )
-    def undecided(defect: LeiosCertificationDefect): Outcome = Outcome.Undecided(Left(defect))
-    def announcing(hash: Option[RbHash], named: BlockPool.Predecessor): F[Outcome] =
-      (hash, named) match
-        case (None, _) | (_, BlockPool.Predecessor.Unknown) => Outcome.PredecessorUnknown.pure[F]
-        case (_, BlockPool.Predecessor.NoPredecessor) =>
-          decided(LeiosValidClaims.Announcing.AtGenesis)
-        case (Some(rb), BlockPool.Predecessor.Validated(slot, view)) =>
-          block(Word64.clamped(slot), rb)(view match
-            case LeiosView.Of(_, seats, quorum) =>
-              seats.committee.fold(
-                e => Left(undecided(LeiosCertificationDefect.Seating(e))).pure[F],
-                seated(_, quorum).map(_.bimap(undecided, Some(_)))
-              )
-            // a view of an era without Leios seats no committee (`getLeiosCommitteeFromView`)
-            case LeiosView.WithoutLeios => Right(None).pure[F]
-            case LeiosView.Unknown      => Left(Outcome.PredecessorUnknown).pure[F])
-        case (Some(rb), BlockPool.Predecessor.Selected) =>
-          chain.flatMap(c =>
-            previous.flatMap(onSelection(c, _)) match
-              case None => Outcome.PredecessorUnknown.pure[F]
-              case Some((slot, _, state)) =>
-                block(slot, rb)(committee(state).map {
-                  case Some(Left(defect)) => Left(undecided(defect))
-                  case found              => Right(found.flatMap(_.toOption.flatten))
-                })
+    certRb match
+      case CertRb.Unrevealed => Outcome.PredecessorUnknown.pure[F]
+      case CertRb.Revealed(None) =>
+        Outcome
+          .Decided(
+            LeiosValidClaims.Verdict.Rejected(LeiosValidClaims.Rejection.NothingCertifiable)
           )
-    // `announcingOf`: a block on genesis certifies at genesis
-    (previous, predecessor) match
-      case (None, _) | (_, BlockPool.Predecessor.NoPredecessor) =>
-        decided(LeiosValidClaims.Announcing.AtGenesis)
-      case (Some(hash), named) => announcing(RbHash.fromBytes(hash), named)
+          .pure[F]
+      // `leiosClaim`: a predecessor's hash that is none certifies at genesis
+      case CertRb.Revealed(Some(info)) =>
+        previous.flatMap(RbHash.fromBytes) match
+          case Some(rb) => checked(info, rb)
+          case None =>
+            previous.fold(
+              Outcome
+                .Decided(
+                  LeiosValidClaims.Verdict.Rejected(LeiosValidClaims.Rejection.AfterGenesis)
+                )
+                .pure[F]
+            )(_ => Outcome.PredecessorUnknown.pure[F])

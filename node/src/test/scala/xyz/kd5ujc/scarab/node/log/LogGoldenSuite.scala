@@ -655,6 +655,12 @@ class LogGoldenSuite extends CatsEffectSuite:
           rejected.contains(s"\"detail\":\"InvalidCertificate ${rbBytes.hex} InvalidSignature\""),
           rejected
         )
+    val nothing = json(
+      LeiosClaimCheck.Outcome.Decided(
+        LeiosValidClaims.Verdict.Rejected(LeiosValidClaims.Rejection.NothingCertifiable)
+      )
+    )
+    assert(nothing.contains("\"detail\":\"NothingCertifiable\""), nothing)
     val unknown = json(LeiosClaimCheck.Outcome.PredecessorUnknown)
     assert(unknown.contains("\"outcome\":\"predecessorUnknown\""), unknown)
     val held = json(LeiosClaimCheck.Outcome.Decided(LeiosValidClaims.Verdict.AlreadyEstablished))

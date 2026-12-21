@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.*
@@ -26,7 +27,9 @@ class IndexedLookupSuite extends ScalaCheckSuite:
         val base = chain.lift(prefixSize).fold(ChainSync.Point.Origin)(_.point)
         val entries = chain
           .slice(prefixSize + 1, prefixSize + 1 + entrySize)
-          .map(h => HeaderChain.Entry(h, state(known(h.blockNo.toInt), h.blockNo)))
+          .map(h =>
+            HeaderChain.Entry(h, state(known(h.blockNo.toInt), h.blockNo), CertRb.Unrevealed)
+          )
         val hc = HeaderChain(base, state(known(0), -1), entries, prefix)
         (chain ++ other ++ sameSlots).forall(h =>
           hc.contains(h.hash) == hc.stateAfter(h.hash).isDefined
@@ -40,7 +43,12 @@ class IndexedLookupSuite extends ScalaCheckSuite:
     // as HeaderGate.startAt captures an Origin anchor when the intersection is a later block
     val prefix = HeaderChain.Known[Int](ChainSync.Point.Origin, Some(0)) +:
       chain.take(3).map(h => HeaderChain.Known(h.point, Option.empty[Int]))
-    val hc = HeaderChain(chain(3).point, Some(3), Vector(HeaderChain.Entry(chain(4), None)), prefix)
+    val hc = HeaderChain(
+      chain(3).point,
+      Some(3),
+      Vector(HeaderChain.Entry(chain(4), None, CertRb.Unrevealed)),
+      prefix
+    )
     (chain ++ other ++ sameSlots).foreach(h =>
       assertEquals(hc.contains(h.hash), hc.stateAfter(h.hash).isDefined, h.hash.hex)
     )

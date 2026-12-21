@@ -27,6 +27,35 @@
     }
    ]
   },
+  "def node.LeiosClaimCheck.forged": {
+   "class": "Gap",
+   "digest": "c06c2e2cf71fc071",
+   "note": "The forge loop finds the value as it validates the header it forged, from the state it forged on. Scarab's forger does not hand the value to the add; it is found again when the block is added, by validating its header on the state after its predecessor on the selection. Where the predecessor has left the selection by then the value is unrevealed and the certificate goes to the backstop, the Gap of #1589.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1589",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      414,
+      422
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "certRbInfo"
+    },
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      455,
+      455
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "addBlockAsync"
+    }
+   ]
+  },
   "def node.LeiosClaimCheck.refusal": {
    "class": "Mirror",
    "digest": "b493f606cb925ab9",

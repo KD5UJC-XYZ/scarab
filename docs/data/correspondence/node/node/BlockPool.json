@@ -51,29 +51,15 @@
   "def node.BlockPool.Delivered#withLeios": null,
   "def node.BlockPool.Delivered.checked": null,
   "def node.BlockPool.DeliveredHeader.checkedAtOpen": null,
-  "def node.BlockPool.Predecessor.matched": null,
   "def node.BlockPool.Rejection#origin": null,
   "def node.BlockPool.create": null,
   "enum node.BlockPool.Diffusion": null,
-  "enum node.BlockPool.Predecessor": [
-   {
-    "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/API.hs",
-    "lines": [
-     170,
-     185
-    ],
-    "repository": "IntersectMBO/ouroboros-consensus",
-    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-    "symbol": "Predecessor"
-   }
-  ],
   "enum node.BlockPool.Rejection": null,
   "enum node.BlockPool.Source": null,
   "given node.BlockPool.Processed.given_ProcessedForest_Block_Processed": null,
   "object node.BlockPool": null,
   "object node.BlockPool.Delivered": null,
   "object node.BlockPool.DeliveredHeader": null,
-  "object node.BlockPool.Predecessor": null,
   "object node.BlockPool.Processed": null,
   "val node.BlockPool#admissions": null,
   "val node.BlockPool#fetchCoordinator": null,
@@ -83,8 +69,30 @@
   "val node.BlockPool.Delivered#block": null,
   "val node.BlockPool.Delivered#header": null,
   "val node.BlockPool.Delivered#metadata": null,
-  "val node.BlockPool.Delivered#predecessor": null,
   "val node.BlockPool.Retained": null
+ },
+ "entries": {
+  "enum node.BlockPool.Matched": {
+   "class": "Mirror",
+   "digest": "1b9abdb7de3f35f7",
+   "evidence": [
+    "LeiosCertificateFixtureSuite"
+   ],
+   "note": "Mirror of the fetched case only: Validated is MatchedBlock, a fetched block with matchedBlockCertRbInfo, the value validating the header it was matched against revealed. Forged has no MatchedBlock counterpart: the reference's forge hands its own CertRbInfo to addBlockAsync (NodeKernel/Forge.hs 455 at ee9649b0), where this node finds the value at the add (LeiosClaimCheck.forged), the Gap of #1589 that entry records. The evidence is the certifying block the reference adopted, matched with its header's value and certified.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/BlockFetch/ClientInterface.hs",
+     "lines": [
+      67,
+      75
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "MatchedBlock"
+    }
+   ]
+  }
  },
  "glue": [
   {
@@ -92,6 +100,14 @@
     "def node.BlockPool.Delivered.checkedWith"
    ],
    "reason": "test injection seam for BlockTransport projection-failure handling (#85)"
+  },
+  {
+   "definitions": [
+    "object node.BlockPool.Matched",
+    "val node.BlockPool.Delivered#matched",
+    "val node.BlockPool.Matched.unrevealed"
+   ],
+   "reason": "the matched value's companion, the value of a block no header of this node's was validated for, and the field that carries it with a delivered block"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/BlockPool.scala"

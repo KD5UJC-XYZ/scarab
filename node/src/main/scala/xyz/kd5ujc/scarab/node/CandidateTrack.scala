@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.ChainSelection
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import xyz.kd5ujc.scarab.ledger.PeerError
 import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
@@ -94,22 +96,25 @@ private[node] object CandidateTrack:
   /** Apply `batch` to `before`, as a session's candidate takes it: each header rolled forward keeps
     * the newest `retained` headers, each rollback goes back to a point or starts the candidate
     * again there. The index is carried from `known` when it is the one of `before`, else found by
-    * one scan of `before`.
+    * one scan of `before`. What validating a header revealed of its block's certificate is as
+    * `certRbOf` has it, the session's header history after the batch.
     */
   def move(
       known: Option[FetchCandidates.Announced],
       before: ChainSelection.Candidate,
       batch: Vector[SyncEvent],
-      retained: Int
+      retained: Int,
+      certRbOf: Bytes => CertRb
   ): Moved =
     val (start, derivation) = known
       .filter(_.candidate eq before)
-      .fold(FetchCandidates.Announced.of(before) -> FetchCandidates.Derivation.Scanned)(
+      .fold(FetchCandidates.Announced.of(before, certRbOf) -> FetchCandidates.Derivation.Scanned)(
         _ -> FetchCandidates.Derivation.Carried
       )
     batch.foldLeft(Moved(before, derivation, start, Some(Vector.empty))) { (moved, event) =>
       val step = event match
-        case SyncEvent.RollForward(header, _) => moved.announced.forward(header, retained)
+        case SyncEvent.RollForward(header, _) =>
+          moved.announced.forward(header, certRbOf(header.hash), retained)
         case SyncEvent.RollBackward(point, _) => moved.announced.backward(point)
       step match
         case FetchCandidates.Announced.Step.Moved(next, left) =>
@@ -134,21 +139,22 @@ private[node] final case class CandidateState(
     revision: Long,
     publication: Option[CandidateState.Publication]
 ):
-  /** The state after `batch`, as [[CandidateTrack.move]] moves the candidate and
-    * [[CandidateTrack.recorded]] its heights, with the batch's tip for the publisher, then trimmed
-    * to `anchor`, our chain's anchor as the header gate's history has it ([[trimmed]]); and how the
-    * candidate moved. A rollback to a point the candidate does not hold, one the header gate holds
-    * before the candidate's base, starts the candidate again there and the publisher in a new
-    * epoch: it then publishes the rollback to that point when what it published has no point in
-    * common with the candidate.
+  /** The state after `batch`, with what validating its headers revealed as `certRbOf` has it, as
+    * [[CandidateTrack.move]] moves the candidate and [[CandidateTrack.recorded]] its heights, with
+    * the batch's tip for the publisher, then trimmed to `anchor`, our chain's anchor as the header
+    * gate's history has it ([[trimmed]]); and how the candidate moved. A rollback to a point the
+    * candidate does not hold, one the header gate holds before the candidate's base, starts the
+    * candidate again there and the publisher in a new epoch: it then publishes the rollback to that
+    * point when what it published has no point in common with the candidate.
     */
   def recorded(
       batch: Vector[SyncEvent],
       retained: Int,
       received: Map[Point, Option[BigInt]],
-      anchor: Option[Point]
+      anchor: Option[Point],
+      certRbOf: Bytes => CertRb = _ => CertRb.Unrevealed
   ): (CandidateState, CandidateTrack.Moved) =
-    val moved = CandidateTrack.move(track.announced, candidate, batch, retained)
+    val moved = CandidateTrack.move(track.announced, candidate, batch, retained, certRbOf)
     val tip = batch.lastOption.map {
       case SyncEvent.RollForward(_, tip)  => tip
       case SyncEvent.RollBackward(_, tip) => tip

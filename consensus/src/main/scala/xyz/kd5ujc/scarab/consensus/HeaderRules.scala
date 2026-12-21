@@ -8,6 +8,7 @@ import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.consensus.genesis.GenesisDensity
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 
 /** Header-only validation of a chain, the work upstream's ChainSync client does before a block is
   * wanted (`Ouroboros.Consensus.MiniProtocol.ChainSync.Client`): each header is checked against a
@@ -145,7 +146,7 @@ final class HeaderChain[H] private (
     new HeaderChain(
       base,
       baseState.map(f),
-      entries.map(e => HeaderChain.Entry(e.header, e.state.map(f))),
+      entries.map(e => HeaderChain.Entry(e.header, e.state.map(f), e.certRb)),
       prefix.map(p => HeaderChain.Known(p.point, p.state.map(f), p.view)),
       baseView,
       leading,
@@ -247,6 +248,17 @@ final class HeaderChain[H] private (
 
   def contains(hash: Bytes): Boolean = offsetOfHash(hash).isDefined
 
+  /** What validating the header with this hash revealed of its block's certificate, kept with the
+    * header as the reference keeps `hwtCertRbInfo` with it in the candidate fragment
+    * (`HeaderValidation.hs` 611-624 at ouroboros-consensus ee9649b0); unrevealed for a point that
+    * is not one of the headers (the base, the local prefix) or not on the chain.
+    */
+  def certRbOf(hash: Bytes): CertRb =
+    offsetOfHash(hash)
+      .filter(_ > prefix.size)
+      .flatMap(at => entries.lift(at - prefix.size - 1))
+      .fold(CertRb.Unrevealed)(_.certRb)
+
   /** The header can follow the tip. The first header of a chain that starts at Origin names the
     * chain's origin (the Byron genesis hash on a chain with a Byron prefix) as its parent, which
     * `VolatileChain` checks against the node's own origin; any parent is accepted there.
@@ -254,14 +266,20 @@ final class HeaderChain[H] private (
   def canExtend(header: Header): Boolean =
     header.prevHash == tipHash || (base == ChainSync.Point.Origin && entries.isEmpty)
 
-  /** Append a header that extends the tip. */
-  def extend(header: Header, state: Option[H]): Either[HeaderChain.Error, HeaderChain[H]] =
+  /** Append a header that extends the tip, with the state after it and what its validation revealed
+    * of the certificate its block claims.
+    */
+  def extend(
+      header: Header,
+      state: Option[H],
+      certRb: CertRb
+  ): Either[HeaderChain.Error, HeaderChain[H]] =
     Either.cond(
       canExtend(header),
       new HeaderChain(
         base,
         baseState,
-        entries :+ HeaderChain.Entry(header, state),
+        entries :+ HeaderChain.Entry(header, state, certRb),
         prefix,
         baseView,
         leading,
@@ -398,7 +416,10 @@ object HeaderChain:
     def message: String = this match
       case DoesNotExtend(h, _) => s"header ${h.hex.take(16)} does not extend the candidate chain"
 
-  final case class Entry[H](header: Header, state: Option[H])
+  /** A header of the chain, the header state after it, and what its validation revealed of the
+    * certificate its block claims (`HeaderWithTime`'s `hwtCertRbInfo`).
+    */
+  final case class Entry[H](header: Header, state: Option[H], certRb: CertRb)
   final case class TipView(value: SelectView, tiebreaker: ChainSelection.Tiebreaker)
   final case class Known[+H](point: ChainSync.Point, state: Option[H], view: Option[TipView] = None)
 

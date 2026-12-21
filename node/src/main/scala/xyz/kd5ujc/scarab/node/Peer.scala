@@ -18,7 +18,8 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import com.comcast.ip4s.{Host, SocketAddress}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.ChainSelection
+import xyz.kd5ujc.scarab.consensus.{ChainSelection, HeaderChain}
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import xyz.kd5ujc.scarab.protocol.{ChainSync, NtNHeader, ReferenceBuild}
 import xyz.kd5ujc.scarab.network.{
   BlockFetchRuntime,
@@ -875,13 +876,9 @@ object Peer:
           )(using Raise[F, PeerError]): F[(Option[Vector[Bytes]], Time)] =
             (
               Ref.of[F, Vector[Header]](run.toVector),
-              Ref.of[F, Option[FiniteDuration]](None),
-              // the headers requested as the session validated them, read once: each block is
-              // matched with what its header says of its predecessor (`MatchedBlock`,
-              // `BlockFetch/ClientInterface.hs:135-189` at ouroboros-consensus 2416493b)
-              gate.get.flatMap(_.snapshot)
+              Ref.of[F, Option[FiniteDuration]](None)
             ).tupled
-              .flatMap { (remaining, sentAt, history) =>
+              .flatMap { (remaining, sentAt) =>
                 val observeEvent: BlockFetchRuntime.Event => F[Unit] = {
                   case BlockFetchRuntime.Event.Sent(_, requested) =>
                     observe.traverse_(
@@ -910,10 +907,14 @@ object Peer:
                             delivered <- decodingInput(
                               PeerError.InputSite.FetchedBlock(header.point)
                             ) {
-                              val predecessor = BlockPool.Predecessor.matched(history, header)
+                              // matched with what validating its header revealed, as the
+                              // request holds it (`blockMatchesHeader`, ouroboros-consensus
+                              // ee9649b0 `BlockFetch/ClientInterface.hs` 180-188)
+                              val matched =
+                                BlockPool.Matched.Validated(allocation.certRbOf(header.hash))
                               settings.referenceBuild.fold(
-                                BlockPool.Delivered.checked(header, raw, predecessor)
-                              )(BlockPool.Delivered.checked(header, raw, predecessor, _))
+                                BlockPool.Delivered.checked(header, raw, matched)
+                              )(BlockPool.Delivered.checked(header, raw, matched, _))
                             }
                               .flatMap(_.fold(protocol[BlockPool.Delivered], F.pure))
                             _ <- (sentAt.get, F.monotonic).tupled.flatMap { (from, now) =>
@@ -1251,7 +1252,7 @@ object Peer:
               result <- accepted match
                 case HeaderGate.Acceptance.Accepted =>
                   gate.get.flatMap(_.snapshot).flatMap {
-                    case Some(history) => recordUpdates(batch, Some(history.base))
+                    case Some(history) => recordUpdates(batch, Some(history))
                     case None =>
                       candidateHeaders.get.flatMap { initial =>
                         val checked =
@@ -1294,14 +1295,15 @@ object Peer:
               _ <- replies.update(_.copy(handled = Some(handled)))
             yield result
 
-          /** The session's candidate after `batch`, trimmed to `anchor`, our chain's anchor as the
-            * header gate's history has it, as the reference's client trims its candidate as it
-            * rolls forward (`intersectsWithCurrentChain`, ouroboros-consensus 82ecba329
-            * MiniProtocol/ChainSync/Client.hs 942-992) ([[CandidateState.recorded]]).
+          /** The session's candidate after `batch`, trimmed to our chain's anchor as the header
+            * gate's `history` has it, as the reference's client trims its candidate as it rolls
+            * forward (`intersectsWithCurrentChain`, ouroboros-consensus 82ecba329
+            * MiniProtocol/ChainSync/Client.hs 942-992) ([[CandidateState.recorded]]), each header
+            * kept with what validating it revealed, as that history has it.
             */
           def recordUpdates(
               batch: Vector[SyncEvent],
-              anchor: Option[ChainSync.Point]
+              history: Option[HeaderChain[NodeHeaderState]]
           ): F[Vector[SyncEvent]] =
             val received = batch.collect { case SyncEvent.RollForward(h, _) =>
               h.point -> Some(h.blockNo)
@@ -1309,7 +1311,15 @@ object Peer:
             for
               // the candidate's index is carried through the batch's headers alone, and its
               // retained points filter the heights without a set of them built per batch
-              recorded <- commit(_.recorded(batch, retainedHeaders, received, anchor)._1)
+              recorded <- commit(
+                _.recorded(
+                  batch,
+                  retainedHeaders,
+                  received,
+                  history.map(_.base),
+                  history.fold((_: Bytes) => CertRb.Unrevealed)(h => h.certRbOf)
+                )._1
+              )
               candidate <- recorded.fold(candidateHeaders.get)(state => F.pure(state.candidate))
               _ <- batch.lastOption.traverse_ { event =>
                 val tip = event match
@@ -1461,7 +1471,20 @@ object Peer:
             // the candidate's index is scanned once, kept for the batches after it and announced; the
             // publisher takes the candidate in a new epoch
             def remember(candidate: ChainSelection.Candidate, tip: ChainSync.Tip): F[Unit] =
-              commit(_.replaced(FetchCandidates.Announced.of(candidate), tip)).void
+              gate.get
+                .flatMap(_.snapshot)
+                .flatMap(history =>
+                  commit(
+                    _.replaced(
+                      FetchCandidates.Announced.of(
+                        candidate,
+                        history.fold((_: Bytes) => CertRb.Unrevealed)(h => h.certRbOf)
+                      ),
+                      tip
+                    )
+                  )
+                )
+                .void
             // our chain's anchor, as the header gate's history has it
             val anchor: F[Option[ChainSync.Point]] =
               gate.get.flatMap(_.snapshot).map(_.map(_.base))

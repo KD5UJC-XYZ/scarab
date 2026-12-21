@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.{
+  AnnouncementFields,
+  BytesSize,
+  CertRb,
+  CertRbInfo,
+  EbBounds,
+  ElId,
+  LeiosView
+}
+import xyz.kd5ujc.scarab.consensus.Praos2
+import xyz.kd5ujc.scarab.ledger.state.LeiosCommittee
+import xyz.kd5ujc.scarab.protocol.EbHash
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.ledger.TestGeometry
 import cats.Applicative
 import cats.effect.{IO, Ref}
@@ -211,7 +224,8 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
                     None,
                     None
                   )
-                )
+                ),
+                CertRb.Unrevealed
               )
             )
           )
@@ -261,7 +275,7 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
           val history = HeaderChain[NodeHeaderState](
             ChainSync.Point.Origin,
             None,
-            Vector(HeaderChain.Entry(sparse, None))
+            Vector(HeaderChain.Entry(sparse, None, CertRb.Unrevealed))
           )
           for
             _ <- a.control.observed(gate(history), SyncEvent.RollForward(sparse, tip))
@@ -338,7 +352,10 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
       val history = HeaderChain[NodeHeaderState](
         ChainSync.Point.Origin,
         None,
-        Vector(HeaderChain.Entry(one, None), HeaderChain.Entry(two, None))
+        Vector(
+          HeaderChain.Entry(one, None, CertRb.Unrevealed),
+          HeaderChain.Entry(two, None, CertRb.Unrevealed)
+        )
       )
       val tip = ChainSync.Tip(two.point, ChainSync.UInt64.saturating(2))
       setup(GenesisSettings(jumpSlots = 0), selected = selected).flatMap { runtime =>
@@ -365,10 +382,29 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
   test("ordinary accepted jumps publish the graft but do not advance the active validator record") {
     TestControl.executeEmbed {
       val one = header(1)
+      // a value of its own, which a graft that dropped what the jumper's history revealed would
+      // turn into the unrevealed default
+      val revealed = CertRb.Revealed(
+        Some(
+          CertRbInfo(
+            Word64.fromUnsigned(7),
+            AnnouncementFields(
+              ElId(Word64.fromUnsigned(7), Bytes(Vector.fill(28)(3.toByte))),
+              EbHash.fromBytes(Bytes(Vector.fill(32)(5.toByte))),
+              BytesSize.wrap(1234)
+            ),
+            LeiosView.Of(
+              EbBounds.zero,
+              Praos2.CommitteeSeats.Seated(LeiosCommittee.empty),
+              xyz.kd5ujc.scarab.codec.Rational(2, 3)
+            )
+          )
+        )
+      )
       val history = HeaderChain[NodeHeaderState](
         ChainSync.Point.Origin,
         None,
-        Vector(HeaderChain.Entry(one, None))
+        Vector(HeaderChain.Entry(one, None, revealed))
       )
       val tip = ChainSync.Tip(one.point, ChainSync.UInt64.saturating(1))
       for
@@ -419,6 +455,8 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
                   )
                 }
               case other => IO(fail(s"expected ordinary jump, got $other"))
+            grafted <- installed.get
+            _ <- IO(assertEquals(grafted.certRbOf(one.hash), revealed))
             after <- second.patience.snapshot
             _ <- second.patience.validated(1)
             credited <- second.patience.snapshot
@@ -455,7 +493,7 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
     val history = HeaderChain[NodeHeaderState](
       ChainSync.Point.Origin,
       jumpBase,
-      Vector(HeaderChain.Entry(one, None))
+      Vector(HeaderChain.Entry(one, None, CertRb.Unrevealed))
     )
     val tip = ChainSync.Tip(one.point, ChainSync.UInt64.saturating(1))
     for
@@ -557,7 +595,7 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
       val history = HeaderChain[NodeHeaderState](
         two.point,
         None,
-        Vector(HeaderChain.Entry(three, None)),
+        Vector(HeaderChain.Entry(three, None, CertRb.Unrevealed)),
         Vector(HeaderChain.Known(ChainSync.Point.Origin, None), HeaderChain.Known(one.point, None))
       )
       val tip = ChainSync.Tip(three.point, ChainSync.UInt64.saturating(3))
@@ -613,9 +651,11 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
         val atOne = HeaderChain[NodeHeaderState](
           ChainSync.Point.Origin,
           None,
-          Vector(HeaderChain.Entry(one, Some(state)))
+          Vector(HeaderChain.Entry(one, Some(state), CertRb.Unrevealed))
         )
-        val atTwo = atOne.copy(entries = atOne.entries :+ HeaderChain.Entry(two, Some(state)))
+        val atTwo = atOne.copy(entries =
+          atOne.entries :+ HeaderChain.Entry(two, Some(state), CertRb.Unrevealed)
+        )
         val selectedAtOne =
           local.copy(blocks = Vector(ChainSelection.LocalBlock(one.point, SelectView.of(one))))
         val cutoff = NodeGenesisHistory.DefaultCutoffPicos

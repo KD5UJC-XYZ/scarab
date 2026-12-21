@@ -1,0 +1,55 @@
+{
+ "entries": {
+  "class consensus.leios.CertRbInfo": {
+   "class": "Mirror",
+   "digest": "94aeceb2766dc0e4",
+   "evidence": [
+    "LeiosCertificateFixtureSuite",
+    "LeiosClaimCheckSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs",
+     "lines": [
+      151,
+      162
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "CertRbInfo"
+    }
+   ]
+  },
+  "enum consensus.leios.CertRb": {
+   "class": "Gap",
+   "digest": "6211c2a6743e9010",
+   "note": "Revealed is hwtCertRbInfo, the StrictMaybe CertRbInfo validating the header gave. Unrevealed is a block with no validated header value here: one re-added from the volatile store at start-up, a forged block whose predecessor left the selection before it was added, or a Dijkstra view the node could not make (LeiosView.Unknown). The reference has no such block; its certificate goes to the backstop, the Gap of #1589.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1589",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HeaderValidation.hs",
+     "lines": [
+      608,
+      624
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "hwtCertRbInfo"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/BlockFetch/ClientInterface.hs",
+     "lines": [
+      67,
+      75
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "matchedBlockCertRbInfo"
+    }
+   ]
+  }
+ },
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/CertRbInfo.scala"
+}

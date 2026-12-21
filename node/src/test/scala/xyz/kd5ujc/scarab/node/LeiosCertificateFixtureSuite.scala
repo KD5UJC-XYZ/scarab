@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.LeiosView
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref}
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, Praos2, VolatileChain}
+import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, HeaderChain, Praos2, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
 import xyz.kd5ujc.scarab.consensus.leios.{
+  AnnouncementFields,
+  BytesSize,
+  CertRb,
+  CertRbInfo,
   Certified,
   EbBounds,
+  ElId,
   LeiosCertification,
   LeiosExtValidationError,
   LeiosValidClaims,
@@ -35,7 +41,7 @@ import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, ShelleyBasedEra,
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.{EbPoint, NtNHeader, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, NtNHeader, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
 
@@ -85,17 +91,30 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
   }
   private lazy val toParent: Vector[Header] = headers.take(3)
 
-  /** The chain-dependent state after 24,192: the parent of the certifying block. */
-  private lazy val parent: Praos2.State =
+  /** The header state after 24,192, the parent of the certifying block. */
+  private lazy val parentState: NodeHeaderState =
     val start = rules.at(anchor) match
       case s: NodeHeaderState.Shelley => s.copy(previous = Some(anchorTip))
       case other                      => fail(s"not a Shelley header state: $other")
-    val end = toParent.foldLeft(start) { (state, h) =>
+    toParent.foldLeft(start) { (state, h) =>
       rules.validate(anchor, Some(anchorTip), state, h) match
         case Outcome.Valid(next) => next
         case other               => fail(s"block ${h.blockNo}: $other")
     }
-    end.protocol.map(_.dep) match
+
+  /** The header state after the certifying block 24,193, as its validation leaves it. */
+  private lazy val certifyingState: NodeHeaderState =
+    rules.validate(anchor, Some(anchorTip), parentState, headers(3)) match
+      case Outcome.Valid(next) => next
+      case other               => fail(s"block 24193: $other")
+
+  private def viewOf(state: NodeHeaderState): LeiosView = state match
+    case NodeHeaderState.Shelley(_, _, _, _, view) => view
+    case other                                     => fail(s"not a Shelley header state: $other")
+
+  /** The chain-dependent state after 24,192: the parent of the certifying block. */
+  private lazy val parent: Praos2.State =
+    parentState.protocol.map(_.dep) match
       case Some(ChainDepState.Praos2(p)) => p
       case other                         => fail(s"not a Praos2 state: $other")
 
@@ -249,6 +268,186 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
       Right(Left(LeiosExtValidationError.LeiosMissingCommittee(point, cert)))
     )
   }
+  // `certRbInfo` (ouroboros-consensus ee9649b0 `HeaderValidation.hs` 648-665) of the certifying
+  // header as its validation finds it: the parent's slot, the announcement the parent's
+  // chain-dependent state retains, and the view at the certifying block's own slot; nothing for a
+  // header that claims no certificate
+  test("validating the certifying header reveals what checking its certificate takes") {
+    val parentRef = toParent.last
+    val announced = parent.announcement.getOrElse(fail("the parent announced nothing"))
+    val view = viewOf(certifyingState)
+    val revealed =
+      NodeHeaderRules.certRbInfo(headers(3), Some(parentRef.slot), view, parentState)
+    view match
+      case of: LeiosView.Of =>
+        assertEquals(
+          revealed,
+          CertRb.Revealed(
+            Some(
+              CertRbInfo(
+                Word64.clamped(parentRef.slot),
+                AnnouncementFields(
+                  ElId(Word64.fromUnsigned(505468L), announced.issuer.bytes),
+                  announced.announcement.hash,
+                  BytesSize.wrap(announced.announcement.size)
+                ),
+                of
+              )
+            )
+          )
+        )
+      case other => fail(s"no Leios view at the certifying slot: $other")
+    // the parent claims no certificate; a view the node could not make reveals nothing
+    assertEquals(
+      NodeHeaderRules.certRbInfo(parentRef, Some(toParent(1).slot), view, parentState),
+      CertRb.Revealed(None)
+    )
+    assertEquals(
+      NodeHeaderRules.certRbInfo(headers(3), Some(parentRef.slot), LeiosView.Unknown, parentState),
+      CertRb.Unrevealed
+    )
+    assertEquals(
+      NodeHeaderRules.certRbInfo(headers(3), None, view, parentState),
+      CertRb.Revealed(None)
+    )
+  }
+
+  // the gate keeps the value with the header (`hwtCertRbInfo`, `ChainSync/Client.hs` 1978-1991 at
+  // ee9649b0): the view is the one after the header, at its own slot, not its predecessor's, and
+  // the predecessor's slot is the history's tip
+  test("the gate reveals a header's value with the view after it and its predecessor's slot") {
+    val parentRef = toParent.last
+    val after = viewOf(certifyingState)
+    // a predecessor whose view differs from the header's, so that the two cannot be confused
+    val before = parentState match
+      case s: NodeHeaderState.Shelley => s.copy(leiosView = LeiosView.WithoutLeios)
+      case other                      => fail(s"not a Shelley header state: $other")
+    val history = HeaderChain[NodeHeaderState](
+      parentRef.point,
+      Some(before),
+      Vector.empty,
+      Vector.empty,
+      None
+    )
+    HeaderCheck.certRbOf(
+      Some(summon[NodeHeaderState =:= NodeHeaderState]),
+      headers(3),
+      history,
+      Some(before),
+      certifyingState
+    ) match
+      case CertRb.Revealed(Some(info)) =>
+        assertEquals(info.predecessorSlot, Word64.clamped(parentRef.slot))
+        assertEquals(
+          Some(info.leiosLedgerView),
+          Some(after).collect { case of: LeiosView.Of => of }
+        )
+      case other => fail(s"nothing revealed: $other")
+    // without the node's header states, or the state before the header, nothing
+    assertEquals(
+      HeaderCheck.certRbOf(None, headers(3), history, Some(before), certifyingState),
+      CertRb.Unrevealed
+    )
+    assertEquals(
+      HeaderCheck
+        .certRbOf(
+          Some(summon[NodeHeaderState =:= NodeHeaderState]),
+          headers(3),
+          history,
+          None,
+          certifyingState
+        ),
+      CertRb.Unrevealed
+    )
+  }
+
+  // a forged block's value from the block it extends on the selection (`certRbInfo` after
+  // `validateHeader`, `NodeKernel/Forge.hs` 404-421 at ee9649b0): the unticked state of that block
+  // and the view validating the header on it gives, here a stand-in of the rules that returns the
+  // certifying header's state
+  test("a forged block's value is found from the block it extends on the selection") {
+    val parentRef = toParent.last
+    val before = parentState match
+      case s: NodeHeaderState.Shelley => s.copy(leiosView = LeiosView.WithoutLeios)
+      case other                      => fail(s"not a Shelley header state: $other")
+    def stub(outcome: Outcome[NodeHeaderState]) =
+      new xyz.kd5ujc.scarab.consensus.HeaderRules[Int, NodeHeaderState]:
+        def at(state: Int): NodeHeaderState = before
+        def validate(anchor: Int, tip: Option[BlockRef], prev: NodeHeaderState, header: Header) =
+          outcome
+    val ref = BlockRef(parentRef.slot, parentRef.hash, parentRef.blockNo)
+    val chain = VolatileChain[Int](2160, Anchor(None, 0), Vector(ref -> 1))
+    LeiosClaimCheck.forged(stub(Outcome.Valid(certifyingState)))(chain, headers(3)) match
+      case CertRb.Revealed(Some(info)) =>
+        assertEquals(info.predecessorSlot, Word64.clamped(parentRef.slot))
+        assertEquals(
+          Some(info.leiosLedgerView),
+          Some(viewOf(certifyingState)).collect { case of: LeiosView.Of => of }
+        )
+      case other => fail(s"nothing revealed: $other")
+    // the block it extends is no longer on the selection, or the header does not validate there
+    assertEquals(
+      LeiosClaimCheck.forged(stub(Outcome.Valid(certifyingState)))(
+        VolatileChain[Int](2160, Anchor(None, 0), Vector.empty),
+        headers(3)
+      ),
+      CertRb.Unrevealed
+    )
+    assertEquals(
+      LeiosClaimCheck.forged(
+        stub(
+          Outcome.Later(
+            xyz.kd5ujc.scarab.consensus.HeaderRules.ForecastReason.Horizon(BigInt(1), BigInt(0))
+          )
+        )
+      )(chain, headers(3)),
+      CertRb.Unrevealed
+    )
+  }
+
+  // the block arriving with what its header's validation revealed: the claim the reference adopted
+  // is recorded and queued with the parent's announcement, and the Recovery Path focuses the
+  // parent's election on the endorser block it announced, which a node that missed the
+  // announcement then fetches
+  test(
+    "the certifying block arriving with its header's value records, queues and focuses its claim"
+  ) {
+    val parentRef = toParent.last
+    val revealed =
+      NodeHeaderRules.certRbInfo(
+        headers(3),
+        Some(parentRef.slot),
+        viewOf(certifyingState),
+        parentState
+      )
+    val announced = parent.announcement.getOrElse(fail("the parent announced nothing"))
+    for
+      claims <- LeiosClaims.empty[IO]
+      outcome <- LeiosClaimCheck.precheck[IO](
+        claims,
+        (c, q) => IO.pure(LeiosCertification.tipCommittee(c, q)),
+        _ => IO.pure(CertRb.Unrevealed)
+      )(headers(3), certifyingBytes, BlockPool.Matched.Validated(revealed))
+      outstanding <- cats.effect.std
+        .AtomicCell[IO]
+        .of(
+          xyz.kd5ujc.scarab.consensus.leios.LeiosOutstanding
+            .empty[Long](xyz.kd5ujc.scarab.consensus.leios.StdGen.mk(0), Word64.clamped(0))
+        )
+      _ <- LeiosFocus.pass(claims.consume, outstanding, IO.unit)
+      out <- outstanding.get
+    yield
+      assertEquals(
+        outcome,
+        LeiosClaimCheck.Outcome.Recorded(Word64.clamped(parentRef.slot), rbHash(parentRef.hash), 1)
+      )
+      val election = ElId(Word64.fromUnsigned(505468L), announced.issuer.bytes)
+      assertEquals(
+        out.elFocus.get(election),
+        Some(xyz.kd5ujc.scarab.consensus.leios.ElectionFocus.Certified(announced.announcement.hash))
+      )
+  }
+
   // the node's arrival check as `Main` builds it (`LeiosClaimCheck.precheck` through `arrival`),
   // on the block as delivered: its certificate read from its bytes and decided on the committee
   // the parent's view seats, epoch 23's. At the epoch's quorum the claim the reference adopted is
@@ -265,20 +464,31 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
     val weight = check(cert).toOption.flatMap(_.toOption).map(_.weight).getOrElse(fail("weight"))
     val above = weight.value + Rational(1, BigInt(10).pow(30))
     val parentRef = toParent.last
-    def parentAt(q: Rational) = BlockPool.Predecessor.Validated(
-      parentRef.slot,
-      LeiosView.Of(EbBounds.zero, Praos2.CommitteeSeats.Seated(seats), q)
+    // what validating the header reveals, at the quorum `q`: the announcement is not what this
+    // test checks, so a stand-in
+    def parentAt(q: Rational) = BlockPool.Matched.Validated(
+      CertRb.Revealed(
+        Some(
+          CertRbInfo(
+            Word64.clamped(parentRef.slot),
+            AnnouncementFields(
+              ElId(Word64.clamped(parentRef.slot), Bytes(Vector.fill(28)(1.toByte))),
+              EbHash.fromBytes(Bytes(Vector.fill(32)(2.toByte))),
+              BytesSize.wrap(0)
+            ),
+            LeiosView.Of(EbBounds.zero, Praos2.CommitteeSeats.Seated(seats), q)
+          )
+        )
+      )
     )
     for
-      claims <- Ref.of[IO, LeiosValidClaims](LeiosValidClaims.empty)
+      claims <- LeiosClaims.empty[IO]
       traced <- Ref.of[IO, Vector[log.NodeEvent]](Vector.empty)
       arrival = LeiosClaimCheck.arrival[IO](
-        LeiosClaimCheck.precheck[IO, Option[Unit]](
+        LeiosClaimCheck.precheck[IO](
           claims,
-          IO.pure(VolatileChain(2160, Anchor(None, None), Vector.empty)),
-          _ => IO.pure(None),
           (c, q) => IO.pure(LeiosCertification.tipCommittee(c, q)),
-          IO.pure(_ => None)
+          _ => IO.pure(CertRb.Unrevealed)
         ),
         event => traced.update(_ :+ event)
       )

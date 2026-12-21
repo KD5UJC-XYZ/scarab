@@ -96,7 +96,13 @@ class LeiosEbGateSuite extends FailsOnUncaught:
       )
       given Stateful[IO, VolatileChain[BigInt]] = RefStateful(state)
       pool <- BlockPool
-        .create[IO](BlockPool.FetchPolicy(), BlockPool.AttributionPolicy(), None, log)
+        .create[IO](
+          BlockPool.FetchPolicy(),
+          BlockPool.AttributionPolicy(),
+          xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios,
+          None,
+          log
+        )
       _ <- pool.seedRecoveredHeaders(recovered)
       _ <- before(pool)
       follower <- Follower.create[IO, BigInt](

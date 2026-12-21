@@ -440,7 +440,7 @@ object Main extends IOApp:
       precheck: (
           Header,
           xyz.kd5ujc.scarab.codec.Bytes,
-          BlockPool.Predecessor
+          BlockPool.Matched
       ) => IO[Option[xyz.kd5ujc.scarab.ledger.ValidationError]],
       atStart: IO[Unit]
   )(using Raise[IO, NodeError], Log[IO], Metrics[IO]): Resource[IO, Unit] =
@@ -1932,10 +1932,7 @@ object Main extends IOApp:
       warm: Peer.Prepare[IO],
       rules: MirrorRules[IO],
       scripts: ScriptsAhead.Results,
-      leiosClaims: fs2.concurrent.SignallingRef[
-        IO,
-        xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
-      ]
+      leiosClaims: LeiosClaims[IO]
   )
 
   /** The selected chain once the stores are open, with what serves and extends it, and the
@@ -1976,10 +1973,8 @@ object Main extends IOApp:
       leiosVotes: Option[LeiosVotes[IO]],
       leiosElections: Option[LeiosVoteElections[IO]],
       voting: Resource[IO, Unit],
-      leiosClaims: fs2.concurrent.SignallingRef[
-        IO,
-        xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
-      ],
+      leiosClaims: LeiosClaims[IO],
+      forgedCertRb: Header => IO[xyz.kd5ujc.scarab.consensus.leios.CertRb],
       caughtUp: Ref[IO, Boolean]
   )
 
@@ -2215,15 +2210,12 @@ object Main extends IOApp:
       // evaluator and collections take from (#1499); the mempool and the forger keep their own
       scripts <- IO(ScriptsAhead.Results.create(ScriptsAhead.Bounds))
       committees <- Ref.of[IO, MirrorRules.SeatedCommittees](MirrorRules.SeatedCommittees.empty)
-      // the ChainDB's certified claims (`cdbLeiosValidClaims`, ouroboros-consensus d6856cd1
-      // `Storage/ChainDB/Impl.hs:262`), recorded by the precheck of each block the selection worker
-      // adds ([[LeiosClaimCheck]]), read by the Recovery Path ([[LeiosFocus]]) and by the rules,
-      // which judge again before its endorser block is applied a certificate whose claim is not
-      // held ([[LeiosClaimCheck.backstop]])
-      leiosClaims <- fs2.concurrent.SignallingRef[
-        IO,
-        xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
-      ](xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims.empty)
+      // the ChainDB's certified claims and the queue of the new ones (`cdbLeiosValidClaims`,
+      // `NewLeiosValidClaims`, ouroboros-consensus ee9649b0), recorded by the check of each block
+      // the selection worker adds ([[LeiosClaimCheck]]), the new ones consumed by the Recovery Path
+      // ([[LeiosFocus]]), and read by the rules, which judge again before its endorser block is
+      // applied a certificate whose claim is not held ([[LeiosClaimCheck.backstop]])
+      leiosClaims <- LeiosClaims.empty[IO]
     yield Rules(
       praosConfig,
       raw => praosConfig.get.flatMap(cache.warm[IO](raw, _)),
@@ -2241,7 +2233,7 @@ object Main extends IOApp:
         afterBlock = Some(afterBlock),
         compute = Some(scheduling.compute),
         parallelPlutus = Some(parallelPlutus),
-        leios = run.leios.map(MirrorRules.Leios(_, committees, leiosClaims.get)),
+        leios = run.leios.map(MirrorRules.Leios(_, committees, leiosClaims.held)),
         dijkstraObserver = cases.map(c => c.observeDijkstra),
         ahead = scripts.ahead
       ),
@@ -2727,12 +2719,15 @@ object Main extends IOApp:
               case Right(found) => IO.pure(found)
               case Left(error)  => fatalSink(Fatal.Storage(error)) *> IO.never
             }
-      blockPool <- receivedBlocks.fold(
-        BlockPool.create[IO](fetchPolicy, follower.fetchSelection)
-      )(received =>
-        BlockPool.create[IO](
-          fetchPolicy,
-          follower.fetchSelection,
+      // the run's build decides what a fetch request holds of its headers
+      // ([[FetchCoordinator.Matching]]); the certified claims are pruned with the acquired
+      // endorser blocks, in the pool's collection
+      blockPool <- BlockPool.create[IO](
+        fetchPolicy,
+        BlockPool.AttributionPolicy(),
+        run.options.referenceBuild,
+        Some(follower.fetchSelection),
+        receivedBlocks.map(received =>
           BlockPool.Recovered[IO](
             received.holds,
             readBack(received.get),
@@ -2740,7 +2735,8 @@ object Main extends IOApp:
             received.invalidate,
             received.forgetLeiosCertsAtStartUpExcept
           )
-        )
+        ),
+        Some(rules.leiosClaims)
       )
       _ <- stall.reporter.install(
         StallDiagnostics.Sources(
@@ -3020,6 +3016,10 @@ object Main extends IOApp:
       // (`(== GSM.CaughtUp) <$> readTVar varGsmState`, ouroboros-consensus d6856cd1
       // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:690`)
       caughtUp <- Ref.of[IO, Boolean](false)
+      // what checking a forged block's certificate takes, from the block it extends on the
+      // selection, as the forge finds it ([[LeiosClaimCheck.forged]])
+      forgedCertRb = (header: Header) =>
+        chain.ref.get.map(LeiosClaimCheck.forged(headers.rules)(_, header))
     yield Supply(
       blockPool,
       genesisRuntime,
@@ -3028,6 +3028,7 @@ object Main extends IOApp:
       leiosElections,
       crediting *> voting.flatMap(_ => prevalidating).flatMap(_ => pruning),
       leiosClaims,
+      forgedCertRb,
       caughtUp
     )
 
@@ -3270,25 +3271,16 @@ object Main extends IOApp:
               immutableTips(chain),
               cause => fatalSink(Fatal.Defect(cause))
             ) *>
-              // the Recovery Path (`NodeKernel.leiosFocus`, `NodeKernel.hs:737-768` at 2416493b):
-              // each certified endorser block the precheck records is listed to fetch, which is
-              // how one announced only by a block on the selection since the start is fetched
-              // (issue 1566); its claims are pruned as the acquired set is, at the immutable tip
-              // (`pruneLeiosValidClaims`, `Background.hs:579-590`)
-              LeiosFocus
-                .run(supply.leiosClaims.discrete, node.shared.outstanding, node.shared.wake)
-                .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
-                .background *>
-              blockPool.leios.immutableSlots
-                .evalMap(slot =>
-                  supply.leiosClaims.update(
-                    _.pruned(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(slot))
-                  )
-                )
-                .compile
-                .drain
-                .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
-                .background *> leiosGate.kept(
+              // the Recovery Path (`leiosFetchCertificateFocuser`, `LeiosFetch/Kernel.hs` 764-796
+              // at ee9649b0): each claim the check newly establishes focuses its election on the
+              // endorser block it certifies, which is how one whose announcement was missed is
+              // fetched (issue 1566); the claims are pruned by the pool, with the acquired set
+              LeiosFocus.linked(
+                supply.leiosClaims.consume,
+                node.shared.outstanding,
+                node.shared.wake,
+                cause => fatalSink(Fatal.Defect(cause))
+              ) *> leiosGate.kept(
                 time,
                 blockPool.leios.immutableSlots,
                 slot =>
@@ -3783,22 +3775,11 @@ object Main extends IOApp:
     def fail[A](e: NodeError): IO[A] = Handle[IO, NodeError].raise(e)
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
     val decisionMaintenance = maintainDecisions(blockPool, genesisRuntime, fatalSink)
-    // the certificate precheck's claim recording, on the committee of the announcing block's slot
-    // its predecessor gives, with what that block announced as the received log's index has it
+    // the certificate check of each block added, with what validating its header revealed
     // ([[LeiosClaimCheck]]), its outcome traced; a rejected claim is the block's invalidity
-    // (`checkLeiosCert`, ouroboros-consensus d6856cd1 `Storage/ChainDB/Impl/ChainSel.hs:518-540`)
+    // (`checkLeiosCert`, ouroboros-consensus ee9649b0 `Storage/ChainDB/Impl/ChainSel.hs` 527-546)
     val precheck = LeiosClaimCheck.arrival[IO](
-      LeiosClaimCheck.precheck[IO, MirrorState](
-        supply.leiosClaims,
-        ref.get,
-        rules.rules.committeeOf,
-        rules.rules.seated,
-        receivedBlocks.fold(
-          IO.pure((_: xyz.kd5ujc.scarab.codec.Bytes) =>
-            Option.empty[xyz.kd5ujc.scarab.consensus.leios.AnnouncementFields]
-          )
-        )(_.info.map(info => hash => info(hash).flatMap(_.announced)))
-      ),
+      LeiosClaimCheck.precheck[IO](supply.leiosClaims, rules.rules.seated, supply.forgedCertRb),
       logged
     )
     // the certifying blocks the start does not select are forgotten, once the start's chain

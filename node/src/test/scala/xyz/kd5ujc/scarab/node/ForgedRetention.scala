@@ -131,13 +131,13 @@ private[node] object ForgedRetention extends munit.Assertions:
       def prepare(
           header: Header,
           raw: Bytes,
-          @scala.annotation.unused predecessor: BlockPool.Predecessor
+          @scala.annotation.unused matched: BlockPool.Matched
       )(using Raise[IO, NodeError]): IO[Option[ValidationError]] =
         (prepared.update(_ :+ header.hash) *> put(header, raw)).as(None)
       def store(
           header: Header,
           raw: Bytes,
-          @scala.annotation.unused predecessor: BlockPool.Predecessor
+          @scala.annotation.unused matched: BlockPool.Matched
       )(using Raise[IO, NodeError]): IO[Unit] =
         stored.update(_ :+ header.hash) *> (preparation match
           case Preparation.Records       => put(header, raw)

@@ -190,7 +190,7 @@ private[node] final class BlockSelection[F[_]: Async] private (
                     if processed.contains(header.hash) then before.passed(header)
                     else
                       before
-                        .prepare(header, admission.taken.block, admission.predecessor)
+                        .prepare(header, admission.taken.block, admission.matched)
                         .flatMap { invalid =>
                           pool
                             .processAdmission(admission)
@@ -357,7 +357,7 @@ private[node] object BlockSelection:
       * certificate's claim rejected (`checkLeiosCert`, ouroboros-consensus d6856cd1
       * `Storage/ChainDB/Impl/ChainSel.hs:518-540`), for which no chain selection runs.
       */
-    def prepare(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+    def prepare(header: Header, raw: Bytes, matched: BlockPool.Matched)(using
         Raise[F, NodeError]
     ): F[Option[ValidationError]]
 
@@ -365,7 +365,7 @@ private[node] object BlockSelection:
       * (none by default).
       */
     def started: Option[F[Unit]] = None
-    def store(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+    def store(header: Header, raw: Bytes, matched: BlockPool.Matched)(using
         Raise[F, NodeError]
     ): F[Unit]
     def ahead(header: Header, raw: Bytes): F[Unit]
@@ -392,15 +392,14 @@ private[node] object BlockSelection:
         verifyAhead: VerifyAhead[F],
         reads: (Header, Bytes) => F[Unit],
         scriptsAhead: Option[ScriptsAhead[F]] = None,
-        precheck: Option[(Header, Bytes, BlockPool.Predecessor) => F[Option[ValidationError]]] =
-          None,
+        precheck: Option[(Header, Bytes, BlockPool.Matched) => F[Option[ValidationError]]] = None,
         atStart: Option[F[Unit]] = None
     ): Before[F] = new Before[F]:
       override def started: Option[F[Unit]] = atStart
-      def prepare(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+      def prepare(header: Header, raw: Bytes, matched: BlockPool.Matched)(using
           Raise[F, NodeError]
       ): F[Option[ValidationError]] =
-        stored(header, raw, predecessor) <* (header match
+        stored(header, raw, matched) <* (header match
           case _: Header.Shelley =>
             scriptsAhead.traverse_(_.reached(header.hash)) *>
               verifyAhead.reached(header.hash) *>
@@ -410,16 +409,16 @@ private[node] object BlockSelection:
       // reference adds a forged block by `chainSelAddBlock` (`NodeKernel/Forge.hs:553` at 2416493b);
       // its verdict is not used here: a rejected claim of a forged block is refused when selection
       // reaches the block, before its endorser block is applied ([[LeiosClaimCheck.backstop]])
-      def store(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+      def store(header: Header, raw: Bytes, matched: BlockPool.Matched)(using
           Raise[F, NodeError]
       ): F[Unit] =
-        stored(header, raw, predecessor).void
-      private def stored(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+        stored(header, raw, matched).void
+      private def stored(header: Header, raw: Bytes, matched: BlockPool.Matched)(using
           Raise[F, NodeError]
       ): F[Option[ValidationError]] =
         received.traverse_(
           _.put(BlockRef(header.slot, header.hash, header.blockNo, header.isBoundary), raw)
-        ) *> precheck.flatTraverse(_(header, raw, predecessor))
+        ) *> precheck.flatTraverse(_(header, raw, matched))
       def ahead(header: Header, raw: Bytes): F[Unit] = header match
         case _: Header.Shelley =>
           reads(header, raw) *> verifyAhead.ahead(header, raw) *>
@@ -432,13 +431,13 @@ private[node] object BlockSelection:
       def prepare(
           @scala.annotation.unused header: Header,
           @scala.annotation.unused raw: Bytes,
-          @scala.annotation.unused predecessor: BlockPool.Predecessor
+          @scala.annotation.unused matched: BlockPool.Matched
       )(using Raise[F, NodeError]): F[Option[ValidationError]] =
         cats.Applicative[F].pure(None)
       def store(
           @scala.annotation.unused header: Header,
           @scala.annotation.unused raw: Bytes,
-          @scala.annotation.unused predecessor: BlockPool.Predecessor
+          @scala.annotation.unused matched: BlockPool.Matched
       )(using Raise[F, NodeError]): F[Unit] = cats.Applicative[F].unit
       def ahead(
           @scala.annotation.unused header: Header,

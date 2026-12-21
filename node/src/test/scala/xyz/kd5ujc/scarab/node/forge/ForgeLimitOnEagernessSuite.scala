@@ -177,14 +177,14 @@ class ForgeLimitOnEagernessSuite extends FailsOnUncaught with ForgeFixture:
       def prepare(
           @scala.annotation.unused header: Header,
           @scala.annotation.unused raw: Bytes,
-          @scala.annotation.unused predecessor: BlockPool.Predecessor
+          @scala.annotation.unused matched: BlockPool.Matched
       )(using
           Raise[IO, NodeError]
       ): IO[Option[ValidationError]] = IO.pure(None)
       def store(
           header: Header,
           @scala.annotation.unused raw: Bytes,
-          @scala.annotation.unused predecessor: BlockPool.Predecessor
+          @scala.annotation.unused matched: BlockPool.Matched
       )(using
           Raise[IO, NodeError]
       ): IO[Unit] = BlockPoolProblem.MissingDeliveredHeader(header.point).raise[IO, Unit]

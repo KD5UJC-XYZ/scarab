@@ -318,6 +318,7 @@ object UpstreamGenesisReplay extends munit.Assertions:
                                 maxRequestsPerPeer = 10
                               ),
                               BlockPool.AttributionPolicy(),
+                              xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default,
                               Some(follower.fetchSelection),
                               recovered = Some(
                                 BlockPool.Recovered(
@@ -418,7 +419,7 @@ object UpstreamGenesisReplay extends munit.Assertions:
                               def prepare(
                                   header: Header,
                                   raw: Bytes,
-                                  @scala.annotation.unused predecessor: BlockPool.Predecessor
+                                  @scala.annotation.unused matched: BlockPool.Matched
                               )(using Raise[IO, NodeError]) =
                                 given Raise[IO, StorageError] = Peer.contramapped(
                                   summon[Raise[IO, NodeError]]
@@ -437,9 +438,9 @@ object UpstreamGenesisReplay extends munit.Assertions:
                               def store(
                                   header: Header,
                                   raw: Bytes,
-                                  predecessor: BlockPool.Predecessor
+                                  matched: BlockPool.Matched
                               )(using Raise[IO, NodeError]) =
-                                prepare(header, raw, predecessor).void
+                                prepare(header, raw, matched).void
                               def ahead(
                                   @scala.annotation.unused header: Header,
                                   @scala.annotation.unused raw: Bytes

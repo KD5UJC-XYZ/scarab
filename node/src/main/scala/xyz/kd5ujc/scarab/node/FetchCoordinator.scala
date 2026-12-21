@@ -8,8 +8,10 @@ import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.network.genesis.PicosClock
 import xyz.kd5ujc.scarab.codec.{Bytes, HaskellSort}
 import xyz.kd5ujc.scarab.consensus.ChainSelection
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.network.ProtocolResults.Control
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.network.selection.{
   BlockFetchPolicy,
   Fetched,
@@ -35,6 +37,7 @@ final class FetchCoordinator[F[_]: Async] private (
     selection: Option[F[ChainSelection.Local]],
     fetched: Option[F[Fetched]],
     salt: Long,
+    build: ReferenceBuild,
     genesis: Ref[F, Option[FetchCoordinator.GenesisControl[F]]],
     decisions: Mutex[F],
     holder: Ref[F, Option[FetchCoordinator.Holding]]
@@ -557,13 +560,29 @@ final class FetchCoordinator[F[_]: Async] private (
       case ((current, requested), BlockFetchPolicy.Decision.Request(id, fragments))
           if fragments.exists(_.headers.nonEmpty) =>
         current.peers.get(id).fold((current, requested)) { peer =>
-          val hashes = fragments.flatMap(_.headers.map(_.hash)).toSet
-          val headers = candidateOf(peer).headers.filter(h => hashes(h.hash))
-          (addRequest(current, id, peer, headers, fragments.size), requested :+ id)
+          val (headers, matching) =
+            selectedOf(peer, fragments.flatMap(_.headers.map(_.hash)).toSet)
+          (addRequest(current, id, peer, headers, matching, fragments.size), requested :+ id)
         }
       case (unchanged, _) => unchanged
     }
     (after, requested, useGenesis)
+
+  /** The headers of `hashes` on the session's candidate, oldest first, with what the request holds
+    * of them for the blocks it fetches to be matched with (`blockMatchesHeader`,
+    * ouroboros-consensus ee9649b0 `BlockFetch/ClientInterface.hs` 180-188): under the Leios build
+    * what validating each revealed, read in the pass that selects them; under a build whose blocks
+    * carry no Leios certificate, nothing ([[Matching.Uncertified]]).
+    */
+  private def selectedOf(peer: PeerState[F], hashes: Set[Bytes]): (Vector[Header], Matching) =
+    build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+        (candidateOf(peer).headers.filter(h => hashes(h.hash)), Matching.Uncertified)
+      case ReferenceBuild.Leios =>
+        peer.announced.fold((Vector.empty[Header], Matching.Validated(Map.empty))) { announced =>
+          val (headers, certRbs) = announced.selected(hashes)
+          (headers, Matching.Validated(certRbs))
+        }
 
   /** `addNewFetchRequest` (ClientState.hs:484–530): add `headers` (`fragments` ranges) to the
     * peer's request slot, merged with a request its client has not taken yet as the `FetchRequest`
@@ -574,6 +593,7 @@ final class FetchCoordinator[F[_]: Async] private (
       id: Long,
       peer: PeerState[F],
       headers: Vector[Header],
+      matching: Matching,
       fragments: Int
   ): State[F] =
     val (request, next) = peer.request match
@@ -585,6 +605,7 @@ final class FetchCoordinator[F[_]: Async] private (
         (
           old.copy(
             headers = old.headers ++ headers,
+            matching = old.matching.merged(matching),
             requests = old.requests + fragments - (if joined then 1 else 0),
             performance = peer.performance,
             limits = peer.performance.window
@@ -593,7 +614,14 @@ final class FetchCoordinator[F[_]: Async] private (
         )
       case None =>
         (
-          Allocation(s.next, headers, fragments, peer.performance, peer.performance.window),
+          Allocation(
+            s.next,
+            headers,
+            fragments,
+            peer.performance,
+            peer.performance.window,
+            matching
+          ),
           s.next + 1
         )
     val active = peer.active.updatedWith(request.token) { previous =>
@@ -796,14 +824,49 @@ object FetchCoordinator:
       s.genesisState.current.contains(id) || s.genesisState.order.contains(id)
     s.copy(departed = (s.departed ++ ended).filter((id, _) => held(id)))
 
-  /** A request the decisions added for a session: `headers` in `requests` contiguous ranges. */
+  /** A request the decisions added for a session: `headers` in `requests` contiguous ranges, and
+    * what validating each of them revealed of its block's certificate, as the reference's request
+    * holds its headers with time (`FetchRequest`'s `HeaderWithTime`, ouroboros-consensus ee9649b0
+    * `HeaderValidation.hs` 611): what each block is matched with when it arrives.
+    */
   private[node] final case class Allocation(
       token: Long,
       headers: Vector[Header],
       requests: Int,
       performance: FetchGsv.PeerGsv,
-      limits: FetchGsv.Window
-  )
+      limits: FetchGsv.Window,
+      matching: Matching = Matching.Validated(Map.empty)
+  ):
+    /** What the block of `hash` is matched with ([[Matching.certRbOf]]). */
+    def certRbOf(hash: Bytes): CertRb = matching.certRbOf(hash)
+
+  /** What a request holds of its headers for their blocks to be matched with, by the build. */
+  private[node] enum Matching derives CanEqual:
+    /** A build whose blocks carry no Leios certificate (11.1, 11.2): nothing is held, and each
+      * block is matched with what validating a header reveals of a block that claims none.
+      */
+    case Uncertified
+
+    /** The Leios build: what validating each header revealed, as the request holds it with the
+      * header (`HeaderWithTime`'s `hwtCertRbInfo`, ouroboros-consensus ee9649b0
+      * `HeaderValidation.hs` 611); unrevealed for a header it does not hold.
+      */
+    case Validated(certRbs: Map[Bytes, CertRb])
+
+    def certRbOf(hash: Bytes): CertRb = this match
+      case Uncertified        => CertRb.Revealed(None)
+      case Validated(certRbs) => certRbs.getOrElse(hash, CertRb.Unrevealed)
+
+    /** This with `later`, which the decisions merged into the same request (the `FetchRequest`
+      * semigroup, ouroboros-network c45735a5 `BlockFetch/ClientState.hs` 348-354). A coordinator
+      * decides under one build, so both are of one case; were they not, the headers of an
+      * uncertified one would be unrevealed, as headers a request does not hold.
+      */
+    def merged(later: Matching): Matching = (this, later) match
+      case (Validated(earlier), Validated(added)) => Validated(earlier ++ added)
+      case (Uncertified, Uncertified)             => Uncertified
+      case (held: Validated, Uncertified)         => held
+      case (Uncertified, added: Validated)        => added
 
   final class Session[F[_]] private[FetchCoordinator] (owner: FetchCoordinator[F], id: Long):
     def announce(
@@ -811,7 +874,7 @@ object FetchCoordinator:
         performance: FetchGsv.PeerGsv,
         candidate: Option[ChainSelection.Candidate] = None
     ): F[Unit] =
-      owner.announce(id, tip, performance, candidate.map(FetchCandidates.Announced.of), None)
+      owner.announce(id, tip, performance, candidate.map(FetchCandidates.Announced.of(_)), None)
 
     /** Report the session's candidate with the index its session carried to it, so that nothing of
       * it is scanned again, as of `revision` of the session's candidate state: it replaces only the
@@ -876,7 +939,8 @@ object FetchCoordinator:
       config: BlockFetchPolicy.Config = BlockFetchPolicy.Config(),
       selection: Option[F[ChainSelection.Local]] = None,
       fetched: Option[F[Fetched]] = None,
-      salt: Long = 0L
+      salt: Long = 0L,
+      build: ReferenceBuild = ReferenceBuild.Default
   ): F[FetchCoordinator[F]] =
     (
       Deferred[F, Unit].flatMap(signal => Ref.of[F, State[F]](State[F](signal, 0, Map.empty))),
@@ -890,6 +954,7 @@ object FetchCoordinator:
         selection,
         fetched,
         salt,
+        build,
         genesis,
         decisions,
         holder

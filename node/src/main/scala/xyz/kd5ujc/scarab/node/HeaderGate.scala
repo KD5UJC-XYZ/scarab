@@ -12,6 +12,7 @@ import cats.effect.syntax.all.*
 import xyz.kd5ujc.scarab.network.genesis.LimitOnPatience
 import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.consensus.{HeaderChain, HeaderRules}
+import xyz.kd5ujc.scarab.consensus.leios.{CertRb, LeiosView}
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
 import scala.concurrent.duration.*
 
@@ -194,6 +195,27 @@ object HeaderCheck:
     case MissingPoint(point: ChainSync.Point)
     case MissingSelection(point: ChainSync.Point)
     case MissingState(point: ChainSync.Point)
+
+  /** What validating `header`, which extends `history`, revealed of its block's certificate
+    * ([[NodeHeaderRules.certRbInfo]]): of the node's header states only, which `witness` names, and
+    * unrevealed for any other or where the state before the header is not known.
+    */
+  private[node] def certRbOf[H](
+      witness: Option[H =:= NodeHeaderState],
+      header: Header,
+      history: HeaderChain[H],
+      previous: Option[H],
+      next: H
+  ): CertRb =
+    (witness, previous).tupled.fold(CertRb.Unrevealed) { (node, before) =>
+      val view = node(next) match
+        case NodeHeaderState.Shelley(_, _, _, _, leiosView) => leiosView
+        case _: NodeHeaderState.Byron                       => LeiosView.WithoutLeios
+      val slot = history.tipPoint match
+        case ChainSync.Point.Block(slot, _) => Some(slot.value)
+        case ChainSync.Point.Origin         => None
+      NodeHeaderRules.certRbInfo(header, slot, view, node(before))
+    }
 
   enum Event:
     case Validated(header: Header)
@@ -882,7 +904,7 @@ object HeaderCheck:
             .flatMap { case (outcome, waited, predecessor) =>
               outcome match
                 case Outcome.Valid(next) =>
-                  record(header, Some(next)) *> tally.update(c =>
+                  record(header, next, predecessor) *> tally.update(c =>
                     c.copy(
                       validated = c.validated + 1,
                       waited = c.waited + (if waited then 1 else 0)
@@ -915,20 +937,31 @@ object HeaderCheck:
           * the reference trims its candidate to our chain's anchor whenever our chain changes
           * ([[HeaderChain.trimmedTo]]). History and selection stay one checkpoint: a newer anchor
           * read here could pass the point the published selection still shares with the peer.
+          *
+          * The header is kept with what checking its block's certificate takes, found as it is
+          * validated, from the history's head (its predecessor), the state `previous` before it and
+          * the view of `next`, the state after it (`checkValid`'s `validatedHdr`,
+          * ouroboros-consensus ee9649b0 `MiniProtocol/ChainSync/Client.hs` 1978-1991): what the
+          * block is matched with when it arrives, however the history moves meanwhile.
           */
-        private def record(header: Header, next: Option[H])(using Raise[F, PeerError]): F[Unit] =
+        private def record(header: Header, next: H, previous: Option[H])(using
+            Raise[F, PeerError]
+        ): F[Unit] =
           (state.get, knownSelection.get).tupled.flatMap((hc, selection) =>
-            hc.extend(header, next)
-              .fold(
-                _ =>
-                  protocol[Unit](
-                    PeerError.ProtocolProblem.HeaderDoesNotExtend(header.point, hc.tipPoint)
-                  ),
-                g =>
-                  state.set(
-                    selection.fold(g.pruned(retained))(s => g.pruned(retained).trimmedTo(s.anchor))
-                  )
-              )
+            hc.extend(
+              header,
+              Some(next),
+              HeaderCheck.certRbOf(stateWitness, header, hc, previous, next)
+            ).fold(
+              _ =>
+                protocol[Unit](
+                  PeerError.ProtocolProblem.HeaderDoesNotExtend(header.point, hc.tipPoint)
+                ),
+              g =>
+                state.set(
+                  selection.fold(g.pruned(retained))(s => g.pruned(retained).trimmedTo(s.anchor))
+                )
+            )
           )
 
         /** Check `header`; when the ledger view cannot be forecast yet, wait for the node's chain
