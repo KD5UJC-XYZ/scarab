@@ -1048,7 +1048,10 @@ def _drive(args, root, started):
         first = left.pop(0)
         tx = bytes.fromhex(json.loads(in_ref(args.name, f"cat {LOAD}/t{first}.tx").stdout)["cborHex"])
         monitored = leios_follow.monitor_comparison(args.name, tx, root)
-        submitted += 1
+        if "scala" in monitored:
+            submitted += 1
+        else:  # not compared: the load submits it as any other
+            left.insert(0, first)
         log({"txMonitor": leios_follow.monitor_verdict(monitored)})
     # what the load did since the last look at the logs: passes, waves, the mempool sizes it saw
     window = {"passes": 0, "waves": 0, "mempoolMin": None, "mempoolMax": 0}
