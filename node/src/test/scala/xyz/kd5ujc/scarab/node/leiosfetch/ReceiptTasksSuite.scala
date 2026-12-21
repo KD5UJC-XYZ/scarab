@@ -210,60 +210,83 @@ class ReceiptTasksSuite extends FailsOnUncaught:
   )
 
   // The handoff runs masked (`withReceiptSubmissionResult` under `mask_`, `ReceiptTasks.hs:65-83`,
-  // and `Client/Replies.hs:1069-1083` at ee9649b0): a caller cancelled once the writer accepted its
-  // write is cancelled only once the write has its receipt owner. Not a case of the reference's
-  // suites.
-  test("a caller cancelled once the writer accepted still hands the write to its owner") {
-    val program =
-      for
-        office <- office
-        tasks = office.tasks
-        installed <- Ref[IO].of(false)
-        result <- caught[Fault, Unit](
-          tasks.withReceiptTasks(
-            stoppable(
+  // and `Client/Replies.hs:1069-1083` at ee9649b0): a producer cancelled once the writer accepted
+  // its write either hands the write to its receipt owner first, or, cancelled at the writer's
+  // call as it returns, releases the accepted claim in the step that closes admission; the write is
+  // never left with neither. The writer accepts in a transaction over the shared state, or in a
+  // call outside it; the producer's caller is masked or not. Not a case of the reference's suites.
+  List(Blocked.Transaction, Blocked.Call).foreach(writer =>
+    List(false, true).foreach(masked =>
+      val caller = if masked then "a masked caller" else "an unmasked caller"
+      test(
+        s"a producer cancelled once the writer accepted in $writer leaves the write owned, with $caller"
+      ) {
+        def accepted(using Producer[IO, Desk], Raise[IO, Stopped.type], Office): IO[Unit] =
+          writer match
+            case Blocked.Transaction => summon[Office].accept(0)
+            case Blocked.Call        => summon[Office].acceptCall(0)
+        val program =
+          for
+            office <- office
+            tasks = office.tasks
+            installed <- Ref[IO].of(false)
+            submit = stoppable(
               tasks.withReceiptSubmission(
-                office.accept(0) >> IO.cede >>
+                accepted(using summon, summon, office) >> IO.cede >>
                   tasks
                     .withReceiptTransfer(office.release(0))(
                       tasks.forkReceipt(installed.set(true))
                     )
                     .void
               )
-            ).start.flatMap(producer =>
-              office.shared.await[Unit, Unit](state =>
-                Option.when(state.accepted(0))((state, (), Readiness.Notice.Quiet))
-              )(IO.pure) >> producer.cancel
             )
-          )
+            result <- caught[Fault, Unit](
+              tasks.withReceiptTasks(
+                (if masked then IO.uncancelable(_ => submit) else submit).start.flatMap(producer =>
+                  office.shared.await[Unit, Unit](state =>
+                    Option.when(state.accepted(0))((state, (), Readiness.Notice.Quiet))
+                  )(IO.pure) >> producer.cancel
+                )
+              )
+            )
+            ran <- installed.get
+            state <- office.shared.get
+          yield (result, ran, state.released)
+        (1L to 60L).toList.traverse_(seed =>
+          TestControl
+            .executeEmbed(program, EveryStep, Some(seedOf(seed)))
+            .map(outcome =>
+              assert(
+                outcome == ((().asRight[Fault], true, Map.empty[Int, Boolean])) ||
+                  outcome == ((Fault.Cancelled.asLeft[Unit], false, Map(0 -> true))),
+                s"seed $seed: the accepted write has no owner: $outcome"
+              )
+            )
         )
-        ran <- installed.get
-        state <- office.shared.get
-      yield (result, ran, state.released)
-    (1L to 60L).toList.traverse_(seed =>
-      TestControl
-        .executeEmbed(program, EveryStep, Some(seedOf(seed)))
-        .map(outcome =>
-          assertEquals(
-            outcome,
-            (().asRight[Fault], true, Map.empty[Int, Boolean]),
-            s"seed $seed: the accepted write has no owner"
-          )
-        )
+      }
     )
-  }
+  )
 
   // `failedReceiptTransfer` (`Wire.hs:379-442` at ee9649b0), the receipt tasks' part: the transfer
   // fails before it installs the owner, or is interrupted at its blocking wait by its peer's
   // cancellation or by the scope's abort. Each closes admission and releases the accepted claim
   // in one step, invents no receipt, and the scope ends with the original cause. The reference's
   // producer returns `Nothing` when its peer's `ThreadKilled` is caught there; a cancelled fiber
-  // here ends cancelled.
-  List(Schedule.InstallFault, Schedule.PeerCancelled, Schedule.ScopeAborted).foreach(schedule =>
-    test(s"a failed receipt transfer releases its claim and keeps the cause: $schedule") {
+  // here ends cancelled. The fault and the abort reach a producer whose caller is masked too; its
+  // peer's cancellation does not, as a masked fiber's `poll` lets nothing in, where the
+  // reference's `mask_` still lets `throwTo` interrupt a blocking wait.
+  List(
+    (Schedule.InstallFault, false),
+    (Schedule.PeerCancelled, false),
+    (Schedule.ScopeAborted, false),
+    (Schedule.InstallFault, true),
+    (Schedule.ScopeAborted, true)
+  ).foreach((schedule, masked) =>
+    val caller = if masked then "a masked caller" else "an unmasked caller"
+    test(s"a failed receipt transfer releases its claim and keeps the cause: $schedule, $caller") {
       (1L to 30L).toList.traverse_(seed =>
         TestControl
-          .executeEmbed(failedTransfer(schedule), EveryStep, Some(seedOf(seed)))
+          .executeEmbed(failedTransfer(schedule, masked), EveryStep, Some(seedOf(seed)))
           .map((outcome, producer, released, installed) =>
             assertEquals(outcome, schedule.cause, s"seed $seed: the original cause was lost")
             assertEquals(producer, schedule.producer, s"seed $seed: the producer was not joined")
@@ -339,6 +362,18 @@ object ReceiptTasksSuite:
         Some((state.copy(accepted = state.accepted + id), (), Readiness.Notice.Quiet))
       )(IO.pure)
 
+    /** The writer's acceptance of write `id`: a blocking call of the producer outside the shared
+      * state, which takes effect wholly or not at all.
+      */
+    def acceptCall(
+        id: Int
+    )(using producer: Producer[IO, Desk], stop: Raise[IO, Stopped.type]): IO[Unit] =
+      producer.interruptible(
+        shared.commit(state =>
+          (state.copy(accepted = state.accepted + id), (), Readiness.Notice.Quiet)
+        )
+      )(_ => release(id))
+
     /** `abandonAccepted` of write `id`, which records whether admission was closed in its step. */
     def release(id: Int)(state: Desk): (Desk, Readiness.Notice) =
       (
@@ -355,11 +390,11 @@ object ReceiptTasksSuite:
   /** An `abandonAccepted` that releases nothing. */
   def keep(state: Desk): (Desk, Readiness.Notice) = (state, Readiness.Notice.Quiet)
 
-  /** A blocking call of a producer. */
+  /** A blocking call of a producer, which has nothing to undo. */
   def blocking[A](call: IO[A])(using
       producer: Producer[IO, Desk],
       stop: Raise[IO, Stopped.type]
-  ): IO[A] = producer.interruptible(call)
+  ): IO[A] = producer.interruptible(call)(_ => keep)
 
   /** A producer's program, or its stop. */
   def stoppable[A](body: Raise[IO, Stopped.type] ?=> IO[A]): IO[Either[Stopped.type, A]] =
@@ -387,9 +422,10 @@ object ReceiptTasksSuite:
 
   /** One run of `failedReceiptTransfer`: the scope's end, the producer's, the claims released and
     * whether a receipt was installed. The producer is a peer's fiber outside the scope, as the
-    * reference keeps it, so that only the node's abort or the peer's cancellation stops it.
+    * reference keeps it, so that only the node's abort or the peer's cancellation stops it; its
+    * caller masks it if `masked`.
     */
-  def failedTransfer(schedule: Schedule): IO[
+  def failedTransfer(schedule: Schedule, masked: Boolean): IO[
     (
         Either[Throwable, Either[Fault, Unit]],
         Outcome[cats.Id, Throwable, Either[Stopped.type, Unit]],
@@ -403,7 +439,7 @@ object ReceiptTasksSuite:
       start <- Deferred[IO, Unit]
       entered <- Deferred[IO, Unit]
       installed <- Ref[IO].of(false)
-      producer <- (start.get >> stoppable(
+      submit = start.get >> stoppable(
         tasks.withReceiptSubmission(
           office.accept(0) >>
             tasks
@@ -416,7 +452,8 @@ object ReceiptTasksSuite:
                 IO(munit.Assertions.assertEquals(transferred, None, "a receipt owner was taken"))
               )
         )
-      )).start
+      )
+      producer <- (if masked then IO.uncancelable(_ => submit) else submit).start
       outcome <- caught[Fault, Unit](
         tasks.withReceiptTasks(
           start.complete(()) >> entered.get >> (schedule match

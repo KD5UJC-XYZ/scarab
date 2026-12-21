@@ -746,7 +746,7 @@ object FetchFactsSuite:
   def parked[S <: AnyRef](using
       producer: ReceiptTasks.Producer[IO, S],
       stop: Raise[IO, ReceiptTasks.Stopped.type]
-  ): IO[Unit] = producer.interruptible(IO.never[Unit])
+  ): IO[Unit] = producer.interruptible(IO.never[Unit])(_ => (_, Readiness.Notice.Quiet))
 
   /** `failedReceiptTransfer` (`Wire.hs:385-442` at ee9649b0): whether the scope ended with the
     * original cause, the producer was joined, the accepted claim was released after admission

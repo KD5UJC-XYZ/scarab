@@ -126,8 +126,8 @@
   },
   "def node.leiosfetch.ReceiptTasks#withReceiptSubmissionResult": {
    "class": "Gap",
-   "digest": "6a2dbf8923913c2e",
-   "note": "the action runs masked as under mask_, interruptible only at the blocking waits its Producer runs; an abort stops a running producer at such a wait, which sees the aborting phase and raises Stopped, where the reference throws ThreadKilled to its thread, so a masked caller does not keep it from ending",
+   "digest": "73784376fa4e614d",
+   "note": "the action runs masked as under mask_, interruptible only at the blocking waits its Producer runs; an abort stops a running producer at such a wait, which sees the aborting phase and raises Stopped, where the reference throws ThreadKilled to its thread, so a masked caller does not keep it from ending; a masked caller does keep its own cancellation out, where mask_ lets throwTo interrupt a blocking wait; a blocking call that ended as the caller cancelled the producer is undone with the cancellation recorded, where the reference's thread goes on to its next interruptible point",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [

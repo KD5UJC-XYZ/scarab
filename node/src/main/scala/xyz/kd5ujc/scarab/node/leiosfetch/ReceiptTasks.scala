@@ -93,7 +93,7 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
         )
         .flatMap(
           _.traverse(id =>
-            action(using Producer(poll, shared, abortingIn))
+            action(using Producer(poll, shared, abortingIn, recordFailureIn(_, faults.cancelled)))
               .guarantee(
                 shared.commit(state =>
                   val part = receipts.get(state)
@@ -318,7 +318,8 @@ object ReceiptTasks:
   final class Producer[F[_], S <: AnyRef] private[ReceiptTasks] (
       poll: Poll[F],
       shared: Shared[F, S],
-      aborting: S => Boolean
+      aborting: S => Boolean,
+      cancelled: S => S
   )(using F: Temporal[F]):
 
     /** A blocking transaction over the shared state, as an STM transaction that retries: it waits
@@ -335,23 +336,43 @@ object ReceiptTasks:
           attempt(state).map((after, value, notice) => (after, value.asRight[Stopped.type], notice))
       )(_.fold(Raise[F, Stopped.type].raise, answer))
 
-    /** A blocking call outside the shared state, such as the writer's admission: the caller's
-      * cancellation cancels it, and the abort cancels it and raises [[Stopped]], unless it ended
-      * first, whose result is kept. A call that ends as its caller is cancelled is cancelled with
-      * it, its result not seen: it must take effect wholly or not at all when cancelled, or be a
-      * transaction over the shared state, run with [[await]].
+    /** A blocking call outside the shared state, such as the writer's admission, which must take
+      * effect wholly or not at all when it is cancelled. It runs on a fiber of its own, and only
+      * the wait for it is interruptible. The abort cancels it and raises [[Stopped]], unless it
+      * ended first, whose result is kept for the next blocking wait to stop. The caller's
+      * cancellation cancels it too; if it ended first, its result can no longer be handed on, as a
+      * cancelled fiber does not go on: `undo` of the result then runs in one transaction with the
+      * cancellation recorded as the scope's failure, as the transfer's handler would record it and
+      * release the accepted write (`withReceiptTransfer`, `ReceiptTasks.hs:85-99` at ee9649b0). A
+      * call that cancels itself is taken as stopped.
       */
-    def interruptible[A](call: F[A])(using Raise[F, Stopped.type]): F[A] =
+    def interruptible[A](call: F[A])(undo: A => S => (S, Readiness.Notice))(using
+        Raise[F, Stopped.type]
+    ): F[A] =
       val stopped: F[Unit] =
         shared.await[Unit, Unit](state =>
           Option.when(aborting(state))((state, (), Readiness.Notice.Quiet))
         )(F.pure)
-      poll(F.racePair(stopped, call)).flatMap {
-        case Left((_, running)) =>
-          running.cancel >> running.join.flatMap(ended(_, Raise[F, Stopped.type].raise(Stopped)))
-        case Right((waiting, outcome)) =>
-          waiting.cancel >> ended(outcome, Raise[F, Stopped.type].raise(Stopped))
-      }
+      def undone(running: Fiber[F, Throwable, A]): F[Unit] =
+        running.cancel >> running.join.flatMap {
+          case Outcome.Succeeded(result) =>
+            result.flatMap(value =>
+              shared.commit(state =>
+                val (after, notice) = undo(value)(cancelled(state))
+                (after, (), notice)
+              )
+            )
+          case Outcome.Errored(_) | Outcome.Canceled() => F.unit
+        }
+      F.start(call)
+        .flatMap(running =>
+          poll(F.race(stopped, running.join)).onCancel(undone(running)).flatMap {
+            case Left(()) =>
+              running.cancel >> running.join
+                .flatMap(ended(_, Raise[F, Stopped.type].raise(Stopped)))
+            case Right(outcome) => ended(outcome, Raise[F, Stopped.type].raise(Stopped))
+          }
+        )
 
     /** A call's end: its value, its error as it came, or, cancelled, `cancelled`. */
     private def ended[A](outcome: Outcome[F, Throwable, A], cancelled: F[A]): F[A] =
