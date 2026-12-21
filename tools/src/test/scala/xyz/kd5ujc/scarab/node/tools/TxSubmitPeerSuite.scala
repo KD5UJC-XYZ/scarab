@@ -250,6 +250,49 @@ class TxSubmitPeerSuite extends FailsOnUncaught:
     }
   }
 
+  // the rule is the version agreed's, not the build's highest: an rc-2026w51 peer without
+  // experimental protocols agrees 15 at most (`latestReleasedNodeVersion`, ouroboros-consensus
+  // ee9649b0 `ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs:357`),
+  // where the side that offers transactions has no rule but the shared window; at 16 the version
+  // data has four fields, the Peras flag coming at 17 (ouroboros-network b658ab88
+  // `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:228-234`), and it answers
+  // with what fits (`cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:419-423`)
+  test(
+    "under the Leios build a peer that agrees 15 is answered as at 15: past the window, a violation"
+  ) {
+    offered(ReferenceBuild.Leios, Handshake.Suite.LeiosNodeToNode, NtnVersion.V15).map {
+      (outcome, agreed, _) =>
+        assertEquals(agreed, Some(15))
+        assertEquals(
+          outcome,
+          Outcome.Ended(
+            Left(
+              NetworkError.TxSubmission(
+                TxSubmissionPolicy.Violation.RequestedTooManyTxids(10, 1, 10)
+              )
+            )
+          )
+        )
+    }
+  }
+
+  test(
+    "under the Leios build a peer that agrees 16 takes the four-field handshake, and the exchange goes on"
+  ) {
+    offered(ReferenceBuild.Leios, Handshake.Suite.LeiosNodeToNode, NtnVersion.V16).map {
+      (outcome, agreed, peer) =>
+        assertEquals(outcome, Outcome.Sent)
+        assertEquals(agreed, Some(16))
+        peer match
+          case Some(Right(Vector(Message.ReplyIds(offers), fits, bodies, done))) =>
+            assertEquals(offers.map(_.transactionId), Vector(tx.id))
+            assertEquals(fits, Message.ReplyIds(Vector.empty))
+            assertEquals(bodies, Message.ReplyTxs(Vector(tx.original)))
+            assertEquals(done, Message.Done)
+          case other => fail(s"not what the tool sends: $other")
+    }
+  }
+
   test("under 11.2 the release table is offered, and a request past the window is a violation") {
     // the release builds' versions 14 to 16, the Peras flag from 16, and an outbound side with no
     // rule but the shared window (`NtnVersionTable.Release`), as the tool had them before
