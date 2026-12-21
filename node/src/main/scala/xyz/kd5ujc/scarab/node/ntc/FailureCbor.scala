@@ -143,8 +143,6 @@ object FailureCbor:
     case Voter.DRepVoter(Credential.Script(h))    => w.array(2).uint(3).bytes(h)
     case Voter.Pool(h)                            => w.array(2).uint(4).bytes(h)
 
-  private[ntc] def value(w: W, v: Value): Unit = { put(w, v)(using UtxoCodecs.value); () }
-
   // ---- shared encodings
 
   /** The text and Base64 reconstruction bytes of a Plutus script's failure

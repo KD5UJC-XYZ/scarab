@@ -176,8 +176,12 @@ object DijkstraFailureCbor:
   private def output(w: W, o: xyz.kd5ujc.scarab.ledger.era.TxOut[Dijkstra]): Unit =
     txOut(w, stored.toStored(o)); ()
 
+  /** `EncCBOR MaryValue` (`Mary/Value.hs:369-377`, cardano-ledger 8261c3ff): the coin is `Coin` 's
+    * `encodeInteger` (`Coin.hs:93-106`), a bignum past 2^64 - 1, as a computed total (the produced
+    * side of `ValueNotConservedUTxO`, a collateral balance) may be; not the stored output's word.
+    */
   private def value(w: W, v: xyz.kd5ujc.scarab.ledger.era.Value[Dijkstra]): Unit =
-    FailureCbor.value(w, stored.storedValue(v))
+    raw(w, xyz.kd5ujc.scarab.ledger.era.EncCBOR.multiAssetValue.encCBOR(v).bytes)
 
   private def units(w: W, u: xyz.kd5ujc.scarab.plutus.ExUnits): Unit =
     w.array(2).integer(u.mem).integer(u.steps); ()

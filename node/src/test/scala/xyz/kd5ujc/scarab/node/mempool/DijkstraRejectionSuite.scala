@@ -5,7 +5,7 @@ import cats.data.{NonEmptyChain, NonEmptySet}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{MempoolProblem, TxIn}
-import xyz.kd5ujc.scarab.ledger.era.Mismatch
+import xyz.kd5ujc.scarab.ledger.era.{Mismatch, MultiAssetValue}
 import xyz.kd5ujc.scarab.ledger.era.rules.*
 import xyz.kd5ujc.scarab.ledger.state.{Coin, Dijkstra}
 import xyz.kd5ujc.scarab.network.LocalTxSubmissionServer
@@ -67,6 +67,31 @@ class DijkstraRejectionSuite extends FunSuite:
       answer(utxo(DijkstraUtxoPredFailure.FeeTooSmallUTxO(Mismatch(Coin(1000), Coin(164137))))),
       LocalTxSubmissionServer.Response.Rejected(
         hex("818207818201820182008205821903e81a00028129")
+      )
+    )
+  }
+
+  test("a value not conserved writes a total past 2^64 - 1 as a bignum, not the stored word") {
+    // [[7, [[1, [1, [0, [6, [supplied, expected]]]]]]]], `ValueNotConservedUTxO`'s 6 (`Utxo.hs:510-542`),
+    // each side `EncCBOR MaryValue` (`Mary/Value.hs:369-377`), its coin `encodeInteger`
+    // (`Coin.hs:93-106`), cardano-ledger 8261c3ff: 2^64 is tag 2 around its nine bytes
+    val big = BigInt(2).pow(64)
+    val policy = hex("01" * 28)
+    def value(coin: BigInt, assets: Map[Bytes, Map[Bytes, BigInt]]): MultiAssetValue =
+      MultiAssetValue.of(xyz.kd5ujc.scarab.ledger.Value(coin, assets))
+    assertEquals(
+      answer(
+        utxo(
+          DijkstraUtxoPredFailure.ValueNotConservedUTxO(
+            Mismatch(value(big, Map.empty), value(5, Map(policy -> Map(Bytes.empty -> BigInt(1)))))
+          )
+        )
+      ),
+      LocalTxSubmissionServer.Response.Rejected(
+        hex(
+          "818207818201820182008206" + "82" + "c249" + "01" + "00" * 8 +
+            "82" + "05" + "a1" + "581c" + policy.hex + "a1" + "40" + "01"
+        )
       )
     )
   }

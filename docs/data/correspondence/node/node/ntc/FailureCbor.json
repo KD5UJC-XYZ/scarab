@@ -19,7 +19,6 @@
   "def node.ntc.FailureCbor.small": null,
   "def node.ntc.FailureCbor.txIn": null,
   "def node.ntc.FailureCbor.txOut": null,
-  "def node.ntc.FailureCbor.value": null,
   "def node.ntc.FailureCbor.voter": null,
   "def node.ntc.FailureCbor.votingProcedures": null,
   "object node.ntc.FailureCbor": null,
