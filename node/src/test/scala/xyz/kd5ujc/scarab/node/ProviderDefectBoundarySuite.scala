@@ -264,14 +264,15 @@ class ProviderDefectBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncau
 
   /** The real verifiers, except that the first `failures` OCERT checks of the target header meet
     * `defect`: a provider that fails and then succeeds. `calls` counts the target's OCERT checks.
-    * The first `overlap` of them wait until all `overlap` are in the provider at once, so that
-    * concurrent warmers are known to overlap.
+    * Where `held`, the first of them says `entered` and waits for `release` (at most ten seconds),
+    * so that another warmer is known to meet it while it is computed.
     */
-  private final class Fails(defect: ProviderDefect, failures: Int, overlap: Int = 0)
+  private final class Fails(defect: ProviderDefect, failures: Int, held: Boolean = false)
       extends Verdicts:
     export Verdicts.Direct.{keyHash, praosVrf, takePrepared, tpraosVrf, witness}
     private val counted = new java.util.concurrent.atomic.AtomicInteger(0)
-    private val together = new java.util.concurrent.CountDownLatch(overlap)
+    val entered = new java.util.concurrent.CountDownLatch(1)
+    val release = new java.util.concurrent.CountDownLatch(if held then 1 else 0)
     def calls: Int = counted.get
     def opCert(
         header: Header.Shelley,
@@ -280,9 +281,9 @@ class ProviderDefectBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncau
     ): Either[OCertError | ProviderDefect, Unit] =
       if header.hash == target.hash then
         val call = counted.getAndIncrement()
-        if call < overlap then
-          together.countDown()
-          together.await(10, java.util.concurrent.TimeUnit.SECONDS): Unit
+        if call == 0 then
+          entered.countDown()
+          release.await(10, java.util.concurrent.TimeUnit.SECONDS): Unit
         if call < failures then Left(defect)
         else Verdicts.Direct.opCert(header, slotsPerKesPeriod, maxKesEvolutions)
       else Verdicts.Direct.opCert(header, slotsPerKesPeriod, maxKesEvolutions)
@@ -319,15 +320,27 @@ class ProviderDefectBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncau
     }
   }
 
-  test("overlapping duplicate warmers never hide a defect at validation time") {
-    val provider = Fails(kesDefect, failures = Int.MaxValue, overlap = 2)
+  test("overlapping duplicate warmers compute once and never hide a defect at validation time") {
+    val provider = Fails(kesDefect, failures = Int.MaxValue, held = true)
     val cache = VerificationCache.unsafe(2, provider)
-    val run = warmed(cache, 2).flatMap(_ => session(cache)).guarantee(IO(cache.shutdown()))
-    run.map { (end, invalid, events, tip) =>
+    val run = (for
+      first <- warmed(cache, 1).start
+      entered <- IO.blocking(provider.entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+      // the second warmer meets the first's computation of the certificate and does not wait
+      _ <- warmed(cache, 1)
+      overlapped <- IO(provider.release.getCount == 1)
+      _ <- IO(provider.release.countDown())
+      _ <- first.joinWithNever
+      ended <- session(cache)
+    yield (entered && overlapped, ended))
+      .guarantee(IO(provider.release.countDown()) *> IO(cache.shutdown()))
+    run.map { (overlapped, ended) =>
+      val (end, invalid, events, tip) = ended
+      assert(overlapped, "the second warmer ran while the first computed the certificate")
       val held = VerificationDefect(target.point, VerificationDefect.Site.Header, kesDefect)
       withheld(end, invalid, events, tip, held)
-      // both warmers asked, overlapping; the validation asked a third time
-      assertEquals(provider.calls, 3)
+      // the warmers' one computation met the defect; the validation asked a second time
+      assertEquals(provider.calls, 2)
     }
   }
 
@@ -337,8 +350,11 @@ class ProviderDefectBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncau
     cache
       .warmHeaders[IO](Vector(target), forged.states(index - 1).protocol, ForgedChain.config)
       .map { _ =>
+        // the defect is not handed over, so the check that follows is verified work
+        assertEquals(cache.headerWork(target, ForgedChain.config), HeaderWork.Verified)
         assert(validate(cache.forHeaders, target).isInstanceOf[Outcome.Valid[?]])
         assertEquals(provider.calls, 2)
+        assertEquals(cache.headerWork(target, ForgedChain.config), HeaderWork.Reused)
       }
       .guarantee(IO(cache.shutdown()))
   }
@@ -354,15 +370,15 @@ class ProviderDefectBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncau
       _ <- cache.warmHeaders[IO](Vector(target), state, config, measured)
       kept <- IO(cache.headerWork(target, config))
       _ <- cache.warmHeaders[IO](Vector(target), state, config, measured)
-      // the block's own validation takes the verdict: a check after it verifies again
+      // the block's own validation finds the verdict and leaves it: a check after it reuses it
       _ <- IO(cache.opCert(target, config.slotsPerKesPeriod, config.maxKesEvolutions))
-      taken <- IO(cache.headerWork(target, config))
+      after <- IO(cache.headerWork(target, config))
       works <- told.get
     yield
       assertEquals(fresh, HeaderWork.Verified)
       assertEquals(kept, HeaderWork.Reused)
       assertEquals(works, Vector(HeaderWork.Verified, HeaderWork.Reused))
-      assertEquals(taken, HeaderWork.Verified)
+      assertEquals(after, HeaderWork.Reused)
     ).guarantee(IO(cache.shutdown()))
   }
 

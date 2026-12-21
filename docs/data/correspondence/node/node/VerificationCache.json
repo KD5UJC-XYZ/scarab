@@ -52,7 +52,13 @@
     "def node.VerificationCache#headerWork",
     "enum node.HeaderWork"
    ],
-   "reason": "Scarab's own verdict memory, which the reference does not have: whether a header's check finds its operational certificate verdict kept, read for the metrics only (pq-prototype branch only)"
+   "reason": "Scarab's own verdict memory, which the reference does not have: whether a header's check finds its operational certificate verdict kept or being computed, read for the metrics only (pq-prototype branch only)"
+  },
+  {
+   "definitions": [
+    "enum node.VerificationCache.Check"
+   ],
+   "reason": "Scarab's own verdict memory, which the reference does not have: which of a header's checks an ask found being computed by another ask, told to a suite that observes the wait"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/VerificationCache.scala"

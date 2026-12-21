@@ -20,8 +20,9 @@ import xyz.kd5ujc.scarab.ledger.state.EraTag
 import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** What a check of a header's signatures does: `Verified` when the header's operational certificate
-  * verdict is not kept when the check begins, so the check asks the providers; `Reused` when it is
-  * kept, so the check finds it.
+  * verdict is neither kept nor being computed when the check begins, so the check asks the
+  * providers; `Reused` when it is kept, so the check finds it, or being computed by another check,
+  * which this one waits for ([[VerificationCache.headerWork]]).
   */
 enum HeaderWork:
   case Verified, Reused
@@ -34,9 +35,10 @@ enum HeaderWork:
   * node configuration. They are also most of the work of validating a block (about half of the time
   * on Preview). So the node verifies them for a whole batch of fetched blocks in parallel
   * ([[warm]]) and remembers the verdicts here; the rules ask for the same verdict through
-  * [[Verdicts]], which returns the remembered one (once) or computes it. A VRF answer is not taken
-  * by its block but kept for every ask until it is dropped, and one ask that finds it being
-  * computed by another waits for that computation: a header is asked about by the header-first
+  * [[Verdicts]], which returns the remembered one (a witness's once) or computes it. A header's
+  * answers, its operational certificate verdict and its VRF answer, are not taken by its block but
+  * kept for every ask until they are dropped, and one ask that finds an answer being computed by
+  * another waits for that computation ([[Answers]]): a header is asked about by the header-first
   * validation of every peer that sends it as well as by its block, at the same time or later. The
   * verdict is exactly the one [[Verdicts.Direct]] gives, so the rules stay pure functions of their
   * inputs; this is memoisation, and a verdict that was never warmed is simply computed in place.
@@ -46,8 +48,9 @@ enum HeaderWork:
   * build their own or use [[Verdicts.Direct]]. It is still mutable and outside `Ref`: the verdict
   * maps are written from the parallel warming threads and read, synchronously, from the pure rules,
   * which have no effect type to thread a `Ref` through. Every structure is a concurrent map, queue
-  * or atomic, bounded (cleared at `Limit`), and holds only verdicts that are functions of their
-  * key, so sharing one between threads changes timing, never results.
+  * or atomic, bounded (cleared, or halved, at its count: [[VerificationCache.Bounds]]), and holds
+  * only verdicts that are functions of their key, so sharing one between threads changes timing,
+  * never results.
   *
   * The reference warms nothing: it asks the crypto provider once, when the rules reach the check
   * (ouroboros-consensus 82ecba32 `Protocol/Praos.hs` 587–592 and 637–640). So only the call the
@@ -68,8 +71,8 @@ enum HeaderWork:
   *   the permits all warming shares, `parallelism` of them; a test may supply its own to observe
   *   the waits
   * @param joined
-  *   told when an ask of the rules finds the VRF answer another ask put, before it reads it; a test
-  *   may supply its own to observe an ask that waits for another's computation
+  *   told when an ask of the rules finds the answer of a check another ask put, before it reads it;
+  *   a test may supply its own to observe an ask that waits for another's computation
   */
 final class VerificationCache private (
     val parallelism: Int,
@@ -77,7 +80,7 @@ final class VerificationCache private (
     layout: StateLayout,
     private[node] val running: java.util.concurrent.Semaphore,
     bounds: VerificationCache.Bounds,
-    joined: () => Unit
+    joined: VerificationCache.Check => Unit
 ) extends Verdicts:
   private final case class WitnessKey(vkey: Bytes, signature: Bytes, message: Bytes)
   private final case class HeaderKey(
@@ -89,7 +92,17 @@ final class VerificationCache private (
   private val Limit = bounds.verdicts
   private def MinChunk = VerificationCache.MinChunk
   private val witnesses = new ConcurrentHashMap[WitnessKey, java.lang.Boolean]()
-  private val headers = new ConcurrentHashMap[HeaderKey, Either[OCertError, Unit]]()
+
+  // The operational certificate verdicts of headers: their keys are small, so they have no ceiling.
+  private val headers = new Answers[HeaderKey, Either[OCertError | ProviderDefect, Unit]](
+    VerificationCache.Check.OpCert,
+    bounds.verdicts,
+    None,
+    {
+      case Left(_: ProviderDefect)         => true
+      case Left(_: OCertError) | Right(()) => false
+    }
+  )
   private val prepared = new ConcurrentHashMap[Bytes, Prepared]()
 
   // The blocks whose every verdict a warming kept ([[holds]]): the generation of the verdict maps
@@ -115,27 +128,121 @@ final class VerificationCache private (
   // keyed by the derived alpha string, so a block warmed under a wrong nonce is just a miss.
   private final case class VrfKey(kind: Int, alpha: Bytes, vkey: Bytes, proof: Bytes, output: Bytes)
 
-  /** One VRF answer, computed by the first ask that reads [[result]]. An ask that reads it while
-    * that computation runs waits for it (the initialisation of a lazy val: one thread computes, the
+  /** One answer, computed by the first ask that reads [[result]]. An ask that reads it while that
+    * computation runs waits for it (the initialisation of a lazy val: one thread computes, the
     * others wait, and a computation that fails leaves it unset, so the next read computes it).
     */
-  private final class VrfAnswer(compute: () => Vrf.Result):
+  private final class Answer[A](compute: () => A):
+    // The computation, replaced by its answer once it has one: what it holds (the header asked
+    // about, on a post-quantum network some tens of kilobytes) is not kept as long as the answer.
+    private val work = new AtomicReference[() => A](compute)
     private val computed = new java.util.concurrent.atomic.AtomicBoolean(false)
-    lazy val result: Vrf.Result =
-      val answer = compute()
+    lazy val result: A =
+      val answer = work.get()()
+      work.set(() => answer)
       computed.set(true)
       answer
 
     /** Whether [[result]] is there to read without waiting. */
     def ready: Boolean = computed.get
 
-  // The answers of every ask, the rules' and the warmings' alike, until they are dropped, and their
-  // keys in the order they were put, oldest first ([[dropOlderVrfs]]). The answer of a header is
-  // asked by each peer's header-first validation, by its block's warmings and by its block's
-  // validation: kept, it is computed once for all of them; a key appears in the order once while its
-  // answer is in the map, as only [[dropOlderVrfs]] takes an answer out.
-  private val vrfs = new ConcurrentHashMap[VrfKey, VrfAnswer]()
-  private val vrfOrder = new java.util.concurrent.ConcurrentLinkedQueue[VrfKey]()
+  /** The answers of `check` by key, of every ask, the rules' and the warmings' alike, until they
+    * are dropped, and their keys in the order they were put, oldest first ([[dropOlder]]). The
+    * answer of a header's check is asked by each peer's header-first validation, by its block's
+    * warmings and by its block's validation: kept, it is computed once for all of them. A key
+    * appears in the order once while its answer is in the map, as only [[dropOlder]] takes an
+    * answer out. An answer `defect` calls a provider defect is no verdict and is never handed over:
+    * an ask that meets another's computes its own, which takes the defect's place. Past `count`
+    * answers the older half is dropped where [[trimmed]] is asked; under a `ceiling` the map never
+    * holds more.
+    */
+  private final class Answers[K, A](
+      check: VerificationCache.Check,
+      count: Int,
+      ceiling: Option[Int],
+      defect: A => Boolean
+  ):
+    private val answers = new ConcurrentHashMap[K, Answer[A]]()
+    private val order = new java.util.concurrent.ConcurrentLinkedQueue[K]()
+
+    def size: Int = answers.size
+
+    /** The older half of the answers dropped where they are past their count. */
+    def trimmed(): Unit = if answers.size > count then evicting(dropOlder())
+
+    /** The answer of `key` for an ask that decides with it, the rules': the answer there, the one
+      * being computed (waited for), or `verdict`, put there and computed now; with whether it is
+      * another ask's, handed over.
+      */
+    def decided(key: K, verdict: => A): (A, Boolean) =
+      val mine = new Answer(() => verdict)
+      val there = put(key, mine)
+      if there ne mine then joined(check)
+      answered(key, there, mine)
+
+    /** As [[decided]] for a warming, which is a guess and does not wait: None where another ask is
+      * computing the answer, which that ask then keeps.
+      */
+    def warmed(key: K, verdict: => A): Option[A] =
+      val mine = new Answer(() => verdict)
+      val there = put(key, mine)
+      Option.when((there eq mine) || there.ready)(answered(key, there, mine)._1)
+
+    /** Whether an ask of `key` that began now would be handed another's answer: one is there, being
+      * computed, or computed and no defect. A read, which changes nothing.
+      */
+    def handsOver(key: K): Boolean =
+      Option(answers.get(key)).exists(there => !there.ready || !defect(there.result))
+
+    /** `there` 's answer, read (computing or waiting for it), or, where it is another ask's
+      * provider defect, `mine` 's, put in its place; with whether it is another ask's.
+      */
+    private def answered(key: K, there: Answer[A], mine: Answer[A]): (A, Boolean) =
+      val answer = there.result
+      if there eq mine then (answer, false)
+      else if !defect(answer) then (answer, true)
+      else
+        answers.replace(key, there, mine): Unit
+        (mine.result, false)
+
+    /** The answer there for `key`, or `answer` put there. Under a ceiling the map never holds more
+      * entries than it: the answers are put one at a time, and one that finds the map full drops
+      * the older half first.
+      */
+    private def put(key: K, answer: Answer[A]): Answer[A] =
+      def fresh: Answer[A] =
+        Option(answers.putIfAbsent(key, answer)).getOrElse {
+          order.add(key): Unit
+          answer
+        }
+      Option(answers.get(key)).getOrElse(ceiling match
+        case None => fresh
+        case Some(most) =>
+          answers.synchronized {
+            if answers.size >= most && !answers.containsKey(key) then evicting(dropOlder())
+            fresh
+          })
+
+    /** Drop the older half of the answers, in the order they were put. Headers are asked about in
+      * chain order, so these are the answers of the headers furthest behind the rules; the newer
+      * half, which holds those of the headers ahead of the blocks being applied, stays.
+      */
+    private def dropOlder(): Unit =
+      Iterator
+        .continually(Option(order.poll()))
+        .take((answers.size + 1) / 2)
+        .takeWhile(_.isDefined)
+        .flatten
+        .foreach(answers.remove(_): Unit)
+
+  // The VRF answers: their keys hold a header's VRF key and proof, large where the post-quantum
+  // setting is on, so they may have a ceiling.
+  private val vrfs = new Answers[VrfKey, Vrf.Result](
+    VerificationCache.Check.Vrf,
+    bounds.vrfs,
+    bounds.vrfCeiling,
+    ProviderDefect.ofVrf(_).isDefined
+  )
   private val epochNonce = new AtomicReference[(BigInt, Nonce)]()
 
   /** The newest epoch nonce the rules have seen: blocks of that epoch can have their VRF proofs
@@ -180,14 +287,16 @@ final class VerificationCache private (
   override def tpraosVrf(alpha: Bytes, vkey: Bytes, proof: Bytes, output: Bytes): Vrf.Result =
     blockVrf(VrfKey(1, alpha, vkey, proof, output), direct.tpraosVrf(alpha, vkey, proof, output))
 
-  /** The block validation's VRF answer of `key` ([[decidedVrf]]), counted in [[vrfStats]] as found
-    * or not, the older half of the answers dropped first where they are past their count. It stays
-    * for a later ask: a peer whose header-first validation reaches the header after the block was
-    * applied finds it.
+  /** The block validation's VRF answer of `key` ([[Answers.decided]]), counted in [[vrfStats]] as
+    * handed over or not, the older half of the answers dropped first where they are past their
+    * count. It stays for a later ask: a peer whose header-first validation reaches the header after
+    * the block was applied finds it.
     */
   private def blockVrf(key: VrfKey, verdict: => Vrf.Result): Vrf.Result =
-    if vrfs.size > bounds.vrfs then evicting(dropOlderVrfs())
-    decidedVrf(key, verdict, found => vrfStats.record(found))
+    vrfs.trimmed()
+    val (answer, found) = vrfs.decided(key, verdict)
+    vrfStats.record(found)
+    answer
 
   /** `witnesses hits/lookups, opcerts hits/lookups, vrf hits/lookups, warmed skipped/checked` for
     * the log. The last is the signature work of [[warm]] that found its verdict already there: with
@@ -213,7 +322,7 @@ final class VerificationCache private (
           .flatMap(input => Vrf.alpha(input).map(input -> _))
           .exists((input, alpha) =>
             kept(
-              warmedVrf(
+              vrfs.warmed(
                 VrfKey(0, alpha, header.vrfVkey, cert.proof, cert.output),
                 direct.praosVrf(input, header.vrfVkey, cert.proof, cert.output)
               )
@@ -224,7 +333,7 @@ final class VerificationCache private (
           .map { (uc, cert) =>
             val alpha = TPraos.seed(uc, header.slot, hint._2)
             kept(
-              warmedVrf(
+              vrfs.warmed(
                 VrfKey(1, alpha, header.vrfVkey, cert.proof, cert.output),
                 direct.tpraosVrf(alpha, header.vrfVkey, cert.proof, cert.output)
               )
@@ -233,9 +342,10 @@ final class VerificationCache private (
           .forall(identity))
 
   /** The verdicts as header-first validation reads them (G6): computed once if they are not there
-    * yet and *kept*, so that the block's own validation, which comes later and consumes them
-    * through this cache, finds them and verifies nothing twice. Entries of blocks that are never
-    * fetched stay until the maps are cleared at their limits.
+    * yet and *kept*, so that the block's own validation, which comes later and asks through this
+    * cache, finds them and verifies nothing twice, and so does another peer's validation of the
+    * header, before or after the block's. The answers are dropped, the older half, past their
+    * counts.
     */
   def forHeaders: Verdicts = new Verdicts:
     def witness(vkey: Bytes, signature: Bytes, message: Bytes): Either[ProviderDefect, Boolean] =
@@ -246,11 +356,13 @@ final class VerificationCache private (
         slotsPerKesPeriod: BigInt,
         maxKesEvolutions: BigInt
     ): Either[OCertError | ProviderDefect, Unit] =
-      if headers.size > Limit then evicting(headers.clear())
-      keepHeader(
-        HeaderKey(header.hash, slotsPerKesPeriod, maxKesEvolutions),
-        direct.opCert(header, slotsPerKesPeriod, maxKesEvolutions)
-      )
+      headers.trimmed()
+      headers
+        .decided(
+          HeaderKey(header.hash, slotsPerKesPeriod, maxKesEvolutions),
+          direct.opCert(header, slotsPerKesPeriod, maxKesEvolutions)
+        )
+        ._1
 
     def praosVrf(input: Vrf.Input, vkey: Bytes, proof: Bytes, output: Bytes): Vrf.Result =
       Vrf.alpha(input) match
@@ -264,12 +376,12 @@ final class VerificationCache private (
     def tpraosVrf(alpha: Bytes, vkey: Bytes, proof: Bytes, output: Bytes): Vrf.Result =
       keptVrf(VrfKey(1, alpha, vkey, proof, output), direct.tpraosVrf(alpha, vkey, proof, output))
 
-    /** The VRF answer of `key` ([[decidedVrf]]), the older half of the answers dropped first where
-      * they are past their count.
+    /** The VRF answer of `key` ([[Answers.decided]]), the older half of the answers dropped first
+      * where they are past their count.
       */
     private def keptVrf(key: VrfKey, verdict: => Vrf.Result): Vrf.Result =
-      if vrfs.size > bounds.vrfs then evicting(dropOlderVrfs())
-      decidedVrf(key, verdict, _ => ())
+      vrfs.trimmed()
+      vrfs.decided(key, verdict)._1
 
     def keyHash(vkey: Bytes): Bytes = VerificationCache.this.keyHash(vkey)
     def takePrepared(hash: Bytes): Option[Prepared] = None
@@ -297,10 +409,10 @@ final class VerificationCache private (
           .parTraverseN(parallelism) { h =>
             val verified = Async[F].blocking {
               val _ = Either.catchNonFatal {
-                keepHeader(
+                headers.warmed(
                   HeaderKey(h.hash, config.slotsPerKesPeriod, config.maxKesEvolutions),
                   direct.opCert(h, config.slotsPerKesPeriod, config.maxKesEvolutions)
-                )
+                ): Unit
                 warmVrf(h, config, (epoch, nonce)): Unit
               }
             }
@@ -313,12 +425,15 @@ final class VerificationCache private (
           .void
 
   /** What a check of `header` 's signatures that begins now does ([[HeaderWork]]): a read of the
-    * map of kept operational certificate verdicts, which changes nothing. A header of no
-    * Shelley-family era has no such verdict to keep.
+    * operational certificate verdicts, which changes nothing. `Reused` where the check would be
+    * handed another ask's verdict ([[Answers.handsOver]]): one computed, or one being computed,
+    * which the check waits for (an ask that waits for a computation that ends in a provider defect
+    * then computes its own, a failing provider's case, and is counted `Reused` all the same). A
+    * header of no Shelley-family era has no such verdict to keep.
     */
   def headerWork(header: Header, config: PraosConfig): HeaderWork = header match
     case h: Header.Shelley
-        if headers.containsKey(
+        if headers.handsOver(
           HeaderKey(h.hash, config.slotsPerKesPeriod, config.maxKesEvolutions)
         ) =>
       HeaderWork.Reused
@@ -343,83 +458,6 @@ final class VerificationCache private (
 
   private def compute(key: WitnessKey): Either[ProviderDefect, Boolean] =
     direct.witness(key.vkey, key.signature, key.message)
-
-  /** The kept OCERT verdict of `key`, or `verdict` kept now. A provider defect is no verdict and is
-    * not kept: it is only returned, and a later ask computes again.
-    */
-  private def keepHeader(
-      key: HeaderKey,
-      verdict: => Either[OCertError | ProviderDefect, Unit]
-  ): Either[OCertError | ProviderDefect, Unit] =
-    val known = headers.get(key)
-    if known != null then known
-    else
-      val computed = verdict
-      computed match
-        case Right(())               => headers.putIfAbsent(key, Right(())): Unit
-        case Left(e: OCertError)     => headers.putIfAbsent(key, Left(e)): Unit
-        case Left(_: ProviderDefect) => ()
-      computed
-
-  /** The VRF answer of `key` for an ask that decides with it, the rules': the answer there, the one
-    * being computed (waited for), or `verdict`, put there and computed now. `found` is told whether
-    * another ask had put it. A provider defect is no verdict and is never handed over: an ask that
-    * meets another's computes its own, which takes the defect's place.
-    */
-  private def decidedVrf(key: VrfKey, verdict: => Vrf.Result, found: Boolean => Unit): Vrf.Result =
-    val mine = new VrfAnswer(() => verdict)
-    val there = putVrf(key, mine)
-    found(there ne mine)
-    if there ne mine then joined()
-    answered(key, there, mine)
-
-  /** As [[decidedVrf]] for a warming, which is a guess and does not wait: None where another ask is
-    * computing the answer, which that ask then keeps.
-    */
-  private def warmedVrf(key: VrfKey, verdict: => Vrf.Result): Option[Vrf.Result] =
-    val mine = new VrfAnswer(() => verdict)
-    val there = putVrf(key, mine)
-    Option.when((there eq mine) || there.ready)(answered(key, there, mine))
-
-  /** `there` 's answer, read (computing or waiting for it), or, where it is another ask's provider
-    * defect, `mine` 's, put in its place.
-    */
-  private def answered(key: VrfKey, there: VrfAnswer, mine: VrfAnswer): Vrf.Result =
-    val answer = there.result
-    if (there eq mine) || ProviderDefect.ofVrf(answer).isEmpty then answer
-    else
-      vrfs.replace(key, there, mine): Unit
-      mine.result
-
-  /** The answer there for `key`, or `answer` put there. Under a ceiling
-    * ([[VerificationCache.Bounds.vrfCeiling]]) the map never holds more entries than it: the
-    * answers are put one at a time, and one that finds the map full drops the older half first.
-    */
-  private def putVrf(key: VrfKey, answer: VrfAnswer): VrfAnswer =
-    def put: VrfAnswer =
-      Option(vrfs.putIfAbsent(key, answer)).getOrElse {
-        vrfOrder.add(key): Unit
-        answer
-      }
-    Option(vrfs.get(key)).getOrElse(bounds.vrfCeiling match
-      case None => put
-      case Some(ceiling) =>
-        vrfs.synchronized {
-          if vrfs.size >= ceiling && !vrfs.containsKey(key) then evicting(dropOlderVrfs())
-          put
-        })
-
-  /** Drop the older half of the VRF answers, in the order they were put. Headers are asked about in
-    * chain order, so these are the answers of the headers furthest behind the rules; the newer
-    * half, which holds those of the headers ahead of the blocks being applied, stays.
-    */
-  private def dropOlderVrfs(): Unit =
-    Iterator
-      .continually(Option(vrfOrder.poll()))
-      .take((vrfs.size + 1) / 2)
-      .takeWhile(_.isDefined)
-      .flatten
-      .foreach(vrfs.remove(_): Unit)
 
   private val keyHashes = new ConcurrentHashMap[Bytes, Bytes]()
 
@@ -472,17 +510,22 @@ final class VerificationCache private (
     known.getOrElse(compute(key))
 
   /** The OCERT signature checks of a header (see
-    * [[xyz.kd5ujc.scarab.ledger.OCertRules.verifySignatures]]).
+    * [[xyz.kd5ujc.scarab.ledger.OCertRules.verifySignatures]]): the verdict there ([[Answers]]),
+    * counted in [[opCertStats]] as handed over or not. It stays for a later ask, as the VRF answer
+    * does ([[blockVrf]]).
     */
   override def opCert(
       header: Header.Shelley,
       slotsPerKesPeriod: BigInt,
       maxKesEvolutions: BigInt
   ): Either[OCertError | ProviderDefect, Unit] =
-    val key = HeaderKey(header.hash, slotsPerKesPeriod, maxKesEvolutions)
-    val known = Option(headers.remove(key))
-    opCertStats.record(known.isDefined)
-    known.getOrElse(direct.opCert(header, slotsPerKesPeriod, maxKesEvolutions))
+    headers.trimmed()
+    val (answer, found) = headers.decided(
+      HeaderKey(header.hash, slotsPerKesPeriod, maxKesEvolutions),
+      direct.opCert(header, slotsPerKesPeriod, maxKesEvolutions)
+    )
+    opCertStats.record(found)
+    answer
 
   /** One independent signature check whose verdict goes into a cache: whether the verdict is kept
     * there (it is not where a provider failed: a defect is never kept).
@@ -516,9 +559,9 @@ final class VerificationCache private (
   private def jobsOf(raw: Bytes, config: PraosConfig): Vector[Task] =
     lastConfig.set(config)
     if witnesses.size > Limit then evicting(witnesses.clear())
-    if headers.size > Limit then evicting(headers.clear())
+    headers.trimmed()
     if prepared.size > bounds.prepared then evicting { prepared.clear(); complete.clear() }
-    if vrfs.size > bounds.vrfs then evicting(dropOlderVrfs())
+    vrfs.trimmed()
     // the generation the block's verdicts are kept in, and the nonce its VRF proofs are verified
     // under: a clear after this, or another nonce noted, makes it not held
     val begun = generation.get
@@ -542,13 +585,15 @@ final class VerificationCache private (
         // header-first validation may have computed it already (see forHeaders)
         Vector[Job](
           () =>
-            keepHeader(
-              key,
-              direct.opCert(b.header, config.slotsPerKesPeriod, config.maxKesEvolutions)
-            ) match
-              case Left(_: ProviderDefect)         => false
-              case Left(_: OCertError) | Right(()) => true
-          ,
+            headers
+              .warmed(
+                key,
+                direct.opCert(b.header, config.slotsPerKesPeriod, config.maxKesEvolutions)
+              )
+              .exists {
+                case Left(_: ProviderDefect)         => false
+                case Left(_: OCertError) | Right(()) => true
+              },
           () => warmVrf(b.header, config, hint)
         ) ++ triples.map(witnessJob)
       val pending = new Pending(p, checks.size)
@@ -676,10 +721,10 @@ final class VerificationCache private (
 object VerificationCache:
   /** How many entries the maps hold before they are cleared: the witness and certificate verdicts
     * (each), the decoded blocks, the VRF verdicts and the hashes of verification keys. Those are
-    * looked at when a warming begins or a hash is kept, so a map may pass its count by what one
-    * warming adds. `vrfCeiling`, where there is one, is a count the VRF verdicts never pass. The
-    * VRF verdicts are not cleared but halved, their older half dropped. A suite may give smaller
-    * ones, to clear the maps between two warmings.
+    * looked at when a warming begins, a verdict is asked or a hash is kept, so a map may pass its
+    * count by what one warming adds. `vrfCeiling`, where there is one, is a count the VRF verdicts
+    * never pass. The certificate and VRF verdicts are not cleared but halved, their older half
+    * dropped. A suite may give smaller ones, to clear the maps between two warmings.
     */
   private[node] final case class Bounds(
       verdicts: Int,
@@ -720,6 +765,10 @@ object VerificationCache:
       case PqCrypto.Disabled   => Default
       case _: PqCrypto.Enabled => PostQuantum
 
+  /** The checks of a header whose answers every ask shares ([[VerificationCache.joined]]). */
+  private[node] enum Check:
+    case OpCert, Vrf
+
   /** The fewest checks worth a task of their own. */
   private val MinChunk = 8
 
@@ -740,7 +789,7 @@ object VerificationCache:
           layout,
           new java.util.concurrent.Semaphore(parallelism),
           Bounds.of(setting),
-          () => ()
+          _ => ()
         )
       )
     )(c => Sync[F].delay(c.shutdown()))
@@ -753,7 +802,7 @@ object VerificationCache:
       running: Option[java.util.concurrent.Semaphore] = None,
       layout: StateLayout = StateLayout.Node11_1,
       bounds: Bounds = Bounds.Default,
-      joined: () => Unit = () => ()
+      joined: Check => Unit = _ => ()
   ): VerificationCache =
     new VerificationCache(
       parallelism,

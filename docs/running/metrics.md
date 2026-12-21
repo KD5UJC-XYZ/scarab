@@ -97,14 +97,14 @@ Meanings and units worth knowing before building a dashboard:
   did not see since the start (a stored block replayed) has no observation.
 - `scarab_header_verify_seconds{work}` has one observation per check of a header's signatures, and every peer
   that announces a header has it checked. `work="Verified"` is a check that began with no operational
-  certificate verdict kept for the header, so it verified the signatures; `work="Reused"` one that found the
-  verdict. Where it is observed: for each header of a ChainSync batch of several, around the verification ahead of
+  certificate verdict kept or being computed for the header, so it verified the signatures; `work="Reused"` one
+  that found the verdict, or found another check computing it and waited for that. Where it is observed: for each header of a ChainSync batch of several, around the verification ahead of
   the header rules (`VerificationCache.warmHeaders`); for a header that arrives alone or after a rollback in its
   batch, around the header rules (`HeaderGate`). The real work per block is
   `rate(scarab_header_verify_seconds_sum{work="Verified"}[5m]) / rate(scarab_blocks_applied_total[5m])`, and
   the checks per block that verified again `rate(scarab_header_verify_seconds_count{work="Verified"}[5m])`
-  over the same rate. Two peers that announce a header at the same instant can both find no verdict and both
-  verify; both are `Verified`, as both did the work. The rules of a batch verified ahead run untimed afterwards
+  over the same rate. Of two peers that announce a header at the same instant, the first to ask verifies and
+  the other waits for that verification: one `Verified`, one `Reused`. The rules of a batch verified ahead run untimed afterwards
   and find the verdicts. A header left to its block's validation (`scarab_headers_unchecked_total`) is verified
   inside `scarab_block_apply_seconds`, not here.
 - `scarab_connections_opened{opener}` counts each node-to-node connection once, by the side that opened it

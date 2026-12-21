@@ -69,6 +69,11 @@ class VerificationCacheVrfSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
     p.release.countDown()
     p
 
+  /** The cache's word that an ask found the VRF answer another ask put, counted down on `latch`. */
+  private def saying(latch: CountDownLatch): VerificationCache.Check => Unit =
+    case VerificationCache.Check.Vrf    => latch.countDown()
+    case VerificationCache.Check.OpCert => ()
+
   private def headerAsk(cache: VerificationCache, i: Int): Vrf.Result =
     val (input, vkey, proof, output) = question(i)
     cache.forHeaders.praosVrf(input, vkey, proof, output)
@@ -106,7 +111,7 @@ class VerificationCacheVrfSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
   test("an ask that finds the answer being computed waits for it: two asks, one computation") {
     val provider = Provider()
     val joined = new CountDownLatch(1)
-    val cache = VerificationCache.unsafe(2, provider, joined = () => joined.countDown())
+    val cache = VerificationCache.unsafe(2, provider, joined = saying(joined))
     overlapping(provider, joined, cache).map { (overlapped, a, b) =>
       assert(overlapped, "the block's ask found the header's answer while it was computed")
       assertEquals(a, Right(direct(index)))
@@ -152,7 +157,7 @@ class VerificationCacheVrfSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
     val defect = Vrf.Result.InternalFailure(boom)
     val provider = Provider(Some(() => defect))
     val joined = new CountDownLatch(1)
-    val cache = VerificationCache.unsafe(2, provider, joined = () => joined.countDown())
+    val cache = VerificationCache.unsafe(2, provider, joined = saying(joined))
     overlapping(provider, joined, cache).map { (overlapped, a, b) =>
       assert(overlapped, "the block's ask found the header's answer while it was computed")
       // the first ask meets its own defect, the second asks the provider itself, and its verdict
@@ -168,7 +173,7 @@ class VerificationCacheVrfSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
   test("a computation that fails leaves the answer to the next ask: the ask that waited computes") {
     val provider = Provider(Some(() => (throw boom): Vrf.Result))
     val joined = new CountDownLatch(1)
-    val cache = VerificationCache.unsafe(2, provider, joined = () => joined.countDown())
+    val cache = VerificationCache.unsafe(2, provider, joined = saying(joined))
     overlapping(provider, joined, cache).map { (overlapped, a, b) =>
       assert(overlapped, "the block's ask found the header's answer while it was computed")
       assertEquals(a, Left(boom))
