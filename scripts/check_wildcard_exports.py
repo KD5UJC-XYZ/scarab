@@ -7,7 +7,8 @@ compilation to the next, so two builds of the same commit gave different class f
 candidate's reproducibility check failed (`scripts/reproducible_build.py`). Naming the members keeps the order
 of the source; a member the exported type gains and the list lacks leaves the class abstract, which does not
 compile, so a named list forwards everything a wildcard would have. This guard refuses an `export` clause of a
-main source whose selectors hold `*` or a bare `given` (every given), with comments and string literals
+main source with a wildcard selector (`*`, or `_` as Scala 3 also reads it) or a `given` selector, bare or
+by type, which forwards every given it matches, with comments and string literals
 removed as `check_imperative` removes them.
 
     python3 scripts/check_wildcard_exports.py
@@ -25,27 +26,76 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_imperative import code  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPORT = re.compile(
-    r'(?m)^[ \t]*export\s+[\w`]+(?:\s*\.\s*[\w`]+)*?\s*\.\s*(\{[^}]*\}|\*|given\b)'
-)
+EXPORT = re.compile(r'(?<![\w.`])export\b')
+
+
+def clause(text: str, i: int) -> str:
+    """The export clause that starts at `i`, after the keyword: to the end of its statement, a line break, `;`
+    or a closing brace outside the selector braces it holds."""
+    depth, j, n = 0, i, len(text)
+    while j < n:
+        c = text[j]
+        if c == '`':
+            end = text.find('`', j + 1)
+            j = n if end < 0 else end + 1
+            continue
+        if c == '{':
+            depth += 1
+        elif c == '}':
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0 and c in '\n;':
+            break
+        j += 1
+    return text[i:j]
+
+
+def split(text: str, separator: str) -> list[str]:
+    """`text` split at `separator` outside braces and backquotes."""
+    parts, depth, quoted, start = [], 0, False, 0
+    for k, c in enumerate(text):
+        if c == '`':
+            quoted = not quoted
+        elif not quoted and c == '{':
+            depth += 1
+        elif not quoted and c == '}':
+            depth -= 1
+        elif not quoted and depth == 0 and c == separator:
+            parts.append(text[start:k])
+            start = k + 1
+    parts.append(text[start:])
+    return [part.strip() for part in parts]
+
+
+def wild(selector: str) -> bool:
+    """A selector that forwards members it does not name: `*`, `_` (a wildcard in Scala 3) or a given
+    selector, bare or by type, which forwards every given it matches."""
+    return selector in ('*', '_') or re.match(r'given\b', selector) is not None
+
+
+def wildcard(expression: str) -> bool:
+    """Whether an export expression (`path.selector` or `path.{selectors}`) forwards by wildcard."""
+    path = split(expression, '.')
+    last = path[-1] if len(path) > 1 else ''
+    if last.startswith('{') and last.endswith('}'):
+        return any(wild(s) for s in split(last[1:-1], ','))
+    return wild(last)
 
 
 def wildcards(source: str) -> list[int]:
     """The 1-based lines of `source` where an export clause forwards by wildcard."""
     text = code(source)
-    found = []
-    for match in EXPORT.finditer(text):
-        tail = match.group(1)
-        selectors = [s.strip() for s in tail.strip('{}').split(',')] if tail.startswith('{') else [tail]
-        if any(s in ('*', 'given') for s in selectors):
-            found.append(text.count('\n', 0, match.start()) + 1)
-    return found
+    return [text.count('\n', 0, match.start()) + 1 for match in EXPORT.finditer(text)
+            if any(wildcard(e) for e in split(clause(text, match.end()), ',') if e)]
 
 
 def main_sources(root: Path) -> list[str]:
     listed = subprocess.run(['git', '-C', str(root), 'ls-files', '*.scala'], check=True, capture_output=True,
                             text=True).stdout.split()
-    return sorted(p for p in listed if '/src/main/' in p and '/src_managed/' not in p)
+    # `tools` (programs run by hand) and `warts` (compiler checks) are outside main, as in check_imperative
+    return sorted(p for p in listed if '/src/main/' in p and '/src_managed/' not in p
+                  and not p.startswith(('tools/', 'warts/')))
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:

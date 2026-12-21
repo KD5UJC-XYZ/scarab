@@ -18,14 +18,26 @@ class WildcardExportsTest(unittest.TestCase):
                      '  export store.{promoteToImmutable as _, *}\n',
                      '  export a.b.{\n    x,\n    *\n  }\n',
                      '  export store.given\n',
-                     '  export store.{given, x}\n'):
+                     '  export store.{given, x}\n',
+                     '  export store.{promoteToImmutable as _, _}\n',
+                     'object Api { export store.* }\n',
+                     '  export api.read, store.*\n',
+                     '  export `store-impl`.*\n',
+                     '  export instances.given Ordering[Int]\n',
+                     '  export instances.{given Ordering[Int], x}\n',
+                     '  export instances.{given Any}\n',
+                     '  val a = 1; export b.*\n'):
             with self.subTest(text=text):
                 self.assertEqual(exports.wildcards(text), [1])
 
     def test_named_forms_pass(self):
         for text in ('  export store.{writeEbBody, writeTxs}\n',
                      '  export store.writeTxs\n',
-                     '  export store.{given Ordering[Int], x as y}\n',
+                     '  export store.{x as y, z as _}\n',
+                     '  export ops.*>\n',
+                     '  export ops.`*`\n',
+                     '  export `store-impl`.{read}\n',
+                     '  val exported = 1\n',
                      '  export a.b.{\n    x,\n    y\n  }\n'):
             with self.subTest(text=text):
                 self.assertEqual(exports.wildcards(text), [])
@@ -42,6 +54,8 @@ class WildcardExportsTest(unittest.TestCase):
             root = Path(scratch)
             subprocess.run(['git', 'init', '-q', str(root)], check=True)
             for path, text in (('m/src/test/scala/T.scala', 'export t.*\n'),
+                               ('tools/src/main/scala/P.scala', 'export p.*\n'),
+                               ('warts/src/main/scala/W.scala', 'export w.*\n'),
                                ('m/src/main/scala/A.scala', 'export a.{x}\n')):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text(text)
