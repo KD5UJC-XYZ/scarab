@@ -5,10 +5,12 @@
   the release table's 14 to 16 and so was refused by an rc-2026w51 peer that agreed 16. It answers a request for
   transaction ids past the window as that build does at the version agreed (with what fits, from 16 under the
   Leios build). Under 11.1 and 11.2 it offers what it did.
-- The connection the hand-run tools dial carries both sides of its mini-protocols only when an offer is
-  duplex, and installs their responders only when the peer agreed a duplex connection, as the reference
-  registers no responder direction on a unidirectional one. `LeiosProbe listen` reports at once that the
-  peer agreed initiator-only, where it waited out its time and reported that nothing was received.
+- The connection the hand-run tools dial installs its mini-protocols' responders only when the peer agreed a
+  duplex connection, as the reference registers no responder direction on a unidirectional one, and refuses
+  an SDU first by whether the version agreed has its mini-protocol and only then by the side that sent it,
+  as the reference's demultiplexer does: an SDU on a mini-protocol the version lacks is an unknown
+  mini-protocol from either side. `LeiosProbe listen` reports at once that the peer agreed initiator-only,
+  where it waited out its time and reported that nothing was received.
 
 ### Fixed (tools, #1573)
 

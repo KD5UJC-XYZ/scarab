@@ -34,10 +34,13 @@ object ToolConnection:
     * @param leios
     *   the Leios mini-protocols, whether `protocols` names them or not: installed only when the
     *   version agreed has them ([[Leios]])
-    * @param offers
-    *   the versions offered and their data: the connection's multiplexer carries both sides of each
-    *   mini-protocol, whatever `config` says, exactly when one of them is not initiator-only, as
-    *   the node's does when it serves its dialled peer ([[NodeToNode.warmOver]])
+    * @param config
+    *   the multiplexer's settings but its `duplex`: the multiplexer carries both sides of every
+    *   mini-protocol whatever the offers, so that an SDU is refused first by whether the version
+    *   agreed has its mini-protocol and only then by its side, as the reference's demultiplexer
+    *   looks it up in the negotiated bundle (`demuxer`, ouroboros-network b658ab88
+    *   `network-mux/src/Network/Mux/Ingress.hs:126-132`); the responders installed decide which
+    *   sides run
     */
   def resource(
       bearer: Bearer[IO],
@@ -47,12 +50,11 @@ object ToolConnection:
       suite: Handshake.Suite = Handshake.Suite.NodeToNode,
       leios: Set[Int] = Set.empty
   )(using Raise[IO, NetworkError]): Resource[IO, ToolConnection] =
-    val duplex = offers.exists((_, data) => !data.initiatorOnly)
     for
       mux <- Mux.handshakeResource(
         bearer,
         protocols ++ leios + Protocols.Handshake,
-        config.copy(duplex = duplex)
+        config.copy(duplex = true)
       )
       agreed <- Resource.eval(
         mux.channel(Protocols.Handshake).flatMap(HandshakeClient.run(_, offers, suite = suite))

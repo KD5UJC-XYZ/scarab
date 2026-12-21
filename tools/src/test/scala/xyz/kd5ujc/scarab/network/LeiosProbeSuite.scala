@@ -17,10 +17,14 @@ class LeiosProbeSuite extends FailsOnUncaught:
   // the first version with the Leios mini-protocols (`versionHasLeios`)
   private val offers = Vector(16 -> Handshake.Data(42L, initiatorOnly = true))
 
-  /** `payload` on `protocol` as the peer, the responder, sends it. */
-  private def sdu(protocol: Int, payload: Bytes): Chunk[Byte] =
+  /** `payload` on `protocol` as the peer sends it, by default from its responder side. */
+  private def sdu(
+      protocol: Int,
+      payload: Bytes,
+      direction: WireMux.Direction = WireMux.Direction.Responder
+  ): Chunk[Byte] =
     WireMux
-      .encode(WireMux.Sdu(0, protocol, WireMux.Direction.Responder, payload))
+      .encode(WireMux.Sdu(0, protocol, direction, payload))
       .fold(error => fail(error.message), b => Chunk.array(b.toArray))
 
   /** The SDUs the probe writes to `raw`, as they come. */
@@ -164,37 +168,49 @@ class LeiosProbeSuite extends FailsOnUncaught:
       .map(result => assertEquals(result, Right((15, LeiosProbe.Ran.NoLeios(15), Duration.Zero))))
   }
 
-  test(
-    "a ping-only run runs at version 15, where a reply on LeiosNotify is of no mini-protocol " +
-      "of the connection"
-  ) {
-    val run = typed {
-      Bearer.inMemory[IO]().flatMap { (ours, raw) =>
-        // the peer agrees 15 and, once the probe's first ping has come, replies on LeiosNotify,
-        // which a connection of version 15 does not have
-        val peer = raw.write(sdu(Protocols.Handshake, released(initiatorOnly = true))) *>
-          sent(raw).find(_.protocol == Protocols.KeepAlive).compile.drain *>
-          raw.write(sdu(Protocols.LeiosNotify, Bytes(Vector(0.toByte))))
-        peer.background.surround(
-          LeiosProbe
-            .connect(ours, probing.map(_ -> Handshake.Data(42L, initiatorOnly = true)))
-            .use(LeiosProbe.session(_, 1.hour, pingOnly = true, (_, _, _) => IO.unit))
-        )
-      }
-    }
-    TestControl
-      .executeEmbed(run)
-      .map(ended =>
-        assertEquals(
-          ended.map(_ => ()),
-          Left(
-            NetworkError.IllegalTransition(
-              Protocols.LeiosNotify,
-              NetworkError.RuntimeViolation.UnexpectedProtocol(Protocols.LeiosNotify)
-            )
+  // the reference's demultiplexer looks an SDU's protocol up in the negotiated bundle before its
+  // direction: a number the bundle lacks is an unknown mini-protocol whichever side sent it, and
+  // only a number it has, sent to a side this end does not run, is refused for that side
+  // (`demuxer`, ouroboros-network b658ab88 `network-mux/src/Network/Mux/Ingress.hs:126-132`)
+  private val strays = Vector(
+    (
+      Protocols.LeiosNotify,
+      WireMux.Direction.Responder,
+      NetworkError.RuntimeViolation.UnexpectedProtocol(Protocols.LeiosNotify)
+    ),
+    (
+      Protocols.LeiosNotify,
+      WireMux.Direction.Initiator,
+      NetworkError.RuntimeViolation.UnexpectedProtocol(Protocols.LeiosNotify)
+    ),
+    (Protocols.KeepAlive, WireMux.Direction.Initiator, NetworkError.RuntimeViolation.WrongModeBit)
+  )
+
+  strays.foreach { (protocol, direction, violation) =>
+    test(
+      s"a ping-only run at version 15 refuses an SDU on $protocol from the peer's $direction " +
+        s"side as $violation"
+    ) {
+      val run = typed {
+        Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+          // the peer agrees 15, initiator-only, and once the probe's first ping has come sends
+          // on the protocol from that side
+          val peer = raw.write(sdu(Protocols.Handshake, released(initiatorOnly = true))) *>
+            sent(raw).find(_.protocol == Protocols.KeepAlive).compile.drain *>
+            raw.write(sdu(protocol, Bytes(Vector(0.toByte)), direction))
+          peer.background.surround(
+            LeiosProbe
+              .connect(ours, probing.map(_ -> Handshake.Data(42L, initiatorOnly = true)))
+              .use(LeiosProbe.session(_, 1.hour, pingOnly = true, (_, _, _) => IO.unit))
           )
+        }
+      }
+      TestControl
+        .executeEmbed(run)
+        .map(ended =>
+          assertEquals(ended.map(_ => ()), Left(NetworkError.IllegalTransition(protocol, violation)))
         )
-      )
+    }
   }
 
   test("a listening run reports at once that version 15 has no Leios mini-protocols") {

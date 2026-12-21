@@ -97,8 +97,7 @@ class ToolConnectionSuite extends FailsOnUncaught:
     // a LeiosNotify client's request, which only a responder takes
     val request =
       (Protocols.LeiosNotify, WireMux.Direction.Initiator, Bytes(Vector(0x81.toByte, 0.toByte)))
-    // asked for a duplex multiplexer too, as `LeiosProbe listen` asked
-    dialling(duplex, config.copy(duplex = true))(
+    dialling(duplex)(
       (Protocols.Handshake, WireMux.Direction.Responder, accepted),
       request
     )(mux =>
