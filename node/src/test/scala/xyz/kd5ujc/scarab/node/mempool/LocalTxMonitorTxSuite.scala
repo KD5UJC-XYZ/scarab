@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node.mempool
+
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
+import xyz.kd5ujc.scarab.ledger.era.IsPhase2Valid
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
+import xyz.kd5ujc.scarab.node.mempool.LocalMonitor.MonitorTx
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+
+/** What `ReplyNextTx` carries of a held transaction (`LocalTxMonitorTx`, rc-2026w51): the cases of
+  * the reference's `Test.Consensus.Shelley.LocalTxMonitorTx` (ouroboros-consensus ee9649b0
+  * `ouroboros-consensus-cardano/test/shelley-test/Test/Consensus/Shelley/LocalTxMonitorTx.hs:59-96`)
+  * on the reference's own example transactions, the `GenTx_<era>` goldens of
+  * `ouroboros-consensus-cardano/golden/cardano/QueryVersion3/CardanoNodeToClientVersion19` at
+  * ee9649b0 (`Examples.exampleGenTx`, which the reference's cases read), written out byte for byte
+  * below.
+  */
+class LocalTxMonitorTxSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
+  private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+
+  /** The `GenTx_<era>` goldens, `[era, #6.24(tx)]`, of Shelley to Dijkstra. Byron's is left out:
+    * the pool holds no Byron transaction ([[MempoolState.read]]).
+    */
+  private val genTx: Vector[(Era, Bytes)] = Vector(
+    Era.Shelley -> hex("8201d8185483a4008001800200031bffffffffffffffffa0f6"),
+    Era.Allegra -> hex("8202d8184a83a3008001800200a0f6"),
+    Era.Mary -> hex("8203d8184a83a3008001800200a0f6"),
+    Era.Alonzo -> hex("8204d8184b84a3008001800200a0f5f6"),
+    Era.Babbage -> hex("8205d8184b84a3008001800200a0f5f6"),
+    Era.Conway -> hex("8206d8184e84a300d901028001800200a0f5f6")
+  )
+
+  private val genTxDijkstra = hex("8207d8184d83a300d901028001800200a0f6")
+
+  /** The transaction inside a `[era, #6.24(tx)]` item, and the era index. */
+  private def unwrapped(item: Bytes): (BigInt, Bytes) =
+    Cbor.decode(item, Cbor.Limits.Unbounded).fold(e => fail(e.toString), _.value) match
+      case Value.Arr(Vector(era, inner)) =>
+        (era.value, inner.value) match
+          case (Value.UInt(index), Value.Tag(t, payload)) if t == BigInt(24) =>
+            payload.value match
+              case Value.ByteString(raw) => (index, raw)
+              case other                 => fail(s"not a byte string: $other")
+          case other => fail(s"not an era-tagged CBOR-in-CBOR item: $other")
+      case other => fail(s"not a two-item list: $other")
+
+  /** A transaction in its block form, read as the reference's client reads it
+    * (`decodeDijkstraTopTxInBlock`, [[DijkstraTx.inBlock]]).
+    */
+  private def inBlock(payload: Bytes) =
+    val node = Cbor.decode(payload, Cbor.Limits.Unbounded).fold(e => fail(e.toString), identity)
+    DijkstraTx.inBlock(node).fold(e => fail(e.toString), identity)
+
+  private def read(era: Era, raw: Bytes): InEra =
+    MempoolState.read(Submission(era.index, raw), ReferenceBuild.Leios) match
+      case Right(MempoolState.Read.Decoded(t)) => t
+      case other                               => fail(s"$era's example is not read: $other")
+
+  private def dijkstraRead: DijkstraRead =
+    DijkstraRead.submitted(unwrapped(genTxDijkstra)._2).fold(e => fail(e.toString), identity)
+
+  test("a Dijkstra transaction keeps either phase-2 flag through node-to-client") {
+    // the example's mempool form `[body, wits, null]`, and its block form with the flag last, by
+    // hand: a list of four, the three parts as they are, then `true` or `false`
+    val (index, mempoolForm) = unwrapped(genTxDijkstra)
+    assertEquals(index, BigInt(Era.Dijkstra.index))
+    assertEquals(mempoolForm.take(1), hex("83"))
+    Vector(IsPhase2Valid.Phase2Valid -> "f5", IsPhase2Valid.Phase2Invalid -> "f4").foreach {
+      (flag, flagByte) =>
+        val tx = dijkstraRead.withIsValid(flag).tx
+        val encoded = MonitorTx.Block(tx).encoded
+        val blockForm = hex("84") ++ mempoolForm.drop(1) ++ hex(flagByte)
+        assertEquals(encoded, LocalMonitor.wrapTx(Era.Dijkstra, blockForm), s"$flag")
+        assertEquals(encoded, hex(s"8207d8184e84a300d901028001800200a0f6$flagByte"), s"$flag")
+        // decoded as the reference's client decodes it (`decodeDijkstraTopTxInBlock`): the same
+        // transaction, with its flag
+        val (era, payload) = unwrapped(encoded)
+        assertEquals(era, BigInt(Era.Dijkstra.index))
+        val decoded = inBlock(payload)
+        assertEquals(decoded, tx, s"$flag")
+        assertEquals(DijkstraTx.isValid(decoded), flag)
+    }
+  }
+
+  test("a Dijkstra transaction the pool holds is listed in its block form, not its mempool form") {
+    val t = read(Era.Dijkstra, unwrapped(genTxDijkstra)._2)
+    assertEquals(MonitorTx.of(t), MonitorTx.Block(dijkstraRead.tx))
+    assertEquals(MonitorTx.of(t).encoded, hex("8207d8184e84a300d901028001800200a0f6f5"))
+    assertNotEquals(MonitorTx.of(t).encoded, genTxDijkstra)
+  }
+
+  test("a Conway transaction is sent with the same bytes as GenTx") {
+    val conway = genTx.collectFirst { case (Era.Conway, item) => item }.getOrElse(fail("no Conway"))
+    assertEquals(MonitorTx.of(read(Era.Conway, unwrapped(conway)._2)).encoded, conway)
+  }
+
+  test("pre-Dijkstra monitor replies decode as GenTx: the GenTx bytes, era by era") {
+    genTx.foreach { (era, item) =>
+      val (index, raw) = unwrapped(item)
+      assertEquals(index, BigInt(era.index))
+      val t = read(era, raw)
+      assertEquals(MonitorTx.of(t), MonitorTx.Submission(era, raw), s"$era")
+      assertEquals(MonitorTx.of(t).encoded, item, s"$era")
+    }
+  }
+
+  test("a Cardano client decodes a Dijkstra transaction's phase-2 flag") {
+    val invalid = dijkstraRead.withIsValid(IsPhase2Valid.Phase2Invalid).tx
+    val (era, payload) = unwrapped(MonitorTx.Block(invalid).encoded)
+    assertEquals(Era.fromIndex(era), Some(Era.Dijkstra))
+    val decoded = inBlock(payload)
+    assertEquals(DijkstraTx.isValid(decoded), IsPhase2Valid.Phase2Invalid)
+  }

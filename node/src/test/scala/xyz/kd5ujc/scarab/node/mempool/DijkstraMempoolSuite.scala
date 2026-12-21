@@ -165,6 +165,16 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       case Vector(t) => t
       case other     => fail(s"not one transaction: ${other.size}")
 
+  /** Block 40's transaction in the bytes the reference's block holds it in, its block form
+    * `[body, wits, aux / null, is_valid]`; checked against its mempool form's parts with the flag
+    * `true` (`f5`) appended under a list head of four.
+    */
+  private lazy val blockForm: Bytes =
+    val inner = EraDijkstraTx.originalBytes(inBlock)
+    assertEquals(submitted.take(1), hex("83"))
+    assertEquals(inner, hex("84") ++ submitted.drop(1) ++ hex("f5"))
+    inner
+
   private def envOf(state: MirrorState, tip: BlockRef): MempoolEnv =
     MempoolEnv(
       setup.globals,
@@ -294,10 +304,12 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       // `txMeasure`: its size plus the per-transaction overhead, no units, no reference script
       assertEquals(Capacity.measure(entry), TxMeasure(submitted.size + 4L, 0, 0, 0L))
       assertEquals(held.used, Capacity.measure(entry))
-      // LocalTxMonitor lists it in Dijkstra
+      // LocalTxMonitor lists it in Dijkstra in its block form, `[body, wits, aux / null, true]`,
+      // as rc-2026w51 does (`EraLocalTxMonitorTx DijkstraEra`, ouroboros-consensus ee9649b0
+      // `Shelley/Eras.hs:312-314`): the bytes the reference wrote in block 40
       assertEquals(
         LocalMonitor.snapshot(held).txs.map(_.tx),
-        Vector(LocalMonitor.wrapTx(Era.Dijkstra, submitted))
+        Vector(LocalMonitor.wrapTx(Era.Dijkstra, blockForm))
       )
       // a peer's is applied with its flag valid (`DoNotIntervene`), and is admitted the same
       val (_, remote) = pool(ledgerOf(s(40), tip), tip)
@@ -870,6 +882,17 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(
         moved.entries.map(e => (e.era, e.id, e.ticket)),
         Vector((Era.Dijkstra, inBlock.id, first.ticket))
+      )
+      // LocalTxMonitor lists it in Conway's submission form while it is held in Conway, and in its
+      // block form once it is held in Dijkstra (`Shelley/Eras.hs:298-300, 312-314`,
+      // ouroboros-consensus ee9649b0)
+      assertEquals(
+        LocalMonitor.snapshot(held).txs.map(_.tx),
+        Vector(LocalMonitor.wrapTx(Era.Conway, first.raw))
+      )
+      assertEquals(
+        LocalMonitor.snapshot(moved).txs.map(_.tx),
+        Vector(LocalMonitor.wrapTx(Era.Dijkstra, blockForm))
       )
       // a Conway transaction has no key an endorser block lists; brought into Dijkstra, it has
       assertEquals(held.leiosTxIndex, Map.empty)

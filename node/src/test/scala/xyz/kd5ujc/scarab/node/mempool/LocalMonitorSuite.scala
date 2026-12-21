@@ -719,6 +719,21 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       case Right(Right(l)) => l
       case other           => fail(s"unexpected pool ledger: $other")
 
+  /** What `NextTx` lists a transaction of `era` submitted as `raw` in: its submission form up to
+    * Conway; from Dijkstra its block form (rc-2026w51, `Shelley/Eras.hs:298-300, 312-314`,
+    * ouroboros-consensus ee9649b0), the parts of its mempool form `[body, wits, aux / null]` under
+    * a list head of four and the flag `true` after them.
+    */
+  private def listed(era: Era, raw: Bytes): Bytes = era match
+    case Era.Dijkstra =>
+      assertEquals(raw.take(1), Bytes(Vector(0x83.toByte)))
+      LocalMonitor.wrapTx(
+        era,
+        Bytes(Vector(0x84.toByte)) ++ raw.drop(1) ++ Bytes(Vector(0xf5.toByte))
+      )
+    case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage | Era.Conway =>
+      LocalMonitor.wrapTx(era, raw)
+
   private final case class EraFixture(
       era: Era,
       poolLedger: PoolLedger,
@@ -823,7 +838,7 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
           _ = assertEquals(added, Right(f.txId), s"$era Mempool.add")
           snap <- LocalMonitor.source(mempool).acquire
           _ = assertEquals(snap.slot, f.tipSlot + 1, s"$era slot")
-          _ = assertEquals(snap.txs.map(_.tx), Vector(LocalMonitor.wrapTx(era, f.raw)), s"$era tx")
+          _ = assertEquals(snap.txs.map(_.tx), Vector(listed(era, f.raw)), s"$era tx")
           _ = allShelleyBased.foreach { tagEra =>
             assertEquals(
               snap.has(LocalMonitor.wrapId(tagEra, f.txId)),
@@ -896,7 +911,7 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
                   assert(m.byName("ex_units_steps").capacity > 0)
                   assert(m.byName("reference_scripts_bytes").capacity > 0)
             case other => fail(s"$era unexpected GetMeasures: $other")
-          assertEquals(firstTx, Message.ReplyNextTx(Some(LocalMonitor.wrapTx(era, f.raw))))
+          assertEquals(firstTx, Message.ReplyNextTx(Some(listed(era, f.raw))))
           assertEquals(emptyTx, Message.ReplyNextTx(None))
           measuresAfter match
             case Message.ReplyGetMeasures(m) => assertEquals(m.txCount, 0L)
@@ -1193,7 +1208,7 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
             assertEquals(a3, Message.Acquired(crossingTip.slot + 1))
             assertEquals(
               txAfter,
-              Message.ReplyNextTx(Some(LocalMonitor.wrapTx(Era.Dijkstra, dijkstraSubmitted)))
+              Message.ReplyNextTx(Some(listed(Era.Dijkstra, dijkstraSubmitted)))
             )
             assertEquals(hasConway, Message.ReplyHasTx(true))
             assertEquals(hasDijkstra, Message.ReplyHasTx(true))

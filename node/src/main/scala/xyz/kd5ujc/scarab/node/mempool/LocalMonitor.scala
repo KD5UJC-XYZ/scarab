@@ -4,6 +4,8 @@ package xyz.kd5ujc.scarab.node.mempool
 import cats.effect.Async
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.era.TxLevel
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.{Held, Snapshot}
 import xyz.kd5ujc.scarab.node.ntc.CborOut
@@ -15,7 +17,8 @@ import xyz.kd5ujc.scarab.protocol.{Era, ProtocolError, ReferenceBuild}
   *
   * What the reference reports, reproduced here:
   *   - the transactions are those of the era of the pool's ledger, the era of the slot after the
-  *     tip, each tagged with it (`LocalTxMonitor/Server.hs:21-106`, ouroboros-consensus 82ecba32);
+  *     tip, each tagged with it (`LocalTxMonitor/Server.hs:21-106`, ouroboros-consensus 82ecba32),
+  *     each in the form its era lists it in ([[MonitorTx]]);
   *   - the slot is the one after the tip (the state is ticked to the successor slot);
   *   - a transaction counts for its [[Capacity.measure]];
   *   - the capacity is the one the pool enforces ([[MempoolState.capacity]], [[Capacity]]), taken
@@ -32,6 +35,45 @@ object LocalMonitor:
     CborOut.build { w =>
       w.array(2).uint(era.index).tag(24).bytes(raw); ()
     }
+
+  /** `LocalTxMonitorTx` (ouroboros-consensus ee9649b0, `ouroboros-consensus-cardano/src/shelley/
+    * Ouroboros/Consensus/Shelley/Ledger/Mempool.hs:188-191`): what `ReplyNextTx` carries of a held
+    * transaction, the era's `EraLocalTxMonitorTx` (`Shelley/Eras.hs:169-176`), which the server
+    * takes from the validated transaction (`validatedTxToLocalTxMonitorTx`,
+    * `Shelley/Ledger/Mempool.hs:254-255`; `LocalTxMonitor/Server.hs:62-63` of
+    * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol`).
+    */
+  enum MonitorTx:
+    /** Shelley to Conway: `MempoolTx`, the transaction in its submission form, the bytes `GenTx`
+      * has (`Shelley/Eras.hs:233-235, 298-300`, ouroboros-consensus ee9649b0).
+      */
+    case Submission(era: Era, raw: Bytes)
+
+    /** Dijkstra: `Tx TopTx DijkstraEra`, the transaction in its block form with the phase-two flag
+      * the pool admitted it with (`Shelley/Eras.hs:312-314`, ouroboros-consensus ee9649b0:
+      * `unwrapMempoolTx . getValidatedMempoolTx`), so a client tells a phase-two invalid
+      * transaction from a valid one.
+      */
+    case Block(tx: DijkstraTx[TxLevel.Top])
+
+    /** `[era, #6.24(tx)]`: the item tagged with its era (`dispatchEncoder`,
+      * `HardFork/Combinator/Serialisation/SerialiseNodeToClient.hs:369-376` of
+      * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus`, ouroboros-consensus
+      * ee9649b0) and CBOR-in-CBOR, as `GenTx` is (`wrapCBORinCBOR (toEraCBOR @era)`,
+      * `Shelley/Ledger/Mempool.hs:331-337`). Dijkstra's `EncCBOR` writes the bytes the transaction
+      * memoizes, its block form (`Tx.hs:147-151`, cardano-ledger 8261c3ff,
+      * [[DijkstraTx.originalBytes]]); that of `MempoolTx` writes the submission form.
+      */
+    def encoded: Bytes = this match
+      case Submission(era, raw) => wrapTx(era, raw)
+      case Block(tx)            => wrapTx(Era.Dijkstra, DijkstraTx.originalBytes(tx))
+
+  object MonitorTx:
+    /** The form `t`'s era lists it in (`EraLocalTxMonitorTx`). */
+    def of(t: InEra): MonitorTx = t match
+      case InEra.InEarlier(read)  => Submission(read.protocolEra, read.raw)
+      case InEra.InConway(read)   => Submission(Era.Conway, read.raw)
+      case InEra.InDijkstra(read) => Block(read.tx)
 
   /** `[era, h'id']`: a transaction id of `era` as `LocalTxMonitor` takes it. */
   def wrapId(era: Era, id: Bytes): Bytes =
@@ -66,7 +108,7 @@ object LocalMonitor:
     val held = state.entries.toSet.map((e: Entry) => e.id)
     Snapshot(
       state.tipSlot + 1,
-      state.entries.map(e => Held(wrapTx(e.era, e.raw), e.measure)),
+      state.entries.map(e => Held(MonitorTx.of(e.held.in).encoded, e.measure)),
       has(held, build),
       state.capacity,
       (state.tipSlot + 1, tickets)
