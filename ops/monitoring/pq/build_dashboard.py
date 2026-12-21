@@ -81,8 +81,10 @@ def quantile(q, name, by="node", extra=""):
 
 
 def within(seconds, name):
-    """The share of a delay histogram's observations at or under a bound that is one of its buckets."""
-    bound = 'le="' + str(seconds) + '"'
+    """The share of a delay histogram's observations at or under a whole number of seconds that is one of its
+    buckets. The bound is matched in both of its spellings: a node serves `le="1"` or `le="1.0"`, and the series
+    stored are of the second."""
+    bound = f'le=~"{seconds}|{seconds}[.]0"'
     return (f"sum by (node) ({rate(name + '_bucket', bound)}) / "
             f"sum by (node) ({rate(name + '_count')})")
 

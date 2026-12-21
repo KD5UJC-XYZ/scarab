@@ -2249,7 +2249,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_block_arrival_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"1\"}[$window])) / sum by (node) (rate(scarab_block_arrival_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(scarab_block_arrival_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"1|1[.]0\"}[$window])) / sum by (node) (rate(scarab_block_arrival_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 1 s",
           "refId": "A"
         },
@@ -2258,7 +2258,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_block_arrival_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"3\"}[$window])) / sum by (node) (rate(scarab_block_arrival_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(scarab_block_arrival_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"3|3[.]0\"}[$window])) / sum by (node) (rate(scarab_block_arrival_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 3 s",
           "refId": "B"
         },
@@ -2267,7 +2267,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_block_arrival_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"5\"}[$window])) / sum by (node) (rate(scarab_block_arrival_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(scarab_block_arrival_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"5|5[.]0\"}[$window])) / sum by (node) (rate(scarab_block_arrival_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 5 s",
           "refId": "C"
         }
@@ -2389,7 +2389,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"1\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"1|1[.]0\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 1 s",
           "refId": "A"
         },
@@ -2398,7 +2398,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"3\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"3|3[.]0\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 3 s",
           "refId": "B"
         },
@@ -2407,7 +2407,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"5\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(scarab_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"5|5[.]0\"}[$window])) / sum by (node) (rate(scarab_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 5 s",
           "refId": "C"
         }
@@ -2529,7 +2529,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"1\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"1|1[.]0\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 1 s",
           "refId": "A"
         },
@@ -2538,7 +2538,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"3\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"3|3[.]0\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 3 s",
           "refId": "B"
         },
@@ -2547,7 +2547,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=\"5\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
+          "expr": "sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_bucket{environment=\"quantum-dingo\", node=~\"$node\", le=~\"5|5[.]0\"}[$window])) / sum by (node) (rate(dingo_ledger_block_adoption_delay_seconds_count{environment=\"quantum-dingo\", node=~\"$node\"}[$window]))",
           "legendFormat": "{{node}} within 5 s",
           "refId": "C"
         }
