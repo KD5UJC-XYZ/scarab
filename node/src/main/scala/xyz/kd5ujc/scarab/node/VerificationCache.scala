@@ -27,17 +27,20 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
   * node configuration. They are also most of the work of validating a block (about half of the time
   * on Preview). So the node verifies them for a whole batch of fetched blocks in parallel
   * ([[warm]]) and remembers the verdicts here; the rules ask for the same verdict through
-  * [[Verdicts]], which returns the remembered one (once) or computes it. The verdict is exactly the
-  * one [[Verdicts.Direct]] gives, so the rules stay pure functions of their inputs; this is
-  * memoisation, and a verdict that was never warmed is simply computed in place.
+  * [[Verdicts]], which returns the remembered one (once) or computes it. A VRF answer is not taken
+  * by its block but kept for every ask until it is dropped, and one ask that finds it being
+  * computed by another waits for that computation: a header is asked about by the header-first
+  * validation of every peer that sends it as well as by its block, at the same time or later. The
+  * verdict is exactly the one [[Verdicts.Direct]] gives, so the rules stay pure functions of their
+  * inputs; this is memoisation, and a verdict that was never warmed is simply computed in place.
   *
   * The state is instance-local: `Main` creates one cache in a `Resource`
   * ([[VerificationCache.resource]]) and hands it to the rules through `PraosConfig.verdicts`; tests
   * build their own or use [[Verdicts.Direct]]. It is still mutable and outside `Ref`: the verdict
   * maps are written from the parallel warming threads and read, synchronously, from the pure rules,
-  * which have no effect type to thread a `Ref` through. Every structure is a concurrent map or
-  * atomic, bounded (cleared at `Limit`), and holds only verdicts that are functions of their key,
-  * so sharing one between threads changes timing, never results.
+  * which have no effect type to thread a `Ref` through. Every structure is a concurrent map, queue
+  * or atomic, bounded (cleared at `Limit`), and holds only verdicts that are functions of their
+  * key, so sharing one between threads changes timing, never results.
   *
   * The reference warms nothing: it asks the crypto provider once, when the rules reach the check
   * (ouroboros-consensus 82ecba32 `Protocol/Praos.hs` 587–592 and 637–640). So only the call the
@@ -57,13 +60,17 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
   * @param running
   *   the permits all warming shares, `parallelism` of them; a test may supply its own to observe
   *   the waits
+  * @param joined
+  *   told when an ask of the rules finds the VRF answer another ask put, before it reads it; a test
+  *   may supply its own to observe an ask that waits for another's computation
   */
 final class VerificationCache private (
     val parallelism: Int,
     val direct: Verdicts,
     layout: StateLayout,
     private[node] val running: java.util.concurrent.Semaphore,
-    bounds: VerificationCache.Bounds
+    bounds: VerificationCache.Bounds,
+    joined: () => Unit
 ) extends Verdicts:
   private final case class WitnessKey(vkey: Bytes, signature: Bytes, message: Bytes)
   private final case class HeaderKey(
@@ -100,7 +107,28 @@ final class VerificationCache private (
   // VRF proofs depend on the epoch nonce, which only the sequential rules know; the verdicts are
   // keyed by the derived alpha string, so a block warmed under a wrong nonce is just a miss.
   private final case class VrfKey(kind: Int, alpha: Bytes, vkey: Bytes, proof: Bytes, output: Bytes)
-  private val vrfs = new ConcurrentHashMap[VrfKey, Vrf.Result]()
+
+  /** One VRF answer, computed by the first ask that reads [[result]]. An ask that reads it while
+    * that computation runs waits for it (the initialisation of a lazy val: one thread computes, the
+    * others wait, and a computation that fails leaves it unset, so the next read computes it).
+    */
+  private final class VrfAnswer(compute: () => Vrf.Result):
+    private val computed = new java.util.concurrent.atomic.AtomicBoolean(false)
+    lazy val result: Vrf.Result =
+      val answer = compute()
+      computed.set(true)
+      answer
+
+    /** Whether [[result]] is there to read without waiting. */
+    def ready: Boolean = computed.get
+
+  // The answers of every ask, the rules' and the warmings' alike, until they are dropped, and their
+  // keys in the order they were put, oldest first ([[dropOlderVrfs]]). The answer of a header is
+  // asked by each peer's header-first validation, by its block's warmings and by its block's
+  // validation: kept, it is computed once for all of them; a key appears in the order once while its
+  // answer is in the map, as only [[dropOlderVrfs]] takes an answer out.
+  private val vrfs = new ConcurrentHashMap[VrfKey, VrfAnswer]()
+  private val vrfOrder = new java.util.concurrent.ConcurrentLinkedQueue[VrfKey]()
   private val epochNonce = new AtomicReference[(BigInt, Nonce)]()
 
   /** The newest epoch nonce the rules have seen: blocks of that epoch can have their VRF proofs
@@ -138,18 +166,21 @@ final class VerificationCache private (
   override def praosVrf(input: Vrf.Input, vkey: Bytes, proof: Bytes, output: Bytes): Vrf.Result =
     Vrf.alpha(input) match
       case Right(alpha) =>
-        takenVrf(VrfKey(0, alpha, vkey, proof, output), direct.praosVrf(input, vkey, proof, output))
+        blockVrf(VrfKey(0, alpha, vkey, proof, output), direct.praosVrf(input, vkey, proof, output))
       case Left(_) => direct.praosVrf(input, vkey, proof, output)
 
   /** TPraos VRF verdict over an already derived alpha. */
   override def tpraosVrf(alpha: Bytes, vkey: Bytes, proof: Bytes, output: Bytes): Vrf.Result =
-    takenVrf(VrfKey(1, alpha, vkey, proof, output), direct.tpraosVrf(alpha, vkey, proof, output))
+    blockVrf(VrfKey(1, alpha, vkey, proof, output), direct.tpraosVrf(alpha, vkey, proof, output))
 
-  /** The block's warmed VRF verdict of `key`, taken once, or `verdict`. */
-  private def takenVrf(key: VrfKey, verdict: => Vrf.Result): Vrf.Result =
-    val known = Option(vrfs.remove(key))
-    vrfStats.record(known.isDefined)
-    known.getOrElse(verdict)
+  /** The block validation's VRF answer of `key` ([[decidedVrf]]), counted in [[vrfStats]] as found
+    * or not, the older half of the answers dropped first where they are past their count. It stays
+    * for a later ask: a peer whose header-first validation reaches the header after the block was
+    * applied finds it.
+    */
+  private def blockVrf(key: VrfKey, verdict: => Vrf.Result): Vrf.Result =
+    if vrfs.size > bounds.vrfs then evicting(dropOlderVrfs())
+    decidedVrf(key, verdict, found => vrfStats.record(found))
 
   /** `witnesses hits/lookups, opcerts hits/lookups, vrf hits/lookups, warmed skipped/checked` for
     * the log. The last is the signature work of [[warm]] that found its verdict already there: with
@@ -159,14 +190,15 @@ final class VerificationCache private (
     s"witness=$witnessStats opCert=$opCertStats vrf=$vrfStats warmed=$warmedStats"
 
   /** Warm the VRF verdict(s) of `header` under the epoch nonce `hint`: whether every one is kept
-    * (none is for a block of another epoch than the hint's, or one the providers failed on).
+    * (none is for a block of another epoch than the hint's, or one the providers failed on, and one
+    * that another ask is computing is not known yet).
     */
   private def warmVrf(
       header: Header.Shelley,
       config: PraosConfig,
       hint: (BigInt, Nonce)
   ): Boolean =
-    def kept(result: Vrf.Result) = ProviderDefect.ofVrf(result).isEmpty
+    def kept(result: Option[Vrf.Result]) = result.exists(ProviderDefect.ofVrf(_).isEmpty)
     hint != null && config.geometry.epochOf(header.slot) == hint._1 && (header.vrf match
       case HeaderVrf.Praos(cert) =>
         Praos
@@ -174,7 +206,7 @@ final class VerificationCache private (
           .flatMap(input => Vrf.alpha(input).map(input -> _))
           .exists((input, alpha) =>
             kept(
-              keepVrf(
+              warmedVrf(
                 VrfKey(0, alpha, header.vrfVkey, cert.proof, cert.output),
                 direct.praosVrf(input, header.vrfVkey, cert.proof, cert.output)
               )
@@ -185,7 +217,7 @@ final class VerificationCache private (
           .map { (uc, cert) =>
             val alpha = TPraos.seed(uc, header.slot, hint._2)
             kept(
-              keepVrf(
+              warmedVrf(
                 VrfKey(1, alpha, header.vrfVkey, cert.proof, cert.output),
                 direct.tpraosVrf(alpha, header.vrfVkey, cert.proof, cert.output)
               )
@@ -225,10 +257,12 @@ final class VerificationCache private (
     def tpraosVrf(alpha: Bytes, vkey: Bytes, proof: Bytes, output: Bytes): Vrf.Result =
       keptVrf(VrfKey(1, alpha, vkey, proof, output), direct.tpraosVrf(alpha, vkey, proof, output))
 
-    /** The kept VRF verdict of `key`, or `verdict` kept now. */
+    /** The VRF answer of `key` ([[decidedVrf]]), the older half of the answers dropped first where
+      * they are past their count.
+      */
     private def keptVrf(key: VrfKey, verdict: => Vrf.Result): Vrf.Result =
-      if vrfs.size > bounds.vrfs then evicting(vrfs.clear())
-      keepVrf(key, verdict)
+      if vrfs.size > bounds.vrfs then evicting(dropOlderVrfs())
+      decidedVrf(key, verdict, _ => ())
 
     def keyHash(vkey: Bytes): Bytes = VerificationCache.this.keyHash(vkey)
     def takePrepared(hash: Bytes): Option[Prepared] = None
@@ -306,24 +340,65 @@ final class VerificationCache private (
         case Left(_: ProviderDefect) => ()
       computed
 
-  /** As [[keepHeader]] for a VRF answer. Under a ceiling ([[VerificationCache.Bounds.vrfCeiling]])
-    * the map never holds more entries than it: the answers are put one at a time, and one that
-    * finds the map full clears it first.
+  /** The VRF answer of `key` for an ask that decides with it, the rules': the answer there, the one
+    * being computed (waited for), or `verdict`, put there and computed now. `found` is told whether
+    * another ask had put it. A provider defect is no verdict and is never handed over: an ask that
+    * meets another's computes its own, which takes the defect's place.
     */
-  private def keepVrf(key: VrfKey, verdict: => Vrf.Result): Vrf.Result =
-    val known = vrfs.get(key)
-    if known != null then known
+  private def decidedVrf(key: VrfKey, verdict: => Vrf.Result, found: Boolean => Unit): Vrf.Result =
+    val mine = new VrfAnswer(() => verdict)
+    val there = putVrf(key, mine)
+    found(there ne mine)
+    if there ne mine then joined()
+    answered(key, there, mine)
+
+  /** As [[decidedVrf]] for a warming, which is a guess and does not wait: None where another ask is
+    * computing the answer, which that ask then keeps.
+    */
+  private def warmedVrf(key: VrfKey, verdict: => Vrf.Result): Option[Vrf.Result] =
+    val mine = new VrfAnswer(() => verdict)
+    val there = putVrf(key, mine)
+    Option.when((there eq mine) || there.ready)(answered(key, there, mine))
+
+  /** `there` 's answer, read (computing or waiting for it), or, where it is another ask's provider
+    * defect, `mine` 's, put in its place.
+    */
+  private def answered(key: VrfKey, there: VrfAnswer, mine: VrfAnswer): Vrf.Result =
+    val answer = there.result
+    if (there eq mine) || ProviderDefect.ofVrf(answer).isEmpty then answer
     else
-      val computed = verdict
-      if ProviderDefect.ofVrf(computed).isEmpty then
-        bounds.vrfCeiling match
-          case None => vrfs.putIfAbsent(key, computed): Unit
-          case Some(ceiling) =>
-            vrfs.synchronized {
-              if vrfs.size >= ceiling && !vrfs.containsKey(key) then evicting(vrfs.clear())
-              vrfs.putIfAbsent(key, computed): Unit
-            }
-      computed
+      vrfs.replace(key, there, mine): Unit
+      mine.result
+
+  /** The answer there for `key`, or `answer` put there. Under a ceiling
+    * ([[VerificationCache.Bounds.vrfCeiling]]) the map never holds more entries than it: the
+    * answers are put one at a time, and one that finds the map full drops the older half first.
+    */
+  private def putVrf(key: VrfKey, answer: VrfAnswer): VrfAnswer =
+    def put: VrfAnswer =
+      Option(vrfs.putIfAbsent(key, answer)).getOrElse {
+        vrfOrder.add(key): Unit
+        answer
+      }
+    Option(vrfs.get(key)).getOrElse(bounds.vrfCeiling match
+      case None => put
+      case Some(ceiling) =>
+        vrfs.synchronized {
+          if vrfs.size >= ceiling && !vrfs.containsKey(key) then evicting(dropOlderVrfs())
+          put
+        })
+
+  /** Drop the older half of the VRF answers, in the order they were put. Headers are asked about in
+    * chain order, so these are the answers of the headers furthest behind the rules; the newer
+    * half, which holds those of the headers ahead of the blocks being applied, stays.
+    */
+  private def dropOlderVrfs(): Unit =
+    Iterator
+      .continually(Option(vrfOrder.poll()))
+      .take((vrfs.size + 1) / 2)
+      .takeWhile(_.isDefined)
+      .flatten
+      .foreach(vrfs.remove(_): Unit)
 
   private val keyHashes = new ConcurrentHashMap[Bytes, Bytes]()
 
@@ -422,7 +497,7 @@ final class VerificationCache private (
     if witnesses.size > Limit then evicting(witnesses.clear())
     if headers.size > Limit then evicting(headers.clear())
     if prepared.size > bounds.prepared then evicting { prepared.clear(); complete.clear() }
-    if vrfs.size > bounds.vrfs then evicting(vrfs.clear())
+    if vrfs.size > bounds.vrfs then evicting(dropOlderVrfs())
     // the generation the block's verdicts are kept in, and the nonce its VRF proofs are verified
     // under: a clear after this, or another nonce noted, makes it not held
     val begun = generation.get
@@ -581,8 +656,9 @@ object VerificationCache:
   /** How many entries the maps hold before they are cleared: the witness and certificate verdicts
     * (each), the decoded blocks, the VRF verdicts and the hashes of verification keys. Those are
     * looked at when a warming begins or a hash is kept, so a map may pass its count by what one
-    * warming adds. `vrfCeiling`, where there is one, is a count the VRF verdicts never pass. A
-    * suite may give smaller ones, to clear the maps between two warmings.
+    * warming adds. `vrfCeiling`, where there is one, is a count the VRF verdicts never pass. The
+    * VRF verdicts are not cleared but halved, their older half dropped. A suite may give smaller
+    * ones, to clear the maps between two warmings.
     */
   private[node] final case class Bounds(
       verdicts: Int,
@@ -608,11 +684,16 @@ object VerificationCache:
       * key and signature) where an Ed25519 one is about 130 bytes, a VRF verdict's about 20 KB (a
       * LaV key and proof) where a Praos one is under 200 bytes, a key whose hash is kept 1.3 KB
       * where an Ed25519 one is 32 bytes. With the default counts the maps could hold some 380 MB,
-      * 330 MB and 260 MB of keys; with these, about 31 MB, 21 MB and 11 MB, and the VRF verdicts,
+      * 330 MB and 260 MB of keys; with these, about 31 MB, 84 MB and 11 MB, and the VRF verdicts,
       * the largest and the ones a batch of headers adds without a warming of blocks, never pass
-      * their count.
+      * their count. A VRF verdict's key holds the header's own bytes, which the header-first
+      * sessions keep anyway while the header is within their reach. Its count is the one the
+      * verdicts need to be found: ChainSync runs ahead of the blocks applied by up to the forecast
+      * range, about 3k headers (1,296 at k = 432), and a second peer's validation of a header may
+      * come after the block's; a verdict lives through at least half the count of newer ones (the
+      * older half is dropped at the ceiling).
       */
-    val PostQuantum: Bounds = Bounds(8192, 4096, 1024, 8192, Some(1024))
+    val PostQuantum: Bounds = Bounds(8192, 4096, 4096, 8192, Some(4096))
 
     def of(setting: PqCrypto): Bounds = setting match
       case PqCrypto.Disabled   => Default
@@ -637,7 +718,8 @@ object VerificationCache:
           direct,
           layout,
           new java.util.concurrent.Semaphore(parallelism),
-          Bounds.of(setting)
+          Bounds.of(setting),
+          () => ()
         )
       )
     )(c => Sync[F].delay(c.shutdown()))
@@ -649,12 +731,14 @@ object VerificationCache:
       direct: Verdicts = Verdicts.Direct,
       running: Option[java.util.concurrent.Semaphore] = None,
       layout: StateLayout = StateLayout.Node11_1,
-      bounds: Bounds = Bounds.Default
+      bounds: Bounds = Bounds.Default,
+      joined: () => Unit = () => ()
   ): VerificationCache =
     new VerificationCache(
       parallelism,
       direct,
       layout,
       running.getOrElse(new java.util.concurrent.Semaphore(parallelism)),
-      bounds
+      bounds,
+      joined
     )

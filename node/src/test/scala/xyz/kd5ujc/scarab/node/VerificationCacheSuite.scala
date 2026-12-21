@@ -192,7 +192,7 @@ class VerificationCacheSuite extends ScalaCheckSuite:
         PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader)
       )
     assertEquals(Bounds.of(PqCrypto.Disabled), Bounds(100000, 4096, 16384, 200000, None))
-    assertEquals(Bounds.of(on), Bounds(8192, 4096, 1024, 8192, Some(1024)))
+    assertEquals(Bounds.of(on), Bounds(8192, 4096, 4096, 8192, Some(4096)))
   }
 
   test("the hashes of verification keys are cleared at their count") {
