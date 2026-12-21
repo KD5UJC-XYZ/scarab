@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.LeiosView
 import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds}
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.consensus.Praos2

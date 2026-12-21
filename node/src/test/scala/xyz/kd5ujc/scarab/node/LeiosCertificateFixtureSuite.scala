@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.LeiosView
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref}
 import java.nio.file.{Files, Path}
