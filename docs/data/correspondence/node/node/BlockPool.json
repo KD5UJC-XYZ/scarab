@@ -76,11 +76,10 @@
    "class": "Mirror",
    "digest": "1b9abdb7de3f35f7",
    "evidence": [
-    "CertRbCarrySuite",
     "LeiosCertificateFixtureSuite"
    ],
-   "note": "Validated is matchedBlockCertRbInfo, the value the matched header carried. Forged marks a block of this node's forger, whose value LeiosClaimCheck.forged finds at the add (that entry's Gap).",
-   "structure": "same",
+   "note": "Mirror of the fetched case only: Validated is MatchedBlock, a fetched block with matchedBlockCertRbInfo, the value validating the header it was matched against revealed. Forged has no MatchedBlock counterpart: the reference's forge hands its own CertRbInfo to addBlockAsync (NodeKernel/Forge.hs 455 at ee9649b0), where this node finds the value at the add (LeiosClaimCheck.forged), the Gap of #1589 that entry records. The evidence is the certifying block the reference adopted, matched with its header's value and certified.",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/BlockFetch/ClientInterface.hs",

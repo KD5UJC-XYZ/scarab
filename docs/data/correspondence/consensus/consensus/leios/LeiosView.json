@@ -4,9 +4,10 @@
    "class": "Mirror",
    "digest": "a9da59f843b5d148",
    "evidence": [
-    "LeiosChainSyncSuite"
+    "LeiosCertificateFixtureSuite"
    ],
-   "structure": "same",
+   "note": "A projection: getLeiosLedgerViewPolyPraos returns the protocol's whole optional LeiosLedgerView, and this keeps of a Leios view the byte limits, the seated committee and the quorum, the fields the node's Leios code reads (LeiosView). The view's absence is its callers' (WithoutLeios, Unknown). The evidence is the certificate the reference adopted, certified on the committee and quorum this keeps.",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
