@@ -5,6 +5,7 @@ import cats.effect.IO
 import java.nio.file.{Files, Path}
 import java.nio.file.attribute.PosixFilePermissions
 import munit.CatsEffectSuite
+import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.crypto.pq.{
   PqOpCerts,
@@ -38,6 +39,12 @@ import xyz.kd5ujc.scarab.ledger.{
   * `native/pqshim` is not built.
   */
 class PqPoolKeysSuite extends CatsEffectSuite:
+  // The JVM-prover test below runs both provers over sixty slots, and the JVM's VRF proving is slow
+  // by nature: 15 to 24 seconds a run on a loaded machine, close to munit's 30-second default. The
+  // longer bound is a deliberate choice for that slowness; it hides no failure, which every test
+  // here reports by its assertions, never by its time.
+  override def munitIOTimeout: FiniteDuration = 2.minutes
+
   private def bytes(n: Int, b: Int): Bytes = Bytes(Vector.fill(n)(b.toByte))
   private val setup: VrfParamsSeed = VrfParamsSeed.fromBytes(bytes(32, 0x42)).get
   private def gate(scheme: PqKesScheme): PqCrypto.Enabled =
