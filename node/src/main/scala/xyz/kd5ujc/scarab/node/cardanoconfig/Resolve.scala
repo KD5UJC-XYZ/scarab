@@ -204,9 +204,9 @@ object Resolve:
           s"Error in ${PathElement.format(failure.path)}: ${failure.instanceMessage}\n" +
           "The configuration parsed on its own, so this is a fault in cardano-config rather than in the file."
 
-  /** `mergeValues` (`File/Merge.hs:86-88`): objects merge key by key, the later value winning
-    * anywhere else. Its recursion goes only as deep as both sides are objects, which the defaults
-    * bound at four levels.
+  /** `mergeValues` (`File/Merge.hs:86-88` at 6ab54503): objects merge key by key, the later value
+    * winning anywhere else. Its recursion goes only as deep as both sides are objects, which the
+    * defaults bound at four levels.
     */
   def mergeValues(earlier: JsonValue, later: JsonValue): JsonValue = (earlier, later) match
     case (JsonValue.Object(e), JsonValue.Object(l)) =>

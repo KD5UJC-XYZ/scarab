@@ -44,7 +44,9 @@ object Sections:
     case Single(path: String)
     case Split(immutable: String, volatile: String)
 
-  /** `HasCodec NodeDatabasePaths` (`Common.hs:60-73`): a path, or else an object of the two. */
+  /** `HasCodec NodeDatabasePaths` (`Common.hs:60-73` at 6ab54503): a path, or else an object of the
+    * two.
+    */
   val databasePaths: Codec[DatabasePaths] =
     matchChoice(
       filePath.map(DatabasePaths.Single(_)),

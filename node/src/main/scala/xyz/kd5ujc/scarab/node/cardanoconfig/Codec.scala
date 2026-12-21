@@ -6,7 +6,8 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.HaskellShow
 import xyz.kd5ujc.scarab.ledger.json.{JsonKey, JsonObject, JsonText, JsonValue, Scientific}
 
-/** An element of aeson 2.2.5.1's `JSONPath` (`Data/Aeson/Types/Internal.hs:96-99`). */
+/** An element of aeson 2.2.5.1's `JSONPath` (`Data/Aeson/Types/Internal.hs:96-99`, aeson 2.2.5.1).
+  */
 enum PathElement:
   case Key(key: JsonKey)
   case Index(index: Int)
@@ -72,30 +73,38 @@ enum Shown:
   * 2.2.3.0 for its validations ([[ConfigRule]]).
   */
 enum Reason:
-  /** `typeMismatch`, after `prependContext` of a named `with*` (`FromJSON.hs:537-543, 709-760`). */
+  /** `typeMismatch`, after `prependContext` of a named `with*` (`FromJSON.hs:537-543, 709-760`,
+    * aeson 2.2.5.1).
+    */
   case Mismatch(context: Option[String], expected: JsonType, found: JsonType)
 
   /** `.:` of a missing key (`explicitParseField`, `FromJSON.hs`): `key "K" not found`. */
   case KeyNotFound(key: JsonKey)
 
-  /** `IntegerCodec` of a number with a fraction (`Decode.hs:100-102`). */
+  /** `IntegerCodec` of a number with a fraction (`Decode.hs:100-102`, autodocodec 0.6.0.0). */
   case NotInteger(value: Scientific)
 
-  /** `checkBounds` (`Codec.hs:348-353`). */
+  /** `checkBounds` (`Codec.hs:348-353`, autodocodec 0.6.0.0). */
   case BelowLower(value: Shown, bound: Shown)
   case AboveUpper(value: Shown, bound: Shown)
 
-  /** `EqCodec` of a text (`Decode.hs:133-137`): `Expected "a" but got "b"`. */
+  /** `EqCodec` of a text (`Decode.hs:133-137`, autodocodec 0.6.0.0): `Expected "a" but got "b"`. */
   case NotExpected(expected: JsonText, actual: JsonText)
 
-  /** A `DisjointUnion` whose branches both failed, or both succeeded (`Decode.hs:150-162`). */
+  /** A `DisjointUnion` whose branches both failed, or both succeeded (`Decode.hs:150-162`,
+    * autodocodec 0.6.0.0).
+    */
   case BothBranchesFailed(left: Failure, right: Failure)
   case BothBranchesSucceeded
 
-  /** A `PossiblyJointUnion` whose second branch failed after the first (`Decode.hs:146-149`). */
+  /** A `PossiblyJointUnion` whose second branch failed after the first (`Decode.hs:146-149`,
+    * autodocodec 0.6.0.0).
+    */
   case AfterPreviousBranch(previous: Failure, reason: Reason)
 
-  /** A validation of cardano-config's, in a `bimapCodec` (`Decode.hs:138-142`). */
+  /** A validation of cardano-config's, in a `bimapCodec` (`Decode.hs:138-142`, autodocodec
+    * 0.6.0.0).
+    */
   case Rule(rule: ConfigRule)
 
   /** Whether the message holds a line break: only a union's, which lists its branches. Every other
@@ -135,16 +144,19 @@ enum Reason:
 final case class Failure(path: List[PathElement], reason: Reason):
   def at(element: PathElement): Failure = copy(path = element :: path)
 
-  /** aeson's `formatError` (`Data/Aeson/Types/Internal.hs:597-598`). */
+  /** aeson's `formatError` (`Data/Aeson/Types/Internal.hs:597-598`, aeson 2.2.5.1). */
   def formatted: String = s"Error in ${PathElement.format(path)}: ${reason.message}"
 
-  /** `parseJSONContextVia` (`Decode.hs:55-58`): a message of more than one line starts on a line of
-    * its own. This is the failure of a codec run as a `FromJSON` instance, a section's.
+  /** `parseJSONContextVia` (`Decode.hs:55-58`, autodocodec 0.6.0.0): a message of more than one
+    * line starts on a line of its own. This is the failure of a codec run as a `FromJSON` instance,
+    * a section's.
     */
   def instanceMessage: String =
     if reason.spansLines then "\n" + reason.message else reason.message
 
-/** Integer bounds of autodocodec's `IntegerCodec` (`Codec.hs:328-345`), inclusive. */
+/** Integer bounds of autodocodec's `IntegerCodec` (`Codec.hs:328-345`, autodocodec 0.6.0.0),
+  * inclusive.
+  */
 final case class Bounds(lower: Option[BigInt], upper: Option[BigInt])
 
 object Bounds:
@@ -189,12 +201,12 @@ object Codec:
       case other =>
         Left(fail(Reason.Mismatch(Some("Scientific"), JsonType.Number, JsonType.of(other))))
 
-  /** The safety bounds of `IntegerCodec`: `±1e1024` (`Decode.hs:85-90`). */
+  /** The safety bounds of `IntegerCodec`: `±1e1024` (`Decode.hs:85-90`, autodocodec 0.6.0.0). */
   private val SafetyLower = Scientific(-1, 1024)
   private val SafetyUpper = Scientific(1, 1024)
 
-  /** `IntegerCodec Nothing bounds` (`Decode.hs:81-105`): a number within the safety bounds, whole,
-    * then within `bounds`.
+  /** `IntegerCodec Nothing bounds` (`Decode.hs:81-105`, autodocodec 0.6.0.0): a number within the
+    * safety bounds, whole, then within `bounds`.
     */
   final case class Integer(bounds: Bounds) extends Codec[BigInt]:
     def decode(value: JsonValue): Either[Failure, BigInt] =
@@ -255,14 +267,14 @@ object Codec:
   final case class Mapped[A, B](inner: Codec[A], f: A => B) extends Codec[B]:
     def decode(value: JsonValue): Either[Failure, B] = inner.decode(value).map(f)
 
-  /** `bimapCodec`: the decoded value validated (`Decode.hs:138-142`). */
+  /** `bimapCodec`: the decoded value validated (`Decode.hs:138-142`, autodocodec 0.6.0.0). */
   final case class Validated[A, B](inner: Codec[A], f: A => Either[ConfigRule, B]) extends Codec[B]:
     def decode(value: JsonValue): Either[Failure, B] =
       inner.decode(value).flatMap(a => f(a).leftMap(rule => fail(Reason.Rule(rule))))
 
-  /** `EitherCodec` (`Decode.hs:143-162`). A possibly joint union tries the left branch on its own
-    * and, when it fails, the right, whose failure is prefixed with the left's; a disjoint one tries
-    * both and takes the one that succeeded.
+  /** `EitherCodec` (`Decode.hs:143-162`, autodocodec 0.6.0.0). A possibly joint union tries the
+    * left branch on its own and, when it fails, the right, whose failure is prefixed with the
+    * left's; a disjoint one tries both and takes the one that succeeded.
     */
   final case class Choice[A, B](union: Union, left: Codec[A], right: Codec[B])
       extends Codec[Either[A, B]]:
@@ -289,8 +301,8 @@ object Codec:
   def literalValue[A](value: A, text: String): Codec[A] =
     Literal(JsonText.pack(text)).map(_ => value)
 
-  /** `stringConstCodec`, through `enumCodec` (`Codec.hs:1935-1998`): the first constant against a
-    * disjoint union of the rest, nested to the right.
+  /** `stringConstCodec`, through `enumCodec` (`Codec.hs:1935-1998`, autodocodec 0.6.0.0): the first
+    * constant against a disjoint union of the rest, nested to the right.
     */
   def stringConst[A](first: (A, String), rest: (A, String)*): Codec[A] =
     rest.toList match

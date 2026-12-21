@@ -79,10 +79,19 @@ class ResolveSuite extends FunSuite:
       case group :: base :: _ => documents(s"$group/$base")
       case _                  => fail(s"no document for $name")
 
+  /** A refusal before resolution: the reader's or a section's. */
+  private enum Refusal:
+    case Reader(error: ConfigFile.ConfigFileError)
+    case InSection(failure: Sections.SectionFailure)
+
+    def message: String = this match
+      case Reader(error)      => error.message
+      case InSection(failure) => failure.message
+
   /** The reader's result: the user's configuration and its warnings, or the reader's refusal. */
-  private def readFile(c: JsonValue): Either[String, (JsonObject, Vector[ConfigWarning])] =
+  private def readFile(c: JsonValue): Either[Refusal, (JsonObject, Vector[ConfigWarning])] =
     ConfigFile.read(Some(s"/w/${text(required(c, "config"))}"), document(c)) match
-      case Left(error) => Left(error.message)
+      case Left(error) => Left(Refusal.Reader(error))
       case Right((envelope, warnings)) =>
         envelope.configuration match
           case JsonValue.Object(configuration) => Right((configuration, warnings))
@@ -90,8 +99,10 @@ class ResolveSuite extends FunSuite:
 
   /** The sections of the document as the reader reads them, or the reader's or a section's refusal.
     */
-  private def readSections(c: JsonValue): Either[String, Sections.FromFile] =
-    readFile(c).flatMap((configuration, _) => Sections.read(configuration).left.map(_.message))
+  private def readSections(c: JsonValue): Either[Refusal, Sections.FromFile] =
+    readFile(c).flatMap((configuration, _) =>
+      Sections.read(configuration).left.map(Refusal.InSection(_))
+    )
 
   /** The case's command line, as cardano-config's `parseCliArgs` reads the flags the corpus uses.
     */
@@ -228,8 +239,8 @@ class ResolveSuite extends FunSuite:
       val name = text(required(c, "name"))
       val stderr = lines(required(c, "stderr")).filterNot(_.startsWith("Warning: "))
       readSections(c) match
-        case Left(message) =>
-          val ours = message.split("\n", -1).toList
+        case Left(refusal) =>
+          val ours = refusal.message.split("\n", -1).toList
           Either.cond(
             ours == stderr.take(ours.length),
             true,
