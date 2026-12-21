@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell.state
 
-import xyz.kd5ujc.scarab.codec.DomainError
+import xyz.kd5ujc.scarab.codec.{DomainError, WordedError}
 import cats.syntax.all.*
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.MessageDigest
@@ -50,13 +50,24 @@ object AncillaryManifest:
   enum SignatureFailure:
     case Hex(cause: Bytes.HexError)
     case Input(cause: WitnessInputError)
-  enum KeyFailure:
+
+  /** Why a text is no verification key: hexadecimal of a JSON list of 32 octets. */
+  enum KeyFailure extends WordedError:
     case Hex(cause: Bytes.HexError)
     case JsonSyntax(cause: io.circe.ParsingFailure)
     case JsonDecode(cause: io.circe.DecodingFailure)
     case WrongLength(actual: Int)
     case OctetOutOfRange(index: Int, actual: Int)
     case Input(cause: WitnessInputError)
+
+    def message: String = this match
+      case Hex(cause)                     => cause.message
+      case JsonSyntax(cause)              => s"not JSON: ${cause.message}"
+      case JsonDecode(_)                  => "not a list of whole numbers"
+      case WrongLength(actual)            => s"a list of $actual octets, not 32"
+      case OctetOutOfRange(index, actual) => s"octet $index is $actual, not 0 to 255"
+      case Input(cause)                   => s"not a key: $cause"
+
   enum Error extends DomainError:
     case JsonSyntax(cause: io.circe.ParsingFailure)
     case DataMissing
@@ -66,7 +77,6 @@ object AncillaryManifest:
     case SignatureMissing, SignatureRejected
     case SignatureNotString(actual: io.circe.Json)
     case InvalidSignature(cause: SignatureFailure)
-    case InvalidKey(cause: KeyFailure)
     case Verifier(cause: VerificationError)
     case Unlisted(path: String)
     case DigestMismatch(path: String, expected: Bytes, actual: Bytes)
@@ -129,23 +139,23 @@ object AncillaryManifest:
     yield AncillaryManifest(files.sortBy(f => Bytes.wrap(f.path.getBytes(UTF_8))), signature)
 
   /** `ProtocolKey`'s published ancillary.vkey is hex-encoded JSON containing 32 octets. */
-  def verificationKey(text: String): Either[Error, PublicKey32] =
+  def verificationKey(text: String): Either[KeyFailure, PublicKey32] =
     for
-      bytes <- Bytes.fromHex(text.trim).leftMap(cause => Error.InvalidKey(KeyFailure.Hex(cause)))
+      bytes <- Bytes.fromHex(text.trim).leftMap(KeyFailure.Hex(_))
       json <- io.circe.parser
         .parse(new String(bytes.toArray, UTF_8))
-        .leftMap(e => Error.InvalidKey(KeyFailure.JsonSyntax(e)))
-      octets <- json.as[Vector[Int]].leftMap(e => Error.InvalidKey(KeyFailure.JsonDecode(e)))
+        .leftMap(KeyFailure.JsonSyntax(_))
+      octets <- json.as[Vector[Int]].leftMap(KeyFailure.JsonDecode(_))
       _ <- Either.cond(
         octets.sizeIs == 32,
         (),
-        Error.InvalidKey(KeyFailure.WrongLength(octets.size))
+        KeyFailure.WrongLength(octets.size)
       )
       _ <- octets.zipWithIndex
         .find { (n, _) => n < 0 || n > 255 }
-        .map { (n, i) => Error.InvalidKey(KeyFailure.OctetOutOfRange(i, n)) }
+        .map { (n, i) => KeyFailure.OctetOutOfRange(i, n) }
         .toLeft(())
       key <- PublicKey32
         .fromArray(octets.map(_.toByte).toArray)
-        .leftMap(e => Error.InvalidKey(KeyFailure.Input(e)))
+        .leftMap(KeyFailure.Input(_))
     yield key

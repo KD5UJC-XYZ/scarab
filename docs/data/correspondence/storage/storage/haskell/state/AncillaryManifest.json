@@ -14,5 +14,13 @@
   "enum storage.haskell.state.AncillaryManifest.SignatureFailure": null,
   "object storage.haskell.state.AncillaryManifest": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def storage.haskell.state.AncillaryManifest.KeyFailure#message"
+   ],
+   "reason": "The operator's text of a refused verification key; Mithril's key has no counterpart in cardano-node."
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/AncillaryManifest.scala"
 }

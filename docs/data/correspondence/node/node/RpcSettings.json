@@ -1,0 +1,89 @@
+{
+ "entries": {
+  "def node.RpcSettings#withNodeSocket": {
+   "class": "Mirror",
+   "digest": "971bbf6e318ba0d7",
+   "evidence": [
+    "RpcSettingsSuite"
+   ],
+   "note": "makeRpcConfig of cardano-rpc, which the node calls here: an enabled server without the node's socket is refused.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      1000,
+      1000
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "makeRpcConfig"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      950,
+      950
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "makeRpcConfig"
+    }
+   ]
+  },
+  "def node.RpcSettings.parse": {
+   "class": "Mirror",
+   "digest": "fcb1d2f6fb4df69f",
+   "evidence": [
+    "RpcSettingsSuite"
+   ],
+   "note": "The keys are read and the combinations refused in the reference's order. The server's settings are not kept, as the node runs no gRPC server.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      723,
+      761
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "parsePartialRpcConfig"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      785,
+      823
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "644be6202a64dda12d2d622b90a712af0aeccc6d",
+     "symbol": "parsePartialRpcConfig"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      415,
+      418
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "pncRpcConfig"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.RpcConfigError#message",
+    "def node.RpcConfigError#refusal",
+    "enum node.RpcConfigError",
+    "enum node.RpcSettings",
+    "object node.RpcSettings"
+   ],
+   "reason": "The result of reading the gRPC keys and the reference's refusals as typed values, with its words for each."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/RpcSettings.scala"
+}

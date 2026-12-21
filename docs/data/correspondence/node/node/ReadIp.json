@@ -3,5 +3,28 @@
   "def node.ReadIp.readMaybe": null,
   "object node.ReadIp": null
  },
+ "entries": {
+  "def node.ReadIp.readCharacters": {
+   "class": "Mirror",
+   "digest": "8edd23e132a86b0b",
+   "evidence": [
+    "ReadIpSuite"
+   ],
+   "note": "readMaybe on the text's characters, where readMaybe's other caller gives it the bytes of its UTF-8.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/NodeAddress.hs",
+     "lines": [
+      133,
+      139
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "parseJSON"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ReadIp.scala"
 }

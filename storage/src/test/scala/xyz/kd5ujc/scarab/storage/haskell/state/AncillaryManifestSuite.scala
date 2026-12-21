@@ -33,8 +33,7 @@ class AncillaryManifestSuite extends FunSuite:
     )
     assert(AncillaryManifest.verificationKey("00") match {
       case Left(
-            AncillaryManifest.Error
-              .InvalidKey(AncillaryManifest.KeyFailure.JsonSyntax(_: io.circe.ParsingFailure))
+            AncillaryManifest.KeyFailure.JsonSyntax(_: io.circe.ParsingFailure)
           ) =>
         true
       case _ => false
@@ -141,29 +140,33 @@ class AncillaryManifestSuite extends FunSuite:
   }
 
   test("verification key failures distinguish JSON, length and octet domains") {
-    import AncillaryManifest.{Error, KeyFailure}
+    import AncillaryManifest.KeyFailure
     import java.nio.charset.StandardCharsets.UTF_8
     import xyz.kd5ujc.scarab.codec.Bytes
     def encoded(json: String) = Bytes.wrap(json.getBytes(UTF_8)).hex
     assertEquals(
+      AncillaryManifest.verificationKey(encoded("[]")).left.map(_.message),
+      Left("a list of 0 octets, not 32")
+    )
+    assertEquals(
       AncillaryManifest.verificationKey("z0"),
-      Left(Error.InvalidKey(KeyFailure.Hex(Bytes.HexError.InvalidCharacter(0, 'z'))))
+      Left(KeyFailure.Hex(Bytes.HexError.InvalidCharacter(0, 'z')))
     )
     assertEquals(
       AncillaryManifest.verificationKey(encoded("[0,1]")),
-      Left(Error.InvalidKey(KeyFailure.WrongLength(2)))
+      Left(KeyFailure.WrongLength(2))
     )
     val invalid = Vector.fill(32)(0).updated(7, -1).mkString("[", ",", "]")
     assertEquals(
       AncillaryManifest.verificationKey(encoded(invalid)),
-      Left(Error.InvalidKey(KeyFailure.OctetOutOfRange(7, -1)))
+      Left(KeyFailure.OctetOutOfRange(7, -1))
     )
     assert(AncillaryManifest.verificationKey(encoded("{")).left.exists {
-      case Error.InvalidKey(_: KeyFailure.JsonSyntax) => true
-      case _                                          => false
+      case _: KeyFailure.JsonSyntax => true
+      case _                        => false
     })
     assert(AncillaryManifest.verificationKey(encoded("true")).left.exists {
-      case Error.InvalidKey(_: KeyFailure.JsonDecode) => true
-      case _                                          => false
+      case _: KeyFailure.JsonDecode => true
+      case _                        => false
     })
   }

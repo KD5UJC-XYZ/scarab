@@ -1166,12 +1166,18 @@ object Main extends IOApp:
     yield done
 
   /** The node configuration and genesis the options point to. Those of `--network` are read once
-    * [[official]] has named them as `--config` would.
+    * [[official]] has named them as `--config` would. A gRPC server without the node's socket is
+    * refused here, before a genesis is read or a socket touched, as the reference's
+    * `makeNodeConfiguration` refuses it.
     */
   private[node] def nodeSetup(options: Options): Either[ConfigError, NodeSetup] =
     options.configFile match
       case Some(file) =>
-        NodeSetup.fromConfigFile(options.referenceBuild)(file, options.genesisDir)
+        for
+          config <- NodeSetup.readConfig(options.referenceBuild)(file)
+          _ <- config.settings.rpc.withNodeSocket(options.localSocket).leftMap(_.refusal)
+          setup <- NodeSetup.fromConfig(options.referenceBuild)(config, file, options.genesisDir)
+        yield setup
       case None =>
         options.genesisDir
           .toRight(

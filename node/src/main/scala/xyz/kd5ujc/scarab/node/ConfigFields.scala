@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
 import io.circe.{Decoder, Json, JsonObject}
-import xyz.kd5ujc.scarab.codec.DomainError
+import xyz.kd5ujc.scarab.codec.WordedError
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind, NumberError}
 import xyz.kd5ujc.scarab.ledger.state.{NonZero, Word64}
@@ -115,7 +115,7 @@ private[node] object ConfigFields:
 
   def error(cause: ConfigFieldError): ConfigError = ConfigError(ConfigProblem.Ancillary(cause))
 
-private[node] enum ConfigFieldError extends DomainError:
+private[node] enum ConfigFieldError extends WordedError:
   case Number(context: String, field: String, cause: NumberError)
   case NotDouble(context: String, field: String, found: JsonKind)
 

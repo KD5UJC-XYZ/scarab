@@ -7,6 +7,7 @@ import cats.syntax.all.*
 import fs2.io.file.Path as FsPath
 import io.circe.Json
 import java.nio.file.{Files, Path}
+import xyz.kd5ujc.scarab.codec.WordedError
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, EraLedgerState}
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
@@ -16,6 +17,11 @@ import xyz.kd5ujc.scarab.storage.LedgerSnapshotImport
 import xyz.kd5ujc.scarab.storage.haskell.state.AncillaryManifest
 
 object LedgerSnapshotImportCommand:
+  /** The verification key of the snapshot's manifest could not be read from `file`. */
+  private final case class KeyUnread(file: String, cause: AncillaryManifest.KeyFailure)
+      extends WordedError:
+    def message: String = s"no verification key in $file: ${cause.message}"
+
   val Usage =
     "usage: import-ledger-snapshot --haskell-ledger <dir> --db <dir> (--config <file> | --genesis-dir <dir>) [--ancillary-manifest <file>] (--ancillary-verification-key <file> | --no-verify-ancillary) [--reference-build <build>]\n" +
       "--reference-build names the build that wrote the input database. " + ReferenceBuildFlag.Help
@@ -147,7 +153,7 @@ object LedgerSnapshotImportCommand:
             .flatMap(text =>
               AncillaryManifest
                 .verificationKey(text)
-                .leftMap(e => ConfigError(ConfigProblem.Ancillary(e)))
+                .leftMap(e => ConfigError(ConfigProblem.Ancillary(KeyUnread(path.toString, e))))
             )
             .flatMap { key =>
               val manifest = options.manifest.orElse(

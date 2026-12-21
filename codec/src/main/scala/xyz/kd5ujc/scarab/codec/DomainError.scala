@@ -8,3 +8,9 @@ package xyz.kd5ujc.scarab.codec
   * products such as Option or tuples. It records compiler intent, not a proof of semantic design.
   */
 trait DomainError extends Product with Serializable
+
+/** A domain error that states itself in words, for a boundary that shows the cause's own text and
+  * not its constructor.
+  */
+trait WordedError extends DomainError:
+  def message: String

@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger
 
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.DomainError
+import xyz.kd5ujc.scarab.codec.{DomainError, WordedError}
 import io.circe.{DecodingFailure, ParsingFailure}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold as Leader
@@ -126,7 +126,9 @@ enum ConfigProblem:
   case PeerSnapshot[E <: DomainError](cause: E)
   case StateMirror[E <: DomainError](cause: E)
   case GenesisStart(cause: rules.GenesisStartError)
-  case Ancillary[E <: DomainError](cause: E)
+
+  /** A problem of another module's own family, which this one shows in that family's words. */
+  case Ancillary[E <: WordedError](cause: E)
   case FileRead(file: String, cause: Throwable)
   case InvalidPath(value: String, cause: Throwable)
   case MissingGenesis
@@ -279,6 +281,7 @@ enum ConfigProblem:
         s"connections the peer governor dials and uses at once ($established established, " +
         s"$establishedBig established big ledger; local roots are not counted)"
     case WithUsage(cause, usage) => s"${cause.message}\n$usage"
+    case Ancillary(cause)        => cause.message
     // the case's own shape, as `toString` writes it, with the value bounded as every refused value is
     case TopologyPort(actual) => s"TopologyPort(${json.JsonPreview.of(actual)})"
     case _                    => toString
