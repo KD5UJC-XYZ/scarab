@@ -8132,6 +8132,104 @@
     }
    ],
    "listings": []
+  },
+  {
+   "id": "perf-88",
+   "section": "82",
+   "heading": "82. A header's operational certificate verified once, and the header checks counted by the work they did",
+   "subject": "A header's operational certificate verified once, and the header checks counted by the work they did",
+   "date": "2026-12-21",
+   "dateSource": "text",
+   "issues": [],
+   "commits": [],
+   "links": [],
+   "page": "pq-prototype",
+   "results": [
+    {
+     "id": "perf-88.t1",
+     "header": [
+      "Build",
+      "Backend",
+      "Peers",
+      "`kes_verify`",
+      "a block",
+      "`vrf_verify`",
+      "header checks",
+      "`Verified`",
+      "`Reused`"
+     ],
+     "separator": "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "before: measurement 80 (17f7421cd)",
+       "jvm",
+       "2",
+       "13,425",
+       "1.95",
+       "6,884",
+       "13,768",
+       "–",
+       "–"
+      ],
+      [
+       "before: measurement 80 (edb15e3aa), the host more loaded",
+       "jvm",
+       "2",
+       "9,210",
+       "1.34",
+       "6,884",
+       "13,768",
+       "–",
+       "–"
+      ],
+      [
+       "certificate verdicts kept (fc0b71abf)",
+       "jvm",
+       "2",
+       "6,884",
+       "1.00",
+       "6,884",
+       "13,768",
+       "13,385",
+       "383"
+      ],
+      [
+       "and a check claimed as it begins (3ed046d6b)",
+       "jvm",
+       "1",
+       "6,884",
+       "1.00",
+       "6,884",
+       "6,884",
+       "6,884",
+       "0"
+      ],
+      [
+       "and a check claimed as it begins (3ed046d6b)",
+       "jvm",
+       "2",
+       "6,884",
+       "1.00",
+       "6,884",
+       "13,768",
+       "6,883",
+       "6,885"
+      ],
+      [
+       "and a check claimed as it begins (3ed046d6b)",
+       "shim",
+       "2",
+       "6,886",
+       "1.00",
+       "6,886",
+       "13,768",
+       "6,884",
+       "6,884"
+      ]
+     ]
+    }
+   ],
+   "listings": []
   }
  ]
 }

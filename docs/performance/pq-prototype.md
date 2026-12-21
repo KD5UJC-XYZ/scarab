@@ -170,3 +170,38 @@ The two schedules are the same slots (113,762 and 117,478). A thread decides abo
 JVM's key as with the library's. The library's projection agrees with a run of `PqLeaderSlots` on another machine
 with 17 threads, which decided an epoch with the library in 1,084 s. A sample of the first 8,640 slots under the
 same conditions gave 2,445 and 21.2 slots a second.
+
+## 82. A header's operational certificate verified once, and the header checks counted by the work they did
+
+The replay of measurement 80, after the operational certificate verdicts are kept as the VRF answers are and after
+feat/pq-prototype's header-work label of `scarab_header_verify_seconds` is merged: two Scarab nodes serve the
+recorded public chain (6,884 blocks), and a third syncs it from origin from one or both, each with 4 CPUs of an
+i7-10875H shared with other work. The counts are at the tip; a dash is a build without the label.
+
+<!-- register:table perf-88.t1 -->
+| Build | Backend | Peers | `kes_verify` | a block | `vrf_verify` | header checks | `Verified` | `Reused` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| before: measurement 80 (17f7421cd) | jvm | 2 | 13,425 | 1.95 | 6,884 | 13,768 | – | – |
+| before: measurement 80 (edb15e3aa), the host more loaded | jvm | 2 | 9,210 | 1.34 | 6,884 | 13,768 | – | – |
+| certificate verdicts kept (fc0b71abf) | jvm | 2 | 6,884 | 1.00 | 6,884 | 13,768 | 13,385 | 383 |
+| and a check claimed as it begins (3ed046d6b) | jvm | 1 | 6,884 | 1.00 | 6,884 | 6,884 | 6,884 | 0 |
+| and a check claimed as it begins (3ed046d6b) | jvm | 2 | 6,884 | 1.00 | 6,884 | 13,768 | 6,883 | 6,885 |
+| and a check claimed as it begins (3ed046d6b) | shim | 2 | 6,886 | 1.00 | 6,886 | 13,768 | 6,884 | 6,884 |
+<!-- /register -->
+
+The KES signatures were verified 1.3 to 1.95 times a block with two peers: a second peer's header-first check that
+asked while the first's verification ran computed its own, and the block's validation took the verdict out of the
+cache, so a peer that reached the header later verified it again. The verdicts are now kept in the same kind of map
+as the VRF answers: one answer a key, waited for by an ask that finds it being computed, left by the block's ask,
+the older half dropped past the count (8,192 on a post-quantum network); a warming never waits, and a provider's
+defect is never handed to another ask. An answer lets go of its computation once it has a value, so a kept verdict
+does not hold its header. What is checked, and in what order, is unchanged. Seven mutants of the change each fail
+at least one test of `VerificationCacheOpCertSuite`, `VerificationCacheVrfSuite` or `ProviderDefectBoundarySuite`.
+
+With the verdicts shared, the merged label first said 13,385 checks verified for 6,884 verifications. The two peers
+check each header in step: both read the verdict as not there before either asks for it, and the one that then
+waits for the other's verification was counted `Verified`. A measured check now holds a claim on its header while
+it runs, so of two that begin at once one is `Verified` and the other `Reused`, and the counts match the
+verifications (the shim's two more are the library's own check at load). The two mutants that ignore the claim or
+keep it after the check each fail a test. With `jvm` and two peers the `Reused` checks took 55.3 s in all and the
+`Verified` ones 57.4 s: a reused check here mostly waits for the verification of the other peer's.
