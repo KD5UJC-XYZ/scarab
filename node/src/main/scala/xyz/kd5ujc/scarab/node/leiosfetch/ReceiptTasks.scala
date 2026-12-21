@@ -75,10 +75,15 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
     )
 
   /** The caller of producer `id` was cancelled: a `throwTo` of `ThreadKilled` to it. */
-  private def stopIn(id: BigInt)(state: S): S =
+  private def stopIn(id: BigInt)(state: S): S = producingIn(id, Producing.Stopped)(state)
+
+  /** Producer `id` met its stop, which is delivered once, as a `throwTo` is. */
+  private def metIn(id: BigInt)(state: S): S = producingIn(id, Producing.Running)(state)
+
+  private def producingIn(id: BigInt, producing: Producing)(state: S): S =
     val part = receipts.get(state)
-    if part.producers.contains(id) then
-      put(state, part.copy(producers = part.producers.updated(id, Producing.Stopped)))
+    if part.producers.get(id).exists(_ != producing) then
+      put(state, part.copy(producers = part.producers.updated(id, producing)))
     else state
 
   /** `recordFailure` (`ReceiptTasks.hs:101-104` at ee9649b0) as part of a transaction: the first
@@ -130,7 +135,7 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
         _.traverse(id =>
           F.start(
             F.unit
-              .flatMap(_ => action(using Producer(shared, stoppedIn(id))))
+              .flatMap(_ => action(using Producer(shared, stoppedIn(id), metIn(id))))
               .guarantee(
                 shared.commit(state =>
                   val part = receipts.get(state)
@@ -360,12 +365,14 @@ object ReceiptTasks:
   case object Stopped
 
   /** A producer's blocking waits: the only points where a stop reaches it, as a `throwTo` lands at
-    * a blocking STM transaction or call of a thread under `mask_`. Made only by
-    * [[ReceiptTasks.withReceiptSubmissionResult]].
+    * a blocking STM transaction or call of a thread under `mask_`. A stop is met once: a producer
+    * that handles its [[Stopped]] goes on, and its later waits block, as a thread that caught
+    * `ThreadKilled` goes on. Made only by [[ReceiptTasks.withReceiptSubmissionResult]].
     */
   final class Producer[F[_], S <: AnyRef] private[ReceiptTasks] (
       shared: Shared[F, S],
-      stopped: S => Boolean
+      stopped: S => Boolean,
+      met: S => S
   )(using F: Temporal[F]):
 
     /** A blocking transaction over the shared state, as an STM transaction that retries: it waits
@@ -376,15 +383,15 @@ object ReceiptTasks:
         Raise[F, Stopped.type]
     ): F[B] =
       shared.await[Either[Stopped.type, A], B](state =>
-        if stopped(state) then Some((state, Stopped.asLeft[A], Readiness.Notice.Quiet))
+        if stopped(state) then Some((met(state), Stopped.asLeft[A], Readiness.Notice.Quiet))
         else
           attempt(state).map((after, value, notice) => (after, value.asRight[Stopped.type], notice))
       )(_.fold(Raise[F, Stopped.type].raise, answer))
 
     /** A blocking call outside the shared state, such as the writer's admission, which must take
       * effect wholly or not at all when it is cancelled. A stop cancels it and raises [[Stopped]],
-      * unless it ended first: a call that has returned keeps its result, and the stop waits for the
-      * next blocking wait. A call that cancels itself is taken as stopped.
+      * unless it ended first: a call that has returned keeps its result, and the stop stays pending
+      * for the next blocking wait. A call that cancels itself is taken as stopped.
       */
     def interruptible[A](call: F[A])(using Raise[F, Stopped.type]): F[A] =
       val stop: F[Unit] =
@@ -393,7 +400,12 @@ object ReceiptTasks:
         )(F.pure)
       F.racePair(stop, call).flatMap {
         case Left((_, running)) =>
-          running.cancel >> running.join.flatMap(ended(_, Raise[F, Stopped.type].raise(Stopped)))
+          running.cancel >> running.join.flatMap {
+            case Outcome.Canceled() =>
+              shared.commit(state => (met(state), (), Readiness.Notice.Quiet)) >>
+                Raise[F, Stopped.type].raise(Stopped)
+            case ended => ended.embed(Raise[F, Stopped.type].raise(Stopped))
+          }
         case Right((waiting, outcome)) =>
           waiting.cancel >> ended(outcome, Raise[F, Stopped.type].raise(Stopped))
       }

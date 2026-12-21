@@ -429,6 +429,49 @@ class ReceiptTasksSuite extends FailsOnUncaught:
     )
   }
 
+  // A stop is a `throwTo`, delivered once (`ReceiptTasks.hs:160-168` at ee9649b0, and the TX
+  // handler's caller under `mask_`): a producer that catches the stop its caller's cancellation
+  // brought at a blocking wait, in a transaction or a call, goes on, and its next wait answers.
+  // Not a case of the reference's suites.
+  List(Blocked.Transaction, Blocked.Call).foreach(wait =>
+    test(s"a producer that caught its stop in $wait goes on to its next wait") {
+      def blocked(using Producer[IO, Desk], Raise[IO, Stopped.type]): IO[Unit] = wait match
+        case Blocked.Call        => blocking(IO.never[Unit])
+        case Blocked.Transaction => summon[Producer[IO, Desk]].await[Unit, Unit](_ => None)(IO.pure)
+      val program =
+        for
+          office <- office
+          tasks = office.tasks
+          entered <- Deferred[IO, Unit]
+          went <- Deferred[IO, Either[Stopped.type, Unit]]
+          result <- caught[Fault, Unit](
+            tasks.withReceiptTasks(
+              stoppable(
+                tasks.submitting(
+                  (entered.complete(()) >> stoppable(blocked)) >>
+                    stoppable(office.accept(1)).flatMap(went.complete).void
+                )
+              ).start
+                .flatMap(caller => entered.get >> caller.cancel)
+            )
+          )
+          after <- went.get
+          accepted <- office.shared.get.map(_.accepted)
+        yield (result, after, accepted)
+      (1L to 30L).toList.traverse_(seed =>
+        TestControl
+          .executeEmbed(program, EveryStep, Some(seedOf(seed)))
+          .map(outcome =>
+            assertEquals(
+              outcome,
+              (().asRight[Fault], ().asRight[Stopped.type], Set(1)),
+              s"seed $seed"
+            )
+          )
+      )
+    }
+  )
+
   // What the TX handler does after a write is handed on (`Client/Replies.hs:988-996` at ee9649b0,
   // the reply and its trace) runs in the producer's action, which its caller's cancellation does
   // not cancel: a caller cancelled while its producer has no blocking wait left still has it done.

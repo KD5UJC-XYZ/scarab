@@ -126,8 +126,8 @@
   },
   "def node.leiosfetch.ReceiptTasks#withReceiptSubmissionResult": {
    "class": "Gap",
-   "digest": "1c7de3d334382fac",
-   "note": "the caller is masked and gives its poll, where the reference's caller runs it under mask_; the action runs on a fiber of its own that nothing cancels, and the caller waits for it under that poll; the caller's cancellation, heard there, and the abort each mark the producer stopped, a stop the producer meets at its next blocking wait as Stopped, where the reference throws ThreadKilled to the producer's thread; a call that has returned keeps its result, as under mask_; the caller whose cancellation was heard ends cancelled once the producer ends",
+   "digest": "9dabd76295f251f1",
+   "note": "the caller is masked and gives its poll, where the reference's caller runs it under mask_; the action runs on a fiber of its own that nothing cancels, and the caller waits for it under that poll; the caller's cancellation, heard there, and the abort each mark the producer stopped, a stop the producer meets at its next blocking wait as Stopped, where the reference throws ThreadKilled to the producer's thread; a stop is met once, as a throwTo is delivered once, and a producer that handles it goes on; a call that has returned keeps its result, the stop pending, as under mask_; the caller whose cancellation was heard ends cancelled once the producer ends",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -234,7 +234,7 @@
     "enum node.leiosfetch.ReceiptTasks.Producing",
     "object node.leiosfetch.ReceiptTasks.Stopped"
    ],
-   "reason": "a producer's blocking waits, the only points of its action that a stop reaches, as a throwTo lands only at a blocking STM transaction or call of a thread under mask_; whether a producer was told to stop, the state a throwTo of ThreadKilled leaves for that wait, by its caller's cancellation or by withReceiptTasks' abort (ReceiptTasks.hs:160-168); and the stop they raise there"
+   "reason": "a producer's blocking waits, the only points of its action that a stop reaches, as a throwTo lands only at a blocking STM transaction or call of a thread under mask_; whether a producer was told to stop, the state a throwTo of ThreadKilled leaves for that wait, by its caller's cancellation or by withReceiptTasks' abort (ReceiptTasks.hs:160-168), until it is met once; and the stop they raise there"
   },
   {
    "definitions": [
