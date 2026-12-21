@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "scope": "cardano-config migrate (Cardano.Configuration.File.Migrate.migrate and its warnings) as cardano-node 11.2.4 runs it",
+  "referenceGitRevision": "206291115de9cc2c6661827e60748468062f421b",
+  "cardanoConfig": {
+    "version": "2.2.3.0",
+    "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+    "schemaSha256": "ab217b4a90eed6904406ab52835e366d7e7f19f6d4eae78f6e5540c1d9efd368"
+  },
+  "image": {
+    "name": "cardano-reference-11.2.4:local",
+    "id": "sha256:533ba04d08661b2075b9de3df7fef2846f058f56c7bff95d6f485138e711fcf6",
+    "version": "cardano-node 11.2.4 - linux-x86_64 - ghc-9.6\ngit rev 206291115de9cc2c6661827e60748468062f421b"
+  },
+  "command": "cardano-node config migrate -",
+  "cases": 90,
+  "casesSha256": "f9edde8ccc9867e2ea1c31c7ecff1b8f22fcc0e40921be322f710e862e3bafa9"
+}

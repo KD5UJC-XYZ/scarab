@@ -224,6 +224,12 @@ fixtures/reference/dijkstra-pparams holds, under the project's licence (Apache-2
 protocol-parameter updates Scarab generates and what the unchanged cardano-ledger (Apache-2.0) of the pinned Leios
 testnet build makes of them, run in an image built from it that is not redistributed (provenance in
 fixtures/reference/dijkstra-pparams/README.md).
+fixtures/reference/cardano-config-migrate holds configuration documents of IntersectMBO cardano-config (Apache-2.0,
+commit 6ab54503e3ca6912cddb746185053b530b491a11, test/examples and the documents its test/Main.hs builds; licence in
+fixtures/licenses/cardano-config-LICENSE) and of cardano-node (Apache-2.0, commit
+206291115de9cc2c6661827e60748468062f421b, configuration/cardano), synthetic documents Scarab generates under the
+project's licence, and what the unchanged official cardano-node 11.2.4 release makes of each with its `config migrate`
+command (provenance in fixtures/reference/cardano-config-migrate/README.md and provenance.json).
 The files in fixtures/licenses and the licence files of the
 individual fixture directories cover the upstream-derived test vectors.
 
