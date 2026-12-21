@@ -25,11 +25,12 @@ spec.loader.exec_module(pq)
 ENVIRONMENT = 'environment="quantum-dingo"'
 SELECTOR = re.compile(r"([A-Za-z_:][A-Za-z0-9_:]*)\{([^{}]*)\}")
 # cAdvisor's, the JVM and Go clients' and the process collectors' names the dashboard reads
-STANDARD = re.compile(r"up|container_[a-z_]+|process_[a-z_]+|jvm_memory_bytes_used|go_memstats_[a-z_]+")
+STANDARD = re.compile(r"up|container_[a-z_]+|process_[a-z_]+|jvm_memory_bytes_used|go_memstats_[a-z_]+|go_gc_duration_seconds")
 SUFFIXES = ("_bucket", "_sum", "_count")
 # PromQL's own words in these queries; anything else outside a selector would be a metric read without one
-WORDS = {"sum", "max", "min", "by", "rate", "increase", "histogram_quantile", "ignoring", "group_left", "le", "node",
-         "fields", "certificate", "operation", "stage", "container", "peer", "result", "window"}
+WORDS = {"sum", "max", "min", "by", "rate", "increase", "deriv", "scalar", "histogram_quantile", "ignoring",
+         "group_left", "le", "node", "fields", "certificate", "operation", "stage", "container", "peer", "result",
+         "window"}
 
 
 def exprs(dashboard):
@@ -68,6 +69,25 @@ class PqDashboardTest(unittest.TestCase):
             # no metric is read without a selector: outside the selectors only PromQL's words remain
             rest = re.sub(r"\[[^\]]*\]", "", SELECTOR.sub("", expr))
             self.assertLessEqual(set(re.findall(r"[A-Za-z_:][A-Za-z0-9_:]*", rest)), WORDS, f"{title}: {expr}")
+
+    def test_the_comparison_row_describes_every_panel_and_reads_both_implementations(self):
+        rows = [i for i, p in enumerate(self.dashboard["panels"]) if p["type"] == "row"]
+        self.assertEqual(self.dashboard["panels"][rows[-1]]["title"], "Dingo beside Scarab (same host)")
+        panels = self.dashboard["panels"][rows[-1] + 1:]
+        self.assertGreater(len(panels), 10)
+        for p in panels:
+            self.assertTrue(p["description"], p["title"])
+            self.assertRegex(p["title"], r"^(Both|Scarab|Dingo): ")
+            names = {base(name) for t in p["targets"] for name, _ in SELECTOR.findall(t["expr"])}
+            # the tip gauges are named alike on both; every other name of DINGO and the Go client's are Dingo's
+            dingo = {n for n in names if n.startswith("go_") or (n in pq.DINGO and not n.endswith("Num_int"))}
+            if p["title"].startswith("Scarab: "):
+                self.assertEqual(dingo, set(), p["title"])
+            if p["title"].startswith("Dingo: "):
+                self.assertEqual(names - dingo, set(), p["title"])
+            # a container's series are selected by the node's name
+            for t in p["targets"]:
+                self.assertNotIn('container=~"qd-.*"', t["expr"], p["title"])
 
     def test_the_variables_read_only_the_environment(self):
         node, window = self.dashboard["templating"]["list"]

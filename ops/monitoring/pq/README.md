@@ -10,8 +10,9 @@ Open **Scarab PQ prototype** (UID `scarab-pq`, folder "Scarab PQ prototype") and
 | Chain following | Both tips and their difference, each node's distance from its peer's tip, reconnections, ChainSync and BlockFetch times, forks |
 | Propagation | Slot start to arrival and to adoption (quantiles, and the share within 1, 3 and 5 s) |
 | Producer | Leader slots and their outcomes, the schedule, forging and adoption time, KES periods, and the cost of KES signing, KES evolution and VRF proving |
+| Dingo beside Scarab (same host) | The quantities both implementations export, one panel each, titled "Both": distance from the highest tip, growth of the tip, fork switches, slot start to adoption and to arrival, peers known, established and active, CPU and memory of the process and of its container, heap, time in garbage collection pauses, and each container's network and block IO. Where the two define a quantity differently (connections, header verification, block application) a "Scarab" panel and a "Dingo" panel stand side by side. Each description says what each series measures |
 
-A panel is empty for a node that does not export its metric. The Scarab names are in [docs/running/metrics.md](../../../docs/running/metrics.md); the Dingo names are listed in `build_dashboard.py` (`DINGO`).
+A panel is empty for a node that does not export its metric. The last row selects a node's container by the node's name, so it expects the container of node `<name>` to be `qd-<name>`. A Dingo node that forges nothing exports no block or header size, so the sizes have no pair. The Scarab names are in [docs/running/metrics.md](../../../docs/running/metrics.md); the Dingo names are listed in `build_dashboard.py` (`DINGO`).
 
 ## Run the collector on the devnet's host
 
