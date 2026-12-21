@@ -1066,6 +1066,27 @@ class LeiosStoreSuite extends CatsEffectSuite:
       )
   }
 
+  dirs.test("a truncation canceled once its rows are deleted still moves the promoted slot") {
+    dir =>
+      // after the commit, cancellation must not leave the matching boundary update undone
+      // (`sqlTruncateImmutable`, ouroboros-consensus ee9649b0
+      // `Storage/LeiosDB/Impl/SQLite/Maintenance.hs:198-208`): the truncating fiber cancels itself
+      // where the rows are deleted and the slot not yet moved
+      val at = point(5, 1)
+      store(dir / "leios").use(s =>
+        for
+          _ <- ok(s.writeEbBody(at, body(2), Vector.empty, whole))
+          _ <- ok(s.promoteToImmutable(slot(6), Vector(at)))
+          truncating <- ok(s.truncateImmutableThen(slot(5))(IO.canceled, IO.unit)).start
+          outcome <- truncating.join
+          // the immutable copy is gone, so the volatile partition answers only if the slot moved
+          receipt <- ok(s.writeTxs(at, whole))
+        yield
+          assert(outcome.isCanceled, outcome.toString)
+          assertEquals(receipt, confirmed(0, 1)())
+      )
+  }
+
   dirs.test("a dropped write confirms nothing at a point that a truncation then brings back") {
     dir =>
       val at = point(5, 1)
