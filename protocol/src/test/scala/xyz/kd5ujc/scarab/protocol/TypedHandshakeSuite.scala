@@ -102,6 +102,20 @@ class TypedHandshakeSuite extends munit.FunSuite:
     )
   }
 
+  test("the typed node-to-client codec reads back every version it writes, 24 included") {
+    NtcVersion.values.foreach { v =>
+      val accept = WireMessage.Accept(v, Term.Integer(0))
+      val wire = Handshake.encode(accept).fold(e => fail(e.toString), identity)
+      assertEquals(Handshake.decode[NtcVersion](State.Confirm, wire), Right(accept), v.toString)
+    }
+    // 24 on the wire with bit 15 set (ouroboros-network b658ab88
+    // `cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs:86-104`)
+    assertEquals(
+      Handshake.encode(WireMessage.Accept(NtcVersion.V24, Term.Integer(0))),
+      Right(bytes("830119801800"))
+    )
+  }
+
   test("typed refusals preserve unknown wire versions under the existing re-encoding policy") {
     val wire = bytes("8200830e18111863")
     val expected =

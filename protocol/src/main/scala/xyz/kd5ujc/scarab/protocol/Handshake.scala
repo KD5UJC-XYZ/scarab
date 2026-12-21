@@ -235,7 +235,9 @@ object Handshake:
       def decode(wire: Int): Option[NtnVersion] = NtnVersion.fromNumber(wire)
     given VersionCodec[NtcVersion] with
       def encode(version: NtcVersion): Either[ProtocolError, Int] = Right(version.number | 0x8000)
-      def decode(wire: Int): Option[NtcVersion] = NtcVersion.fromNumber(wire ^ 0x8000)
+      // every version it encodes, so the two round-trip; a build's handshake reads only its own
+      // table's ([[ntcCodec]])
+      def decode(wire: Int): Option[NtcVersion] = NtcVersion.known(wire ^ 0x8000)
 
   private def logical[V](term: Term)(using codec: VersionCodec[V]): Option[V] = term match
     case Term.Integer(n) if n.isValidInt => codec.decode(n.toInt)
