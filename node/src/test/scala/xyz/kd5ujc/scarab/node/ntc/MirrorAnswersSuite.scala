@@ -1415,7 +1415,8 @@ class MirrorAnswersSuite extends FunSuite:
         )
       )
       for
-        version <- NtcVersion.values.toVector
+        // the release builds' versions: 11.2 never negotiates 24, the Leios build's
+        version <- NtcVersion.All
         (query, bytes) <- expected
       do
         val answer = answeredAt(node11_2Env, state, query, version)
@@ -1442,7 +1443,8 @@ class MirrorAnswersSuite extends FunSuite:
         CborOut.build(w =>
           elementsOf(bound).take(3).foldLeft(w.array(3))((o, n) => o.raw(n.original))
         )
-      NtcVersion.values.foreach { version =>
+      // the release builds' versions: 11.2 never negotiates 24, the Leios build's
+      NtcVersion.All.foreach { version =>
         val expected =
           if version == NtcVersion.V23 then starts.map(_.original) else starts.map(threeItems)
         val history =
@@ -1475,7 +1477,7 @@ class MirrorAnswersSuite extends FunSuite:
       case (era, (block, state)) =>
         witnessOf(era) match
           case SomeEra.Of(w) =>
-            NtcVersion.values.foreach { version =>
+            NtcVersion.All.foreach { version =>
               val answer = QueryAnswers
                 .answered(
                   queryEnv,

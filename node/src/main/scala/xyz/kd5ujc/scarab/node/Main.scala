@@ -66,7 +66,14 @@ import cats.syntax.all.*
 import java.nio.file.{Files, InvalidPathException, Path}
 import java.time.Instant
 import com.comcast.ip4s.{Host, IpAddress, Port, SocketAddress}
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Era, PeerSharing, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{
+  ChainSync,
+  ConnectionState,
+  Era,
+  NtcVersionOffer,
+  PeerSharing,
+  ReferenceBuild
+}
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 import xyz.kd5ujc.scarab.protocol.NtNHeader
 import xyz.kd5ujc.scarab.protocol.CardanoBlockFetch.RawNtNBlock
@@ -231,7 +238,8 @@ object Main extends IOApp:
       path: String,
       magic: Long,
       logged: NodeEvent => IO[Unit],
-      counters: Option[MuxCounters[IO]] = None
+      counters: Option[MuxCounters[IO]] = None,
+      offer: NtcVersionOffer = NtcVersionOffer.Release
   )(backends: (Fatal => IO[Unit]) => LocalBackends)(using
       Raise[IO, DiffusionFailure]
   ): Resource[IO, IO[DiffusionFailure]] =
@@ -256,7 +264,8 @@ object Main extends IOApp:
               txMonitor = serving.txMonitor,
               openMux = counters.fold(NodeToClientServer.MuxFactory.nodeToClient[IO])(
                 NodeToClientServer.MuxFactory.counted[IO]
-              )
+              ),
+              offer = offer
             )
           )
           logged(NodeEvent.Inbound(path, InboundEvent.Accepted)) *>
@@ -3649,7 +3658,8 @@ object Main extends IOApp:
           path,
           genesis.networkMagic,
           logged,
-          instruments.muxCounters.flatMap(_.local)
+          instruments.muxCounters.flatMap(_.local),
+          setup.config.settings.ntcVersionOffer(options.referenceBuild)
         ) { ends =>
           // the Leios build sends a certifying block with its endorser block's transactions
           // (consensus#2566, [[ntc.CertifiedEbTxs]]); a release build sends blocks as stored

@@ -147,7 +147,9 @@ object LedgerConfig:
       */
     case ByVersion(older: Bytes, v23: Bytes)
 
-    /** The bytes for a connection that negotiated `negotiated`. */
+    /** The bytes for a connection that negotiated `negotiated`. The 11.2 build never negotiates 24
+      * ([[xyz.kd5ujc.scarab.protocol.NtcVersionTable.Release]]), which writes as its 23.
+      */
     def at(negotiated: NtcVersion): Bytes = this match
       case EveryVersion(bytes) => bytes
       case ByVersion(older, v23) =>
@@ -155,7 +157,7 @@ object LedgerConfig:
           case NtcVersion.V16 | NtcVersion.V17 | NtcVersion.V18 | NtcVersion.V19 | NtcVersion.V20 |
               NtcVersion.V21 | NtcVersion.V22 =>
             older
-          case NtcVersion.V23 => v23
+          case NtcVersion.V23 | NtcVersion.V24 => v23
 
   /** Whose encoders write the answer. They differ in the last era's parameters in the shape, the
     * trigger out of Conway and the Dijkstra genesis. The numbers of the genesis files are read as

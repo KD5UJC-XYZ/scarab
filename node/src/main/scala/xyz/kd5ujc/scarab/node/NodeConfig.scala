@@ -8,7 +8,13 @@ import xyz.kd5ujc.scarab.ledger.state.Word64
 import cats.syntax.all.*
 import io.circe.{Decoder, HCursor, Json, JsonObject, parser}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion, NtnVersionTable}
+import xyz.kd5ujc.scarab.protocol.{
+  Era,
+  NtcVersionOffer,
+  NtcVersionTable,
+  NtnVersion,
+  NtnVersionTable
+}
 import xyz.kd5ujc.scarab.network.{AcceptedConnectionsLimit, DiffTime, OutboundLimit, Word32}
 import xyz.kd5ujc.scarab.network.selection.{ConsensusMode, DiffusionMode, Targets}
 import xyz.kd5ujc.scarab.node.mempool.MempoolTimeouts
@@ -167,6 +173,17 @@ final case class ConfigSettings(
     */
   def maxNtnVersion(table: NtnVersionTable): NtnVersion =
     table.maximum(experimentalProtocols = experimentalProtocolsEnabled)
+
+  /** The node-to-client versions the node offers and accepts under `build`: its build's table, up
+    * to 23 unless `ExperimentalProtocolsEnabled` is set, as the reference's
+    * `limitToLatestReleasedVersion` (cardano-node 644be620
+    * `cardano-node/src/Cardano/Node/Run.hs:592-602`).
+    */
+  def ntcVersionOffer(build: ReferenceBuild): NtcVersionOffer =
+    NtcVersionOffer.of(
+      NtcVersionTable.of(build),
+      experimentalProtocols = experimentalProtocolsEnabled
+    )
 
   /** The greatest protocol version the node declares it handles under `build`
     * (`cardanoProtocolVersion`, `Cardano.Node.Protocol.Cardano`: lines 182-184 at cardano-node

@@ -31,6 +31,13 @@ class LeiosQueryGoldenSuite extends FunSuite:
 
   private def leios(raw: Bytes) = NtcQuery.decode(raw, StateLayout.Leios, NtcVersion.V23)
 
+  /** A session of the Leios build at version 24 (`CardanoNodeToClientVersion20`), whose query files
+    * at rc-2026w50 and rc-2026w51 (ouroboros-consensus e77b540d, ee9649b0) are byte for byte those
+    * of `CardanoNodeToClientVersion19` and `ShelleyNodeToClientVersion15` at d6856cd1, the corpus
+    * below.
+    */
+  private def leios24(raw: Bytes) = NtcQuery.decode(raw, StateLayout.Leios, NtcVersion.V24)
+
   private val scriptHash = "e0a714319812c3f773ba04ec5d6b3ffcd5aad85006805b047b082541"
   private val member = "a646474b8f5431261506b6c273d307c7569a4eb6c96b42dd4a29520a"
 
@@ -132,6 +139,14 @@ class LeiosQueryGoldenSuite extends FunSuite:
   }
 
   test("W49 QueryVersion3 requests decode under the negotiated Cardano19 era bindings") {
+    corpus(leios)
+  }
+
+  test("the same requests, the w51 Cardano20 files, decode alike at version 24") {
+    corpus(leios24)
+  }
+
+  private def corpus(leios: Bytes => Either[NtcQuery.Error, NtcQuery]): Unit = {
     val directory = Path.of("fixtures", "reference", "consensus-w49-goldens")
     val cases = Files.readAllLines(directory.resolve("queries.tsv")).asScala.toVector.drop(1)
     val blockQueries = dijkstra.map((name, _, query) => name -> query).toMap
