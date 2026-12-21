@@ -308,3 +308,60 @@ class CertRbCarrySuite extends FailsOnUncaught:
         .foreach(h =>
           assertEquals(request.certRbOf(h.hash, ReferenceBuild.Leios), value(h), h.point)
         )
+
+  test(
+    "a session's index is taken as its coordinator's build keeps it, whatever build it came under"
+  ):
+    // the decisions read the index the session announces under the coordinator's build: an index
+    // that keeps no values, given to the Leios build's decisions, holds each header as unrevealed,
+    // never as claiming no certificate; one that keeps them, given to 11.1's or 11.2's, holds
+    // nothing, as their decisions hold nothing
+    val origin =
+      ChainSelection.Local(Point.Origin, SelectView(-1, 0, None, 0, None), Vector.empty)
+    val candidate = ChainSelection.Candidate(Point.Origin, chain.take(5))
+    def requested(
+        decisions: ReferenceBuild,
+        index: FetchCandidates.Announced
+    ): IO[FetchCoordinator.Allocation] =
+      for
+        coordinator <- FetchCoordinator.create[IO](
+          selection = Some(IO.pure(origin)),
+          build = decisions
+        )
+        token <- IO.unique
+        allocation <- coordinator.session(0).use { session =>
+          session.announce(
+            Some(chain(4)),
+            FetchGsv.default,
+            index,
+            FetchCoordinator.Revision(token, 1)
+          ) *> coordinator.step *> session.acquire
+        }
+      yield allocation.getOrElse(fail(s"${decisions.name}: nothing requested"))
+    val releases = List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2)
+    for
+      leios <- releases.traverse(build =>
+        requested(
+          ReferenceBuild.Leios,
+          FetchCandidates.Announced.of(candidate, build, _ => fail("a value looked up"))
+        )
+      )
+      released <- releases.traverse(build =>
+        requested(
+          build,
+          FetchCandidates.Announced
+            .of(candidate, ReferenceBuild.Leios, history(chain.take(5)).certRbOf)
+        ).map(build -> _)
+      )
+    yield
+      leios.foreach(request =>
+        assertEquals(
+          request.matching,
+          FetchCoordinator.Matching.Validated(
+            chain.take(5).map(h => h.hash -> CertRb.Unrevealed).toMap
+          )
+        )
+      )
+      released.foreach((build, request) =>
+        assertEquals(request.matching, FetchCoordinator.Matching.Uncertified, build.name)
+      )

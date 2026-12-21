@@ -36,6 +36,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.FetchCandidates.Announced#keptUnder"
+   ],
+   "reason": "an index a session announces, taken as its coordinator's build keeps it, so that an index kept under another build never reaches the decisions: the reference's candidate is one type per build and needs no such step (#1688)"
+  },
+  {
+   "definitions": [
     "def node.FetchCandidates.Announced#selected"
    ],
    "reason": "the headers a fetch request takes with the values the candidate's index keeps with them, as the candidate fragment's HeaderWithTime keeps hwtCertRbInfo (HeaderValidation.hs 611 at ouroboros-consensus ee9649b0), read in one pass"

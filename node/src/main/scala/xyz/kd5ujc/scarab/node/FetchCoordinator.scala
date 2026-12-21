@@ -894,7 +894,8 @@ object FetchCoordinator:
 
     /** Report the session's candidate with the index its session carried to it, so that nothing of
       * it is scanned again, as of `revision` of the session's candidate state: it replaces only the
-      * candidate of an older revision of the same writer.
+      * candidate of an older revision of the same writer. The decisions read the index as their
+      * build keeps it ([[FetchCandidates.Announced.keptUnder]]), whatever build it was kept under.
       */
     private[node] def announce(
         tip: Option[Header],
@@ -902,7 +903,7 @@ object FetchCoordinator:
         announced: FetchCandidates.Announced,
         revision: Revision
     ): F[Unit] =
-      owner.announce(id, tip, performance, Some(announced), Some(revision))
+      owner.announce(id, tip, performance, Some(announced.keptUnder(owner.build)), Some(revision))
     def identity: Long = id
 
     /** The build the decisions this session announces to are taken under, which its candidate's

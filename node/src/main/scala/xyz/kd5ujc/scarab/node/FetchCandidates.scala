@@ -138,6 +138,28 @@ private[node] object FetchCandidates:
     /** Whether `point` is the candidate's base or the point of one of its headers. */
     def retains(point: Point): Boolean = points.contains(point)
 
+    /** This index as `build` keeps it ([[CertRbs.of]]): itself where it is kept as `build` keeps
+      * it; else kept again under `build`, with each header unrevealed, as a header no gate checked
+      * ([[Announced.of]]): under the Leios build never as claiming no certificate, and under 11.1
+      * and 11.2 with no values, as their decisions hold none.
+      */
+    def keptUnder(build: ReferenceBuild): Announced = (build, certRbs) match
+      case (ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2, CertRbs.Unkept) |
+          (ReferenceBuild.Leios, CertRbs.Kept(_)) =>
+        this
+      case (ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2, CertRbs.Kept(_)) |
+          (ReferenceBuild.Leios, CertRbs.Unkept) =>
+        new Announced(
+          candidate,
+          disorder,
+          blocks,
+          offset,
+          breaks,
+          points,
+          CertRbs.of(build, candidate.headers, _ => CertRb.Unrevealed),
+          derivation
+        )
+
     /** The headers of `hashes`, oldest first, with what a request for their blocks holds of them
       * ([[FetchCoordinator.Matching]]): what validating each revealed of its block's certificate,
       * where the candidate keeps it, read in the same pass over the candidate; nothing where it
