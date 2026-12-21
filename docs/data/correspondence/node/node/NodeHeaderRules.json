@@ -1,7 +1,6 @@
 {
  "baseline": {
   "class node.NodeHeaderRules": null,
-  "def node.LeiosView.of": null,
   "def node.NodeHeaderRules#announcementRules": null,
   "def node.NodeHeaderRules#at": null,
   "def node.NodeHeaderRules#forecastTime": null,
@@ -10,8 +9,7 @@
   "def node.NodeHeaderRules#tiebreaker": null,
   "def node.NodeHeaderRules#validate": null,
   "def node.NodeHeaderState#protocol": null,
-  "enum node.NodeHeaderState": null,
-  "object node.LeiosView": null
+  "enum node.NodeHeaderState": null
  },
  "entries": {
   "def node.NodeHeaderRules#leiosEbBounds": {
@@ -101,38 +99,45 @@
     }
    ]
   },
-  "enum node.LeiosView": {
+  "def node.NodeHeaderRules.certRbInfo": {
    "class": "Mirror",
-   "digest": "17f118e5f08ae649",
+   "digest": "20fd8cb30443ae43",
    "evidence": [
-    "LeiosChainSyncSuite",
-    "LeiosClaimCheckSuite"
+    "LeiosCertificateFixtureSuite"
    ],
-   "note": "The predecessor state retains the byte limits, seated committee and quorum used by Leios. WithoutLeios and Unknown distinguish a known earlier-era view from the absence of a forecast. The header validation code retains the remaining ledger fields separately.",
+   "note": "The view is the one the header was validated against, as checkValid passes it; a Dijkstra view the node could not make (LeiosView.Unknown) gives Unrevealed rather than SNothing, so the block is not refused for the node's own defect.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HeaderValidation.hs",
      "lines": [
-      128,
-      153
+      648,
+      665
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "LeiosLedgerView"
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "certRbInfo"
     },
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
      "lines": [
-      322,
-      355
+      785,
+      794
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "recordLeiosCertOffer"
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "getCertifiableLeiosAnnouncementPolyPraos"
     }
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "object node.NodeHeaderRules"
+   ],
+   "reason": "the companion that holds the node header rules' pure functions"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeHeaderRules.scala"
 }

@@ -58,5 +58,28 @@
   "trait node.HeaderGate": null,
   "trait node.HeaderGate.Grafting": null
  },
+ "entries": {
+  "def node.HeaderCheck.certRbOf": {
+   "class": "Mirror",
+   "digest": "987c16d3f2ed6a97",
+   "evidence": [
+    "LeiosCertificateFixtureSuite"
+   ],
+   "note": "checkValid's hwtCertRbInfo: the predecessor's slot is the history's tip before the header (AF.headSlot theirFrag), the view the one the header was validated against, the chain-dependent state the predecessor's.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/ChainSync/Client.hs",
+     "lines": [
+      1980,
+      1992
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "hwtCertRbInfo"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/HeaderGate.scala"
 }

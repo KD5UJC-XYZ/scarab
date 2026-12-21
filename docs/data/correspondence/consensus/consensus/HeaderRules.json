@@ -160,6 +160,12 @@
     "def consensus.HeaderChain#pointOf"
    ],
    "reason": "the point of a block of the session's validated history by its hash, which block fetch's match reads for a predecessor's slot, as the reference's `HeaderWithTime` carries `hwtPredecessorSlot` (HeaderValidation.hs 607-640 at ouroboros-consensus 2416493b): Scarab's history keeps points and states, not one record per header"
+  },
+  {
+   "definitions": [
+    "def consensus.HeaderChain#certRbOf"
+   ],
+   "reason": "the value validating a header of the session's history revealed, by the header's hash, as the reference reads hwtCertRbInfo from the candidate fragment's HeaderWithTime (HeaderValidation.hs 611 at ouroboros-consensus ee9649b0): Scarab's history keeps the value in the header's entry, beside its state"
   }
  ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/HeaderRules.scala"

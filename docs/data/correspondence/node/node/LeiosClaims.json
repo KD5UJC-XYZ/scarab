@@ -1,0 +1,79 @@
+{
+ "entries": {
+  "def node.LeiosClaims#consume": {
+   "class": "Mirror",
+   "digest": "02ca5a98b76b7cd9",
+   "evidence": [
+    "LeiosFocusSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NewValidClaims.hs",
+     "lines": [
+      56,
+      56
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "consumeNewLeiosValidClaims"
+    }
+   ]
+  },
+  "def node.LeiosClaims#established": {
+   "class": "Mirror",
+   "digest": "f869389b7f176cda",
+   "evidence": [
+    "LeiosFocusSuite",
+    "LeiosClaimCheckSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/ChainSel.hs",
+     "lines": [
+      1553,
+      1557
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "insertLeiosValidClaim"
+    }
+   ]
+  },
+  "def node.LeiosClaims#pruned": {
+   "class": "Mirror",
+   "digest": "efe5ea92bd1de674",
+   "evidence": [
+    "LeiosFocusSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/Background.hs",
+     "lines": [
+      382,
+      384
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneLeiosValidClaims"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.LeiosClaims",
+    "class node.LeiosClaims.State",
+    "def node.LeiosClaims#held",
+    "def node.LeiosClaims#queued",
+    "def node.LeiosClaims.empty",
+    "object node.LeiosClaims"
+   ],
+   "reason": "the one cell that holds cdbLeiosValidClaims and the NewLeiosValidClaims queue together, so that a claim is inserted and queued in one step as checkLeiosCert's transaction does: its state, its creation, a read of the claims (readTVarIO cdbLeiosValidClaims) and a read of the queue for the tests"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosClaims.scala"
+}

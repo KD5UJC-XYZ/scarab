@@ -1,0 +1,94 @@
+{
+ "entries": {
+  "class consensus.leios.NewLeiosValidClaims": {
+   "class": "Mirror",
+   "digest": "7e3a084676b2cd3e",
+   "evidence": [
+    "LeiosFocusSuite"
+   ],
+   "note": "The queue as a value, held with the claims in one cell (LeiosClaims), in place of the TQueue: a claim is queued in the step that inserts it, as the reference writes the queue in the transaction that inserts it.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NewValidClaims.hs",
+     "lines": [
+      27,
+      46
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "NewLeiosValidClaims"
+    }
+   ]
+  },
+  "def consensus.leios.NewLeiosValidClaims#consumed": {
+   "class": "Mirror",
+   "digest": "897356c6d51bed5f",
+   "evidence": [
+    "LeiosFocusSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NewValidClaims.hs",
+     "lines": [
+      56,
+      56
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "consumeNewLeiosValidClaims"
+    }
+   ]
+  },
+  "def consensus.leios.NewLeiosValidClaims#recorded": {
+   "class": "Mirror",
+   "digest": "a67e6a596279dcd5",
+   "evidence": [
+    "LeiosFocusSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NewValidClaims.hs",
+     "lines": [
+      55,
+      55
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "recordNewLeiosValidClaim"
+    }
+   ]
+  },
+  "val consensus.leios.NewLeiosValidClaims.empty": {
+   "class": "Mirror",
+   "digest": "fc7c3a05dbeb15f3",
+   "evidence": [
+    "LeiosFocusSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NewValidClaims.hs",
+     "lines": [
+      50,
+      57
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "mkNewLeiosValidClaims"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object consensus.leios.NewLeiosValidClaims"
+   ],
+   "reason": "the companion of the queue"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/NewLeiosValidClaims.scala"
+}

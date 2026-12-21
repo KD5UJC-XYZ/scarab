@@ -33,5 +33,13 @@
   "val node.FetchCandidates.Announced#derivation": null,
   "val node.FetchCandidates.Announced.Rebase": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.FetchCandidates.Announced#certRbsOf"
+   ],
+   "reason": "the values the candidate's index keeps with its headers, as the candidate fragment's HeaderWithTime keeps hwtCertRbInfo (HeaderValidation.hs 611 at ouroboros-consensus ee9649b0), read for the headers a fetch request takes"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/FetchCandidates.scala"
 }

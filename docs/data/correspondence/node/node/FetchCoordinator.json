@@ -56,5 +56,13 @@
   "val node.FetchCoordinator.DecisionIntervals.default": null,
   "val node.FetchCoordinator.Fingerprint.initial": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.FetchCoordinator.Allocation#certRbOf"
+   ],
+   "reason": "the value a fetch request keeps with each of its headers, as the reference's request holds HeaderWithTime (ClientInterface.hs 180-188 at ouroboros-consensus ee9649b0), read when the header's block arrives"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/FetchCoordinator.scala"
 }
