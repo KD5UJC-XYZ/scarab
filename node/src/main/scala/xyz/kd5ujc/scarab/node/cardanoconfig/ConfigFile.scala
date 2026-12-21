@@ -11,10 +11,10 @@ import xyz.kd5ujc.scarab.ledger.json.{JsonKey, JsonValue, Scientific}
   * the declared format version, `migrate`, the split of the envelope and the warnings.
   */
 object ConfigFile:
-  /** A document split at its envelope (`splitEnvelope`, `Merge.hs:215-236`). */
+  /** A document split at its envelope (`splitEnvelope`, `Merge.hs:215-236` at 6ab54503). */
   final case class Envelope(version: Long, minNodeVersion: Option[String], configuration: JsonValue)
 
-  /** Why a `Version` is refused (`declaredFormatVersion`, `Merge.hs:250-260`). */
+  /** Why a `Version` is refused (`declaredFormatVersion`, `Merge.hs:250-260` at 6ab54503). */
   enum VersionFault:
     case NotPositive(version: Long)
     case NotWhole(version: Scientific)
@@ -25,7 +25,7 @@ object ConfigFile:
       case NotWhole(n)    => s"expected an integer, got $n"
       case NotNumber      => "expected an integer"
 
-  /** A `ConfigurationParsingError` (`File/Error.hs:12-31`) of these steps. `file` is the
+  /** A `ConfigurationParsingError` (`File/Error.hs:12-31` at 6ab54503) of these steps. `file` is the
     * configuration file as it was named, for the message only.
     */
   enum ConfigFileError extends WordedError:
@@ -35,7 +35,7 @@ object ConfigFile:
     case NotAnObject
     case InvalidMinNodeVersion
 
-    /** The error's `Show` (`File/Error.hs:35-43`), with aeson's `formatError` of its path. No error
+    /** The error's `Show` (`File/Error.hs:35-43` at 6ab54503), with aeson's `formatError` of its path. No error
       * here names a section.
       */
     def message: String =
@@ -56,7 +56,7 @@ object ConfigFile:
         file.fold(" in the main configuration file")(f => s" in $f") +
         s":\n  Error in $path: $text"
 
-  /** `declaredFormatVersion` (`Merge.hs:250-260`): an absent `Version` is the legacy 1, a present
+  /** `declaredFormatVersion` (`Merge.hs:250-260` at 6ab54503): an absent `Version` is the legacy 1, a present
     * one an integer of at least 1 that fits a machine `Int`; a document that is not an object is 1.
     */
   def declaredFormatVersion(value: JsonValue): Either[ConfigFileError, Long] = value match
@@ -71,7 +71,7 @@ object ConfigFile:
         case Some(_) => Left(ConfigFileError.InvalidVersion(VersionFault.NotNumber))
     case _ => Right(1L)
 
-  /** `migrateConfiguration` (`File.hs:238-290`): a version past the current one is refused before
+  /** `migrateConfiguration` (`File.hs:238-290` at 6ab54503): a version past the current one is refused before
     * migrating; an older one is reported alone, and a current one only when migrating changed it.
     */
   def migrateConfiguration(
@@ -97,7 +97,7 @@ object ConfigFile:
       )
       (main, changed ++ outdated ++ warnings)
 
-  /** `splitEnvelope` (`Merge.hs:215-236`): the version, a `MinNodeVersion` that must be a string,
+  /** `splitEnvelope` (`Merge.hs:215-236` at 6ab54503): the version, a `MinNodeVersion` that must be a string,
     * and `Configuration`, or the whole document when it has none.
     */
   def splitEnvelope(value: JsonValue): Either[ConfigFileError, Envelope] = value match
@@ -111,13 +111,13 @@ object ConfigFile:
       yield Envelope(version, minNodeVersion, top.get(Migrate.ConfigurationKey).getOrElse(value))
     case _ => Left(ConfigFileError.NotAnObject)
 
-  /** `recognisedKeys` (`Schema.hs:331-338`): the envelope's keys, the sections' and the tracing
+  /** `recognisedKeys` (`Schema.hs:331-338` at 6ab54503): the envelope's keys, the sections' and the tracing
     * key, the one property of the tracing codec (`File/Tracing.hs:82-92`).
     */
   private val recognisedKeys: List[JsonKey] =
     Migrate.envelopeAnnotations ++ Section.values.toList.map(_.key) :+ Migrate.HermodTracingKey
 
-  /** `checkUnknownKeys` (`File/Lint.hs:106-111`), in key order. */
+  /** `checkUnknownKeys` (`File/Lint.hs:106-111` at 6ab54503), in key order. */
   def checkUnknownKeys(configuration: JsonValue): Option[ConfigWarning] = configuration match
     case JsonValue.Object(fields) =>
       NonEmptyList
@@ -125,7 +125,7 @@ object ConfigFile:
         .map(ConfigWarning.UnrecognisedKeys(_))
     case _ => None
 
-  /** `parseConfigurationFiles` up to its sections (`File.hs:224-230`): the envelope and the
+  /** `parseConfigurationFiles` up to its sections (`File.hs:224-230` at 6ab54503): the envelope and the
     * warnings, those of migrating first.
     */
   def read(

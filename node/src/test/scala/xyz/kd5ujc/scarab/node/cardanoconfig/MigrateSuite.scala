@@ -133,9 +133,9 @@ class MigrateSuite extends FunSuite:
     val document = obj("Configuration" -> obj("Zeta" -> obj(), "DijsktraGenesisFile" -> str("x")))
     val (envelope, warnings) =
       ConfigFile.read(None, document).fold(e => fail(e.message), identity)
+    // no Version: the legacy version 1, migrated in memory and reported first
     assertEquals(
       warnings.toList,
-      // no Version: the legacy version 1, migrated in memory and reported first
       List(
         ConfigWarning.OutdatedFormatVersion(1, 2),
         ConfigWarning.UnrecognisedKeys(

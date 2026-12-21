@@ -1548,9 +1548,7 @@
       "suites": [
         "MigrateSuite"
       ],
-      "docs": [
-        "fixtures/reference/cardano-config-migrate/README.md"
-      ]
+      "docs": []
     },
     {
       "module": "node",

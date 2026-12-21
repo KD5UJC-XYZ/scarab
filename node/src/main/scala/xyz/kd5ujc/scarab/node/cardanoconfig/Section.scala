@@ -133,7 +133,7 @@ enum Section(name: String, previous: String, propertyNames: List[String]):
 
 object Section:
   /** The section that reads `key`, a key of a flat configuration (`propertyToSection`,
-    * `Migrate.hs:510-512`).
+    * `Migrate.hs:510-512` at 6ab54503).
     */
   def owning(key: JsonKey): Option[Section] = values.find(_.properties.contains(key))
 
