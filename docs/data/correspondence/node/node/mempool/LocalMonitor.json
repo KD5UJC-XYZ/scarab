@@ -65,8 +65,8 @@
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Eras.hs",
      "lines": [
-      297,
-      314
+      232,
+      287
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",

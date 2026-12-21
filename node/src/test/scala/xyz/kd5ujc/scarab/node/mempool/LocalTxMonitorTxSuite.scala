@@ -105,11 +105,31 @@ class LocalTxMonitorTxSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     assertEquals(MonitorTx.of(read(Era.Conway, unwrapped(conway)._2)).encoded, conway)
   }
 
-  /** A `GenTx` read as LocalTxSubmission reads it: its era and transaction
-    * ([[LocalSubmission.unwrap]]), then the transaction in its era ([[MempoolState.read]]).
+  /** What a `GenTx` decodes to. */
+  private enum DecodedGenTx:
+    case Byron(raw: Bytes)
+    case Decoded(transaction: InEra)
+
+  /** A `GenTx` decoded as LocalTxSubmission reads it, which must succeed: its era and transaction
+    * ([[LocalSubmission.unwrap]]), then Byron's payload read whole by its checker
+    * ([[ByronTransport.mempoolPayload]]; Scarab keeps a Byron transaction as its bytes alone, the
+    * bytes the reference's annotations hold) and every other era's transaction decoded in its era
+    * ([[MempoolState.read]]), as `decodeByronGenTx` and the Shelley-based decoders give the
+    * reference test its two `GenTx` values (`LocalTxMonitorTx.hs:74-83`, ouroboros-consensus
+    * ee9649b0).
     */
-  private def decodedAsGenTx(item: Bytes) =
-    LocalSubmission.unwrap(item).map(sub => (sub, MempoolState.read(sub, ReferenceBuild.Leios)))
+  private def decodedAsGenTx(era: SubmissionEra, item: Bytes): DecodedGenTx =
+    LocalSubmission.unwrap(item) match
+      case Left(e) => fail(s"$era: not a GenTx: $e")
+      case Right(sub) =>
+        era match
+          case SubmissionEra.Byron =>
+            assertEquals(ByronTransport.mempoolPayload(sub.raw), Right(()), s"$era")
+            DecodedGenTx.Byron(sub.raw)
+          case _ =>
+            MempoolState.read(sub, ReferenceBuild.Leios) match
+              case Right(MempoolState.Read.Decoded(transaction)) => DecodedGenTx.Decoded(transaction)
+              case other                                          => fail(s"$era: not decoded: $other")
 
   test("pre-Dijkstra monitor replies decode as GenTx: the GenTx bytes, era by era") {
     genTx.foreach { (era, item) =>
@@ -122,19 +142,10 @@ class LocalTxMonitorTxSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(monitorTx, MonitorTx.Submission(era, raw), s"$era")
       val bytes = monitorTx.encoded
       assertEquals(bytes, item, s"$era")
-      // decoded by the decoder of `GenTx`, as the reference's client decodes it: what the `GenTx`
-      // decodes to (Byron's payload read whole by its checker, the others in their era)
-      val decoded = decodedAsGenTx(bytes)
-      assert(decoded.isRight, s"$era: $decoded")
-      assertEquals(decoded, decodedAsGenTx(item), s"$era")
+      // decoded by the decoder of `GenTx`, as the reference's client decodes it, both decodings
+      // succeeding: the same `GenTx` as the golden's
+      assertEquals(decodedAsGenTx(era, bytes), decodedAsGenTx(era, item), s"$era")
     }
-    // Byron's payload is a transaction its checker reads whole
-    val byron =
-      genTx.collectFirst { case (SubmissionEra.Byron, item) => item }.getOrElse(fail("no Byron"))
-    assertEquals(
-      LocalSubmission.unwrap(byron).map(sub => ByronTransport.mempoolPayload(sub.raw).isRight),
-      Right(true)
-    )
   }
 
   test("a Cardano client decodes a Dijkstra transaction's phase-2 flag") {
