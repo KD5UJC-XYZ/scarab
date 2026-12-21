@@ -60,6 +60,17 @@ class DijkstraRejectionSuite extends FunSuite:
     )
   }
 
+  test("a fee too small is answered with the reference's own bytes of it") {
+    // the reason rc-2026w51's node 1 answered on the leios-traffic --follow devnet of 2026-12-21
+    // (cardano-node 644be620), the follower's equal to it: [[7, [[1, [1, [0, [5, [1000, 164137]]]]]]]]
+    assertEquals(
+      answer(utxo(DijkstraUtxoPredFailure.FeeTooSmallUTxO(Mismatch(Coin(1000), Coin(164137))))),
+      LocalTxSubmissionServer.Response.Rejected(
+        hex("818207818201820182008205821903e81a00028129")
+      )
+    )
+  }
+
   test("an input not in the UTxO is answered with the reason (tx 605fa3656dff9a8a)") {
     // [[7, [[1, [1, [0, [1, 258([[id, 10]])]]]]]]]
     assertEquals(
@@ -155,5 +166,40 @@ class DijkstraRejectionSuite extends FunSuite:
       LocalTxSubmissionServer.Response.Rejected(
         hex("81820781" + "820182068201820558" + "20" + input.hex)
       )
+    )
+  }
+
+  private def subEntities(
+      f: SubEntitiesPredFailure[Dijkstra]
+  ): DijkstraMempoolPredFailure[Dijkstra] =
+    subLedger(DijkstraSubLedgerPredFailure.SubEntitiesFailure[Dijkstra](f))
+
+  test("a SUBENTITIES failure is SUBLEDGER's 2 around ENTITIES' tag") {
+    // [[7, [[1, [6, [2, [2, {}]]]]]]]: SUBENTITIES' withdrawal accounts missing, tag 2
+    // (`SubEntities.hs:143-159`, cardano-ledger 8261c3ff)
+    assertEquals(
+      answer(subEntities(SubEntitiesPredFailure.SubWithdrawalAccountsMissing[Dijkstra](Map.empty))),
+      LocalTxSubmissionServer.Response.Rejected(hex("818207818201820682028202a0"))
+    )
+  }
+
+  test("a SUBCERTS failure adds no tag, SUBCERT's 1 around DELEG's") {
+    // [[7, [[1, [6, [2, [0, [1, [1, 5]]]]]]]]]: SUBENTITIES' 0, SUBCERTS' newtype, SUBCERT's DELEG 1
+    // (`SubCert.hs:95-107`, `SubCerts.hs:71-75`), DELEG's incorrect deposit 1 (`Deleg.hs:128-146`)
+    assertEquals(
+      answer(
+        subEntities(
+          SubEntitiesPredFailure.SubCertsFailure[Dijkstra](
+            DijkstraSubCertsPredFailure[Dijkstra](
+              DijkstraSubCertPredFailure.SubDelegFailure[Dijkstra](
+                DijkstraSubDelegPredFailure[Dijkstra](
+                  ConwayDelegPredFailure.IncorrectDepositDELEG[Dijkstra](Coin(5))
+                )
+              )
+            )
+          )
+        )
+      ),
+      LocalTxSubmissionServer.Response.Rejected(hex("8182078182018206820282008201820105"))
     )
   }

@@ -39,7 +39,7 @@
    "class": "Mirror",
    "digest": "61ac3c2750b117f1",
    "evidence": [
-    "ConwayFailureCborSuite",
+    "DijkstraRejectionSuite",
     "DijkstraRulesOracleSuite"
    ],
    "note": "DELEG's failures, tags 1 to 8",

@@ -140,6 +140,9 @@
   "def node.ntc.DijkstraFailureCbor.subCerts": {
    "class": "Mirror",
    "digest": "fa1964370ee97236",
+   "evidence": [
+    "DijkstraRejectionSuite"
+   ],
    "note": "SUBCERTS adds no tag; SUBCERT's 1, 2, 3 around DELEG's, POOL's and GOVCERT's, which the SUB rules' newtypes write unchanged",
    "structure": "same",
    "upstream": [
@@ -168,6 +171,9 @@
   "def node.ntc.DijkstraFailureCbor.subEntities": {
    "class": "Mirror",
    "digest": "5340bdd0df13032f",
+   "evidence": [
+    "DijkstraRejectionSuite"
+   ],
    "note": "SUBENTITIES' failures, tags 0 to 8 with ENTITIES' payloads",
    "structure": "same",
    "upstream": [
