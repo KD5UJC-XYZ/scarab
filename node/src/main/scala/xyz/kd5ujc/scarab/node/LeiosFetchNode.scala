@@ -181,8 +181,9 @@ final class LeiosFetchNode[F[_]] private (
     * the central state (`validHeaderAnnouncement` and `onValidAnnouncement` of `onForgedEb`,
     * `NodeKernel.hs:672-676` at d6856cd1): counted once per election, and relayed to the peers with
     * a credit where it is at most `maxAnnouncementAgeSend` old by the clock
-    * ([[ShouldRelay.ofAge]]). It is not queued for the fetch logic's focuser: taking in the
-    * endorser block focuses its election ([[LeiosFetchArrival.forged]]).
+    * ([[ShouldRelay.ofAge]]). It is not queued for the fetch logic's focuser: the worker that takes
+    * in the endorser block focuses its election as the focuser would, before it writes
+    * ([[LeiosFetchArrival.forged]]).
     */
   private def announcedLocally(anc: AnnouncingHeader): F[Unit] =
     shared.validatedNow.flatMap(at =>
@@ -248,7 +249,10 @@ final class LeiosFetchNode[F[_]] private (
       forecasts,
       immutableTips,
       forgedEbs,
-      eb => arrival.forged(eb.announcing.fields.election, eb.forged),
+      eb =>
+        onset(eb.announcing.header.slot).flatMap(at =>
+          arrival.forged(LeiosAnnouncementToFocus(eb.announcing.fields, at), eb.forged)
+        ),
       defect
     )
 

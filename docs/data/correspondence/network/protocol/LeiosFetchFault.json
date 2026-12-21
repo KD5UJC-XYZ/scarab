@@ -2,11 +2,12 @@
  "entries": {
   "enum protocol.LeiosFetchFault": {
    "class": "Mirror",
-   "digest": "59d681eb8796a235",
+   "digest": "a9285e73f3578a87",
    "evidence": [
-    "LeiosFetchArrivalSuite"
+    "LeiosFetchArrivalSuite",
+    "LeiosReceiptArrivalSuite"
    ],
-   "note": "The reference's refusals of an answer, one case each but ExnLeiosBlockTxsWrongSize, which this enum does not hold yet (#1809); a job's mismatch is two cases here and one constructor with a JobMismatch there.",
+   "note": "The reference's refusals of an answer, one case each; a job's mismatch is two cases here and one constructor with a JobMismatch there.",
    "structure": "same",
    "upstream": [
     {
@@ -16,7 +17,7 @@
       350
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "e77b540d075d2876ab73eabf35e51c44f4f221b6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "ExnLeiosFetchInvalidReply"
     },
     {
@@ -26,7 +27,7 @@
       371
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "e77b540d075d2876ab73eabf35e51c44f4f221b6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "JobMismatch"
     }
    ]

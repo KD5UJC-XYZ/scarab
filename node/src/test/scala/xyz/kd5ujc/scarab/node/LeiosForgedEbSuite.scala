@@ -9,7 +9,7 @@ import fs2.io.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, BytesSize, EbFetchState, LeiosJobPool}
-import scala.collection.immutable.{SortedMap, SortedSet}
+import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.LeiosBlock
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotifyServer, NetworkError}
@@ -22,6 +22,7 @@ import xyz.kd5ujc.scarab.node.forge.{
 import xyz.kd5ujc.scarab.protocol.{EbPoint, HfcHeader, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{
+  BodyWriteReceipt,
   ForwardingLeiosStore,
   LeiosEb,
   LeiosStore,
@@ -316,7 +317,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         body: LeiosEb,
         fills: Vector[LocalFill],
         txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]): IO[SortedSet[Int]] =
+    )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] =
       gate *> underlying.writeEbBody(point, body, fills, txs)
 
   dirs.test("the announcement's point is recorded at the size of the forged body") { dir =>

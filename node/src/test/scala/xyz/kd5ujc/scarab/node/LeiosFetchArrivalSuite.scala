@@ -58,6 +58,7 @@ import xyz.kd5ujc.scarab.protocol.{
 }
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 import xyz.kd5ujc.scarab.storage.{
+  BodyWriteReceipt,
   ForwardingLeiosStore,
   LeiosEb,
   LeiosStore,
@@ -65,7 +66,8 @@ import xyz.kd5ujc.scarab.storage.{
   LeiosStoreLocks,
   LeiosStoreSuite,
   LocalFill,
-  RocksLeiosStore
+  RocksLeiosStore,
+  TxWriteReceipt
 }
 
 import Peers.*
@@ -963,7 +965,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           yield
             assertEquals(stale.map(_.jobs.length), Vector(2), "one request covers both jobs")
             assertEquals(late, Vector(Right(())), "the peer answered what it was asked")
-            assertEquals(lateWrites, Vector(Written.Txs(Vector.empty)), "nothing of it is ingested")
+            assertEquals(lateWrites, Vector.empty, "nothing of it is written")
             assertJobsLeft(replaced, again.point)
             assertEquals(held(afterLate, again.point), held(replaced, again.point))
             assert(afterLate.requestedJobsPerPeer.isEmpty, "its jobs are no longer in flight")
@@ -992,7 +994,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   ) { dir =>
     // the peer still owes the old point's jobs 0 and 1 and is the only one to offer the closure at
     // the newer one, whose job 0 is another job: the kernel's decision asks the peer for it before
-    // the late reply comes, so no new offer is needed once the decision drops this one
+    // the late reply comes, and keeps the offer while jobs remain there, as rc-2026w51 does
     val txs = Vector.tabulate(4)(tx)
     val eb = body(txs)
     val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
@@ -1037,7 +1039,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           whole <- ok(rocks.lookupEbClosure(again.point))
         yield
           assertEquals(fresh.flatMap(offsetsOf), Vector(2, 3), "the newer point's job is asked for")
-          assertEquals(offersLeft, SortedMap.empty[EbPoint, PeerOffer], "its offer is spent")
+          assertEquals(offersLeft, SortedMap(again.point -> closureOffer), "its offer is kept")
           assertEquals(late, stale.map(_ => Right(())))
           assertEquals(fetched, fresh.map(_ => Right(())))
           assertNoJobLeft(after, again.point)
@@ -1516,6 +1518,16 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     }
   }
 
+  /** The announcement of `forged` in the issuer's election of slot `at`, its onset unknown. */
+  private def announcing(
+      at: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64,
+      forged: ForgedLeiosEb
+  ): LeiosAnnouncementToFocus =
+    LeiosAnnouncementToFocus(
+      AnnouncementFields(ElId(at, issuer), forged.point.hash, size(forged.body)),
+      None
+    )
+
   /** The endorser block of [[closureTxs]], as the node's own forge produces it in slot `at`. */
   private def forgedAt(at: Long): ForgedLeiosEb =
     ForgedLeiosEb.forge(
@@ -1539,7 +1551,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       for
         r <- rig(store, asking)
         requests <- acquired(r, eb, request)
-        _ <- r.arrival.forged(ElId(p.slot, issuer), forged)
+        _ <- r.arrival.forged(announcing(p.slot, forged), forged)
         notes <- r.acquired
         // the peer's transactions then come for nothing
         late <- requests.traverse(req => typed(r.arrival.blockTxs(peer, req, txs)))
@@ -1561,7 +1573,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     val eb = forgedAt(10).body
     def at(n: Long): EbPoint = EbPoint(slot(n), LeiosEb.hashOf(eb.transactions.toVector))
     def forge(r: Rig, n: Long): IO[Vector[LeiosAcquisition]] =
-      r.arrival.forged(ElId(slot(n), issuer), forgedAt(n)) *> r.acquired
+      r.arrival.forged(announcing(slot(n), forgedAt(n)), forgedAt(n)) *> r.acquired
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, LeiosOutstanding.empty[Id](StdGen.mk(4), slot(0)))
@@ -1772,7 +1784,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         body: LeiosEb,
         fills: Vector[LocalFill],
         txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]): IO[SortedSet[Int]] = error.raise[IO, SortedSet[Int]]
+    )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] = error.raise[IO, BodyWriteReceipt]
 
   /** A gate of [[Gated]]: told each write that reaches it, and what they wait for. */
   private final case class BodyGate(reached: Queue[IO, Unit], open: Deferred[IO, Unit])
@@ -1785,7 +1797,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         body: LeiosEb,
         fills: Vector[LocalFill],
         txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]): IO[SortedSet[Int]] =
+    )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] =
       gate.reached.offer(()) *> gate.open.get *> underlying.writeEbBody(point, body, fills, txs)
 
   /** A gate of [[GatedTxs]]: completed when a write reaches it, and the write's wait. */
@@ -1798,7 +1810,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       extends ForwardingLeiosStore(underlying):
     override def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
         Raise[IO, LeiosStoreError]
-    ): IO[Unit] =
+    ): IO[TxWriteReceipt] =
       gates
         .modify(left => (left.drop(1), left.headOption))
         .flatMap(_.traverse_(g => g.reached.complete(()) *> g.open.get)) *>
@@ -1817,10 +1829,10 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         body: LeiosEb,
         fills: Vector[LocalFill],
         txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]): IO[SortedSet[Int]] =
+    )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] =
       underlying.writeEbBody(point, body, fills, txs) <*
         log.update(_ :+ Written.Body(txs.keys.toVector, fills))
     override def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
         Raise[IO, LeiosStoreError]
-    ): IO[Unit] =
+    ): IO[TxWriteReceipt] =
       underlying.writeTxs(point, txs) <* log.update(_ :+ Written.Txs(txs.keys.toVector))

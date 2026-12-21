@@ -242,11 +242,25 @@ atomic RocksDB batch with the write-ahead log on: the store has no checkpoint to
 A read sees the store at one moment, through a RocksDB snapshot, as the reference reads inside one
 SQLite transaction. `writeEbBody` writes
 an endorser block's body at its point, once, in one batch with the transactions its writer
-gives and the fills whose source holds a transaction of the listed hash; it returns the offsets of the
-transactions the point then holds. `writeTxs` writes the volatile partition, and drops everything
+gives and the fills whose source holds a transaction of the listed hash. `writeTxs` writes the volatile
+partition, and drops everything
 where the store holds no body at the point, and a transaction that is not in the body or of another
 size than declared. Neither writes at another point of the same endorser block. No write says which closures it completed: what is acquired, and at which point,
 the fetch logic knows (#1688).
+
+Each write answers with a receipt, as the reference's does since rc-2026w50 (`BodyWriteReceipt` and
+`TxWriteReceipt`, `API.hs:195-214` at ouroboros-consensus ee9649b0). It is read back after the commit, from the
+partition the point's reads go to at that moment: `BodyUnavailable` where that partition has no body at the
+point, since a promotion retired it or no body was written, and otherwise which transactions it holds, with
+those refused for their size apart. So a write at a point older than the promoted slot, which is dropped, is
+still confirmed if the immutable partition holds the endorser block. A receipt is read under a lock of its own
+(`confirmationVar`, `Impl/SQLite.hs:127-130, 285-299` at ee9649b0), which excludes only the moves of the promoted
+slot and a truncation's deletion. A promotion takes it to move the slot, not while it copies: a receipt may be read
+after a promotion's immutable copies commit and before its slot is published, and it follows the old boundary,
+reading the partition the point's reads still go to (`Impl/SQLite/Maintenance.hs:134-143` at ee9649b0). A truncation holds it
+across both its deletion of the immutable rows and the move of the slot, so no receipt is read between the two
+(`Impl/SQLite/Maintenance.hs:185-211` at ee9649b0). A receipt says what was held when it was read, and a later promotion can still retire the point.
+
 `promoteToImmutable` promotes the endorser blocks it is given, all of them or none, in one batch, as the
 reference's does (`sqlPromoteToImmutable`, `Impl/SQLite/Maintenance.hs:104-168` at d6856cd1). One the
 immutable partition has a row of is left as it is; any other is copied from the volatile partition at its
@@ -296,7 +310,10 @@ next start does after `ChainDbMissingEndorserBlock` (`MirrorRules`; `ChainDB/Imp
 last writes is fetched again. Each collection of the received log then collects the store
 (`garbageCollectBlocks`; `LeiosBackgroundSuite`). The in-memory LeiosTxCache is pruned apart from it,
 with the fetch state, as the ledger's immutable tip moves (`pruneLeiosFetchToImmTip`,
-`MiniProtocol/LeiosFetch/Kernel.hs` 643-670 at d6856cd1). A failure of either stops the node, as the
+`MiniProtocol/LeiosFetch/Kernel.hs` 643-670 at d6856cd1), and before each promotion, by the store the chain
+database is given (`LeiosCacheRetirement`; `withCacheRetirement`, `Storage/LeiosDB/Cache.hs:9-21` at ee9649b0),
+so that the cache names no point the promotion retires for a later fill. That deletes no stored bytes: a fill
+captured before it still copies from the retired point until a collection takes it (`LeiosDbCasesSuite`). A failure of either stops the node, as the
 collection's failure does. The copies of earlier builds appended before they promoted, as the
 reference's did at 2416493b; the open's promotion of what the immutable blocks certify, which closed that
 window from 2026-11-21, is withdrawn, as the check cuts such a block instead

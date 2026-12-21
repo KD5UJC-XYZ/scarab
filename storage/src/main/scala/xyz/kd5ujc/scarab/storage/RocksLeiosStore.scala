@@ -51,17 +51,23 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
   * Writes to the volatile partition are serialised (`writes`), as the reference's one write queue
   * serialises them, and promotions and the truncation of the immutable partition apart from them
   * (`promotions`), as the reference runs them on a connection of their own, so that no write waits
-  * for a promotion. Each is one atomic batch with RocksDB's write-ahead log on, a collection one
-  * for each [[RocksLeiosStore.GcBatch]] rows: the store has no checkpoint to be rebuilt from. The
-  * log is not synced at every write, so a crash of the process loses no write, and power loss can
-  * lose the latest writes while the store recovers to a consistent state, as the reference's SQLite
-  * files run in WAL mode with `synchronous = normal` (`Impl/SQLite/Connection.hs`). A read sees the
-  * store at one moment, through a RocksDB snapshot ([[RocksLeiosStore.View]]), as the reference
-  * reads inside one SQLite transaction. Every call holds a permit of `gate` while it runs and the
-  * release takes all of them, so the database is never closed under a call. A first open holds an
-  * exclusive lock of the operating system on `<dir>.lock`, beside the store, while it makes, syncs,
-  * checks and opens the store ([[RocksLeiosStore.firstOpen]]), after the permit of that file among
-  * the process's opens ([[LeiosStoreLocks]], which the caller makes once for the process and gives
+  * for a promotion's copies. What a write reports is read once it has committed, under
+  * `confirmation`, which a promotion holds only while it moves the slot and a truncation while it
+  * deletes and moves it (`confirmationVar`, ouroboros-consensus ee9649b0
+  * `Storage/LeiosDB/Impl/SQLite.hs:127-130,285-299`): so no receipt is read from a partition the
+  * point's reads no longer go to, or between a deletion and the slot that goes with it. The locks
+  * are taken in one order, `writes` or `promotions`, then a permit of `gate`, then `confirmation`.
+  * Each is one atomic batch with RocksDB's write-ahead log on, a collection one for each
+  * [[RocksLeiosStore.GcBatch]] rows: the store has no checkpoint to be rebuilt from. The log is not
+  * synced at every write, so a crash of the process loses no write, and power loss can lose the
+  * latest writes while the store recovers to a consistent state, as the reference's SQLite files
+  * run in WAL mode with `synchronous = normal` (`Impl/SQLite/Connection.hs`). A read sees the store
+  * at one moment, through a RocksDB snapshot ([[RocksLeiosStore.View]]), as the reference reads
+  * inside one SQLite transaction. Every call holds a permit of `gate` while it runs and the release
+  * takes all of them, so the database is never closed under a call. A first open holds an exclusive
+  * lock of the operating system on `<dir>.lock`, beside the store, while it makes, syncs, checks
+  * and opens the store ([[RocksLeiosStore.firstOpen]]), after the permit of that file among the
+  * process's opens ([[LeiosStoreLocks]], which the caller makes once for the process and gives
   * every open); the lock file is not part of the store, as the reference's SQLite files have
   * SQLite's own locking.
   */
@@ -70,6 +76,7 @@ final class RocksLeiosStore[F[_]] private (
     families: RocksLeiosStore.Families,
     writes: Mutex[F],
     promotions: Mutex[F],
+    confirmation: Mutex[F],
     gate: Semaphore[F],
     released: Ref[F, Boolean],
     promotedSlot: Ref[F, Word64]
@@ -100,15 +107,6 @@ final class RocksLeiosStore[F[_]] private (
       case false => use
     })
 
-  /** A change of the immutable partition, one at a time: `body` is given the promoted slot and
-    * gives the new one. The slot moves once what `body` wrote is committed, so that the reads it
-    * sends to the immutable partition find it, and the two are not cancelable apart.
-    */
-  private def moving(body: Word64 => F[Word64])(using Raise[F, LeiosStoreError]): F[Unit] =
-    promotions.lock.surround(
-      F.uncancelable(_ => opened(promotedSlot.get.flatMap(body)).flatMap(promotedSlot.set))
-    )
-
   /** A write to the volatile partition, given the promoted slot. A promotion can move the slot
     * while it runs, as in the reference: what it then leaves at an older point, the next collection
     * deletes.
@@ -118,6 +116,32 @@ final class RocksLeiosStore[F[_]] private (
   ): F[A] =
     writes.lock.surround(
       F.uncancelable(_ => opened(promotedSlot.get.flatMap(slot => run(body(using latest)(slot)))))
+    )
+
+  /** [[writing]], then the receipt of what it gave: `confirm` reads the partition the reads of
+    * `point` go to once the write has committed, and neither the promoted slot nor what a
+    * truncation deletes changes meanwhile (`confirmation`). The slot is read again for it, as a
+    * promotion may have passed the point since the write looked at it. `committed` runs between the
+    * two.
+    */
+  private def receipted[A, R](point: EbPoint, committed: F[Unit])(
+      write: ReadOptions ?=> Word64 => Either[LeiosStoreError, A]
+  )(
+      confirm: ReadOptions ?=> (Partition, A) => Either[LeiosStoreError, R]
+  )(using Raise[F, LeiosStoreError]): F[R] =
+    writes.lock.surround(
+      F.uncancelable(_ =>
+        opened(
+          promotedSlot.get
+            .flatMap(slot => run(write(using latest)(slot)))
+            .flatMap(written =>
+              committed *> confirmation.lock.surround(
+                promotedSlot.get
+                  .flatMap(slot => run(confirm(using latest)(readsOf(point, slot), written)))
+              )
+            )
+        )
+      )
     )
 
   /** `use` with a [[View]]: every read made through it sees the store at the moment it was taken. A
@@ -235,7 +259,22 @@ final class RocksLeiosStore[F[_]] private (
   private def offsets(within: Partition, key: PointKey)(using
       ReadOptions
   ): Either[LeiosStoreError, SortedSet[Int]] =
-    fold(within.txs, txKey(key, 0), isTxOf(key), SortedSet.empty[Int])((held, k, _) =>
+    offsetsFrom(within, key, 0, isTxOf(key))
+
+  /** The offsets of the transactions written at a point between two offsets, both included. */
+  private def offsetsBetween(within: Partition, key: PointKey, first: Int, last: Int)(using
+      ReadOptions
+  ): Either[LeiosStoreError, SortedSet[Int]] =
+    val end = txKey(key, last)
+    offsetsFrom(within, key, first, Arrays.compareUnsigned(_, end) <= 0)
+
+  private def offsetsFrom(
+      within: Partition,
+      key: PointKey,
+      first: Int,
+      keep: Array[Byte] => Boolean
+  )(using ReadOptions): Either[LeiosStoreError, SortedSet[Int]] =
+    fold(within.txs, txKey(key, first), keep, SortedSet.empty[Int])((held, k, _) =>
       txOffset(k).map(held + _)
     )
 
@@ -275,10 +314,19 @@ final class RocksLeiosStore[F[_]] private (
       eb: LeiosEb,
       fills: Vector[LocalFill],
       txs: SortedMap[Int, Bytes]
-  )(using Raise[F, LeiosStoreError]): F[SortedSet[Int]] =
-    writing { promoted =>
+  )(using Raise[F, LeiosStoreError]): F[BodyWriteReceipt] =
+    writeEbBodyThen(point, eb, fills, txs)(F.unit)
+
+  /** [[writeEbBody]], running `committed` once the write has and before its receipt is read. */
+  private[storage] def writeEbBodyThen(
+      point: EbPoint,
+      eb: LeiosEb,
+      fills: Vector[LocalFill],
+      txs: SortedMap[Int, Bytes]
+  )(committed: F[Unit])(using Raise[F, LeiosStoreError]): F[BodyWriteReceipt] =
+    receipted(point, committed) { promoted =>
       PointKey.of(point).flatMap { key =>
-        if isPromoted(point, promoted) then Right(SortedSet.empty[Int])
+        if isPromoted(point, promoted) then Right(key)
         else
           val held = has(Family.VolEbs, key)
           (if held then offsets(Partition.Volatile, key) else Right(SortedSet.empty[Int])).map {
@@ -296,10 +344,19 @@ final class RocksLeiosStore[F[_]] private (
                 Option.unless(held)(Op.Put(Family.VolEbs, key, eb.encoded.toArray)).toVector ++
                   puts(Partition.Volatile, key, fresh)
               )
-              written ++ fresh.keySet
+              key
           }
       }
-    }
+    }(confirmedBody)
+
+  /** The body's presence at a point and the offsets it holds there (`sqlConfirmBody`,
+    * ouroboros-consensus ee9649b0 `Storage/LeiosDB/Impl/SQLite/Read.hs:152-165`).
+    */
+  private def confirmedBody(within: Partition, key: PointKey)(using
+      ReadOptions
+  ): Either[LeiosStoreError, BodyWriteReceipt] =
+    if has(within.ebs, key) then offsets(within, key).map(BodyWriteReceipt.BodyPresent(_))
+    else Right(BodyWriteReceipt.BodyUnavailable)
 
   private def puts(within: Partition, key: PointKey, txs: SortedMap[Int, Bytes]): Vector[Op] =
     txs.toVector.map((o, tx) => Op.Put(within.txs, txKey(key, o), tx.toArray))
@@ -321,23 +378,56 @@ final class RocksLeiosStore[F[_]] private (
 
   def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
       Raise[F, LeiosStoreError]
-  ): F[Unit] =
-    writing { promoted =>
+  ): F[TxWriteReceipt] = writeTxsThen(point, txs)(F.unit)
+
+  /** [[writeTxs]], running `committed` once the write has and before its receipt is read. */
+  private[storage] def writeTxsThen(point: EbPoint, txs: SortedMap[Int, Bytes])(
+      committed: F[Unit]
+  )(using Raise[F, LeiosStoreError]): F[TxWriteReceipt] =
+    receipted(point, committed) { promoted =>
       for
         key <- PointKey.of(point)
         stored <-
           if isPromoted(point, promoted) then Right(None)
           else body(Partition.Volatile, point, key)
-      yield stored.foreach(eb =>
-        commit(
-          puts(
-            Partition.Volatile,
-            key,
-            txs.filter((o, tx) => eb.declared(o).contains(tx.size.toLong))
+      yield
+        stored.foreach(eb =>
+          commit(
+            puts(
+              Partition.Volatile,
+              key,
+              txs.filter((o, tx) => eb.declared(o).contains(tx.size.toLong))
+            )
           )
         )
+        (key, stored)
+    } { case (within, (key, stored)) => confirmedTxs(within, point, key, stored, txs) }
+
+  /** Of the transactions `txs` given for a point, those it holds and those given with another size
+    * than the body declares, read over the span of the offsets the body lists (`sqlConfirmTxs`,
+    * ouroboros-consensus ee9649b0 `Storage/LeiosDB/Impl/SQLite/Read.hs:167-190`). `read` is the
+    * point's body, if the write read it: the point names the body, so any partition's is the same.
+    */
+  private def confirmedTxs(
+      within: Partition,
+      point: EbPoint,
+      key: PointKey,
+      read: Option[LeiosEb],
+      txs: SortedMap[Int, Bytes]
+  )(using ReadOptions): Either[LeiosStoreError, TxWriteReceipt] =
+    read
+      .fold(body(within, point, key))(eb => Right(Option.when(has(within.ebs, key))(eb)))
+      .flatMap(
+        _.fold[Either[LeiosStoreError, TxWriteReceipt]](Right(TxWriteReceipt.BodyUnavailable)) {
+          eb =>
+            val listed = txs.keySet.filter(eb.declared(_).isDefined).to(SortedSet)
+            val (sized, wrongSize) =
+              listed.partition(o => eb.declared(o) == txs.get(o).map(_.size.toLong))
+            (sized.headOption, sized.lastOption).tupled
+              .traverse(offsetsBetween(within, key, _, _))
+              .map(held => TxWriteReceipt.BodyPresent(held.fold(sized)(sized & _), wrongSize))
+        }
       )
-    }
 
   /** Collection, as `GarbageCollect` jobs of the reference's writer, each deleting up to
     * [[GcBatch]] rows, until none is left; the writes queued meanwhile run in between
@@ -369,7 +459,9 @@ final class RocksLeiosStore[F[_]] private (
     * needs no copy, whatever the volatile one still holds of it. Any other is copied from the
     * volatile partition at its point, and is incomplete if that does not hold it whole there: then
     * nothing is written, and the promoted slot stays. Otherwise the slot moves to `slot`, never
-    * back.
+    * back, once the copies are committed, so that the reads it sends to the immutable partition
+    * find them. Only that move excludes the receipts of writes (`Maintenance.hs:139-143` at
+    * ee9649b0), and a promotion canceled before it leaves its copies and the slot where it was.
     */
   def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
       Raise[F, LeiosStoreError]
@@ -382,9 +474,14 @@ final class RocksLeiosStore[F[_]] private (
   private[storage] def promoteToImmutableThen(slot: Word64, points: Vector[EbPoint])(
       copied: F[Unit]
   )(using Raise[F, LeiosStoreError]): F[Unit] =
-    moving(promoted =>
-      viewed(promoted).use(in(_)(copyToImmutable(points.distinct))) *>
-        copied.as(if isOlder(promoted, slot) then slot else promoted)
+    promotions.lock.surround(
+      opened(
+        promotedSlot.get.flatMap(
+          viewed(_).use(in(_)(copyToImmutable(points.distinct)))
+        ) *> copied *> confirmation.lock.surround(
+          promotedSlot.update(promoted => if isOlder(promoted, slot) then slot else promoted)
+        )
+      )
     )
 
   private def copyToImmutable(points: Vector[EbPoint])(using
@@ -415,19 +512,39 @@ final class RocksLeiosStore[F[_]] private (
           )
       )
 
+  /** Delete the immutable rows at or after `slot` and set the promoted slot to it, one uncancelable
+    * step that no receipt is read during (`sqlTruncateImmutable`, ouroboros-consensus ee9649b0
+    * `Storage/LeiosDB/Impl/SQLite/Maintenance.hs:185-211`).
+    */
   def truncateImmutable(slot: Word64)(using Raise[F, LeiosStoreError]): F[Unit] =
-    moving(_ =>
-      run {
-        given ReadOptions = latest
-        pointsIn(Partition.Immutable, slot, None, most = 1).map(found =>
-          // forced to disk, as the open that cuts here may be followed by a chain that grows
-          // past these slots with no other forced write
-          if found.nonEmpty then
-            commitSynced(
-              Vector(Family.ImmEbs, Family.ImmTxs).map(Op.DeleteRange(_, slotKey(slot), endKey))
-            )
-        )
-      }.as(slot)
+    truncateImmutableThen(slot)(F.unit, F.unit)
+
+  /** [[truncateImmutable]], running `deleted` between the deletion and the move of the slot, where
+    * no receipt is read, and `truncated` once receipts are read again and before another change of
+    * the immutable partition begins.
+    */
+  private[storage] def truncateImmutableThen(slot: Word64)(deleted: F[Unit], truncated: F[Unit])(
+      using Raise[F, LeiosStoreError]
+  ): F[Unit] =
+    promotions.lock.surround(
+      opened(
+        confirmation.lock.surround(
+          F.uncancelable(_ =>
+            run {
+              given ReadOptions = latest
+              pointsIn(Partition.Immutable, slot, None, most = 1).map(found =>
+                // forced to disk, as the open that cuts here may be followed by a chain that grows
+                // past these slots with no other forced write
+                if found.nonEmpty then
+                  commitSynced(
+                    Vector(Family.ImmEbs, Family.ImmTxs)
+                      .map(Op.DeleteRange(_, slotKey(slot), endKey))
+                  )
+              )
+            } *> deleted *> promotedSlot.set(slot)
+          )
+        ) *> truncated
+      )
     )
 
   // --- reads ---
@@ -644,6 +761,10 @@ object RocksLeiosStore:
     * `Storage/LeiosDB/Impl/SQLite.hs:287-290`).
     */
   private def isPromoted(point: EbPoint, slot: Word64): Boolean = isOlder(point.slot, slot)
+
+  /** The partition the reads of `point` go to at the promoted slot `slot`. */
+  private def readsOf(point: EbPoint, slot: Word64): Partition =
+    if isPromoted(point, slot) then Partition.Immutable else Partition.Volatile
 
   private val DefaultFamily: Bytes = Bytes.wrap(RocksDB.DEFAULT_COLUMN_FAMILY)
   private val MetaFamily: Bytes = Bytes.wrap(Family.Meta.label.getBytes(US_ASCII))
@@ -1073,6 +1194,7 @@ object RocksLeiosStore:
       promoted <- Resource.eval(io(initialPromotedSlot(db, families)).flatMap(_.fold(fail, F.pure)))
       writes <- Resource.eval(Mutex[F])
       promotions <- Resource.eval(Mutex[F])
+      confirmation <- Resource.eval(Mutex[F])
       gate <- Resource.eval(Semaphore[F](Permits))
       released <- Resource.eval(Ref.of[F, Boolean](false))
       promotedSlot <- Resource.eval(Ref.of[F, Word64](promoted))
@@ -1080,7 +1202,16 @@ object RocksLeiosStore:
       // that a stop leaves no promotion the immutable store might outlive
       store <- Resource.make(
         F.pure(
-          new RocksLeiosStore[F](db, families, writes, promotions, gate, released, promotedSlot)
+          new RocksLeiosStore[F](
+            db,
+            families,
+            writes,
+            promotions,
+            confirmation,
+            gate,
+            released,
+            promotedSlot
+          )
         )
       )(store =>
         F.guarantee(

@@ -209,36 +209,67 @@
    ]
   },
   "def storage.LeiosStore#writeEbBody": {
-   "class": "Mirror",
-   "digest": "87eff83f828beaef",
-   "structure": "same",
+   "class": "Gap",
+   "digest": "28d76d74b48e811d",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "note": "the reference's writeEbBody returns a Promise once the write is submitted to the writer's queue, and a write that fails raises when the caller awaits it; here the call returns once the write has committed, with the receipt, or raises the failure itself. The receipt is the reference's: LeiosDbCasesSuite runs the reference's cases of it, through the call; no suite compares a failure delivered on await (#1688)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      125,
-      153
+      141,
+      170
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "writeEbBody"
     }
    ]
   },
   "def storage.LeiosStore#writeTxs": {
+   "class": "Gap",
+   "digest": "2e2e9bcd9fdd5d9d",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "note": "the reference's writeTxs returns a Promise once the write is submitted to the writer's queue, and a write that fails raises when the caller awaits it; here the call returns once the write has committed, with the receipt, or raises the failure itself. The receipt is the reference's: LeiosDbCasesSuite runs the reference's cases of it, through the call; no suite compares a failure delivered on await (#1688)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "lines": [
+      171,
+      190
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "writeTxs"
+    }
+   ]
+  },
+  "enum storage.BodyWriteReceipt": {
    "class": "Mirror",
-   "digest": "68dd209d155a5470",
+   "digest": "5f4cf190fff74979",
+   "evidence": [
+    "LeiosDbCasesSuite",
+    "LeiosStoreSuite"
+   ],
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      154,
-      169
+      194,
+      202
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "writeTxs"
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "BodyWriteReceipt"
     }
    ]
   },
@@ -261,6 +292,27 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "maybeValidateAll"
+    }
+   ]
+  },
+  "enum storage.TxWriteReceipt": {
+   "class": "Mirror",
+   "digest": "9b9632dfb6f96fd2",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "note": "two cases where the reference has one record of two sets and a flag: BodyUnavailable for the flag unset, whose sets are then empty, and BodyPresent with the two sets; what a consumer can read of a receipt is the same",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "lines": [
+      204,
+      214
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "TxWriteReceipt"
     }
    ]
   },

@@ -190,9 +190,11 @@ object LeiosFetchLogic:
         val (next, requests, stopped) =
           assignClosure(env, isBig, peer, point, st, jobs, walk.outstanding)
         val assigned = walk.copy(outstanding = next, requests = walk.requests ++ requests)
+        // the offer is kept while jobs remain, as rc-2026w51 reads every source's offer at each
+        // pass (`Decision.hs:816-854` at ee9649b0): a job a write did not confirm goes back to the
+        // pool, and is asked of this peer again
         stopped match
-          case PickingStopped.Exhausted =>
-            Step.Continue(assigned.pruning(point, OfferPrune.Offer))
+          case PickingStopped.Exhausted  => Step.Continue(assigned)
           case PickingStopped.OverBudget => Step.Saturated(assigned)
     walk.outstanding.ebState.get(point) match
       case None => Step.Continue(walk.pruning(point, OfferPrune.Offer))

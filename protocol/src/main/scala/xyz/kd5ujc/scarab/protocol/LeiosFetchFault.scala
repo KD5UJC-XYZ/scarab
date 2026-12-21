@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.protocol
 
+import cats.data.NonEmptyVector
 import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 
@@ -33,6 +34,13 @@ enum LeiosFetchFault:
   /** `ExnLeiosBlockTxsJobMismatch` of `JobCommitmentMismatch` (`checkJobCommitment`). */
   case JobCommitmentMismatch(point: EbPoint, job: Int)
 
+  /** `ExnLeiosBlockTxsWrongSize` (ouroboros-consensus ee9649b0 `Client/Replies.hs:344-349`): the
+    * store wrote none of the transactions at these offsets, as their sizes are not the ones their
+    * endorser block declares. An honest peer offers only a closure it holds, and its store would
+    * not have taken these either.
+    */
+  case TxsWrongSize(point: EbPoint, offsets: NonEmptyVector[Int])
+
   /** `ExnLeiosBlockWrongSize`: the body is not of the size the peer offered it at. */
   case BlockWrongSize(point: EbPoint, offered: Word32, sent: Word32)
 
@@ -60,6 +68,8 @@ enum LeiosFetchFault:
       s"the transactions of job $j of ${LeiosFetchFault.text(p)} are not of the job's size"
     case JobCommitmentMismatch(p, j) =>
       s"the transactions of job $j of ${LeiosFetchFault.text(p)} are not the ones it commits to"
+    case TxsWrongSize(p, offsets) =>
+      s"the transactions sent at offsets ${offsets.toVector.mkString(", ")} of ${LeiosFetchFault.text(p)} are not of the sizes it declares"
     case BlockWrongSize(p, offered, sent) =>
       s"the body of ${LeiosFetchFault.text(p)} is ${sent.toLong} bytes, offered at ${offered.toLong}"
     case ClosureTooBig(p, referenced, bound) =>

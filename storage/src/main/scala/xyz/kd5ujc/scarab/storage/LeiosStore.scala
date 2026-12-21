@@ -14,6 +14,37 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
   */
 final case class LocalFill(offset: Int, source: TxLocation)
 
+/** What a body's write proves once it has committed (`BodyWriteReceipt`,
+  * `Storage/LeiosDB/API.hs:194-202` at ouroboros-consensus ee9649b0). It is read from the partition
+  * the point's reads go to, in order with promotions and truncations: evidence of that moment, not
+  * a pin, as a later promotion can retire the point.
+  */
+enum BodyWriteReceipt derives CanEqual:
+  /** That partition has no body at the point: promotion passed the point and left it out. */
+  case BodyUnavailable
+
+  /** The body is there, and so are its transactions at these offsets. */
+  case BodyPresent(held: SortedSet[Int])
+
+/** What a write of transactions proves once it has committed, of the offsets given with it only
+  * (`TxWriteReceipt`, `Storage/LeiosDB/API.hs:204-214` at ouroboros-consensus ee9649b0). The
+  * reference's is a record of both sets and whether the body is present; without a body both are
+  * empty, so that is a case of its own here.
+  */
+enum TxWriteReceipt derives CanEqual:
+  /** The partition the point's reads go to has no body there when the receipt is read, so nothing
+    * is confirmed. A write may still have committed: a promotion that passed the point over between
+    * the commit and the read sends its reads to the immutable partition.
+    */
+  case BodyUnavailable
+
+  /** The body is there. `confirmed` are the offsets whose transaction is held, at the size the body
+    * declares and given with that size; `wrongSize` those the body lists and that were given with
+    * another, of which nothing is written. An offset in neither was not proved written: an empty
+    * `wrongSize` does not say that all of them landed.
+    */
+  case BodyPresent(confirmed: SortedSet[Int], wrongSize: SortedSet[Int])
+
 /** A record of the Leios store that does not decode. */
 enum LeiosRecord derives CanEqual:
   case PointKey, TxKey
@@ -43,6 +74,13 @@ enum LeiosStoreError extends DomainError:
   /** Endorser blocks to promote that neither partition holds whole at their point. */
   case IncompleteClosures(points: NonEmptyVector[EbPoint])
 
+  /** The store confirmed only `confirmed` of the `expected` transactions of an endorser block the
+    * node forged, written whole at a point that is still current (`ExnLeiosForgedWriteIncomplete`,
+    * `MiniProtocol/LeiosFetch/Client/Replies.hs:354-367` of ouroboros-consensus ee9649b0): a defect
+    * of the store, never a peer's.
+    */
+  case ForgedWriteIncomplete(point: EbPoint, expected: Int, confirmed: Int)
+
   /** The directory an import works in holds what it may not remove: a store someone moved there, or
     * the stores of an import cut short while it put the new one in place. An open refuses the
     * directory too when it holds anything without the import's marker, as it may hold the only copy
@@ -71,6 +109,8 @@ enum LeiosStoreError extends DomainError:
     case IncompleteClosures(points) =>
       val named = points.map(p => s"${p.hash.bytes.hex} at slot ${p.slot.toBigInt}")
       s"no complete closure to promote for ${named.toVector.mkString(", ")}"
+    case ForgedWriteIncomplete(p, expected, confirmed) =>
+      s"the Leios store confirmed $confirmed of the $expected transactions of the forged endorser block ${p.hash.bytes.hex} at slot ${p.slot.toBigInt}"
     case Closed => "the Leios store is closed"
     case Io(e)  => s"the Leios store failed: ${e.getMessage}"
 
@@ -95,27 +135,34 @@ trait LeiosStore[F[_]]:
     * source's bytes hash to the transaction this body lists there.
     *
     * The bytes of `txs` must hash to the transactions the body lists at their offsets: it is not
-    * checked. Returns the offsets at which the point holds its transactions once the write is done:
-    * those filled or given, and those held already.
+    * checked.
     *
-    * Nothing is written, and no offset returned, at a point promotion passed
-    * ([[promoteToImmutable]]).
+    * Nothing is written at a point promotion passed ([[promoteToImmutable]]). The receipt is read
+    * once the write has committed, from the partition the point's reads then go to
+    * (`Storage/LeiosDB/API.hs:164-167` at ee9649b0): the offsets the point holds there, filled,
+    * given or held already. So a point the immutable partition holds is confirmed from it with
+    * nothing written, and one promotion passed and left out is unavailable, also where that
+    * promotion came after the write.
     */
   def writeEbBody(
       point: EbPoint,
       body: LeiosEb,
       fills: Vector[LocalFill],
       txs: SortedMap[Int, Bytes]
-  )(using Raise[F, LeiosStoreError]): F[SortedSet[Int]]
+  )(using Raise[F, LeiosStoreError]): F[BodyWriteReceipt]
 
   /** Store transactions of the endorser block at this point, and only there, by offset in the
     * volatile partition (`writeTxs`, `sqlInsertTxs`, ouroboros-consensus d6856cd1
     * `Storage/LeiosDB/API.hs:154-169` and `Impl/SQLite/Insert.hs:159-206`). All are dropped if the
     * volatile partition holds no body at the point; one is dropped if its offset is not in the
     * body, or its size is not the one the body declares. Nothing else is checked: the bytes must
-    * hash to the transaction the body lists at their offset.
+    * hash to the transaction the body lists at their offset. The receipt is read as
+    * [[writeEbBody]]'s is, and says which of those given the point holds
+    * (`Storage/LeiosDB/API.hs:188-190` at ee9649b0).
     */
-  def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using Raise[F, LeiosStoreError]): F[Unit]
+  def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
+      Raise[F, LeiosStoreError]
+  ): F[TxWriteReceipt]
 
   /** The body at this point, as received (`lookupEbBody`), if the store holds one there. */
   def lookupEbBody(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Option[Bytes]]
