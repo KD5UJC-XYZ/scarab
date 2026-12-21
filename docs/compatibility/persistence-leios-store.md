@@ -34,10 +34,12 @@ is (`LeiosImportByPointSuite`).
 ## Evidence
 
 - `LeiosDbCasesSuite`: the reference's own LeiosDB test suite at `ee9649b0`, ported but for three cases about SQLite's
-  files and two that hold back or fail a commit from a second SQLite connection, each case run against this store, and a property that the store and an in-memory model of the reference's give
+  files and two that hold back or fail a commit from a second SQLite connection, each case run against this store but
+  one that `LeiosStoreSuite` runs, and a property that the store and an in-memory model of the reference's give
   equal answers over generated sequences of
   writes, promotions, collections, truncations and reads, with one hash at several slots among them.
-- `LeiosStoreSuite`: opening, refusal, staging, reads that a promotion and a collection overtake, writes made during a promotion,
+- `LeiosStoreSuite`: the reference's case of a body kept in the bytes it was received in, a transaction's size there a
+  four-byte integer; opening, refusal, staging, reads that a promotion and a collection overtake, writes made during a promotion,
   receipts read while a promotion or a truncation runs, a promotion cut short, and an import that finds its staging directory taken.
 - `LeiosStoreLayoutSuite`: the bytes of every key and record of the layout.
 - `LeiosImportByPointSuite` and `LeiosReferenceDbSuite`: databases in the reference's schema, read back point by point.

@@ -21,7 +21,8 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, TxLocation}
   *
   * Three cases are about SQLite's files and have no counterpart here: that both schemas are applied
   * when the handle is made, that a file of zero bytes gets one, and that a truncation runs on the
-  * immutable file. [[LeiosStoreSuite]] has the store's own cases of a first open. The reference
+  * immutable file. [[LeiosStoreSuite]] has the store's own cases of a first open, and the one of a
+  * body kept in the bytes it was received in, beside its own of a body's bytes. The reference
   * counts rows in its files where a case here lists a partition's points.
   *
   * Of the receipts' cases, two drive SQLite's transactions from a second connection and have none

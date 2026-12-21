@@ -142,6 +142,29 @@ class LeiosStoreSuite extends CatsEffectSuite:
       }
   }
 
+  dirs.test("a body keeps the bytes it was received in") { dir =>
+    // `test_bodyKeepsReceivedBytes` (ouroboros-consensus ee9649b0
+    // `ouroboros-consensus/test/leios-storage-test/Test/Ouroboros/Storage/LeiosDB.hs:513-531`): a
+    // map of one reference, whose size takes five bytes where the ledger would write two; the
+    // transaction is `testTxBytes 0 101`, 101 bytes of 1
+    val listed = LeiosEb.hashTx(Bytes(Vector.fill(101)(1.toByte)))
+    val received = Bytes(Vector(0xa1, 0x58, 0x20).map(_.toByte)) ++ listed.bytes ++
+      Bytes(Vector(0x1a, 0, 0, 0, 101).map(_.toByte))
+    val at = point(1, 0)
+    val decoded = LeiosEb.decode(received).fold(e => fail(e.toString), identity)
+    assertNotEquals(
+      LeiosEb.encode(decoded.transactions.toVector),
+      received,
+      "the ledger encodes these references in other bytes"
+    )
+    store(dir / "leios").use { s =>
+      ok(for
+        _ <- s.writeEbBody(at, decoded, Vector.empty, SortedMap.empty)
+        stored <- s.lookupEbBody(at)
+      yield assertEquals(stored, Some(received)))
+    }
+  }
+
   test("the W49 EB decoder accepts exactly 600,000 bytes and refuses one more") {
     // ouroboros-consensus d6856cd1, Test/Consensus/Leios/LeiosFetch/Codec.hs:242-255:
     // three bytes for the map header, 35 for each reference, one more per size encoded as 100.
