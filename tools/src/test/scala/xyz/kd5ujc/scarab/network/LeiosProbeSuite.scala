@@ -208,7 +208,10 @@ class LeiosProbeSuite extends FailsOnUncaught:
       TestControl
         .executeEmbed(run)
         .map(ended =>
-          assertEquals(ended.map(_ => ()), Left(NetworkError.IllegalTransition(protocol, violation)))
+          assertEquals(
+            ended.map(_ => ()),
+            Left(NetworkError.IllegalTransition(protocol, violation))
+          )
         )
     }
   }
