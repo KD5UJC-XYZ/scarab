@@ -8084,6 +8084,54 @@
     }
    ],
    "listings": []
+  },
+  {
+   "id": "perf-87",
+   "section": "81",
+   "heading": "81. A post-quantum pool's leader schedule with the JVM's VRF key and the library's",
+   "subject": "A post-quantum pool's leader schedule with the JVM's VRF key and the library's",
+   "date": "2026-12-20",
+   "dateSource": "text",
+   "issues": [],
+   "commits": [],
+   "links": [],
+   "page": "pq-prototype",
+   "results": [
+    {
+     "id": "perf-87.t1",
+     "header": [
+      "Key",
+      "Seconds",
+      "Slots a second",
+      "A thread's slots a second",
+      "Slots led",
+      "VRF calls",
+      "17 threads, projected, s"
+     ],
+     "separator": "|---|---:|---:|---:|---:|---|---:|",
+     "rows": [
+      [
+       "the JVM's (`--pq-crypto jvm`)",
+       "21.5",
+       "4,017.5",
+       "1,004.4",
+       "2",
+       "86,400 outputs, 2 proofs",
+       "5"
+      ],
+      [
+       "the library's (`--pq-crypto shim`)",
+       "4,731.9",
+       "18.3",
+       "4.6",
+       "2",
+       "86,400 proofs",
+       "1,113"
+      ]
+     ]
+    }
+   ],
+   "listings": []
   }
  ]
 }

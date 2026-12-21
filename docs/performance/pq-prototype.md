@@ -148,3 +148,25 @@ The KES signatures are verified 1.1 to 1.95 times a block with two peers. Their 
 rose with the change is presumably because a peer that waits for the other's VRF answer reaches the KES check at
 the same moment as the other (not measured). At the 55 to 64 us of measurement 79, the 6,541 repeated
 verifications of the worst run are about 0.4 s of the sync.
+
+## 81. A post-quantum pool's leader schedule with the JVM's VRF key and the library's
+
+A forger decides each slot of an epoch from its VRF output. The library has no output without its proof, so a pool
+whose key it evaluates proves every slot; the JVM's key (`JvmVrfKey`) computes the output alone and proves only a
+slot it leads. `PqScheduleTiming` decides one whole epoch of the public devnet (86,400 slots, epoch 1 and its
+nonce, f = 1/20) with one VRF key file read both ways, at a stake of 1 in 1,000 so that nearly every slot is not
+led: in a fresh JVM (JDK 25, a container with 4 CPUs, an i7-10875H shared with other work, load average 6 to 19),
+4 threads, the two keys one after the other over the same slots. A projection to 17 threads assumes a thread's rate
+holds, as far as the processors that run them allow.
+
+<!-- register:table perf-87.t1 -->
+| Key | Seconds | Slots a second | A thread's slots a second | Slots led | VRF calls | 17 threads, projected, s |
+|---|---:|---:|---:|---:|---|---:|
+| the JVM's (`--pq-crypto jvm`) | 21.5 | 4,017.5 | 1,004.4 | 2 | 86,400 outputs, 2 proofs | 5 |
+| the library's (`--pq-crypto shim`) | 4,731.9 | 18.3 | 4.6 | 2 | 86,400 proofs | 1,113 |
+<!-- /register -->
+
+The two schedules are the same slots (113,762 and 117,478). A thread decides about 220 times as many slots with the
+JVM's key as with the library's. The library's projection agrees with a run of `PqLeaderSlots` on another machine
+with 17 threads, which decided an epoch with the library in 1,084 s. A sample of the first 8,640 slots under the
+same conditions gave 2,445 and 21.2 slots a second.
