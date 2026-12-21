@@ -1,0 +1,351 @@
+{
+ "entries": {
+  "def node.ntc.DijkstraFailureCbor.applyTxError": {
+   "class": "Mirror",
+   "digest": "8aee5a0c6a57fb86",
+   "evidence": [
+    "DijkstraRejectionSuite",
+    "DijkstraMempoolSuite"
+   ],
+   "note": "MsgRejectTx's reason for a Dijkstra refusal: the hard-fork combinator's list of one around Dijkstra's index and the list of MEMPOOL's failures",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra.hs",
+     "lines": [
+      112,
+      115
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "ApplyTxError DijkstraEra"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.certs": {
+   "class": "Mirror",
+   "digest": "893236e73400810d",
+   "evidence": [
+    "DijkstraRulesOracleSuite"
+   ],
+   "note": "CERTS and CERT are Conway's: [1, [1|2|3, DELEG's, POOL's or GOVCERT's]]",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Certs.hs",
+     "lines": [
+      157,
+      165
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (ConwayCertsPredFailure era)"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Cert.hs",
+     "lines": [
+      270,
+      281
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (ConwayCertPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.entities": {
+   "class": "Mirror",
+   "digest": "c5b97bb521b69bbd",
+   "evidence": [
+    "DijkstraRulesOracleSuite"
+   ],
+   "note": "ENTITIES' failures, tags 0 to 13",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Entities.hs",
+     "lines": [
+      148,
+      169
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (EntitiesPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.gov": {
+   "class": "Mirror",
+   "digest": "7c8cfb963e303bc3",
+   "evidence": [
+    "DijkstraRulesOracleSuite"
+   ],
+   "note": "GOV's failures, Conway's tags, the deposit's and the hard fork's mismatches To mm",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Gov.hs",
+     "lines": [
+      157,
+      197
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraGovPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.ledger": {
+   "class": "Mirror",
+   "digest": "e0a196fa1f78fbce",
+   "evidence": [
+    "DijkstraRulesOracleSuite"
+   ],
+   "note": "LEDGER's failures, tags 1 to 6, SUBLEDGERS's 6",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
+     "lines": [
+      249,
+      261
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraLedgerPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.mempool": {
+   "class": "Mirror",
+   "digest": "305faa4ce689c2f3",
+   "evidence": [
+    "DijkstraRejectionSuite"
+   ],
+   "note": "MEMPOOL's failures: LEDGER's 1, the mempool's text 2, all inputs spent 3",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Mempool.hs",
+     "lines": [
+      112,
+      122
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraMempoolPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.subCerts": {
+   "class": "Mirror",
+   "digest": "fa1964370ee97236",
+   "note": "SUBCERTS adds no tag; SUBCERT's 1, 2, 3 around DELEG's, POOL's and GOVCERT's, which the SUB rules' newtypes write unchanged",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/SubCert.hs",
+     "lines": [
+      95,
+      107
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraSubCertPredFailure era)"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/SubCerts.hs",
+     "lines": [
+      71,
+      75
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraSubCertsPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.subEntities": {
+   "class": "Mirror",
+   "digest": "5340bdd0df13032f",
+   "note": "SUBENTITIES' failures, tags 0 to 8 with ENTITIES' payloads",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/SubEntities.hs",
+     "lines": [
+      143,
+      159
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (SubEntitiesPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.subLedger": {
+   "class": "Mirror",
+   "digest": "0b4fe68e13e6010e",
+   "evidence": [
+    "DijkstraRejectionSuite"
+   ],
+   "note": "SUBLEDGER's failures: SUBUTXOW 1, SUBENTITIES 2, SUBGOV 3 (GOV's), the treasury's mismatch 5",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/SubLedger.hs",
+     "lines": [
+      346,
+      359
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraSubLedgerPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.subLedgers": {
+   "class": "Mirror",
+   "digest": "a54439f186fc77cd",
+   "evidence": [
+    "DijkstraRejectionSuite"
+   ],
+   "note": "SUBLEDGERS writes SUBLEDGER's failure with no tag of its own",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/SubLedgers.hs",
+     "lines": [
+      71,
+      77
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraSubLedgersPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.subUtxo": {
+   "class": "Mirror",
+   "digest": "a7efd3c72a479e7b",
+   "evidence": [
+    "DijkstraRejectionSuite"
+   ],
+   "note": "SUBUTXO's failures, tags 0 to 10 with UTXO's payloads",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/SubUtxo.hs",
+     "lines": [
+      267,
+      284
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraSubUtxoPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.subUtxow": {
+   "class": "Gap",
+   "digest": "1a5478456bb57f69",
+   "evidence": [
+    "DijkstraRejectionSuite"
+   ],
+   "note": "SUBUTXOW's failures, tags 0 to 17 with UTXOW's payloads; SubMissingRedeemers' purposes are not written, so that refusal has no reply",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1597",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/SubUtxow.hs",
+     "lines": [
+      288,
+      313
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraSubUtxowPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.utxo": {
+   "class": "Mirror",
+   "digest": "fba8becbd672a961",
+   "evidence": [
+    "DijkstraRulesOracleSuite",
+    "DijkstraRejectionSuite"
+   ],
+   "note": "UTXO's failures, tags 0 to 23, each mismatch To mm",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Utxo.hs",
+     "lines": [
+      510,
+      542
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraUtxoPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.utxos": {
+   "class": "Gap",
+   "digest": "5dedd3e29357f11c",
+   "evidence": [
+    "DijkstraRulesOracleSuite"
+   ],
+   "note": "UTXOS is Conway's: the tag mismatch by Conway's encoder; CollectErrors, whose contexts' errors are Dijkstra's, are not written, so that refusal has no reply",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1597",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Utxos.hs",
+     "lines": [
+      110,
+      120
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (ConwayUtxosPredFailure era)"
+    }
+   ]
+  },
+  "def node.ntc.DijkstraFailureCbor.utxow": {
+   "class": "Gap",
+   "digest": "fedc72f996711cb3",
+   "evidence": [
+    "DijkstraRulesOracleSuite"
+   ],
+   "note": "UTXOW's failures, tags 0 to 20; MissingRedeemers' purposes with their items (a Dijkstra certificate among them) are not written, so that refusal has no reply",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1597",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Utxow.hs",
+     "lines": [
+      387,
+      414
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraUtxowPredFailure era)"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ntc.DijkstraFailureCbor.NotEncoded#message",
+    "enum node.ntc.DijkstraFailureCbor.NotEncoded",
+    "object node.ntc.DijkstraFailureCbor",
+    "type node.ntc.DijkstraFailureCbor.Result",
+    "type node.ntc.DijkstraFailureCbor.Unencodable"
+   ],
+   "reason": "the node's container of Dijkstra's failure encoders and its typed reasons for a failure it has no writer of; the reference writes every failure"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/DijkstraFailureCbor.scala"
+}

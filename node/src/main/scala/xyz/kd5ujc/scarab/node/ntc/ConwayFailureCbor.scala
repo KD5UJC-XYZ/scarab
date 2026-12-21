@@ -781,7 +781,7 @@ object ConwayFailureCbor:
     * f649f975): tags 1 to 8, the deposit's and the refund's mismatches `[supplied, expected]`
     * (`To`).
     */
-  private def deleg(f: ConwayDelegPredFailure[Conway]): Bytes = build { w =>
+  private[ntc] def deleg(f: ConwayDelegPredFailure[Conway]): Bytes = build { w =>
     import ConwayDelegPredFailure.*
     f match
       case IncorrectDepositDELEG(c)                 => w.array(2).uint(1); coin(w, c)

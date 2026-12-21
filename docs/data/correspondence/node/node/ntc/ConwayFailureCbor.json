@@ -35,6 +35,28 @@
     }
    ]
   },
+  "def node.ntc.ConwayFailureCbor.deleg": {
+   "class": "Mirror",
+   "digest": "61ac3c2750b117f1",
+   "evidence": [
+    "ConwayFailureCborSuite",
+    "DijkstraRulesOracleSuite"
+   ],
+   "note": "DELEG's failures, tags 1 to 8",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Deleg.hs",
+     "lines": [
+      124,
+      142
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EncCBOR (ConwayDelegPredFailure era)"
+    }
+   ]
+  },
   "val node.ntc.ConwayFailureCbor.addrOrder": {
    "class": "Mirror",
    "digest": "9454a745059af9e0",
