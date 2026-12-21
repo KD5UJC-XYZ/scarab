@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios.fetch
 
-import scala.annotation.tailrec
 import scala.collection.immutable.Queue
 
 /** How many entries a queue of node-owned work holds, queued and running together: at least one
@@ -57,6 +56,12 @@ case object WorkClosed
 enum WorkStatus derives CanEqual:
   case Open, Draining, Failed
 
+/** A queued key whose entry is not waiting for a worker: the invariant the transitions keep, broken
+  * (the `error` of `withOwnedWorkN`'s dequeue, `OwnedWork.hs:177-178` at ee9649b0). A worker that
+  * meets it fails with it, as the reference's worker dies of that `error`.
+  */
+case object QueuedWithoutOwner
+
 /** What a caller of [[OwnedWork.submit]] got (`Admission`, `OwnedWork.hs:49-55` at ee9649b0): the
   * entry it now owns, another caller's entry for the key it joins, or a key already done, whose
   * wait is answered at once.
@@ -71,11 +76,13 @@ enum WorkAdmission[K] derives CanEqual:
     case Owned(_, _)                => true
     case Joined(_, _) | Completed() => false
 
-/** Whether an entry's first phase has ended (the `TMVar` its waiters read, `OwnedWork.hs:42` at
-  * ee9649b0): it has, once its handler returned its settlement.
+/** Where an entry is: queued, waiting for a worker (its key in `queued`); taken by a worker; or
+  * past its first phase, its handler having returned its settlement (the `TMVar` its waiters read,
+  * full, `OwnedWork.hs:42` and `184` at ee9649b0). Only a taken entry is accepted or settled, so a
+  * queued key always has its queued entry.
   */
 enum WorkPhase derives CanEqual:
-  case Waiting, Accepted
+  case Queued, Taken, Accepted
 
 /** An entry queued or running: its payload, which admission it is, and its phase. */
 final case class WorkEntry[V](payload: V, ticket: Ticket, phase: WorkPhase)
@@ -122,7 +129,7 @@ final case class OwnedWork[K, V] private (
           Option.when(entries.sizeIs < capacity.entries)(
             (
               copy(
-                entries = entries.updated(key, WorkEntry(payload, nextTicket, WorkPhase.Waiting)),
+                entries = entries.updated(key, WorkEntry(payload, nextTicket, WorkPhase.Queued)),
                 queued = queued.enqueue(key),
                 nextTicket = nextTicket.next
               ),
@@ -161,38 +168,50 @@ final case class OwnedWork[K, V] private (
     copy(completed = completed.filter(keep), retain = keep)
 
   /** A worker's next entry, taken off the queue and still owned (`OwnedWork.hs:173-181` at
-    * ee9649b0); `None` while the queue is empty, for the worker to wait for a change. Every queued
-    * key has its entry: an entry leaves the map only after it left the queue, or with the queue in
-    * an abort.
+    * ee9649b0); `None` while the queue is empty, for the worker to wait for a change. A queued key
+    * whose entry is not queued is the reference's `error`, [[QueuedWithoutOwner]]: an entry leaves
+    * the map only once taken, or with the queue in an abort, so the transitions never make one.
     */
-  def take: Option[(OwnedWork[K, V], (K, V, Ticket))] =
-    @tailrec
-    def next(rest: Queue[K]): Option[(OwnedWork[K, V], (K, V, Ticket))] =
-      rest.dequeueOption match
-        case None => None
-        case Some((key, after)) =>
-          entries.get(key) match
-            case Some(entry) => Some((copy(queued = after), (key, entry.payload, entry.ticket)))
-            case None        => next(after)
-    next(queued)
+  def take: Either[QueuedWithoutOwner.type, Option[(OwnedWork[K, V], (K, V, Ticket))]] =
+    queued.dequeueOption match
+      case None => Right(None)
+      case Some((key, after)) =>
+        entries.get(key).filter(_.phase == WorkPhase.Queued) match
+          case None => Left(QueuedWithoutOwner)
+          case Some(entry) =>
+            Right(
+              Some(
+                (
+                  copy(
+                    entries = entries.updated(key, entry.copy(phase = WorkPhase.Taken)),
+                    queued = after
+                  ),
+                  (key, entry.payload, entry.ticket)
+                )
+              )
+            )
 
-  /** The entry's handler returned its settlement: its waiters are answered (`putTMVar accepted`,
-    * `OwnedWork.hs:184` at ee9649b0).
+  /** The taken entry's handler returned its settlement: its waiters are answered (`putTMVar
+    * accepted`, `OwnedWork.hs:184` at ee9649b0). Any other entry, or none, is left as it is.
     */
   def accepted(key: K, ticket: Ticket): OwnedWork[K, V] =
-    entries.get(key).filter(_.ticket == ticket) match
+    entries.get(key).filter(entry => entry.ticket == ticket && entry.phase == WorkPhase.Taken) match
       case Some(entry) =>
         copy(entries = entries.updated(key, entry.copy(phase = WorkPhase.Accepted)))
       case None => this
 
-  /** The entry's settlement ended: the entry goes, and its key is remembered as done if the work
-    * was confirmed and the frontier still keeps it (`OwnedWork.hs:186-191` at ee9649b0).
+  /** The taken entry's settlement ended: the entry goes, and its key is remembered as done if the
+    * work was confirmed and the frontier still keeps it (`OwnedWork.hs:186-191` at ee9649b0). Only
+    * the entry a worker took, by its ticket, is settled: a queued one keeps its place.
     */
-  def settled(key: K, confirmed: Boolean): OwnedWork[K, V] =
-    copy(
-      entries = entries - key,
-      completed = if confirmed && retain(key) then completed + key else completed
-    )
+  def settled(key: K, ticket: Ticket, confirmed: Boolean): OwnedWork[K, V] =
+    entries.get(key).filter(entry => entry.ticket == ticket && entry.phase != WorkPhase.Queued) match
+      case Some(_) =>
+        copy(
+          entries = entries - key,
+          completed = if confirmed && retain(key) then completed + key else completed
+        )
+      case None => this
 
   /** Normal close: no new entry is admitted, and the admitted ones drain (`OwnedWork.hs:162` at
     * ee9649b0). A failed queue stays failed.

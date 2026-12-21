@@ -244,7 +244,7 @@ class FetchFactsSuite extends FailsOnUncaught:
         .allow[Throwable](
           facts.bodies.withOwnedWorkN(
             OwnedWorkers.Workers.One,
-            identity,
+            faults,
             (_, work) => facts.abandonBody(work)
           )((_, work) => started.complete(()) >> work.run.as(IO.pure(false)))(
             started.get >> IO.raiseError[Unit](new Exception("node stopped"))
@@ -677,6 +677,10 @@ object FetchFactsSuite:
         )
       )
       .rescue(e => IO.raiseError(new AssertionError(s"settings refused: $e")))
+
+  /** The faults the facts' queues tell, as exceptions: these cases raise none of their own. */
+  val faults: Faults[Throwable] =
+    Faults(identity, new IllegalStateException("a queued key without its entry"))
 
   /** A program on owned work, or its refusal. */
   def closedOrNot[A](body: Raise[IO, WorkClosed.type] ?=> IO[A]): IO[Either[WorkClosed.type, A]] =

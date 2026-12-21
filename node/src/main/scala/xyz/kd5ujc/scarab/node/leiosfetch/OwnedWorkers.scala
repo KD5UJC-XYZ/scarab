@@ -7,7 +7,13 @@ import cats.effect.syntax.all.*
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import monocle.Lens
-import xyz.kd5ujc.scarab.consensus.leios.fetch.{OwnedWork, Ticket, WorkAdmission, WorkClosed}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  OwnedWork,
+  QueuedWithoutOwner,
+  Ticket,
+  WorkAdmission,
+  WorkClosed
+}
 import xyz.kd5ujc.scarab.network.Fibers
 
 /** A queue of work the node owns, held in the state the fetch shares, and the workers that run it
@@ -94,12 +100,12 @@ final class OwnedWorkers[F[_], S <: AnyRef, K, V](
     shared.commit(state => (pruneIn(state, keep), (), Readiness.Notice.Quiet))
 
   /** `withOwnedWork` (`OwnedWork.hs:125-138` at ee9649b0): one worker, and nothing to abandon. */
-  def withOwnedWork[E, A](defect: Throwable => E)(
+  def withOwnedWork[E, A](faults: Faults[E])(
       process: (K, V) => Handle[F, E] ?=> F[F[Boolean]]
   )(action: F[A])(using Raise[F, E]): F[A] =
     withOwnedWorkN(
       OwnedWorkers.Workers.One,
-      defect,
+      faults,
       (_, _) => state => (state, Readiness.Notice.Quiet)
     )(
       process
@@ -120,11 +126,11 @@ final class OwnedWorkers[F[_], S <: AnyRef, K, V](
     */
   def withOwnedWorkN[E, A](
       workers: OwnedWorkers.Workers,
-      defect: Throwable => E,
+      faults: Faults[E],
       abandon: (K, V) => S => (S, Readiness.Notice)
   )(process: (K, V) => Handle[F, E] ?=> F[F[Boolean]])(action: F[A])(using Raise[F, E]): F[A] =
     F.uncancelable(poll =>
-      F.start(Fibers.failFast(List.fill(workers.count)(worker(defect, process))))
+      F.start(Fibers.failFast(List.fill(workers.count)(worker(faults, process))))
         .flatMap(group =>
           val failure: F[E] = group.joinWith(F.never).flatMap(_.fold(F.pure, _ => F.never))
           val drained: F[Unit] =
@@ -150,47 +156,63 @@ final class OwnedWorkers[F[_], S <: AnyRef, K, V](
         )
     )
 
-  /** One worker: entries one after another, until one fails. */
+  /** One worker: entries one after another, until one fails. A queued key with no queued entry ends
+    * it with [[Faults.ownerless]], as the reference's worker dies of its `error`, the queue not
+    * marked failed by it (`OwnedWork.hs:173-181` at ee9649b0).
+    */
   private def worker[E](
-      defect: Throwable => E,
+      faults: Faults[E],
       process: (K, V) => Handle[F, E] ?=> F[F[Boolean]]
   ): F[Either[E, Unit]] =
     val next: F[Either[E, Unit]] =
       shared
-        .await[(K, V, Ticket), (K, V, Ticket)](state =>
-          work
-            .get(state)
-            .take
-            .map((queue, taken) => (put(state, queue), taken, Readiness.Notice.Quiet))
+        .await[Either[E, (K, V, Ticket)], Either[E, (K, V, Ticket)]](state =>
+          work.get(state).take match
+            case Left(QueuedWithoutOwner) =>
+              Some((state, faults.ownerless.asLeft, Readiness.Notice.Quiet))
+            case Right(taken) =>
+              taken
+                .map((queue, entry) => (put(state, queue), entry.asRight, Readiness.Notice.Quiet))
         )(F.pure)
-        .flatMap((key, payload, ticket) =>
-          Fibers
-            .scoped[F, E, Unit](defect)(
-              process(key, payload).flatMap(settle =>
-                shared.commit(state =>
-                  (put(state, work.get(state).accepted(key, ticket)), (), Readiness.Notice.Quiet)
-                ) >> settle.flatMap(confirmed =>
-                  shared.commit(state =>
-                    (
-                      put(state, work.get(state).settled(key, confirmed)),
-                      (),
-                      Readiness.Notice.Quiet
-                    )
-                  )
-                )
-              )
-            )
-            .flatTap(
-              _.fold(
-                _ =>
-                  shared.commit(state =>
-                    (put(state, work.get(state).failed), (), Readiness.Notice.Quiet)
-                  ),
-                _ => F.unit
-              )
-            )
+        .flatMap(
+          _.fold(
+            fault => F.pure(fault.asLeft[Unit]),
+            (key, payload, ticket) => run(faults, process)(key, payload, ticket)
+          )
         )
     next.iterateWhile(_.isRight)
+
+  /** One entry: its first phase, its waiters answered, its settlement, and the entry let go; or the
+    * queue failed with its fault (`OwnedWork.hs:182-198` at ee9649b0).
+    */
+  private def run[E](
+      faults: Faults[E],
+      process: (K, V) => Handle[F, E] ?=> F[F[Boolean]]
+  )(key: K, payload: V, ticket: Ticket): F[Either[E, Unit]] =
+    Fibers
+      .scoped[F, E, Unit](faults.defect)(
+        process(key, payload).flatMap(settle =>
+          shared.commit(state =>
+            (put(state, work.get(state).accepted(key, ticket)), (), Readiness.Notice.Quiet)
+          ) >> settle.flatMap(confirmed =>
+            shared.commit(state =>
+              (
+                put(state, work.get(state).settled(key, ticket, confirmed)),
+                (),
+                Readiness.Notice.Quiet
+              )
+            )
+          )
+        )
+      )
+      .flatTap(
+        _.fold(
+          _ =>
+            shared
+              .commit(state => (put(state, work.get(state).failed), (), Readiness.Notice.Quiet)),
+          _ => F.unit
+        )
+      )
 
   /** `abort`: the queue emptied and failed, each entry abandoned, in one transaction. */
   private def abort(abandon: (K, V) => S => (S, Readiness.Notice)): F[Unit] =

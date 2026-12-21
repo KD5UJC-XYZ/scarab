@@ -167,7 +167,7 @@
   },
   "def node.leiosfetch.OwnedWorkers#withOwnedWork": {
    "class": "Mirror",
-   "digest": "7215d2ed0167964e",
+   "digest": "22a311b1f4e40835",
    "evidence": [
     "OwnershipSuite"
    ],
@@ -187,7 +187,7 @@
   },
   "def node.leiosfetch.OwnedWorkers#withOwnedWorkN": {
    "class": "Gap",
-   "digest": "0b27634c7b0fb38b",
+   "digest": "b795bdd3666964d6",
    "note": "the workers end with their fault as a value (FIB-2) and the first one is raced against the action and the drain, where the reference links the worker group so that its exception interrupts the owner; an action that catches the linked exception to look at the failed queue before its abort has no counterpart here (Ownership.hs failureSignals, failedDependency); the workers, their drain and the abort are the reference's",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",

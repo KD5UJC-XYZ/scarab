@@ -34,7 +34,7 @@ class OwnershipSuite extends FailsOnUncaught:
       joined <- Ref[IO].of(false)
       admission <- open(queue.workers.submit(0, ()))
       result <- caught[Fault, Unit](
-        queue.workers.withOwnedWork(Fault.Defect(_))((_, _) =>
+        queue.workers.withOwnedWork(faults)((_, _) =>
           (entered.complete(()) >> IO.never[IO[Boolean]]).guarantee(joined.set(true))
         )(entered.get >> IO.raiseError(Startup))
       ).attempt
@@ -57,7 +57,7 @@ class OwnershipSuite extends FailsOnUncaught:
       result <- IO
         .uncancelable(_ =>
           caught[Fault, Unit](
-            queue.workers.withOwnedWork(Fault.Defect(_))((_, _) =>
+            queue.workers.withOwnedWork(faults)((_, _) =>
               (entered.complete(()) >> IO.never[IO[Boolean]]).guarantee(joined.set(true))
             )(entered.get >> IO.raiseError(Startup))
           )
@@ -76,7 +76,7 @@ class OwnershipSuite extends FailsOnUncaught:
       release <- Deferred[IO, Unit]
       _ <- open(queue.workers.submit(0, ()))
       checked <- caught[Fault, Boolean](
-        queue.workers.withOwnedWork(Fault.Defect(_))((key, _) =>
+        queue.workers.withOwnedWork(faults)((key, _) =>
           IO.pure((if key == 0 then release.get else IO.unit).as(true))
         )(
           for
@@ -111,7 +111,7 @@ class OwnershipSuite extends FailsOnUncaught:
       gate <- Deferred[IO, Unit]
       _ <- open(queue.workers.submit(0, ()))
       _ <- caught[Fault, Unit](
-        queue.workers.withOwnedWork(Fault.Defect(_))((_, _) =>
+        queue.workers.withOwnedWork(faults)((_, _) =>
           count.update(_ + 1) >> entered.complete(()) >> gate.get.as(IO.pure(true))
         )(
           open(queue.workers.submit(0, ()).flatMap(a => queue.workers.awaitAdmission(a))).start
@@ -128,9 +128,7 @@ class OwnershipSuite extends FailsOnUncaught:
       queue <- single
       _ <- open(queue.workers.submit(0, ()))
       result <- caught[Fault, Unit](
-        queue.workers.withOwnedWork(Fault.Defect(_))((_, _) =>
-          Raise[IO, Fault].raise(Fault.Worker)
-        )(
+        queue.workers.withOwnedWork(faults)((_, _) => Raise[IO, Fault].raise(Fault.Worker))(
           IO.unit
         )
       )
@@ -151,7 +149,7 @@ class OwnershipSuite extends FailsOnUncaught:
       admission <- open(queue.workers.submit(0, ()))
       owner <- TestControl.execute(
         caught[Fault, Unit](
-          queue.workers.withOwnedWork(Fault.Defect(_))((_, _) =>
+          queue.workers.withOwnedWork(faults)((_, _) =>
             (entered.complete(()) >> failNow.get >> Raise[IO, Fault].raise[Fault, IO[Boolean]](
               Fault.Worker
             )).guarantee(joined.set(true))
@@ -201,7 +199,7 @@ class OwnershipSuite extends FailsOnUncaught:
       admission <- open(queue.workers.submit(0, ()))
       owner <- TestControl.execute(
         caught[Fault, Unit](
-          queue.workers.withOwnedWork(Fault.Defect(_))((_, _) =>
+          queue.workers.withOwnedWork(faults)((_, _) =>
             entered.complete(()) >> release.get.as(IO.pure(false))
           )(entered.get)
         )
@@ -235,7 +233,7 @@ class OwnershipSuite extends FailsOnUncaught:
         release <- Deferred[IO, Unit]
         admission <- open(queue.workers.submit(0, ()))
         owner <- caught[Fault, Unit](
-          queue.workers.withOwnedWork(Fault.Defect(_))((_, _) =>
+          queue.workers.withOwnedWork(faults)((_, _) =>
             entered.complete(()) >> release.get.as(IO.pure(false))
           )(entered.get)
         ).start
@@ -278,7 +276,7 @@ class OwnershipSuite extends FailsOnUncaught:
         result <- caught[Fault, Unit](
           workers.withOwnedWorkN(
             OwnedWorkers.Workers.Bodies,
-            Fault.Defect(_),
+            faults,
             (_, _) => state => (state, Readiness.Notice.Quiet)
           )((key, _) =>
             entered.release >> entered.await >> (
@@ -309,12 +307,12 @@ class OwnershipSuite extends FailsOnUncaught:
       admission <- open(parent.submit(0, ()))
       _ <- open(dependent.submit(0, ()))
       result <- caught[Fault, Unit](
-        parent.withOwnedWork(Fault.Defect(_))((_, _) =>
+        parent.withOwnedWork(faults)((_, _) =>
           parentReady.complete(()) >> gate.get >> Raise[IO, Fault].raise[Fault, IO[Boolean]](
             Fault.Worker
           )
         )(
-          dependent.withOwnedWork(Fault.Defect(_))((_, _) =>
+          dependent.withOwnedWork(faults)((_, _) =>
             caught[WorkClosed.type, IO[Boolean]](
               childReady.complete(()) >> parent.awaitAdmission(admission) >> writes
                 .update(_ + 1)
@@ -373,8 +371,8 @@ class OwnershipSuite extends FailsOnUncaught:
           tasks
             .withReceiptSubmission(tasks.forkReceipt(failAfterGate(summon[Handle[IO, Fault]])))
             .whenA(receiptAlso) >>
-            left.withOwnedWork(Fault.Defect(_))(producer)(
-              right.withOwnedWork(Fault.Defect(_))(producer)(
+            left.withOwnedWork(faults)(producer)(
+              right.withOwnedWork(faults)(producer)(
                 entered.await >> gate.complete(()) >> IO.never
               )
             )
@@ -387,7 +385,11 @@ object OwnershipSuite:
   /** A fault of a test's worker or receipt, or an exception it did not expect. */
   enum Fault derives CanEqual:
     case Worker
+    case Ownerless
     case Defect(cause: Throwable)
+
+  /** How the queues and receipts of these cases tell the faults they did not raise. */
+  val faults: Faults[Fault] = Faults(Fault.Defect(_), Fault.Ownerless)
 
   /** The failure of a test's own action, as the reference's `userError`. */
   case object Startup extends Exception("startup or action failure")

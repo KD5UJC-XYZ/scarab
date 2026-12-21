@@ -43,12 +43,12 @@
   },
   "def consensus.leios.fetch.OwnedWork#accepted": {
    "class": "Mirror",
-   "digest": "7bd72a67f2105f5f",
+   "digest": "9fe5770f413d727f",
    "evidence": [
     "OwnedWorkSuite",
     "OwnershipSuite"
    ],
-   "note": "putTMVar accepted ()",
+   "note": "putTMVar accepted (), on the entry a worker took, by its ticket",
    "structure": "same",
    "upstream": [
     {
@@ -194,11 +194,12 @@
   },
   "def consensus.leios.fetch.OwnedWork#settled": {
    "class": "Mirror",
-   "digest": "b6dabcf8a07b8621",
+   "digest": "3d0fffbc9801b948",
    "evidence": [
     "OwnedWorkSuite",
     "OwnershipSuite"
    ],
+   "note": "the entry a worker took, by its ticket, goes; a queued entry is not settled, so a queued key keeps its entry",
    "structure": "same",
    "upstream": [
     {
@@ -215,7 +216,7 @@
   },
   "def consensus.leios.fetch.OwnedWork#submit": {
    "class": "Mirror",
-   "digest": "cfd35fbab8068dfe",
+   "digest": "5d040fe2ee0f17cb",
    "evidence": [
     "OwnedWorkSuite",
     "OwnershipSuite"
@@ -237,12 +238,12 @@
   },
   "def consensus.leios.fetch.OwnedWork#take": {
    "class": "Mirror",
-   "digest": "87a093d8fcfe97dc",
+   "digest": "d11185e2d14c82db",
    "evidence": [
     "OwnedWorkSuite",
     "OwnershipSuite"
    ],
-   "note": "the worker's dequeue; a queued key with no entry, an error there, cannot occur and is passed over",
+   "note": "the worker's dequeue, which marks the entry taken; a queued key whose entry is not queued is the reference's error, returned as QueuedWithoutOwner",
    "structure": "same",
    "upstream": [
     {
@@ -363,6 +364,27 @@
     }
    ]
   },
+  "object consensus.leios.fetch.QueuedWithoutOwner": {
+   "class": "Mirror",
+   "digest": "5ee6c0ba3fea6223",
+   "evidence": [
+    "OwnedWorkSuite"
+   ],
+   "note": "the error the worker's dequeue calls on a queued key with no owner, as a value the worker ends with",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      170,
+      181
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "worker"
+    }
+   ]
+  },
   "object consensus.leios.fetch.WorkClosed": {
    "class": "Mirror",
    "digest": "9dbf2ec1c014f914",
@@ -452,7 +474,7 @@
     "enum consensus.leios.fetch.WorkPhase",
     "object consensus.leios.fetch.OwnedWork"
    ],
-   "reason": "an entry of the map (payload, accepted), its TMVar's two states, and the companion of the queue"
+   "reason": "an entry of the map (payload, ticket, phase), its places (queued, taken, its TMVar full), and the companion of the queue"
   },
   {
    "definitions": [
