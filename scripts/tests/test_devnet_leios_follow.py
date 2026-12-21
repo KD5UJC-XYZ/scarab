@@ -993,3 +993,51 @@ class MonitorVerdictTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VersionQueriesTest(unittest.TestCase):
+    """`queries_verdict`, `version_query_set` and the judge's use of them (#1810)."""
+
+    def run_of(self, reference, scala):
+        return {"answers": {"GetLeiosCommittee": [reference, scala], "GetGenesisConfig": ["81", "81"]}}
+
+    def result(self, **versions):
+        return {"point": {"slot": 1}, "era": 7, "versions": versions}
+
+    def test_equal_answers_at_both_versions_match(self):
+        v = lf.queries_verdict(self.result(**{"24": self.run_of("81a0", "81a0"), "23": self.run_of("81a0", "81a0")}))
+        self.assertEqual(v["status"], "matched", v)
+        self.assertEqual(v["detail"]["queries"]["24"], ["GetLeiosCommittee", "GetGenesisConfig"])
+
+    def test_a_different_answer_at_one_version_differs(self):
+        v = lf.queries_verdict(self.result(**{"24": self.run_of("81a0", "81a1"), "23": self.run_of("81a0", "81a0")}))
+        self.assertEqual(v["status"], "differs")
+        self.assertEqual(list(v["detail"]), ["24/GetLeiosCommittee"])
+
+    def test_a_version_not_asked_is_not_compared(self):
+        self.assertEqual(lf.queries_verdict(self.result(**{"23": self.run_of("81", "81")}))["status"],
+                         "not compared")
+        self.assertEqual(lf.queries_verdict({"versions": {}, "error": "x"})["status"], "not compared")
+        self.assertEqual(lf.queries_verdict(None)["status"], "not compared")
+
+    def test_the_query_set_asks_the_leios_queries_and_the_genesis_in_both_forms(self):
+        asked = lf.version_query_set(7, [b"\x02", b"\x01"])
+        self.assertEqual(asked["GetLeiosCommittee"], [0, [0, [7, [41]]]])
+        self.assertEqual(asked["GetStakePoolState"], [0, [0, [7, [40, [], False]]]])
+        self.assertEqual(asked["GetCBOR(GetGenesisConfig)"], [0, [0, [7, [9, [11]]]]])
+        params = asked["GetStakePoolParams"][1][1][1]
+        self.assertEqual((params[0], params[1].tag, params[1].value), (17, 258, [b"\x01", b"\x02"]))
+
+    def test_the_judge_fails_a_difference_and_does_not_pass_an_uncompared_query(self):
+        ref = reference((None, False), ("eb1", False), (None, True), (None, False))
+
+        def judge(queries):
+            return lf.judge_follower(ref, ref, {(10, "eb1"): {"body": True, "closureTxs": 12}},
+                                     [extended(b) for b in ref], [], KINDS, 5, whole=matched(), exit_code=143,
+                                     queries=queries)
+        same = self.result(**{"24": self.run_of("81", "81"), "23": self.run_of("81", "81")})
+        self.assertEqual(judge(same)["verdict"], "passed")
+        differs = self.result(**{"24": self.run_of("81", "80"), "23": self.run_of("81", "81")})
+        self.assertEqual(judge(differs)["verdict"], "failed")
+        self.assertEqual(judge({"versions": {}, "error": "x"})["verdict"], "incomplete")
+        self.assertIsNone(judge(None)["versionQueries"])
