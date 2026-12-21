@@ -9,7 +9,7 @@ import xyz.kd5ujc.scarab.ledger.json.JsonKey
   * 11.2.4's `config schema` prints them) and the name it had with its `Config` suffix
   * (`sectionRenames`, `Migrate.hs:492-501`). A property belongs to one section.
   */
-enum Section(name: String, previous: String, propertyNames: List[String]):
+enum Section(val name: String, previous: String, propertyNames: List[String]):
   case Storage extends Section("Storage", "StorageConfig", List("DatabasePath", "LedgerDB"))
   case Consensus
       extends Section(
