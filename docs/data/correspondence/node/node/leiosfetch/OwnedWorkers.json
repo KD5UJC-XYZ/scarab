@@ -2,10 +2,11 @@
  "entries": {
   "def node.leiosfetch.OwnedWorkers#awaitAdmission": {
    "class": "Mirror",
-   "digest": "2b9511fc24cdf19e",
+   "digest": "bb19792d54312172",
    "evidence": [
     "OwnershipSuite"
    ],
+   "note": "atomically (awaitAdmission ...); the wait runs under the caller's poll, where its cancellation lands, as a blocking atomically is interruptible under mask_",
    "structure": "same",
    "upstream": [
     {
@@ -22,11 +23,11 @@
   },
   "def node.leiosfetch.OwnedWorkers#awaitCapacity": {
    "class": "Mirror",
-   "digest": "4c6403d291cc7fd2",
+   "digest": "366f8730b22d76c7",
    "evidence": [
     "OwnershipSuite"
    ],
-   "note": "atomically (canSubmitWork ... >>= check), as the reference's tests and waitForBodyCapacity wait",
+   "note": "atomically (canSubmitWork ... >>= check), as the reference's tests and waitForBodyCapacity wait; the wait runs under the caller's poll, where its cancellation lands, as a blocking atomically is interruptible under mask_",
    "structure": "same",
    "upstream": [
     {
@@ -125,11 +126,11 @@
   },
   "def node.leiosfetch.OwnedWorkers#submit": {
    "class": "Mirror",
-   "digest": "1059aa157b4c2248",
+   "digest": "47cf128f89107ee1",
    "evidence": [
     "OwnershipSuite"
    ],
-   "note": "atomically (submitWork ...), waiting while the queue is full",
+   "note": "atomically (submitWork ...), waiting while the queue is full; the wait runs under the caller's poll, where its cancellation lands, as a blocking atomically is interruptible under mask_",
    "structure": "same",
    "upstream": [
     {

@@ -48,6 +48,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.given
 
 import FetchFacts.{BodyWork, Next}
 import Readiness.WakeReason
+import OwnershipSuite.submitWork
 import ReceiptTasksSuite.{submitting, submittingResult}
 
 /** [[FetchFacts]]: the two cases of `Test/Consensus/Leios/LeiosFetch/Wait.hs` (ouroboros-consensus
@@ -269,7 +270,7 @@ class FetchFactsSuite extends FailsOnUncaught:
       facts <- created
       _ <- facts.claimLocalForge(point(0))
       _ <- closedOrNot(
-        facts.bodies.submit(
+        facts.bodies.submitWork(
           point(0),
           BodyWork(
             Raise[IO, Throwable].raise[Throwable, Unit](boom),
@@ -301,11 +302,17 @@ class FetchFactsSuite extends FailsOnUncaught:
       _ <- takeReady(facts)
       _ <- closedOrNot(
         facts.bodies
-          .submit(point(0), BodyWork(IO.never, facts.runtime.releaseLocalForge[Total](point(0))))
+          .submitWork(
+            point(0),
+            BodyWork(IO.never, facts.runtime.releaseLocalForge[Total](point(0)))
+          )
       )
       _ <- closedOrNot(
         facts.bodies
-          .submit(point(1), BodyWork(IO.never, facts.runtime.releaseLocalForge[Total](point(1))))
+          .submitWork(
+            point(1),
+            BodyWork(IO.never, facts.runtime.releaseLocalForge[Total](point(1)))
+          )
       )
       result <- Handle
         .allow[Throwable](
