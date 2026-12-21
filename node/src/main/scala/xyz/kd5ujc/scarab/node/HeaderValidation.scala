@@ -742,13 +742,19 @@ private[node] final class Praos2Headers private ():
             case d: Praos2Defect   => defect(d)
             case p: ProviderDefect => Outcome.Unverifiable(p)
           }
-        yield ShelleyValidated(
-          ProtocolState(ChainDepState.Praos2(next.protocol), translated.extras.copy(epoch = epoch)),
-          LeiosView.of(view),
+        yield
           // the header's claim, read here from the header validation has just decoded, so that
           // `certRbInfo` decodes nothing again
-          if header.leios.blockBodyContainsLeiosCert then LeiosCert.Carried else LeiosCert.Absent
-        )
+          val claimed =
+            if header.leios.blockBodyContainsLeiosCert then LeiosCert.Carried else LeiosCert.Absent
+          ShelleyValidated(
+            ProtocolState(
+              ChainDepState.Praos2(next.protocol),
+              translated.extras.copy(epoch = epoch)
+            ),
+            LeiosView.of(view),
+            claimed
+          )
       checked.fold(identity, Outcome.Valid(_))
     )
 
