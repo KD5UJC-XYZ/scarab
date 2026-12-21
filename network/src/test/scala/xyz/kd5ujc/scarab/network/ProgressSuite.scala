@@ -9,7 +9,7 @@ import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import org.scalacheck.Prop.forAll
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{IncrementalDecoder, ProtocolError}
+import xyz.kd5ujc.scarab.protocol.{IncrementalDecoder, ProtocolError, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
 import scala.concurrent.duration.*
 
@@ -506,6 +506,23 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
       s => s.send(encodeReply(1))
     ).map(result => assertEquals(result, Right((Left(failure), Batch(List(1))))))
 
+  test("a failed scope acquisition forgets the input the observer knew"):
+    val failure = new IllegalStateException("no scope for this reply")
+    exchange(
+      c =>
+        observer().flatMap { obs =>
+          for
+            _ <- c.recvObserved(1024, obs, IO.pure(quiet))(batch)
+            kept <- obs.get
+            second <- c
+              .recvObserved(1024, obs, IO.raiseError[ReceiveScope[IO]](failure))(batch)
+              .attempt
+            after <- obs.get
+          yield (kept.received, second, after)
+        },
+      s => s.send(raw(0x82, 0x01, 0x81, 0x18, 0x01) ++ encodeReply(7, 8))
+    ).map(result => assertEquals(result, Right((5L, Left(failure), Progress.ObserverState.empty))))
+
   // --- prop_callbackFailures (Progress.hs 714-728) ---
 
   test("callback exceptions abort the receive once"):
@@ -695,7 +712,15 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
 
   // --- the channel's own chunk: one ingress batch ---
 
-  test("a batch of several SDUs taken at once is one chunk"):
+  for (build, ingress) <- List(
+      "11.1" -> IngressLimits.nodeToNode(ReferenceBuild.Release11_1),
+      "Leios" -> IngressLimits.nodeToNode(ReferenceBuild.Leios)
+    )
+  do
+    test(s"a batch of several SDUs taken at once is one chunk of their payload ($build)"):
+      batchOfSdus(ingress)
+
+  private def batchOfSdus(ingress: IngressLimits.Ingress) =
     val reply = encodeReply(300, 301, 302, 303, 304, 305, 306, 307)
     for
       chunks <- Ref[IO].of(Vector.empty[Hook])
@@ -708,8 +733,8 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
       result <- typed {
         linked(
           Set(Protocol, 3),
-          client = Mux.Config(sduSize = 5),
-          server = Mux.Config(role = Mux.Role.Responder, sduSize = 5)
+          client = Mux.Config(sduSize = 5, ingress = ingress),
+          server = Mux.Config(role = Mux.Role.Responder, sduSize = 5, ingress = ingress)
         ).use { (c, s) =>
           for
             cc <- c.channel(Protocol)

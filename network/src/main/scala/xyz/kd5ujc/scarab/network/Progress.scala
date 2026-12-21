@@ -145,20 +145,20 @@ object Progress:
     def apply[F[_]: Concurrent](bound: ChunkBound): F[Observer[F]] =
       Ref.of[F, ObserverState](ObserverState.empty).map(new Observer(bound, _))
 
-  /** Run one receive under the scope `acquire` gives: a failure after the scope is acquired, a
-    * raised error, a thrown exception or a cancellation, is told to it once, after the observer
-    * forgets the input, and then surfaces unchanged; a failure of `acquire` reaches no scope
-    * (`recvMessageObserved`, `Driver/Limits.hs` 299-316, and `recvStarting` and `recvFailed`,
-    * `Driver/Progress.hs` 236-249 and 315-330 at b658ab88). The scope cannot be cancelled away
-    * between its acquisition and the start of the receive.
+  /** Run one receive under the scope `acquire` gives. Any failure makes the observer forget the
+    * input it knew. A failure after the scope is acquired, a raised error, a thrown exception or a
+    * cancellation, is then told to the scope once and surfaces unchanged; a failure of `acquire`
+    * surfaces unchanged and reaches no scope (`recvMessageObserved`, `Driver/Limits.hs` 299-316,
+    * and `recvStarting` and `recvFailed`, `Driver/Progress.hs` 236-249 and 315-330 at b658ab88).
+    * The scope cannot be cancelled away between its acquisition and the start of the receive.
     */
   private[network] def observed[F[_], A](observer: Observer[F], acquire: F[ReceiveScope[F]])(
       body: ReceiveScope[F] => Raise[F, NetworkError] ?=> F[A]
   )(using F: MonadCancelThrow[F], raise: Raise[F, NetworkError]): F[A] =
+    val forget = observer.set(ObserverState.empty)
     F.uncancelable { poll =>
-      poll(acquire).flatMap { scope =>
-        def failed(cause: ReceiveFailure): F[Unit] =
-          observer.set(ObserverState.empty) *> scope.failed(cause)
+      poll(acquire).onCancel(forget).onError(_ => forget).flatMap { scope =>
+        def failed(cause: ReceiveFailure): F[Unit] = forget *> scope.failed(cause)
         poll(
           Handle
             .allow[NetworkError](body(scope).map(_.asRight[NetworkError]))
