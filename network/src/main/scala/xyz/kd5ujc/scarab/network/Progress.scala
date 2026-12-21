@@ -29,20 +29,26 @@ object Progress:
     /** `maxChunkBound`, 1 GiB (`Driver/Progress.hs` 343-346 at b658ab88). */
     val Max: Long = 1L << 30
 
+    /** `maxBound` of `SizeInBytes`, a `Word32` (`SizeInBytes.hs` 17 at b658ab88): the largest size
+      * a failure reports (`toSizeInBytes`, `Driver/Progress.hs` 352-354 at b658ab88).
+      */
+    private val Reported: Long = 0xffffffffL
+
     def from(bytes: Long): Either[InvalidChunkBound, ChunkBound] =
       Either.cond(0 < bytes && bytes < Max, bytes, InvalidChunkBound(bytes))
 
     extension (bound: ChunkBound)
       def bytes: Long = bound
 
-      /** A chunk of `size` bytes, if it fits one read, checked before the scope hears of it
-        * (`recvChunk`, `Driver/Progress.hs` 262-263 at b658ab88).
+      /** A chunk of `size` bytes, if it fits one read, checked before the scope hears of it; a
+        * chunk that does not is reported with its size capped at `maxBound` of `SizeInBytes`
+        * (`recvChunk`, `Driver/Progress.hs` 261-263 at b658ab88).
         */
       def admit(size: Long): Either[NetworkError.RuntimeViolation, Long] =
         Either.cond(
           size <= bound,
           size,
-          NetworkError.RuntimeViolation.ProgressInputLimit(size, bound)
+          NetworkError.RuntimeViolation.ProgressInputLimit(size.min(Reported), bound)
         )
 
   /** A chunk bound that is zero, negative, or at least [[ChunkBound.Max]]

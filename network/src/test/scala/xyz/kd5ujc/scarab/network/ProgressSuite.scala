@@ -790,3 +790,13 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
     )
     assertEquals(bound(4).admit(4), Right(4L))
     assertEquals(bound(4).admit(5), Left(NetworkError.RuntimeViolation.ProgressInputLimit(5, 4)))
+
+  test("an oversized chunk reports its size capped at the largest SizeInBytes, as toSizeInBytes"):
+    assertEquals(
+      bound(1024).admit(0xffffffffL),
+      Left(NetworkError.RuntimeViolation.ProgressInputLimit(0xffffffffL, 1024))
+    )
+    assertEquals(
+      bound(1024).admit(0x100000000L),
+      Left(NetworkError.RuntimeViolation.ProgressInputLimit(0xffffffffL, 1024))
+    )

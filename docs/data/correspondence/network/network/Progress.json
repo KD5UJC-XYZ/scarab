@@ -93,7 +93,7 @@
   "class network.Progress.ReceiveScope": {
    "class": "Mirror",
    "digest": "acad8b9b77a5505a",
-   "note": "failed takes a ReceiveFailure, the closed type of the three ways a receive fails, where receiveFailed takes SomeException",
+   "note": "failed takes a ReceiveFailure, the closed type of the reference's SomeException as Scarab's receive can fail (a raised NetworkError, any thrown Throwable, a cancellation): a translation of the exception type, every failure reaching the callback as there",
    "structure": "same",
    "upstream": [
     {
@@ -110,8 +110,7 @@
   },
   "def network.Progress.ChunkBound.admit": {
    "class": "Mirror",
-   "digest": "930a94cb420b7137",
-   "note": "the size is reported as counted, not capped at maxBound of SizeInBytes: a chunk is at most the ingress limit, far below 4 GiB",
+   "digest": "734bb9456a483620",
    "structure": "same",
    "upstream": [
     {
@@ -180,7 +179,7 @@
   "def network.Progress.ObserverState#complete": {
    "class": "Mirror",
    "digest": "75d9f6b46a1f5e44",
-   "note": "a negative trailing size, which Word cannot hold, is refused as InvalidProgressTrailing too",
+   "note": "trailing is a Long where the reference's is a Word: a negative one, which Word cannot hold and no channel produces, is refused as InvalidProgressTrailing, so the function's domain is the reference's",
    "structure": "same",
    "upstream": [
     {
@@ -237,7 +236,7 @@
   "enum network.Progress.ReceiveFailure": {
    "class": "Mirror",
    "digest": "bf500c167e73131f",
-   "note": "a raised NetworkError, a thrown defect or a cancellation: the failures the reference passes as SomeException, as a closed type",
+   "note": "the SomeException receiveFailed takes, as a closed type: a raised NetworkError, any thrown Throwable, or a cancellation, which together cover every way the receive can fail",
    "structure": "same",
    "upstream": [
     {
@@ -255,7 +254,7 @@
   "enum network.Progress.Trailing": {
    "class": "Mirror",
    "digest": "b9af381b6ee244b5",
-   "note": "receiveComplete's Bool, whether trailing input is left for the next reply",
+   "note": "receiveComplete's Bool, whether trailing input is left for the next reply, as a two-case enum (TYP-4)",
    "structure": "same",
    "upstream": [
     {
