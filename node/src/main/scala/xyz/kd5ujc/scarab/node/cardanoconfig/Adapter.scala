@@ -38,8 +38,8 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
   * 2.2.3.0 configuration as the node's own, which the node then runs on as it runs on a flat one.
   * The settings the node's flat reader does not read either are left at what it leaves them: the
   * timeouts of the mini-protocols and of `TxSubmission`, `EgressPollInterval`, the responder's core
-  * affinity and the `TxSubmission` logic version, and the gRPC endpoint beyond whether the server is
-  * enabled.
+  * affinity and the `TxSubmission` logic version, and the gRPC endpoint beyond whether the server
+  * is enabled.
   */
 object Adapter:
 
