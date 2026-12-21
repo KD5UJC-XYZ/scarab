@@ -3012,6 +3012,10 @@ object Main extends IOApp:
       // (`(== GSM.CaughtUp) <$> readTVar varGsmState`, ouroboros-consensus d6856cd1
       // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:690`)
       caughtUp <- Ref.of[IO, Boolean](false)
+      // what checking a forged block's certificate takes, from the block it extends on the
+      // selection, as the forge finds it ([[LeiosClaimCheck.forged]])
+      forgedCertRb = (header: Header) =>
+        chain.ref.get.map(LeiosClaimCheck.forged(headers.rules)(_, header))
     yield Supply(
       blockPool,
       genesisRuntime,
@@ -3020,9 +3024,7 @@ object Main extends IOApp:
       leiosElections,
       crediting *> voting.flatMap(_ => prevalidating).flatMap(_ => pruning),
       leiosClaims,
-      // what checking a forged block's certificate takes, from the block it extends on the
-      // selection, as the forge finds it ([[LeiosClaimCheck.forged]])
-      header => chain.ref.get.map(LeiosClaimCheck.forged(headers.rules)(_, header)),
+      forgedCertRb,
       caughtUp
     )
 
