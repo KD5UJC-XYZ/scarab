@@ -385,6 +385,20 @@ object Peer:
       referenceBuild: Option[ReferenceBuild] = None
   )
 
+  /** The pool a session makes for itself when [[over]] is given none: its fetch decisions are taken
+    * under the peer's build, the default build where the settings name none, so that under the
+    * Leios build each request holds what validating its headers revealed and the block it delivers
+    * is matched with it (`blockMatchesHeader`, ouroboros-consensus ee9649b0
+    * `BlockFetch/ClientInterface.hs` 180-188), as the node's shared pool, made with the run's
+    * build, does.
+    */
+  private[node] def ownPool[F[_]: Async](settings: Settings): F[BlockPool[F]] =
+    BlockPool.create[F](
+      BlockPool.FetchPolicy(),
+      BlockPool.AttributionPolicy(),
+      settings.referenceBuild.getOrElse(ReferenceBuild.Default)
+    )
+
   /** The points one FindIntersect offers from `candidates`, our chain's retained blocks newest
     * first and then its anchor, picked as the reference's ChainSync client picks them from its
     * current chain: `AF.selectPoints (mkOffsets k (AF.length ourFrag))` (ouroboros-consensus
@@ -549,7 +563,7 @@ object Peer:
     * @param pool
     *   Where fetched blocks wait for the session that applies them; share one between the sessions
     *   of several peers so that each block is fetched from one of them only. Without one, the
-    *   session has a pool of its own.
+    *   session has a pool of its own, which decides under the peer's build ([[ownPool]]).
     * @param invalidCachedBlock
     *   Report against the source peer independently of this session's lifetime or error scope.
     */
@@ -603,7 +617,7 @@ object Peer:
     // The session's claims on the pool come first, so they are released last: after the supervisor
     // has cancelled and awaited the fibers that fetch, nothing the session claimed is left open.
     (for
-      shared <- Resource.eval(pool.fold(BlockPool.create[F])(F.pure))
+      shared <- Resource.eval(pool.fold(ownPool[F](settings))(F.pure))
       _ <- (shared.fetchCoordinator.run
         .handleErrorWith(cause => connection.mux.abort(NetworkError.Defect(cause)) *> F.never)
         .background

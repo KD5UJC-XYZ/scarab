@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.effect.IO
 import cats.syntax.all.*
+import com.comcast.ip4s.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.{ChainSelection, HeaderChain, Praos2, SelectView}
 import xyz.kd5ujc.scarab.consensus.leios.{
@@ -212,3 +213,42 @@ class CertRbCarrySuite extends FailsOnUncaught:
       assertEquals(request.headers, chain.take(6))
       assertEquals(request.requests, 1, "not merged")
       chain.take(6).foreach(h => assertEquals(request.certRbOf(h.hash), value(h), h.point))
+
+  test("a standalone peer's own pool decides under the peer's build"):
+    // `Peer.over` given no pool makes its own, whose requests hold what the block each delivers is
+    // matched with (`allocation.certRbOf` in the session's request path): under the Leios build the
+    // value its header's validation revealed, under 11.1 and 11.2 (and no build named) nothing
+    def settings(build: Option[ReferenceBuild]) =
+      Peer.Settings(
+        SocketAddress[Host](ip"10.4.8.1", port"3001"),
+        164,
+        byronEpochSlots = 21600,
+        referenceBuild = build
+      )
+    val index = FetchCandidates.Announced.of(
+      ChainSelection.Candidate(Point.Origin, chain.take(5)),
+      history(chain.take(5)).certRbOf
+    )
+    def requested(build: Option[ReferenceBuild]): IO[FetchCoordinator.Allocation] =
+      for
+        pool <- Peer.ownPool[IO](settings(build))
+        token <- IO.unique
+        allocation <- pool.fetchCoordinator.session(0).use { session =>
+          session.announce(
+            Some(chain(4)),
+            FetchGsv.default,
+            index,
+            FetchCoordinator.Revision(token, 1)
+          ) *> pool.fetchCoordinator.step *> session.acquire
+        }
+      yield allocation.getOrElse(fail(s"$build: nothing requested"))
+    for
+      leios <- requested(Some(ReferenceBuild.Leios))
+      released <- List(Some(ReferenceBuild.Release11_1), Some(ReferenceBuild.Release11_2), None)
+        .traverse(build => requested(build).map(build -> _))
+    yield
+      assertEquals(leios.headers, chain.take(5))
+      chain.take(5).foreach(h => assertEquals(leios.certRbOf(h.hash), value(h), h.point))
+      released.foreach((build, request) =>
+        assertEquals(request.matching, FetchCoordinator.Matching.Uncertified, build.toString)
+      )
