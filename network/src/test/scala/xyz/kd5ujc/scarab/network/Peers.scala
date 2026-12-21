@@ -28,7 +28,8 @@ object Peers:
         maxBytes: Long,
         observer: Progress.Observer[IO],
         acquire: IO[Progress.ReceiveScope[IO]],
-        deadline: Option[Progress.Deadline]
+        deadline: ProtocolDeadline,
+        state: String
     )(decoder: IncrementalDecoder[A])(using Handle[IO, NetworkError]): IO[A] =
       recv(maxBytes.min(Int.MaxValue.toLong).toInt)(decoder)
 
@@ -51,9 +52,10 @@ object Peers:
         maxBytes: Long,
         observer: Progress.Observer[IO],
         acquire: IO[Progress.ReceiveScope[IO]],
-        deadline: Option[Progress.Deadline]
+        deadline: ProtocolDeadline,
+        state: String
     )(decoder: IncrementalDecoder[A])(using Handle[IO, NetworkError]): IO[A] =
-      underlying.recvObserved(maxBytes, observer, acquire, deadline)(decoder)
+      underlying.recvObserved(maxBytes, observer, acquire, deadline, state)(decoder)
 
   /** Run a program whose network failures are raised through `Raise`, and observe the first one. */
   def typed[A](body: Handle[IO, NetworkError] ?=> IO[A]): IO[Either[NetworkError, A]] =

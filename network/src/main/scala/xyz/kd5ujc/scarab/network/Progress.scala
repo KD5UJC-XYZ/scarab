@@ -182,11 +182,6 @@ object Progress:
     def apply[F[_]: Concurrent](bound: ChunkBound): F[Observer[F]] =
       Ref.of[F, Cell[F]](Cell(ObserverState.empty, None)).map(new Observer(bound, _))
 
-  /** A receive's time limit and the protocol state it is in, named in its `Timeout`
-    * (`timeLimitForState`, `Driver/Limits.hs` 379-381 at b658ab88).
-    */
-  final case class Deadline(limit: FiniteDuration, state: String)
-
   /** Run one receive under the scope `acquire` gives, with the failure handler installed before the
     * acquisition, as `recvMessageObserved` installs it before `RecvStarting` (`Driver/Limits.hs`
     * 306-316 at b658ab88). The scope is registered once acquired, and only then is the receive

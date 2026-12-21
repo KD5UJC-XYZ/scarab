@@ -77,17 +77,19 @@ trait MuxChannel[F[_]]:
     * ([[Progress.observed]]). One `observer` serves one run of the protocol's receives, all made
     * with this method; it counts only the input it observed.
     *
-    * `deadline` limits the decoding of the reply, not the scope's acquisition or completion: its
+    * `deadline` is the protocol's time limit in `state`, which its `Timeout` names: it limits the
+    * decoding of the reply, not the scope's acquisition or the reply's completion, and its
     * `Timeout` is told to the scope and raised, as the reference's `ExceededTimeLimit` is
     * (`Driver/Limits.hs` 375-391 and 306-316 at b658ab88). `maxBytes` is the protocol's size limit;
     * one above the largest buffer, `Int.MaxValue` bytes, is that largest buffer. The handshake
-    * channel, which the reference never observes, refuses it (`UnexpectedProtocol`).
+    * channel refuses an observed receive (`UnexpectedProtocol`).
     */
   def recvObserved[A](
       maxBytes: Long,
       observer: Progress.Observer[F],
       acquire: F[Progress.ReceiveScope[F]],
-      deadline: Option[Progress.Deadline] = None
+      deadline: ProtocolDeadline,
+      state: String
   )(decoder: IncrementalDecoder[A])(using Handle[F, NetworkError]): F[A]
 
 /** Multiplexer over one [[Bearer]]: a reader fiber routes SDUs into the ingress queue of their
@@ -1473,7 +1475,8 @@ object Mux:
         maxBytes: Long,
         observer: Progress.Observer[F],
         acquire: F[Progress.ReceiveScope[F]],
-        deadline: Option[Progress.Deadline]
+        deadline: ProtocolDeadline,
+        state: String
     )(decoder: IncrementalDecoder[A])(using Handle[F, NetworkError]): F[A] =
       handshakeInput match
         case Some(_) =>
@@ -1482,20 +1485,20 @@ object Mux:
             .raise[F, A]
         case None =>
           // the scope registered, the decoder is started, and only its steps are timed: the
-          // reply's receipt is told outside the limit (`recvMessageObserved` and `recvMessage`,
-          // `Driver/Limits.hs` 306-316 and 375-391 at b658ab88)
+          // reply's receipt is told outside the limit, still under the channel's lock
+          // (`recvMessageObserved` and `recvMessage`, `Driver/Limits.hs` 306-316 and 375-391 at
+          // b658ab88)
           Progress.observed(observer, acquire) { scope =>
             val observing = Observing(observer, scope)
             val limit = maxBytes.min(Int.MaxValue.toLong).toInt
             F.delay(decoder.initial).flatMap { initial =>
               val decoded = receiving(limit, initial, Some(observing))(decoder.resumeForMux)
-              lock.lock
-                .surround(
-                  deadline
-                    .fold(decoded)(time => Timed.within(time.limit, id, time.state)(decoded))
-                    .product(observing.trailing)
-                )
-                .flatMap((value, trailing) => observing.complete(trailing).as(value))
+              lock.lock.surround(
+                Timed
+                  .within(deadline, id, state)(decoded)
+                  .product(observing.trailing)
+                  .flatMap((value, trailing) => observing.complete(trailing).as(value))
+              )
             }
           }
 

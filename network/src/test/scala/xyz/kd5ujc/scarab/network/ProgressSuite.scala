@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import cats.effect.{Deferred, IO, Ref}
+import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.mtl.Handle
 import cats.mtl.syntax.all.*
 import cats.effect.testkit.TestControl
@@ -11,7 +11,7 @@ import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import org.scalacheck.Prop.forAll
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{IncrementalDecoder, ProtocolError, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{Handshake, IncrementalDecoder, ProtocolError, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
 import scala.concurrent.duration.*
 
@@ -108,6 +108,17 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
 
   // --- scopes and the channel pair ---
 
+  /** An observed receive with no time limit. */
+  extension (channel: MuxChannel[IO])
+    private def receive[A](
+        limit: Long,
+        observer: Progress.Observer[IO],
+        acquire: IO[ReceiveScope[IO]]
+    )(decoder: IncrementalDecoder[A])(using Handle[IO, NetworkError]): IO[A] =
+      channel.recvObserved(limit, observer, acquire, ProtocolDeadline.Unbounded, "unbounded")(
+        decoder
+      )
+
   private val quiet: ReceiveScope[IO] =
     ReceiveScope(IO.unit, IO.unit, (_, _) => IO.unit, _ => IO.unit)
 
@@ -152,9 +163,9 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
           c =>
             for
               _ <- installed.set(Reply.A)
-              a <- c.recvObserved(1024, obs, installed.get.map(scope))(batch)
+              a <- c.receive(1024, obs, installed.get.map(scope))(batch)
               _ <- installed.set(Reply.B)
-              b <- c.recvObserved(1024, obs, installed.get.map(scope))(batch)
+              b <- c.receive(1024, obs, installed.get.map(scope))(batch)
             yield List(a, b),
           s =>
             s.send(raw(0x82, 0x01, 0x82, 0x18)) *> firstChunk.get *>
@@ -182,8 +193,8 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
         exchange(
           c =>
             (
-              c.recvObserved(1024, obs, IO.pure(scope(Reply.A)))(batch),
-              c.recvObserved(1024, obs, IO.pure(scope(Reply.B)))(batch)
+              c.receive(1024, obs, IO.pure(scope(Reply.A)))(batch),
+              c.receive(1024, obs, IO.pure(scope(Reply.B)))(batch)
             ).tupled,
           s => s.send(first ++ encodeReply(7, 8))
         )
@@ -215,8 +226,8 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
         exchange(
           c =>
             (
-              c.recvObserved(1024, obs, IO.pure(scope(Reply.A)))(batch),
-              c.recvObserved(1024, obs, IO.pure(scope(Reply.B)))(batch)
+              c.receive(1024, obs, IO.pure(scope(Reply.A)))(batch),
+              c.receive(1024, obs, IO.pure(scope(Reply.B)))(batch)
             ).tupled,
           s => s.send(wire.take(2)) *> firstChunk.get *> s.send(wire.drop(2))
         )
@@ -256,8 +267,8 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
         exchange(
           c =>
             (
-              c.recvObserved(1024, obs, acquire(Reply.A))(batch),
-              c.recvObserved(1024, obs, acquire(Reply.B))(batch)
+              c.receive(1024, obs, acquire(Reply.A))(batch),
+              c.receive(1024, obs, acquire(Reply.B))(batch)
             ).tupled,
           s => s.send(first ++ encodeReply(7, 8))
         )
@@ -312,7 +323,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
       )
       result <- observer().flatMap { obs =>
         exchange(
-          c => c.recvObserved(1024, obs, IO.pure(scope))(readAhead),
+          c => c.receive(1024, obs, IO.pure(scope))(readAhead),
           s => s.send(encodeReply(1)) *> firstChunk.get *> s.send(encodeReply(2))
         )
       }
@@ -342,9 +353,9 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
         exchange(
           c =>
             installed.set(Reply.A) *>
-              c.recvObserved(1024, obs, installed.get.map(scope))(batch) *>
+              c.receive(1024, obs, installed.get.map(scope))(batch) *>
               installed.set(Reply.B) *>
-              c.recvObserved(1024, obs, installed.get.map(scope))(batch),
+              c.receive(1024, obs, installed.get.map(scope))(batch),
           s => s.send(raw(0x82, 0x01, 0x82, 0x01, 0xff))
         )
       }
@@ -393,8 +404,8 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
           exchange(
             c =>
               (
-                c.recvObserved(1024, obs, IO.pure(scope(Reply.A)))(batch),
-                c.recvObserved(1024, obs, IO.pure(scope(Reply.B)))(batch)
+                c.receive(1024, obs, IO.pure(scope(Reply.A)))(batch),
+                c.receive(1024, obs, IO.pure(scope(Reply.B)))(batch)
               ).tupled,
             s => sendCuts(s, parts, chunks)
           )
@@ -437,7 +448,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
       )
       result <- observer(inputLimit).flatMap { obs =>
         exchange(
-          c => c.recvObserved(protocolLimit, obs, IO.pure(scope))(batch),
+          c => c.receive(protocolLimit, obs, IO.pure(scope))(batch),
           s => sender(s, chunks)
         )
       }
@@ -516,10 +527,10 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
     exchange(
       c =>
         observer().flatMap { obs =>
-          c.recvObserved(1024, obs, IO.raiseError[ReceiveScope[IO]](failure))(batch)
+          c.receive(1024, obs, IO.raiseError[ReceiveScope[IO]](failure))(batch)
             .attempt
             // nothing was read: the reply is still there for the next receive
-            .flatMap(first => c.recvObserved(1024, obs, IO.pure(quiet))(batch).map((first, _)))
+            .flatMap(first => c.receive(1024, obs, IO.pure(quiet))(batch).map((first, _)))
         },
       s => s.send(encodeReply(1))
     ).map(result => assertEquals(result, Right((Left(failure), Batch(List(1))))))
@@ -530,10 +541,10 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
       c =>
         observer().flatMap { obs =>
           for
-            _ <- c.recvObserved(1024, obs, IO.pure(quiet))(batch)
+            _ <- c.receive(1024, obs, IO.pure(quiet))(batch)
             kept <- obs.get
             second <- c
-              .recvObserved(1024, obs, IO.raiseError[ReceiveScope[IO]](failure))(batch)
+              .receive(1024, obs, IO.raiseError[ReceiveScope[IO]](failure))(batch)
               .attempt
             after <- obs.get
           yield (kept.received, second, after)
@@ -552,10 +563,10 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
           obs <- observer()
           failed <- Ref[IO].of(Vector.empty[ReceiveFailure])
           scope = quiet.copy(failed = cause => failed.update(_ :+ cause))
-          _ <- c.recvObserved(1024, obs, IO.pure(scope))(batch)
+          _ <- c.receive(1024, obs, IO.pure(scope))(batch)
           kept <- obs.get
           acquire = IO.uncancelable(_ => IO.canceled).as(scope)
-          outcome <- c.recvObserved(1024, obs, acquire)(batch).start.flatMap(_.join)
+          outcome <- c.receive(1024, obs, acquire)(batch).start.flatMap(_.join)
           after <- obs.get
           failures <- failed.get
         yield (kept.received, outcome.isCanceled, after, failures),
@@ -580,7 +591,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
         )
         result <- observer().flatMap { obs =>
           exchange(
-            c => (c.recvObserved(1024, obs, IO.pure(scope))(batch).attempt, obs.get).tupled,
+            c => (c.receive(1024, obs, IO.pure(scope))(batch).attempt, obs.get).tupled,
             s => s.send(encodeReply(1, 2))
           )
         }
@@ -609,7 +620,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
         _ <- observer().flatMap { obs =>
           exchange(
             c =>
-              typed(c.recvObserved(1024, obs, IO.pure(scope))(batch)).start
+              typed(c.receive(1024, obs, IO.pure(scope))(batch)).start
                 .flatMap(receiver => entered.get *> receiver.cancel),
             s => s.send(encodeReply(1, 2))
           )
@@ -627,7 +638,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
     * acquired by `acquire`: the caller's result and what the scope was told.
     */
   private def stalled(
-      deadline: Option[Progress.Deadline],
+      deadline: ProtocolDeadline,
       outer: Handle[IO, NetworkError] ?=> IO[Batch] => IO[Batch],
       acquire: ReceiveScope[IO] => IO[ReceiveScope[IO]]
   ): IO[(Either[NetworkError, Batch], Vector[ReceiveFailure])] =
@@ -636,7 +647,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
       scope = quiet.copy(failed = cause => failed.update(_ :+ cause))
       result <- observer().flatMap { obs =>
         exchange(
-          c => outer(c.recvObserved(1024, obs, acquire(scope), deadline)(batch)),
+          c => outer(c.recvObserved(1024, obs, acquire(scope), deadline, "busy")(batch)),
           _ => IO.unit
         )
       }
@@ -646,7 +657,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
   test("the receive's time limit aborts a stalled response, and its scope hears the same timeout"):
     val timeout = NetworkError.Timeout(Protocol, "busy")
     TestControl
-      .executeEmbed(stalled(Some(Progress.Deadline(20.millis, "busy")), identity, IO.pure))
+      .executeEmbed(stalled(ProtocolDeadline.After(20.millis), identity, IO.pure))
       .map(result => assertEquals(result, (Left(timeout), Vector(ReceiveFailure.Raised(timeout)))))
 
   test("the time limit does not count the scope's acquisition"):
@@ -656,7 +667,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
     for
       acquired <- Deferred[IO, Unit]
       control <- TestControl.execute(
-        stalled(Some(Progress.Deadline(20.millis, "busy")), identity, acquired.get.as(_))
+        stalled(ProtocolDeadline.After(20.millis), identity, acquired.get.as(_))
       )
       _ <- control.tick
       _ <- control.advanceAndTick(30.millis)
@@ -683,7 +694,9 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
   test("a time limit outside the receive cancels it, and its scope hears a cancellation"):
     val timeout = NetworkError.Timeout(Protocol, "outer")
     TestControl
-      .executeEmbed(stalled(None, Timed.within(20.millis, Protocol, "outer")(_), IO.pure))
+      .executeEmbed(
+        stalled(ProtocolDeadline.Unbounded, Timed.within(20.millis, Protocol, "outer")(_), IO.pure)
+      )
       .map(result => assertEquals(result, (Left(timeout), Vector(ReceiveFailure.Cancelled))))
 
   // --- prop_inputBoundaries (Progress.hs 784-830) ---
@@ -713,7 +726,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
       acquire = note(Hook.Acquired) *> protectedNow.set(true).as(scope)
       result <- observer().flatMap { obs =>
         exchange(
-          c => c.recvObserved(1024, obs, acquire)(batch),
+          c => c.receive(1024, obs, acquire)(batch),
           s =>
             s.send(raw(0x82, 0x01, 0x83, 0x01, 0x18)) *> chunked.waitUntil(_ >= 1) *>
               s.send(raw(0x18, 0x18, 0x19))
@@ -750,7 +763,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
         linked(Set(Protocol)).use { (c, _) =>
           (c.channel(Protocol), observer()).tupled.flatMap { (cc, obs) =>
             (
-              typed(cc.recvObserved(1024, obs, IO.pure(scope))(batch)),
+              typed(cc.receive(1024, obs, IO.pure(scope))(batch)),
               waiting.get *> c.abort(reason)
             ).parTupled
               .map(_._1)
@@ -770,10 +783,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
       List(0L, ChunkBound.Max, Long.MaxValue, -1L).map(b => Left(Progress.InvalidChunkBound(b)))
     )
     exchange(
-      c =>
-        observer(ChunkBound.Max - 1).flatMap(obs =>
-          c.recvObserved(1024, obs, IO.pure(quiet))(batch)
-        ),
+      c => observer(ChunkBound.Max - 1).flatMap(obs => c.receive(1024, obs, IO.pure(quiet))(batch)),
       s => s.send(encodeReply(1))
     ).map(result => assertEquals(result, Right(Batch(List(1)))))
 
@@ -789,7 +799,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
         result <- observer(11).flatMap { obs =>
           exchange(
             c =>
-              c.recvObserved(limit, obs, IO.pure(scope), Some(Progress.Deadline(1.second, "busy")))(
+              c.recvObserved(limit, obs, IO.pure(scope), ProtocolDeadline.After(1.second), "busy")(
                 batch
               ),
             s => s.send(encodeReply(24, 25) ++ encodeReply(3))
@@ -840,7 +850,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
             _ <- c3.recvPrefix(16)(b =>
               if b.size >= 1 then DecodeResult.Decoded((), 1) else DecodeResult.NeedMore
             )
-            got <- cc.recvObserved(1024, obs, IO.pure(scope))(batch)
+            got <- cc.receive(1024, obs, IO.pure(scope))(batch)
           yield got
         }
       }
@@ -907,7 +917,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
               receivedChunk = rejected.raise[IO, Unit],
               failed = cause => failed.update(_ :+ cause)
             )
-            c.recvObserved(1024, obs, IO.pure(scope))(batch)
+            c.receive(1024, obs, IO.pure(scope))(batch)
           ,
           s => s.send(encodeReply(1))
         )
@@ -937,11 +947,11 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
       result <- observer().flatMap { obs =>
         exchange(
           c =>
-            c.recvObserved(1024, obs, IO.pure(scope))(throwing)
+            c.receive(1024, obs, IO.pure(scope))(throwing)
               .attempt
               .flatMap(first =>
                 // nothing was read: the reply is there for the next receive
-                c.recvObserved(1024, obs, IO.pure(quiet))(batch).map((first, _))
+                c.receive(1024, obs, IO.pure(quiet))(batch).map((first, _))
               ),
           s => s.send(encodeReply(1))
         )
@@ -983,7 +993,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
             channel <- mux.channel(Protocols.Handshake)
             obs <- observer()
             result <- typed(
-              channel.recvObserved(1024, obs, acquired.set(true).as(quiet))(batch)
+              channel.receive(1024, obs, acquired.set(true).as(quiet))(batch)
             )
             seen <- acquired.get
           yield (result, seen)
@@ -1005,3 +1015,69 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
         )
       )
     )
+
+  test("an application channel of a connection that ran its handshake receives observed"):
+    typed {
+      Resource
+        .eval(Bearer.inMemory[IO]())
+        .flatMap { (ours, theirs) =>
+          (
+            Mux.handshakeResource(ours, Set(Protocols.Handshake, Protocol), Mux.Config()),
+            Mux.handshakeResource(
+              theirs,
+              Set(Protocols.Handshake, Protocol),
+              Mux.Config(role = Mux.Role.Responder)
+            )
+          ).tupled
+        }
+        .use { (client, server) =>
+          for
+            c <- client.channel(Protocols.Handshake)
+            s <- server.channel(Protocols.Handshake)
+            _ <- typed(serveHandshake(s, Handshake.defaultNodeToNode(42L))).start
+            _ <- HandshakeClient.run(c, Handshake.defaultNodeToNode(42L))
+            _ <- client.installApplication(Set(Protocol), Set.empty)
+            _ <- server.installApplication(Set.empty, Set(Protocol))
+            responder <- server.channel(Protocol, Mux.Role.Responder)
+            initiator <- client.channel(Protocol)
+            obs <- observer()
+            _ <- responder.send(encodeReply(1))
+            reply <- initiator.receive(1024, obs, IO.pure(quiet))(batch)
+          yield reply
+        }
+    }.map(result => assertEquals(result, Right(Batch(List(1)))))
+
+  test("the time limit does not count the reply's completion"):
+    // on the virtual clock: the completion callback is held 30 ms, more than the limit
+    for
+      released <- Deferred[IO, Unit]
+      control <- TestControl.execute(
+        observer().flatMap { obs =>
+          exchange(
+            c =>
+              c.recvObserved(
+                1024,
+                obs,
+                IO.pure(quiet.copy(complete = (_, _) => released.get)),
+                ProtocolDeadline.After(20.millis),
+                "busy"
+              )(batch),
+            s => s.send(encodeReply(1))
+          )
+        }
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(30.millis)
+      held <- control.results
+      _ <- released.complete(())
+      _ <- control.tick
+      ended <- control.results
+    yield
+      assertEquals(held, None)
+      assertEquals(
+        ended,
+        Some(
+          cats.effect.Outcome
+            .Succeeded[cats.Id, Throwable, Either[NetworkError, Batch]](Right(Batch(List(1))))
+        )
+      )
