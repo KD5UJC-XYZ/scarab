@@ -8,5 +8,10 @@
   way yet: the LeiosFetch client takes it up when it moves to rc-2026w51's fetch policy. Other receives are
   unchanged.
 - Each warm node-to-node connection keeps the raw round trip of its latest KeepAlive exchange and the time it
-  completed, beside the GSV estimate, which is computed as before; it reads as absent before the first exchange and
-  once the KeepAlive client has ended. Nothing reads it yet.
+  completed, beside the GSV estimate; it reads as absent before the first exchange and from the moment the
+  KeepAlive client ends. Nothing reads it yet.
+
+### Changed (#1809)
+
+- A KeepAlive exchange is timed from before its request is built, as the reference times it, and the GSV estimate
+  is sampled from that exchange's own start and end, rather than from a second reading of the clock after it.
