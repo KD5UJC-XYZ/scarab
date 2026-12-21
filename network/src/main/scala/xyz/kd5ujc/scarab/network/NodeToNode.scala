@@ -654,7 +654,9 @@ object NodeToNode:
       noInitiatorResult: A
   )(using Raise[F, NetworkError]): Resource[F, WarmConnection[F, P, A]] =
     for
-      // retired when released, after the client's fiber below has ended
+      // retired when the client ends, before its result is published, as the reference's bracket
+      // retires it when the client returns (`KeepAlive/Registry.hs` 145-151 at b658ab88), and
+      // again, to no effect, when released
       keepAliveRegistration <- KeepAliveRtt.Registration.resource[F]
       applications <- Resource.eval(ProtocolResults.create[F, A])
       keepAliveResult <- Resource.eval(
@@ -673,9 +675,6 @@ object NodeToNode:
             keepAliveRegistration.sampled(rtt, previous => measured.update(previous))
           }
         ),
-        // the client ended: its raw-RTT cell is retired before its result is published, as the
-        // reference's bracket retires it when the client returns (`KeepAlive/Registry.hs` 145-151
-        // at b658ab88)
         outcome =>
           keepAliveRegistration.retire *> keepAliveResult.complete(outcome.as(noInitiatorResult)),
         applications.control(ProtocolResults.Temperature.Established),
