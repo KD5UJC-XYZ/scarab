@@ -102,7 +102,8 @@ class OwnershipSuite extends FailsOnUncaught:
     yield assertEquals(checked, Right(true))
   }
 
-  // `cancelledJoin`, `Ownership.hs:660-678` at ee9649b0.
+  // `cancelledJoin`, `Ownership.hs:660-678` at ee9649b0, whose scope's failure would propagate: the
+  // scope ends well.
   test("cancelled joiner does not cancel a shared producer") {
     for
       queue <- single
@@ -110,7 +111,7 @@ class OwnershipSuite extends FailsOnUncaught:
       entered <- Deferred[IO, Unit]
       gate <- Deferred[IO, Unit]
       _ <- open(queue.workers.submit(0, ()))
-      _ <- caught[Fault, Unit](
+      scope <- caught[Fault, Unit](
         queue.workers.withOwnedWork(faults)((_, _) =>
           count.update(_ + 1) >> entered.complete(()) >> gate.get.as(IO.pure(true))
         )(
@@ -119,7 +120,9 @@ class OwnershipSuite extends FailsOnUncaught:
         )
       )
       runs <- count.get
-    yield assertEquals(runs, 1)
+    yield
+      assertEquals(scope, Right(()), "the shared producer's scope failed")
+      assertEquals(runs, 1)
   }
 
   // `failedDrain`, `Ownership.hs:680-686` at ee9649b0.
@@ -224,9 +227,10 @@ class OwnershipSuite extends FailsOnUncaught:
       assertEquals(again, Right(()))
   }
 
-  // `propNormalDrainJoin`, `Ownership.hs:781-786` at ee9649b0: the same across interleavings.
+  // `propNormalDrainJoin`, `Ownership.hs:781-786` at ee9649b0: the same across interleavings, the
+  // owner's end included, which `wait owner` propagates there (`Ownership.hs:775`).
   test("normal drain closes new admission but completes admitted joins, across interleavings") {
-    def drain: IO[Either[WorkClosed.type, Unit]] =
+    def drain: IO[(Either[Fault, Unit], Either[WorkClosed.type, Unit])] =
       for
         queue <- single
         entered <- Deferred[IO, Unit]
@@ -248,13 +252,13 @@ class OwnershipSuite extends FailsOnUncaught:
         joiner <- open(queue.workers.awaitAdmission(admission)).start
         _ <- release.complete(())
         _ <- joiner.joinWithNever
-        _ <- owner.joinWithNever
+        owned <- owner.joinWithNever
         last <- caught[WorkClosed.type, Unit](queue.workers.awaitAdmission(admission))
-      yield last
+      yield (owned, last)
     (1L to 100L).toList.traverse_(seed =>
       TestControl
         .executeEmbed(drain, EveryStep, Some(seedOf(seed)))
-        .map(result => assertEquals(result, Right(()), s"seed $seed"))
+        .map(result => assertEquals(result, (Right(()), Right(())), s"seed $seed"))
     )
   }
 
@@ -279,17 +283,24 @@ class OwnershipSuite extends FailsOnUncaught:
             faults,
             (_, _) => state => (state, Readiness.Notice.Quiet)
           )((key, _) =>
-            entered.release >> entered.await >> (
-              if key == 0 then Raise[IO, Fault].raise[Fault, IO[Boolean]](Fault.Worker)
-              else IO.never[IO[Boolean]].onCancel(sibling.complete(()).void)
-            )
+            // The sibling's marker is in place before it reaches the latch, which the failing
+            // worker may pass, and fail, before the sibling returns from it.
+            if key == 0 then
+              entered.release >> entered.await >> Raise[IO, Fault].raise[Fault, IO[Boolean]](
+                Fault.Worker
+              )
+            else
+              (entered.release >> entered.await >> IO.never[IO[Boolean]])
+                .onCancel(sibling.complete(()).void)
           )(IO.never)
         )
         cancelled <- sibling.tryGet
       yield (result, cancelled)
-    TestControl
-      .executeEmbed(program)
-      .map(outcome => assertEquals(outcome, (Fault.Worker.asLeft[Unit], Some(()))))
+    (1L to 60L).toList.traverse_(seed =>
+      TestControl
+        .executeEmbed(program, EveryStep, Some(seedOf(seed)))
+        .map(outcome => assertEquals(outcome, (Fault.Worker.asLeft[Unit], Some(())), s"seed $seed"))
+    )
   }
 
   // A worker's cancellation while its scope is live is a fault of the queue, as the reference's
@@ -314,40 +325,53 @@ class OwnershipSuite extends FailsOnUncaught:
   }
 
   // `failedDependency`, `Ownership.hs:788-834` at ee9649b0. The parent's failure cancels the inner
-  // scope here, where the reference's action catches it first; the dependent is released either way.
+  // scope's action here, where the reference's action catches it; either way the action waits, before
+  // the teardown goes on, until the dependent's entry is settled and its hold released
+  // (`Ownership.hs:819-831`), which only its refusal by the failed parent can bring about: a
+  // dependent left waiting is not released by the teardown, and the program never ends.
   test("failed owned work releases its dependent without another fatal cause") {
-    for
-      shared <- Readiness.create[IO].flatMap(Shared.create(Pair(empty, empty), _))
-      parent = OwnedWorkers(shared, Pair.left, _ => false)
-      dependent = OwnedWorkers(shared, Pair.right, _ => false)
-      parentReady <- Deferred[IO, Unit]
-      childReady <- Deferred[IO, Unit]
-      gate <- Deferred[IO, Unit]
-      held <- Ref[IO].of(true)
-      writes <- Ref[IO].of(0)
-      admission <- open(parent.submit(0, ()))
-      _ <- open(dependent.submit(0, ()))
-      result <- caught[Fault, Unit](
-        parent.withOwnedWork(faults)((_, _) =>
-          parentReady.complete(()) >> gate.get >> Raise[IO, Fault].raise[Fault, IO[Boolean]](
-            Fault.Worker
+    val program =
+      for
+        shared <- Readiness.create[IO].flatMap(Shared.create(Pair(empty, empty), _))
+        parent = OwnedWorkers(shared, Pair.left, _ => false)
+        dependent = OwnedWorkers(shared, Pair.right, _ => false)
+        parentReady <- Deferred[IO, Unit]
+        childReady <- Deferred[IO, Unit]
+        gate <- Deferred[IO, Unit]
+        held <- Ref[IO].of(true)
+        heldAtTeardown <- Deferred[IO, Boolean]
+        writes <- Ref[IO].of(0)
+        admission <- open(parent.submit(0, ()))
+        _ <- open(dependent.submit(0, ()))
+        result <- caught[Fault, Unit](
+          parent.withOwnedWork(faults)((_, _) =>
+            parentReady.complete(()) >> gate.get >> Raise[IO, Fault].raise[Fault, IO[Boolean]](
+              Fault.Worker
+            )
+          )(
+            dependent.withOwnedWork(faults)((_, _) =>
+              caught[WorkClosed.type, IO[Boolean]](
+                childReady.complete(()) >> parent.awaitAdmission(admission) >> writes
+                  .update(_ + 1)
+                  .as(IO.pure(false))
+              ).map(_.getOrElse(IO.pure(false))).guarantee(held.set(false))
+            )(
+              (parentReady.get >> childReady.get >> gate.complete(()) >> IO.never[Unit]).onCancel(
+                open(dependent.awaitCapacity(0)) >> held.get.flatMap(heldAtTeardown.complete).void
+              )
+            )
           )
-        )(
-          dependent.withOwnedWork(faults)((_, _) =>
-            caught[WorkClosed.type, IO[Boolean]](
-              childReady.complete(()) >> parent.awaitAdmission(admission) >> writes
-                .update(_ + 1)
-                .as(IO.pure(false))
-            ).map(_.getOrElse(IO.pure(false))).guarantee(held.set(false))
-          )(parentReady.get >> childReady.get >> gate.complete(()) >> IO.never)
         )
+        stillHeld <- heldAtTeardown.tryGet
+        count <- writes.get
+      yield (result, stillHeld, count)
+    TestControl
+      .executeEmbed(program)
+      .map((result, stillHeld, count) =>
+        assertEquals(result, Left(Fault.Worker))
+        assertEquals(stillHeld, Some(false), "the dependent kept its hold at the teardown")
+        assertEquals(count, 0)
       )
-      stillHeld <- held.get
-      count <- writes.get
-    yield
-      assertEquals(result, Left(Fault.Worker))
-      assert(!stillHeld, "the dependent kept its hold")
-      assertEquals(count, 0)
   }
 
   // `simultaneousFailures` and `propSimultaneousFailures`, `propFailuresWith`
