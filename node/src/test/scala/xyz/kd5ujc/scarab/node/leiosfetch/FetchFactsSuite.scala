@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.leiosfetch
 
+import cats.data.ReaderWriterState
 import cats.effect.{IO, Outcome}
 import cats.effect.kernel.Temporal
 import cats.effect.testkit.TestControl
@@ -29,7 +30,9 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   RequestClock,
   RttObservation,
   RttSource,
+  RuntimeEnv,
   RuntimeError,
+  RuntimeNotice,
   RuntimeState,
   TimeSpan,
   TimingSnapshot,
@@ -217,30 +220,24 @@ class FetchFactsSuite extends FailsOnUncaught:
   // the writer accepted, whose transfer to a receipt owner fails before it installs the owner, or
   // is interrupted at its blocking wait by its peer's cancellation or by the node's abort. Each
   // closes admission before the accepted claim, the request's `(NetworkOwner key, True)`, is
-  // released, in one step; the replacement copy is refused; the producer is joined; and the scope
-  // ends with the original cause. Here the release runs only if, in its step, admission is closed
-  // and the claim is the accepted one, so a release seen is the reference's `cleaned`; the
-  // replacement is tried once the scope ends, admission's closing being for good. Of the
-  // reference's `withTxCopies` (`Wire.hs:160-203`), the block processed and the planner's
-  // assignment are replaced by admitting the transactions request to each of the two clients
-  // directly, and `writeTxs` (`Wire.hs:411`) by nothing, as no writer is part of these facts. Where
-  // its peer cancelled it, the reference's producer returns, its transfer having caught the
-  // `ThreadKilled`; here the producer's action returns, and its caller, whose cancellation was
-  // heard, ends cancelled.
+  // released, in one step, in which the replacement copy is refused; the producer is joined; and
+  // the scope ends with the original cause. Here the release is kept only if, in its step,
+  // admission is closed, the claim is the accepted one and the replacement is refused, so a
+  // release seen is the reference's `cleaned`. Of the reference's `withTxCopies`
+  // (`Wire.hs:160-203`), the block processed and the planner's assignment are replaced by
+  // admitting the transactions request to each of the two clients directly, and `writeTxs`
+  // (`Wire.hs:411`) by nothing, as no writer is part of these facts. Where its peer cancelled it,
+  // the reference's producer returns, its transfer having caught the `ThreadKilled`; here the
+  // producer's action returns, and its caller, whose cancellation was heard, ends cancelled.
   List(Transfer.InstallFault, Transfer.PeerCancelled, Transfer.ScopeAborted).foreach(failure =>
     test(s"a failed receipt transfer of an accepted write releases its claim: $failure") {
       (1L to 20L).toList.traverse_(seed =>
         TestControl
           .executeEmbed(failedReceiptTransfer(failure), EveryStep, Some(seedOf(seed)))
-          .map((original, joined, cleaned, replacement) =>
+          .map((original, joined, cleaned) =>
             assert(original, s"seed $seed: the original cause was lost")
             assert(joined, s"seed $seed: the producer was not joined")
-            assert(cleaned, s"seed $seed: the accepted claim was not released after closing")
-            assertEquals(
-              replacement,
-              Left(AdmissionRejection.SourceClosed),
-              s"seed $seed: the replacement was admitted"
-            )
+            assert(cleaned, s"seed $seed: the claim was not released, closed and unreplaced")
           )
       )
     }
@@ -744,6 +741,16 @@ object FetchFactsSuite:
   /** `TransferFault` (`Wire.hs:374-377` at ee9649b0). */
   case object TransferFault extends Exception("the transfer failed")
 
+  /** A transition that may fail, run as one that cannot: its fault is its value, and leaves the
+    * state as it was.
+    */
+  def tried[A](transition: Transaction[A]): Total[Either[RuntimeError, A]] =
+    ReaderWriterState((env, state) =>
+      transition.run(env, state) match
+        case Left(error)                 => (RuntimeNotice.Quiet, state, error.asLeft)
+        case Right((told, after, value)) => (told, after, value.asRight)
+    )
+
   /** A producer's wait that only an interruption ends. */
   def parked[S <: AnyRef](using
       producer: ReceiptTasks.Producer[IO, S],
@@ -756,7 +763,7 @@ object FetchFactsSuite:
     */
   def failedReceiptTransfer(
       failure: Transfer
-  ): IO[(Boolean, Boolean, Boolean, Either[AdmissionRejection, AttemptKey[Int]])] =
+  ): IO[(Boolean, Boolean, Boolean)] =
     created.flatMap(facts =>
       val now = MonotonicTime.of(Duration.Zero)
       val request = FetchRequest.Transactions(
@@ -800,7 +807,10 @@ object FetchFactsSuite:
             _ <- facts.closeClient(b)
             start <- IO.deferred[Unit]
             entered <- IO.deferred[Unit]
-            // `abandonAccepted` is `settleReceipt` (`Client/Replies.hs:230` at ee9649b0).
+            // `abandonAccepted` is `settleReceipt` (`Client/Replies.hs:230` at ee9649b0); the
+            // replacement is tried in the same step (`Wire.hs:409-418`), on the facts it leaves.
+            // The step keeps them only if the reference's `cleaned` holds of it: admission
+            // closed, the claim the accepted one, and the replacement refused.
             abandon = (held: FetchFacts.Held[IO, Int, Unit, Unit, Throwable]) =>
               val accepted = PendingClaim(PendingOwner.Network(key), Acceptance.Accepted)
               if facts.receipts.closingIn(held) && held.state.pending.get(work).contains(accepted)
@@ -808,11 +818,31 @@ object FetchFactsSuite:
                 facts.abandonBody(
                   BodyWork[IO, Int, Throwable](
                     IO.unit,
-                    facts.runtime.settleReceipt[Total](key, work)
+                    for
+                      before <- ReaderWriterState.get[RuntimeEnv, RuntimeNotice, RuntimeState[
+                        FetchFacts.RoundTrips,
+                        Int
+                      ]]
+                      _ <- facts.runtime.settleReceipt[Total](key, work)
+                      replacement <- tried(
+                        facts.runtime.enqueueRequest[Transaction](candidate, now, None, request)
+                      )
+                      _ <-
+                        if replacement == Right(Left(AdmissionRejection.SourceClosed)) then
+                          ReaderWriterState.pure[
+                            RuntimeEnv,
+                            RuntimeNotice,
+                            RuntimeState[FetchFacts.RoundTrips, Int],
+                            Unit
+                          ](())
+                        else
+                          ReaderWriterState.set[RuntimeEnv, RuntimeNotice, RuntimeState[
+                            FetchFacts.RoundTrips,
+                            Int
+                          ]](before)
+                    yield ()
                   )
-                )(
-                  held
-                )
+                )(held)
               else (held, Readiness.Notice.Quiet)
             producer <- (start.get >> OwnershipSuite.caught[ReceiptTasks.Stopped.type, Unit](
               facts.receipts.submitting(
@@ -856,14 +886,13 @@ object FetchFactsSuite:
               case (_, ended) =>
                 ended.flatMap(_.fold(IO.pure(false), _ => IO.pure(false), _.map(_ == Right(()))))
             pending <- facts.facts.map(_.pending.get(work))
-            replacement <- need(facts.enqueue(candidate, now, request))
           yield
             val original = (failure, outcome) match
               case (Transfer.InstallFault, Right(Left(cause)))  => cause eq TransferFault
               case (Transfer.PeerCancelled, Right(Left(cause))) => cause eq workFaults.cancelled
               case (Transfer.ScopeAborted, Left(cause))         => cause eq TransferFault
               case _                                            => false
-            (original, joined, pending.isEmpty, replacement)
+            (original, joined, pending.isEmpty)
         )
       )
     )
