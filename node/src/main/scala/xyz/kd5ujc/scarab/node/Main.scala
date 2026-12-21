@@ -3275,10 +3275,12 @@ object Main extends IOApp:
               // at ee9649b0): each claim the check newly establishes focuses its election on the
               // endorser block it certifies, which is how one whose announcement was missed is
               // fetched (issue 1566); the claims are pruned by the pool, with the acquired set
-              LeiosFocus
-                .run(supply.leiosClaims.consume, node.shared.outstanding, node.shared.wake)
-                .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
-                .background *> leiosGate.kept(
+              LeiosFocus.linked(
+                supply.leiosClaims.consume,
+                node.shared.outstanding,
+                node.shared.wake,
+                cause => fatalSink(Fatal.Defect(cause))
+              ) *> leiosGate.kept(
                 time,
                 blockPool.leios.immutableSlots,
                 slot =>

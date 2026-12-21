@@ -3,7 +3,9 @@ package xyz.kd5ujc.scarab.node
 
 import cats.Monad
 import cats.data.NonEmptyVector
+import cats.effect.{Concurrent, Resource}
 import cats.effect.std.AtomicCell
+import cats.effect.syntax.all.*
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.leios.{AnnouncementFields, ElId, LeiosClaim, LeiosOutstanding}
 
@@ -55,3 +57,16 @@ object LeiosFocus:
       wake: F[Unit]
   ): F[Unit] =
     pass(consume, outstanding, wake).foreverM
+
+  /** [[run]] forked for as long as the resource is held, linked to its owner as the node forks it
+    * (`forkLinkedThread registry "NodeKernel.leiosFetchCertificateFocuser"`, `NodeKernel.hs`
+    * 651-652 at ouroboros-consensus ee9649b0): a failure of the loop is handed to `fatal`, the
+    * owner's, and the fiber ends with a value.
+    */
+  def linked[F[_]: Concurrent, P](
+      consume: F[NonEmptyVector[(LeiosClaim, AnnouncementFields)]],
+      outstanding: AtomicCell[F, LeiosOutstanding[P]],
+      wake: F[Unit],
+      fatal: Throwable => F[Unit]
+  ): Resource[F, Unit] =
+    run(consume, outstanding, wake).handleErrorWith(fatal).background.void

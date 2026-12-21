@@ -170,22 +170,38 @@ class LeiosFocusSuite extends FailsOnUncaught:
     )
 
   test("failure after a real dequeue reaches the focuser's owner"):
-    // `certifiedDequeueFailure` (`Ownership.hs` 1118-1143)
+    // `certifiedDequeueFailure` (`Ownership.hs` 1118-1143): the focuser forked and linked as the
+    // node forks it, its owner blocked until the failure reaches it (`forkLinkedThread`, then
+    // `atomically retry`); a failure that never reaches it leaves nothing to run, which the test's
+    // clock reports at once
     val boom = new RuntimeException("verified-claim failure after dequeue")
-    for
-      claims <- LeiosClaims.empty[IO]
-      outstanding <- AtomicCell[IO].of(emptyOutstanding)
-      dequeued <- Ref.of[IO, Boolean](false)
-      _ <- record(claims, claimEvent(10, 1))
-      result <- LeiosFocus
-        .run(claims.consume *> dequeued.set(true) *> IO.raiseError(boom), outstanding, IO.unit)
-        .attempt
-      reached <- dequeued.get
-      out <- outstanding.get
-    yield
-      assertEquals(result, Left(boom))
-      assert(reached)
-      assert(out.ebState.isEmpty)
+    val owned =
+      for
+        claims <- LeiosClaims.empty[IO]
+        outstanding <- AtomicCell[IO].of(emptyOutstanding)
+        dequeued <- Ref.of[IO, Boolean](false)
+        _ <- record(claims, claimEvent(10, 1))
+        owner <- Deferred[IO, Throwable]
+        cause <- LeiosFocus
+          .linked(
+            claims.consume *> dequeued.set(true) *> IO.raiseError(boom),
+            outstanding,
+            IO.unit,
+            owner.complete(_).void
+          )
+          .surround(owner.get)
+        reached <- dequeued.get
+        out <- outstanding.get
+      yield (cause, reached, out)
+    TestControl.executeEmbed(owned).attempt.map {
+      case Right((cause, reached, out)) =>
+        assertEquals(cause, boom)
+        assert(reached)
+        assert(out.ebState.isEmpty)
+      case Left(_: TestControl.NonTerminationException) =>
+        fail("the focuser's failure never reached its owner")
+      case Left(other) => fail(s"the owner failed otherwise: $other")
+    }
 
   test("shutdown joins a focuser waiting for its first claim"):
     // `certifiedShutdown False` (`Ownership.hs` 1145-1186)
