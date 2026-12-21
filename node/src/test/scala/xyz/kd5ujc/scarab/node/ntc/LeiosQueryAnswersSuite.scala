@@ -258,6 +258,65 @@ class LeiosQueryAnswersSuite extends FunSuite:
     assertEquals(checked.size, 24)
   }
 
+  test("at version 24 each answer is the bytes of version 23 (rc-2026w50's #2572)") {
+    // `GetStakePoolState` and `GetLeiosCommittee` are answered from version 24
+    // (`blockQueryIsSupportedOnVersion`, ouroboros-consensus ee9649b0
+    // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs:514-515`)
+    // and written by the same `toEraCBOR @era` at every version (`:950-951`)
+    val checked = captured.flatMap { c =>
+      def check[E <: EraTag](cap: Captured[E]): Vector[Case[E]] =
+        compared(cap).map { k =>
+          assertEquals(
+            asked(cap, k, k.query, NtcVersion.V24).map(_.hex),
+            Right(result(k.result).hex),
+            k.label
+          )
+          assertEquals(
+            asked(cap, k, BlockQuery.GetCBOR(k.query), NtcVersion.V24),
+            Right(CborOut.build(_.array(1).tag(24).bytes(k.result))),
+            k.label
+          )
+          k
+        }
+      check(c)
+    }
+    assertEquals(checked.size, 24)
+  }
+
+  test(
+    "GetGenesisConfig under the Leios build: fifteen fields at 23, sixteen at 24 and inside GetCBOR"
+  ) {
+    given xyz.kd5ujc.scarab.protocol.ReferenceBuild = leios.referenceBuild
+    def genesis(v: NtcVersion): Bytes =
+      GenesisConfig.encode(leios.shelleyGenesis, v).fold(e => fail(e.message), identity)
+    def arity(b: Bytes): Int = b.headOption.fold(-1)(_ & 0x1f)
+    assertEquals((arity(genesis(NtcVersion.V23)), arity(genesis(NtcVersion.V24))), (15, 16))
+    def check[E <: EraTag](c: Captured[E]): Unit =
+      def asked(q: BlockQuery[E, ?], v: NtcVersion) =
+        QueryAnswers.answerOrWhy(
+          leios,
+          QueryView(Point.Origin, None, c.state),
+          Map.empty,
+          NtcQuery.IfCurrent(c.era, q),
+          v
+        )
+      List(NtcVersion.V23, NtcVersion.V24).foreach { v =>
+        assertEquals(
+          asked(BlockQuery.GetGenesisConfig[E](), v),
+          Right(result(genesis(v))),
+          s"${c.name} at ${v.number}"
+        )
+        // `GetCBOR` writes its result at `maxBound`, `ShelleyNodeToClientVersion16`, whatever the
+        // session's version (`Shelley/Ledger/Query.hs:370-375`, ouroboros-consensus ee9649b0)
+        assertEquals(
+          asked(BlockQuery.GetCBOR(BlockQuery.GetGenesisConfig[E]()), v),
+          Right(CborOut.build(_.array(1).tag(24).bytes(genesis(NtcVersion.V24)))),
+          s"${c.name} inside GetCBOR at ${v.number}"
+        )
+      }
+    captured.foreach(c => check(c))
+  }
+
   /** The new-epoch state the build wrote in a captured state file, as it wrote it: the item of the
     * ledger's telescope that [[native]] reads.
     */

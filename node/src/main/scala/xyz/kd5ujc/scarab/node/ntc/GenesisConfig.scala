@@ -25,8 +25,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{Versions, Wire}
   * staking are dropped) in the 15-field encoding of node-to-client versions 16–23 (the one without
   * the extra configuration): system start, network magic and id, active slot coefficient, security
   * parameter, epoch length, KES period and evolutions, slot length in microseconds, update quorum,
-  * maximum supply, the Shelley protocol parameters, the genesis delegates, and two empty maps.
-  * Before NTC 21 the Shelley protocol version occupies two contiguous fields instead of one pair
+  * maximum supply, the Shelley protocol parameters, the genesis delegates, and two empty maps. At
+  * version 24 (`ShelleyNodeToClientVersion16`) the ledger's own 16-field encoding, the extra
+  * configuration, which the compact genesis erases, last ([[encode]]). Before NTC 21 the Shelley
+  * protocol version occupies two contiguous fields instead of one pair
   * (`Query/LegacyShelleyGenesis.hs:34-57`, `LegacyPParams.hs:46-68` at ouroboros-consensus
   * 82ecba329d7d054340bf707d44fe6e9ac27cec40).
   */
@@ -286,16 +288,27 @@ object GenesisConfig:
     w.map(0)
     w.array(2).map(0).map(0)
 
-  /** The result item, from the Shelley genesis JSON. */
+  /** The result item, from the Shelley genesis JSON, at `version` (`genesisConfigEnDecoding`,
+    * ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs:1004-1024`):
+    * up to version 23 (`ShelleyNodeToClientVersion15`) the fifteen fields of
+    * `encodeShelleyGenesisNoExtraConfig`; at version 24 (`ShelleyNodeToClientVersion16`) the
+    * ledger's `toCBOR` of the compact genesis ([[compact]]). The match is on the versions, as the
+    * reference's is, so that a new version must say which it writes.
+    */
   def encode(shelley: Json, version: NtcVersion = NtcVersion.LatestReleased)(using
       ReferenceBuild
   ): R[Bytes] =
-    fields(shelley, version).map(f =>
-      CborOut.build { w =>
-        w.array(15)
-        writeFields(w, f)
-      }
-    )
+    version match
+      case NtcVersion.V16 | NtcVersion.V17 | NtcVersion.V18 | NtcVersion.V19 | NtcVersion.V20 |
+          NtcVersion.V21 | NtcVersion.V22 | NtcVersion.V23 =>
+        fields(shelley, version).map(f =>
+          CborOut.build { w =>
+            w.array(15)
+            writeFields(w, f)
+          }
+        )
+      case NtcVersion.V24 => compact(shelley)
 
   /** `toCBOR` of the compact genesis (`ToCBOR ShelleyGenesis`, `Shelley/Genesis.hs:575-612` at
     * cardano-ledger f649f975, at `shelleyProtVer`): the fifteen fields of [[encode]] at version 21
