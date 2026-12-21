@@ -2,6 +2,8 @@
 package xyz.kd5ujc.scarab.network
 
 import cats.effect.{Deferred, IO, Ref}
+import cats.mtl.Handle
+import cats.mtl.syntax.all.*
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
@@ -116,7 +118,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
     * receiver ends, which cancels it. The receiver's typed failure is its value.
     */
   private def exchange[A](
-      receiver: MuxChannel[IO] => Net ?=> IO[A],
+      receiver: MuxChannel[IO] => Handle[IO, NetworkError] ?=> IO[A],
       sender: MuxChannel[IO] => Net ?=> IO[Unit],
       client: Mux.Config = Mux.Config()
   ): IO[Either[NetworkError, A]] =
@@ -363,16 +365,30 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
 
   private val cutsGen: Gen[List[Int]] = Gen.listOf(Gen.choose(0, 8))
 
-  private def sendCuts(s: MuxChannel[IO], parts: List[Bytes])(using Net): IO[Unit] =
-    parts.filter(_.size > 0).traverse_(s.send)
+  /** The non-empty parts, each sent once the receive has taken the one before it, so that each is a
+    * chunk of its own, as each cut is a read of the reference's scripted channel
+    * (`fixedInputChannel`, Progress.hs 583-602 at b658ab88).
+    */
+  private def sendCuts(s: MuxChannel[IO], parts: List[Bytes], chunks: SignallingRef[IO, Int])(using
+      Net
+  ): IO[Unit] =
+    parts
+      .filter(_.size > 0)
+      .zipWithIndex
+      .traverse_((part, i) => chunks.waitUntil(_ >= i) *> s.send(part))
 
   property("generated fragmentation preserves messages and receipts"):
     forAll(cutsGen) { cuts =>
       val wire = encodeReply(24, 25) ++ encodeReply(1)
-      val (result, observed) = (for
+      val parts = splitAtCuts(cuts, wire)
+      val (result, observed, chunked) = (for
         receipts <- Ref[IO].of(Vector.empty[(Reply, Long)])
+        chunks <- SignallingRef[IO].of(0)
         scope = (name: Reply) =>
-          quiet.copy(complete = (receipt, _) => receipts.update(_ :+ (name, receipt.bytes)))
+          quiet.copy(
+            receivedChunk = chunks.update(_ + 1),
+            complete = (receipt, _) => receipts.update(_ :+ (name, receipt.bytes))
+          )
         result <- observer().flatMap { obs =>
           exchange(
             c =>
@@ -380,15 +396,17 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
                 c.recvObserved(1024, obs, IO.pure(scope(Reply.A)))(batch),
                 c.recvObserved(1024, obs, IO.pure(scope(Reply.B)))(batch)
               ).tupled,
-            s => sendCuts(s, splitAtCuts(cuts, wire))
+            s => sendCuts(s, parts, chunks)
           )
         }
         observed <- receipts.get
-      yield (result, observed)).unsafeRunSync()
+        chunked <- chunks.get
+      yield (result, observed, chunked)).unsafeRunSync()
       Prop(
         result == Right((Batch(List(24, 25)), Batch(List(1)))) &&
-          observed == Vector((Reply.A, 7L), (Reply.B, 4L))
-      ) :| s"$cuts $result $observed"
+          observed == Vector((Reply.A, 7L), (Reply.B, 4L)) &&
+          chunked == parts.count(_.size > 0)
+      ) :| s"$cuts $result $observed $chunked"
     }
 
   // --- the receive's outcome: Outcome and receiveOutcome (Progress.hs 604-623) ---
@@ -459,7 +477,7 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
       val wire = encodeReply(24, 25) ++ encodeReply(3)
       val outcomes = List(5, 6)
         .traverse(limit =>
-          receiveOutcome(limit, 4096, (s, _) => sendCuts(s, splitAtCuts(cuts, wire)))
+          receiveOutcome(limit, 4096, (s, chunks) => sendCuts(s, splitAtCuts(cuts, wire), chunks))
         )
         .unsafeRunSync()
       Prop(outcomes.forall { outcome =>
@@ -605,25 +623,68 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
 
   // --- prop_fatalTimeout (Progress.hs 753-765) ---
 
-  test("the receive's time limit aborts a stalled response"):
-    TestControl.executeEmbed(
-      for
-        failed <- Ref[IO].of(Vector.empty[ReceiveFailure])
-        scope = quiet.copy(failed = cause => failed.update(_ :+ cause))
-        result <- observer().flatMap { obs =>
-          exchange(
-            c =>
-              Timed.within(20.millis, Protocol, "busy")(
-                c.recvObserved(1024, obs, IO.pure(scope))(batch)
-              ),
-            _ => IO.unit
-          )
-        }
-        failures <- failed.get
-      yield
-        assertEquals(result, Left(NetworkError.Timeout(Protocol, "busy")))
-        assertEquals(failures, Vector(ReceiveFailure.Cancelled))
-    )
+  /** One receive of a reply that never comes, under `deadline` or within `outer`, its scope
+    * acquired by `acquire`: the caller's result and what the scope was told.
+    */
+  private def stalled(
+      deadline: Option[Progress.Deadline],
+      outer: Handle[IO, NetworkError] ?=> IO[Batch] => IO[Batch],
+      acquire: ReceiveScope[IO] => IO[ReceiveScope[IO]]
+  ): IO[(Either[NetworkError, Batch], Vector[ReceiveFailure])] =
+    for
+      failed <- Ref[IO].of(Vector.empty[ReceiveFailure])
+      scope = quiet.copy(failed = cause => failed.update(_ :+ cause))
+      result <- observer().flatMap { obs =>
+        exchange(
+          c => outer(c.recvObserved(1024, obs, acquire(scope), deadline)(batch)),
+          _ => IO.unit
+        )
+      }
+      failures <- failed.get
+    yield (result, failures)
+
+  test("the receive's time limit aborts a stalled response, and its scope hears the same timeout"):
+    val timeout = NetworkError.Timeout(Protocol, "busy")
+    TestControl
+      .executeEmbed(stalled(Some(Progress.Deadline(20.millis, "busy")), identity, IO.pure))
+      .map(result => assertEquals(result, (Left(timeout), Vector(ReceiveFailure.Raised(timeout)))))
+
+  test("the time limit does not count the scope's acquisition"):
+    // on the virtual clock: the acquisition is released after 30 ms, more than the limit, and the
+    // limit then bounds the reply's own wait, 20 ms
+    val timeout = NetworkError.Timeout(Protocol, "busy")
+    for
+      acquired <- Deferred[IO, Unit]
+      control <- TestControl.execute(
+        stalled(Some(Progress.Deadline(20.millis, "busy")), identity, acquired.get.as(_))
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(30.millis)
+      _ <- acquired.complete(())
+      _ <- control.tick
+      waiting <- control.results
+      _ <- control.advanceAndTick(19.millis)
+      stillWaiting <- control.results
+      _ <- control.advanceAndTick(1.millis)
+      ended <- control.results
+    yield
+      assertEquals(waiting, None)
+      assertEquals(stillWaiting, None)
+      assertEquals(
+        ended,
+        Some(
+          cats.effect.Outcome
+            .Succeeded[cats.Id, Throwable, (Either[NetworkError, Batch], Vector[ReceiveFailure])](
+              (Left(timeout), Vector(ReceiveFailure.Raised(timeout)))
+            )
+        )
+      )
+
+  test("a time limit outside the receive cancels it, and its scope hears a cancellation"):
+    val timeout = NetworkError.Timeout(Protocol, "outer")
+    TestControl
+      .executeEmbed(stalled(None, Timed.within(20.millis, Protocol, "outer")(_), IO.pure))
+      .map(result => assertEquals(result, (Left(timeout), Vector(ReceiveFailure.Cancelled))))
 
   // --- prop_inputBoundaries (Progress.hs 784-830) ---
 
@@ -718,20 +779,27 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
 
   // --- prop_fixedWidthBounds (Progress.hs 856-878) ---
 
-  test("the largest protocol limit compares without wrapping"):
-    for
-      receipts <- Ref[IO].of(Vector.empty[Long])
-      scope = quiet.copy(complete = (receipt, _) => receipts.update(_ :+ receipt.bytes))
-      result <- observer(11).flatMap { obs =>
-        exchange(
-          c => c.recvObserved(Int.MaxValue, obs, IO.pure(scope))(batch),
-          s => s.send(encodeReply(24, 25) ++ encodeReply(3))
-        )
-      }
-      terminal <- receipts.get
-    yield
-      assertEquals(result, Right(Batch(List(24, 25))))
-      assertEquals(terminal, Vector(7L))
+  test("the largest protocol limits compare without wrapping"):
+    // the widest limit, and one just above the Word32 range, which narrowed to 32 bits would wrap
+    // to 5 and refuse the seven-byte reply
+    List(Long.MaxValue, (1L << 32) + 5).traverse_ { limit =>
+      for
+        receipts <- Ref[IO].of(Vector.empty[Long])
+        scope = quiet.copy(complete = (receipt, _) => receipts.update(_ :+ receipt.bytes))
+        result <- observer(11).flatMap { obs =>
+          exchange(
+            c =>
+              c.recvObserved(limit, obs, IO.pure(scope), Some(Progress.Deadline(1.second, "busy")))(
+                batch
+              ),
+            s => s.send(encodeReply(24, 25) ++ encodeReply(3))
+          )
+        }
+        terminal <- receipts.get
+      yield
+        assertEquals(result, Right(Batch(List(24, 25))), limit)
+        assertEquals(terminal, Vector(7L), limit)
+    }
 
   // --- the channel's own chunk: one ingress batch ---
 
@@ -822,4 +890,118 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
     assertEquals(
       bound(1024).admit(0x100000000L),
       Left(NetworkError.RuntimeViolation.ProgressInputLimit(0xffffffffL, 1024))
+    )
+
+  // --- the receive's start, its failures and its end (Driver/Limits.hs 306-316,
+  // Driver/Progress.hs 245-249 and 295-330 at b658ab88) ---
+
+  test("a callback's typed error reaches the scope as that error"):
+    val rejected = NetworkError.IngressLimit(Protocol, 99)
+    for
+      failed <- Ref[IO].of(Vector.empty[ReceiveFailure])
+      result <- observer().flatMap { obs =>
+        exchange(
+          c =>
+            // the scope raises through the receiving caller's own capability
+            val scope = quiet.copy(
+              receivedChunk = rejected.raise[IO, Unit],
+              failed = cause => failed.update(_ :+ cause)
+            )
+            c.recvObserved(1024, obs, IO.pure(scope))(batch)
+          ,
+          s => s.send(encodeReply(1))
+        )
+      }
+      failures <- failed.get
+    yield
+      assertEquals(result, Left(rejected))
+      assertEquals(failures, Vector(ReceiveFailure.Raised(rejected)))
+
+  test("a decoder whose start throws fails the registered scope once, before any read"):
+    val broken = new IllegalStateException("no initial cursor")
+    val throwing = new IncrementalDecoder[Batch]:
+      type Cursor = Unit
+      def initial: Unit = throw broken
+      def resume(cursor: Unit, input: Bytes): (Unit, DecodeResult[Batch]) =
+        ((), DecodeResult.NeedMore)
+    for
+      hooks <- Ref[IO].of(Vector.empty[Hook])
+      failures <- Ref[IO].of(Vector.empty[ReceiveFailure])
+      note = (hook: Hook) => hooks.update(_ :+ hook)
+      scope = ReceiveScope[IO](
+        note(Hook.Await),
+        note(Hook.Chunk),
+        (_, _) => note(Hook.Complete),
+        cause => failures.update(_ :+ cause)
+      )
+      result <- observer().flatMap { obs =>
+        exchange(
+          c =>
+            c.recvObserved(1024, obs, IO.pure(scope))(throwing)
+              .attempt
+              .flatMap(first =>
+                // nothing was read: the reply is there for the next receive
+                c.recvObserved(1024, obs, IO.pure(quiet))(batch).map((first, _))
+              ),
+          s => s.send(encodeReply(1))
+        )
+      }
+      called <- hooks.get
+      failed <- failures.get
+    yield
+      assertEquals(result, Right((Left(broken), Batch(List(1)))))
+      assertEquals(called, Vector.empty)
+      assertEquals(failed, Vector(ReceiveFailure.Defect(broken)))
+
+  test("a receive its completion ended tells a later cancellation to no scope"):
+    for
+      failures <- Ref[IO].of(Vector.empty[ReceiveFailure])
+      committed <- Deferred[IO, Unit]
+      obs <- observer()
+      scope = quiet.copy(failed = cause => failures.update(_ :+ cause))
+      next = Progress.ObserverState(3, Some(Progress.ChunkObservation(3, 1.second)))
+      receive = typed(
+        Progress.observed(obs, IO.pure(scope))(_ =>
+          obs.commit(next) *> committed.complete(()) *> IO.never[Unit]
+        )
+      )
+      fiber <- receive.start
+      _ <- committed.get *> fiber.cancel
+      failed <- failures.get
+      after <- obs.get
+    yield
+      assertEquals(failed, Vector.empty)
+      // the failure still ends the run's input, as recvFailed does after a completion
+      assertEquals(after, Progress.ObserverState.empty)
+
+  test("the handshake channel refuses an observed receive before acquiring a scope"):
+    typed {
+      Bearer.inMemory[IO]().flatMap { (ours, _) =>
+        Mux.handshakeResource(ours, Set(Protocols.Handshake), Mux.Config()).use { mux =>
+          for
+            acquired <- Ref[IO].of(false)
+            channel <- mux.channel(Protocols.Handshake)
+            obs <- observer()
+            result <- typed(
+              channel.recvObserved(1024, obs, acquired.set(true).as(quiet))(batch)
+            )
+            seen <- acquired.get
+          yield (result, seen)
+        }
+      }
+    }.map(result =>
+      assertEquals(
+        result,
+        Right(
+          (
+            Left(
+              NetworkError.IllegalTransition(
+                Protocols.Handshake,
+                NetworkError.RuntimeViolation.UnexpectedProtocol(Protocols.Handshake)
+              )
+            ),
+            false
+          )
+        )
+      )
     )

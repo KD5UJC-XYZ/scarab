@@ -5,7 +5,7 @@ import cats.Monad
 import cats.effect.{Async, Clock, Deferred, Ref, Resource}
 import cats.effect.std.{Mutex, Semaphore}
 import cats.data.Chain
-import cats.mtl.Raise
+import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.{Chunk, Pull, Stream}
@@ -76,12 +76,19 @@ trait MuxChannel[F[_]]:
     * chunk (`InvalidProgressTrailing`); any failure is told to the scope once
     * ([[Progress.observed]]). One `observer` serves one run of the protocol's receives, all made
     * with this method; it counts only the input it observed.
+    *
+    * `deadline` limits the decoding of the reply, not the scope's acquisition or completion: its
+    * `Timeout` is told to the scope and raised, as the reference's `ExceededTimeLimit` is
+    * (`Driver/Limits.hs` 375-391 and 306-316 at b658ab88). `maxBytes` is the protocol's size limit;
+    * one above the largest buffer, `Int.MaxValue` bytes, is that largest buffer. The handshake
+    * channel, which the reference never observes, refuses it (`UnexpectedProtocol`).
     */
   def recvObserved[A](
-      maxBytes: Int,
+      maxBytes: Long,
       observer: Progress.Observer[F],
-      acquire: F[Progress.ReceiveScope[F]]
-  )(decoder: IncrementalDecoder[A])(using Raise[F, NetworkError]): F[A]
+      acquire: F[Progress.ReceiveScope[F]],
+      deadline: Option[Progress.Deadline] = None
+  )(decoder: IncrementalDecoder[A])(using Handle[F, NetworkError]): F[A]
 
 /** Multiplexer over one [[Bearer]]: a reader fiber routes SDUs into the ingress queue of their
   * mini-protocol and a writer fiber rotates complete SDUs between admitted outbound channels.
@@ -1463,13 +1470,34 @@ object Mux:
       receive(maxBytes, decoder.initial)(decoder.resumeForMux)
 
     def recvObserved[A](
-        maxBytes: Int,
+        maxBytes: Long,
         observer: Progress.Observer[F],
-        acquire: F[Progress.ReceiveScope[F]]
-    )(decoder: IncrementalDecoder[A])(using Raise[F, NetworkError]): F[A] =
-      Progress.observed(observer, acquire)(scope =>
-        receive(maxBytes, decoder.initial, Some(Observing(observer, scope)))(decoder.resumeForMux)
-      )
+        acquire: F[Progress.ReceiveScope[F]],
+        deadline: Option[Progress.Deadline]
+    )(decoder: IncrementalDecoder[A])(using Handle[F, NetworkError]): F[A] =
+      handshakeInput match
+        case Some(_) =>
+          NetworkError
+            .IllegalTransition(id, NetworkError.RuntimeViolation.UnexpectedProtocol(id))
+            .raise[F, A]
+        case None =>
+          // the scope registered, the decoder is started, and only its steps are timed: the
+          // reply's receipt is told outside the limit (`recvMessageObserved` and `recvMessage`,
+          // `Driver/Limits.hs` 306-316 and 375-391 at b658ab88)
+          Progress.observed(observer, acquire) { scope =>
+            val observing = Observing(observer, scope)
+            val limit = maxBytes.min(Int.MaxValue.toLong).toInt
+            F.delay(decoder.initial).flatMap { initial =>
+              val decoded = receiving(limit, initial, Some(observing))(decoder.resumeForMux)
+              lock.lock
+                .surround(
+                  deadline
+                    .fold(decoded)(time => Timed.within(time.limit, id, time.state)(decoded))
+                    .product(observing.trailing)
+                )
+                .flatMap((value, trailing) => observing.complete(trailing).as(value))
+            }
+          }
 
     /** An observed receive's observer and the scope of its reply. */
     private final case class Observing(
@@ -1493,136 +1521,141 @@ object Mux:
                 Clock[F].monotonic.flatMap(at => observer.update(_.chunk(bytes, at)))
           )
 
-      /** The reply is decoded and its bytes consumed: its receipt to the scope, then the input it
-        * left over, with its read time, kept for the next (`recvComplete`, `Driver/Progress.hs`
-        * 280-313 at b658ab88).
-        */
-      def complete(using Raise[F, NetworkError]): F[Unit] =
-        (F.delay(buffer.size.toLong), ingress.pendingSize).mapN(_ + _).flatMap { trailing =>
-          observer.get.flatMap(
-            _.complete(trailing).fold(
-              NetworkError.IllegalTransition(id, _).raise[F, Unit],
-              (receipt, left, next) => scope.complete(receipt, left) *> observer.set(next)
-            )
-          )
-        }
+      /** The input the decoded reply left over: the rest of the buffer and of the batch taken. */
+      def trailing: F[Long] = (F.delay(buffer.size.toLong), ingress.pendingSize).mapN(_ + _)
 
-    /** A receive under the channel's lock; with `observing`, the receive of
-      * [[MuxChannel.recvObserved]], which tells each wait, each batch taken and the reply's end to
-      * its scope.
-      */
-    private def receive[S, A](maxBytes: Int, initial: S, observing: Option[Observing] = None)(
+      /** The reply is decoded, leaving `trailing` bytes: its receipt to the scope, then the input
+        * it left over, with its read time, kept for the next as the receive ends (`recvComplete`,
+        * `Driver/Progress.hs` 280-313 at b658ab88).
+        */
+      def complete(trailing: Long)(using Raise[F, NetworkError]): F[Unit] =
+        observer.get.flatMap(
+          _.complete(trailing).fold(
+            NetworkError.IllegalTransition(id, _).raise[F, Unit],
+            (receipt, left, next) => scope.complete(receipt, left) *> observer.commit(next)
+          )
+        )
+
+    /** A receive under the channel's lock. */
+    private def receive[S, A](maxBytes: Int, initial: S)(
         decode: (S, Bytes) => (S, Either[Unit, DecodeResult[A]])
     )(using
         Raise[F, NetworkError]
     ): F[A] =
-      lock.lock.surround {
-        def decodeNow(cursor: S): F[A] = permitted *>
-          F.delay(buffer.view).flatMap { held =>
-            // A decoder that throws on the peer's bytes is a defect of this connection's input
-            // (network RethrowPolicy.hs: ShutdownPeer), never one of the node.
-            Either.catchNonFatal(decode(cursor, held)) match
-              case Left(cause) => NetworkError.DecoderDefect(id, cause).raise[F, A]
-              case Right((next, Left(()))) =>
-                ingress.hasPending.flatMap {
-                  case true => await(next)
-                  case false =>
-                    if held.size > maxBytes then
-                      NetworkError.IngressLimit(id, held.size).raise[F, A]
-                    else NetworkError.Decode(id, ProtocolError.MessageByteLimitExceeded).raise[F, A]
-                }
-              case Right((_, Right(DecodeResult.Decoded(value, consumed)))) =>
-                if consumed > maxBytes then NetworkError.IngressLimit(id, consumed).raise[F, A]
-                else
-                  handshakeInput match
-                    case Some(input) =>
-                      F.uncancelable { _ =>
-                        F.delay {
-                          buffer.consume(consumed)
-                          buffer.clear()
-                        } *>
-                          ingress.clearHandshakeSuffix *>
-                          input.complete
-                      }.as(value)
-                    case None =>
-                      F.uncancelable { _ =>
-                        F.delay(buffer.consume(consumed))
-                      } *> observing.traverse_(_.complete).as(value)
-              case Right((_, Right(DecodeResult.Failed(reason)))) =>
-                NetworkError.Decode(id, reason).raise[F, A]
-              case Right((next, Right(DecodeResult.NeedMore))) =>
-                ingress.hasPending.flatMap {
-                  case true => await(next)
-                  case false =>
-                    if held.size > maxBytes then
-                      NetworkError.IngressLimit(id, held.size).raise[F, A]
-                    else
-                      handshakeInput.traverse_(_.continue) *>
-                        await(next)
-                }
-          }
+      lock.lock.surround(receiving(maxBytes, initial, None)(decode))
 
-        // Wait for an SDU, or capture the entire queued ingress batch atomically into `pending`
-        // (`Network/Mux.hs:712-723`, ouroboros-network c45735a5) before feeding SDUs into `buffer`
-        // one at a time on demand without cancellation windows between dequeue and insertion.
-        def await(cursor: S): F[A] =
-          def takeOrWait: F[Captured] =
-            permitted *> F
-              .uncancelable { _ =>
-                queuedOrClosed(ingress.capturePending(handshakeInput.isDefined), closed.tryGet)
-                  .flatMap {
-                    case Some(Right(captured)) => F.pure(Some(captured))
-                    case Some(Left(reason))    => reason.raise[F, Option[Captured]]
-                    case None                  => F.pure(None)
-                  }
+    /** A receive, its caller holding the channel's lock; with `observing`, the receive of
+      * [[MuxChannel.recvObserved]], which tells each wait and each batch taken to its scope.
+      */
+    private def receiving[S, A](maxBytes: Int, initial: S, observing: Option[Observing])(
+        decode: (S, Bytes) => (S, Either[Unit, DecodeResult[A]])
+    )(using
+        Raise[F, NetworkError]
+    ): F[A] = {
+      def decodeNow(cursor: S): F[A] = permitted *>
+        F.delay(buffer.view).flatMap { held =>
+          // A decoder that throws on the peer's bytes is a defect of this connection's input
+          // (network RethrowPolicy.hs: ShutdownPeer), never one of the node.
+          Either.catchNonFatal(decode(cursor, held)) match
+            case Left(cause) => NetworkError.DecoderDefect(id, cause).raise[F, A]
+            case Right((next, Left(()))) =>
+              ingress.hasPending.flatMap {
+                case true => await(next)
+                case false =>
+                  if held.size > maxBytes then NetworkError.IngressLimit(id, held.size).raise[F, A]
+                  else NetworkError.Decode(id, ProtocolError.MessageByteLimitExceeded).raise[F, A]
               }
-              .flatMap {
-                case Some(captured) => F.pure(captured)
-                case None =>
-                  dispatch.waitChoice((id, role)).flatMap {
-                    case WaitChoice.Denied(err) => err.raise[F, Captured]
-                    case WaitChoice.Configured =>
-                      F.race(closed.get, ingress.awaitBytes) *> F.cede *> takeOrWait
-                    case WaitChoice.Unconfigured =>
-                      F.race(closed.get, F.race(dispatch.installed.get, ingress.awaitBytes)) *>
-                        F.cede *> takeOrWait
-                  }
+            case Right((_, Right(DecodeResult.Decoded(value, consumed)))) =>
+              if consumed > maxBytes then NetworkError.IngressLimit(id, consumed).raise[F, A]
+              else
+                handshakeInput match
+                  case Some(input) =>
+                    F.uncancelable { _ =>
+                      F.delay {
+                        buffer.consume(consumed)
+                        buffer.clear()
+                      } *>
+                        ingress.clearHandshakeSuffix *>
+                        input.complete
+                    }.as(value)
+                  case None =>
+                    F.uncancelable { _ =>
+                      F.delay(buffer.consume(consumed))
+                    }.as(value)
+            case Right((_, Right(DecodeResult.Failed(reason)))) =>
+              NetworkError.Decode(id, reason).raise[F, A]
+            case Right((next, Right(DecodeResult.NeedMore))) =>
+              ingress.hasPending.flatMap {
+                case true => await(next)
+                case false =>
+                  if held.size > maxBytes then NetworkError.IngressLimit(id, held.size).raise[F, A]
+                  else
+                    handshakeInput.traverse_(_.continue) *>
+                      await(next)
               }
+        }
 
-          def drainPending: F[A] =
-            F.uncancelable { _ =>
-              ingress.headPending.flatMap {
-                case None => F.pure(DrainStep.Decode)
-                case Some(h) =>
-                  F.delay {
-                    val attempted = buffer.size.toLong + h.bytes.size.toLong
-                    (attempted, buffer.appendPrefix(h.bytes))
-                  }.flatMap {
-                    case (_, (true, rest)) =>
-                      val markConsumed =
-                        if h.isWhole then handshakeInput.traverse_(_.consumed) else F.unit
-                      (ingress.advancePending(h.seq, rest) *> markConsumed)
-                        .as(DrainStep.Decode)
-                    case (attempted, (false, _)) =>
-                      F.pure(DrainStep.Overrun(attempted))
-                  }
-              }
-            }.flatMap {
-              case DrainStep.Overrun(bytes) => NetworkError.IngressLimit(id, bytes).raise[F, A]
-              case DrainStep.Decode         => decodeNow(cursor)
+      // Wait for an SDU, or capture the entire queued ingress batch atomically into `pending`
+      // (`Network/Mux.hs:712-723`, ouroboros-network c45735a5) before feeding SDUs into `buffer`
+      // one at a time on demand without cancellation windows between dequeue and insertion.
+      def await(cursor: S): F[A] =
+        def takeOrWait: F[Captured] =
+          permitted *> F
+            .uncancelable { _ =>
+              queuedOrClosed(ingress.capturePending(handshakeInput.isDefined), closed.tryGet)
+                .flatMap {
+                  case Some(Right(captured)) => F.pure(Some(captured))
+                  case Some(Left(reason))    => reason.raise[F, Option[Captured]]
+                  case None                  => F.pure(None)
+                }
+            }
+            .flatMap {
+              case Some(captured) => F.pure(captured)
+              case None =>
+                dispatch.waitChoice((id, role)).flatMap {
+                  case WaitChoice.Denied(err) => err.raise[F, Captured]
+                  case WaitChoice.Configured =>
+                    F.race(closed.get, ingress.awaitBytes) *> F.cede *> takeOrWait
+                  case WaitChoice.Unconfigured =>
+                    F.race(closed.get, F.race(dispatch.installed.get, ingress.awaitBytes)) *>
+                      F.cede *> takeOrWait
+                }
             }
 
-          observing.traverse_(_.awaiting) *> takeOrWait.flatMap {
-            case Captured.Batch(bytes) => observing.traverse_(_.chunk(bytes))
-            case Captured.Held         => F.unit
-          } *> drainPending
+        def drainPending: F[A] =
+          F.uncancelable { _ =>
+            ingress.headPending.flatMap {
+              case None => F.pure(DrainStep.Decode)
+              case Some(h) =>
+                F.delay {
+                  val attempted = buffer.size.toLong + h.bytes.size.toLong
+                  (attempted, buffer.appendPrefix(h.bytes))
+                }.flatMap {
+                  case (_, (true, rest)) =>
+                    val markConsumed =
+                      if h.isWhole then handshakeInput.traverse_(_.consumed) else F.unit
+                    (ingress.advancePending(h.seq, rest) *> markConsumed)
+                      .as(DrainStep.Decode)
+                  case (attempted, (false, _)) =>
+                    F.pure(DrainStep.Overrun(attempted))
+                }
+            }
+          }.flatMap {
+            case DrainStep.Overrun(bytes) => NetworkError.IngressLimit(id, bytes).raise[F, A]
+            case DrainStep.Decode         => decodeNow(cursor)
+          }
 
-        F.delay(buffer.size > 0)
-          .ifM(
-            ifTrue = permitted *> ingress.beginBufferedReceive *> decodeNow(initial),
-            ifFalse = ingress.hasPending.ifM(
-              ifTrue = await(initial),
-              ifFalse = decodeNow(initial)
-            )
+        observing.traverse_(_.awaiting) *> takeOrWait.flatMap {
+          case Captured.Batch(bytes) => observing.traverse_(_.chunk(bytes))
+          case Captured.Held         => F.unit
+        } *> drainPending
+
+      F.delay(buffer.size > 0)
+        .ifM(
+          ifTrue = permitted *> ingress.beginBufferedReceive *> decodeNow(initial),
+          ifFalse = ingress.hasPending.ifM(
+            ifTrue = await(initial),
+            ifFalse = decodeNow(initial)
           )
-      }
+        )
+    }

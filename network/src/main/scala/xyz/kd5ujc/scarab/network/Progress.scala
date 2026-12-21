@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import cats.effect.{Concurrent, Ref}
+import cats.Functor
+import cats.effect.{Concurrent, MonadCancelThrow, Ref}
 import cats.effect.syntax.all.*
-import cats.mtl.{Handle, Raise}
-import cats.mtl.syntax.all.*
+import cats.mtl.Handle
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.DomainError
 import scala.concurrent.duration.FiniteDuration
@@ -106,7 +106,8 @@ object Progress:
   /** What the observer knows of the input given to the decoder of the receive in progress: its
     * bytes, the previous reply's trailing input first, and the last chunk; between receives, the
     * input the last reply left over, with the read time of the chunk it came from (`ObserverState`,
-    * `Driver/Progress.hs` 102-119 at b658ab88, whose scope is a parameter here).
+    * `Driver/Progress.hs` 102-119 at b658ab88, whose `currentReceive` is kept beside it in the
+    * [[Observer]]'s cell).
     */
   final case class ObserverState(received: Long, last: Option[ChunkObservation]):
     /** A chunk of `bytes` the bound admitted, read at `at`, added to the input (`recvChunk`,
@@ -138,43 +139,74 @@ object Progress:
   object ObserverState:
     val empty: ObserverState = ObserverState(0L, None)
 
-  /** The observer of one run of a mini-protocol's receives: its chunk bound and what it knows of
-    * the input between replies. Make one for each run, as the reference builds one driver for each
-    * (`progressDriverWithLimits`, `Driver/Progress.hs` 121-128 and 184-188 at b658ab88).
+  /** The observer of one run of a mini-protocol's receives: its chunk bound, what it knows of the
+    * input between replies, and the scope of the receive in progress, in one cell, as the
+    * reference's driver keeps them in one variable (`progressDriverWithLimits` and `ObserverState`
+    * 's `currentReceive`, `Driver/Progress.hs` 102-128 and 184-188 at b658ab88). Make one for each
+    * run, as the reference builds one driver for each.
     */
-  final class Observer[F[_]] private (val bound: ChunkBound, state: Ref[F, ObserverState]):
-    private[network] def get: F[ObserverState] = state.get
-    private[network] def set(next: ObserverState): F[Unit] = state.set(next)
-    private[network] def update(f: ObserverState => ObserverState): F[Unit] = state.update(f)
+  final class Observer[F[_]: Functor] private (
+      val bound: ChunkBound,
+      cell: Ref[F, Observer.Cell[F]]
+  ):
+    private[network] def get: F[ObserverState] = cell.get.map(_.state)
+    private[network] def update(f: ObserverState => ObserverState): F[Unit] =
+      cell.update(c => c.copy(state = f(c.state)))
+
+    /** The acquired scope is the receive's (`recvStarting`, `Driver/Progress.hs` 245-249 at
+      * b658ab88).
+      */
+    private[network] def register(scope: ReceiveScope[F]): F[Unit] =
+      cell.update(_.copy(current = Some(scope)))
+
+    /** The completed reply's trailing input kept and its receive ended, in one step
+      * (`recvComplete`, `Driver/Progress.hs` 305-310 at b658ab88).
+      */
+    private[network] def commit(next: ObserverState): F[Unit] = cell.set(Observer.Cell(next, None))
+
+    /** The receive failed: the input forgotten and the receive ended in one step, giving the scope
+      * still registered, if any (`recvFailed`, `Driver/Progress.hs` 319-328 at b658ab88).
+      */
+    private[network] def fail: F[Option[ReceiveScope[F]]] =
+      cell.modify(c => (Observer.Cell(ObserverState.empty, None), c.current))
 
   object Observer:
+    /** The input known and the receive in progress (`ObserverState`, `Driver/Progress.hs` 107-119
+      * at b658ab88).
+      */
+    private[network] final case class Cell[F[_]](
+        state: ObserverState,
+        current: Option[ReceiveScope[F]]
+    )
+
     def apply[F[_]: Concurrent](bound: ChunkBound): F[Observer[F]] =
-      Ref.of[F, ObserverState](ObserverState.empty).map(new Observer(bound, _))
+      Ref.of[F, Cell[F]](Cell(ObserverState.empty, None)).map(new Observer(bound, _))
+
+  /** A receive's time limit and the protocol state it is in, named in its `Timeout`
+    * (`timeLimitForState`, `Driver/Limits.hs` 379-381 at b658ab88).
+    */
+  final case class Deadline(limit: FiniteDuration, state: String)
 
   /** Run one receive under the scope `acquire` gives, with the failure handler installed before the
     * acquisition, as `recvMessageObserved` installs it before `RecvStarting` (`Driver/Limits.hs`
-    * 299-316 at b658ab88). The scope is registered for the receive once acquired (`recvStarting`,
-    * `Driver/Progress.hs` 236-249 at b658ab88). Any failure, a raised error, a thrown exception or
-    * a cancellation, makes the observer forget the input it knew and is then told once to the
-    * registered scope, if any, and surfaces unchanged (`recvFailed`, `Driver/Progress.hs` 315-330
-    * at b658ab88). A failure of `acquire` reaches no scope. Nothing is masked: a cancellation
-    * between the acquisition and the registration reaches no scope either, as in the reference, so
-    * a provider that acquires anything must undo it itself.
+    * 306-316 at b658ab88). The scope is registered once acquired, and only then is the receive
+    * built and run (`recvStarting`, `Driver/Progress.hs` 245-249 at b658ab88). A failure, a raised
+    * error, a thrown exception or a cancellation, ends the receive in one step, the observer
+    * forgetting its input and giving the scope still registered, which is told once; the failure
+    * then surfaces unchanged (`recvFailed`, `Driver/Progress.hs` 319-330 at b658ab88). An error
+    * raised through the caller's capability, by the receive or by a callback of the scope, reaches
+    * the scope as that error. A failure of `acquire`, or a cancellation before the registration,
+    * reaches no scope, and a completed receive has none: its completion ended it
+    * ([[Observer.commit]]). Nothing is masked.
     */
   private[network] def observed[F[_], A](observer: Observer[F], acquire: F[ReceiveScope[F]])(
-      body: ReceiveScope[F] => Raise[F, NetworkError] ?=> F[A]
-  )(using F: Concurrent[F], raise: Raise[F, NetworkError]): F[A] =
-    F.ref(Option.empty[ReceiveScope[F]]).flatMap { current =>
-      def failed(cause: ReceiveFailure): F[Unit] =
-        observer.set(ObserverState.empty) *> current.get.flatMap(_.traverse_(_.failed(cause)))
-      acquire
-        .flatMap(scope =>
-          current.set(Some(scope)) *>
-            Handle
-              .allow[NetworkError](body(scope).map(_.asRight[NetworkError]))
-              .rescue(error => F.pure(error.asLeft[A]))
-        )
-        .onCancel(failed(ReceiveFailure.Cancelled))
-        .onError { case cause => failed(ReceiveFailure.Defect(cause)) }
-        .flatMap(_.fold(error => failed(ReceiveFailure.Raised(error)) *> error.raise[F, A], F.pure))
-    }
+      body: ReceiveScope[F] => F[A]
+  )(using F: MonadCancelThrow[F], handle: Handle[F, NetworkError]): F[A] =
+    def failed(cause: ReceiveFailure): F[Unit] =
+      observer.fail.flatMap(_.traverse_(_.failed(cause)))
+    handle
+      .handleWith(acquire.flatMap(scope => observer.register(scope).flatMap(_ => body(scope))))(
+        error => failed(ReceiveFailure.Raised(error)) *> handle.raise[NetworkError, A](error)
+      )
+      .onCancel(failed(ReceiveFailure.Cancelled))
+      .onError { case cause => failed(ReceiveFailure.Defect(cause)) }

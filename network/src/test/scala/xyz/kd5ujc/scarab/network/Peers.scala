@@ -25,11 +25,12 @@ object Peers:
     /** A scripted channel has no ingress batches to observe: its observed receive is its receive.
       */
     def recvObserved[A](
-        maxBytes: Int,
+        maxBytes: Long,
         observer: Progress.Observer[IO],
-        acquire: IO[Progress.ReceiveScope[IO]]
-    )(decoder: IncrementalDecoder[A])(using Raise[IO, NetworkError]): IO[A] =
-      recv(maxBytes)(decoder)
+        acquire: IO[Progress.ReceiveScope[IO]],
+        deadline: Option[Progress.Deadline]
+    )(decoder: IncrementalDecoder[A])(using Handle[IO, NetworkError]): IO[A] =
+      recv(maxBytes.min(Int.MaxValue.toLong).toInt)(decoder)
 
   /** Instrument an operation while keeping the wrapped mux's queue, admission and drain behavior.
     */
@@ -47,11 +48,12 @@ object Peers:
     ): IO[A] =
       underlying.recv(maxBytes)(decoder)
     def recvObserved[A](
-        maxBytes: Int,
+        maxBytes: Long,
         observer: Progress.Observer[IO],
-        acquire: IO[Progress.ReceiveScope[IO]]
-    )(decoder: IncrementalDecoder[A])(using Raise[IO, NetworkError]): IO[A] =
-      underlying.recvObserved(maxBytes, observer, acquire)(decoder)
+        acquire: IO[Progress.ReceiveScope[IO]],
+        deadline: Option[Progress.Deadline]
+    )(decoder: IncrementalDecoder[A])(using Handle[IO, NetworkError]): IO[A] =
+      underlying.recvObserved(maxBytes, observer, acquire, deadline)(decoder)
 
   /** Run a program whose network failures are raised through `Raise`, and observe the first one. */
   def typed[A](body: Handle[IO, NetworkError] ?=> IO[A]): IO[Either[NetworkError, A]] =
