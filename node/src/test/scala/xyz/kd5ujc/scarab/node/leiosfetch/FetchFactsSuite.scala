@@ -33,14 +33,17 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   RuntimeState,
   TimeSpan,
   TimingSnapshot,
-  Work
+  Work,
+  WorkCapacities,
+  WorkClosed
 }
+import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.given
 
-import FetchFacts.Next
+import FetchFacts.{BodyWork, Next}
 import Readiness.WakeReason
 
 /** [[FetchFacts]]: the two cases of `Test/Consensus/Leios/LeiosFetch/Wait.hs` (ouroboros-consensus
@@ -53,7 +56,7 @@ class FetchFactsSuite extends FailsOnUncaught:
 
   test("no-op runtime release floods do not create planning wakeups") {
     def loop(
-        facts: FetchFacts[IO, Int],
+        facts: Facts,
         clock: RequestClock,
         wakes: Int
     ): IO[(FiniteDuration, Int)] =
@@ -173,6 +176,92 @@ class FetchFactsSuite extends FailsOnUncaught:
     )
   }
 
+  // The runtime and the queues close when the kernel closes the work or the receipts close
+  // (`workClosing`, `Kernel.hs:281-286` at ee9649b0); a failed transfer releases its accepted
+  // claim in the step that records the failure (`withReceiptTransfer`, `ReceiptTasks.hs:85-99`).
+  test("a receipt's failure closes the runtime and every queue with it") {
+    for
+      facts <- created
+      opened <- faults(clientOf(facts, 0).use(IO.pure))
+      _ <- facts.claimLocalForge(point(0))
+      release = BodyWork[IO, Int](IO.unit, facts.runtime.releaseLocalForge[Total](point(0)))
+      transferred <- facts.receipts.withReceiptTransfer(facts.abandonBody(release))(
+        Raise[IO, Throwable].raise[Throwable, Unit](new Exception("transfer failed"))
+      )
+      refused <- faults(clientOf(facts, 1).use(IO.pure))
+      claims <- facts.facts.map(_.localForges.toList)
+      queues <- List(
+        closedOrNot(facts.metadata.canSubmit(rbHash)),
+        closedOrNot(facts.bodies.canSubmit(point(0))),
+        closedOrNot(facts.forged.canSubmit(point(0)))
+      ).sequence
+    yield
+      assert(opened.isRight)
+      assertEquals(transferred, None)
+      assertEquals(claims, Nil, "the failed transfer kept the accepted claim")
+      assertEquals(refused.map(_ => ()), Left(RuntimeError.ClientClosed))
+      assertEquals(queues, List.fill(3)(Left(WorkClosed)))
+  }
+
+  test("the kernel's close closes every queue, and the receipts stay open") {
+    for
+      facts <- created
+      before <- closedOrNot(facts.forged.canSubmit(point(0)))
+      _ <- facts.close
+      after <- List(
+        closedOrNot(facts.metadata.canSubmit(rbHash)),
+        closedOrNot(facts.bodies.canSubmit(point(0))),
+        closedOrNot(facts.forged.canSubmit(point(0)))
+      ).sequence
+      receipts <- facts.receipts.closing
+    yield
+      assertEquals(before, Right(true))
+      assertEquals(after, List.fill(3)(Left(WorkClosed)))
+      assert(!receipts)
+  }
+
+  // `withBodyWorkers` (`Client/Replies.hs:621-633` at ee9649b0): an abort abandons each body,
+  // queued or running, which releases its exact local claim in the transaction that empties the
+  // queue.
+  test(
+    "an abort of the body workers releases each body's claim in the step that empties the queue"
+  ) {
+    for
+      facts <- created
+      started <- cats.effect.Deferred[IO, Unit]
+      _ <- facts.claimLocalForge(point(0))
+      _ <- facts.claimLocalForge(point(1))
+      _ <- takeReady(facts)
+      _ <- closedOrNot(
+        facts.bodies
+          .submit(point(0), BodyWork(IO.never, facts.runtime.releaseLocalForge[Total](point(0))))
+      )
+      _ <- closedOrNot(
+        facts.bodies
+          .submit(point(1), BodyWork(IO.never, facts.runtime.releaseLocalForge[Total](point(1))))
+      )
+      result <- Handle
+        .allow[Throwable](
+          facts.bodies.withOwnedWorkN(
+            OwnedWorkers.Workers.One,
+            identity,
+            (_, work) => facts.abandonBody(work)
+          )((_, work) => started.complete(()) >> work.run.as(IO.pure(false)))(
+            started.get >> IO.raiseError[Unit](new Exception("node stopped"))
+          )
+        )
+        .rescue(IO.raiseError)
+        .attempt
+      claims <- facts.facts.map(_.localForges.toList)
+      woken <- takeReady(facts)
+      drained <- closedOrNot(facts.bodies.canSubmit(point(2)))
+    yield
+      assert(result.isLeft)
+      assertEquals(claims, Nil, "an abandoned body kept its claim")
+      assert(woken, "the release did not wake the coordinator")
+      assertEquals(drained, Left(WorkClosed), "an aborted queue admits again")
+  }
+
   // A stop can come just after its client was torn down; it must not stay for the runtime's life.
   test("a stop that comes after its client's teardown leaves nothing behind") {
     for
@@ -184,7 +273,7 @@ class FetchFactsSuite extends FailsOnUncaught:
   }
 
   // The reference's client retries its transaction on any change to what it read, signal or not.
-  List[(String, (FetchFacts[IO, Int], ClientRef[Int]) => IO[Either[RuntimeError, Next[Request]]])](
+  List[(String, (Facts, ClientRef[Int]) => IO[Either[RuntimeError, Next[Request]]])](
     "a request admitted without a signal" -> ((facts, client) =>
       admit(facts, client, 0).map(k => Next.Job((k, body(0))).asRight)
     ),
@@ -239,8 +328,8 @@ class FetchFactsSuite extends FailsOnUncaught:
   /** Whether `step` leaves a parked client waiting: a client of peer 0 parks in `next` after
     * `setup`, and the watcher it waits on must stay uncompleted through the step.
     */
-  def leavesParked[S](setup: FetchFacts[IO, Int] => IO[S])(
-      step: (FetchFacts[IO, Int], S) => IO[Unit]
+  def leavesParked[S](setup: Facts => IO[S])(
+      step: (Facts, S) => IO[Unit]
   ): IO[Unit] =
     withClient((facts, client) =>
       for
@@ -316,12 +405,12 @@ class FetchFactsSuite extends FailsOnUncaught:
   // body is the call alone: what the caller does with the request after it returns is the caller's
   // (a request lost after that goes with the client's session).
   test("a client cancelled while it takes its next request has it or left it queued") {
-    type Taking = (FetchFacts[IO, Int], ClientRef[Int]) => IO[Option[Next[Request]]]
+    type Taking = (Facts, ClientRef[Int]) => IO[Option[Next[Request]]]
     val next: Taking =
       (facts, client) => facts.next(client)(asRequest)(using failing, failing).map(Some(_))
     val take: Taking =
       (facts, client) => facts.takeRequest(client)(using failing).map(_.map(Next.Job(_)))
-    def cancelled(facts: FetchFacts[IO, Int], taking: Taking, before: Boolean) =
+    def cancelled(facts: Facts, taking: Taking, before: Boolean) =
       need(clientOf(facts, 0).allocated).flatMap((client, _) =>
         for
           early <- admit(facts, client, 0).whenA(before).as(before)
@@ -410,7 +499,9 @@ class FetchFactsSuite extends FailsOnUncaught:
     val settings = FetchSettings.default.copy(bodies = Word32.wrap(40L))
     Handle
       .allow[InvalidFetchSettings](
-        FetchFacts.create[IO, Int](settings).as(none[InvalidFetchSettings])
+        FetchFacts
+          .create[IO, Int, Unit, Unit, Throwable](settings, WorkCapacities.default, identity)
+          .as(none[InvalidFetchSettings])
       )
       .rescue(e => IO.some(e))
       .map(refusal => assertEquals(refusal, Some(InvalidFetchSettings.IngressLimitExceeded)))
@@ -418,7 +509,7 @@ class FetchFactsSuite extends FailsOnUncaught:
 
   test("a replacement client's admission reads its own session's round trip") {
     val sample = RttObservation(TimeSpan.of(100.millis), MonotonicTime.of(Duration.Zero))
-    def admitted(facts: FetchFacts[IO, Int], measured: Option[RttObservation]) =
+    def admitted(facts: Facts, measured: Option[RttObservation]) =
       need(
         clientOf(facts, 0, measured)
           .use(client =>
@@ -442,7 +533,7 @@ class FetchFactsSuite extends FailsOnUncaught:
   test("an admission freezes the round trip of the step that admits it") {
     val old = RttObservation(TimeSpan.of(100.millis), MonotonicTime.of(Duration.Zero))
     val fresh = RttObservation(TimeSpan.of(200.millis), MonotonicTime.of(Duration.Zero))
-    def raced(facts: FetchFacts[IO, Int]) =
+    def raced(facts: Facts) =
       for
         connection <- facts.connection.allocated.map(_._1)
         _ <- facts.observeRoundTrip(connection, old)
@@ -561,6 +652,9 @@ object FetchFactsSuite:
   val asRequest: (AttemptKey[Int], FetchRequest) => Either[RuntimeError, Request] =
     (key, request) => (key, request).asRight
 
+  /** Facts whose owned work carries nothing, and whose receipts fail with any exception. */
+  type Facts = FetchFacts[IO, Int, Unit, Unit, Throwable]
+
   type Transaction[A] =
     xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Transact[FetchFacts.RoundTrips, Int, A]
   type Total[A] =
@@ -573,10 +667,26 @@ object FetchFactsSuite:
     Base64.getEncoder.encodeToString(n.toString.getBytes(StandardCharsets.UTF_8))
 
   /** Facts for the default settings, on the instance given. */
-  def created(using Temporal[IO]): IO[FetchFacts[IO, Int]] =
+  def created(using Temporal[IO]): IO[Facts] =
     Handle
-      .allow[InvalidFetchSettings](FetchFacts.create[IO, Int](FetchSettings.default))
+      .allow[InvalidFetchSettings](
+        FetchFacts.create[IO, Int, Unit, Unit, Throwable](
+          FetchSettings.default,
+          WorkCapacities.default,
+          identity
+        )
+      )
       .rescue(e => IO.raiseError(new AssertionError(s"settings refused: $e")))
+
+  /** A program on owned work, or its refusal. */
+  def closedOrNot[A](body: Raise[IO, WorkClosed.type] ?=> IO[A]): IO[Either[WorkClosed.type, A]] =
+    Handle
+      .allow[WorkClosed.type](body.map(_.asRight[WorkClosed.type]))
+      .rescue(e => IO.pure(e.asLeft[A]))
+
+  /** A ranking block's hash, for the metadata queue's key. */
+  val rbHash: RbHash =
+    RbHash.fromBytes(Bytes(Vector.fill(32)(1.toByte))).getOrElse(munit.Assertions.fail("hash"))
 
   /** The result of a fault-free program, or its fault. */
   def faults[A](body: Raise[IO, RuntimeError] ?=> IO[A]): IO[Either[RuntimeError, A]] =
@@ -596,17 +706,17 @@ object FetchFactsSuite:
     )
 
   /** `takeRuntimeReady`: takes the signal if it is given, with no timer. */
-  def takeReady(facts: FetchFacts[IO, Int]): IO[Boolean] =
+  def takeReady(facts: Facts): IO[Boolean] =
     facts.readiness
       .waitForWakeup(Some(MonotonicTime.of(Duration.Zero)))
       .map(_ == WakeReason.Signalled)
 
-  def withClient[A](test: (FetchFacts[IO, Int], ClientRef[Int]) => IO[A]): IO[A] =
+  def withClient[A](test: (Facts, ClientRef[Int]) => IO[A]): IO[A] =
     created
       .flatMap(facts => need(clientOf(facts, 0).use(test(facts, _))))
 
   /** A client of `peer` on a connection of its own, which measured `measured` if anything. */
-  def clientOf(facts: FetchFacts[IO, Int], peer: Int, measured: Option[RttObservation] = None)(using
+  def clientOf(facts: Facts, peer: Int, measured: Option[RttObservation] = None)(using
       Raise[IO, RuntimeError]
   ): cats.effect.Resource[IO, ClientRef[Int]] =
     facts.connection.flatMap(connection =>
@@ -616,7 +726,7 @@ object FetchFactsSuite:
 
   /** `runtimeFixture`: a client of peer 0 with a body of 1000 bytes admitted, and the signal taken.
     */
-  def runtimeFixture: cats.effect.Resource[IO, (FetchFacts[IO, Int], AttemptKey[Int])] =
+  def runtimeFixture: cats.effect.Resource[IO, (Facts, AttemptKey[Int])] =
     for
       facts <- cats.effect.Resource.eval(created)
       client <- cats.effect.Resource
@@ -627,7 +737,7 @@ object FetchFactsSuite:
       key <- cats.effect.Resource.eval(admit(facts, client, 0) <* facts.readiness.await)
     yield (facts, key)
 
-  def admit(facts: FetchFacts[IO, Int], client: ClientRef[Int], slot: Long): IO[AttemptKey[Int]] =
+  def admit(facts: Facts, client: ClientRef[Int], slot: Long): IO[AttemptKey[Int]] =
     need(facts.enqueue(client, MonotonicTime.of(Duration.Zero), body(slot))).flatMap(
       _.fold(reason => IO.raiseError(new AssertionError(s"admission rejected: $reason")), IO.pure)
     )

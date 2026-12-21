@@ -2,9 +2,10 @@
 package xyz.kd5ujc.scarab.node.leiosfetch
 
 import cats.Order
-import cats.effect.kernel.{Deferred, Ref, Resource, Temporal}
+import cats.effect.kernel.{Deferred, Resource, Temporal}
 import cats.mtl.Raise
 import cats.syntax.all.*
+import monocle.Lens
 import xyz.kd5ujc.scarab.consensus.leios.IsBigLedgerPeer
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   Admission,
@@ -25,45 +26,105 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   RuntimeEnv,
   RuntimeError,
   RuntimeNotice,
+  OwnedWork,
   RuntimeState,
-  Work
+  Work,
+  WorkAdmission,
+  WorkCapacities
 }
+import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.protocol.EbPoint
 
-import FetchFacts.{Connection, Control, Held, Next, RoundTrips, Waited}
+import FetchFacts.{BodyWork, Connection, Control, ForgedWork, Held, Next, RoundTrips}
+import ReceiptTasks.ReceiptState
 import FetchRuntime.given
 
-/** The facts the fetch clients and the coordinator share, in one `Ref` (`Runtime`,
+/** The facts the fetch clients and the coordinator share, in one [[Shared]] state (`Runtime`,
   * ouroboros-consensus ee9649b0 `MiniProtocol/LeiosFetch/Runtime.hs:101-113`). Each transition of
-  * [[FetchRuntime]] is one `modify` of the Ref, published with the coordinator's signal by
+  * [[FetchRuntime]] is one `modify` of its Ref, published with the coordinator's signal by
   * [[Readiness.publish]]: what the reference does in one transaction, credit, leases, clocks,
   * receipts, queues and teardown together, is done here in one step or not at all. A transition
   * that fails changes nothing.
   *
-  * A client that waits for its next request waits on the Ref, as the reference's client retries its
-  * transaction: each change to the facts wakes the waiters, which run their transaction again.
+  * A client that waits for its next request waits on the state, as the reference's client retries
+  * its transaction: each change wakes the waiters, which run their transaction again.
   *
-  * Two things the reference reads in its transactions are held beside the state: whether the
-  * runtime is closing (`runtimeClosing`), and which clients were told to stop (the control message
-  * its client waits on). The round trip each connection last measured is held here too, published
-  * by its KeepAlive through [[observeRoundTrip]], so that admission reads it in its own step, as
-  * the reference reads the connection's `TVar` in the admitting transaction.
+  * What the reference reads or writes in the same transactions as the runtime's facts is held in
+  * the same state: whether the kernel closes the fetch's work (`lfkWorkClosing`); which clients
+  * were told to stop (the control message its client waits on); the round trip each connection last
+  * measured, published by its KeepAlive through [[observeRoundTrip]], so that admission reads it in
+  * its own step, as the reference reads the connection's `TVar` in the admitting transaction; the
+  * node's three queues of owned work, [[metadata]], [[bodies]] and [[forged]], whose admissions the
+  * kernel and the reply handlers compose with the facts (`Kernel.hs:620-633`, `Client/Replies.hs:
+  * 553-579` at ee9649b0); and the node's [[receipts]], whose failure is recorded with the claim it
+  * releases (`ReceiptTasks.hs:96-99`). The runtime closes when the kernel closes it or the receipts
+  * close (`runtimeClosing`, the kernel's `workClosing`, `Kernel.hs:281-283`), and so do the queues.
   *
   * A caller composes transitions into one transaction with [[atomically]], [[attempt]] and
   * [[awaitAnswer]], as the reference composes them in one `atomically`; the methods named after the
   * reference's transitions run one each. A client is opened only by [[client]], with its control:
   * what a session reads its round trip by is made there and nowhere else, so no composed
-  * transaction can open one. What the reference composes with state of its own beside the runtime
-  * (the kernel's peers, the bounded node work, the receipt tasks) cannot be one step with these
-  * facts until that state is held here too.
+  * transaction can open one. What the reference composes with state of its own beside these (the
+  * kernel's peers, the announcement state, the outstanding work) cannot be one step with them until
+  * that state is held here too.
+  *
+  * `A` is an accepted announcement, the metadata queue's payload; `G` a forged endorser block; `E`
+  * a receipt's fault.
   */
-final class FetchFacts[F[_], P] private (
-    cell: Ref[F, Held[F, P]],
-    val readiness: Readiness[F],
-    config: FetchConfig
+final class FetchFacts[F[_], P, A, G, E] private (
+    shared: Shared[F, Held[F, P, A, G, E]],
+    config: FetchConfig,
+    defect: Throwable => E
 )(using F: Temporal[F], order: Order[P]):
-  private type Tx[A] = FetchRuntime.Transact[RoundTrips, P, A]
-  private type Step[A] = FetchRuntime.Step[RoundTrips, P, A]
+  private type Tx[X] = FetchRuntime.Transact[RoundTrips, P, X]
+  private type Step[X] = FetchRuntime.Step[RoundTrips, P, X]
+  private type State = Held[F, P, A, G, E]
+
+  /** The coordinator's signal, which every change here publishes to. */
+  val readiness: Readiness[F] = shared.readiness
+
+  /** The accepted announcements whose bookkeeping the node owns (`lfkAnnouncements`,
+    * `Kernel.hs:181` at ee9649b0).
+    */
+  val metadata: OwnedWorkers[F, State, RbHash, A] =
+    OwnedWorkers(
+      shared,
+      Lens[State, OwnedWork[RbHash, A]](_.metadata)(q => _.copy(metadata = q)),
+      _.closing
+    )
+
+  /** The bodies the node prepares and writes (`lfcBodyWork`, `Client/Replies.hs:273` at ee9649b0).
+    */
+  val bodies: OwnedWorkers[F, State, EbPoint, BodyWork[F, P]] =
+    OwnedWorkers(
+      shared,
+      Lens[State, OwnedWork[EbPoint, BodyWork[F, P]]](_.bodies)(q => _.copy(bodies = q)),
+      _.closing
+    )
+
+  /** The endorser blocks forged here, to be stored (`lfkForged`, `Kernel.hs:183` at ee9649b0). */
+  val forged: OwnedWorkers[F, State, EbPoint, ForgedWork[G]] =
+    OwnedWorkers(
+      shared,
+      Lens[State, OwnedWork[EbPoint, ForgedWork[G]]](_.forged)(q => _.copy(forged = q)),
+      _.closing
+    )
+
+  /** The node's owners of accepted writes (`lfcReceiptTasks`, `Client/Replies.hs:268` at ee9649b0).
+    */
+  val receipts: ReceiptTasks[F, State, E] =
+    ReceiptTasks(
+      shared,
+      Lens[State, ReceiptState[F, E]](_.receipts)(r => _.copy(receipts = r)),
+      defect
+    )
+
+  /** A body's abandonment, for [[bodies]]' abort: its exact local claim released
+    * (`abandonBodyWork`, `Client/Replies.hs:621-633` at ee9649b0).
+    */
+  def abandonBody(work: BodyWork[F, P])(held: State): (State, Readiness.Notice) =
+    val (after, (), notice) = run(held, work.abandon)
+    (after, notice)
 
   /** The transitions, for a composed transaction; all but `openClient`, which takes what only
     * [[client]] makes.
@@ -71,30 +132,30 @@ final class FetchFacts[F[_], P] private (
   val runtime: FetchRuntime[RoundTrips, P] = FetchRuntime[RoundTrips, P]
 
   /** Runs a composed transaction that cannot fail as one step, with its signal. */
-  def atomically[A](transaction: FetchRuntime.Step[RoundTrips, P, A]): F[A] =
-    commit(run(_, transaction))
+  def atomically[X](transaction: FetchRuntime.Step[RoundTrips, P, X]): F[X] =
+    shared.commit(run(_, transaction))
 
   /** Runs a composed transaction that may fail as one step, with its signal; a fault changes
     * nothing and is raised.
     */
-  def attempt[A](transaction: FetchRuntime.Transact[RoundTrips, P, A])(using
+  def attempt[X](transaction: FetchRuntime.Transact[RoundTrips, P, X])(using
       Raise[F, RuntimeError]
-  ): F[A] = commitOrRaise(tryRun(_, transaction))
+  ): F[X] = commitOrRaise(tryRun(_, transaction))
 
   /** Runs a composed transaction until it answers, as STM retries one: a run with no answer changes
     * nothing and waits for the next change. Only that wait can be cancelled; an answer is returned.
     */
-  def awaitAnswer[A](transaction: FetchRuntime.Transact[RoundTrips, P, Option[A]])(using
+  def awaitAnswer[X](transaction: FetchRuntime.Transact[RoundTrips, P, Option[X]])(using
       Raise[F, RuntimeError]
-  ): F[A] = await[Nothing, A](_ => transaction.map(_.map(_.asRight[Nothing])), absurd => absurd)
+  ): F[X] = await[Nothing, X](_ => transaction.map(_.map(_.asRight[Nothing])), absurd => absurd)
 
   /** Runs a composed transaction that may fail, given the round trip the client's live session
     * reads now (`connectionRtt`), as one step: to admit a request as the reference admits it, with
     * the sample read in the same transaction.
     */
-  def withRoundTrip[A](client: ClientRef[P])(
-      transaction: Option[RttObservation] => FetchRuntime.Transact[RoundTrips, P, A]
-  )(using Raise[F, RuntimeError]): F[A] =
+  def withRoundTrip[X](client: ClientRef[P])(
+      transaction: Option[RttObservation] => FetchRuntime.Transact[RoundTrips, P, X]
+  )(using Raise[F, RuntimeError]): F[X] =
     commitOrRaise(held => tryRun(held, transaction(sampleOf(held, client))))
 
   /** A connection whose round trip the facts hold while the resource is in use: what its KeepAlive
@@ -102,41 +163,34 @@ final class FetchFacts[F[_], P] private (
     */
   def connection: Resource[F, Connection] =
     Resource.make(
-      commit(held =>
+      shared.write(held =>
         val opened = Connection(held.nextConnection)
         (
           held.copy(
             samples = held.samples.updated(opened, None),
             nextConnection = held.nextConnection + 1
           ),
-          ((opened, None), Readiness.Notice.Quiet)
+          opened
         )
       )
-    )(opened =>
-      commit(held =>
-        (held.copy(samples = held.samples - opened), (((), None), Readiness.Notice.Quiet))
-      )
-    )
+    )(opened => shared.write(held => (held.copy(samples = held.samples - opened), ())))
 
   /** The connection's latest round trip, as its KeepAlive writes it; nothing reads it but an
     * admission, so it wakes no one. A connection no longer in use has no sample to replace.
     */
   def observeRoundTrip(connection: Connection, sample: RttObservation): F[Unit] =
-    commit(held =>
-      (
-        held.copy(samples = held.samples.updatedWith(connection)(_.as(sample.some))),
-        (((), None), Readiness.Notice.Quiet)
-      )
+    shared.write(held =>
+      (held.copy(samples = held.samples.updatedWith(connection)(_.as(sample.some))), ())
     )
 
   /** What the facts are now. */
-  def facts: F[RuntimeState[RoundTrips, P]] = cell.get.map(_.state)
+  def facts: F[RuntimeState[RoundTrips, P]] = shared.get.map(_.state)
 
   /** The clients whose control is held here, for a test of their teardown. */
-  private[leiosfetch] def controlled: F[Set[ClientRef[P]]] = cell.get.map(_.clients.keySet)
+  private[leiosfetch] def controlled: F[Set[ClientRef[P]]] = shared.get.map(_.clients.keySet)
 
   /** What the waiting clients wait on, for a test of when they are woken. */
-  private[leiosfetch] def watcher: F[Option[Deferred[F, Unit]]] = cell.get.map(_.watching)
+  private[leiosfetch] def watcher: F[Option[Deferred[F, Unit]]] = shared.watcher
 
   /** The earliest deadline of a head (`nextDeadline`, `Runtime.hs:633-643` at ee9649b0). */
   def nextDeadline: F[Option[MonotonicTime]] = facts.map(_.nextDeadline)
@@ -151,18 +205,19 @@ final class FetchFacts[F[_], P] private (
   ): Resource[F, ClientRef[P]] =
     Resource.make(
       commitOrRaise(held =>
-        val (after, ((opened, woken), notice)) =
+        val (after, opened, notice) =
           tryRun(held, runtime.openClient[Tx](peer, peerSize, RoundTrips(connection)))
         (
           opened.fold(
             _ => after,
             client => after.copy(clients = after.clients.updated(client, Control.Running))
           ),
-          ((opened, woken), notice)
+          opened,
+          notice
         )
       )
     )(opened =>
-      commit(held =>
+      shared.commit(held =>
         run(held.copy(clients = held.clients - opened), runtime.closeClient[Step](opened))
       )
     )
@@ -195,16 +250,16 @@ final class FetchFacts[F[_], P] private (
     * caller cancelled after `next` returns loses the request, as the reference's client does when
     * it is killed after its transaction; its lease goes when the client's session closes.
     */
-  def next[E, J](client: ClientRef[P])(job: (AttemptKey[P], FetchRequest) => Either[E, J])(using
+  def next[R, J](client: ClientRef[P])(job: (AttemptKey[P], FetchRequest) => Either[R, J])(using
       Raise[F, RuntimeError],
-      Raise[F, E]
+      Raise[F, R]
   ): F[Next[J]] =
-    await[E, Next[J]](
+    await[R, Next[J]](
       held =>
         if held.clients.get(client).contains(Control.Stopping) then
-          Next.Stop[J]().asRight[E].some.pure[Tx]
+          Next.Stop[J]().asRight[R].some.pure[Tx]
         else runtime.takeRequest[Tx](client).map(_.map(job(_, _).map(Next.Job(_)))),
-      Raise[F, E].raise
+      Raise[F, R].raise
     )
 
   /** Tells the client to stop: its waiting [[next]] returns, and the next one at once. A client
@@ -217,8 +272,9 @@ final class FetchFacts[F[_], P] private (
       )
     )
 
-  /** The runtime is closing: no new client or request is admitted (`runtimeClosing`,
-    * `Runtime.hs:107-108` at ee9649b0). Waiting clients look again.
+  /** The kernel closes the fetch's work: no new client, request or owned work is admitted
+    * (`lfkWorkClosing`, read through `runtimeClosing`, `Runtime.hs:107-108` and `Kernel.hs:281-283`
+    * at ee9649b0). Waiting clients look again.
     */
   def close: F[Unit] =
     beside(held =>
@@ -292,6 +348,11 @@ final class FetchFacts[F[_], P] private (
   /** `releaseLocalForge` (`Runtime.hs:816-821` at ee9649b0). */
   def releaseLocalForge(point: EbPoint): F[Unit] = step(runtime.releaseLocalForge[Step](point))
 
+  /** The forge claims all cleared, as the kernel does when its workers end (`Kernel.hs:656` at
+    * ee9649b0).
+    */
+  def clearLocalForges: F[Unit] = step(runtime.clearLocalForges[Step])
+
   /** `transferBodyClaim` (`Runtime.hs:827-842` at ee9649b0). */
   def transferBodyClaim(key: AttemptKey[P]): F[Option[LocalToken]] =
     step(runtime.transferBodyClaim[Step](key))
@@ -300,9 +361,10 @@ final class FetchFacts[F[_], P] private (
   def settleLocalBody(point: EbPoint, token: LocalToken): F[Unit] =
     step(runtime.settleLocalBody[Step](point, token))
 
-  private def env(held: Held[F, P]): RuntimeEnv = RuntimeEnv(config, held.admission)
+  private def env(held: State): RuntimeEnv =
+    RuntimeEnv(config, if held.closing then Admission.Closing else Admission.Open)
 
-  private def sampleOf(held: Held[F, P], client: ClientRef[P]): Option[RttObservation] =
+  private def sampleOf(held: State, client: ClientRef[P]): Option[RttObservation] =
     held.state
       .liveSession(client)
       .flatMap(session => held.samples.get(session.roundTrips.connection))
@@ -312,99 +374,65 @@ final class FetchFacts[F[_], P] private (
     case RuntimeNotice.Notify => Readiness.Notice.Notify
     case RuntimeNotice.Quiet  => Readiness.Notice.Quiet
 
-  /** The facts after a change, its result with the waiters it wakes, and its notice. */
-  private type Change[A] = (Held[F, P], ((A, Option[Deferred[F, Unit]]), Readiness.Notice))
+  /** The facts after a change, its result and its notice. */
+  private type Change[X] = (State, X, Readiness.Notice)
 
   /** A run of a transition that cannot fail. */
-  private def run[A](held: Held[F, P], transition: Step[A]): Change[A] =
+  private def run[X](held: State, transition: Step[X]): Change[X] =
     val (told, state, value) = transition.run(env(held), held.state).value
     changed(held, state, value, told)
 
-  /** The facts after a run, which wakes the waiters only if it changed them: a transition leaves
-    * the very state it was given where the reference writes nothing, and a waiter's transaction is
-    * retried, as STM retries one, only on a write.
+  /** The facts after a run: the very facts it was given where the transition leaves the very state
+    * it was given, so that a run where the reference writes nothing wakes no waiter.
     */
-  private def changed[A](
-      held: Held[F, P],
+  private def changed[X](
+      held: State,
       state: RuntimeState[RoundTrips, P],
-      value: A,
+      value: X,
       told: RuntimeNotice
-  ): Change[A] =
-    if state eq held.state then (held, ((value, None), notice(told)))
-    else (held.copy(state = state, watching = None), ((value, held.watching), notice(told)))
+  ): Change[X] =
+    if state eq held.state then (held, value, notice(told))
+    else (held.copy(state = state), value, notice(told))
 
   /** A run of a transition that may fail: on a fault the facts stay as they were. */
-  private def tryRun[A](held: Held[F, P], transition: Tx[A]): Change[Either[RuntimeError, A]] =
+  private def tryRun[X](held: State, transition: Tx[X]): Change[Either[RuntimeError, X]] =
     transition.run(env(held), held.state) match
-      case Left(error)                 => (held, ((error.asLeft, None), Readiness.Notice.Quiet))
+      case Left(error)                 => (held, error.asLeft, Readiness.Notice.Quiet)
       case Right((told, state, value)) => changed(held, state, value.asRight, told)
 
-  /** The change and its signal, then the waiters it woke, with nothing between that can be
-    * cancelled.
-    */
-  private def commit[A](change: Held[F, P] => Change[A]): F[A] =
-    F.uncancelable(_ =>
-      readiness
-        .publish(cell)(change)
-        .flatMap((result, woken) => woken.traverse_(_.complete(())).as(result))
-    )
-
-  /** As [[commit]], raising a fault before anything can be cancelled. */
-  private def commitOrRaise[A](change: Held[F, P] => Change[Either[RuntimeError, A]])(using
+  /** As [[Shared.commit]], raising a fault before anything can be cancelled. */
+  private def commitOrRaise[X](change: State => Change[Either[RuntimeError, X]])(using
       Raise[F, RuntimeError]
-  ): F[A] = F.uncancelable(_ => commit(change).flatMap(raised))
+  ): F[X] = F.uncancelable(_ => shared.commit(change).flatMap(raised))
 
-  private def raised[A](result: Either[RuntimeError, A])(using Raise[F, RuntimeError]): F[A] =
+  private def raised[X](result: Either[RuntimeError, X])(using Raise[F, RuntimeError]): F[X] =
     result.fold(Raise[F, RuntimeError].raise, F.pure)
 
-  private def step[A](transition: Step[A]): F[A] = atomically(transition)
+  private def step[X](transition: Step[X]): F[X] = atomically(transition)
 
   /** A change of what is held beside the state, if there is one: it wakes the waiters, not the
     * coordinator; none wakes nobody.
     */
-  private def beside(change: Held[F, P] => Option[Held[F, P]]): F[Unit] =
-    commit(held =>
-      change(held).fold((held, (((), None), Readiness.Notice.Quiet)))(after =>
-        (after.copy(watching = None), (((), held.watching), Readiness.Notice.Quiet))
-      )
-    )
+  private def beside(change: State => Option[State]): F[Unit] =
+    shared.commit(held => (change(held).getOrElse(held), (), Readiness.Notice.Quiet))
 
   /** Runs the transaction, built from what is held, until it answers; see [[awaitAnswer]]. An
     * answer that is refused changes nothing, and the refusal is raised.
     */
-  private def await[E, A](
-      transaction: Held[F, P] => Tx[Option[Either[E, A]]],
-      refused: E => F[A]
-  )(using Raise[F, RuntimeError]): F[A] =
-    F.uncancelable(poll =>
-      F.untilDefinedM(
-        F.deferred[Unit]
-          .flatMap(fresh =>
-            readiness.publish(cell)(held =>
-              transaction(held).run(env(held), held.state) match
-                case Left(error) =>
-                  (held, (Waited.Done(error.asLeft, None), Readiness.Notice.Quiet))
-                case Right((_, _, None)) =>
-                  val watcher = held.watching.getOrElse(fresh)
-                  (
-                    held.copy(watching = Some(watcher)),
-                    (Waited.Retry(watcher), Readiness.Notice.Quiet)
-                  )
-                case Right((_, _, Some(Left(refusal)))) =>
-                  (held, (Waited.Done(refusal.asLeft.asRight, None), Readiness.Notice.Quiet))
-                case Right((told, state, Some(Right(value)))) =>
-                  val (after, ((answer, woken), notice)) = changed(held, state, value, told)
-                  (after, (Waited.Done(answer.asRight.asRight, woken), notice))
-            )
-          )
-          .flatMap {
-            case Waited.Done(result, woken) =>
-              woken.traverse_(_.complete(())) >>
-                raised(result).flatMap(_.fold(refused, F.pure)).map(Some(_))
-            case Waited.Retry(watcher) => poll(watcher.get).as(None)
-          }
-      )
-    )
+  private def await[R, X](
+      transaction: State => Tx[Option[Either[R, X]]],
+      refused: R => F[X]
+  )(using Raise[F, RuntimeError]): F[X] =
+    shared.await[Either[RuntimeError, Either[R, X]], X](held =>
+      transaction(held).run(env(held), held.state) match
+        case Left(error)         => Some((held, error.asLeft, Readiness.Notice.Quiet))
+        case Right((_, _, None)) => None
+        case Right((_, _, Some(Left(no)))) =>
+          Some((held, no.asLeft.asRight, Readiness.Notice.Quiet))
+        case Right((told, state, Some(Right(value)))) =>
+          val (after, answer, said) = changed(held, state, value, told)
+          Some((after, answer.asRight.asRight, said))
+    )(result => raised(result).flatMap(_.fold(refused, F.pure)))
 
 object FetchFacts:
   /** A connection whose last round trip the facts hold: what a session reads it by
@@ -422,40 +450,74 @@ object FetchFacts:
     case Stop()
     case Job(job: J)
 
-  /** The state, what is read beside it, and the waiters to wake at its next change. */
-  final case class Held[F[_], P](
+  /** A body admitted to be prepared and written, and its abandonment: its exact local claim
+    * released, whether shutdown wins before a worker starts it or not (`BodyWork`,
+    * `Client/Replies.hs:236-243` at ee9649b0).
+    */
+  final case class BodyWork[F[_], P](run: F[Unit], abandon: FetchRuntime.Step[RoundTrips, P, Unit])
+
+  /** An endorser block forged here, and the admission of its announcement's metadata, which its
+    * storage waits for (the forged queue's payload, `Kernel.hs:632` at ee9649b0).
+    */
+  final case class ForgedWork[G](block: G, metadata: WorkAdmission[RbHash])
+
+  /** The state, what is read with it in the same transactions, and the node's owned work. */
+  final case class Held[F[_], P, A, G, E](
       state: RuntimeState[RoundTrips, P],
       admission: Admission,
       clients: Map[ClientRef[P], Control],
       samples: Map[Connection, Option[RttObservation]],
       nextConnection: BigInt,
-      watching: Option[Deferred[F, Unit]]
-  )
+      metadata: OwnedWork[RbHash, A],
+      bodies: OwnedWork[EbPoint, BodyWork[F, P]],
+      forged: OwnedWork[EbPoint, ForgedWork[G]],
+      receipts: ReceiptState[F, E]
+  ):
+    /** `workClosing` (`Kernel.hs:281-283` at ee9649b0): the kernel closes the work, or the receipts
+      * close.
+      */
+    def closing: Boolean =
+      admission == Admission.Closing || receipts.phase != ReceiptTasks.Phase.Open
 
   /** Whether a client in use was told to stop (the control message its client waits on). */
   enum Control derives CanEqual:
     case Running, Stopping
 
-  private enum Waited[F[_], E, A]:
-    case Done(result: Either[RuntimeError, Either[E, A]], woken: Option[Deferred[F, Unit]])
-    case Retry(watcher: Deferred[F, Unit])
-
   /** Empty facts and their signal, for settings checked against what the mux admits unread, or
-    * their refusal (`newRuntime`, `Runtime.hs:209-213` at ee9649b0, which throws `InvalidConfig`).
+    * their refusal (`newRuntime`, `Runtime.hs:209-213` at ee9649b0, which throws `InvalidConfig`),
+    * with empty queues of the capacities given (`Kernel.hs:284-286`) and no receipt; `defect` gives
+    * a receipt's unexpected exception its type.
     */
-  def create[F[_], P: Order](settings: FetchSettings)(using
+  def create[F[_], P: Order, A, G, E](
+      settings: FetchSettings,
+      capacities: WorkCapacities,
+      defect: Throwable => E
+  )(using
       F: Temporal[F],
       refused: Raise[F, InvalidFetchSettings]
-  ): F[FetchFacts[F, P]] =
+  ): F[FetchFacts[F, P, A, G, E]] =
     FetchConfig
       .from(FetchConfig.MaxIngressBytes, settings)
       .fold(
         refused.raise,
         config =>
-          (
-            F.ref(
-              Held[F, P](RuntimeState.empty, Admission.Open, Map.empty, Map.empty, BigInt(0), None)
-            ),
-            Readiness.create[F]
-          ).mapN(new FetchFacts(_, _, config))
+          Readiness
+            .create[F]
+            .flatMap(readiness =>
+              Shared.create(
+                Held[F, P, A, G, E](
+                  RuntimeState.empty,
+                  Admission.Open,
+                  Map.empty,
+                  Map.empty,
+                  BigInt(0),
+                  OwnedWork.empty(capacities.metadata),
+                  OwnedWork.empty(capacities.bodies),
+                  OwnedWork.empty(capacities.forged),
+                  ReceiptState.empty
+                ),
+                readiness
+              )
+            )
+            .map(new FetchFacts(_, config, defect))
       )
