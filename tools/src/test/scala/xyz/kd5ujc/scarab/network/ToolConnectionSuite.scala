@@ -94,11 +94,13 @@ class ToolConnectionSuite extends FailsOnUncaught:
       .clientStart(suite, duplex)
       .flatMap((_, proposal) => Handshake.responder(suite, offers, proposal))
       .fold(e => fail(e.message), (answer, _) => encoded(answer))
+    // a LeiosNotify client's request, which only a responder takes
+    val request =
+      (Protocols.LeiosNotify, WireMux.Direction.Initiator, Bytes(Vector(0x81.toByte, 0.toByte)))
     // asked for a duplex multiplexer too, as `LeiosProbe listen` asked
     dialling(duplex, config.copy(duplex = true))(
       (Protocols.Handshake, WireMux.Direction.Responder, accepted),
-      // a LeiosNotify client's request, which only a responder takes
-      (Protocols.LeiosNotify, WireMux.Direction.Initiator, Bytes(Vector(0x81.toByte, 0.toByte)))
+      request
     )(mux =>
       typed(mux.channel(Protocols.LeiosNotify, Mux.Role.Responder)).flatMap(responder =>
         responder
