@@ -30,8 +30,8 @@ EXPORT = re.compile(r'(?<![\w.`])export\b')
 
 
 def clause(text: str, i: int) -> str:
-    """The export clause that starts at `i`, after the keyword: to the end of its statement, a line break, `;`
-    or a closing brace outside the selector braces it holds."""
+    """The export clause that starts at `i`, after the keyword: to the end of its statement, a line break not
+    after a comma, `;` or a closing brace outside the selector braces it holds."""
     depth, j, n = 0, i, len(text)
     while j < n:
         c = text[j]
@@ -45,7 +45,10 @@ def clause(text: str, i: int) -> str:
             if depth == 0:
                 break
             depth -= 1
-        elif depth == 0 and c in '\n;':
+        elif depth == 0 and c == ';':
+            break
+        elif depth == 0 and c == '\n' and not text[i:j].rstrip().endswith(','):
+            # a comma at the end of a line continues the clause on the next (Scala's `commaSeparated`)
             break
         j += 1
     return text[i:j]
@@ -77,6 +80,9 @@ def wild(selector: str) -> bool:
 def wildcard(expression: str) -> bool:
     """Whether an export expression (`path.selector` or `path.{selectors}`) forwards by wildcard."""
     path = split(expression, '.')
+    # an unbraced given selector takes the rest of the expression as its type, dots included
+    if any(re.match(r'given\b', segment) for segment in path[1:]):
+        return True
     last = path[-1] if len(path) > 1 else ''
     if last.startswith('{') and last.endswith('}'):
         return any(wild(s) for s in split(last[1:-1], ','))
