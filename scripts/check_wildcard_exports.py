@@ -26,6 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_imperative import code  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
+# the keyword `given`, not an identifier that starts with it: Scala's identifiers take `$` as a letter
+GIVEN = re.compile(r'given(?![\w$])')
 EXPORT = re.compile(r'(?<![\w.`])export\b')
 
 
@@ -74,14 +76,14 @@ def split(text: str, separator: str) -> list[str]:
 def wild(selector: str) -> bool:
     """A selector that forwards members it does not name: `*`, `_` (a wildcard in Scala 3) or a given
     selector, bare or by type, which forwards every given it matches."""
-    return selector in ('*', '_') or re.match(r'given\b', selector) is not None
+    return selector in ('*', '_') or GIVEN.match(selector) is not None
 
 
 def wildcard(expression: str) -> bool:
     """Whether an export expression (`path.selector` or `path.{selectors}`) forwards by wildcard."""
     path = split(expression, '.')
     # an unbraced given selector takes the rest of the expression as its type, dots included
-    if any(re.match(r'given\b', segment) for segment in path[1:]):
+    if any(GIVEN.match(segment) for segment in path[1:]):
         return True
     last = path[-1] if len(path) > 1 else ''
     if last.startswith('{') and last.endswith('}'):

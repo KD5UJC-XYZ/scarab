@@ -44,6 +44,8 @@ class WildcardExportsTest(unittest.TestCase):
                      '  val exported = 1\n',
                      '  export api.read\n  store.*\n',
                      '  export store.{read as _}\n',
+                     '  export api.given$codec.encode\n',
+                     '  export api.{given$codec, read}\n',
                      '  export a.b.{\n    x,\n    y\n  }\n'):
             with self.subTest(text=text):
                 self.assertEqual(exports.wildcards(text), [])
