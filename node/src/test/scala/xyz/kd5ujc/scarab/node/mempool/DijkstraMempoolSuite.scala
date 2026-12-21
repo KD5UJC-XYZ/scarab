@@ -311,6 +311,21 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         LocalMonitor.snapshot(held).txs.map(_.tx),
         Vector(LocalMonitor.wrapTx(Era.Dijkstra, blockForm))
       )
+      // held with its flag false, as a peer's whose scripts fail is kept (`DoNotIntervene`'s
+      // retry), it is listed with that flag: `f4` last (`LocalTxMonitor/Server.hs:54-63`,
+      // ouroboros-consensus ee9649b0)
+      val invalid = entry.held match
+        case Held.InDijkstra(h) =>
+          entry.copy(held =
+            Held.InDijkstra(h.copy(read = h.read.withIsValid(IsPhase2Valid.Phase2Invalid)))
+          )
+        case other => fail(s"not a Dijkstra transaction: $other")
+      assertEquals(
+        LocalMonitor.snapshot(held.holding(Vector(invalid))).txs.map(_.tx),
+        Vector(
+          LocalMonitor.wrapTx(Era.Dijkstra, blockForm.take(blockForm.size - 1) ++ hex("f4"))
+        )
+      )
       // a peer's is applied with its flag valid (`DoNotIntervene`), and is admitted the same
       val (_, remote) = pool(ledgerOf(s(40), tip), tip)
         .add(dijkstra(submitted), env, Source.Remote)
