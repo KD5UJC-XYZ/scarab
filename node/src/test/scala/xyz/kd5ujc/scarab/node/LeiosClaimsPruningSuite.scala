@@ -34,7 +34,7 @@ class LeiosClaimsPruningSuite extends FailsOnUncaught:
   ) {
     // each step a point where another fiber may run
     val everyStep = IORuntimeConfig(1, 2)
-    (1 to 32).toList
+    (1 to 128).toList
       .traverse { seed =>
         val program =
           for
@@ -45,17 +45,31 @@ class LeiosClaimsPruningSuite extends FailsOnUncaught:
               ReferenceBuild.Leios,
               claims = Some(claims)
             )
-            // a certifying block's check, once the acquired set is pruned at the cutoff, racing
-            // the collection that prunes it
-            late = pool.leios.immutableSlots.head.compile.drain *>
-              claims.established(stale, announcement)
-            established <- (pool.invalidBlocks.pruneBefore(cutoff), late).parTupled.map(_._2)
-          yield established
+            // certifying blocks' checks of the stale claim, racing the collection: each first
+            // reads whether the acquired set is pruned at the cutoff yet
+            check = (
+              pool.leios.snapshot.map(_.prunedSlot >= cutoff),
+              claims.established(stale, announcement).map(_.isDefined)
+            ).tupled
+            // one waits for the acquired set's pruning to be reported
+            late = pool.leios.immutableSlots.head.compile.drain *> check
+            checks <- (
+              pool.invalidBlocks.pruneBefore(cutoff),
+              (late :: List.fill(6)(check)).parSequence
+            ).parTupled
+              .map(_._2)
+          yield checks
         val seeded = java.util.Base64.getEncoder.encodeToString(seed.toString.getBytes)
         TestControl.executeEmbed(program, everyStep, Some(seeded)).map(seed -> _)
       }
       .map { results =>
-        val established = results.collect { case (seed, Some(_)) => seed }
-        assertEquals(established, Nil, "seeds whose stale claim was established")
+        val established = results.collect {
+          case (seed, checks) if checks.exists((pruned, established) => pruned && established) =>
+            seed
+        }
+        assertEquals(established, Nil, "seeds where a stale claim was established after pruning")
+        // the checks met the acquired set both before and after its pruning
+        val seen = results.flatMap(_._2.map(_._1)).toSet
+        assertEquals(seen, Set(false, true), "the checks did not straddle the pruning")
       }
   }
