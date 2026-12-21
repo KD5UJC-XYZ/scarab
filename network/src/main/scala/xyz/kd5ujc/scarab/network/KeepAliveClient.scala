@@ -15,6 +15,11 @@ trait KeepAliveClient[F[_]]:
   /** One request/response round trip; returns its duration. */
   def ping(using Raise[F, NetworkError]): F[FiniteDuration]
 
+  /** One request/response round trip: its duration and the monotonic time its checked response
+    * completed it, the clock read the duration ends at (`go`, `KeepAlive.hs` 140-146 at b658ab88).
+    */
+  def exchange(using Raise[F, NetworkError]): F[KeepAliveRtt]
+
   /** End at the client-agency boundary. */
   def done(using Raise[F, NetworkError]): F[Unit]
 
@@ -73,7 +78,8 @@ object KeepAliveClient:
               settings.limits
             )
             .fold(illegal[Unit], bytes => channel.send(bytes) *> channel.drain(channel.flush))
-        def ping(using Raise[F, NetworkError]): F[FiniteDuration] =
+        def ping(using Raise[F, NetworkError]): F[FiniteDuration] = exchange.map(_.duration)
+        def exchange(using Raise[F, NetworkError]): F[KeepAliveRtt] =
           for
             n <- generator.modify(word16)
             cookie <- KeepAlive.Cookie.from(n).fold(illegal(_), F.pure)
@@ -94,7 +100,7 @@ object KeepAliveClient:
             )
             _ <- KeepAlive.matchResponse(Some(cookie), response).fold(illegal(_), F.pure)
             finished <- Clock[F].monotonic
-          yield finished - started
+          yield KeepAliveRtt(finished - started, finished)
     }
 
   /** The generator a new client starts from. */
@@ -114,7 +120,7 @@ object KeepAliveClient:
       channel: MuxChannel[F],
       mux: Mux[F],
       settings: Settings = Settings(),
-      sample: Option[FiniteDuration => F[Unit]] = None
+      sample: Option[KeepAliveRtt => F[Unit]] = None
   ): Resource[F, Unit] =
     Temporal[F].background(pinger(channel, mux, settings, sample)).void
 
@@ -126,7 +132,7 @@ object KeepAliveClient:
       channel: MuxChannel[F],
       mux: Mux[F],
       settings: Settings,
-      sample: Option[FiniteDuration => F[Unit]],
+      sample: Option[KeepAliveRtt => F[Unit]],
       completed: Either[NetworkError, Unit] => F[Unit],
       control: F[ProtocolResults.Control],
       terminated: F[Unit]
@@ -140,7 +146,7 @@ object KeepAliveClient:
                 control.flatMap {
                   case ProtocolResults.Control.Terminate => client.done.as(Right(()))
                   case _ =>
-                    client.ping.flatMap(duration => sample.traverse_(_(duration))) *>
+                    client.exchange.flatMap(rtt => sample.traverse_(_(rtt))) *>
                       Temporal[F]
                         .race(terminated, Temporal[F].sleep(settings.interval))
                         .as(Left(()))
@@ -169,13 +175,13 @@ object KeepAliveClient:
       channel: MuxChannel[F],
       mux: Mux[F],
       settings: Settings,
-      sample: Option[FiniteDuration => F[Unit]] = None
+      sample: Option[KeepAliveRtt => F[Unit]] = None
   ): F[Unit] =
     Fibers
       .scoped[F, NetworkError, Unit](t => NetworkError.fromThrowable("keep-alive", t)) {
         apply[F](channel, settings)
           .flatMap(client =>
-            (client.ping.flatMap(duration => sample.traverse_(_(duration))) *> Temporal[F]
+            (client.exchange.flatMap(rtt => sample.traverse_(_(rtt))) *> Temporal[F]
               .sleep(settings.interval)).foreverM[Unit]
           )
       }

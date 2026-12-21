@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.network
 import cats.effect.{Deferred, IO, Ref}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
-import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.network.selection.Rng
 import xyz.kd5ujc.scarab.protocol.{KeepAlive, ProtocolError}
@@ -110,7 +109,7 @@ class KeepAliveCookieSuite extends FailsOnUncaught:
   ):
     connected(ahead(_)) { (channel, mux) =>
       for
-        samples <- Ref.of[IO, Vector[FiniteDuration]](Vector.empty)
+        samples <- Ref.of[IO, Vector[KeepAliveRtt]](Vector.empty)
         outcome <- Deferred[IO, Either[NetworkError, Unit]]
         ended <- KeepAliveClient
           .controlled(
@@ -125,14 +124,14 @@ class KeepAliveCookieSuite extends FailsOnUncaught:
           .surround(outcome.get)
         recorded <- samples.get
       yield (ended, recorded)
-    }.map(result => assertEquals(result, Right((firstMismatch, Vector.empty[FiniteDuration]))))
+    }.map(result => assertEquals(result, Right((firstMismatch, Vector.empty[KeepAliveRtt]))))
 
   test("an echoing peer gives the running client a sample for each ping"):
     (Ref.of[IO, Vector[Int]](Vector.empty), Ref.of[IO, Int](0)).tupled
       .flatMap { (seen, pings) =>
         connected(echoing(_, seen)) { (channel, mux) =>
           for
-            samples <- Ref.of[IO, Vector[FiniteDuration]](Vector.empty)
+            samples <- Ref.of[IO, Vector[KeepAliveRtt]](Vector.empty)
             outcome <- Deferred[IO, Either[NetworkError, Unit]]
             ended <- KeepAliveClient
               .controlled(

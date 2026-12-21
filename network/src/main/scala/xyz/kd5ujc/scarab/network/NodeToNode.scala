@@ -117,6 +117,10 @@ final class NodeToNodeConnection[F[_], P](
   *   like KeepAlive); the governor asks through it.
   * @param duplex
   *   The handshake agreed InitiatorAndResponder for this bearer.
+  * @param keepAliveRtt
+  *   The raw round trip of the connection's latest KeepAlive exchange, for as long as its client
+  *   runs: the reader the reference's consumers capture once per connection (`lookupKeepAliveRtt`,
+  *   ouroboros-network `KeepAlive/Registry.hs` 34-42 at b658ab88).
   */
 final class WarmConnection[F[_], P, A] private[network] (
     val version: Int,
@@ -127,6 +131,7 @@ final class WarmConnection[F[_], P, A] private[network] (
     val peerSharing: Option[PeerSharingController[F]] = None,
     val duplex: Boolean = false,
     val fetchPerformance: Option[F[FetchGsv.PeerGsv]],
+    val keepAliveRtt: KeepAliveRtt.Reader[F],
     val applications: ProtocolResults[F, A],
     val stopEstablished: F[Unit],
     noInitiatorResult: A
@@ -649,7 +654,8 @@ object NodeToNode:
       noInitiatorResult: A
   )(using Raise[F, NetworkError]): Resource[F, WarmConnection[F, P, A]] =
     for
-      performance <- Resource.eval(Ref.of[F, FetchGsv.PeerGsv](FetchGsv.default))
+      // retired when released, after the client's fiber below has ended
+      keepAliveRegistration <- KeepAliveRtt.Registration.resource[F]
       applications <- Resource.eval(ProtocolResults.create[F, A])
       keepAliveResult <- Resource.eval(
         applications.start(Protocols.KeepAlive, ProtocolResults.Temperature.Established)
@@ -659,14 +665,19 @@ object NodeToNode:
         keepAliveChannel,
         mux,
         settings.keepAlive,
-        Some(duration =>
+        Some(rtt =>
           Async[F].monotonic.flatMap { end =>
             val endPicos = BigInt(end.toNanos) * 1000
-            val measured = FetchGsv.fromSample(endPicos - BigInt(duration.toNanos) * 1000, endPicos)
-            performance.update(previous => measured.update(previous))
+            val measured =
+              FetchGsv.fromSample(endPicos - BigInt(rtt.duration.toNanos) * 1000, endPicos)
+            keepAliveRegistration.sampled(rtt, previous => measured.update(previous))
           }
         ),
-        outcome => keepAliveResult.complete(outcome.as(noInitiatorResult)),
+        // the client ended: its raw-RTT cell is retired before its result is published, as the
+        // reference's bracket retires it when the client returns (`KeepAlive/Registry.hs` 145-151
+        // at b658ab88)
+        outcome =>
+          keepAliveRegistration.retire *> keepAliveResult.complete(outcome.as(noInitiatorResult)),
         applications.control(ProtocolResults.Temperature.Established),
         applications.awaitTermination(ProtocolResults.Temperature.Established)
       )
@@ -717,7 +728,8 @@ object NodeToNode:
       settings,
       sharing,
       duplex,
-      Some(performance.get),
+      Some(keepAliveRegistration.gsv),
+      keepAliveRegistration.reader,
       applications,
       Fibers
         .scoped[F, NetworkError, Unit](NetworkError.Defect(_))(
