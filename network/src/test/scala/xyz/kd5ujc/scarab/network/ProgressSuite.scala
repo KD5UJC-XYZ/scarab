@@ -523,6 +523,29 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
       s => s.send(raw(0x82, 0x01, 0x81, 0x18, 0x01) ++ encodeReply(7, 8))
     ).map(result => assertEquals(result, Right((5L, Left(failure), Progress.ObserverState.empty))))
 
+  // A cancellation can interrupt the scope's acquisition; no scope was registered, so no callback
+  // runs, and the observer forgets its input (`progressDriverWithLimits` and `recvFailed`,
+  // Driver/Progress.hs 138-143 and 315-330 at b658ab88). The cancellation is requested inside an
+  // acquisition that masks itself, so it takes effect as the acquisition ends.
+  test("a cancellation as the scope is acquired reaches no scope and forgets the input"):
+    exchange(
+      c =>
+        for
+          obs <- observer()
+          failed <- Ref[IO].of(Vector.empty[ReceiveFailure])
+          scope = quiet.copy(failed = cause => failed.update(_ :+ cause))
+          _ <- c.recvObserved(1024, obs, IO.pure(scope))(batch)
+          kept <- obs.get
+          acquire = IO.uncancelable(_ => IO.canceled).as(scope)
+          outcome <- c.recvObserved(1024, obs, acquire)(batch).start.flatMap(_.join)
+          after <- obs.get
+          failures <- failed.get
+        yield (kept.received, outcome.isCanceled, after, failures),
+      s => s.send(raw(0x82, 0x01, 0x81, 0x18, 0x01) ++ encodeReply(7, 8))
+    ).map(result =>
+      assertEquals(result, Right((5L, true, Progress.ObserverState.empty, Vector.empty)))
+    )
+
   // --- prop_callbackFailures (Progress.hs 714-728) ---
 
   test("callback exceptions abort the receive once"):

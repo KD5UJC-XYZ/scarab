@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import cats.effect.{Concurrent, MonadCancelThrow, Ref}
+import cats.effect.{Concurrent, Ref}
 import cats.effect.syntax.all.*
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
@@ -151,29 +151,30 @@ object Progress:
     def apply[F[_]: Concurrent](bound: ChunkBound): F[Observer[F]] =
       Ref.of[F, ObserverState](ObserverState.empty).map(new Observer(bound, _))
 
-  /** Run one receive under the scope `acquire` gives. Any failure makes the observer forget the
-    * input it knew. A failure after the scope is acquired, a raised error, a thrown exception or a
-    * cancellation, is then told to the scope once and surfaces unchanged; a failure of `acquire`
-    * surfaces unchanged and reaches no scope (`recvMessageObserved`, `Driver/Limits.hs` 299-316,
-    * and `recvStarting` and `recvFailed`, `Driver/Progress.hs` 236-249 and 315-330 at b658ab88).
-    * The scope cannot be cancelled away between its acquisition and the start of the receive.
+  /** Run one receive under the scope `acquire` gives, with the failure handler installed before the
+    * acquisition, as `recvMessageObserved` installs it before `RecvStarting` (`Driver/Limits.hs`
+    * 299-316 at b658ab88). The scope is registered for the receive once acquired (`recvStarting`,
+    * `Driver/Progress.hs` 236-249 at b658ab88). Any failure, a raised error, a thrown exception or
+    * a cancellation, makes the observer forget the input it knew and is then told once to the
+    * registered scope, if any, and surfaces unchanged (`recvFailed`, `Driver/Progress.hs` 315-330
+    * at b658ab88). A failure of `acquire` reaches no scope. Nothing is masked: a cancellation
+    * between the acquisition and the registration reaches no scope either, as in the reference, so
+    * a provider that acquires anything must undo it itself.
     */
   private[network] def observed[F[_], A](observer: Observer[F], acquire: F[ReceiveScope[F]])(
       body: ReceiveScope[F] => Raise[F, NetworkError] ?=> F[A]
-  )(using F: MonadCancelThrow[F], raise: Raise[F, NetworkError]): F[A] =
-    val forget = observer.set(ObserverState.empty)
-    F.uncancelable { poll =>
-      poll(acquire).onCancel(forget).onError(_ => forget).flatMap { scope =>
-        def failed(cause: ReceiveFailure): F[Unit] = forget *> scope.failed(cause)
-        poll(
-          Handle
-            .allow[NetworkError](body(scope).map(_.asRight[NetworkError]))
-            .rescue(error => F.pure(error.asLeft[A]))
+  )(using F: Concurrent[F], raise: Raise[F, NetworkError]): F[A] =
+    F.ref(Option.empty[ReceiveScope[F]]).flatMap { current =>
+      def failed(cause: ReceiveFailure): F[Unit] =
+        observer.set(ObserverState.empty) *> current.get.flatMap(_.traverse_(_.failed(cause)))
+      acquire
+        .flatMap(scope =>
+          current.set(Some(scope)) *>
+            Handle
+              .allow[NetworkError](body(scope).map(_.asRight[NetworkError]))
+              .rescue(error => F.pure(error.asLeft[A]))
         )
-          .onCancel(failed(ReceiveFailure.Cancelled))
-          .onError { case cause => failed(ReceiveFailure.Defect(cause)) }
-          .flatMap(
-            _.fold(error => failed(ReceiveFailure.Raised(error)) *> error.raise[F, A], F.pure)
-          )
-      }
+        .onCancel(failed(ReceiveFailure.Cancelled))
+        .onError { case cause => failed(ReceiveFailure.Defect(cause)) }
+        .flatMap(_.fold(error => failed(ReceiveFailure.Raised(error)) *> error.raise[F, A], F.pure))
     }

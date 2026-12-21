@@ -55,7 +55,7 @@
   "class network.Progress.Observer": {
    "class": "Gap",
    "digest": "d11f6345d6db95ca",
-   "note": "the observer's state cell and the chunk bound, made once per run of a mini-protocol by its caller and passed to each MuxChannel.recvObserved, where progressDriverWithLimits makes them when it builds the run's driver; the state holds no current scope (ObserverState)",
+   "note": "the observer's state cell and the chunk bound, made once per run of a mini-protocol by its caller and passed to each MuxChannel.recvObserved, where progressDriverWithLimits makes them when it builds the run's driver; the receive's scope is a cell of each receive (Progress.observed), not part of this state",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -74,7 +74,7 @@
   "class network.Progress.ObserverState": {
    "class": "Gap",
    "digest": "b14fe2b11c9fbd68",
-   "note": "receivedBytes and lastChunk; the receive's scope is a parameter of Progress.observed and its callbacks, not the currentReceive field, so no state names a scope between receives",
+   "note": "receivedBytes and lastChunk; currentReceive is a cell of each receive in Progress.observed, not a field of this state, so no state names a scope between receives",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -196,8 +196,8 @@
   },
   "def network.Progress.observed": {
    "class": "Gap",
-   "digest": "96ddcd541dde901a",
-   "note": "one receive under the scope its acquisition gives, told of its failure once; the scope is a parameter, not registered in the observer's state, and the window from its acquisition to the start of the receive is masked, so a cancellation there still reaches its failure callback where the reference's may reach no callback",
+   "digest": "1f153ca4be640062",
+   "note": "one receive under the scope its acquisition gives, with the failure handler around the acquisition and the receive, the scope registered once acquired and told of a failure once, after the observer forgets its input; nothing is masked, so a failure or cancellation before the registration reaches no scope, as in the reference. The registered scope is a cell of each receive beside the observer's state, not its currentReceive field, and the observations are one function's steps, not a tracer of DriverObservation",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
