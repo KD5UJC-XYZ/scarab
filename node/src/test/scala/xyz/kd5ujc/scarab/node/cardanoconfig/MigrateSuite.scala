@@ -64,6 +64,39 @@ class MigrateSuite extends FunSuite:
         assertEquals(warnings.toList.map(w => s"Warning: ${w.message}"), stderr.init)
       case Left(error) => fail(s"refused: ${error.message}")
 
+  // `config resolve` runs cardano-config's reader first: a refusal of the reader's first steps opens its
+  // standard error, and so do the warnings when the reader read the whole file. A failure of a section, a genesis
+  // file or the tracing file comes later in the reader and prints no warning.
+  private def readAsResolved(name: String, document: JsonValue, resolved: JsonValue): Boolean =
+    val stderr = lines(required(resolved, "stderr"))
+    val config = text(required(resolved, "config"))
+    ConfigFile.read(Some(config), document) match
+      case Left(error) =>
+        assertEquals(stderr.take(2), error.message.split('\n').toList, name)
+        false
+      case Right((_, warnings)) =>
+        val failedLater = stderr.headOption.exists(line =>
+          line.startsWith(
+            "Error parsing the cardano-node configuration"
+          ) || line == "YAML exception:"
+        )
+        if failedLater then false
+        else
+          // resolution's own warnings (ConsistencyWarning) may follow the reader's
+          val shown = stderr.takeWhile(_.startsWith("Warning: "))
+          assertEquals(
+            shown.take(warnings.size),
+            warnings.toList.map(w => s"Warning: ${w.message}"),
+            name
+          )
+          true
+
+  test("config resolve: every case read as the reader reads it, the warnings of most compared") {
+    val compared =
+      cases.count(c => readAsResolved(text(required(c, "name")), input(c), required(c, "resolve")))
+    assert(compared >= 25, compared)
+  }
+
   test("the corpus holds every case its provenance records") {
     val provenance = parse(Files.readAllBytes(corpus.resolveSibling("provenance.json")))
     assertEquals(cases.size.toLong, number(required(provenance, "cases")))

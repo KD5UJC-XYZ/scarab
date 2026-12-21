@@ -7,7 +7,9 @@ release binary, which links cardano-config 2.2.3 (the schema it prints is byte-i
 one at 6ab54503). The record keeps the exit status, the migrated document (JSON for JSON input),
 the lines on standard error (the `Warning: ...` lines are `renderConfigWarning` of each warning
 `migrate` returned) and, for a document that migrated, the verdict on its own output, which is
-`migrate` run twice (`sameOutput` when it left the document as it was).
+`migrate` run twice (`sameOutput` when it left the document as it was). It keeps too what `cardano-node config
+resolve --config` printed on standard error for the same document: cardano-config's reader runs first there, so
+its refusal, or the warnings it returns, open that output.
 
 The documents are:
   - every configuration document under cardano-config's `test/examples` at the pin (its genesis
@@ -25,9 +27,11 @@ The documents are:
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -190,6 +194,32 @@ OWN = {
     "own/configuration-not-object": {"Configuration": ["x"], "ConsensusMode": "PraosMode"},
     "own/configuration-null": {"Configuration": None},
     "own/empty-object": {},
+    # Every property of every section, flat at the top level: the whole of componentPropertyNames.
+    "own/every-property-flat": {name: f"v-{name}" for name in [
+        "DatabasePath", "LedgerDB", "ConsensusMode", "LowLevelGenesisOptions",
+        "AlonzoGenesisFile", "AlonzoGenesisHash", "ByronGenesisFile", "ByronGenesisHash", "CheckpointsFile",
+        "CheckpointsFileHash", "ConwayGenesisFile", "ConwayGenesisHash", "RequiresNetworkMagic",
+        "ShelleyGenesisFile", "ShelleyGenesisHash", "StartAsNonProducingNode",
+        "AcceptedConnectionsLimit", "ChainSyncIdleTimeout", "DeadlineTargetNumberOfActiveBigLedgerPeers",
+        "DeadlineTargetNumberOfActivePeers", "DeadlineTargetNumberOfEstablishedBigLedgerPeers",
+        "DeadlineTargetNumberOfEstablishedPeers", "DeadlineTargetNumberOfKnownBigLedgerPeers",
+        "DeadlineTargetNumberOfKnownPeers", "DeadlineTargetNumberOfRootPeers", "DiffusionMode",
+        "EgressPollInterval", "ExperimentalProtocolsEnabled", "MaxConcurrencyBulkSync", "MaxConcurrencyDeadline",
+        "MinBigLedgerPeersForTrustedState", "PeerSharing", "ProtocolIdleTimeout", "ResponderCoreAffinityPolicy",
+        "SyncTargetNumberOfActiveBigLedgerPeers", "SyncTargetNumberOfActivePeers",
+        "SyncTargetNumberOfEstablishedBigLedgerPeers", "SyncTargetNumberOfEstablishedPeers",
+        "SyncTargetNumberOfKnownBigLedgerPeers", "SyncTargetNumberOfKnownPeers", "SyncTargetNumberOfRootPeers",
+        "TimeWaitTimeout", "TxSubmissionInitDelay", "TxSubmissionLogicVersion",
+        "EnableGrpc", "GrpcListenAddress", "GrpcListenPort", "GrpcSocketPath", "GrpcTlsCertificateFile",
+        "GrpcTlsChainCertificateFiles", "GrpcTlsPrivateKeyFile", "SocketPath",
+        "CapacityBytesOverride", "MempoolTimeoutCapacity", "MempoolTimeoutHard", "MempoolTimeoutSoft",
+        "DijkstraGenesisFile", "DijkstraGenesisHash", "ExperimentalHardForksEnabled",
+        "TestAllegraHardForkAtEpoch", "TestAllegraHardForkAtVersion", "TestAlonzoHardForkAtEpoch",
+        "TestAlonzoHardForkAtVersion", "TestBabbageHardForkAtEpoch", "TestBabbageHardForkAtVersion",
+        "TestConwayHardForkAtEpoch", "TestConwayHardForkAtVersion", "TestDijkstraHardForkAtEpoch",
+        "TestDijkstraHardForkAtVersion", "TestMaryHardForkAtEpoch", "TestMaryHardForkAtVersion",
+        "TestShelleyHardForkAtEpoch", "TestShelleyHardForkAtVersion",
+    ]},
     # Documents that are not objects come back unchanged.
     "own/array": [{"ConsensusMode": "PraosMode"}],
     "own/string": "config",
@@ -281,6 +311,34 @@ def migrate(data):
     return run.returncode, output, run.stderr.decode().splitlines()
 
 
+def resolve(data, file):
+    """`cardano-node config resolve --config`: cardano-config's reader runs first (`runDualResolve`), so its
+    refusal, or its warnings before anything later fails, open standard error. A configuration of this
+    repository is read in its own directory, read-only; any other document beside cardano-config's example
+    genesis files and tracing sub-file, which the examples name."""
+    with tempfile.TemporaryDirectory(prefix="cardano-config-resolve-") as scratch:
+        if file is not None:
+            directory, name = (ROOT / file).parent, Path(file).name
+        else:
+            directory, name = Path(scratch), "config.json"
+            examples = REFERENCE / "git-cardano-config"
+            for path in subprocess.run(
+                ["git", "-C", str(examples), "ls-tree", "-r", "--name-only", CONFIG_REVISION, "test/examples/"],
+                capture_output=True, text=True, check=True,
+            ).stdout.split():
+                if "genesis" in path or path.endswith("/tracing-sub.json"):
+                    target = directory / Path(path).relative_to("test/examples")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(git_show(examples, CONFIG_REVISION, path))
+            (directory / name).write_bytes(data)
+        run = subprocess.run(
+            DOCKER_RUN + ["--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{directory}:/w:ro", "--entrypoint", BINARY,
+                          IMAGE, "config", "resolve", "--config", f"/w/{name}"],
+            capture_output=True, check=False,
+        )
+    return {"config": f"/w/{name}", "exit": run.returncode, "stderr": run.stderr.decode().splitlines()}
+
+
 def verdict(name, source, doc, file):
     data = document_bytes(doc, file)
     code, output, stderr = migrate(data)
@@ -293,6 +351,7 @@ def verdict(name, source, doc, file):
     case["exit"] = code
     case["output"] = output
     case["stderr"] = stderr
+    case["resolve"] = resolve(data, file)
     if code == 0:
         again_code, again_output, again_stderr = migrate(json.dumps(output, ensure_ascii=False).encode())
         again = {"exit": again_code, "stderr": again_stderr}
