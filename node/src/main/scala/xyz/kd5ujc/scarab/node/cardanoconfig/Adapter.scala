@@ -50,10 +50,11 @@ object Adapter:
       */
     case SplitDatabase(immutable: String, volatile: String)
 
-    /** A duration whose power of ten, as picoseconds, is past what the JVM's integers hold. The
-      * reference takes `realToFrac` of it through a `Rational` (`diffTimeCodec`, cardano-config
-      * 6ab54503 `src/Cardano/Configuration/Basic.hs:55-56`, of an unbounded `scientificCodec`),
-      * whose `10 ^ exponent` it cannot hold in memory either, so it does not start on it.
+    /** A non-zero duration whose power of ten, as picoseconds, is past what the JVM's integers hold
+      * (about 10^646456992). The reference takes `realToFrac` of it through a `Rational`
+      * (`diffTimeCodec`, cardano-config 6ab54503 `src/Cardano/Configuration/Basic.hs:55-56`, of an
+      * unbounded `scientificCodec`), whose `Integer` has no such limit: it computes the power, or
+      * runs out of memory doing so. Only an operator's file can write such a number.
       */
     case DurationOutOfRange(seconds: Scientific)
 
@@ -70,8 +71,9 @@ object Adapter:
     */
   def diffTime(seconds: Scientific): Either[AdapterError, DiffTime] =
     val (coefficient, shift) = (seconds.coefficient, BigInt(seconds.base10Exponent) + 12)
+    if coefficient == 0 then Right(DiffTime.picoseconds(BigInt(0)))
     // a coefficient of fewer digits than the shift is less than one picosecond in size
-    if -shift > coefficient.abs.toString.length then
+    else if -shift > coefficient.abs.toString.length then
       Right(DiffTime.picoseconds(if coefficient.signum < 0 then BigInt(-1) else BigInt(0)))
     else if shift < 0 then
       val (quotient, remainder) = coefficient /% BigInt(10).pow((-shift).toInt)

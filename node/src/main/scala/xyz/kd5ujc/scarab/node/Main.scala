@@ -1046,8 +1046,9 @@ object Main extends IOApp:
       .leftMap(e => ConfigError(ConfigProblem.FileRead(named, e)))
 
   /** `canonicalizePath` of an absolute `path` (directory 1.3.9.0, `System/Directory/OsPath.hs`):
-    * the longest prefix of it that exists, with its links resolved, and the rest of it as written,
-    * so that a missing directory followed by `..` still names no file.
+    * the longest prefix of it that exists, with its links resolved, and the rest of it as written
+    * but for its `.` components, which the final simplification drops, so that a missing directory
+    * followed by `..` still names no file.
     */
   private def canonical(path: Path): Path =
     val count = path.getNameCount
@@ -1056,7 +1057,12 @@ object Main extends IOApp:
         Either
           .catchNonFatal(path.getRoot.resolve(path.subpath(0, n)).toRealPath())
           .toOption
-          .map(real => if n == count then real else real.resolve(path.subpath(n, count)))
+          .map(real =>
+            (n until count).iterator
+              .map(path.getName)
+              .filterNot(_.toString == ".")
+              .foldLeft(real)(_.resolve(_))
+          )
       )
       .collectFirst { case Some(resolved) => resolved }
       .getOrElse(path)

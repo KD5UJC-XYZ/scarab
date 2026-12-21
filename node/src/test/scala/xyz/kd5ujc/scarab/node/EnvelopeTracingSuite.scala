@@ -162,6 +162,13 @@ class EnvelopeTracingSuite extends munit.CatsEffectSuite:
       }
   }
 
+  directory.test("a . after the file is dropped, as canonicalizePath's simplification drops it") {
+    dir =>
+      written(dir, "options.json", """{"Options": {"Forge": {"severity": "Silence"}}}""")
+      thresholds(ReferenceBuild.Release11_2, dir, envelope(Some(""""options.json/."""")))
+        .map(silenced)
+  }
+
   directory.test("four redirects are followed and a fifth is refused; a missing file is refused") {
     dir =>
       // hop0 names hop1, ..., hop4 names hop5: four redirects reach hop4's options, five hop5's

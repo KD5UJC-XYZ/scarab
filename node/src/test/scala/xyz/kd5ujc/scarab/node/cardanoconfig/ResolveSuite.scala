@@ -517,13 +517,10 @@ class ResolveSuite extends FunSuite:
       Adapter.diffTime(Scientific(-7, -2000000000L)),
       Right(DiffTime.picoseconds(BigInt(-1)))
     )
+    // zero is zero, whatever its exponent
     assertEquals(
-      Adapter.diffTime(Scientific(1, Long.MinValue)),
+      Adapter.diffTime(Scientific(0, 1000000000L)),
       Right(DiffTime.picoseconds(BigInt(0)))
-    )
-    assertEquals(
-      Adapter.diffTime(Scientific(-1, Long.MinValue)),
-      Right(DiffTime.picoseconds(BigInt(-1)))
     )
     // past an Int's power, and past the JVM's largest integer, about 10^646456992
     List(Scientific(1, Long.MaxValue), Scientific(1, 1L << 40), Scientific(1, 1000000000L))

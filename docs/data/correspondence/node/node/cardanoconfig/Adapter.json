@@ -3,7 +3,7 @@
   "def node.cardanoconfig.Adapter.AdapterError#message": {
    "class": "Gap",
    "digest": "aa9075cb2ac9e27c",
-   "note": "the node's own refusal of a split database, and of a duration whose power of ten the reference cannot hold either",
+   "note": "the node's own refusal of a split database, and of a duration whose power of ten the JVM's integers cannot hold",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907209752",
    "structure": "differs",
    "upstream": [
@@ -31,11 +31,11 @@
   },
   "def node.cardanoconfig.Adapter.diffTime": {
    "class": "Mirror",
-   "digest": "9be4db9f8d188b9e",
+   "digest": "152c7cae218aeb7c",
    "evidence": [
     "ResolveSuite"
    ],
-   "note": "realToFrac of seconds to a DiffTime, floored to a picosecond however small; a power of ten past what the JVM's integers hold is refused, where the reference cannot finish realToFrac either",
+   "note": "realToFrac of seconds to a DiffTime, floored to a picosecond however small, zero whatever its exponent; a non-zero power of ten past what the JVM's integers hold (about 10^646456992) is refused, which the reference's Integer computes or runs out of memory on",
    "structure": "differs",
    "upstream": [
     {
@@ -84,7 +84,7 @@
   "enum node.cardanoconfig.Adapter.AdapterError": {
    "class": "Gap",
    "digest": "b4e8863feba300c5",
-   "note": "a split database, which the reference maps to MultipleDbPaths and runs on; and a duration whose power of ten no machine integer holds, on which the reference exhausts memory in realToFrac",
+   "note": "a split database, which the reference maps to MultipleDbPaths and runs on; and a duration whose power of ten the JVM's integers cannot hold, which the reference computes or runs out of memory on",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907209752",
    "structure": "differs",
    "upstream": [

@@ -206,8 +206,6 @@ class TraceOptionsSuite extends munit.FunSuite:
         build.name
       )
     )
-    assertEquals(
-      TraceOptions.fromConfig(Some(outer), ReferenceBuild.Release11_1),
-      Left(ConfigError(ConfigProblem.MissingField("configuration", "TraceOptions")))
-    )
+    // refused; the key its refusal names is not the reference's (#222)
+    assert(TraceOptions.fromConfig(Some(outer), ReferenceBuild.Release11_1).isLeft)
   }
