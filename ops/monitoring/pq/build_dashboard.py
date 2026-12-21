@@ -143,11 +143,31 @@ def build():
             (f"sum by (node) ({rate('dingo_ledger_block_transactions_total')})", "{{node}}")], "ops")))
 
     p.row("Validation time and its parts")
+    verify = "scarab_header_verify_seconds"
+    header_work = [
+        (mean(verify, "node, work"), "{{node}} {{work}} mean"),
+        (quantile(0.99, verify, "node, work"), "{{node}} {{work}} p99")]
+    header_work_desc = (
+        "One check of a header's operational certificate, KES signature and VRF proof, per peer that announces "
+        "the header. Verified: no operational certificate verdict was kept for the header when the check began, "
+        "so the signatures were verified. Reused: the verdict was kept and the check found it.")
+    applied = f"sum by (node) ({rate('scarab_blocks_applied_total')})"
+    verified = 'work="Verified"'
+    header_per_block = [
+        (f"sum by (node) ({rate(verify + '_sum', verified)}) / {applied}",
+         "{{node}} seconds of verification per applied block"),
+        (f"sum by (node, work) ({rate(verify + '_count')}) / ignoring (work) group_left {applied}",
+         "{{node}} {{work}} checks per applied block")]
+    header_per_block_desc = (
+        "The time of the checks that verified signatures, and the number of checks of each kind, over the blocks "
+        "applied in the same window. A header whose block is not applied (a fork's) is in the numerator only.")
+    process_desc = (
+        "From a block reaching the block rules to the event of its commit: the rules, the write of the block to "
+        "the store and the publication of the new chain. Blocks committed together share the commit, so in a "
+        "catch-up an earlier block of a batch also waits for the rules of the later ones.")
     p.line(
         (12, series("Scarab: block validation and application", spread("scarab_block_apply_seconds"), "s")),
-        (12, series("Scarab: header verification", spread("scarab_header_verify_seconds"), "s",
-                    "The operational certificate, the KES signature and the VRF proof of one header, ahead of the "
-                    "header rules.")))
+        (12, series("Scarab: header checks by the work they did", header_work, "s", header_work_desc)))
     p.line(
         (12, series("Scarab: post-quantum library, mean time per call by operation", [
             (per_call(), "{{node}} {{operation}}")], "s")),
@@ -171,6 +191,11 @@ def build():
             (quantile(0.99, "dingo_ledger_block_stage_duration_seconds", "node, stage"), "{{node}} {{stage}}")], "s")),
         (8, series("Dingo: block apply batch latency",
                    spread("dingo_ledger_block_apply_batch_latency_seconds"), "s")))
+    p.line(
+        (12, series("Scarab: header verification per applied block", header_per_block, "none",
+                    header_per_block_desc)),
+        (12, series("Scarab: one block from validation to commit", spread("scarab_block_process_seconds"), "s",
+                    process_desc)))
 
     p.row("Resources")
     p.line(
@@ -232,7 +257,8 @@ def build():
 
     p.row("Propagation")
     delays = "Blocks applied within ten minutes of their slot; a block of a catch-up is not observed."
-    for title, name in (("arrival at validation", "scarab_block_arrival_delay_seconds"),
+    for title, name in (("BlockFetch delivery", "scarab_blockfetch_block_delay_seconds"),
+                        ("arrival at validation", "scarab_block_arrival_delay_seconds"),
                         ("adoption", "scarab_block_adoption_delay_seconds")):
         p.line(
             (12, series(f"Scarab: slot start to {title}", [
@@ -320,46 +346,54 @@ def build():
             (within(s, name), f"{{{{node}}}} within {s} s") for name in adoption for s in (1, 3, 5)],
             "percentunit",
             "The same two adoption delays, read at the bounds 1, 3 and 5 s, which are buckets of both histograms.")))
+    delivery = ("scarab_blockfetch_block_delay_seconds", "dingo_blockfetch_block_delay_seconds")
     p.line(
-        (12, series("Both: slot start to arrival of the block, each at its own point, p50 and p95", [
-            (quantile(q, "scarab_block_arrival_delay_seconds"), f"{{{{node}}}} p{round(q * 100)}, at validation")
-            for q in (0.5, 0.95)] + [
-            (quantile(q, "dingo_blockfetch_block_delay_seconds"),
-             f"{{{{node}}}} p{round(q * 100)}, at BlockFetch delivery") for q in (0.5, 0.95)], "s",
-            "Not the same point on both: Scarab reads the clock when the block reaches validation, after its "
-            "fetch and any wait for validation; Dingo when its BlockFetch client delivers the decoded block, "
-            "before the ledger takes it. Both subtract the start of the block's slot and leave out catch-up.")),
+        (8, series("Both: slot start to BlockFetch delivery, p50 and p95", [
+            (quantile(q, name), f"{{{{node}}}} p{round(q * 100)}") for name in delivery for q in (0.5, 0.95)], "s",
+            "Wall clock less the start of the block's slot when the BlockFetch client delivers the block, before "
+            "it is validated, on both. Scarab leaves out a block delivered more than ten minutes after its slot; "
+            "Dingo observes only while it is at the tip. Scarab's buckets are Dingo's and one more at 600 s.")),
+        (8, series("Both: share of blocks delivered within 1, 3 and 5 s", [
+            (within(s, name), f"{{{{node}}}} within {s} s") for name in delivery for s in (1, 3, 5)],
+            "percentunit",
+            "The same two delivery delays, read at the bounds 1, 3 and 5 s, which are buckets of both histograms.")),
+        (8, series("Both: connections by who opened them", [
+            (sel("scarab_connections_opened", 'opener="Peer"'), "{{node}} opened by the peer"),
+            (sel("scarab_connections_opened", 'opener="Us"'), "{{node}} opened by the node"),
+            (sel("cardano_node_metrics_connectionManager_incomingConns"), "{{node}} opened by the peer"),
+            (sel("cardano_node_metrics_connectionManager_outgoingConns"), "{{node}} opened by the node")], "short",
+            "Node-to-node connections counted once each, by the side that opened them. Scarab counts a "
+            "connection from its negotiation until it starts to close; Dingo while its connection manager "
+            "tracks it.")))
+    p.line(
         (6, series("Scarab: connections by use", [
             (sel("cardano_node_metrics_connectionManager_inboundConns_int"), "{{node}} inbound"),
             (sel("cardano_node_metrics_connectionManager_outboundConns_int"), "{{node}} outbound")], "short",
             "Counted by what a connection is used for now, as the Haskell node counts: a duplex connection both "
-            "sides use is in both series, so their sum can exceed the number of connections.")),
-        (6, series("Dingo: connections by who opened them", [
-            (sel("cardano_node_metrics_connectionManager_incomingConns"), "{{node}} incoming"),
-            (sel("cardano_node_metrics_connectionManager_outgoingConns"), "{{node}} outgoing")], "short",
-            "Node-to-node connections counted once each, by the side that opened them; not the quantity of "
-            "Scarab's panel beside it.")))
-    p.line(
-        (6, series("Scarab: verification of one header", spread("scarab_header_verify_seconds", quantiles=(0.99,)),
-                   "s",
-                   "The operational certificate, the KES signature and the VRF proof of one header, verified "
-                   "ahead of the header rules, or those rules' time for a header that arrives alone; a header whose "
-                   "verdicts are kept takes almost none.")),
+            "sides use is in both series, so their sum can exceed the number of connections. Dingo exports no "
+            "such count.")),
+        (6, series("Scarab: header checks by the work they did", header_work, "s", header_work_desc)),
+        (6, series("Scarab: header verification per applied block", header_per_block, "none",
+                   header_per_block_desc)),
         (6, series("Dingo: header verification stages of one block", [
             (expr, legend) for stage in ("header_verify", "deferred_header_verify")
             for expr, legend in spread("dingo_ledger_block_stage_duration_seconds", "{{node}} {{stage}}", (0.99,),
                                        "node, stage", f'stage="{stage}"')], "s",
             "header_verify: the VRF, KES and signature checks of a fetched block's header on its arrival, or "
             "only the checks against state when ChainSync verified that header already. deferred_header_verify: "
-            "the check, and the verification where it was left to the apply. Each once per block.")),
-        (6, series("Scarab: validation and application of one block", spread("scarab_block_apply_seconds",
+            "the check, and the verification where it was left to the apply. Each once per block.")))
+    p.line(
+        (8, series("Scarab: validation and application of one block", spread("scarab_block_apply_seconds",
                                                                               quantiles=(0.99,)), "s",
-                   "The time to validate one block and apply it to the ledger state.")),
-        (6, series("Dingo: apply of one committed batch of blocks",
+                   "The time of the block rules for one block: its validation and its application to the ledger "
+                   "state, without the commit.")),
+        (8, series("Scarab: one block from validation to commit",
+                   spread("scarab_block_process_seconds", quantiles=(0.99,)), "s", process_desc)),
+        (8, series("Dingo: apply of one committed batch of blocks",
                    spread("dingo_ledger_block_apply_batch_latency_seconds", quantiles=(0.99,)), "s",
                    "From the start of applying a batch of blocks in one database transaction to its tip being "
-                   "published, the commit included; a batch is one block at the tip and up to 50 in a catch-up, "
-                   "so it is not Scarab's per-block time.")))
+                   "published, the commit included; a batch is one block at the tip and up to 50 in a catch-up. "
+                   "At the tip it is the pair of Scarab's validation to commit; in a catch-up it covers a batch.")))
     p.line(
         (8, series("Both: peers known, established and active", [
             (sel(f"cardano_node_metrics_peerSelection_{kind}Peers{suffix}"), "{{node}} " + kind.lower())

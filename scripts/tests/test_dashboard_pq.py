@@ -30,7 +30,7 @@ SUFFIXES = ("_bucket", "_sum", "_count")
 # PromQL's own words in these queries; anything else outside a selector would be a metric read without one
 WORDS = {"sum", "max", "min", "by", "rate", "increase", "deriv", "scalar", "histogram_quantile", "ignoring",
          "group_left", "le", "node", "fields", "certificate", "operation", "stage", "container", "peer", "result",
-         "window"}
+         "window", "work"}
 
 
 def exprs(dashboard):
@@ -88,6 +88,43 @@ class PqDashboardTest(unittest.TestCase):
             # a container's series are selected by the node's name
             for t in p["targets"]:
                 self.assertNotIn('container=~"qd-.*"', t["expr"], p["title"])
+
+    def test_the_quantities_both_export_at_the_same_point_are_paired_in_one_panel(self):
+        panels = {p["title"]: p for p in self.dashboard["panels"] if p["type"] != "row"}
+
+        def names(title):
+            return {base(name) for t in panels[title]["targets"] for name, _ in SELECTOR.findall(t["expr"])}
+
+        delivery = {"scarab_blockfetch_block_delay_seconds", "dingo_blockfetch_block_delay_seconds"}
+        self.assertEqual(names("Both: slot start to BlockFetch delivery, p50 and p95"), delivery)
+        shares = panels["Both: share of blocks delivered within 1, 3 and 5 s"]
+        self.assertEqual(names(shares["title"]), delivery)
+        # the bounds the shares are read at are buckets of both histograms
+        bounds = re.search(r"Buckets\.of\(([^)]*600)\)", CATALOGUE.read_text()).group(1)
+        scarab = {float(b) for b in bounds.split(",")}
+        self.assertLessEqual({1.0, 3.0, 5.0}, scarab)
+        self.assertEqual(sum(f'le=~"{s}|{s}[.]0"' in t["expr"] for t in shares["targets"] for s in (1, 3, 5)), 6)
+        self.assertEqual(names("Both: connections by who opened them"),
+                         {"scarab_connections_opened", "cardano_node_metrics_connectionManager_incomingConns",
+                          "cardano_node_metrics_connectionManager_outgoingConns"})
+        openers = [t["expr"] for t in panels["Both: connections by who opened them"]["targets"]]
+        self.assertEqual(sum('opener="Peer"' in e for e in openers), 1)
+        self.assertEqual(sum('opener="Us"' in e for e in openers), 1)
+        self.assertEqual(names("Scarab: one block from validation to commit"), {"scarab_block_process_seconds"})
+
+    def test_the_header_panels_split_the_checks_by_the_work_they_did(self):
+        panels = {p["title"]: p for p in self.dashboard["panels"] if p["type"] != "row"}
+        for t in panels["Scarab: header checks by the work they did"]["targets"]:
+            self.assertIn("by (node, work", t["expr"])
+        cost, counts = [t["expr"] for t in panels["Scarab: header verification per applied block"]["targets"]]
+        self.assertIn('scarab_header_verify_seconds_sum{environment="quantum-dingo", node=~"$node", '
+                      'work="Verified"}', cost)
+        self.assertIn("scarab_blocks_applied_total", cost)
+        self.assertIn("by (node, work)", counts)
+        # no panel reads the header checks without the label that tells real work from a kept verdict
+        for title, expr in exprs(self.dashboard):
+            if "scarab_header_verify_seconds" in expr:
+                self.assertIn("work", expr, title)
 
     def test_the_variables_read_only_the_environment(self):
         node, window = self.dashboard["templating"]["list"]
