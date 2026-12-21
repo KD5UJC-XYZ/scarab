@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.cardanoconfig
 
+import com.comcast.ip4s.{IpAddress, ipv4}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
@@ -78,15 +79,135 @@ class ResolveSuite extends FunSuite:
       case group :: base :: _ => documents(s"$group/$base")
       case _                  => fail(s"no document for $name")
 
+  /** The reader's result: the user's configuration and its warnings, or the reader's refusal. */
+  private def readFile(c: JsonValue): Either[String, (JsonObject, Vector[ConfigWarning])] =
+    ConfigFile.read(Some(s"/w/${text(required(c, "config"))}"), document(c)) match
+      case Left(error) => Left(error.message)
+      case Right((envelope, warnings)) =>
+        envelope.configuration match
+          case JsonValue.Object(configuration) => Right((configuration, warnings))
+          case other => fail(s"a configuration that is not an object: $other")
+
   /** The sections of the document as the reader reads them, or the reader's or a section's refusal.
     */
   private def readSections(c: JsonValue): Either[String, Sections.FromFile] =
-    ConfigFile.read(Some(s"/w/${text(required(c, "config"))}"), document(c)) match
-      case Left(error) => Left(error.message)
-      case Right((envelope, _)) =>
-        envelope.configuration match
-          case JsonValue.Object(configuration) => Sections.read(configuration).left.map(_.message)
-          case other => fail(s"a configuration that is not an object: $other")
+    readFile(c).flatMap((configuration, _) => Sections.read(configuration).left.map(_.message))
+
+  /** The case's command line, as cardano-config's `parseCliArgs` reads the flags the corpus uses.
+    */
+  private def commandLine(args: List[String]): Resolve.CommandLine =
+    val flags = args
+      .sliding(2)
+      .collect { case flag :: value :: Nil if flag.startsWith("--") => flag -> value }
+      .toMap
+    def has(flag: String) = args.contains(flag)
+    val database = (
+      flags.get("--database-path"),
+      flags.get("--immutable-database-path"),
+      flags.get("--volatile-database-path")
+    ) match
+      case (Some(path), _, _)           => Some(Sections.DatabasePaths.Single(path))
+      case (None, Some(imm), Some(vol)) => Some(Sections.DatabasePaths.Split(imm, vol))
+      case _                            => None
+    val address: IpAddress =
+      flags
+        .get("--grpc-listen-address")
+        .map(a => IpAddress.fromString(a).getOrElse(fail(a)))
+        .getOrElse(ipv4"127.0.0.1")
+    val endpoint = flags.get("--grpc-socket-path") match
+      case Some(path) => Some(Sections.GrpcEndpoint.UnixSocket(path))
+      case None =>
+        flags.get("--grpc-listen-port").map(p => Sections.GrpcEndpoint.Http(address, p.toInt))
+    Resolve.CommandLine(
+      database,
+      flags.get("--socket-path"),
+      Resolve.Credentials.empty.copy(
+        shelleyKes = flags.get("--shelley-kes-key").map(Resolve.KesSource.KeyFile(_)),
+        shelleyVrfKey = flags.get("--shelley-vrf-key"),
+        shelleyOperationalCertificate = flags.get("--shelley-operational-certificate")
+      ),
+      Option.when(has("--start-as-non-producing-node"))(true),
+      Option.when(has("--grpc-enable"))(true),
+      endpoint
+    )
+
+  private def some[A](a: A): Option[A] = Some(a)
+
+  /** `Render`'s weakening of the resolved sections to the form a file writes. */
+  private def weakened(r: Resolve.Resolved): Sections.FromFile =
+    import Sections.*
+    val n = r.network
+    val t = n.syncTargets
+    FromFile(
+      Storage[Partial](some(r.storage.databasePath), some(r.storage.ledgerDb)),
+      Consensus[Partial](some(r.consensus.mode)),
+      r.protocol.copy[Partial](startAsNonProducingNode = some(r.protocol.startAsNonProducingNode)),
+      Network[Partial](
+        some(n.diffusionMode),
+        some(n.maxConcurrencyBulkSync),
+        some(n.maxConcurrencyDeadline),
+        some(n.protocolIdleTimeout),
+        some(n.timeWaitTimeout),
+        some(n.egressPollInterval),
+        some(n.chainSyncIdleTimeout),
+        AcceptedConnectionsLimit[Partial](
+          some(n.acceptedConnectionsLimit.hard),
+          some(n.acceptedConnectionsLimit.soft),
+          some(n.acceptedConnectionsLimit.delay)
+        ),
+        n.deadlineTargets,
+        PeerTargets[Partial](
+          some(t.root),
+          some(t.known),
+          some(t.established),
+          some(t.active),
+          some(t.knownBigLedger),
+          some(t.establishedBigLedger),
+          some(t.activeBigLedger)
+        ),
+        some(n.minBigLedgerPeersForTrustedState),
+        n.peerSharing,
+        some(n.responderCoreAffinityPolicy),
+        some(n.experimentalProtocolsEnabled),
+        some(n.txSubmissionLogicVersion),
+        some(n.txSubmissionInitDelay)
+      ),
+      LocalConnections[Partial](
+        r.localConnections.socketPath,
+        some(r.localConnections.enableGrpc),
+        r.localConnections.grpcEndpoint
+      ),
+      Mempool[Partial](
+        r.mempool.capacityOverride,
+        some(r.mempool.timeoutSoft),
+        some(r.mempool.timeoutHard),
+        some(r.mempool.timeoutCapacity)
+      ),
+      r.testing
+        .copy[Partial](experimentalHardForksEnabled = some(r.testing.experimentalHardForksEnabled))
+    )
+
+  /** How a section of ours differs from the release's resolved one, read back with the section's
+    * own codec, if it does.
+    */
+  private def sectionDiffers(
+      section: Section,
+      ours: Sections.FromFile,
+      release: JsonObject
+  ): Option[String] =
+    def against[A](mine: A, codec: Codec[A]): Option[String] =
+      val theirs = Sections
+        .parse(release, section, codec)
+        .fold(f => fail(s"the release's ${section.name}: ${f.message}"), identity)
+      Option.when(mine != theirs)(s"${section.name}:\n    ours $mine\n    release $theirs")
+    section match
+      case Section.Storage          => against(ours.storage, Sections.storage)
+      case Section.Consensus        => against(ours.consensus, Sections.consensus)
+      case Section.Protocol         => against(ours.protocol, Sections.protocol)
+      case Section.Network          => against(ours.network, Sections.network)
+      case Section.LocalConnections => against(ours.localConnections, Sections.localConnections)
+      case Section.Mempool          => against(ours.mempool, Sections.mempool)
+      case Section.Testing          => against(ours.testing, Sections.testing)
 
   // A refusal after the sections are read: of resolution; about a file the configuration names (a
   // genesis file, which the error names in place of the main configuration file, or a genesis file's
@@ -125,4 +246,68 @@ class ResolveSuite extends FunSuite:
     val differing = verdicts.collect { case Left(d) => d }
     assert(differing.isEmpty, s"${differing.size} differ:\n${differing.take(25).mkString("\n")}")
     assert(verdicts.count(_ == Right(true)) >= 400, verdicts.count(_ == Right(true)))
+  }
+
+  test(
+    "resolution: every configuration the release resolved resolves to the same sections and warnings; every one it found inconsistent, with the same violations"
+  ) {
+    val verdicts = cases.flatMap { c =>
+      val name = text(required(c, "name"))
+      val stderr = lines(required(c, "stderr"))
+      val released = field(c, "resolved").collect { case JsonValue.Object(o) => o }
+      val inconsistent = stderr
+        .dropWhile(_.startsWith("Warning: "))
+        .headOption
+        .contains("The configuration is inconsistent:")
+      readFile(c).toOption
+        .filter((configuration, _) => Sections.read(configuration).isRight)
+        .flatMap { (configuration, readerWarnings) =>
+          val ours = Resolve.resolve(
+            commandLine(lines(required(c, "args"))),
+            JsonValue.Object(configuration)
+          )
+          (released, ours) match
+            case (Some(theirs), Right((resolved, warnings))) =>
+              val kept = field(c, "kept").map(text).flatMap(k => Section.values.find(_.name == k))
+              val sections = kept.fold(Section.values.toList)(List(_))
+              val differing = sections.flatMap(sectionDiffers(_, weakened(resolved), theirs))
+              val warned = (readerWarnings ++ warnings).map(w => s"Warning: ${w.message}").toList
+              Some(
+                Either.cond(
+                  differing.isEmpty && warned == stderr.filter(_.startsWith("Warning: ")),
+                  true,
+                  s"$name: ${differing.mkString("; ")}" +
+                    s" warnings ours ${warned} release ${stderr.filter(_.startsWith("Warning: "))}"
+                )
+              )
+            case (None, Left(error)) if inconsistent =>
+              val ourLines = error.message.split("\n", -1).toList
+              val theirs = stderr.dropWhile(_.startsWith("Warning: "))
+              Some(
+                Either.cond(
+                  ourLines == theirs.take(ourLines.length),
+                  true,
+                  s"$name:\n  ours ${ourLines}\n  release ${theirs.take(ourLines.length)}"
+                )
+              )
+            case (None, _) if inconsistent =>
+              Some(Left(s"$name: resolved here, inconsistent for the release"))
+            case (Some(_), Left(error)) =>
+              Some(Left(s"$name: refused here (${error.message}), resolved by the release"))
+            case (None, _) => None
+        }
+    }
+    val differing = verdicts.collect { case Left(d) => d }
+    assert(differing.isEmpty, s"${differing.size} differ:\n${differing.take(15).mkString("\n")}")
+    assert(verdicts.size >= 100, verdicts.size)
+  }
+
+  test("role defaults: each is the Configuration object of cardano-config's defaults file") {
+    List(Role.BlockProducer -> "config.blockproducer.json", Role.Relay -> "config.relay.json")
+      .foreach { (role, file) =>
+        val shipped = parse(
+          Files.readAllBytes(Path.of("fixtures", "reference", "cardano-config-defaults", file))
+        )
+        assertEquals(RoleDefaults.of(role), required(shipped, "Configuration"), file)
+      }
   }

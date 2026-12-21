@@ -2280,6 +2280,25 @@
         "node/src/test/scala/xyz/kd5ujc/scarab/node/cardanoconfig/MigrateSuite.scala"
       ],
       "candidateRequired": false
+    },
+    {
+      "id": "cardano-config-resolve-11.2.4",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "cardano-config 2.2.3's section decoding and resolution, as cardano-node 11.2.4's config resolve runs them: 684 runs over cardano-config's examples, cardano-node's shipped configurations and the repository's flat ones in both roles, command-line overrides, and every schema property of a full configuration set to each JSON type and to out-of-range numbers.",
+      "assertion": "For each case, Sections.read refuses a section in the release's words; a configuration the release resolved resolves through Resolve.resolve to the same sections, read back with the sections' codecs, and the same warnings in order; one the release found inconsistent is refused with the same violations. RoleDefaults is cardano-config's defaults files.",
+      "rationale": "Every refusal of an 11.2 envelope configuration, and every setting the node runs on from one, must be the reference's.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+      "resolution": "Every recorded verdict is compared whole. A refusal at the genesis files, their injection or the command line is left to the reading of those, which come with the envelope's wiring (#1002).",
+      "evidence": [
+        "fixtures/reference/cardano-config-resolve/README.md",
+        "fixtures/reference/cardano-config-resolve/provenance.json",
+        "fixtures/reference/cardano-config-defaults/README.md",
+        "scripts/oracle/cardano-config-resolve/run.py",
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ResolveSuite.scala"
+      ],
+      "candidateRequired": false
     }
   ]
 }

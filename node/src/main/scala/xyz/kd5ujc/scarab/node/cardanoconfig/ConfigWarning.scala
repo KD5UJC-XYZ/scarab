@@ -9,8 +9,8 @@ import xyz.kd5ujc.scarab.ledger.json.JsonKey
   * `renderConfigWarning` (`61-90`). cardano-node 11.2.4 traces each at start, after
   * `cardano-config: ` (`CardanoConfigResolve.hs:210-213`, at cardano-node 11.2.4).
   *
-  * `ConsistencyWarning`, a check of the resolved configuration, belongs to resolution, which the
-  * node does not run on an envelope yet (#1002).
+  * Resolution's `ConsistencyWarning` s, whose text is a check's description or the gRPC TLS
+  * downgrade's, are [[CheckFailed]] and [[GrpcTlsDowngrade]].
   */
 enum ConfigWarning:
   /** Keys at the `Configuration` level that no parser recognises (`checkUnknownKeys`, which raises
@@ -30,7 +30,19 @@ enum ConfigWarning:
   /** A key both beside `Configuration` and inside it: the one inside is kept. */
   case EnvelopeKeyCollision(key: JsonKey)
 
+  /** `ConsistencyWarning` of a check of severity `CheckWarning` that failed (`runConfigChecks`). */
+  case CheckFailed(check: Resolve.ConfigCheck)
+
+  /** `ConsistencyWarning` of `grpcTlsDowngradeWarning`. */
+  case GrpcTlsDowngrade
+
   def message: String = this match
+    case CheckFailed(check) => check.description
+    case GrpcTlsDowngrade =>
+      "the command line replaces the gRPC endpoint the configuration file sets, and the file's " +
+        "endpoint served TLS while the command line's does not, so the certificate and private key " +
+        "are dropped and the server listens in plaintext. Pass --grpc-tls-certificate and " +
+        "--grpc-tls-private-key alongside the endpoint flags to keep TLS"
     case UnrecognisedKeys(keys) =>
       s"unrecognised configuration key(s): ${keys.toList.map(_.text.asString).mkString(", ")} (ignored)"
     case MigratedToCurrentFormat =>
