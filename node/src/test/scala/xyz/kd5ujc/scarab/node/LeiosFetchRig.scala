@@ -9,7 +9,7 @@ import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{EbBounds, LeiosVotingHorizon, StdGen}
 import xyz.kd5ujc.scarab.network.{HotBundle, IngressLimits, Mux, NodeToNode, NodeToNodeServer}
-import xyz.kd5ujc.scarab.protocol.{EbPoint, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, NtnVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError, LeiosStoreSuite}
 
@@ -19,16 +19,26 @@ import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError, LeiosSto
 object LeiosFetchRig:
   private val ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios)
 
+  /** The version both sides offer at most: 16, the first whose connections run the Leios
+    * mini-protocols (`versionHasLeios`, `Ouroboros/Consensus/Network/NodeToNode.hs:1694-1695` at
+    * ouroboros-consensus ee9649b0).
+    */
+  private val version = NtnVersion.V16
+
   /** A connection the Leios build dials, with its ingress limits: a reply to a client that is not
     * running ends it.
     */
-  val dialling: NodeToNode.Settings =
-    NodeToNode.Settings(bundle = HotBundle.Leios, mux = Mux.Config(ingress = ingress))
+  val dialling: NodeToNode.Settings = NodeToNode.Settings(
+    bundle = HotBundle.Leios,
+    mux = Mux.Config(ingress = ingress),
+    maxVersion = version
+  )
 
-  /** A connection the Leios build accepts, with the same limits. */
+  /** A connection the Leios build accepts, with the same limits and versions. */
   val accepting: NodeToNodeServer.Settings = NodeToNodeServer.Settings(
     bundle = HotBundle.Leios,
-    mux = Mux.Config(role = Mux.Role.Responder, ingress = ingress)
+    mux = Mux.Config(role = Mux.Role.Responder, ingress = ingress),
+    maxVersion = version
   )
 
   /** The node's fetch over `store`, from its complete closures, acquiring on `acquisitions`. */

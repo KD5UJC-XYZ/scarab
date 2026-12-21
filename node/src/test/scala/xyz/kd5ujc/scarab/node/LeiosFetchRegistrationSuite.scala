@@ -563,6 +563,28 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
           )
       )
 
+  test("the rig's connections agree version 16, the first with the Leios mini-protocols") {
+    for
+      (a, b) <- Bearer.inMemory[IO](64)
+      version <- typed(
+        Served
+          .accept(b, magic, handlers(None), LeiosFetchRig.accepting)
+          .background
+          .surround(
+            NodeToNode
+              .warmOverWithResults[IO, Bytes, Unit](
+                a,
+                magic,
+                ChainSyncFixtures.rawItem,
+                (),
+                LeiosFetchRig.dialling
+              )
+              .use(warm => IO.pure(warm.version))
+          )
+      )
+    yield assertEquals(version, Right(16))
+  }
+
   test("the LeiosNotify server holds the requests, answers the quit, and starts again after it") {
     for
       (a, b) <- Bearer.inMemory[IO](64)

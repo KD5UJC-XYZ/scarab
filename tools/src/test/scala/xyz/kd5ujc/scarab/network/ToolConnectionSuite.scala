@@ -13,14 +13,15 @@ import Peers.typed
   */
 class ToolConnectionSuite extends FailsOnUncaught:
   private val suite = Handshake.Suite.LeiosNodeToNode
-  private val offers = Vector(14 -> Handshake.Data(42L, initiatorOnly = true))
+  // the first version with the Leios mini-protocols (`versionHasLeios`)
+  private val offers = Vector(16 -> Handshake.Data(42L, initiatorOnly = true))
   private val config = Mux.Config(ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios))
 
   private def encoded(message: Handshake.Message): Bytes =
     Handshake.encode(suite, message).fold(e => fail(e.message), identity)
 
   private def refusal(text: String): Handshake.Message =
-    Handshake.Message.Refuse(Handshake.Reason.Refused(14, text))
+    Handshake.Message.Refuse(Handshake.Reason.Refused(16, text))
 
   /** A tool's connection to a peer that sends `sdus`, each a protocol and its payload, as the
     * responder.
@@ -50,7 +51,7 @@ class ToolConnectionSuite extends FailsOnUncaught:
         ended,
         Left(
           NetworkError.HandshakeRefused(
-            NetworkError.HandshakeFailure.Remote(Handshake.Reason.Refused(14, text))
+            NetworkError.HandshakeFailure.Remote(Handshake.Reason.Refused(16, text))
           )
         )
       )
