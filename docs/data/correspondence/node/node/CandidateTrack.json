@@ -22,8 +22,15 @@
   "def node.CandidateTrack.move": null,
   "object node.CandidateState": null,
   "object node.CandidateTrack": null,
-  "val node.CandidateState.initial": null,
   "val node.CandidateTrack.initial": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.CandidateState.initial"
+   ],
+   "reason": "a session's candidate state before its first batch, under the session's build, which its index is scanned under (#1688)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/CandidateTrack.scala"
 }

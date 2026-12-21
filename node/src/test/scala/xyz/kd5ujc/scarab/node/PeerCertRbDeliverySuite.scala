@@ -34,7 +34,7 @@ import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.ledger.{GenesisInternalProblem, Header, PeerError}
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.{ChainSync, NtNHeader, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, NtNHeader, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
 
@@ -111,12 +111,62 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
         case other               => fail(s"block ${h.blockNo}: $other")
     }
     val after = rules.validate(anchor, Some(anchorTip), parent, certifyingHeader) match
-      case Outcome.Valid(next: NodeHeaderState.Shelley) => next.leiosView
+      case Outcome.Valid(next: NodeHeaderState.Shelley) => next
       case other                                        => fail(s"block 24193: $other")
-    NodeHeaderRules.certRbInfo(certifyingHeader, Some(headers(2).slot), after, parent)
+    NodeHeaderRules.certRbInfo(after.claimed, Some(headers(2).slot), after.leiosView, parent)
 
   private def tipOf(h: Header) =
     ChainSync.Tip(h.point, ChainSync.UInt64.saturating(h.blockNo))
+
+  /** A peer whose ChainSync intersects at `anchorPoint` and answers each request for a batch with
+    * the next of `batches`, and nothing after them.
+    */
+  private def replaying(
+      batches: Ref[IO, List[IO[Vector[ChainSyncClient.Update[NtNHeader]]]]],
+      anchorPoint: ChainSync.Point,
+      tip: ChainSync.Tip
+  ): ChainSyncClient[IO, NtNHeader] =
+    new ChainSyncClient[IO, NtNHeader]:
+      def findIntersect(points: Vector[ChainSync.Point])(using Raise[IO, NetworkError]) =
+        IO.pure(Option.when(points.contains(anchorPoint))(anchorPoint -> tip))
+      def findIntersectResult(points: Vector[ChainSync.Point])(using
+          Raise[IO, NetworkError]
+      ) =
+        findIntersect(points).map(
+          _.fold[ChainSyncClient.Intersection](ChainSyncRuntime.Intersection.NotFound(tip))(
+            (point, remote) => ChainSyncRuntime.Intersection.Found(point, remote)
+          )
+        )
+      def requestNext(using Raise[IO, NetworkError]) =
+        IO.raiseError[ChainSyncClient.Update[NtNHeader]](
+          new AssertionError("batch interface expected")
+        )
+      def requestNextBatch(n: Int)(using Raise[IO, NetworkError]) =
+        batches.modify {
+          case next :: rest => rest -> next
+          case Nil          => Nil -> IO.never[Vector[ChainSyncClient.Update[NtNHeader]]]
+        }.flatten
+      def done(using Raise[IO, NetworkError]) = IO.unit
+      def idle = IO.pure(true)
+      def idling = IO.pure(true)
+
+  /** A multiplexer that offers no channel and closes with what `closeReason` holds. */
+  private def closing(closeReason: Deferred[IO, NetworkError]): Mux[IO] =
+    new Mux[IO]:
+      def installApplication(initiators: Set[Int], responders: Set[Int])(using
+          Raise[IO, NetworkError]
+      ): IO[Unit] = IO.unit
+      def awaitResponderActivity(using Raise[IO, NetworkError]) = IO.never[Unit]
+      def channel(protocol: Int)(using Raise[IO, NetworkError]): IO[MuxChannel[IO]] =
+        NetworkError
+          .IllegalTransition(protocol, NetworkError.RuntimeViolation.UnexpectedProtocol(protocol))
+          .raise[IO, MuxChannel[IO]]
+      def channel(protocol: Int, @scala.annotation.unused role: Mux.Role)(using
+          Raise[IO, NetworkError]
+      ): IO[MuxChannel[IO]] = channel(protocol)
+      def closed = closeReason.get
+      def failure = closeReason.tryGet
+      def abort(reason: NetworkError) = closeReason.complete(reason).void
 
   /** What the test sees happen, in the order it must: the certifying block's request is allocated,
     * the peer then rolls back past its predecessor, and only then is the block requested.
@@ -132,8 +182,12 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
     * value and the peer rolls back to 24,191; only then is 24,192's body released, and the client
     * takes 24,193's request and enters `requestRun`, when the session's header history no longer
     * holds the predecessor 24,192. Decisions are taken one at a time ([[FetchCoordinator.step]]).
+    * The pool decides under `decisions`; the session's settings name `build`.
     */
-  private def delivered: IO[BlockPool.Admission] =
+  private def delivered(
+      build: Option[ReferenceBuild],
+      decisions: ReferenceBuild = ReferenceBuild.Leios
+  ): IO[BlockPool.Admission] =
     val tip = tipOf(certifyingHeader)
     val anchorPoint = anchorTip.point
     val rollbackPoint = headers(1).point
@@ -174,32 +228,10 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
       pool <- BlockPool.create[IO](
         BlockPool.FetchPolicy(),
         BlockPool.AttributionPolicy(),
-        ReferenceBuild.Leios,
+        decisions,
         Some(IO.pure(ours))
       )
-      chainSync = new ChainSyncClient[IO, NtNHeader]:
-        def findIntersect(points: Vector[ChainSync.Point])(using Raise[IO, NetworkError]) =
-          IO.pure(Option.when(points.contains(anchorPoint))(anchorPoint -> tip))
-        def findIntersectResult(points: Vector[ChainSync.Point])(using
-            Raise[IO, NetworkError]
-        ) =
-          findIntersect(points).map(
-            _.fold[ChainSyncClient.Intersection](ChainSyncRuntime.Intersection.NotFound(tip))(
-              (point, remote) => ChainSyncRuntime.Intersection.Found(point, remote)
-            )
-          )
-        def requestNext(using Raise[IO, NetworkError]) =
-          IO.raiseError[ChainSyncClient.Update[NtNHeader]](
-            new AssertionError("batch interface expected")
-          )
-        def requestNextBatch(n: Int)(using Raise[IO, NetworkError]) =
-          batches.modify {
-            case next :: rest => rest -> next
-            case Nil          => Nil -> IO.never[Vector[ChainSyncClient.Update[NtNHeader]]]
-          }.flatten
-        def done(using Raise[IO, NetworkError]) = IO.unit
-        def idle = IO.pure(true)
-        def idling = IO.pure(true)
+      chainSync = replaying(batches, anchorPoint, tip)
       // 24,192's body kept back until released; 24,193's given at once, its request recorded
       blockFetch = new BlockFetchClient[IO]:
         def requestRange(from: ChainSync.Point, to: ChainSync.Point)(using
@@ -214,21 +246,7 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
           )
         def done(using Raise[IO, NetworkError]) = IO.unit
         def idle = IO.pure(true)
-      mux = new Mux[IO]:
-        def installApplication(initiators: Set[Int], responders: Set[Int])(using
-            Raise[IO, NetworkError]
-        ): IO[Unit] = IO.unit
-        def awaitResponderActivity(using Raise[IO, NetworkError]) = IO.never[Unit]
-        def channel(protocol: Int)(using Raise[IO, NetworkError]): IO[MuxChannel[IO]] =
-          NetworkError
-            .IllegalTransition(protocol, NetworkError.RuntimeViolation.UnexpectedProtocol(protocol))
-            .raise[IO, MuxChannel[IO]]
-        def channel(protocol: Int, @scala.annotation.unused role: Mux.Role)(using
-            Raise[IO, NetworkError]
-        ): IO[MuxChannel[IO]] = channel(protocol)
-        def closed = closeReason.get
-        def failure = closeReason.tryGet
-        def abort(reason: NetworkError) = closeReason.complete(reason).void
+      mux = closing(closeReason)
       gateEvents <- Ref.of[IO, Vector[HeaderCheck.Event]](Vector.empty)
       check = HeaderCheck
         .forNodeChain[IO, MirrorState](rules, Compute.inline[IO], 10000)
@@ -241,7 +259,7 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
             164,
             readAhead = 16,
             byronEpochSlots = setup.geometry.byron.epochSlots,
-            referenceBuild = Some(ReferenceBuild.Leios)
+            referenceBuild = build
           ),
           ChainSyncHeights.selected(Vector.empty, Vector(anchorPoint)),
           chain = Peer.Chain.Praos(Some(check)),
@@ -302,6 +320,103 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
         }
     yield admission
 
+  /** What the session matched the certifying block with as it delivered it, the session given no
+    * pool, so that `Peer.over` makes its own: its fetch decisions are its own pool's
+    * (`allocation.certRbOf` in the session's request path), seen where the session reports the
+    * block downloaded.
+    *
+    * The peer announces 24,190 to 24,192, whose blocks are requested and kept back, and 24,193 once
+    * they are requested; the session's own decisions then request 24,193 alone, whose block the
+    * peer sends at once. The session's settings name `build`.
+    */
+  private def standalone(build: Option[ReferenceBuild]): IO[BlockPool.Matched] =
+    val tip = tipOf(certifyingHeader)
+    val anchorPoint = anchorTip.point
+    for
+      firstRequested <- Deferred[IO, Unit]
+      matched <- Deferred[IO, BlockPool.Matched]
+      batches <- Ref.of[IO, List[IO[Vector[ChainSyncClient.Update[NtNHeader]]]]](
+        List(
+          IO.pure(wires.take(3).map(ChainSyncClient.Update.RollForward(_, tip))),
+          firstRequested.get.as(Vector(ChainSyncClient.Update.RollForward(wires(3), tip)))
+        )
+      )
+      closeReason <- Deferred[IO, NetworkError]
+      chainState <- Ref.of[IO, VolatileChain[MirrorState]](
+        VolatileChain[MirrorState](
+          setup.geometry.k.toInt,
+          Anchor(Some(anchorTip), anchor),
+          Vector.empty
+        )
+      )
+      given Stateful[IO, VolatileChain[MirrorState]] = RefStateful(chainState)
+      given Ask[IO, ChainSelection.Local] =
+        Ask.const[IO, ChainSelection.Local](
+          ChainSelection.Local(
+            anchorPoint,
+            SelectView(anchorTip.blockNo, anchorTip.slot, None, 0, None),
+            Vector.empty
+          )
+        )
+      // the blocks before 24,193 are sent for and never come; 24,193's comes at once
+      blockFetch = new BlockFetchClient[IO]:
+        def requestRange(from: ChainSync.Point, to: ChainSync.Point)(using
+            Raise[IO, NetworkError]
+        ) = IO(fail("a streamed request expected"))
+        override def requestBlocks(from: ChainSync.Point, to: ChainSync.Point, blocks: Int)(
+            onBlock: Bytes => IO[Either[NetworkError, Unit]],
+            observe: BlockFetchRuntime.Event => IO[Unit]
+        )(using Raise[IO, NetworkError], cats.Monad[IO]) =
+          val sent = (IO.monotonic, IO.realTimeInstant).flatMapN((at, now) =>
+            observe(BlockFetchRuntime.Event.Sent(at, now))
+          )
+          if to != certifyingHeader.point then
+            sent *> firstRequested.complete(()) *> IO.never[Option[Vector[Bytes]]]
+          else if from == to then
+            sent *> onBlock(certifyingBytes).flatMap(
+              _.fold(
+                e => IO(fail(s"24,193 refused: $e")),
+                _ => IO.pure(Some(Vector(certifyingBytes)))
+              )
+            )
+          else IO(fail(s"24,193 requested with its predecessors, from $from"))
+        def done(using Raise[IO, NetworkError]) = IO.unit
+        def idle = IO.pure(true)
+      check = HeaderCheck.forNodeChain[IO, MirrorState](rules, Compute.inline[IO], 10000)
+      seen <- Peer
+        .over(
+          NodeToNodeConnection(
+            15,
+            replaying(batches, anchorPoint, tip),
+            blockFetch,
+            closing(closeReason)
+          ),
+          Peer.Settings(
+            SocketAddress[Host](ip"10.4.8.1", port"3001"),
+            164,
+            readAhead = 16,
+            byronEpochSlots = setup.geometry.byron.epochSlots,
+            referenceBuild = build
+          ),
+          ChainSyncHeights.selected(Vector.empty, Vector(anchorPoint)),
+          chain = Peer.Chain.Praos(Some(check)),
+          observe = Some {
+            case Peer.Observation.BlockDownloaded(_, header, _, value)
+                if header.hash == certifyingHeader.hash =>
+              matched.complete(value).void
+            case _ => IO.unit
+          }
+        )
+        .use { peer =>
+          Handle
+            .allow[PeerError] {
+              peer.intersect(Vector(anchorPoint)) *> peer.next.replicateA(3) *>
+                firstRequested.get *> peer.next *> matched.get
+            }
+            .rescue(e => IO(fail(s"the session ended: ${e.message}")))
+        }
+    yield seen
+
   test(
     "a block requested after the session rolled back past its predecessor is matched with its header's value, and its claim is recorded and focused"
   ) {
@@ -311,7 +426,7 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
       case other                       => fail(s"the recorded header reveals nothing: $other")
     // each step is checked before the next: the focus waits for a queued claim
     for
-      admission <- delivered
+      admission <- delivered(Some(ReferenceBuild.Leios))
       _ <- IO {
         assertEquals(admission.delivered.header.hash, certifyingHeader.hash)
         assertEquals(info.predecessorSlot, Word64.clamped(parentRef.slot))
@@ -346,3 +461,57 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
       Some(ElectionFocus.Certified(info.certifiedAnnouncement.ebHash))
     )
   }
+
+  test("a session whose settings name no build keeps its candidate under the shared pool's build"):
+    // the candidate's index is read by the pool's fetch decisions, so it is kept under the build
+    // they are taken under: a block of a session that names no build of its own, fetched for the
+    // node's Leios pool, is matched with its header's value, not as claiming no certificate
+    delivered(None).map(admission =>
+      assertEquals(admission.matched, BlockPool.Matched.Validated(revealed))
+    )
+
+  test(
+    "a standalone session matches the certifying block with its header's value, whether its settings name the Leios build or none"
+  ):
+    // the session given no pool makes its own, whose decisions read what validating each header
+    // revealed wherever the session reads a header as the Leios build's: the build the settings
+    // name, or, where they name none, the one the reading takes for Dijkstra
+    List(Some(ReferenceBuild.Leios), None).traverse_(build =>
+      standalone(build).map(matched =>
+        assertEquals(matched, BlockPool.Matched.Validated(revealed), build.toString)
+      )
+    )
+
+  test("a session's own pool decides under the Leios build wherever the session reads a header so"):
+    // one reading decides how a header is read and what the session's own pool decides under: of
+    // any era read as the Leios build's, its decisions hold what validating the header revealed
+    (None :: ReferenceBuild.values.toList.map(Some(_))).foreach { build =>
+      val settings = Peer.Settings(
+        SocketAddress[Host](ip"10.4.8.1", port"3001"),
+        164,
+        byronEpochSlots = setup.geometry.byron.epochSlots,
+        referenceBuild = build
+      )
+      Era.values.foreach(era =>
+        settings.read(era) match
+          case ReferenceBuild.Leios =>
+            assertEquals(settings.build, ReferenceBuild.Leios, s"$build, $era")
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => ()
+      )
+    }
+
+  test(
+    "a block its session reads as the Leios build's, fetched for a pool deciding under 11.1 or 11.2, is matched with nothing revealed, never as claiming no certificate"
+  ):
+    // the pool's decisions hold nothing of a header, and the session read a Leios header: what
+    // validating it revealed is not known to the request, which is not that it revealed nothing
+    val cells =
+      for
+        decisions <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2)
+        build <- List(Some(ReferenceBuild.Leios), None)
+      yield (decisions, build)
+    cells.traverse_((decisions, build) =>
+      delivered(build, decisions).map(admission =>
+        assertEquals(admission.matched, BlockPool.Matched.unrevealed, s"$decisions, $build")
+      )
+    )

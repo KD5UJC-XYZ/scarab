@@ -37,7 +37,7 @@ final class FetchCoordinator[F[_]: Async] private (
     selection: Option[F[ChainSelection.Local]],
     fetched: Option[F[Fetched]],
     salt: Long,
-    build: ReferenceBuild,
+    private[node] val build: ReferenceBuild,
     genesis: Ref[F, Option[FetchCoordinator.GenesisControl[F]]],
     decisions: Mutex[F],
     holder: Ref[F, Option[FetchCoordinator.Holding]]
@@ -488,7 +488,7 @@ final class FetchCoordinator[F[_]: Async] private (
       val remaining = flight.flatMap(_.remaining)
       val restriction =
         ChainSelection.tiebreakerFor(tipOf(peer).fold(xyz.kd5ujc.scarab.protocol.Era.Byron)(_.era))
-      val chain = peer.announced.getOrElse(FetchCandidates.Announced.of(candidateOf(peer)))
+      val chain = peer.announced.getOrElse(indexOf(candidateOf(peer)))
       val (weighing, chosen) =
         stages(peer.weighing, selected, chain, restriction, useGenesis, s.fetched)
       id -> weighing -> BlockFetchPolicy.Candidate(
@@ -568,6 +568,12 @@ final class FetchCoordinator[F[_]: Async] private (
     }
     (after, requested, useGenesis)
 
+  /** The index of `candidate`, which no header gate checked, under this coordinator's build: of its
+    * headers nothing is revealed where the build keeps their values.
+    */
+  private[node] def indexOf(candidate: ChainSelection.Candidate): FetchCandidates.Announced =
+    FetchCandidates.Announced.of(candidate, build)
+
   /** The headers of `hashes` on the session's candidate, oldest first, with what the request holds
     * of them for the blocks it fetches to be matched with (`blockMatchesHeader`,
     * ouroboros-consensus ee9649b0 `BlockFetch/ClientInterface.hs` 180-188): under the Leios build
@@ -579,10 +585,9 @@ final class FetchCoordinator[F[_]: Async] private (
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
         (candidateOf(peer).headers.filter(h => hashes(h.hash)), Matching.Uncertified)
       case ReferenceBuild.Leios =>
-        peer.announced.fold((Vector.empty[Header], Matching.Validated(Map.empty))) { announced =>
-          val (headers, certRbs) = announced.selected(hashes)
-          (headers, Matching.Validated(certRbs))
-        }
+        peer.announced.fold((Vector.empty[Header], Matching.Validated(Map.empty)))(
+          _.selected(hashes)
+        )
 
   /** `addNewFetchRequest` (ClientState.hs:484–530): add `headers` (`fragments` ranges) to the
     * peer's request slot, merged with a request its client has not taken yet as the `FetchRequest`
@@ -837,13 +842,15 @@ object FetchCoordinator:
       limits: FetchGsv.Window,
       matching: Matching = Matching.Validated(Map.empty)
   ):
-    /** What the block of `hash` is matched with ([[Matching.certRbOf]]). */
-    def certRbOf(hash: Bytes): CertRb = matching.certRbOf(hash)
+    /** What the block of `hash`, whose header its session read under `read`, is matched with
+      * ([[Matching.certRbOf]]).
+      */
+    def certRbOf(hash: Bytes, read: ReferenceBuild): CertRb = matching.certRbOf(hash, read)
 
   /** What a request holds of its headers for their blocks to be matched with, by the build. */
   private[node] enum Matching derives CanEqual:
     /** A build whose blocks carry no Leios certificate (11.1, 11.2): nothing is held, and each
-      * block is matched with what validating a header reveals of a block that claims none.
+      * block is matched as its header was read ([[certRbOf]]).
       */
     case Uncertified
 
@@ -853,9 +860,18 @@ object FetchCoordinator:
       */
     case Validated(certRbs: Map[Bytes, CertRb])
 
-    def certRbOf(hash: Bytes): CertRb = this match
-      case Uncertified        => CertRb.Revealed(None)
+    /** What the block of `hash` is matched with, its header read under `read`: what the request
+      * holds of it; where the request holds nothing, that validating the header revealed nothing of
+      * a block claiming no certificate if the header was read under a build whose blocks claim
+      * none, and that nothing was revealed if it was read under the Leios build, whose blocks can
+      * claim one.
+      */
+    def certRbOf(hash: Bytes, read: ReferenceBuild): CertRb = this match
       case Validated(certRbs) => certRbs.getOrElse(hash, CertRb.Unrevealed)
+      case Uncertified =>
+        read match
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => CertRb.Revealed(None)
+          case ReferenceBuild.Leios                                    => CertRb.Unrevealed
 
     /** This with `later`, which the decisions merged into the same request (the `FetchRequest`
       * semigroup, ouroboros-network c45735a5 `BlockFetch/ClientState.hs` 348-354). A coordinator
@@ -874,11 +890,12 @@ object FetchCoordinator:
         performance: FetchGsv.PeerGsv,
         candidate: Option[ChainSelection.Candidate] = None
     ): F[Unit] =
-      owner.announce(id, tip, performance, candidate.map(FetchCandidates.Announced.of(_)), None)
+      owner.announce(id, tip, performance, candidate.map(owner.indexOf), None)
 
     /** Report the session's candidate with the index its session carried to it, so that nothing of
       * it is scanned again, as of `revision` of the session's candidate state: it replaces only the
-      * candidate of an older revision of the same writer.
+      * candidate of an older revision of the same writer. The decisions read the index as their
+      * build keeps it ([[FetchCandidates.Announced.keptUnder]]), whatever build it was kept under.
       */
     private[node] def announce(
         tip: Option[Header],
@@ -886,8 +903,13 @@ object FetchCoordinator:
         announced: FetchCandidates.Announced,
         revision: Revision
     ): F[Unit] =
-      owner.announce(id, tip, performance, Some(announced), Some(revision))
+      owner.announce(id, tip, performance, Some(announced.keptUnder(owner.build)), Some(revision))
     def identity: Long = id
+
+    /** The build the decisions this session announces to are taken under, which its candidate's
+      * index is kept under ([[FetchCandidates.CertRbs]]).
+      */
+    private[node] def build: ReferenceBuild = owner.build
 
     /** Let [[diagnostics]] read this session's pipeline through `probe`, which must not block. */
     private[node] def observed(probe: F[Peer.PipelineState]): F[Unit] = owner.observe(id, probe)

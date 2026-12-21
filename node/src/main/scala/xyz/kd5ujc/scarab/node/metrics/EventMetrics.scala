@@ -337,7 +337,7 @@ final class EventMetrics[F[_]: Sync] private (
     case Peer.Observation.Announced(_) | Peer.Observation.Intersected(_) => Sync[F].unit
     case Peer.Observation.HeadersArrived(_, _) | Peer.Observation.BlocksArrived(_, _) |
         Peer.Observation.HeaderDownloaded(_, _, _) | Peer.Observation.FetchRequested(_, _, _, _) |
-        Peer.Observation.BlockDownloaded(_, _, _) =>
+        Peer.Observation.BlockDownloaded(_, _, _, _) =>
       Sync[F].unit
 
   /** The stall watchdog's report ([[xyz.kd5ujc.scarab.node.StallWatchdog]]). */

@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.network.selection.BlockFetchPolicy
 import xyz.kd5ujc.scarab.network.selection.BlockFetchPolicy.Refusal
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Praos candidate boundary of BlockFetch, without Peras weights or Genesis selection. Reference:
   * consensus 82ecba329 MiniProtocol/BlockFetch/ClientInterface.hs 256–284 and
@@ -57,17 +58,65 @@ private[node] object FetchCandidates:
   /** The headers of a candidate from position `from` until (not including) `until`. */
   final case class Span(from: Int, until: Int)
 
+  /** What a candidate keeps of what validating each of its headers revealed of its block's
+    * certificate, as the build it is fetched under has it, chosen when the candidate's index is
+    * built ([[of]]) and kept by every step after it.
+    */
+  enum CertRbs:
+    /** A build whose blocks carry no Leios certificate (11.1, 11.2), whose candidate headers hold
+      * no such value (`HeaderWithTime` has only `hwtHeader` and `hwtSlotRelativeTime`,
+      * ouroboros-consensus 82ecba329d7d054340bf707d44fe6e9ac27cec40 `HeaderValidation.hs` 586-589
+      * and 88ae3dbc203891130b77247d9efd0f5606da1533 `HeaderValidation.hs` 599-602): nothing is
+      * looked up or kept, and a request matches each block as claiming none
+      * ([[FetchCoordinator.Matching.Uncertified]]).
+      */
+    case Unkept
+
+    /** The Leios build: one value for each header of the candidate, in its order, as its
+      * `HeaderWithTime` holds `hwtCertRbInfo` (ouroboros-consensus ee9649b0 `HeaderValidation.hs`
+      * 608-623).
+      */
+    case Kept(values: Vector[CertRb])
+
+    /** These with `value` for a header rolled forward, read only where they are kept. */
+    def appended(value: => CertRb): CertRbs = this match
+      case Unkept       => Unkept
+      case Kept(values) => Kept(values :+ value)
+
+    /** These without the values of the oldest `count` headers. */
+    def drop(count: Int): CertRbs = this match
+      case Unkept       => Unkept
+      case Kept(values) => Kept(values.drop(count))
+
+    /** These with the values of the oldest `count` headers only. */
+    def take(count: Int): CertRbs = this match
+      case Unkept       => Unkept
+      case Kept(values) => Kept(values.take(count))
+
+    /** What a candidate started again with no headers keeps: as these, of no header. */
+    def emptied: CertRbs = take(0)
+
+  object CertRbs:
+    /** What a candidate of `headers` keeps under `build`: under the Leios build what validating
+      * each revealed, as `certRbOf` has it; under 11.1 and 11.2 nothing, and `certRbOf` is not
+      * called.
+      */
+    def of(build: ReferenceBuild, headers: Vector[Header], certRbOf: Bytes => CertRb): CertRbs =
+      build match
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Unkept
+        case ReferenceBuild.Leios => Kept(headers.map(h => certRbOf(h.hash)))
+
   /** A candidate with what the decisions read of it besides its headers, kept as the candidate
     * changes rather than found again at each announcement or decision (issue 810): the order of its
     * slots, each header as BlockFetch sizes it, where a header does not extend the one before it,
-    * its points (base and headers) with how often each occurs, and what validating each header
-    * revealed of its block's certificate ([[CertRb]]), which the block is matched with when it
-    * arrives, as the reference keeps it in the candidate's `HeaderWithTime` (`hwtCertRbInfo`,
-    * ouroboros-consensus ee9649b0 `HeaderValidation.hs` 611): a request carries it from the
-    * decision on ([[FetchCoordinator.Allocation]]), whatever the session's header history does
-    * meanwhile. A session carries it from batch to batch through [[forward]] and [[backward]],
-    * which change the candidate exactly as a ChainSync batch does and touch only the headers that
-    * batch adds or removes.
+    * its points (base and headers) with how often each occurs, and, under the Leios build, what
+    * validating each header revealed of its block's certificate ([[CertRbs]]), which the block is
+    * matched with when it arrives, as the reference keeps it in the candidate's `HeaderWithTime`
+    * (`hwtCertRbInfo`, ouroboros-consensus ee9649b0 `HeaderValidation.hs` 611): a request carries
+    * it from the decision on ([[FetchCoordinator.Allocation]]), whatever the session's header
+    * history does meanwhile. A session carries it from batch to batch through [[forward]] and
+    * [[backward]], which change the candidate exactly as a ChainSync batch does and touch only the
+    * headers that batch adds or removes.
     *
     * Positions of headers that do not extend their predecessor are counted from the first header of
     * the last scan or rebase (`offset` is the position of the current first header), so that
@@ -81,7 +130,7 @@ private[node] object FetchCandidates:
       offset: Long,
       breaks: TreeSet[Long],
       points: Map[Point, Int],
-      certRbs: Vector[CertRb],
+      certRbs: CertRbs,
       val derivation: Derivation
   ):
     def order: SlotOrder = if disorder == 0 then SlotOrder.NonDecreasing else SlotOrder.Unchecked
@@ -89,24 +138,54 @@ private[node] object FetchCandidates:
     /** Whether `point` is the candidate's base or the point of one of its headers. */
     def retains(point: Point): Boolean = points.contains(point)
 
-    /** The headers of `hashes`, oldest first, with what validating each revealed of its block's
-      * certificate, in one pass over the candidate.
+    /** This index as `build` keeps it ([[CertRbs.of]]): itself where it is kept as `build` keeps
+      * it; else kept again under `build`, with each header unrevealed, as a header no gate checked
+      * ([[Announced.of]]): under the Leios build never as claiming no certificate, and under 11.1
+      * and 11.2 with no values, as their decisions hold none.
       */
-    def selected(hashes: Set[Bytes]): (Vector[Header], Map[Bytes, CertRb]) =
-      candidate.headers.iterator
-        .zip(certRbs.iterator)
-        .foldLeft((Vector.empty[Header], Map.empty[Bytes, CertRb])) {
-          case ((headers, values), (h, c)) =>
-            if hashes(h.hash) then (headers :+ h, values.updated(h.hash, c))
-            else (headers, values)
-        }
+    def keptUnder(build: ReferenceBuild): Announced = (build, certRbs) match
+      case (ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2, CertRbs.Unkept) |
+          (ReferenceBuild.Leios, CertRbs.Kept(_)) =>
+        this
+      case (ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2, CertRbs.Kept(_)) |
+          (ReferenceBuild.Leios, CertRbs.Unkept) =>
+        new Announced(
+          candidate,
+          disorder,
+          blocks,
+          offset,
+          breaks,
+          points,
+          CertRbs.of(build, candidate.headers, _ => CertRb.Unrevealed),
+          derivation
+        )
+
+    /** The headers of `hashes`, oldest first, with what a request for their blocks holds of them
+      * ([[FetchCoordinator.Matching]]): what validating each revealed of its block's certificate,
+      * where the candidate keeps it, read in the same pass over the candidate; nothing where it
+      * keeps none.
+      */
+    def selected(hashes: Set[Bytes]): (Vector[Header], FetchCoordinator.Matching) =
+      certRbs match
+        case CertRbs.Unkept =>
+          (candidate.headers.filter(h => hashes(h.hash)), FetchCoordinator.Matching.Uncertified)
+        case CertRbs.Kept(values) =>
+          val (headers, held) = candidate.headers.iterator
+            .zip(values.iterator)
+            .foldLeft((Vector.empty[Header], Map.empty[Bytes, CertRb])) {
+              case ((headers, held), (h, c)) =>
+                if hashes(h.hash) then (headers :+ h, held.updated(h.hash, c))
+                else (headers, held)
+            }
+          (headers, FetchCoordinator.Matching.Validated(held))
 
     /** The candidate after `header`, of which validating it revealed `certRb`, rolls forward and
       * the window keeps the newest `retained` headers (at least one): the oldest it drops leave,
       * and the last of them becomes the base, as `Peer` keeps its candidate. The points that left:
-      * the old base and every dropped header but the last.
+      * the old base and every dropped header but the last. `certRb` is read only where the
+      * candidate keeps the values ([[CertRbs.Kept]]).
       */
-    def forward(header: Header, certRb: CertRb, retained: Int): Announced.Step =
+    def forward(header: Header, certRb: => CertRb, retained: Int): Announced.Step =
       val headers = candidate.headers
       val grown = new Announced(
         candidate.copy(headers = headers :+ header),
@@ -118,7 +197,7 @@ private[node] object FetchCandidates:
           else breaks + (offset + headers.size)
         ),
         Announced.counted(points, header.point),
-        certRbs :+ certRb,
+        certRbs.appended(certRb),
         Derivation.Carried
       )
       grown.dropOldest((headers.size + 1 - retained.max(1)).max(0))
@@ -187,7 +266,9 @@ private[node] object FetchCandidates:
           // the occurrences after the first are looked at
           points.get(point).map(occurrences => Announced.first(headers, point, occurrences))
       at.fold[Announced.Step](
-        Announced.Step.Reset(Announced.of(ChainSelection.Candidate(point, Vector.empty)))
+        Announced.Step.Reset(
+          Announced.scanned(ChainSelection.Candidate(point, Vector.empty), certRbs.emptied)
+        )
       ) { i =>
         val kept = i + 1
         val removed = headers.drop(kept)
@@ -253,14 +334,19 @@ private[node] object FetchCandidates:
         else go(i - 1, seen + 1)
       go(headers.size - 1, 0)
 
-    /** The index of `candidate`, from a scan of the whole of it, with what validating each header
-      * revealed as `certRbOf` has it (the session's header history; nothing for a candidate no
-      * header gate checked).
+    /** The index of `candidate` under `build`, from a scan of the whole of it, with what validating
+      * each header revealed as `certRbOf` has it (the session's header history; nothing for a
+      * candidate no header gate checked) where the build keeps it ([[CertRbs.of]]).
       */
     def of(
         candidate: ChainSelection.Candidate,
+        build: ReferenceBuild,
         certRbOf: Bytes => CertRb = _ => CertRb.Unrevealed
     ): Announced =
+      scanned(candidate, CertRbs.of(build, candidate.headers, certRbOf))
+
+    /** The index of `candidate` from a scan of the whole of it, with `certRbs` for its headers. */
+    private def scanned(candidate: ChainSelection.Candidate, certRbs: CertRbs): Announced =
       val headers = candidate.headers
       new Announced(
         candidate,
@@ -273,7 +359,7 @@ private[node] object FetchCandidates:
             .map(_.toLong)
         ),
         headers.iterator.map(_.point).foldLeft(counted(Map.empty, candidate.base))(counted),
-        headers.map(h => certRbOf(h.hash)),
+        certRbs,
         Derivation.Scanned
       )
 

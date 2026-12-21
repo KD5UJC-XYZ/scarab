@@ -48,5 +48,25 @@
   "type node.Peer.Prepare": null,
   "val node.Peer.Depth": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.Peer.Settings#read"
+   ],
+   "reason": "the build a session reads a header of an era under, its envelope decoded and its block matched: the one the settings name, else the reading's own default for the era (Header.defaultBuildFor) (#1688)"
+  },
+  {
+   "definitions": [
+    "def node.Peer.Settings#build"
+   ],
+   "reason": "the build a session's own pool decides under: the one the session reads Dijkstra under, the era whose blocks can claim a Leios certificate (#1688)"
+  },
+  {
+   "definitions": [
+    "def node.Peer.ownPool"
+   ],
+   "reason": "the pool of a session made without the node's shared one (tools, tests), which the reference does not have: its BlockFetch always runs in the node kernel; it decides under the build the session reads Dijkstra under, as the node's pool does under the run's (#1688)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Peer.scala"
 }

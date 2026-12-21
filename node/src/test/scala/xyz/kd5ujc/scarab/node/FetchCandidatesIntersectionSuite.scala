@@ -9,6 +9,7 @@ import xyz.kd5ujc.scarab.consensus.{ChainSelection, SelectView}
 import xyz.kd5ujc.scarab.ledger.{Fixtures, Header}
 import xyz.kd5ujc.scarab.network.selection.BlockFetchPolicy.Refusal
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The intersection of a candidate with the selected chain, found from the selection's newest slot
   * (issue 810), is the one a scan of the whole candidate finds.
@@ -58,7 +59,10 @@ class FetchCandidatesIntersectionSuite extends ScalaCheckSuite:
         kept ++ fork
       )
       val points = local.blocks.map(_.point).toSet + local.anchor
-      FetchCandidates.suffix(selected, FetchCandidates.Announced.of(candidate)) ==
+      FetchCandidates.suffix(
+        selected,
+        FetchCandidates.Announced.of(candidate, ReferenceBuild.Default)
+      ) ==
         scanned(points, candidate)
     }
   }
@@ -76,7 +80,7 @@ class FetchCandidatesIntersectionSuite extends ScalaCheckSuite:
     // slots 20, 21, then the anchor's own (10): only an unchecked candidate can hold this
     val candidate =
       ChainSelection.Candidate(main(0).point, Vector(main(19), main(20), anchor))
-    val announced = FetchCandidates.Announced.of(candidate)
+    val announced = FetchCandidates.Announced.of(candidate, ReferenceBuild.Default)
     assertEquals(announced.order, FetchCandidates.SlotOrder.Unchecked)
     assertEquals(
       FetchCandidates.suffix(selected, announced),
@@ -122,7 +126,7 @@ class FetchCandidatesIntersectionSuite extends ScalaCheckSuite:
         case Point.Origin         => None
     )
     assertEquals(
-      FetchCandidates.Announced.of(candidate).order,
+      FetchCandidates.Announced.of(candidate, ReferenceBuild.Default).order,
       FetchCandidates.SlotOrder.NonDecreasing
     )
     for held <- Vector(Vector(boundary), Vector(boundary, first)) do
@@ -131,7 +135,8 @@ class FetchCandidatesIntersectionSuite extends ScalaCheckSuite:
       assertEquals(selected.newestSlot, Some(BigInt(21600)))
       val points = held.map(_.point).toSet + last.point
       assertEquals(
-        FetchCandidates.suffix(selected, FetchCandidates.Announced.of(candidate)),
+        FetchCandidates
+          .suffix(selected, FetchCandidates.Announced.of(candidate, ReferenceBuild.Default)),
         scanned(points, candidate)
       )
   }
@@ -144,11 +149,12 @@ class FetchCandidatesIntersectionSuite extends ScalaCheckSuite:
     val candidate = ChainSelection.Candidate(anchor.point, Vector(held, ahead))
     val selected = FetchCandidates.Selected.of(localOf(anchor, Vector(held)))
     assertEquals(
-      FetchCandidates.Announced.of(candidate).order,
+      FetchCandidates.Announced.of(candidate, ReferenceBuild.Default).order,
       FetchCandidates.SlotOrder.NonDecreasing
     )
     assertEquals(
-      FetchCandidates.suffix(selected, FetchCandidates.Announced.of(candidate)),
+      FetchCandidates
+        .suffix(selected, FetchCandidates.Announced.of(candidate, ReferenceBuild.Default)),
       Right(held.point -> Vector(ahead))
     )
   }
@@ -159,11 +165,15 @@ class FetchCandidatesIntersectionSuite extends ScalaCheckSuite:
     val ordered = ChainSelection.Candidate(long(0).point, long.drop(1))
     // the last two swapped: unchecked, scanned from the tip down to the front
     val unordered = ordered.copy(headers = long.drop(1).dropRight(2) ++ long.takeRight(2).reverse)
-    assertEquals(FetchCandidates.Announced.of(unordered).order, FetchCandidates.SlotOrder.Unchecked)
+    assertEquals(
+      FetchCandidates.Announced.of(unordered, ReferenceBuild.Default).order,
+      FetchCandidates.SlotOrder.Unchecked
+    )
     for candidate <- Vector(ordered, unordered) do
       assertEquals(
         xyz.kd5ujc.scarab.ledger.PreprodDeepTx.onSmallStack(
-          FetchCandidates.suffix(selected, FetchCandidates.Announced.of(candidate))
+          FetchCandidates
+            .suffix(selected, FetchCandidates.Announced.of(candidate, ReferenceBuild.Default))
         ),
         scanned(Set(long(0).point, long(1).point), candidate)
       )

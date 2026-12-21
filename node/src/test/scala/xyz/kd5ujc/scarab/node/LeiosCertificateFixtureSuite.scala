@@ -7,7 +7,7 @@ import cats.effect.{IO, Ref}
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, HeaderChain, Praos2, VolatileChain}
+import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, HeaderChain, LeiosCert, Praos2, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncementFields,
@@ -109,8 +109,14 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
       case other               => fail(s"block 24193: $other")
 
   private def viewOf(state: NodeHeaderState): LeiosView = state match
-    case NodeHeaderState.Shelley(_, _, _, _, view) => view
-    case other                                     => fail(s"not a Shelley header state: $other")
+    case NodeHeaderState.Shelley(_, _, _, _, view, _) => view
+    case other                                        => fail(s"not a Shelley header state: $other")
+
+  /** What the header a state follows claims of its block's certificate, as its validation read it.
+    */
+  private def claimOf(state: NodeHeaderState): LeiosCert = state match
+    case NodeHeaderState.Shelley(_, _, _, _, _, claimed) => claimed
+    case other => fail(s"not a Shelley header state: $other")
 
   /** The chain-dependent state after 24,192: the parent of the certifying block. */
   private lazy val parent: Praos2.State =
@@ -271,13 +277,18 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
   // `certRbInfo` (ouroboros-consensus ee9649b0 `HeaderValidation.hs` 648-665) of the certifying
   // header as its validation finds it: the parent's slot, the announcement the parent's
   // chain-dependent state retains, and the view at the certifying block's own slot; nothing for a
-  // header that claims no certificate
+  // header that claims no certificate. Whether the header claims one is what its validation read
+  // of the header it decoded, kept in the state it leaves (`getContainsLeiosCert` of the header's
+  // `validateView`, 657-658): `certRbInfo` is not given the header, so it decodes nothing again
   test("validating the certifying header reveals what checking its certificate takes") {
     val parentRef = toParent.last
     val announced = parent.announcement.getOrElse(fail("the parent announced nothing"))
     val view = viewOf(certifyingState)
+    // 24,193 claims a certificate and 24,192 none, as their recorded headers say
+    assertEquals(claimOf(certifyingState), LeiosCert.Carried)
+    assertEquals(claimOf(parentState), LeiosCert.Absent)
     val revealed =
-      NodeHeaderRules.certRbInfo(headers(3), Some(parentRef.slot), view, parentState)
+      NodeHeaderRules.certRbInfo(claimOf(certifyingState), Some(parentRef.slot), view, parentState)
     view match
       case of: LeiosView.Of =>
         assertEquals(
@@ -299,15 +310,16 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
       case other => fail(s"no Leios view at the certifying slot: $other")
     // the parent claims no certificate; a view the node could not make reveals nothing
     assertEquals(
-      NodeHeaderRules.certRbInfo(parentRef, Some(toParent(1).slot), view, parentState),
+      NodeHeaderRules.certRbInfo(claimOf(parentState), Some(toParent(1).slot), view, parentState),
       CertRb.Revealed(None)
     )
     assertEquals(
-      NodeHeaderRules.certRbInfo(headers(3), Some(parentRef.slot), LeiosView.Unknown, parentState),
+      NodeHeaderRules
+        .certRbInfo(LeiosCert.Carried, Some(parentRef.slot), LeiosView.Unknown, parentState),
       CertRb.Unrevealed
     )
     assertEquals(
-      NodeHeaderRules.certRbInfo(headers(3), None, view, parentState),
+      NodeHeaderRules.certRbInfo(LeiosCert.Carried, None, view, parentState),
       CertRb.Revealed(None)
     )
   }
@@ -331,7 +343,6 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
     )
     HeaderCheck.certRbOf(
       Some(summon[NodeHeaderState =:= NodeHeaderState]),
-      headers(3),
       history,
       Some(before),
       certifyingState
@@ -345,14 +356,13 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
       case other => fail(s"nothing revealed: $other")
     // without the node's header states, or the state before the header, nothing
     assertEquals(
-      HeaderCheck.certRbOf(None, headers(3), history, Some(before), certifyingState),
+      HeaderCheck.certRbOf(None, history, Some(before), certifyingState),
       CertRb.Unrevealed
     )
     assertEquals(
       HeaderCheck
         .certRbOf(
           Some(summon[NodeHeaderState =:= NodeHeaderState]),
-          headers(3),
           history,
           None,
           certifyingState
@@ -415,7 +425,7 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
     val parentRef = toParent.last
     val revealed =
       NodeHeaderRules.certRbInfo(
-        headers(3),
+        claimOf(certifyingState),
         Some(parentRef.slot),
         viewOf(certifyingState),
         parentState

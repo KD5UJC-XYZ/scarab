@@ -22,10 +22,17 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.node.read.{ChainRead, EraRead}
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
-/** The header state after a Shelley-based header: the protocol's, and the Leios part of the ledger
-  * view it was validated against ([[LeiosView]]).
+/** The header state after a Shelley-based header: the protocol's, the Leios part of the ledger view
+  * it was validated against ([[LeiosView]]), and what the header claims of its block's Leios
+  * certificate as its validation read it (`getContainsLeiosCert` of the header's `validateView`,
+  * which `certRbInfo` reads, ouroboros-consensus ee9649b0 `HeaderValidation.hs` 657-658): of a
+  * Dijkstra header of the Leios build only, which validation decodes; none for any other.
   */
-private[node] final case class ShelleyValidated(protocol: ProtocolState, leiosView: LeiosView)
+private[node] final case class ShelleyValidated(
+    protocol: ProtocolState,
+    leiosView: LeiosView,
+    claimed: LeiosCert
+)
 
 /** The answer of the out-of-context check of a header relayed as an announcement
   * ([[Praos2Headers.announcement]]): a verdict, its invalidity or the counter's staleness; no
@@ -89,7 +96,7 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
       )
       .getOrElse(
         prepareInEra(ledger, afterVoting, tip, prev, h, forecastLimit, genericEnvelope, cfg, glob)
-          .map(ShelleyValidated(_, LeiosView.WithoutLeios))
+          .map(ShelleyValidated(_, LeiosView.WithoutLeios, LeiosCert.Absent))
       )
 
   /** The Leios view at the tip of `anchor` 's ledger ([[Praos2Headers.viewOfTip]]), in the geometry
@@ -735,10 +742,19 @@ private[node] final class Praos2Headers private ():
             case d: Praos2Defect   => defect(d)
             case p: ProviderDefect => Outcome.Unverifiable(p)
           }
-        yield ShelleyValidated(
-          ProtocolState(ChainDepState.Praos2(next.protocol), translated.extras.copy(epoch = epoch)),
-          LeiosView.of(view)
-        )
+        yield
+          // the header's claim, read here from the header validation has just decoded, so that
+          // `certRbInfo` decodes nothing again
+          val claimed =
+            if header.leios.blockBodyContainsLeiosCert then LeiosCert.Carried else LeiosCert.Absent
+          ShelleyValidated(
+            ProtocolState(
+              ChainDepState.Praos2(next.protocol),
+              translated.extras.copy(epoch = epoch)
+            ),
+            LeiosView.of(view),
+            claimed
+          )
       checked.fold(identity, Outcome.Valid(_))
     )
 

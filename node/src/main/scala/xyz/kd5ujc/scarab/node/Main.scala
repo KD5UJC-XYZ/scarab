@@ -2809,7 +2809,7 @@ object Main extends IOApp:
         case Peer.Observation.FetchRequested(_, _, _, _)
             if !options.log.admits(EventKind.SendFetchRequest) =>
           IO.unit
-        case Peer.Observation.BlockDownloaded(_, _, _)
+        case Peer.Observation.BlockDownloaded(_, _, _, _)
             if !options.log.admits(EventKind.CompletedBlockFetch) =>
           IO.unit
         case Peer.Observation.HeaderDownloaded(connection, header, at) =>
@@ -2820,7 +2820,7 @@ object Main extends IOApp:
           )
         case Peer.Observation.FetchRequested(connection, head, length, at) =>
           diffused(connection, DiffusionEvent.SendFetchRequest(head.hash, length), at)
-        case Peer.Observation.BlockDownloaded(connection, header, arrived) =>
+        case Peer.Observation.BlockDownloaded(connection, header, arrived, _) =>
           // the delay runs from the slot's onset to the block's arrival, the line's time is now
           (slotClock.geometry, IO.realTimeInstant).flatMapN { (geometry, now) =>
             val delay =
