@@ -54,12 +54,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
      "lines": [
-      184,
+      170,
       184
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "accepted"
+     "symbol": "worker"
     }
    ]
   },
@@ -118,12 +118,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
      "lines": [
-      163,
+      155,
       163
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "entries"
+     "symbol": "withOwnedWorkN"
     }
    ]
   },
@@ -140,12 +140,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
      "lines": [
-      162,
+      155,
       162
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "stopped"
+     "symbol": "withOwnedWorkN"
     }
    ]
   },
@@ -162,12 +162,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
      "lines": [
-      193,
+      170,
       198
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "failure"
+     "symbol": "worker"
     }
    ]
   },
@@ -205,12 +205,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
      "lines": [
-      186,
+      170,
       191
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "retainCompletion"
+     "symbol": "worker"
     }
    ]
   },
@@ -249,12 +249,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
      "lines": [
-      173,
+      170,
       181
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "queued"
+     "symbol": "worker"
     }
    ]
   },
@@ -355,12 +355,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
      "lines": [
-      40,
+      39,
       41
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "stopped"
+     "symbol": "WorkState"
     }
    ]
   },
@@ -417,12 +417,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
      "lines": [
-      285,
+      278,
       285
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "newOwnedWork"
+     "symbol": "newLeiosFetchKernelFromState"
     }
    ]
   },
@@ -437,12 +437,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
      "lines": [
-      286,
+      278,
       286
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "newOwnedWork"
+     "symbol": "newLeiosFetchKernelFromState"
     }
    ]
   },
@@ -457,12 +457,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
      "lines": [
-      284,
+      278,
       284
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "newOwnedWork"
+     "symbol": "newLeiosFetchKernelFromState"
     }
    ]
   }

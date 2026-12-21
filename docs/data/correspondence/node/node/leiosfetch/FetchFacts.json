@@ -52,7 +52,7 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      621,
+      627,
       633
      ],
      "repository": "IntersectMBO/ouroboros-consensus",

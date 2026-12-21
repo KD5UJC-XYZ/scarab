@@ -91,12 +91,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
      "lines": [
-      656,
+      647,
       656
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "localForges"
+     "symbol": "withLeiosFetchWorkers"
     }
    ]
   },

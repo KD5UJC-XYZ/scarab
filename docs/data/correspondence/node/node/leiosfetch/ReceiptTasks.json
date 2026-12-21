@@ -215,12 +215,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
      "lines": [
-      39,
+      38,
       42
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "closing"
+     "symbol": "ReceiptState"
     }
    ]
   }
