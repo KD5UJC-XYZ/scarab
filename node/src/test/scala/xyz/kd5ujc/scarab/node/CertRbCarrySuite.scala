@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.effect.IO
+import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.{ChainSelection, HeaderChain, Praos2, SelectView}
 import xyz.kd5ujc.scarab.consensus.leios.{
@@ -17,7 +18,7 @@ import xyz.kd5ujc.scarab.ledger.{Fixtures, Header}
 import xyz.kd5ujc.scarab.ledger.state.LeiosCommittee
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.network.selection.FetchGsv
-import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
@@ -62,7 +63,7 @@ class CertRbCarrySuite extends FailsOnUncaught:
     )
 
   private def carried(index: FetchCandidates.Announced): Map[Bytes, CertRb] =
-    index.certRbsOf(index.candidate.headers.map(_.hash).toSet)
+    index.selected(index.candidate.headers.map(_.hash).toSet)._2
   private def expected(index: FetchCandidates.Announced): Map[Bytes, CertRb] =
     index.candidate.headers.map(h => h.hash -> value(h)).toMap
 
@@ -118,7 +119,10 @@ class CertRbCarrySuite extends FailsOnUncaught:
     val origin =
       ChainSelection.Local(Point.Origin, SelectView(-1, 0, None, 0, None), Vector.empty)
     for
-      coordinator <- FetchCoordinator.create[IO](selection = Some(IO.pure(origin)))
+      coordinator <- FetchCoordinator.create[IO](
+        selection = Some(IO.pure(origin)),
+        build = ReferenceBuild.Leios
+      )
       token <- IO.unique
       allocation <- coordinator.session(0).use { session =>
         for
@@ -137,6 +141,37 @@ class CertRbCarrySuite extends FailsOnUncaught:
       assertEquals(request.headers, chain.take(5))
       chain.take(5).foreach(h => assertEquals(request.certRbOf(h.hash), value(h), h.point))
 
+  test("under a build without Leios certificates a request holds nothing of its headers"):
+    // 11.1 and 11.2 fetch blocks that carry no certificate: the decision selects the headers and
+    // builds nothing more, and each block is matched as claiming none
+    val origin =
+      ChainSelection.Local(Point.Origin, SelectView(-1, 0, None, 0, None), Vector.empty)
+    val index = FetchCandidates.Announced.of(
+      ChainSelection.Candidate(Point.Origin, chain.take(5)),
+      history(chain.take(5)).certRbOf
+    )
+    List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).traverse_ { build =>
+      for
+        coordinator <- FetchCoordinator.create[IO](
+          selection = Some(IO.pure(origin)),
+          build = build
+        )
+        token <- IO.unique
+        allocation <- coordinator.session(0).use { session =>
+          session.announce(
+            Some(chain(4)),
+            FetchGsv.default,
+            index,
+            FetchCoordinator.Revision(token, 1)
+          ) *> coordinator.step *> session.acquire
+        }
+      yield
+        val request = allocation.getOrElse(fail(s"${build.name}: nothing requested"))
+        assertEquals(request.headers, chain.take(5), build.name)
+        assertEquals(request.matching, FetchCoordinator.Matching.Uncertified, build.name)
+        chain.take(5).foreach(h => assertEquals(request.certRbOf(h.hash), CertRb.Revealed(None)))
+    }
+
   test("a request merged with one its client has not taken keeps the values of both"):
     // two decisions before the client takes its request: the second request's headers are
     // merged into the first's (`addNewFetchRequest`'s `FetchRequest` semigroup)
@@ -148,7 +183,10 @@ class CertRbCarrySuite extends FailsOnUncaught:
         history(chain.take(n)).certRbOf
       )
     for
-      coordinator <- FetchCoordinator.create[IO](selection = Some(IO.pure(origin)))
+      coordinator <- FetchCoordinator.create[IO](
+        selection = Some(IO.pure(origin)),
+        build = ReferenceBuild.Leios
+      )
       token <- IO.unique
       allocation <- coordinator.session(0).use { session =>
         for

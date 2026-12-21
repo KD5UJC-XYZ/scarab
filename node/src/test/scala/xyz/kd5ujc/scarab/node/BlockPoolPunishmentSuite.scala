@@ -185,7 +185,11 @@ class BlockPoolPunishmentSuite extends FailsOnUncaught:
       block <- first(forged)
       checked <- delivered(block)
       pool <- BlockPool
-        .create[IO](BlockPool.FetchPolicy(), BlockPool.AttributionPolicy(retained = 0))
+        .create[IO](
+          BlockPool.FetchPolicy(),
+          BlockPool.AttributionPolicy(retained = 0),
+          xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default
+        )
       _ <- pool.session.use { sender =>
         for
           _ <- sender.claim(Vector(block._1.hash)) *> sender.fillDelivered(Vector(checked))

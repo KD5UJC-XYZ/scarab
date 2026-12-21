@@ -965,23 +965,25 @@ object BlockPool:
   def create[F[_]: Async]: F[BlockPool[F]] = create(FetchPolicy())
 
   def create[F[_]: Async](policy: FetchPolicy): F[BlockPool[F]] =
-    create(policy, AttributionPolicy())
+    create(policy, AttributionPolicy(), ReferenceBuild.Default)
 
   def create[F[_]: Async](
       policy: FetchPolicy,
       selection: F[ChainSelection.Local]
   ): F[BlockPool[F]] =
-    create(policy, AttributionPolicy(), Some(selection))
+    create(policy, AttributionPolicy(), ReferenceBuild.Default, Some(selection))
 
   def create[F[_]: Async](
       policy: FetchPolicy,
       selection: F[ChainSelection.Local],
       recovered: Recovered[F]
-  ): F[BlockPool[F]] = create(policy, AttributionPolicy(), Some(selection), Some(recovered))
+  ): F[BlockPool[F]] =
+    create(policy, AttributionPolicy(), ReferenceBuild.Default, Some(selection), Some(recovered))
 
   private[node] def create[F[_]: Async](
       policy: FetchPolicy,
       attribution: AttributionPolicy,
+      build: ReferenceBuild,
       selection: Option[F[ChainSelection.Local]] = None,
       recovered: Option[Recovered[F]] = None
   ): F[BlockPool[F]] =
@@ -1008,7 +1010,8 @@ object BlockPool:
             ),
             selection,
             Some(fetched),
-            policy.peerSalt
+            policy.peerSalt,
+            build
           )
           .flatMap(coordinator =>
             (NoVerdictBlocks.create[F], LeiosAcquired.create[F]).mapN((coordinator, _, _))

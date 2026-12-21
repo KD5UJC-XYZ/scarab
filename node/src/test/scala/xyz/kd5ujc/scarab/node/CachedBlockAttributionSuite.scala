@@ -20,7 +20,13 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
     */
   private def pooled(attribution: BlockPool.AttributionPolicy): Resource[IO, BlockPool[IO]] =
     Resource
-      .eval(BlockPool.create[IO](BlockPool.FetchPolicy(), attribution))
+      .eval(
+        BlockPool.create[IO](
+          BlockPool.FetchPolicy(),
+          attribution,
+          xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default
+        )
+      )
       .flatTap(pool =>
         Resource.make(pool.maintenance.allocated) { (ended, release) =>
           release *> ended.tryGet.map(failed => assertEquals(failed, None))
@@ -149,7 +155,11 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
   test("released attribution is capped independently of already consumed blocks") {
     for
       pool <- BlockPool
-        .create[IO](BlockPool.FetchPolicy(), BlockPool.AttributionPolicy(retained = 2))
+        .create[IO](
+          BlockPool.FetchPolicy(),
+          BlockPool.AttributionPolicy(retained = 2),
+          xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default
+        )
       reports <- Ref.of[IO, Vector[Int]](Vector.empty)
       oldest <- (1 to 3).toVector.traverse { n =>
         pool.session(Some(_ => reports.update(_ :+ n))).use { source =>
@@ -171,7 +181,11 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
   test("capacity eviction removes the evicted source's untaken blocks") {
     for
       pool <- BlockPool
-        .create[IO](BlockPool.FetchPolicy(), BlockPool.AttributionPolicy(retained = 1))
+        .create[IO](
+          BlockPool.FetchPolicy(),
+          BlockPool.AttributionPolicy(retained = 1),
+          xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default
+        )
       _ <- pool.session.use(fill(_, 1))
       _ <- pool.session.use(fill(_, 2))
       first <- pool.take(hash(1))
@@ -226,7 +240,11 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
     TestControl.executeEmbed {
       for
         pool <- BlockPool
-          .create[IO](BlockPool.FetchPolicy(), BlockPool.AttributionPolicy(lifetime = 1.second))
+          .create[IO](
+            BlockPool.FetchPolicy(),
+            BlockPool.AttributionPolicy(lifetime = 1.second),
+            xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default
+          )
         reports <- Ref.of[IO, Int](0)
         _ <- pool.session(Some(_ => reports.update(_ + 1))).use { source =>
           for

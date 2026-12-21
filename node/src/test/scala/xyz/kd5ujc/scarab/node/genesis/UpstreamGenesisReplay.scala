@@ -318,6 +318,7 @@ object UpstreamGenesisReplay extends munit.Assertions:
                                 maxRequestsPerPeer = 10
                               ),
                               BlockPool.AttributionPolicy(),
+                              xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default,
                               Some(follower.fetchSelection),
                               recovered = Some(
                                 BlockPool.Recovered(

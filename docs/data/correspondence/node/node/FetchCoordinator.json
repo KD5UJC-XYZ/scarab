@@ -59,9 +59,12 @@
  "glue": [
   {
    "definitions": [
-    "def node.FetchCoordinator.Allocation#certRbOf"
+    "def node.FetchCoordinator.Allocation#certRbOf",
+    "def node.FetchCoordinator.Matching#certRbOf",
+    "def node.FetchCoordinator.Matching#merged",
+    "enum node.FetchCoordinator.Matching"
    ],
-   "reason": "the value a fetch request keeps with each of its headers, as the reference's request holds HeaderWithTime (ClientInterface.hs 180-188 at ouroboros-consensus ee9649b0), read when the header's block arrives"
+   "reason": "the value a fetch request keeps with each of its headers, as the reference's request holds HeaderWithTime (ClientInterface.hs 180-188 at ouroboros-consensus ee9649b0), read when the header's block arrives; under a build whose blocks carry no Leios certificate (11.1, 11.2) nothing is kept, those builds' requests holding no certificate value, and requests merged as the FetchRequest semigroup merges them (ClientState.hs 348-354 at ouroboros-network c45735a5)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/FetchCoordinator.scala"

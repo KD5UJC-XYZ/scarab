@@ -11,6 +11,7 @@ import xyz.kd5ujc.scarab.consensus.ChainSelection
 import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.network.ProtocolResults.Control
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.network.selection.{
   BlockFetchPolicy,
   Fetched,
@@ -36,6 +37,7 @@ final class FetchCoordinator[F[_]: Async] private (
     selection: Option[F[ChainSelection.Local]],
     fetched: Option[F[Fetched]],
     salt: Long,
+    build: ReferenceBuild,
     genesis: Ref[F, Option[FetchCoordinator.GenesisControl[F]]],
     decisions: Mutex[F],
     holder: Ref[F, Option[FetchCoordinator.Holding]]
@@ -558,16 +560,29 @@ final class FetchCoordinator[F[_]: Async] private (
       case ((current, requested), BlockFetchPolicy.Decision.Request(id, fragments))
           if fragments.exists(_.headers.nonEmpty) =>
         current.peers.get(id).fold((current, requested)) { peer =>
-          val hashes = fragments.flatMap(_.headers.map(_.hash)).toSet
-          val headers = candidateOf(peer).headers.filter(h => hashes(h.hash))
-          // what validating each header revealed, which its block is matched with
-          // (`blockMatchesHeader`, ouroboros-consensus ee9649b0 `ClientInterface.hs` 180-188)
-          val certRbs = peer.announced.fold(Map.empty[Bytes, CertRb])(_.certRbsOf(hashes))
-          (addRequest(current, id, peer, headers, certRbs, fragments.size), requested :+ id)
+          val (headers, matching) =
+            selectedOf(peer, fragments.flatMap(_.headers.map(_.hash)).toSet)
+          (addRequest(current, id, peer, headers, matching, fragments.size), requested :+ id)
         }
       case (unchanged, _) => unchanged
     }
     (after, requested, useGenesis)
+
+  /** The headers of `hashes` on the session's candidate, oldest first, with what the request holds
+    * of them for the blocks it fetches to be matched with (`blockMatchesHeader`,
+    * ouroboros-consensus ee9649b0 `BlockFetch/ClientInterface.hs` 180-188): under the Leios build
+    * what validating each revealed, read in the pass that selects them; under a build whose blocks
+    * carry no Leios certificate, nothing ([[Matching.Uncertified]]).
+    */
+  private def selectedOf(peer: PeerState[F], hashes: Set[Bytes]): (Vector[Header], Matching) =
+    build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+        (candidateOf(peer).headers.filter(h => hashes(h.hash)), Matching.Uncertified)
+      case ReferenceBuild.Leios =>
+        peer.announced.fold((Vector.empty[Header], Matching.Validated(Map.empty))) { announced =>
+          val (headers, certRbs) = announced.selected(hashes)
+          (headers, Matching.Validated(certRbs))
+        }
 
   /** `addNewFetchRequest` (ClientState.hs:484–530): add `headers` (`fragments` ranges) to the
     * peer's request slot, merged with a request its client has not taken yet as the `FetchRequest`
@@ -578,7 +593,7 @@ final class FetchCoordinator[F[_]: Async] private (
       id: Long,
       peer: PeerState[F],
       headers: Vector[Header],
-      certRbs: Map[Bytes, CertRb],
+      matching: Matching,
       fragments: Int
   ): State[F] =
     val (request, next) = peer.request match
@@ -590,7 +605,7 @@ final class FetchCoordinator[F[_]: Async] private (
         (
           old.copy(
             headers = old.headers ++ headers,
-            certRbs = old.certRbs ++ certRbs,
+            matching = old.matching.merged(matching),
             requests = old.requests + fragments - (if joined then 1 else 0),
             performance = peer.performance,
             limits = peer.performance.window
@@ -605,7 +620,7 @@ final class FetchCoordinator[F[_]: Async] private (
             fragments,
             peer.performance,
             peer.performance.window,
-            certRbs
+            matching
           ),
           s.next + 1
         )
@@ -820,10 +835,38 @@ object FetchCoordinator:
       requests: Int,
       performance: FetchGsv.PeerGsv,
       limits: FetchGsv.Window,
-      certRbs: Map[Bytes, CertRb] = Map.empty
+      matching: Matching = Matching.Validated(Map.empty)
   ):
-    /** What validating the header of `hash` revealed, nothing for one not known. */
-    def certRbOf(hash: Bytes): CertRb = certRbs.getOrElse(hash, CertRb.Unrevealed)
+    /** What the block of `hash` is matched with ([[Matching.certRbOf]]). */
+    def certRbOf(hash: Bytes): CertRb = matching.certRbOf(hash)
+
+  /** What a request holds of its headers for their blocks to be matched with, by the build. */
+  private[node] enum Matching derives CanEqual:
+    /** A build whose blocks carry no Leios certificate (11.1, 11.2): nothing is held, and each
+      * block is matched with what validating a header reveals of a block that claims none.
+      */
+    case Uncertified
+
+    /** The Leios build: what validating each header revealed, as the request holds it with the
+      * header (`HeaderWithTime`'s `hwtCertRbInfo`, ouroboros-consensus ee9649b0
+      * `HeaderValidation.hs` 611); unrevealed for a header it does not hold.
+      */
+    case Validated(certRbs: Map[Bytes, CertRb])
+
+    def certRbOf(hash: Bytes): CertRb = this match
+      case Uncertified        => CertRb.Revealed(None)
+      case Validated(certRbs) => certRbs.getOrElse(hash, CertRb.Unrevealed)
+
+    /** This with `later`, which the decisions merged into the same request (the `FetchRequest`
+      * semigroup, ouroboros-network c45735a5 `BlockFetch/ClientState.hs` 348-354). A coordinator
+      * decides under one build, so both are of one case; were they not, the headers of an
+      * uncertified one would be unrevealed, as headers a request does not hold.
+      */
+    def merged(later: Matching): Matching = (this, later) match
+      case (Validated(earlier), Validated(added)) => Validated(earlier ++ added)
+      case (Uncertified, Uncertified)             => Uncertified
+      case (held: Validated, Uncertified)         => held
+      case (Uncertified, added: Validated)        => added
 
   final class Session[F[_]] private[FetchCoordinator] (owner: FetchCoordinator[F], id: Long):
     def announce(
@@ -896,7 +939,8 @@ object FetchCoordinator:
       config: BlockFetchPolicy.Config = BlockFetchPolicy.Config(),
       selection: Option[F[ChainSelection.Local]] = None,
       fetched: Option[F[Fetched]] = None,
-      salt: Long = 0L
+      salt: Long = 0L,
+      build: ReferenceBuild = ReferenceBuild.Default
   ): F[FetchCoordinator[F]] =
     (
       Deferred[F, Unit].flatMap(signal => Ref.of[F, State[F]](State[F](signal, 0, Map.empty))),
@@ -910,6 +954,7 @@ object FetchCoordinator:
         selection,
         fetched,
         salt,
+        build,
         genesis,
         decisions,
         holder

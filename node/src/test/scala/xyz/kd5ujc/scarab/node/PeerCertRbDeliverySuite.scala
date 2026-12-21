@@ -153,7 +153,12 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
         anchorView,
         headers.take(3).map(h => ChainSelection.LocalBlock(h.point, SelectView.of(h)))
       )
-      pool <- BlockPool.create[IO](BlockPool.FetchPolicy(), IO.pure(ours))
+      pool <- BlockPool.create[IO](
+        BlockPool.FetchPolicy(),
+        BlockPool.AttributionPolicy(),
+        ReferenceBuild.Leios,
+        Some(IO.pure(ours))
+      )
       chainSync = new ChainSyncClient[IO, NtNHeader]:
         def findIntersect(points: Vector[ChainSync.Point])(using Raise[IO, NetworkError]) =
           IO.pure(Option.when(points.contains(anchorPoint))(anchorPoint -> tip))

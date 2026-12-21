@@ -2719,12 +2719,14 @@ object Main extends IOApp:
               case Right(found) => IO.pure(found)
               case Left(error)  => fatalSink(Fatal.Storage(error)) *> IO.never
             }
-      blockPool <- receivedBlocks.fold(
-        BlockPool.create[IO](fetchPolicy, follower.fetchSelection)
-      )(received =>
-        BlockPool.create[IO](
-          fetchPolicy,
-          follower.fetchSelection,
+      // the run's build decides what a fetch request holds of its headers
+      // ([[FetchCoordinator.Matching]])
+      blockPool <- BlockPool.create[IO](
+        fetchPolicy,
+        BlockPool.AttributionPolicy(),
+        run.options.referenceBuild,
+        Some(follower.fetchSelection),
+        receivedBlocks.map(received =>
           BlockPool.Recovered[IO](
             received.holds,
             readBack(received.get),

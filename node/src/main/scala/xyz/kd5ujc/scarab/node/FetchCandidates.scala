@@ -89,12 +89,17 @@ private[node] object FetchCandidates:
     /** Whether `point` is the candidate's base or the point of one of its headers. */
     def retains(point: Point): Boolean = points.contains(point)
 
-    /** What validating each header of `hashes` revealed of its block's certificate. */
-    def certRbsOf(hashes: Set[Bytes]): Map[Bytes, CertRb] =
-      candidate.headers
-        .lazyZip(certRbs)
-        .collect { case (h, c) if hashes(h.hash) => h.hash -> c }
-        .toMap
+    /** The headers of `hashes`, oldest first, with what validating each revealed of its block's
+      * certificate, in one pass over the candidate.
+      */
+    def selected(hashes: Set[Bytes]): (Vector[Header], Map[Bytes, CertRb]) =
+      candidate.headers.iterator
+        .zip(certRbs.iterator)
+        .foldLeft((Vector.empty[Header], Map.empty[Bytes, CertRb])) {
+          case ((headers, values), (h, c)) =>
+            if hashes(h.hash) then (headers :+ h, values.updated(h.hash, c))
+            else (headers, values)
+        }
 
     /** The candidate after `header`, of which validating it revealed `certRb`, rolls forward and
       * the window keeps the newest `retained` headers (at least one): the oldest it drops leave,
