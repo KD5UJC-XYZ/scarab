@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import cats.effect.{ExitCode, IO, IOApp, Ref}
+import cats.effect.{ExitCode, IO, IOApp, Ref, Resource}
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -27,10 +27,37 @@ object LeiosProbe extends IOApp:
   /** The Leios build's ingress limits, as the node's connections have. */
   private[network] val leios = Mux.Config(ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios))
 
-  private[network] val protocols =
-    Set(Protocols.KeepAlive, Protocols.LeiosNotify, Protocols.LeiosFetch)
+  private[network] val protocols = Set(Protocols.KeepAlive)
+
+  /** The Leios mini-protocols, which a connection has from version 16 only
+    * ([[ToolConnection.Leios]]).
+    */
+  private[network] val leiosProtocols = Set(Protocols.LeiosNotify, Protocols.LeiosFetch)
 
   private[network] final case class Tally(counts: Map[String, Int], fetched: Int)
+
+  /** The probe's connection over `bearer`: the Leios build's handshake and limits, KeepAlive, and
+    * the Leios mini-protocols where the version agreed has them.
+    */
+  private[network] def connect(bearer: Bearer[IO], offers: Vector[(Int, Handshake.Data)])(using
+      Raise[IO, NetworkError]
+  ): Resource[IO, ToolConnection] =
+    ToolConnection.resource(
+      bearer,
+      protocols,
+      offers,
+      leios,
+      Handshake.Suite.LeiosNodeToNode,
+      leiosProtocols
+    )
+
+  /** How a probe's run ended. */
+  private[network] enum Ran:
+    /** The version agreed has no Leios mini-protocols, so a run that pulls did not start. */
+    case NoLeios(version: Int)
+
+    /** The run took its time: what it received. */
+    case Done(tally: Tally)
 
   def run(args: List[String]): IO[ExitCode] = args match
     case host :: port :: magic :: seconds :: _ :: rest if rest.contains("listen") =>
@@ -48,6 +75,21 @@ object LeiosProbe extends IOApp:
         .as(ExitCode.Success)
     case _ => IO.println("usage: LeiosProbe host port magic seconds outfile").as(ExitCode.Error)
 
+  /** What a run that listens heard. */
+  private[network] enum Heard derives CanEqual:
+    /** The connection was agreed initiator-only: the peer runs no client on it. */
+    case Declined
+
+    /** The version agreed has no Leios mini-protocols: the peer runs no LeiosNotify client on it.
+      */
+    case NoLeios(version: Int)
+
+    /** No message of the peer's LeiosNotify client in the time given. */
+    case Silent
+
+    /** The first message of the peer's LeiosNotify client. */
+    case Received(first: Observed[LeiosNotify.Message])
+
   /** Duplex connection that only listens: does the relay start its own LeiosNotify client toward
     * us?
     */
@@ -60,34 +102,48 @@ object LeiosProbe extends IOApp:
           Vector(14, 15, 16, 17).map(_ -> Handshake.Data(magic, initiatorOnly = false))
         (for
           bearer <- Bearer.tcp[IO](addr, 10.seconds)
-          connection <- ToolConnection.resource(
-            bearer,
-            protocols,
-            offers,
-            leios.copy(duplex = true),
-            Handshake.Suite.LeiosNodeToNode
-          )
-        yield connection).use { case ToolConnection(mux, agreed) =>
-          for
-            _ <- IO.println(s"duplex handshake: version ${agreed.version} data ${agreed.data}")
-            ka <- mux.channel(Protocols.KeepAlive, Mux.Role.Initiator)
-            n <- mux.channel(Protocols.LeiosNotify, Mux.Role.Responder)
-            f <- mux.channel(Protocols.LeiosFetch, Mux.Role.Responder)
-            first = n.recvPrefix(2500000)(bytes =>
-              LeiosDecode.result(LeiosNotify.decodePrefix(LeiosNotify.State.Idle, bytes), bytes)
-            )
-            _ <- KeepAliveClient.background[IO](ka, mux).use { _ =>
-              IO.race(IO.sleep(duration), first).flatMap {
-                case Left(_) => IO.println("listen: nothing received on 18")
-                case Right(o) =>
-                  IO.println(s"listen: received on 18: ${o.message} ${o.raw.hex.take(120)}")
-              }
-            }
-            _ <- IO.println(f.protocol.toString)
-          yield ()
+          connection <- connect(bearer, offers)
+        yield connection).use { connection =>
+          IO.println(
+            s"duplex handshake: version ${connection.agreed.version} data ${connection.agreed.data}"
+          ) *> listening(connection, duration).flatMap {
+            case Heard.Declined =>
+              IO.println("listen: the peer agreed initiator-only, so it runs no client toward us")
+            case Heard.NoLeios(version) =>
+              IO.println(s"listen: version $version has no Leios mini-protocols (they run from 16)")
+            case Heard.Silent => IO.println("listen: nothing received on 18")
+            case Heard.Received(o) =>
+              IO.println(s"listen: received on 18: ${o.message} ${o.raw.hex.take(120)}")
+          }
         }
       }
       .rescue(e => IO.println(s"ERROR ${e.message}"))
+
+  /** A run that listens on `connection` for `duration`, KeepAlive pinging, for the first message of
+    * the peer's LeiosNotify client: at once [[Heard.Declined]] if the connection was agreed
+    * initiator-only, where the peer has no client to start, and [[Heard.NoLeios]] if the version
+    * agreed has no Leios mini-protocols.
+    */
+  private[network] def listening(connection: ToolConnection, duration: FiniteDuration)(using
+      Raise[IO, NetworkError]
+  ): IO[Heard] =
+    val mux = connection.mux
+    if connection.agreed.data.initiatorOnly then IO.pure(Heard.Declined)
+    else if connection.leios == ToolConnection.Leios.Absent then
+      IO.pure(Heard.NoLeios(connection.agreed.version))
+    else
+      for
+        ka <- mux.channel(Protocols.KeepAlive, Mux.Role.Initiator)
+        n <- mux.channel(Protocols.LeiosNotify, Mux.Role.Responder)
+        // the peer's LeiosFetch client may start too; nothing is read from it
+        _ <- mux.channel(Protocols.LeiosFetch, Mux.Role.Responder)
+        first = n.recvPrefix(2500000)(bytes =>
+          LeiosDecode.result(LeiosNotify.decodePrefix(LeiosNotify.State.Idle, bytes), bytes)
+        )
+        heard <- KeepAliveClient.background[IO](ka, mux).use { _ =>
+          IO.race(IO.sleep(duration), first).map(_.fold(_ => Heard.Silent, Heard.Received(_)))
+        }
+      yield heard
 
   private def probe(
       host: String,
@@ -107,8 +163,7 @@ object LeiosProbe extends IOApp:
         val resources =
           for
             bearer <- Bearer.tcp[IO](addr, 10.seconds)
-            connection <- ToolConnection
-              .resource(bearer, protocols, offers, leios, Handshake.Suite.LeiosNodeToNode)
+            connection <- connect(bearer, offers)
           yield connection
         resources.use { connection =>
           IO.monotonic.flatMap { start =>
@@ -125,9 +180,15 @@ object LeiosProbe extends IOApp:
                 ).void
               }
             IO.println(s"handshake: version ${connection.agreed.version}") *>
-              session(connection, duration, pingOnly, log).flatMap(t =>
-                IO.println(s"done after $duration: ${t.counts}, fetched ${t.fetched}")
-              )
+              session(connection, duration, pingOnly, log).flatMap {
+                case Ran.NoLeios(version) =>
+                  IO.println(
+                    s"version $version has no Leios mini-protocols (they run from 16): " +
+                      "nothing to pull; ping-only runs at any version"
+                  )
+                case Ran.Done(t) =>
+                  IO.println(s"done after $duration: ${t.counts}, fetched ${t.fetched}")
+              }
           }
         }
       }
@@ -138,9 +199,20 @@ object LeiosProbe extends IOApp:
     * every message received given to `log` as its protocol, kind and hex. Only a run that pulls
     * takes the Leios channels, so under the Leios limits a ping-only run's connection ends with
     * [[NetworkError.UnexpectedIngress]] if the peer sends on one, as the reference's does; the
-    * connection's end ends the run with its error.
+    * connection's end ends the run with its error. A run that pulls does not start at a version
+    * without the Leios mini-protocols ([[Ran.NoLeios]]); a ping-only run runs at any.
     */
   private[network] def session(
+      connection: ToolConnection,
+      duration: FiniteDuration,
+      pingOnly: Boolean,
+      log: (Int, String, String) => IO[Unit]
+  )(using Raise[IO, NetworkError]): IO[Ran] =
+    if !pingOnly && connection.leios == ToolConnection.Leios.Absent then
+      IO.pure(Ran.NoLeios(connection.agreed.version))
+    else pinging(connection, duration, pingOnly, log).map(Ran.Done(_))
+
+  private def pinging(
       connection: ToolConnection,
       duration: FiniteDuration,
       pingOnly: Boolean,

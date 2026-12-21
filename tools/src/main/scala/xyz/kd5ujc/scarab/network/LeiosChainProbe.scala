@@ -2,8 +2,8 @@
 package xyz.kd5ujc.scarab.network
 
 import xyz.kd5ujc.scarab.protocol.ProtocolError
-import cats.effect.{ExitCode, IO, IOApp}
-import cats.mtl.Handle
+import cats.effect.{ExitCode, IO, IOApp, Resource}
+import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import com.comcast.ip4s.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
@@ -50,10 +50,23 @@ object LeiosChainProbe extends IOApp:
       yield ChainSync.Point.Block(s, h)
     case _ => None
 
+  /** What the probe does after ChainSync. */
+  private enum Step:
+    case Notify, Fetch, NoStep
+
+  private object Step:
+    /** The step a command-line word names. */
+    val parse: Map[String, Step] = Map("notify" -> Notify, "fetch" -> Fetch, "none" -> NoStep)
+
   def run(args: List[String]): IO[ExitCode] = args match
-    case host :: port :: magic :: version :: from :: step :: Nil =>
-      (point(from), Host.fromString(host), Port.fromInt(port.toInt)).tupled match
-        case Some((start, h, p)) =>
+    case host :: port :: magic :: version :: from :: word :: Nil =>
+      (
+        point(from),
+        Host.fromString(host),
+        Port.fromInt(port.toInt),
+        Step.parse.get(word)
+      ).tupled match
+        case Some((start, h, p, step)) =>
           probe(SocketAddress(h, p), magic.toLong, version.toInt, start, step).as(ExitCode.Success)
         case None => IO.println("bad arguments").as(ExitCode.Error)
     case _ =>
@@ -90,32 +103,33 @@ object LeiosChainProbe extends IOApp:
         case _ => None
     yield EbPoint(slot, eb)
 
+  /** The probe's connection over `bearer`, offering `version` alone, initiator-only: ChainSync,
+    * BlockFetch and KeepAlive, and LeiosNotify and LeiosFetch when the version agreed has them
+    * ([[ToolConnection.Leios]]).
+    */
+  private[network] def connect(bearer: Bearer[IO], magic: Long, version: Int)(using
+      Raise[IO, NetworkError]
+  ): Resource[IO, ToolConnection] =
+    ToolConnection.resource(
+      bearer,
+      Set(Protocols.ChainSync, Protocols.BlockFetch, Protocols.KeepAlive),
+      Vector(version -> Handshake.Data(magic, initiatorOnly = true)),
+      Mux.Config(ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios)),
+      Handshake.Suite.LeiosNodeToNode,
+      LeiosProbe.leiosProtocols
+    )
+
   private def probe(
       addr: SocketAddress[Host],
       magic: Long,
       version: Int,
       from: ChainSync.Point,
-      step: String
+      step: Step
   ): IO[Unit] =
-    val protocols = Set(
-      Protocols.ChainSync,
-      Protocols.BlockFetch,
-      Protocols.KeepAlive,
-      Protocols.LeiosNotify,
-      Protocols.LeiosFetch
-    )
     Handle
       .allow[NetworkError] {
-        (for
-          bearer <- Bearer.tcp[IO](addr, 10.seconds)
-          connection <- ToolConnection.resource(
-            bearer,
-            protocols,
-            Vector(version -> Handshake.Data(magic, initiatorOnly = true)),
-            Mux.Config(ingress = IngressLimits.nodeToNode(ReferenceBuild.Leios)),
-            Handshake.Suite.LeiosNodeToNode
-          )
-        yield connection).use { case ToolConnection(mux, agreed) =>
+        Bearer.tcp[IO](addr, 10.seconds).flatMap(connect(_, magic, version)).use { connection =>
+          val ToolConnection(mux, agreed) = connection
           for
             _ <- IO.println(s"handshake: version ${agreed.version}")
             _ <- NodeToNode.clients[IO, Bytes](mux, Mux.Role.Initiator, agreed.version, raw).use {
@@ -130,10 +144,16 @@ object LeiosChainProbe extends IOApp:
                         announcement(h)
                       }.flatten
                       _ <- IO.println(s"${updates.size} headers, ${announced.size} announcements")
-                      _ <- step match
-                        case "notify" => notifyStep(mux)
-                        case "fetch"  => announced.lastOption.traverse_(fetchStep(mux, _))
-                        case _        => IO.unit
+                      _ <- (step, connection.leios) match
+                        case (Step.NoStep, _) => IO.unit
+                        case (_, ToolConnection.Leios.Absent) =>
+                          IO.println(
+                            s"version ${agreed.version} has no Leios mini-protocols (they run " +
+                              "from 16): no LeiosNotify or LeiosFetch step"
+                          )
+                        case (Step.Notify, ToolConnection.Leios.Present) => notifyStep(mux)
+                        case (Step.Fetch, ToolConnection.Leios.Present) =>
+                          announced.lastOption.traverse_(fetchStep(mux, _))
                     yield ()
                 }
             }

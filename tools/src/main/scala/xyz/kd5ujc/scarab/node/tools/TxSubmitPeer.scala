@@ -2,8 +2,8 @@
 package xyz.kd5ujc.scarab.node.tools
 
 import cats.data.NonEmptyVector
-import cats.effect.{Deferred, ExitCode, IO, IOApp, Ref}
-import cats.mtl.Handle
+import cats.effect.{Deferred, ExitCode, IO, IOApp, Ref, Resource}
+import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import com.comcast.ip4s.{Host, Port, SocketAddress}
 import io.circe.parser
@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.network.{
   Bearer,
+  HotBundle,
   IngressLimits,
   KeepAliveClient,
   Mux,
@@ -26,6 +27,7 @@ import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import xyz.kd5ujc.scarab.protocol.{
   Era,
   Handshake,
+  NtnVersion,
   ProtocolError,
   ReferenceBuild,
   TxSubmission2,
@@ -35,7 +37,10 @@ import xyz.kd5ujc.scarab.protocol.{
 /** Hands signed transactions to one peer over node-to-node, as a relay passes transactions on: the
   * handshake as an initiator-only peer, KeepAlive, and TxSubmission2 as the side that owns the
   * transactions, offering them in the order given until the body of every one has been sent, the
-  * connection ends, or the time runs out.
+  * connection ends, or the time runs out. The build given selects what the node of that build would
+  * use: its node-to-node versions and their handshake ([[bundle]]), every version of its table
+  * offered, its ingress limits, and its rule for a request of transaction ids past the window at
+  * the version agreed (`txOutbound`).
   *
   * It sends transactions into the network through a pool other than the node under test, so they
   * reach that node only by diffusion, as other people's transactions do (#79): a test load
@@ -200,16 +205,7 @@ object TxSubmitPeer extends IOApp:
         seconds.toIntOption.filter(_ > 0)
       ).tupled match
         case Some((h, p, m, b, e, s)) =>
-          submit(
-            SocketAddress(h, p),
-            m,
-            IngressLimits.nodeToNode(b),
-            RelayedTransactions.of(b),
-            TxSubmissionPolicy.BodiesRule.of(b),
-            e,
-            s.seconds,
-            paths.map(Path.of(_))
-          )
+          submit(SocketAddress(h, p), m, b, e, s.seconds, paths.map(Path.of(_)))
         case None => usage
     case _ => usage
 
@@ -219,16 +215,23 @@ object TxSubmitPeer extends IOApp:
         "<tx file or directory>..."
     ).as(ExitCode.Error)
 
+  /** The node-to-node versions of `build` 's network and their handshake, as the node of that build
+    * has them ([[HotBundle.versions]] and [[HotBundle.suite]]): the Leios build's table, whose
+    * version data carries the Peras flag from 17 only, or the release builds', from 16.
+    */
+  private[tools] def bundle(build: ReferenceBuild): HotBundle = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => HotBundle.Release
+    case ReferenceBuild.Leios                                    => HotBundle.Leios
+
   private def submit(
       peer: SocketAddress[Host],
       magic: Long,
-      ingress: IngressLimits.Ingress,
-      reader: TxSubmission2.TransactionReader,
-      bodies: TxSubmissionPolicy.BodiesRule,
+      build: ReferenceBuild,
       era: TxEra,
       limit: FiniteDuration,
       paths: List[Path]
   ): IO[ExitCode] =
+    val reader = RelayedTransactions.of(build)
     paths
       .flatTraverse(p => files(p).map(_.toList))
       .flatMap(_.traverse(f => IO.blocking(Files.readString(f)).map(signed(f, _, reader, era))))
@@ -237,8 +240,11 @@ object TxSubmitPeer extends IOApp:
         case Left(unreadable) => IO.println(unreadable.message).as(ExitCode.Error)
         case Right(batch) =>
           IO.monotonic.flatMap(start =>
-            offer(peer, magic, ingress, reader, bodies, era.era, limit, batch).flatMap(outcome =>
-              IO.monotonic.flatMap(end => report(batch, outcome, end - start)).as(outcome.exitCode)
+            offer(Bearer.tcp[IO](peer, 10.seconds), magic, build, era.era, limit, batch).flatMap(
+              outcome =>
+                IO.monotonic
+                  .flatMap(end => report(batch, outcome, end - start))
+                  .as(outcome.exitCode)
             )
           )
       }
@@ -255,19 +261,20 @@ object TxSubmitPeer extends IOApp:
             s"time ran out with $sent of ${batch.bytes} body bytes sent")
     )
 
-  /** One deadline, `limit`, for the whole offering: the connection, the handshake, the replies and
-    * the protocol's end. The connection's closure is watched throughout.
+  /** The offering of `batch` over the connection `dial` opens, as a peer of `build`: one deadline,
+    * `limit`, for the whole of it, the connection, the handshake, the replies and the protocol's
+    * end. The connection's closure is watched throughout.
     */
-  private def offer(
-      peer: SocketAddress[Host],
+  private[tools] def offer(
+      dial: Raise[IO, NetworkError] ?=> Resource[IO, Bearer[IO]],
       magic: Long,
-      ingress: IngressLimits.Ingress,
-      reader: TxSubmission2.TransactionReader,
-      bodies: TxSubmissionPolicy.BodiesRule,
+      build: ReferenceBuild,
       era: Era,
       limit: FiniteDuration,
       batch: Batch
   ): IO[Outcome] =
+    val ntn = bundle(build)
+    val reader = RelayedTransactions.of(build)
     (
       Ref.of[IO, Long](0L),
       Deferred[IO, Unit],
@@ -279,17 +286,32 @@ object TxSubmitPeer extends IOApp:
         val served = (bytes: Long) =>
           sent.updateAndGet(_ + bytes).flatMap(s => all.complete(()).void.whenA(s >= batch.bytes))
         val protocols = Set(Protocols.KeepAlive, Protocols.TxSubmission2)
-        val offers = Vector(14, 15, 16).map(_ -> Handshake.Data(magic, initiatorOnly = true))
+        // every version of the build's table, as an initiator-only peer
+        val offers = Handshake.nodeToNodeOffers(
+          ntn.versions.latest,
+          Handshake.Data(magic, initiatorOnly = true)
+        )
         val remaining = IO.monotonic.map(now => (limit - (now - start)).max(Duration.Zero))
         Handle
           .allow[NetworkError] {
             (for
-              bearer <- Bearer.tcp[IO](peer, 10.seconds)
-              connection <- ToolConnection
-                .resource(bearer, protocols, offers, Mux.Config(ingress = ingress))
+              bearer <- dial
+              connection <- ToolConnection.resource(
+                bearer,
+                protocols,
+                offers,
+                Mux.Config(ingress = IngressLimits.nodeToNode(build)),
+                ntn.suite,
+                Set.empty
+              )
             yield connection).use { case ToolConnection(mux, agreed) =>
+              // the build's rule for a request past the window, at the version agreed, as the
+              // node's connections take it
+              val outbound = NtnVersion
+                .known(agreed.version)
+                .fold(TxSubmissionPolicy.OutboundVersion.V1)(ntn.versions.txOutbound)
               for
-                _ <- IO.println(s"handshake with $peer: version ${agreed.version}")
+                _ <- IO.println(s"handshake: version ${agreed.version}")
                 ka <- mux.channel(Protocols.KeepAlive)
                 outcome <- (
                   KeepAliveClient.background[IO](ka, mux),
@@ -298,7 +320,8 @@ object TxSubmitPeer extends IOApp:
                     source(batch, era, reader),
                     completed = Some(result => ended.complete(result).void),
                     served = Some(served),
-                    bodiesRule = bodies
+                    outbound = outbound,
+                    bodiesRule = TxSubmissionPolicy.BodiesRule.of(build)
                   )
                 ).tupled.use { (_, running) =>
                   val stopped: IO[Either[NetworkError, Unit]] =
