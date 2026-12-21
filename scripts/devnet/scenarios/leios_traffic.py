@@ -1042,6 +1042,14 @@ def _drive(args, root, started):
     # once the certifying block is `k + 2` blocks deep on every node and the nodes have stopped.
     left = list(range(args.load_txs))
     submitted, rejected, last_check, counts = 0, 0, time.monotonic(), {}
+    # LocalTxMonitor on both nodes, before the load fills the reference's mempool: the first load transaction
+    monitored = None
+    if following and left:
+        first = left.pop(0)
+        tx = bytes.fromhex(json.loads(in_ref(args.name, f"cat {LOAD}/t{first}.tx").stdout)["cborHex"])
+        monitored = leios_follow.monitor_comparison(args.name, tx, root)
+        submitted += 1
+        log({"txMonitor": leios_follow.monitor_verdict(monitored)})
     # what the load did since the last look at the logs: passes, waves, the mempool sizes it saw
     window = {"passes": 0, "waves": 0, "mempoolMin": None, "mempoolMax": 0}
     # with --follow-restart the load's end does not end the wait for the follower's restart
@@ -1128,7 +1136,7 @@ def _drive(args, root, started):
         store, store_problems = leios_follow.store_check(args, root, points)
         judged = leios_follow.judge_follower(common, scala, store, events, other, severities, args.security_param,
                                              whole=follow["ledgerState"], exit_code=follow["exit"],
-                                             unrecognised=unrecognised,
+                                             unrecognised=unrecognised, monitor=monitored,
                                              removed_upto=(immutable_tip(events[restart["from"]:])
                                                            if restart is not None else None))
         judged["problems"] = ([follow["failure"]] if follow["failure"] else []) + store_problems + judged["problems"]

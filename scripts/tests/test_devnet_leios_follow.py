@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from devnet import cbor, cli, cluster, ntcquery  # noqa: E402
+from devnet import cbor, cli, cluster, ntclocal, ntcquery  # noqa: E402
 from devnet.scenarios import leios_elections as elections  # noqa: E402
 from devnet.scenarios import leios_follow as lf  # noqa: E402
 from devnet.scenarios import leios_traffic as lt  # noqa: E402
@@ -883,3 +883,56 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# The reference's example Dijkstra transaction (ouroboros-consensus ee9649b0, the `GenTx_Dijkstra` golden of
+# `CardanoNodeToClientVersion19`): its mempool form, and its block form with the flag `true`
+EXAMPLE_MEMPOOL = bytes.fromhex("83a300d901028001800200a0f6")
+EXAMPLE_BLOCK = bytes.fromhex("84a300d901028001800200a0f6f5")
+
+
+def next_tx_reply(tx):
+    """The raw `[6, [7, #6.24(tx)]]` reply (hex) of a Dijkstra transaction's bytes."""
+    return (b"\x82\x06" + cbor.enc([7, cbor.Tag(24, tx)])).hex()
+
+
+class MonitorVerdictTest(unittest.TestCase):
+    """`monitor_verdict` and the judge's use of it (#1873)."""
+
+    def result(self, scala, reference):
+        return {"txId": ntclocal.raw_tx_id(EXAMPLE_MEMPOOL).hex(), "scala": scala, "reference": reference}
+
+    def test_the_same_block_form_on_both_nodes_matches(self):
+        v = lf.monitor_verdict(self.result([next_tx_reply(EXAMPLE_BLOCK)], [next_tx_reply(EXAMPLE_BLOCK)]))
+        self.assertEqual(v["status"], "matched", v)
+        self.assertEqual((v["detail"]["era"], v["detail"]["blockForm"], v["detail"]["flag"]), (7, True, "f5"))
+
+    def test_the_id_is_read_from_either_form(self):
+        self.assertEqual(ntclocal.tx_id(bytes.fromhex(next_tx_reply(EXAMPLE_BLOCK))[2:]),
+                         ntclocal.tx_id(bytes.fromhex(next_tx_reply(EXAMPLE_MEMPOOL))[2:]))
+
+    def test_the_mempool_form_against_the_block_form_differs(self):
+        v = lf.monitor_verdict(self.result([next_tx_reply(EXAMPLE_MEMPOOL)], [next_tx_reply(EXAMPLE_BLOCK)]))
+        self.assertEqual(v["status"], "differs")
+
+    def test_a_transaction_one_node_did_not_list_is_not_compared(self):
+        v = lf.monitor_verdict(self.result([next_tx_reply(EXAMPLE_BLOCK)], []))
+        self.assertEqual(v, {"status": "not compared", "detail": {"txId": self.result([], [])["txId"],
+                                                                  "notListedBy": ["reference"]}})
+        self.assertEqual(lf.monitor_verdict({"error": "x"})["status"], "not compared")
+        self.assertEqual(lf.monitor_verdict(None)["status"], "not compared")
+
+    def judge(self, monitor):
+        ref = reference((None, False), ("eb1", False), (None, True), (None, False))
+        return lf.judge_follower(ref, ref, {(10, "eb1"): {"body": True, "closureTxs": 12}},
+                                 [extended(b) for b in ref], [], KINDS, 5, whole=matched(), exit_code=143,
+                                 monitor=monitor)
+
+    def test_the_judge_fails_a_difference_and_does_not_pass_an_uncompared_monitor(self):
+        same = self.result([next_tx_reply(EXAMPLE_BLOCK)], [next_tx_reply(EXAMPLE_BLOCK)])
+        self.assertEqual(self.judge(same)["verdict"], "passed")
+        differs = self.result([next_tx_reply(EXAMPLE_MEMPOOL)], [next_tx_reply(EXAMPLE_BLOCK)])
+        self.assertEqual(self.judge(differs)["verdict"], "failed")
+        self.assertEqual(self.judge({"error": "x"})["verdict"], "incomplete")
+        self.assertIsNone(self.judge(None)["txMonitor"])
+        self.assertEqual(self.judge(None)["verdict"], "passed")
