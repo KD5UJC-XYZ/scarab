@@ -274,10 +274,10 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
         problems.append(f"the same-point ledger state differs: {ledger['detail']}")
     elif ledger["status"] != "matched":
         incomplete.append(f"the same-point ledger state was not compared: {ledger['detail']}")
-    txmonitor = None if monitor is None else monitor_verdict(monitor)
-    if txmonitor is not None and txmonitor["status"] == "differs":
+    txmonitor = monitor_verdict(monitor)
+    if txmonitor["status"] == "differs":
         problems.append(f"LocalTxMonitor's NextTx differs: {txmonitor['detail']}")
-    elif txmonitor is not None and txmonitor["status"] != "matched":
+    elif txmonitor["status"] != "matched":
         incomplete.append(f"LocalTxMonitor's NextTx was not compared: {txmonitor['detail']}")
     verdict = "failed" if problems else "incomplete" if incomplete else "passed"
     return {"verdict": verdict, "problems": problems, "incomplete": incomplete, "txMonitor": txmonitor,
@@ -434,15 +434,35 @@ NO_NEXT_TX = b"\x81\x06"
 
 
 def next_tx_items(replies):
-    """{transaction id (hex): reply (hex)} of the raw `MsgReplyNextTx` replies `[6, [era, #6.24(tx)]]` (hex) of a
-    walk, the id read from the transaction's body whatever its form (`ntclocal.tx_id`)."""
-    return {ntclocal.tx_id(bytes.fromhex(r)[2:]).hex(): r for r in replies}
+    """({transaction id (hex): reply (hex)}, [malformed replies (hex)]) of the raw `MsgReplyNextTx` replies
+    `[6, [era, #6.24(tx)]]` (hex) of a walk, the id read from the transaction's body whatever its form
+    (`ntclocal.tx_id`). A reply not so framed (`wrapCBORinCBOR`, ouroboros-consensus ee9649b0
+    `Shelley/Ledger/Mempool.hs:331-337`), or whose transaction has no body to read, is kept as malformed."""
+    items, malformed = {}, []
+    for r in replies:
+        raw = bytes.fromhex(r)
+        try:
+            if raw[:2] != b"\x82\x06":
+                raise ValueError("not [6, item]")
+            items[ntclocal.tx_id(raw[2:]).hex()] = r
+        except Exception:  # whatever the decoder raises on bytes a node sent: the reply is the evidence
+            malformed.append(r)
+    return items, malformed
+
+
+def delivered(result):
+    """Whether the reference node holds the transaction of a `monitor_comparison` result: it accepted the
+    submission, or its snapshot listed the transaction's id."""
+    if "txId" not in result or "reference" not in result:
+        return False
+    return result.get("referenceSubmission") == "accepted" or result["txId"] in next_tx_items(result["reference"])[0]
 
 
 def monitor_verdict(result):
     """{"status": "matched" | "differs" | "not compared", "detail"} of a `monitor_comparison` result: the `NextTx`
-    replies of both nodes for the submitted transaction, byte for byte. A transaction neither or only one node
-    listed is not compared (CNF-2). `blockForm` says whether the matched transaction is in its block form, a list of
+    replies of both nodes for the submitted transaction, byte for byte. A malformed reply of the follower is a
+    difference, kept; a transaction neither or only one node listed, or a malformed reply of the reference's, is not
+    compared (CNF-2), and so is a comparison not made (`None`). `blockForm` says whether the matched transaction is in its block form, a list of
     four (`EraLocalTxMonitorTx DijkstraEra`, ouroboros-consensus ee9649b0 `Shelley/Eras.hs:312-314`)."""
     if result is None:
         return {"status": "not compared", "detail": "not asked"}
@@ -450,7 +470,11 @@ def monitor_verdict(result):
         return {"status": "not compared",
                 "detail": {k: result[k] for k in ("skipped", "error", "refusals") if k in result}}
     tx = result["txId"]
-    scala, reference = next_tx_items(result["scala"]), next_tx_items(result["reference"])
+    (scala, malformed), (reference, unread) = next_tx_items(result["scala"]), next_tx_items(result["reference"])
+    if malformed:
+        return {"status": "differs", "detail": {"txId": tx, "malformedScalaReplies": malformed}}
+    if unread:
+        return {"status": "not compared", "detail": {"txId": tx, "malformedReferenceReplies": unread}}
     missing = [node for node, items in (("scala", scala), ("reference", reference)) if tx not in items]
     if missing:
         return {"status": "not compared", "detail": {"txId": tx, "notListedBy": missing}}
@@ -507,7 +531,7 @@ def monitor_comparison(name, tx, root, relay="perl", site=SINGLE_FOLLOWER, attem
             for _ in range(awaits):
                 reference.await_snapshot()
                 reference_replies = walk(reference)
-                if txid in next_tx_items(reference_replies):
+                if txid in next_tx_items(reference_replies)[0]:
                     break
             reference.release_snapshot()
     except Exception as e:

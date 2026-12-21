@@ -616,7 +616,8 @@ class JudgeFollowerTest(unittest.TestCase):
         scala = self.ref if scala is None else scala
         events = [extended(b) for b in scala] if events is None else events
         return lf.judge_follower(self.ref, scala, self.store if store is None else store, events, list(other), KINDS,
-                                 5, whole=matched() if whole == "matched" else whole, exit_code=exit_code)
+                                 5, whole=matched() if whole == "matched" else whole, exit_code=exit_code,
+                                 monitor=matched_monitor())
 
     def test_the_reference_chain_with_its_certified_closure_passes(self):
         v = self.judge()
@@ -881,10 +882,6 @@ class CliTest(unittest.TestCase):
         self.assertEqual(trusted, command + ["--trust-node"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # The reference's example Dijkstra transaction (ouroboros-consensus ee9649b0, the `GenTx_Dijkstra` golden of
 # `CardanoNodeToClientVersion19`): its mempool form, and its block form with the flag `true`
 EXAMPLE_MEMPOOL = bytes.fromhex("83a300d901028001800200a0f6")
@@ -894,6 +891,12 @@ EXAMPLE_BLOCK = bytes.fromhex("84a300d901028001800200a0f6f5")
 def next_tx_reply(tx):
     """The raw `[6, [7, #6.24(tx)]]` reply (hex) of a Dijkstra transaction's bytes."""
     return (b"\x82\x06" + cbor.enc([7, cbor.Tag(24, tx)])).hex()
+
+
+def matched_monitor():
+    """A `monitor_comparison` result whose replies match: the example in its block form on both nodes."""
+    return {"txId": ntclocal.raw_tx_id(EXAMPLE_MEMPOOL).hex(), "scala": [next_tx_reply(EXAMPLE_BLOCK)],
+            "reference": [next_tx_reply(EXAMPLE_BLOCK)]}
 
 
 class MonitorVerdictTest(unittest.TestCase):
@@ -934,5 +937,29 @@ class MonitorVerdictTest(unittest.TestCase):
         differs = self.result([next_tx_reply(EXAMPLE_MEMPOOL)], [next_tx_reply(EXAMPLE_BLOCK)])
         self.assertEqual(self.judge(differs)["verdict"], "failed")
         self.assertEqual(self.judge({"error": "x"})["verdict"], "incomplete")
-        self.assertIsNone(self.judge(None)["txMonitor"])
-        self.assertEqual(self.judge(None)["verdict"], "passed")
+        # no comparison made is no pass either (CNF-2)
+        self.assertEqual(self.judge(None)["txMonitor"], {"status": "not compared", "detail": "not asked"})
+        self.assertEqual(self.judge(None)["verdict"], "incomplete")
+
+    def test_a_malformed_follower_reply_is_a_difference_kept_and_never_raises(self):
+        untagged = (b"\x82\x06" + cbor.enc([7, EXAMPLE_BLOCK])).hex()  # the item without its tag 24
+        v = lf.monitor_verdict(self.result([untagged], [next_tx_reply(EXAMPLE_BLOCK)]))
+        self.assertEqual(v["status"], "differs")
+        self.assertEqual(v["detail"]["malformedScalaReplies"], [untagged])
+        self.assertEqual(self.judge(self.result([untagged], [next_tx_reply(EXAMPLE_BLOCK)]))["verdict"], "failed")
+        # the reference's malformed reply: no comparison, not a pass
+        w = lf.monitor_verdict(self.result([next_tx_reply(EXAMPLE_BLOCK)], ["8206"]))
+        self.assertEqual((w["status"], w["detail"]["malformedReferenceReplies"]), ("not compared", ["8206"]))
+
+    def test_a_load_transaction_counts_as_delivered_only_if_the_reference_holds_it(self):
+        listed = self.result([next_tx_reply(EXAMPLE_BLOCK)], [next_tx_reply(EXAMPLE_BLOCK)])
+        self.assertTrue(lf.delivered(listed | {"referenceSubmission": "8202"}))  # refused, but listed
+        unlisted = self.result([next_tx_reply(EXAMPLE_BLOCK)], [])
+        self.assertTrue(lf.delivered(unlisted | {"referenceSubmission": "accepted"}))
+        self.assertFalse(lf.delivered(unlisted | {"referenceSubmission": "8202"}))
+        self.assertFalse(lf.delivered({"error": "x", "txId": listed["txId"]}))
+        self.assertFalse(lf.delivered({"skipped": "no socket"}))
+
+
+if __name__ == "__main__":
+    unittest.main()
