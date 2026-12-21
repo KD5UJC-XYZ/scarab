@@ -209,10 +209,10 @@ class ReceiptTasksSuite extends FailsOnUncaught:
     )
   )
 
-  // `abort` (`ReceiptTasks.hs:160-174` at ee9649b0) marks the scope aborting before it cancels the
-  // action: a producer that the action itself runs, masked, and blocks in, meets the abort's stop at
-  // its wait, so the action's cancellation ends, when a receipt fails or the scope is cancelled.
-  // Not a case of the reference's suites.
+  // `withReceiptTasks` (`ReceiptTasks.hs:133-158` at ee9649b0) cancels its action, then aborts: a
+  // producer that the action itself runs and blocks in, whose masked caller gives its `poll`, hears
+  // the action's cancellation at its wait, as under `mask_`, so the action ends before the abort,
+  // when a receipt fails or the scope is cancelled. Not a case of the reference's suites.
   List(Blocked.Transaction, Blocked.Call).foreach(wait =>
     def blocked(using Producer[IO, Desk], Raise[IO, Stopped.type]): IO[Unit] = wait match
       case Blocked.Call        => blocking(IO.never[Unit])
@@ -232,12 +232,11 @@ class ReceiptTasksSuite extends FailsOnUncaught:
                     entered.get >> Raise[IO, Fault].raise[Fault, Unit](Fault.Worker)
                   )
                 )
-              ) >> IO
-                .uncancelable(_ =>
-                  stoppable(tasks.submitting(entered.complete(()) >> blocked))
-                    .flatMap(stopped.complete)
+              ) >> stoppable(
+                tasks.submitting(
+                  entered.complete(()) >> stoppable(blocked).flatMap(stopped.complete).void
                 )
-                .void
+              ).void
             )
           )
           producer <- stopped.tryGet
@@ -264,9 +263,10 @@ class ReceiptTasksSuite extends FailsOnUncaught:
           stopped <- Deferred[IO, Either[Stopped.type, Unit]]
           scope <- caught[Fault, Unit](
             tasks.withReceiptTasks(
-              IO.uncancelable(_ =>
-                stoppable(tasks.submitting(entered.complete(()) >> blocked))
-                  .flatMap(stopped.complete)
+              stoppable(
+                tasks.submitting(
+                  entered.complete(()) >> stoppable(blocked).flatMap(stopped.complete).void
+                )
               ).void
             )
           ).start
@@ -289,6 +289,40 @@ class ReceiptTasksSuite extends FailsOnUncaught:
       )
     }
   )
+
+  // `restore action `onException` abort supervisor` (`ReceiptTasks.hs:144` at ee9649b0): the
+  // action's own handlers run before the abort stops any producer. Not a case of the reference's
+  // suites.
+  test("the action's handlers run before the abort stops the producers") {
+    for
+      office <- office
+      tasks = office.tasks
+      entered <- Deferred[IO, Unit]
+      seen <- Deferred[IO, Map[BigInt, Producing]]
+      producer <- stoppable(
+        tasks.submitting(
+          entered.complete(()) >> summon[Producer[IO, Desk]].await[Unit, Unit](_ => None)(IO.pure)
+        )
+      ).start
+      _ <- entered.get
+      result <- caught[Fault, Unit](
+        tasks.withReceiptTasks(
+          stoppable(
+            tasks.submitting(tasks.forkReceipt(Raise[IO, Fault].raise[Fault, Unit](Fault.Worker)))
+          ) >>
+            IO.never[Unit]
+              .onCancel(
+                office.shared.get.flatMap(state => seen.complete(state.receipts.producers)).void
+              )
+        )
+      )
+      inHandler <- seen.get
+      stopped <- producer.joinWithNever
+    yield
+      assertEquals(result, Left(Fault.Worker))
+      assertEquals(inHandler, Map(BigInt(0) -> Producing.Running), "the abort came first")
+      assertEquals(stopped, Left(Stopped))
+  }
 
   // A masked caller gives its `poll` (`processLeiosBlockTxs` calls `withReceiptSubmissionResult`
   // under `mask_`, `Client/Replies.hs:979-998` at ee9649b0): its peer's cancellation reaches the

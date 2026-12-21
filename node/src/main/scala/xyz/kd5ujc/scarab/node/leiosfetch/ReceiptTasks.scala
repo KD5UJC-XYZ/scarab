@@ -110,7 +110,10 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
     * on a fiber of its own, which nothing cancels. The caller's cancellation stops it, and the
     * caller waits for it to end: the producer meets the stop at its next blocking wait, as
     * [[Stopped]], or ends first. So does the abort's stop, whatever the caller's mask. A stop that
-    * ends the producer reaches the caller through its `Raise`, once the producer is unregistered.
+    * ends the producer reaches the caller through its `Raise`, once the producer is unregistered. A
+    * `poll` that lets nothing in, of a caller inside a further `uncancelable`, is the reference's
+    * `uninterruptibleMask`: the caller's cancellation is not heard, and only the abort stops its
+    * producer.
     */
   def withReceiptSubmissionResult[A](poll: Poll[F])(action: Producer[F, S] ?=> F[A])(using
       Raise[F, Stopped.type]
@@ -299,23 +302,24 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
                 case Right(result) =>
                   closed >> poll(F.race(failure, joined)).map(_.as(result))
               }
+          // The action's own handlers run first, as the reference's `onException abort` follows
+          // the action's: a producer it runs hears the cancellation through its caller's `poll`.
+          val aborted: F[Unit] = running.cancel >> abort
           supervised
             .guaranteeCase {
-              case Outcome.Succeeded(done) =>
-                done.flatMap(_.fold(_ => abort(running), _ => F.unit))
-              case Outcome.Errored(_) | Outcome.Canceled() => abort(running)
+              case Outcome.Succeeded(done) => done.flatMap(_.fold(_ => aborted, _ => F.unit))
+              case Outcome.Errored(_) | Outcome.Canceled() => aborted
             }
             .flatMap(Fibers.land(_))
         )
     )
 
   /** `abort` (`ReceiptTasks.hs:160-174` at ee9649b0): admission closes and every producer is
-    * stopped, in one step before anything waits; then the action is cancelled, the producers, which
-    * meet their stop at their next blocking wait, are waited for, and every receipt is cancelled
-    * and joined.
+    * stopped, in one step before anything waits; then the producers, which meet their stop at their
+    * next blocking wait, are waited for, and every receipt is cancelled and joined.
     */
-  private def abort[A](action: Fiber[F, Throwable, A]): F[Unit] =
-    shared.commit(state => quiet(abortingIn(state), ())) >> action.cancel >>
+  private def abort: F[Unit] =
+    shared.commit(state => quiet(abortingIn(state), ())) >>
       shared
         .await[List[Fiber[F, Throwable, Unit]], List[Fiber[F, Throwable, Unit]]](state =>
           val part = receipts.get(state)
