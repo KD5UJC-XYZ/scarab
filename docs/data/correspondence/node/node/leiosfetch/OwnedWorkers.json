@@ -229,7 +229,7 @@
    "class": "Mirror",
    "digest": "dd8de21328a4dced",
    "evidence": [
-    "FetchFactsSuite"
+    "OwnershipSuite"
    ],
    "structure": "same",
    "upstream": [

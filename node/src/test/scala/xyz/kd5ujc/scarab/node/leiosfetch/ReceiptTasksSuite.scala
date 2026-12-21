@@ -162,6 +162,23 @@ class ReceiptTasksSuite extends FailsOnUncaught:
       assertEquals(signalled, Readiness.WakeReason.Signalled, "the release's notice was lost")
   }
 
+  // `recordFailure` (`ReceiptTasks.hs:101-104` at ee9649b0): the first failure is kept, and one
+  // recorded while aborting is dropped. Not a case of the reference's suites.
+  test("the first failure is kept, and none is recorded while aborting") {
+    for tasks <- receipts
+    yield
+      val first = Fault.Defect(new Exception("first"))
+      val twice =
+        tasks.recordFailureIn(tasks.recordFailureIn(ReceiptState.empty, first), Fault.Worker)
+      val aborting = ReceiptState.empty[IO, Fault].copy(phase = ReceiptTasks.Phase.Aborting)
+      assertEquals(twice.failure, Some(first))
+      assertEquals(twice.phase, ReceiptTasks.Phase.Closing)
+      assert(
+        tasks.recordFailureIn(aborting, Fault.Worker) eq aborting,
+        "an aborting scope recorded"
+      )
+  }
+
 object ReceiptTasksSuite:
   final case class Alone(
       shared: Shared[IO, ReceiptState[IO, Fault]],

@@ -260,6 +260,40 @@ class OwnershipSuite extends FailsOnUncaught:
     )
   }
 
+  // `withOwnedWorkN` (`OwnedWork.hs:140-145` at ee9649b0): a fixed group of workers shares the
+  // queue, and the first failure cancels and joins the siblings before it propagates. Not a case of
+  // the reference's suites, whose groups have one worker.
+  test(
+    "a group of workers runs its entries at once, and one's failure cancels and joins the other"
+  ) {
+    val program =
+      for
+        readiness <- Readiness.create[IO]
+        shared <- Shared.create(Single(OwnedWork.empty(capacity(2)), closing = false), readiness)
+        workers = OwnedWorkers(shared, Single.queue, _.closing)
+        entered <- CountDownLatch[IO](2)
+        sibling <- Deferred[IO, Unit]
+        _ <- open(workers.submit(0, ()))
+        _ <- open(workers.submit(1, ()))
+        result <- caught[Fault, Unit](
+          workers.withOwnedWorkN(
+            OwnedWorkers.Workers.Bodies,
+            Fault.Defect(_),
+            (_, _) => state => (state, Readiness.Notice.Quiet)
+          )((key, _) =>
+            entered.release >> entered.await >> (
+              if key == 0 then Raise[IO, Fault].raise[Fault, IO[Boolean]](Fault.Worker)
+              else IO.never[IO[Boolean]].onCancel(sibling.complete(()).void)
+            )
+          )(IO.never)
+        )
+        cancelled <- sibling.tryGet
+      yield (result, cancelled)
+    TestControl
+      .executeEmbed(program)
+      .map(outcome => assertEquals(outcome, (Fault.Worker.asLeft[Unit], Some(()))))
+  }
+
   // `failedDependency`, `Ownership.hs:788-834` at ee9649b0. The parent's failure cancels the inner
   // scope here, where the reference's action catches it first; the dependent is released either way.
   test("failed owned work releases its dependent without another fatal cause") {
@@ -360,11 +394,16 @@ object OwnershipSuite:
 
   type Queue = OwnedWork[Int, Unit]
 
-  def empty: Queue =
-    OwnedWork.empty(WorkCapacity.from(1).getOrElse(munit.Assertions.fail("capacity")))
+  def capacity(entries: Int): WorkCapacity =
+    WorkCapacity.from(entries).getOrElse(munit.Assertions.fail("capacity"))
+
+  def empty: Queue = OwnedWork.empty(capacity(1))
 
   /** One queue of capacity one, and whether the node closes. */
   final case class Single(queue: Queue, closing: Boolean)
+
+  object Single:
+    val queue: Lens[Single, Queue] = Lens[Single, Queue](_.queue)(q => _.copy(queue = q))
 
   final case class Alone(shared: Shared[IO, Single], workers: OwnedWorkers[IO, Single, Int, Unit]):
     /** The node closes: the queue's `externallyClosing`. */
@@ -387,7 +426,7 @@ object OwnershipSuite:
       shared <- Shared.create(Single(empty, closing = false), readiness)
     yield Alone(
       shared,
-      OwnedWorkers(shared, Lens[Single, Queue](_.queue)(q => _.copy(queue = q)), _.closing)
+      OwnedWorkers(shared, Single.queue, _.closing)
     )
 
   final case class Pair(left: Queue, right: Queue)
