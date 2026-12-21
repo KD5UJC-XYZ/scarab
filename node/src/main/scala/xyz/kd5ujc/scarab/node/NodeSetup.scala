@@ -314,11 +314,11 @@ object NodeSetup:
       case Enveloped(resolved) => resolved.report
 
     /** The node's socket the gRPC server needs, given the command line's `flag`
-      * (`makeNodeConfiguration`'s `ncSocketPath`, `Configuration/POM.hs:865,1000` at 206291115). A
-      * flat file's `SocketPath` is not it: `pncSocketConfig` is a `Last SocketConfig` (`:228`), so
-      * the command line's replaces the file's whole and the flag alone counts. An envelope's
-      * adapted configuration is the only one, its socket resolved from the command line and then
-      * the file (`CardanoConfigAdapter.hs:191-196`).
+      * (`makeNodeConfiguration`'s `ncSocketPath`, `Configuration/POM.hs:865,1000`, cardano-node
+      * 11.2.4). A flat file's `SocketPath` is not it: `pncSocketConfig` is a `Last SocketConfig`
+      * (`:228`), so the command line's replaces the file's whole and the flag alone counts. An
+      * envelope's adapted configuration is the only one, its socket resolved from the command line
+      * and then the file (`CardanoConfigAdapter.hs:191-196`).
       */
     def rpcSocket(flag: Option[String]): Option[String] = this match
       case Flat(_)             => flag
