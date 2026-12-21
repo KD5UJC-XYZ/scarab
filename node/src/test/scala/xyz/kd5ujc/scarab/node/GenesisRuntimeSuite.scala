@@ -1,7 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import xyz.kd5ujc.scarab.consensus.leios.CertRb
+import xyz.kd5ujc.scarab.consensus.leios.{
+  AnnouncementFields,
+  BytesSize,
+  CertRb,
+  CertRbInfo,
+  EbBounds,
+  ElId,
+  LeiosView
+}
+import xyz.kd5ujc.scarab.consensus.Praos2
+import xyz.kd5ujc.scarab.ledger.state.LeiosCommittee
+import xyz.kd5ujc.scarab.protocol.EbHash
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.ledger.TestGeometry
 import cats.Applicative
 import cats.effect.{IO, Ref}
@@ -370,10 +382,29 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
   test("ordinary accepted jumps publish the graft but do not advance the active validator record") {
     TestControl.executeEmbed {
       val one = header(1)
+      // a value of its own, which a graft that dropped what the jumper's history revealed would
+      // turn into the unrevealed default
+      val revealed = CertRb.Revealed(
+        Some(
+          CertRbInfo(
+            Word64.fromUnsigned(7),
+            AnnouncementFields(
+              ElId(Word64.fromUnsigned(7), Bytes(Vector.fill(28)(3.toByte))),
+              EbHash.fromBytes(Bytes(Vector.fill(32)(5.toByte))),
+              BytesSize.wrap(1234)
+            ),
+            LeiosView.Of(
+              EbBounds.zero,
+              Praos2.CommitteeSeats.Seated(LeiosCommittee.empty),
+              xyz.kd5ujc.scarab.codec.Rational(2, 3)
+            )
+          )
+        )
+      )
       val history = HeaderChain[NodeHeaderState](
         ChainSync.Point.Origin,
         None,
-        Vector(HeaderChain.Entry(one, None, CertRb.Unrevealed))
+        Vector(HeaderChain.Entry(one, None, revealed))
       )
       val tip = ChainSync.Tip(one.point, ChainSync.UInt64.saturating(1))
       for
@@ -424,6 +455,8 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
                   )
                 }
               case other => IO(fail(s"expected ordinary jump, got $other"))
+            grafted <- installed.get
+            _ <- IO(assertEquals(grafted.certRbOf(one.hash), revealed))
             after <- second.patience.snapshot
             _ <- second.patience.validated(1)
             credited <- second.patience.snapshot
