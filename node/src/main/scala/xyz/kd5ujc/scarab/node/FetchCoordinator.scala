@@ -842,13 +842,15 @@ object FetchCoordinator:
       limits: FetchGsv.Window,
       matching: Matching = Matching.Validated(Map.empty)
   ):
-    /** What the block of `hash` is matched with ([[Matching.certRbOf]]). */
-    def certRbOf(hash: Bytes): CertRb = matching.certRbOf(hash)
+    /** What the block of `hash`, whose header its session read under `read`, is matched with
+      * ([[Matching.certRbOf]]).
+      */
+    def certRbOf(hash: Bytes, read: ReferenceBuild): CertRb = matching.certRbOf(hash, read)
 
   /** What a request holds of its headers for their blocks to be matched with, by the build. */
   private[node] enum Matching derives CanEqual:
     /** A build whose blocks carry no Leios certificate (11.1, 11.2): nothing is held, and each
-      * block is matched with what validating a header reveals of a block that claims none.
+      * block is matched as its header was read ([[certRbOf]]).
       */
     case Uncertified
 
@@ -858,9 +860,18 @@ object FetchCoordinator:
       */
     case Validated(certRbs: Map[Bytes, CertRb])
 
-    def certRbOf(hash: Bytes): CertRb = this match
-      case Uncertified        => CertRb.Revealed(None)
+    /** What the block of `hash` is matched with, its header read under `read`: what the request
+      * holds of it; where the request holds nothing, that validating the header revealed nothing of
+      * a block claiming no certificate if the header was read under a build whose blocks claim
+      * none, and that nothing was revealed if it was read under the Leios build, whose blocks can
+      * claim one.
+      */
+    def certRbOf(hash: Bytes, read: ReferenceBuild): CertRb = this match
       case Validated(certRbs) => certRbs.getOrElse(hash, CertRb.Unrevealed)
+      case Uncertified =>
+        read match
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => CertRb.Revealed(None)
+          case ReferenceBuild.Leios                                    => CertRb.Unrevealed
 
     /** This with `later`, which the decisions merged into the same request (the `FetchRequest`
       * semigroup, ouroboros-network c45735a5 `BlockFetch/ClientState.hs` 348-354). A coordinator

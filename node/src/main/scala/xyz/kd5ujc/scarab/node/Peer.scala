@@ -20,7 +20,7 @@ import com.comcast.ip4s.{Host, SocketAddress}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{ChainSelection, HeaderChain}
 import xyz.kd5ujc.scarab.consensus.leios.CertRb
-import xyz.kd5ujc.scarab.protocol.{ChainSync, NtNHeader, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, NtNHeader, ReferenceBuild}
 import xyz.kd5ujc.scarab.network.{
   BlockFetchRuntime,
   ChainSyncClient,
@@ -258,8 +258,15 @@ object Peer:
         at: Instant
     )
 
-    /** The body of the block `header` names came from the peer at `arrived`, and is stored. */
-    case BlockDownloaded(connection: Option[ConnectionId], header: Header, arrived: Instant)
+    /** The body of the block `header` names came from the peer at `arrived`, and is stored, matched
+      * with `matched` ([[BlockPool.Matched]]).
+      */
+    case BlockDownloaded(
+        connection: Option[ConnectionId],
+        header: Header,
+        arrived: Instant,
+        matched: BlockPool.Matched
+    )
 
     /** The tip the peer announced with the last instruction of a batch of ChainSync replies. */
     case Announced(tip: ChainSync.Tip)
@@ -384,15 +391,23 @@ object Peer:
       pipelineWindow: ChainSyncPipelineDecision.Window = ChainSyncPipelineDecision.Window.Default,
       referenceBuild: Option[ReferenceBuild] = None
   ):
-    /** The build a session's own pool takes its fetch decisions under ([[ownPool]]): the one the
-      * settings name, else the default.
+    /** The build a header of `era` is read under, its envelope decoded and the block it names
+      * checked against it: the one the settings name, else the one the reading that names none
+      * takes for the era ([[Header.defaultBuildFor]]).
       */
-    def build: ReferenceBuild = referenceBuild.getOrElse(ReferenceBuild.Default)
+    def read(era: Era): ReferenceBuild = referenceBuild.getOrElse(Header.defaultBuildFor(era))
+
+    /** The build a session's own pool takes its fetch decisions under ([[ownPool]]): the one the
+      * session reads Dijkstra under ([[read]]), the era whose blocks can claim a Leios certificate,
+      * so that where it reads a header as the Leios build's, the decisions hold what validating the
+      * header revealed.
+      */
+    def build: ReferenceBuild = read(Era.Dijkstra)
 
   /** The pool a session makes for itself when [[over]] is given none: its fetch decisions are taken
-    * under the peer's build, the default build where the settings name none, so that under the
-    * Leios build each request holds what validating its headers revealed and the block it delivers
-    * is matched with it (`blockMatchesHeader`, ouroboros-consensus ee9649b0
+    * under the build the session reads Dijkstra under ([[Settings.build]]), so that under the Leios
+    * build each request holds what validating its headers revealed and the block it delivers is
+    * matched with it (`blockMatchesHeader`, ouroboros-consensus ee9649b0
     * `BlockFetch/ClientInterface.hs` 180-188), as the node's shared pool, made with the run's
     * build, does.
     */
@@ -811,9 +826,7 @@ object Peer:
           ): F[SyncEvent] = update match
             case ChainSyncClient.Update.RollForward(h, tip) =>
               decodingInput(PeerError.InputSite.ChainSyncHeader)(
-                settings.referenceBuild.fold(Header.fromNtN(h, settings.byronEpochSlots))(
-                  Header.fromNtN(h, settings.byronEpochSlots, _)
-                )
+                Header.fromNtN(h, settings.byronEpochSlots, settings.read(h.era))
               ).flatMap(
                 _.fold(
                   e => protocol(PeerError.ProtocolProblem.HeaderDecode(e)),
@@ -924,9 +937,11 @@ object Peer:
                             ) {
                               // matched with what validating its header revealed, as the
                               // request holds it (`blockMatchesHeader`, ouroboros-consensus
-                              // ee9649b0 `BlockFetch/ClientInterface.hs` 180-188)
-                              val matched =
-                                BlockPool.Matched.Validated(allocation.certRbOf(header.hash))
+                              // ee9649b0 `BlockFetch/ClientInterface.hs` 180-188), the header
+                              // as the session read it
+                              val matched = BlockPool.Matched.Validated(
+                                allocation.certRbOf(header.hash, settings.read(header.era))
+                              )
                               settings.referenceBuild.fold(
                                 BlockPool.Delivered.checked(header, raw, matched)
                               )(BlockPool.Delivered.checked(header, raw, matched, _))
@@ -943,7 +958,10 @@ object Peer:
                             // in flight (`addFetchedBlock`, then `completeBlockDownload`,
                             // `Client.hs` 268-285; `ClientState.hs` 579-615)
                             _ <- observe.traverse_(
-                              _(Peer.Observation.BlockDownloaded(connectionId, header, arrived))
+                              _(
+                                Peer.Observation
+                                  .BlockDownloaded(connectionId, header, arrived, delivered.matched)
+                              )
                             )
                           yield ()
                       }
