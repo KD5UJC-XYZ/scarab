@@ -129,8 +129,8 @@ private[node] object CandidateTrack:
 
 /** A session's candidate as one state (issue 810): the candidate, its track, the revision its
   * announcements to the fetch decisions are ordered by, while the session streams what it publishes
-  * to its consumer, and the build the session runs under, which decides, each time the candidate's
-  * index is scanned, whether it keeps what validating each header revealed
+  * to its consumer, and the build of the fetch decisions that read the candidate's index, which
+  * decides, each time the index is scanned, whether it keeps what validating each header revealed
   * ([[FetchCandidates.CertRbs]]). The reference's client trims its candidate, `theirFrag`, in its
   * own state whenever our chain changes (`intersectsWithCurrentChain`, ouroboros-consensus
   * 82ecba329 MiniProtocol/ChainSync/Client.hs 942-992, called as it rolls forward and in its waits,

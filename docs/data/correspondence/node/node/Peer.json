@@ -53,7 +53,7 @@
    "definitions": [
     "def node.Peer.Settings#build"
    ],
-   "reason": "the build a session's fetch and candidate run under: the one the settings name, else the default (#1688)"
+   "reason": "the build a session's own pool decides under: the one the settings name, else the default (#1688)"
   },
   {
    "definitions": [

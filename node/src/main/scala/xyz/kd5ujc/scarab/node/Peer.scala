@@ -384,7 +384,7 @@ object Peer:
       pipelineWindow: ChainSyncPipelineDecision.Window = ChainSyncPipelineDecision.Window.Default,
       referenceBuild: Option[ReferenceBuild] = None
   ):
-    /** The build the session's fetch takes its decisions and keeps its candidate under: the one the
+    /** The build a session's own pool takes its fetch decisions under ([[ownPool]]): the one the
       * settings name, else the default.
       */
     def build: ReferenceBuild = referenceBuild.getOrElse(ReferenceBuild.Default)
@@ -633,7 +633,8 @@ object Peer:
       supervisor <- OrderedSupervisor[F]
       held <- Resource.eval(
         Deferred[F, Unit].flatMap(signal =>
-          Ref.of[F, Held[F]](Held(CandidateState.initial(settings.build), signal))
+          // the candidate's index is kept under the build of the decisions that read it
+          Ref.of[F, Held[F]](Held(CandidateState.initial(fetcher.build), signal))
         )
       )
       owned <- Resource.eval(Deferred[F, Ref[F, HeaderGate.Grafting[F]]])

@@ -107,48 +107,48 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     } :| "fragments"
 
   property("an index carried through any steps is the one a scan of its candidate finds") {
-    forAll(Gen.listOfN(40, ops), Gen.choose(0, 7), Gen.long, Gen.long) {
-      (steps, retained, taken, cut) =>
-        val start =
-          FetchCandidates.Announced.of(
-            ChainSelection.Candidate(Point.Origin, Vector.empty),
-            ReferenceBuild.Leios
-          )
-        steps
-          .foldLeft((start, Vector.empty[Header], Prop.passed)) {
-            case ((announced, seen, prop), op) =>
-              val before = announced.candidate
-              val step = event(op, before, seen) match
-                case e @ SyncEvent.RollForward(h, _) =>
-                  (announced.forward(h, CertRb.Unrevealed, retained), e)
-                case e @ SyncEvent.RollBackward(p, _) => (announced.backward(p), e)
-              val (moved, applied) = step
-              val next = moved.announced
-              val expected = FetchDecisionModel.candidateAfter(before, Vector(applied), retained)
-              val leftExactly = moved match
-                case FetchCandidates.Announced.Step.Moved(n, left) =>
-                  val was = before.headers.map(_.point).toSet + before.base
-                  val is = n.candidate.headers.map(_.point).toSet + n.candidate.base
-                  (n.derivation == FetchCandidates.Derivation.Carried) &&
-                  (was -- is).subsetOf(left.toSet) && left.forall(was)
-                case FetchCandidates.Announced.Step.Reset(n) =>
-                  n.candidate.headers.isEmpty && !before.retains(n.candidate.base)
-              val seenNext = applied match
-                case SyncEvent.RollForward(h, _) => seen :+ h
-                case _                           => seen
-              (
-                next,
-                seenNext,
-                prop && (next.candidate == expected) :| s"candidate after $op" &&
-                  leftExactly :| s"left points after $op" && agrees(next, taken, cut) &&
-                  agrees(
-                    FetchCandidates.Announced.of(next.candidate, ReferenceBuild.Leios),
-                    taken,
-                    cut
-                  )
-              )
-          }
-          ._3
+    // under every build: the index keeps the certificate values under the Leios build only, which
+    // changes nothing the decisions read of it
+    forAll(
+      Gen.listOfN(40, ops),
+      Gen.choose(0, 7),
+      Gen.long,
+      Gen.long,
+      Gen.oneOf(ReferenceBuild.values.toSeq)
+    ) { (steps, retained, taken, cut, build) =>
+      val start =
+        FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, Vector.empty), build)
+      steps
+        .foldLeft((start, Vector.empty[Header], Prop.passed)) {
+          case ((announced, seen, prop), op) =>
+            val before = announced.candidate
+            val step = event(op, before, seen) match
+              case e @ SyncEvent.RollForward(h, _) =>
+                (announced.forward(h, CertRb.Unrevealed, retained), e)
+              case e @ SyncEvent.RollBackward(p, _) => (announced.backward(p), e)
+            val (moved, applied) = step
+            val next = moved.announced
+            val expected = FetchDecisionModel.candidateAfter(before, Vector(applied), retained)
+            val leftExactly = moved match
+              case FetchCandidates.Announced.Step.Moved(n, left) =>
+                val was = before.headers.map(_.point).toSet + before.base
+                val is = n.candidate.headers.map(_.point).toSet + n.candidate.base
+                (n.derivation == FetchCandidates.Derivation.Carried) &&
+                (was -- is).subsetOf(left.toSet) && left.forall(was)
+              case FetchCandidates.Announced.Step.Reset(n) =>
+                n.candidate.headers.isEmpty && !before.retains(n.candidate.base)
+            val seenNext = applied match
+              case SyncEvent.RollForward(h, _) => seen :+ h
+              case _                           => seen
+            (
+              next,
+              seenNext,
+              prop && (next.candidate == expected) :| s"candidate after $op" &&
+                leftExactly :| s"left points after $op" && agrees(next, taken, cut) &&
+                agrees(FetchCandidates.Announced.of(next.candidate, build), taken, cut)
+            )
+        }
+        ._3
     }
   }
 

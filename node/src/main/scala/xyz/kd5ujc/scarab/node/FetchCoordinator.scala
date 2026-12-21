@@ -37,7 +37,7 @@ final class FetchCoordinator[F[_]: Async] private (
     selection: Option[F[ChainSelection.Local]],
     fetched: Option[F[Fetched]],
     salt: Long,
-    build: ReferenceBuild,
+    private[node] val build: ReferenceBuild,
     genesis: Ref[F, Option[FetchCoordinator.GenesisControl[F]]],
     decisions: Mutex[F],
     holder: Ref[F, Option[FetchCoordinator.Holding]]
@@ -893,6 +893,11 @@ object FetchCoordinator:
     ): F[Unit] =
       owner.announce(id, tip, performance, Some(announced), Some(revision))
     def identity: Long = id
+
+    /** The build the decisions this session announces to are taken under, which its candidate's
+      * index is kept under ([[FetchCandidates.CertRbs]]).
+      */
+    private[node] def build: ReferenceBuild = owner.build
 
     /** Let [[diagnostics]] read this session's pipeline through `probe`, which must not block. */
     private[node] def observed(probe: F[Peer.PipelineState]): F[Unit] = owner.observe(id, probe)

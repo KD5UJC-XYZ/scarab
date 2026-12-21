@@ -132,8 +132,9 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
     * value and the peer rolls back to 24,191; only then is 24,192's body released, and the client
     * takes 24,193's request and enters `requestRun`, when the session's header history no longer
     * holds the predecessor 24,192. Decisions are taken one at a time ([[FetchCoordinator.step]]).
+    * The pool decides under the Leios build; the session's settings name `build`.
     */
-  private def delivered: IO[BlockPool.Admission] =
+  private def delivered(build: Option[ReferenceBuild]): IO[BlockPool.Admission] =
     val tip = tipOf(certifyingHeader)
     val anchorPoint = anchorTip.point
     val rollbackPoint = headers(1).point
@@ -241,7 +242,7 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
             164,
             readAhead = 16,
             byronEpochSlots = setup.geometry.byron.epochSlots,
-            referenceBuild = Some(ReferenceBuild.Leios)
+            referenceBuild = build
           ),
           ChainSyncHeights.selected(Vector.empty, Vector(anchorPoint)),
           chain = Peer.Chain.Praos(Some(check)),
@@ -311,7 +312,7 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
       case other                       => fail(s"the recorded header reveals nothing: $other")
     // each step is checked before the next: the focus waits for a queued claim
     for
-      admission <- delivered
+      admission <- delivered(Some(ReferenceBuild.Leios))
       _ <- IO {
         assertEquals(admission.delivered.header.hash, certifyingHeader.hash)
         assertEquals(info.predecessorSlot, Word64.clamped(parentRef.slot))
@@ -346,3 +347,11 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
       Some(ElectionFocus.Certified(info.certifiedAnnouncement.ebHash))
     )
   }
+
+  test("a session whose settings name no build keeps its candidate under the shared pool's build"):
+    // the candidate's index is read by the pool's fetch decisions, so it is kept under the build
+    // they are taken under: a block of a session that names no build of its own, fetched for the
+    // node's Leios pool, is matched with its header's value, not as claiming no certificate
+    delivered(None).map(admission =>
+      assertEquals(admission.matched, BlockPool.Matched.Validated(revealed))
+    )

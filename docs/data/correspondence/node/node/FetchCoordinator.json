@@ -59,6 +59,13 @@
  "glue": [
   {
    "definitions": [
+    "def node.FetchCoordinator.Session#build",
+    "val node.FetchCoordinator#build"
+   ],
+   "reason": "the build a coordinator's decisions are taken under, which a session announcing to it keeps its candidate's index under, so that the index and its reader agree (#1688)"
+  },
+  {
+   "definitions": [
     "def node.FetchCoordinator#indexOf"
    ],
    "reason": "the index of a candidate no header gate checked, under the coordinator's build (#1688)"
