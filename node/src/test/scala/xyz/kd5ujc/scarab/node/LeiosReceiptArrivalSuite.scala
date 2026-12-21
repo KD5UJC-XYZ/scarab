@@ -466,9 +466,16 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
 
   // --- what is recorded, and when ---
 
-  private lazy val mempoolOfBoth: LeiosMempoolTxs[IO] =
-    _ => IO.pure(LeiosMempoolTxs.Held(SortedMap.from(hashes.zip(txs)), Some(protVer)))
+  /** A mempool that holds both transactions, under the version `version` reads when it is asked. */
+  private def mempoolOfBoth(version: IO[VersionWord16]): LeiosMempoolTxs[IO] =
+    _ => version.map(v => LeiosMempoolTxs.Held(SortedMap.from(hashes.zip(txs)), Some(v)))
 
+  private val (seven, nine) =
+    (VersionWord16.toVersionWord16(Version.lit(7)), VersionWord16.toVersionWord16(Version.lit(9)))
+
+  // the mempool's version is read once, as the source is selected: it moves from 7 to 9 while the
+  // receipt is held, and the transactions are recorded as validated under 7
+  // (`test_bodyReceiptPublication`, `Replies.hs:1386-1409` at ee9649b0)
   Vector(
     "mempool facts publish only after a positive body receipt" -> false,
     "cache eviction cannot invalidate a positive body receipt" -> true
@@ -478,13 +485,14 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
         for
           during <- Deferred[IO, IO[Unit]]
           seen <- Deferred[IO, (Vector[Option[LeiosTxCache.State]], Vector[LeiosAcquisition])]
+          version <- IO.ref(seven)
           r <- rig(
             Telling(store, body = receipt => during.get.flatten.as(receipt)),
-            mempool = mempoolOfBoth
+            mempool = mempoolOfBoth(version.get)
           )
           _ <- during.complete(
             (r.shared.txCache.lookup.map(look => hashes.map(look)), r.acquired).tupled
-              .flatMap(seen.complete(_).void) *>
+              .flatMap(seen.complete(_).void) *> version.set(nine) *>
               r.shared.txCache.evictOlderThan(slot(6)).whenA(evicted)
           )
           _ <- r.sendBody
@@ -494,7 +502,10 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
         yield
           assertEquals(before, (Vector(None, None), Vector.empty))
           assertEquals(acquired, Vector(fetchedBody, acquiredClosure))
-          assertEquals(hashes.map(look), if evicted then Vector(None, None) else validated)
+          assertEquals(
+            hashes.map(look),
+            Vector.fill(2)(Option.unless(evicted)(TxState.Validated(seven)))
+          )
       )
     }
   )
