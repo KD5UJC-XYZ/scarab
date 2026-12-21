@@ -1,0 +1,243 @@
+{
+ "entries": {
+  "class node.leiosfetch.ReceiptTasks.ReceiptState": {
+   "class": "Gap",
+   "digest": "d3c35af385b21c43",
+   "note": "closing and aborting as one phase; each producer's stop in place of its ThreadId; each receipt's fiber in place of its Async",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
+     "lines": [
+      38,
+      51
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ReceiptState"
+    }
+   ]
+  },
+  "def node.leiosfetch.ReceiptTasks#closing": {
+   "class": "Mirror",
+   "digest": "e3d0b9965ca2b86d",
+   "evidence": [
+    "ReceiptTasksSuite",
+    "OwnershipSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
+     "lines": [
+      56,
+      57
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "receiptClosing"
+    }
+   ]
+  },
+  "def node.leiosfetch.ReceiptTasks#closingIn": {
+   "class": "Mirror",
+   "digest": "1827985618ff645b",
+   "evidence": [
+    "ReceiptTasksSuite",
+    "OwnershipSuite",
+    "FetchFactsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
+     "lines": [
+      56,
+      57
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "receiptClosing"
+    }
+   ]
+  },
+  "def node.leiosfetch.ReceiptTasks#forkReceipt": {
+   "class": "Gap",
+   "digest": "c16445fc64715954",
+   "note": "a receipt that ends well removes itself from the children in its last step, where the reference reaps finished handles on the next fork; a receipt ends with its fault as a value, which it records",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
+     "lines": [
+      106,
+      128
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "forkReceipt"
+    }
+   ]
+  },
+  "def node.leiosfetch.ReceiptTasks#recordFailureIn": {
+   "class": "Mirror",
+   "digest": "cd3999ca36bc46c5",
+   "evidence": [
+    "ReceiptTasksSuite",
+    "OwnershipSuite",
+    "FetchFactsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
+     "lines": [
+      101,
+      104
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "recordFailure"
+    }
+   ]
+  },
+  "def node.leiosfetch.ReceiptTasks#withReceiptSubmission": {
+   "class": "Mirror",
+   "digest": "1838a7b723d805da",
+   "evidence": [
+    "ReceiptTasksSuite",
+    "OwnershipSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
+     "lines": [
+      59,
+      63
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withReceiptSubmission"
+    }
+   ]
+  },
+  "def node.leiosfetch.ReceiptTasks#withReceiptSubmissionResult": {
+   "class": "Gap",
+   "digest": "86e57cdf9bd621b9",
+   "note": "an abort stops a running producer by completing the stop it registered, which cancels its action and its caller, where the reference throws ThreadKilled to its thread; the action is cancelable by its caller, where the reference runs it under mask_ and it is interruptible only where it blocks",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
+     "lines": [
+      65,
+      83
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withReceiptSubmissionResult"
+    }
+   ]
+  },
+  "def node.leiosfetch.ReceiptTasks#withReceiptTasks": {
+   "class": "Gap",
+   "digest": "f7843cbe7af5a59c",
+   "note": "the first recorded failure is raced against the action and the drain and raised in the scope's own fiber, where the reference's supervisor thread throws it to the owner; the drain and the abort are the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
+     "lines": [
+      130,
+      174
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withReceiptTasks"
+    }
+   ]
+  },
+  "def node.leiosfetch.ReceiptTasks#withReceiptTransfer": {
+   "class": "Mirror",
+   "digest": "365222cb4bb7a357",
+   "evidence": [
+    "ReceiptTasksSuite",
+    "OwnershipSuite",
+    "FetchFactsSuite"
+   ],
+   "note": "a fault of the transfer, typed or a defect, is recorded with the accepted claim's release in one transaction",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
+     "lines": [
+      85,
+      99
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withReceiptTransfer"
+    }
+   ]
+  },
+  "def node.leiosfetch.ReceiptTasks.ReceiptState.empty": {
+   "class": "Mirror",
+   "digest": "403aa2c9d729af0a",
+   "evidence": [
+    "ReceiptTasksSuite",
+    "OwnershipSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
+     "lines": [
+      53,
+      54
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newReceiptTasks"
+    }
+   ]
+  },
+  "enum node.leiosfetch.ReceiptTasks.Phase": {
+   "class": "Mirror",
+   "digest": "be45312200086297",
+   "evidence": [
+    "ReceiptTasksSuite",
+    "OwnershipSuite"
+   ],
+   "note": "closing and aborting: open, closing, aborting",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/ReceiptTasks.hs",
+     "lines": [
+      39,
+      42
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "closing"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.leiosfetch.ReceiptTasks",
+    "object node.leiosfetch.ReceiptTasks",
+    "object node.leiosfetch.ReceiptTasks.ReceiptState"
+   ],
+   "reason": "the receipt state in the shared state, read through a lens, and the type its unexpected exceptions are given (the ReceiptTasks newtype of the reference); companions"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/ReceiptTasks.scala"
+}
