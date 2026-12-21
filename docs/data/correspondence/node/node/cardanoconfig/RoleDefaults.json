@@ -1,0 +1,85 @@
+{
+ "entries": {
+  "def node.cardanoconfig.RoleDefaults.of": {
+   "class": "Mirror",
+   "digest": "ba251eba162ed9f3",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "defaultConfiguration of a role",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      98,
+      100
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "defaultConfiguration"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Role": {
+   "class": "Mirror",
+   "digest": "eaa03ee797160ec0",
+   "note": "block producer or relay",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      387,
+      390
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "BlockProducerOrRelay"
+    }
+   ]
+  },
+  "object node.cardanoconfig.RoleDefaults": {
+   "class": "Mirror",
+   "digest": "e328521bd0154715",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the Configuration objects of the two defaults files, built in code",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      98,
+      100
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "defaultConfiguration"
+    },
+    {
+     "file": "src/Cardano/Configuration/Embedded.hs",
+     "lines": [
+      39,
+      41
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "embeddedBlockProducerDefaults"
+    },
+    {
+     "file": "src/Cardano/Configuration/Embedded.hs",
+     "lines": [
+      44,
+      46
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "embeddedRelayDefaults"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/RoleDefaults.scala"
+}

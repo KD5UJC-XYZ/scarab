@@ -294,12 +294,71 @@ object NodeSetup:
       Option.when(Files.exists(base.resolve(name)))(Files.readAllBytes(base.resolve(name)))
     assemble(build)(parsed, read).map(_.mirroring(build))
 
-  /** The configuration file alone, before any genesis file is read. */
+  /** What a configuration file was read as. */
+  enum ConfigRead:
+    /** A flat configuration, every key at the top level. */
+    case Flat(flat: NodeConfig)
+
+    /** A cardano-config envelope, resolved against the command line. */
+    case Enveloped(resolved: cardanoconfig.Envelope.Resolved)
+
+    def config: NodeConfig = this match
+      case Flat(flat)          => flat
+      case Enveloped(resolved) => resolved.config
+
+    /** The lines the node writes once it has read the file (`rncReport`). A flat file's cross-check
+      * against cardano-config is not run (#1002).
+      */
+    def report: Vector[String] = this match
+      case Flat(_)             => Vector.empty
+      case Enveloped(resolved) => resolved.report
+
+    /** The node's socket the gRPC server needs, given the command line's `flag`
+      * (`makeNodeConfiguration`'s `ncSocketPath`, `Configuration/POM.hs:865,1000`, cardano-node
+      * 11.2.4). A flat file's `SocketPath` is not it: `pncSocketConfig` is a `Last SocketConfig`
+      * (`:228`), so the command line's replaces the file's whole and the flag alone counts. An
+      * envelope's adapted configuration is the only one, its socket resolved from the command line
+      * and then the file (`CardanoConfigAdapter.hs:191-196`).
+      */
+    def rpcSocket(flag: Option[String]): Option[String] = this match
+      case Flat(_)             => flag
+      case Enveloped(resolved) => resolved.config.settings.socketPath
+
+  /** The configuration file alone, before any genesis file is read, with every setting from the
+    * file.
+    */
   def readConfig(build: ReferenceBuild)(config: Path): Either[ConfigError, NodeConfig] =
+    readConfigFile(build)(config, cardanoconfig.Resolve.CommandLine.empty).map(_.config)
+
+  /** The configuration file alone, before any genesis file is read, as the build's node reads it
+    * (`buildNodeConfiguration`, 11.2.4
+    * `cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs` 113-147 at 206291115):
+    * under 11.2 a document with a top-level `Configuration` key is a cardano-config envelope,
+    * resolved against `cli` ([[cardanoconfig.Envelope]]); any other, and every file under 11.1 and
+    * the Leios build, is read flat, where the Leios build refuses an envelope
+    * ([[ConfigProblem.CardanoConfigEnvelope]]).
+    */
+  def readConfigFile(build: ReferenceBuild)(
+      config: Path,
+      cli: cardanoconfig.Resolve.CommandLine
+  ): Either[ConfigError, ConfigRead] =
+    def flat(bytes: Array[Byte]) =
+      NodeConfig.parse(build)(new String(bytes, "UTF-8"), strict = true).map(ConfigRead.Flat(_))
     Either
       .catchNonFatal(Files.readAllBytes(config))
       .leftMap(e => ConfigError(ConfigProblem.FileRead(config.toString, e)))
-      .flatMap(bytes => NodeConfig.parse(build)(new String(bytes, "UTF-8"), strict = true))
+      .flatMap(bytes =>
+        build match
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => flat(bytes)
+          case ReferenceBuild.Release11_2 =>
+            NativeJson.decodeStrict(Bytes.fromArray(bytes)) match
+              case Right(document) if cardanoconfig.Envelope.classify(document) =>
+                cardanoconfig.Envelope
+                  .resolve(build, config.toString, document, cli)
+                  .leftMap(e => ConfigError(ConfigProblem.Ancillary(e)))
+                  .map(ConfigRead.Enveloped(_))
+              case _ => flat(bytes)
+      )
 
   def fromFiles(build: ReferenceBuild)(
       read: String => Option[Array[Byte]]

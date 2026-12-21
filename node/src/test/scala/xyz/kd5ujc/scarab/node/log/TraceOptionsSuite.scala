@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node.log
 import io.circe.Json
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.node.{Command, Main}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The thresholds a configuration file's `TraceOptions` sets under `run`, as cardano-node reads
   * them (hermod-tracing 3d7aeb85 `ConfigurationParser.hs`, cardano-node 11.1.3
@@ -11,7 +12,9 @@ import xyz.kd5ujc.scarab.node.{Command, Main}
   */
 class TraceOptionsSuite extends munit.FunSuite:
   private def thresholds(config: String): Map[EventKind, Threshold] =
-    TraceOptions.fromConfig(Some(config)).fold(e => fail(e.message), identity)
+    TraceOptions
+      .fromConfig(Some(config), ReferenceBuild.Release11_1)
+      .fold(e => fail(e.message), identity)
 
   private val forgeLoop = EventKind.StartLeadershipCheck
   private val scarabOwn = EventKind.Started
@@ -52,7 +55,7 @@ class TraceOptionsSuite extends munit.FunSuite:
 
   test("a file without tracing options is refused, as the reference refuses to start") {
     assertEquals(
-      TraceOptions.fromConfig(Some("""{"Protocol": "Cardano"}""")),
+      TraceOptions.fromConfig(Some("""{"Protocol": "Cardano"}"""), ReferenceBuild.Release11_1),
       Left(ConfigError(ConfigProblem.MissingField("configuration", "TraceOptions")))
     )
   }
@@ -102,7 +105,10 @@ class TraceOptionsSuite extends munit.FunSuite:
 
   test("an unknown severity and options that are not objects are refused") {
     assertEquals(
-      TraceOptions.fromConfig(Some("""{"TraceOptions": {"": {"severity": "Loud"}}}""")),
+      TraceOptions.fromConfig(
+        Some("""{"TraceOptions": {"": {"severity": "Loud"}}}"""),
+        ReferenceBuild.Release11_1
+      ),
       Left(
         ConfigError(
           ConfigProblem.Selection(
@@ -114,7 +120,7 @@ class TraceOptionsSuite extends munit.FunSuite:
       )
     )
     assertEquals(
-      TraceOptions.fromConfig(Some("""{"TraceOptions": []}""")),
+      TraceOptions.fromConfig(Some("""{"TraceOptions": []}"""), ReferenceBuild.Release11_1),
       Left(ConfigError(ConfigProblem.ExpectedObject("TraceOptions", Json.arr())))
     )
   }
@@ -131,9 +137,10 @@ class TraceOptionsSuite extends munit.FunSuite:
   }
 
   test("no file, or one that is not a JSON object, sets the defaults, for the start to report") {
-    val defaults = TraceOptions.fromConfig(Some("""{"TraceOptions": {}}"""))
-    assertEquals(TraceOptions.fromConfig(Some("{")), defaults)
-    assertEquals(TraceOptions.fromConfig(None), defaults)
+    val defaults =
+      TraceOptions.fromConfig(Some("""{"TraceOptions": {}}"""), ReferenceBuild.Release11_1)
+    assertEquals(TraceOptions.fromConfig(Some("{"), ReferenceBuild.Release11_1), defaults)
+    assertEquals(TraceOptions.fromConfig(None, ReferenceBuild.Release11_1), defaults)
   }
 
   test(
@@ -158,7 +165,8 @@ class TraceOptionsSuite extends munit.FunSuite:
   ) {
     val kind = EventKind.DebugStateInOlderLayout
     assertEquals(ReferenceName.namespace(kind), "Scarab.Net.DebugStateInOlderLayout")
-    val run = TraceOptions.fromConfig(None).fold(e => fail(e.message), identity)
+    val run =
+      TraceOptions.fromConfig(None, ReferenceBuild.Release11_1).fold(e => fail(e.message), identity)
     assertEquals(run(kind), Threshold.AtLeast(Severity.Notice))
     assert(
       LogSettings(stdout = Some(Format.Cardano), defaults = LogDefaults.Reference(run)).admits(kind)
@@ -185,4 +193,21 @@ class TraceOptionsSuite extends munit.FunSuite:
       stdout("follow", "--config", "c.json", "--topology", "t.json"),
       (Command.Follow, Some(Format.Json))
     )
+  }
+
+  test(
+    "TraceOptions within HermodTracing are read under the builds whose trace-dispatcher reads them, 2.13.4's, not 11.1.3's 2.13.0"
+  ) {
+    val outer = """{"HermodTracing": {"TraceOptions": {"Forge": {"severity": "Silence"}}}}"""
+    List(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
+      assertEquals(
+        TraceOptions.fromConfig(Some(outer), build).map(_(forgeLoop)),
+        Right(Threshold.Silence),
+        build.name
+      )
+    )
+    // refused for a missing field; which key it names is not the reference's choice (#222)
+    TraceOptions.fromConfig(Some(outer), ReferenceBuild.Release11_1) match
+      case Left(ConfigError(ConfigProblem.MissingField(_, _))) => ()
+      case other                                               => fail(s"11.1: $other")
   }

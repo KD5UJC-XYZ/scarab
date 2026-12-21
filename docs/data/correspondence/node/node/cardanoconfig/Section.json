@@ -1,0 +1,91 @@
+{
+ "entries": {
+  "def node.cardanoconfig.Section.owning": {
+   "class": "Mirror",
+   "digest": "c814771be4e667d2",
+   "note": "the lookup of propertyToSection",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Migrate.hs",
+     "lines": [
+      510,
+      512
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "propertyToSection"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Section": {
+   "class": "Mirror",
+   "digest": "868b869eeaa70490",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "the seven sections in rawComponentSchemas' order, each with componentPropertyNames' keys and its sectionRenames name",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Schema.hs",
+     "lines": [
+      80,
+      92
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "rawComponentSchemas"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Section#previousKey": {
+   "class": "Mirror",
+   "digest": "ecd31010450fa83d",
+   "note": "the name with its Config suffix",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Migrate.hs",
+     "lines": [
+      492,
+      501
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "sectionRenames"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Section#properties": {
+   "class": "Mirror",
+   "digest": "14ea64318e3023e6",
+   "note": "the section's properties, as the 11.2.4 release's config schema prints them",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Schema.hs",
+     "lines": [
+      344,
+      346
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "componentPropertyNames"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.cardanoconfig.Section.named",
+    "def node.cardanoconfig.Section.previouslyNamed",
+    "object node.cardanoconfig.Section",
+    "val node.cardanoconfig.Section#key"
+   ],
+   "reason": "lookups and keys of the typed sections where the reference compares section names as Text"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Section.scala"
+}

@@ -28,5 +28,21 @@
   "type ledger.json.JsonObject": null,
   "type ledger.json.JsonText": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.json.JsonObject.contains",
+    "def ledger.json.JsonObject.filter",
+    "def ledger.json.JsonObject.insertWith",
+    "def ledger.json.JsonObject.isEmpty",
+    "def ledger.json.JsonObject.keys",
+    "def ledger.json.JsonObject.removed",
+    "def ledger.json.JsonObject.singleton",
+    "def ledger.json.JsonObject.updated",
+    "val ledger.json.JsonObject.empty"
+   ],
+   "reason": "aeson KeyMap's member, filterWithKey, insertWith, null, keys, delete, singleton, insert and empty over the map, for the configuration envelope's reshape (#1002)"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/json/JsonValue.scala"
 }

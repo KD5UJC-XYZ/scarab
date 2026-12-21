@@ -11,25 +11,37 @@ and `--topology <topology.json>` its P2P topology (`Cardano.Node.Configuration.T
 Preview, preprod and mainnet files are the tests (`ConfigSuite` over `fixtures/<network>/genesis`).
 
 The node reads the flat configuration, every key at the top level, the only form cardano-node 11.1.3
-reads. cardano-node 11.2.1 also reads a second form, the cardano-config envelope (`$schema`, `Version`,
+reads. cardano-node 11.2.4 also reads a second form, the cardano-config envelope (`$schema`, `Version`,
 `MinNodeVersion` and every setting nested under `Configuration`), which its release ships as
 `configuration/cardano/mainnet-config.json`. It tells the two apart by a top-level `Configuration` key
-(`classifyConfigurationFile`). The node does not read the envelope yet, and refuses it rather than read
-it as an empty configuration:
+(`classifyConfigurationFile`). Which form the node reads depends on `--reference-build`:
 
-- in a `--genesis-dir` directory, under every `--reference-build`, with `ConfigError` `CardanoConfigEnvelope`;
-- with `--config`, as the selected build's node tells the file apart: `11.2` and `leios-rc-2026w51` refuse it
-  with `CardanoConfigEnvelope`; `11.1`, the default, reads the file flat as cardano-node 11.1.3 does, and
-  refuses it, as 11.1.3 does, for its missing `ByronGenesisFile`.
+- `11.2` reads both, as cardano-node 11.2.4 does. An envelope goes through cardano-config 2.2.3.0's reader and
+  resolution (its format version migrated, the role's defaults under the file's sections, the command line's
+  `--database-path`, `--socket-path`, `--start-as-non-producing-node` and `--forge` keys over the file, then the checks)
+  and is adapted to the node's configuration as 11.2.4's `CardanoConfigAdapter` adapts it. At start the node
+  prints the reference's `cardano-config:` lines: that it resolved the configuration, then each warning. The
+  envelope's `HermodTracing`, a file of its own or the options inline, sets the log severities over the root's
+  `Notice` alone, not over the node's defaults, as trace-dispatcher reads it. The genesis files are looked up
+  next to the configuration. What the node does not do yet is tracked in
+  [#1002](https://github.com/KD5UJC-XYZ/scarab/issues/1002): a `DatabasePath` that splits the immutable and
+  volatile databases is refused, and the reference's own command-line parse (its gRPC flags among them) is not
+  run.
+- `11.1`, the default, reads every file flat, as cardano-node 11.1.3 does, and refuses an envelope, as 11.1.3
+  does, for its missing `ByronGenesisFile`.
+- `leios-rc-2026w51` refuses an envelope with `ConfigError` `CardanoConfigEnvelope`.
 
-Use the network's flat configuration instead: for mainnet, `configuration/cardano/mainnet-config.json`
+In a `--genesis-dir` directory an envelope is refused under every `--reference-build`, with `ConfigError`
+`CardanoConfigEnvelope`.
+
+Under the other builds, use the network's flat configuration: for mainnet, `configuration/cardano/mainnet-config.json`
 of cardano-node 11.1.3; for any network, a published `config.json` without a top-level `Configuration`
-key. The genesis files and their hashes do not depend on the form, and cardano-node 11.2.1 reads the
+key. The genesis files and their hashes do not depend on the form, and cardano-node 11.2.4 reads the
 flat file too, so one flat file serves both nodes. Converting an envelope by hand takes more than
 moving each section's keys to the top level: cardano-config renames some keys
 (`TargetNumberOfRootPeers` is `DeadlineTargetNumberOfRootPeers` in the envelope,
 `MempoolCapacityBytesOverride` is `CapacityBytesOverride`) and drops `LastKnownBlockVersion-Major`
-and `-Minor`, which a flat `--config` file must name, with `-Alt`.
+and `-Minor`, which a flat `--config` file must name, with `-Alt`. The table below is the flat file's.
 
 What the configuration does (each number is read as the reference's `FromJSON` instance of its type reads it, so a
 number written as a JSON string is refused, and an exponent as written, `5e18446744073709551616` among them, wraps as
@@ -60,7 +72,7 @@ the reference's 64-bit `Int` does):
 | `AcceptedConnectionsLimit` | an object with `hardLimit`, `softLimit` (each a `Word32`) and `delay` (seconds), all three required, as the reference's `FromJSON AcceptedConnectionsLimit` (`POM.hs` 373-375, cardano-node 11.1.3); default `512`, `384`, `5`. `--max-inbound` overrides `hardLimit` |
 | `MaxOutboundConnections` | not a key of the reference, which has no outbound limit: an opt-in limit on the connections the node dials and still uses, a positive integer, read as the reference reads its own `Int` keys and at most 2147483647; absent or `null`, there is none, as in the reference. `--max-outbound` wins over it. A dialled connection counts from its reservation until the governor lets it go or the dial ends, whatever its state: a reused connection of the peer's never counts, nor one the node let go that the peer still uses. Connections to local roots (every local root group, `--peer` included) are left out, as the governor classifies the peer when the dial reserves its connection: a local root's dial is never counted and never refused, also when the peer became a local root while its connect was pending, and a peer that becomes a local root once connected gives its place back when it does. A counted dial at the limit is refused (`ConnectionError.OutboundLimit`, a `connection` line with `what` `refused`) and counts as a failed connection to that peer. The node refuses to start with a limit below a threshold, the governor's largest established target plus its largest established big ledger target (the `TargetNumberOf...` ones, or the defaults of the node's role; in `GenesisMode` also the `SyncTargetNumberOf...` ones), with `ConfigError` `OutboundLimitBelowTargets`, which names the limit and the threshold. The threshold is what the counted dials come to at the governor's targets, not a promise that no dial is refused: after a topology reload or a new answer for big ledger peers moves connected peers from one population to another, the counted dials can exceed it until the surplus connections close, and a limit set exactly at it can then refuse a few dials, each a failed connection. Leave room above it. A topology reload is never refused because of the limit. An [approved deviation](../decisions.md#networking-and-local-clients) |
 | `MempoolTimeoutSoft`, `MempoolTimeoutHard`, `MempoolTimeoutCapacity` | the mempool's time limits on the validation of a new transaction, read as cardano-node reads them (`POM.hs` 400-402 and 889-897, cardano-node 11.1.3): each a number of seconds (aeson's `FromJSON DiffTime`, `null` as unset), all three or none; some without the others stops start-up with the reference's `Mempool timeouts must be either all set or all unset`. None set is the reference's defaults, `1`, `1.5` and `5`, so the limits are on by default, as in the reference. A Conway transaction whose validation takes longer than the soft limit is refused (`MempoolTxTooSlow`); the hard limit cuts a validation off, which a local client's Conway transaction gets as that refusal and otherwise ends the submitter's connection; while the held transactions took longer than the capacity to validate, together, a new one waits. [Relay and mempool](../compatibility/relay-and-mempool.md#validation-time-limits) has the detail |
-| `EnableRpc`, `RpcSocketPath`, `RpcListenAddress`, `RpcListenPort`, `RpcTlsCertificateFile`, `RpcTlsPrivateKeyFile`, `RpcTlsChainCertificateFiles` | the reference's gRPC server, which this node does not have: the keys are read, and what the reference refuses to start on is refused with its words. Every build refuses a value of another type, and, with `--config`, `EnableRpc` without `--local-socket` (the reference looks at its flag alone, not at the file's `SocketPath`). Under `11.2` and the Leios build, `RpcSocketPath` excludes the address, the port and the TLS files; an address or TLS files need the port; the certificate and its key go together, and a chain needs both. cardano-node 11.1.3 reads only the first two keys, and so does the `11.1` build. A configuration that passes starts the node without a gRPC server |
+| `EnableRpc`, `RpcSocketPath`, `RpcListenAddress`, `RpcListenPort`, `RpcTlsCertificateFile`, `RpcTlsPrivateKeyFile`, `RpcTlsChainCertificateFiles` | the reference's gRPC server, which this node does not have: the keys are read, and what the reference refuses to start on is refused with its words. Every build refuses a value of another type, and, with a flat `--config` file, `EnableRpc` without `--local-socket` (the reference looks at its flag alone, not at the file's `SocketPath`; an envelope's gRPC server under `11.2` takes the socket the envelope resolves to, its `SocketPath` included). Under `11.2` and the Leios build, `RpcSocketPath` excludes the address, the port and the TLS files; an address or TLS files need the port; the certificate and its key go together, and a chain needs both. cardano-node 11.1.3 reads only the first two keys, and so does the `11.1` build. A configuration that passes starts the node without a gRPC server |
 | `MaxConcurrencyDeadline` | the target number of active fetching peers in deadline mode, a `Word` (an unsigned 64-bit word; default 1); preferred-peer handover can temporarily exceed it. A value above 2147483647 is a limit no number of peers reaches, as it is for the reference |
 | `MaxConcurrencyBulkSync` | the corresponding bulk-sync fetching-peer target, a `Word` too (default 1) |
 | `TargetNumberOfRootPeers`, `TargetNumberOfKnownPeers`, `TargetNumberOfEstablishedPeers`, `TargetNumberOfActivePeers`, and the three `...BigLedgerPeers` | the targets of the peer governor (see "Peer selection"), each an `Int` of the reference (signed, 64 bits wide); absent keys leave the reference defaults. `MinBigLedgerPeersForTrustedState` is such an `Int` too, of any sign: 0 or below is met with no big ledger peer active |
@@ -331,7 +343,7 @@ takes JVM options such as `-Xmx3g` on its command line. The release image and th
 JVM settings as [launcher.md](launcher.md) describes.
 
 (`--genesis-dir <preview config dir> --peer preview-node.play.dev.cardano.org:3001` still works, with a
-flat `config.json`; an envelope is refused, see [Configuration and topology files](#configuration-and-topology-files).)
+flat `config.json`; in a `--genesis-dir` directory an envelope is refused, see [Configuration and topology files](#configuration-and-topology-files).)
 The Preview genesis files (Byron, Shelley, Alonzo, Conway), `config.json`, `topology.json` and the
 `peer-snapshot.json` the topology names and the `checkpoints.json` the configuration names come from the official Cardano network configuration (`fixtures/preview/genesis/` holds a copy of all but the snapshot for the tests). Fetch them
 into the config directory, in a container like everything else:

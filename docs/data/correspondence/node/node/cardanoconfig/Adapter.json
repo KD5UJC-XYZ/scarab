@@ -1,0 +1,156 @@
+{
+ "entries": {
+  "def node.cardanoconfig.Adapter.AdapterError#message": {
+   "class": "Gap",
+   "digest": "aa9075cb2ac9e27c",
+   "note": "the node's own refusal of a split database, and of a duration whose power of ten the JVM's integers cannot hold",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907209752",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      298,
+      300
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "fromCfgDbPaths"
+    },
+    {
+     "file": "src/Cardano/Configuration/Basic.hs",
+     "lines": [
+      55,
+      56
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "diffTimeCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Adapter.diffTime": {
+   "class": "Mirror",
+   "digest": "152c7cae218aeb7c",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "realToFrac of seconds to a DiffTime, floored to a picosecond however small, zero whatever its exponent; a non-zero power of ten past what the JVM's integers hold (about 10^646456992) is refused, which the reference's Integer computes or runs out of memory on",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Basic.hs",
+     "lines": [
+      55,
+      56
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "diffTimeCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Adapter.nodeConfig": {
+   "class": "Mirror",
+   "digest": "71f61cba964edd2c",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "each setting the node's flat reader reads, as the adapter maps it; a split database is refused (gap)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      105,
+      295
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "cardanoConfigToPartialNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      360,
+      454
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "nodeProtocolConfigurationFromCardanoConfig"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Adapter.AdapterError": {
+   "class": "Gap",
+   "digest": "b4e8863feba300c5",
+   "note": "a split database, which the reference maps to MultipleDbPaths and runs on; and a duration whose power of ten the JVM's integers cannot hold, which the reference computes or runs out of memory on",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907209752",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      298,
+      300
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "fromCfgDbPaths"
+    },
+    {
+     "file": "src/Cardano/Configuration/Basic.hs",
+     "lines": [
+      55,
+      56
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "diffTimeCodec"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Adapter": {
+   "class": "Mirror",
+   "digest": "bccbbcb6454b251a",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "a resolved configuration as the node's, straight to NodeConfig where the reference goes through PartialNodeConfiguration",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      93,
+      95
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "cardanoConfigToNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      105,
+      295
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "cardanoConfigToPartialNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      360,
+      454
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "nodeProtocolConfigurationFromCardanoConfig"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Adapter.scala"
+}

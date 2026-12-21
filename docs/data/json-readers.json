@@ -34,6 +34,12 @@
    "count": 1,
    "reason": "not-reference",
    "note": "the receipt lines mithril-client prints, which no reference node reads"
+  },
+  "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala": {
+   "count": 1,
+   "reason": "yaml",
+   "issue": 1833,
+   "note": "the tracing file an envelope configuration's HermodTracing names, which the reference reads with Data.Yaml (trace-dispatcher 2.13.4 readConfigurationInt's decodeFileEither), not aeson's parser"
   }
  }
 }

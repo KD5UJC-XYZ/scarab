@@ -1,0 +1,1485 @@
+{
+ "entries": {
+  "class node.cardanoconfig.Bounds": {
+   "class": "Mirror",
+   "digest": "aa09cad4326052bc",
+   "note": "the bounds of an IntegerCodec",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      327,
+      333
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "Bounds"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Codec.ArrayOf": {
+   "class": "Mirror",
+   "digest": "5c0a0ac7a849fae2",
+   "note": "ArrayOfCodec Nothing: withArray \"Vector\", each item at its index",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      147,
+      152
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "ArrayOfCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      111,
+      123
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "ArrayOfCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Codec.Choice": {
+   "class": "Mirror",
+   "digest": "f819da9d554e3726",
+   "note": "EitherCodec: a possibly joint union tries the second branch after the first, a disjoint one both",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      190,
+      198
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "EitherCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      143,
+      162
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "EitherCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Codec.Integer": {
+   "class": "Mirror",
+   "digest": "5d44ee6aa3359e32",
+   "note": "IntegerCodec: a whole number within the safety bounds and the codec's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      112,
+      118
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "IntegerCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      78,
+      100
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "IntegerCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Codec.Literal": {
+   "class": "Mirror",
+   "digest": "554f0bcab9557706",
+   "note": "EqCodec of a text",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      160,
+      166
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "EqCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      133,
+      137
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "EqCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Codec.Mapped": {
+   "class": "Mirror",
+   "digest": "3c4697e93117a6f5",
+   "note": "dimapCodec: a BimapCodec that cannot fail",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      172,
+      176
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "BimapCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      138,
+      142
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "BimapCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Codec.Object": {
+   "class": "Mirror",
+   "digest": "50e231fc206bc7b5",
+   "note": "ObjectOfCodec (Just name): withObject name",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      154,
+      158
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "ObjectOfCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      124,
+      129
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "ObjectOfCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Codec.Validated": {
+   "class": "Mirror",
+   "digest": "a0a060f0301996e0",
+   "note": "bimapCodec: the validation's failure is the parse's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      172,
+      176
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "BimapCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      138,
+      142
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "BimapCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.Failure": {
+   "class": "Mirror",
+   "digest": "eb7fd329ea2c415b",
+   "note": "aeson's failure: its path and message",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Data/Aeson/Types/Internal.hs",
+     "lines": [
+      597,
+      598
+     ],
+     "repository": "haskell/aeson",
+     "revision": "dfb14b8eac4d92d41a24827d4b892f221fca3394",
+     "symbol": "formatError"
+    }
+   ]
+  },
+  "class node.cardanoconfig.ObjectCodec.Ap": {
+   "class": "Mirror",
+   "digest": "bcaf6120efceec8e",
+   "note": "<*>, the function first",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      296,
+      299
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "ApCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      186,
+      186
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "ApCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.ObjectCodec.Optional": {
+   "class": "Mirror",
+   "digest": "694547b01623bf97",
+   "note": ".:? : absent is Nothing, a present value, null included, decoded",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      253,
+      261
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "OptionalKeyCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      174,
+      177
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "OptionalKeyCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.ObjectCodec.OptionalWithDefault": {
+   "class": "Mirror",
+   "digest": "2ef81ed0328e8719",
+   "note": ".:? with the default when absent",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      262,
+      272
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "OptionalKeyWithDefaultCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      178,
+      183
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "OptionalKeyWithDefaultCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.ObjectCodec.Pure": {
+   "class": "Mirror",
+   "digest": "05f900e702fc5174",
+   "note": "pure",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      287,
+      292
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "PureCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      185,
+      185
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "PureCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.ObjectCodec.Required": {
+   "class": "Mirror",
+   "digest": "4e64ec19982b6870",
+   "note": ".: then the value at its key",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      244,
+      252
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "RequiredKeyCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      171,
+      173
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "RequiredKeyCodec"
+    }
+   ]
+  },
+  "class node.cardanoconfig.ObjectCodec.Validated": {
+   "class": "Mirror",
+   "digest": "c35503af05b18c84",
+   "note": "bimapCodec over an object codec: the fields validated together",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      172,
+      176
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "BimapCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      138,
+      142
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "BimapCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Bounds.unsigned": {
+   "class": "Mirror",
+   "digest": "8d5ebbf4eb020743",
+   "note": "boundedIntegralCodec's bounds for an unsigned type of a given width",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1609,
+      1611
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "boundedIntegralCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec#decode": {
+   "class": "Mirror",
+   "digest": "2dda4164cdb76b48",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "parseJSONVia: each case decodes as the decoder's case of its constructor",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      53,
+      186
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "parseJSONContextVia"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec#emap": {
+   "class": "Mirror",
+   "digest": "4cd060231301dd1d",
+   "note": "bimapCodec, for decoding, its failures typed",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      857,
+      867
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "bimapCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec#map": {
+   "class": "Mirror",
+   "digest": "5a92ad7a1c09c6ca",
+   "note": "dimapCodec, for decoding",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      538,
+      546
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "dimapCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.ArrayOf#decode": {
+   "class": "Mirror",
+   "digest": "a4ee1240a42b5e55",
+   "note": "ArrayOfCodec Nothing: withArray \"Vector\", each item at its index",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      111,
+      123
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "ArrayOfCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.Bool.decode": {
+   "class": "Mirror",
+   "digest": "5cadfec1ad411e6c",
+   "note": "BoolCodec Nothing: aeson's FromJSON Bool",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      65,
+      67
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "BoolCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.Choice#decode": {
+   "class": "Mirror",
+   "digest": "0d2787909d8ad9cc",
+   "note": "EitherCodec: a possibly joint union tries the second branch after the first, a disjoint one both",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      143,
+      162
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "EitherCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.Integer#decode": {
+   "class": "Mirror",
+   "digest": "34e9fb0a4f375c34",
+   "note": "IntegerCodec: a whole number within the safety bounds and the codec's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      78,
+      100
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "IntegerCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.Literal#decode": {
+   "class": "Mirror",
+   "digest": "e7ed0c5a750584ad",
+   "note": "EqCodec of a text",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      133,
+      137
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "EqCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.Mapped#decode": {
+   "class": "Mirror",
+   "digest": "cd03f5081881a49d",
+   "note": "dimapCodec: a BimapCodec that cannot fail",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      138,
+      142
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "BimapCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.Number.decode": {
+   "class": "Mirror",
+   "digest": "2c060017ae494b63",
+   "note": "NumberCodec Nothing: aeson's FromJSON Scientific",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      101,
+      110
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "NumberCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.Object#decode": {
+   "class": "Mirror",
+   "digest": "57b4bfa5944eabf7",
+   "note": "ObjectOfCodec (Just name): withObject name",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      124,
+      129
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "ObjectOfCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.ObjectOfValues.decode": {
+   "class": "Mirror",
+   "digest": "325ebefb7c019226",
+   "note": "MapCodec valueCodec: aeson's FromJSON (Map Text Value), withObject \"Map ~Text\"",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      131,
+      131
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "MapCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.Text.decode": {
+   "class": "Mirror",
+   "digest": "f410b65fa1bd58a9",
+   "note": "StringCodec Nothing: aeson's FromJSON Text",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      68,
+      77
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "StringCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.Validated#decode": {
+   "class": "Mirror",
+   "digest": "9a42892ee58b2d85",
+   "note": "bimapCodec: the validation's failure is the parse's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      138,
+      142
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "BimapCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.literalValue": {
+   "class": "Mirror",
+   "digest": "e784a338fc169179",
+   "note": "literalTextValueCodec",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1676,
+      1677
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "literalTextValueCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.matchChoice": {
+   "class": "Mirror",
+   "digest": "8116163b1e06885d",
+   "note": "matchChoiceCodec, for decoding: the first codec, then the second",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1714,
+      1722
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "matchChoiceCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.stringConst": {
+   "class": "Mirror",
+   "digest": "34062cd3de6dbb9b",
+   "note": "stringConstCodec: the first name, then the rest, as nested possibly joint unions",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1970,
+      1982
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "stringConstCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Codec.unsigned": {
+   "class": "Mirror",
+   "digest": "e7db4783300557a3",
+   "note": "boundedIntegralCodec of an unsigned type",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1609,
+      1611
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "boundedIntegralCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Failure#at": {
+   "class": "Mirror",
+   "digest": "8590551b98561868",
+   "note": "<?>: the failure one path element further out",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Data/Aeson/Types/Internal.hs",
+     "lines": [
+      658,
+      658
+     ],
+     "repository": "haskell/aeson",
+     "revision": "dfb14b8eac4d92d41a24827d4b892f221fca3394",
+     "symbol": "<?>"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Failure#formatted": {
+   "class": "Mirror",
+   "digest": "4b6cfd61313cc2a1",
+   "note": "formatError",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Data/Aeson/Types/Internal.hs",
+     "lines": [
+      597,
+      598
+     ],
+     "repository": "haskell/aeson",
+     "revision": "dfb14b8eac4d92d41a24827d4b892f221fca3394",
+     "symbol": "formatError"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Failure#instanceMessage": {
+   "class": "Mirror",
+   "digest": "5583858d371879c6",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "parseJSONContextVia's message: a failure of more than one line is indented under its first",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      53,
+      186
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "parseJSONContextVia"
+    }
+   ]
+  },
+  "def node.cardanoconfig.JsonType.of": {
+   "class": "Mirror",
+   "digest": "dd0b84993f008c63",
+   "note": "the type name of a value, as typeMismatch names it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Data/Aeson/Types/FromJSON.hs",
+     "lines": [
+      537,
+      543
+     ],
+     "repository": "haskell/aeson",
+     "revision": "dfb14b8eac4d92d41a24827d4b892f221fca3394",
+     "symbol": "typeMismatch"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ObjectCodec#decode": {
+   "class": "Mirror",
+   "digest": "57156c0c09e01cd7",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "parseJSONObjectVia",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      53,
+      186
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "parseJSONContextVia"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ObjectCodec#emap": {
+   "class": "Mirror",
+   "digest": "df62c31fa5f0ca51",
+   "note": "bimapCodec over an object codec",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      857,
+      867
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "bimapCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ObjectCodec.Ap#decode": {
+   "class": "Mirror",
+   "digest": "9810296a9b0080c2",
+   "note": "<*>, the function first",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      186,
+      186
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "ApCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ObjectCodec.Optional#decode": {
+   "class": "Mirror",
+   "digest": "8b8c7dd1862e8273",
+   "note": ".:? : absent is Nothing, a present value, null included, decoded",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      174,
+      177
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "OptionalKeyCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ObjectCodec.OptionalWithDefault#decode": {
+   "class": "Mirror",
+   "digest": "11d95bf44c260b6e",
+   "note": ".:? with the default when absent",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      178,
+      183
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "OptionalKeyWithDefaultCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ObjectCodec.Pure#decode": {
+   "class": "Mirror",
+   "digest": "d6974f46ff3a1c7e",
+   "note": "pure",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      185,
+      185
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "PureCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ObjectCodec.Required#decode": {
+   "class": "Mirror",
+   "digest": "583fe8b96313b6a1",
+   "note": ".: then the value at its key",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      171,
+      173
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "RequiredKeyCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ObjectCodec.Validated#decode": {
+   "class": "Mirror",
+   "digest": "e3ae917225afba74",
+   "note": "bimapCodec over an object codec",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      138,
+      142
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "BimapCodec"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ObjectCodec.optional": {
+   "class": "Mirror",
+   "digest": "c6439f413f76c1f4",
+   "note": "optionalFieldWith",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1045,
+      1053
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "optionalFieldWith"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ObjectCodec.optionalWithDefault": {
+   "class": "Mirror",
+   "digest": "68122779f35ee710",
+   "note": "optionalFieldWithDefaultWith",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1071,
+      1081
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "optionalFieldWithDefaultWith"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ObjectCodec.required": {
+   "class": "Mirror",
+   "digest": "d6b7bfe7d725d7af",
+   "note": "requiredFieldWith",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1021,
+      1029
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "requiredFieldWith"
+    }
+   ]
+  },
+  "def node.cardanoconfig.PathElement.format": {
+   "class": "Mirror",
+   "digest": "edaf47cbf246202f",
+   "note": "formatPath: $, .key where the key is an identifier, else a quoted key, [i] for an index",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Data/Aeson/Types/Internal.hs",
+     "lines": [
+      602,
+      603
+     ],
+     "repository": "haskell/aeson",
+     "revision": "dfb14b8eac4d92d41a24827d4b892f221fca3394",
+     "symbol": "formatPath"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Reason#message": {
+   "class": "Mirror",
+   "digest": "f73aaffc8c5b62e1",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "each failure's text, word for word",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      53,
+      186
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "parseJSONContextVia"
+    },
+    {
+     "file": "src/Data/Aeson/Types/FromJSON.hs",
+     "lines": [
+      537,
+      543
+     ],
+     "repository": "haskell/aeson",
+     "revision": "dfb14b8eac4d92d41a24827d4b892f221fca3394",
+     "symbol": "typeMismatch"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Reason#spansLines": {
+   "class": "Mirror",
+   "digest": "2940db77d2ebeaab",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "whether the message is a union's, which lists its branches on lines of their own",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      53,
+      186
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "parseJSONContextVia"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Shown#show": {
+   "class": "Mirror",
+   "digest": "a3a8847e94cf3b0e",
+   "note": "show of an Integer or a Scientific",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      348,
+      354
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "checkBounds"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.JsonType": {
+   "class": "Mirror",
+   "digest": "f6b04df858ec58dd",
+   "note": "the type names typeMismatch's message gives",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Data/Aeson/Types/FromJSON.hs",
+     "lines": [
+      537,
+      543
+     ],
+     "repository": "haskell/aeson",
+     "revision": "dfb14b8eac4d92d41a24827d4b892f221fca3394",
+     "symbol": "typeMismatch"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.PathElement": {
+   "class": "Mirror",
+   "digest": "cde8e04ee16e8a50",
+   "note": "aeson's path element: a key or an index",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Data/Aeson/Types/Internal.hs",
+     "lines": [
+      109,
+      115
+     ],
+     "repository": "haskell/aeson",
+     "revision": "dfb14b8eac4d92d41a24827d4b892f221fca3394",
+     "symbol": "JSONPathElement"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Reason": {
+   "class": "Mirror",
+   "digest": "b5bdf23c29683069",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the messages the decoder's cases fail with, as values",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      53,
+      186
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "parseJSONContextVia"
+    },
+    {
+     "file": "src/Data/Aeson/Types/FromJSON.hs",
+     "lines": [
+      537,
+      543
+     ],
+     "repository": "haskell/aeson",
+     "revision": "dfb14b8eac4d92d41a24827d4b892f221fca3394",
+     "symbol": "typeMismatch"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Shown": {
+   "class": "Mirror",
+   "digest": "43c9000675afcbc2",
+   "note": "a bound or a value as checkBounds shows it: an Integer's show, or a Scientific's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      348,
+      354
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "checkBounds"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Union": {
+   "class": "Mirror",
+   "digest": "8972af40cae5e120",
+   "note": "possibly joint or disjoint",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      391,
+      396
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "Union"
+    }
+   ]
+  },
+  "given node.cardanoconfig.ObjectCodec.given_Apply_ObjectCodec": {
+   "class": "Mirror",
+   "digest": "6e127f0c47174468",
+   "note": "the object codecs' applicative, sequenced left to right",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      574,
+      576
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "Applicative"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Bounds": {
+   "class": "Mirror",
+   "digest": "79e8111edf2a16d6",
+   "note": "the companion of the bounds",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      1609,
+      1611
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "boundedIntegralCodec"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Codec": {
+   "class": "Mirror",
+   "digest": "2d742929ca77953c",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the value codecs cardano-config uses",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      83,
+      299
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "Codec"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Codec.Bool": {
+   "class": "Mirror",
+   "digest": "1559dab9d3ed3701",
+   "note": "BoolCodec Nothing: aeson's FromJSON Bool",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      89,
+      93
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "BoolCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      65,
+      67
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "BoolCodec"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Codec.Number": {
+   "class": "Mirror",
+   "digest": "3ef5504f71c268f2",
+   "note": "NumberCodec Nothing: aeson's FromJSON Scientific",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      125,
+      131
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "NumberCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      101,
+      110
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "NumberCodec"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Codec.ObjectOfValues": {
+   "class": "Mirror",
+   "digest": "c339a8f41a067911",
+   "note": "MapCodec valueCodec: aeson's FromJSON (Map Text Value), withObject \"Map ~Text\"",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      138,
+      141
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "MapCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      131,
+      131
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "MapCodec"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Codec.Text": {
+   "class": "Mirror",
+   "digest": "95fd94699932bceb",
+   "note": "StringCodec Nothing: aeson's FromJSON Text",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      97,
+      103
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "StringCodec"
+    },
+    {
+     "file": "autodocodec/src/Autodocodec/Aeson/Decode.hs",
+     "lines": [
+      68,
+      77
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "StringCodec"
+    }
+   ]
+  },
+  "object node.cardanoconfig.JsonType": {
+   "class": "Mirror",
+   "digest": "e8d0f66d93af366d",
+   "note": "the companion of the type names",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Data/Aeson/Types/FromJSON.hs",
+     "lines": [
+      537,
+      543
+     ],
+     "repository": "haskell/aeson",
+     "revision": "dfb14b8eac4d92d41a24827d4b892f221fca3394",
+     "symbol": "typeMismatch"
+    }
+   ]
+  },
+  "object node.cardanoconfig.ObjectCodec": {
+   "class": "Mirror",
+   "digest": "038c57eecba54841",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the object codecs cardano-config uses",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      412,
+      412
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "ObjectCodec"
+    }
+   ]
+  },
+  "object node.cardanoconfig.PathElement": {
+   "class": "Mirror",
+   "digest": "6cddf5dc30659aec",
+   "note": "the companion of the path element, holding formatPath",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Data/Aeson/Types/Internal.hs",
+     "lines": [
+      602,
+      603
+     ],
+     "repository": "haskell/aeson",
+     "revision": "dfb14b8eac4d92d41a24827d4b892f221fca3394",
+     "symbol": "formatPath"
+    }
+   ]
+  },
+  "trait node.cardanoconfig.Codec": {
+   "class": "Mirror",
+   "digest": "7eed8ad52d35b05b",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the value codecs, for decoding only, as cases of a trait; the object codecs are ObjectCodec",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      83,
+      299
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "Codec"
+    }
+   ]
+  },
+  "trait node.cardanoconfig.ObjectCodec": {
+   "class": "Mirror",
+   "digest": "8ecc8b645cf17ecc",
+   "evidence": [
+    "ResolveSuite"
+   ],
+   "note": "the object codecs, for decoding, apart from the value codecs",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "autodocodec/src/Autodocodec/Codec.hs",
+     "lines": [
+      412,
+      412
+     ],
+     "repository": "NorfairKing/autodocodec",
+     "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
+     "symbol": "ObjectCodec"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Codec.scala"
+}

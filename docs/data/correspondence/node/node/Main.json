@@ -49,6 +49,54 @@
   "val node.Main.StallExitCode": null
  },
  "entries": {
+  "def node.Main.configCommandLine": {
+   "class": "Gap",
+   "digest": "5339ac1f76d26453",
+   "note": "the command line from the node's own options, not parseCliArgs of its arguments",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907213124",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      325,
+      327
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "cardanoConfigCliArgs"
+    }
+   ]
+  },
+  "def node.Main.envelopeTracing": {
+   "class": "Gap",
+   "digest": "57bd520135a13194",
+   "note": "an envelope's thresholds as cardano-config and trace-dispatcher read them, from the tracing source the reader finds in the migrated document once its checks pass; a file canonicalised, then read as JSON, and the refusals are the node's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907216530",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Tracing.hs",
+     "lines": [
+      110,
+      122
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "resolveTracingConfiguration"
+    },
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      204,
+      232
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "9b52e7bb2c1399f4e88c5bf7d914e9158ad53b18",
+     "symbol": "readConfigurationInt"
+    }
+   ]
+  },
   "def node.Main.listenAddress": {
    "class": "Mirror",
    "digest": "aadca6c43ef07983",

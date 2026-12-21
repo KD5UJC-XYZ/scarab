@@ -227,9 +227,39 @@ object JsonObject:
   def fromList(pairs: IterableOnce[(JsonKey, JsonValue)]): JsonObject =
     TreeMap.from(pairs)(using JsonKey.order.toOrdering)
 
+  /** `KeyMap.empty`. */
+  val empty: JsonObject = fromList(Nil)
+
+  /** `KeyMap.singleton`. */
+  def singleton(key: JsonKey, value: JsonValue): JsonObject = fromList(List(key -> value))
+
   extension (o: JsonObject)
     def get(key: JsonKey): Option[JsonValue] = o.get(key)
     def size: Int = o.size
+
+    /** `KeyMap.member`. */
+    def contains(key: JsonKey): Boolean = o.contains(key)
+
+    /** `KeyMap.null`. */
+    def isEmpty: Boolean = o.isEmpty
+
+    /** `KeyMap.keys`: the keys in key order. */
+    def keys: Vector[JsonKey] = o.keys.toVector
+
+    /** `KeyMap.insert`: `value` replaces the one under `key`. */
+    def updated(key: JsonKey, value: JsonValue): JsonObject = o.updated(key, value)
+
+    /** `KeyMap.delete`. */
+    def removed(key: JsonKey): JsonObject = o.removed(key)
+
+    /** `KeyMap.filterWithKey`. */
+    def filter(keep: (JsonKey, JsonValue) => Boolean): JsonObject = o.filter(keep.tupled)
+
+    /** `KeyMap.insertWith f key value`: under a key already present, `f value existing`. */
+    def insertWith(combine: (JsonValue, JsonValue) => JsonValue)(
+        key: JsonKey,
+        value: JsonValue
+    ): JsonObject = o.updated(key, o.get(key).fold(value)(combine(value, _)))
 
     /** `KeyMap.toList`: the pairs in key order. */
     def toVector: Vector[(JsonKey, JsonValue)] = o.toVector

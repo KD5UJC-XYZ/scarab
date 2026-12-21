@@ -16,6 +16,11 @@ Upstream licenses and notices for the test vectors under `fixtures/`:
   (`cardano-base-LICENSE`, `cardano-base-NOTICE`).
 - `vrf-proof-to-hash/`: proofs derived from those vectors (the same licence files).
 - `wycheproof-ed25519/`: keeps Wycheproof's licence beside the vectors (`LICENSE`).
+- `reference/cardano-config-migrate/`: configuration documents of IntersectMBO cardano-config's tests
+  (`cardano-config-LICENSE`; the repository has no NOTICE) and of cardano-node's `configuration/cardano`
+  (Apache-2.0, as the repository NOTICE records for cardano-node).
+- `reference/cardano-config-resolve/`: what cardano-node 11.2.4 makes of those documents (the same licence files).
+- `reference/cardano-config-defaults/`: cardano-config's role defaults (`cardano-config-LICENSE`).
 - `witness/`: the strict Ed25519 corpus. It keeps its own license and provenance
   files under `fixtures/witness/licenses` and `fixtures/witness/provenance`
   (sodium ISC, speccheck/Wycheproof, Cardano Apache-2.0 and the Weavechain

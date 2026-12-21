@@ -2,7 +2,7 @@
  "entries": {
   "def node.log.TraceOptions.fromConfig": {
    "class": "Gap",
-   "digest": "e00b81e87c1df75f",
+   "digest": "ed3b8df6fa818204",
    "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's; without a configuration file (--genesis-dir, --network) the defaults, where the reference always reads one",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
    "structure": "differs",
@@ -31,8 +31,8 @@
   },
   "def node.log.TraceOptions.thresholds": {
    "class": "Gap",
-   "digest": "512a8c74658826cc",
-   "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's; a file without tracing options is refused, as initTraceDispatcher's read refuses it; HermodTracing naming another file is not followed; the first of the three forms whose options can be read, as the parser's alternatives",
+   "digest": "3b360b68d3a8e637",
+   "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's; a file without tracing options is refused, as initTraceDispatcher's read refuses it; HermodTracing naming another file is not followed; the first of the forms the build's trace-dispatcher reads whose options can be read, as the parser's alternatives (parseAsLegacy, parseAsOuter, parseAsInner; parseAsOuter's TraceOptions only under 2.13.4, which 11.2.4 and the Leios build link, not under 11.1.3's 2.13.0); the options over the node's defaults (a flat file's) or the root's fallback alone (an envelope's, trace-dispatcher 2.13.4's readConfiguration)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
    "structure": "differs",
    "upstream": [
@@ -75,12 +75,60 @@
      "repository": "IntersectMBO/hermod-tracing",
      "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
      "symbol": "unAliasRoot"
+    },
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      154,
+      155
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "9b52e7bb2c1399f4e88c5bf7d914e9158ad53b18",
+     "symbol": "readConfiguration"
+    },
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      63,
+      94
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "9b52e7bb2c1399f4e88c5bf7d914e9158ad53b18",
+     "symbol": "parseJSON"
+    }
+   ]
+  },
+  "enum node.log.TraceOptions.Base": {
+   "class": "Mirror",
+   "digest": "0c0cbad49221031f",
+   "note": "with the node's defaults, as a flat file's, or the root's fallback alone, as an envelope's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      183,
+      184
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "9b52e7bb2c1399f4e88c5bf7d914e9158ad53b18",
+     "symbol": "readConfigurationWithDefault"
+    },
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      154,
+      155
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "9b52e7bb2c1399f4e88c5bf7d914e9158ad53b18",
+     "symbol": "readConfiguration"
     }
    ]
   },
   "object node.log.TraceOptions": {
    "class": "Gap",
-   "digest": "b6562b7628a8dd34",
+   "digest": "9b029f1e889baefa",
    "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
    "structure": "differs",
@@ -104,6 +152,24 @@
      "repository": "IntersectMBO/hermod-tracing",
      "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
      "symbol": "parseJSON"
+    }
+   ]
+  },
+  "val node.log.TraceOptions.fallback": {
+   "class": "Mirror",
+   "digest": "16aa04a3fde8bd98",
+   "note": "mkConfiguration: the root at Notice",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      144,
+      145
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "9b52e7bb2c1399f4e88c5bf7d914e9158ad53b18",
+     "symbol": "mkConfiguration"
     }
    ]
   }

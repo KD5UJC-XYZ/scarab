@@ -972,15 +972,143 @@ object Main extends IOApp:
       case Command.Run =>
         options.configFile
           .flatTraverse(file =>
-            IO.blocking(new String(Files.readAllBytes(file), "UTF-8")).attempt.map(_.toOption)
+            IO.blocking(Files.readAllBytes(file))
+              .attempt
+              .map(_.toOption.map(file -> _))
           )
-          .map(text =>
-            log.TraceOptions
-              .fromConfig(text)
-              .map(thresholds =>
-                options.copy(log = options.log.copy(defaults = LogDefaults.Reference(thresholds)))
-              )
+          .flatMap {
+            case Some((file, bytes)) =>
+              envelopeTracing(options.referenceBuild, file, bytes)
+                .getOrElse(
+                  IO.pure(
+                    log.TraceOptions
+                      .fromConfig(Some(new String(bytes, "UTF-8")), options.referenceBuild)
+                  )
+                )
+            case None => IO.pure(log.TraceOptions.fromConfig(None, options.referenceBuild))
+          }
+          .map(
+            _.map(thresholds =>
+              options.copy(log = options.log.copy(defaults = LogDefaults.Reference(thresholds)))
+            )
           )
+
+  /** The thresholds of an envelope configuration, under a build that reads one: cardano-config's
+    * `resolveTracingConfiguration` (`src/Cardano/Configuration/File/Tracing.hs` 110-122 at
+    * 6ab54503) of the tracing source the reader finds ([[cardanoconfig.Envelope.tracingSource]]),
+    * which the node takes as it is. None names `mkConfiguration`; an object, its options over the
+    * root's fallback alone; a path, the file it names against the configuration's directory,
+    * canonicalised, read as trace-dispatcher reads it ([[tracingFile]]). A document the reader
+    * refuses sets the fallback here: the start's reading of the configuration refuses it, in the
+    * reader's words and order. `None` for a flat file or a build that reads none.
+    */
+  private[node] def envelopeTracing(
+      build: ReferenceBuild,
+      file: Path,
+      bytes: Array[Byte]
+  ): Option[IO[Either[ConfigError, Map[log.EventKind, log.Threshold]]]] =
+    build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => None
+      case ReferenceBuild.Release11_2 =>
+        xyz.kd5ujc.scarab.ledger.json.NativeJson
+          .decodeStrict(xyz.kd5ujc.scarab.codec.Bytes.fromArray(bytes))
+          .toOption
+          .filter(cardanoconfig.Envelope.classify)
+          .map(document =>
+            cardanoconfig.Envelope.tracingSource(file.toString, document) match
+              case Left(_) | Right(None) => IO.pure(Right(log.TraceOptions.fallback))
+              case Right(Some(cardanoconfig.Sections.TracingSource.Inline(options))) =>
+                IO.pure(
+                  xyz.kd5ujc.scarab.ledger.json.AesonFile
+                    .toCirce(xyz.kd5ujc.scarab.ledger.json.JsonValue.Object(options))
+                    .asObject
+                    .fold(Right(log.TraceOptions.fallback))(
+                      log.TraceOptions.thresholds(_, log.TraceOptions.Base.FallbackOnly, build)
+                    )
+                )
+              case Right(Some(cardanoconfig.Sections.TracingSource.File(named))) =>
+                beside(file.toAbsolutePath, named).fold(
+                  refusal => IO.pure(Left(refusal)),
+                  path =>
+                    IO.blocking(canonical(path))
+                      .flatMap(tracingFile(build, _, TracingRedirects))
+                )
+          )
+
+  /** The file `named` against the directory of `file` (`takeDirectory file </> named`); a name the
+    * file system cannot hold is refused as a file that cannot be read.
+    */
+  private def beside(file: Path, named: String): Either[ConfigError, Path] =
+    Either
+      .catchOnly[InvalidPathException](
+        Option(file.getParent).getOrElse(Path.of(".")).resolve(named)
+      )
+      .leftMap(e => ConfigError(ConfigProblem.FileRead(named, e)))
+
+  /** `canonicalizePath` of an absolute `path` (directory 1.3.9.0, `System/Directory/OsPath.hs`):
+    * the longest prefix of it that exists, with its links resolved, and the rest of it as written
+    * but for its `.` components, which the final simplification drops, so that a missing directory
+    * followed by `..` still names no file.
+    */
+  private def canonical(path: Path): Path =
+    val count = path.getNameCount
+    // from the whole path down to the root alone, which always exists
+    (count to 0 by -1).iterator
+      .map(n =>
+        Either
+          .catchNonFatal(
+            (if n == 0 then path.getRoot else path.getRoot.resolve(path.subpath(0, n))).toRealPath()
+          )
+          .toOption
+          .map(real =>
+            (n until count).iterator
+              .map(path.getName)
+              .filterNot(_.toString == ".")
+              .foldLeft(real)(_.resolve(_))
+          )
+      )
+      .collectFirst { case Some(resolved) => resolved }
+      .getOrElse(path)
+
+  /** The redirects trace-dispatcher follows from one tracing file to the next. */
+  private val TracingRedirects = 4
+
+  /** A tracing configuration file as trace-dispatcher reads one (`readConfigurationInt`'s `go`,
+    * trace-dispatcher 2.13.4 `src/Cardano/Logging/ConfigurationParser.hs` 226-232): an object whose
+    * `HermodTracing` is a string names the next file, against this one's directory, up to four
+    * times over; any other is read for its options over the root's fallback alone. The file is read
+    * as JSON (YAML is #1002's gap).
+    */
+  private def tracingFile(
+      build: ReferenceBuild,
+      file: Path,
+      redirects: Int
+  ): IO[Either[ConfigError, Map[log.EventKind, log.Threshold]]] =
+    IO.blocking(new String(Files.readAllBytes(file), "UTF-8")).attempt.flatMap {
+      case Left(error) => IO.pure(Left(ConfigError(ConfigProblem.FileRead(file.toString, error))))
+      case Right(text) =>
+        io.circe.parser.parse(text) match
+          case Left(failure) =>
+            IO.pure(Left(ConfigError(ConfigProblem.JsonSyntax(file.toString, failure))))
+          case Right(json) =>
+            val top = json.asObject
+            top.flatMap(_("HermodTracing")).flatMap(_.asString) match
+              case Some(next) if redirects > 0 =>
+                beside(file, next).fold(
+                  refusal => IO.pure(Left(refusal)),
+                  tracingFile(build, _, redirects - 1)
+                )
+              case Some(_) =>
+                IO.pure(Left(ConfigError(ConfigProblem.TracingRedirects(file.toString))))
+              case None =>
+                IO.pure(
+                  top
+                    .toRight(ConfigError(ConfigProblem.ExpectedObject(file.toString, json)))
+                    .flatMap(
+                      log.TraceOptions.thresholds(_, log.TraceOptions.Base.FallbackOnly, build)
+                    )
+                )
+    }
 
   /** The node's Antithesis assertions: with `--assertions-file`, recorded to that file, appended
     * to; without it, none. A file that cannot be written is said once, as an `error` line, and the
@@ -1174,8 +1302,11 @@ object Main extends IOApp:
     options.configFile match
       case Some(file) =>
         for
-          config <- NodeSetup.readConfig(options.referenceBuild)(file)
-          _ <- config.settings.rpc.withNodeSocket(options.localSocket).leftMap(_.refusal)
+          read <- NodeSetup.readConfigFile(options.referenceBuild)(file, configCommandLine(options))
+          config = read.config
+          _ <- config.settings.rpc
+            .withNodeSocket(read.rpcSocket(options.localSocket))
+            .leftMap(_.refusal)
           setup <- NodeSetup.fromConfig(options.referenceBuild)(config, file, options.genesisDir)
         yield setup
       case None =>
@@ -1186,6 +1317,29 @@ object Main extends IOApp:
             )
           )
           .flatMap(NodeSetup.fromDirectory(options.referenceBuild))
+
+  /** The command line as cardano-config's `parseCliArgs` reads the flags the node shares with it,
+    * against which an envelope configuration is resolved ([[NodeSetup.readConfigFile]]): the
+    * database and socket paths, the forging credentials and `--start-as-non-producing-node`. The
+    * node has no gRPC flags.
+    */
+  private[node] def configCommandLine(options: Options): cardanoconfig.Resolve.CommandLine =
+    import cardanoconfig.Resolve.{Credentials, KesSource}
+    cardanoconfig.Resolve.CommandLine(
+      options.db.map(path => cardanoconfig.Sections.DatabasePaths.Single(path.toString)),
+      options.localSocket,
+      options.forge.fold(Credentials.empty)(files =>
+        Credentials.empty.copy(
+          shelleyKes = Some(KesSource.KeyFile(files.kesSkey.toString)),
+          shelleyVrfKey = Some(files.vrfSkey.toString),
+          shelleyOperationalCertificate = Some(files.opCert.toString),
+          shelleyBlsKey = files.blsSkey.map(_.toString)
+        )
+      ),
+      Option.when(options.startAsNonProducingNode)(true),
+      None,
+      None
+    )
 
   /** The top-level keys of the configuration the node does not read, which it reports at start for
     * a genesis directory's configuration (`--genesis-dir` alone), its own way to be configured. A
@@ -1670,8 +1824,13 @@ object Main extends IOApp:
       )
       // the configuration, then the VRF key's permissions, then the genesis and the credentials
       // (`Run.hs` 183-201)
+      // what reading it had to say, on stdout as the reference's early tracer writes it (`Run.hs`
+      // 203-205 at 206291115)
       _ <- requested.configFile.traverse_(file =>
-        IO.blocking(NodeSetup.readConfig(requested.referenceBuild)(file)).flatMap(admitted)
+        IO.blocking(
+          NodeSetup.readConfigFile(requested.referenceBuild)(file, configCommandLine(requested))
+        ).flatMap(admitted)
+          .flatMap(_.report.traverse_(IO.println))
       )
       _ <- requested.forge.traverse_(files =>
         KeyGuard.permissions[IO](files.vrfSkey, Log.sink[ForgeEvents, ForgeEvent, IO])

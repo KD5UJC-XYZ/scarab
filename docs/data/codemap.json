@@ -1537,6 +1537,21 @@
     },
     {
       "module": "node",
+      "path": "node/cardanoconfig",
+      "responsibility": "cardano-config's reading of a configuration document under the 11.2 build: migrate to the envelope, its version, split and warnings",
+      "entryPoints": [
+        "Migrate",
+        "ConfigFile",
+        "ConfigWarning",
+        "Section"
+      ],
+      "suites": [
+        "MigrateSuite"
+      ],
+      "docs": []
+    },
+    {
+      "module": "node",
       "path": "node/log",
       "responsibility": "Typed node log events, rendering, routing and severity",
       "entryPoints": [
