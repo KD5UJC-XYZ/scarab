@@ -232,7 +232,7 @@ class ReceiptTasksSuite extends FailsOnUncaught:
             installed <- Ref[IO].of(false)
             submit = stoppable(
               tasks.withReceiptSubmission(
-                accepted(using summon, summon, office) >> IO.cede >>
+                accepted(using summon, summon, office) >>
                   tasks
                     .withReceiptTransfer(office.release(0))(
                       tasks.forkReceipt(installed.set(true))
