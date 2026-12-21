@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
-import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 import munit.FunSuite
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
@@ -297,20 +297,30 @@ class DijkstraTxCertSuite extends FunSuite:
   }
 
   test(
-    "a registration whose metadata URL is chunked text reads, as the flat decoder at 12 reads it"
+    "a registration whose metadata URL is chunked text is refused under Leios and 11.1, and read under 11.2"
   ) {
-    // `[url, hash]` with the URL "x" as chunked text (`7f 61 78 ff`) and a one-byte hash: the
-    // reference reads it at version 12 (`decodeString`, cardano-ledger 9df9f98c
-    // `Decoding/Decoder.hs:1564-1598`), as the flat decoder does
+    // `[url, hash]` with the URL "x" as chunked text (`7f 61 78 ff`) and a one-byte hash:
+    // cardano-ledger 8261c3ff (rc-2026w51, cardano-ledger#6326) refuses chunked text at every
+    // version, as 11.1 (048b78d2 `decodeString`) already did; 11.2 (29a7d656) reads it at 12.
     val metadata = "827f6178ff4100"
     val raw = s"8a03$pool${"5820" + "76" * 32}0000d81e820001581de0${"72" * 28}8080$metadata"
     val n = CborRead.decode(hex(raw), V12.nestedLimits).fold(e => fail(e.toString), identity)
-    val flat = DijkstraCert.decode(n).fold(e => fail(e.toString), identity)
-    flat match
+    assertEquals(
+      DijkstraCert.decode(n, ReferenceBuild.Leios),
+      Left(LedgerDecodeError.IndefiniteLength(DecodeField.PoolMetadataURL))
+    )
+    assertEquals(
+      DijkstraCert.decode(n, ReferenceBuild.Release11_1),
+      Left(LedgerDecodeError.IndefiniteLength(DecodeField.PoolMetadataURL))
+    )
+    val flat11_2 = DijkstraCert
+      .decode(n, ReferenceBuild.Release11_2)
+      .fold(e => fail(e.toString), identity)
+    flat11_2 match
       case DijkstraCert.RegisterPool(params) =>
         assertEquals(params.metadata, Some(DijkstraPoolMetadata("x", hex("00"))))
       case other => fail(s"not a registration: $other")
-    DijkstraProcedures.cert(flat, Right(n)) match
+    DijkstraProcedures.cert(flat11_2, Right(n)) match
       case Right(DijkstraTxCert.DijkstraTxCertPool(PoolCert.RegPool(params))) =>
         assertEquals(params.metadata.map(m => (m.bytes, m.hash)), Some((hex(metadata), hex("00"))))
         assertEquals(params.blsKey, PoolParamsBlsKey.Leios(None))

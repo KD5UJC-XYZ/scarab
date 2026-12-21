@@ -3,8 +3,16 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, Value as CborValue}
-import xyz.kd5ujc.scarab.ledger.{Address, CborRead, DecodeField, LedgerDecodeError, ScriptKind}
+import xyz.kd5ujc.scarab.ledger.{
+  Address,
+  ByteStrings,
+  CborRead,
+  DecodeField,
+  LedgerDecodeError,
+  ScriptKind
+}
 import xyz.kd5ujc.scarab.ledger.dijkstra.V12
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoScriptRep,
   AlonzoEraScript,
@@ -38,11 +46,21 @@ object DijkstraTxOut:
     * 9df9f98c), which decides what is refused; its value's size and its reference script, in
     * Dijkstra's script type, are then read from the same item.
     */
-  def decode(n: Node): Either[EraTxError, DijkstraTxOut] = read(n).leftMap(EraTxError.Decode(_))
+  def decode(
+      n: Node,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  ): Either[EraTxError, DijkstraTxOut] = read(n, build).leftMap(EraTxError.Decode(_))
 
   private[dijkstra] def read(n: Node): Either[LedgerDecodeError, DijkstraTxOut] =
+    read(n, ReferenceBuild.Leios)
+
+  private[dijkstra] def read(
+      n: Node,
+      build: ReferenceBuild
+  ): Either[LedgerDecodeError, DijkstraTxOut] =
+    given ByteStrings = V12.byteStrings(build)
     for
-      flat <- xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraTxOut.decode(n)
+      flat <- xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraTxOut.decode(n, build)
       parts <- items(n)
       (value, scriptItem) = parts
       script <- scriptItem.traverse(s =>

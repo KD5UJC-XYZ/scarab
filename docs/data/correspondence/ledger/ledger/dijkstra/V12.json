@@ -27,7 +27,6 @@
   "def ledger.dijkstra.V12.word64": null,
   "def ledger.dijkstra.V12.word8": null,
   "enum ledger.dijkstra.V12.Interval": null,
-  "given ledger.dijkstra.V12.strings": null,
   "object ledger.dijkstra.V12": null,
   "type ledger.dijkstra.V12.Result": null,
   "val ledger.dijkstra.V12.Int64Max": null,
@@ -44,6 +43,12 @@
     "def ledger.dijkstra.V12.definiteRecord"
    ],
    "reason": "definite list arity check shared with CborRead.definite and V12.record matching decodeListLenOf (048b78d2 DecCBOR.hs:238-245) for release 11.1 redeemer value tuple decoding (#85)"
+  },
+  {
+   "definitions": [
+    "def ledger.dijkstra.V12.byteStrings"
+   ],
+   "reason": "selects the build-scoped ByteStrings policy for Dijkstra version 12 decoding (#1871)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/dijkstra/V12.scala"

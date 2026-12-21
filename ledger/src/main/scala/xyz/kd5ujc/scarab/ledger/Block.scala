@@ -323,7 +323,8 @@ object Block:
       build,
       build match
         case ReferenceBuild.Release11_1 => era.dijkstra.DijkstraTx.inRelease11_1Block
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => era.dijkstra.DijkstraTx.inBlock
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          era.dijkstra.DijkstraTx.inBlockFor(build)
     )
 
   private[ledger] def dijkstraReleaseWith(
@@ -447,7 +448,9 @@ object Block:
               .flatMap(
                 nullable(_)(c =>
                   CborRead
-                    .bytes(c, DecodeField.PerasCertificate)(using ByteStrings.Chunked)
+                    .bytes(c, DecodeField.PerasCertificate)(using
+                      ByteStrings.forBuild(version, build)
+                    )
                     .leftMap(fail)
                 )
               )
@@ -487,7 +490,7 @@ object Block:
             _ <- nullable(xs(1))(LeiosBlock.certificate(_, build))
             _ <- nullable(xs(2))(c =>
               CborRead
-                .bytes(c, DecodeField.PerasCertificate)(using ByteStrings.Chunked)
+                .bytes(c, DecodeField.PerasCertificate)(using ByteStrings.forBuild(version, build))
                 .leftMap(fail)
             )
             txs = decodedTxs.map {

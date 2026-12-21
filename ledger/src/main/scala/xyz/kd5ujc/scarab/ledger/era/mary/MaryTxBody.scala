@@ -46,15 +46,22 @@ object MaryTxBody:
       layout: StateLayout,
       version: DecoderVersion
   ): AllegraTxBodyRep.Readers[Mary, Map[Bytes, Map[Bytes, BigInt]]] =
-    given ByteStrings = ByteStrings.of(version)
+    given ByteStrings = ByteStrings.forLayout(version, layout)
+    val build = ByteStrings.buildOf(layout)
     val mode = Address.Mode.at(version)
     AllegraTxBodyRep.Readers[Mary, Map[Bytes, Map[Bytes, BigInt]]](
       Era.Mary,
-      MaryTxOut.read(_, mode, version),
+      MaryTxOut.read(_, mode, version, build),
       MaryTxCert.build(_, layout, version),
       n =>
         FlatValue
-          .multiasset(n, DecodeField.Mint, signed = true, FlatValue.Decoding.of(Era.Mary, version))
+          .multiasset(
+            n,
+            DecodeField.Mint,
+            signed = true,
+            FlatValue.Decoding.of(Era.Mary, version),
+            build
+          )
           .leftMap(EraTxError.Decode(_)),
       Map.empty,
       Some(version)

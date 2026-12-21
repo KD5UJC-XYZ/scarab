@@ -191,7 +191,7 @@
   },
   "val storage.haskell.state.DijkstraCodecs.txOut": {
    "class": "Mirror",
-   "digest": "c91c5ee433130114",
+   "digest": "250367b988c0fca0",
    "evidence": [
     "DijkstraCodecsSuite",
     "CborDatasetSuite"

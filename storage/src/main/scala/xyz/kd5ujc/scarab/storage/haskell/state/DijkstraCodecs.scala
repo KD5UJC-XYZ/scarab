@@ -2,9 +2,10 @@
 package xyz.kd5ujc.scarab.storage.haskell.state
 
 import xyz.kd5ujc.scarab.codec.Cbor
-import xyz.kd5ujc.scarab.ledger.{LedgerDecodeError, Value}
+import xyz.kd5ujc.scarab.ledger.{ByteStrings, DecoderVersion, LedgerDecodeError, Value}
 import xyz.kd5ujc.scarab.ledger.dijkstra.*
 import xyz.kd5ujc.scarab.ledger.state.{ProtVer, Word64}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.models.runtime.{
   Codec,
   ConstraintViolation,
@@ -22,6 +23,7 @@ import NodeOrders.given
   */
 object DijkstraCodecs:
   private given ProtVer = ProtVer(Word64.fromUnsigned(12), Word64.zero)
+  private given ByteStrings = ByteStrings.forBuild(DecoderVersion.Dijkstra, ReferenceBuild.Leios)
   private val state = HaskellStateCodecs
 
   /** The ledger owns decoding and its constraints. Checking a constructed value requires that the
@@ -100,7 +102,7 @@ object DijkstraCodecs:
     * without an inline datum or reference script, otherwise the sparse map, whose nested script is
     * re-encoded and whose inline data keeps its own bytes. Reference: cardano-ledger 9df9f98c.
     */
-  val txOut: Codec[DijkstraTxOut] = codec("BabbageTxOut")(DijkstraTxOut.decode) { (o, out) =>
+  val txOut: Codec[DijkstraTxOut] = codec("BabbageTxOut")(DijkstraTxOut.decode(_)) { (o, out) =>
     def value(): Unit = UtxoCodecs.value.encode(Value(o.value.coin, o.value.assets), out)
     (o.datum, o.referenceScript) match
       case (DijkstraDatum.NoDatum, None) =>

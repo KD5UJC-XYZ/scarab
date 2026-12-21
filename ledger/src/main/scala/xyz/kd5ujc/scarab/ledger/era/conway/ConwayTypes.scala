@@ -379,13 +379,19 @@ object ConwayTxOut:
     * its reference script once, by Conway's script reader, whose refusals at Conway are the flat
     * script reader's (`decodeAlonzoScript`, `Alonzo/Scripts.hs:705-720`).
     */
-  private[conway] def read(n: Node, mode: Address.Mode, values: FlatValue.Decoding)(using
+  private[conway] def read(
+      n: Node,
+      mode: Address.Mode,
+      values: FlatValue.Decoding,
+      build: xyz.kd5ujc.scarab.protocol.ReferenceBuild =
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+  )(using
       ByteStrings
   ): Either[LedgerDecodeError, Read] =
     val forms = xyz.kd5ujc.scarab.ledger.TxOut.Forms.PairDatumHashOrMap
     def address(x: Node) =
       CborRead.bytes(x, DecodeField.OutputAddress).flatMap(Address.decode(_, mode))
-    def value(x: Node) = FlatValue.decode(x, DecodeField.OutputValue, values, forms.records)
+    def value(x: Node) = FlatValue.decode(x, DecodeField.OutputValue, values, forms.records, build)
     def made(
         address: Address,
         value: FlatValue,
@@ -613,7 +619,7 @@ object ConwayTxBody:
     DetachedRecords
       .read(raw, Cbor.Limits.Unbounded, DetachedRecords.Shapes.body(Era.Conway, version))(
         LedgerDecodeError.Syntax(_)
-      )(read(raw, _, version))
+      )(read(raw, _, layout, version))
       .leftMap(EraTxError.Decode(_))
       .flatMap(project(_, layout, version))
 
@@ -628,7 +634,9 @@ object ConwayTxBody:
       layout: StateLayout,
       version: DecoderVersion
   ): Either[EraTxError, ConwayTxBody] =
-    read(n.original, n, version).leftMap(EraTxError.Decode(_)).flatMap(project(_, layout, version))
+    read(n.original, n, layout, version)
+      .leftMap(EraTxError.Decode(_))
+      .flatMap(project(_, layout, version))
 
   /** What the first phase read: each field at the flat decoder's types where the projection makes
     * the era's from them, the outputs read already as Conway's ([[ConwayTxOut.read]]).
@@ -666,11 +674,13 @@ object ConwayTxBody:
   private def read(
       raw: Bytes,
       root: Node,
+      layout: StateLayout,
       version: DecoderVersion
   ): Either[LedgerDecodeError, Read] =
     val mode = Address.Mode.at(version)
     val values = FlatValue.Decoding.of(Era.Conway, version)
-    given ByteStrings = ByteStrings.of(version)
+    val build = ByteStrings.buildOf(layout)
+    given ByteStrings = ByteStrings.forLayout(version, layout)
     val known = Set(0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22)
     def required(f: Map[Int, Node], key: Int, site: DecodeField) =
       f.get(key).toRight(LedgerDecodeError.MissingField(DecodeField.TransactionBody, site))
@@ -680,7 +690,7 @@ object ConwayTxBody:
     ): Either[LedgerDecodeError, Vector[A]] =
       r.flatMap(_.traverse(CborRead.nonEmpty(_, what, true))).map(_.orEmpty)
     def txIns(what: DecodeField)(n: Node) = CborRead.set(n, what, version)(TxIn.decode)
-    def output(n: Node) = ConwayTxOut.read(n, mode, values)
+    def output(n: Node) = ConwayTxOut.read(n, mode, values, build)
     for
       f <- CborRead.fields(root, DecodeField.TransactionBody)
       _ <- Either.cond(
@@ -699,7 +709,7 @@ object ConwayTxBody:
         f.get(4)
           .traverse(
             CborRead.oset(_, DecodeField.Certificates, version)(
-              ConwayTxCert.read(_, version)
+              ConwayTxCert.read(_, version, layout)
             )(ConwayTxCert.Parsed.identity)
           )
       )
@@ -723,7 +733,9 @@ object ConwayTxBody:
           )
       ).map(TreeMap.from(_))
       auxHash <- f.get(7).traverse(CborRead.bytesN(_, 32, DecodeField.AuxiliaryDataHash))
-      mint <- f.get(9).traverse(FlatValue.multiasset(_, DecodeField.Mint, signed = true, values))
+      mint <- f
+        .get(9)
+        .traverse(FlatValue.multiasset(_, DecodeField.Mint, signed = true, values, build))
       _ <- Either.cond(!mint.exists(_.isEmpty), (), LedgerDecodeError.Empty(DecodeField.Mint))
       dataHash <- f.get(11).traverse(CborRead.bytesN(_, 32, DecodeField.ScriptDataHash))
       collateral <- present(DecodeField.Collateral)(

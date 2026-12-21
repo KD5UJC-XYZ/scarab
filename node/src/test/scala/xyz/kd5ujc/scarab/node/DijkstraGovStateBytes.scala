@@ -3,8 +3,9 @@ package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{GovActionId, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{ByteStrings, DecoderVersion, GovActionId, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGovActionId
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.ledger.era.ConwayGovState
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.models.runtime.{ConstraintViolation, DecodeError}
@@ -25,6 +26,7 @@ enum GovStateBytesError:
   * proposals, the pulser's snapshot and its ratification's enacted actions), by the action's id.
   */
 object DijkstraGovStateBytes:
+  private given ByteStrings = ByteStrings.forBuild(DecoderVersion.Dijkstra, ReferenceBuild.Leios)
   private given ShelleyBasedEra[Dijkstra] = ShelleyBasedEra.SDijkstra
   private val codec = LeiosStateCodecs.newEpochState[Dijkstra]
 

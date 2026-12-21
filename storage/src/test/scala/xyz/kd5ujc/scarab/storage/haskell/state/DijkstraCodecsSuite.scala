@@ -96,7 +96,9 @@ class DijkstraCodecsSuite extends FunSuite:
       reencode(DijkstraCodecs.proposal, sample, sample)
   }
 
-  test("relay bytes and native-script bytes survive, while a Plutus payload joins its chunks") {
+  test(
+    "relay bytes and native-script bytes survive, and a chunked Plutus payload is refused under Leios"
+  ) {
     reencode(
       DijkstraCodecs.relay,
       "8400191234440102030450000102030405060708090a0b0c0d0e0f",
@@ -105,7 +107,14 @@ class DijkstraCodecsSuite extends FunSuite:
     reencode(DijkstraCodecs.relay, "8301f6626162", "8301f6626162")
     reencode(DijkstraCodecs.relay, "8202626162", "8202626162")
     reencode(DijkstraCodecs.script, "82009f041800ff", "82009f041800ff")
-    reencode(DijkstraCodecs.script, "82045f41014102ff", "8204420102")
+    reencode(DijkstraCodecs.script, "8204420102", "8204420102")
+    assertEquals(
+      DijkstraCodecs.script
+        .decodeBytes(hex("82045f41014102ff"), Cbor.Limits.Unbounded)
+        .left
+        .map(_.kind),
+      Left(DecodeError.Kind.Domain(LedgerDecodeError.IndefiniteLength(DecodeField.PlutusScript)))
+    )
   }
 
   test("outputs choose their form from the value and preserve inline data and native scripts") {

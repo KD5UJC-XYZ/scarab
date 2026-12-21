@@ -53,6 +53,10 @@ import DijkstraCorpus.*
   * UTXOW cases, the values, keys, scripts and fee its refusals record.
   */
 class DijkstraUTxOSuite extends FunSuite:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   private val txs = EraTx.dijkstra
   private val bodies = EraTxBody.dijkstra
   private val utxos = EraUTxO.dijkstra
@@ -179,10 +183,12 @@ class DijkstraUTxOSuite extends FunSuite:
     // its blocks' 63, the testnet's 40, the devnet's one, the contexts' 11 and 200, the reference's
     // 18 UTXOW cases (12 distinct transactions: the 17 earlier cases, and the collateral return to
     // a pointer address of the cases of 2026-11-24, `utxow/collateral-return-pointer`), the devnet's
-    // submitted one and the crossing corpus's 149; less the corpus's seven and the crossing corpus's
-    // one the build's new pins refuse (`DijkstraCorpus.leiosCorpus`, `DijkstraCorpus.crossingForms`;
-    // four of the seven are registrations with a compressed voting key, refused at cf400247)
-    assertEquals(cases.size, (273 - 7) + 63 + 40 + 1 + 11 + 200 + (17 + 1) + 1 + (149 - 1))
+    // less the corpus's 17 (seven at 2db03976/cf400247 and ten chunked byte/text strings at
+    // 8261c3ff), its blocks' two chunked certificate cases, and the crossing corpus's one
+    assertEquals(
+      cases.size,
+      (273 - 7 - 10) + (63 - 2) + 40 + 1 + 11 + 200 + (17 + 1) + 1 + (149 - 1)
+    )
   }
 
   test("the scripts needed at each level are those the flat rules needed, by purpose") {

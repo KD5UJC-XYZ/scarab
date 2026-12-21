@@ -6,6 +6,7 @@ import scala.collection.immutable.{SortedMap, SortedSet}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{
+  ByteStrings,
   Credential as FlatCredential,
   DecodeField,
   LedgerDecodeError,
@@ -25,7 +26,6 @@ import xyz.kd5ujc.scarab.ledger.dijkstra.{
   V12
 }
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraOrder.given
-import xyz.kd5ujc.scarab.ledger.dijkstra.V12.strings
 import xyz.kd5ujc.scarab.ledger.era.{
   LedgerLevelTxInfo,
   AsIx,
@@ -255,6 +255,7 @@ object DijkstraTxBody:
       build: ReferenceBuild,
       annotations: DijkstraTx.Annotations
   ): Either[EraTxError, Read] =
+    given ByteStrings = V12.byteStrings(build)
     def d[A](r: Either[LedgerDecodeError, A]): Either[EraTxError, A] =
       r.leftMap(EraTxError.Decode(_))
     val (known, required) = level match
@@ -267,7 +268,7 @@ object DijkstraTxBody:
     for
       f <- d(Sparse.read(n, DecodeField.TransactionBody, required)(known))
       spent <- d(f.get(0).traverse(FlatTxIn.set(_, DecodeField.Inputs)))
-      outputs <- f.get(1).traverse(outputList)
+      outputs <- f.get(1).traverse(outputList(_, build))
       fee <- d(f.get(2).traverse(coin(DecodeField.Fee)))
       ttl <- d(f.get(3).traverse(coin(DecodeField.Ttl)))
       certs <- f.get(4).traverse(certSet(_, build))
@@ -286,7 +287,7 @@ object DijkstraTxBody:
         .leftMap(EraTxError.Vocab(_))
       auxHash <- d(f.get(7).traverse(hash32(DecodeField.AuxiliaryDataHash)))
       start <- d(f.get(8).traverse(coin(DecodeField.ValidityStart)))
-      mint <- d(f.get(9).traverse(MultiAsset.decode(_, DecodeField.Mint)(MultiAsset.minted)))
+      mint <- d(f.get(9).traverse(MultiAsset.decode(_, DecodeField.Mint, build)(MultiAsset.minted)))
       integrity <- d(f.get(11).traverse(hash32(DecodeField.ScriptDataHash)))
       collateral <- d(f.get(13).traverse(FlatTxIn.nonEmptySet(_, DecodeField.Collateral)))
       // a set of guards that is present must not be empty (`failOnNull x $ emptyNamedFailure
@@ -307,7 +308,7 @@ object DijkstraTxBody:
             )
         )
       )
-      collateralReturn <- f.get(16).traverse(output)
+      collateralReturn <- f.get(16).traverse(output(_, build))
       totalCollateral <- d(f.get(17).traverse(coin(DecodeField.TotalCollateral)))
       references <- d(f.get(18).traverse(FlatTxIn.nonEmptySet(_, DecodeField.ReferenceInputs)))
       votes <- d(
@@ -391,12 +392,18 @@ object DijkstraTxBody:
     )
 
   // An output read by Dijkstra's reader, with the size of its encoding (`Sized`).
-  private def output(n: Node): Either[EraTxError, Sized[DijkstraTxOut]] =
-    DijkstraTxOut.decode(n).map(Sized(_, n.original.size.toLong))
+  private def output(n: Node, build: ReferenceBuild): Either[EraTxError, Sized[DijkstraTxOut]] =
+    DijkstraTxOut.decode(n, build).map(Sized(_, n.original.size.toLong))
 
   // `Seq (Sized TxOut)` (`decodeStrictSeq`): a list, no tag.
-  private def outputList(n: Node): Either[EraTxError, Vector[Sized[DijkstraTxOut]]] =
-    V12.list(n, DecodeField.Outputs).leftMap(EraTxError.Decode(_)).flatMap(_.traverse(output))
+  private def outputList(
+      n: Node,
+      build: ReferenceBuild
+  ): Either[EraTxError, Vector[Sized[DijkstraTxOut]]] =
+    V12
+      .list(n, DecodeField.Outputs)
+      .leftMap(EraTxError.Decode(_))
+      .flatMap(_.traverse(output(_, build)))
 
   /** Key 4: `OSet (TxCert era)` (`decodeOSet`, the tag 258 allowed, no certificate twice by value),
     * not empty (`failOnNull`), as the build's decoder reads it; each certificate is then made in
@@ -438,7 +445,7 @@ object DijkstraTxBody:
     */
   private def requiredTopLevelGuards(
       n: Node
-  ): Either[EraTxError, SortedMap[Credential[Guard], Option[Data]]] =
+  )(using ByteStrings): Either[EraTxError, SortedMap[Credential[Guard], Option[Data]]] =
     V12
       .nonEmptyMap(n, DecodeField.RequiredTopLevelGuards)(
         FlatCredential.decode(_, DecodeField.RequiredTopLevelGuards)

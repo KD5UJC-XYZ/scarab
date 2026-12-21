@@ -228,7 +228,8 @@ object AlonzoTxBody:
       layout: StateLayout,
       version: DecoderVersion
   ): Either[EraTxError, Fields] =
-    given ByteStrings = ByteStrings.of(version)
+    given ByteStrings = ByteStrings.forLayout(version, layout)
+    val build = ByteStrings.buildOf(layout)
     val mode = Address.Mode.at(version)
     val values = FlatValue.Decoding.of(Era.Alonzo, version)
     def decode[A](r: Either[LedgerDecodeError, A]): Either[EraTxError, A] =
@@ -242,7 +243,7 @@ object AlonzoTxBody:
       case 13 => txIns(DecodeField.Collateral).map(i => fields.copy(collateral = i))
       case 1 =>
         decode(CborRead.array(n, DecodeField.Outputs))
-          .flatMap(_.traverse(AlonzoTxOut.read(_, mode, values)))
+          .flatMap(_.traverse(AlonzoTxOut.read(_, mode, values, build)))
           .map(o => fields.copy(outputs = Some(o)))
       case 2 => coin(DecodeField.Fee).map(c => fields.copy(fee = Some(c)))
       case 3 =>
@@ -280,7 +281,7 @@ object AlonzoTxBody:
         decode(KeptUpdate.decodeAt[Alonzo](n, version)).map(u => fields.copy(update = Some(u)))
       case 7 => hash(DecodeField.AuxiliaryDataHash).map(h => fields.copy(auxDataHash = Some(h)))
       case 9 =>
-        decode(FlatValue.multiasset(n, DecodeField.Mint, signed = true, values))
+        decode(FlatValue.multiasset(n, DecodeField.Mint, signed = true, values, build))
           .map(m => fields.copy(mint = m))
       case 11 =>
         hash(DecodeField.ScriptDataHash).map(h => fields.copy(scriptIntegrityHash = Some(h)))

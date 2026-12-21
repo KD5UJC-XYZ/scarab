@@ -210,13 +210,19 @@ object BabbageTxOut:
     * make ([[EraTxError.StoredOutputDiffers]]), with the size of the encoding it was read from
     * (`Sized`).
     */
-  private[babbage] def read(n: Node, mode: Address.Mode, values: FlatValue.Decoding)(using
+  private[babbage] def read(
+      n: Node,
+      mode: Address.Mode,
+      values: FlatValue.Decoding,
+      build: xyz.kd5ujc.scarab.protocol.ReferenceBuild =
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+  )(using
       ByteStrings
   ): Either[EraTxError, Sized[BabbageTxOut]] =
     val forms = xyz.kd5ujc.scarab.ledger.TxOut.Forms.PairDatumHashOrMap
     def address(x: Node) =
       CborRead.bytes(x, DecodeField.OutputAddress).flatMap(Address.decode(_, mode))
-    def value(x: Node) = FlatValue.decode(x, DecodeField.OutputValue, values, forms.records)
+    def value(x: Node) = FlatValue.decode(x, DecodeField.OutputValue, values, forms.records, build)
     def made(f: Fields): Either[EraTxError, Sized[BabbageTxOut]] =
       (f.address, f.value) match
         case (Some(a), Some((v, item))) =>

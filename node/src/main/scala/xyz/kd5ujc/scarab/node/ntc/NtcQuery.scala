@@ -465,17 +465,19 @@ object NtcQuery:
   private[ntc] final case class Reading(
       version: DecoderVersion,
       addresses: Address.Mode,
-      governance: Boolean
-  ):
-    def strings: ByteStrings = ByteStrings.of(version)
+      governance: Boolean,
+      strings: ByteStrings
+  )
 
   private[ntc] object Reading:
-    def of[E <: EraTag](using era: ShelleyBasedEra[E]): Reading =
+    def of[E <: EraTag](using era: ShelleyBasedEra[E], table: QueryTable): Reading =
       val targetEra = QueryEra.eraOf(era)
+      val version = DecoderVersion.of(targetEra)
       Reading(
-        DecoderVersion.of(targetEra),
+        version,
         Address.Mode.of(targetEra),
-        ConwayEraGov.forEra(era).isDefined
+        ConwayEraGov.forEra(era).isDefined,
+        ByteStrings.forBuild(version, table.build)
       )
 
   /** A query as the 11.1 build's decoder reads it, whatever the version ([[QueryTable.Node11_1]]).
@@ -835,7 +837,7 @@ object NtcQuery:
       era: ShelleyBasedEra[E],
       table: QueryTable
   ): R[BlockQuery[E, ?]] =
-    val read = Reading.of(using era)
+    val read = Reading.of(using era, table)
     given Reading = read
     given ByteStrings = read.strings
     given Address.Mode = read.addresses

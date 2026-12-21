@@ -3,19 +3,29 @@ package xyz.kd5ujc.scarab.ledger.dijkstra
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Unique, Value}
-import xyz.kd5ujc.scarab.ledger.{ByteStrings, CborRead, DecodeSite, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{
+  ByteStrings,
+  CborRead,
+  DecodeSite,
+  DecoderVersion,
+  LedgerDecodeError
+}
 import xyz.kd5ujc.scarab.ledger.LedgerDecodeError.Shape
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The readers of cardano-ledger-binary at decoder version 12, Dijkstra's `eraProtVerLow`, over a
-  * decoded item, as the build of the public Leios testnet has them (cardano-ledger 9df9f98c,
-  * `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs`, with cborg 0.2.10.0
-  * underneath). Every list the reference reads at this version is read by `decodeRecordNamed`,
-  * `decodeRecordSum` or `decodeList`: a definite list of its items or an indefinite one with its
-  * items before the break, never a detached record. A byte string or a text may be chunked
-  * (`decodeBytes`, `decodeString`: `ifDecoderVersionAtLeast (natVersion @12)`,
-  * `Decoder.hs:359-364, 1564-1569`). A set may carry the tag 258 and need not (`allowTag setTag`,
-  * `Decoder.hs:1058-1078`). cborg's integer readers take a head of any width.
+  * decoded item (`libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs`, with
+  * cborg 0.2.10.0 underneath). Every list the reference reads at this version is read by
+  * `decodeRecordNamed`, `decodeRecordSum` or `decodeList`: a definite list of its items or an
+  * indefinite one with its items before the break, never a detached record. Byte strings, byte
+  * arrays and text depend on the [[ReferenceBuild]]:
+  *   - `Release11_1` (`048b78d2`): chunked bytes and byte arrays at version 12, definite text only;
+  *   - `Release11_2` (`29a7d656`): chunked bytes, byte arrays and text at version 12;
+  *   - `Leios` (`8261c3ff`, rc-2026w51, cardano-ledger#6326): definite bytes, byte arrays and text
+  *     only at every version.
+  *
+  * A set may carry the tag 258 and need not (`allowTag setTag`, `Decoder.hs:1058-1078`). cborg's
+  * integer readers take a head of any width.
   *
   * Only the verdict of a decoder is compared with the reference; the order in which two failures of
   * one input are found is not.
@@ -23,8 +33,9 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 private[ledger] object V12:
   type Result[A] = Either[LedgerDecodeError, A]
 
-  /** Byte strings at version 12: definite or chunked. */
-  given strings: ByteStrings = ByteStrings.Chunked
+  /** Byte-string policy at decoder version 12 for `build`. */
+  def byteStrings(build: ReferenceBuild): ByteStrings =
+    ByteStrings.forBuild(DecoderVersion.Dijkstra, build)
 
   val Word8Max: BigInt = BigInt(255)
   val Word16Max: BigInt = BigInt(65535)
@@ -72,27 +83,34 @@ private[ledger] object V12:
 
   def bool(n: Node, what: DecodeSite): Result[Boolean] = CborRead.bool(n, what)
 
-  def bytes(n: Node, what: DecodeSite): Result[Bytes] = CborRead.bytes(n, what)
+  def bytes(n: Node, what: DecodeSite)(using ByteStrings): Result[Bytes] = CborRead.bytes(n, what)
 
   /** `decodeFixedSized` of a hash or key: a byte string of exactly `size` bytes. */
-  def bytesN(n: Node, size: Int, what: DecodeSite): Result[Bytes] =
+  def bytesN(n: Node, size: Int, what: DecodeSite)(using ByteStrings): Result[Bytes] =
     CborRead.bytesN(n, size, what)
 
-  /** `decodeString` at version 12: a definite text or a chunked one, each chunk definite and UTF-8
-    * on its own (`decodeStringIndefLen`, `Decoder.hs:1582-1601`), which the decode of the item has
-    * already checked.
+  /** `decodeStringDefOrIndef` (`29a7d656` `Decoder.hs:1585-1590`): a definite text or a chunked
+    * one, each chunk definite and UTF-8 on its own, which the decode of the item has already
+    * checked.
     */
-  def text(n: Node, what: DecodeSite): Result[String] = n.value match
+  private def chunkedText(n: Node, what: DecodeSite): Result[String] = n.value match
     case Value.Text(v) => Right(v)
     case other         => Left(LedgerDecodeError.Expected(what, Shape.Text, other))
 
-  /** [[text]] for `build`: release 11.1 requires definite CBOR text (`048b78d2`
-    * `Decoder.hs:1614-1616`), while release 11.2 and Leios accept chunked text at version 12.
+  /** `decodeString` at version 12 under the Leios build (`8261c3ff`, cardano-ledger#6326): definite
+    * text only.
+    */
+  def text(n: Node, what: DecodeSite): Result[String] =
+    text(n, what, ReferenceBuild.Leios)
+
+  /** `decodeString` at version 12 for `build`: release 11.1 (`048b78d2` `Decoder.hs:1614-1615`) and
+    * Leios (`8261c3ff`, cardano-ledger#6326) require definite CBOR text, while release 11.2
+    * (`29a7d656` `Decoder.hs:1555-1560`) accepts chunked text at version 12.
     */
   def text(n: Node, what: DecodeSite, build: ReferenceBuild): Result[String] =
     build match
-      case ReferenceBuild.Release11_1                        => CborRead.text(n, what)
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => text(n, what)
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => CborRead.text(n, what)
+      case ReferenceBuild.Release11_2                        => chunkedText(n, what)
 
   /** `textSizeN limit` (`BaseTypes.hs:644-661`): a text of at most `limit` bytes of UTF-8. */
   def textMax(n: Node, what: DecodeSite, limit: Int): Result[String] =
@@ -240,10 +258,10 @@ private[ledger] object V12:
 
   /** `decodeNestedCborBytes` and a full decode of what they hold (`Decoding.hs:213-240`;
     * `decodeCIC`, `Babbage/TxOut.hs:778-784`; `decodeBinaryData`, `Plutus/Data.hs:233-237`): the
-    * tag 24, a byte string (chunked or not), and the bytes decoded as one item with nothing after
-    * it. The item's own original bytes are those of the inner encoding.
+    * tag 24, a byte string under the active [[ByteStrings]] policy, and the bytes decoded as one
+    * item with nothing after it. The item's own original bytes are those of the inner encoding.
     */
-  def nested(n: Node, what: DecodeSite): Result[(Bytes, Node)] = n.value match
+  def nested(n: Node, what: DecodeSite)(using ByteStrings): Result[(Bytes, Node)] = n.value match
     case Value.Tag(t, inner) if t == 24 =>
       bytes(inner, what).flatMap(b => CborRead.decode(b, nestedLimits).tupleLeft(b))
     case other => Left(LedgerDecodeError.ExpectedTag(what, 24, other))

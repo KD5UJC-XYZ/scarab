@@ -4,9 +4,9 @@ package xyz.kd5ujc.scarab.ledger
 import cats.Show
 import cats.syntax.show.*
 import xyz.kd5ujc.scarab.codec.DomainError
-import xyz.kd5ujc.scarab.codec.{Cbor, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.ledger.byron.{ByronVersion, DelegationError}
-import xyz.kd5ujc.scarab.protocol.DijkstraNotYet
+import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, ReferenceBuild}
 
 /** Failures while reading ledger values. A [[DecodeSite]] identifies the place; cases identify
   * failures.
@@ -78,7 +78,14 @@ enum LedgerDecodeError extends DomainError:
   case AddressHeader(actual: Int)
   case RewardAccountHeader(actual: Int)
   case Pointer(cause: Ptr.Failure)
-  case AssetNameLength(site: DecodeSite, actual: Int)
+
+  /** An asset name over 32 bytes (`DecCBOR AssetName`,
+    * `eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs`): under `Leios` (`8261c3ff`, rc-2026w51),
+    * `mkAssetName` fails with `"AssetName exceeds 32 bytes: "` and the name in lowercase hex; under
+    * `Release11_1` (`f649f975`) and `Release11_2` (`29a7d656`), `DecCBOR AssetName` raises
+    * `DecoderErrorCustom "asset name exceeds 32 bytes:"` and the name in lowercase hex.
+    */
+  case AssetNameLength(site: DecodeSite, name: Bytes, build: ReferenceBuild)
   case ZeroQuantity(site: DecodeSite)
   case MultiAssetNotAllowed(site: DecodeSite)
   case MultiAssetTooBig(site: DecodeSite, assets: Int, policies: Int)
@@ -165,8 +172,21 @@ object LedgerDecodeError:
       NotYet(DijkstraNotYet.Rules)
     )
 
+  // `mkAssetName` (`cardano-ledger` 8261c3ff `Mary/Value.hs:134`) formats `"AssetName exceeds 32 bytes: "`
+  // followed by `show (BS16.encode ...)` (double-quoted lowercase hex). Releases 11.1 (`f649f975`
+  // `Mary/Value.hs:132`) and 11.2 (`29a7d656` `Mary/Value.hs:137`) raise
+  // `DecoderErrorCustom "asset name exceeds 32 bytes:" (assetNameToTextAsHex ...)`, rendered by
+  // `cardano-binary` (`cardano-base` 060819b5 `FromCBOR.hs:135-144`) as
+  // `"An error occured while decoding asset name exceeds 32 bytes:.\nError: <hex>"`.
+  private def assetNameDiagnostic(name: Bytes, build: ReferenceBuild): String = build match
+    case ReferenceBuild.Leios =>
+      s"""AssetName exceeds 32 bytes: "${name.hex}""""
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+      s"An error occured while decoding asset name exceeds 32 bytes:.\nError: ${name.hex}"
+
   private def repr(x: Any): String = x match
-    case site: DecodeSite => site.show
+    case site: DecodeSite            => site.show
+    case AssetNameLength(_, name, b) => assetNameDiagnostic(name, b)
     case e: (LedgerDecodeError | xyz.kd5ujc.scarab.ledger.NativeScript.DecodeError |
           VotingProcedures.DecodeError | xyz.kd5ujc.scarab.ledger.era.PParamsDecodeError) =>
       fields(e)

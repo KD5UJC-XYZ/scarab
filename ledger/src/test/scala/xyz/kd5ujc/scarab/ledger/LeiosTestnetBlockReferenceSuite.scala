@@ -164,12 +164,18 @@ class LeiosTestnetBlockReferenceSuite extends FunSuite:
               .exists(EraDijkstraTx.inBlock(_).isLeft),
             LeiosPinChanges.changed(row.name)
           )
-        case Kind.Tx                                            => transaction(row)
+        case Kind.Tx                                             => transaction(row)
+        case Kind.Header if !LeiosPinChanges.unchanged(row.name) =>
+          // recorded as accepted at cardano-ledger 9df9f98c; rc-2026w51 (8261c3ff) refuses chunked
+          // byte strings at every version ([[LeiosPinChanges]])
+          assert(row.accepted, row.name)
+          assert(LeiosHeader.decode(row.raw).isLeft, LeiosPinChanges.changed(row.name))
         case Kind.Block if !LeiosPinChanges.unchanged(row.name) =>
-          // recorded as refused at decoding at cardano-ledger 9df9f98c; rc-2026w49 reads it and
-          // leaves the refusal to verification ([[LeiosPinChanges]])
-          assert(!row.accepted, row.name)
-          assert(block(row.raw).isRight, LeiosPinChanges.changed(row.name))
+          // either recorded as accepted at 9df9f98c and refused by rc-2026w51 (chunked bytes), or
+          // recorded as refused at decoding at 9df9f98c and read at decoding since rc-2026w49
+          // (subgroup check moved to verification, [[LeiosPinChanges]])
+          if row.accepted then assert(block(row.raw).isLeft, LeiosPinChanges.changed(row.name))
+          else assert(block(row.raw).isRight, LeiosPinChanges.changed(row.name))
         case Kind.Header =>
           LeiosHeader.decode(row.raw) match
             case Right(h) =>

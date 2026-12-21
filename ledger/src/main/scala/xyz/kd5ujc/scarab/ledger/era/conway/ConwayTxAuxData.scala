@@ -60,14 +60,16 @@ object ConwayTxAuxData extends AlonzoTxAuxDataRep.Fields[ConwayTxAuxData, Conway
   /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
   private[ledger] def decodeAt(
       raw: Bytes,
-      version: DecoderVersion
+      version: DecoderVersion,
+      layout: xyz.kd5ujc.scarab.protocol.StateLayout =
+        xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1
   ): Either[EraTxError, ConwayTxAuxData] =
     DetachedRecords
       .read(
         raw,
         Cbor.Limits.Unbounded,
         DetachedRecords.Shapes.auxiliaryDataAt(Era.Conway, version.value)
-      )(LedgerDecodeError.Syntax(_))(read(_, version))
+      )(LedgerDecodeError.Syntax(_))(read(_, version, layout))
       .flatMap(project(raw, _))
       .leftMap(EraTxError.Decode(_))
 
@@ -79,9 +81,11 @@ object ConwayTxAuxData extends AlonzoTxAuxDataRep.Fields[ConwayTxAuxData, Conway
 
   private[conway] def fromItemAt(
       n: Node,
-      version: DecoderVersion
+      version: DecoderVersion,
+      layout: xyz.kd5ujc.scarab.protocol.StateLayout =
+        xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1
   ): Either[EraTxError, ConwayTxAuxData] =
-    read(n, version).flatMap(project(n.original, _)).leftMap(EraTxError.Decode(_))
+    read(n, version, layout).flatMap(project(n.original, _)).leftMap(EraTxError.Decode(_))
 
   /** What the first phase read: each label's item and its metadatum, the native scripts, and the
     * Plutus scripts of each key, in the order the keys are written.
@@ -94,8 +98,12 @@ object ConwayTxAuxData extends AlonzoTxAuxDataRep.Fields[ConwayTxAuxData, Conway
 
   // The first phase: the flat reader of an Alonzo-family item (`Alonzo/TxAuxData.hs:277-300`,
   // cardano-ledger f649f975).
-  private def read(node: Node, version: DecoderVersion): Either[LedgerDecodeError, Read] =
-    given ByteStrings = ByteStrings.of(version)
+  private def read(
+      node: Node,
+      version: DecoderVersion,
+      layout: xyz.kd5ujc.scarab.protocol.StateLayout
+  ): Either[LedgerDecodeError, Read] =
+    given ByteStrings = ByteStrings.forLayout(version, layout)
     def plutus(language: PlutusLanguage, minimum: Int, value: Node, newest: Int = 11) =
       if !version.atLeast(minimum) then
         Left(

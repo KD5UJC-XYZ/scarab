@@ -96,6 +96,11 @@ import xyz.kd5ujc.scarab.protocol.ProtocolError
   * not published, so none of its transactions' inputs are in it.
   */
 class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.ByteStrings.forBuild(
+      xyz.kd5ujc.scarab.ledger.DecoderVersion.Dijkstra,
+      ReferenceBuild.Leios
+    )
   private given Assertions[IO] = Assertions.noop[IO]
   private given Raise[IO, StorageError] with
     def functor = cats.Functor[IO]

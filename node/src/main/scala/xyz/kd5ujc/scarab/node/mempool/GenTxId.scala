@@ -6,7 +6,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{ByteStrings, DecoderVersion}
 import xyz.kd5ujc.scarab.ledger.state.{Hash32, ShelleyBasedEra, VocabError}
 import xyz.kd5ujc.scarab.node.PrefixTokens
-import xyz.kd5ujc.scarab.protocol.{Era, LocalTxMonitor}
+import xyz.kd5ujc.scarab.protocol.{Era, LocalTxMonitor, ReferenceBuild}
 
 /** `TxId (GenTx ByronBlock)`: the id of one of the four things Byron's mempool holds, each the
   * Blake2b-256 hash (`AbstractHash Blake2b_256`) of what it names
@@ -116,14 +116,14 @@ object GenTxId:
     * or a simple value is read as an item, so that it is refused where the reference's decoder
     * meets it, after the era.
     */
-  def decode(item: Bytes): R[GenTxId] =
+  def decode(item: Bytes, build: ReferenceBuild = ReferenceBuild.Release11_1): R[GenTxId] =
     Cbor
       .decode(item, Items)
       .leftMap(Refusal.Malformed(_))
       .flatMap(pair(_, Refusal.EraEnvelope))
       .flatMap { (index, id) =>
         word8(index, Refusal.EraIndex).flatMap(i =>
-          Era.fromIndex(BigInt(i)).toRight(Refusal.UnknownEra(i)).flatMap(ofEra(_, id))
+          Era.fromIndex(BigInt(i)).toRight(Refusal.UnknownEra(i)).flatMap(ofEra(_, id, build))
         )
       }
 
@@ -143,7 +143,10 @@ object GenTxId:
     * A token of the wrong kind whose head has not all arrived waits, as cborg's does
     * ([[PrefixTokens]]).
     */
-  def prefix(input: Bytes): LocalTxMonitor.TxIdPrefix =
+  def prefix(
+      input: Bytes,
+      build: ReferenceBuild = ReferenceBuild.Release11_1
+  ): LocalTxMonitor.TxIdPrefix =
     val tokens = PrefixTokens(input, LocalTxMonitor.TxIdPrefix.Short)
     tokens
       .listOf(2, 0, refused(Refusal.EraEnvelope))
@@ -152,12 +155,15 @@ object GenTxId:
         Era
           .fromIndex(BigInt(index))
           .toRight(refused(Refusal.UnknownEra(index)))
-          .flatMap(idPrefix(tokens, next, _))
+          .flatMap(idPrefix(tokens, next, _, build))
       )
       .merge
 
-  /** [[prefix]], as the LocalTxMonitor server asks it. */
-  val reader: LocalTxMonitor.TxIdReader = prefix(_)
+  /** [[prefix]], as the LocalTxMonitor server asks it under `build`. */
+  def readerFor(build: ReferenceBuild): LocalTxMonitor.TxIdReader = prefix(_, build)
+
+  /** [[prefix]], as the LocalTxMonitor server asks it under release 11.1. */
+  val reader: LocalTxMonitor.TxIdReader = readerFor(ReferenceBuild.Release11_1)
 
   private type Step[A] = Either[LocalTxMonitor.TxIdPrefix, A]
   private type Tokens = PrefixTokens[LocalTxMonitor.TxIdPrefix]
@@ -165,7 +171,12 @@ object GenTxId:
   private def refused(refusal: Refusal): LocalTxMonitor.TxIdPrefix =
     LocalTxMonitor.TxIdPrefix.Refused(refusal)
 
-  private def idPrefix(tokens: Tokens, at: Int, era: Era): Step[LocalTxMonitor.TxIdPrefix] =
+  private def idPrefix(
+      tokens: Tokens,
+      at: Int,
+      era: Era,
+      build: ReferenceBuild
+  ): Step[LocalTxMonitor.TxIdPrefix] =
     era match
       case Era.Byron =>
         tokens
@@ -177,7 +188,7 @@ object GenTxId:
           .flatMap(hashPrefix(tokens, _, era, ByteStrings.Definite))
       case Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage | Era.Conway |
           Era.Dijkstra =>
-        hashPrefix(tokens, at, era, ByteStrings.of(DecoderVersion.of(era)))
+        hashPrefix(tokens, at, era, ByteStrings.forBuild(DecoderVersion.of(era), build))
 
   /** The head of the hash's byte string; what follows it is judged once it has arrived whole. */
   private def hashPrefix(
@@ -197,18 +208,24 @@ object GenTxId:
             case ByteStrings.Definite => Left(refused(Refusal.IndefiniteBytes(era)))
       )
 
-  private def ofEra(era: Era, id: Node): R[GenTxId] = era match
+  private def ofEra(era: Era, id: Node, build: ReferenceBuild): R[GenTxId] = era match
     case Era.Byron    => byron(id).map(Byron(_))
-    case Era.Shelley  => shelley(ShelleyBasedEra.SShelley, era, id)
-    case Era.Allegra  => shelley(ShelleyBasedEra.SAllegra, era, id)
-    case Era.Mary     => shelley(ShelleyBasedEra.SMary, era, id)
-    case Era.Alonzo   => shelley(ShelleyBasedEra.SAlonzo, era, id)
-    case Era.Babbage  => shelley(ShelleyBasedEra.SBabbage, era, id)
-    case Era.Conway   => shelley(ShelleyBasedEra.SConway, era, id)
-    case Era.Dijkstra => shelley(ShelleyBasedEra.SDijkstra, era, id)
+    case Era.Shelley  => shelley(ShelleyBasedEra.SShelley, era, id, build)
+    case Era.Allegra  => shelley(ShelleyBasedEra.SAllegra, era, id, build)
+    case Era.Mary     => shelley(ShelleyBasedEra.SMary, era, id, build)
+    case Era.Alonzo   => shelley(ShelleyBasedEra.SAlonzo, era, id, build)
+    case Era.Babbage  => shelley(ShelleyBasedEra.SBabbage, era, id, build)
+    case Era.Conway   => shelley(ShelleyBasedEra.SConway, era, id, build)
+    case Era.Dijkstra => shelley(ShelleyBasedEra.SDijkstra, era, id, build)
 
-  private def shelley(witness: ShelleyBasedEra[?], era: Era, id: Node): R[GenTxId] =
-    hash(id, era)(using ByteStrings.of(DecoderVersion.of(era))).map(Shelley(witness, _))
+  private def shelley(
+      witness: ShelleyBasedEra[?],
+      era: Era,
+      id: Node,
+      build: ReferenceBuild
+  ): R[GenTxId] =
+    hash(id, era)(using ByteStrings.forBuild(DecoderVersion.of(era), build))
+      .map(Shelley(witness, _))
 
   private def byron(n: Node): R[ByronGenTxId] =
     given ByteStrings = ByteStrings.Definite

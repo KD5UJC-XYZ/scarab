@@ -70,6 +70,10 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * certificate.
   */
 class DijkstraBbodySuite extends FunSuite:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   private given BothLevels[TxLevel.Top] = BothLevels.Top
   private val tx = EraTx.dijkstra
   private val bodies = EraTxBody.dijkstra
@@ -696,10 +700,11 @@ class DijkstraBbodySuite extends FunSuite:
     // job; the prepared run with jobs is shown on the recorded script transactions below, on
     // `DijkstraBbodyImpSuite`'s blocks and on the devnet chain (node)
     assertEquals(captured.size, 13)
-    // the corpus's 55 less the block of a certificate signature outside the subgroup, which
-    // rc-2026w49 reads ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]])
-    assertEquals(corpusBlocks.size, 54)
-    assertEquals(checked.size, 13 + 24)
+    // the corpus's 55 less the block of a certificate signature outside the subgroup (rc-2026w49)
+    // and the two blocks with chunked Peras/Leios certificate bytes refused at 8261c3ff
+    // ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]])
+    assertEquals(corpusBlocks.size, 52)
+    assertEquals(checked.size, 13 + 22)
     assertEquals(checked.filter((_, c) => c.jobs > 0), Vector.empty)
   }
 

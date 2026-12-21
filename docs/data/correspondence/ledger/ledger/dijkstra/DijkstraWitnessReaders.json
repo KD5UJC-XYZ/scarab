@@ -5,7 +5,7 @@
  "entries": {
   "def ledger.dijkstra.DijkstraWitnessReaders.bootstrapWitnesses": {
    "class": "Mirror",
-   "digest": "875396eb173ff25b",
+   "digest": "751bfcc6b0d40795",
    "evidence": [
     "DijkstraTxSuite"
    ],
@@ -26,7 +26,7 @@
   },
   "def ledger.dijkstra.DijkstraWitnessReaders.vkeyWitnesses": {
    "class": "Mirror",
-   "digest": "1f847cf732537417",
+   "digest": "2648ae17af4060bb",
    "evidence": [
     "DijkstraTxSuite"
    ],

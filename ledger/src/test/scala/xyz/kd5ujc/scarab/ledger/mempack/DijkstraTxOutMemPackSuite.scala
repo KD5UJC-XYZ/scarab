@@ -45,8 +45,12 @@ class DijkstraTxOutMemPackSuite extends FunSuite:
   private def node(raw: Bytes) = right(CborRead.decode(raw, V12.nestedLimits))
 
   /** The output of `raw` as the era's output decoder reads it, in the form the store keeps. */
-  private def stored(raw: Bytes): TxOut =
-    DijkstraTxOut.toStored(right(DijkstraTxOut.decode(node(raw))))
+  private def stored(
+      raw: Bytes,
+      build: xyz.kd5ujc.scarab.protocol.ReferenceBuild =
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+  ): TxOut =
+    DijkstraTxOut.toStored(right(DijkstraTxOut.decode(node(raw), build)))
 
   /** The reference script of the stored output, as the era's own script reads it: its hash's prefix
     * (the kind) and its original bytes.
@@ -160,11 +164,12 @@ class DijkstraTxOutMemPackSuite extends FunSuite:
   }
 
   test("a script the build reads in another form packs its bytes as the era reads them") {
-    // an indefinite record, a tag in a wider head, a chunked program
+    // an indefinite record and a tag in a wider head are accepted under Leios; a chunked program
+    // is refused at wire ingress under rc-2026w51 (cardano-ledger 8261c3ff) while an output stored
+    // with one by an earlier build (Release11_2) still packs and unpacks cleanly (ADR 0006)
     Vector(
       "9f04" + "4401020304" + "ff",
-      "8218" + "04" + "4401020304",
-      "8204" + "5f420102420304ff"
+      "8218" + "04" + "4401020304"
     ).foreach { script =>
       val packed = packChecked(script, stored(withScript(script)))
       assertEquals(
@@ -173,6 +178,26 @@ class DijkstraTxOutMemPackSuite extends FunSuite:
         script
       )
     }
+    val chunkedScript = "8204" + "5f420102420304ff"
+    val chunkedOut = withScript(chunkedScript)
+    assertEquals(
+      DijkstraTxOut.decode(node(chunkedOut)),
+      Left(
+        xyz.kd5ujc.scarab.ledger.era.EraTxError.Decode(
+          xyz.kd5ujc.scarab.ledger.LedgerDecodeError.IndefiniteLength(
+            xyz.kd5ujc.scarab.ledger.DecodeField.PlutusScript
+          )
+        )
+      )
+    )
+    val packedStored = packChecked(
+      chunkedScript,
+      stored(chunkedOut, xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_2)
+    )
+    assertEquals(
+      right(TxOutMemPack.decodeParts[Dijkstra](packedStored)).script,
+      Some(RefScript(ScriptKind.PlutusV4, hex("01020304")))
+    )
   }
 
   // ---- outputs carried from Conway

@@ -57,7 +57,7 @@
   },
   "def ledger.era.mary.MaryTxOut.read": {
    "class": "Mirror",
-   "digest": "03f769aa45175f25",
+   "digest": "2c2de175f19f2124",
    "evidence": [
     "AllegraMaryTxDifferentialSuite"
    ],

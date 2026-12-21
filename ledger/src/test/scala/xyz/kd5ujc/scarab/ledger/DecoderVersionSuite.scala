@@ -366,8 +366,9 @@ class DecoderVersionSuite extends FunSuite:
     checkVersions(BabbageTxWits.decodeAt)(_.redeemers.entries.toVector.map { case (p, (d, u)) =>
       (p.tag, p.ix.value, d.originalBytes, u)
     })
-    checkVersions(ConwayTxWits.decodeAt)(_.redeemers.entries.toVector.map { case (p, (d, u)) =>
-      (p.tag, p.ix.value, d.originalBytes, u)
+    checkVersions(ConwayTxWits.decodeAt(_, _))(_.redeemers.entries.toVector.map {
+      case (p, (d, u)) =>
+        (p.tag, p.ix.value, d.originalBytes, u)
     })
     assertEquals(
       unwrap(DijkstraTxWits.decode(node(raw))).map(_.redeemers.entries.toVector.map {

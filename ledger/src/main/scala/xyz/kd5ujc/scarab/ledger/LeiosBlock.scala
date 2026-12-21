@@ -219,24 +219,27 @@ object LeiosHeader:
     case HfcHeader.Unrecognised(index, _) =>
       Left(fail(LedgerDecodeError.UnknownTag(DecodeField.BlockEra, index)))
 
+  private val headerStrings: ByteStrings =
+    ByteStrings.forBuild(DecoderVersion.Dijkstra, ReferenceBuild.Leios)
+
   private def read(raw: Bytes, root: Node): Either[ChainError, LeiosHeader] =
     for
       outer <- array(root, 2)
-      kes <- bytes(outer(1), 448)
+      kes <- bytes(outer(1), 448, headerStrings)
       body <- array(outer(0), 12)
       blockNo <- uint(body(0))
       slot <- uint(body(1))
-      prev <- optHash(body(2))
-      issuer <- bytes(body(3), 32)
-      vrfVkey <- bytes(body(4), 32)
+      prev <- optHash(body(2), headerStrings)
+      issuer <- bytes(body(3), 32, headerStrings)
+      vrfVkey <- bytes(body(4), 32, headerStrings)
       vrf <- vrfCert(body(5))
       size <- uint32(body(6))
-      bodyHash <- bytes(body(7), 32)
+      bodyHash <- bytes(body(7), 32, headerStrings)
       oc <- array(body(8), 4)
-      hot <- bytes(oc(0), 32)
+      hot <- bytes(oc(0), 32, headerStrings)
       seq <- uint(oc(1))
       period <- uint(oc(2))
-      sigma <- bytes(oc(3), 64)
+      sigma <- bytes(oc(3), 64, headerStrings)
       info <- versionInfo(body(9))
       cert <- bool(body(10))
       announcement <- announcement(body(11))
@@ -289,8 +292,8 @@ object LeiosHeader:
   private def vrfCert(n: Node): Either[ChainError, VrfCert] =
     for
       xs <- array(n, 2)
-      output <- bytes(xs(0), 64)
-      proof <- bytes(xs(1), 80)
+      output <- bytes(xs(0), 64, headerStrings)
+      proof <- bytes(xs(1), 80, headerStrings)
     yield VrfCert(output, proof)
 
   /** `BlockHeaderVersionInfo` (`Block.hs:163-166`, cardano-ledger 9df9f98c): two `Word32`, neither
@@ -311,7 +314,7 @@ object LeiosHeader:
     case _ =>
       for
         xs <- array(n, 2)
-        hash <- bytes(xs(0), 32)
+        hash <- bytes(xs(0), 32, headerStrings)
         eb = EbHash.fromBytes(hash)
         size <- uint32(xs(1))
       yield Some(EbAnnouncement(eb, size.toLong))
@@ -646,7 +649,11 @@ object LeiosBlock:
       outsideEra = readings.collect { case Reading.Outside(o) => o }
       cert <- nullable(xs(1))(certificate)
       peras <- nullable(xs(2))(c =>
-        CborRead.bytes(c, DecodeField.PerasCertificate)(using ByteStrings.Chunked).leftMap(fail)
+        CborRead
+          .bytes(c, DecodeField.PerasCertificate)(using
+            ByteStrings.forBuild(DecoderVersion.Dijkstra, ReferenceBuild.Leios)
+          )
+          .leftMap(fail)
       )
       bytes = body.original
     yield LeiosBlock(
@@ -692,7 +699,7 @@ object LeiosBlock:
       n: Node,
       build: ReferenceBuild
   ): Either[ChainError, CertificateBytes] =
-    given ByteStrings = ByteStrings.Chunked
+    given ByteStrings = ByteStrings.forBuild(DecoderVersion.Dijkstra, build)
     for
       xs <- array(n, 2)
       signerBytes <- CborRead.bytes(xs(0), DecodeField.LeiosCertificate).leftMap(fail)

@@ -64,6 +64,10 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *     https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7056846371).
   */
 class DijkstraUtxowSuite extends FunSuite:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   private given ReferenceBuild = ReferenceBuild.Leios
 
   private given BothLevels[TxLevel.Top] = BothLevels.Top

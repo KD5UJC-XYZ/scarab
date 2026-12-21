@@ -68,12 +68,14 @@ object ConwayTxWits
   /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
   private[scarab] def decodeAt(
       raw: Bytes,
-      version: DecoderVersion
+      version: DecoderVersion,
+      layout: xyz.kd5ujc.scarab.protocol.StateLayout =
+        xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1
   ): Either[EraTxError, ConwayTxWits] =
     DetachedRecords
       .read(raw, Cbor.Limits.Unbounded, DetachedRecords.Shapes.witnesses(Era.Conway, version))(
         LedgerDecodeError.Syntax(_)
-      )(read(raw, _, version))
+      )(read(raw, _, version, layout))
       .bimap(EraTxError.Decode(_), project)
 
   /** [[decode]] of a witness set's item, parsed already with no detached record in it
@@ -84,9 +86,11 @@ object ConwayTxWits
 
   private[conway] def fromItemAt(
       n: Node,
-      version: DecoderVersion
+      version: DecoderVersion,
+      layout: xyz.kd5ujc.scarab.protocol.StateLayout =
+        xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1
   ): Either[EraTxError, ConwayTxWits] =
-    read(n.original, n, version).bimap(EraTxError.Decode(_), project)
+    read(n.original, n, version, layout).bimap(EraTxError.Decode(_), project)
 
   // The keys of a witness set (`txWitnessField`), made once.
   private val keys: Set[Int] = (0 to 7).toSet
@@ -119,9 +123,10 @@ object ConwayTxWits
   private def read(
       raw: Bytes,
       root: Node,
-      version: DecoderVersion
+      version: DecoderVersion,
+      layout: xyz.kd5ujc.scarab.protocol.StateLayout
   ): Either[LedgerDecodeError, Read] =
-    given ByteStrings = ByteStrings.of(version)
+    given ByteStrings = ByteStrings.forLayout(version, layout)
     def list(n: Node, what: DecodeField): Either[LedgerDecodeError, Vector[Node]] =
       CborRead.list(n, what, version).flatMap(CborRead.nonEmpty(_, what, version.atLeast(9)))
     def witnessSet[A, K: Ordering](n: Node, what: DecodeField)(

@@ -341,7 +341,7 @@ object Header:
       root: Node,
       build: ReferenceBuild
   ): Either[ChainError, Header.Shelley] =
-    val strings = ByteStrings.of(version)
+    val strings = ByteStrings.forBuild(version, build)
     val list: (Node, Int) => Either[ChainError, Vector[Node]] =
       if era.usesTPraos then array
       else

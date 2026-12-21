@@ -7,6 +7,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{
   BootstrapWitness,
+  ByteStrings,
   CborRead,
   DecodeField,
   DecodeSite,
@@ -77,6 +78,7 @@ object DijkstraTxWits
   )(using
       @unused proof: DijkstraTx.FromBytes
   ): Either[EraTxError, DijkstraTxWits] =
+    given ByteStrings = V12.byteStrings(build)
     val permittedKeys = build match
       case ReferenceBuild.Release11_1                        => release11_1Keys
       case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => keys
@@ -117,7 +119,9 @@ object DijkstraTxWits
     DijkstraScript.instance.hashScript(s) -> s
 
   // Key 1: a non-empty set of native scripts, none twice by hash.
-  private def nativeScripts(n: Node): Either[LedgerDecodeError, Vector[(Bytes, DijkstraScript)]] =
+  private def nativeScripts(n: Node)(using
+      ByteStrings
+  ): Either[LedgerDecodeError, Vector[(Bytes, DijkstraScript)]] =
     V12.nonEmptySet(n, DecodeField.NativeScripts)(s =>
       DijkstraNativeScript.read(s).map(x => x.hash -> DijkstraScript.instance.fromNativeScript(x))
     )(_._1)
@@ -126,7 +130,7 @@ object DijkstraTxWits
   private def plutusScripts(
       n: Node,
       language: FlatLanguage
-  ): Either[LedgerDecodeError, Vector[(Bytes, DijkstraScript)]] =
+  )(using ByteStrings): Either[LedgerDecodeError, Vector[(Bytes, DijkstraScript)]] =
     V12.nonEmptySet(n, DecodeField.PlutusScripts)(s =>
       V12
         .bytes(s, DecodeField.PlutusScript)

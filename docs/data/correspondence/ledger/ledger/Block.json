@@ -25,7 +25,7 @@
  "entries": {
   "def ledger.Block.dijkstraReleaseWith": {
    "class": "Mirror",
-   "digest": "1e765d53c70d5b6e",
+   "digest": "dd40d77ef1bda0dd",
    "evidence": [
     "LeiosBlockSuite",
     "FetchedBlockIntegritySuite"

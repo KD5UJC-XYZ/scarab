@@ -3525,7 +3525,7 @@ object Main extends IOApp:
               StateQuerySource[IO, MirrorState](ref, queryEnv, store, chainGate, run.layout.layout)
             ),
             Some(blocks),
-            Some(LocalMonitor.source(mempool))
+            Some(LocalMonitor.source(mempool, globals.referenceBuild))
           )
         }
       )

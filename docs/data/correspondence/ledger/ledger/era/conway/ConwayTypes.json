@@ -108,7 +108,7 @@
   },
   "def ledger.era.conway.ConwayTxOut.read": {
    "class": "Mirror",
-   "digest": "06469d6c1a5f5151",
+   "digest": "f965529632bddcf5",
    "evidence": [
     "ConwayEraReferenceSuite",
     "ConwayOnePassSuite",

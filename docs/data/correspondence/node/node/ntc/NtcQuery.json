@@ -3,7 +3,6 @@
   "class node.ntc.NtcQuery.QueryReading": null,
   "class node.ntc.NtcQuery.Reading": null,
   "def node.ntc.NtcQuery.Error#message": null,
-  "def node.ntc.NtcQuery.Reading#strings": null,
   "def node.ntc.NtcQuery.Reading.of": null,
   "def node.ntc.NtcQuery.decode": null,
   "def node.ntc.NtcQuery.describe": null,

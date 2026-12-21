@@ -41,6 +41,10 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * prepared), not of a verdict against the reference.
   */
 object DijkstraRecordedBlocks extends Assertions:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   private given ReferenceBuild = ReferenceBuild.Leios
 
   private def ok[A](e: Either[?, A]): A = e.fold(v => fail(s"$v"), identity)

@@ -80,12 +80,13 @@ object BlockTransport:
       build: Option[ReferenceBuild],
       readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
   ): Either[BlockTransportError, Block] =
+    val layout = build.fold(StateLayout.Node11_1)(StateLayout.of)
     ((announced, build) match
       case (byron: Header.Byron, None)    => Block.decode(raw, byron.epochSlots)
       case (byron: Header.Byron, Some(b)) => Block.decode(raw, byron.epochSlots, b)
       case (_, None)                      => Block.decodeShelley(raw)
       case (_, Some(b))                   => Block.decodeShelley(raw, b)
-    ).leftMap(BlockTransportError.Decode(_)).flatMap(matchesWith(announced, _, readTx))
+    ).leftMap(BlockTransportError.Decode(_)).flatMap(matchesWith(announced, _, readTx, layout))
 
   /** The checks of a decoded block against the header announced. A Dijkstra block's transactions
     * unread for a defect of the node's ([[LeiosBlock.unread]]) are none of them: such a block
@@ -97,7 +98,8 @@ object BlockTransport:
   private[ledger] def matchesWith(
       announced: Header,
       block: Block,
-      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit],
+      layout: StateLayout = StateLayout.Node11_1
   ): Either[BlockTransportError, Block] =
     for
       _ <- Either.cond(
@@ -121,7 +123,9 @@ object BlockTransport:
           // than punishing peers or dropping recovered blocks.
           (if body.era == Era.Dijkstra then Right(())
            else
-             body.transactions.traverse_(tx => decodeBlockTx(tx, body.era, announced.era, readTx))
+             body.transactions.traverse_(tx =>
+               decodeBlockTx(tx, body.era, announced.era, readTx, layout)
+             )
           ) *>
             Either.cond(
               body.bodyHash == header.bodyHash,
@@ -160,9 +164,9 @@ object BlockTransport:
       tx: Block.Transaction,
       era: Era,
       expected: Era,
-      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit],
+      layout: StateLayout
   ): Either[BlockTransportError, Unit] =
-    val layout = StateLayout.Node11_1
     era match
       case Era.Byron | Era.Dijkstra => Left(BlockTransportError.WrongEra(expected, era))
       case Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage | Era.Conway =>

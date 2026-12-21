@@ -4,8 +4,16 @@ package xyz.kd5ujc.scarab.ledger.dijkstra
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{Address, CborRead, DecodeField, DecodeSite, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{
+  Address,
+  ByteStrings,
+  CborRead,
+  DecodeField,
+  DecodeSite,
+  LedgerDecodeError
+}
 import xyz.kd5ujc.scarab.plutus.PlutusData
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 import DijkstraOrder.given
 import V12.Result
@@ -17,7 +25,7 @@ object DijkstraTxIn:
   /** `decodeRecordNamed "TxIn" (const 2)` of a `TxId`, 32 bytes, and a `TxIx`, a `Word16`
     * (`libs/cardano-ledger-core/src/Cardano/Ledger/TxIn.hs:130-135`, cardano-ledger 9df9f98c).
     */
-  def decode(n: Node): Result[DijkstraTxIn] =
+  def decode(n: Node)(using ByteStrings): Result[DijkstraTxIn] =
     V12
       .record(n, 2, DecodeField.Input)
       .flatMap(xs =>
@@ -26,10 +34,10 @@ object DijkstraTxIn:
       )
 
   /** `Set TxIn` (`decodeSet` from version 9): the tag 258 allowed, no input twice. */
-  def set(n: Node, what: DecodeSite): Result[Vector[DijkstraTxIn]] =
+  def set(n: Node, what: DecodeSite)(using ByteStrings): Result[Vector[DijkstraTxIn]] =
     V12.set(n, what)(decode)(identity)
 
-  def nonEmptySet(n: Node, what: DecodeSite): Result[Vector[DijkstraTxIn]] =
+  def nonEmptySet(n: Node, what: DecodeSite)(using ByteStrings): Result[Vector[DijkstraTxIn]] =
     V12.nonEmptySet(n, what)(decode)(identity)
 
 /** A multi-asset map: per policy, per asset name, the quantity; a policy and a name are bytes. */
@@ -41,12 +49,17 @@ object MultiAsset:
     * (at most 32 bytes, `Value.hs:129-138`) to non-zero quantities read by `quantity`, no key
     * twice; then `isMultiAssetSmallEnough` (`Value.hs:743-745`).
     */
-  def decode(n: Node, what: DecodeSite)(quantity: Node => Result[BigInt]): Result[MultiAsset] =
+  def decode(
+      n: Node,
+      what: DecodeSite,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  )(quantity: Node => Result[BigInt])(using ByteStrings): Result[MultiAsset] =
     for
       policies <- V12.nonEmptyMap(n, what)(V12.bytesN(_, 28, what / DecodeSite.Qualifier.Policy))(
         (_, assets) =>
-          V12.nonEmptyMap(assets, what / DecodeSite.Qualifier.Assets)(assetName(_, what))((_, q) =>
-            quantity(q).flatMap(v => Either.cond(v != 0, v, LedgerDecodeError.ZeroQuantity(what)))
+          V12.nonEmptyMap(assets, what / DecodeSite.Qualifier.Assets)(assetName(_, what, build))(
+            (_, q) =>
+              quantity(q).flatMap(v => Either.cond(v != 0, v, LedgerDecodeError.ZeroQuantity(what)))
           )
       )
       count = policies.map(_._2.size).sum
@@ -57,10 +70,12 @@ object MultiAsset:
       )
     yield policies.map((p, as) => p -> as.toMap).toMap
 
-  private def assetName(n: Node, what: DecodeSite): Result[Bytes] =
+  private def assetName(n: Node, what: DecodeSite, build: ReferenceBuild)(using
+      ByteStrings
+  ): Result[Bytes] =
     V12
       .bytes(n, what / DecodeSite.Qualifier.AssetName)
-      .flatMap(b => Either.cond(b.size <= 32, b, LedgerDecodeError.AssetNameLength(what, b.size)))
+      .flatMap(b => Either.cond(b.size <= 32, b, LedgerDecodeError.AssetNameLength(what, b, build)))
 
   /** A quantity of a mint (`decodeIntegerBounded64`, `Value.hs:368-392`, cardano-ledger 9df9f98c):
     * an integer item, not a bignum, in the range of `Int64`.
@@ -78,7 +93,9 @@ object DijkstraValue:
     * for a list of any length form, `decodeRecordNamed "MaryValue" (const 2)` of the coin and a
     * multi-asset map from version 12, which may not be empty.
     */
-  def decode(n: Node): Result[DijkstraValue] = n.value match
+  def decode(n: Node, build: ReferenceBuild = ReferenceBuild.Leios)(using
+      ByteStrings
+  ): Result[DijkstraValue] = n.value match
     case Value.UInt(_) => V12.word64(n, DecodeField.OutputValue).map(DijkstraValue(_, Map.empty))
     case Value.Arr(_) =>
       V12
@@ -86,7 +103,7 @@ object DijkstraValue:
         .flatMap(xs =>
           (
             V12.word64(xs(0), DecodeField.OutputValue),
-            MultiAsset.decode(xs(1), DecodeField.OutputValue)(MultiAsset.held)
+            MultiAsset.decode(xs(1), DecodeField.OutputValue, build)(MultiAsset.held)
           ).mapN(DijkstraValue(_, _))
         )
     case other =>
@@ -108,13 +125,13 @@ object DijkstraDatum:
     * `[1, #6.24(bytes)]`, whose bytes must be Plutus `Data` with nothing after them
     * (`makeBinaryData`, `:218-237`).
     */
-  def decode(n: Node): Result[DijkstraDatum] =
+  def decode(n: Node)(using ByteStrings): Result[DijkstraDatum] =
     V12.sum(n, DecodeField.DatumOption) {
       case t if t == 0 => (2, xs => V12.bytesN(xs(1), 32, DecodeField.DatumHash).map(Hash(_)))
       case t if t == 1 => (2, xs => inlineDatum(xs(1)).map(Inline(_)))
     }
 
-  private def inlineDatum(n: Node): Result[Bytes] =
+  private def inlineDatum(n: Node)(using ByteStrings): Result[Bytes] =
     V12
       .nested(n, DecodeField.InlineDatum)
       .flatMap((raw, item) => data(item, DecodeField.InlineDatum).as(raw))
@@ -144,7 +161,9 @@ object DijkstraTxOut:
     * indefinite. The address is read as Conway and later read it, the whole byte string, a pointer
     * that does not fit refused (`fromCborRigorousBothAddr False`, `Address.hs:459-476`).
     */
-  def decode(n: Node): Result[DijkstraTxOut] = n.value match
+  def decode(n: Node, build: ReferenceBuild = ReferenceBuild.Leios)(using
+      ByteStrings
+  ): Result[DijkstraTxOut] = n.value match
     case Value.Map(_) if !CborRead.mapLength64(n) =>
       for
         fields <- Sparse.read(n, DecodeField.Output, required = Set(0, 1))(Set(0, 1, 2, 3))
@@ -152,7 +171,7 @@ object DijkstraTxOut:
         value <- fields
           .get(1)
           .toRight(missing(DecodeField.OutputValue))
-          .flatMap(DijkstraValue.decode)
+          .flatMap(DijkstraValue.decode(_, build))
         datum <- fields.get(2).traverse(DijkstraDatum.decode)
         script <- fields.get(3).traverse(referenceScript)
       yield DijkstraTxOut(
@@ -165,26 +184,28 @@ object DijkstraTxOut:
     case _ =>
       V12.list(n, DecodeField.Output).flatMap {
         case Vector(a, v) =>
-          (address(a), DijkstraValue.decode(v))
+          (address(a), DijkstraValue.decode(v, build))
             .mapN(DijkstraTxOut(n.original, _, _, DijkstraDatum.NoDatum, None))
         case Vector(a, v, d) =>
-          (address(a), DijkstraValue.decode(v), V12.bytesN(d, 32, DecodeField.DatumHash))
+          (address(a), DijkstraValue.decode(v, build), V12.bytesN(d, 32, DecodeField.DatumHash))
             .mapN((x, y, h) => DijkstraTxOut(n.original, x, y, DijkstraDatum.Hash(h), None))
         case xs => Left(LedgerDecodeError.ArrayLength(DecodeField.Output, 3, xs.size))
       }
 
   private def missing(field: DecodeSite) = LedgerDecodeError.MissingField(DecodeField.Output, field)
 
-  private def address(n: Node): Result[Address] =
+  private def address(n: Node)(using ByteStrings): Result[Address] =
     V12.bytes(n, DecodeField.OutputAddress).flatMap(Address.decode(_, Address.Mode.Strict))
 
   /** `decodeCIC "Script"`: the tag 24 over the bytes of a script read in full. */
-  private def referenceScript(n: Node): Result[DijkstraScript] =
+  private def referenceScript(n: Node)(using ByteStrings): Result[DijkstraScript] =
     V12.nested(n, DecodeField.ReferenceScript).flatMap((_, item) => DijkstraScript.script(item))
 
   /** `Seq (Sized TxOut)` (`decodeStrictSeq`): a list, no tag. */
-  def list(n: Node): Result[Vector[DijkstraTxOut]] =
-    V12.list(n, DecodeField.Outputs).flatMap(_.traverse(decode))
+  def list(n: Node, build: ReferenceBuild = ReferenceBuild.Leios)(using
+      ByteStrings
+  ): Result[Vector[DijkstraTxOut]] =
+    V12.list(n, DecodeField.Outputs).flatMap(_.traverse(decode(_, build)))
 end DijkstraTxOut
 
 /** `decodeSparseKeyed` (`libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs:

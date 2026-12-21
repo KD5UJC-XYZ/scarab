@@ -6,6 +6,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Node, Rational}
 import xyz.kd5ujc.scarab.crypto.bls.{ProofOfPossession, VerificationKey}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.ledger.{
+  ByteStrings,
   Credential,
   DRep,
   DecodeField,
@@ -16,7 +17,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import scala.collection.immutable.SortedSet
 
 import DijkstraOrder.given
-import V12.{Result, given}
+import V12.Result
 
 /** An anchor: a URL of at most 128 bytes and the hash of what it points to. */
 final case class DijkstraAnchor(url: String, hash: Bytes)
@@ -31,6 +32,7 @@ object DijkstraAnchor:
 
   /** [[decode]] for `build`. */
   def decode(n: Node, build: ReferenceBuild): Result[DijkstraAnchor] =
+    given ByteStrings = V12.byteStrings(build)
     V12
       .record(n, 2, DecodeField.Anchor)
       .flatMap(xs =>
@@ -52,7 +54,7 @@ object DijkstraAnchor:
   * not, read as an account address in full.
   */
 private[ledger] object Account:
-  def decode(n: Node, what: DecodeSite): Result[RewardAccount] =
+  def decode(n: Node, what: DecodeSite)(using ByteStrings): Result[RewardAccount] =
     V12.bytes(n, what).flatMap(RewardAccount.decode)
 
 /** A stake pool relay. The addresses are kept as their bytes. */
@@ -73,6 +75,7 @@ object DijkstraRelay:
 
   /** [[decode]] for `build`. */
   def decode(n: Node, build: ReferenceBuild): Result[DijkstraRelay] =
+    given ByteStrings = V12.byteStrings(build)
     def port(x: Node) = V12.nullable(x)(V12.word16(_, DecodeField.PoolRelay))
     def ip(x: Node, size: Int) = V12.nullable(x)(V12.bytesN(_, size, DecodeField.PoolRelay))
     def dns(x: Node) = V12.textMax(x, DecodeField.PoolRelay, 128, build)
@@ -97,7 +100,7 @@ object DijkstraBlsKey:
     * `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:464-478, 654-665`). Each
     * is kept as the point's own uncompressed encoding, the bytes the reference re-encodes it to.
     */
-  def decode(n: Node): Result[DijkstraBlsKey] =
+  def decode(n: Node)(using ByteStrings): Result[DijkstraBlsKey] =
     V12
       .record(n, 2, DecodeField.BlsKey)
       .flatMap(xs =>
@@ -147,6 +150,7 @@ object DijkstraPoolParams:
     * (`9df9f98c` `StakePool.hs:746-772`) read the optional list-or-null voting-key slot at v12.
     */
   def flat(xs: Vector[Node], build: ReferenceBuild): Result[(Int, DijkstraPoolParams)] =
+    given ByteStrings = V12.byteStrings(build)
     val (slot, expected) = build match
       case ReferenceBuild.Release11_1 => (None, 9)
       case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
@@ -186,7 +190,9 @@ object DijkstraPoolParams:
     )
 
   /** `PoolMetadata` (`StakePool.hs:683-684`): `decodeRecordNamed` of a `Url` and a byte string. */
-  private def metadata(n: Node, build: ReferenceBuild): Result[DijkstraPoolMetadata] =
+  private def metadata(n: Node, build: ReferenceBuild)(using
+      ByteStrings
+  ): Result[DijkstraPoolMetadata] =
     V12
       .record(n, 2, DecodeField.PoolMetadata)
       .flatMap(xs =>
@@ -231,6 +237,7 @@ object DijkstraCert:
 
   /** [[decode]] for `build`. */
   def decode(n: Node, build: ReferenceBuild): Result[DijkstraCert] =
+    given ByteStrings = V12.byteStrings(build)
     def cred(x: Node) = Credential.decode(x, DecodeField.CertificateCredential)
     def pool(x: Node) = V12.bytesN(x, 28, DecodeField.PoolId)
     def coin(x: Node) = V12.word64(x, DecodeField.CertificateCoin)
@@ -313,4 +320,8 @@ object DijkstraCert:
     * certificate twice by value.
     */
   def set(n: Node): Result[Vector[DijkstraCert]] =
-    V12.set(n, DecodeField.Certificates)(decode)(identity)
+    set(n, ReferenceBuild.Leios)
+
+  /** [[set]] for `build`. */
+  def set(n: Node, build: ReferenceBuild): Result[Vector[DijkstraCert]] =
+    V12.set(n, DecodeField.Certificates)(decode(_, build))(identity)

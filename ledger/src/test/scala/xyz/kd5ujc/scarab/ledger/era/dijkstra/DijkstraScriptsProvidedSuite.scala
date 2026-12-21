@@ -52,8 +52,9 @@ class DijkstraScriptsProvidedSuite extends FunSuite:
     // devnet's one, the script-context fixtures' 233, the reference's 18 UTXOW and 13 ENTITIES
     // cases and the 150 submitted; less the Leios corpus's seven and the submitted one the build's
     // new pins refuse (`DijkstraCorpus.leiosCorpus`, `DijkstraCorpus.crossingForms`; four of the
-    // seven are registrations with a compressed voting key, refused at cf400247)
-    assertEquals(recorded.size, (273 - 7) + 63 + 40 + 1 + 233 + 31 + (150 - 1))
+    // seven are registrations with a compressed voting key, refused at cf400247, plus ten chunked
+    // txs and two chunked blocks refused at 8261c3ff)
+    assertEquals(recorded.size, (273 - 7 - 10) + (63 - 2) + 40 + 1 + 233 + 31 + (150 - 1))
     val counts = recorded.map { r =>
       val levels = DijkstraRecordedTxs.levels(r)
       val references = DijkstraRecordedTxs.referenceScripts(r)

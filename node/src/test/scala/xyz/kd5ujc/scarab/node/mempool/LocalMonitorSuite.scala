@@ -200,8 +200,30 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
     assertEquals(snap.has(hex(s"8218065820$h")), Right(true))
     assertEquals(snap.has(hex(s"9802065820$h")), Right(true))
     assertEquals(snap.has(hex(s"82008218005820$h")), Right(true))
-    // Dijkstra reads at version 12, where a chunked byte string is read with its chunks joined
-    assertEquals(snap.has(hex(s"82075f5810${h.take(32)}5810${h.drop(32)}ff")), Right(true))
+    // Dijkstra reads at version 12: chunked bytes are accepted under 11.1 and 11.2, and refused
+    // under Leios (rc-2026w51, cardano-ledger 8261c3ff, #1871)
+    val chunkedDijkstra = hex(s"82075f5810${h.take(32)}5810${h.drop(32)}ff")
+    assertEquals(snap.has(chunkedDijkstra), Right(true))
+    assertEquals(
+      LocalMonitor
+        .snapshot(held(t1), xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_2)
+        .has(chunkedDijkstra),
+      Right(true)
+    )
+    assertEquals(
+      LocalMonitor
+        .snapshot(held(t1), xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
+        .has(chunkedDijkstra),
+      refused(GenTxId.Refusal.IndefiniteBytes(Era.Dijkstra))
+    )
+    assertEquals(
+      GenTxId.prefix(hex("82075f"), xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios),
+      LocalTxMonitor.TxIdPrefix.Refused(GenTxId.Refusal.IndefiniteBytes(Era.Dijkstra))
+    )
+    assertEquals(
+      GenTxId.prefix(hex("82075f"), xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_2),
+      LocalTxMonitor.TxIdPrefix.Short
+    )
   }
 
   private val h32 = "11" * 32

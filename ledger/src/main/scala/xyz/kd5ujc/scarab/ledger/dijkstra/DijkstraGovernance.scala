@@ -3,12 +3,19 @@ package xyz.kd5ujc.scarab.ledger.dijkstra
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, Rational}
-import xyz.kd5ujc.scarab.ledger.{Credential, DecodeField, LedgerDecodeError, RewardAccount, Vote}
+import xyz.kd5ujc.scarab.ledger.{
+  ByteStrings,
+  Credential,
+  DecodeField,
+  LedgerDecodeError,
+  RewardAccount,
+  Vote
+}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import scala.collection.immutable.{SortedSet, TreeMap}
 
 import DijkstraOrder.given
-import V12.{Result, given}
+import V12.Result
 
 /** A governance action's id: the transaction that proposed it and its index there. */
 final case class DijkstraGovActionId(txId: Bytes, index: Int)
@@ -18,7 +25,7 @@ object DijkstraGovActionId:
     * Procedures.hs:181-189`, cardano-ledger 9df9f98c): `decodeRecordNamed` of a 32-byte `TxId` and
     * a `GovActionIx`, a `Word16`.
     */
-  def decode(n: Node): Result[DijkstraGovActionId] =
+  def decode(n: Node)(using ByteStrings): Result[DijkstraGovActionId] =
     V12
       .record(n, 2, DecodeField.GovernanceActionId)
       .flatMap(xs =>
@@ -42,7 +49,7 @@ object DijkstraVoting:
     * member's key or script hash (tags 0 and 1), a DRep's (2 and 3) or a pool's key hash (4); 5, a
     * pool's script, is refused.
     */
-  def voter(n: Node): Result[DijkstraVoter] =
+  def voter(n: Node)(using ByteStrings): Result[DijkstraVoter] =
     def hash(xs: Vector[Node]) = V12.bytesN(xs(1), 28, DecodeField.VoterHash)
     V12.sum(n, DecodeField.Voter) {
       case t if t == 0 => (2, xs => hash(xs).map(h => DijkstraVoter.Committee(Credential.Key(h))))
@@ -90,6 +97,7 @@ object DijkstraVoting:
       n: Node,
       build: ReferenceBuild
   ): Result[Vector[(DijkstraVoter, Vector[(DijkstraGovActionId, DijkstraVotingProcedure)])]] =
+    given ByteStrings = V12.byteStrings(build)
     V12.map(n, DecodeField.VotingProcedures)(voter)((_, votes) =>
       V12.nonEmptyMap(votes, DecodeField.VotesOfAVoter)(DijkstraGovActionId.decode)((_, p) =>
         procedure(p, build)
@@ -138,6 +146,7 @@ object DijkstraProposal:
 
   /** [[decode]] for `build`. */
   def decode(n: Node, build: ReferenceBuild): Result[DijkstraProposal] =
+    given ByteStrings = V12.byteStrings(build)
     V12
       .record(n, 4, DecodeField.ProposalProcedure)
       .flatMap(xs =>
@@ -157,8 +166,9 @@ object DijkstraProposal:
   def set(n: Node, build: ReferenceBuild): Result[Vector[DijkstraProposal]] =
     V12.set(n, DecodeField.ProposalProcedures)(decode(_, build))(identity)
 
-  private def previous(n: Node) = V12.nullable(n)(DijkstraGovActionId.decode)
-  private def policy(n: Node) = V12.nullable(n)(V12.bytesN(_, 28, DecodeField.PolicyHash))
+  private def previous(n: Node)(using ByteStrings) = V12.nullable(n)(DijkstraGovActionId.decode)
+  private def policy(n: Node)(using ByteStrings) =
+    V12.nullable(n)(V12.bytesN(_, 28, DecodeField.PolicyHash))
 
   /** `GovAction` from version 12 (`Procedures.hs:935-985`, cardano-ledger 9df9f98c):
     * `decodeRecordSum` of a parameter change `[0, previous / null, update, policy / null]`, a hard
@@ -169,7 +179,7 @@ object DijkstraProposal:
     * constitution `[5, previous / null, [anchor, script hash / null]]` and an information action
     * `[6]`.
     */
-  private def action(n: Node, build: ReferenceBuild): Result[DijkstraGovAction] =
+  private def action(n: Node, build: ReferenceBuild)(using ByteStrings): Result[DijkstraGovAction] =
     import DijkstraGovAction.*
     V12.sum(n, DecodeField.GovernanceAction) {
       case t if t == 0 =>

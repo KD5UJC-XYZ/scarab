@@ -223,7 +223,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.inBlock": {
    "class": "Mirror",
-   "digest": "0f8e438b8c4c2f2f",
+   "digest": "6a27bddfdb8c693c",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite",
@@ -244,9 +244,31 @@
     }
    ]
   },
+  "def ledger.era.dijkstra.DijkstraTx.inBlockFor": {
+   "class": "Mirror",
+   "digest": "c65f11011cedfaf4",
+   "evidence": [
+    "DijkstraOnePassSuite",
+    "DijkstraTxSuite"
+   ],
+   "note": "read from the item straight into the era's types in one pass (DijkstraTxBody.readTop, DijkstraTxWits.read, DijkstraTxAuxData.read), with the Leios build's block decoder's refusals in its order; its sub-transactions at the sub-transaction level in the order read and by id; the decoder refuses an id twice (`decodeNonEmptySetLikeEnforceNoDuplicatesAnn (flip OMap.|>)`, `TxBody.hs:467-471`), and the ordered map refuses it again; its verdicts on every recorded transaction, on fixed mutants of them, and on written cases (competing refusals across the parts and within one, the first reported; every form of Plutus data in datums and redeemers; a fault at each key of a body, a sub-transaction's body, a witness set and auxiliary data) are those of the two passes it replaced (the flat block decoder and its projection), recorded before they were deleted (DijkstraOnePassExpected); every refusal is the decoder's (EraTxError.Decode); caveat: the node is trusted to be the CBOR parser's, its value the reading of its bytes, as every decoder of a node assumes, since a node built by hand can hold a value its bytes are not (https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6999001864)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
+     "lines": [
+      175,
+      182
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "decodeDijkstraTopTxInBlock"
+    }
+   ]
+  },
   "def ledger.era.dijkstra.DijkstraTx.inRelease11_1Block": {
    "class": "Mirror",
-   "digest": "08db741127a42325",
+   "digest": "518c285f68820503",
    "evidence": [
     "FetchedBlockIntegritySuite"
    ],
@@ -380,7 +402,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.submittedFrame": {
    "class": "Mirror",
-   "digest": "8d1948c5c3036bbd",
+   "digest": "0738f3ed47b865af",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite",

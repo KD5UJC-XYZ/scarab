@@ -30,7 +30,7 @@
  "entries": {
   "def ledger.era.babbage.BabbageTxOut.read": {
    "class": "Mirror",
-   "digest": "f6af369638b91244",
+   "digest": "8ec6ad0c9ec4d4a3",
    "evidence": [
     "BabbageTxDifferentialSuite",
     "BabbageTxSuite"

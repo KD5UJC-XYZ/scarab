@@ -94,13 +94,20 @@ object TxSubmission2:
     def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
       if era == Era.Conway then read(original) else Left(ProtocolError.ExpectedConwayGenTx)
 
+    /** The reference build whose wire rules this reader follows: `Leios` (rc-2026w51,
+      * cardano-ledger 8261c3ff) requires definite-length byte strings in every era including
+      * Dijkstra; `Release11_1` and `Release11_2` accept chunked Dijkstra ids.
+      */
+    def referenceBuild: ReferenceBuild = ReferenceBuild.Release11_1
+
   object TransactionReader:
     /** Build a multi-era [[TransactionReader]] from explicit `(original, era)` readers, with the
       * 1-argument Conway facade methods forwarding to `Era.Conway`.
       */
     def of(
         readBody: (Bytes, Era) => Either[ProtocolError, Bytes],
-        readWhole: (Bytes, Era) => Either[ProtocolError, Bytes]
+        readWhole: (Bytes, Era) => Either[ProtocolError, Bytes],
+        build: ReferenceBuild = ReferenceBuild.Release11_1
     ): TransactionReader = new TransactionReader:
       def body(original: Bytes): Either[ProtocolError, Bytes] = readBody(original, Era.Conway)
       def read(original: Bytes): Either[ProtocolError, Bytes] = readWhole(original, Era.Conway)
@@ -108,6 +115,7 @@ object TxSubmission2:
         readBody(original, era)
       override def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
         readWhole(original, era)
+      override def referenceBuild: ReferenceBuild = build
 
   /** A transaction id as the hard-fork combinator carries it, `[era, id]` (`dispatchEncoder` and
     * `dispatchDecoder` of `GenTxId`,
@@ -150,12 +158,18 @@ object TxSubmission2:
         val era =
           shelleyBased(in.uintBuffered().value)
             .getOrElse(bad(ProtocolError.ExpectedShelleyBasedTransactionID))
-        // `fromEraCBOR @era` uses the era's lowest protocol version; Dijkstra (12) accepts
-        // chunked byte strings (`Decoder.hs:355-373`, cardano-ledger f649f975), earlier eras
-        // require a definite byte string, and all eras check the 32-byte `SafeHash` length only
-        // after the byte string completes (`DecCBOR.hs:492-497`).
+        // `fromEraCBOR @era` uses the era's lowest protocol version; under Release11_1 and
+        // Release11_2 Dijkstra (12) accepts chunked byte strings (`Decoder.hs:355-373`,
+        // cardano-ledger f649f975 / 29a7d656), whereas under Leios (rc-2026w51, cardano-ledger
+        // 8261c3ff, cardano-ledger#6326) every version requires a definite byte string. All eras
+        // check the 32-byte `SafeHash` length only after the byte string completes
+        // (`DecCBOR.hs:492-497`).
         val (result, total) = era match
-          case Era.Dijkstra => in.bytesOrChunked(32)
+          case Era.Dijkstra =>
+            reader.referenceBuild match
+              case ReferenceBuild.Leios => in.definiteBytesBounded(32)
+              case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+                in.bytesOrChunked(32)
           case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage |
               Era.Conway =>
             in.definiteBytesBounded(32)

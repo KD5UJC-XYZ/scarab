@@ -107,6 +107,11 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{
   * environmental skip that #54 tracks), failed where it is set and the state is not there.
   */
 class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.ByteStrings.forBuild(
+      DecoderVersion.Dijkstra,
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   private def right[A](what: String)(e: Either[?, A]): A = e.fold(x => fail(s"$what: $x"), identity)
 
   private def items(n: Node): Vector[Node] = n.value match

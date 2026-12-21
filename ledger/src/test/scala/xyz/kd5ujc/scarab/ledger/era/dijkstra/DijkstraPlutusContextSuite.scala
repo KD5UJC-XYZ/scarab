@@ -77,6 +77,10 @@ import DijkstraCorpus.*
   * refusals. A body of 65,537 outputs has 65,536 in each language's information.
   */
 class DijkstraPlutusContextSuite extends FunSuite:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   private val txs = EraTx.dijkstra
   private val bodies = EraTxBody.dijkstra
   private given BothLevels[TxLevel.Top] = BothLevels.Top

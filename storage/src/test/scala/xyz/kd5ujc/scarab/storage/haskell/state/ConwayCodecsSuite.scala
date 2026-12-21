@@ -43,16 +43,11 @@ import xyz.kd5ujc.scarab.ledger.era.conway.{
   ConwayTxBody,
   ConwayTxWits
 }
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.{
-  DijkstraNativeScript,
-  DijkstraPlutusScript,
-  DijkstraScript,
-  DijkstraTxWits
-}
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraNativeScript, DijkstraTxWits}
 import xyz.kd5ujc.scarab.ledger.state.{ProtVer, Word64}
 import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation, Writer}
 import xyz.kd5ujc.scarab.plutus.ExUnits
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
 /** The reference's `EncCBOR` of the Conway values of [[ConwayCodecs]]. What a codec writes is read
   * back by the ledger's own decoder as the value written (a property over generated values, for
@@ -107,20 +102,6 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
     case DijkstraNativeScript.Form.TimeExpire(s) => NativeScript.InvalidHereafter(s)
     case DijkstraNativeScript.Form.RequireGuard(_) =>
       fail("unexpected RequireGuard in native script")
-
-  private def toFlatDijkstraScript(s: DijkstraScript): Script =
-    EraScript.dijkstra.getNativeScript(s) match
-      case Some(t) => Script.nativeOf(t.raw, toNativeTree(t.form))
-      case None =>
-        EraScript.dijkstra.toPlutusScript(s).get match
-          case DijkstraPlutusScript.V1(p) =>
-            Script.plutus(ScriptKind.PlutusV1, p.binary)
-          case DijkstraPlutusScript.V2(p) =>
-            Script.plutus(ScriptKind.PlutusV2, p.binary)
-          case DijkstraPlutusScript.V3(p) =>
-            Script.plutus(ScriptKind.PlutusV3, p.binary)
-          case DijkstraPlutusScript.V4(p) =>
-            Script.plutus(ScriptKind.PlutusV4, p.binary)
 
   private def written[A](codec: Codec[A])(a: A): Bytes =
     codec.write(a).fold(v => fail(s"refused: $v"), identity)
@@ -567,18 +548,23 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
     }
   }
 
-  test("a native script read at version 12, its key hash chunked, is written back as read") {
-    // a decoder at version 12 reads a chunked byte string (`ifDecoderVersionAtLeast (natVersion
-    // @12)`, `ByteStrings.of`); the script keeps those bytes and is written as them
+  test(
+    "a native script read at version 12, its key hash chunked, is kept under 11.2 and refused under Leios"
+  ) {
+    // At version 12, cardano-ledger 29a7d656 (11.2) reads a chunked byte string
+    // (`ifDecoderVersionAtLeast (natVersion @12)`), and the script keeps those bytes;
+    // at rc-2026w51 (cardano-ledger 8261c3ff, #1871), Leios refuses chunked bytes at every version.
     val half = "11" * 14
     val native = s"82 00 5f 4e $half 4e $half ff"
-    val read = DijkstraTxWits
-      .decode(node(hex(s"a1 01 81 $native")))
+    val decoded11_2 = DijkstraNativeScript
+      .decode(node(hex(native)), ReferenceBuild.Release11_2)
       .fold(e => fail(e.toString), identity)
-    val script = read.scripts.values.headOption
-      .map(toFlatDijkstraScript)
-      .getOrElse(fail("no native script was read"))
+    val script = Script.nativeOf(decoded11_2.raw, toNativeTree(decoded11_2.form))
     same(s"82 00 $native")(written(ConwayCodecs.script)(script))
+    assertEquals(
+      DijkstraTxWits.decode(node(hex(s"a1 01 81 $native"))),
+      Left(EraTxError.Decode(LedgerDecodeError.IndefiniteLength(DecodeField.ScriptKeyHash)))
+    )
   }
 
   test("a redeemer is [tag, index, data, [mem, steps]] with its data as kept") {

@@ -14,6 +14,10 @@ import xyz.kd5ujc.scarab.ledger.era.AllegraScripts
   * fa5547e6 `Dijkstra/Scripts.hs:437-446`).
   */
 class DijkstraNativeScriptEvalSuite extends ScalaCheckSuite:
+  private given xyz.kd5ujc.scarab.ledger.ByteStrings =
+    xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+    )
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
   private def script(raw: Bytes): DijkstraNativeScript =
