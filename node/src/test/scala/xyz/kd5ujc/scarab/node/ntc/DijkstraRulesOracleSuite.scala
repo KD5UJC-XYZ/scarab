@@ -32,7 +32,8 @@ import xyz.kd5ujc.scarab.protocol.Era
   * (`fixtures/reference/dijkstra-rules`, cardano-ledger 9df9f98c, recipe in
   * `scripts/oracle/dijkstra-rules`): the same acceptance, and for a refusal the same predicate
   * failures in the same order, each the same bytes as the reference's `EncCBOR`, written by the
-  * test-side encoder of Dijkstra's era failures ([[DijkstraEraFailureCbor]]).
+  * node's encoder of Dijkstra's era failures ([[DijkstraFailureCbor]]), BBODY's and LEDGERS' by the
+  * test-side encoder ([[DijkstraEraFailureCbor]]).
   *
   * The era-typed UTXOW (`era.rules.DijkstraUtxow`, with its UTXO and Conway's UTXOS, #85) is run on
   * every `utxow` case, from the case's parameters, the certificate state the era-typed CERTS leaves
@@ -215,7 +216,9 @@ class DijkstraRulesOracleSuite extends FunSuite:
       case Right(Right(_)) => Verdict.Accepted
       case Right(Left(fs)) => Verdict.Refused(fs.toChain.toVector.map(eraBytes))
 
-  /** An era failure as the reference writes it ([[DijkstraEraFailureCbor]]). */
+  /** An era failure as the reference writes it ([[DijkstraFailureCbor]],
+    * [[DijkstraEraFailureCbor]]).
+    */
   private def written(r: DijkstraEraFailureCbor.Result[Bytes]): Bytes =
     r.fold(u => fail(s"no encoding: $u"), identity)
 
@@ -238,7 +241,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
   }
 
   private def eraBytes(f: xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraUtxoRun.Rec): Bytes =
-    written(DijkstraEraFailureCbor.utxow(f))
+    written(DijkstraFailureCbor.utxow(f))
 
   private def eraUtxowRun(c: Json, validation: xyz.kd5ujc.scarab.ledger.TxEnv.Validation) =
     import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraCorpus, DijkstraUtxoRun}
@@ -332,7 +335,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
     case Left(defect)    => fail(s"${str(c.hcursor.downField("name"))}: $defect")
     case Right(Right(_)) => Verdict.Accepted
     case Right(Left(fs)) =>
-      Verdict.Refused(fs.toChain.toVector.map(f => written(DijkstraEraFailureCbor.certs(f))))
+      Verdict.Refused(fs.toChain.toVector.map(f => written(DijkstraFailureCbor.certs(f))))
 
   /** Only the two identified W47 pool certificates carry a compressed key (96 bytes) and proof
     * (48). W49's BlsKey decoder requires 192 and 96 uncompressed bytes (cardano-ledger 7e72138b
@@ -648,7 +651,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
         case Left(defect)    => fail(s"$name: $defect")
         case Right(Right(_)) => Verdict.Accepted
         case Right(Left(fs)) =>
-          Verdict.Refused(fs.toChain.toVector.map(f => written(DijkstraEraFailureCbor.entities(f))))
+          Verdict.Refused(fs.toChain.toVector.map(f => written(DijkstraFailureCbor.entities(f))))
       (name, ours, reference(c))
     }
     assertEquals(
@@ -711,7 +714,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
     case Left(defect)    => fail(s"${str(c.hcursor.downField("name"))}: $defect")
     case Right(Right(_)) => Verdict.Accepted
     case Right(Left(fs)) =>
-      Verdict.Refused(fs.toChain.toVector.map(f => written(DijkstraEraFailureCbor.gov(f))))
+      Verdict.Refused(fs.toChain.toVector.map(f => written(DijkstraFailureCbor.gov(f))))
 
   /** The gov cases whose recorded verdict is the w47 build's and to which the rules of
     * cardano-ledger 2db03976 add a failure, with the failure's bytes, pending the oracle's
@@ -828,7 +831,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
       case other                   => fail(s"constitution proposal refused: $other")
     eraGovRun(pool.mapObject(_.remove("proposals")), stored) match
       case Right(Left(failures)) =>
-        val bytes = failures.toChain.toVector.map(f => written(DijkstraEraFailureCbor.gov(f)))
+        val bytes = failures.toChain.toVector.map(f => written(DijkstraFailureCbor.gov(f)))
         // The Haskell refusal names the same registered pool and GovActionId as the pool oracle.
         assertEquals(Verdict.Refused(bytes), reference(pool))
       case other => fail(s"expected DisallowedVoters: $other")
@@ -1043,9 +1046,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
       val expected = reference(caseNamed(name))
       assertEquals(
         if utxowPart.isEmpty then Verdict.Accepted
-        else
-          Verdict.Refused(utxowPart.map(f => payload(written(DijkstraEraFailureCbor.ledger(f)))))
-        ,
+        else Verdict.Refused(utxowPart.map(f => payload(written(DijkstraFailureCbor.ledger(f))))),
         expected,
         name
       )
@@ -1058,7 +1059,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
     val differing = whole.flatMap { (name, fs) =>
       val ours: Verdict =
         if fs.isEmpty then Verdict.Accepted
-        else Verdict.Refused(fs.map(f => payload(written(DijkstraEraFailureCbor.ledger(f)))))
+        else Verdict.Refused(fs.map(f => payload(written(DijkstraFailureCbor.ledger(f)))))
       val expected =
         if name == severalAtRoot then
           reference(caseNamed("bbody/devnet-37")) match

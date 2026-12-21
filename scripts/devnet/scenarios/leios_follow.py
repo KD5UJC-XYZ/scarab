@@ -38,10 +38,12 @@ import shutil
 import subprocess
 import sys
 import time
-from .. import compare, ledgercompare, leios_traces, refusalcorpus
+from .. import compare, ledgercompare, leios_traces, ntclocal, ntcquery, refusalcorpus
+from ..cbor import Tag, enc
 from ..cluster import class_sources, database_mounts, freeze_classes, scala_container
 from ..follower import given_classes
-from ..util import ENTRY, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log
+from ..dijkstra import socket as reference_socket
+from ..util import ENTRY, MAGIC, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log, ref
 
 # the Leios build's alias, which follows it across re-pins; another build's classes (`given_classes`) may predate the
 # alias, so they get the build's own name, `refusalcorpus.LEIOS`
@@ -505,6 +507,78 @@ def ledger_state(args):
                                    new_epoch_fields=ledgercompare.LEIOS_NEW_EPOCH_STATE_FIELDS)
     except Exception as e:  # a defect of the harness is a result to report, not the end of the run
         return {"error": repr(e)[:600], "kind": "harness"}
+
+
+# The stages of `ntclocal._submission_closes` before the transaction was written: a probe that ended there made no
+# submission, so it compares nothing
+UNSENT_STAGES = ("open", "send")
+
+
+def fee_refusal(reply, fee):
+    """Whether the `MsgRejectTx` `reply` (hex) refuses a Dijkstra transaction's fee `fee` as too small:
+    `[2, [[7, failures]]]`, Dijkstra's `ApplyTxErr` in the hard-fork wrapper, with a failure
+    `[1, [1, [0, [5, [fee, minimum]]]]]`: MEMPOOL's `LedgerFailure`, LEDGER's UTXOW, UTXOW's UTXO and UTXO's
+    `FeeTooSmallUTxO`, the mismatch `[supplied, expected]` (`Dijkstra/Rules/Mempool.hs:112-122`, `Ledger.hs:249-261`,
+    `Utxow.hs:387-414`, `Utxo.hs:510-542`, cardano-ledger 8261c3ff)."""
+    try:
+        message = ntcquery.decode_all(bytes.fromhex(reply))
+    except (ValueError, ntcquery.Incomplete):
+        return False
+
+    def pair(x, tag):
+        return isinstance(x, list) and len(x) == 2 and x[0] == tag
+
+    def too_small(failure):
+        if not pair(failure, 1) or not pair(failure[1], 1) or not pair(failure[1][1], 0):
+            return False
+        utxo = failure[1][1][1]
+        return pair(utxo, 5) and isinstance(utxo[1], list) and len(utxo[1]) == 2 and utxo[1][0] == fee
+
+    if not pair(message, 2) or not isinstance(message[1], list) or len(message[1]) != 1:
+        return False
+    era = message[1][0]
+    return pair(era, 7) and isinstance(era[1], list) and any(too_small(f) for f in era[1])
+
+
+def refused_submission(name, root, tx, fee):
+    """The answers of reference node 1 and of the follower to one Dijkstra transaction both must refuse (#1597):
+    `tx`, the signed transaction's bytes paying the fee `fee`, sent as LocalTxSubmission's `[7, #6.24(tx)]` on a
+    connection of its own to each node's socket (`ntclocal.submission_answers`); both must answer `MsgRejectTx` with
+    the same bytes, and the reference's reason must be the fee refused as too small (`fee_refusal`), so that another
+    refusal both share does not pass. A probe that ended before it wrote the transaction (`UNSENT_STAGES`) is no
+    comparison. Returns {"answers", "problems"} or {"error", "kind"[, "answers"]}; never raises."""
+    item = enc([7, Tag(24, tx)])
+
+    def reference():
+        return ntclocal.Session(ref(name), reference_socket(), MAGIC, deadline=30, relay="perl")
+
+    def scala():
+        return ntclocal.Session(None, str(SINGLE_FOLLOWER.directory(root, "scala-sock") / "node.socket"), MAGIC,
+                                host=True, deadline=30)
+
+    try:
+        answers, problems = ntclocal.submission_answers(reference, scala, {"fee-too-small": item})
+    except Exception as e:  # a defect of the harness is a result to report, not the end of the run
+        return {"error": repr(e)[:600], "kind": "harness"}
+    row = answers["fee-too-small"]
+    unsent = sorted(node for node in ("reference", "scala") if row[node].get("stage") in UNSENT_STAGES)
+    if unsent:
+        return {"error": f"the transaction was not sent to {', '.join(unsent)}", "kind": "unsent",
+                "answers": answers}
+    reply = row["reference"].get("reply")
+    if reply is not None and not fee_refusal(reply, fee):
+        problems = problems + [f"the reference's reason is not the fee of {fee} refused as too small: {reply}"]
+    return {"answers": answers, "problems": problems}
+
+
+def submission_verdict(result):
+    """{"problems", "incomplete"} of a `refused_submission` result: answers that differ, or a reply that is not
+    `MsgRejectTx`, fail; a submission not made, or a harness error, leaves the run incomplete (CNF-2)."""
+    if result is None:
+        return {"problems": [], "incomplete": ["no refused transaction was submitted to both nodes"]}
+    if "error" in result:
+        return {"problems": [], "incomplete": [f"the refused submission was not compared: {result['error']}"]}
+    return {"problems": result["problems"], "incomplete": []}
 
 
 def stop(args, process):
