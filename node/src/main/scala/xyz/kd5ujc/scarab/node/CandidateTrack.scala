@@ -5,7 +5,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.ChainSelection
 import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import xyz.kd5ujc.scarab.ledger.PeerError
-import xyz.kd5ujc.scarab.protocol.ChainSync
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
 
 /** What a ChainSync session keeps of its candidate from batch to batch besides the candidate itself
@@ -96,21 +96,25 @@ private[node] object CandidateTrack:
   /** Apply `batch` to `before`, as a session's candidate takes it: each header rolled forward keeps
     * the newest `retained` headers, each rollback goes back to a point or starts the candidate
     * again there. The index is carried from `known` when it is the one of `before`, else found by
-    * one scan of `before`. What validating a header revealed of its block's certificate is as
-    * `certRbOf` has it, the session's header history after the batch.
+    * one scan of `before` under `build`, which decides whether the index keeps what validating each
+    * header revealed of its block's certificate ([[FetchCandidates.CertRbs]]); where it does, that
+    * is as `certRbOf` has it, the session's header history after the batch, and where it does not,
+    * `certRbOf` is not called.
     */
   def move(
       known: Option[FetchCandidates.Announced],
       before: ChainSelection.Candidate,
       batch: Vector[SyncEvent],
       retained: Int,
+      build: ReferenceBuild,
       certRbOf: Bytes => CertRb
   ): Moved =
     val (start, derivation) = known
       .filter(_.candidate eq before)
-      .fold(FetchCandidates.Announced.of(before, certRbOf) -> FetchCandidates.Derivation.Scanned)(
-        _ -> FetchCandidates.Derivation.Carried
-      )
+      .fold(
+        FetchCandidates.Announced.of(before, build, certRbOf) ->
+          FetchCandidates.Derivation.Scanned
+      )(_ -> FetchCandidates.Derivation.Carried)
     batch.foldLeft(Moved(before, derivation, start, Some(Vector.empty))) { (moved, event) =>
       val step = event match
         case SyncEvent.RollForward(header, _) =>
@@ -124,28 +128,32 @@ private[node] object CandidateTrack:
     }
 
 /** A session's candidate as one state (issue 810): the candidate, its track, the revision its
-  * announcements to the fetch decisions are ordered by, and, while the session streams, what it
-  * publishes to its consumer. The reference's client trims its candidate, `theirFrag`, in its own
-  * state whenever our chain changes (`intersectsWithCurrentChain`, ouroboros-consensus 82ecba329
-  * MiniProtocol/ChainSync/Client.hs 942-992, called as it rolls forward and in its waits, 1798),
-  * and writes it for the other components as it rolls forward and back (1518, 1615). Here the
-  * candidate is shared state, and each change of it is one transition of this state, so a batch, a
-  * trim, the publisher's step and a restart never see the candidate apart from its index, the
-  * journal the publisher reads or the cursor it published.
+  * announcements to the fetch decisions are ordered by, while the session streams what it publishes
+  * to its consumer, and the build the session runs under, which decides, each time the candidate's
+  * index is scanned, whether it keeps what validating each header revealed
+  * ([[FetchCandidates.CertRbs]]). The reference's client trims its candidate, `theirFrag`, in its
+  * own state whenever our chain changes (`intersectsWithCurrentChain`, ouroboros-consensus
+  * 82ecba329 MiniProtocol/ChainSync/Client.hs 942-992, called as it rolls forward and in its waits,
+  * 1798), and writes it for the other components as it rolls forward and back (1518, 1615). Here
+  * the candidate is shared state, and each change of it is one transition of this state, so a
+  * batch, a trim, the publisher's step and a restart never see the candidate apart from its index,
+  * the journal the publisher reads or the cursor it published.
   */
 private[node] final case class CandidateState(
     candidate: ChainSelection.Candidate,
     track: CandidateTrack,
     revision: Long,
-    publication: Option[CandidateState.Publication]
+    publication: Option[CandidateState.Publication],
+    build: ReferenceBuild
 ):
-  /** The state after `batch`, with what validating its headers revealed as `certRbOf` has it, as
-    * [[CandidateTrack.move]] moves the candidate and [[CandidateTrack.recorded]] its heights, with
-    * the batch's tip for the publisher, then trimmed to `anchor`, our chain's anchor as the header
-    * gate's history has it ([[trimmed]]); and how the candidate moved. A rollback to a point the
-    * candidate does not hold, one the header gate holds before the candidate's base, starts the
-    * candidate again there and the publisher in a new epoch: it then publishes the rollback to that
-    * point when what it published has no point in common with the candidate.
+  /** The state after `batch`, with what validating its headers revealed as `certRbOf` has it where
+    * the build keeps it, as [[CandidateTrack.move]] moves the candidate and
+    * [[CandidateTrack.recorded]] its heights, with the batch's tip for the publisher, then trimmed
+    * to `anchor`, our chain's anchor as the header gate's history has it ([[trimmed]]); and how the
+    * candidate moved. A rollback to a point the candidate does not hold, one the header gate holds
+    * before the candidate's base, starts the candidate again there and the publisher in a new
+    * epoch: it then publishes the rollback to that point when what it published has no point in
+    * common with the candidate.
     */
   def recorded(
       batch: Vector[SyncEvent],
@@ -154,7 +162,7 @@ private[node] final case class CandidateState(
       anchor: Option[Point],
       certRbOf: Bytes => CertRb = _ => CertRb.Unrevealed
   ): (CandidateState, CandidateTrack.Moved) =
-    val moved = CandidateTrack.move(track.announced, candidate, batch, retained, certRbOf)
+    val moved = CandidateTrack.move(track.announced, candidate, batch, retained, build, certRbOf)
     val tip = batch.lastOption.map {
       case SyncEvent.RollForward(_, tip)  => tip
       case SyncEvent.RollBackward(_, tip) => tip
@@ -166,7 +174,8 @@ private[node] final case class CandidateState(
       publication.map { p =>
         val restarted = if moved.left.isEmpty then p.copy(epoch = p.epoch + 1) else p
         tip.fold(restarted)(at => restarted.copy(tip = Some(at)))
-      }
+      },
+      build
     )
     (anchor.fold(next)(next.trimmed), moved)
 
@@ -182,22 +191,29 @@ private[node] final case class CandidateState(
       .flatMap(p => track.trimmed(candidate, anchor, p.cursor.tip))
       .fold(this)(t => copy(candidate = t.candidate, track = t.track, revision = revision + 1))
 
-  /** A candidate put in place from outside the batches, a new intersection or a Genesis graft, with
-    * its index and the tip the peer gave with it: the publisher takes it in a new epoch.
+  /** `candidate` put in place from outside the batches, a new intersection or a Genesis graft, with
+    * its index, scanned once with what validating its headers revealed as `certRbOf` has it where
+    * the build keeps it, and the tip the peer gave with it: the publisher takes it in a new epoch.
     */
-  def replaced(index: FetchCandidates.Announced, tip: ChainSync.Tip): CandidateState =
+  def replaced(
+      candidate: ChainSelection.Candidate,
+      certRbOf: Bytes => CertRb,
+      tip: ChainSync.Tip
+  ): CandidateState =
+    val index = FetchCandidates.Announced.of(candidate, build, certRbOf)
     CandidateState(
-      index.candidate,
+      candidate,
       track.replaced(index),
       revision + 1,
-      publication.map(p => p.copy(tip = Some(tip), done = false, epoch = p.epoch + 1))
+      publication.map(p => p.copy(tip = Some(tip), done = false, epoch = p.epoch + 1)),
+      build
     )
 
   /** The candidate an external intersection starts from: nothing is published from it until the
     * session streams again.
     */
   def reset(next: ChainSelection.Candidate): CandidateState =
-    CandidateState(next, track, revision + 1, None)
+    CandidateState(next, track, revision + 1, None, build)
 
   /** The heights of the points a FindIntersect offered ([[CandidateTrack.offered]]). */
   def offered(heights: Map[Point, Option[BigInt]]): CandidateState =
@@ -247,12 +263,14 @@ private[node] final case class CandidateState(
     }
 
 private[node] object CandidateState:
-  val initial: CandidateState =
+  /** The state of a session under `build` before its first batch. */
+  def initial(build: ReferenceBuild): CandidateState =
     CandidateState(
       ChainSelection.Candidate(Point.Origin, Vector.empty),
       CandidateTrack.initial,
       0L,
-      None
+      None,
+      build
     )
 
   /** What a streaming session publishes: its `cursor`, the newest candidate published to the

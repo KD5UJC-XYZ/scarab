@@ -39,6 +39,18 @@
     "def node.FetchCandidates.Announced#selected"
    ],
    "reason": "the headers a fetch request takes with the values the candidate's index keeps with them, as the candidate fragment's HeaderWithTime keeps hwtCertRbInfo (HeaderValidation.hs 611 at ouroboros-consensus ee9649b0), read in one pass"
+  },
+  {
+   "definitions": [
+    "def node.FetchCandidates.CertRbs#appended",
+    "def node.FetchCandidates.CertRbs#drop",
+    "def node.FetchCandidates.CertRbs#emptied",
+    "def node.FetchCandidates.CertRbs#take",
+    "def node.FetchCandidates.CertRbs.of",
+    "enum node.FetchCandidates.CertRbs",
+    "object node.FetchCandidates.CertRbs"
+   ],
+   "reason": "what a candidate keeps of each header's certificate value, chosen by the build when its index is scanned: under the Leios build one value per header, as its HeaderWithTime holds hwtCertRbInfo (HeaderValidation.hs 608-624 at ouroboros-consensus ee9649b0); under 11.1 and 11.2 nothing, those releases' HeaderWithTime holding only the header and its time (HeaderValidation.hs 586-589 at 82ecba329d7d054340bf707d44fe6e9ac27cec40, 599-602 at 88ae3dbc203891130b77247d9efd0f5606da1533); the steps keep it aligned with the candidate's headers (#1688)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/FetchCandidates.scala"

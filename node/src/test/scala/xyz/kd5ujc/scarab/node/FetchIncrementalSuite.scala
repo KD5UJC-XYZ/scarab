@@ -9,7 +9,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{ChainSelection, SelectView}
 import xyz.kd5ujc.scarab.ledger.{Fixtures, Header}
 import xyz.kd5ujc.scarab.network.selection.{BlockFetchPolicy, Fetched, FetchMode, GenesisBlockFetch}
-import xyz.kd5ujc.scarab.protocol.ChainSync
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
 
 /** The candidate index, the heights and the decision stages that issue 810 carries from one batch
@@ -110,7 +110,10 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     forAll(Gen.listOfN(40, ops), Gen.choose(0, 7), Gen.long, Gen.long) {
       (steps, retained, taken, cut) =>
         val start =
-          FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, Vector.empty))
+          FetchCandidates.Announced.of(
+            ChainSelection.Candidate(Point.Origin, Vector.empty),
+            ReferenceBuild.Leios
+          )
         steps
           .foldLeft((start, Vector.empty[Header], Prop.passed)) {
             case ((announced, seen, prop), op) =>
@@ -138,7 +141,11 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
                 seenNext,
                 prop && (next.candidate == expected) :| s"candidate after $op" &&
                   leftExactly :| s"left points after $op" && agrees(next, taken, cut) &&
-                  agrees(FetchCandidates.Announced.of(next.candidate), taken, cut)
+                  agrees(
+                    FetchCandidates.Announced.of(next.candidate, ReferenceBuild.Leios),
+                    taken,
+                    cut
+                  )
               )
           }
           ._3
@@ -197,6 +204,7 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
                   session.candidate,
                   batch,
                   retained,
+                  ReferenceBuild.Leios,
                   _ => CertRb.Unrevealed
                 )
               val received = batch.collect { case SyncEvent.RollForward(h, _) =>
@@ -226,7 +234,10 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
               )
               // a restart leaves the track; a graft installs the index it announced
               val track =
-                if grafted then session.track.replaced(FetchCandidates.Announced.of(candidate))
+                if grafted then
+                  session.track.replaced(
+                    FetchCandidates.Announced.of(candidate, ReferenceBuild.Leios)
+                  )
                 else session.track
               (session.copy(candidate = candidate, track = track), prop)
         }
@@ -243,7 +254,14 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
       ) { case ((candidate, track, scans, filters), headers) =>
         val batch = headers.map(SyncEvent.RollForward(_, ChainSync.Tip.Origin))
         val moved =
-          CandidateTrack.move(track.announced, candidate, batch, retained, _ => CertRb.Unrevealed)
+          CandidateTrack.move(
+            track.announced,
+            candidate,
+            batch,
+            retained,
+            ReferenceBuild.Leios,
+            _ => CertRb.Unrevealed
+          )
         val scanned = if moved.start == FetchCandidates.Derivation.Scanned then 1 else 0
         val filtered = if track.carries(moved) then 0 else 1
         (
@@ -261,7 +279,8 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     val long = Fixtures.chain(20000, salt = 1)
     val carried = xyz.kd5ujc.scarab.ledger.PreprodDeepTx.onSmallStack(
       long.foldLeft(
-        FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, Vector.empty))
+        FetchCandidates.Announced
+          .of(ChainSelection.Candidate(Point.Origin, Vector.empty), ReferenceBuild.Leios)
       ) { (announced, h) =>
         announced.forward(h, CertRb.Unrevealed, 30000).announced
       }
@@ -337,7 +356,8 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     case Change.Steps(peer, codes) =>
       val start = world.peers.getOrElse(
         peer,
-        FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, Vector.empty))
+        FetchCandidates.Announced
+          .of(ChainSelection.Candidate(Point.Origin, Vector.empty), ReferenceBuild.Leios)
       )
       val (announced, seen) = codes.foldLeft((start, world.seen)) { case ((a, seen), op) =>
         event(op, a.candidate, seen) match
@@ -353,7 +373,9 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
       )
       val candidate =
         ChainSelection.Candidate(main.lift(base).fold(Point.Origin)(_.point), kept ++ forked)
-      world.copy(peers = world.peers.updated(peer, FetchCandidates.Announced.of(candidate)))
+      world.copy(peers =
+        world.peers.updated(peer, FetchCandidates.Announced.of(candidate, ReferenceBuild.Leios))
+      )
     case Change.Leave(peer) =>
       world.copy(peers = world.peers - peer, weighings = world.weighings - peer)
     case Change.Select(anchor, length, fork) =>
@@ -390,7 +412,7 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
             // fresh index of the empty candidate for them at every decision
             val unannounced = Vector(4, 5).map(id =>
               id -> FetchCandidates.Announced
-                .of(ChainSelection.Candidate(Point.Origin, Vector.empty))
+                .of(ChainSelection.Candidate(Point.Origin, Vector.empty), ReferenceBuild.Leios)
             )
             val peers = world.peers.toVector.sortBy(_._1) ++ unannounced
             val decided = peers.map { (id, announced) =>
@@ -483,7 +505,10 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     val local = localOf(5, 10, 0)
     val view = FetchCoordinator.viewOf(None, Some(local))
     val announced =
-      FetchCandidates.Announced.of(ChainSelection.Candidate(main(3).point, main.slice(4, 30)))
+      FetchCandidates.Announced.of(
+        ChainSelection.Candidate(main(3).point, main.slice(4, 30)),
+        ReferenceBuild.Leios
+      )
     val restriction = ChainSelection.tiebreakerFor(main(29).era)
     val (first, _) =
       FetchCoordinator.stages(None, view, announced, restriction, false, Fetched.none)
@@ -512,7 +537,14 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     val retained = 8
     val first = main.take(5).map(SyncEvent.RollForward(_, ChainSync.Tip.Origin))
     val start = ChainSelection.Candidate(Point.Origin, Vector.empty)
-    val once = CandidateTrack.move(None, start, first, retained, _ => CertRb.Unrevealed)
+    val once = CandidateTrack.move(
+      None,
+      start,
+      first,
+      retained,
+      ReferenceBuild.Leios,
+      _ => CertRb.Unrevealed
+    )
     val track = CandidateTrack.initial.recorded(once, Map.empty)
     val batch = main.slice(5, 7).map(SyncEvent.RollForward(_, ChainSync.Tip.Origin))
     val moved = CandidateTrack.move(
@@ -520,6 +552,7 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
       once.announced.candidate,
       batch,
       retained,
+      ReferenceBuild.Leios,
       _ => CertRb.Unrevealed
     )
     // the FindIntersect lands after the candidate moved and before its heights were recorded
@@ -544,6 +577,7 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
       start,
       main.take(5).map(SyncEvent.RollForward(_, ChainSync.Tip.Origin)),
       retained,
+      ReferenceBuild.Leios,
       _ => CertRb.Unrevealed
     )
     val track = CandidateTrack.initial.recorded(once, Map.empty)
@@ -554,7 +588,14 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     )
     val batch = main.slice(5, 7).map(SyncEvent.RollForward(_, ChainSync.Tip.Origin))
     val moved =
-      CandidateTrack.move(track.announced, replaced, batch, retained, _ => CertRb.Unrevealed)
+      CandidateTrack.move(
+        track.announced,
+        replaced,
+        batch,
+        retained,
+        ReferenceBuild.Leios,
+        _ => CertRb.Unrevealed
+      )
     assertEquals(moved.start, FetchCandidates.Derivation.Scanned)
     assert(!track.carries(moved))
     assertEquals(
@@ -562,9 +603,16 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
       FetchDecisionModel.candidateAfter(replaced, batch, retained)
     )
     // a graft installs the index it announced, so the batch after it carries that index
-    val grafted = track.replaced(FetchCandidates.Announced.of(replaced))
+    val grafted = track.replaced(FetchCandidates.Announced.of(replaced, ReferenceBuild.Leios))
     val next =
-      CandidateTrack.move(grafted.announced, replaced, batch, retained, _ => CertRb.Unrevealed)
+      CandidateTrack.move(
+        grafted.announced,
+        replaced,
+        batch,
+        retained,
+        ReferenceBuild.Leios,
+        _ => CertRb.Unrevealed
+      )
     assertEquals(next.start, FetchCandidates.Derivation.Carried)
     assert(!grafted.carries(next))
   }
@@ -573,7 +621,10 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     // two headers that never extend each other, alternating, in a window of two: every pair is cut
     val a = Fixtures.header(1, 1, None, 1)
     val b = Fixtures.header(2, 2, None, 2)
-    val start = FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, Vector.empty))
+    val start = FetchCandidates.Announced.of(
+      ChainSelection.Candidate(Point.Origin, Vector.empty),
+      ReferenceBuild.Leios
+    )
     def appended(announced: FetchCandidates.Announced, i: Long) =
       announced.forward(if i % 2 == 0 then a else b, CertRb.Unrevealed, 2).announced
     val near = (0L until FetchCandidates.Announced.Rebase - 2).foldLeft(start)(appended)
@@ -596,7 +647,10 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
 
   test("spans are cut to the candidate") {
     val announced =
-      FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, main.take(3)))
+      FetchCandidates.Announced.of(
+        ChainSelection.Candidate(Point.Origin, main.take(3)),
+        ReferenceBuild.Leios
+      )
     assertEquals(
       announced.fragments(Vector(FetchCandidates.Span(-4, 1), FetchCandidates.Span(2, 9))),
       FetchDecisionModel.fragmentsOf(Vector(main(0), main(2)))
@@ -607,7 +661,14 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     val retained = 8
     val start = ChainSelection.Candidate(Point.Origin, Vector.empty)
     val first = main.take(5).map(SyncEvent.RollForward(_, ChainSync.Tip.Origin))
-    val once = CandidateTrack.move(None, start, first, retained, _ => CertRb.Unrevealed)
+    val once = CandidateTrack.move(
+      None,
+      start,
+      first,
+      retained,
+      ReferenceBuild.Leios,
+      _ => CertRb.Unrevealed
+    )
     // heights of retained points from the first batch, and one FindIntersect offered earlier
     val seeded = CandidateTrack.initial
       .offered(Map(main(40).point -> Some(main(40).blockNo), Point.Origin -> None))
@@ -621,11 +682,12 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
       once.announced.candidate,
       batch,
       retained,
+      ReferenceBuild.Leios,
       _ => CertRb.Unrevealed
     )
     // a graft of another candidate lands after the move and before the record
     val graft = ChainSelection.Candidate(main(1).point, main.slice(2, 4))
-    val grafted = seeded.replaced(FetchCandidates.Announced.of(graft))
+    val grafted = seeded.replaced(FetchCandidates.Announced.of(graft, ReferenceBuild.Leios))
     val received = batch.collect { case SyncEvent.RollForward(h, _) =>
       h.point -> Some(h.blockNo)
     }.toMap
@@ -638,7 +700,14 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     assert(recorded.heights.size > 2)
     // the batch after it starts from the graft, which is not the candidate the record left
     val after =
-      CandidateTrack.move(recorded.announced, graft, batch, retained, _ => CertRb.Unrevealed)
+      CandidateTrack.move(
+        recorded.announced,
+        graft,
+        batch,
+        retained,
+        ReferenceBuild.Leios,
+        _ => CertRb.Unrevealed
+      )
     assertEquals(after.start, FetchCandidates.Derivation.Scanned)
     assertEquals(
       after.announced.candidate,
@@ -651,7 +720,10 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
       Gen.listOfN(40, Gen.zip(ops, Gen.option(ops))),
       Gen.choose(0, 7)
     ) { (steps, retained) =>
-      val start = FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, Vector.empty))
+      val start = FetchCandidates.Announced.of(
+        ChainSelection.Candidate(Point.Origin, Vector.empty),
+        ReferenceBuild.Leios
+      )
       steps
         .foldLeft((start, Vector.empty[Header], Prop.passed)) {
           case ((announced, seen, prop), (op, trim)) =>
@@ -763,7 +835,7 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
       val tip = ChainSync.Tip.Origin
       val start =
         Streamed(
-          CandidateState.initial.streaming,
+          CandidateState.initial(ReferenceBuild.Leios).streaming,
           Point.Origin,
           Vector.empty,
           Prop.passed
@@ -884,7 +956,8 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
             val point = known(from + seed % (known.size - from))
             seen.copy(state =
               state.replaced(
-                FetchCandidates.Announced.of(ChainSelection.Candidate(point, Vector.empty)),
+                ChainSelection.Candidate(point, Vector.empty),
+                _ => CertRb.Unrevealed,
                 tip
               )
             )
@@ -914,10 +987,10 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     def published(state: CandidateState) =
       state.published(4).fold(e => fail(s"publication failed: $e"), identity)
     // the session intersected at the fifth header and published two more
-    val intersected = CandidateState.initial.streaming.replaced(
-      FetchCandidates.Announced.of(ChainSelection.Candidate(main(4).point, Vector.empty)),
-      tip
-    )
+    val intersected = CandidateState
+      .initial(ReferenceBuild.Leios)
+      .streaming
+      .replaced(ChainSelection.Candidate(main(4).point, Vector.empty), _ => CertRb.Unrevealed, tip)
     val (sent, first) = published(forward(forward(intersected, 5), 6))
     // the first publication of the new epoch rolls back to the intersection
     assertEquals(
@@ -981,6 +1054,7 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
                   session.candidate,
                   batch,
                   retained,
+                  ReferenceBuild.Leios,
                   _ => CertRb.Unrevealed
                 )
               val received = batch.collect { case SyncEvent.RollForward(h, _) =>

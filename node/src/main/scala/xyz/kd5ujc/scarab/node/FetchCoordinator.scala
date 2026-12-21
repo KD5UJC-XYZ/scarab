@@ -488,7 +488,7 @@ final class FetchCoordinator[F[_]: Async] private (
       val remaining = flight.flatMap(_.remaining)
       val restriction =
         ChainSelection.tiebreakerFor(tipOf(peer).fold(xyz.kd5ujc.scarab.protocol.Era.Byron)(_.era))
-      val chain = peer.announced.getOrElse(FetchCandidates.Announced.of(candidateOf(peer)))
+      val chain = peer.announced.getOrElse(indexOf(candidateOf(peer)))
       val (weighing, chosen) =
         stages(peer.weighing, selected, chain, restriction, useGenesis, s.fetched)
       id -> weighing -> BlockFetchPolicy.Candidate(
@@ -568,6 +568,12 @@ final class FetchCoordinator[F[_]: Async] private (
     }
     (after, requested, useGenesis)
 
+  /** The index of `candidate`, which no header gate checked, under this coordinator's build: of its
+    * headers nothing is revealed where the build keeps their values.
+    */
+  private[node] def indexOf(candidate: ChainSelection.Candidate): FetchCandidates.Announced =
+    FetchCandidates.Announced.of(candidate, build)
+
   /** The headers of `hashes` on the session's candidate, oldest first, with what the request holds
     * of them for the blocks it fetches to be matched with (`blockMatchesHeader`,
     * ouroboros-consensus ee9649b0 `BlockFetch/ClientInterface.hs` 180-188): under the Leios build
@@ -579,10 +585,9 @@ final class FetchCoordinator[F[_]: Async] private (
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
         (candidateOf(peer).headers.filter(h => hashes(h.hash)), Matching.Uncertified)
       case ReferenceBuild.Leios =>
-        peer.announced.fold((Vector.empty[Header], Matching.Validated(Map.empty))) { announced =>
-          val (headers, certRbs) = announced.selected(hashes)
-          (headers, Matching.Validated(certRbs))
-        }
+        peer.announced.fold((Vector.empty[Header], Matching.Validated(Map.empty)))(
+          _.selected(hashes)
+        )
 
   /** `addNewFetchRequest` (ClientState.hs:484–530): add `headers` (`fragments` ranges) to the
     * peer's request slot, merged with a request its client has not taken yet as the `FetchRequest`
@@ -874,7 +879,7 @@ object FetchCoordinator:
         performance: FetchGsv.PeerGsv,
         candidate: Option[ChainSelection.Candidate] = None
     ): F[Unit] =
-      owner.announce(id, tip, performance, candidate.map(FetchCandidates.Announced.of(_)), None)
+      owner.announce(id, tip, performance, candidate.map(owner.indexOf), None)
 
     /** Report the session's candidate with the index its session carried to it, so that nothing of
       * it is scanned again, as of `revision` of the session's candidate state: it replaces only the

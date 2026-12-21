@@ -59,6 +59,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.FetchCoordinator#indexOf"
+   ],
+   "reason": "the index of a candidate no header gate checked, under the coordinator's build (#1688)"
+  },
+  {
+   "definitions": [
     "def node.FetchCoordinator.Allocation#certRbOf",
     "def node.FetchCoordinator.Matching#certRbOf",
     "def node.FetchCoordinator.Matching#merged",

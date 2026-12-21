@@ -51,6 +51,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.Peer.Settings#build"
+   ],
+   "reason": "the build a session's fetch and candidate run under: the one the settings name, else the default (#1688)"
+  },
+  {
+   "definitions": [
     "def node.Peer.ownPool"
    ],
    "reason": "the pool of a session made without the node's shared one (tools, tests), which the reference does not have: its BlockFetch always runs in the node kernel; it decides under the peer's build as the node's pool does under the run's (#1688)"

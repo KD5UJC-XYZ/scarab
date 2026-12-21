@@ -64,7 +64,9 @@ class CertRbCarrySuite extends FailsOnUncaught:
     )
 
   private def carried(index: FetchCandidates.Announced): Map[Bytes, CertRb] =
-    index.selected(index.candidate.headers.map(_.hash).toSet)._2
+    index.selected(index.candidate.headers.map(_.hash).toSet)._2 match
+      case FetchCoordinator.Matching.Validated(held) => held
+      case FetchCoordinator.Matching.Uncertified     => fail("the index keeps no values")
   private def expected(index: FetchCandidates.Announced): Map[Bytes, CertRb] =
     index.candidate.headers.map(h => h.hash -> value(h)).toMap
 
@@ -89,7 +91,8 @@ class CertRbCarrySuite extends FailsOnUncaught:
     do
       val headers = chain.take(8)
       val forwarded = headers.foldLeft(
-        FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, Vector.empty))
+        FetchCandidates.Announced
+          .of(ChainSelection.Candidate(Point.Origin, Vector.empty), ReferenceBuild.Leios)
       )((index, h) => index.forward(h, value(h), retained).announced)
       assertEquals(carried(forwarded), expected(forwarded), s"retained $retained")
       assertEquals(forwarded.candidate.headers.size, retained.min(8))
@@ -105,6 +108,7 @@ class CertRbCarrySuite extends FailsOnUncaught:
     // a scan takes the values the history gives
     val scanned = FetchCandidates.Announced.of(
       ChainSelection.Candidate(Point.Origin, chain.take(5)),
+      ReferenceBuild.Leios,
       history(chain.take(5)).certRbOf
     )
     assertEquals(carried(scanned), expected(scanned))
@@ -113,7 +117,9 @@ class CertRbCarrySuite extends FailsOnUncaught:
     // the candidate state after the batch, with the values the history held as it was accepted
     val held = history(chain.take(5))
     val batch = chain.take(5).map(SyncEvent.RollForward(_, tip))
-    val (state, _) = CandidateState.initial.recorded(batch, 100, Map.empty, None, held.certRbOf)
+    val (state, _) = CandidateState
+      .initial(ReferenceBuild.Leios)
+      .recorded(batch, 100, Map.empty, None, held.certRbOf)
     // the session's history then moves on: a late look-up would find nothing
     val moved = held.rollback(chain(0).point).getOrElse(fail("no rollback"))
     chain.slice(1, 5).foreach(h => assertEquals(moved.certRbOf(h.hash), CertRb.Unrevealed))
@@ -149,6 +155,7 @@ class CertRbCarrySuite extends FailsOnUncaught:
       ChainSelection.Local(Point.Origin, SelectView(-1, 0, None, 0, None), Vector.empty)
     val index = FetchCandidates.Announced.of(
       ChainSelection.Candidate(Point.Origin, chain.take(5)),
+      ReferenceBuild.Leios,
       history(chain.take(5)).certRbOf
     )
     List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).traverse_ { build =>
@@ -173,6 +180,81 @@ class CertRbCarrySuite extends FailsOnUncaught:
         chain.take(5).foreach(h => assertEquals(request.certRbOf(h.hash), CertRb.Revealed(None)))
     }
 
+  test("under 11.1 and 11.2 a session's candidate neither looks up nor keeps any header's value"):
+    // the reference's candidate headers of those releases hold no such value (`HeaderWithTime`):
+    // the candidate's index is built without one, through every step a batch takes, so the
+    // look-up the session hands it is never called
+    def unread(build: ReferenceBuild): Bytes => CertRb =
+      hash => fail(s"${build.name}: the value of ${hash.hex} was looked up")
+    val batch: Vector[SyncEvent] =
+      chain.take(6).map(SyncEvent.RollForward(_, tip)) ++
+        Vector(SyncEvent.RollBackward(chain(2).point, tip)) ++
+        chain.slice(3, 9).map(SyncEvent.RollForward(_, tip)) ++
+        // a point the candidate does not hold: it starts again there
+        Vector(SyncEvent.RollBackward(chain(10).point, tip))
+    List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+      val (state, moved) =
+        CandidateState.initial(build).recorded(batch.take(13), 4, Map.empty, None, unread(build))
+      val index = state.track.announced.getOrElse(fail("no index"))
+      assertEquals(index.candidate.headers, chain.slice(5, 9), build.name)
+      assertEquals(moved.start, FetchCandidates.Derivation.Scanned)
+      val hashes = index.candidate.headers.map(_.hash).toSet
+      assertEquals(
+        index.selected(hashes),
+        (chain.slice(5, 9), FetchCoordinator.Matching.Uncertified),
+        build.name
+      )
+      // carried on through a trim, a rollback to a point it does not hold, and a scan
+      val trimmed = index.trimmedTo(chain(6).point, chain(8).point).announced
+      assertEquals(trimmed.selected(hashes)._2, FetchCoordinator.Matching.Uncertified)
+      val (reset, _) = state.recorded(batch.drop(13), 4, Map.empty, None, unread(build))
+      val restarted = reset.track.announced.getOrElse(fail("no index"))
+      assertEquals(restarted.candidate, ChainSelection.Candidate(chain(10).point, Vector.empty))
+      val after = restarted.forward(chain(11), fail("read"), 4).announced
+      assertEquals(after.selected(Set(chain(11).hash))._2, FetchCoordinator.Matching.Uncertified)
+      // a candidate put in place from outside the batches is scanned under the session's build
+      val grafted = state
+        .replaced(ChainSelection.Candidate(Point.Origin, chain.take(5)), unread(build), tip)
+        .track
+        .announced
+        .getOrElse(fail("no index"))
+      assertEquals(
+        grafted.selected(chain.take(5).map(_.hash).toSet)._2,
+        FetchCoordinator.Matching.Uncertified
+      )
+    }
+
+  test("under the Leios build a session's candidate keeps each header's value through every step"):
+    // the same batch as the release builds' case, under the Leios build: each header kept with
+    // the value the session's history gives, after the rollbacks and the restart as before them
+    val batch: Vector[SyncEvent] =
+      chain.take(6).map(SyncEvent.RollForward(_, tip)) ++
+        Vector(SyncEvent.RollBackward(chain(2).point, tip)) ++
+        chain.slice(3, 9).map(SyncEvent.RollForward(_, tip))
+    val looked = history(chain.take(9)).certRbOf
+    val (state, _) =
+      CandidateState.initial(ReferenceBuild.Leios).recorded(batch, 4, Map.empty, None, looked)
+    val index = state.track.announced.getOrElse(fail("no index"))
+    assertEquals(index.candidate.headers, chain.slice(5, 9))
+    assertEquals(carried(index), expected(index))
+    val (reset, _) = state.recorded(
+      Vector(SyncEvent.RollBackward(chain(10).point, tip)),
+      4,
+      Map.empty,
+      None,
+      looked
+    )
+    val restarted = reset.track.announced.getOrElse(fail("no index"))
+    assertEquals(carried(restarted), Map.empty[Bytes, CertRb])
+    val after = restarted.forward(chain(11), value(chain(11)), 4).announced
+    assertEquals(carried(after), Map(chain(11).hash -> value(chain(11))))
+    val grafted = state
+      .replaced(ChainSelection.Candidate(Point.Origin, chain.take(5)), looked, tip)
+      .track
+      .announced
+      .getOrElse(fail("no index"))
+    assertEquals(carried(grafted), expected(grafted))
+
   test("a request merged with one its client has not taken keeps the values of both"):
     // two decisions before the client takes its request: the second request's headers are
     // merged into the first's (`addNewFetchRequest`'s `FetchRequest` semigroup)
@@ -181,6 +263,7 @@ class CertRbCarrySuite extends FailsOnUncaught:
     def index(n: Int): FetchCandidates.Announced =
       FetchCandidates.Announced.of(
         ChainSelection.Candidate(Point.Origin, chain.take(n)),
+        ReferenceBuild.Leios,
         history(chain.take(n)).certRbOf
       )
     for
@@ -227,6 +310,7 @@ class CertRbCarrySuite extends FailsOnUncaught:
       )
     val index = FetchCandidates.Announced.of(
       ChainSelection.Candidate(Point.Origin, chain.take(5)),
+      ReferenceBuild.Leios,
       history(chain.take(5)).certRbOf
     )
     def requested(build: Option[ReferenceBuild]): IO[FetchCoordinator.Allocation] =

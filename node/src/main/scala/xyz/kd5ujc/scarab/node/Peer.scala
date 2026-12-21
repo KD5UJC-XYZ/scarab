@@ -383,7 +383,11 @@ object Peer:
       byronEpochSlots: BigInt,
       pipelineWindow: ChainSyncPipelineDecision.Window = ChainSyncPipelineDecision.Window.Default,
       referenceBuild: Option[ReferenceBuild] = None
-  )
+  ):
+    /** The build the session's fetch takes its decisions and keeps its candidate under: the one the
+      * settings name, else the default.
+      */
+    def build: ReferenceBuild = referenceBuild.getOrElse(ReferenceBuild.Default)
 
   /** The pool a session makes for itself when [[over]] is given none: its fetch decisions are taken
     * under the peer's build, the default build where the settings name none, so that under the
@@ -393,11 +397,7 @@ object Peer:
     * build, does.
     */
   private[node] def ownPool[F[_]: Async](settings: Settings): F[BlockPool[F]] =
-    BlockPool.create[F](
-      BlockPool.FetchPolicy(),
-      BlockPool.AttributionPolicy(),
-      settings.referenceBuild.getOrElse(ReferenceBuild.Default)
-    )
+    BlockPool.create[F](BlockPool.FetchPolicy(), BlockPool.AttributionPolicy(), settings.build)
 
   /** The points one FindIntersect offers from `candidates`, our chain's retained blocks newest
     * first and then its anchor, picked as the reference's ChainSync client picks them from its
@@ -633,7 +633,7 @@ object Peer:
       supervisor <- OrderedSupervisor[F]
       held <- Resource.eval(
         Deferred[F, Unit].flatMap(signal =>
-          Ref.of[F, Held[F]](Held(CandidateState.initial, signal))
+          Ref.of[F, Held[F]](Held(CandidateState.initial(settings.build), signal))
         )
       )
       owned <- Resource.eval(Deferred[F, Ref[F, HeaderGate.Grafting[F]]])
@@ -1490,10 +1490,8 @@ object Peer:
                 .flatMap(history =>
                   commit(
                     _.replaced(
-                      FetchCandidates.Announced.of(
-                        candidate,
-                        history.fold((_: Bytes) => CertRb.Unrevealed)(h => h.certRbOf)
-                      ),
+                      candidate,
+                      history.fold((_: Bytes) => CertRb.Unrevealed)(h => h.certRbOf),
                       tip
                     )
                   )

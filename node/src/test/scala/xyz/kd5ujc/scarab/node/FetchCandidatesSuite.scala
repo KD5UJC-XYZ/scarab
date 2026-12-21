@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.consensus.{ChainSelection, SelectView}
 import xyz.kd5ujc.scarab.ledger.{Fixtures, Header}
 import xyz.kd5ujc.scarab.network.selection.BlockFetchPolicy.Refusal
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 class FetchCandidatesSuite extends FunSuite:
   private val flavor = ChainSelection.Tiebreaker.Restricted(5)
@@ -27,7 +28,8 @@ class FetchCandidatesSuite extends FunSuite:
       FetchCandidates.select(
         flavor,
         selected,
-        FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, chain))
+        FetchCandidates.Announced
+          .of(ChainSelection.Candidate(Point.Origin, chain), ReferenceBuild.Default)
       )
     assertEquals(
       result,
@@ -40,7 +42,11 @@ class FetchCandidatesSuite extends FunSuite:
     val fork = Fixtures.chain(3, salt = 7, from = Some(chain(0)))
     val candidate = ChainSelection.Candidate(Point.Origin, Vector(chain(0)) ++ fork)
     assertEquals(
-      FetchCandidates.select(flavor, local(chain), FetchCandidates.Announced.of(candidate)),
+      FetchCandidates.select(
+        flavor,
+        local(chain),
+        FetchCandidates.Announced.of(candidate, ReferenceBuild.Default)
+      ),
       Right(FetchCandidates.Selection(chain(0).point, fork, Vector(fork)))
     )
   }
@@ -53,7 +59,8 @@ class FetchCandidatesSuite extends FunSuite:
           .select(
             flavor,
             local(chain),
-            FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, headers))
+            FetchCandidates.Announced
+              .of(ChainSelection.Candidate(Point.Origin, headers), ReferenceBuild.Default)
           ),
         Left(Refusal.ChainNotPlausible)
       )
@@ -66,11 +73,16 @@ class FetchCandidatesSuite extends FunSuite:
     val elsewhere = Fixtures.header(20, 100, Some(base.hash))
     val candidate = ChainSelection.Candidate(base.point, Vector(elsewhere))
     assertEquals(
-      FetchCandidates.select(flavor, local(chain), FetchCandidates.Announced.of(candidate)),
+      FetchCandidates.select(
+        flavor,
+        local(chain),
+        FetchCandidates.Announced.of(candidate, ReferenceBuild.Default)
+      ),
       Left(Refusal.ChainNotPlausible)
     )
     assertEquals(
-      FetchCandidates.suffix(local(chain), FetchCandidates.Announced.of(candidate)),
+      FetchCandidates
+        .suffix(local(chain), FetchCandidates.Announced.of(candidate, ReferenceBuild.Default)),
       Left(Refusal.IntersectionTooDeep)
     )
   }
@@ -88,7 +100,8 @@ class FetchCandidatesSuite extends FunSuite:
       FetchCandidates.select(
         flavor,
         selected,
-        FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, chain))
+        FetchCandidates.Announced
+          .of(ChainSelection.Candidate(Point.Origin, chain), ReferenceBuild.Default)
       ),
       Right(FetchCandidates.Selection(chain(3).point, chain.drop(4), Vector(chain.drop(4))))
     )
@@ -101,7 +114,8 @@ class FetchCandidatesSuite extends FunSuite:
       FetchCandidates.select(
         flavor,
         local(Vector.empty),
-        FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, chain)),
+        FetchCandidates.Announced
+          .of(ChainSelection.Candidate(Point.Origin, chain), ReferenceBuild.Default),
         h => fetched(h.point)
       ),
       Right(
@@ -116,7 +130,8 @@ class FetchCandidatesSuite extends FunSuite:
       FetchCandidates.select(
         flavor,
         local(Vector.empty),
-        FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, chain)),
+        FetchCandidates.Announced
+          .of(ChainSelection.Candidate(Point.Origin, chain), ReferenceBuild.Default),
         h => chain.map(_.point).toSet(h.point)
       ),
       Left(Refusal.AlreadyFetched)
@@ -137,7 +152,8 @@ class FetchCandidatesSuite extends FunSuite:
       FetchCandidates.plausible(
         flavor,
         selected,
-        FetchCandidates.Announced.of(ChainSelection.Candidate(anchor.point, Vector(boundary)))
+        FetchCandidates.Announced
+          .of(ChainSelection.Candidate(anchor.point, Vector(boundary)), ReferenceBuild.Default)
       )
     )
     assertEquals(
@@ -145,7 +161,8 @@ class FetchCandidatesSuite extends FunSuite:
         .select(
           flavor,
           selected,
-          FetchCandidates.Announced.of(ChainSelection.Candidate(anchor.point, Vector(boundary)))
+          FetchCandidates.Announced
+            .of(ChainSelection.Candidate(anchor.point, Vector(boundary)), ReferenceBuild.Default)
         ),
       Right(FetchCandidates.Selection(anchor.point, Vector(boundary), Vector(Vector(boundary))))
     )

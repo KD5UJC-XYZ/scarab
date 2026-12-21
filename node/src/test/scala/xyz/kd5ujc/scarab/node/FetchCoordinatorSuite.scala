@@ -17,6 +17,7 @@ import xyz.kd5ujc.scarab.network.selection.{
   Gsm
 }
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import scala.concurrent.duration.*
 
 import FetchTesting.*
@@ -706,7 +707,8 @@ class FetchCoordinatorSuite extends FailsOnUncaught:
     val headers = Vector(FetchTesting.header(1), FetchTesting.header(2), FetchTesting.header(3))
     val whole = ChainSelection.Candidate(Point.Origin, headers)
     val trimmed = ChainSelection.Candidate(headers(0).point, headers.drop(1))
-    def index(candidate: ChainSelection.Candidate) = FetchCandidates.Announced.of(candidate)
+    def index(candidate: ChainSelection.Candidate) =
+      FetchCandidates.Announced.of(candidate, ReferenceBuild.Default)
     def sizes(coordinator: FetchCoordinator[IO]) =
       coordinator.diagnostics.map(_.map(_.candidateHeaders))
     (FetchCoordinator.create[IO](), IO.unique, IO.unique).flatMapN { (coordinator, one, other) =>
