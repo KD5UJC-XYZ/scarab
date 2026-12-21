@@ -253,11 +253,13 @@ Each write answers with a receipt, as the reference's does since rc-2026w50 (`Bo
 partition the point's reads go to at that moment: `BodyUnavailable` where that partition has no body at the
 point, since a promotion retired it or no body was written, and otherwise which transactions it holds, with
 those refused for their size apart. So a write at a point older than the promoted slot, which is dropped, is
-still confirmed if the immutable partition holds the endorser block. A receipt is never read between a
-promotion's or a truncation's change of the promoted slot and the rows that change goes with: a lock of its own
-keeps them apart, which a promotion takes to move the slot and not while it copies
-(`Impl/SQLite.hs:127-130, 285-299` and `Impl/SQLite/Maintenance.hs:102-211` at ee9649b0). A receipt says what was
-held when it was read, and a later promotion can still retire the point.
+still confirmed if the immutable partition holds the endorser block. A receipt is read under a lock of its own
+(`confirmationVar`, `Impl/SQLite.hs:127-130, 285-299` at ee9649b0), which excludes only the moves of the promoted
+slot and a truncation's deletion. A promotion takes it to move the slot, not while it copies: a receipt may be read
+after a promotion's immutable copies commit and before its slot is published, and it follows the old boundary,
+reading the partition the point's reads still go to (`Impl/SQLite/Maintenance.hs:134-143`). A truncation holds it
+across both its deletion of the immutable rows and the move of the slot, so no receipt is read between the two
+(`:185-211`). A receipt says what was held when it was read, and a later promotion can still retire the point.
 
 `promoteToImmutable` promotes the endorser blocks it is given, all of them or none, in one batch, as the
 reference's does (`sqlPromoteToImmutable`, `Impl/SQLite/Maintenance.hs:104-168` at d6856cd1). One the
