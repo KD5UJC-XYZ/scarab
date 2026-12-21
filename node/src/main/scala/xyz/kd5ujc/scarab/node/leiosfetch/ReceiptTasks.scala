@@ -138,7 +138,9 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
   /** `forkReceipt` (`ReceiptTasks.hs:106-128` at ee9649b0): `action` as a receipt of the node, on a
     * fiber of its own that starts only once it is installed, so that a fast receipt cannot end
     * before it is. Called by a registered producer after the writer's acceptance; a closing scope
-    * still takes it. A receipt that ends well leaves at once; one that fails records its fault.
+    * still takes it. A receipt that ends well leaves at once; one that fails records its fault, and
+    * so does one cancelled but by the abort, as [[Faults.cancelled]]: the reference's child catches
+    * every exception of its action, an asynchronous one included, and records it.
     */
   def forkReceipt(action: Handle[F, E] ?=> F[Unit]): F[Unit] =
     F.uncancelable(_ =>
@@ -146,8 +148,7 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
         .flatMap(started =>
           F.start(
             started.get.flatMap(id =>
-              Fibers
-                .scoped[F, E, Unit](faults.defect)(action)
+              runReceipt(action)
                 .flatMap(
                   _.fold[F[Unit]](
                     fault => shared.commit(state => quiet(recordFailureIn(state, fault), ())),
@@ -181,6 +182,25 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
         )
     )
 
+  /** A receipt's action on a fiber of its own, joined at once, and how it ended: its value, or its
+    * fault, a defect, or its own cancellation as a fault. The receipt's cancellation, the abort's,
+    * cancels the action and ends the receipt there.
+    */
+  private def runReceipt(action: Handle[F, E] ?=> F[Unit]): F[Either[E, Unit]] =
+    F.uncancelable(poll =>
+      F.start(Fibers.scoped[F, E, Unit](faults.defect)(action))
+        .flatMap(running => poll(running.join).onCancel(running.cancel))
+    ).flatMap(ended)
+
+  /** How a fiber of the scope ended, as a value: what it gave, an exception it raised as a defect,
+    * and its cancellation as [[Faults.cancelled]].
+    */
+  private def ended[A](outcome: Outcome[F, Throwable, Either[E, A]]): F[Either[E, A]] =
+    outcome match
+      case Outcome.Succeeded(result) => result
+      case Outcome.Errored(cause)    => F.pure(faults.defect(cause).asLeft)
+      case Outcome.Canceled()        => F.pure(faults.cancelled.asLeft)
+
   /** `withReceiptTasks` (`ReceiptTasks.hs:130-174` at ee9649b0): `action`, then the normal drain:
     * admission closes, the producers end and the receipts are joined. The first failure recorded,
     * while `action` runs or while the scope drains, ends both and is raised; a failure of `action`
@@ -195,8 +215,22 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
           val part = receipts.get(state)
           Option.when(part.producers.isEmpty)(quiet(state, part.children.values.toList))
         )(F.pure)
+      // A receipt joined while the scope is live ends unless the abort cancels it; one that ended
+      // otherwise fails the scope as the reference's supervisor would.
       val joined: F[Unit] =
-        producersGone.flatMap(_.traverse_(_.join)) >>
+        producersGone.flatMap(
+          _.traverse_(
+            _.join
+              .map(_.map(_.asRight[E]))
+              .flatMap(ended)
+              .flatMap(
+                _.fold(
+                  fault => shared.commit(state => quiet(recordFailureIn(state, fault), ())),
+                  _ => F.unit
+                )
+              )
+          )
+        ) >>
           shared.await[Unit, Unit](state =>
             val part = receipts.get(state)
             Option.when(part.failure.isEmpty)(

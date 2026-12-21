@@ -129,6 +129,36 @@ class ReceiptTasksSuite extends FailsOnUncaught:
       assert(ran)
   }
 
+  // `forkReceipt` (`ReceiptTasks.hs:109-116` at ee9649b0): the child catches every exception of its
+  // action, an asynchronous one included, and records it, so a receipt cancelled while the scope
+  // is live fails it, whether the scope's action still runs or the scope drains. Not a case of the
+  // reference's suites.
+  List(false, true).foreach(draining =>
+    val when = if draining then "drains" else "runs its action"
+    test(s"a receipt cancelled while the scope $when fails the scope") {
+      val program =
+        for
+          office <- office
+          tasks = office.tasks
+          release <- Deferred[IO, Unit]
+          result <- caught[Fault, Either[Stopped.type, Unit]](
+            tasks.withReceiptTasks(
+              stoppable(
+                tasks.withReceiptSubmission(tasks.forkReceipt(release.get >> IO.canceled))
+              ) <* (if draining then release.complete(()) else release.complete(()) >> IO.never)
+            )
+          )
+        yield result
+      (1L to 20L).toList.traverse_(seed =>
+        TestControl
+          .executeEmbed(program, EveryStep, Some(seedOf(seed)))
+          .map(result =>
+            assertEquals(result, Left(Fault.Cancelled), s"seed $seed: a cancelled receipt drained")
+          )
+      )
+    }
+  )
+
   // `testProducerAbort`, and the same with the producer's caller masked, as the TX handler calls
   // `withReceiptSubmissionResult` under `mask_` (`Client/Replies.hs:979-987` at ee9649b0): the
   // abort's stop reaches the producer at its blocking wait, a transaction over the shared state or
