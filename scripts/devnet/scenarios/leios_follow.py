@@ -19,6 +19,11 @@ until every one is `k + 2` blocks past the follower's last block. Its store is r
 released the store's lock, by the tool `LeiosStoreCheckMain` (`tools`), for every endorser block the reference chain
 announces up to the follower's tip.
 
+Before the load starts, LocalTxMonitor is compared on both nodes (`monitor_comparison`, #1873): one of the load's
+Dijkstra transactions is submitted to the follower and to the reference node over their node-to-client sockets, and
+the `NextTx` replies of both nodes for it must be the same bytes (`monitor_verdict`): rc-2026w51 lists a Dijkstra
+transaction in its block form, with its phase-2 flag.
+
 The judge (`judge_follower`) passes only when the follower's selected chain, rebuilt from its `extended` and
 `rolledBack` lines (`follower_chain`), is the reference chain's prefix, compared position by position from Origin;
 when the closure of the endorser block each certifying block of that matched prefix certifies is complete in the
@@ -194,12 +199,13 @@ def matched_prefix(reference, scala):
 
 
 def judge_follower(reference, scala, store, events, other, kinds, security_param, whole=None, exit_code=None,
-                   unrecognised=(), removed_upto=None):
+                   unrecognised=(), removed_upto=None, monitor=None):
     """The verdict on the follower. `reference` is the chain every reference node holds in its ImmutableDB (described
     blocks from Origin, `leios_traffic.describe_leios_block`), `scala` the follower's selected chain and
     `unrecognised` the roll-backs to a point it did not hold (`follower_chain`), `store` what its endorser-block store
     holds of each EB point (`store_lines`), `events` and `other` its log (`read_log`), `kinds` the severities of
-    `severities`, `whole` the result of `compare.whole_state`. `removed_upto`, after a restart whose endorser-block
+    `severities`, `whole` the result of `compare.whole_state`, `monitor` that of `monitor_comparison` (None when
+    the run did not make it: not compared, so a run that would pass is incomplete, CNF-2). `removed_upto`, after a restart whose endorser-block
     store the run removed (`leios_traffic --follow-restart`), is the follower's last immutable block then: a closure
     certified at or below it was applied before the removal and is not fetched again, so its absence is no problem.
 
@@ -268,8 +274,13 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
         problems.append(f"the same-point ledger state differs: {ledger['detail']}")
     elif ledger["status"] != "matched":
         incomplete.append(f"the same-point ledger state was not compared: {ledger['detail']}")
+    txmonitor = monitor_verdict(monitor)
+    if txmonitor["status"] == "differs":
+        problems.append(f"LocalTxMonitor's NextTx differs: {txmonitor['detail']}")
+    elif txmonitor["status"] != "matched":
+        incomplete.append(f"LocalTxMonitor's NextTx was not compared: {txmonitor['detail']}")
     verdict = "failed" if problems else "incomplete" if incomplete else "passed"
-    return {"verdict": verdict, "problems": problems, "incomplete": incomplete,
+    return {"verdict": verdict, "problems": problems, "incomplete": incomplete, "txMonitor": txmonitor,
             "blocksFollowed": len(scala), "blocksOnReferenceChain": matched,
             "dijkstraBlocks": sum(1 for b in upto if b["era"] == "dijkstra"),
             "forkAtStop": None if fork is None else {"blockNo": fork["blockNo"], "slot": fork["slot"],
@@ -416,6 +427,141 @@ def whole_verdict(whole):
                                                 "queries": sorted(whole["answers"])}}
     return {"status": "differs", "detail": {"slot": whole.get("slot"), "era": whole.get("era"),
                                             "queries": {k: v.get("problems") for k, v in unequal.items()}}}
+
+
+# the end of a snapshot's walk: `MsgReplyNextTx` without a transaction
+NO_NEXT_TX = b"\x81\x06"
+
+
+def next_tx_id(raw):
+    """The transaction id (hex) of one raw `MsgReplyNextTx` reply `[6, [era, #6.24(tx)]]`, read from the
+    transaction's body whatever its form (`ntclocal.raw_tx_id`). Raises on a reply not so framed: not `[6, item]`,
+    an item that is not an era and a byte string in tag 24 (`wrapCBORinCBOR`, ouroboros-consensus ee9649b0
+    `Shelley/Ledger/Mempool.hs:331-337`), or bytes after the reply."""
+    value, end = ntcquery.decode(raw, 0)
+    if end != len(raw) or not (isinstance(value, list) and len(value) == 2 and value[0] == 6):
+        raise ValueError("not [6, item]")
+    item = value[1]
+    if not (isinstance(item, list) and len(item) == 2 and type(item[0]) is int
+            and isinstance(item[1], ntcquery.Tagged) and item[1].tag == 24 and isinstance(item[1].value, bytes)):
+        raise ValueError("not [era, #6.24(bytes)]")
+    return ntclocal.raw_tx_id(item[1].value).hex()
+
+
+def next_tx_items(replies):
+    """({transaction id (hex): [its replies (hex)]}, [malformed replies (hex)]) of the raw `MsgReplyNextTx` replies
+    (hex) of a walk (`next_tx_id`). A reply not so framed, or whose transaction has no body to read, is kept as
+    malformed. Every reply of an id is kept: a snapshot lists each of its transactions once, as the server moves past
+    each one it returns (ouroboros-consensus ee9649b0 `LocalTxMonitor/Server.hs:56-63`)."""
+    items, malformed = {}, []
+    for r in replies:
+        try:
+            items.setdefault(next_tx_id(bytes.fromhex(r)), []).append(r)
+        except Exception:  # whatever the decoder raises on bytes a node sent: the reply is the evidence
+            malformed.append(r)
+    return items, malformed
+
+
+def delivered(result):
+    """Whether the reference node holds the transaction of a `monitor_comparison` result: it accepted the
+    submission, or its snapshot listed the transaction's id. Read from what the comparison recorded before any later
+    step failed."""
+    if result.get("referenceSubmission") == "accepted":
+        return True
+    return "txId" in result and "reference" in result and result["txId"] in next_tx_items(result["reference"])[0]
+
+
+def monitor_verdict(result):
+    """{"status": "matched" | "differs" | "not compared", "detail"} of a `monitor_comparison` result: the `NextTx`
+    replies of both nodes for the submitted transaction, byte for byte. A malformed reply of the follower, or its
+    listing the transaction more than once, is a difference, kept whatever failed after its walk; a transaction
+    neither or only one node listed, a walk not made, a malformed reply of the reference's or its listing the
+    transaction more than once, is not compared (CNF-2), and so is a comparison not made (`None`). `blockForm` says
+    whether the matched transaction is in its block form, a list of four (`EraLocalTxMonitorTx DijkstraEra`,
+    ouroboros-consensus ee9649b0 `Shelley/Eras.hs:312-314`)."""
+    if result is None:
+        return {"status": "not compared", "detail": "not asked"}
+    tx = result.get("txId")
+    if "scala" in result:
+        scala, malformed = next_tx_items(result["scala"])
+        if malformed:
+            return {"status": "differs", "detail": {"txId": tx, "malformedScalaReplies": malformed}}
+        if len(scala.get(tx, [])) > 1:
+            return {"status": "differs", "detail": {"txId": tx, "repeatedByScala": scala[tx]}}
+    if "scala" not in result or "reference" not in result:
+        return {"status": "not compared",
+                "detail": {k: result[k] for k in ("txId", "skipped", "error", "refusals") if k in result}}
+    reference, unread = next_tx_items(result["reference"])
+    if unread:
+        return {"status": "not compared", "detail": {"txId": tx, "malformedReferenceReplies": unread}}
+    if len(reference.get(tx, [])) > 1:
+        return {"status": "not compared", "detail": {"txId": tx, "repeatedByReference": reference[tx]}}
+    missing = [node for node, items in (("scala", scala), ("reference", reference)) if tx not in items]
+    if missing:
+        return {"status": "not compared", "detail": {"txId": tx, "notListedBy": missing}}
+    (ours,), (theirs,) = scala[tx], reference[tx]
+    if ours != theirs:
+        return {"status": "differs", "detail": {"txId": tx, "scala": ours, "reference": theirs}}
+    value, _ = ntcquery.decode(bytes.fromhex(ours)[2:], 0)
+    inner = value[1].value
+    return {"status": "matched", "detail": {"txId": tx, "era": value[0], "bytes": len(inner),
+                                            "blockForm": inner[:1] == b"\x84", "flag": inner[-1:].hex()}}
+
+
+def walk(session):
+    """The raw `MsgReplyNextTx` replies (hex) of the acquired snapshot, up to the empty one."""
+    replies = []
+    while (raw := session.next_tx()) != NO_NEXT_TX:
+        replies.append(raw.hex())
+    return replies
+
+
+def monitor_comparison(name, tx, root, relay="perl", site=SINGLE_FOLLOWER, attempts=30, awaits=5):
+    """LocalTxMonitor on both nodes for one Dijkstra transaction `tx` (its bytes in the mempool form). The reference
+    node's session acquires its mempool first; `tx` is submitted to the follower (`attempts` sessions at most, while
+    the follower has not reached the transaction's inputs or does not answer) and the follower's snapshot walked;
+    then `tx` is submitted to the reference node, whose session waits for its mempool to change (`AwaitAcquire`, at
+    most `awaits` times: a new block changes it too) until its snapshot lists `tx`, and walks it. The follower relays
+    a transaction it holds to the reference node, so the reference's own submission may be refused as a duplicate;
+    either way it holds `tx`. Returns {"txId", "scala", "reference", "referenceSubmission"} (the replies in hex),
+    or {"skipped"}; a step that fails adds {"error", "refusals"} to what the steps before it recorded, each walk
+    recorded once it ends and the reference's answer to the submission as it comes. Never raises."""
+    scala_socket = site.directory(root, "scala-sock") / "node.socket"
+    if not scala_socket.exists():
+        return {"skipped": "the Scala node has no node-to-client socket"}
+    txid = ntclocal.raw_tx_id(tx).hex()
+    out, refusals = {"txId": txid}, []
+    try:
+        with ntclocal.Session(ref(name), compare.reference_socket(), MAGIC, deadline=180, relay=relay) as reference:
+            reference.acquire_snapshot()
+            for _ in range(attempts):
+                try:
+                    with ntclocal.Session(None, str(scala_socket), MAGIC, host=True, deadline=10) as scala:
+                        reason = scala.submit(tx, 7)
+                except ntcquery.Deadline:
+                    reason = b"no reply"
+                if reason is None:
+                    break
+                refusals.append(reason.hex()[:300])
+                time.sleep(2)
+            else:
+                return out | {"error": "the follower did not take the transaction", "refusals": refusals[-3:]}
+            with ntclocal.Session(None, str(scala_socket), MAGIC, host=True, deadline=60) as scala:
+                scala.acquire_snapshot()
+                out["scala"] = walk(scala)
+            submitted = reference.submit(tx, 7)
+            out["referenceSubmission"] = "accepted" if submitted is None else submitted.hex()[:300]
+            reference_replies = []
+            for _ in range(awaits):
+                reference.await_snapshot()
+                reference_replies = walk(reference)
+                if txid in next_tx_items(reference_replies)[0]:
+                    break
+            out["reference"] = reference_replies
+            reference.release_snapshot()
+    except Exception as e:
+        return out | {"error": repr(e)[:300], "refusals": refusals[-3:]}
+    return out
 
 
 # ---------------------------------------------------------------- the follower's run

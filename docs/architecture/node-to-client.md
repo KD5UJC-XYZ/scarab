@@ -95,7 +95,9 @@ so does a prefix of one, once the token the decoder fails on has arrived: the co
 `AwaitAcquire` waits until the pool's slot or
 transactions differ (`Mempool.awaitChange`, woken by `add` and by `sync`). `LocalMonitor` is the reference's
 server in numbers: the snapshot's slot is the one after the tip; `NextTx` lists each transaction under the era of the
-pool's ledger, the era it is held in (#934); a transaction counts for its ledger size (the
+pool's ledger, the era it is held in (#934), in the form that era lists it in (`LocalMonitor.MonitorTx`,
+`EraLocalTxMonitorTx`): up to Conway its submission form, the bytes of its `GenTx`; in Dijkstra, under the Leios build
+(rc-2026w51), its block form `[body, wits, aux / null, is_valid]` with the phase-2 flag it was admitted with (#1873); a transaction counts for its ledger size (the
 serialised transaction without the `is_valid` byte, `sizeTxF`) plus 4 bytes, its execution units and the bytes
 of the reference scripts of its inputs and reference inputs (`Entry.refScriptBytes`, measured when it was
 added); the capacity is the one the pool enforces (`MempoolState.capacity`, `Capacity.of`, which also does the
