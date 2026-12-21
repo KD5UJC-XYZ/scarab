@@ -43,7 +43,7 @@
  "entries": {
   "def node.ConfigSettings#ntcVersionOffer": {
    "class": "Mirror",
-   "digest": "60c0636bd3e79d61",
+   "digest": "930b596ac1a78894",
    "evidence": [
     "LeiosNtcVersionTableSuite"
    ],

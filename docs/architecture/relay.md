@@ -93,8 +93,8 @@ as network-mux 1.2.0.0 and 2.0.0.0 do (`Network/Mux/Ingress.hs:147` at f4bf3dd0 
 against the reference's.
 
 **Handshake** (`HandshakeServer`). Reads the proposal, answers through the pure
-`Handshake.responder` (highest common version of 14 and 15 here, 16 to 23 for node-to-client) and
-reports the agreed data. `initiatorOnly` in the agreed data is false only if both sides allow a
+`Handshake.responder` (highest common version of 14 and 15 here, 16 to 23 for node-to-client, and
+24 under the Leios build with `ExperimentalProtocolsEnabled`) and reports the agreed data. `initiatorOnly` in the agreed data is false only if both sides allow a
 duplex connection. `NodeToNode.over(..., serve = Some(handlers))` offers InitiatorAndResponder and
 runs our servers next to our clients when the peer agrees; `NodeToNodeServer.accept` is the inbound
 side: the node's inbound connections are served, and on a duplex one our clients run when the
@@ -115,7 +115,8 @@ against the body hash) and passes them to a `Sink`; one batch is fully processed
 before the next request. `LocalTxSubmissionServer` is the node-to-client submission protocol,
 `LocalStateQueryServer` the query protocol, `LocalTxMonitorServer` the mempool monitor and the node-to-client
 ChainSync the `ChainSyncServer` with whole blocks (see "Node-to-client" below); `NodeToClientServer.accept`
-runs the handshake (versions 16 to 23) and then those on one connection.
+runs the handshake (versions 16 to 23, and 24 under the Leios build with `ExperimentalProtocolsEnabled`) and then
+those on one connection.
 
 **Served chain** (`relay/ServedChain.scala`, `relay/ChainServer.scala`). The ouroboros-consensus
 `ChainProducerState`: the volatile chain (last `k` blocks with their headers and raw bytes) plus
