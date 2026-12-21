@@ -100,6 +100,57 @@
     }
    ]
   },
+  "def protocol.NtcVersionTable#cborEncoding": {
+   "class": "Mirror",
+   "digest": "ecd48f453bfd824f",
+   "evidence": [
+    "LeiosQueryAnswersSuite"
+   ],
+   "note": "GetCBOR writes its result at maxBound of ShelleyNodeToClientVersion: 16 under the w51 Leios build, which version 24 maps to, for its sessions at 23 and 24; 15 (version 23's encoding) under the release builds, and in a Leios session at 16 to 22, which the approved #826 Deviation answers as the 11.1 build does, whose maxBound is 15.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs",
+     "lines": [
+      370,
+      375
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "answerPureBlockQuery"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/NetworkProtocolVersion.hs",
+     "lines": [
+      17,
+      41
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ShelleyNodeToClientVersion"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs",
+     "lines": [
+      423,
+      429
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "answerPureBlockQuery"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/NetworkProtocolVersion.hs",
+     "lines": [
+      18,
+      38
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "ShelleyNodeToClientVersion"
+    }
+   ]
+  },
   "def protocol.NtcVersionTable#fromNumber": {
    "class": "Mirror",
    "digest": "6e96f97ca6ea9713",
@@ -149,37 +200,6 @@
      "repository": "IntersectMBO/cardano-node",
      "revision": "644be6202a64dda12d2d622b90a712af0aeccc6d",
      "symbol": "limitToLatestReleasedVersion"
-    }
-   ]
-  },
-  "def protocol.NtcVersionTable#newestEncoding": {
-   "class": "Mirror",
-   "digest": "9e820d7e58e29958",
-   "evidence": [
-    "LeiosQueryAnswersSuite"
-   ],
-   "note": "GetCBOR writes its result at maxBound of ShelleyNodeToClientVersion, 16 under the w51 Leios build, which version 24 maps to; 15 (version 23) under the release builds.",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs",
-     "lines": [
-      370,
-      375
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "answerPureBlockQuery"
-    },
-    {
-     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/NetworkProtocolVersion.hs",
-     "lines": [
-      17,
-      41
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "ShelleyNodeToClientVersion"
     }
    ]
   },

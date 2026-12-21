@@ -176,13 +176,24 @@ enum NtcVersionTable(val latest: NtcVersion) derives CanEqual:
   /** The versions of this table, every one up to its latest, in increasing order. */
   def versions: Vector[NtcVersion] = NtcVersion.upTo(latest)
 
-  /** The newest version this build's consensus has a result encoding for: the one `GetCBOR` writes
-    * its inner result at (`encodeShelleyResult maxBound`, ouroboros-consensus ee9649b0
-    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs:370-375`,
-    * `maxBound` being `ShelleyNodeToClientVersion16`, which version 24 maps to,
-    * `Shelley/Ledger/NetworkProtocolVersion.hs:17-21, 37-41`).
+  /** The version whose result encoding `GetCBOR` writes its inner result at in a session at
+    * `session`: the newest the session's build has (`encodeShelleyResult maxBound`). In the release
+    * builds that is 23's, whatever the session. In the Leios build `maxBound` is
+    * `ShelleyNodeToClientVersion16`, which version 24 maps to (ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs:370-375`;
+    * `Shelley/Ledger/NetworkProtocolVersion.hs:17-21, 37-41`), for its sessions at 23 and 24; its
+    * sessions at 16 to 22, which only the approved Deviation of #826 keeps, answer as the 11.1
+    * build does, whose `maxBound` is 23's encoding (ouroboros-consensus 82ecba32
+    * `Shelley/Ledger/NetworkProtocolVersion.hs:18-38`, `Shelley/Ledger/Query.hs:423-429`).
     */
-  def newestEncoding: NtcVersion = latest
+  def cborEncoding(session: NtcVersion): NtcVersion = this match
+    case Release => NtcVersion.V23
+    case Leios =>
+      session match
+        case NtcVersion.V23 | NtcVersion.V24 => NtcVersion.V24
+        case NtcVersion.V16 | NtcVersion.V17 | NtcVersion.V18 | NtcVersion.V19 | NtcVersion.V20 |
+            NtcVersion.V21 | NtcVersion.V22 =>
+          NtcVersion.V23
 
   /** The version of this table whose number is `number`. */
   def fromNumber(number: Int): Option[NtcVersion] = versions.find(_.number == number)

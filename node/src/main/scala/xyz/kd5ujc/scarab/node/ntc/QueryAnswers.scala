@@ -755,9 +755,11 @@ object QueryAnswers:
       case BlockQuery.Layered.Of(depth, leaf) =>
         // GetCBOR intentionally assumes the build's latest result encoding, independent of the
         // connection (`encodeShelleyResult maxBound`, ouroboros-consensus ee9649b0
-        // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs:370-375`)
+        // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs:370-375`),
+        // the 11.1 build's in a Leios session at 16 to 22 ([[NtcVersionTable.cborEncoding]])
         val encodingVersion =
-          if depth == 0 then version else NtcVersionTable.of(env.referenceBuild).newestEncoding
+          if depth == 0 then version
+          else NtcVersionTable.of(env.referenceBuild).cborEncoding(version)
         // the form of a debug state follows the negotiated version, inside GetCBOR too: the build
         // that defines V16 to V22 writes its own layout there ([[DebugStateForm]])
         val form = DebugStateForm.of(env.layout, version)

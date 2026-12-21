@@ -32,7 +32,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.node.read.{ChainRead, EraRead, InEra, MirrorEraRead, Read}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion}
+import xyz.kd5ujc.scarab.protocol.{NtcVersionTable, Era, NtcVersion}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LeiosStateCodecs, StateNotWritable}
@@ -284,13 +284,14 @@ class LeiosQueryAnswersSuite extends FunSuite:
   }
 
   test(
-    "GetGenesisConfig under the Leios build: fifteen fields at 23, sixteen at 24 and inside GetCBOR"
+    "GetGenesisConfig under the Leios build: fifteen fields at 23, sixteen at 24 and inside GetCBOR at 23 and 24, fifteen there at 16 to 22"
   ) {
     given xyz.kd5ujc.scarab.protocol.ReferenceBuild = leios.referenceBuild
     def genesis(v: NtcVersion): Bytes =
       GenesisConfig.encode(leios.shelleyGenesis, v).fold(e => fail(e.message), identity)
     def arity(b: Bytes): Int = b.headOption.fold(-1)(_ & 0x1f)
     assertEquals((arity(genesis(NtcVersion.V23)), arity(genesis(NtcVersion.V24))), (15, 16))
+    val (eleven, newest) = NtcVersionTable.Leios.versions.partition(_.number < 23)
     def check[E <: EraTag](c: Captured[E]): Unit =
       def asked(q: BlockQuery[E, ?], v: NtcVersion) =
         QueryAnswers.answerOrWhy(
@@ -300,7 +301,8 @@ class LeiosQueryAnswersSuite extends FunSuite:
           NtcQuery.IfCurrent(c.era, q),
           v
         )
-      List(NtcVersion.V23, NtcVersion.V24).foreach { v =>
+      def inGetCbor(v: NtcVersion) = asked(BlockQuery.GetCBOR(BlockQuery.GetGenesisConfig[E]()), v)
+      newest.foreach { v =>
         assertEquals(
           asked(BlockQuery.GetGenesisConfig[E](), v),
           Right(result(genesis(v))),
@@ -309,8 +311,17 @@ class LeiosQueryAnswersSuite extends FunSuite:
         // `GetCBOR` writes its result at `maxBound`, `ShelleyNodeToClientVersion16`, whatever the
         // session's version (`Shelley/Ledger/Query.hs:370-375`, ouroboros-consensus ee9649b0)
         assertEquals(
-          asked(BlockQuery.GetCBOR(BlockQuery.GetGenesisConfig[E]()), v),
+          inGetCbor(v),
           Right(CborOut.build(_.array(1).tag(24).bytes(genesis(NtcVersion.V24)))),
+          s"${c.name} inside GetCBOR at ${v.number}"
+        )
+      }
+      // at 16 to 22, which the Leios build keeps by the Deviation of #826 with the 11.1 build's
+      // answers, `GetCBOR` writes the 11.1 build's newest encoding, fifteen fields, as before
+      eleven.foreach { v =>
+        assertEquals(
+          inGetCbor(v),
+          Right(CborOut.build(_.array(1).tag(24).bytes(genesis(NtcVersion.V23)))),
           s"${c.name} inside GetCBOR at ${v.number}"
         )
       }
