@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.ledger.TestGeometry
 import xyz.kd5ujc.scarab.consensus.{
@@ -502,7 +503,7 @@ class FollowerSuite extends FailsOnUncaught:
     val history = HeaderChain[NodeHeaderState](
       old.last.point,
       None,
-      announced.map(h => HeaderChain.Entry(h, None)),
+      announced.map(h => HeaderChain.Entry(h, None, CertRb.Unrevealed)),
       (ChainSync.Point.Origin +: old.dropRight(1).map(_.point)).map(p => HeaderChain.Known(p, None))
     )
     for

@@ -244,11 +244,11 @@ final class Follower[F[_]: Async, S] private (
             else if invalid.isDefined then Left(Follower.Retention.KnownInvalid)
             else
               BlockPool.Delivered
-                .checked(header, raw, BlockPool.Predecessor.Selected)
+                .checked(header, raw, BlockPool.Matched.Forged)
                 .leftMap(Follower.Retention.Unmatched(_))
         }
       private def stored(block: BlockPool.Delivered)(using Raise[F, NodeError]): F[Unit] =
-        before.store(block.header, block.block, block.predecessor) *> pool
+        before.store(block.header, block.block, block.matched) *> pool
           .processForged(block)
           .flatMap(_.fold(_.raise[F, Unit], _ => F.unit))
       def keep(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Follower.Retention] =
@@ -282,7 +282,7 @@ final class Follower[F[_]: Async, S] private (
       def parked(header: Header, raw: Bytes): F[Boolean] =
         (pool.leios.snapshot, pool.processedForest).mapN { (acquired, forest) =>
           BlockPool.Delivered
-            .checked(header, raw, BlockPool.Predecessor.Selected)
+            .checked(header, raw, BlockPool.Matched.Forged)
             .exists(block =>
               Follower.parkedForged(
                 acquired,

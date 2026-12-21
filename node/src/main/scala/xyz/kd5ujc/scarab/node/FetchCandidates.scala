@@ -3,7 +3,9 @@ package xyz.kd5ujc.scarab.node
 
 import scala.annotation.tailrec
 import scala.collection.immutable.TreeSet
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{ChainSelection, SelectView}
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.network.selection.BlockFetchPolicy
 import xyz.kd5ujc.scarab.network.selection.BlockFetchPolicy.Refusal
@@ -58,9 +60,14 @@ private[node] object FetchCandidates:
   /** A candidate with what the decisions read of it besides its headers, kept as the candidate
     * changes rather than found again at each announcement or decision (issue 810): the order of its
     * slots, each header as BlockFetch sizes it, where a header does not extend the one before it,
-    * and its points (base and headers) with how often each occurs. A session carries it from batch
-    * to batch through [[forward]] and [[backward]], which change the candidate exactly as a
-    * ChainSync batch does and touch only the headers that batch adds or removes.
+    * its points (base and headers) with how often each occurs, and what validating each header
+    * revealed of its block's certificate ([[CertRb]]), which the block is matched with when it
+    * arrives, as the reference keeps it in the candidate's `HeaderWithTime` (`hwtCertRbInfo`,
+    * ouroboros-consensus ee9649b0 `HeaderValidation.hs` 611): a request carries it from the
+    * decision on ([[FetchCoordinator.Allocation]]), whatever the session's header history does
+    * meanwhile. A session carries it from batch to batch through [[forward]] and [[backward]],
+    * which change the candidate exactly as a ChainSync batch does and touch only the headers that
+    * batch adds or removes.
     *
     * Positions of headers that do not extend their predecessor are counted from the first header of
     * the last scan or rebase (`offset` is the position of the current first header), so that
@@ -74,6 +81,7 @@ private[node] object FetchCandidates:
       offset: Long,
       breaks: TreeSet[Long],
       points: Map[Point, Int],
+      certRbs: Vector[CertRb],
       val derivation: Derivation
   ):
     def order: SlotOrder = if disorder == 0 then SlotOrder.NonDecreasing else SlotOrder.Unchecked
@@ -81,12 +89,19 @@ private[node] object FetchCandidates:
     /** Whether `point` is the candidate's base or the point of one of its headers. */
     def retains(point: Point): Boolean = points.contains(point)
 
-    /** The candidate after `header` rolls forward and the window keeps the newest `retained`
-      * headers (at least one): the oldest it drops leave, and the last of them becomes the base, as
-      * `Peer` keeps its candidate. The points that left: the old base and every dropped header but
-      * the last.
+    /** What validating each header of `hashes` revealed of its block's certificate. */
+    def certRbsOf(hashes: Set[Bytes]): Map[Bytes, CertRb] =
+      candidate.headers
+        .lazyZip(certRbs)
+        .collect { case (h, c) if hashes(h.hash) => h.hash -> c }
+        .toMap
+
+    /** The candidate after `header`, of which validating it revealed `certRb`, rolls forward and
+      * the window keeps the newest `retained` headers (at least one): the oldest it drops leave,
+      * and the last of them becomes the base, as `Peer` keeps its candidate. The points that left:
+      * the old base and every dropped header but the last.
       */
-    def forward(header: Header, retained: Int): Announced.Step =
+    def forward(header: Header, certRb: CertRb, retained: Int): Announced.Step =
       val headers = candidate.headers
       val grown = new Announced(
         candidate.copy(headers = headers :+ header),
@@ -98,6 +113,7 @@ private[node] object FetchCandidates:
           else breaks + (offset + headers.size)
         ),
         Announced.counted(points, header.point),
+        certRbs :+ certRb,
         Derivation.Carried
       )
       grown.dropOldest((headers.size + 1 - retained.max(1)).max(0))
@@ -146,6 +162,7 @@ private[node] object FetchCandidates:
             first,
             positions,
             left.foldLeft(points)(Announced.uncounted),
+            certRbs.drop(count),
             Derivation.Carried
           ),
           left
@@ -179,6 +196,7 @@ private[node] object FetchCandidates:
             offset,
             breaks.rangeUntil(offset + kept),
             removed.iterator.map(_.point).foldLeft(points)(Announced.uncounted),
+            certRbs.take(kept),
             Derivation.Carried
           ),
           removed.map(_.point)
@@ -230,8 +248,14 @@ private[node] object FetchCandidates:
         else go(i - 1, seen + 1)
       go(headers.size - 1, 0)
 
-    /** The index of `candidate`, from a scan of the whole of it. */
-    def of(candidate: ChainSelection.Candidate): Announced =
+    /** The index of `candidate`, from a scan of the whole of it, with what validating each header
+      * revealed as `certRbOf` has it (the session's header history; nothing for a candidate no
+      * header gate checked).
+      */
+    def of(
+        candidate: ChainSelection.Candidate,
+        certRbOf: Bytes => CertRb = _ => CertRb.Unrevealed
+    ): Announced =
       val headers = candidate.headers
       new Announced(
         candidate,
@@ -244,6 +268,7 @@ private[node] object FetchCandidates:
             .map(_.toLong)
         ),
         headers.iterator.map(_.point).foldLeft(counted(Map.empty, candidate.base))(counted),
+        headers.map(h => certRbOf(h.hash)),
         Derivation.Scanned
       )
 

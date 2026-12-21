@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import org.scalacheck.Prop.*
@@ -115,7 +116,8 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
             case ((announced, seen, prop), op) =>
               val before = announced.candidate
               val step = event(op, before, seen) match
-                case e @ SyncEvent.RollForward(h, _)  => (announced.forward(h, retained), e)
+                case e @ SyncEvent.RollForward(h, _) =>
+                  (announced.forward(h, CertRb.Unrevealed, retained), e)
                 case e @ SyncEvent.RollBackward(p, _) => (announced.backward(p), e)
               val (moved, applied) = step
               val next = moved.announced
@@ -190,7 +192,13 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
                     case _                           => (events :+ e, seen)
               }
               val moved =
-                CandidateTrack.move(session.track.announced, session.candidate, batch, retained)
+                CandidateTrack.move(
+                  session.track.announced,
+                  session.candidate,
+                  batch,
+                  retained,
+                  _ => CertRb.Unrevealed
+                )
               val received = batch.collect { case SyncEvent.RollForward(h, _) =>
                 h.point -> Some(h.blockNo)
               }.toMap
@@ -234,7 +242,8 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
         (ChainSelection.Candidate(Point.Origin, Vector.empty), CandidateTrack.initial, 0, 0)
       ) { case ((candidate, track, scans, filters), headers) =>
         val batch = headers.map(SyncEvent.RollForward(_, ChainSync.Tip.Origin))
-        val moved = CandidateTrack.move(track.announced, candidate, batch, retained)
+        val moved =
+          CandidateTrack.move(track.announced, candidate, batch, retained, _ => CertRb.Unrevealed)
         val scanned = if moved.start == FetchCandidates.Derivation.Scanned then 1 else 0
         val filtered = if track.carries(moved) then 0 else 1
         (
@@ -254,7 +263,7 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
       long.foldLeft(
         FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, Vector.empty))
       ) { (announced, h) =>
-        announced.forward(h, 30000).announced
+        announced.forward(h, CertRb.Unrevealed, 30000).announced
       }
     )
     val rolled =
@@ -332,7 +341,8 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
       )
       val (announced, seen) = codes.foldLeft((start, world.seen)) { case ((a, seen), op) =>
         event(op, a.candidate, seen) match
-          case SyncEvent.RollForward(h, _)  => (a.forward(h, 40).announced, seen :+ h)
+          case SyncEvent.RollForward(h, _) =>
+            (a.forward(h, CertRb.Unrevealed, 40).announced, seen :+ h)
           case SyncEvent.RollBackward(p, _) => (a.backward(p).announced, seen)
       }
       world.copy(peers = world.peers.updated(peer, announced), seen = seen)
@@ -502,10 +512,16 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     val retained = 8
     val first = main.take(5).map(SyncEvent.RollForward(_, ChainSync.Tip.Origin))
     val start = ChainSelection.Candidate(Point.Origin, Vector.empty)
-    val once = CandidateTrack.move(None, start, first, retained)
+    val once = CandidateTrack.move(None, start, first, retained, _ => CertRb.Unrevealed)
     val track = CandidateTrack.initial.recorded(once, Map.empty)
     val batch = main.slice(5, 7).map(SyncEvent.RollForward(_, ChainSync.Tip.Origin))
-    val moved = CandidateTrack.move(track.announced, once.announced.candidate, batch, retained)
+    val moved = CandidateTrack.move(
+      track.announced,
+      once.announced.candidate,
+      batch,
+      retained,
+      _ => CertRb.Unrevealed
+    )
     // the FindIntersect lands after the candidate moved and before its heights were recorded
     val offered = main.slice(20, 30).map(h => h.point -> Some(h.blockNo)).toMap +
       (Point.Origin -> None)
@@ -527,7 +543,8 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
       None,
       start,
       main.take(5).map(SyncEvent.RollForward(_, ChainSync.Tip.Origin)),
-      retained
+      retained,
+      _ => CertRb.Unrevealed
     )
     val track = CandidateTrack.initial.recorded(once, Map.empty)
     // a restart put an equal but distinct candidate in place after the index was read
@@ -536,7 +553,8 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
       once.announced.candidate.headers.map(identity)
     )
     val batch = main.slice(5, 7).map(SyncEvent.RollForward(_, ChainSync.Tip.Origin))
-    val moved = CandidateTrack.move(track.announced, replaced, batch, retained)
+    val moved =
+      CandidateTrack.move(track.announced, replaced, batch, retained, _ => CertRb.Unrevealed)
     assertEquals(moved.start, FetchCandidates.Derivation.Scanned)
     assert(!track.carries(moved))
     assertEquals(
@@ -545,7 +563,8 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     )
     // a graft installs the index it announced, so the batch after it carries that index
     val grafted = track.replaced(FetchCandidates.Announced.of(replaced))
-    val next = CandidateTrack.move(grafted.announced, replaced, batch, retained)
+    val next =
+      CandidateTrack.move(grafted.announced, replaced, batch, retained, _ => CertRb.Unrevealed)
     assertEquals(next.start, FetchCandidates.Derivation.Carried)
     assert(!grafted.carries(next))
   }
@@ -556,7 +575,7 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     val b = Fixtures.header(2, 2, None, 2)
     val start = FetchCandidates.Announced.of(ChainSelection.Candidate(Point.Origin, Vector.empty))
     def appended(announced: FetchCandidates.Announced, i: Long) =
-      announced.forward(if i % 2 == 0 then a else b, 2).announced
+      announced.forward(if i % 2 == 0 then a else b, CertRb.Unrevealed, 2).announced
     val near = (0L until FetchCandidates.Announced.Rebase - 2).foldLeft(start)(appended)
     // the rebase falls on append Rebase + 2, where the only retained break crosses it: every
     // append around it keeps the pair cut in two
@@ -588,7 +607,7 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     val retained = 8
     val start = ChainSelection.Candidate(Point.Origin, Vector.empty)
     val first = main.take(5).map(SyncEvent.RollForward(_, ChainSync.Tip.Origin))
-    val once = CandidateTrack.move(None, start, first, retained)
+    val once = CandidateTrack.move(None, start, first, retained, _ => CertRb.Unrevealed)
     // heights of retained points from the first batch, and one FindIntersect offered earlier
     val seeded = CandidateTrack.initial
       .offered(Map(main(40).point -> Some(main(40).blockNo), Point.Origin -> None))
@@ -597,7 +616,13 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
         first.collect { case SyncEvent.RollForward(h, _) => h.point -> Some(h.blockNo) }.toMap
       )
     val batch = main.slice(5, 7).map(SyncEvent.RollForward(_, ChainSync.Tip.Origin))
-    val moved = CandidateTrack.move(seeded.announced, once.announced.candidate, batch, retained)
+    val moved = CandidateTrack.move(
+      seeded.announced,
+      once.announced.candidate,
+      batch,
+      retained,
+      _ => CertRb.Unrevealed
+    )
     // a graft of another candidate lands after the move and before the record
     val graft = ChainSelection.Candidate(main(1).point, main.slice(2, 4))
     val grafted = seeded.replaced(FetchCandidates.Announced.of(graft))
@@ -612,7 +637,8 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
     )
     assert(recorded.heights.size > 2)
     // the batch after it starts from the graft, which is not the candidate the record left
-    val after = CandidateTrack.move(recorded.announced, graft, batch, retained)
+    val after =
+      CandidateTrack.move(recorded.announced, graft, batch, retained, _ => CertRb.Unrevealed)
     assertEquals(after.start, FetchCandidates.Derivation.Scanned)
     assertEquals(
       after.announced.candidate,
@@ -659,7 +685,8 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
               case None =>
                 val e = event(op, before, seen)
                 val next = e match
-                  case SyncEvent.RollForward(h, _)  => announced.forward(h, retained).announced
+                  case SyncEvent.RollForward(h, _) =>
+                    announced.forward(h, CertRb.Unrevealed, retained).announced
                   case SyncEvent.RollBackward(p, _) => announced.backward(p).announced
                 val seenNext = e match
                   case SyncEvent.RollForward(h, _) => seen :+ h
@@ -949,7 +976,13 @@ class FetchIncrementalSuite extends ScalaCheckSuite:
                     case e                               => (events :+ e, seen)
               }
               val moved =
-                CandidateTrack.move(session.track.announced, session.candidate, batch, retained)
+                CandidateTrack.move(
+                  session.track.announced,
+                  session.candidate,
+                  batch,
+                  retained,
+                  _ => CertRb.Unrevealed
+                )
               val received = batch.collect { case SyncEvent.RollForward(h, _) =>
                 h.point -> Some(h.blockNo)
               }.toMap

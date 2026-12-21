@@ -1028,11 +1028,14 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
         eb
       )
       // chain selection's claim for the announcing block, as its check of the block records one
-      val held = LeiosValidClaims.empty.inserted(
-        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(devnetChain.last._1.slot),
-        None,
-        announcer
-      )
+      val held = LeiosValidClaims.empty
+        .inserted(
+          xyz.kd5ujc.scarab.consensus.leios.LeiosClaim(
+            xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(devnetChain.last._1.slot),
+            announcer
+          )
+        )
+        .getOrElse(fail("the claim is not inserted"))
       def applied(state: MirrorState, claims: LeiosValidClaims = LeiosValidClaims.empty) =
         for
           asked <- cats.effect.Ref.of[IO, Vector[EbPoint]](Vector.empty)

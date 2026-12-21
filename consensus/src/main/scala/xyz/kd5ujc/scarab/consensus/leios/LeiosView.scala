@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios
 
-/** The Leios ledger view a header state's tip was validated against, or that its applied ledger has
-  * at its tip: `hswtLedgerView` (`HeaderStateHistory.hs:155-170` at ouroboros-consensus 2416493b),
-  * which the next header carries as its predecessor's (`hwtLedgerViewOfPredecessor`,
-  * `HeaderValidation.hs:607-640`): the Leios fetch reads its bound on an endorser block's
-  * transactions (`getLeiosMaxEbTxsSizeFromView`) and the certificate precheck its committee
-  * (`getLeiosCommitteeFromView`), each of the view a certifying header's predecessor carries.
+/** The Leios ledger view a header was validated against (`LeiosLedgerView`, `Leios/Protocol.hs`
+  * 124-149 at ouroboros-consensus ee9649b0), as the header state after it keeps it
+  * (`hswtLeiosLedgerView`): the Leios fetch reads its bounds on an endorser block from the view of
+  * a certifying header's predecessor, and the certificate check the committee and quorum of the
+  * view at the certifying header's own slot ([[CertRbInfo]], `crbLeiosLedgerView`). Only those are
+  * kept; the periods and the pool distribution are read where the header's own checks read them.
   */
 enum LeiosView:
   /** What a Praos2 view says of Leios: its bound on an endorser block's transactions

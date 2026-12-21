@@ -890,14 +890,14 @@ class BlockSelectionWorkerSuite extends FailsOnUncaught:
         def prepare(
             header: Header,
             @scala.annotation.unused raw: Bytes,
-            @scala.annotation.unused predecessor: BlockPool.Predecessor
+            @scala.annotation.unused matched: BlockPool.Matched
         )(using
             Raise[IO, NodeError]
         ): IO[Option[ValidationError]] = prepared.update(_ :+ header.hash).as(None)
         def store(
             @scala.annotation.unused header: Header,
             @scala.annotation.unused raw: Bytes,
-            @scala.annotation.unused predecessor: BlockPool.Predecessor
+            @scala.annotation.unused matched: BlockPool.Matched
         )(using
             Raise[IO, NodeError]
         ): IO[Unit] = IO.unit
@@ -933,14 +933,14 @@ class BlockSelectionWorkerSuite extends FailsOnUncaught:
       def prepare(
           @scala.annotation.unused header: Header,
           @scala.annotation.unused raw: Bytes,
-          @scala.annotation.unused predecessor: BlockPool.Predecessor
+          @scala.annotation.unused matched: BlockPool.Matched
       )(using
           Raise[IO, NodeError]
       ): IO[Option[ValidationError]] = Raise[IO, StorageError].raise(failure)
       def store(
           @scala.annotation.unused header: Header,
           @scala.annotation.unused raw: Bytes,
-          @scala.annotation.unused predecessor: BlockPool.Predecessor
+          @scala.annotation.unused matched: BlockPool.Matched
       )(using
           Raise[IO, NodeError]
       ): IO[Unit] = Raise[IO, StorageError].raise(failure)

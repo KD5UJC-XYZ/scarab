@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import scala.annotation.unused
 import xyz.kd5ujc.scarab.consensus.{BlockRef, Compute, VolatileChain}
 import xyz.kd5ujc.scarab.ledger.{Fixtures, Header, PeerError}
@@ -406,7 +407,9 @@ class HeaderGateSuite extends CatsEffectSuite with ScalaCheckSuite:
       val headers = Fixtures.chain(n)
       val base = HeaderChain.at[Int](ChainSync.Point.Origin, Some(0))
       val grown =
-        headers.foldLeft(base)((c, h) => c.extend(h, Some(c.entries.size + 1)).toOption.get)
+        headers.foldLeft(base)((c, h) =>
+          c.extend(h, Some(c.entries.size + 1), CertRb.Unrevealed).toOption.get
+        )
       val target = headers.lift(n - 1 - back.min(n - 1)).map(_.point)
       val rolled = target.flatMap(grown.rollback)
       val pruned = grown.pruned(keep)
@@ -417,7 +420,7 @@ class HeaderGateSuite extends CatsEffectSuite with ScalaCheckSuite:
       pruned.entries == headers
         .takeRight(keep.min(n))
         .zip(grown.entries.takeRight(keep.min(n)).map(_.state))
-        .map((h, s) => HeaderChain.Entry(h, s)) &&
+        .map((h, s) => HeaderChain.Entry(h, s, CertRb.Unrevealed)) &&
       (n == 0 || pruned.stateAfter(headers.last.hash).contains(Some(n)))
     }
   }
@@ -430,11 +433,11 @@ class HeaderGateSuite extends CatsEffectSuite with ScalaCheckSuite:
     // the first header of a chain from Origin may name any parent (Byron genesis hash), as in Follower
     val first =
       main(0).asInstanceOf[Header.Shelley].copy(prevHash = Some(Bytes(Vector.fill(32)(9.toByte))))
-    assert(c.extend(first, Some(1)).isRight)
-    val one = c.extend(main(0), Some(1)).toOption.get
-    assert(one.extend(main(2), Some(2)) match {
+    assert(c.extend(first, Some(1), CertRb.Unrevealed).isRight)
+    val one = c.extend(main(0), Some(1), CertRb.Unrevealed).toOption.get
+    assert(one.extend(main(2), Some(2), CertRb.Unrevealed) match {
       case Left(xyz.kd5ujc.scarab.consensus.HeaderChain.Error.DoesNotExtend(_, _)) => true
       case _                                                                       => false
     })
-    assert(one.extend(main(1), Some(2)).isRight)
+    assert(one.extend(main(1), Some(2), CertRb.Unrevealed).isRight)
   }

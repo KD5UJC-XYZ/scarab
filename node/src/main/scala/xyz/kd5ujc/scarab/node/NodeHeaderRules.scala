@@ -3,6 +3,8 @@ package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.consensus.leios.LeiosView
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
+import xyz.kd5ujc.scarab.consensus.leios.{CertRb, CertRbInfo, LeiosRollForward}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.*
 import xyz.kd5ujc.scarab.consensus.HeaderRules.{ForecastReason, Outcome, Prepared}
@@ -457,3 +459,41 @@ final class NodeHeaderRules[S](
           Some(first),
           Some(ledger)
         )
+
+object NodeHeaderRules:
+  /** `certRbInfo` (`HeaderValidation.hs` 638-665 at ouroboros-consensus ee9649b0): what checking
+    * the certificate of the block whose header is `header` takes, if the header claims that its
+    * block contains one, given its predecessor's slot (`None` at the origin), `view`, the Leios
+    * part of the ledger view at the header's slot (that of the header state after it), and
+    * `predecessor`, the header state as of its predecessor, whose chain-dependent state names the
+    * announcement the certificate certifies (`getCertifiableLeiosAnnouncement`, which only a Praos2
+    * state answers). A view the node could not make leaves it [[CertRb.Unrevealed]].
+    *
+    * As in the reference, this does not validate the header: apply it only to a header known to be
+    * valid.
+    */
+  def certRbInfo(
+      header: Header,
+      predecessorSlot: Option[BigInt],
+      view: LeiosView,
+      predecessor: NodeHeaderState
+  ): CertRb =
+    val certifiable = predecessor match
+      case NodeHeaderState.Shelley(protocol, _, _, _, _) =>
+        protocol.dep match
+          case ChainDepState.Praos2(state) => LeiosRollForward.stateAnnouncement(state)
+          case ChainDepState.Praos(_) | ChainDepState.TPraos(_) | ChainDepState.PBft(_) => None
+      case _: NodeHeaderState.Byron => None
+    val claimed = for
+      leios <- LeiosChainSync.leiosHeader(header)
+      if leios.leios.blockBodyContainsLeiosCert
+      slot <- predecessorSlot
+      announcement <- certifiable
+    yield (slot, announcement)
+    claimed.fold(CertRb.Revealed(None))((slot, announcement) =>
+      view match
+        case of: LeiosView.Of =>
+          CertRb.Revealed(Some(CertRbInfo(Word64.clamped(slot), announcement, of)))
+        case LeiosView.WithoutLeios => CertRb.Revealed(None)
+        case LeiosView.Unknown      => CertRb.Unrevealed
+    )

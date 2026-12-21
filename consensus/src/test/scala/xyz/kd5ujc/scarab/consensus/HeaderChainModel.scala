@@ -5,12 +5,14 @@ import cats.data.NonEmptyVector
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.ledger.Header
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 
 import HeaderChain.{Entry, Known, TipView}
 
 // The HeaderChain of e201a84bc (issue 810, #1406), kept verbatim but for its name and the
-// qualified names of its companion's types: the model HeaderChainModelSuite checks the indexed
-// HeaderChain against.
+// qualified names of its companion's types, and with what validating each header revealed of its
+// block's certificate kept in its entry (#1688): the model HeaderChainModelSuite checks the
+// indexed HeaderChain against.
 
 /** The candidate chain of one peer as header validation sees it: the point where it joined ours,
   * the header state there and every header announced since with the state after it (`None` where no
@@ -27,7 +29,7 @@ final case class HeaderChainModel[H](
     HeaderChainModel(
       base,
       baseState.map(f),
-      entries.map(e => Entry(e.header, e.state.map(f))),
+      entries.map(e => Entry(e.header, e.state.map(f), e.certRb)),
       prefix.map(p => Known(p.point, p.state.map(f), p.view)),
       baseView
     )
@@ -88,11 +90,19 @@ final case class HeaderChainModel[H](
   def canExtend(header: Header): Boolean =
     header.prevHash == tipHash || (base == ChainSync.Point.Origin && entries.isEmpty)
 
+  /** What validating the header with this hash revealed, by a search of the headers. */
+  def certRbOf(hash: Bytes): CertRb =
+    entries.findLast(_.header.hash == hash).fold(CertRb.Unrevealed)(_.certRb)
+
   /** Append a header that extends the tip. */
-  def extend(header: Header, state: Option[H]): Either[HeaderChain.Error, HeaderChainModel[H]] =
+  def extend(
+      header: Header,
+      state: Option[H],
+      certRb: CertRb
+  ): Either[HeaderChain.Error, HeaderChainModel[H]] =
     Either.cond(
       canExtend(header),
-      copy(entries = entries :+ Entry(header, state)),
+      copy(entries = entries :+ Entry(header, state, certRb)),
       HeaderChain.Error.DoesNotExtend(header.hash, tipPoint)
     )
 

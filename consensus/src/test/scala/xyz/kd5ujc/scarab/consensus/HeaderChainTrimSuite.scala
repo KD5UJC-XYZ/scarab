@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.*
@@ -20,7 +21,7 @@ class HeaderChainTrimSuite extends ScalaCheckSuite:
       Some(prefixSize),
       chain
         .slice(prefixSize + 1, prefixSize + 1 + entrySize)
-        .map(h => HeaderChain.Entry(h, Some(h.blockNo.toInt))),
+        .map(h => HeaderChain.Entry(h, Some(h.blockNo.toInt), CertRb.Unrevealed)),
       chain.take(prefixSize).map(h => HeaderChain.Known(h.point, Some(h.blockNo.toInt)))
     )
 

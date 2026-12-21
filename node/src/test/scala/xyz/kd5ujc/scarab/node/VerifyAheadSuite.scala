@@ -319,7 +319,7 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       )
       _ <- Handle
         .allow[NodeError](
-          List(2, 0).traverse_(i => prep.prepare(header(i), raw(i), BlockPool.Predecessor.Unknown))
+          List(2, 0).traverse_(i => prep.prepare(header(i), raw(i), BlockPool.Matched.unrevealed))
         )
         .rescue(e => IO(fail(e.message)))
       preverified <- asked.get
@@ -669,13 +669,13 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       def prepare(
           header: Header,
           raw: Bytes,
-          @scala.annotation.unused predecessor: BlockPool.Predecessor
+          @scala.annotation.unused matched: BlockPool.Matched
       )(using Raise[IO, NodeError]): IO[Option[ValidationError]] =
         preverify(Vector(raw)).as(None)
       def store(
           header: Header,
           raw: Bytes,
-          @scala.annotation.unused predecessor: BlockPool.Predecessor
+          @scala.annotation.unused matched: BlockPool.Matched
       )(using Raise[IO, NodeError]): IO[Unit] = IO.unit
       def ahead(header: Header, raw: Bytes): IO[Unit] = IO.unit
       def passed(header: Header): IO[Unit] = IO.unit
@@ -686,14 +686,14 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       first: Header => IO[Unit]
   ): BlockSelection.Before[IO] =
     new BlockSelection.Before[IO]:
-      def prepare(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+      def prepare(header: Header, raw: Bytes, matched: BlockPool.Matched)(using
           Raise[IO, NodeError]
       ): IO[Option[ValidationError]] =
-        first(header) *> before.prepare(header, raw, predecessor)
-      def store(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+        first(header) *> before.prepare(header, raw, matched)
+      def store(header: Header, raw: Bytes, matched: BlockPool.Matched)(using
           Raise[IO, NodeError]
       ): IO[Unit] =
-        before.store(header, raw, predecessor)
+        before.store(header, raw, matched)
       def ahead(header: Header, raw: Bytes): IO[Unit] = before.ahead(header, raw)
       def passed(header: Header): IO[Unit] = before.passed(header)
 

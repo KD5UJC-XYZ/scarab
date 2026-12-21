@@ -1,97 +1,63 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios
 
-import cats.Order
-import cats.data.NonEmptySet
-import scala.collection.immutable.SortedMap
+import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, Certificate, RbHash, VerificationError}
 import xyz.kd5ujc.scarab.ledger.LeiosCertRejection
-import xyz.kd5ujc.scarab.protocol.EbHash
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
-/** What a claim records (`Claim`, `LeiosValidClaims.hs` 65-66 at ouroboros-consensus 2416493b): the
-  * slot of the announcing block, and the endorser block it announced, none when it could not be
-  * named (the announcing block is no longer held, or announced nothing). A claim without one still
-  * spares its certificate a second check; it cannot list an endorser block to fetch.
+/** What a block containing a certificate claims: that the endorser block its predecessor announced
+  * is certified (`LeiosClaim`, `Leios/Cert.hs` 26-36 at ouroboros-consensus ee9649b0). The
+  * predecessor's slot and hash identify the claim; claims order by slot first.
   */
-final case class ValidClaim(slot: Word64, fields: Option[AnnouncementFields]) derives CanEqual
+final case class LeiosClaim(slot: Word64, rbHash: RbHash) derives CanEqual
 
-/** The claims known to be certified (`ValidClaims`, `LeiosValidClaims.hs` 76-89 at 2416493b): each
-  * by the hash of its announcing block (an ordered map, as the keys a peer chooses are kept, never
-  * hashed), the same hashes by the announcing block's slot (so that pruning takes a range), and the
-  * endorser block certified for each election, which the fetch logic moves that election's focus
-  * onto ([[LeiosOutstanding.focusCertifiedEb]]). The three agree by construction: the constructor
-  * is private, and [[inserted]] and [[pruned]] change all three in one step. `revision` is the
-  * fingerprint the ChainDB keeps with them (`WithFingerprint`, `ChainSel.hs:809-816` at 2416493b):
-  * 0 when empty at the start, one more at each insertion, and kept by a pruning
-  * (`Background.hs:585-590`), so that the Recovery Path wakes only for a new claim.
+object LeiosClaim:
+  /** Slot first, then the hash (`deriving Ord` of `LeiosClaim`). */
+  given Ordering[LeiosClaim] =
+    Ordering
+      .by[LeiosClaim, Word64](_.slot)(using LeiosOrders.slotOrdering)
+      .orElseBy(_.rbHash)(using LeiosOrders.rbHashOrdering)
+
+/** The blocks known to announce an endorser block that some valid certificate certifies, each with
+  * its slot (`LeiosValidClaims`, `Storage/ChainDB/Impl/Leios.hs` 182-195 at ouroboros-consensus
+  * ee9649b0), and the slot they were most recently pruned to, so that a claim established after the
+  * pruning cannot undo it. A block making an already established claim need not have its
+  * certificate verified again on arrival.
   */
-final case class LeiosValidClaims private (
-    slotOfClaim: SortedMap[RbHash, ValidClaim],
-    claimsBySlot: SortedMap[Word64, NonEmptySet[RbHash]],
-    certifiedEbs: SortedMap[ElId, AnnouncementFields],
-    revision: Long
-):
-  import LeiosOrders.given
-  import LeiosValidClaims.rbHashOrder
+final case class LeiosValidClaims private (claims: SortedSet[LeiosClaim], prunedSlot: Word64):
 
-  /** `insertValidClaim` (`LeiosValidClaims.hs` 101-115): the claim of `rbHash`, as of the
-    * announcing block's `slot`, with what that block announced; a claim already recorded is kept as
-    * it is. A second endorser block certified for an election replaces the first, the
-    * last-claim-wins of `focusElection`.
+  /** `insertLeiosValidClaim` (`Leios.hs` 200-207): the claims with `claim` recorded, none if it is
+    * established already or its announcing block is older than the slot pruned to.
     */
-  def inserted(slot: Word64, fields: Option[AnnouncementFields], rbHash: RbHash): LeiosValidClaims =
-    if slotOfClaim.contains(rbHash) then this
-    else
-      LeiosValidClaims(
-        slotOfClaim.updated(rbHash, ValidClaim(slot, fields)),
-        claimsBySlot.updatedWith(slot) {
-          case Some(held) => Some(held.add(rbHash))
-          case None       => Some(NonEmptySet.one(rbHash))
-        },
-        fields.fold(certifiedEbs)(f => certifiedEbs.updated(f.election, f)),
-        revision + 1
-      )
+  def inserted(claim: LeiosClaim): Option[LeiosValidClaims] =
+    if LeiosOrders.slotOrdering.lt(claim.slot, prunedSlot) || claims.contains(claim) then None
+    else Some(copy(claims = claims + claim))
 
-  /** `memberValidClaim` (`LeiosValidClaims.hs` 117-118). */
-  def contains(rbHash: RbHash): Boolean = slotOfClaim.contains(rbHash)
+  /** `isLeiosValidClaim` (`Leios.hs` 209-210). */
+  def contains(claim: LeiosClaim): Boolean = claims.contains(claim)
 
-  /** `isCertifiedEb` (`LeiosValidClaims.hs` 122-124): whether a certified claim announced `ebHash`
-    * for `election`.
+  /** `pruneLeiosValidClaims` (`Leios.hs` 212-220): every claim whose announcing block is older than
+    * `slot` forgotten, and the fence kept at the newest slot ever pruned to.
     */
-  def isCertifiedEb(election: ElId, ebHash: EbHash): Boolean =
-    certifiedEbs.get(election).exists(_.ebHash == ebHash)
-
-  /** `pruneValidClaims` (`LeiosValidClaims.hs` 132-153): the claims announced strictly before
-    * `immutableSlot` are forgotten, with the certified endorser block of each one's election; the
-    * immutable tip's own announcement is kept.
-    */
-  def pruned(immutableSlot: Word64): LeiosValidClaims =
-    val (dropped, kept) = claimsBySlot.span((slot, _) => Ordering[Word64].lt(slot, immutableSlot))
-    val hashes = dropped.valuesIterator.flatMap(_.toSortedSet).toVector
-    val claims = hashes.flatMap(slotOfClaim.get)
+  def pruned(slot: Word64): LeiosValidClaims =
     LeiosValidClaims(
-      slotOfClaim -- hashes,
-      kept,
-      claims.foldLeft(certifiedEbs)((ebs, claim) => claim.fields.fold(ebs)(f => ebs - f.election)),
-      revision
+      claims.dropWhile(c => LeiosOrders.slotOrdering.lt(c.slot, slot)),
+      LeiosOrders.slotOrdering.max(slot, prunedSlot)
     )
 
-  /** `sizeValidClaims` (`LeiosValidClaims.hs` 155-156). */
-  def size: Int = slotOfClaim.size
+  /** How many claims are established, for the trace. */
+  def size: Int = claims.size
 
 object LeiosValidClaims:
-  /** `emptyValidClaims` (`LeiosValidClaims.hs` 96-97). */
+  /** `emptyLeiosValidClaims` (`Leios.hs` 197-198). */
   val empty: LeiosValidClaims =
-    import LeiosOrders.given
-    LeiosValidClaims(SortedMap.empty, SortedMap.empty, SortedMap.empty, 0L)
-
-  /** `RbHash`'s order (`Leios/Types.hs` 147-148 at 2416493b), for the sets of hashes by slot. */
-  private[leios] given rbHashOrder: Order[RbHash] =
-    Order.fromOrdering(using LeiosOrders.rbHashOrdering)
+    LeiosValidClaims(SortedSet.empty[LeiosClaim], Word64.clamped(BigInt(0)))
 
   /** What is known of the block that announced the endorser block a certifying block certifies,
-    * which is that block's predecessor (`Announcing`, `LeiosValidClaims.hs` 164-172).
+    * which is that block's predecessor: none (`leiosClaim`'s `LeiosCertAtGenesis`, `Leios/Cert.hs`
+    * 50-64 at ouroboros-consensus ee9649b0), or its slot and hash, which make the claim, and the
+    * committee that must have signed (`verifyLeiosClaim`'s view, `Cert.hs` 66-93).
     */
   enum Announcing:
     /** The certifying block's predecessor is genesis: it would certify at genesis. */
@@ -102,21 +68,32 @@ object LeiosValidClaims:
       */
     case Block(slot: Word64, rbHash: RbHash, committee: Option[TipCommittee])
 
-  /** Why a claim is not established (`LeiosForecastRejection`, `LeiosDemoTypes.hs` at 2416493b). */
+  /** Why a claim is not established (`LeiosCertRejection`, `Leios/Cert.hs` 38-46 at
+    * ouroboros-consensus ee9649b0), with the announcing block's hash for the trace.
+    */
   enum Rejection derives CanEqual:
     case AfterGenesis
+
+    /** Validating the block's header revealed nothing for its certificate to certify
+      * (`certRbInfo`'s `SNothing`): an era without Leios, no certifiable announcement, or a
+      * predecessor at the origin (`ChainSel.hs` 1536-1542 at ouroboros-consensus ee9649b0).
+      */
+    case NothingCertifiable
     case MissingCommittee(rbHash: RbHash)
     case InvalidCertificate(rbHash: RbHash, error: VerificationError)
 
     /** The rejection as chain selection refuses the block for it (`LeiosCertRejection`,
-      * ouroboros-consensus d6856cd1 `Leios/Cert.hs:39-46`), which names no hash.
+      * ouroboros-consensus ee9649b0 `Leios/Cert.hs` 38-46), which names no hash.
       */
     def certRejection: LeiosCertRejection = this match
       case AfterGenesis                 => LeiosCertRejection.AtGenesis
+      case NothingCertifiable           => LeiosCertRejection.WithoutCommittee
       case MissingCommittee(_)          => LeiosCertRejection.WithoutCommittee
       case InvalidCertificate(_, error) => LeiosCertRejection.Invalid(error)
 
-  /** What to do with a certifying block's claim (`ClaimVerdict`, `LeiosValidClaims.hs` 177-191). */
+  /** What checking a certifying block's claim decided (the branches of `checkLeiosCert`,
+    * `Storage/ChainDB/Impl/ChainSel.hs` 1539-1558 at ouroboros-consensus ee9649b0).
+    */
   enum Verdict derives CanEqual:
     /** An equal claim is recorded: the certificate is not checked at all. */
     case AlreadyEstablished
@@ -125,9 +102,11 @@ object LeiosValidClaims:
     case Established(slot: Word64, rbHash: RbHash)
     case Rejected(rejection: Rejection)
 
-  /** `decideClaim` (`LeiosValidClaims.hs` 200-211): the whole of what the certificate precheck
-    * decides, reading and writing nothing. A recorded claim skips the check, so several certifying
-    * blocks making one claim cost one check. A failure of the native BLS backend is no verdict.
+  /** What `checkLeiosCert` decides of a claim (`ChainSel.hs` 1539-1550 at ouroboros-consensus
+    * ee9649b0), reading and writing nothing: `leiosClaim`, then `isLeiosValidClaim`, then
+    * `verifyLeiosClaim` (`Leios/Cert.hs` 50-93). A held claim skips the check, so several
+    * certifying blocks making one claim cost one check. A failure of the native BLS backend is no
+    * verdict.
     */
   def decide(
       claims: LeiosValidClaims,
@@ -137,7 +116,7 @@ object LeiosValidClaims:
     announcing match
       case Announcing.AtGenesis => Right(Verdict.Rejected(Rejection.AfterGenesis))
       case Announcing.Block(slot, rbHash, committee) =>
-        if claims.contains(rbHash) then Right(Verdict.AlreadyEstablished)
+        if claims.contains(LeiosClaim(slot, rbHash)) then Right(Verdict.AlreadyEstablished)
         else
           committee match
             case None => Right(Verdict.Rejected(Rejection.MissingCommittee(rbHash)))

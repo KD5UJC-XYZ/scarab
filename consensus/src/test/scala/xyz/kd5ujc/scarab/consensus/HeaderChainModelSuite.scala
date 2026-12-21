@@ -8,6 +8,7 @@ import org.scalacheck.Prop.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.consensus.genesis.GenesisDensity
+import xyz.kd5ujc.scarab.consensus.leios.CertRb
 import xyz.kd5ujc.scarab.ledger.{Fixtures, Header, PreprodDeepTx, Unsigned}
 import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
@@ -82,6 +83,9 @@ class HeaderChainModelSuite extends ScalaCheckSuite:
 
   private val state: Gen[Option[Int]] = Gen.option(Gen.choose(0, 1000))
 
+  // two values, so that a lookup one header off is told apart about half the time
+  private val certRb: Gen[CertRb] = Gen.oneOf(CertRb.Unrevealed, CertRb.Revealed(None))
+
   private def view(h: Header): TipView =
     TipView(SelectView.of(h), ChainSelection.tiebreakerFor(h.era))
 
@@ -105,6 +109,7 @@ class HeaderChainModelSuite extends ScalaCheckSuite:
       origin <- state
       baseState <- state
       states <- Gen.listOfN(entrySize, state)
+      certRbs <- Gen.listOfN(entrySize, certRb)
     yield
       val local = if originFirst then Known[Int](Point.Origin, origin) +: prefix else prefix
       if originBase then
@@ -113,12 +118,16 @@ class HeaderChainModelSuite extends ScalaCheckSuite:
         (
           main(prefixSize).point,
           baseState,
-          main.slice(prefixSize + 1, prefixSize + 1 + entrySize).zip(states).map(Entry(_, _)),
+          main
+            .slice(prefixSize + 1, prefixSize + 1 + entrySize)
+            .lazyZip(states)
+            .lazyZip(certRbs)
+            .map(Entry(_, _, _)),
           local
         )
 
   enum Op:
-    case Extend(header: Header, state: Option[Int])
+    case Extend(header: Header, state: Option[Int], certRb: CertRb)
     case Rollback(point: Point)
     case Trim(point: Point)
     case Prune(max: Int)
@@ -137,7 +146,7 @@ class HeaderChainModelSuite extends ScalaCheckSuite:
     // a generator of an empty collection fails as soon as it is built, so only those that apply
     val extensions = Vector(6 -> next, 1 -> fresh).collect {
       case (weight, candidates) if candidates.nonEmpty =>
-        weight -> Gen.zip(Gen.oneOf(candidates), state).map(Op.Extend(_, _))
+        weight -> Gen.zip(Gen.oneOf(candidates), state, certRb).map(Op.Extend(_, _, _))
     }
     Gen.frequency(
       (extensions ++ Vector(
@@ -157,8 +166,8 @@ class HeaderChainModelSuite extends ScalaCheckSuite:
       model: HeaderChainModel[Int],
       o: Op
   ): (HeaderChain[Int], HeaderChainModel[Int], Prop) = o match
-    case Op.Extend(h, s) =>
-      (hc.extend(h, s), model.extend(h, s)) match
+    case Op.Extend(h, s, c) =>
+      (hc.extend(h, s, c), model.extend(h, s, c)) match
         case (Right(c), Right(m)) => (c, m, passed)
         case (Left(e), Left(f))   => (hc, model, e ?= f)
         case (c, m)               => (hc, model, falsified :| s"extend: $c, $m")
@@ -189,6 +198,7 @@ class HeaderChainModelSuite extends ScalaCheckSuite:
     (hc.nonEmptyPoints ?= m.nonEmptyPoints) &&
     (hc.pointsNewestFirst.toVector ?= points.reverse) &&
     (hc.pointsAfterFirst ?= m.nonEmptyPoints.tail) &&
+    all(headers.map(h => (hc.certRbOf(h.hash) ?= m.certRbOf(h.hash)) :| s"certRbOf ${h.point}")*) &&
     all(
       locals.map(ours =>
         (hc.intersectionPoint(ours) ?= points.reverseIterator.find(ours.contains)) :| s"$ours"
@@ -223,7 +233,7 @@ class HeaderChainModelSuite extends ScalaCheckSuite:
 
   /** The model after `o`; an operation it refuses leaves it. */
   private def advanced(m: HeaderChainModel[Int], o: Op): HeaderChainModel[Int] = o match
-    case Op.Extend(h, s)    => m.extend(h, s).getOrElse(m)
+    case Op.Extend(h, s, c) => m.extend(h, s, c).getOrElse(m)
     case Op.Rollback(p)     => m.rollback(p).getOrElse(m)
     case Op.Trim(p)         => m.trimmedTo(p)
     case Op.Prune(max)      => m.pruned(max)
@@ -265,13 +275,13 @@ class HeaderChainModelSuite extends ScalaCheckSuite:
       val built = HeaderChain(
         chain(99).point,
         Some(99),
-        chain.slice(100, n / 2).map(h => Entry(h, Some(h.blockNo.toInt))),
+        chain.slice(100, n / 2).map(h => Entry(h, Some(h.blockNo.toInt), CertRb.Unrevealed)),
         chain.take(99).map(h => Known(h.point, Some(h.blockNo.toInt)))
       )
       val grown = chain
         .drop(n / 2)
         .foldLeft(built)((c, h) =>
-          c.extend(h, Some(h.blockNo.toInt)).fold(e => fail(e.message), identity)
+          c.extend(h, Some(h.blockNo.toInt), CertRb.Unrevealed).fold(e => fail(e.message), identity)
         )
       val trimmed = grown.trimmedTo(chain(n / 4).point)
       val pruned = trimmed.pruned(1000)
