@@ -246,31 +246,30 @@ class LeaderScheduleStreamSuite extends FailsOnUncaught:
   private def ended(i: EpochInputs, until: BigInt)(log: Vector[(Instant, EpochSchedule)]) =
     log.exists((_, s) => s.inputs == i && s.until >= until)
 
-  test(
-    "an eager walk decides what the paced walk decides, whatever its parallelism and the epoch"
-  ) {
-    // epochs shorter than a chunk, of whole chunks and not, fewer chunks than threads and more
-    val cases = for
-      length <- List(37L, 100L, 250L, 1000L, 1234L)
-      parallelism <- List(1, 2, 3, 7, 16)
-    yield (length, parallelism)
-    cases.traverse { (length, parallelism) =>
-      // the clock before the epoch, so that both walks cover it whole
-      val g = geometry(1000, length, 0.seconds)
-      val next = inputs(g, 1)
-      val value = InForce.of(0, next)
-      (
-        recorded(g, value, complete(next)),
-        recorded(g, value, complete(next), mode = LeaderSchedule.Walk.Eager(parallelism))
-      ).mapN { (paced, eager) =>
-        val clue = s"epoch of $length slots, $parallelism at once"
-        assertEquals(eager._2.of(next), paced._2.of(next), clue)
-        assert(eager._2.of(next).exists(s => s.complete && s.from == next.first), clue)
-        assertEquals(mismatches(eager._2, next), Vector.empty, clue)
-        // the chunks come in the order of their slots, each report further than the one before
-        assertEquals(eager._1.map(_._2.until), eager._1.map(_._2.until).sorted.distinct, clue)
-      }
-    }.void
+  // epochs shorter than a chunk, of whole chunks and not, fewer chunks than threads and more; one
+  // test per length, so that each has the suite's time limit to itself
+  List(37L, 100L, 250L, 1000L, 1234L).foreach { length =>
+    test(
+      s"an eager walk decides what the paced walk decides, whatever its parallelism: an epoch of $length slots"
+    ) {
+      List(1, 2, 3, 7, 16).traverse { parallelism =>
+        // the clock before the epoch, so that both walks cover it whole
+        val g = geometry(1000, length, 0.seconds)
+        val next = inputs(g, 1)
+        val value = InForce.of(0, next)
+        (
+          recorded(g, value, complete(next)),
+          recorded(g, value, complete(next), mode = LeaderSchedule.Walk.Eager(parallelism))
+        ).mapN { (paced, eager) =>
+          val clue = s"epoch of $length slots, $parallelism at once"
+          assertEquals(eager._2.of(next), paced._2.of(next), clue)
+          assert(eager._2.of(next).exists(s => s.complete && s.from == next.first), clue)
+          assertEquals(mismatches(eager._2, next), Vector.empty, clue)
+          // the chunks come in the order of their slots, each report further than the one before
+          assertEquals(eager._1.map(_._2.until), eager._1.map(_._2.until).sorted.distinct, clue)
+        }
+      }.void
+    }
   }
 
   test("an eager walk ends at the slot whose check fails, where the paced walk ends") {
