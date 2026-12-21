@@ -6,6 +6,8 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.era.TxLevel
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
+import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
+import xyz.kd5ujc.scarab.ledger.state.EraTag
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.{Held, Snapshot}
 import xyz.kd5ujc.scarab.node.ntc.CborOut
@@ -44,10 +46,12 @@ object LocalMonitor:
     * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol`).
     */
   enum MonitorTx:
-    /** Shelley to Conway: `MempoolTx`, the transaction in its submission form, the bytes `GenTx`
-      * has (`Shelley/Eras.hs:233-235, 298-300`, ouroboros-consensus ee9649b0).
+    /** Byron to Conway: `MempoolTx`, the transaction in its submission form, the bytes `GenTx` has
+      * (`Shelley/Eras.hs:233-235, 298-300`, ouroboros-consensus ee9649b0; Byron's
+      * `ByronLocalTxMonitorTx` holds its `GenTx`). The era is one of those ([[SubmissionEra]]), so
+      * Dijkstra, which lists its block form, cannot be given this one.
       */
-    case Submission(era: Era, raw: Bytes)
+    case Submission(era: MonitorTx.SubmissionEra, raw: Bytes)
 
     /** Dijkstra: `Tx TopTx DijkstraEra`, the transaction in its block form with the phase-two flag
       * the pool admitted it with (`Shelley/Eras.hs:312-314`, ouroboros-consensus ee9649b0:
@@ -56,23 +60,49 @@ object LocalMonitor:
       */
     case Block(tx: DijkstraTx[TxLevel.Top])
 
-    /** `[era, #6.24(tx)]`: the item tagged with its era (`dispatchEncoder`,
+    /** `[era, tx]`: the item tagged with its era (`dispatchEncoder`,
       * `HardFork/Combinator/Serialisation/SerialiseNodeToClient.hs:369-376` of
       * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus`, ouroboros-consensus
-      * ee9649b0) and CBOR-in-CBOR, as `GenTx` is (`wrapCBORinCBOR (toEraCBOR @era)`,
-      * `Shelley/Ledger/Mempool.hs:331-337`). Dijkstra's `EncCBOR` writes the bytes the transaction
-      * memoizes, its block form (`Tx.hs:147-151`, cardano-ledger 8261c3ff,
-      * [[DijkstraTx.originalBytes]]); that of `MempoolTx` writes the submission form.
+      * ee9649b0); from Shelley CBOR-in-CBOR, as `GenTx` is (`wrapCBORinCBOR (toEraCBOR @era)`,
+      * `Shelley/Ledger/Mempool.hs:331-337`), and in Byron the `GenTx` as it is, its
+      * `MempoolPayload`. Dijkstra's `EncCBOR` writes the bytes the transaction memoizes, its block
+      * form (`Tx.hs:147-151`, cardano-ledger 8261c3ff, [[DijkstraTx.originalBytes]]); that of
+      * `MempoolTx` writes the submission form.
       */
     def encoded: Bytes = this match
-      case Submission(era, raw) => wrapTx(era, raw)
+      case Submission(MonitorTx.SubmissionEra.Byron, raw) =>
+        CborOut.build { w =>
+          w.array(2).uint(Era.Byron.index).raw(raw); ()
+        }
+      case Submission(era, raw) => wrapTx(era.era, raw)
       case Block(tx)            => wrapTx(Era.Dijkstra, DijkstraTx.originalBytes(tx))
 
   object MonitorTx:
+    /** The eras whose `EraLocalTxMonitorTx` is the transaction in its submission form: Byron to
+      * Conway (`Shelley/Eras.hs:297-314`, ouroboros-consensus ee9649b0).
+      */
+    enum SubmissionEra(val era: Era) derives CanEqual:
+      case Byron extends SubmissionEra(Era.Byron)
+      case Shelley extends SubmissionEra(Era.Shelley)
+      case Allegra extends SubmissionEra(Era.Allegra)
+      case Mary extends SubmissionEra(Era.Mary)
+      case Alonzo extends SubmissionEra(Era.Alonzo)
+      case Babbage extends SubmissionEra(Era.Babbage)
+      case Conway extends SubmissionEra(Era.Conway)
+
+    object SubmissionEra:
+      /** The era of a transaction the pool holds in an era from Shelley to Babbage. */
+      def of[E <: EraTag](era: LedgerMempoolEra[E]): SubmissionEra = era match
+        case LedgerMempoolEra.SShelley => Shelley
+        case LedgerMempoolEra.SAllegra => Allegra
+        case LedgerMempoolEra.SMary    => Mary
+        case LedgerMempoolEra.SAlonzo  => Alonzo
+        case LedgerMempoolEra.SBabbage => Babbage
+
     /** The form `t`'s era lists it in (`EraLocalTxMonitorTx`). */
     def of(t: InEra): MonitorTx = t match
-      case InEra.InEarlier(read)  => Submission(read.protocolEra, read.raw)
-      case InEra.InConway(read)   => Submission(Era.Conway, read.raw)
+      case InEra.InEarlier(read)  => Submission(SubmissionEra.of(read.era), read.raw)
+      case InEra.InConway(read)   => Submission(SubmissionEra.Conway, read.raw)
       case InEra.InDijkstra(read) => Block(read.tx)
 
   /** `[era, h'id']`: a transaction id of `era` as `LocalTxMonitor` takes it. */

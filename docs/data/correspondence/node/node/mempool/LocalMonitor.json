@@ -10,8 +10,8 @@
  "entries": {
   "def node.mempool.LocalMonitor.MonitorTx#encoded": {
    "class": "Mirror",
-   "digest": "8788c22ee5c1f563",
-   "note": "the hard-fork combinator's era tag (dispatchEncoder) around wrapCBORinCBOR (toEraCBOR @era) of the payload; Dijkstra's EncCBOR writes the memoized block-form bytes",
+   "digest": "deeccebdbdcc4c97",
+   "note": "the hard-fork combinator's era tag (dispatchEncoder) around wrapCBORinCBOR (toEraCBOR @era) of the payload, Byron's GenTx as encodeByronGenTx writes it; Dijkstra's EncCBOR writes the memoized block-form bytes",
    "structure": "same",
    "upstream": [
     {
@@ -43,12 +43,40 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "EncCBOR"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/byron/Ouroboros/Consensus/Byron/Node/Serialisation.hs",
+     "lines": [
+      181,
+      183
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "SerialiseNodeToClient ByronBlock (LocalTxMonitorTx ByronBlock)"
+    }
+   ]
+  },
+  "def node.mempool.LocalMonitor.MonitorTx.SubmissionEra.of": {
+   "class": "Mirror",
+   "digest": "137f0f2b4f5f60e4",
+   "note": "the era of a transaction the pool holds from Shelley to Babbage, whose EraLocalTxMonitorTx is MempoolTx",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Eras.hs",
+     "lines": [
+      297,
+      314
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "EraLocalTxMonitorTx"
     }
    ]
   },
   "def node.mempool.LocalMonitor.MonitorTx.of": {
    "class": "Mirror",
-   "digest": "000dc77f0546333f",
+   "digest": "2155bedc0427c3b3",
    "note": "validatedTxToLocalTxMonitorTx through each era's validatedTxToEraLocalTxMonitorTx: the mempool transaction through Conway, unwrapMempoolTx of it in Dijkstra, with the flag it was admitted with",
    "structure": "same",
    "upstream": [
@@ -76,8 +104,8 @@
   },
   "enum node.mempool.LocalMonitor.MonitorTx": {
    "class": "Mirror",
-   "digest": "ad68b973d1c0a7b6",
-   "note": "LocalTxMonitorTx of a Shelley-based era, its payload chosen by the era (EraLocalTxMonitorTx): MempoolTx through Conway, Tx TopTx from Dijkstra",
+   "digest": "cd804772407c69c4",
+   "note": "LocalTxMonitorTx, its payload chosen by the era (EraLocalTxMonitorTx): Byron's GenTx and MempoolTx through Conway, the submission form, which only those eras can carry (SubmissionEra); Tx TopTx from Dijkstra",
    "structure": "same",
    "upstream": [
     {
@@ -99,6 +127,44 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "EraLocalTxMonitorTx"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/byron/Ouroboros/Consensus/Byron/Ledger/Mempool.hs",
+     "lines": [
+      108,
+      108
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ByronLocalTxMonitorTx"
+    }
+   ]
+  },
+  "enum node.mempool.LocalMonitor.MonitorTx.SubmissionEra": {
+   "class": "Mirror",
+   "digest": "7731794c6011ea30",
+   "note": "the eras whose EraLocalTxMonitorTx is the submission form, MempoolTx (Shelley to Conway), and Byron, whose LocalTxMonitorTx is its GenTx",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Eras.hs",
+     "lines": [
+      297,
+      314
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "EraLocalTxMonitorTx"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/byron/Ouroboros/Consensus/Byron/Ledger/Mempool.hs",
+     "lines": [
+      108,
+      108
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ByronLocalTxMonitorTx"
     }
    ]
   }
@@ -106,9 +172,10 @@
  "glue": [
   {
    "definitions": [
-    "object node.mempool.LocalMonitor.MonitorTx"
+    "object node.mempool.LocalMonitor.MonitorTx",
+    "object node.mempool.LocalMonitor.MonitorTx.SubmissionEra"
    ],
-   "reason": "The companion of MonitorTx, which holds its constructor from a held transaction."
+   "reason": "The companions of MonitorTx and of SubmissionEra, which hold their constructors from a held transaction and from its era."
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/LocalMonitor.scala"

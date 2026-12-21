@@ -4,12 +4,14 @@ package xyz.kd5ujc.scarab.node.mempool
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.ledger.era.IsPhase2Valid
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
+import xyz.kd5ujc.scarab.ledger.byron.ByronTransport
 import xyz.kd5ujc.scarab.node.mempool.LocalMonitor.MonitorTx
+import xyz.kd5ujc.scarab.node.mempool.LocalMonitor.MonitorTx.SubmissionEra
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** What `ReplyNextTx` carries of a held transaction (`LocalTxMonitorTx`, rc-2026w51): the cases of
   * the reference's `Test.Consensus.Shelley.LocalTxMonitorTx` (ouroboros-consensus ee9649b0
-  * `ouroboros-consensus-cardano/test/shelley-test/Test/Consensus/Shelley/LocalTxMonitorTx.hs:59-96`)
+  * `ouroboros-consensus-cardano/test/shelley-test/Test/Consensus/Shelley/LocalTxMonitorTx.hs:59-110`)
   * on the reference's own example transactions, the `GenTx_<era>` goldens of
   * `ouroboros-consensus-cardano/golden/cardano/QueryVersion3/CardanoNodeToClientVersion19` at
   * ee9649b0 (`Examples.exampleGenTx`, which the reference's cases read), written out byte for byte
@@ -18,16 +20,24 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 class LocalTxMonitorTxSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
 
-  /** The `GenTx_<era>` goldens, `[era, #6.24(tx)]`, of Shelley to Dijkstra. Byron's is left out:
-    * the pool holds no Byron transaction ([[MempoolState.read]]).
+  /** The `GenTx_<era>` goldens of Byron to Conway: Byron's `[0, MempoolPayload]`, the others'
+    * `[era, #6.24(tx)]`.
     */
-  private val genTx: Vector[(Era, Bytes)] = Vector(
-    Era.Shelley -> hex("8201d8185483a4008001800200031bffffffffffffffffa0f6"),
-    Era.Allegra -> hex("8202d8184a83a3008001800200a0f6"),
-    Era.Mary -> hex("8203d8184a83a3008001800200a0f6"),
-    Era.Alonzo -> hex("8204d8184b84a3008001800200a0f5f6"),
-    Era.Babbage -> hex("8205d8184b84a3008001800200a0f5f6"),
-    Era.Conway -> hex("8206d8184e84a300d901028001800200a0f5f6")
+  private val genTx: Vector[(SubmissionEra, Bytes)] = Vector(
+    SubmissionEra.Byron -> hex(
+      "8200820082839f8200d81858258258204ba839c420b3d2bd439530f891cae9a5d4c4d812044630dac72e8e0962fe" +
+        "eecc182fff9f8282d818582183581caa5372095aaa680d19d4ca496983a145709c3be18b0d4c83cb7bdc5ea0001a" +
+        "32dc988e182fffa0818200d81858858258404b6d7977346c4453453553346653483665744e6f756958657a437945" +
+        "6a4b63337447346a61306b466a4f38717a616932365a4d5055454a66457931356f78356b5840688aad857bc7ff30" +
+        "fc6862da1be281f420c65271b76ab19782ff40e2955af88819c38e5c79138f28073abae152c882258b4420a0c1c9" +
+        "fdd26c98812697fc3e00"
+    ),
+    SubmissionEra.Shelley -> hex("8201d8185483a4008001800200031bffffffffffffffffa0f6"),
+    SubmissionEra.Allegra -> hex("8202d8184a83a3008001800200a0f6"),
+    SubmissionEra.Mary -> hex("8203d8184a83a3008001800200a0f6"),
+    SubmissionEra.Alonzo -> hex("8204d8184b84a3008001800200a0f5f6"),
+    SubmissionEra.Babbage -> hex("8205d8184b84a3008001800200a0f5f6"),
+    SubmissionEra.Conway -> hex("8206d8184e84a300d901028001800200a0f5f6")
   )
 
   private val genTxDijkstra = hex("8207d8184d83a300d901028001800200a0f6")
@@ -90,18 +100,41 @@ class LocalTxMonitorTxSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("a Conway transaction is sent with the same bytes as GenTx") {
-    val conway = genTx.collectFirst { case (Era.Conway, item) => item }.getOrElse(fail("no Conway"))
+    val conway =
+      genTx.collectFirst { case (SubmissionEra.Conway, item) => item }.getOrElse(fail("no Conway"))
     assertEquals(MonitorTx.of(read(Era.Conway, unwrapped(conway)._2)).encoded, conway)
   }
 
+  /** A `GenTx` read as LocalTxSubmission reads it: its era and transaction
+    * ([[LocalSubmission.unwrap]]), then the transaction in its era ([[MempoolState.read]]).
+    */
+  private def decodedAsGenTx(item: Bytes) =
+    LocalSubmission.unwrap(item).map(sub => (sub, MempoolState.read(sub, ReferenceBuild.Leios)))
+
   test("pre-Dijkstra monitor replies decode as GenTx: the GenTx bytes, era by era") {
     genTx.foreach { (era, item) =>
-      val (index, raw) = unwrapped(item)
-      assertEquals(index, BigInt(era.index))
-      val t = read(era, raw)
-      assertEquals(MonitorTx.of(t), MonitorTx.Submission(era, raw), s"$era")
-      assertEquals(MonitorTx.of(t).encoded, item, s"$era")
+      val raw = LocalSubmission.unwrap(item).fold(e => fail(e.toString), _.raw)
+      // the monitor's item made apart from its codec (`preDijkstraMonitorTx`): from the pool's
+      // reading of the transaction, and Byron's, which the pool does not hold, from its payload
+      val monitorTx = era match
+        case SubmissionEra.Byron => MonitorTx.Submission(era, raw)
+        case _                   => MonitorTx.of(read(era.era, raw))
+      assertEquals(monitorTx, MonitorTx.Submission(era, raw), s"$era")
+      val bytes = monitorTx.encoded
+      assertEquals(bytes, item, s"$era")
+      // decoded by the decoder of `GenTx`, as the reference's client decodes it: what the `GenTx`
+      // decodes to (Byron's payload read whole by its checker, the others in their era)
+      val decoded = decodedAsGenTx(bytes)
+      assert(decoded.isRight, s"$era: $decoded")
+      assertEquals(decoded, decodedAsGenTx(item), s"$era")
     }
+    // Byron's payload is a transaction its checker reads whole
+    val byron =
+      genTx.collectFirst { case (SubmissionEra.Byron, item) => item }.getOrElse(fail("no Byron"))
+    assertEquals(
+      LocalSubmission.unwrap(byron).map(sub => ByronTransport.mempoolPayload(sub.raw).isRight),
+      Right(true)
+    )
   }
 
   test("a Cardano client decodes a Dijkstra transaction's phase-2 flag") {
