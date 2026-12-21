@@ -11,6 +11,7 @@ import scala.io.Source
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
+import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.ledger.{Block, Header}
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
@@ -103,24 +104,7 @@ class W49ConsensusGoldenSuite extends munit.FunSuite:
   }
 
   test("GetLedgerTip on V23 emits the reference answer for each acquired era") {
-    val dir = Path.of("fixtures/dijkstra-devnet-w49")
-    val setup =
-      NodeSetup.fromDirectory(build)(dir.resolve("genesis")).fold(e => fail(e.message), identity)
-    val dijkstra = Files
-      .readAllLines(dir.resolve("blocks.tsv"))
-      .asScala
-      .iterator
-      .drop(1)
-      .take(37)
-      .foldLeft(setup.mirrorStart) { (s, row) =>
-        val raw = hex(row.split('\t')(4))
-        val block = Block
-          .decode(raw, setup.praos.geometry.byron.epochSlots, build)
-          .fold(e => fail(e.message), identity)
-        MirrorSteps.block(setup, s, block.header, raw).fold(e => fail(e.toString), identity)
-      }
-    val states =
-      NtcGolden.statesByBlock.map((b, s) => b.era -> s).toMap.updated(Era.Dijkstra, dijkstra)
+    val states = W49ConsensusGoldenSuite.statesByEra(this)
     val env = NtcGolden.queryEnv.copy(reference = ReferenceLayout.of(build))
     val results = rows.filter(_._1.contains("/Result_"))
     assertEquals(results.size, 8)
@@ -289,3 +273,28 @@ class W49ConsensusGoldenSuite extends munit.FunSuite:
     assertEquals(pp(20).original, hex("80"))
     assertEquals(child(actual, 1, 6, 12).original, hex("82000c"))
   }
+
+object W49ConsensusGoldenSuite:
+  /** A state of each Shelley-based era: Shelley to Conway's of the eras capture
+    * ([[NtcGolden.statesByBlock]]), and Dijkstra's after the first 37 blocks of the private W49
+    * Dijkstra devnet (`fixtures/dijkstra-devnet-w49`), replayed under the Leios build.
+    */
+  def statesByEra(a: munit.Assertions): Map[Era, MirrorState] =
+    val build = ReferenceBuild.Leios
+    val dir = Path.of("fixtures/dijkstra-devnet-w49")
+    val setup =
+      NodeSetup.fromDirectory(build)(dir.resolve("genesis")).fold(e => a.fail(e.message), identity)
+    val dijkstra = Files
+      .readAllLines(dir.resolve("blocks.tsv"))
+      .asScala
+      .iterator
+      .drop(1)
+      .take(37)
+      .foldLeft(setup.mirrorStart) { (s, row) =>
+        val raw = Bytes.fromHex(row.split('\t')(4)).fold(e => a.fail(e.message), identity)
+        val block = Block
+          .decode(raw, setup.praos.geometry.byron.epochSlots, build)
+          .fold(e => a.fail(e.message), identity)
+        MirrorSteps.block(setup, s, block.header, raw).fold(e => a.fail(e.toString), identity)
+      }
+    NtcGolden.statesByBlock.map((b, s) => b.era -> s).toMap.updated(Era.Dijkstra, dijkstra)

@@ -3,7 +3,12 @@ package xyz.kd5ujc.scarab.node.ntc
 
 import io.circe.parser
 import munit.FunSuite
-import xyz.kd5ujc.scarab.protocol.{NtcVersion, ReferenceBuild}
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.state.MirrorState
+import xyz.kd5ujc.scarab.node.read.ChainRead.given
+import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.ChainSync.Point
+import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 
 /** The reference's `GetGenesisConfig` result goldens at rc-2026w51 (ouroboros-consensus ee9649b0,
   * the same blobs at rc-2026w50's e77b540d), the only files of `CardanoNodeToClientVersion20` and
@@ -78,17 +83,57 @@ class GenesisConfigGoldenSuite extends FunSuite:
   /** `cardano/QueryVersion3/CardanoNodeToClientVersion20/Result_<era>_GenesisConfig`, every era. */
   private val cardano20 = "81" + shelley16
 
+  /** The answer of the node, under the Leios build with `testShelleyGenesis` as its Shelley
+    * genesis, to `GetGenesisConfig` of `era` (`[0, [0, [era, [11]]]]`, read by the query decoder)
+    * at `version`, on a state of that era: the hard-fork combinator's `[result]`
+    * (`SerialiseNodeToClient.hs:507-517`, ouroboros-consensus ee9649b0).
+    */
+  private def answered(states: Map[Era, MirrorState], era: Era, version: NtcVersion): Bytes =
+    val env = NtcGolden.queryEnv.copy(
+      reference = ReferenceLayout.of(ReferenceBuild.Leios),
+      shelleyGenesis = testShelleyGenesis
+    )
+    val query = NtcQuery
+      .decode(
+        Bytes.fromHex(f"8200820082${era.index}%02x810b").fold(e => fail(e.message), identity),
+        StateLayout.Leios,
+        version
+      )
+      .fold(e => fail(e.toString), identity)
+    val state = states.getOrElse(era, fail(s"no $era state"))
+    QueryAnswers
+      .answerOrWhy(env, QueryView(Point.Origin, None, state), Map.empty, query, version)
+      .fold(e => fail(s"$era at $version: $e"), identity)
+
+  test(
+    "the node's answer in each of the seven eras is that era's CardanoNodeToClientVersion19 golden at 23 and 20's at 24"
+  ) {
+    val states = W49ConsensusGoldenSuite.statesByEra(this)
+    val eras =
+      Vector(Era.Shelley, Era.Allegra, Era.Mary, Era.Alonzo, Era.Babbage, Era.Conway, Era.Dijkstra)
+    eras.foreach { era =>
+      assertEquals(
+        answered(states, era, NtcVersion.V23).hex,
+        cardano19,
+        s"Result_${era}_GenesisConfig, 19"
+      )
+      assertEquals(
+        answered(states, era, NtcVersion.V24).hex,
+        cardano20,
+        s"Result_${era}_GenesisConfig, 20"
+      )
+    }
+  }
+
   private def encoded(version: NtcVersion): String =
     GenesisConfig.encode(testShelleyGenesis, version).fold(e => fail(e.message), _.hex)
 
   test("version 23 writes the fifteen fields of ShelleyNodeToClientVersion15's golden") {
     assertEquals(encoded(NtcVersion.V23), shelley15)
-    assertEquals("81" + encoded(NtcVersion.V23), cardano19)
   }
 
   test("version 24 writes the sixteen fields of ShelleyNodeToClientVersion16's golden") {
     assertEquals(encoded(NtcVersion.V24), shelley16)
-    assertEquals("81" + encoded(NtcVersion.V24), cardano20)
   }
 
   test("the sixteen-field form is the ledger's toCBOR of the compact genesis") {
