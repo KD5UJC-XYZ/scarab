@@ -45,6 +45,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.given
 
 import FetchFacts.{BodyWork, Next}
 import Readiness.WakeReason
+import ReceiptTasksSuite.{submitting, submittingResult}
 
 /** [[FetchFacts]]: the two cases of `Test/Consensus/Leios/LeiosFetch/Wait.hs` (ouroboros-consensus
   * ee9649b0) that drive the wait through the runtime, on the virtual clock, as `ReadinessSuite`
@@ -190,7 +191,7 @@ class FetchFactsSuite extends FailsOnUncaught:
       )
       transferred <- unstopped(
         facts.receipts
-          .withReceiptSubmissionResult(
+          .submittingResult(
             facts.receipts.withReceiptTransfer(facts.abandonBody(release))(
               Raise[IO, Throwable].raise[Throwable, Unit](new Exception("transfer failed"))
             )
@@ -222,9 +223,10 @@ class FetchFactsSuite extends FailsOnUncaught:
   // replacement is tried once the scope ends, admission's closing being for good. Of the
   // reference's `withTxCopies` (`Wire.hs:160-203`), the block processed and the planner's
   // assignment are replaced by admitting the transactions request to each of the two clients
-  // directly, and `writeTxs` (`Wire.hs:411`) by nothing, as no writer is part of these facts. The reference's
-  // producer returns `Nothing` when its peer's `ThreadKilled` is caught there; a cancelled fiber
-  // here ends cancelled.
+  // directly, and `writeTxs` (`Wire.hs:411`) by nothing, as no writer is part of these facts. Where
+  // its peer cancelled it, the reference's producer returns, its transfer having caught the
+  // `ThreadKilled`; here the producer's action returns, and its caller, whose cancellation was
+  // heard, ends cancelled.
   List(Transfer.InstallFault, Transfer.PeerCancelled, Transfer.ScopeAborted).foreach(failure =>
     test(s"a failed receipt transfer of an accepted write releases its claim: $failure") {
       (1L to 20L).toList.traverse_(seed =>
@@ -746,7 +748,7 @@ object FetchFactsSuite:
   def parked[S <: AnyRef](using
       producer: ReceiptTasks.Producer[IO, S],
       stop: Raise[IO, ReceiptTasks.Stopped.type]
-  ): IO[Unit] = producer.interruptible(IO.never[Unit])(_ => (_, Readiness.Notice.Quiet))
+  ): IO[Unit] = producer.interruptible(IO.never[Unit])
 
   /** `failedReceiptTransfer` (`Wire.hs:385-442` at ee9649b0): whether the scope ended with the
     * original cause, the producer was joined, the accepted claim was released after admission
@@ -813,7 +815,7 @@ object FetchFactsSuite:
                 )
               else (held, Readiness.Notice.Quiet)
             producer <- (start.get >> OwnershipSuite.caught[ReceiptTasks.Stopped.type, Unit](
-              facts.receipts.withReceiptSubmission(
+              facts.receipts.submitting(
                 facts.completeWire(a, key, now) >> facts
                   .claimUseful(key)
                   .flatMap(claimed =>

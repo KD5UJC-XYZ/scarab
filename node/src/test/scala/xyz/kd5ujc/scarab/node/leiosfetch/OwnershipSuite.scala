@@ -15,6 +15,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{OwnedWork, WorkAdmission, WorkCa
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 
 import ReceiptTasks.ReceiptState
+import ReceiptTasksSuite.submitting
 
 /** The cases of ouroboros-consensus ee9649b0
   * `ouroboros-consensus-diffusion/test/consensus-test/Test/Consensus/Leios/LeiosFetch/Ownership.hs`
@@ -415,7 +416,7 @@ class OwnershipSuite extends FailsOnUncaught:
         tasks.withReceiptTasks(
           ReceiptTasksSuite
             .stoppable(
-              tasks.withReceiptSubmission(
+              tasks.submitting(
                 tasks.forkReceipt(failAfterGate(summon[Handle[IO, Fault]]))
               )
             )

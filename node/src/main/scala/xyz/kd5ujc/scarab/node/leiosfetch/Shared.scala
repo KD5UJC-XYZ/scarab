@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.leiosfetch
 
-import cats.effect.kernel.{Deferred, Poll, Ref, Temporal}
+import cats.effect.kernel.{Deferred, Ref, Temporal}
 import cats.syntax.all.*
 
 import Shared.{Cell, Waited}
@@ -52,37 +52,29 @@ final class Shared[F[_], S <: AnyRef] private (
     * and given to `answer`, which runs before anything else can cancel.
     */
   def await[A, B](attempt: S => Option[(S, A, Readiness.Notice)])(answer: A => F[B]): F[B] =
-    F.uncancelable(poll => awaitWithin(poll)(attempt)(answer))
-
-  /** [[await]] for a caller already masked, whose `poll` is of its innermost `uncancelable`: only
-    * the wait is run under it. An answer committed is given to `answer` in the caller's mask, so a
-    * cancellation that comes once the answer is committed is seen only after it, where the caller
-    * lets it; [[await]]'s own mask would let it in as its region ends, the answer lost.
-    */
-  def awaitWithin[A, B](poll: Poll[F])(attempt: S => Option[(S, A, Readiness.Notice)])(
-      answer: A => F[B]
-  ): F[B] =
-    F.untilDefinedM(
-      F.deferred[Unit]
-        .flatMap(fresh =>
-          readiness.publish(cell)(held =>
-            attempt(held.state) match
-              case None =>
-                val watcher = held.watching.getOrElse(fresh)
-                (
-                  held.copy(watching = Some(watcher)),
-                  (Waited.Retry(watcher), Readiness.Notice.Quiet)
-                )
-              case Some((after, value, notice)) =>
-                if after eq held.state then (held, (Waited.Done(value, None), notice))
-                else (Cell(after, None), (Waited.Done(value, held.watching), notice))
+    F.uncancelable(poll =>
+      F.untilDefinedM(
+        F.deferred[Unit]
+          .flatMap(fresh =>
+            readiness.publish(cell)(held =>
+              attempt(held.state) match
+                case None =>
+                  val watcher = held.watching.getOrElse(fresh)
+                  (
+                    held.copy(watching = Some(watcher)),
+                    (Waited.Retry(watcher), Readiness.Notice.Quiet)
+                  )
+                case Some((after, value, notice)) =>
+                  if after eq held.state then (held, (Waited.Done(value, None), notice))
+                  else (Cell(after, None), (Waited.Done(value, held.watching), notice))
+            )
           )
-        )
-        .flatMap {
-          case Waited.Done(value, woken) =>
-            woken.traverse_(_.complete(())) >> answer(value).map(Some(_))
-          case Waited.Retry(watcher) => poll(watcher.get).as(None)
-        }
+          .flatMap {
+            case Waited.Done(value, woken) =>
+              woken.traverse_(_.complete(())) >> answer(value).map(Some(_))
+            case Waited.Retry(watcher) => poll(watcher.get).as(None)
+          }
+      )
     )
 
   /** What the waiters wait on, for a test of when they are woken. */
