@@ -1,0 +1,227 @@
+{
+ "entries": {
+  "class node.cardanoconfig.ConfigFile.Envelope": {
+   "class": "Mirror",
+   "digest": "2171786a6b351b58",
+   "note": "splitEnvelope's triple",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      215,
+      236
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "splitEnvelope"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ConfigFile.ConfigFileError#message": {
+   "class": "Mirror",
+   "digest": "9b49e601e192ed7a",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "its Show, with formatError of the path",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Error.hs",
+     "lines": [
+      35,
+      43
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigurationParsingError"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ConfigFile.VersionFault#message": {
+   "class": "Mirror",
+   "digest": "589e94a7a21e3aa9",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "the badVersion texts",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      250,
+      260
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "declaredFormatVersion"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ConfigFile.checkUnknownKeys": {
+   "class": "Mirror",
+   "digest": "8c0f9aed942d108c",
+   "note": "keys outside recognisedKeys, in key order",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Lint.hs",
+     "lines": [
+      106,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "checkUnknownKeys"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ConfigFile.declaredFormatVersion": {
+   "class": "Mirror",
+   "digest": "b3ce7b3b6ed8ebf6",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "an absent Version is 1; a present one an Int of at least 1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      250,
+      260
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "declaredFormatVersion"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ConfigFile.migrateConfiguration": {
+   "class": "Mirror",
+   "digest": "08f45239bbeb14d9",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "the declared version, the refusal of a newer one, migrate and the split of its warnings",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File.hs",
+     "lines": [
+      238,
+      290
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "migrateConfiguration"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ConfigFile.read": {
+   "class": "Mirror",
+   "digest": "612a21edcd673c5b",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "migrateConfiguration, splitEnvelope and configWarnings, before the sections are read (#1002: the sections are not read yet)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File.hs",
+     "lines": [
+      222,
+      233
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "parseConfigurationFiles"
+    }
+   ]
+  },
+  "def node.cardanoconfig.ConfigFile.splitEnvelope": {
+   "class": "Mirror",
+   "digest": "4462cf7eea853ac7",
+   "note": "the version, a string MinNodeVersion and Configuration",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      215,
+      236
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "splitEnvelope"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.ConfigFile.ConfigFileError": {
+   "class": "Mirror",
+   "digest": "af4a6ab4f972aabb",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "the ConfigurationParsingError values of these steps, one constructor each",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Error.hs",
+     "lines": [
+      12,
+      31
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigurationParsingError"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.ConfigFile.VersionFault": {
+   "class": "Mirror",
+   "digest": "b8995d0b764e5ca2",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "the three badVersion messages as constructors",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      250,
+      260
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "declaredFormatVersion"
+    }
+   ]
+  },
+  "object node.cardanoconfig.ConfigFile": {
+   "class": "Mirror",
+   "digest": "58ba2d3d66c3fb30",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "parseConfigurationFiles up to its sections, on a decoded document",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File.hs",
+     "lines": [
+      222,
+      233
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "parseConfigurationFiles"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ConfigFile.scala"
+}

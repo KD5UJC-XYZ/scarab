@@ -1,0 +1,45 @@
+{
+ "entries": {
+  "def node.cardanoconfig.ConfigWarning#message": {
+   "class": "Mirror",
+   "digest": "453458610195de7f",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "renderConfigWarning",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Lint.hs",
+     "lines": [
+      61,
+      90
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "renderConfigWarning"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.ConfigWarning": {
+   "class": "Gap",
+   "digest": "b9db31f7711f70e7",
+   "note": "every constructor but ConsistencyWarning, which resolution raises; UnrecognisedKeys's list non-empty",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Lint.hs",
+     "lines": [
+      26,
+      57
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "ConfigWarning"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ConfigWarning.scala"
+}

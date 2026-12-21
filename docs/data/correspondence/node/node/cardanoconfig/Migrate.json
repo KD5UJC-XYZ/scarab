@@ -1,0 +1,170 @@
+{
+ "entries": {
+  "def node.cardanoconfig.Migrate.MigrationError#message": {
+   "class": "Mirror",
+   "digest": "55ee0030efcde18e",
+   "note": "renderMigrationError, a path shown as Haskell shows a String",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Migrate.hs",
+     "lines": [
+      108,
+      116
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "renderMigrationError"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Migrate.mergeValues": {
+   "class": "Mirror",
+   "digest": "f9dcf706e5da6bed",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "the deep right-biased merge as a hylomorphism over pairs of values (ADR 0011)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      86,
+      88
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "mergeValues"
+    }
+   ]
+  },
+  "def node.cardanoconfig.Migrate.migrate": {
+   "class": "Mirror",
+   "digest": "3a9d8e3dee3d3fe8",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "renameLegacy then reshape, their warnings in that order; renameLegacy's recursion is a hylomorphism over the document's layers (ADR 0011)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Migrate.hs",
+     "lines": [
+      93,
+      97
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "migrate"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.Migrate.MigrationError": {
+   "class": "Mirror",
+   "digest": "d9dacf52f16d4939",
+   "note": "SectionsNotInline, the list non-empty",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Migrate.hs",
+     "lines": [
+      100,
+      105
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "MigrationError"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Migrate": {
+   "class": "Mirror",
+   "digest": "a528f40fdc9b137a",
+   "evidence": [
+    "MigrateSuite"
+   ],
+   "note": "the module: its tables and its walks; the walks over a document are Schemes.hylo where the reference recurses",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Migrate.hs",
+     "lines": [
+      93,
+      97
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "migrate"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Migrate.CurrentFormatVersion": {
+   "class": "Mirror",
+   "digest": "43a5ba307d755501",
+   "note": "the format version migrate writes",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Schema.hs",
+     "lines": [
+      372,
+      373
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "currentFormatVersion"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Migrate.SchemaId": {
+   "class": "Mirror",
+   "digest": "1878f2f8dbf75ea7",
+   "note": "schemaId \"config.schema.json\" at schemaTag v2",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Schema.hs",
+     "lines": [
+      417,
+      422
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "schemaId"
+    }
+   ]
+  },
+  "val node.cardanoconfig.Migrate.envelopeAnnotations": {
+   "class": "Mirror",
+   "digest": "4faa1797eb8a4a80",
+   "note": "the envelope's own keys",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Migrate.hs",
+     "lines": [
+      486,
+      487
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "envelopeAnnotations"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "val node.cardanoconfig.Migrate.ConfigurationKey",
+    "val node.cardanoconfig.Migrate.HermodTracingKey",
+    "val node.cardanoconfig.Migrate.MinNodeVersionKey",
+    "val node.cardanoconfig.Migrate.SchemaKey",
+    "val node.cardanoconfig.Migrate.VersionKey"
+   ],
+   "reason": "the keys the reference writes as literals in Migrate.hs, Merge.hs and Schema.hs, named once for the envelope's readers"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Migrate.scala"
+}
