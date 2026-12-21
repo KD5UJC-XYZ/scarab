@@ -184,7 +184,10 @@ class FetchFactsSuite extends FailsOnUncaught:
       facts <- created
       opened <- faults(clientOf(facts, 0).use(IO.pure))
       _ <- facts.claimLocalForge(point(0))
-      release = BodyWork[IO, Int](IO.unit, facts.runtime.releaseLocalForge[Total](point(0)))
+      release = BodyWork[IO, Int, Throwable](
+        IO.unit,
+        facts.runtime.releaseLocalForge[Total](point(0))
+      )
       transferred <- unstopped(
         facts.receipts
           .withReceiptSubmissionResult(
@@ -256,6 +259,33 @@ class FetchFactsSuite extends FailsOnUncaught:
       assertEquals(before, Right(true))
       assertEquals(after, List.fill(3)(Left(WorkClosed)))
       assert(!receipts)
+  }
+
+  // `BodyWork` (`Client/Replies.hs:245-253` at ee9649b0): a body runs in the worker that takes it,
+  // so its fault is that worker's, which fails the queue with it (`OwnedWork.hs:182-198`), and
+  // not a defect of a capability the submitting client held.
+  test("a queued body's typed fault reaches the worker that runs it") {
+    val boom = new Exception("the body failed")
+    for
+      facts <- created
+      _ <- facts.claimLocalForge(point(0))
+      _ <- closedOrNot(
+        facts.bodies.submit(
+          point(0),
+          BodyWork(
+            Raise[IO, Throwable].raise[Throwable, Unit](boom),
+            facts.runtime.releaseLocalForge[Total](point(0))
+          )
+        )
+      )
+      result <- OwnershipSuite.caught[Throwable, Unit](
+        facts.bodies.withOwnedWorkN(
+          OwnedWorkers.Workers.One,
+          workFaults,
+          (_, work) => facts.abandonBody(work)
+        )((_, work) => work.run.as(IO.pure(false)))(IO.never)
+      )
+    yield assert(result.left.exists(_ eq boom), s"the body's fault arrived as $result")
   }
 
   // `withBodyWorkers` (`Client/Replies.hs:621-633` at ee9649b0): an abort abandons each body,
@@ -773,7 +803,12 @@ object FetchFactsSuite:
               val accepted = PendingClaim(PendingOwner.Network(key), Acceptance.Accepted)
               if facts.receipts.closingIn(held) && held.state.pending.get(work).contains(accepted)
               then
-                facts.abandonBody(BodyWork(IO.unit, facts.runtime.settleReceipt[Total](key, work)))(
+                facts.abandonBody(
+                  BodyWork[IO, Int, Throwable](
+                    IO.unit,
+                    facts.runtime.settleReceipt[Total](key, work)
+                  )
+                )(
                   held
                 )
               else (held, Readiness.Notice.Quiet)

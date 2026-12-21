@@ -21,17 +21,17 @@
   },
   "class node.leiosfetch.FetchFacts.BodyWork": {
    "class": "Mirror",
-   "digest": "62891e8168711036",
+   "digest": "ac6d6bb275ee0eed",
    "evidence": [
     "FetchFactsSuite"
    ],
-   "note": "its abandonment is a runtime step, run in the abort's transaction",
+   "note": "its abandonment is a runtime step, run in the abort's transaction; its run takes the capability of the worker that runs it, through which its fault is raised, as the reference's runs and throws in the worker's thread",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      250,
+      245,
       253
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
@@ -42,7 +42,7 @@
   },
   "def node.leiosfetch.FetchFacts#abandonBody": {
    "class": "Mirror",
-   "digest": "696f14e829fab723",
+   "digest": "aa2aed23a5bffddb",
    "evidence": [
     "FetchFactsSuite"
    ],
@@ -271,6 +271,13 @@
     "def node.leiosfetch.FetchFacts#stop"
    ],
    "reason": "the awaitStop of one client and runtimeClosing, held beside the state so a waiting client sees them in the same step"
+  },
+  {
+   "definitions": [
+    "val node.leiosfetch.FetchFacts.BodyWork#abandon",
+    "val node.leiosfetch.FetchFacts.BodyWork#run"
+   ],
+   "reason": "the fields of BodyWork (runBodyWork, abandonBodyWork, Client/Replies.hs:250-253 at ee9649b0), as a class's values, a case class's field being no context function"
   },
   {
    "definitions": [

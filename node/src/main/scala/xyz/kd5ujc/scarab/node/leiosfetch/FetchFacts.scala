@@ -95,10 +95,10 @@ final class FetchFacts[F[_], P, A, G, E] private (
 
   /** The bodies the node prepares and writes (`lfcBodyWork`, `Client/Replies.hs:273` at ee9649b0).
     */
-  val bodies: OwnedWorkers[F, State, EbPoint, BodyWork[F, P]] =
+  val bodies: OwnedWorkers[F, State, EbPoint, BodyWork[F, P, E]] =
     OwnedWorkers(
       shared,
-      Lens[State, OwnedWork[EbPoint, BodyWork[F, P]]](_.bodies)(q => _.copy(bodies = q)),
+      Lens[State, OwnedWork[EbPoint, BodyWork[F, P, E]]](_.bodies)(q => _.copy(bodies = q)),
       _.closing
     )
 
@@ -122,7 +122,7 @@ final class FetchFacts[F[_], P, A, G, E] private (
   /** A body's abandonment, for [[bodies]]' abort: its exact local claim released
     * (`abandonBodyWork`, `Client/Replies.hs:621-633` at ee9649b0).
     */
-  def abandonBody(work: BodyWork[F, P])(held: State): (State, Readiness.Notice) =
+  def abandonBody(work: BodyWork[F, P, E])(held: State): (State, Readiness.Notice) =
     val (after, (), notice) = run(held, work.abandon)
     (after, notice)
 
@@ -452,9 +452,14 @@ object FetchFacts:
 
   /** A body admitted to be prepared and written, and its abandonment: its exact local claim
     * released, whether shutdown wins before a worker starts it or not (`BodyWork`,
-    * `Client/Replies.hs:236-243` at ee9649b0).
+    * `Client/Replies.hs:245-253` at ee9649b0). The body runs in the worker that takes it, and its
+    * fault is raised through that worker's capability, given when it runs, never through one of the
+    * client that submitted it, whose scope it outlives.
     */
-  final case class BodyWork[F[_], P](run: F[Unit], abandon: FetchRuntime.Step[RoundTrips, P, Unit])
+  final class BodyWork[F[_], P, E](
+      val run: Raise[F, E] ?=> F[Unit],
+      val abandon: FetchRuntime.Step[RoundTrips, P, Unit]
+  )
 
   /** An endorser block forged here, and the admission of its announcement's metadata, which its
     * storage waits for (the forged queue's payload, `Kernel.hs:632` at ee9649b0).
@@ -469,7 +474,7 @@ object FetchFacts:
       samples: Map[Connection, Option[RttObservation]],
       nextConnection: BigInt,
       metadata: OwnedWork[RbHash, A],
-      bodies: OwnedWork[EbPoint, BodyWork[F, P]],
+      bodies: OwnedWork[EbPoint, BodyWork[F, P, E]],
       forged: OwnedWork[EbPoint, ForgedWork[G]],
       receipts: ReceiptState[F, E]
   ):
