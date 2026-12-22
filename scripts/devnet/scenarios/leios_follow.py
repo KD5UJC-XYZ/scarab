@@ -199,15 +199,17 @@ def matched_prefix(reference, scala):
 
 
 def judge_follower(reference, scala, store, events, other, kinds, security_param, whole=None, exit_code=None,
-                   unrecognised=(), removed_upto=None, monitor=None):
+                   unrecognised=(), removed_upto=None, monitor=None, queries=None):
     """The verdict on the follower. `reference` is the chain every reference node holds in its ImmutableDB (described
     blocks from Origin, `leios_traffic.describe_leios_block`), `scala` the follower's selected chain and
     `unrecognised` the roll-backs to a point it did not hold (`follower_chain`), `store` what its endorser-block store
     holds of each EB point (`store_lines`), `events` and `other` its log (`read_log`), `kinds` the severities of
     `severities`, `whole` the result of `compare.whole_state`, `monitor` that of `monitor_comparison` (None when
-    the run did not make it: not compared, so a run that would pass is incomplete, CNF-2). `removed_upto`, after a restart whose endorser-block
-    store the run removed (`leios_traffic --follow-restart`), is the follower's last immutable block then: a closure
-    certified at or below it was applied before the removal and is not fetched again, so its absence is no problem.
+    the run did not make it: not compared, so a run that would pass is incomplete, CNF-2), `queries` that of
+    `version_queries` (None, likewise, when the run did not ask them). `removed_upto`, after a restart whose
+    endorser-block store the run removed (`leios_traffic --follow-restart`), is the follower's last immutable block
+    then: a closure certified at or below it was applied before the removal and is not fetched again, so its absence
+    is no problem.
 
     The follower's chain is compared with the reference's position by position from Origin (`matched_prefix`), and
     only the matched part counts: a certifying block counts once the follower's chain holds it at its position. A
@@ -279,8 +281,14 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
         problems.append(f"LocalTxMonitor's NextTx differs: {txmonitor['detail']}")
     elif txmonitor["status"] != "matched":
         incomplete.append(f"LocalTxMonitor's NextTx was not compared: {txmonitor['detail']}")
+    asked = queries_verdict(queries)
+    if asked["status"] == "differs":
+        problems.append(f"node-to-client answers differ: {asked['detail']}")
+    elif asked["status"] != "matched":
+        incomplete.append(f"node-to-client answers were not compared: {asked['detail']}")
     verdict = "failed" if problems else "incomplete" if incomplete else "passed"
     return {"verdict": verdict, "problems": problems, "incomplete": incomplete, "txMonitor": txmonitor,
+            "versionQueries": asked,
             "blocksFollowed": len(scala), "blocksOnReferenceChain": matched,
             "dijkstraBlocks": sum(1 for b in upto if b["era"] == "dijkstra"),
             "forkAtStop": None if fork is None else {"blockNo": fork["blockNo"], "slot": fork["slot"],
@@ -725,6 +733,107 @@ def submission_verdict(result):
     if "error" in result:
         return {"problems": [], "incomplete": [f"the refused submission was not compared: {result['error']}"]}
     return {"problems": result["problems"], "incomplete": []}
+
+
+# The node-to-client versions `version_queries` asks at: 24, which the Leios build answers from rc-2026w50 (#1810), and
+# 23, the latest released one.
+QUERY_VERSIONS = (24, 23)
+
+
+def version_query_set(era, pools):
+    """{label: block query} that `version_queries` asks in era `era`: the Leios build's `GetStakePoolState` (40, every
+    pool, without and with delegators) and `GetLeiosCommittee` (41), the pool queries `GetStakePoolParams` (17) of
+    `pools` (pool key hashes, bytes) and `GetPoolState` (19, every pool), and `GetGenesisConfig` (11), plain and
+    inside `GetCBOR` (9), whose form the version selects (ouroboros-consensus ee9649b0
+    `Shelley/Ledger/Query.hs:370-375, 1004-1024`)."""
+    block = {
+        "GetStakePoolState": [40, [], False],
+        "GetStakePoolStateDelegators": [40, [], True],
+        "GetLeiosCommittee": [41],
+        "GetStakePoolParams": [17, Tag(258, sorted(pools))],
+        "GetPoolState": [19, []],
+        "GetGenesisConfig": [11],
+        "GetCBOR(GetGenesisConfig)": [9, [11]],
+    }
+    return {label: [0, [0, [era, q]]] for label, q in block.items()}
+
+
+def queries_verdict(result):
+    """{"status": "matched" | "differs" | "not compared", "detail"} of a `version_queries` result: every answer of
+    every version on both nodes, byte for byte. Any pair compared that differs is a difference, whatever was not
+    compared after it; a pass needs every query of `version_query_set` answered at every version of
+    `QUERY_VERSIONS`, at one point: the block point the first session acquired (`point`, `compare.point_json`), which
+    every version's session must record too. Anything less, an empty comparison, a point missing or not a block
+    point, or none (`None`) included, is not compared (CNF-2)."""
+    if result is None:
+        return {"status": "not compared", "detail": "not asked"}
+    versions = result.get("versions") or {}
+    unequal = {f"{version}/{label}": {"reference": reference[:400], "scala": scala[:400]}
+               for version, run in versions.items() for label, (reference, scala) in run.get("answers", {}).items()
+               if reference != scala}
+    if unequal:
+        return {"status": "differs", "detail": unequal}
+    labels = set(version_query_set(0, []))
+    missing = {str(v): sorted(labels - set(versions.get(str(v), {}).get("answers", {}))) for v in QUERY_VERSIONS}
+    missing = {v: m for v, m in missing.items() if m}
+    acquired = result.get("point")
+    at = {str(v): versions.get(str(v), {}).get("point") for v in QUERY_VERSIONS}
+    one_point = (isinstance(acquired, dict) and set(acquired) == {"slot", "hash"}
+                 and all(p == acquired for p in at.values()))
+    if missing or not one_point or "error" in result or "skipped" in result:
+        return {"status": "not compared",
+                "detail": {"missing": missing, "point": acquired, "points": at,
+                           **{k: result[k] for k in ("error", "skipped") if k in result}}}
+    return {"status": "matched", "detail": {"point": result.get("point"), "era": result.get("era"),
+                                            "queries": {v: list(run["answers"]) for v, run in versions.items()}}}
+
+
+def version_queries(name, root, relay="perl", site=SINGLE_FOLLOWER, attempts=5):
+    """The answers of `version_query_set` on the follower and reference node 1 at one point, at each version of
+    `QUERY_VERSIONS`, the session of each node forced to that version: the first of the follower's sessions acquires
+    its volatile tip, and every other session, the follower's and the reference's, that same point (the reference's
+    asked again `attempts` times, 2 s apart, while it has not reached it). The pools are those the reference node
+    registers (`GetStakePools`). Each pair of answers is kept as it is completed, and each version records the
+    point its follower's session answers `GetChainPoint` with. Returns {"point", "era", "versions": {version:
+    {"point", "answers": {label: [reference hex, scala hex]}}}}, with "error" or "skipped" when it stopped short.
+    Never raises."""
+    scala_socket = site.directory(root, "scala-sock") / "node.socket"
+    if not scala_socket.exists():
+        return {"skipped": "the Scala node has no node-to-client socket"}
+    result, point = {"versions": {}}, None
+    try:
+        for version in QUERY_VERSIONS:
+            run = result["versions"].setdefault(str(version), {"answers": {}})
+            with ntcquery.LocalStateQuery(None, str(scala_socket), MAGIC, host=True, version=version,
+                                          deadline=60) as scala:
+                scala.acquire(point)
+                decoded = scala.query_raw([3])
+                if point is None:
+                    point = ntcquery.chain_point(scala.last_raw)
+                    if point is None:
+                        return {**result, "error": "the follower's tip is Origin"}
+                    result["point"] = compare.point_json(decoded)
+                run["point"] = compare.point_json(decoded)
+                era = ntcquery.acquired_shelley_era(scala, LEIOS_ERAS)
+                result["era"] = era
+                for attempt in range(attempts):
+                    try:
+                        with ntcquery.LocalStateQuery(ref(name), compare.reference_socket(), MAGIC, version=version,
+                                                      deadline=60, relay=relay) as reference:
+                            reference.acquire(point)
+                            registered = reference.query_raw([0, [0, [era, [16]]]])[0]
+                            pools = sorted(registered.value if isinstance(registered, ntcquery.Tagged) else registered)
+                            for label, q in version_query_set(era, pools).items():
+                                answer = compare.ask_raw(reference, q).hex()
+                                run["answers"][label] = [answer, compare.ask_raw(scala, q).hex()]
+                        break
+                    except ntcquery.AcquireRefused as e:
+                        if e.failure != "PointNotOnChain" or attempt == attempts - 1:
+                            raise
+                        time.sleep(2)
+    except Exception as e:  # a failure is a result to report: what was compared stays
+        result["error"] = repr(e)[:600]
+    return result
 
 
 def stop(args, process):

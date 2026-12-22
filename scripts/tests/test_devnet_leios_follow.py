@@ -474,7 +474,8 @@ class NearTipTest(unittest.TestCase):
 
 
 class FollowEndTest(unittest.TestCase):
-    """The order of the follower's end: the load's block, the reference's tip, the comparison, the stop."""
+    """The order of the follower's end: the load's block, the reference's tip, the ledger states, the version
+    queries, the refused submission, the stop."""
     def end(self, caught=None, near=None, left=100.0):
         calls = []
 
@@ -487,6 +488,7 @@ class FollowEndTest(unittest.TestCase):
 
         with patch.multiple(lf, catch_up=step("catch_up", caught), near_tip=near_tip, stop=step("stop", 143),
                             ledger_state=step("ledger_state", matched()), final_log=lambda root: ([], []),
+                            version_queries=step("version_queries", QUERIED),
                             refused_submission=lambda name, root, tx, fee: (calls.append(("refused", tx, fee)), REFUSED)[1]), \
                 patch.object(lt, "refused_transaction", step("build", (b"tx", None))), \
                 patch.object(lt, "tip", lambda name, timeout: {"block": 190}), \
@@ -497,10 +499,10 @@ class FollowEndTest(unittest.TestCase):
 
     def test_the_ledger_states_are_compared_once_the_follower_is_at_the_tip(self):
         calls, ended = self.end()
-        self.assertEqual(calls, ["catch_up", ("near_tip", 190, 100.0), "ledger_state", "build", ("refused", b"tx", 1000),
-                                 "stop"])
-        self.assertEqual((ended["failure"], ended["ledgerState"], ended["refusedSubmission"]),
-                         (None, matched(), REFUSED))
+        self.assertEqual(calls, ["catch_up", ("near_tip", 190, 100.0), "ledger_state", "version_queries", "build",
+                                 ("refused", b"tx", 1000), "stop"])
+        self.assertEqual((ended["failure"], ended["ledgerState"], ended["versionQueries"], ended["refusedSubmission"]),
+                         (None, matched(), QUERIED, REFUSED))
         self.assertEqual(self.end(left=900.0)[0][1], ("near_tip", 190, 300))
         self.assertEqual(self.end(left=-5.0)[0][1], ("near_tip", 190, 0.0))
 
@@ -508,10 +510,12 @@ class FollowEndTest(unittest.TestCase):
         self.assertEqual(self.end(caught="late")[0], ["catch_up", "stop"])
         calls, ended = self.end(near="ended")
         self.assertEqual(calls, ["catch_up", ("near_tip", 190, 100.0), "stop"])
-        self.assertEqual((ended["failure"], ended["ledgerState"], ended["refusedSubmission"]), ("ended", None, None))
+        self.assertEqual((ended["failure"], ended["ledgerState"], ended["versionQueries"], ended["refusedSubmission"]),
+                         ("ended", None, None, None))
 
 
 REFUSED = {"answers": {"fee-too-small": {"equal": True}}, "problems": []}
+QUERIED = {"point": {"slot": 1}, "versions": {}}
 
 
 class RefusedSubmissionTest(unittest.TestCase):
@@ -617,7 +621,7 @@ class JudgeFollowerTest(unittest.TestCase):
         events = [extended(b) for b in scala] if events is None else events
         return lf.judge_follower(self.ref, scala, self.store if store is None else store, events, list(other), KINDS,
                                  5, whole=matched() if whole == "matched" else whole, exit_code=exit_code,
-                                 monitor=matched_monitor())
+                                 monitor=matched_monitor(), queries=matched_queries())
 
     def test_the_reference_chain_with_its_certified_closure_passes(self):
         v = self.judge()
@@ -882,6 +886,22 @@ class CliTest(unittest.TestCase):
         self.assertEqual(trusted, command + ["--trust-node"])
 
 
+
+LABELS = list(lf.version_query_set(7, []))
+# The block point a `version_queries` run acquired, as `compare.point_json` records it
+POINT = {"slot": 1, "hash": "ab" * 32}
+
+
+def full_run(reference="81", scala="81", point=None):
+    """A version's run of `version_queries` with every query answered, `reference` and `scala` the answers."""
+    return {"point": POINT if point is None else point, "answers": {k: [reference, scala] for k in LABELS}}
+
+
+def matched_queries():
+    """A `version_queries` result whose answers match at both versions, at one point."""
+    return {"point": POINT, "era": 7, "versions": {str(v): full_run() for v in lf.QUERY_VERSIONS}}
+
+
 # The reference's example Dijkstra transaction (ouroboros-consensus ee9649b0, the `GenTx_Dijkstra` golden of
 # `CardanoNodeToClientVersion19`): its mempool form, and its block form with the flag `true`
 EXAMPLE_MEMPOOL = bytes.fromhex("83a300d901028001800200a0f6")
@@ -929,7 +949,7 @@ class MonitorVerdictTest(unittest.TestCase):
         ref = reference((None, False), ("eb1", False), (None, True), (None, False))
         return lf.judge_follower(ref, ref, {(10, "eb1"): {"body": True, "closureTxs": 12}},
                                  [extended(b) for b in ref], [], KINDS, 5, whole=matched(), exit_code=143,
-                                 monitor=monitor)
+                                 monitor=monitor, queries=matched_queries())
 
     def test_the_judge_fails_a_difference_and_does_not_pass_an_uncompared_monitor(self):
         same = self.result([next_tx_reply(EXAMPLE_BLOCK)], [next_tx_reply(EXAMPLE_BLOCK)])
@@ -989,6 +1009,125 @@ class MonitorVerdictTest(unittest.TestCase):
         # both walks made, the release failing after them: compared
         done = self.result([next_tx_reply(EXAMPLE_BLOCK)], [next_tx_reply(EXAMPLE_BLOCK)]) | {"error": "release"}
         self.assertEqual(lf.monitor_verdict(done)["status"], "matched")
+
+
+class VersionQueriesTest(unittest.TestCase):
+    """`queries_verdict`, `version_query_set`, `version_queries` and the judge's use of them (#1810)."""
+
+    def result(self, **versions):
+        return {"point": POINT, "era": 7, "versions": versions}
+
+    def test_every_query_equal_at_both_versions_at_one_point_matches(self):
+        v = lf.queries_verdict(matched_queries())
+        self.assertEqual(v["status"], "matched", v)
+        self.assertEqual(v["detail"]["queries"]["24"], LABELS)
+        self.assertEqual(len(LABELS), 7)
+
+    def test_a_different_answer_at_one_version_differs(self):
+        v = lf.queries_verdict(self.result(**{"24": full_run("81a0", "81a1"), "23": full_run()}))
+        self.assertEqual(v["status"], "differs")
+        self.assertEqual(sorted(v["detail"]), sorted(f"24/{k}" for k in LABELS))
+
+    def test_a_seen_difference_wins_over_a_later_failure(self):
+        seen = {"answers": {"GetLeiosCommittee": ["81a0", "81a1"]}}
+        v = lf.queries_verdict(self.result(**{"24": seen}) | {"error": "Deadline()"})
+        self.assertEqual((v["status"], list(v["detail"])), ("differs", ["24/GetLeiosCommittee"]))
+
+    def test_anything_short_of_every_query_at_both_versions_is_not_compared(self):
+        missing_one = full_run()
+        del missing_one["answers"]["GetPoolState"]
+        unpointed = {"answers": full_run()["answers"]}
+        elsewhere = {"slot": 2, "hash": "cd" * 32}
+        for result in (self.result(**{"23": full_run()}),
+                       self.result(**{"24": full_run(), "23": missing_one}),
+                       self.result(**{"24": {"answers": {}}, "23": {"answers": {}}}),
+                       self.result(**{"24": full_run(), "23": full_run(point={"slot": 2})}),
+                       # no point recorded, or every session at a point other than the one acquired
+                       {"era": 7, "versions": {"24": unpointed, "23": unpointed}},
+                       self.result(**{"24": full_run(point=elsewhere), "23": full_run(point=elsewhere)}),
+                       matched_queries() | {"point": {"unparsed": "[]"}},
+                       matched_queries() | {"error": "x"},
+                       {"versions": {}, "error": "x"},
+                       {"skipped": "no socket"},
+                       None):
+            self.assertEqual(lf.queries_verdict(result)["status"], "not compared", result)
+        detail = lf.queries_verdict(self.result(**{"24": full_run(), "23": missing_one}))["detail"]
+        self.assertEqual(detail["missing"], {"23": ["GetPoolState"]})
+
+    def test_the_query_set_asks_the_leios_queries_and_the_genesis_in_both_forms(self):
+        asked = lf.version_query_set(7, [b"\x02", b"\x01"])
+        self.assertEqual(asked["GetLeiosCommittee"], [0, [0, [7, [41]]]])
+        self.assertEqual(asked["GetStakePoolState"], [0, [0, [7, [40, [], False]]]])
+        self.assertEqual(asked["GetCBOR(GetGenesisConfig)"], [0, [0, [7, [9, [11]]]]])
+        params = asked["GetStakePoolParams"][1][1][1]
+        self.assertEqual((params[0], params[1].tag, params[1].value), (17, 258, [b"\x01", b"\x02"]))
+
+    def test_the_sessions_share_one_point_and_completed_pairs_survive_a_failure(self):
+        acquired, asked = [], []
+
+        class Session:
+            last_raw = b""
+
+            def __init__(self, container, *_, **kw):
+                self.node, self.version = ("reference" if container else "scala"), kw["version"]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def acquire(self, point=None):
+                acquired.append((self.node, self.version, point))
+
+            def query_raw(self, q):
+                return [[b"\x01"]] if q != [3] else [5, b"h"]
+
+        def ask(session, q):
+            label = next(k for k, v in lf.version_query_set(7, [b"\x01"]).items() if cbor.enc(v) == cbor.enc(q))
+            asked.append((session.node, session.version, label))
+            if (session.version, label) == (23, "GetPoolState"):
+                raise ntcquery.Deadline()
+            return b"\x81"
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            sock = lf.SINGLE_FOLLOWER.directory(root, "scala-sock")
+            sock.mkdir()
+            (sock / "node.socket").touch()
+            with patch.object(lf.ntcquery, "LocalStateQuery", Session), \
+                    patch.object(lf.ntcquery, "chain_point", return_value=[5, "h"]), \
+                    patch.object(lf.ntcquery, "acquired_shelley_era", return_value=7), \
+                    patch.object(lf.compare, "ask_raw", ask), \
+                    patch.object(lf.compare, "point_json", return_value={"slot": 5}), \
+                    patch.object(lf.compare, "reference_socket", return_value="/sock"), \
+                    patch.object(lf, "ref", return_value="ref"):
+                result = lf.version_queries("n", root)
+        # the first session takes the follower's tip; every other session acquires that point
+        self.assertEqual(acquired[0], ("scala", 24, None))
+        self.assertTrue(all(point == [5, "h"] for _, _, point in acquired[1:]), acquired)
+        self.assertEqual({v: r["point"] for v, r in result["versions"].items()}, {"24": {"slot": 5}, "23": {"slot": 5}},
+                         result)
+        # the pairs completed before the failure stay, and the result is not a pass
+        self.assertEqual(list(result["versions"]["24"]["answers"]), LABELS)
+        self.assertEqual(list(result["versions"]["23"]["answers"]), LABELS[:LABELS.index("GetPoolState")])
+        self.assertIn("Deadline", result["error"])
+        self.assertEqual(lf.queries_verdict(result)["status"], "not compared")
+
+    def test_the_judge_fails_a_difference_and_does_not_pass_an_uncompared_query(self):
+        ref = reference((None, False), ("eb1", False), (None, True), (None, False))
+
+        def judge(queries):
+            return lf.judge_follower(ref, ref, {(10, "eb1"): {"body": True, "closureTxs": 12}},
+                                     [extended(b) for b in ref], [], KINDS, 5, whole=matched(), exit_code=143,
+                                     monitor=matched_monitor(), queries=queries)
+        self.assertEqual(judge(matched_queries())["verdict"], "passed")
+        differs = self.result(**{"24": full_run("81", "80"), "23": full_run()})
+        self.assertEqual(judge(differs)["verdict"], "failed")
+        self.assertEqual(judge({"versions": {}, "error": "x"})["verdict"], "incomplete")
+        # no comparison made is no pass either (CNF-2)
+        self.assertEqual(judge(None)["versionQueries"], {"status": "not compared", "detail": "not asked"})
+        self.assertEqual(judge(None)["verdict"], "incomplete")
 
 
 if __name__ == "__main__":

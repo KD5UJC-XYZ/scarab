@@ -12,7 +12,14 @@ import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion, NtnVersionTable, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{
+  Era,
+  NtcVersion,
+  NtcVersionTable,
+  NtnVersion,
+  NtnVersionTable,
+  StateLayout
+}
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
 import xyz.kd5ujc.scarab.storage.haskell.state.StateNotWritable
 
@@ -171,6 +178,24 @@ class LeiosTestnetConfigSuite extends FunSuite:
   test("the testnet enables experimental protocols, so the node offers version 17 to its relay") {
     assertEquals(config.settings.experimentalProtocolsEnabled, true)
     assertEquals(config.settings.maxNtnVersion(NtnVersionTable.Leios), NtnVersion.V17)
+  }
+
+  test(
+    "the testnet's experimental protocols offer node-to-client 24 under the Leios build only"
+  ) {
+    // `limitToLatestReleasedVersion` keeps 24 behind the key (cardano-node 644be620
+    // `cardano-node/src/Cardano/Node/Run.hs:592-602`)
+    val leios = config.settings.ntcVersionOffer(ReferenceBuild.Leios)
+    assertEquals((leios.table, leios.max), (NtcVersionTable.Leios, NtcVersion.V24))
+    val withoutKey =
+      config.settings
+        .copy(experimentalProtocolsEnabled = false)
+        .ntcVersionOffer(ReferenceBuild.Leios)
+    assertEquals((withoutKey.table, withoutKey.max), (NtcVersionTable.Leios, NtcVersion.V23))
+    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+      val release = config.settings.ntcVersionOffer(build)
+      assertEquals((release.table, release.max), (NtcVersionTable.Release, NtcVersion.V23), build)
+    }
   }
 
   test(

@@ -7,7 +7,7 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import cats.effect.Resource
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{LocalTxSubmission, NtcVersion}
+import xyz.kd5ujc.scarab.protocol.{Handshake, LocalTxSubmission, NtcVersion, NtcVersionOffer}
 import xyz.kd5ujc.scarab.protocol.CardanoBlockFetch
 import xyz.kd5ujc.scarab.protocol.CardanoBlockFetch.RawNtNBlock
 
@@ -27,10 +27,19 @@ object NodeToClientServer:
       txs: LocalTxSubmission.TxReader,
       stateQuery: Option[LocalStateQueryServer.Source[F, Nothing]] = None,
       chainSync: Option[Resource[F, ChainSyncServer.Source[F, RawNtNBlock]]] = None,
-      txMonitor: Option[LocalTxMonitorServer.Source[F]] = None
+      txMonitor: Option[LocalTxMonitorServer.Source[F]] = None,
+      offer: NtcVersionOffer = NtcVersionOffer.Release
   )(using Raise[F, NetworkError]): F[LocalTxSubmissionServer.End] =
-    acceptBackend[F, Nothing](bearer, magic, submit, txs, stateQuery, chainSync, txMonitor)
-      .map(_.fold(identity, identity))
+    acceptBackend[F, Nothing](
+      bearer,
+      magic,
+      submit,
+      txs,
+      stateQuery,
+      chainSync,
+      txMonitor,
+      offer = offer
+    ).map(_.fold(identity, identity))
 
   def acceptBackend[F[_]: Async, E](
       bearer: Bearer[F],
@@ -40,7 +49,8 @@ object NodeToClientServer:
       stateQuery: Option[LocalStateQueryServer.Source[F, E]],
       chainSync: Option[Resource[F, ChainSyncServer.Source[F, RawNtNBlock]]] = None,
       txMonitor: Option[LocalTxMonitorServer.Source[F]] = None,
-      openMux: MuxFactory[F] = MuxFactory.nodeToClient[F]
+      openMux: MuxFactory[F] = MuxFactory.nodeToClient[F],
+      offer: NtcVersionOffer = NtcVersionOffer.Release
   )(using Raise[F, NetworkError]): F[Either[E, LocalTxSubmissionServer.End]] =
     openMux
       .open(
@@ -51,7 +61,7 @@ object NodeToClientServer:
           txMonitor = txMonitor.isDefined
         )
       )
-      .use(mux => acceptOn(mux, magic, submit, txs, stateQuery, chainSync, txMonitor))
+      .use(mux => acceptOn(mux, magic, submit, txs, stateQuery, chainSync, txMonitor, offer))
 
   /** Opens a connection's multiplexer over its bearer. */
   trait MuxFactory[F[_]]:
@@ -105,7 +115,8 @@ object NodeToClientServer:
       txs: LocalTxSubmission.TxReader,
       stateQuery: Option[LocalStateQueryServer.Source[F, E]],
       chainSync: Option[Resource[F, ChainSyncServer.Source[F, RawNtNBlock]]] = None,
-      txMonitor: Option[LocalTxMonitorServer.Source[F]] = None
+      txMonitor: Option[LocalTxMonitorServer.Source[F]] = None,
+      offer: NtcVersionOffer = NtcVersionOffer.Release
   )(using Raise[F, NetworkError]): F[Either[E, LocalTxSubmissionServer.End]] =
     // the connection's protocols run in fibers of their own; each in an error scope of its own, and
     // the first to fail ends the others (`Fibers.failFast`)
@@ -131,13 +142,13 @@ object NodeToClientServer:
         .flatMap(
           HandshakeServer.run(
             _,
-            HandshakeServer.localOffers(magic),
+            HandshakeServer.localOffers(magic, offer),
             timeout = ProtocolDeadline.Unbounded,
-            suite = xyz.kd5ujc.scarab.protocol.Handshake.Suite.NodeToClient,
+            suite = Handshake.Suite.nodeToClient(offer.table),
             accepting = Some(mux.applicationStarted)
           )
         )
-      version <- NtcVersion
+      version <- offer.table
         .fromNumber(agreed.version)
         .fold(
           NetworkError

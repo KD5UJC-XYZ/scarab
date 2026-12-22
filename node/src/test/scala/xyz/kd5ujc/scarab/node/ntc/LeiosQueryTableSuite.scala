@@ -51,6 +51,23 @@ class LeiosQueryTableSuite extends FunSuite:
     }
   }
 
+  test("version 24, the Leios build's from rc-2026w50, reads that build's table as 23 does") {
+    // `decodeShelleyQuery` takes no version (ouroboros-consensus ee9649b0
+    // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs:836-905`)
+    assertEquals(QueryTable.of(StateLayout.Leios, NtcVersion.V24), QueryTable.Leios)
+    val at24 = (raw: Bytes) => NtcQuery.decode(raw, StateLayout.Leios, NtcVersion.V24)
+    QueryEra.values.filter(_ != QueryEra.Byron).foreach { era =>
+      (removed ++ Vector("8118" + "29", "8318" + "28" + justPools + "f5", "8318" + "28" + "80f4"))
+        .foreach { q =>
+          assertEquals(at24(inEra(era, q)), leios(inEra(era, q)), s"$era $q")
+        }
+    }
+    assertEquals(
+      at24(inEra(QueryEra.Dijkstra, "811829")),
+      Right(NtcQuery.IfCurrent(ShelleyBasedEra.SDijkstra, GetLeiosCommittee[Dijkstra]()))
+    )
+  }
+
   test("at version 23 of the Leios build, tags 4, 5 and 21 are refused as unknown, in every era") {
     QueryEra.values.filter(_ != QueryEra.Byron).foreach { era =>
       Vector(4 -> "8104", 5 -> "8105", 21 -> "821580").foreach { (tag, q) =>

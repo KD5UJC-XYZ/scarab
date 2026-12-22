@@ -6,7 +6,7 @@ import cats.effect.Temporal
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.protocol.{Handshake, NtnVersion}
+import xyz.kd5ujc.scarab.protocol.{Handshake, NtcVersionOffer, NtnVersion}
 
 /** Node-to-node handshake, responder side: reads the client's proposal, answers through the pure
   * [[Handshake.responder]] and reports what was agreed. `Agreed.data.initiatorOnly` is false
@@ -28,9 +28,12 @@ object HandshakeServer:
       Handshake.Data(magic, initiatorOnly = !duplex, peerSharing = peerSharing)
     )
 
-  /** The node-to-client versions this node accepts (no query). */
-  def localOffers(magic: Long): Vector[(Int, Handshake.Data)] =
-    Handshake.nodeToClientOffers(Handshake.Data(magic))
+  /** The node-to-client versions this node accepts (no query): those of `offer`. */
+  def localOffers(
+      magic: Long,
+      offer: NtcVersionOffer = NtcVersionOffer.Release
+  ): Vector[(Int, Handshake.Data)] =
+    Handshake.nodeToClientOffers(offer.max, Handshake.Data(magic))
 
   /** @param timeout
     *   The time the client has to propose: `shortWait`, 10 s, in node-to-node

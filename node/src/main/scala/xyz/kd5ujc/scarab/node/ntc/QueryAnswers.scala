@@ -6,7 +6,7 @@ import cats.syntax.all.*
 import scala.collection.immutable.{SortedMap, SortedSet}
 import java.time.{Instant, ZoneOffset}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
-import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, NtcVersionTable, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
 import xyz.kd5ujc.scarab.ledger.EpochGeometry
 import xyz.kd5ujc.scarab.consensus.{BlockRef, HardForkConfig}
@@ -753,9 +753,13 @@ object QueryAnswers:
   ): Either[Unanswered, Answered] =
     BlockQuery.cborLayers(q) match
       case BlockQuery.Layered.Of(depth, leaf) =>
-        // GetCBOR intentionally assumes the latest result encoding, independent of the connection
-        // (`answerPureBlockQuery`, Shelley/Ledger/Query.hs:427-433 at the pinned consensus).
-        val encodingVersion = if depth == 0 then version else NtcVersion.LatestReleased
+        // GetCBOR intentionally assumes the build's latest result encoding, independent of the
+        // connection (`encodeShelleyResult maxBound`, ouroboros-consensus ee9649b0
+        // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs:370-375`),
+        // the 11.1 build's in a Leios session at 16 to 22 ([[NtcVersionTable.cborEncoding]])
+        val encodingVersion =
+          if depth == 0 then version
+          else NtcVersionTable.of(env.referenceBuild).cborEncoding(version)
         // the form of a debug state follows the negotiated version, inside GetCBOR too: the build
         // that defines V16 to V22 writes its own layout there ([[DebugStateForm]])
         val form = DebugStateForm.of(env.layout, version)

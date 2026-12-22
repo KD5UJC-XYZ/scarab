@@ -27,16 +27,30 @@ object Handshake:
 
   /** A handshake's version domain. Node-to-node has one per version table ([[NtnVersionTable]]):
     * `NodeToNode`, the release builds' (14 to 16, the Peras flag from 16), and `LeiosNodeToNode`,
-    * the Leios build's (14 to 17, the Peras flag from 17).
+    * the Leios build's (14 to 17, the Peras flag from 17). Node-to-client has one per version table
+    * too ([[NtcVersionTable]]): `NodeToClient`, the release builds' (16 to 23), and
+    * `LeiosNodeToClient`, the Leios build's (16 to 24).
     */
   enum Suite derives CanEqual:
-    case NodeToNode, LeiosNodeToNode, NodeToClient
+    case NodeToNode, LeiosNodeToNode, NodeToClient, LeiosNodeToClient
 
     /** The node-to-node version table of this suite; none for node-to-client. */
     def ntnVersions: Option[NtnVersionTable] = this match
-      case NodeToNode      => Some(NtnVersionTable.Release)
-      case LeiosNodeToNode => Some(NtnVersionTable.Leios)
-      case NodeToClient    => None
+      case NodeToNode                       => Some(NtnVersionTable.Release)
+      case LeiosNodeToNode                  => Some(NtnVersionTable.Leios)
+      case NodeToClient | LeiosNodeToClient => None
+
+    /** The node-to-client version table of this suite; none for node-to-node. */
+    def ntcVersions: Option[NtcVersionTable] = this match
+      case NodeToClient                 => Some(NtcVersionTable.Release)
+      case LeiosNodeToClient            => Some(NtcVersionTable.Leios)
+      case NodeToNode | LeiosNodeToNode => None
+
+  object Suite:
+    /** The node-to-client suite of the build whose version table is `table`. */
+    def nodeToClient(table: NtcVersionTable): Suite = table match
+      case NtcVersionTable.Release => NodeToClient
+      case NtcVersionTable.Leios   => LeiosNodeToClient
   enum State:
     case Propose, Confirm, Done
 
@@ -200,12 +214,13 @@ object Handshake:
   private def attempt[A](body: ProtocolWire.Scope ?=> A): Either[ProtocolError, A] =
     ProtocolWire.attempt(body)
 
-  def recognized(suite: Suite, version: Int): Boolean = suite.ntnVersions match
-    case Some(table) => table.fromNumber(version).isDefined
-    case None        => NtcVersion.fromNumber(version).isDefined
+  def recognized(suite: Suite, version: Int): Boolean = (suite.ntnVersions, suite.ntcVersions) match
+    case (Some(table), _) => table.fromNumber(version).isDefined
+    case (_, Some(table)) => table.fromNumber(version).isDefined
+    case (None, None)     => false
   def wireVersion(suite: Suite, version: Int): Either[ProtocolError, Int] =
     if !recognized(suite, version) then Left(ProtocolError.UnsupportedLogicalVersion)
-    else Right(if suite == Suite.NodeToClient then version | 0x8000 else version)
+    else Right(if suite.ntcVersions.isDefined then version | 0x8000 else version)
 
   /** The wire representation of one version domain. Unknown map keys are skipped, while selected
     * versions must belong to that same domain.
@@ -220,7 +235,9 @@ object Handshake:
       def decode(wire: Int): Option[NtnVersion] = NtnVersion.fromNumber(wire)
     given VersionCodec[NtcVersion] with
       def encode(version: NtcVersion): Either[ProtocolError, Int] = Right(version.number | 0x8000)
-      def decode(wire: Int): Option[NtcVersion] = NtcVersion.fromNumber(wire ^ 0x8000)
+      // every version it encodes, so the two round-trip; a build's handshake reads only its own
+      // table's ([[ntcCodec]])
+      def decode(wire: Int): Option[NtcVersion] = NtcVersion.known(wire ^ 0x8000)
 
   private def logical[V](term: Term)(using codec: VersionCodec[V]): Option[V] = term match
     case Term.Integer(n) if n.isValidInt => codec.decode(n.toInt)
@@ -518,12 +535,29 @@ object Handshake:
     )
   private val releaseProfile = nodeToNodeProfile(Suite.NodeToNode, NtnVersionTable.Release)
   private val leiosProfile = nodeToNodeProfile(Suite.LeiosNodeToNode, NtnVersionTable.Leios)
-  private val nodeToClientProfile =
-    cardanoProfile(Suite.NodeToClient, NtcVersion.fromNumber, _.number)
+
+  /** The node-to-client versions of `table` on the wire, bit 15 set: a number outside it is not one
+    * of them.
+    */
+  private def ntcCodec(table: NtcVersionTable): VersionCodec[NtcVersion] =
+    new VersionCodec[NtcVersion]:
+      def encode(version: NtcVersion): Either[ProtocolError, Int] = Right(version.number | 0x8000)
+      def decode(wire: Int): Option[NtcVersion] = table.fromNumber(wire ^ 0x8000)
+
+  private def nodeToClientProfile(suite: Suite, table: NtcVersionTable): CardanoProfile =
+    cardanoProfile(suite, table.fromNumber, _.number)(using
+      ntcCodec(table),
+      summon[Ordering[NtcVersion]]
+    )
+  private val releaseClientProfile =
+    nodeToClientProfile(Suite.NodeToClient, NtcVersionTable.Release)
+  private val leiosClientProfile =
+    nodeToClientProfile(Suite.LeiosNodeToClient, NtcVersionTable.Leios)
   private def profile(suite: Suite): CardanoProfile = suite match
-    case Suite.NodeToNode      => releaseProfile
-    case Suite.LeiosNodeToNode => leiosProfile
-    case Suite.NodeToClient    => nodeToClientProfile
+    case Suite.NodeToNode        => releaseProfile
+    case Suite.LeiosNodeToNode   => leiosProfile
+    case Suite.NodeToClient      => releaseClientProfile
+    case Suite.LeiosNodeToClient => leiosClientProfile
 
   def proposal(suite: Suite, offers: Vector[(Int, Data)]): Either[ProtocolError, Message] =
     offers
@@ -547,7 +581,11 @@ object Handshake:
 
   /** The node-to-client offers: every version the reference supports, all with the same data. */
   def nodeToClientOffers(data: Data): Vector[(Int, Data)] =
-    NtcVersion.All.map(v => v.number -> data)
+    nodeToClientOffers(NtcVersion.LatestReleased, data)
+
+  /** The node-to-client offers of a node: every version up to `max`, all with the same data. */
+  def nodeToClientOffers(max: NtcVersion, data: Data): Vector[(Int, Data)] =
+    NtcVersion.upTo(max).map(v => v.number -> data)
   private def queryResult(suite: Suite, vs: Vector[(Int, Term)]): Result =
     Result.QueryResult(vs.map { case (v, d) => v -> decodeData(suite, v, d) })
 

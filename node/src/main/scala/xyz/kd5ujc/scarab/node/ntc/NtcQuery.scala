@@ -292,7 +292,9 @@ enum NtcQuery:
 
 /** `QueryVersion` (`Ouroboros/Consensus/Ledger/Query/Version.hs:10-31`, ouroboros-consensus
   * 82ecba32): the top-level queries a node-to-client version reads. Versions 16 to 19 are
-  * `QueryVersion2`, 20 to 23 `QueryVersion3`, which adds `DebugLedgerConfig`.
+  * `QueryVersion2`, 20 to 23 `QueryVersion3`, which adds `DebugLedgerConfig`, and so is 24, the
+  * Leios build's (ouroboros-consensus ee9649b0
+  * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Ledger/Query/Version.hs:21`).
   */
 enum QueryVersion:
   case QueryVersion1, QueryVersion2, QueryVersion3
@@ -300,7 +302,8 @@ enum QueryVersion:
 object QueryVersion:
   def of(version: NtcVersion): QueryVersion = version match
     case NtcVersion.V16 | NtcVersion.V17 | NtcVersion.V18 | NtcVersion.V19 => QueryVersion2
-    case NtcVersion.V20 | NtcVersion.V21 | NtcVersion.V22 | NtcVersion.V23 => QueryVersion3
+    case NtcVersion.V20 | NtcVersion.V21 | NtcVersion.V22 | NtcVersion.V23 | NtcVersion.V24 =>
+      QueryVersion3
 
 object NtcQuery:
   /** Whether `era` supports Conway-family governance queries, matching [[ConwayEraGov]]. */

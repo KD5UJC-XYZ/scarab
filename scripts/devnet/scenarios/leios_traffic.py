@@ -1138,7 +1138,8 @@ def _drive(args, root, started):
         points = sorted({(b["slot"], b["announces"]) for b in common if b["announces"] and b["blockNo"] <= tip_no})
         store, store_problems = leios_follow.store_check(args, root, points)
         judged = leios_follow.judge_follower(common, scala, store, events, other, severities, args.security_param,
-                                             whole=follow["ledgerState"], exit_code=follow["exit"],
+                                             whole=follow["ledgerState"], queries=follow["versionQueries"],
+                                             exit_code=follow["exit"],
                                              unrecognised=unrecognised, monitor=monitored,
                                              removed_upto=(immutable_tip(events[restart["from"]:])
                                                            if restart is not None else None))
@@ -1300,6 +1301,8 @@ def _follow_end(args, root, follower, severities, deep, failure, log, deadline):
     caught_up = round(time.monotonic() - started)
     whole = leios_follow.ledger_state(args) if failure is None else None
     log({"followerLedgerState": leios_follow.whole_verdict(whole)})
+    queries = leios_follow.version_queries(args.name, root) if failure is None else None
+    log({"followerVersionQueries": leios_follow.queries_verdict(queries)})
     refusal = None
     if failure is None:
         tx, why = refused_transaction(args.name)
@@ -1311,4 +1314,5 @@ def _follow_end(args, root, follower, severities, deep, failure, log, deadline):
     last = leios_follow.tip_block(events)
     log({"followerStopped": status, "lastBlock": last, "failure": failure})
     return {"node": args.follow_node, "target": deep, "lastBlock": last, "failure": failure,
-            "catchUpSeconds": caught_up, "ledgerState": whole, "refusedSubmission": refusal, "exit": status}
+            "catchUpSeconds": caught_up, "ledgerState": whole, "refusedSubmission": refusal,
+            "versionQueries": queries, "exit": status}

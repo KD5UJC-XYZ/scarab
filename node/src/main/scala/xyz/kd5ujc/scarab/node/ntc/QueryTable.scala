@@ -37,24 +37,27 @@ enum QueryTable:
 
 object QueryTable:
   /** The table of a session of the build whose layout is `layout`, at `version`. The 11.1 build
-    * reads its own at every version. The Leios build negotiates version 23 only
-    * (`supportedNodeToClientVersions`, `Cardano/Node.hs:352-357`, ouroboros-consensus 2416493b);
-    * the node offers 16 to 22 beside it under that build too, and a session at one of them reads as
-    * the 11.1 build reads it at that version, an approved Deviation (docs/decisions.md, #826,
-    * 2026-11-18) like 11.2.1's (#1002). The 11.2 build reads [[Node11_2]] at version 23, the only
-    * version 11.2.4 defines, and 16 to 22 as the Leios build does.
+    * reads its own at every version. The Leios build negotiates versions 23 and 24
+    * (`supportedNodeToClientVersions`, ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs:352-355`),
+    * whose decoder of queries is the same (`decodeShelleyQuery` takes no version); the node offers
+    * 16 to 22 beside them under that build too, and a session at one of them reads as the 11.1
+    * build reads it at that version, an approved Deviation (docs/decisions.md, #826, 2026-11-18)
+    * like 11.2.1's (#1002). The 11.2 build reads [[Node11_2]] at version 23, the only version
+    * 11.2.4 defines, and 16 to 22 as the Leios build does; it never negotiates 24
+    * ([[xyz.kd5ujc.scarab.protocol.NtcVersionTable.Release]]), which reads as its 23.
     */
   def of(layout: StateLayout, version: NtcVersion): QueryTable = layout match
     case StateLayout.Node11_1 => Node11_1
     case StateLayout.Leios =>
       version match
-        case NtcVersion.V23 => Leios
+        case NtcVersion.V23 | NtcVersion.V24 => Leios
         case NtcVersion.V16 | NtcVersion.V17 | NtcVersion.V18 | NtcVersion.V19 | NtcVersion.V20 |
             NtcVersion.V21 | NtcVersion.V22 =>
           Node11_1
     case StateLayout.Node11_2 =>
       version match
-        case NtcVersion.V23 => Node11_2
+        case NtcVersion.V23 | NtcVersion.V24 => Node11_2
         case NtcVersion.V16 | NtcVersion.V17 | NtcVersion.V18 | NtcVersion.V19 | NtcVersion.V20 |
             NtcVersion.V21 | NtcVersion.V22 =>
           Node11_1

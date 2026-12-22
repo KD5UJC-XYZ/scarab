@@ -110,10 +110,11 @@ enum NtnVersionTable(val latest: NtnVersion, val perasFrom: NtnVersion) derives 
 
 /** The node-to-client protocol versions, as the reference's `NodeToClientVersion` as consensus
   * 4.2.1.0 supports them (`supportedNodeToClientVersions`, `Cardano/Node.hs` 444 to 454): 16 to 23,
-  * on the wire with bit 15 set. The version data is the same for all (magic and the query flag).
+  * on the wire with bit 15 set, and 24, known only to the Leios build's network from rc-2026w50
+  * ([[NtcVersionTable]]). The version data is the same for all (magic and the query flag).
   * LocalStateQuery retains the selected version for the encoding of its results, the one thing the
-  * version selects there; `GetCBOR` alone intentionally uses the latest internal result encoding
-  * (see docs/compatibility.md).
+  * version selects there; `GetCBOR` alone intentionally uses the latest internal result encoding of
+  * the build (see docs/compatibility.md).
   */
 enum NtcVersion(val number: Int):
   case V16 extends NtcVersion(16)
@@ -124,13 +125,103 @@ enum NtcVersion(val number: Int):
   case V21 extends NtcVersion(21)
   case V22 extends NtcVersion(22)
   case V23 extends NtcVersion(23)
+  case V24 extends NtcVersion(24)
 
 object NtcVersion:
   given Ordering[NtcVersion] = Ordering.by(_.ordinal)
 
-  /** `latestReleasedNodeVersion`: node-to-client 23 is released and the highest there is. */
+  /** `latestReleasedNodeVersion`: node-to-client 23 is the highest released version in every build
+    * (the Leios build's too: ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs:357`);
+    * the versions above it are offered only with `ExperimentalProtocolsEnabled` (cardano-node
+    * 644be620 `cardano-node/src/Cardano/Node/Run.hs:592-602`).
+    */
   val LatestReleased: NtcVersion = V23
 
-  val All: Vector[NtcVersion] = values.toVector
+  /** Every version the release builds implement, in increasing order ([[NtcVersionTable.Release]]).
+    */
+  lazy val All: Vector[NtcVersion] = NtcVersionTable.Release.versions
 
-  def fromNumber(number: Int): Option[NtcVersion] = All.find(_.number == number)
+  /** A version of the release builds ([[NtcVersionTable.Release]]). */
+  def fromNumber(number: Int): Option[NtcVersion] = NtcVersionTable.Release.fromNumber(number)
+
+  /** A version of any build's table: what a negotiated version number names. */
+  def known(number: Int): Option[NtcVersion] = values.find(_.number == number)
+
+  /** The versions up to and including `max`, in increasing order. */
+  def upTo(max: NtcVersion): Vector[NtcVersion] =
+    values.toVector.takeWhile(_.ordinal <= max.ordinal)
+
+/** The node-to-client versions a build's network knows (`NodeToClientVersion` at its pin) and its
+  * consensus supports (`supportedNodeToClientVersions`). The table is the build's: one binary of
+  * the reference has one.
+  */
+enum NtcVersionTable(val latest: NtcVersion) derives CanEqual:
+  /** The release builds (11.1, 11.2): versions 16 to 23 (consensus 4.2.1.0 `Cardano/Node.hs` 444 to
+    * 454; ouroboros-consensus 88ae3dbc for 11.2.4). The Leios build ran this table until
+    * rc-2026w49.
+    */
+  case Release extends NtcVersionTable(NtcVersion.V23)
+
+  /** The Leios build from rc-2026w50: version 24 beside 23, mapped to
+    * `CardanoNodeToClientVersion20` (ouroboros-network b658ab88
+    * `cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs:74, 91, 99`;
+    * ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs:352-355`,
+    * the same at rc-2026w50's e77b540d). The node offers 16 to 22 beside them under this build as
+    * under the release builds (an approved Deviation, docs/decisions.md, #826, 2026-11-18).
+    */
+  case Leios extends NtcVersionTable(NtcVersion.V24)
+
+  /** The versions of this table, every one up to its latest, in increasing order. */
+  def versions: Vector[NtcVersion] = NtcVersion.upTo(latest)
+
+  /** The version whose result encoding `GetCBOR` writes its inner result at in a session at
+    * `session`: the newest the session's build has (`encodeShelleyResult maxBound`). In the release
+    * builds that is 23's, whatever the session. In the Leios build `maxBound` is
+    * `ShelleyNodeToClientVersion16`, which version 24 maps to (ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs:370-375`;
+    * `Shelley/Ledger/NetworkProtocolVersion.hs:17-21, 37-41`), for its sessions at 23 and 24; its
+    * sessions at 16 to 22, which only the approved Deviation of #826 keeps, answer as the 11.1
+    * build does, whose `maxBound` is 23's encoding (ouroboros-consensus 82ecba32
+    * `Shelley/Ledger/NetworkProtocolVersion.hs:18-38`, `Shelley/Ledger/Query.hs:423-429`).
+    */
+  def cborEncoding(session: NtcVersion): NtcVersion = this match
+    case Release => NtcVersion.V23
+    case Leios =>
+      session match
+        case NtcVersion.V23 | NtcVersion.V24 => NtcVersion.V24
+        case NtcVersion.V16 | NtcVersion.V17 | NtcVersion.V18 | NtcVersion.V19 | NtcVersion.V20 |
+            NtcVersion.V21 | NtcVersion.V22 =>
+          NtcVersion.V23
+
+  /** The version of this table whose number is `number`. */
+  def fromNumber(number: Int): Option[NtcVersion] = versions.find(_.number == number)
+
+  /** The maximum this table's build offers: the latest release, or the latest version when
+    * experimental protocols are enabled (`limitToLatestReleasedVersion`, cardano-node 644be620
+    * `cardano-node/src/Cardano/Node/Run.hs:592-602`).
+    */
+  def maximum(experimentalProtocols: Boolean): NtcVersion =
+    if experimentalProtocols then latest else NtcVersion.LatestReleased
+
+/** What a node's node-to-client handshake recognises and accepts: its build's version table, and
+  * the versions of it up to `max` ([[NtcVersionTable.maximum]]), never beyond the table.
+  */
+final case class NtcVersionOffer private (table: NtcVersionTable, max: NtcVersion):
+  /** The versions offered, in increasing order. */
+  def versions: Vector[NtcVersion] = NtcVersion.upTo(max)
+
+object NtcVersionTable:
+  /** The table of `build`: the Leios build's from rc-2026w50, the release builds' otherwise. */
+  def of(build: ReferenceBuild): NtcVersionTable = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Release
+    case ReferenceBuild.Leios                                    => Leios
+
+object NtcVersionOffer:
+  /** The offer of a node of the build whose table is `table`. */
+  def of(table: NtcVersionTable, experimentalProtocols: Boolean): NtcVersionOffer =
+    NtcVersionOffer(table, table.maximum(experimentalProtocols))
+
+  /** The release builds' default: 16 to 23. */
+  val Release: NtcVersionOffer = of(NtcVersionTable.Release, experimentalProtocols = false)
