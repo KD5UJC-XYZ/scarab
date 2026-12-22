@@ -103,12 +103,17 @@ class W49ConsensusGoldenSuite extends munit.FunSuite:
     }
   }
 
-  test("GetLedgerTip on V23 emits the reference answer for each acquired era") {
+  // The w51 files of version 24 (CardanoNodeToClientVersion20, ShelleyNodeToClientVersion16) are byte-identical
+  // to these of version 23, so the same answers are asked in sessions at both versions (#1810).
+  test("GetLedgerTip on V23 and V24 emits the reference answer for each acquired era") {
     val states = W49ConsensusGoldenSuite.statesByEra(this)
     val env = NtcGolden.queryEnv.copy(reference = ReferenceLayout.of(build))
     val results = rows.filter(_._1.contains("/Result_"))
     assertEquals(results.size, 8)
-    results.foreach { (path, raw) =>
+    for
+      version <- Vector(NtcVersion.V23, NtcVersion.V24)
+      (path, raw) <- results
+    do
       val single = path.startsWith("shelley/")
       val name = if single then "Shelley" else path.split('/').last.split('_')(1)
       val era = Era.valueOf(name)
@@ -117,17 +122,16 @@ class W49ConsensusGoldenSuite extends munit.FunSuite:
       val h = Header.fromNtN(header, epochSlots, build).fold(e => fail(e.message), identity)
       assertEquals(h.era, era)
       val ask = NtcQuery
-        .decode(hex(f"8200820082${era.index}%02x8100"), StateLayout.Leios, NtcVersion.V23)
+        .decode(hex(f"8200820082${era.index}%02x8100"), StateLayout.Leios, version)
         .fold(e => fail(e.toString), identity)
       val answer = QueryAnswers.answerOrWhy(
         env,
         QueryView(h.point, Some(h.blockNo), states(era)),
         Map.empty,
         ask,
-        NtcVersion.V23
+        version
       )
-      assertEquals(answer, Right(if single then hex("81") ++ raw else raw), path)
-    }
+      assertEquals(answer, Right(if single then hex("81") ++ raw else raw), s"$version $path")
   }
 
   private def roundTrip[A](codec: Codec[A], original: Bytes): Unit =
