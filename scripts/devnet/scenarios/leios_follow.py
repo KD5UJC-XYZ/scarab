@@ -206,7 +206,7 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
     holds of each EB point (`store_lines`), `events` and `other` its log (`read_log`), `kinds` the severities of
     `severities`, `whole` the result of `compare.whole_state`, `monitor` that of `monitor_comparison` (None when
     the run did not make it: not compared, so a run that would pass is incomplete, CNF-2), `queries` that of
-    `version_queries` (None when the run did not ask them: not judged). `removed_upto`, after a restart whose
+    `version_queries` (None, likewise, when the run did not ask them). `removed_upto`, after a restart whose
     endorser-block store the run removed (`leios_traffic --follow-restart`), is the follower's last immutable block
     then: a closure certified at or below it was applied before the removal and is not fetched again, so its absence
     is no problem.
@@ -762,8 +762,9 @@ def queries_verdict(result):
     """{"status": "matched" | "differs" | "not compared", "detail"} of a `version_queries` result: every answer of
     every version on both nodes, byte for byte. Any pair compared that differs is a difference, whatever was not
     compared after it; a pass needs every query of `version_query_set` answered at every version of
-    `QUERY_VERSIONS`, at one point. Anything less, an empty comparison or none (`None`) included, is not compared
-    (CNF-2)."""
+    `QUERY_VERSIONS`, at one point: the block point the first session acquired (`point`, `compare.point_json`), which
+    every version's session must record too. Anything less, an empty comparison, a point missing or not a block
+    point, or none (`None`) included, is not compared (CNF-2)."""
     if result is None:
         return {"status": "not compared", "detail": "not asked"}
     versions = result.get("versions") or {}
@@ -775,10 +776,13 @@ def queries_verdict(result):
     labels = set(version_query_set(0, []))
     missing = {str(v): sorted(labels - set(versions.get(str(v), {}).get("answers", {}))) for v in QUERY_VERSIONS}
     missing = {v: m for v, m in missing.items() if m}
-    points = {json.dumps(versions.get(str(v), {}).get("point"), sort_keys=True) for v in QUERY_VERSIONS}
-    if missing or len(points) != 1 or "error" in result or "skipped" in result:
+    acquired = result.get("point")
+    at = {str(v): versions.get(str(v), {}).get("point") for v in QUERY_VERSIONS}
+    one_point = (isinstance(acquired, dict) and set(acquired) == {"slot", "hash"}
+                 and all(p == acquired for p in at.values()))
+    if missing or not one_point or "error" in result or "skipped" in result:
         return {"status": "not compared",
-                "detail": {"missing": missing, "points": sorted(points),
+                "detail": {"missing": missing, "point": acquired, "points": at,
                            **{k: result[k] for k in ("error", "skipped") if k in result}}}
     return {"status": "matched", "detail": {"point": result.get("point"), "era": result.get("era"),
                                             "queries": {v: list(run["answers"]) for v, run in versions.items()}}}

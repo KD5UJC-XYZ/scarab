@@ -474,7 +474,8 @@ class NearTipTest(unittest.TestCase):
 
 
 class FollowEndTest(unittest.TestCase):
-    """The order of the follower's end: the load's block, the reference's tip, the comparison, the stop."""
+    """The order of the follower's end: the load's block, the reference's tip, the ledger states, the version
+    queries, the refused submission, the stop."""
     def end(self, caught=None, near=None, left=100.0):
         calls = []
 
@@ -487,6 +488,7 @@ class FollowEndTest(unittest.TestCase):
 
         with patch.multiple(lf, catch_up=step("catch_up", caught), near_tip=near_tip, stop=step("stop", 143),
                             ledger_state=step("ledger_state", matched()), final_log=lambda root: ([], []),
+                            version_queries=step("version_queries", QUERIED),
                             refused_submission=lambda name, root, tx, fee: (calls.append(("refused", tx, fee)), REFUSED)[1]), \
                 patch.object(lt, "refused_transaction", step("build", (b"tx", None))), \
                 patch.object(lt, "tip", lambda name, timeout: {"block": 190}), \
@@ -497,10 +499,10 @@ class FollowEndTest(unittest.TestCase):
 
     def test_the_ledger_states_are_compared_once_the_follower_is_at_the_tip(self):
         calls, ended = self.end()
-        self.assertEqual(calls, ["catch_up", ("near_tip", 190, 100.0), "ledger_state", "build", ("refused", b"tx", 1000),
-                                 "stop"])
-        self.assertEqual((ended["failure"], ended["ledgerState"], ended["refusedSubmission"]),
-                         (None, matched(), REFUSED))
+        self.assertEqual(calls, ["catch_up", ("near_tip", 190, 100.0), "ledger_state", "version_queries", "build",
+                                 ("refused", b"tx", 1000), "stop"])
+        self.assertEqual((ended["failure"], ended["ledgerState"], ended["versionQueries"], ended["refusedSubmission"]),
+                         (None, matched(), QUERIED, REFUSED))
         self.assertEqual(self.end(left=900.0)[0][1], ("near_tip", 190, 300))
         self.assertEqual(self.end(left=-5.0)[0][1], ("near_tip", 190, 0.0))
 
@@ -508,10 +510,12 @@ class FollowEndTest(unittest.TestCase):
         self.assertEqual(self.end(caught="late")[0], ["catch_up", "stop"])
         calls, ended = self.end(near="ended")
         self.assertEqual(calls, ["catch_up", ("near_tip", 190, 100.0), "stop"])
-        self.assertEqual((ended["failure"], ended["ledgerState"], ended["refusedSubmission"]), ("ended", None, None))
+        self.assertEqual((ended["failure"], ended["ledgerState"], ended["versionQueries"], ended["refusedSubmission"]),
+                         ("ended", None, None, None))
 
 
 REFUSED = {"answers": {"fee-too-small": {"equal": True}}, "problems": []}
+QUERIED = {"point": {"slot": 1}, "versions": {}}
 
 
 class RefusedSubmissionTest(unittest.TestCase):
@@ -884,16 +888,18 @@ class CliTest(unittest.TestCase):
 
 
 LABELS = list(lf.version_query_set(7, []))
+# The block point a `version_queries` run acquired, as `compare.point_json` records it
+POINT = {"slot": 1, "hash": "ab" * 32}
 
 
 def full_run(reference="81", scala="81", point=None):
     """A version's run of `version_queries` with every query answered, `reference` and `scala` the answers."""
-    return {"point": {"slot": 1} if point is None else point, "answers": {k: [reference, scala] for k in LABELS}}
+    return {"point": POINT if point is None else point, "answers": {k: [reference, scala] for k in LABELS}}
 
 
 def matched_queries():
     """A `version_queries` result whose answers match at both versions, at one point."""
-    return {"point": {"slot": 1}, "era": 7, "versions": {str(v): full_run() for v in lf.QUERY_VERSIONS}}
+    return {"point": POINT, "era": 7, "versions": {str(v): full_run() for v in lf.QUERY_VERSIONS}}
 
 
 # The reference's example Dijkstra transaction (ouroboros-consensus ee9649b0, the `GenTx_Dijkstra` golden of
@@ -1005,15 +1011,11 @@ class MonitorVerdictTest(unittest.TestCase):
         self.assertEqual(lf.monitor_verdict(done)["status"], "matched")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class VersionQueriesTest(unittest.TestCase):
     """`queries_verdict`, `version_query_set`, `version_queries` and the judge's use of them (#1810)."""
 
     def result(self, **versions):
-        return {"point": {"slot": 1}, "era": 7, "versions": versions}
+        return {"point": POINT, "era": 7, "versions": versions}
 
     def test_every_query_equal_at_both_versions_at_one_point_matches(self):
         v = lf.queries_verdict(matched_queries())
@@ -1034,10 +1036,16 @@ class VersionQueriesTest(unittest.TestCase):
     def test_anything_short_of_every_query_at_both_versions_is_not_compared(self):
         missing_one = full_run()
         del missing_one["answers"]["GetPoolState"]
+        unpointed = {"answers": full_run()["answers"]}
+        elsewhere = {"slot": 2, "hash": "cd" * 32}
         for result in (self.result(**{"23": full_run()}),
                        self.result(**{"24": full_run(), "23": missing_one}),
                        self.result(**{"24": {"answers": {}}, "23": {"answers": {}}}),
                        self.result(**{"24": full_run(), "23": full_run(point={"slot": 2})}),
+                       # no point recorded, or every session at a point other than the one acquired
+                       {"era": 7, "versions": {"24": unpointed, "23": unpointed}},
+                       self.result(**{"24": full_run(point=elsewhere), "23": full_run(point=elsewhere)}),
+                       matched_queries() | {"point": {"unparsed": "[]"}},
                        matched_queries() | {"error": "x"},
                        {"versions": {}, "error": "x"},
                        {"skipped": "no socket"},
