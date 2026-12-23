@@ -8,10 +8,17 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.io.file.Path
 import java.io.IOException
-import java.nio.ByteBuffer
 import java.nio.channels.{FileChannel, FileLock, OverlappingFileLockException}
-import java.nio.file.{Files, LinkOption, NoSuchFileException, Path as JPath, StandardOpenOption}
-import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.{
+  Files,
+  LinkOption,
+  NoSuchFileException,
+  OpenOption,
+  Path as JPath,
+  SecureDirectoryStream,
+  StandardOpenOption
+}
+import java.nio.file.attribute.{BasicFileAttributeView, BasicFileAttributes}
 import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.ledger.StorageError
 
@@ -137,18 +144,6 @@ object DatabaseOwnership:
       createParent: Boolean,
       createFile: Boolean = true
   )(using locks: Locks[F]): Resource[F, Either[LeaseProblem, JPath]] =
-    leaseFileWithKey[F](lockFile, createParent, createFile).map(_.map(_._1))
-
-  /** As [[leaseFile]], also returning the locked file's inode `fileKey` and optionally writing a
-    * verification token through the locked `FileChannel` while holding the exclusive POSIX lock so
-    * callers can prove an open descriptor refers to the exact locked inode.
-    */
-  private[storage] def leaseFileWithKey[F[_]: Async](
-      lockFile: JPath,
-      createParent: Boolean,
-      createFile: Boolean = true,
-      stampToken: Option[Array[Byte]] = None
-  )(using locks: Locks[F]): Resource[F, Either[LeaseProblem, (JPath, Object)]] =
     val F = Async[F]
     @tailrec
     def ancestorLocks(cur: JPath, acc: List[JPath]): List[JPath] =
@@ -431,26 +426,7 @@ object DatabaseOwnership:
                                     val _ = Either.catchNonFatal(lease.release())
                                     val _ = Either.catchNonFatal(channel.close())
                                     StepResult.Failed(LeaseProblem.Contended(lockFile))
-                                  else
-                                    val stamped = stampToken.traverse_ { bytes =>
-                                      Either.catchNonFatal {
-                                        val _ = channel.truncate(0L)
-                                        val buf = ByteBuffer.wrap(bytes)
-                                        @tailrec
-                                        def writeAll(pos: Long): Unit =
-                                          if buf.hasRemaining then
-                                            val n = channel.write(buf, pos)
-                                            writeAll(pos + n.toLong)
-                                        writeAll(0L)
-                                      }
-                                    }
-                                    stamped match
-                                      case Right(()) =>
-                                        StepResult.Acquired(lock, channel, lease, postKey)
-                                      case Left(e) =>
-                                        val _ = Either.catchNonFatal(lease.release())
-                                        val _ = Either.catchNonFatal(channel.close())
-                                        StepResult.Failed(LeaseProblem.Io(lock, e))
+                                  else StepResult.Acquired(lock, channel, lease, postKey)
                         }
                         .fold(
                           {
@@ -512,7 +488,175 @@ object DatabaseOwnership:
             }.as((currentActive - key, ()))
           }
       }
-      .map(_.map { case (path, _, _, key) => (path, key) })
+      .map(_.map { case (path, _, _, _) => path })
+
+  /** Acquire an exclusive POSIX lease on `lockName` directly inside an already-opened
+    * `SecureDirectoryStream` (`openat` with `O_NOFOLLOW`), coordinating with process-local
+    * [[Locks]] so a same-JVM probe never opens and closes a second descriptor on an already-leased
+    * inode (which would drop Linux `fcntl(F_SETLK)` locks). Admission is strictly read-only on file
+    * contents (never truncates or writes bytes).
+    */
+  private[storage] def leaseUnderDir[F[_]: Async](
+      dirStream: SecureDirectoryStream[JPath],
+      lockName: JPath,
+      label: JPath,
+      createFile: Boolean
+  )(using locks: Locks[F]): Resource[F, Either[LeaseProblem, Object]] =
+    val F = Async[F]
+    val acquire: F[Either[LeaseProblem, (FileChannel, FileLock, Object)]] =
+      locks.serialized { currentActive =>
+        F.blocking {
+          val preCheck: Either[LeaseProblem, Option[Object]] =
+            Either
+              .catchNonFatal(
+                dirStream
+                  .getFileAttributeView(
+                    lockName,
+                    classOf[BasicFileAttributeView],
+                    LinkOption.NOFOLLOW_LINKS
+                  )
+                  .readAttributes()
+              )
+              .fold(
+                {
+                  case _: NoSuchFileException =>
+                    if createFile then Right(None) else Left(LeaseProblem.Missing(label))
+                  case e => Left(LeaseProblem.Io(label, e))
+                },
+                attrs =>
+                  if !attrs.isRegularFile then
+                    Left(
+                      LeaseProblem.Io(
+                        label,
+                        new IOException(s"stage lock path is not a regular file: $label")
+                      )
+                    )
+                  else
+                    Option(attrs.fileKey()) match
+                      case None =>
+                        Left(
+                          LeaseProblem.Io(
+                            label,
+                            new IOException(s"filesystem does not provide inode fileKey: $label")
+                          )
+                        )
+                      case Some(preKey) if currentActive.contains(preKey) =>
+                        Left(LeaseProblem.Contended(label))
+                      case Some(preKey) => Right(Some(preKey))
+              )
+
+          preCheck.flatMap { preKeyOpt =>
+            val opts: java.util.Set[OpenOption] =
+              if createFile then
+                java.util.Set.of[OpenOption](
+                  StandardOpenOption.CREATE,
+                  StandardOpenOption.READ,
+                  StandardOpenOption.WRITE,
+                  LinkOption.NOFOLLOW_LINKS
+                )
+              else
+                java.util.Set.of[OpenOption](
+                  StandardOpenOption.READ,
+                  StandardOpenOption.WRITE,
+                  LinkOption.NOFOLLOW_LINKS
+                )
+            Either
+              .catchNonFatal(dirStream.newByteChannel(lockName, opts))
+              .fold(
+                {
+                  case _: NoSuchFileException if !createFile => Left(LeaseProblem.Missing(label))
+                  case e                                     => Left(LeaseProblem.Io(label, e))
+                },
+                {
+                  case channel: FileChannel =>
+                    Either
+                      .catchNonFatal {
+                        val postAttrs = dirStream
+                          .getFileAttributeView(
+                            lockName,
+                            classOf[BasicFileAttributeView],
+                            LinkOption.NOFOLLOW_LINKS
+                          )
+                          .readAttributes()
+                        if !postAttrs.isRegularFile then
+                          val _ = Either.catchNonFatal(channel.close())
+                          Left(
+                            LeaseProblem.Io(
+                              label,
+                              new IOException(s"stage lock path is not a regular file: $label")
+                            )
+                          )
+                        else
+                          Option(postAttrs.fileKey()) match
+                            case None =>
+                              val _ = Either.catchNonFatal(channel.close())
+                              Left(
+                                LeaseProblem.Io(
+                                  label,
+                                  new IOException(
+                                    s"filesystem does not provide inode fileKey: $label"
+                                  )
+                                )
+                              )
+                            case Some(postKey)
+                                if preKeyOpt.exists(_ != postKey) || currentActive
+                                  .contains(postKey) =>
+                              val _ = Either.catchNonFatal(channel.close())
+                              Left(LeaseProblem.Contended(label))
+                            case Some(postKey) =>
+                              Either
+                                .catchOnly[OverlappingFileLockException](channel.tryLock())
+                                .fold(_ => None, Option(_)) match
+                                case None =>
+                                  val _ = Either.catchNonFatal(channel.close())
+                                  Left(LeaseProblem.Contended(label))
+                                case Some(lease) =>
+                                  Right((channel, lease, postKey))
+                      }
+                      .fold(
+                        {
+                          case _: NoSuchFileException if !createFile =>
+                            val _ = Either.catchNonFatal(channel.close())
+                            Left(LeaseProblem.Missing(label))
+                          case e =>
+                            val _ = Either.catchNonFatal(channel.close())
+                            Left(LeaseProblem.Io(label, e))
+                        },
+                        identity
+                      )
+                  case other =>
+                    val _ = Either.catchNonFatal(other.close())
+                    Left(
+                      LeaseProblem.Io(
+                        label,
+                        new IOException(
+                          s"SecureDirectoryStream.newByteChannel did not return a FileChannel: $label"
+                        )
+                      )
+                    )
+                }
+              )
+          }
+        }.attempt
+          .map {
+            case Right(Right(got @ (_, _, key))) => (currentActive + key, Right(got))
+            case Right(Left(err))                => (currentActive, Left(err))
+            case Left(e)                         => (currentActive, Left(LeaseProblem.Io(label, e)))
+          }
+      }
+
+    Resource
+      .make(acquire) {
+        case Left(_) => F.unit
+        case Right((channel, lease, key)) =>
+          locks.serialized { currentActive =>
+            F.blocking {
+              val _ = Either.catchNonFatal(lease.release())
+              val _ = Either.catchNonFatal(channel.close())
+            }.as((currentActive - key, ()))
+          }
+      }
+      .map(_.map(_._3))
 
   /** Acquire database ownership and return the canonical database path bound to the locked sibling
     * lease file, so callers never re-resolve `db` after locking.

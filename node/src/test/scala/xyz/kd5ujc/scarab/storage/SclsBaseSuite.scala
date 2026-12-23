@@ -915,3 +915,24 @@ class SclsBaseSuite extends CatsEffectSuite:
         assert(Files.isRegularFile(regularImport.toNioPath))
     }
   }
+
+  test("SclsBase does not sweep a marked base stage enclosing its own source database") {
+    tempDir.use { root =>
+      val enclosingStage = root / s"${SclsBase.StagePrefix}88888"
+      val staleBase = root / s"${SclsBase.StagePrefix}10001"
+      for
+        _ <- IO.blocking {
+          Files.createDirectories(enclosingStage.toNioPath)
+          Files.writeString((enclosingStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+          Files.createDirectories(staleBase.toNioPath)
+          Files.writeString((staleBase / StaleStageCleanup.StageLockFile).toNioPath, "")
+        }
+        nestedCfg <- fixture(enclosingStage)
+        cfg = nestedCfg.copy(scratch = root)
+        opened <- attempt(SclsBase.resource[IO](cfg).use(base => IO.pure(base.context.anchor)))
+      yield
+        assertEquals(opened, Right(anchor))
+        assert(Files.isDirectory(cfg.db.toNioPath))
+        assert(!Files.exists(staleBase.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+    }
+  }

@@ -374,6 +374,9 @@ object LedgerSnapshotImport:
                 Some((manifest, base, root, relative, key))
               }
           protectedPaths <- guard(config.ledger.toString) {
+            val dbPaths =
+              StaleStageCleanup.protectedPaths(config.db.toNioPath) ++
+                StaleStageCleanup.protectedPaths(ownedDb.toNioPath)
             val ledgerPaths = StaleStageCleanup.protectedPaths(config.ledger.toNioPath)
             val trustPaths = config.trust match
               case Trust.Unverified => Vector.empty
@@ -386,7 +389,7 @@ object LedgerSnapshotImport:
                     )
                 }
                 manifestPaths ++ listedPaths
-            (ledgerPaths ++ trustPaths).distinct
+            (dbPaths ++ ledgerPaths ++ trustPaths).distinct
           }
           _ <- StaleStageCleanup.sweepLeased[F](
             parent,

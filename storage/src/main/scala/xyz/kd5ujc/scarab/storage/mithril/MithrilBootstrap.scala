@@ -254,10 +254,14 @@ object MithrilBootstrap:
                 )
                 .raise[F, (JPath, String)]
           (parent, destName) = parentAndName
+          destProtected <- guard(destination.toString)(
+            (StaleStageCleanup.protectedPaths(config.destination.toNioPath) ++
+              StaleStageCleanup.protectedPaths(ownedDestination.toNioPath)).distinct
+          )
           _ <- StaleStageCleanup.sweepLeased[F](
             parent,
             StaleStageCleanup.StageMatch.Mithril(destName),
-            exclude = cachedProtected
+            exclude = (cachedProtected ++ destProtected).distinct
           )
           publishedRef <- Ref.of[F, Boolean](false)
           result <- StaleStageCleanup
@@ -271,8 +275,10 @@ object MithrilBootstrap:
               for
                 _ <- guard(payload.toString)(JFiles.createDirectory(payload.toNioPath))
                 prepared <- prepare(payload)
-                _ <- publish(payload, ownedDestination, DirectorySync.native[F])
-                _ <- publishedRef.set(true)
+                _ <- F.uncancelable(_ =>
+                  publish(payload, ownedDestination, DirectorySync.native[F]) *>
+                    publishedRef.set(true)
+                )
               yield prepared
             }
         yield result

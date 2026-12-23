@@ -340,9 +340,18 @@ object SclsImport:
 
     for
       external <- Resource.eval(SclsBase.externalScratch[F](base.database, scratch))
+      protectedPaths <- Resource.eval(
+        guard(base.database)(
+          (exclude ++ StaleStageCleanup.protectedPaths(base.database.toNioPath)).distinct
+        )
+      )
       _ <- Resource.eval(
         StaleStageCleanup
-          .sweepLeased[F](external.toNioPath, StaleStageCleanup.StageMatch.SclsImport, exclude)
+          .sweepLeased[F](
+            external.toNioPath,
+            StaleStageCleanup.StageMatch.SclsImport,
+            protectedPaths
+          )
       )
       prepared <- StaleStageCleanup
         .leasedStage[F](external.toNioPath, StagePrefix)

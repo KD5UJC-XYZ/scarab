@@ -193,11 +193,18 @@ object SclsBase:
         guard(checkpointDir)(CheckpointDigest.admit(checkpointDir.toNioPath, binding))
       )
       _ <- Resource.eval(lift(admitted.leftMap(Error.Storage(_))))
+      protectedBase <- Resource.eval(
+        guard(ownedDb)(
+          (exclude ++
+            StaleStageCleanup.protectedPaths(config.db.toNioPath) ++
+            StaleStageCleanup.protectedPaths(ownedDb.toNioPath)).distinct
+        )
+      )
       _ <- Resource.eval(
         StaleStageCleanup.sweepLeased[F](
           scratch.toNioPath,
           StaleStageCleanup.StageMatch.SclsBase,
-          exclude = exclude
+          exclude = protectedBase
         )
       )
       logs <- StaleStageCleanup.leasedStage[F](scratch.toNioPath, StagePrefix)

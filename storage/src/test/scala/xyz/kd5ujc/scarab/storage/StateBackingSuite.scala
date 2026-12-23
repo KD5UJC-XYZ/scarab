@@ -325,7 +325,7 @@ class StateBackingSuite extends CatsEffectSuite:
   }
 
   test(
-    "protectedPaths retains symlink traversal directories inside a marked stage so sweeps preserve inputs reached through symlinks"
+    "protectedPaths retains symlink and parent-traversal directories inside marked stages and sweep admission never truncates markers"
   ) {
     tempDir.use { dir =>
       val parent = dir.toNioPath
@@ -335,6 +335,9 @@ class StateBackingSuite extends CatsEffectSuite:
         val targetFile = outside.resolve("state.scls")
         val symlinkStage = parent.resolve("scarab-scls-import-77777")
         val linkInside = symlinkStage.resolve("link-out")
+        val dotdotStage = parent.resolve("scarab-scls-import-88888")
+        val contendedStage = parent.resolve("scarab-scls-import-99999")
+        val contendedMarker = contendedStage.resolve(StaleStageCleanup.StageLockFile)
         val staleStage = parent.resolve("scarab-scls-import-10001")
         for
           _ <- IO.blocking {
@@ -343,24 +346,38 @@ class StateBackingSuite extends CatsEffectSuite:
             JFiles.createDirectories(symlinkStage)
             JFiles.writeString(symlinkStage.resolve(StaleStageCleanup.StageLockFile), "")
             JFiles.createSymbolicLink(linkInside, outside)
+            JFiles.createDirectories(dotdotStage)
+            JFiles.writeString(dotdotStage.resolve(StaleStageCleanup.StageLockFile), "")
+            JFiles.createDirectories(contendedStage)
+            JFiles.writeString(contendedMarker, "preserve-bytes")
             JFiles.createDirectories(staleStage)
             JFiles.writeString(staleStage.resolve(StaleStageCleanup.StageLockFile), "")
           }
-          selected = linkInside.resolve("state.scls")
-          protectedSet <- IO.blocking(StaleStageCleanup.protectedPaths(selected))
-          _ <- ok(
-            StaleStageCleanup.sweepLeased[IO](
-              parent,
-              StaleStageCleanup.StageMatch.SclsImport,
-              exclude = protectedSet
-            )
+          selectedLink = linkInside.resolve("state.scls")
+          selectedDotDot = dotdotStage.resolve("..").resolve("outside-data").resolve("state.scls")
+          protectedSet <- IO.blocking(
+            (StaleStageCleanup.protectedPaths(selectedLink) ++
+              StaleStageCleanup.protectedPaths(selectedDotDot)).distinct
           )
-          readBack <- IO.blocking(JFiles.readString(selected))
+          _ <- ok(
+            StaleStageCleanup.holdStageLease[IO](contendedStage).use { _ =>
+              StaleStageCleanup.sweepLeased[IO](
+                parent,
+                StaleStageCleanup.StageMatch.SclsImport,
+                exclude = protectedSet
+              )
+            }
+          )
+          readBackLink <- IO.blocking(JFiles.readString(selectedLink))
+          readBackDotDot <- IO.blocking(JFiles.readString(selectedDotDot))
+          markerBytes <- IO.blocking(JFiles.readString(contendedMarker))
           staleGone <- IO.blocking(
             !JFiles.exists(staleStage, java.nio.file.LinkOption.NOFOLLOW_LINKS)
           )
         yield
-          assertEquals(readBack, "payload")
+          assertEquals(readBackLink, "payload")
+          assertEquals(readBackDotDot, "payload")
+          assertEquals(markerBytes, "preserve-bytes")
           assert(staleGone)
       }
     }
