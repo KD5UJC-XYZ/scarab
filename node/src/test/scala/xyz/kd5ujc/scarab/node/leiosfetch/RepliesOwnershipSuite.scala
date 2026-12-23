@@ -205,6 +205,9 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
             _ <- gate.awaitHeld(1)
             held <- ctx.pending
             _ = assertEquals(held.size, 1)
+            // the receipt's to complete or give back, not the handler's
+            jobs <- picked(ctx)
+            _ = assertEquals(jobs, (true, Vector(1)))
             // another copy of the same answer: its submission is the first one's
             _ <- ctx.transactions(
               otherPeer,
