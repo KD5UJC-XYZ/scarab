@@ -6,7 +6,7 @@
    "evidence": [
     "LeiosWriterSuite"
    ],
-   "note": "one fiber, one bounded FIFO queue and one seal, checked in the step that queues. Submissions that wait are let in oldest first, where the reference wakes them all to try again.",
+   "note": "one fiber, one bounded FIFO queue and one seal, checked in the step that queues. Submissions that wait are let in oldest first, an order the reference allows and does not promise.",
    "structure": "same",
    "upstream": [
     {
@@ -140,7 +140,7 @@
    "evidence": [
     "LeiosWriterSuite"
    ],
-   "note": "the jobs of the store are given to it as effects, where the reference's worker opens the connections and runs each kind itself",
+   "note": "the store gives it each job as an effect",
    "structure": "same",
    "upstream": [
     {

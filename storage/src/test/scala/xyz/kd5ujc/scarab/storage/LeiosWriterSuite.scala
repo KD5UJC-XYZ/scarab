@@ -138,6 +138,27 @@ class LeiosWriterSuite extends FailsOnUncaught:
     )
   }
 
+  test("a submission stopped while it waits takes no slot from those behind it") {
+    controlled(
+      for
+        r <- rig(1)
+        first <- r.held(0)
+        _ <- first.taken
+        second <- r.held(1)
+        stopped <- waits(r.submit(2))
+        behind <- waits(r.submit(3))
+        _ <- stopped.cancel
+        // the second is being served, and its slot is the only one free
+        _ <- first.open *> second.taken
+        accepted <- ends(behind)
+        _ <- second.open *> r.writer.shutdown
+        served <- r.served.get
+      yield
+        assert(accepted.exists(_.isSuccess))
+        assertEquals(served, Vector(0, 1, 3))
+    )
+  }
+
   test("a submission stopped as it is let in is served if and only if it gave its promise") {
     // on the real scheduler: the stop and the room come at once, in either order
     (0 until 500).toVector

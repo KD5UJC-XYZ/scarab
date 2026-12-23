@@ -6,7 +6,7 @@
    "evidence": [
     "LeiosWriterSuite"
    ],
-   "note": "the failure is a value in it, raised in the scope of whoever waits, where the reference throws there (ADR 0017)",
+   "note": "a failure is raised where it is awaited, as there, and is a value until then (ADR 0017)",
    "structure": "same",
    "upstream": [
     {
