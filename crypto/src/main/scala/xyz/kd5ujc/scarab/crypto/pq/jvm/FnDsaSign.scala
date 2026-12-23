@@ -93,6 +93,12 @@ object FnDsaSign:
     /** A coefficient of G = F g / f is outside [-127, 127] (`sign.go:154-157`). */
     case LargeG(index: Int)
 
+    /** f G = g F: the basis [[g, -f], [G, -F]] is singular, as where g or F is zero, and no
+      * signature can be sampled with it. Scarab refuses such a key before it samples; a key that
+      * key generation makes has f G - g F = q.
+      */
+    case SingularBasis
+
     /** No attempt gave a signature short enough and encodable (`sign_core.go:187`). */
     case NoSignature
 
@@ -156,6 +162,7 @@ object FnDsaSign:
       g <- small(key, 1 + SmallSize, SmallBits, Part.LowerG)
       bigF <- small(key, 1 + 2 * SmallSize, 8, Part.UpperF)
       bigG <- completed(f, g, bigF)
+      _ <- Either.cond(!singular(f, g, bigF, bigG), (), Refusal.SingularBasis)
       signature <- core(f, g, bigF, bigG, mu, seed)
     yield signature
 
@@ -208,6 +215,29 @@ object FnDsaSign:
       centred.indexWhere(c => c < -127 || c > 127) match
         case -1    => Right(centred)
         case index => Left(Refusal.LargeG(index))
+
+  /** Whether f G - g F is zero modulo X^512 + 1, over the integers: then the Gram matrix of the
+    * basis has a zero determinant at every point of the FFT, and the sampler's variances at the
+    * leaves of its tree are zero. The coefficients are those of the key (f and g within [-31, 31],
+    * F and G within [-127, 127]), so every sum fits in 32 bits. The check ends at the first
+    * coefficient that is not zero: for a key of key generation, where f G - g F = q, the first.
+    */
+  private def singular(
+      f: IArray[Int],
+      g: IArray[Int],
+      bigF: IArray[Int],
+      bigG: IArray[Int]
+  ): Boolean =
+    // coefficient k of f G - g F modulo X^512 + 1, from term i on
+    @tailrec def coefficient(k: Int, i: Int, sum: Int): Int =
+      if i == N then sum
+      else
+        val j = k - i
+        val term =
+          if j >= 0 then f(i) * bigG(j) - g(i) * bigF(j)
+          else g(i) * bigF(j + N) - f(i) * bigG(j + N)
+        coefficient(k, i + 1, sum + term)
+    (0 until N).forall(k => coefficient(k, 0, 0) == 0)
 
   /** `basis_to_FFT` (`sign_core.go:10-28`): b00 = FFT(g), b01 = -FFT(f), b10 = FFT(G), b11 =
     * -FFT(F), each negated after its transform as the reference does.

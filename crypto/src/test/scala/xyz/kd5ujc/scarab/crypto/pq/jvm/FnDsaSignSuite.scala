@@ -269,3 +269,27 @@ class FnDsaSignSuite extends munit.FunSuite:
     )
     assertEquals(FnDsaSign.sign(zeroF, Context, Message, e), Left(Refusal.NotInvertible))
   }
+
+  test("a key whose basis is singular is refused before it samples: g zero, F zero, F = f") {
+    import FnDsaSignKat.*
+    val e = entropy(RandomInput)
+    def replaced(from: Int, until: Int)(byte: Int => Byte): Bytes =
+      Bytes.wrap(
+        SigningKey.toArray.zipWithIndex.map((b, i) => if i >= from && i < until then byte(i) else b)
+      )
+    // f's 512 coefficients of 6 bits from byte 1, g's from byte 385, F's of 8 bits from byte 769
+    val f = Vector.tabulate(512) { i =>
+      val bit = 6 * i
+      def at(k: Int): Int = SigningKey.byteOr(k)(0)(_ & 0xff)
+      val raw = ((at(1 + (bit >>> 3)) | (at(2 + (bit >>> 3)) << 8)) >>> (bit & 7)) & 0x3f
+      if raw >= 32 then raw - 64 else raw
+    }
+    val zeroG = replaced(385, 769)(_ => 0.toByte)
+    val zeroF = replaced(769, 1281)(_ => 0.toByte)
+    val fAsF = replaced(769, 1281)(i => f(i - 769).toByte)
+    List("g zero" -> zeroG, "F zero" -> zeroF, "F = f" -> fAsF).foreach { (name, key) =>
+      assertEquals(FnDsaSign.sign(key, Context, Message, e), Left(Refusal.SingularBasis), name)
+    }
+    // the key the vectors sign with is not singular
+    assert(FnDsaSign.sign(SigningKey, Context, Message, e).isRight)
+  }
