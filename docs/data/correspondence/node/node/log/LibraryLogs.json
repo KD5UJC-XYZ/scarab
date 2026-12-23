@@ -24,6 +24,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.log.LibraryLogs.logged"
+   ],
+   "reason": "a library's SLF4J line with no log open, written to stderr with control, Unicode format and separator code points escaped through Render.humanValue (#1825)"
+  },
+  {
+   "definitions": [
     "def node.log.LibraryLogs.reported"
    ],
    "reason": "the runtime's warning with no log open, its stderr write waited for at most a bound and then abandoned, so that the runtime's exit never waits for a stderr nobody reads (ADR 0028, #1147)"

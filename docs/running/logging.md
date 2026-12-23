@@ -58,15 +58,21 @@ thread):
 
 A string value is written as it is, and any other value as compact JSON. A field name with white space in it
 (`current slot`) is written quoted, as Haskell's `show` writes a string. So is a field name or a string value with a
-control character in it: C0 (a newline, a carriage return, a tab, the escape that starts a terminal sequence), DEL or
-C1. `show` escapes each of them (`\n`, `\ESC`, `\DEL`, `\155`), and every other character above DEL, so no line holds a
-control character raw. A control character in a peer's text, such as a handshake refusal's, can therefore neither
-start a line of its own nor reach the terminal that shows the log (#1153). A text with no control character is written
-as it is, Unicode line separators and bidirectional controls included (#1825):
+control character (`Cc`: C0 such as a newline, a carriage return, a tab, or the escape that starts a terminal sequence;
+DEL; or C1), a Unicode format character (`Cf`, such as bidirectional overrides and isolates U+202A–U+202E,
+U+2066–U+2069, or supplementary-plane format controls), or a Unicode line or paragraph separator (`Zl` U+2028, `Zp`
+U+2029). `show` escapes each of them (`\n`, `\ESC`, `\DEL`, `\155`, `\8238`, `\8232`), and every other character above
+DEL, so no line holds any of them raw. A control, bidirectional or separator character in a peer's text, such as a
+handshake refusal's, can therefore neither start a line of its own, reorder what a viewer shows, nor reach the terminal
+that shows the log (#1153, #1825). A text with none of those characters is written as it is:
 
 ```
 [2026-12-16T12:00:00Z][Chain.Reconnecting](Warning) reconnecting reason="handshake: handshake refused: Refused(14,a\nb\ESC[2J)" attempt=1
 ```
+
+Before the log is open or after it closes, unrouted SLF4J warnings/errors and runtime warnings written to stderr by
+`LibraryLogs` pass their text through the same escaping function so control, format and separator characters do not
+reach stderr raw either (#1825).
 
 The escapes are base's `showLitString`, so `read` gives the text back: base 4.18.3.0 `GHC/Show.hs` 375-401 and
 425-437, of GHC 9.6.7, the compiler cardano-node 11.2.4 names (`nix/haskell.nix` 26); GHC 9.10.3 has the same
