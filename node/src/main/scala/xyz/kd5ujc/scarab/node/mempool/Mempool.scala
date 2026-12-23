@@ -13,6 +13,7 @@ import io.circe.{Encoder, JsonObject}
 import io.circe.syntax.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.network.{
+  ConnectionId,
   DiffTime,
   NetworkError,
   Protocols,
@@ -33,11 +34,13 @@ import Capacity.fits
 
 /** Observable mempool milestones, for the JSON log. */
 enum MempoolEvent:
-  case Added(id: Bytes, size: Int, count: Int, bytes: Long)
+  /** A transaction `origin` offered is held. */
+  case Added(id: Bytes, size: Int, count: Int, bytes: Long, origin: TxOrigin)
 
-  /** A transaction was refused; the pool holds `count` transactions of `bytes` together, as before.
+  /** A transaction `origin` offered was refused; the pool holds `count` transactions of `bytes`
+    * together, as before.
     */
-  case Rejected(id: Option[Bytes], reason: Rejection, count: Int, bytes: Long)
+  case Rejected(id: Option[Bytes], reason: Rejection, count: Int, bytes: Long, origin: TxOrigin)
 
   /** A transaction that fits an empty pool found no room and waits for the pool to change (once per
     * submission, however many times it retries): `needed` is what it counts for, `free` what the
@@ -78,6 +81,40 @@ enum MempoolEvent:
       duration: FiniteDuration,
       computed: Option[(Int, TimeBoundedLoop.Done)]
   )
+
+/** Who offered a transaction the pool judges ([[MempoolEvent.Added]], [[MempoolEvent.Rejected]]),
+  * and so how the pool admits it ([[source]]). Nothing else admits one: a revalidation keeps the
+  * held transactions in their places, with no line, and a rollback gives the pool none of the
+  * transactions of the blocks it removes.
+  */
+enum TxOrigin:
+  /** A local client, by LocalTxSubmission. */
+  case LocalClient
+
+  /** A peer, by TxSubmission2, on the TCP connection whose remote end is `remote`. */
+  case Peer(remote: ConnectionId.Endpoint)
+
+  /** A peer, by TxSubmission2, on a bearer that is not a TCP socket or whose address was not read
+    * ([[xyz.kd5ujc.scarab.network.Mux.connectionId]]), or for a caller that names no connection
+    * ([[Mempool.add]] with [[Source.Remote]]).
+    */
+  case UnaddressedPeer
+
+  def source: Source = this match
+    case LocalClient               => Source.Local
+    case Peer(_) | UnaddressedPeer => Source.Remote
+
+object TxOrigin:
+  /** The origin of a submission whose caller names only how the pool admits it. */
+  def of(source: Source): TxOrigin = source match
+    case Source.Local  => LocalClient
+    case Source.Remote => UnaddressedPeer
+
+  /** The origin of the transactions offered on the connection `connection` names, none for a bearer
+    * that is not a TCP socket.
+    */
+  def on(connection: Option[ConnectionId]): TxOrigin =
+    connection.fold(UnaddressedPeer)(c => Peer(c.remote))
 
 /** A refused submission, with the era of the pool's ledger it met (none when the pool had none): a
   * refusal of the rules or of a limit is written in that era ([[LocalSubmission.reasonItem]]).
@@ -232,7 +269,10 @@ trait Mempool[F[_]]:
   /** Offer our transactions to a peer (we are the TxSubmission2 client). */
   def source: TxSubmissionClient.Source[F]
 
-  /** Collect a peer's transactions (we are the TxSubmission2 server). */
+  /** Collect a peer's transactions (we are the TxSubmission2 server). The sink of a connection
+    * ([[TxSubmissionServer.Sink.on]]) names its peer by its address in the pool's lines
+    * ([[TxOrigin.Peer]]).
+    */
   def sink(fatal: Fatal => F[Unit]): TxSubmissionServer.Sink[F]
 
 object Mempool:
@@ -452,24 +492,24 @@ object Mempool:
       def add(raw: Bytes, source: Source)(using Raise[F, StorageError]) =
         // a transaction of the pool's own era, whichever it is when its turn comes; without a
         // ledger there is no era to read in, so report NoLedger rather than guessing one
-        added(_.readOwn(raw, build), source).map(_.leftMap(_.rejection))
+        added(_.readOwn(raw, build), TxOrigin.of(source)).map(_.leftMap(_.rejection))
 
       def submit(submission: Submission, source: Source)(using Raise[F, StorageError]) =
-        added(_ => MempoolState.read(submission, build), source)
+        added(_ => MempoolState.read(submission, build), TxOrigin.of(source))
 
       def submitRead(read: MempoolState.Read, source: Source)(using Raise[F, StorageError]) =
-        added(_ => Right(read), source)
+        added(_ => Right(read), TxOrigin.of(source))
 
       /** `submission` read in its era, at each attempt, from the pool's state then. */
       private def added(
           submission: MempoolState => Either[Rejection, MempoolState.Read],
-          source: Source
+          origin: TxOrigin
       )(using
           Raise[F, StorageError]
       ): F[Either[Refused, Bytes]] =
-        inLine(source) {
+        inLine(origin.source) {
           F.tailRecM(false) { announced =>
-            attempt(submission, source).flatMap {
+            attempt(submission, origin).flatMap {
               case Attempt.Done(result) => F.pure(result.asRight[Boolean])
               case Attempt.Wait(seen, waiting) =>
                 events.emit(waiting).unlessA(announced) *>
@@ -489,7 +529,7 @@ object Mempool:
         */
       private def attempt(
           of: MempoolState => Either[Rejection, MempoolState.Read],
-          source: Source
+          origin: TxOrigin
       )(using
           Raise[F, StorageError]
       ): F[Attempt] = lock.lock.surround {
@@ -513,8 +553,8 @@ object Mempool:
           activeEnv <- readEnv
           measured <- F.blocking(submission.flatMap(current.measure(_, activeEnv)))
           out <- measured.fold(
-            answer(current, read.map(_.id), _),
-            validated(current, _, activeEnv, source)
+            answer(current, read.map(_.id), _, origin),
+            validated(current, _, activeEnv, origin)
           )
         yield out
       }
@@ -532,7 +572,7 @@ object Mempool:
           current: MempoolState,
           measured: MempoolState.Measured,
           env: MempoolEnv,
-          source: Source
+          origin: TxOrigin
       ): F[Attempt] =
         val era = measured.ledger.era
         timed
@@ -540,33 +580,36 @@ object Mempool:
             current.tryAdd(
               measured,
               env,
-              source,
+              origin.source,
               timeouts.flatMap(_.admissionCapacity(env.globals.referenceBuild))
             )
           )
           .flatMap {
             case Timed.Cut(took) =>
-              val refusal = source match
+              val refusal = origin.source match
                 case Source.Local  => Mempool.tooSlow(era, measured, took)
                 case Source.Remote => None
               answer(
                 current,
                 measured.id,
-                refusal.getOrElse(Rejection.TimedOut(MempoolTimeout(measured.id, took)))
+                refusal.getOrElse(Rejection.TimedOut(MempoolTimeout(measured.id, took))),
+                origin
               )
             // no verdict: in the reference the exception of the evaluation escapes its `timeout`
             // and never meets the soft limit (`Mempool/Update.hs` 243-245), so the failure keeps
             // its cause and its handling
             case Timed.Done(MempoolState.Tried.Done(Left(failure)), _)
                 if Mempool.noVerdict(failure) =>
-              answer(current, measured.id, failure)
+              answer(current, measured.id, failure, origin)
             case Timed.Done(tried, took) =>
               val late =
                 timeouts.exists(t => DiffTime.of(took).toPicoseconds > t.soft.toPicoseconds)
               Option
                 .when(late)(Mempool.tooSlow(era, measured, took))
                 .flatten
-                .fold(finished(current, measured, tried, took))(answer(current, measured.id, _))
+                .fold(finished(current, measured, tried, took, origin))(
+                  answer(current, measured.id, _, origin)
+                )
           }
 
       /** The answer of a validation that took `took`, not refused as too slow: a wait while the
@@ -577,28 +620,34 @@ object Mempool:
           current: MempoolState,
           measured: MempoolState.Measured,
           tried: MempoolState.Tried,
-          took: FiniteDuration
+          took: FiniteDuration,
+          origin: TxOrigin
       ): F[Attempt] =
         tried match
           case MempoolState.Tried.NoTime(used, capacity) =>
             version.get.map(
               Attempt.Wait(_, MempoolEvent.WaitingForTime(measured.id, used, capacity))
             )
-          case MempoolState.Tried.Done(Left(reason)) => answer(current, measured.id, reason)
+          case MempoolState.Tried.Done(Left(reason)) => answer(current, measured.id, reason, origin)
           case MempoolState.Tried.Done(Right(admitted)) =>
             val (next, entry) = current.hold(admitted, took)
             state.set(next) *> version.update(_ + 1) *>
               events
                 .emit(
                   MempoolEvent
-                    .Added(entry.id, entry.size, next.entries.size, next.reportedBytes)
+                    .Added(entry.id, entry.size, next.entries.size, next.reportedBytes, origin)
                 )
                 .as(Attempt.Done(entry.id.asRight[Refused]))
 
       /** A refusal of `id`, or a wait for room when it is a lack of room that an empty pool would
         * not have.
         */
-      private def answer(current: MempoolState, id: Option[Bytes], reason: Rejection): F[Attempt] =
+      private def answer(
+          current: MempoolState,
+          id: Option[Bytes],
+          reason: Rejection,
+          origin: TxOrigin
+      ): F[Attempt] =
         reason match
           case full: Rejection.Full if full.needed.fits(current.capacity) =>
             version.get.map(Attempt.Wait(_, MempoolEvent.Waiting(id, full.needed, full.free)))
@@ -612,7 +661,8 @@ object Mempool:
                   named.orElse(id),
                   reason,
                   current.entries.size,
-                  current.reportedBytes
+                  current.reportedBytes,
+                  origin
                 )
               )
               .as(Attempt.Done(Refused(reason, current.era).asLeft[Bytes]))
@@ -778,7 +828,15 @@ object Mempool:
         def reader = RelayedTransactions.of(build)
 
       def sink(fatal: Fatal => F[Unit]): TxSubmissionServer.Sink[F] =
+        peerSink(fatal, TxOrigin.UnaddressedPeer)
+
+      /** The sink of the transactions `origin` offers: its [[TxSubmissionServer.Sink.on]] is the
+        * sink of a connection's peer.
+        */
+      private def peerSink(fatal: Fatal => F[Unit], origin: TxOrigin): TxSubmissionServer.Sink[F] =
         new TxSubmissionServer.Sink[F]:
+          override def on(connection: Option[ConnectionId]) =
+            peerSink(fatal, TxOrigin.on(connection))
           def reader = RelayedTransactions.of(build)
           def known(id: Bytes) =
             // NodeKernel's mempoolHasTx checks the current snapshot only. TxSubmission2 owns
@@ -803,7 +861,7 @@ object Mempool:
                   added(
                     _ =>
                       MempoolState.read(Submission(original.era.index, original.original), build),
-                    Source.Remote
+                    origin
                   )
                 )
                 .flatMap(

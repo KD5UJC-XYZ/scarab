@@ -761,11 +761,53 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
         assertEquals(offered.map(_.id), Vector(id1, id2))
         assertEquals(later.map(_.id), Vector(id2))
         assertEquals(body.map(_.original), Some(t2))
-        assert(log.exists { case MempoolEvent.Added(`id3`, _, 3, _) => true; case _ => false })
+        assert(log.exists { case MempoolEvent.Added(`id3`, _, 3, _, _) => true; case _ => false })
         assert(log.exists {
-          case MempoolEvent.Rejected(_, _: Rejection.Malformed, _, _) => true; case _ => false
+          case MempoolEvent.Rejected(_, _: Rejection.Malformed, _, _, _) => true; case _ => false
         })
     }
+  }
+
+  test("Mempool[F]: each admission and refusal names who offered it, a peer by its connection") {
+    import com.comcast.ip4s.{SocketAddress, ip, port}
+    import xyz.kd5ujc.scarab.network.ConnectionId
+    import xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx
+    val fatal = (failure: xyz.kd5ujc.scarab.node.Fatal) => IO(fail(s"unexpected fatal: $failure"))
+    val (t1, id1) = pay(1)
+    val (t2, id2) = pay(2)
+    for
+      connection <- IO.fromEither(
+        ConnectionId
+          .fromSocketAddresses(
+            SocketAddress(ip"172.18.0.4", port"3001"),
+            SocketAddress(ip"172.18.0.5", port"41234")
+          )
+          .left
+          .map(e => new AssertionError(e.toString))
+      )
+      ev <- events
+      mempool <- Mempool.create[IO](Right(ledger(4)), 1000, env, None, ev._1)
+      peer = mempool.sink(fatal).on(Some(connection))
+      _ <- peer.submit(Vector(EraTx(Era.Conway, t1)))
+      // the same transaction again from the same peer: held already
+      _ <- peer.submit(Vector(EraTx(Era.Conway, t1)))
+      _ <- mempool.sink(fatal).on(None).submit(Vector(EraTx(Era.Conway, t2)))
+      local <- mempool.add(t2, Source.Local)
+      log <- ev._2.get
+    yield
+      assertEquals(local, Left(Rejection.AlreadyHeld(id2)))
+      assertEquals(
+        log.collect {
+          case MempoolEvent.Added(id, _, _, _, origin)               => (id, None, origin)
+          case MempoolEvent.Rejected(Some(id), reason, _, _, origin) => (id, Some(reason), origin)
+        },
+        Vector(
+          (id1, None, TxOrigin.Peer(connection.remote)),
+          (id1, Some(Rejection.AlreadyHeld(id1)), TxOrigin.Peer(connection.remote)),
+          (id2, None, TxOrigin.UnaddressedPeer),
+          (id2, Some(Rejection.AlreadyHeld(id2)), TxOrigin.LocalClient)
+        )
+      )
   }
 
   test(

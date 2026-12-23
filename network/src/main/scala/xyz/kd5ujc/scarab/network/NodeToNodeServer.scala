@@ -146,6 +146,7 @@ object NodeToNodeServer:
     def channel(protocol: Int) = Resource.eval(mux.channel(protocol, Mux.Role.Responder))
     val installed = applicationProtocols(peerSharing, settings.bundle)
     val diffusion = handlers.diffusion.map(_.of(mux.connectionId))
+    val transactions = handlers.transactions.on(mux.connectionId.flatMap(_.toOption))
     // The mux returns a finished responder's unread suffix to ingress only once both its
     // queued and held writes have drained (network-mux Network/Mux.hs:550-569 at 7732e7ec).
     def finish(channel: MuxChannel[F])(using Raise[F, NetworkError]): F[Unit] =
@@ -200,7 +201,7 @@ object NodeToNodeServer:
       _ <- guarded("tx-submission", Protocols.TxSubmission2)(
         episode(Temperature.Hot, onDemand(started)(Protocols.TxSubmission2), txs)(
           TxSubmissionServer
-            .run(txs, handlers.transactions, settings.transactions, diffusion)
+            .run(txs, transactions, settings.transactions, diffusion)
             .void
         ).foreverM[Unit]
       ).background

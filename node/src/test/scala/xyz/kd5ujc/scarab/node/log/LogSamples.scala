@@ -83,7 +83,7 @@ import xyz.kd5ujc.scarab.node.forge.{
   ReloadRefusal
 }
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
-import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection}
+import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection, TxOrigin}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Era}
 import xyz.kd5ujc.scarab.storage.{
   ImmutableStore,
@@ -401,8 +401,14 @@ object LogSamples:
     ConnectionEvent.AcceptResumed(511)
   )
 
+  /** The remote end of the connection a peer offered the mempool samples' transactions on. */
+  val txPeer: ConnectionId.Endpoint = ConnectionId.Endpoint
+    .fromSocketAddress(SocketAddress(ip"172.18.0.5", port"3001"))
+    .fold(e => sys.error(e.toString), identity)
+
   val mempool: List[MempoolEvent] = List(
-    MempoolEvent.Added(hash, 300, 2, 600L),
+    MempoolEvent.Added(hash, 300, 2, 600L, TxOrigin.Peer(txPeer)),
+    MempoolEvent.Added(hash, 300, 2, 600L, TxOrigin.LocalClient),
     MempoolEvent.Rejected(
       None,
       Rejection.Malformed(
@@ -412,13 +418,15 @@ object LogSamples:
         )
       ),
       2,
-      600L
+      600L,
+      TxOrigin.UnaddressedPeer
     ),
     MempoolEvent.Rejected(
       Some(hash),
       Rejection.Full(TxMeasure(300, 0, 0, 0), TxMeasure(100, 0, 0, 0)),
       2,
-      600L
+      600L,
+      TxOrigin.LocalClient
     ),
     MempoolEvent.Dropped(
       hash,
@@ -440,13 +448,15 @@ object LogSamples:
       Some(hash),
       Rejection.TooSlow(hash, xyz.kd5ujc.scarab.protocol.Era.Conway, 1234567891.nanos),
       2,
-      600L
+      600L,
+      TxOrigin.LocalClient
     ),
     MempoolEvent.Rejected(
       Some(hash),
       Rejection.TimedOut(xyz.kd5ujc.scarab.node.mempool.MempoolTimeout(Some(hash), 1500.millis)),
       2,
-      600L
+      600L,
+      TxOrigin.Peer(txPeer)
     ),
     MempoolEvent.Adopted(hash),
     MempoolEvent.Removed(hash),

@@ -156,9 +156,9 @@ final class EventMetrics[F[_]: Sync] private (
 
   val mempool: MempoolEvents[F] = new MempoolEvents[F]:
     def emit(event: MempoolEvent): F[Unit] = event match
-      case MempoolEvent.Added(_, size, _, _) =>
+      case MempoolEvent.Added(_, size, _, _, _) =>
         metrics.inc(txsProcessed) *> metrics.observe(mempoolTxBytes, size.toDouble)
-      case MempoolEvent.Rejected(_, reason, _, _) =>
+      case MempoolEvent.Rejected(_, reason, _, _, _) =>
         metrics.inc(mempoolRejected, RejectionLabel.of(reason)) *> (reason match
           // `txsMempoolTimeoutSoft` counts the rejections traced as `MempoolRejectedByTimeoutSoft`
           // (cardano-node 11.1.3 `Tracers/Consensus.hs` 1055-1067, 1141-1148), and

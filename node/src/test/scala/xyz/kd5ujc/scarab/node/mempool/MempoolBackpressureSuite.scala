@@ -80,8 +80,8 @@ class MempoolBackpressureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     }.void
 
     def added(id: Bytes): IO[Unit] = next {
-      case MempoolEvent.Added(i, _, _, _) => i == id
-      case _                              => false
+      case MempoolEvent.Added(i, _, _, _, _) => i == id
+      case _                                 => false
     }.void
 
     /** The lines once every fiber has done all it can (`settle`): they must then be `expected`. */
@@ -91,7 +91,7 @@ class MempoolBackpressureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     def indexOf(wanted: MempoolEvent => Boolean): IO[Int] = log.get.map(_.indexWhere(wanted))
 
     def addedIds: IO[Vector[Bytes]] =
-      log.get.map(_.collect { case MempoolEvent.Added(id, _, _, _) => id })
+      log.get.map(_.collect { case MempoolEvent.Added(id, _, _, _, _) => id })
 
     def waitingIds: IO[Vector[Option[Bytes]]] =
       log.get.map(_.collect { case MempoolEvent.Waiting(id, _, _) => id })
@@ -161,7 +161,7 @@ class MempoolBackpressureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
       held <- p.mempool.snapshot
       waits <- p.waitingIds
       addedAt <- p.indexOf {
-        case MempoolEvent.Added(id, _, _, _) => id == idOf(s.wide); case _ => false
+        case MempoolEvent.Added(id, _, _, _, _) => id == idOf(s.wide); case _ => false
       }
       adoptedAt <- p.indexOf(_ == MempoolEvent.Adopted(idOf(s.held)))
     yield
@@ -187,8 +187,8 @@ class MempoolBackpressureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
       result <- blocked.joinWithNever.timeout(failsafe)
       removedAt <- p.indexOf(_ == MempoolEvent.Removed(idOf(s.held)))
       addedAt <- p.indexOf {
-        case MempoolEvent.Added(id, _, _, _) => id == idOf(s.wide)
-        case _                               => false
+        case MempoolEvent.Added(id, _, _, _, _) => id == idOf(s.wide)
+        case _                                  => false
       }
     yield
       assert(removedAt >= 0 && addedAt > removedAt, s"added at $addedAt, removed at $removedAt")
@@ -331,7 +331,7 @@ class MempoolBackpressureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
       }
       assertEquals(waits, Vector.empty)
       assertEquals(
-        log.collect { case MempoolEvent.Rejected(Some(id), _: Rejection.Full, _, _) => id },
+        log.collect { case MempoolEvent.Rejected(Some(id), _: Rejection.Full, _, _, _) => id },
         Vector(idOf(oversized), idOf(oversized))
       )
   }
@@ -360,8 +360,8 @@ class MempoolBackpressureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
       handled <- p.mempool.snapshot
       removedAt <- p.indexOf(_ == MempoolEvent.Removed(idOf(s.held)))
       addedAt <- p.indexOf {
-        case MempoolEvent.Added(id, _, _, _) => id == idOf(s.wide)
-        case _                               => false
+        case MempoolEvent.Added(id, _, _, _, _) => id == idOf(s.wide)
+        case _                                  => false
       }
       // the local handler goes through the same add: it waits and answers when there is room
       local <- handler(wrapped(s.narrow)).start

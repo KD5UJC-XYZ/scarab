@@ -128,17 +128,19 @@
 {"event":"connection","at":"2026-10-16T12:00:00Z","what":"acceptRateLimited","delaySeconds":2.5,"connections":448}
 {"event":"connection","at":"2026-10-16T12:00:00Z","what":"acceptHardLimit","limit":512}
 {"event":"connection","at":"2026-10-16T12:00:00Z","what":"acceptResumed","connections":511}
-{"event":"mempoolAdded","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","size":300,"count":2,"bytes":600}
+{"event":"mempoolAdded","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","size":300,"count":2,"bytes":600,"origin":"peer","remote":"172.18.0.5:3001"}
 {"event":"addedTx","at":"2026-10-16T12:00:00Z","tx":{"txid":"abababab"},"mempoolSize":{"numTxs":2,"bytes":600}}
-{"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":null,"reason":"malformed transaction: ArrayLength(transaction,3,2)"}
-{"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"mempool full: 300 bytes needed, 100 free"}
+{"event":"mempoolAdded","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","size":300,"count":2,"bytes":600,"origin":"local"}
+{"event":"addedTx","at":"2026-10-16T12:00:00Z","tx":{"txid":"abababab"},"mempoolSize":{"numTxs":2,"bytes":600}}
+{"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":null,"reason":"malformed transaction: ArrayLength(transaction,3,2)","origin":"peer","remote":null}
+{"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"mempool full: 300 bytes needed, 100 free","origin":"local"}
 {"event":"mempoolDropped","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"tx abababababababab is already in the mempool","cause":"Revalidation"}
 {"event":"mempoolDropped","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"tx abababababababab is already in the mempool","cause":"Withdrawal"}
 {"event":"mempoolWaiting","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"mempool full: 300 bytes needed, 100 free"}
 {"event":"mempoolWaiting","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"validation time of the held transactions over the capacity","usedSeconds":5.25,"capacitySeconds":5}
-{"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"MempoolTxTooSlow (1.234567891s) HardForkGenTxId {getHardForkGenTxId = S (S (S (S (S (S (Z (WrapGenTxId {unwrapGenTxId = txid: TxId {unTxId = SafeHash \"abababababababababababababababababababababababababababababababab\"}})))))))}"}
+{"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"MempoolTxTooSlow (1.234567891s) HardForkGenTxId {getHardForkGenTxId = S (S (S (S (S (S (Z (WrapGenTxId {unwrapGenTxId = txid: TxId {unTxId = SafeHash \"abababababababababababababababababababababababababababababababab\"}})))))))}","origin":"local"}
 {"event":"rejectedTx","at":"2026-10-16T12:00:00Z","tx":{"txid":"abababab"},"mempoolSize":{"numTxs":2,"bytes":600}}
-{"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"ExnMempoolTimeout 1.5s abababababababababababababababababababababababababababababababab"}
+{"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"ExnMempoolTimeout 1.5s abababababababababababababababababababababababababababababababab","origin":"peer","remote":"172.18.0.5:3001"}
 {"event":"mempoolAdopted","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab"}
 {"event":"mempoolRemoved","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab"}
 {"event":"mempoolSynced","at":"2026-10-16T12:00:00Z","count":3,"bytes":900,"dropped":1}

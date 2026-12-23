@@ -325,8 +325,8 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `outboundConnections` | `Net.OutboundConnections` | Info | `state`, `trusted` |
 | `gsmTransition` | `Net.GsmTransition` | Notice | `transition`, `state`, `peers`, `tipTooOld` |
 | `fetchModeChanged` | `Net.FetchModeChanged` | Info | `mode` |
-| `mempoolAdded` | `Mempool.MempoolAdded` | Info | `tx`, `size`, `count`, `bytes` |
-| `mempoolRejected` | `Mempool.MempoolRejected` | Info | `tx`, `reason` (not for a local client's transaction its decoder refuses: that one never reaches the mempool, and its connection's `inbound` `closed` line gives the reason) |
+| `mempoolAdded` | `Mempool.MempoolAdded` | Info | `tx`, `size`, `count`, `bytes`, and who offered it: `origin` `local` (a local client, by LocalTxSubmission) or `peer` (by TxSubmission2) with the peer's `remote` address as the `connection` lines write it, null on a bearer that is not a TCP socket; the peers behind one NAT share an address |
+| `mempoolRejected` | `Mempool.MempoolRejected` | Info | `tx`, `reason`, `origin` and `remote` as for `mempoolAdded` (not for a local client's transaction its decoder refuses: that one never reaches the mempool, and its connection's `inbound` `closed` line gives the reason) |
 | `mempoolWaiting` | `Mempool.MempoolWaiting` | Info | `tx`, `reason`, and, when the held transactions took longer than the pool's capacity of time to validate (`MempoolTimeoutCapacity`, [configuration](configuration.md)), `usedSeconds` and `capacitySeconds` |
 | `mempoolDropped` | `Mempool.MempoolDropped` | Info | `tx`, `reason`, `cause`: `Revalidation` (the pool, validated again at a new tip or after a removal, no longer admits it) or `Withdrawal` (the forger had no verdict on it while it built a block) |
 | `mempoolAdopted` | `Mempool.MempoolAdopted` | Info | `tx` |
