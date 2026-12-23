@@ -6,9 +6,9 @@ import cats.effect.std.AtomicCell
 
 /** A value whose every use takes its lock, a read too: the reference's `StrictMVar` as the fetch
   * uses it (`lfcOutstanding`, ouroboros-consensus ee9649b0
-  * `MiniProtocol/LeiosFetch/Client/Replies.hs:256-291`), where `readMVar` waits for a
-  * `modifyMVar` in progress. `AtomicCell.get` does not: it gives the value from before a change
-  * that has already told others what it does, so this type has none.
+  * `MiniProtocol/LeiosFetch/Client/Replies.hs:256-291`), where `readMVar` waits for a `modifyMVar`
+  * in progress. `AtomicCell.get` does not: it gives the value from before a change that has already
+  * told others what it does, so this type has none.
   *
   * A change must not use the value it holds: it would wait for itself.
   */

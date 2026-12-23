@@ -9,12 +9,7 @@ import cats.syntax.all.*
 import scala.collection.immutable.SortedSet
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{
-  LeiosAcquisition,
-  LeiosJobPool,
-  OfferedHalves,
-  PeerOffer
-}
+import xyz.kd5ujc.scarab.consensus.leios.{LeiosAcquisition, LeiosJobPool, OfferedHalves, PeerOffer}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   Acceptance,
   ArrivalBytes,
@@ -76,12 +71,14 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
       ctx
         .client(peer)
         .use(client =>
-          assigned(ctx, peer, MonotonicTime.of(Duration.Zero)) *> ctx.facts.takeRequest(client).flatMap {
-            case Some((key, request: FetchRequest.Transactions)) =>
-              picked(ctx).map(assertEquals(_, (true, Vector(1)))) *>
-                next(request, ReplyOwnership.of(ctx.facts.runtime, key, request))
-            case other => IO(fail(s"no request for the transactions: $other"))
-          }
+          assigned(ctx, peer, MonotonicTime.of(Duration.Zero)) *> ctx.facts
+            .takeRequest(client)
+            .flatMap {
+              case Some((key, request: FetchRequest.Transactions)) =>
+                picked(ctx).map(assertEquals(_, (true, Vector(1)))) *>
+                  next(request, ReplyOwnership.of(ctx.facts.runtime, key, request))
+              case other => IO(fail(s"no request for the transactions: $other"))
+            }
         )
     )
 
@@ -218,8 +215,9 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
       assertEquals(arrivals, Vector((peer, point, ArrivalBytes.evicted(fixture.size))))
   )
 
-  /** The fixture's body acquired, and two peers each with a request of its own for its transactions,
-    * as the decision hedges: the second is admitted once the first's reply is overdue.
+  /** The fixture's body acquired, and two peers each with a request of its own for its
+    * transactions, as the decision hedges: the second is admitted once the first's reply is
+    * overdue.
     */
   private def hedged(ctx: Context)(
       next: (Hedge, Hedge) => IO[Unit]
