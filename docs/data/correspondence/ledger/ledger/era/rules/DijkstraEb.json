@@ -413,6 +413,48 @@
     }
    ]
   },
+  "def ledger.era.rules.EbLedgersPredFailure.decodeBytesWith": {
+   "class": "Mirror",
+   "digest": "184380e70845ba5e",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "note": "byte-level decoder delegating through DetachedRecords.read so detached RecD Mismatch records decode as the reference's stream decoder reads them",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/EbLedgers.hs",
+     "lines": [
+      195,
+      209
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EbLedgersPredFailure"
+    }
+   ]
+  },
+  "def ledger.era.rules.EbLedgersPredFailure.decodeNonLedgerBytes": {
+   "class": "Mirror",
+   "digest": "5298f6b2be07e018",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "note": "byte-level decoder for EBLEDGERS tags 1 to 6 delegating through DetachedRecords.read for detached RecD Mismatch records",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/EbLedgers.hs",
+     "lines": [
+      195,
+      209
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EbLedgersPredFailure"
+    }
+   ]
+  },
   "def ledger.era.rules.EbLedgersPredFailure.decodeTxHashMismatch": {
    "class": "Mirror",
    "digest": "a2c3896da273bd93",
@@ -570,6 +612,48 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "EbLedgersPredFailure"
+    }
+   ]
+  },
+  "def ledger.era.rules.EbPredFailure.decodeBytesWith": {
+   "class": "Mirror",
+   "digest": "b38e7981f86d6e0a",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "note": "byte-level decoder delegating through DetachedRecords.read so detached RecD Mismatch records decode as the reference's stream decoder reads them",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Eb.hs",
+     "lines": [
+      152,
+      166
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EbPredFailure"
+    }
+   ]
+  },
+  "def ledger.era.rules.EbPredFailure.decodeNonLedgersBytes": {
+   "class": "Mirror",
+   "digest": "b63efb0841f160a8",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "note": "byte-level decoder for EB tags 1 to 6 delegating through DetachedRecords.read for detached RecD Mismatch records",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Eb.hs",
+     "lines": [
+      152,
+      166
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EbPredFailure"
     }
    ]
   },
