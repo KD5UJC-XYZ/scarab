@@ -169,6 +169,82 @@ class StateBackingSuite extends CatsEffectSuite:
     }
   }
 
+  test(
+    "StaleStageCleanup rejects overlapping database names and refuses deletion when a directory is replaced by a symlink or new directory"
+  ) {
+    assert(
+      StaleStageCleanup.matches(StaleStageCleanup.StageMatch.LedgerImport("db"), ".db.import-12345")
+    )
+    assert(
+      !StaleStageCleanup.matches(
+        StaleStageCleanup.StageMatch.LedgerImport("db"),
+        ".db.import-archive.import-12345"
+      )
+    )
+    assert(
+      !StaleStageCleanup.matches(
+        StaleStageCleanup.StageMatch.LedgerImport("db"),
+        ".db.import-backup"
+      )
+    )
+    assert(
+      StaleStageCleanup.matches(StaleStageCleanup.StageMatch.Mithril("db"), ".db.mithril-12345")
+    )
+    assert(
+      StaleStageCleanup.matches(
+        StaleStageCleanup.StageMatch.Mithril("db"),
+        "..db.mithril-12345.import-67890"
+      )
+    )
+    assert(
+      !StaleStageCleanup.matches(StaleStageCleanup.StageMatch.Mithril("db"), ".db.mithril-backup")
+    )
+    assert(
+      !StaleStageCleanup.matches(
+        StaleStageCleanup.StageMatch.Mithril("db"),
+        ".db.mithril-backup.mithril-12345"
+      )
+    )
+
+    tempDir.use { dir =>
+      val parent = dir.toNioPath
+      val outside = parent.resolve("outside")
+      val outsideFile = outside.resolve("keep.txt")
+      val swappedSym = parent.resolve("stage-swapped-symlink")
+      val swappedDir = parent.resolve("stage-swapped-dir")
+      for
+        keys <- IO.blocking {
+          JFiles.createDirectories(outside)
+          JFiles.writeString(outsideFile, "untouched")
+          JFiles.createDirectories(swappedSym)
+          JFiles.createDirectories(swappedDir)
+          val listed = StaleStageCleanup.listChildDirectories(parent).fold(throw _, identity).toMap
+          // Replace the first directory with a symlink pointing outside.
+          JFiles.delete(swappedSym)
+          JFiles.createSymbolicLink(swappedSym, outside)
+          // Replace the second directory with a newly created directory (keeping the old inode
+          // alive so tmpfs/ext4 cannot immediately recycle the freed inode number).
+          JFiles.move(swappedDir, parent.resolve("moved-away"))
+          JFiles.createDirectories(swappedDir)
+          JFiles.writeString(swappedDir.resolve("fresh.txt"), "new-owner")
+          (listed("stage-swapped-symlink"), listed("stage-swapped-dir"))
+        }
+        (symOldKey, dirOldKey) = keys
+        resSym <- IO.blocking(
+          StaleStageCleanup.deleteChildDirectory(parent, swappedSym.getFileName, Some(symOldKey))
+        )
+        resDir <- IO.blocking(
+          StaleStageCleanup.deleteChildDirectory(parent, swappedDir.getFileName, Some(dirOldKey))
+        )
+      yield
+        assertEquals(resSym, Right(false))
+        assertEquals(resDir, Right(false))
+        assert(JFiles.isSymbolicLink(swappedSym), "replaced symlink must not be unlinked")
+        assertEquals(JFiles.readString(outsideFile), "untouched")
+        assertEquals(JFiles.readString(swappedDir.resolve("fresh.txt")), "new-owner")
+    }
+  }
+
   test("the digest ignores RocksDB diagnostics and covers every data file") {
     tempDir.use { dir =>
       IO.blocking {

@@ -67,8 +67,7 @@ object SclsBase:
   ):
     def entries(using Raise[F, StorageError]): Stream[F, (TxIn, TxOut)] = checkpoint.entries
 
-  private[storage] def stagePrefix(database: java.nio.file.Path): String =
-    s"scarab-scls-base-${StaleStageCleanup.ownerTag(database)}-"
+  private[storage] val StagePrefix = "scarab-scls-base-"
 
   /** Resolve both paths before creating scratch data. Returning the real scratch path prevents a
     * configured symlink from redirecting later writes into the source database.
@@ -111,84 +110,83 @@ object SclsBase:
       def raise[E <: StorageError, A](error: E): F[A] = outer.raise(Error.Storage(error))
     def guard[A](path: Path)(body: => A): F[A] = AtomicFile.guard[F, A](path.toString)(body)
     def lift[A](value: Either[Error, A]): F[A] = value.fold(_.raise[F, A], F.pure)
-    val path = config.db / "snapshots" / FileLedgerSnapshots.nameOf(config.anchor)
-    val load = for
-      exists <- guard(path)(Files.isRegularFile(path.toNioPath, LinkOption.NOFOLLOW_LINKS))
-      _ <- lift(Either.cond(exists, (), Error.MissingSource(path)))
-      raw <- guard(path)(Files.readAllBytes(path.toNioPath))
-      verified <- lift(FileLedgerSnapshots.verified(raw).leftMap(Error.Storage(_)))
-      // a V9 snapshot of a database this build has not opened yet is read as its V10 migration
-      // would write it, in memory: nothing is written to the source
-      content <- lift(
-        (if verified.startsWith(SnapshotV9.Magic) then SnapshotV10.fromV9(verified)
-         else Right(verified)).leftMap(Error.Storage(_))
-      )
-      sections <- lift(
-        SnapshotV10.sections(content, ReferenceLayout.Release11_1).leftMap(Error.Storage(_))
-      )
-      (_, binding, sidecar, _) = sections
-      _ <- lift(Either.cond(sidecar.gaps.isEmpty, (), Error.Gaps(sidecar.gaps)))
-      _ <- lift(
-        Either.cond(
-          sidecar.anchor.contains(config.anchor),
-          (),
-          Error.PointMismatch(config.anchor, sidecar.anchor)
+    def load(db: Path) =
+      val path = db / "snapshots" / FileLedgerSnapshots.nameOf(config.anchor)
+      for
+        exists <- guard(path)(Files.isRegularFile(path.toNioPath, LinkOption.NOFOLLOW_LINKS))
+        _ <- lift(Either.cond(exists, (), Error.MissingSource(path)))
+        raw <- guard(path)(Files.readAllBytes(path.toNioPath))
+        verified <- lift(FileLedgerSnapshots.verified(raw).leftMap(Error.Storage(_)))
+        // a V9 snapshot of a database this build has not opened yet is read as its V10 migration
+        // would write it, in memory: nothing is written to the source
+        content <- lift(
+          (if verified.startsWith(SnapshotV9.Magic) then SnapshotV10.fromV9(verified)
+           else Right(verified)).leftMap(Error.Storage(_))
         )
-      )
-      utxo <- sidecar.chain match
-        case SnapshotSidecar.Chain.InShelley(utxo, _, _, _) => F.pure(utxo)
-        case SnapshotSidecar.Chain.InByron(_, _) => Error.UnsupportedEra(Era.Byron).raise[F, Utxo]
-      _ <- lift(
-        Either.cond(
-          config.anchor.blockNo >= 0 && config.anchor.blockNo.isValidLong,
-          (),
-          Error.BlockNumberOutOfRange(config.anchor.blockNo)
+        sections <- lift(
+          SnapshotV10.sections(content, ReferenceLayout.Release11_1).leftMap(Error.Storage(_))
         )
-      )
-      _ <- lift(
-        Either.cond(
-          utxo.stamp == config.anchor.blockNo.toLong && utxo.flushed == utxo.stamp && utxo.diff.isEmpty,
-          (),
-          Error.Unsettled(utxo.stamp, utxo.flushed, utxo.diff.size)
+        (_, binding, sidecar, _) = sections
+        _ <- lift(Either.cond(sidecar.gaps.isEmpty, (), Error.Gaps(sidecar.gaps)))
+        _ <- lift(
+          Either.cond(
+            sidecar.anchor.contains(config.anchor),
+            (),
+            Error.PointMismatch(config.anchor, sidecar.anchor)
+          )
         )
-      )
-      decoded <- SnapshotV10
-        .format[F](SnapshotCheck.Full, ReferenceLayout.Release11_1)
-        .decode(content)
-      snapshot <- lift(decoded.leftMap(Error.Storage(_)))
-      ledgerEra = snapshot.state.ext.ledgerState.era
-      headerEra = snapshot.state.ext.headerState.chainDep.era
-      _ <- lift(Either.cond(ledgerEra == headerEra, (), Error.EraMismatch(ledgerEra, headerEra)))
-      ledger <- snapshot.state.ext.ledgerState.state match
-        case EraLedgerState.InShelleyEra(ShelleyBasedEra.SConway, state) => F.pure(state.nes)
-        case _ =>
-          Error.UnsupportedEra(snapshot.state.ext.ledgerState.era).raise[F, NewEpochState[Conway]]
-    yield (sidecar, snapshot, ledger, utxo, binding)
+        utxo <- sidecar.chain match
+          case SnapshotSidecar.Chain.InShelley(utxo, _, _, _) => F.pure(utxo)
+          case SnapshotSidecar.Chain.InByron(_, _) => Error.UnsupportedEra(Era.Byron).raise[F, Utxo]
+        _ <- lift(
+          Either.cond(
+            config.anchor.blockNo >= 0 && config.anchor.blockNo.isValidLong,
+            (),
+            Error.BlockNumberOutOfRange(config.anchor.blockNo)
+          )
+        )
+        _ <- lift(
+          Either.cond(
+            utxo.stamp == config.anchor.blockNo.toLong && utxo.flushed == utxo.stamp && utxo.diff.isEmpty,
+            (),
+            Error.Unsettled(utxo.stamp, utxo.flushed, utxo.diff.size)
+          )
+        )
+        decoded <- SnapshotV10
+          .format[F](SnapshotCheck.Full, ReferenceLayout.Release11_1)
+          .decode(content)
+        snapshot <- lift(decoded.leftMap(Error.Storage(_)))
+        ledgerEra = snapshot.state.ext.ledgerState.era
+        headerEra = snapshot.state.ext.headerState.chainDep.era
+        _ <- lift(Either.cond(ledgerEra == headerEra, (), Error.EraMismatch(ledgerEra, headerEra)))
+        ledger <- snapshot.state.ext.ledgerState.state match
+          case EraLedgerState.InShelleyEra(ShelleyBasedEra.SConway, state) => F.pure(state.nes)
+          case _ =>
+            Error.UnsupportedEra(snapshot.state.ext.ledgerState.era).raise[F, NewEpochState[Conway]]
+      yield (sidecar, snapshot, ledger, utxo, binding)
 
     for
       exists <- Resource.eval(guard(config.db)(Files.isDirectory(config.db.toNioPath)))
       _ <- Resource.eval(lift(Either.cond(exists, (), Error.MissingSource(config.db))))
-      _ <- DatabaseOwnership.resource[F](config.db)
-      marked <- Resource.eval(PlutusVmDatabase.isScalusMarked[F](config.db.toNioPath))
+      ownedDb <- DatabaseOwnership.resourceResolved[F](config.db)
+      ownedExists <- Resource.eval(guard(ownedDb)(Files.isDirectory(ownedDb.toNioPath)))
+      _ <- Resource.eval(lift(Either.cond(ownedExists, (), Error.MissingSource(config.db))))
+      marked <- Resource.eval(PlutusVmDatabase.isScalusMarked[F](ownedDb.toNioPath))
       _ <- Resource.eval(lift(Either.cond(!marked, (), Error.EvaluationDatabase(config.db))))
-      scratch <- Resource.eval(externalScratch[F](config.db, config.scratch))
-      identity <- Resource.eval(NetworkIdentityFile.verify[F](config.db, config.identity))
+      scratch <- Resource.eval(externalScratch[F](ownedDb, config.scratch))
+      identity <- Resource.eval(NetworkIdentityFile.verify[F](ownedDb, config.identity))
       _ <- Resource.eval(lift(Either.cond(identity, (), Error.MissingIdentity)))
-      loaded <- Resource.eval(load)
+      loaded <- Resource.eval(load(ownedDb))
       (sidecar, snapshot, ledger, utxo, binding) = loaded
-      checkpointDir = config.db / "utxo" / "checkpoints" / StateBacking.stem(config.anchor)
+      checkpointDir = ownedDb / "utxo" / "checkpoints" / StateBacking.stem(config.anchor)
       admitted <- Resource.eval(
         guard(checkpointDir)(CheckpointDigest.admit(checkpointDir.toNioPath, binding))
       )
       _ <- Resource.eval(lift(admitted.leftMap(Error.Storage(_))))
-      dbReal <- Resource.eval(guard(config.db)(config.db.toNioPath.toRealPath()))
-      prefix = stagePrefix(dbReal)
       _ <- Resource.eval(
-        StaleStageCleanup.sweep[F](scratch.toNioPath, StaleStageCleanup.StageMatch.Prefix(prefix))
+        StaleStageCleanup.sweepLeased[F](scratch.toNioPath, StaleStageCleanup.StageMatch.SclsBase)
       )
-      logs <- Resource.make(guard(scratch) {
-        Path.fromNioPath(Files.createTempDirectory(scratch.toNioPath, prefix))
-      })(path => guard(path)(StaleStageCleanup.deleteTreeNoFollow(path.toNioPath)))
+      logs <- StaleStageCleanup.leasedStage[F](scratch.toNioPath, StagePrefix)
       checkpoint <- RocksUtxoCheckpoint.resource[F](checkpointDir, logs)
       stamp <- Resource.eval(checkpoint.flushed)
       _ <- Resource.eval(
@@ -200,6 +198,6 @@ object SclsBase:
       snapshot,
       ledger,
       utxo,
-      config.db,
+      ownedDb,
       checkpoint
     )

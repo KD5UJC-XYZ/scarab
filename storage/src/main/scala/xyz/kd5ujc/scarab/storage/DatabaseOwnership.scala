@@ -132,7 +132,8 @@ object DatabaseOwnership:
     */
   def leaseFile[F[_]: Async](
       lockFile: JPath,
-      createParent: Boolean
+      createParent: Boolean,
+      createFile: Boolean = true
   )(using locks: Locks[F]): Resource[F, Either[LeaseProblem, JPath]] =
     val F = Async[F]
     @tailrec
@@ -289,7 +290,9 @@ object DatabaseOwnership:
               val parent = rawParent.toRealPath()
               val lock = parent.resolve(lockName)
               val preCheck: Either[LeaseProblem, Option[Object]] =
-                if !Files.exists(lock, LinkOption.NOFOLLOW_LINKS) then Right(None)
+                if !Files.exists(lock, LinkOption.NOFOLLOW_LINKS) then
+                  if createFile then Right(None)
+                  else Left(LeaseProblem.Io(lock, new NoSuchFileException(lock.toString)))
                 else if !Files.isRegularFile(lock, LinkOption.NOFOLLOW_LINKS) then
                   Left(
                     LeaseProblem.Io(
@@ -307,15 +310,24 @@ object DatabaseOwnership:
               preCheck match
                 case Left(err)        => StepResult.Failed(err)
                 case Right(preKeyOpt) =>
-                  // Open O_RDWR | O_CREAT | O_NOFOLLOW so symlinks fail atomically in the kernel
-                  // and a racing FIFO cannot block waiting for a reader.
-                  val channel = FileChannel.open(
-                    lock,
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.READ,
-                    StandardOpenOption.WRITE,
-                    LinkOption.NOFOLLOW_LINKS
-                  )
+                  // Open O_RDWR | (optional O_CREAT) | O_NOFOLLOW so symlinks fail atomically in
+                  // the kernel and a racing FIFO cannot block waiting for a reader.
+                  val channel =
+                    if createFile then
+                      FileChannel.open(
+                        lock,
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.READ,
+                        StandardOpenOption.WRITE,
+                        LinkOption.NOFOLLOW_LINKS
+                      )
+                    else
+                      FileChannel.open(
+                        lock,
+                        StandardOpenOption.READ,
+                        StandardOpenOption.WRITE,
+                        LinkOption.NOFOLLOW_LINKS
+                      )
                   Either
                     .catchNonFatal {
                       if !Files.isRegularFile(lock, LinkOption.NOFOLLOW_LINKS) then
@@ -423,27 +435,43 @@ object DatabaseOwnership:
       }
       .map(_.map { case (path, _, _, _) => path })
 
-  def resource[F[_]: Async](db: Path)(using
+  /** Acquire database ownership and return the canonical database path bound to the locked sibling
+    * lease file, so callers never re-resolve `db` after locking.
+    */
+  def resourceResolved[F[_]: Async](db: Path)(using
       locks: Locks[F],
       raise: Raise[F, StorageError]
-  ): Resource[F, Unit] =
+  ): Resource[F, Path] =
     Resource.eval(resolve[F](db)).flatMap { resolved =>
       val absolute = resolved.toNioPath
       (Option(absolute.getParent), Option(absolute.getFileName)) match
         case (Some(rawParent), Some(fileName)) =>
           val lockPath = rawParent.resolve(s".$fileName.scarab-lock")
           leaseFile[F](lockPath, createParent = true).evalMap {
-            case Right(_) => Async[F].unit
+            case Right(lockedPath) =>
+              Option(lockedPath.getParent) match
+                case Some(lockedParent) =>
+                  Async[F].pure(Path.fromNioPath(lockedParent.resolve(fileName)))
+                case None =>
+                  StorageError
+                    .Io(db.toString, new IOException(s"lock path has no parent: $lockedPath"))
+                    .raise[F, Path]
             case Left(LeaseProblem.Contended(_)) =>
-              StorageError.DatabaseInUse(db.toString).raise[F, Unit]
+              StorageError.DatabaseInUse(db.toString).raise[F, Path]
             case Left(LeaseProblem.Io(path, cause)) =>
               val label = if path == lockPath then db.toString else path.toString
-              StorageError.Io(label, cause).raise[F, Unit]
+              StorageError.Io(label, cause).raise[F, Path]
           }
         case _ =>
           Resource.eval(
             StorageError
               .Io(db.toString, new IOException(s"database path has no parent: $absolute"))
-              .raise[F, Unit]
+              .raise[F, Path]
           )
     }
+
+  def resource[F[_]: Async](db: Path)(using
+      locks: Locks[F],
+      raise: Raise[F, StorageError]
+  ): Resource[F, Unit] =
+    resourceResolved[F](db).void

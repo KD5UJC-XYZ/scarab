@@ -1033,16 +1033,20 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
   }
 
   test(
-    "stale import stages are removed on the next import while live, sibling, symlink and non-directory entries stay intact"
+    "stale leased import stages are removed while live, overlapping-name, unleased, symlink and non-directory entries stay intact"
   ) {
     tempDir.use { root =>
       for
         input <- source(root, Era.Conway)
         (ledger, db, _, _) = input
-        stale = root / s"${LedgerSnapshotImport.stagePrefix("db")}stale"
-        siblingOther = root / s"${LedgerSnapshotImport.stagePrefix("other")}live"
-        symlinkStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}symlink"
-        regularFile = root / s"${LedgerSnapshotImport.stagePrefix("db")}file"
+        stale = root / s"${LedgerSnapshotImport.stagePrefix("db")}10001"
+        overlappingDbStage = root / s"${LedgerSnapshotImport.stagePrefix("db.import-archive")}20002"
+        unleasedNumeric = root / s"${LedgerSnapshotImport.stagePrefix("db")}30003"
+        operatorBackup = root / s"${LedgerSnapshotImport.stagePrefix("db")}backup"
+        liveStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}40004"
+        symlinkStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}50005"
+        regularFile = root / s"${LedgerSnapshotImport.stagePrefix("db")}60006"
+        postPubStale = root / s"${LedgerSnapshotImport.stagePrefix("db")}70007"
         outsideTop = root / "outside-top"
         outsideNested = root / "outside-nested"
         _ <- IO.blocking {
@@ -1051,9 +1055,15 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
           JFiles.createDirectories(outsideNested.toNioPath)
           JFiles.writeString((outsideNested / "keep.txt").toNioPath, "nested-safe")
           JFiles.createDirectories(stale.toNioPath)
+          JFiles.writeString((stale / StaleStageCleanup.StageLockFile).toNioPath, "")
           JFiles.writeString((stale / "partial").toNioPath, "dead-process")
           JFiles.createSymbolicLink((stale / "escape").toNioPath, outsideNested.toNioPath)
-          JFiles.createDirectories(siblingOther.toNioPath)
+          JFiles.createDirectories(overlappingDbStage.toNioPath)
+          JFiles.writeString((overlappingDbStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+          JFiles.createDirectories(unleasedNumeric.toNioPath)
+          JFiles.writeString((unleasedNumeric / "operator").toNioPath, "unleased")
+          JFiles.createDirectories(operatorBackup.toNioPath)
+          JFiles.createDirectories(liveStage.toNioPath)
           JFiles.createSymbolicLink(symlinkStage.toNioPath, outsideTop.toNioPath)
           JFiles.writeString(regularFile.toNioPath, "not-a-dir")
         }
@@ -1062,14 +1072,31 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
           attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
         })
         stillThereWhileLocked <- IO.blocking(JFiles.isDirectory(stale.toNioPath))
-        // Once the owner is gone, the next import cleans stale and succeeds.
-        imported <- attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+        // Once db is unlocked, a stage with an active stage lease still survives while stale is swept.
+        imported <- ok(StaleStageCleanup.holdStageLease[IO](liveStage.toNioPath).use { _ =>
+          attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+        })
+        liveSurvivedWhileLeased <- IO.blocking(JFiles.isDirectory(liveStage.toNioPath))
+        // Even on a post-publication retry that fails with Collision, stale leased stages are collected
+        // (including liveStage now that its lease has been released).
+        _ <- IO.blocking {
+          JFiles.createDirectories(postPubStale.toNioPath)
+          JFiles.writeString((postPubStale / StaleStageCleanup.StageLockFile).toNioPath, "")
+          JFiles.writeString((postPubStale / "source-copy").toNioPath, "abandoned-after-publish")
+        }
+        retryCollision <- attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
       yield
         assertEquals(blocked, Left(Error.Storage(StorageError.DatabaseInUse(db.toString))))
         assert(stillThereWhileLocked, "stage must not be removed while ownership lock is held")
         assert(imported.isRight, imported.toString)
+        assert(liveSurvivedWhileLeased, "stage must not be removed while stage lease is held")
+        assertEquals(retryCollision, Left(Error.Collision("utxo")))
         assert(!JFiles.exists(stale.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
-        assert(JFiles.isDirectory(siblingOther.toNioPath))
+        assert(!JFiles.exists(postPubStale.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(!JFiles.exists(liveStage.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(JFiles.isDirectory(overlappingDbStage.toNioPath))
+        assert(JFiles.isDirectory(unleasedNumeric.toNioPath))
+        assert(JFiles.isDirectory(operatorBackup.toNioPath))
         assert(JFiles.isSymbolicLink(symlinkStage.toNioPath))
         assertEquals(JFiles.readString((outsideTop / "keep.txt").toNioPath), "top-safe")
         assertEquals(JFiles.readString((outsideNested / "keep.txt").toNioPath), "nested-safe")
@@ -1078,7 +1105,7 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
   }
 
   test(
-    "SCLS file import removes stale target stages once unlocked and never removes stages owned by a live process or sibling target"
+    "SCLS file import removes stale leased stages while preserving live-leased, unleased, symlink and non-directory entries"
   ) {
     val codec = SclsExport.Config(
       SclsStreaming.Config.fromInts(1024 * 1024, 1000, 4096).fold(e => fail(e.toString), identity),
@@ -1110,10 +1137,8 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
           )
         ).map(_.fold(e => fail(e.toString), identity))
         target = root / "target"
-        otherTarget = root / "other-target"
         _ <- IO.blocking {
           JFiles.createDirectories((target / "immutable").toNioPath)
-          JFiles.createDirectories(otherTarget.toNioPath)
           val files = JFiles.list((db / "immutable").toNioPath)
           try
             files.iterator().asScala.foreach { p =>
@@ -1122,12 +1147,12 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
           finally files.close()
         }
         _ <- ok(NetworkIdentityFile.write[IO](target, setup.identity))
-        targetReal <- IO.blocking(target.toNioPath.toRealPath())
-        otherReal <- IO.blocking(otherTarget.toNioPath.toRealPath())
-        stale = root / s"${SclsImport.stagePrefix(targetReal)}stale"
-        siblingStage = root / s"${SclsImport.stagePrefix(otherReal)}live"
-        symlinkStage = root / s"${SclsImport.stagePrefix(targetReal)}symlink"
-        regularFile = root / s"${SclsImport.stagePrefix(targetReal)}file"
+        stale = root / s"${SclsImport.StagePrefix}10001"
+        liveLeased = root / s"${SclsImport.StagePrefix}20002"
+        unleased = root / s"${SclsImport.StagePrefix}30003"
+        symlinkStage = root / s"${SclsImport.StagePrefix}40004"
+        regularFile = root / s"${SclsImport.StagePrefix}50005"
+        postPubStale = root / s"${SclsImport.StagePrefix}60006"
         outsideTop = root / "outside-top"
         outsideNested = root / "outside-nested"
         _ <- IO.blocking {
@@ -1136,9 +1161,11 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
           JFiles.createDirectories(outsideNested.toNioPath)
           JFiles.writeString((outsideNested / "keep.txt").toNioPath, "nested-safe")
           JFiles.createDirectories(stale.toNioPath)
+          JFiles.writeString((stale / StaleStageCleanup.StageLockFile).toNioPath, "")
           JFiles.writeString((stale / "partial").toNioPath, "dead-scls")
           JFiles.createSymbolicLink((stale / "escape").toNioPath, outsideNested.toNioPath)
-          JFiles.createDirectories(siblingStage.toNioPath)
+          JFiles.createDirectories(liveLeased.toNioPath)
+          JFiles.createDirectories(unleased.toNioPath)
           JFiles.createSymbolicLink(symlinkStage.toNioPath, outsideTop.toNioPath)
           JFiles.writeString(regularFile.toNioPath, "not-a-dir")
         }
@@ -1153,7 +1180,15 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
           interchange(SclsInterchange.importFile[IO](importCfg))
         })
         stillThereWhileLocked <- IO.blocking(JFiles.isDirectory(stale.toNioPath))
-        imported <- interchange(SclsInterchange.importFile[IO](importCfg))
+        imported <- ok(StaleStageCleanup.holdStageLease[IO](liveLeased.toNioPath).use { _ =>
+          interchange(SclsInterchange.importFile[IO](importCfg))
+        })
+        liveSurvivedWhileLeased <- IO.blocking(JFiles.isDirectory(liveLeased.toNioPath))
+        _ <- IO.blocking {
+          JFiles.createDirectories(postPubStale.toNioPath)
+          JFiles.writeString((postPubStale / StaleStageCleanup.StageLockFile).toNioPath, "")
+        }
+        retryCollision <- interchange(SclsInterchange.importFile[IO](importCfg))
       yield
         assertEquals(
           blocked,
@@ -1161,8 +1196,12 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
         )
         assert(stillThereWhileLocked, "SCLS stage must not be removed while ownership lock is held")
         assert(imported.isRight, imported.toString)
+        assert(liveSurvivedWhileLeased, "SCLS stage must not be removed while stage lease is held")
+        assertEquals(retryCollision, Left(SclsInterchange.Error.Collision(target / "utxo")))
         assert(!JFiles.exists(stale.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
-        assert(JFiles.isDirectory(siblingStage.toNioPath))
+        assert(!JFiles.exists(postPubStale.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(!JFiles.exists(liveLeased.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(JFiles.isDirectory(unleased.toNioPath))
         assert(JFiles.isSymbolicLink(symlinkStage.toNioPath))
         assertEquals(JFiles.readString((outsideTop / "keep.txt").toNioPath), "top-safe")
         assertEquals(JFiles.readString((outsideNested / "keep.txt").toNioPath), "nested-safe")

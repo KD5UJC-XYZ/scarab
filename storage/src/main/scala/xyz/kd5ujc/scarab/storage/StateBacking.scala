@@ -177,24 +177,23 @@ final class UtxoBacking[F[_]: Sync, S](store: UtxoStore[F], root: Path)(using
       Raise[F, StorageError]
   ): F[Vector[(String, StorageError)]] =
     val nio = root.toNioPath
-    guard(root.toString) {
-      if !java.nio.file.Files.isDirectory(nio, java.nio.file.LinkOption.NOFOLLOW_LINKS) then
-        Vector.empty
-      else
-        Using.resource(java.nio.file.Files.list(nio)) { dirs =>
-          import scala.jdk.CollectionConverters.*
-          dirs.iterator.asScala.filter { d =>
-            val name = d.getFileName.toString
-            val matches =
-              StateBacking.isTmpStem(name) ||
-                (StateBacking.isStem(name) && !stems.contains(name))
-            matches && java.nio.file.Files.isDirectory(d, java.nio.file.LinkOption.NOFOLLOW_LINKS)
-          }.toVector
-        }
-    }.flatMap(
-      _.traverseFilter(d =>
-        F.blocking(StaleStageCleanup.deleteTreeNoFollow(d))
-          .attempt
-          .map(_.left.toOption.map(e => d.getFileName.toString -> StorageError.Io(d.toString, e)))
-      )
-    )
+    guard(root.toString)(StaleStageCleanup.listChildDirectories(nio)).flatMap {
+      case Left(err) =>
+        StorageError.Io(root.toString, err).raise[F, Vector[(String, StorageError)]]
+      case Right(dirs) =>
+        dirs
+          .filter { case (name, _) =>
+            StateBacking.isTmpStem(name) ||
+            (StateBacking.isStem(name) && !stems.contains(name))
+          }
+          .traverseFilter { case (name, key) =>
+            F.blocking(
+              StaleStageCleanup.deleteChildDirectory(nio, java.nio.file.Path.of(name), Some(key))
+            ).attempt
+              .map {
+                case Right(Right(_)) => None
+                case Right(Left(e))  => Some(name -> StorageError.Io((root / name).toString, e))
+                case Left(e)         => Some(name -> StorageError.Io((root / name).toString, e))
+              }
+          }
+    }

@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.storage
 
 import scala.util.Using
 import cats.Functor
-import cats.effect.{Async, Ref, Resource}
+import cats.effect.{Async, Ref}
 import cats.mtl.{Ask, Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -137,19 +137,13 @@ object LedgerSnapshotImport:
       def raise[E <: SnapshotTables.Error, A](error: E): F[A] = outer.raise(Error.Tables(error))
     def lift[A](value: Either[Error, A]): F[A] = value.fold(_.raise[F, A], F.pure)
     def guard[A](what: String)(value: => A): F[A] = AtomicFile.guard[F, A](what)(value)
-    def collision: F[Unit] =
+    def collision(db: Path): F[Unit] =
       Vector("utxo", "snapshots", "volatile", "received", "ledger").traverse_ { name =>
-        guard(config.db.toString)(
-          JFiles.exists((config.db / name).toNioPath, LinkOption.NOFOLLOW_LINKS)
+        guard(db.toString)(
+          JFiles.exists((db / name).toNioPath, LinkOption.NOFOLLOW_LINKS)
         )
           .flatMap(exists => F.whenA(exists)(Error.Collision(name).raise[F, Unit]))
       }
-    def stageResource(parent: java.nio.file.Path, prefix: String): Resource[F, Path] =
-      Resource.make(
-        guard(config.db.toString)(
-          Path.fromNioPath(JFiles.createTempDirectory(parent, prefix))
-        )
-      )(dir => guard(dir.toString)(StaleStageCleanup.deleteTreeNoFollow(dir.toNioPath)))
 
     /** The bytes copied are the bytes hashed and subsequently consumed; no second source read. */
     def copy(source: Path, target: Path): F[Bytes] =
@@ -227,7 +221,7 @@ object LedgerSnapshotImport:
           }
         yield (stage / "source" / relative, Evidence.Verified(manifest.hash, key.bytes))
 
-    def prepare(stage: Path, source: Path, evidence: Evidence): F[Report] =
+    def prepare(stage: Path, ownedDb: Path, source: Path, evidence: Evidence): F[Report] =
       for
         raw <- files.readAll(source / "state").compile.to(Chunk).map(c => Bytes.wrap(c.toArray))
         file <- lift(config.layout.decode(raw).leftMap { error =>
@@ -267,7 +261,7 @@ object LedgerSnapshotImport:
           )
         )
         _ <- SnapshotPoint
-          .check[F](config.db, config.identity, anchor, file.era, config.byronEpochSlots)
+          .check[F](ownedDb, config.identity, anchor, file.era, config.byronEpochSlots)
         metaText <- files.readUtf8(source / "meta").compile.string
         meta <- lift(SnapshotMeta.parse(metaText).leftMap(Error.Metadata(_)))
         _ <- lift(
@@ -344,32 +338,33 @@ object LedgerSnapshotImport:
       yield report
 
     DatabaseOwnership
-      .resource[F](config.db)
-      .use { _ =>
+      .resourceResolved[F](config.db)
+      .use { ownedDb =>
         for
-          _ <- collision
-          resolved <- DatabaseOwnership.resolve[F](config.db)
           parentAndName <- (
-            Option(resolved.toNioPath.getParent),
-            Option(resolved.toNioPath.getFileName)
+            Option(ownedDb.toNioPath.getParent),
+            Option(ownedDb.toNioPath.getFileName)
           ) match
             case (Some(parent), Some(fileName)) => F.pure((parent, fileName.toString))
             case _ =>
               StorageError
                 .Io(
                   config.db.toString,
-                  new java.io.IOException(s"database path has no parent: $resolved")
+                  new java.io.IOException(s"database path has no parent: $ownedDb")
                 )
                 .raise[F, (java.nio.file.Path, String)]
           (parent, dbName) = parentAndName
-          prefix = stagePrefix(dbName)
-          _ <- StaleStageCleanup.sweep[F](parent, StaleStageCleanup.StageMatch.Prefix(prefix))
-          report <- stageResource(parent, prefix).use { stage =>
+          _ <- StaleStageCleanup.sweepLeased[F](
+            parent,
+            StaleStageCleanup.StageMatch.LedgerImport(dbName)
+          )
+          _ <- collision(ownedDb)
+          report <- StaleStageCleanup.leasedStage[F](parent, stagePrefix(dbName)).use { stage =>
             for
               materialized <- materialize(stage)
               (source, evidence) = materialized
-              report <- prepare(stage, source, evidence)
-              _ <- publish[F](stage, config.db, Move.native[F])
+              report <- prepare(stage, ownedDb, source, evidence)
+              _ <- publish[F](stage, ownedDb, Move.native[F])
             yield report
           }
         yield report

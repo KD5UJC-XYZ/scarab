@@ -553,10 +553,11 @@ class MithrilBootstrapSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test(
-    "stale Mithril stages and nested import stages are removed on the next bootstrap while live, sibling, symlink and non-directory entries stay intact"
+    "stale leased Mithril stages and nested import stages are removed while overlapping-name, cached-input, unleased, live, symlink and non-directory entries stay intact"
   ) {
     StorageTestKit.tempDir.use { root =>
-      val cache = root / "cache"
+      // Use a cached input whose name starts with `.db.mithril-` to verify operator inputs survive.
+      val cache = root / s"${Bootstrap.stagePrefix("db")}backup"
       val requested = config(root, Client.Source.Cached(cache))
       val client = new Client[IO]:
         def acquire(request: Client.Request, work: Path)(using
@@ -565,27 +566,34 @@ class MithrilBootstrapSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           val directory = work / "verified"
           writeVerifiedInput(directory, requested.immutable.identity)
             .as(Client.Verified(directory, id, request.network, id, Bytes.empty))
-      val staleMithril = root / s"${Bootstrap.stagePrefix("db")}stale"
-      val staleNestedImport = root / s".${Bootstrap.stagePrefix("db")}stale.import-nested"
-      val siblingOther = root / s"${Bootstrap.stagePrefix("other")}live"
-      val symlinkStage = root / s"${Bootstrap.stagePrefix("db")}symlink"
-      val regularFile = root / s"${Bootstrap.stagePrefix("db")}file"
-      val nestedLockFile = root / s".${Bootstrap.stagePrefix("db")}stale.scarab-lock"
+      val staleMithril = root / s"${Bootstrap.stagePrefix("db")}10001"
+      val staleNestedImport = root / s".${Bootstrap.stagePrefix("db")}10001.import-10002"
+      val overlappingDbStage = root / s"${Bootstrap.stagePrefix("db.mithril-backup")}20002"
+      val unleasedNumeric = root / s"${Bootstrap.stagePrefix("db")}30003"
+      val symlinkStage = root / s"${Bootstrap.stagePrefix("db")}40004"
+      val regularFile = root / s"${Bootstrap.stagePrefix("db")}50005"
+      val nestedLockFile = root / s".${Bootstrap.stagePrefix("db")}10001.scarab-lock"
       val outsideTop = root / "outside-top"
       val outsideNested = root / "outside-nested"
       for
         _ <- IO.blocking {
           Files.createDirectory(cache.toNioPath)
+          Files.writeString((cache / "cached-input").toNioPath, "operator-cache")
           Files.createDirectories(outsideTop.toNioPath)
           Files.writeString((outsideTop / "keep.txt").toNioPath, "top-safe")
           Files.createDirectories(outsideNested.toNioPath)
           Files.writeString((outsideNested / "keep.txt").toNioPath, "nested-safe")
           Files.createDirectories(staleMithril.toNioPath)
+          Files.writeString((staleMithril / StaleStageCleanup.StageLockFile).toNioPath, "")
           Files.writeString((staleMithril / "partial").toNioPath, "dead-mithril")
           Files.createSymbolicLink((staleMithril / "escape").toNioPath, outsideNested.toNioPath)
           Files.createDirectories(staleNestedImport.toNioPath)
+          Files.writeString((staleNestedImport / StaleStageCleanup.StageLockFile).toNioPath, "")
           Files.writeString((staleNestedImport / "partial").toNioPath, "dead-import")
-          Files.createDirectories(siblingOther.toNioPath)
+          Files.createDirectories(overlappingDbStage.toNioPath)
+          Files.writeString((overlappingDbStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+          Files.createDirectories(unleasedNumeric.toNioPath)
+          Files.writeString((unleasedNumeric / "operator").toNioPath, "unleased")
           Files.createSymbolicLink(symlinkStage.toNioPath, outsideTop.toNioPath)
           Files.writeString(regularFile.toNioPath, "not-a-dir")
           Files.writeString(nestedLockFile.toNioPath, "")
@@ -612,7 +620,16 @@ class MithrilBootstrapSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         assert(
           !Files.exists(staleNestedImport.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)
         )
-        assert(Files.isDirectory(siblingOther.toNioPath))
+        assert(
+          !Files.exists(
+            (root / "db" / StaleStageCleanup.StageLockFile).toNioPath,
+            java.nio.file.LinkOption.NOFOLLOW_LINKS
+          ),
+          "published destination must not retain .scarab-stage-lock"
+        )
+        assertEquals(Files.readString((cache / "cached-input").toNioPath), "operator-cache")
+        assert(Files.isDirectory(overlappingDbStage.toNioPath))
+        assert(Files.isDirectory(unleasedNumeric.toNioPath))
         assert(Files.isSymbolicLink(symlinkStage.toNioPath))
         assertEquals(Files.readString((outsideTop / "keep.txt").toNioPath), "top-safe")
         assertEquals(Files.readString((outsideNested / "keep.txt").toNioPath), "nested-safe")

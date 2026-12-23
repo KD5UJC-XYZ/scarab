@@ -15,10 +15,9 @@
  "glue": [
   {
    "definitions": [
-    "def storage.scls.SclsImport.resourceFor",
-    "def storage.scls.SclsImport.stagePrefix"
+    "val storage.scls.SclsImport.StagePrefix"
    ],
-   "reason": "Scarab's owner-database-scoped staging directory prefix and internal resource entry point for SCLS import stale-stage cleanup under DatabaseOwnership (#1157)"
+   "reason": "Scarab's staging directory prefix for leased SCLS import stages cleaned up on subsequent runs (#1157)"
   }
  ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/scls/SclsImport.scala"

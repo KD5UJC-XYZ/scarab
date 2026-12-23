@@ -788,22 +788,26 @@ class SclsBaseSuite extends CatsEffectSuite:
   }
 
   test(
-    "stale SCLS base, import and export stages are removed once unlocked while live, sibling, symlink and non-directory entries stay intact"
+    "stale leased SCLS base, import, export and sorter stages are removed while overlapping live stages, unleased entries, symlinks and non-directories stay intact"
   ) {
     tempDir.use { root =>
       for
-        config <- fixture(root)
-        otherDb = root / "other-db"
-        _ <- IO.blocking(Files.createDirectories(otherDb.toNioPath))
-        dbReal <- IO.blocking(config.db.toNioPath.toRealPath())
-        otherReal <- IO.blocking(otherDb.toNioPath.toRealPath())
-        staleBase = root / s"${SclsBase.stagePrefix(dbReal)}stale"
-        staleImport = root / s"${SclsImport.stagePrefix(dbReal)}stale"
-        staleExport = root / s"${SclsInterchange.exportStagePrefix(dbReal)}stale"
-        siblingImport = root / s"${SclsImport.stagePrefix(otherReal)}live"
-        siblingBase = root / s"${SclsBase.stagePrefix(otherReal)}live"
-        symlinkImport = root / s"${SclsImport.stagePrefix(dbReal)}symlink"
-        regularImport = root / s"${SclsImport.stagePrefix(dbReal)}file"
+        baseCfg <- fixture(root)
+        scratchDir = root / "scratch-fs"
+        outDir = root / "export-fs"
+        _ <- IO.blocking {
+          Files.createDirectories(scratchDir.toNioPath)
+          Files.createDirectories(outDir.toNioPath)
+        }
+        config = baseCfg.copy(scratch = scratchDir)
+        staleBase = scratchDir / s"${SclsBase.StagePrefix}10001"
+        staleImport = scratchDir / s"${SclsImport.StagePrefix}10002"
+        staleExport = outDir / s"${SclsInterchange.ExportStagePrefix}10003"
+        staleSort = scratchDir / s"${SclsInterchange.SortStagePrefix}10004"
+        liveSort = scratchDir / s"${SclsInterchange.SortStagePrefix}20004"
+        unleasedImport = scratchDir / s"${SclsImport.StagePrefix}30002"
+        symlinkImport = scratchDir / s"${SclsImport.StagePrefix}40002"
+        regularImport = scratchDir / s"${SclsImport.StagePrefix}50002"
         outsideTop = root / "outside-top"
         outsideNested = root / "outside-nested"
         _ <- IO.blocking {
@@ -812,14 +816,20 @@ class SclsBaseSuite extends CatsEffectSuite:
           Files.createDirectories(outsideNested.toNioPath)
           Files.writeString((outsideNested / "keep.txt").toNioPath, "nested-safe")
           Files.createDirectories(staleBase.toNioPath)
+          Files.writeString((staleBase / StaleStageCleanup.StageLockFile).toNioPath, "")
           Files.writeString((staleBase / "LOG").toNioPath, "stale-base")
           Files.createDirectories(staleImport.toNioPath)
+          Files.writeString((staleImport / StaleStageCleanup.StageLockFile).toNioPath, "")
           Files.writeString((staleImport / "partial").toNioPath, "stale-import")
           Files.createSymbolicLink((staleImport / "escape").toNioPath, outsideNested.toNioPath)
           Files.createDirectories(staleExport.toNioPath)
+          Files.writeString((staleExport / StaleStageCleanup.StageLockFile).toNioPath, "")
           Files.writeString((staleExport / "state.scls").toNioPath, "stale-export")
-          Files.createDirectories(siblingImport.toNioPath)
-          Files.createDirectories(siblingBase.toNioPath)
+          Files.createDirectories(staleSort.toNioPath)
+          Files.writeString((staleSort / StaleStageCleanup.StageLockFile).toNioPath, "")
+          Files.writeString((staleSort / "CURRENT").toNioPath, "stale-sort")
+          Files.createDirectories(liveSort.toNioPath)
+          Files.createDirectories(unleasedImport.toNioPath)
           Files.createSymbolicLink(symlinkImport.toNioPath, outsideTop.toNioPath)
           Files.writeString(regularImport.toNioPath, "not-a-dir")
         }
@@ -830,33 +840,58 @@ class SclsBaseSuite extends CatsEffectSuite:
         stillThereWhileLocked <- IO.blocking(
           Files.isDirectory(staleBase.toNioPath) &&
             Files.isDirectory(staleImport.toNioPath) &&
-            Files.isDirectory(staleExport.toNioPath)
+            Files.isDirectory(staleExport.toNioPath) &&
+            Files.isDirectory(staleSort.toNioPath)
         )
-        // Next SclsBase + SclsImport removes stale base and import stages without touching others.
-        imported <- attempt(SclsBase.resource[IO](config).use { base =>
+        // Two overlapping SclsImport.resource lifetimes sharing one SclsBase.Source and scratch
+        // must never delete each other's stages; the first prepared checkpoint remains readable.
+        overlapping <- attempt(SclsBase.resource[IO](config).use { base =>
           importing(
             SclsImport
               .resource[IO](
                 base,
                 base.context,
                 Stream.emits(referenceScls.value).covary[IO],
-                root,
+                scratchDir,
                 importConfig
               )
-              .use(_ => IO.unit)
+              .use { first =>
+                SclsImport
+                  .resource[IO](
+                    base,
+                    base.context,
+                    Stream.emits(referenceScls.value).covary[IO],
+                    scratchDir,
+                    importConfig
+                  )
+                  .use { second =>
+                    for
+                      firstExists <- IO.blocking(Files.isDirectory(first.checkpoint.toNioPath))
+                      secondExists <- IO.blocking(Files.isDirectory(second.checkpoint.toNioPath))
+                      firstStamp <- ok {
+                        val logs = root / "verify-first-logs"
+                        IO.blocking(Files.createDirectories(logs.toNioPath)) *>
+                          RocksUtxoCheckpoint.resource[IO](first.checkpoint, logs).use(_.flushed)
+                      }
+                    yield (firstExists, secondExists, firstStamp)
+                  }
+              }
           )
         })
-        // Next SclsInterchange.exportFile removes stale export stage.
-        exported <- interchange(
-          SclsInterchange.exportFile[IO](
-            SclsInterchange.ExportConfig(
-              config,
-              root / "out.scls",
-              SclsRecord.Summary("stale cleanup export", "Scarab", None),
-              importConfig.projection
+        // Separate output and scratch directories: exportFile sweeps both staleExport (on outDir)
+        // and staleSort (on scratchDir) while preserving liveSort whose stage lease is held.
+        exported <- ok(StaleStageCleanup.holdStageLease[IO](liveSort.toNioPath).use { _ =>
+          interchange(
+            SclsInterchange.exportFile[IO](
+              SclsInterchange.ExportConfig(
+                config,
+                outDir / "out.scls",
+                SclsRecord.Summary("stale cleanup export", "Scarab", None),
+                importConfig.projection
+              )
             )
           )
-        )
+        })
       yield
         assertEquals(
           blocked,
@@ -866,13 +901,14 @@ class SclsBaseSuite extends CatsEffectSuite:
           stillThereWhileLocked,
           "SCLS stages must not be removed while database ownership lock is held"
         )
-        assertEquals(imported, Right(Right(())))
+        assertEquals(overlapping, Right(Right((true, true, anchor.blockNo.toLong))))
         assert(exported.isRight, exported.toString)
         assert(!Files.exists(staleBase.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
         assert(!Files.exists(staleImport.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
         assert(!Files.exists(staleExport.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
-        assert(Files.isDirectory(siblingImport.toNioPath))
-        assert(Files.isDirectory(siblingBase.toNioPath))
+        assert(!Files.exists(staleSort.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(Files.isDirectory(liveSort.toNioPath))
+        assert(Files.isDirectory(unleasedImport.toNioPath))
         assert(Files.isSymbolicLink(symlinkImport.toNioPath))
         assertEquals(Files.readString((outsideTop / "keep.txt").toNioPath), "top-safe")
         assertEquals(Files.readString((outsideNested / "keep.txt").toNioPath), "nested-safe")

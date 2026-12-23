@@ -11,9 +11,10 @@
  "glue": [
   {
    "definitions": [
-    "def storage.scls.SclsInterchange.exportStagePrefix"
+    "val storage.scls.SclsInterchange.ExportStagePrefix",
+    "val storage.scls.SclsInterchange.SortStagePrefix"
    ],
-   "reason": "Scarab's base-database-scoped staging prefix for SCLS export stale-stage cleanup under DatabaseOwnership (#1157)"
+   "reason": "Scarab's staging directory prefixes for leased SCLS export output and scratch sorter stages cleaned up on subsequent runs (#1157)"
   }
  ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/scls/SclsInterchange.scala"

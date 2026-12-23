@@ -91,8 +91,7 @@ object SclsImport:
   private final case class Batch(utxo: Utxo, pending: Vector[(TxIn, TxOut)])
   private val BatchSize = 1024
 
-  private[storage] def stagePrefix(ownerDatabase: java.nio.file.Path): String =
-    s"scarab-scls-import-${StaleStageCleanup.ownerTag(ownerDatabase)}-"
+  private[storage] val StagePrefix = "scarab-scls-import-"
 
   def resource[F[_]: Async](
       base: SclsBase.Source[F],
@@ -100,20 +99,6 @@ object SclsImport:
       input: Stream[F, Byte],
       scratch: Path,
       config: Config
-  )(using
-      outer: Raise[F, Error],
-      env: Ask[F, ConsensusMirrorEnv],
-      dbLocks: xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[F]
-  ): Resource[F, Prepared] =
-    resourceFor(base, expected, input, scratch, config, base.database)
-
-  private[scls] def resourceFor[F[_]: Async](
-      base: SclsBase.Source[F],
-      expected: SclsAdmission.Context,
-      input: Stream[F, Byte],
-      scratch: Path,
-      config: Config,
-      ownerDatabase: Path
   )(using
       outer: Raise[F, Error],
       env: Ask[F, ConsensusMirrorEnv],
@@ -341,14 +326,11 @@ object SclsImport:
 
     for
       external <- Resource.eval(SclsBase.externalScratch[F](base.database, scratch))
-      ownerReal <- Resource.eval(guard(ownerDatabase)(ownerDatabase.toNioPath.toRealPath()))
-      prefix = stagePrefix(ownerReal)
       _ <- Resource.eval(
-        StaleStageCleanup.sweep[F](external.toNioPath, StaleStageCleanup.StageMatch.Prefix(prefix))
+        StaleStageCleanup
+          .sweepLeased[F](external.toNioPath, StaleStageCleanup.StageMatch.SclsImport)
       )
-      prepared <- Resource
-        .make(guard(external) {
-          Path.fromNioPath(Files.createTempDirectory(external.toNioPath, prefix))
-        })(path => guard(path)(StaleStageCleanup.deleteTreeNoFollow(path.toNioPath)))
+      prepared <- StaleStageCleanup
+        .leasedStage[F](external.toNioPath, StagePrefix)
         .evalMap(prepare)
     yield prepared

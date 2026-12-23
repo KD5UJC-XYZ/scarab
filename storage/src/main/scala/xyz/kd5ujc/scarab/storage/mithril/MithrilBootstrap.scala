@@ -233,36 +233,58 @@ object MithrilBootstrap:
         case MithrilClient.Source.Download => F.unit
         case MithrilClient.Source.Cached(original) =>
           separate(original)(destination.toNioPath)
-      report <- DatabaseOwnership.resource[F](destination).use { _ =>
+      report <- DatabaseOwnership.resourceResolved[F](destination).use { ownedDestination =>
         for
-          _ <- fresh(destination)
-          _ <- config.request.source match
-            case MithrilClient.Source.Download => F.unit
+          _ <- fresh(ownedDestination)
+          cachedReal <- config.request.source match
+            case MithrilClient.Source.Download => F.pure(Option.empty[JPath])
             case MithrilClient.Source.Cached(original) =>
-              separate(original)(destination.toNioPath)
-          parentAndName <- guard(destination.toString) {
-            val resolved = destination.toNioPath
-            (Option(resolved.getParent), Option(resolved.getFileName)) match
-              case (Some(rawParent), Some(fileName)) =>
-                Right((rawParent.toRealPath(), fileName.toString))
-              case _ =>
-                Left(
-                  StorageError.Io(
-                    destination.toString,
-                    new java.io.IOException(s"database path has no parent: $resolved")
-                  )
+              separate(original)(ownedDestination.toNioPath) *>
+                guard(original.toString)(original.toNioPath.toRealPath()).map(Some(_))
+          parentAndName <- (
+            Option(ownedDestination.toNioPath.getParent),
+            Option(ownedDestination.toNioPath.getFileName)
+          ) match
+            case (Some(parent), Some(fileName)) => F.pure((parent, fileName.toString))
+            case _ =>
+              StorageError
+                .Io(
+                  destination.toString,
+                  new java.io.IOException(s"database path has no parent: $ownedDestination")
                 )
-          }.flatMap(_.fold(_.raise[F, (JPath, String)], F.pure))
+                .raise[F, (JPath, String)]
           (parent, destName) = parentAndName
-          _ <- StaleStageCleanup.sweep[F](parent, StaleStageCleanup.StageMatch.Mithril(destName))
+          _ <- StaleStageCleanup.sweepLeased[F](
+            parent,
+            StaleStageCleanup.StageMatch.Mithril(destName),
+            exclude = cachedReal
+          )
           stage = Resource.make(
             guard(destination.toString)(
               Path.fromNioPath(JFiles.createTempDirectory(parent, stagePrefix(destName)))
             )
-          )(path => guard(path.toString)(StaleStageCleanup.deleteTreeNoFollow(path.toNioPath)))
-          result <- stage.use(path =>
-            prepare(path).flatTap(_ => publish(path, destination, DirectorySync.native[F]))
+          )(path =>
+            Option(path.toNioPath.getFileName).traverse_ { name =>
+              guard(path.toString)(StaleStageCleanup.deleteChildDirectory(parent, name)).flatMap {
+                case Right(_)  => F.unit
+                case Left(err) => StorageError.Io(path.toString, err).raise[F, Unit]
+              }
+            }
           )
+          result <- stage.use { path =>
+            for
+              prepared <- StaleStageCleanup
+                .holdStageLease[F](path.toNioPath)
+                .use(_ => prepare(path))
+              _ <- guard(path.toString)(
+                StaleStageCleanup.deleteChildFile(path.toNioPath, StaleStageCleanup.StageLockFile)
+              ).flatMap {
+                case Right(()) => F.unit
+                case Left(err) => StorageError.Io(path.toString, err).raise[F, Unit]
+              }
+              _ <- publish(path, ownedDestination, DirectorySync.native[F])
+            yield prepared
+          }
         yield result
       }
     yield report

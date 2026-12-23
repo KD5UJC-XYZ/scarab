@@ -17,9 +17,9 @@
  "glue": [
   {
    "definitions": [
-    "def storage.scls.SclsBase.stagePrefix"
+    "val storage.scls.SclsBase.StagePrefix"
    ],
-   "reason": "Scarab's database-scoped scratch prefix for SCLS base log staging cleanup under DatabaseOwnership (#1157)"
+   "reason": "Scarab's scratch directory prefix for leased SCLS base log stages cleaned up on subsequent runs (#1157)"
   }
  ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/scls/SclsBase.scala"
