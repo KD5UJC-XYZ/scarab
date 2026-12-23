@@ -712,36 +712,44 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         )
       )
 
-  /** A mempool whose transactions left it and were added again under fresh tickets, as the
-    * reference's test re-adds each announced one (`reAddAnnounced`, ouroboros-network f4bf3dd0
-    * `tests/lib/Test/Ouroboros/Network/TxSubmission/Outbound.hs` 351-401; 399-449 at b658ab88): it
-    * offers `id(n)` of `ids` in order, at tickets 1, 2, ..., and serves a body only for a ticket in
-    * `kept`, as the node's mempool and the reference's `mempoolLookupTx` do: the body of `id(n)` is
-    * `body(n)`. The tickets it was asked for are recorded in `asked`.
+  /** The offering side's mempool in the reference's cases, of the transactions `numbered(k)` for
+    * `k` below `count`, at tickets 1, 2, ...: a body is the one held at the ticket asked for,
+    * whatever the id, as `mempoolLookupTx` finds it by its index alone
+    * (`TxSubmission/Mempool/Simple.hs` 121-122, ouroboros-network b658ab88), and none where no
+    * transaction is held there any more. With `readding`, each transaction leaves the mempool and
+    * is added again under a fresh ticket once, right after it was first offered (`reAddAnnounced`,
+    * ouroboros-network f4bf3dd0 `tests/lib/Test/Ouroboros/Network/TxSubmission/Outbound.hs`
+    * 351-401; 399-449 at b658ab88). The tickets it was asked for are recorded in `asked`.
     */
-  private def expiring(
-      ids: Vector[Int],
-      kept: Set[Long],
-      asked: Vector[(Bytes, Long)] => IO[Unit] = _ => IO.unit,
-      body: Int => Bytes
-  ): TxSubmissionClient.Source[IO] = new TxSubmissionClient.Source[IO]:
-    private val held = ids.zipWithIndex.map { (n, at) =>
-      TxSubmissionClient.Held(
-        id(n),
-        transaction.size,
-        at + 1L,
-        xyz.kd5ujc.scarab.protocol.Era.Conway
-      )
+  private def mempool(
+      count: Int,
+      readding: Boolean,
+      asked: Vector[(Bytes, Long)] => IO[Unit] = _ => IO.unit
+  ): IO[TxSubmissionClient.Source[IO]] =
+    import xyz.kd5ujc.scarab.protocol.Era.Conway
+    // each transaction at its ticket, in order; one above `count` was added again
+    IO.ref(Vector.tabulate(count)(k => (k + 1L, k))).map { held =>
+      new TxSubmissionClient.Source[IO]:
+        def reader = TxSubmission2Fixtures.structural
+        def after(ticket: Long, max: Int) =
+          held.modify { now =>
+            val offered = now.filter(_._1 > ticket).take(max)
+            val (moved, kept) =
+              now.partition(tx => readding && tx._1 <= count && offered.contains(tx))
+            val next = now.map(_._1).max + 1
+            val added = moved.zipWithIndex.map { case ((_, k), at) => (next + at, k) }
+            (kept ++ added, offered.map((at, k) => TxSubmissionClient.Held(id(k), 5, at, Conway)))
+          }
+        def awaitAfter(ticket: Long) = IO.unit
+        def bodies(requests: Vector[(Bytes, Long)]) =
+          asked(requests) *> held.get.map(now =>
+            requests.flatMap((_, ticket) =>
+              now.collectFirst { case (`ticket`, k) =>
+                xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx(Conway, numbered(k))
+              }
+            )
+          )
     }
-    def reader = TxSubmission2Fixtures.structural
-    def after(ticket: Long, max: Int) = IO.pure(held.filter(_.ticket > ticket).take(max))
-    def awaitAfter(ticket: Long) = IO.unit
-    def bodies(requests: Vector[(Bytes, Long)]) =
-      asked(requests).as(requests.collect {
-        case (tid, ticket) if kept(ticket) =>
-          xyz.kd5ujc.scarab.protocol.TxSubmission2
-            .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, body(ids(ids.indexWhere(id(_) == tid))))
-      })
 
   /** A transaction the structural reader frames, `[{0: k}, {}, true, null]`, one for each `k` of 0
     * to 23.
@@ -752,17 +760,16 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
   private def duplicate(n: Int) =
     Some(Left(NetworkError.TxSubmission(TxSubmissionPolicy.Violation.DuplicateTxIds(id(n)))))
 
-  /** The requests for ids, `count` at a time, that take an offering side through its first `total`
-    * offers, as the reference's `scriptedInbound` asks (`requestMoreTxIds`): the first blocking,
-    * the others not, none acknowledging.
+  /** The requests for ids, `count` at a time, that take the side offering `n` transactions, each
+    * offered again once, through all `2 * n` offers, with the ids each is answered with, as the
+    * reference's `scriptedInbound` asks (291-298, 366-383 at b658ab88): the first blocking and
+    * answered with at most the `n` held until then, the others for what is still to come, none
+    * acknowledging.
     */
-  private def announcing(count: Int, total: Int): List[Message] =
-    Vector
-      .range(0, total)
-      .grouped(count)
-      .zipWithIndex
-      .map((chunk, at) => Message.RequestIds(at == 0, 0, chunk.size))
-      .toList
+  private def announcing(n: Int, count: Int): Vector[(Message, Vector[Int])] =
+    val (first, rest) = (Vector.range(0, n) ++ Vector.range(0, n)).splitAt(count.min(n))
+    (Message.RequestIds(true, 0, count), first) +:
+      rest.grouped(count).map(ids => (Message.RequestIds(false, 0, ids.size), ids)).toVector
 
   private def offered(ids: Vector[Int]): Message =
     Message.ReplyIds(ids.map(k => RelayOffer(id(k), 10)))
@@ -782,8 +789,10 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
   for (build, outbound) <- byEntry do
     val rule = NodeToNode.Settings().offering(build).txBodies
     val under = s"under $build, outbound $outbound,"
-    // the transactions offered, and the ids a request asks for
-    def batches(most: Int) = (1 to most).toList.flatMap(n => (1 to n).toList.map((n, _)))
+    // the transactions offered, and the ids a request asks for: up to both offers of each, so also
+    // more than the first reply can hold
+    def batches(most: Int) =
+      (1 to most).toList.flatMap(n => (1 to (2 * n).min(10)).toList.map((n, _)))
 
     test(s"$under a re-announced batch is served from its newer entries"):
       // `prop_reAnnouncedTxServed`: each transaction left the mempool and was added again, so the
@@ -791,17 +800,13 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       // the older entries, then every transaction from the newer ones
       batches(5).traverse_ { (n, count) =>
         val batch = Vector.range(0, n)
+        val (asks, replies) = announcing(n, count).unzip
         for
           recorded <- IO.ref(Vector.empty[Vector[(Bytes, Long)]])
+          source <- mempool(n, readding = true, r => recorded.update(_ :+ r))
           result <- converse(
-            expiring(
-              batch ++ batch,
-              Set.range(n + 1L, 2L * n + 1),
-              r => recorded.update(_ :+ r),
-              numbered
-            ),
-            announcing(count, 2 * n) ++
-              List.fill(2)(Message.RequestTxs(batch.map(id))),
+            source,
+            asks.toList ++ List.fill(2)(Message.RequestTxs(batch.map(id))),
             rule,
             outbound
           )
@@ -819,7 +824,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
             result,
             Right(
               (
-                (batch ++ batch).grouped(count).map(offered).toVector ++
+                replies.map(offered) ++
                   Vector(Message.ReplyTxs(Vector.empty), Message.ReplyTxs(batch.map(numbered))),
                 None
               )
@@ -832,60 +837,67 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       // `prop_duplicateRequestRejected`: the ids of the first reply are asked for and served, then
       // the first of them again
       batches(10).traverse_ { (n, count) =>
-        val first = Vector.range(0, count)
-        converse(
-          expiring(Vector.range(0, n), Set.range(1L, n + 1L), body = numbered),
-          List(
-            Message.RequestIds(true, 0, count),
-            Message.RequestTxs(first.map(id)),
-            Message.RequestTxs(Vector(id(0)))
-          ),
-          rule,
-          outbound
-        ).map(result =>
-          assertEquals(
-            result,
-            Right(
-              (Vector(offered(first), Message.ReplyTxs(first.map(numbered))), duplicate(0))
-            ),
-            s"$n, $count a request"
+        val first = Vector.range(0, count.min(n))
+        mempool(n, readding = false)
+          .flatMap(
+            converse(
+              _,
+              List(
+                Message.RequestIds(true, 0, count),
+                Message.RequestTxs(first.map(id)),
+                Message.RequestTxs(Vector(id(0)))
+              ),
+              rule,
+              outbound
+            )
           )
-        )
+          .map(result =>
+            assertEquals(
+              result,
+              Right(
+                (Vector(offered(first), Message.ReplyTxs(first.map(numbered))), duplicate(0))
+              ),
+              s"$n, $count a request"
+            )
+          )
       }
 
     test(s"$under acknowledging the older entry keeps the newer one asked for"):
       // `prop_ackOlderEntry`: asked for before and after it was offered again, the id has two
       // entries asked for; acknowledging the older leaves the newer, so a third request is refused
       batches(5).traverse_ { (n, count) =>
-        val again = Vector.range(0, n) ++ Vector.range(0, n)
-        // the replies until the first id is offered for the second time
-        val chunks = again.grouped(count).toVector
-        val until = chunks.take(n / count + 1)
-        val asks = announcing(count, 2 * n).take(until.size)
-        converse(
-          expiring(again, Set.range(n + 1L, 2L * n + 1), body = numbered),
-          asks.take(1) ++ List(Message.RequestTxs(Vector(id(0)))) ++ asks.drop(1) ++
-            List(
-              Message.RequestTxs(Vector(id(0))),
-              Message.RequestIds(false, 1, 0),
-              Message.RequestTxs(Vector(id(0)))
-            ),
-          rule,
-          outbound
-        ).map(result =>
-          assertEquals(
-            result,
-            Right(
-              (
-                until.take(1).map(offered) ++ Vector(Message.ReplyTxs(Vector.empty)) ++
-                  until.drop(1).map(offered) ++
-                  Vector(Message.ReplyTxs(Vector(numbered(0))), offered(Vector.empty)),
-                duplicate(0)
-              )
-            ),
-            s"$n, $count a request"
+        val all = announcing(n, count)
+        // as far as the reply that offers the first id for the second time
+        val again = all.tail.indexWhere(_._2.contains(0))
+        val (asks, replies) = all.take(again + 2).unzip
+        mempool(n, readding = true)
+          .flatMap(
+            converse(
+              _,
+              asks.take(1).toList ++ List(Message.RequestTxs(Vector(id(0)))) ++ asks.drop(1) ++
+                List(
+                  Message.RequestTxs(Vector(id(0))),
+                  Message.RequestIds(false, 1, 0),
+                  Message.RequestTxs(Vector(id(0)))
+                ),
+              rule,
+              outbound
+            )
           )
-        )
+          .map(result =>
+            assertEquals(
+              result,
+              Right(
+                (
+                  replies.take(1).map(offered) ++ Vector(Message.ReplyTxs(Vector.empty)) ++
+                    replies.drop(1).map(offered) ++
+                    Vector(Message.ReplyTxs(Vector(numbered(0))), offered(Vector.empty)),
+                  duplicate(0)
+                )
+              ),
+              s"$n, $count a request"
+            )
+          )
       }
 
     test(
