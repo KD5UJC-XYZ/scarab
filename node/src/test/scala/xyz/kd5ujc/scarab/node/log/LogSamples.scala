@@ -77,6 +77,7 @@ import xyz.kd5ujc.scarab.node.forge.{
   ForgeEpochStats,
   ForgeEvent,
   ForgeTrace,
+  ForgedInvalid,
   KesEvolutionError,
   KesInfo,
   OutsideForecastRange,
@@ -507,7 +508,7 @@ object LogSamples:
       ForgeTrace.ForgedInvalidBlock(
         BigInt(4201),
         hash,
-        ValidationError(point, BlockFailure.HeaderDiffers)
+        ForgedInvalid.Block(ValidationError(point, BlockFailure.HeaderDiffers))
       ),
       ForgeTrace.AdoptedBlock(BigInt(4201), hash, 1890L, Vector(hash))
     ) ++ List(

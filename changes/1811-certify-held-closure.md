@@ -5,3 +5,5 @@
   it used to carry the certificate and nothing else. If the slot begins while the closure applies, the block still
   certifies, with no transactions, and is no longer delayed until the application ends.
 - New log lines say why: `noEndorserBlock`, `endorserBlockNotApplicable` and `endorserBlockCutShort`.
+- The Leios build's forger validates the header of each block it forges as a peer would, before it sends anything. A
+  block with an invalid header is logged `forgedInvalidBlock` and dropped, and its transactions stay in the mempool.

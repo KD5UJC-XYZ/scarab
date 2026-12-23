@@ -2,7 +2,12 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
-import xyz.kd5ujc.scarab.ledger.{ForgeDefect, ForgeLedgerProblem, ForgeProtocolProblem}
+import xyz.kd5ujc.scarab.ledger.{
+  ForgeDefect,
+  ForgeHeaderProblem,
+  ForgeLedgerProblem,
+  ForgeProtocolProblem
+}
 import cats.{Applicative, Eq}
 import cats.data.EitherT
 import cats.effect.{Async, Clock, Deferred, Ref}
@@ -16,6 +21,7 @@ import cats.syntax.all.*
 import java.time.{Duration, Instant}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
+import xyz.kd5ujc.scarab.consensus.HeaderRules
 import xyz.kd5ujc.scarab.consensus.VolatileChain
 import xyz.kd5ujc.scarab.ledger.{Block, Header}
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ValidationError}
@@ -23,7 +29,7 @@ import xyz.kd5ujc.scarab.ledger.{ClockProblem, NodeError}
 import xyz.kd5ujc.scarab.ledger.VrfCert
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold as Leader
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash}
-import xyz.kd5ujc.scarab.node.{Fatal, Follower, SessionEnd}
+import xyz.kd5ujc.scarab.node.{Fatal, Follower, NodeHeaderState, SessionEnd}
 import xyz.kd5ujc.scarab.consensus.{EraConsensusConfig, HardForkConfig, Praos, PraosConfig, TPraos}
 import xyz.kd5ujc.scarab.consensus.state.ProtocolState
 import xyz.kd5ujc.scarab.protocol.Era
@@ -336,6 +342,7 @@ final class Forger[F[_]: Async, S](
     val hot: HotKeys[F],
     follower: Follower[F, S],
     mempool: Mempool[F],
+    headerRules: HeaderRules[S, NodeHeaderState],
     events: ForgeEvents[F],
     forecastWindow: BigInt,
     now: F[Instant],
@@ -1879,6 +1886,7 @@ final class Forger[F[_]: Async, S](
         .flatMap(_.fold(_ => unpublished, proceed))
         .flatMap(_.fold(d => hold.defect(slot, epoch, d, ids), proceed))
       (block, signedWith) = signed
+      _ <- headerHolds(slot, context, block.header, hold)
       // the endorser block's lines `forgeShelleyBlock` traces once the header is made
       // (`Shelley/Ledger/Forge.hs:124-138, 202-208` at ouroboros-consensus 2416493b)
       _ <- DijkstraForge
@@ -1913,6 +1921,42 @@ final class Forger[F[_]: Async, S](
       )
       _ <- perform(hold.effect(forged(slot, block)))
     yield Prepared(context, block, ids, inputs, signedWith, certification)
+
+  /** The header of the block just forged, validated on the block it extends as a peer validates it,
+    * before the endorser block is announced or the block handed over: peers disconnect from a node
+    * that sends them an invalid header, and the header goes out before chain selection validates
+    * the block (`NodeKernel/Forge.hs:399-412`, ouroboros-consensus ee9649b0). A header that is
+    * invalid, or that the rules reach no verdict on, ends the slot. The block's transactions stay
+    * in the pool. Releases 11.1 and 11.2 have no such check.
+    */
+  private def headerHolds(
+      slot: BigInt,
+      context: Forger.Context[S],
+      header: Header,
+      hold: Holding
+  )(using Handle[F, NodeError]): Step[Unit] =
+    def unjudged(problem: ForgeHeaderProblem): Step[Unit] =
+      perform(ForgeError.HeaderUnjudged(problem).raise[F, Unit])
+    globals.referenceBuild match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => proceed(())
+      case ReferenceBuild.Leios =>
+        val state = context.base.state
+        perform(
+          F.delay(
+            headerRules.validate(state, context.base.tipRef, headerRules.at(state), header)
+          )
+        ).flatMap {
+          case HeaderRules.Outcome.Valid(_) => proceed(())
+          case HeaderRules.Outcome.Invalid(error) =>
+            hold.giveUp(
+              ForgeTrace.ForgedInvalidBlock(slot, header.hash, ForgedInvalid.Header(error))
+            )
+          case HeaderRules.Outcome.Unverifiable(defect) =>
+            unjudged(ForgeHeaderProblem.Unverifiable(defect))
+          case HeaderRules.Outcome.Later(_) => unjudged(ForgeHeaderProblem.Unforecast(slot))
+          case HeaderRules.Outcome.Undecided(defect) =>
+            unjudged(ForgeHeaderProblem.Undecided(defect))
+        }
 
   /** The block handed to chain selection (`Follower.adoptForged`) and what came of it, its lines
     * held.
@@ -2016,7 +2060,11 @@ final class Forger[F[_]: Async, S](
       // slot ends.
       case Follower.Adoption.Invalid(e) =>
         val ids = prepared.ids.toSet
-        hold.line(ForgeEvent.Loop(ForgeTrace.ForgedInvalidBlock(slot, block.header.hash, e))) *>
+        hold.line(
+          ForgeEvent.Loop(
+            ForgeTrace.ForgedInvalidBlock(slot, block.header.hash, ForgedInvalid.Block(e))
+          )
+        ) *>
           hold.effect(
             assertions.unreachable(
               Property.Unreachable.ForgedInvalid,
@@ -3477,7 +3525,9 @@ object Forger:
     /** `estimateBlockSize` of the header (see [[ForgeTrace.AdoptedBlock]]). */
     def estimatedSize: Long = header.raw.size.toLong + body.size + 10
 
-  /** @param source
+  /** @param headerRules
+    *   The rules a peer's header is checked with, for the header of each forged block.
+    * @param source
     *   Where the KES key is written back after evolving and read from again at a reload; none: the
     *   key is kept in memory only, as the Haskell node does.
     * @param enabled
@@ -3509,6 +3559,7 @@ object Forger:
       credentials: PoolCredentials,
       follower: Follower[F, S],
       mempool: Mempool[F],
+      headerRules: HeaderRules[S, NodeHeaderState],
       events: ForgeEvents[F],
       preparedForging: PreparationLeadSlots,
       forecastWindow: Option[BigInt] = None,
@@ -3560,6 +3611,7 @@ object Forger:
           hot,
           follower,
           mempool,
+          headerRules,
           events,
           forecastWindow.getOrElse(config.geometry.stabilityWindow.toBigInt),
           clockNow,

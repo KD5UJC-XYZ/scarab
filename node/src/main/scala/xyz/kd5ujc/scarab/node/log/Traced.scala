@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.node.forge.{
   ForgeEvent,
   ClockTrace,
   ForgeTrace,
+  ForgedInvalid,
   KesEvolutionError,
   KesInfo,
   LeiosForgeTrace
@@ -618,7 +619,11 @@ object Traced:
     case ForgeTrace.ForgedInvalidBlock(slot, _, reason) =>
       EventKind.ForgedInvalidBlock.line(
         "slot" -> slot.asJson,
-        "reason" -> Json.obj("rule" -> reason.rule.asJson, "reason" -> reason.reason.asJson)
+        "reason" -> (reason match
+          case ForgedInvalid.Block(e) =>
+            Json.obj("rule" -> e.rule.asJson, "reason" -> e.reason.asJson)
+          case ForgedInvalid.Header(e) =>
+            Json.obj("rule" -> "header".asJson, "reason" -> e.message.asJson))
       )
     case ForgeTrace.AdoptedBlock(slot, hash, blockSize, _) =>
       EventKind.AdoptedBlock.line(

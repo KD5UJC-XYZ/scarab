@@ -100,6 +100,21 @@ enum ForgeCertifyProblem:
     */
   case ClosureRefused(eb: xyz.kd5ujc.scarab.protocol.EbHash, failure: BlockFailure)
 
+/** Why validating the header of a block just forged came to no verdict on it. The slot ends without
+  * the block: a peer that meets a header it cannot accept disconnects. In the reference the
+  * validation gives a verdict or throws (`validateHeader`, `NodeKernel/Forge.hs:405-412`,
+  * ouroboros-consensus ee9649b0), on a view it has in hand.
+  */
+enum ForgeHeaderProblem:
+  /** A crypto provider failed while it verified the header. */
+  case Unverifiable(cause: ProviderDefect)
+
+  /** The ledger view of the block's slot cannot be forecast from its predecessor. */
+  case Unforecast(slot: BigInt)
+
+  /** A defect of the node's own state or configuration. */
+  case Undecided(cause: HeaderDefect)
+
 enum ForgeLedgerProblem:
   case Vocabulary(cause: VocabError)
   case Tick(cause: TickFailure)
