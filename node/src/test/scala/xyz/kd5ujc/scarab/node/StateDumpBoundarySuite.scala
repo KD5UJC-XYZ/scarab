@@ -13,7 +13,17 @@ import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{FollowerEvent, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
-import xyz.kd5ujc.scarab.ledger.{Block, Header, NodeError, StorageError, TxIn, TxOut}
+import xyz.kd5ujc.scarab.ledger.{
+  Address,
+  Block,
+  Datum,
+  Header,
+  NodeError,
+  StorageError,
+  TxIn,
+  TxOut,
+  Value
+}
 import xyz.kd5ujc.scarab.ledger.state.{SlotNo, WithOrigin}
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.log.NodeEvent
@@ -252,7 +262,9 @@ class StateDumpBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       given Assertions[IO] = Assertions.noop[IO]
       (for
         delivered <- prefix.traverse((h, raw) =>
-          BlockPool.Delivered.checked(h, raw).fold(e => IO(fail(e.message)), IO.pure)
+          BlockPool.Delivered
+            .checked(h, raw, BlockPool.Matched.unrevealed, build)
+            .fold(e => IO(fail(e.message)), IO.pure)
         )
         chainRef <- Ref.of[IO, VolatileChain[MirrorState]](
           VolatileChain.genesis(
@@ -292,7 +304,11 @@ class StateDumpBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           buildSetup.geometry,
           epochOf = Some((s, slot) => s.geometry(buildSetup.geometry).epochOf(slot))
         )
-        pool <- BlockPool.create[IO]
+        pool <- BlockPool.create[IO](
+          BlockPool.FetchPolicy(),
+          BlockPool.AttributionPolicy(),
+          build
+        )
         _ <- follower.installInvalidBlocks(pool.invalidBlocks)
         work <- SelectionWork.create[IO](IO.unit)
         given BlockSelection.Before[IO] = BlockSelection.Before.noop[IO]
@@ -345,9 +361,12 @@ class StateDumpBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
-  test("an unwritable --dump-state-full target logs StateDumpNotWritten and does not throw") {
+  test(
+    "an unwritable --dump-state-full target logs StateDumpNotWritten and re-entry completes both files"
+  ) {
     val (at, shelley, target) = slotTarget
     val dir = Files.createTempDirectory("state-dump-full-fail")
+    val jsonPath = dir.resolve(name(shelley))
     val fullPath = dir.resolve(name(shelley).stripSuffix(".json") + ".full")
     val removed = IO.blocking {
       Files.list(dir).iterator.asScala.foreach(Files.delete)
@@ -364,10 +383,28 @@ class StateDumpBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         full = true
       )
       _ <- after(dumper, steps(at))
-      seen <- events.get
+      afterFail <- events.get
+      dirEntriesAfterFail <- IO.blocking(
+        Files.list(dir).iterator.asScala.map(_.getFileName.toString).toVector.sorted
+      )
+      stillObstructed <- IO.blocking(Files.isDirectory(fullPath))
+      _ <- IO.blocking(Files.delete(fullPath))
+      _ <- after(dumper, steps(at))
+      afterRetry <- events.get
+      jsonParsed <- IO.blocking(io.circe.parser.parse(Files.readString(jsonPath)))
+      fullParsed <- IO.blocking(io.circe.parser.parse(Files.readString(fullPath)))
+      // a third call sees both outputs already present and does nothing
+      _ <- after(dumper, steps(at))
+      afterThird <- events.get
     yield
-      assertEquals(seen.collect { case d: NodeEvent.StateDumped => d }, Vector.empty)
-      val notWritten = seen.collect { case n: NodeEvent.StateDumpNotWritten => n }
+      assert(stillObstructed, "pre-existing obstruction at .full survives failed write")
+      assertEquals(
+        dirEntriesAfterFail,
+        Vector(jsonPath.getFileName.toString, fullPath.getFileName.toString).sorted,
+        "no leftover temporary file after failed .full write"
+      )
+      assertEquals(afterFail.collect { case d: NodeEvent.StateDumped => d }, Vector.empty)
+      val notWritten = afterFail.collect { case n: NodeEvent.StateDumpNotWritten => n }
       assertEquals(notWritten.size, 1)
       notWritten.head match
         case NodeEvent.StateDumpNotWritten(slot, hash, _, StateDump.Failure.Write(file, _)) =>
@@ -375,6 +412,122 @@ class StateDumpBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           assertEquals(hash, shelley.hash)
           assertEquals(file, fullPath)
         case other => fail(s"expected Failure.Write for full file, got $other")
+      assertEquals(
+        afterRetry.collect { case d: NodeEvent.StateDumped => d }.size,
+        1,
+        "re-entry after clearing obstruction completes and logs StateDumped"
+      )
+      assert(jsonParsed.isRight, s"digest JSON parses: $jsonParsed")
+      assert(fullParsed.isRight, s"full projection JSON parses: $fullParsed")
+      assertEquals(afterThird, afterRetry, "completed outputs are skipped on subsequent call")
+    ).guarantee(removed)
+  }
+
+  test(
+    "an existing directory at the digest path or legacy .tmp name survives and emits a warning"
+  ) {
+    val (at, shelley, target) = slotTarget
+    val dir = Files.createTempDirectory("state-dump-obstruction")
+    val jsonPath = dir.resolve(name(shelley))
+    val legacyTmpPath = dir.resolve(name(shelley) + ".tmp")
+    val removed = IO.blocking {
+      Files.list(dir).iterator.asScala.foreach(Files.delete)
+      Files.delete(dir)
+    }
+    (for
+      _ <- IO.blocking(Files.createDirectory(jsonPath))
+      _ <- IO.blocking(Files.createDirectory(legacyTmpPath))
+      events <- Ref.of[IO, Vector[NodeEvent]](Vector.empty)
+      dumper <- StateDump.Dumper.create[IO, MirrorState](
+        dir,
+        StateDump.Targets.Slots(List(target)),
+        None,
+        e => events.update(_ :+ e)
+      )
+      _ <- after(dumper, steps(at))
+      seen <- events.get
+      jsonStillDir <- IO.blocking(Files.isDirectory(jsonPath))
+      legacyTmpStillDir <- IO.blocking(Files.isDirectory(legacyTmpPath))
+      entries <- IO.blocking(
+        Files.list(dir).iterator.asScala.map(_.getFileName.toString).toVector.sorted
+      )
+    yield
+      assert(jsonStillDir, "directory at digest target path survives")
+      assert(legacyTmpStillDir, "pre-existing directory at legacy .tmp name survives")
+      assertEquals(
+        entries,
+        Vector(jsonPath.getFileName.toString, legacyTmpPath.getFileName.toString).sorted,
+        "no leftover temporary file"
+      )
+      assertEquals(seen.collect { case d: NodeEvent.StateDumped => d }, Vector.empty)
+      val notWritten = seen.collect { case n: NodeEvent.StateDumpNotWritten => n }
+      assertEquals(notWritten.size, 1)
+      notWritten.head match
+        case NodeEvent.StateDumpNotWritten(slot, hash, _, StateDump.Failure.Write(file, _)) =>
+          assertEquals(slot, shelley.slot)
+          assertEquals(hash, shelley.hash)
+          assertEquals(file, jsonPath)
+        case other => fail(s"expected Failure.Write for obstructed digest path, got $other")
+    ).guarantee(removed)
+  }
+
+  test("a diagnostic exception inside UtxoStore.scan callback is isolated even under guardE") {
+    val (at, shelley, target) = slotTarget
+    val dir = Files.createTempDirectory("state-dump-scan-callback-defect")
+    val removed = IO.blocking(Files.deleteIfExists(dir)).void
+    // Mimic RocksUtxoStore.guardE: any exception escaping `step` becomes StorageError.Io.
+    val brokenOut = TxOut(
+      Bytes.empty,
+      null.asInstanceOf[Address],
+      Value(BigInt(0), Map.empty),
+      Datum.NoDatum,
+      None,
+      0
+    )
+    val guardedStore: IO[UtxoStore[IO]] = MemoryUtxoStore[IO].map { base =>
+      new UtxoStore[IO]:
+        def read(keys: Iterable[TxIn])(using Raise[IO, StorageError]) = base.read(keys)
+        def stamp(using Raise[IO, StorageError]) = base.stamp
+        def all(using Raise[IO, StorageError]) = base.all
+        def select(keep: TxOut => Boolean)(using Raise[IO, StorageError]) = base.select(keep)
+        def selectAddresses(addresses: Set[Bytes])(using Raise[IO, StorageError]) =
+          base.selectAddresses(addresses)
+        def write(changes: Iterable[(TxIn, Option[TxOut])], stamp: Long)(using
+            Raise[IO, StorageError]
+        ) = base.write(changes, stamp)
+        def flushed(using Raise[IO, StorageError]) = base.flushed
+        def readView: Resource[IO, Either[StorageError, UtxoPinnedReadView[IO]]] = base.readView
+        def scan[A](zero: A)(step: (A, TxIn, TxOut) => A)(using Raise[IO, StorageError]): IO[A] =
+          IO.delay(step(zero, TxIn(Bytes.empty, BigInt(0)), brokenOut)).attempt.flatMap {
+            case Right(a) => IO.pure(a)
+            case Left(e)  => Raise[IO, StorageError].raise(StorageError.Io("utxo scan", e))
+          }
+        def entries(using Raise[IO, StorageError]): Stream[IO, (TxIn, TxOut)] = base.entries
+        def size(using Raise[IO, StorageError]) = base.size
+        def checkpoint(dir: fs2.io.file.Path)(using Raise[IO, StorageError]) = base.checkpoint(dir)
+        def restore(dir: fs2.io.file.Path)(using Raise[IO, StorageError]) = base.restore(dir)
+        def reset(using Raise[IO, StorageError]) = base.reset
+        def memory(using Raise[IO, StorageError]) = base.memory
+    }
+    (for
+      store <- guardedStore
+      events <- Ref.of[IO, Vector[NodeEvent]](Vector.empty)
+      dumper <- StateDump.Dumper.create[IO, MirrorState](
+        dir,
+        StateDump.Targets.Slots(List(target)),
+        Some(store),
+        e => events.update(_ :+ e)
+      )
+      _ <- after(dumper, steps(at))
+      seen <- events.get
+    yield
+      val notWritten = seen.collect { case n: NodeEvent.StateDumpNotWritten => n }
+      assertEquals(notWritten.size, 1)
+      notWritten.head match
+        case NodeEvent.StateDumpNotWritten(slot, hash, _, StateDump.Failure.Dumper(_)) =>
+          assertEquals(slot, shelley.slot)
+          assertEquals(hash, shelley.hash)
+        case other => fail(s"expected Failure.Dumper, got $other")
     ).guarantee(removed)
   }
 
