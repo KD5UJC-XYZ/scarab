@@ -144,7 +144,9 @@ object PqKesKey:
     case PqKesScheme.HashedCompactSum6FnDsa512 => 608
 
   /** The key a file holds as `[period, data]`, if `data` is a key of the network's scheme: the
-    * library recomputes its root key from it. `data` is copied; its caller erases its own.
+    * period, then the data's size, refused in the order `SecretKeyFromBytes` refuses them
+    * (`kes/sum_leaf.go:606-619`), and the library recomputes its root key from the data. `data` is
+    * copied; its caller erases its own.
     */
   def stored(
       network: PqShim.Network,
@@ -153,15 +155,15 @@ object PqKesKey:
       data: Array[Byte]
   ): Either[Failure, PqKesKey] =
     for
-      _ <- Either.cond(
-        data.length == keyBytes(scheme),
-        (),
-        Failure.KeyLength(data.length, keyBytes(scheme))
-      )
       at <- Either.cond(
         period >= 0 && period < Periods,
         period.toInt,
         Failure.PeriodOutOfRange(period)
+      )
+      _ <- Either.cond(
+        data.length == keyBytes(scheme),
+        (),
+        Failure.KeyLength(data.length, keyBytes(scheme))
       )
       root <- network.shim.kesKeyRoot(scheme, at, data).leftMap(Failure.Library(_))
     yield new PqKesKey(network.shim, scheme, root, data.clone(), at)

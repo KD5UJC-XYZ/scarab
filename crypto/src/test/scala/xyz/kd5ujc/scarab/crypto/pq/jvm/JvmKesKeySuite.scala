@@ -231,7 +231,8 @@ class JvmKesKeySuite extends CatsEffectSuite:
         (other, BigInt(0), data),
         (scheme, BigInt(64), data),
         (scheme, BigInt(-1), data),
-        (scheme, BigInt(0), data.take(data.size - 1))
+        (scheme, BigInt(0), data.take(data.size - 1)),
+        (scheme, BigInt(64), data.take(data.size - 1))
       ).foreach { (as, period, bytes) =>
         assertEquals(
           JvmKesKey.stored(calls, leaf, as, period, bytes.toArray).left.toOption,
@@ -266,6 +267,34 @@ class JvmKesKeySuite extends CatsEffectSuite:
       assertEquals(counted(JvmOperation.KesKeySign), 2L)
       assertEquals(counted(JvmOperation.KesKeyUpdate), 5L)
       assertEquals(counted(JvmOperation.KesVerify), 0L)
+  }
+
+  test("a stored key's period is checked before its size, as the reference checks them") {
+    val calls = new JvmCalls
+    for
+      leaf <- FnDsaLeafSigner.Jvm.make[IO]
+      _ <- IO.blocking(schemes.foreach { scheme =>
+        val size = SumKesSigning.keySize(SumKes.Construction.of(scheme))
+        val short = new Array[Byte](size - 1)
+        List(BigInt(64), BigInt(-1)).foreach { period =>
+          assertEquals(
+            SumKesSigning.stored(scheme, leaf, period, short).left.toOption,
+            Some(Failure.PeriodOutOfRange(period)),
+            s"$scheme at $period"
+          )
+          assertEquals(
+            JvmKesKey.stored(calls, leaf, scheme, period, short).left.toOption,
+            Some(Failure.PeriodOutOfRange(period)),
+            s"$scheme at $period"
+          )
+        }
+        assertEquals(
+          SumKesSigning.stored(scheme, leaf, 63, short).left.toOption,
+          Some(Failure.KeyLength(size - 1, size)),
+          s"$scheme"
+        )
+      })
+    yield ()
   }
 
   test("a made key carries its scheme: it signs, and evolves to a key, of that scheme only") {

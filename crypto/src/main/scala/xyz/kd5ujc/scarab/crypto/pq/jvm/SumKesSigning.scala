@@ -71,9 +71,9 @@ object SumKesSigning:
       }
 
   /** The key a file holds as `[period, data]` (`SecretKeyFromBytes`, `sum_leaf.go:602-635`): the
-    * root key from the stored keys of the top level's children (`rootKey`, `:637-647`), and the
-    * active leaf's key from the seed that leads the data. `data` is copied; its caller erases its
-    * own.
+    * period, then the data's size, refused in that order (`:606-619`), the root key from the stored
+    * keys of the top level's children (`rootKey`, `:637-647`), and the active leaf's key from the
+    * seed that leads the data. `data` is copied; its caller erases its own.
     */
   def stored(
       scheme: PqKesScheme,
@@ -83,15 +83,15 @@ object SumKesSigning:
   ): Either[Failure, Made] =
     val construction = Construction.of(scheme)
     for
-      _ <- Either.cond(
-        data.length == keySize(construction),
-        (),
-        Failure.KeyLength(data.length, keySize(construction))
-      )
       at <- Either.cond(
         period >= 0 && period < SumKes.Periods,
         period.toInt,
         Failure.PeriodOutOfRange(period)
+      )
+      _ <- Either.cond(
+        data.length == keySize(construction),
+        (),
+        Failure.KeyLength(data.length, keySize(construction))
       )
       owned = data.clone()
       leaf <- erasedOnFailure(owned)(activeLeaf(signer, owned))
