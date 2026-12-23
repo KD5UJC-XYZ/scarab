@@ -594,6 +594,28 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     }
   }
 
+  test("a failed write of the Leios store stops the background, with nobody waiting for it") {
+    StorageTestKit.tempDir.use { dir =>
+      leiosStore(dir)
+        .use(leios =>
+          typed(
+            opened(dir, Some(leios)).use(recovered =>
+              IO.uncancelable(poll =>
+                stored(
+                  leios.submitThen(LeiosWrite.Txs(certified, SortedMap.empty), poll)(
+                    IO.raiseError(boom)
+                  )
+                )
+              ) *> recovered.backgroundStopped.timeout(60.seconds)
+            )
+          )
+        )
+        .assertEquals(
+          ChainStorage.BackgroundStopped.Failed(StorageError.LeiosStore(LeiosStoreError.Io(boom)))
+        )
+    }
+  }
+
   test(
     "a copy stopped before any of its steps leaves no certifying block without its endorser block"
   ) {

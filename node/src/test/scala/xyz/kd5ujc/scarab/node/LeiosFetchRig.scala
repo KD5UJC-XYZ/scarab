@@ -11,7 +11,13 @@ import xyz.kd5ujc.scarab.consensus.leios.{EbBounds, LeiosVotingHorizon, StdGen}
 import xyz.kd5ujc.scarab.network.{HotBundle, IngressLimits, Mux, NodeToNode, NodeToNodeServer}
 import xyz.kd5ujc.scarab.protocol.{EbPoint, NtnVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
-import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError, LeiosStoreSuite}
+import xyz.kd5ujc.scarab.storage.{
+  LeiosEb,
+  LeiosStore,
+  LeiosStoreError,
+  LeiosStoreSuite,
+  writeEbBody
+}
 
 /** The node's Leios fetch as the suites run it: over a store, with no mempool, and with what it
   * acquires readable in order.

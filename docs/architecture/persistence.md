@@ -235,14 +235,23 @@ and each one's entry in its parent synced. Under the lock, a store found at `lei
 parent directory synced before it is taken; an absent or empty `leios/` gets a new store, made in a
 marked staging directory (`leios.staging/<random UUID>/`), its format record synced, published by an
 atomic rename and the parent synced: a first open interrupted before the rename leaves nothing at
-`leios/`. Marked staging directories earlier opens left are removed. Writes to the volatile partition are serialised, as the
-reference's one write queue serialises them, and promotions and truncations apart from them, as the
-reference runs them on a connection of their own, so that no write waits for a promotion. Each is an
+`leios/`. Marked staging directories earlier opens left are removed. One fiber writes to the volatile partition, from
+one queue that holds 29 jobs besides the one it serves, as the reference's writer does
+(`Impl/SQLite/WriteQueue.hs:105-180` and `Impl/SQLite.hs:237-351` at ouroboros-consensus ee9649b0): the writes of the fetch
+and the forge, the batches of a collection, a flush and the store's end are its jobs. A submission ends
+once its job is accepted, and waits, in turn, only while the queue is full; what it gives back waits for the
+write's receipt. The first job that fails stops the writer: every job in the queue and every later one is
+answered with an error that names the cause, and the node stops, whether or not anyone waited for the write.
+As the store is released, the writer first serves every job it accepted or that waits, while a submission made from
+then on is refused at once; if one of those jobs fails and nobody was told, the release fails with it. The mark that the
+chain was checked is made behind a flush. Promotions and truncations are no jobs of the writer: they
+are serialised apart, as the
+reference runs them on a connection of their own, so that no write waits for a promotion. Each write is an
 atomic RocksDB batch with the write-ahead log on: the store has no checkpoint to be rebuilt from.
 A read sees the store at one moment, through a RocksDB snapshot, as the reference reads inside one
-SQLite transaction. `writeEbBody` writes
+SQLite transaction. `LeiosWrite.EbBody` writes
 an endorser block's body at its point, once, in one batch with the transactions its writer
-gives and the fills whose source holds a transaction of the listed hash. `writeTxs` writes the volatile
+gives and the fills whose source holds a transaction of the listed hash. `LeiosWrite.Txs` writes the volatile
 partition, and drops everything
 where the store holds no body at the point, and a transaction that is not in the body or of another
 size than declared. Neither writes at another point of the same endorser block. No write says which closures it completed: what is acquired, and at which point,

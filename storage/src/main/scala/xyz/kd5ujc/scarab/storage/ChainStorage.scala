@@ -386,8 +386,9 @@ object ChainStorage:
     *   store and the ledger's work after its copy is done ([[Persistence]]): the copy runner is
     *   idle.
     * @param backgroundStopped
-    *   Completes when the copy runner or a collection of the received log has failed: neither runs
-    *   after it, and the persistence refuses the next block with the failure. The node stops on it.
+    *   Completes when the copy runner, a collection of the received log or the Leios store's writer
+    *   has failed: that one does not run after it, and the persistence refuses the next block with
+    *   the failure. The node stops on it.
     */
   final case class Recovered[F[_], S](
       anchor: Option[BlockRef],
@@ -713,6 +714,15 @@ object ChainStorage:
       // the next block the persistence stores, and whatever ends it ends it with a value. It is
       // released before the shutdown snapshot is written, which then sees what it copied last
       _ <- persistence.copies.flatMap(stopped.complete(_).void).background
+      // the failure of a write to the Leios store that stopped its writer, whoever submitted it and
+      // whether or not anyone waits for it (`leiosdb-writer`, a linked thread, ouroboros-consensus
+      // ee9649b0 `Storage/LeiosDB/Impl/SQLite.hs:326-342`)
+      _ <- leios.traverse_(
+        _.writerFailure
+          .flatMap(e => stopped.complete(BackgroundStopped.Failed(StorageError.LeiosStore(e))).void)
+          .background
+          .void
+      )
       end <- Resource.eval(store.tip)
       _ <- Resource.eval(events.emit(StorageEvent.ReplayStarted(start._1, end)))
       began <- Resource.eval(Clock[F].monotonic)
@@ -984,10 +994,11 @@ object ChainStorage:
       _ <- events.emit(StorageEvent.VolatileResumed(resumed.size, dropped, (done - began).toMillis))
     yield resumed
 
-  /** Why the background runners stopped: the copy runner or a collection of the received log failed
-    * with a storage error, a block the copy runner copied could not be read for the endorser-block
-    * promotion (`Undecodable`, a block an earlier verdict admitted), or a runner, waiting for work
-    * or doing it, ended with an exception that is not ours. The first to stop is the cause.
+  /** Why the background runners stopped: the copy runner, a collection of the received log or the
+    * Leios store's writer failed with a storage error, a block the copy runner copied could not be
+    * read for the endorser-block promotion (`Undecodable`, a block an earlier verdict admitted), or
+    * a runner, waiting for work or doing it, ended with an exception that is not ours. The first to
+    * stop is the cause.
     */
   enum BackgroundStopped:
     case Failed(error: StorageError)
@@ -1142,7 +1153,8 @@ object ChainStorage:
     * @param collections
     *   The received log's collections, one scheduled after each copy to the immutable store.
     * @param stopped
-    *   Completed when the copy runner or the received log's collections stopped on a failure.
+    *   Completed when the copy runner, the received log's collections or the Leios store's writer
+    *   stopped on a failure.
     * @param leios
     *   The run's endorser-block store, in which each copy first promotes what it certifies.
     * @param staged

@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.data.{NonEmptyMap, NonEmptyVector}
 import cats.effect.{Deferred, IO, Resource}
-import cats.effect.std.{Queue, Semaphore}
+import cats.effect.std.Queue
 import cats.mtl.Raise
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
@@ -40,15 +40,16 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetchFault, LeiosTxHash
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
   BodyWriteReceipt,
-  ForwardingLeiosStore,
+  LandingLeiosStore,
   LeiosEb,
   LeiosStore,
   LeiosStoreError,
   LeiosStoreLocks,
   LeiosStoreSuite,
-  LocalFill,
+  LeiosWrite,
   RocksLeiosStore,
-  TxWriteReceipt
+  TxWriteReceipt,
+  writeEbBody
 }
 
 import Peers.typed
@@ -177,7 +178,6 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
       acquisitions <- LeiosAcquisitions.create[IO]
       subscription <- acquisitions.subscribed
       shared <- LeiosFetchShared.create[IO, Int](initial, cache, acquisitions)
-      slots <- Semaphore[IO](LeiosFetchArrival.WriterQueueDepth)
       fatal <- Deferred[IO, LeiosStoreError]
     yield Rig(
       LeiosFetchArrival(
@@ -185,7 +185,6 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
         store,
         LeiosFetchStaticEnv.demo.copy(maxJobTxCount = 1),
         fatal.complete(_).void,
-        slots,
         mempool,
         prevalidate
       ),
@@ -218,17 +217,11 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
       underlying: LeiosStore[IO],
       body: BodyWriteReceipt => IO[BodyWriteReceipt] = IO.pure,
       txs: TxWriteReceipt => IO[TxWriteReceipt] = IO.pure
-  ) extends ForwardingLeiosStore(underlying):
-    override def writeEbBody(
-        point: EbPoint,
-        eb: LeiosEb,
-        fills: Vector[LocalFill],
-        given_ : SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] =
-      underlying.writeEbBody(point, eb, fills, given_).flatMap(body)
-    override def writeTxs(point: EbPoint, given_ : SortedMap[Int, Bytes])(using
-        Raise[IO, LeiosStoreError]
-    ): IO[TxWriteReceipt] = underlying.writeTxs(point, given_).flatMap(txs)
+  ) extends LandingLeiosStore(underlying):
+    def landing[R](write: LeiosWrite[R])(land: IO[R])(using Raise[IO, LeiosStoreError]): IO[R] =
+      write match
+        case LeiosWrite.EbBody(_, _, _, _) => land.flatMap(body)
+        case LeiosWrite.Txs(_, _)          => land.flatMap(txs)
 
   dirs.test("absent body receipt retires work without acquisition or locations") { dir =>
     stored(dir).use(store =>

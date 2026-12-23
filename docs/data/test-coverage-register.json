@@ -2255,7 +2255,7 @@
       "rationale": "The store keeps endorser blocks by point as the reference's LeiosDB does; the reference's suite is the statement of what that database answers.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
-      "resolution": "Ported with the store by point (#1788); re-pinned to rc-2026w51 with the write receipts (#1688); the three SQLite file cases and the two of a second SQLite connection have no counterpart, and LeiosStoreSuite covers the store's own first open.",
+      "resolution": "Ported with the store by point (#1788); re-pinned to rc-2026w51 with the write receipts (#1688); the three SQLite file cases and the refused commit of the two of a second SQLite connection have no counterpart; LeiosStoreSuite adapts the commit held back, holding the write itself between its commit and its receipt in place of the connection's lock (#1809), and covers the store's own first open.",
       "evidence": [
         "storage/src/test/scala/xyz/kd5ujc/scarab/storage/LeiosDbCasesSuite.scala",
         "storage/src/test/scala/xyz/kd5ujc/scarab/storage/LeiosStoreSuite.scala",
