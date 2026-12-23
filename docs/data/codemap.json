@@ -1584,14 +1584,16 @@
     {
       "module": "node",
       "path": "node/leiosfetch",
-      "responsibility": "The receipt tasks that settle the fetch's accepted writes; and, not used by the node yet, the rest of rc-2026w51's LeiosFetch client: the signal its coordinator waits for, and the facts its clients and coordinator share, in one Ref",
+      "responsibility": "The bounded queues of announcements and forged endorser blocks, and the receipt tasks that settle the fetch's accepted writes; and, not used by the node yet, the rest of rc-2026w51's LeiosFetch client: the signal its coordinator waits for, and the facts its clients and coordinator share, in one Ref",
       "entryPoints": [
         "WriteReceipts",
+        "OwnedWorkers",
         "ReceiptTasks",
         "Readiness",
         "FetchFacts"
       ],
       "suites": [
+        "LeiosAdmissionSuite",
         "LeiosWriteReceiptsSuite",
         "ReceiptTasksSuite",
         "ReadinessSuite",

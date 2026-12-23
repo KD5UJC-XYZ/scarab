@@ -100,6 +100,13 @@ which run a whole node against a simulated peer, are not ported.
   write; a receipt task of the node waits for the write to land, settles it and reports what it acquired (`ee9649b0`
   `MiniProtocol/LeiosFetch/ReceiptTasks.hs:85-128`). Until then no peer is asked for what is being written, also where
   the peer that sent it is gone, and the same answer from another peer is dropped. A write that fails stops the node.
+- An announcement is accepted, and relayed to the node's peers, only together with its place in a queue of 128 whose
+  worker focuses its election; an endorser block the node forged only with that and a place in a queue of four, which
+  it keeps until its write is settled, and nothing of it is asked of a peer from then on (`enqueueLeiosAnnouncement`,
+  `onForgedLeiosEb` and `withLeiosFetchWorkers`, `ee9649b0` `MiniProtocol/LeiosFetch/Kernel.hs:553-681`). Where a queue is
+  full nothing is accepted and the caller waits: a peer's client, or the forge, which has not yet submitted its ranking
+  block, as in the reference. `LeiosAdmissionSuite` has the cases of the reference's `LeiosFetch/Ownership.hs` that
+  need no part of its new fetch policy.
 - What is acquired is reported once its write has landed, to chain selection, the voter, the LeiosNotify servers and
   the egress credit alike. The store's receipt says so, as rc-2026w51's does (ouroboros-consensus `ee9649b0`
   `MiniProtocol/LeiosFetch/Client/Replies.hs:725-803, 1118-1195`). A point that was promoted past without its endorser
@@ -122,9 +129,6 @@ Gaps:
 - The handler of a body waits for the store's writer to take its write in, where rc-2026w51's hands the body to two
   workers of the node, which prepare and write it (`withBodyWorkers`, `Client/Replies.hs:605-628`) (#1809).
 - The writer's queue is not traced: neither a full queue, nor a write abandoned, nor a job done (#1690).
-- An endorser block the node forged counts as its own from when its announcement is registered, where rc-2026w51's
-  does from when the forge queues it (`claimLocalForge` in `onForgedLeiosEb`), so in between it may still be asked of a
-  peer (#1809).
 
 ## Copying to the immutable store
 
