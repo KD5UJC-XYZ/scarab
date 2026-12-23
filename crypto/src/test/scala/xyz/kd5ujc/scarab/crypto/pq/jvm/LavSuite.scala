@@ -84,6 +84,20 @@ class LavSuite extends CatsEffectSuite with ScalaCheckSuite:
     }
   }
 
+  test(
+    "the dot products take vectors of the secret rank's 40 entries, and no other length compiles"
+  ) {
+    val zeros = (n: Int) => Vector.fill(n)(Crt.zero)
+    assertEquals(Ranked.from(zeros(39)), None)
+    assertEquals(Ranked.from(zeros(41)), None)
+    assertEquals(Ranked.from(zeros(40)).map(_.toVector), Some(zeros(40)))
+    val shorter = compileErrors("crtDot(Vector.fill(39)(Crt.zero), Vector.fill(40)(Crt.zero))")
+    assert(shorter.contains("Ranked"), s"a vector of 39 against one of 40: $shorter")
+    val transformed =
+      compileErrors("crtDotNtt(Vector.fill(40)(Crt.zero), Vector.fill(41)(Crt.zero))")
+    assert(transformed.contains("Ranked"), s"a vector of 40 against one of 41: $transformed")
+  }
+
   // the library
 
   private def bytes(n: Int): Gen[Bytes] =

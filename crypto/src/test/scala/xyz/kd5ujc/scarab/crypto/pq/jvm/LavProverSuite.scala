@@ -89,11 +89,17 @@ class LavProverSuite extends CatsEffectSuite with ScalaCheckSuite:
 
   test("a seed or coins of another size than 32 bytes: malformed") {
     val ok = Bytes.wrap(Array.fill[Byte](32)(1))
+    val key = LavProver.provingKey(params, ok).getOrElse(fail("a 32-byte seed"))
     List(Bytes.empty, Bytes.wrap(Array.fill[Byte](31)(1)), Bytes.wrap(Array.fill[Byte](33)(1)))
       .foreach { bad =>
         assertEquals(LavProver.publicKeyObject(params)(bad), Left(PqShim.Failure.Malformed))
         assertEquals(LavProver.vrfProve(params)(bad, ok, ok), Left(PqShim.Failure.Malformed))
         assertEquals(LavProver.vrfProve(params)(ok, ok, bad), Left(PqShim.Failure.Malformed))
+        assertEquals(
+          LavProver.vrfProveKey(params, key, ok, bad),
+          Left(PqShim.Failure.Malformed),
+          s"${bad.size} bytes of coins, the key made"
+        )
       }
   }
 

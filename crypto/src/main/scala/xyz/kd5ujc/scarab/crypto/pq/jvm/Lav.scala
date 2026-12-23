@@ -17,7 +17,6 @@ object Lav:
   import LavRing.*
   import LavSampling.*
 
-  private[jvm] val SecretRank = 40
   private[jvm] val PublicRank = 48
   private[jvm] val RoundBits = 26
   val OutputSize: Int = 32 * 4
@@ -34,7 +33,7 @@ object Lav:
       val seed: Bytes,
       private[jvm] val b0: Vector[Vector[Hat]],
       private[jvm] val b: Vector[Vector[Hat]],
-      private[jvm] val a: Vector[Vector[Crt]]
+      private[jvm] val a: Vector[Ranked[Crt]]
   ):
     /** The LANES matrices as the outer transcript's prefix carries them (`prefix`,
       * `plus.go:44-53`), the same for every proof of the setup.
@@ -57,9 +56,9 @@ object Lav:
         }
       val (b0, afterB0) = rows(7, 7, i => i)(Prg(seed, 0))
       val (b, afterB) = rows(9, 16, 7 + _)(afterB0)
-      val (a, _) = (0 until PublicRank).foldLeft((Vector.empty[Vector[Crt]], afterB)) {
+      val (a, _) = (0 until PublicRank).foldLeft((Vector.empty[Ranked[Crt]], afterB)) {
         case ((out, stream), _) =>
-          val (row, next) = crts(SecretRank, Draw.start(stream))
+          val (row, next) = crts(Draw.start(stream))
           (out :+ row, next.end)
       }
       new Params(seed, b0, b, a)
@@ -121,7 +120,7 @@ object Lav:
       value: Poly,
       proof: LavProof
   ): Boolean =
-    val b = hashToCrts(SecretRank, message)
+    val b = hashToCrts(message)
     val w = reconstruct(params, proof, transformedKey(key))
     val statement = fsStatement(params.seed, key.t, value, message)
     plusVerify(params, b, value, proof, statement, highBits(w))
@@ -165,14 +164,14 @@ object Lav:
     */
   private[jvm] def prefix(
       params: Params,
-      b: Vector[Crt],
+      b: Ranked[Crt],
       value: Poly,
       t0: Vector[Hat],
       t: Vector[Hat],
       statement: Bytes
   ): Bytes =
     ascii(Domain + "outer\u0000") ++ statement ++ params.matrixBytes ++
-      crtBytes(b :+ NegativeOne :+ roundToCrt(value)) ++ GadgetBytes ++ hatBytes(t0 ++ t)
+      crtBytes(b.toVector :+ NegativeOne :+ roundToCrt(value)) ++ GadgetBytes ++ hatBytes(t0 ++ t)
 
   /** The gadgets G1 and G2 as `prefix` writes them, each entry 40 bits little-endian. */
   private val GadgetBytes: Bytes =
@@ -183,7 +182,7 @@ object Lav:
   /** `plusVerify` (`plus.go:187-212`). */
   private def plusVerify(
       params: Params,
-      b: Vector[Crt],
+      b: Ranked[Crt],
       value: Poly,
       proof: LavProof,
       statement: Bytes,
@@ -191,7 +190,7 @@ object Lav:
   ): Boolean =
     // `plusNormBad` (`plus.go:133-141`)
     def within(bound: Long)(x: Long) = ((bound - x) | (x + bound)) >= 0
-    val inBounds = proof.z.forall(_.forall(within(LavProof.PhiEtaBound))) &&
+    val inBounds = proof.z.toVector.forall(_.forall(within(LavProof.PhiEtaBound))) &&
       proof.f.forall(within(LavProof.PhiEtaMBound))
     inBounds && {
       val zCrt = proof.z.map(toCrt)
@@ -203,7 +202,7 @@ object Lav:
       val (c, digest) =
         outerChallenge(prefix(params, b, value, proof.t0, proof.t, statement), w, rho)
       c.sameElements(proof.c) &&
-      lanesVerify(params, proof, fsInnerStatement(digest, proof.z, proof.f))
+      lanesVerify(params, proof, fsInnerStatement(digest, proof.z.toVector, proof.f))
     }
 
   /** `outerChallenge` (`plus.go:90-105`): a coefficient of +-1 to +-16 from each digest byte. */

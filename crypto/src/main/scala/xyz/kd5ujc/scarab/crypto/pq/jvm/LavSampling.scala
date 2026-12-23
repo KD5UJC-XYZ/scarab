@@ -85,23 +85,22 @@ private[jvm] object LavSampling:
 
   given Source[Draw] = (state, width) => state(width)
 
-  /** `sampleCRTWith` (`random.go:57-64`): per coefficient a residue modulo 61, then one modulo p.
+  /** `sampleCRTWith` (`random.go:57-64`) of the secret rank's 40 polynomials: per coefficient a
+    * residue modulo 61, then one modulo p.
     */
-  def crts[S](count: Int, state: S)(using source: Source[S]): (Vector[Crt], S) =
+  def crts[S](state: S)(using source: Source[S]): (Ranked[Crt], S) =
     @tailrec def below(s: S, width: Int, limit: Long): (Long, S) =
       val (x, next) = source.draw(s, width)
       if x < limit then (x, next) else below(next, width, limit)
-    val (coefficients, last) = (0 until count * 32).foldLeft((Vector.empty[(Long, Long)], state)) {
-      case ((out, s), _) =>
-        val (q0, s1) = below(s, 1, 244)
-        val (p, s2) = below(s1, 5, 1097498362337L)
-        (out :+ (q0 % Q0, p % P), s2)
+    Ranked.unfold(state) { start =>
+      val (coefficients, last) = (0 until 32).foldLeft((Vector.empty[(Long, Long)], start)) {
+        case ((out, s), _) =>
+          val (q0, s1) = below(s, 1, 244)
+          val (p, s2) = below(s1, 5, 1097498362337L)
+          (out :+ (q0 % Q0, p % P), s2)
+      }
+      (Crt(IArray.from(coefficients.map(_._1)), IArray.from(coefficients.map(_._2))), last)
     }
-    val polys = coefficients
-      .grouped(32)
-      .map(c => Crt(IArray.from(c.map(_._1)), IArray.from(c.map(_._2))))
-      .toVector
-    (polys, last)
 
   /** `sampleHatWith` (`random.go:89-94`): 4-byte words below the largest multiple of qhat. */
   def hatCoefficients(count: Int, draw: Draw): (IArray[Long], Draw) =
@@ -118,16 +117,20 @@ private[jvm] object LavSampling:
     val (values, last) = hatCoefficients(128 * count, Draw.start(prg))
     (values.grouped(128).toVector, last.end)
 
-  /** `sampleTernary` (`random.go:80-87`): `count` polynomials of coefficients in {-1, 0, 1}, a byte
-    * below 255 modulo 3 each, in one draw session.
+  /** `sampleTernary` (`random.go:80-87`): the secret rank's 40 polynomials of coefficients in {-1,
+    * 0, 1}, a byte below 255 modulo 3 each, in one draw session.
     */
-  def ternary(count: Int, prg: Prg): Vector[Poly] =
-    val (values, _) = (0 until 32 * count).foldLeft((Vector.empty[Long], Draw.start(prg))) {
-      case ((out, d), _) =>
-        val (x, next) = below(d, 1, 255)
-        (out :+ ((x & 0xffffffffL) % 3 - 1), next)
-    }
-    values.grouped(32).map(IArray.from).toVector
+  def ternary(prg: Prg): Ranked[Poly] =
+    Ranked
+      .unfold(Draw.start(prg)) { start =>
+        val (values, last) = (0 until 32).foldLeft((Vector.empty[Long], start)) {
+          case ((out, d), _) =>
+            val (x, next) = below(d, 1, 255)
+            (out :+ ((x & 0xffffffffL) % 3 - 1), next)
+        }
+        (IArray.from(values), last)
+      }
+      ._1
 
   /** The SHAKE256 stream of `msg`, read a word at a time (`gCRT`, `random.go:70-78`). */
   final case class Shake(message: Bytes, output: Bytes, position: Int)
@@ -141,9 +144,9 @@ private[jvm] object LavSampling:
     )
     (value, s.copy(position = s.position + width))
 
-  /** `gCRT` (`random.go:70-78`): `count` outer polynomials hashed from `message`. */
-  def hashToCrts(count: Int, message: Bytes): Vector[Crt] =
-    crts(count, Shake(message, Shake256(count * 32 * 7)(message), 0))._1
+  /** `gCRT` (`random.go:70-78`): the secret rank's 40 outer polynomials hashed from `message`. */
+  def hashToCrts(message: Bytes): Ranked[Crt] =
+    crts(Shake(message, Shake256(Ranked.Size * 32 * 7)(message), 0))._1
 
   /** `sampleChallenge` (`random.go:109-124`): eleven signed positions in each of four columns, by
     * the reference's partial Fisher-Yates shuffle.

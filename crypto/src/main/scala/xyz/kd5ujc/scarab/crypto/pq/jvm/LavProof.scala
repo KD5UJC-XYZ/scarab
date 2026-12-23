@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.crypto.pq.jvm
 
 import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.pq.jvm.LavRing.Ranked
 
 /** A LaV-128-FS proof as `DecodeProof` reads it (gouroboros 21e6ecb575 `internal/lav/internal/
   * core/encoding.go:26-200`): the magic, the last round's seed, then an MSB-first bit stream of the
@@ -13,7 +14,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
   */
 final case class LavProof private (
     c: IArray[Long],
-    z: Vector[IArray[Long]],
+    z: Ranked[IArray[Long]],
     f: IArray[Long],
     t0: Vector[IArray[Long]],
     t: Vector[IArray[Long]],
@@ -24,7 +25,7 @@ final case class LavProof private (
 ):
   /** The polynomials in the order the wire carries them. */
   private[jvm] def wire: Vector[IArray[Long]] =
-    (c +: z) ++ (f +: t0) ++ t ++ tn ++ (h +: innerZ)
+    (c +: z.toVector) ++ (f +: t0) ++ t ++ tn ++ (h +: innerZ)
 
   /** `EncodeProof` (`encoding.go:15-22`): the bytes [[LavProof.decode]] reads this proof from. */
   def encoded: Bytes = LavProof.encode(seed, wire)
@@ -171,9 +172,10 @@ object LavProof:
       if (end.position + 7) / 8 == end.data.size
       (padding, _) <- end.bits((-end.position) & 7)
       if padding == 0
+      z <- Ranked.from(p.slice(1, 41))
     yield LavProof(
       p(0),
-      p.slice(1, 41),
+      z,
       p(41),
       p.slice(42, 49),
       p.slice(49, 55),
@@ -188,7 +190,7 @@ object LavProof:
     */
   private[jvm] def built(
       c: IArray[Long],
-      z: Vector[IArray[Long]],
+      z: Ranked[IArray[Long]],
       f: IArray[Long],
       t0: Vector[IArray[Long]],
       t: Vector[IArray[Long]],

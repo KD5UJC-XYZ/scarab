@@ -31,6 +31,30 @@ private[jvm] object LavRing:
   object Crt:
     val zero: Crt = Crt(IArray.fill(32)(0L), IArray.fill(32)(0L))
 
+  /** A vector of the secret rank's 40 entries (`secretRank`, `core/lav.go:11`): the secret s, the
+    * mask y, the response z, the message's b and each row of A. The dot products take only these,
+    * so that a vector of another length, on which the reference's `crtDot` panics
+    * (`ring.go:193-213`), is not one they can be given.
+    */
+  opaque type Ranked[+A] = Vector[A]
+
+  object Ranked:
+    val Size: Int = 40
+
+    def from[A](values: Vector[A]): Option[Ranked[A]] = Option.when(values.lengthIs == Size)(values)
+
+    /** `Size` values, each drawn from the state the one before it left. */
+    def unfold[S, A](state: S)(step: S => (A, S)): (Ranked[A], S) =
+      (0 until Size).foldLeft((Vector.empty[A], state)) { case ((out, s), _) =>
+        val (a, next) = step(s)
+        (out :+ a, next)
+      }
+
+    extension [A](ranked: Ranked[A])
+      def toVector: Vector[A] = ranked
+      def map[B](f: A => B): Ranked[B] = ranked.map(f)
+      def zipWith[B, C](other: Ranked[B])(f: (A, B) => C): Ranked[C] = ranked.lazyZip(other).map(f)
+
   private def u(decimal: String): Long = java.lang.Long.parseUnsignedLong(decimal)
 
   /** `n` values, `f` of each index: the array is filled by the JDK's `Arrays.setAll` and frozen at
@@ -347,8 +371,8 @@ private[jvm] object LavRing:
     * residue and `crtAdd` keeps the sum one, so each part is the residue of the whole sum, reduced
     * once here (the same value, exactly).
     */
-  def crtDot(a: IndexedSeq[Crt], b: IndexedSeq[Crt]): Crt =
-    val n = math.min(a.length, b.length)
+  def crtDot(a: Ranked[Crt], b: Ranked[Crt]): Crt =
+    val n = Ranked.Size
     val (aq, bq, ap, bp) = (parts(a, _.q0), parts(b, _.q0), parts(a, _.p), parts(b, _.p))
     Crt(
       longs(32)(k => reduceQ0(sumOver(0, n)(j => negacyclicAt(aq(j), bq(j), k)(_ * _)))),
@@ -358,8 +382,8 @@ private[jvm] object LavRing:
   /** `crtDotNTT` (`ring.go:204-213`). The 61 parts as in [[crtDot]]; the P parts are products the
     * reference does not reduce, so their sum is taken step by step, as `crtAdd` takes it.
     */
-  def crtDotNtt(a: IndexedSeq[Crt], b: IndexedSeq[Crt]): Crt =
-    val n = math.min(a.length, b.length)
+  def crtDotNtt(a: Ranked[Crt], b: Ranked[Crt]): Crt =
+    val n = Ranked.Size
     val (aq, bq, ap, bp) = (parts(a, _.q0), parts(b, _.q0), parts(a, _.p), parts(b, _.p))
     Crt(
       longs(32)(k => reduceQ0(sumOver(0, n)(j => negacyclicAt(aq(j), bq(j), k)(_ * _)))),

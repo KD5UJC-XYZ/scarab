@@ -34,14 +34,14 @@ object LavProver:
     * key it rounds to.
     */
   final class ProvingKey private[LavProver] (
-      private[jvm] val s: Vector[Poly],
+      private[jvm] val s: Ranked[Poly],
       val verifyingKey: VerifyingKey
   )
 
   /** `NewProvingKey` (`core/lav.go:64-81`): `s` from the seed's stream, `t` the rounding of A s. */
   def provingKey(params: Params, seed: Bytes): Option[ProvingKey] =
     Option.when(seed.size == SeedSize) {
-      val s = ternary(SecretRank, Prg(seed, 0))
+      val s = ternary(Prg(seed, 0))
       val sNtt = s.map(transformed)
       val t = params.a.map { row =>
         val x = crtDotNtt(row, sNtt)
@@ -82,7 +82,7 @@ object LavProver:
     * evaluation without the proof; this is the same value without one.
     */
   def evaluate(key: ProvingKey, message: Bytes): Poly =
-    crtRound(crtDot(hashToCrts(SecretRank, message), key.s.map(toCrt)))
+    crtRound(crtDot(hashToCrts(message), key.s.map(toCrt)))
 
   /** `Output.Bytes` (`core/lav.go:273-277`). */
   def outputBytes(value: Poly): Bytes = words(Vector(value), 4)
@@ -94,15 +94,15 @@ object LavProver:
   def vrfProve(
       params: Params
   )(seed: Bytes, message: Bytes, coins: Bytes): Either[PqShim.Failure, (Bytes, Bytes)] =
-    for
-      key <- provingKey(params, seed).toRight(PqShim.Failure.Malformed)
-      _ <- Either.cond(coins.size == SeedSize, (), PqShim.Failure.Malformed)
-      proved <- vrfProveKey(params, key, message, coins)
-    yield proved
+    provingKey(params, seed)
+      .toRight(PqShim.Failure.Malformed)
+      .flatMap(vrfProveKey(params, _, message, coins))
 
-  /** [[vrfProve]] with the proving key made: the 128-byte output and the proof object of 32 coins,
-    * `Malformed` where the proof's encoding is not an object of the scheme, as `Encode` returns an
-    * error (`pqcrypto/object.go:171-181`).
+  /** [[vrfProve]] with the proving key made: the 128-byte output and the proof object of 32 coins;
+    * `Malformed` for coins of another size, as `ProveWithRand` refuses a source that gives fewer
+    * than 32 (`ReadSeed`'s `io.ReadFull`, `core/lav.go:92-98` and `:191-197`), or where the proof's
+    * encoding is not an object of the scheme, as `Encode` returns an error
+    * (`pqcrypto/object.go:171-181`).
     */
   def vrfProveKey(
       params: Params,
@@ -110,15 +110,17 @@ object LavProver:
       message: Bytes,
       coins: Bytes
   ): Either[PqShim.Failure, (Bytes, Bytes)] =
-    val (value, proof) = prove(params, key, message, coins)
-    lavObject(PqKind.VrfProof, proof.encoded).map((outputBytes(value), _))
+    Either.cond(coins.size == SeedSize, (), PqShim.Failure.Malformed).flatMap { _ =>
+      val (value, proof) = prove(params, key, message, coins)
+      lavObject(PqKind.VrfProof, proof.encoded).map((outputBytes(value), _))
+    }
 
   /** `Prove` (`core/lav.go:159-185`): the output, then attempts from the stream of the coins hedged
     * with the statement (`fsCoins`, `fs.go:56-61`) until one is a proof whose reconstructed
     * commitment passes [[accepted]].
     */
   def prove(params: Params, key: ProvingKey, message: Bytes, coins: Bytes): (Poly, LavProof) =
-    val b = hashToCrts(SecretRank, message)
+    val b = hashToCrts(message)
     val sCrt = key.s.map(toCrt)
     val value = crtRound(crtDot(b, sCrt))
     val statement = fsStatement(params.seed, key.verifyingKey.t, value, message)
@@ -142,11 +144,11 @@ object LavProver:
     */
   private final case class Outer(
       params: Params,
-      b: Vector[Crt],
+      b: Ranked[Crt],
       value: Poly,
       statement: Bytes,
-      s: Vector[Poly],
-      sCrt: Vector[Crt]
+      s: Ranked[Poly],
+      sCrt: Ranked[Crt]
   )
 
   /** `q0Digits` (`rounding.go:8-19`): the digits of x - 30 in the gadget 1, 3, 9, 17 for each x
@@ -266,7 +268,7 @@ object LavProver:
     (Commitment(t0, t), secret, after)
 
   /** `commitHigh` (`core/lav.go:145-157`): A y in the integers, whose high bits are rho. */
-  private def commitHigh(params: Params, y: Vector[Crt]): Vector[Poly] =
+  private def commitHigh(params: Params, y: Ranked[Crt]): Vector[Poly] =
     val yNtt = y.map(x => x.copy(p = pNtt(x.p)))
     params.a.map { row =>
       val x = crtDotNtt(row, yNtt)
@@ -307,15 +309,15 @@ object LavProver:
     val prefixBytes = prefix(params, outer.b, outer.value, com.t0, com.t, outer.statement)
     val bu = crtMul(NegativeOne, toCrt(u))
     @tailrec def attempt(stream: Prg): (Option[LavProof], Prg) =
-      val (y, afterY) = sampled(PhiEta, SecretRank, 32, stream)
+      val (y, afterY) = Ranked.unfold(stream)(samples(PhiEta, 32, _))
       val yCrt = y.map(toCrt)
       val w = crtAdd(crtDot(outer.b, yCrt), bu)
       val (c, digest) = outerChallenge(prefixBytes, w, highBits(commitHigh(params, yCrt)))
       val cs = outer.s.map(polyMul(c, _))
-      val z = y.lazyZip(cs).map(polyAdd)
+      val z = y.zipWith(cs)(polyAdd)
       val cm = polyMul(c, m)
       val f = polyAdd(u, cm)
-      val (rejectZ, afterZ) = reject(z, cs, LavProof.PhiEtaBound, PhiEta, afterY)
+      val (rejectZ, afterZ) = reject(z.toVector, cs.toVector, LavProof.PhiEtaBound, PhiEta, afterY)
       if rejectZ then attempt(afterZ)
       else
         val (rejectF, afterF) =
@@ -323,7 +325,7 @@ object LavProver:
         if rejectF then attempt(afterF)
         else
           val target: Int => Long = j => if j < 32 then f(j) else 0L
-          val base = fsInnerStatement(digest, z, f)
+          val base = fsInnerStatement(digest, z.toVector, f)
           val (lanes, last) =
             lanesProve(params, innerRelation(c), target, secret, witness, afterF, base)
           (lanes.map(l => LavProof.built(c, z, f, com.t0, com.t, l.tn, l.h, l.seed, l.z)), last)
