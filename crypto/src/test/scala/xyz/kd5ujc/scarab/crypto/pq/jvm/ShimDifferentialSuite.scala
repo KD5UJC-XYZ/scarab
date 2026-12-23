@@ -5,6 +5,7 @@ import munit.{CatsEffectSuite, ScalaCheckSuite}
 import org.scalacheck.{Gen, Prop}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.pq.{
+  GouroborosMlDsaKesVectors,
   PqAlgorithm,
   PqKesScheme,
   PqShim,
@@ -15,12 +16,13 @@ import xyz.kd5ujc.scarab.crypto.pq.{
 
 /** [[Signatures]] against the library of `native/pqshim` (gouroboros 21e6ecb575 with go-fn-dsa
   * v0.3.0, circl v1.6.5 and Go's `crypto/mldsa`): on signatures the library makes, of every
-  * signature scheme and both KES forms, and on the same with a byte changed anywhere in the key,
-  * the message or the signature, or another period, the two answer alike, refusals included. The
-  * one input on which they differ by construction is pinned: a signature whose compressed data runs
-  * past the buffer, which the library gives no verdict on, which [[Signatures]] refuses, and which
-  * the library's network verifier refuses before the library sees it. Skipped where the library is
-  * not built.
+  * signature scheme and both KES forms over FN-DSA-512, and on the same with a byte changed
+  * anywhere in the key, the message or the signature, or another period, the two answer alike,
+  * refusals included. The inputs on which they differ by construction are pinned: a signature whose
+  * compressed data runs past the buffer, which the library gives no verdict on, which
+  * [[Signatures]] refuses, and which the library's network verifier refuses before the library sees
+  * it; and a KES signature over ML-DSA-44, which the library refuses as malformed and the JVM
+  * verifies. Skipped where the library is not built.
   */
 class ShimDifferentialSuite extends CatsEffectSuite with ScalaCheckSuite:
   import PqShim.Failure
@@ -226,11 +228,14 @@ class ShimDifferentialSuite extends CatsEffectSuite with ScalaCheckSuite:
     }
   }
 
-  /** KES signatures of both forms the library made at three periods, once. */
+  /** KES signatures of both forms the library made at three periods, once, of the schemes it
+    * computes: those over ML-DSA-44 it refuses (below), and gouroboros v0.227.4's vectors check the
+    * JVM's ([[MlDsa44KesVectorsSuite]]).
+    */
   private lazy val kes: Vector[(PqKesScheme, Long, Bytes, Bytes, Bytes)] =
     val shim = library
     for
-      scheme <- PqKesScheme.values.toVector
+      scheme <- PqKesScheme.values.toVector.filter(PqShim.computes)
       period <- Vector(0L, 37L, 63L)
     yield
       val m = Bytes.wrap(Array.fill(1200)(period.toByte))
@@ -276,6 +281,37 @@ class ShimDifferentialSuite extends CatsEffectSuite with ScalaCheckSuite:
     assertEquals(Signatures.verifyObject(s.key, s.message, past), Right(false))
     // the library answers the next call as before
     assertEquals(shim.shim.verifyObject(s.key, s.message, s.signature), Right(true))
+  }
+
+  test(
+    "a KES signature over ML-DSA-44, which the library does not compute: malformed in the library " +
+      "and its network verifier, even where its first bytes would run past the buffer as FN-DSA's"
+  ) {
+    val shim = library
+    GouroborosMlDsaKesVectors.schemes.foreach { s =>
+      assert(!PqShim.computes(s.scheme), s"${s.scheme}")
+      val key = s.keys.head
+      key.signatures.foreach { (period, g) =>
+        val m = GouroborosMlDsaKesVectors.message
+        val clue = s"${s.scheme} at $period"
+        assertEquals(Signatures.kesVerifyObject(key.root, period, m, g), Right(true), clue)
+        assertEquals(
+          shim.shim.kesVerifyObject(key.root, period, m, g),
+          Left(Failure.Malformed),
+          clue
+        )
+        assertEquals(shim.kesVerifyObject(key.root, period, m, g), Left(Failure.Malformed), clue)
+        // the bytes an FN-DSA-512 leaf signature would take, made to run past its buffer: not the
+        // network verifier's FN-DSA check, which answers false without the library, but the
+        // library's refusal of the scheme
+        val past =
+          g.take(4) ++ CompressedEncoding.runningPastEnd(g.drop(4).take(666)) ++ g.drop(4 + 666)
+        assert(FnDsa512.compressedRunsPastEnd(past.drop(4).take(FnDsa512.SignatureSize)), clue)
+        assert(!ShimInputs.kesLeafRunsPastEnd(past), clue)
+        assertEquals(shim.kesVerifyObject(key.root, period, m, past), Left(Failure.Malformed), clue)
+        assertEquals(Signatures.kesVerifyObject(key.root, period, m, past), Right(false), clue)
+      }
+    }
   }
 
   test("a KES signature whose leaf signature runs past the buffer, in both forms: likewise") {
