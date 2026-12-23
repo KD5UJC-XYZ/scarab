@@ -34,7 +34,7 @@ import xyz.kd5ujc.scarab.ledger.{
   StorageError
 }
 import cats.data.{EitherT, NonEmptyList, NonEmptyVector}
-import cats.effect.{Deferred, ExitCode, IO, IOApp, Ref, Resource}
+import cats.effect.{Deferred, ExitCode, IO, IOApp, Ref, Resource, Sync}
 import cats.effect.std.{Mutex, Supervisor}
 import cats.effect.metrics.CpuStarvationWarningMetrics
 import xyz.kd5ujc.scarab.storage.{
@@ -63,7 +63,17 @@ import cats.mtl.{Ask, Handle, Raise, Stateful, Tell}
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorState}
 import xyz.kd5ujc.scarab.ledger.rules.contramap
 import cats.syntax.all.*
-import java.nio.file.{Files, InvalidPathException, Path}
+import java.io.IOException
+import java.nio.file.{
+  FileVisitResult,
+  Files,
+  InvalidPathException,
+  LinkOption,
+  NoSuchFileException,
+  Path,
+  SimpleFileVisitor
+}
+import java.nio.file.attribute.BasicFileAttributes
 import java.time.Instant
 import com.comcast.ip4s.{Host, IpAddress, Port, SocketAddress}
 import xyz.kd5ujc.scarab.protocol.{
@@ -1226,15 +1236,113 @@ object Main extends IOApp:
   private def faulted(fatal: Fatal): (NodeEvent, ExitCode) =
     (NodeEvent.Faulted(fatal), FaultExitCode(fatal))
 
+  /** Remove any stale or torn `utxo/live` directory under `dbDir` before `RocksUtxoStore.resource`
+    * opens it. Every node start rebuilds the live RocksDB store from a checkpoint (`restore`) or
+    * empties it (`reset`), so its prior content is never used, whereas a torn directory left by a
+    * crash during a prior rebuild (such as a zero-length `CURRENT` or one naming a missing
+    * manifest) would make `RocksDB.open` fail before recovery can run (#1156).
+    *
+    * Symbolic links are never followed: a symlinked `utxo` parent or `utxo/live` target is refused
+    * with [[StorageError.Io]], and any symlink nested inside a real `utxo/live` directory is
+    * unlinked without traversing its target.
+    */
+  private[node] def clearLiveUtxo[F[_]: Sync](
+      dbDir: Path
+  )(using Raise[F, StorageError]): F[Unit] =
+    val utxoDir = dbDir.resolve("utxo")
+    val liveDir = utxoDir.resolve("live")
+    def readAttrs(p: Path): Either[StorageError, Option[BasicFileAttributes]] =
+      Either
+        .catchOnly[IOException](
+          Files.readAttributes(p, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS)
+        )
+        .fold(
+          {
+            case _: NoSuchFileException => Right(None)
+            case err                    => Left(StorageError.Io(p.toString, err))
+          },
+          attrs => Right(Some(attrs))
+        )
+    def deleteTree(root: Path): Either[StorageError, Unit] =
+      Either
+        .catchOnly[IOException] {
+          val _ = Files.walkFileTree(
+            root,
+            new SimpleFileVisitor[Path]:
+              override def visitFile(
+                  file: Path,
+                  attrs: BasicFileAttributes
+              ): FileVisitResult =
+                Files.delete(file)
+                FileVisitResult.CONTINUE
+
+              override def postVisitDirectory(
+                  dir: Path,
+                  error: IOException
+              ): FileVisitResult =
+                super.postVisitDirectory(dir, error)
+                Files.delete(dir)
+                FileVisitResult.CONTINUE
+          )
+        }
+        .leftMap(StorageError.Io(root.toString, _))
+    Sync[F]
+      .blocking {
+        readAttrs(utxoDir).flatMap {
+          case None => Right(())
+          case Some(attrs) if attrs.isSymbolicLink =>
+            Left(
+              StorageError.Io(
+                utxoDir.toString,
+                new IOException(s"refusing to traverse symbolic link: $utxoDir")
+              )
+            )
+          case Some(attrs) if !attrs.isDirectory =>
+            Left(
+              StorageError.Io(
+                utxoDir.toString,
+                new IOException(s"not a directory: $utxoDir")
+              )
+            )
+          case Some(_) =>
+            readAttrs(liveDir).flatMap {
+              case None => Right(())
+              case Some(attrs) if attrs.isSymbolicLink =>
+                Left(
+                  StorageError.Io(
+                    liveDir.toString,
+                    new IOException(s"refusing to clear symbolic link: $liveDir")
+                  )
+                )
+              case Some(attrs) if !attrs.isDirectory =>
+                Left(
+                  StorageError.Io(
+                    liveDir.toString,
+                    new IOException(s"not a directory: $liveDir")
+                  )
+                )
+              case Some(_) =>
+                deleteTree(liveDir)
+            }
+        }
+      }
+      .attempt
+      .flatMap {
+        case Right(Right(())) => Sync[F].unit
+        case Right(Left(err)) => Raise[F, StorageError].raise(err)
+        case Left(err) => Raise[F, StorageError].raise(StorageError.Io(liveDir.toString, err))
+      }
+
   /** The UTxO store, its warm tier if it has one, and where the checkpoints that keep it in step
     * with the snapshots live (none: the store is in memory and nothing is kept). The backing itself
-    * ([[backing]]) is of the form of the chain's state. A store on disk has a warm tier of
-    * `--utxo-warm-mb` in front of it ([[WarmUtxoStore]], none for 0) and reads the queued blocks'
-    * entries ahead through it ([[ReadAheadStore]], #1484): the read-ahead store is the only handle
-    * on the store the node keeps, so that every change of the store passes the tier. One in memory
-    * has no disk to wait on, and has neither.
+    * ([[backing]]) is of the form of the chain's state. A store on disk clears any prior
+    * `utxo/live` directory first ([[clearLiveUtxo]], #1156), has a warm tier of `--utxo-warm-mb` in
+    * front of it ([[WarmUtxoStore]], none for 0) and reads the queued blocks' entries ahead through
+    * it ([[ReadAheadStore]], #1484): the read-ahead store is the only handle on the store the node
+    * keeps, so that every change of the store passes the tier. One in memory has no disk to wait
+    * on, and has neither.
     */
-  private def utxoBacking(options: Options)(using
+  private[node] def utxoBacking(options: Options)(using
       Handle[IO, NodeError]
   ): Resource[
     IO,
@@ -1250,6 +1358,7 @@ object Main extends IOApp:
               IO(Runtime.getRuntime.maxMemory).map(WarmUtxoStore.Budget.forHeap)
             )(mib => IO.pure(WarmUtxoStore.Budget.mib(mib)))
           )
+          _ <- Resource.eval(clearLiveUtxo[IO](dir))
           rocks <- RocksUtxoStore
             .resource[IO](root / "live", options.utxoCacheMb.toLong * 1024 * 1024)
           warm <- Resource.eval(
