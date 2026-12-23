@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.storage
 import cats.data.NonEmptyVector
 import cats.effect.{Async, Poll, Ref, Resource}
 import cats.effect.std.{Mutex, SecureRandom, Semaphore, UUIDGen}
-import cats.mtl.Raise
+import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.io.file.Path
@@ -707,14 +707,24 @@ final class RocksLeiosStore[F[_]] private (
       )
     })
 
-  // no job of the writer, whose queue is the volatile partition's: the reference has no such mark
+  // behind a flush, as the writes it forces to disk are those that have landed; no job of the
+  // writer, whose queue is the volatile partition's: the reference has no such mark
   def markChain(mark: LeiosStore.ChainMark)(using Raise[F, LeiosStoreError]): F[Unit] =
-    opened(
+    settled *> opened(
       run(Right(commitSynced(Vector(mark match
         case LeiosStore.ChainMark.Checked =>
           Op.Put(Family.Meta, chainCheckedKey, chainCheckedValue)
         case LeiosStore.ChainMark.Unchecked => Op.Delete(Family.Meta, chainCheckedKey)))))
     )
+
+  /** [[flush]], or nothing where a failed write stopped the writer: no accepted write is left. */
+  private def settled(using Raise[F, LeiosStoreError]): F[Unit] =
+    Handle
+      .allow[LeiosStoreError](flush)
+      .rescue {
+        case LeiosStoreError.WriterStopped(_) => F.unit
+        case other                            => other.raise[F, Unit]
+      }
 
   private def closeOptions(): Unit =
     latest.close()
@@ -1198,7 +1208,8 @@ object RocksLeiosStore:
       // released once no call runs, a promotion among them, and then the writer has served what it
       // accepted (`close`, ouroboros-consensus ee9649b0 `Storage/LeiosDB/Impl/SQLite.hs:154-173`);
       // the last writes are forced to disk before the database closes, so that a stop leaves no
-      // promotion the immutable store might outlive
+      // promotion the immutable store might outlive. A write that was accepted and failed fails the
+      // release, unless [[RocksLeiosStore.writerFailure]] was told of it
       store <- Resource.make(
         LeiosWriter
           .start[F](LeiosWriter.Depth)
@@ -1217,8 +1228,8 @@ object RocksLeiosStore:
       )(store =>
         F.guarantee(
           F.guarantee(
-            gate.acquireN(Permits) *> released.set(true) *> store.writer.shutdown *>
-              F.blocking(db.syncWal()),
+            gate.acquireN(Permits) *> released.set(true) *>
+              F.guarantee(store.writer.shutdown, F.blocking(db.syncWal())),
             F.blocking(store.closeOptions())
           ),
           gate.releaseN(Permits)

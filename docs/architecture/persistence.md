@@ -242,7 +242,9 @@ and the forge, the batches of a collection, a flush and the store's end are its 
 once its job is accepted, and waits, in turn, only while the queue is full; what it gives back waits for the
 write's receipt. The first job that fails stops the writer: every job in the queue and every later one is
 answered with an error that names the cause, and the node stops, whether or not anyone waited for the write.
-As the store is released, the writer first serves every job it accepted. Promotions and truncations are no jobs of it: they
+As the store is released, the writer first serves every job it accepted or that waits, while a submission made from
+then on is refused at once; if one of those jobs fails and nobody was told, the release fails with it. The mark that the
+chain was checked is made behind a flush. Promotions and truncations are no jobs of the writer: they
 are serialised apart, as the
 reference runs them on a connection of their own, so that no write waits for a promotion. Each write is an
 atomic RocksDB batch with the write-ahead log on: the store has no checkpoint to be rebuilt from.

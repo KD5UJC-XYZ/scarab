@@ -2,7 +2,7 @@
  "entries": {
   "class storage.LeiosWriter": {
    "class": "Mirror",
-   "digest": "64fe6aecd14b2667",
+   "digest": "8414ec56175a3a80",
    "evidence": [
     "LeiosWriterSuite"
    ],
@@ -64,10 +64,11 @@
   },
   "def storage.LeiosWriter#failure": {
    "class": "Mirror",
-   "digest": "e0c568cfc60b4a12",
+   "digest": "e0c1c0f0573d6f63",
    "evidence": [
     "LeiosWriterSuite"
    ],
+   "note": "a value that completes in place of the link's exception; whoever takes it answers for it, which shutdown reads",
    "structure": "same",
    "upstream": [
     {
@@ -84,10 +85,11 @@
   },
   "def storage.LeiosWriter#shutdown": {
    "class": "Mirror",
-   "digest": "5c39d1d03164c73f",
+   "digest": "7d0aa80539e7d2bf",
    "evidence": [
     "LeiosWriterSuite"
    ],
+   "note": "The reference raises the failure of a job ahead of its Shutdown and leaves an earlier one to the link; here shutdown raises either, unless failure gave it to someone. A submission after the stop took its place is answered Closed at once, where the reference queues it and its promise gives that the writer is closed; the stop waits for no room.",
    "structure": "same",
    "upstream": [
     {
@@ -136,7 +138,7 @@
   },
   "def storage.LeiosWriter.start": {
    "class": "Mirror",
-   "digest": "9189bdc2874e73eb",
+   "digest": "401a418c9ed8f57c",
    "evidence": [
     "LeiosWriterSuite"
    ],

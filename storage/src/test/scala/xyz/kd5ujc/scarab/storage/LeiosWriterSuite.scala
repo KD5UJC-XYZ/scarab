@@ -69,7 +69,7 @@ class LeiosWriterSuite extends FailsOnUncaught:
         promise <- next.joinWithNever
         given_ <- ok(promise.await)
         served <- r.served.get
-        _ <- r.writer.shutdown
+        _ <- ok(r.writer.shutdown)
       yield
         assert(isFull(offered))
         assertEquals(waiting, None)
@@ -91,7 +91,7 @@ class LeiosWriterSuite extends FailsOnUncaught:
         // the second is being served, and does not end
         accepted <- ends(third)
         served <- r.served.get
-        _ <- second.open *> r.writer.shutdown
+        _ <- second.open *> ok(r.writer.shutdown)
         after <- r.served.get
       yield
         assertEquals(waiting, None)
@@ -112,7 +112,7 @@ class LeiosWriterSuite extends FailsOnUncaught:
         given_ <- promises.traverse(p => ok(p.await))
         // there is room again
         last <- r.trySubmit(10)
-        _ <- r.writer.shutdown
+        _ <- ok(r.writer.shutdown)
         served <- r.served.get
       yield
         assert(isFull(offered))
@@ -130,7 +130,7 @@ class LeiosWriterSuite extends FailsOnUncaught:
         _ <- waiting.get(1).traverse_(_.cancel)
         _ <- held.open
         ended <- waiting.traverse(_.join.map(_.isSuccess))
-        _ <- r.writer.shutdown
+        _ <- ok(r.writer.shutdown)
         served <- r.served.get
       yield
         assertEquals(ended, Vector(true, false, true))
@@ -151,7 +151,7 @@ class LeiosWriterSuite extends FailsOnUncaught:
         // the second is being served, and its slot is the only one free
         _ <- first.open *> second.taken
         accepted <- ends(behind)
-        _ <- second.open *> r.writer.shutdown
+        _ <- second.open *> ok(r.writer.shutdown)
         served <- r.served.get
       yield
         assert(accepted.exists(_.isSuccess))
@@ -174,7 +174,7 @@ class LeiosWriterSuite extends FailsOnUncaught:
           behind <- r.submit(3).start
           _ <- IO.both(held.open, waiting.cancel)
           _ <- behind.joinWithNever
-          _ <- r.writer.shutdown
+          _ <- ok(r.writer.shutdown)
           outcome <- (accepted.get, r.served.get).tupled
         yield
           assertEquals(outcome._2.contains(2), outcome._1)
@@ -194,33 +194,91 @@ class LeiosWriterSuite extends FailsOnUncaught:
         _ <- held.open
         // twice, and from another fiber than the submitter's
         given_ <- ok(held.promise.await).both(ok(held.promise.await))
-        _ <- r.writer.shutdown
+        _ <- ok(r.writer.shutdown)
       yield assertEquals(given_, (0, 0))
     )
   }
 
-  test("a shutdown serves what was accepted and what waited before it, and nothing after") {
+  /** What a submission gives, by [[LeiosWriter.submit]] and by [[LeiosWriter.trySubmit]], before
+    * anything that is held is let go: none where it still waits.
+    */
+  private def refusals(r: Rig): IO[Vector[Option[Either[LeiosStoreError, Unit]]]] =
+    Vector(
+      IO.uncancelable(poll => attempt(r.writer.submit(poll)(r.job(90, IO.unit)))).map(_.void),
+      attempt(r.writer.trySubmit(r.job(91, IO.unit))).map(_.void)
+    ).traverse(_.start.flatMap(ends(_)).flatMap(_.traverse(_.embedNever)))
+
+  private val closed = Vector.fill(2)(Some(Left(LeiosStoreError.Closed)))
+
+  test("a shutdown serves what was accepted before it, and a submission after it is refused") {
+    controlled(
+      for
+        r <- rig(3)
+        held <- r.held(0)
+        _ <- held.taken
+        accepted <- r.submit(1)
+        stopping <- waits(ok(r.writer.shutdown))
+        during <- refusals(r)
+        _ <- held.open *> stopping.joinWithNever
+        first <- attempt(accepted.await)
+        later <- refusals(r)
+        served <- r.served.get
+        _ <- ok(r.writer.shutdown)
+        failure <- r.writer.failure.map(_.some).timeoutTo(quiet, IO.none)
+      yield
+        assertEquals((during, later), (closed, closed))
+        assertEquals(first, Right(1))
+        assertEquals(served, Vector(0, 1))
+        assertEquals(failure, None, "a shutdown is no failure")
+    )
+  }
+
+  test("a shutdown of a full queue serves what waited before it too, and nothing after") {
     controlled(
       for
         (r, held) <- full(1)
         before <- waits(r.submit(2))
-        stopping <- waits(r.writer.shutdown)
-        after <- attempt(r.writer.awaited(r.job(3, IO.unit))).start
-        _ <- held.open
-        _ <- stopping.joinWithNever
+        canceled <- waits(r.submit(3))
+        stopping <- waits(ok(r.writer.shutdown))
+        again <- waits(ok(r.writer.shutdown))
+        during <- refusals(r)
+        _ <- canceled.cancel *> held.open
+        _ <- stopping.joinWithNever *> again.joinWithNever
+        waited <- before.joinWithNever.flatMap(p => attempt(p.await))
         served <- r.served.get
-        first <- before.joinWithNever.flatMap(p => attempt(p.await))
-        second <- after.joinWithNever
-        later <- attempt(r.writer.awaited(r.job(4, IO.unit)))
-        offered <- attempt(r.writer.trySubmit(r.job(5, IO.unit)))
-        _ <- r.writer.shutdown
-        failure <- r.writer.failure.map(_.some).timeoutTo(quiet, IO.none)
       yield
+        assertEquals(during, closed)
+        assertEquals(waited, Right(2))
         assertEquals(served, Vector(0, 1, 2))
-        assertEquals(first, Right(2))
-        assertEquals(Vector(second, later), Vector.fill(2)(Left(LeiosStoreError.Closed)))
-        assertEquals(offered.left.toOption, Some(LeiosStoreError.Closed))
-        assertEquals(failure, None, "a shutdown is no failure")
+    )
+  }
+
+  test("a shutdown raises the failure of a job accepted before it, which nobody was told of") {
+    val cause = LeiosStoreError.HashLength(3)
+    def failing(r: Rig, gate: IO[Unit]) =
+      IO.uncancelable(poll => ok(r.writer.submit(poll)(gate *> cause.raise[IO, Int])))
+    controlled(
+      for
+        gate <- IO.deferred[Unit]
+        r <- rig(2)
+        _ <- failing(r, gate.get)
+        queued <- r.submit(1)
+        stopping <- waits(attempt(r.writer.shutdown))
+        _ <- gate.complete(())
+        during <- stopping.joinWithNever
+        other <- attempt(queued.await)
+        // failed before the shutdown: raised unless [[LeiosWriter.failure]] gave it to someone
+        untold <- rig(2)
+        _ <- failing(untold, IO.unit).flatMap(p => attempt(p.await))
+        before <- attempt(untold.writer.shutdown)
+        told <- rig(2)
+        _ <- failing(told, IO.unit) *> told.writer.failure
+        quietly <- attempt(told.writer.shutdown)
+      yield
+        assertEquals(during, Left(cause))
+        assertEquals(other, Left(LeiosStoreError.WriterStopped(cause)))
+        assertEquals(before, Left(cause))
+        assertEquals(quietly, Right(()))
     )
   }
 
@@ -237,9 +295,8 @@ class LeiosWriterSuite extends FailsOnUncaught:
           )
         )
         queued <- (1 to 2).toVector.traverse(r.submit(_))
-        waiting <- attempt(r.writer.awaited(r.job(3, IO.unit))).start
-        stopping <- r.writer.shutdown.start
-        before <- (ends(waiting), ends(stopping)).tupled
+        waiting <- waits(attempt(r.writer.awaited(r.job(3, IO.unit))))
+        stopping <- waits(attempt(r.writer.shutdown))
         _ <- gate.complete(())
         // the node's supervision learns of it with nobody waiting for the job
         failure <- r.writer.failure
@@ -248,10 +305,9 @@ class LeiosWriterSuite extends FailsOnUncaught:
         waited <- waiting.joinWithNever
         later <- attempt(r.writer.awaited(r.job(4, IO.unit)))
         offered <- attempt(r.writer.trySubmit(r.job(5, IO.unit)))
-        _ <- stopping.joinWithNever *> r.writer.shutdown
+        _ <- stopping.joinWithNever *> ok(r.writer.shutdown)
         served <- r.served.get
       yield
-        assertEquals(before, (None, None))
         assertEquals(failure, cause)
         assertEquals(own, Left(cause))
         assertEquals(others, Vector.fill(2)(stopped))

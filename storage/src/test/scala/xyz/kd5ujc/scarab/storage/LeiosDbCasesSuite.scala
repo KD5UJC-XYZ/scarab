@@ -26,12 +26,12 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, TxLocation}
   * counts rows in its files where a case here lists a partition's points.
   *
   * Of the receipts' cases, two drive SQLite's transactions from a second connection. A commit that
-  * another connection's write lock holds back is adapted in [[LeiosStoreSuite]], where another
-  * write of the one writer holds it back. A commit that a deferred foreign key refuses has no
-  * counterpart: nothing makes a RocksDB batch fail on demand. The two cases of the transaction
-  * cache, which the reference runs over each of its two caches, are in the node's
-  * `LeiosCacheRetirementSuite`, over the one cache here. Where the reference pauses its tracer
-  * inside a promotion or a truncation, a case here runs at the same place.
+  * another connection's write lock holds back is adapted in [[LeiosStoreSuite]], where the write
+  * itself is held once it has committed, before its receipt is read. A commit that a deferred
+  * foreign key refuses has no counterpart: nothing makes a RocksDB batch fail on demand. The two
+  * cases of the transaction cache, which the reference runs over each of its two caches, are in the
+  * node's `LeiosCacheRetirementSuite`, over the one cache here. Where the reference pauses its
+  * tracer inside a promotion or a truncation, a case here runs at the same place.
   */
 class LeiosDbCasesSuite extends CatsEffectSuite:
   import LeiosDbCasesSuite.*

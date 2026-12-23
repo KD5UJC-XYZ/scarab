@@ -333,7 +333,7 @@
   },
   "def storage.RocksLeiosStore#markChain": {
    "class": "Deviation",
-   "digest": "63726b2021b4e6ce",
+   "digest": "98d358c3d258b380",
    "evidence": [
     "LeiosStoreSuite",
     "LeiosBackgroundSuite"

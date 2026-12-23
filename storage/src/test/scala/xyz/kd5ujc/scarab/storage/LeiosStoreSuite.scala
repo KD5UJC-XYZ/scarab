@@ -1238,21 +1238,92 @@ class LeiosStoreSuite extends CatsEffectSuite:
 
   dirs.test("a receipt waits for the blob commit") { dir =>
     // `testReceiptCommitBarrier`, ouroboros-consensus ee9649b0
-    // `ouroboros-consensus/test/leios-storage-test/Test/Ouroboros/Storage/LeiosDB.hs`, whose
-    // barrier is a second SQLite connection's lock; here the writer is held by another write
+    // `ouroboros-consensus/test/leios-storage-test/Test/Ouroboros/Storage/LeiosDB.hs`: the writer
+    // has taken the write whose receipt is waited for, and cannot end it. There a second SQLite
+    // connection's lock keeps its transaction from committing; here it is held once it has
+    // committed, before the receipt is read
     val at = point(5, 1)
     TestControl.executeEmbed(
       store(dir / "leios").use(s =>
         for
           _ <- ok(s.writeEbBody(at, body(1), Vector.empty, SortedMap.empty))
-          open <- busy(s, point(5, 2))
-          promise <- submitted(s, LeiosWrite.Txs(at, txsOf(1)))
+          (taken, open) <- (IO.deferred[Unit], IO.deferred[Unit]).tupled
+          promise <- IO.uncancelable(poll =>
+            ok(
+              s.submitThen(LeiosWrite.Txs(at, txsOf(1)), poll)(taken.complete(()) *> open.get)
+            )
+          )
+          _ <- taken.get
           pending <- ok(promise.await).map(_.some).timeoutTo(1.second, IO.none)
-          _ <- open
+          _ <- open.complete(())
           receipt <- ok(promise.await)
+          held <- ok(s.stored(Volatile, at))
         yield
           assertEquals(pending, None)
           assertEquals(receipt, confirmed(0)())
+          assertEquals(held, Some(body(1).encoded -> txsOf(1)))
+      )
+    )
+  }
+
+  dirs.test("a store released raises the failure of a write it had accepted, and is closed") {
+    dir =>
+      object Broken extends RuntimeException with scala.util.control.NoStackTrace
+      val at = point(5, 1)
+      TestControl.executeEmbed(
+        LeiosStoreLocks
+          .resource[IO]
+          .use(locks =>
+            for
+              released <- attempt(
+                RocksLeiosStore
+                  .resource[IO](dir / "leios", locks)
+                  .allocated
+                  .flatMap((s, release) =>
+                    for
+                      open <- IO.deferred[Unit]
+                      _ <- IO.uncancelable(poll =>
+                        s.submitThen(
+                          LeiosWrite.EbBody(at, body(1), Vector.empty, txsOf(1)),
+                          poll
+                        )(open.get *> IO.raiseError(Broken))
+                      )
+                      releasing <- release.start
+                      // it waits for the write once nothing else can run
+                      pending <- releasing.join.map(_.some).timeoutTo(1.second, IO.none)
+                      _ = assertEquals(pending, None)
+                      _ <- open.complete(())
+                      _ <- releasing.joinWithNever
+                    yield ()
+                  )
+              )
+              // its lock is given back, and what was committed is there
+              held <- attempt(
+                RocksLeiosStore.resource[IO](dir / "leios", locks).use(_.stored(Volatile, at))
+              )
+            yield
+              assertEquals(released, Left(LeiosStoreError.Io(Broken)))
+              assertEquals(held, Right(Some(body(1).encoded -> txsOf(1))))
+          )
+      )
+  }
+
+  dirs.test("the chain's mark is made once every write accepted before it has landed") { dir =>
+    val at = point(5, 1)
+    TestControl.executeEmbed(
+      store(dir / "leios").use(s =>
+        for
+          open <- busy(s, point(5, 2))
+          _ <- submitted(s, LeiosWrite.EbBody(at, body(1), Vector.empty, txsOf(1)))
+          marking <- ok(s.markChain(LeiosStore.ChainMark.Checked)).start
+          pending <- marking.join.map(_.some).timeoutTo(1.second, IO.none)
+          before <- ok(s.chainMark)
+          _ <- open *> marking.joinWithNever
+          after <- ok((s.chainMark, s.stored(Volatile, at)).tupled)
+        yield
+          assertEquals(pending, None)
+          assertEquals(before, LeiosStore.ChainMark.Unchecked)
+          assertEquals(after, (LeiosStore.ChainMark.Checked, Some(body(1).encoded -> txsOf(1))))
       )
     )
   }
@@ -1355,7 +1426,10 @@ class LeiosStoreSuite extends CatsEffectSuite:
           attempt(s.flush)
         ).mapN(Vector(_, _, _, _))
         held <- ok(s.lookupEbBody(at))
+        // the node takes the mark away as it stops, a failed writer or not
+        mark <- ok(s.markChain(LeiosStore.ChainMark.Checked) *> s.chainMark)
       yield
+        assertEquals(mark, LeiosStore.ChainMark.Checked)
         assertEquals(failed, Left(LeiosStoreError.Io(Broken)))
         assertEquals(failure, LeiosStoreError.Io(Broken))
         assertEquals(later, Vector.fill(4)(stopped))
