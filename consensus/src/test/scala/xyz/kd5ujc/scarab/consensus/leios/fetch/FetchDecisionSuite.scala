@@ -113,7 +113,7 @@ class FetchDecisionSuite extends munit.FunSuite:
 
   // priority barriers
 
-  test("priority credit accumulates until the earlier large job fits") {
+  test("small refunds accumulate for the earlier job") {
     withPriorityCredit(loans =>
       def blocked(current: Outstanding): Script[Outstanding] =
         for
@@ -137,7 +137,7 @@ class FetchDecisionSuite extends munit.FunSuite:
     )
   }
 
-  test("a large job protects its credit within its endorser block") {
+  test("a selected barrier also stops smaller jobs in its own EB") {
     val (p, mixed) = addSized(5, 60000, 10000)(nothing)
     // a seed whose first draw is the large job
     val seeded = LazyList
@@ -160,7 +160,7 @@ class FetchDecisionSuite extends munit.FunSuite:
     )
   }
 
-  test("a barrier stops zero-byte TX work, and leaves bodies eligible") {
+  test("TX barriers permit bodies but protect even zero-byte later work") {
     val (zero, withZero) = addSized(6, 0)(withEarly)
     val missing = movedTo(early, 7)
     val current = addPoint(missing, EbProgress.NoBody)(withZero)
