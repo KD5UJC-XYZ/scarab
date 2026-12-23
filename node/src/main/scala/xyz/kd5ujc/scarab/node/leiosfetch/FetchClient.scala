@@ -215,13 +215,24 @@ final class FetchClient[F[_], P, A, G, E](
 
   private def now: F[MonotonicTime] = Clock[F].monotonic.map(MonotonicTime.of)
 
-  /** A fault of the runtime's caller is the node's own, and ends the connection without blame, as
-    * the reference's exception ends the client's thread.
+  /** A fault of the runtime as the connection's. The peer's registration, or the fetch, ended while
+    * the client ran: the client is only cut short, as another of the connection's clients ended for
+    * a reason of its own or the node stops, so it ends as one that was cancelled does, with the
+    * connection's failure if it has one ([[xyz.kd5ujc.scarab.network.NodeToNode]] 's
+    * `protocolEnd`), and never in its place. The others are defects of the node's own, and blame no
+    * one.
     */
   private def ours[X](action: Raise[F, RuntimeError] ?=> F[X])(using
       raise: Raise[F, NetworkError]
   ): F[X] =
-    action(using raise.contramap(NetworkError.Unjudged(Protocols.LeiosFetch, _)))
+    action(using
+      raise.contramap {
+        case RuntimeError.ClientClosed => NetworkError.BearerClosed(NetworkError.Closure.Aborted)
+        case fault @ (RuntimeError.SessionExists | RuntimeError.OrdinalExhausted |
+            RuntimeError.InvalidRequestGeometry) =>
+          NetworkError.Unjudged(Protocols.LeiosFetch, fault)
+      }
+    )
 
 object FetchClient:
   /** Whether a request taken from the queue is still to be sent (`wanted`,

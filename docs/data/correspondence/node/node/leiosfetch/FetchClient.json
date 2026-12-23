@@ -2,7 +2,7 @@
  "entries": {
   "class node.leiosfetch.FetchClient": {
    "class": "Gap",
-   "digest": "3f64f82c607260b4",
+   "digest": "2957f707a5a43d31",
    "note": "the client of one connection over the shared facts; its policy events and traces are not told, and no part of the node uses it yet (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",

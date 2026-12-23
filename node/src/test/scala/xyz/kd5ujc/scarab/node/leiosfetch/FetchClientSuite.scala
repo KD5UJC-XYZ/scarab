@@ -44,6 +44,8 @@ import xyz.kd5ujc.scarab.network.{
   Protocols,
   Settled
 }
+import xyz.kd5ujc.scarab.network.selection.FailureClass
+import xyz.kd5ujc.scarab.node.{FailurePolicy, Fault as PeerFault, Peer}
 import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
   EbPoint,
@@ -465,6 +467,28 @@ class FetchClientSuite extends FailsOnUncaught:
           assertGone(state)
       )
       _ <- failed.joinWithNever.map(assertEquals(_, Left(OwnershipSuite.Startup)))
+    yield ()
+  )
+
+  // `takeRequest` throws `ClientClosed` (`Runtime.hs:372-379` at ee9649b0), which no rethrow policy
+  // names, so that the peer is tried again after a delay. What unregistered the peer, a fault of
+  // another of its clients, must stay the connection's fault.
+  simulated("a client whose peer is unregistered ends as one cut short, with no fault of its own")(
+    for
+      ctx <- MemoryLeiosWriter.create().flatMap(context(_))
+      _ <- ctx.live(
+        wired(ctx, silent)(run =>
+          (settled *> ctx.facts.closePeer(peer) *> run.ended).map {
+            case Left(ended) =>
+              assertEquals(ended, NetworkError.BearerClosed(NetworkError.Closure.Aborted))
+              Peer.networkFault(ended) match
+                case PeerFault.Failed(error) =>
+                  assertEquals(FailurePolicy.classify(error), FailureClass.Transient)
+                case PeerFault.Defect(cause) => fail(s"a defect: $cause")
+            case Right(()) => fail("the client ended by itself")
+          }
+        )
+      )
     yield ()
   )
 
