@@ -5,6 +5,7 @@ import cats.Order
 import cats.data.{NonEmptyMap, NonEmptySet, NonEmptyVector}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.Work
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -61,7 +62,8 @@ object LeiosFetchLogic:
       horizon: Option[LeiosVotingHorizon],
       offerings: collection.Map[P, collection.Map[EbPoint, PeerOffer]],
       bigLedgerPeers: collection.Map[P, IsBigLedgerPeer],
-      outstanding: LeiosOutstanding[P]
+      outstanding: LeiosOutstanding[P],
+      writes: LocalWrites
   ): LeiosFetchDecision[P] =
     given Ordering[P] = Order[P].toOrdering
     // the peers in their `Order`, as the reference's `Map` folds them, whatever order the given map
@@ -71,7 +73,7 @@ object LeiosFetchLogic:
       .foldLeft(LeiosFetchDecision(outstanding, SortedMap.empty, SortedMap.empty)) {
         case (LeiosFetchDecision(acc, reqs, prunes), (peer, offers)) =>
           val isBig = bigLedgerPeers.getOrElse(peer, IsBigLedgerPeer.NotBigLedgerPeer)
-          val walked = assignPeer(env, forecastEbBounds, horizon, isBig, peer, offers, acc)
+          val walked = assignPeer(env, forecastEbBounds, horizon, writes, isBig, peer, offers, acc)
           LeiosFetchDecision(
             walked.outstanding,
             NonEmptyVector.fromVector(walked.requests).fold(reqs)(reqs.updated(peer, _)),
@@ -145,6 +147,7 @@ object LeiosFetchLogic:
       env: LeiosFetchStaticEnv,
       forecast: Word64 => Either[E, EbBounds],
       horizon: Option[LeiosVotingHorizon],
+      writes: LocalWrites,
       isBig: IsBigLedgerPeer,
       peer: P,
       offers: collection.Map[EbPoint, PeerOffer],
@@ -159,7 +162,7 @@ object LeiosFetchLogic:
     def go(walk: Walk[P], rest: List[(EbPoint, PeerOffer)]): Walk[P] = rest match
       case Nil => walk
       case (point, offer) :: more =>
-        classify(env, forecast, isBig, peer, point, offer, walk) match
+        classify(env, forecast, writes, isBig, peer, point, offer, walk) match
           case Step.Saturated(ended) => ended
           case Step.Continue(next)   => go(next, more)
     go(Walk(acc, Vector.empty, SortedMap.empty), (certified ++ high ++ low).toList)
@@ -167,6 +170,7 @@ object LeiosFetchLogic:
   private def classify[P: Order, E](
       env: LeiosFetchStaticEnv,
       forecast: Word64 => Either[E, EbBounds],
+      writes: LocalWrites,
       isBig: IsBigLedgerPeer,
       peer: P,
       point: EbPoint,
@@ -174,6 +178,8 @@ object LeiosFetchLogic:
       walk: Walk[P]
   ): Step[P] =
     def body(size: BytesSize): Step[P] =
+      if writes.owns(Work.Body(point)) then Step.Continue(walk) else wantedBody(size)
+    def wantedBody(size: BytesSize): Step[P] =
       assignBody(forecast, env, isBig, peer, point, offer.ebBounds, size, walk.outstanding) match
         case AssignedBody.NotRequested() => Step.Continue(walk)
         case AssignedBody.OverBudget()   => Step.Saturated(walk)
@@ -186,9 +192,10 @@ object LeiosFetchLogic:
           )
     def closure(st: EbState, jobs: LeiosJobPool): Step[P] =
       if jobs.isEmpty then Step.Continue(walk.pruning(point, OfferPrune.Offer))
+      else if writes.forging.contains(point) then Step.Continue(walk)
       else
         val (next, requests, stopped) =
-          assignClosure(env, isBig, peer, point, st, jobs, walk.outstanding)
+          assignClosure(env, writes, isBig, peer, point, st, jobs, walk.outstanding)
         val assigned = walk.copy(outstanding = next, requests = walk.requests ++ requests)
         // the offer is kept while jobs remain, as rc-2026w51 reads every source's offer at each
         // pass (`Decision.hs:816-854` at ee9649b0): a job a write did not confirm goes back to the
@@ -252,18 +259,19 @@ object LeiosFetchLogic:
 
   /** Why picking jobs stopped (`WhyPickingStopped`, `Decision.hs:1059-1063` at d6856cd1). */
   enum PickingStopped derives CanEqual:
-    /** Every job left is already in flight from this peer. */
+    /** Every job left is already in flight from this peer, or being written. */
     case Exhausted
 
     /** The next job does not fit in what remains of the peer's budget. */
     case OverBudget
 
   /** `assignClosure` (`Decision.hs:1068-1122` at d6856cd1): give the peer the least-requested jobs
-    * it does not have in flight until the next does not fit in its budget or none is left, and
-    * which.
+    * it does not have in flight, and the node is not writing already, until the next does not fit
+    * in its budget or none is left, and which.
     */
   private def assignClosure[P](
       env: LeiosFetchStaticEnv,
+      writes: LocalWrites,
       isBig: IsBigLedgerPeer,
       peer: P,
       point: EbPoint,
@@ -275,7 +283,7 @@ object LeiosFetchLogic:
       acc.requestedJobsPerPeer.getOrElse(peer, SortedMap.empty[EbPoint, NonEmptySet[Int]])
     val inflight = perPeer.get(point).fold(SortedSet.empty[Int])(_.toSortedSet)
     val (picked, left, prng, stopped) =
-      pickJobs(acc.prng, inflight, pool, peerBudget(env, isBig, acc, peer))
+      pickJobs(acc.prng, inflight ++ writes.jobsAt(point), pool, peerBudget(env, isBig, acc, peer))
     NonEmptyVector.fromVector(picked).fold((acc, Vector.empty[LeiosFetchRequest], stopped)) {
       nePicked =>
         val ids = NonEmptySet.of(nePicked.head._1.toInt, nePicked.tail.map(_._1.toInt)*)

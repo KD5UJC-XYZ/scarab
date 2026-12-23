@@ -99,7 +99,6 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
         shared,
         store,
         env,
-        e => IO.raiseError(new AssertionError(e.toString)),
         mempool
       )
       start <- IO.monotonic
@@ -113,7 +112,16 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
               answered(typed(arrival.block(peer, b, eb.encoded)))
           case LeiosRequestsToSend.Taken.Request(t: LeiosFetchRequest.BlockTxs) =>
             since.flatMap(at => asked.update(_ :+ Asked.Txs(at, offsetsOf(t)))) *>
-              answered(typed(arrival.blockTxs(peer, t, offsetsOf(t).map(txs))))
+              answered(
+                typed(
+                  arrival.blockTxs(
+                    peer,
+                    t,
+                    offsetsOf(t).map(txs),
+                    f => IO.raiseError(new AssertionError(f.toString))
+                  )
+                )
+              )
           case LeiosRequestsToSend.Taken.Stop => IO.unit
         }
       loop = LeiosFetchKernel.run[IO, Int, Unit](
@@ -129,6 +137,7 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
         Stream.empty,
         forgedEbs,
         _ => IO.unit,
+        e => IO.raiseError(new AssertionError(e.toString)),
         IO.raiseError
       )
       run <- shared.bracketPeer(1, IsBigLedgerPeer.NotBigLedgerPeer)((id, vars) =>

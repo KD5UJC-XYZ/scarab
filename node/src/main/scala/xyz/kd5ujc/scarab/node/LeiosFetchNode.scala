@@ -50,7 +50,8 @@ final class LeiosFetchNode[F[_]] private (
     acquisitions: LeiosAcquisitions[F],
     forgedEbs: Queue[F, AnnouncedEb],
     immutableTip: F[Option[Word64]],
-    limits: LeiosAnnouncementAgeLimits
+    limits: LeiosAnnouncementAgeLimits,
+    fatal: LeiosStoreError => F[Unit]
 )(using F: Async[F]):
   /** The ChainSync client's Leios handling of the connection whose vars are `vars`
     * ([[LeiosChainSync]]): the client runs inside the peer's bracket, as the reference's does
@@ -76,8 +77,9 @@ final class LeiosFetchNode[F[_]] private (
   /** The LeiosFetch client of `connection` 's hot activation (`aLeiosFetchClient` and
     * `hLeiosFetchClient`, `NodeToNode.hs` 937-956 and 1911-1935 at ouroboros-consensus 2416493b):
     * the pipelined client over the requests the decision queues for the peer, each answer handed to
-    * the arrival, inside the peer's bracket. Every peer is taken for one that is not a big-ledger
-    * peer: the hot connection is not told (#54).
+    * the arrival, inside the peer's bracket. A fault of the peer that only the store's receipt
+    * shows ends the client too, if it still runs ([[LeiosFetchArrival.endedByFault]]). Every peer
+    * is taken for one that is not a big-ledger peer: the hot connection is not told (#54).
     */
   def initiator(connection: Long): LeiosFetchInitiator[F] = new LeiosFetchInitiator[F]:
     def run(channel: MuxChannel[F], onStop: F[Unit] => Resource[F, Unit])(using
@@ -86,14 +88,16 @@ final class LeiosFetchNode[F[_]] private (
       shared.bracketPeer(connection, IsBigLedgerPeer.NotBigLedgerPeer) { (registration, vars) =>
         // the stop is the peer's queue's, written before the governor's Terminate anywhere else
         onStop(vars.requestsToSend.terminate).surround(
-          LeiosFetchPipelined.run[F, Unit](
-            channel,
-            LeiosFetchJobs.next(
-              vars.requestsToSend,
-              LeiosFetchJobs.of(
-                _,
-                arrival.block(registration, _, _),
-                arrival.blockTxs(registration, _, _)
+          LeiosFetchArrival.endedByFault(late =>
+            LeiosFetchPipelined.run[F, Unit](
+              channel,
+              LeiosFetchJobs.next(
+                vars.requestsToSend,
+                LeiosFetchJobs.of(
+                  _,
+                  arrival.block(registration, _, _),
+                  arrival.blockTxs(registration, _, _, late)
+                )
               )
             )
           )
@@ -233,7 +237,8 @@ final class LeiosFetchNode[F[_]] private (
     LeiosCentral.announced(central, relay, anc, _ => publishLocally)
 
   /** The fetch logic's threads for the life of the resource ([[LeiosFetchKernel.run]]), pruned as
-    * `immutableTips`, the slot of the ledger's immutable tip, moves.
+    * `immutableTips`, the slot of the ledger's immutable tip, moves. The peers' clients run inside
+    * it and the store outlives it: its release waits for the accepted writes to be settled.
     */
   def kernel[E](
       currentSlot: F[Option[Word64]],
@@ -253,6 +258,7 @@ final class LeiosFetchNode[F[_]] private (
         onset(eb.announcing.header.slot).flatMap(at =>
           arrival.forged(LeiosAnnouncementToFocus(eb.announcing.fields, at), eb.forged)
         ),
+      fatal,
       defect
     )
 
@@ -333,15 +339,15 @@ object LeiosFetchNode:
 
   /** The node's fetch over `store`, from its complete closures at or after `immutableTip`
     * ([[LeiosFetchKernel.initialized]]). Its writes go to the store's one writer
-    * ([[LeiosStore.submit]]), and the store's failure to `fatal`, which stops the node. What it
-    * acquires is emitted on `acquisitions`, the node's broadcast, which its LeiosNotify servers
-    * ([[notifier]]) read too. `onset` places a slot on the wall clock since the system start, and
-    * `slotOnset` in picoseconds since the Unix epoch, which the age of an announcement is read
-    * from, judged by `limits`. The servers are pruned to the slot of the immutable tip
-    * `immutableTipNow` reads, and relay a vote until the end of its election slot's vote window,
-    * `voteDeadline`, in picoseconds since the Unix epoch. A body's transactions are taken from the
-    * node's mempool where it holds them, `mempool` ([[LeiosMempoolTxs]]), and its handlers keep the
-    * node's transaction cache `txCache` ([[LeiosTxCache]]).
+    * ([[LeiosStore.submit]]), and the store's failure to `fatal`, which stops the node, while
+    * [[kernel]] runs. What it acquires is emitted on `acquisitions`, the node's broadcast, which
+    * its LeiosNotify servers ([[notifier]]) read too. `onset` places a slot on the wall clock since
+    * the system start, and `slotOnset` in picoseconds since the Unix epoch, which the age of an
+    * announcement is read from, judged by `limits`. The servers are pruned to the slot of the
+    * immutable tip `immutableTipNow` reads, and relay a vote until the end of its election slot's
+    * vote window, `voteDeadline`, in picoseconds since the Unix epoch. A body's transactions are
+    * taken from the node's mempool where it holds them, `mempool` ([[LeiosMempoolTxs]]), and its
+    * handlers keep the node's transaction cache `txCache` ([[LeiosTxCache]]).
     */
   def create[F[_]: Async](
       store: LeiosStore[F],
@@ -371,7 +377,6 @@ object LeiosFetchNode:
           shared,
           store,
           LeiosFetchStaticEnv.demo,
-          fatal,
           mempool,
           prevalidate
         ),
@@ -383,6 +388,7 @@ object LeiosFetchNode:
         acquisitions,
         forgedEbs,
         immutableTipNow,
-        limits
+        limits,
+        fatal
       )
     )

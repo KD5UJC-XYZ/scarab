@@ -109,6 +109,7 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
           immutableTips,
           forgedEbs,
           _ => IO.unit,
+          e => IO.raiseError(new AssertionError(e.toString)),
           defect
         )
       )

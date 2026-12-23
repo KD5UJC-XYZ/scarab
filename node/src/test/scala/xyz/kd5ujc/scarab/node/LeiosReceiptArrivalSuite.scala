@@ -36,6 +36,7 @@ import xyz.kd5ujc.scarab.ledger.era.Version
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, NetworkError, Peers}
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
+import xyz.kd5ujc.scarab.node.leiosfetch.WriteReceipts
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetchFault, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
@@ -119,24 +120,49 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
   private final case class Rig(
       arrival: LeiosFetchArrival[IO, Int],
       shared: LeiosFetchShared[IO, Int],
-      acquisitions: Queue[IO, LeiosAcquisition],
-      fatal: Deferred[IO, LeiosStoreError]
+      acquisitions: Queue[IO, LeiosAcquisition]
   ):
     /** What was acquired since the last reading, oldest first. */
     def acquired: IO[Vector[LeiosAcquisition]] = acquisitions.tryTakeN(None).map(_.toVector)
 
+    /** The answer handled, and its write settled or failed: what the handler said, else the fault
+      * its receipt found.
+      */
+    def block(
+        id: Id,
+        request: LeiosFetchRequest.Block,
+        bytes: Bytes
+    ): IO[Either[NetworkError, Unit]] = typed(arrival.block(id, request, bytes)) <* fatal
+
+    def blockTxs(
+        id: Id,
+        request: LeiosFetchRequest.BlockTxs,
+        sent: Vector[Bytes]
+    ): IO[Either[NetworkError, Unit]] =
+      typed(
+        LeiosFetchArrival.endedByFault[IO, Unit](late =>
+          arrival.blockTxs(id, request, sent, late) <* fatal
+        )
+      )
+
+    /** Once nothing is left to settle or the node's receipts failed, their failure. */
+    def fatal: IO[Option[LeiosStoreError]] = shared.receipts.quiescent.flatMap(_.traverse {
+      case WriteReceipts.Fault.Storage(cause) => IO.pure(cause)
+      case WriteReceipts.Fault.Defect(cause)  => IO.raiseError(cause)
+    })
+
     def sendBody: IO[Either[NetworkError, Unit]] =
-      typed(arrival.block(peer, bodyRequest, eb.encoded))
+      block(peer, bodyRequest, eb.encoded)
 
     def sendTxs(
         request: LeiosFetchRequest.BlockTxs,
         sent: Vector[Bytes] = txs
-    ): IO[Either[NetworkError, Unit]] = typed(arrival.blockTxs(peer, request, sent))
+    ): IO[Either[NetworkError, Unit]] = blockTxs(peer, request, sent)
 
     def forge: IO[Unit] = arrival.forged(
       LeiosAnnouncementToFocus(AnnouncementFields(election, point.hash, size(eb)), None),
       forged
-    )
+    ) <* fatal
 
     /** One request for every job left at the point (`closureRequest`). */
     def closureRequest: IO[LeiosFetchRequest.BlockTxs] =
@@ -178,19 +204,16 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
       acquisitions <- LeiosAcquisitions.create[IO]
       subscription <- acquisitions.subscribed
       shared <- LeiosFetchShared.create[IO, Int](initial, cache, acquisitions)
-      fatal <- Deferred[IO, LeiosStoreError]
     yield Rig(
       LeiosFetchArrival(
         shared,
         store,
         LeiosFetchStaticEnv.demo.copy(maxJobTxCount = 1),
-        fatal.complete(_).void,
         mempool,
         prevalidate
       ),
       shared,
-      subscription,
-      fatal
+      subscription
     )
 
   private def stored(dir: Path): Resource[IO, RocksLeiosStore[IO]] =
@@ -206,7 +229,7 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
     * (`assertRetired`).
     */
   private def assertRetired(r: Rig): IO[Unit] =
-    (r.shared.outstanding.get, r.cached, r.fatal.tryGet).mapN { (o, cached, fatal) =>
+    (r.shared.outstanding.get, r.cached, r.fatal).mapN { (o, cached, fatal) =>
       assertEquals(jobs(o).map(_.isEmpty), Some(true), "no repeated obsolete fetches")
       assertEquals(cached, uncached)
       assertEquals(fatal, None)
@@ -272,7 +295,7 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
           _ <- r.forge
           acquired <- r.acquired
           after <- r.shared.outstanding.get
-          fatal <- r.fatal.tryGet
+          fatal <- r.fatal
           cached <- r.cached
         yield
           assertEquals(acquired, Vector.empty)
@@ -296,7 +319,7 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
         body <- ok(store.lookupEbBody(point))
         acquired <- r.acquired
         state <- r.shared.outstanding.get
-        fatal <- r.fatal.tryGet
+        fatal <- r.fatal
       yield
         assertEquals(after, before, "nothing is cached")
         assertEquals(body, None, "nothing is written")
@@ -313,11 +336,11 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
           Telling(store, body = _ => IO.pure(BodyWriteReceipt.BodyPresent(SortedSet(0))))
         )
         _ <- r.forge
-        fatal <- r.fatal.get
+        fatal <- r.fatal
         acquired <- r.acquired
         cached <- r.cached
       yield
-        assertEquals(fatal, LeiosStoreError.ForgedWriteIncomplete(point, 2, 1))
+        assertEquals(fatal.toVector, Vector(LeiosStoreError.ForgedWriteIncomplete(point, 2, 1)))
         assertEquals(acquired, Vector.empty)
         assertEquals(cached, uncached)
     )
@@ -634,7 +657,7 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
           _ <- r.sendBody
           asked <- r.shared.bracketPeer(1, IsBigLedgerPeer.NotBigLedgerPeer)((id, vars) =>
             def answered(requests: Vector[LeiosFetchRequest.BlockTxs]) =
-              requests.traverse(req => typed(r.arrival.blockTxs(id, req, offsetsOf(req).map(txs))))
+              requests.traverse(req => r.blockTxs(id, req, offsetsOf(req).map(txs)))
             for
               _ <- vars.offerings.set(SortedMap(point -> PeerOffer(None, OfferedHalves.Closure)))
               _ <- decide(r)

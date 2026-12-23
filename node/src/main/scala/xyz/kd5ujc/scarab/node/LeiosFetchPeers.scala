@@ -36,6 +36,7 @@ import xyz.kd5ujc.scarab.network.{
   NetworkError,
   Protocols
 }
+import xyz.kd5ujc.scarab.node.leiosfetch.WriteReceipts
 import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
   EbHash,
@@ -193,6 +194,10 @@ final case class LeiosAnnouncementToFocus(fields: AnnouncementFields, onset: Opt
   *   - `announcements`: the announcements the node accepted, with when, which the voter reads
   *     (`AnnounceState`, ouroboros-consensus a65b396b
   *     `Ouroboros/Consensus/Leios/AnnounceState.hs:71-201`);
+  *   - `receipts`: what the node is writing and the tasks that settle it
+  *     ([[leiosfetch.WriteReceipts]]; `pending` and `localForges` of the runtime's facts and
+  *     `lfcReceiptTasks`, ouroboros-consensus ee9649b0), claimed and read while `outstanding` is
+  *     held;
   *   - `acquisitions`: where what is acquired is emitted, while `outstanding` is held.
   */
 final class LeiosFetchShared[F[_], P: Order] private (
@@ -203,6 +208,7 @@ final class LeiosFetchShared[F[_], P: Order] private (
     private[node] val toFocus: Queue[F, LeiosAnnouncementToFocus],
     val txCache: LeiosTxCache[F],
     val announcements: SignallingRef[F, LeiosAnnounceState],
+    val receipts: WriteReceipts[F],
     acquisitions: LeiosAcquisitions[F]
 )(using F: Async[F]):
   /** `tryPutMVar readyVar ()`: wake the decision loop, unless it is woken already. */
@@ -361,8 +367,9 @@ object LeiosFetchShared:
       Ref.of[F, Registrations[F, P]](Registrations.empty),
       Ref.of[F, Word64](initial.outstandingPrunedSlot),
       Queue.unbounded[F, LeiosAnnouncementToFocus],
-      SignallingRef[F, LeiosAnnounceState](LeiosAnnounceState.empty)
-    ).mapN(new LeiosFetchShared(_, _, _, _, _, txCache, _, acquisitions))
+      SignallingRef[F, LeiosAnnounceState](LeiosAnnounceState.empty),
+      WriteReceipts.create[F]
+    ).mapN(new LeiosFetchShared(_, _, _, _, _, txCache, _, _, acquisitions))
 
   /** [[create]] with an empty transaction cache and a broadcast of its own. */
   def create[F[_]: Async, P: Order](

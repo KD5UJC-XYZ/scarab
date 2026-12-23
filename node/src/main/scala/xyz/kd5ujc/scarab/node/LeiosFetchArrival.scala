@@ -5,11 +5,13 @@ import cats.data.NonEmptyVector
 import cats.{Applicative, Functor}
 import cats.effect.Async
 import cats.mtl.{Handle, Raise}
+import cats.effect.syntax.all.*
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.txHashOrdering
+import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
+import xyz.kd5ujc.scarab.consensus.leios.fetch.Work
 import xyz.kd5ujc.scarab.consensus.leios.{
   AcquiredFrom,
   BytesSize,
@@ -21,13 +23,17 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosFetchStaticEnv,
   LeiosJobId,
   LeiosJobPool,
+  LeiosOutstanding,
   LeiosReceiptSettlement,
   LeiosTxsReplyFault,
+  LocalWrites,
   TxState,
   VersionWord16
 }
-import xyz.kd5ujc.scarab.network.NetworkError
+import xyz.kd5ujc.scarab.network.{Fibers, NetworkError}
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
+import xyz.kd5ujc.scarab.node.leiosfetch.Masked
+import xyz.kd5ujc.scarab.node.leiosfetch.ReceiptTasks.Producer
 import xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetchFault, LeiosTxHash, TxLocation}
@@ -35,8 +41,10 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{
   BodyWriteReceipt,
   LeiosEb,
+  LeiosPromise,
   LeiosStore,
   LeiosStoreError,
+  LeiosSubmission,
   LeiosWrite,
   LocalFill,
   TxWriteReceipt
@@ -51,17 +59,20 @@ import xyz.kd5ujc.scarab.storage.{
   * (`Client/Replies.hs:725-803,845-934,1108-1195` at ee9649b0).
   *
   * An answer that is not what was asked for raises [[NetworkError.LeiosFetchInvalidReply]], which
-  * ends the connection. The store's failure is the node's own: it goes to `fatal`, which stops the
-  * node, and is never charged to the peer.
+  * ends the connection. The store's failure is the node's own: it ends the receipts' scope, which
+  * stops the node ([[leiosfetch.WriteReceipts.supervised]]), and is never charged to the peer.
   *
-  * An answer is settled before the next one of its peer is taken: the client waits for its write to
-  * land, where the reference's returns once the writer has accepted it and leaves the rest to a
-  * task of the node (`ReceiptTasks.hs:85-128` at ee9649b0; #1809). A write that was accepted, and
-  * what is recorded and reported once it lands, are one uncancelable step, so a peer that goes
-  * meanwhile loses nothing of it.
+  * An answer's handler returns once the store's one writer has accepted its write
+  * ([[LeiosStore.submit]]), so a slow disk does not hold up the peer's next answer. A receipt task
+  * of the node then waits for the write to land, records it and reports what it acquired
+  * ([[leiosfetch.WriteReceipts]], `ReceiptTasks.hs:85-128` at ee9649b0). So a peer that goes
+  * meanwhile loses nothing of it, and what is being written is asked of no peer until it is settled
+  * ([[LocalWrites]]). Where the writer's queue is full the answer waits for room, and can be
+  * stopped there: it then wrote nothing, and what it brought may be asked for again.
   *
-  * A write is handed to the store's one writer ([[LeiosStore.submit]]). Where its queue is full the
-  * answer waits for room, cancelably.
+  * A body's handler waits for the writer here; rc-2026w51's hands the body to two workers of the
+  * node, which prepare and write it (`withBodyWorkers`, `Client/Replies.hs:605-628` at ee9649b0;
+  * #1809).
   *
   * Not mirrored (#1573): what arrived is not traced.
   *
@@ -76,11 +87,10 @@ final class LeiosFetchArrival[F[_], P](
     shared: LeiosFetchShared[F, P],
     store: LeiosStore[F],
     env: LeiosFetchStaticEnv,
-    fatal: LeiosStoreError => F[Unit],
     mempool: LeiosMempoolTxs[F],
     prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => F[Unit]] = None
 )(using F: Async[F]):
-  import LeiosFetchArrival.{BodyDisposition, ForgedWrite, checkedEb, landedAt, references, word32}
+  import LeiosFetchArrival.{ForgedWrite, checkedEb, landedAt, references, word32}
 
   /** `processLeiosBlock` (`Client/Replies.hs:284-386` at d6856cd1) of the bytes `peer` sent for
     * `request`. Their hash is checked first: these bytes either are the endorser block asked for or
@@ -89,10 +99,11 @@ final class LeiosFetchArrival[F[_], P](
     *
     * Under the state the request is refunded and the body judged. A refused body is held with
     * nothing to fetch, so that neither its closure nor the same bytes sent again cost anything more
-    * at this point; it is never written, reported or offered onward. A body pruned meanwhile, or
-    * settled first by another answer, is dropped. The size the peer offered is checked last, so
-    * that the body is still taken: dropping it would let a peer deny the node an endorser block by
-    * misstating its own offer.
+    * at this point; it is never written, reported or offered onward. A body pruned meanwhile,
+    * settled first by another answer, or being written already, another answer's or the node's own,
+    * is dropped (`processDecodedLeiosBlock`, `Client/Replies.hs:544-600` at ee9649b0). The size the
+    * peer offered is checked last, so that the body is still taken: dropping it would let a peer
+    * deny the node an endorser block by misstating its own offer.
     */
   def block(peer: LeiosPeerLifetimeId[P], request: LeiosFetchRequest.Block, bytes: Bytes)(using
       Raise[F, NetworkError]
@@ -100,33 +111,38 @@ final class LeiosFetchArrival[F[_], P](
     val point = request.point
     val sent = BytesSize.wrap(bytes.size.toLong)
     val received = EbHash.fromBytes(Blake2b.hash256.hash(bytes))
+    def refunded(o: LeiosOutstanding[LeiosPeerLifetimeId[P]]) =
+      LeiosFetchLogic.refundEbRequest(peer, point, request.offeredSize, o)
+    val body = LocalWrites.works(Vector(Work.Body(point)))
+    // refunded and claimed in one step, so that no decision finds the body asked of nobody and not
+    // yet being written; where the transaction cache knows its transactions to be, if it is wanted
+    def claimed(eb: LeiosEb): F[Option[SortedMap[Int, TxLocation]]] =
+      shared.outstanding.evalModify(o =>
+        o.ebState
+          .get(point)
+          .map(_.fetch)
+          .collect { case EbFetchState.NoBody => shared.receipts.claim(body).map(_.nonEmpty) }
+          .getOrElse(F.pure(false))
+          .ifM(
+            shared.txCache.insertBody(point, eb).map((_, located) => located.some),
+            F.pure(None)
+          )
+          .tupleLeft(refunded(o))
+      ) <* shared.wake
     for
       _ <- fault(LeiosFetchFault.BodyHashMismatch(point, received)).unlessA(received == point.hash)
-      verdict = checkedEb(request, sent, bytes)
-      disposition <- shared.outstanding.evalModify { o =>
-        val cleaned = LeiosFetchLogic.refundEbRequest(peer, point, request.offeredSize, o)
-        verdict match
-          case Left(refused) =>
-            F.pure(
-              (
-                cleaned.acquireEbBody(point, LeiosJobPool.empty),
-                BodyDisposition.Refused(refused): BodyDisposition
+      _ <- checkedEb(request, sent, bytes) match
+        case Left(refused) =>
+          shared.outstanding.update(refunded(_).acquireEbBody(point, LeiosJobPool.empty)) *>
+            shared.wake *> fault[Unit](refused)
+        case Right(eb) =>
+          Masked
+            .run(
+              shared.receipts.submitting(
+                claimed(eb).flatMap(_.traverse_(writeBody(point, eb, _, released(body))))
               )
             )
-          case Right(eb) =>
-            o.ebState.get(point).map(_.fetch) match
-              case Some(EbFetchState.NoBody) =>
-                shared.txCache
-                  .insertBody(point, eb)
-                  .map((_, located) => (cleaned, BodyDisposition.ToWrite(eb, located)))
-              case Some(EbFetchState.BodyAcquired(_)) | None =>
-                F.pure((cleaned, BodyDisposition.Discarded))
-      }
-      _ <- shared.wake
-      _ <- disposition match
-        case BodyDisposition.Refused(refused)     => fault[Unit](refused)
-        case BodyDisposition.Discarded            => F.unit
-        case BodyDisposition.ToWrite(eb, located) => writeBody(point, eb, located)
+            .void
       _ <- fault(
         LeiosFetchFault.BlockWrongSize(point, word32(request.offeredSize), word32(sent))
       ).whenA(sent != request.offeredSize)
@@ -140,20 +156,30 @@ final class LeiosFetchArrival[F[_], P](
     * written again is the same bytes.
     *
     * The request is refunded as soon as it is read, as a body's is; its jobs stay this peer's until
-    * the write lands. Nothing is written where no job is pending any more (`NotSubmitted`,
-    * `Client/Replies.hs:1065-1067` at ee9649b0). Transactions the store refused for their size are
-    * the peer's fault, raised once the rest is settled: the commitment of each job is checked
-    * before, so this is not expected (`Client/Replies.hs:1112-1115` at ee9649b0).
+    * the write lands. A job another answer is writing, or whose endorser block the node's own forge
+    * is, is not written again, and nothing is written where that leaves none (`claimUsefulReply`
+    * and `NotSubmitted`, `Client/Replies.hs:1040-1067` at ee9649b0): this peer then no longer has
+    * the jobs in flight.
+    *
+    * Transactions the store refused for their size are the peer's fault, which its receipt finds
+    * once the rest is settled and tells to `late`, for the client that sent them if it still runs
+    * (`Client/Replies.hs:1081-1086,1177-1181` at ee9649b0): the commitment of each job is checked
+    * before, so this is not expected.
     */
   def blockTxs(
       peer: LeiosPeerLifetimeId[P],
       request: LeiosFetchRequest.BlockTxs,
-      txs: Vector[Bytes]
+      txs: Vector[Bytes],
+      late: LeiosFetchFault => F[Unit]
   )(using Raise[F, NetworkError]): F[Unit] =
     val point = request.point
     val batchBytes = BytesSize.wrap(txs.foldLeft(0L)(_ + _.size.toLong))
     def checked[A](result: Either[LeiosTxsReplyFault, A]): F[A] =
       result.fold(cause => fault(LeiosFetchArrival.txsFault(point, cause)), F.pure)
+    // `releaseSubmission` (`Client/Replies.hs:998-1008` at ee9649b0): nothing was submitted
+    val givenBack = shared.settle(o =>
+      (LeiosReceiptSettlement.settleTxRequest(peer, request, SortedSet.empty, o), Vector.empty)
+    )
     for
       aligned <- checked(LeiosFetchLogic.alignedReply(request, txs))
       _ <- request.jobs.toSortedMap.toVector.traverse_((i, job) =>
@@ -163,50 +189,72 @@ final class LeiosFetchArrival[F[_], P](
         LeiosFetchLogic.refundTxRequest(peer, batchBytes, _)
       )
       _ <- shared.wake
-      ingested <- LeiosFetchLogic
+      pending <- LeiosFetchLogic
         .pendingJobs(request, refunded)
         .toVector
-        .flatTraverse((i, job) =>
+        .traverse((i, job) =>
           checked(LeiosFetchLogic.checkJobCommitment(aligned, LeiosJobId(i), job))
+            .tupleLeft(Work.Job(point, LeiosJobId(i)): Work[EbPoint])
         )
-      _ <- NonEmptyVector
-        .fromVector(ingested)
-        .fold(
-          settleTxs(peer, request, TxWriteReceipt.BodyPresent(SortedSet.empty, SortedSet.empty))
-        )(
-          writeTxs(peer, request, _)
-        )
+      _ <- Masked.run(
+        shared.receipts
+          .submitting(
+            shared.outstanding
+              .evalModify(o =>
+                shared.receipts.claim(LocalWrites.works(pending.map(_._1))).tupleLeft(o)
+              )
+              .flatMap(mine =>
+                NonEmptyVector
+                  .fromVector(pending.filter((work, _) => mine(work)).flatMap(_._2))
+                  .fold(givenBack *> shared.wake)(
+                    writeTxs(peer, request, _, late, givenBack, released(mine))
+                  )
+              )
+          )
+          .flatMap(_.fold(givenBack *> shared.wake)(F.pure))
+      )
     yield ()
 
-  /** The transactions `ingested` of a request written, then what the store says of them settled
-    * ([[settleTxs]]).
+  /** The transactions `ingested` of a request handed to the writer, then what the store says of
+    * them settled ([[settleTxs]]) and their jobs' claims `released`; `givenBack` where they were
+    * not handed over.
     */
   private def writeTxs(
       peer: LeiosPeerLifetimeId[P],
       request: LeiosFetchRequest.BlockTxs,
-      ingested: NonEmptyVector[(Int, LeiosTxHash, Bytes)]
-  )(using Raise[F, NetworkError]): F[Unit] =
+      ingested: NonEmptyVector[(Int, LeiosTxHash, Bytes)],
+      late: LeiosFetchFault => F[Unit],
+      givenBack: F[Unit],
+      claims: Claims
+  )(using Producer[F]): F[Unit] =
     val point = request.point
-    landed(
-      LeiosWrite.Txs(point, SortedMap.from(ingested.iterator.map((off, _, bytes) => off -> bytes)))
-    ) { receipt =>
-      val (confirmed, wrongSize) = receipt match
-        case TxWriteReceipt.BodyUnavailable => (SortedSet.empty[Int], SortedSet.empty[Int])
-        case TxWriteReceipt.BodyPresent(held, refused) => (held, refused)
-      val held = ingested.filter((off, _, _) => confirmed(off))
-      // once the write landed, so that the cache holds a transaction only once the store does
-      shared.txCache.insertLandedTxs(
-        point,
-        held.map((off, h, _) => off -> h),
-        TxState.Inserted(())
-      ) *>
-        // and pre-validation likewise records a transaction only where a write landed it
-        prevalidate.traverse_(_(point, held)) *>
-        settleTxs(peer, request, receipt) *>
-        NonEmptyVector
-          .fromVector(wrongSize.toVector)
-          .traverse_(offsets => fault[Unit](LeiosFetchFault.TxsWrongSize(point, offsets)))
-    }
+    submitted(
+      LeiosWrite.Txs(point, SortedMap.from(ingested.iterator.map((off, _, bytes) => off -> bytes))),
+      givenBack *> claims.release
+    )(written =>
+      shared.receipts.transferred(claims.works)(
+        written.await
+          .flatMap { receipt =>
+            val (confirmed, wrongSize) = receipt match
+              case TxWriteReceipt.BodyUnavailable => (SortedSet.empty[Int], SortedSet.empty[Int])
+              case TxWriteReceipt.BodyPresent(held, refused) => (held, refused)
+            val held = ingested.filter((off, _, _) => confirmed(off))
+            // once the write landed, so that the cache holds a transaction only once the store does
+            shared.txCache.insertLandedTxs(
+              point,
+              held.map((off, h, _) => off -> h),
+              TxState.Inserted(())
+            ) *>
+              // and pre-validation likewise records a transaction only where a write landed it
+              prevalidate.traverse_(_(point, held)) *>
+              settleTxs(peer, request, receipt) *>
+              NonEmptyVector
+                .fromVector(wrongSize.toVector)
+                .traverse_(offsets => late(LeiosFetchFault.TxsWrongSize(point, offsets)))
+          }
+          .guarantee(claims.release)
+      )
+    )
 
   /** `acquireForgedEb` (`Client/Replies.hs:576-648` at d6856cd1): an endorser block the node's own
     * forge produced, announced by `anc`, taken in as one that arrived with no peer. Its body goes
@@ -224,6 +272,11 @@ final class LeiosFetchArrival[F[_], P](
     * the write is left alone, whatever the store says. A write confirmed in part at a point still
     * current is the store's defect, which stops the node (`settleForgedEb`,
     * `Client/Replies.hs:839-934` at ee9649b0).
+    *
+    * This ends once the writer has accepted the write; a receipt task does the rest
+    * (`submitForgedEb`, `Client/Replies.hs:805-837` at ee9649b0). From the announcement's step
+    * until then nothing of the endorser block is asked of a peer (`claimLocalForge`), nor written
+    * for one that sends it.
     */
   def forged(anc: LeiosAnnouncementToFocus, eb: ForgedLeiosEb): F[Unit] =
     val el = anc.fields.election
@@ -232,30 +285,45 @@ final class LeiosFetchArrival[F[_], P](
     val closure = SortedMap.from(eb.closure.toVector.zipWithIndex.map { case ((_, bytes), off) =>
       off -> bytes
     })
-    val written = shared.txCache.insertBody(point, eb.body) *>
-      landed(LeiosWrite.EbBody(point, eb.body, Vector.empty, closure))(
-        forgedWrite(point, refs.keySet, _).flatMap {
-          case ForgedWrite.Held =>
-            shared.txCache.insertLandedTxs(
-              point,
-              refs.view.mapValues(_._1),
-              TxState.Validated(eb.txsProtVer)
-            ) *>
-              shared.settle(
-                _.holdForgedEb(
-                  el,
-                  point.hash,
-                  BytesSize.wrap(eb.body.encodedSize),
-                  LeiosFetchArrival.closureBytes(eb.body)
-                )
-              ) *> shared.wake
-          case ForgedWrite.Retired =>
-            shared.settle(o => (LeiosReceiptSettlement.retireForged(point, o), Vector.empty)) *>
-              shared.wake
-        }
+    val released = shared.receipts.releaseForge(point) *> shared.wake
+    def settled(receipt: BodyWriteReceipt)(using Raise[F, LeiosStoreError]): F[Unit] =
+      forgedWrite(point, refs.keySet, receipt).flatMap {
+        case ForgedWrite.Held =>
+          shared.txCache.insertLandedTxs(
+            point,
+            refs.view.mapValues(_._1),
+            TxState.Validated(eb.txsProtVer)
+          ) *>
+            shared.settle(
+              _.holdForgedEb(
+                el,
+                point.hash,
+                BytesSize.wrap(eb.body.encodedSize),
+                LeiosFetchArrival.closureBytes(eb.body)
+              )
+            )
+        case ForgedWrite.Retired =>
+          shared.settle(o => (LeiosReceiptSettlement.retireForged(point, o), Vector.empty))
+      }
+    def write(using Producer[F]): F[Unit] =
+      shared.txCache.insertBody(point, eb.body) *>
+        submitted(LeiosWrite.EbBody(point, eb.body, Vector.empty, closure), released)(written =>
+          shared.receipts.forked(written.await.flatMap(settled(_)).guarantee(released))
+        )
+    Masked
+      .run(
+        shared.outstanding
+          .evalModify { o =>
+            val (announced, focused) = o.announced(anc.fields, anc.onset)
+            val current = !announced.isPruned(point.slot)
+            shared.receipts.claimForge(point).whenA(current).as((announced, (focused, current)))
+          }
+          .flatMap((focused, current) =>
+            shared.wake.whenA(focused) *>
+              shared.receipts.submitting(write).flatMap(_.fold(released)(F.pure)).whenA(current)
+          )
       )
-    shared.outstanding.modify(_.announced(anc.fields, anc.onset)).flatMap(shared.wake.whenA(_)) *>
-      shared.outstanding.get.map(_.isPruned(point.slot)).ifM(F.unit, written)
+      .void
 
   /** What the write of a forged endorser block listing `offsets` left at its point. */
   private def forgedWrite(
@@ -288,24 +356,30 @@ final class LeiosFetchArrival[F[_], P](
   private def writeBody(
       point: EbPoint,
       eb: LeiosEb,
-      located: SortedMap[Int, TxLocation]
-  ): F[Unit] =
+      located: SortedMap[Int, TxLocation],
+      claims: Claims
+  )(using Producer[F]): F[Unit] =
     val refs = references(eb)
-    mempool(SortedSet.from(refs.values.map(_._1))).flatMap { pool =>
+    mempool(SortedSet.from(refs.values.map(_._1))).onError(_ => claims.release).flatMap { pool =>
       val pooled = refs.flatMap { case (off, (hash, _)) => pool.held.get(hash).map(off -> _) }
       val fills = (located -- pooled.keySet).toVector.map(LocalFill(_, _))
-      landed(LeiosWrite.EbBody(point, eb, fills, pooled)) {
-        case BodyWriteReceipt.BodyPresent(held) =>
-          val validated = landedAt(refs, pooled.keySet & held)
-          pool.protVer.traverse_(v =>
-            shared.txCache.insertLandedTxs(point, validated, TxState.Validated(v))
-          ) *>
-            settleBody(point, eb, held)
-        case BodyWriteReceipt.BodyUnavailable =>
-          shared.settle(o =>
-            (LeiosReceiptSettlement.retireUnavailable(point, o), Vector.empty)
-          ) *> shared.wake
-      }
+      submitted(LeiosWrite.EbBody(point, eb, fills, pooled), claims.release)(written =>
+        shared.receipts.transferred(claims.works)(
+          written.await
+            .flatMap {
+              case BodyWriteReceipt.BodyPresent(held) =>
+                val validated = landedAt(refs, pooled.keySet & held)
+                pool.protVer.traverse_(v =>
+                  shared.txCache.insertLandedTxs(point, validated, TxState.Validated(v))
+                ) *>
+                  settleBody(point, eb, held)
+              case BodyWriteReceipt.BodyUnavailable =>
+                shared
+                  .settle(o => (LeiosReceiptSettlement.retireUnavailable(point, o), Vector.empty))
+            }
+            .guarantee(claims.release)
+        )
+      )
     }
 
   /** `settleBody` (`Client/Replies.hs:398-478` at d6856cd1): the body is held at its point, with
@@ -337,7 +411,7 @@ final class LeiosFetchArrival[F[_], P](
       point,
       landedAt(refs, held),
       TxState.Inserted(())
-    ) *> shared.wake
+    )
 
   /** `settleTxs` (`Client/Replies.hs:1108-1181` at ee9649b0): the request's jobs whose every
     * transaction the store confirmed are retired, the others fetched again, and the closure
@@ -369,49 +443,58 @@ final class LeiosFetchArrival[F[_], P](
           val completed =
             jobsOf(o.ebState).exists(!_.isEmpty) && jobsOf(next.ebState).exists(_.isEmpty)
           (next, Option.when(completed)(LeiosAcquisition.EbTxs(point)).toVector)
-    } *> shared.wake
+    }
 
-  /** `write` handed to the store's writer, waiting cancelably while its queue is full, then
-    * `settle` of its receipt: from the acceptance on one uncancelable step.
-    *
-    * The store's failure goes to `fatal` on a fiber of its own: a client stopped during the write
-    * neither hides the failure nor waits for its report. The failure of a write also reaches the
-    * node with no client's help ([[LeiosStore.writerFailure]]).
+  /** `write` handed to the store's writer, waiting while its queue is full, where whatever stops
+    * the region stops it; then `accepted` with its promise. `unsubmitted` where nothing was handed
+    * over: it was stopped, or the store refused it, which is the node's failure.
     */
-  private def landed[R](write: LeiosWrite[R])(
-      settle: Raise[F, LeiosStoreError] ?=> R => F[Unit]
-  ): F[Unit] =
-    F.uncancelable(poll =>
-      Handle
-        .allow[LeiosStoreError](
-          store
-            .submit(write, poll)
-            .flatMap(_.await)
-            .flatMap(receipt => settle(receipt))
-            .as(none[LeiosStoreError])
-        )
-        .rescue(e => F.pure(e.some))
-        .flatMap(
-          _.traverse_(e => F.start(fatal(e)).flatMap(reporting => poll(reporting.joinWithUnit)))
-        )
-    )
+  private def submitted[R](write: LeiosWrite[R], unsubmitted: F[Unit])(
+      accepted: LeiosPromise[F, R] => F[Unit]
+  )(using producer: Producer[F]): F[Unit] =
+    Handle
+      .allow[LeiosStoreError](
+        producer
+          .blocking(
+            store.trySubmit(write).map {
+              case LeiosSubmission.Accepted(promise) => promise.some
+              case LeiosSubmission.Full()            => None
+            }
+          )(F.uncancelable(store.submit(write, _)))
+          .map(_.asRight[LeiosStoreError])
+      )
+      .rescue(e => F.pure(e.asLeft))
+      .onError(_ => unsubmitted)
+      .flatMap(_.fold(e => shared.receipts.refused(e) *> unsubmitted, accepted))
+
+  /** The claims on `works` and their release, after which the decision is woken: until then it asks
+    * for none of them.
+    */
+  private def released(works: SortedSet[Work[EbPoint]]): Claims =
+    Claims(works, shared.receipts.release(works) *> shared.wake)
+
+  private final case class Claims(works: SortedSet[Work[EbPoint]], release: F[Unit])
 
   private def fault[A](f: LeiosFetchFault)(using Raise[F, NetworkError]): F[A] =
     NetworkError.LeiosFetchInvalidReply(f).raise[F, A]
 
 object LeiosFetchArrival:
-  /** What is done with a body, decided while the state is held (`BodyDisposition`,
-    * `Client/Replies.hs:388-396` at d6856cd1).
+  /** `run`, a peer's client, ended by the first fault its answers' receipts find after their
+    * handlers returned (`throwTo owner fault`, `Client/Replies.hs:1081-1086` of ouroboros-consensus
+    * ee9649b0). `run` is given where to tell the fault, which ends nothing once the client is over.
     */
-  private enum BodyDisposition:
-    /** Beyond its point's bounds, or undecodable, so never written. */
-    case Refused(fault: LeiosFetchFault)
-
-    /** No longer wanted. */
-    case Discarded
-
-    /** Wanted, with where the transaction cache knows its transactions to be. */
-    case ToWrite(eb: LeiosEb, located: SortedMap[Int, TxLocation])
+  def endedByFault[F[_], A](
+      run: (LeiosFetchFault => F[Unit]) => Raise[F, NetworkError] ?=> F[A]
+  )(using F: Async[F], raise: Raise[F, NetworkError]): F[A] =
+    F.deferred[LeiosFetchFault].flatMap { late =>
+      F.race(
+        late.get,
+        Fibers.scoped[F, NetworkError, A](NetworkError.Defect(_))(run(late.complete(_).void))
+      ).flatMap {
+        case Left(fault)  => NetworkError.LeiosFetchInvalidReply(fault).raise[F, A]
+        case Right(ended) => Fibers.land(ended)
+      }
+    }
 
   /** What the write of an endorser block of the node's own forge left at its point. */
   private enum ForgedWrite:

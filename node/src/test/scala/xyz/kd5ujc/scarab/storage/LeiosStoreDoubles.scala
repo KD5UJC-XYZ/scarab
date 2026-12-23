@@ -46,7 +46,7 @@ class ForwardingLeiosStore(underlying: LeiosStore[IO]) extends LeiosStore[IO]:
     underlying.markChain(mark)
 
 /** A store that accepts every write at once, and lands each as `landing` does: `land` is the write
-  * `underlying` makes of it. A write lands as its promise is awaited, which its submitter does
+  * `underlying` makes of it. A write lands as its promise is awaited, which its receipt task does
   * once.
   */
 abstract class LandingLeiosStore(underlying: LeiosStore[IO])
@@ -55,15 +55,19 @@ abstract class LandingLeiosStore(underlying: LeiosStore[IO])
 
   override def submit[R](write: LeiosWrite[R], poll: Poll[IO])(using
       Raise[IO, LeiosStoreError]
-  ): IO[LeiosPromise[IO, R]] =
-    IO.pure(
-      LeiosPromise(
-        Handle
-          .allow[LeiosStoreError](
-            landing(write)(underlying.write(write)).map(_.asRight[LeiosStoreError])
-          )
-          .rescue(e => IO.pure(e.asLeft[R]))
-      )
+  ): IO[LeiosPromise[IO, R]] = IO.pure(accepted(write))
+
+  override def trySubmit[R](write: LeiosWrite[R])(using
+      Raise[IO, LeiosStoreError]
+  ): IO[LeiosSubmission[IO, R]] = IO.pure(LeiosSubmission.Accepted(accepted(write)))
+
+  private def accepted[R](write: LeiosWrite[R]): LeiosPromise[IO, R] =
+    LeiosPromise(
+      Handle
+        .allow[LeiosStoreError](
+          landing(write)(underlying.write(write)).map(_.asRight[LeiosStoreError])
+        )
+        .rescue(e => IO.pure(e.asLeft[R]))
     )
 
 /** A store none of whose operations is expected: each fails the test, saying `why`, but those a

@@ -59,9 +59,9 @@ object LeiosFetchKernel:
       .map(LeiosOutstanding.initialized[LeiosPeerLifetimeId[P]](prng, _, immutableTip))
 
   /** One decision, once woken (the body of `leiosFetchDecisionLoop`, `Kernel.hs:540-603` at
-    * d6856cd1). The registered peers, their offers, the current slot and the immutable tip are read
-    * while the state is held, so that nothing is assigned to a peer whose unregistering already
-    * released its requests ([[LeiosFetchShared.bracketPeer]]).
+    * d6856cd1). The registered peers, their offers, what the node is writing, the current slot and
+    * the immutable tip are read while the state is held, so that nothing is assigned to a peer
+    * whose unregistering already released its requests ([[LeiosFetchShared.bracketPeer]]).
     *
     * The prunes and requests are published after the state is released, on the vars of exactly the
     * peers read. A peer that unregistered meanwhile still gets them, harmlessly: its LeiosFetch
@@ -78,6 +78,7 @@ object LeiosFetchKernel:
       (decision, peers) <- shared.outstanding.evalModify { outstanding =>
         for
           peers <- shared.peers
+          writes <- shared.receipts.writes
           offerings <- peers.toVector.traverse((id, vars) => vars.offerings.get.tupleLeft(id))
           slot <- currentSlot
           forecast <- forecasts
@@ -87,7 +88,8 @@ object LeiosFetchKernel:
             slot.flatMap(forecast.votingHorizon),
             offerings.toMap,
             peers.view.mapValues(_.whetherBigLedgerPeer).toMap,
-            outstanding
+            outstanding,
+            writes
           )
         yield (decided.outstanding, (decided, peers))
       }
@@ -131,6 +133,11 @@ object LeiosFetchKernel:
     * `forged` holds the endorser blocks the forge queued, taken in one at a time with
     * `acquireForged` (`NodeKernel.forgedEndorserBlocks`, `NodeKernel.hs:638-677` at d6856cd1).
     *
+    * The receipt tasks' scope encloses them ([[WriteReceipts.supervised]], as `withReceiptTasks`
+    * encloses the workers, `withLeiosFetchWorkers`, `Kernel.hs:638-656` at ee9649b0): it ends after
+    * them, and after the peers' clients, which run only while this resource is held. A write the
+    * store failed goes to `fatal`.
+    *
     * None raises; an exception in any goes to `defect`, which stops the node, as the reference's
     * threads are linked to it (`forkLinkedThread`). So an announcement accepted or an endorser
     * block forged is acted on for as long as the node runs.
@@ -144,6 +151,7 @@ object LeiosFetchKernel:
       immutableTips: Stream[F, BigInt],
       forged: Queue[F, AnnouncedEb],
       acquireForged: AnnouncedEb => F[Unit],
+      fatal: LeiosStoreError => F[Unit],
       defect: Throwable => F[Unit]
   )(using F: Async[F]): Resource[F, Unit] =
     val deciding: F[Unit] =
@@ -157,7 +165,7 @@ object LeiosFetchKernel:
         .evalMap(slot => Word64.from(slot).fold(_ => F.unit, pruned(shared, central, _)))
         .compile
         .drain
-    Vector(
+    shared.receipts.supervised(fatal, defect) *> Vector(
       deciding.foreverM[Unit],
       focusAnnounced(shared).foreverM[Unit],
       forged.take.flatMap(acquireForged).foreverM[Unit],

@@ -185,7 +185,8 @@ class LeiosFetchBookkeepingSuite extends ScalaCheckSuite:
           Some(LeiosVotingHorizon(slot(0), slot(10))),
           sim.offers,
           bigLedgerPeers,
-          sim.outstanding
+          sim.outstanding,
+          LocalWrites.none
         )
         sim.copy(
           outstanding = d.outstanding,

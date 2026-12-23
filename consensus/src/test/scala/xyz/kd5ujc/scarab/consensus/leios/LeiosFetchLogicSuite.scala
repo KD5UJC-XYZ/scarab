@@ -50,7 +50,15 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
       forecast: Word64 => Either[Unit, EbBounds] = anyBounds
   ): LeiosFetchDecision[Pid] =
     LeiosFetchLogic
-      .iteration(env, forecast, horizon(current), SortedMap(peerA -> offers), Map.empty, o)
+      .iteration(
+        env,
+        forecast,
+        horizon(current),
+        SortedMap(peerA -> offers),
+        Map.empty,
+        o,
+        LocalWrites.none
+      )
 
   private def offer(p: EbPoint, halves: OfferedHalves): SortedMap[EbPoint, PeerOffer] =
     SortedMap(p -> PeerOffer(None, halves))
@@ -107,7 +115,8 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
           horizon(current),
           offerings.map((peer, points) => peer -> SortedMap.from(points.iterator.map(offered))),
           Map.empty,
-          outstanding
+          outstanding,
+          LocalWrites.none
         )
         .requests
 
@@ -382,7 +391,15 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
       val within = env.copy(maxRequestedBytesSizePerPeer = size(budget))
       bodiesOf(
         LeiosFetchLogic
-          .iteration(within, anyBounds, h, SortedMap(peerA -> offers), Map.empty, o)
+          .iteration(
+            within,
+            anyBounds,
+            h,
+            SortedMap(peerA -> offers),
+            Map.empty,
+            o,
+            LocalWrites.none
+          )
           .requests,
         peerA
       ).map(_._1)
@@ -558,7 +575,8 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
             horizon(11),
             SortedMap(peerA -> offer(p, OfferedHalves.Closure)),
             big,
-            o.copy(requestedBytesSizePerPeer = SortedMap(peerA -> used))
+            o.copy(requestedBytesSizePerPeer = SortedMap(peerA -> used)),
+            LocalWrites.none
           )
           .requests
       )
@@ -691,7 +709,8 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
         horizon(100),
         SortedMap(peerA -> offers),
         Map.empty,
-        o
+        o,
+        LocalWrites.none
       )
     val first = asked(o)
     val requests = first.requests.get(peerA).toVector.flatMap(_.toVector)
@@ -871,7 +890,8 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
             peerOrdering
           ),
           Map.empty,
-          o
+          o,
+          LocalWrites.none
         )
         .requests
     val reference = run(Ordering.Int, ebPointOrdering)
@@ -898,7 +918,8 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
           horizon(11),
           SortedMap.from(Vector(peerA, peerB).map(_ -> closure))(using peerOrdering),
           Map.empty,
-          o
+          o,
+          LocalWrites.none
         )
         .requests
         .map((peer, reqs) =>

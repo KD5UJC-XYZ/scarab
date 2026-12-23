@@ -26,6 +26,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosFetchStaticEnv,
   LeiosOutstanding,
   LeiosVotingHorizon,
+  LocalWrites,
   OfferedHalves,
   PeerOffer,
   StdGen,
@@ -47,6 +48,7 @@ import xyz.kd5ujc.scarab.network.{
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
+import xyz.kd5ujc.scarab.node.leiosfetch.WriteReceipts
 import xyz.kd5ujc.scarab.protocol.{
   EbHash,
   EbPoint,
@@ -66,6 +68,7 @@ import xyz.kd5ujc.scarab.storage.{
   LeiosStoreError,
   LeiosStoreLocks,
   LeiosStoreSuite,
+  LeiosSubmission,
   LeiosWrite,
   LocalFill,
   RocksLeiosStore,
@@ -156,7 +159,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         )
       ),
       Map.empty,
-      announced
+      announced,
+      LocalWrites.none
     )
     decision.requests.get(peer).map(_.toVector) match
       case Some(Vector(block: LeiosFetchRequest.Block)) => (decision.outstanding, block)
@@ -174,7 +178,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       horizon(p),
       Map(peer -> Map(p -> closureOffer)),
       Map.empty,
-      o
+      o,
+      LocalWrites.none
     )
     (
       decision.outstanding,
@@ -188,44 +193,68 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       .resource[IO]
       .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks)))
 
-  /** The arrival over `store`, from `initial`, with what it acquired in order, and what reached the
-    * node's fatal sink, once `logging` is done.
+  /** The arrival over `store`, from `initial`, with what it acquired in order. The receipts' scope
+    * is not run: their failure is read where they record it.
     */
   private final case class Rig(
       arrival: LeiosFetchArrival[IO, Int],
       shared: LeiosFetchShared[IO, Int],
-      acquisitions: Queue[IO, LeiosAcquisition],
-      fatal: Deferred[IO, LeiosStoreError]
+      acquisitions: Queue[IO, LeiosAcquisition]
   ):
     /** What was acquired since the last reading, oldest first. */
     def acquired: IO[Vector[LeiosAcquisition]] = acquisitions.tryTakeN(None).map(_.toVector)
+
+    /** The answer handled, and its write settled or failed: what the handler said, else the fault
+      * its receipt found.
+      */
+    def block(
+        id: Id,
+        request: LeiosFetchRequest.Block,
+        bytes: Bytes
+    ): IO[Either[NetworkError, Unit]] = typed(arrival.block(id, request, bytes)) <* fatal
+
+    def blockTxs(
+        id: Id,
+        request: LeiosFetchRequest.BlockTxs,
+        sent: Vector[Bytes]
+    ): IO[Either[NetworkError, Unit]] =
+      typed(
+        LeiosFetchArrival.endedByFault[IO, Unit](late =>
+          arrival.blockTxs(id, request, sent, late) <* fatal
+        )
+      )
+
+    def forged(anc: LeiosAnnouncementToFocus, eb: ForgedLeiosEb): IO[Unit] =
+      arrival.forged(anc, eb) <* fatal
+
+    /** Once nothing is left to settle or the node's receipts failed, their failure. */
+    def fatal: IO[Option[LeiosStoreError]] = shared.receipts.quiescent.flatMap(_.traverse {
+      case WriteReceipts.Fault.Storage(cause) => IO.pure(cause)
+      case WriteReceipts.Fault.Defect(cause)  => IO.raiseError(cause)
+    })
 
   private def rig(
       store: LeiosStore[IO],
       initial: LeiosOutstanding[Id],
       mempool: LeiosMempoolTxs[IO] = LeiosMempoolTxs.none[IO],
       limits: LeiosFetchStaticEnv = env,
-      prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => IO[Unit]] = None,
-      logging: IO[Unit] = IO.unit
+      prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => IO[Unit]] = None
   ): IO[Rig] =
     for
       cache <- LeiosTxCache.create[IO]
       acquisitions <- LeiosAcquisitions.create[IO]
       subscription <- acquisitions.subscribed
       shared <- LeiosFetchShared.create[IO, Int](initial, cache, acquisitions)
-      fatal <- Deferred[IO, LeiosStoreError]
     yield Rig(
       LeiosFetchArrival(
         shared,
         store,
         limits,
-        e => logging *> fatal.complete(e).void,
         mempool,
         prevalidate
       ),
       shared,
-      subscription,
-      fatal
+      subscription
     )
 
   /** The acquisition of `eb` 's body at `p`, sent by a peer. */
@@ -264,8 +293,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         )
         meter = on.getOrElse(fail("missing W49 meter"))
         r <- rig(store, asking)
-        result <- typed(r.arrival.block(peer, req, eb.encoded))
-        duplicate <- typed(r.arrival.block(otherPeer, req, eb.encoded))
+        result <- r.block(peer, req, eb.encoded)
+        duplicate <- r.block(otherPeer, req, eb.encoded)
         acquired <- r.acquired
         _ <- acquired.traverse_(meter.acquired)
         credit <- meter.read
@@ -291,14 +320,12 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       stored(dir / "leios").use { store =>
         for
           r <- rig(store, asking)
-          bodyResult <- typed(r.arrival.block(peer, request, eb.encoded))
+          bodyResult <- r.block(peer, request, eb.encoded)
           afterBody <- r.shared.outstanding.get
           body <- ok(store.lookupEbBody(p))
           (deciding, requests) = closureRequests(afterBody, p)
           _ <- r.shared.outstanding.set(deciding)
-          txsResults <- requests.traverse(req =>
-            typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs)))
-          )
+          txsResults <- requests.traverse(req => r.blockTxs(peer, req, offsetsOf(req).map(txs)))
           after <- r.shared.outstanding.get
           completed <- r.acquired
           whole <- ok(store.lookupEbClosure(p))
@@ -353,11 +380,11 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           )
         )
         _ <- cacheOf.complete(r.shared.txCache)
-        _ <- typed(r.arrival.block(peer, request, eb.encoded))
+        _ <- r.block(peer, request, eb.encoded)
         afterBody <- r.shared.outstanding.get
         (deciding, requests) = closureRequests(afterBody, p)
         _ <- r.shared.outstanding.set(deciding)
-        _ <- requests.traverse(req => typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs))))
+        _ <- requests.traverse(req => r.blockTxs(peer, req, offsetsOf(req).map(txs)))
         seen <- offers.get
         tagged <- r.shared.txCache.lookup.map(look => txs.map(t => look(LeiosEb.hashTx(t))))
       yield
@@ -401,7 +428,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         for
           log <- Ref.of[IO, Vector[Written]](Vector.empty)
           r <- rig(new Recording(rocks, log), asking, mempool = mempoolOf(txs))
-          result <- typed(r.arrival.block(peer, request, eb.encoded))
+          result <- r.block(peer, request, eb.encoded)
           after <- r.shared.outstanding.get
           acquired <- r.acquired
           whole <- ok(rocks.lookupEbClosure(p))
@@ -429,10 +456,13 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         log <- Ref.of[IO, Vector[Written]](Vector.empty)
         r <- rig(new Recording(rocks, log), asking, mempool = mempoolOf(txs))
         // read as the completion is published: a vote that the completion wakes finds them tagged
-        found <- typed(r.arrival.block(peer, request, eb.encoded)).background.use(ended =>
-          r.acquisitions.take.iterateUntil(_ == LeiosAcquisition.EbTxs(p)) *>
-            r.shared.txCache.lookup <* ended
-        )
+        found <- r
+          .block(peer, request, eb.encoded)
+          .background
+          .use(ended =>
+            r.acquisitions.take.iterateUntil(_ == LeiosAcquisition.EbTxs(p)) *>
+              r.shared.txCache.lookup <* ended
+          )
         index <- r.shared.txCache.snapshot
       yield
         assertEquals(
@@ -462,13 +492,11 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       for
         log <- Ref.of[IO, Vector[Written]](Vector.empty)
         r <- rig(new Recording(rocks, log), asking, mempool = mempoolOf(inPool.map(txs)))
-        bodyResult <- typed(r.arrival.block(peer, request, eb.encoded))
+        bodyResult <- r.block(peer, request, eb.encoded)
         afterBody <- r.shared.outstanding.get
         (deciding, requests) = closureRequests(afterBody, p)
         _ <- r.shared.outstanding.set(deciding)
-        txsResults <- requests.traverse(req =>
-          typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs)))
-        )
+        txsResults <- requests.traverse(req => r.blockTxs(peer, req, offsetsOf(req).map(txs)))
         completed <- r.acquired
         whole <- ok(rocks.lookupEbClosure(p))
         writes <- log.get
@@ -493,7 +521,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
-        result <- typed(r.arrival.block(peer, request, other.encoded))
+        result <- r.block(peer, request, other.encoded)
         after <- r.shared.outstanding.get
         body <- ok(store.lookupEbBody(request.point))
       yield
@@ -523,7 +551,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       stored(dir / "leios").use { store =>
         for
           r <- rig(store, asking)
-          result <- typed(r.arrival.block(peer, request, raw))
+          result <- r.block(peer, request, raw)
           after <- r.shared.outstanding.get
           body <- ok(store.lookupEbBody(request.point))
         yield
@@ -562,11 +590,11 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
-        result <- typed(r.arrival.block(peer, request, sent))
+        result <- r.block(peer, request, sent)
         afterBody <- r.shared.outstanding.get
         (deciding, requests) = closureRequests(afterBody, p)
         _ <- r.shared.outstanding.set(deciding)
-        _ <- requests.traverse(req => typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs))))
+        _ <- requests.traverse(req => r.blockTxs(peer, req, offsetsOf(req).map(txs)))
         references <- ok(store.lookupEbBody(p))
         held <- ok(store.lookupEbClosure(p))
       yield
@@ -615,7 +643,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
-        result <- typed(r.arrival.block(peer, request, eb.encoded))
+        result <- r.block(peer, request, eb.encoded)
         after <- r.shared.outstanding.get
         body <- ok(store.lookupEbBody(request.point))
       yield
@@ -641,7 +669,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
-        result <- typed(r.arrival.block(peer, request, eb.encoded))
+        result <- r.block(peer, request, eb.encoded)
         body <- ok(store.lookupEbBody(request.point))
       yield
         assertEquals(result, Right(()))
@@ -659,7 +687,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
-        result <- typed(r.arrival.block(peer, request, eb.encoded))
+        result <- r.block(peer, request, eb.encoded)
         after <- r.shared.outstanding.get
         body <- ok(store.lookupEbBody(request.point))
       yield
@@ -686,7 +714,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
-        result <- typed(r.arrival.block(peer, request, eb.encoded))
+        result <- r.block(peer, request, eb.encoded)
         after <- r.shared.outstanding.get
         body <- ok(store.lookupEbBody(request.point))
       yield
@@ -722,7 +750,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       for
         r <- rig(store, asking)
         cacheBefore <- r.shared.txCache.snapshot
-        result <- typed(r.arrival.block(peer, request, eb.encoded))
+        result <- r.block(peer, request, eb.encoded)
         after <- r.shared.outstanding.get
         body <- ok(store.lookupEbBody(request.point))
         acquired <- r.acquired
@@ -753,7 +781,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       stored(dir / "leios").use { store =>
         for
           r <- rig(store, asking)
-          result <- typed(r.arrival.block(peer, request, eb.encoded))
+          result <- r.block(peer, request, eb.encoded)
           after <- r.shared.outstanding.get
           body <- ok(store.lookupEbBody(request.point))
           acquired <- r.acquired
@@ -776,8 +804,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
-        first <- typed(r.arrival.block(peer, request, eb.encoded))
-        again <- typed(r.arrival.block(peer, request, eb.encoded))
+        first <- r.block(peer, request, eb.encoded)
+        again <- r.block(peer, request, eb.encoded)
       yield
         val tooBig = fault(
           LeiosFetchFault.ClosureTooBig(
@@ -797,7 +825,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       eb: LeiosEb,
       request: LeiosFetchRequest.Block
   ): IO[Vector[LeiosFetchRequest.BlockTxs]] =
-    (typed(r.arrival.block(peer, request, eb.encoded))).flatMap { result =>
+    (r.block(peer, request, eb.encoded)).flatMap { result =>
       assertEquals(result, Right(()))
       r.shared.outstanding.get.flatMap { o =>
         val (deciding, requests) = closureRequests(o, request.point)
@@ -825,12 +853,10 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           req = requests.head
           sent = offsetsOf(req).map(txs)
           before <- r.shared.outstanding.get
-          short <- typed(r.arrival.blockTxs(peer, req, sent.dropRight(1)))
-          resized <- typed(r.arrival.blockTxs(peer, req, sent.updated(0, tx(7))))
+          short <- r.blockTxs(peer, req, sent.dropRight(1))
+          resized <- r.blockTxs(peer, req, sent.updated(0, tx(7)))
           unsettled <- r.shared.outstanding.get
-          tampered <- typed(
-            r.arrival.blockTxs(peer, req, sent.updated(0, sameSize(sent(0))))
-          )
+          tampered <- r.blockTxs(peer, req, sent.updated(0, sameSize(sent(0))))
           after <- r.shared.outstanding.get
           closure <- ok(store.batchRetrieveTxs(req.point, SortedSet.from(offsetsOf(req))))
         yield
@@ -862,7 +888,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       stored(dir / "leios").use { store =>
         for
           r <- rig(store, asking)
-          _ <- typed(r.arrival.block(peer, request, eb.encoded))
+          _ <- r.block(peer, request, eb.encoded)
           o <- r.shared.outstanding.get
           // both peers offer the closure: each is asked for the same jobs
           decision = LeiosFetchLogic.iteration[Id, Unit](
@@ -876,20 +902,17 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
               )
             ),
             Map.empty,
-            o
+            o,
+            LocalWrites.none
           )
           _ <- r.shared.outstanding.set(decision.outstanding)
           reqs = (peerId: Id) =>
             decision.requests.get(peerId).fold(Vector.empty)(_.toVector).collect {
               case t: LeiosFetchRequest.BlockTxs => t
             }
-          first <- reqs(peer).traverse(t =>
-            typed(r.arrival.blockTxs(peer, t, offsetsOf(t).map(txs)))
-          )
+          first <- reqs(peer).traverse(t => r.blockTxs(peer, t, offsetsOf(t).map(txs)))
           between <- r.shared.outstanding.get
-          again <- reqs(otherPeer).traverse(t =>
-            typed(r.arrival.blockTxs(otherPeer, t, offsetsOf(t).map(txs)))
-          )
+          again <- reqs(otherPeer).traverse(t => r.blockTxs(otherPeer, t, offsetsOf(t).map(txs)))
           after <- r.shared.outstanding.get
           acquired <- r.acquired
         yield
@@ -915,13 +938,19 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     * Its new request is returned.
     */
   private def reacquired(r: Rig, eb: LeiosEb, stock: IO[Unit]): IO[LeiosFetchRequest.Block] =
+    reacquiring(r, eb, stock)(r.block(peer, _, eb.encoded))
+
+  /** [[reacquired]], the body answered with `answer`. */
+  private def reacquiring(r: Rig, eb: LeiosEb, stock: IO[Unit])(
+      answer: LeiosFetchRequest.Block => IO[Either[NetworkError, Unit]]
+  ): IO[LeiosFetchRequest.Block] =
     for
       _ <- r.shared.outstanding.update(_.prunedToImmTip(slot(11)))
       pruned <- r.shared.outstanding.get
       (reasking, again) = asked(eb.encoded, size(eb), closure(eb), pruned, 20)
       _ <- r.shared.outstanding.set(reasking)
       _ <- stock
-      result <- typed(r.arrival.block(peer, again, eb.encoded))
+      result <- answer(again)
     yield
       assertEquals(result, Right(()))
       again
@@ -949,16 +978,12 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
             again <- reacquired(r, eb, index.set(indexOf(txs.take(2))))
             replaced <- r.shared.outstanding.get
             _ <- log.set(Vector.empty)
-            late <- stale.traverse(req =>
-              typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs)))
-            )
+            late <- stale.traverse(req => r.blockTxs(peer, req, offsetsOf(req).map(txs)))
             afterLate <- r.shared.outstanding.get
             lateWrites <- log.get
             (deciding, fresh) = closureRequests(afterLate, again.point)
             _ <- r.shared.outstanding.set(deciding)
-            fetched <- fresh.traverse(req =>
-              typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs)))
-            )
+            fetched <- fresh.traverse(req => r.blockTxs(peer, req, offsetsOf(req).map(txs)))
             after <- r.shared.outstanding.get
             whole <- ok(rocks.lookupEbClosure(again.point))
           yield
@@ -1025,12 +1050,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
               )
               fresh <- queued(vars).map(_.collect { case t: LeiosFetchRequest.BlockTxs => t })
               offersLeft <- vars.offerings.get
-              late <- stale.traverse(req =>
-                typed(r.arrival.blockTxs(id, req, offsetsOf(req).map(txs)))
-              )
-              fetched <- fresh.traverse(req =>
-                typed(r.arrival.blockTxs(id, req, offsetsOf(req).map(txs)))
-              )
+              late <- stale.traverse(req => r.blockTxs(id, req, offsetsOf(req).map(txs)))
+              fetched <- fresh.traverse(req => r.blockTxs(id, req, offsetsOf(req).map(txs)))
               after <- r.shared.outstanding.get
             yield (fresh, offersLeft, late, fetched, after)
           )
@@ -1069,19 +1090,21 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
             )
             stale <- acquired(r, eb, request)
             replying <- stale
-              .traverse(req => typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs))))
+              .traverse(req => r.blockTxs(peer, req, offsetsOf(req).map(txs)))
               .start
             _ <- gate.reached.get
-            again <- reacquired(r, eb, index.set(indexOf(txs.take(2))))
+            // the older write is still held, so only the body's own settlement is waited for
+            again <- reacquiring(r, eb, index.set(indexOf(txs.take(2))))(req =>
+              typed(r.arrival.block(peer, req, eb.encoded)) <*
+                r.acquisitions.take.iterateUntil(_ == bodyOf(req.point, eb))
+            )
             replaced <- r.shared.outstanding.get
             _ <- gate.open.complete(())
             replies <- replying.joinWithNever
             landed <- r.shared.outstanding.get
             (deciding, fresh) = closureRequests(landed, again.point)
             _ <- r.shared.outstanding.set(deciding)
-            fetched <- fresh.traverse(req =>
-              typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs)))
-            )
+            fetched <- fresh.traverse(req => r.blockTxs(peer, req, offsetsOf(req).map(txs)))
             after <- r.shared.outstanding.get
             whole <- ok(rocks.lookupEbClosure(again.point))
           yield
@@ -1119,7 +1142,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         first = requests.head.copy(jobs =
           NonEmptyMap.one(requests.head.jobs.head._1, requests.head.jobs.head._2)
         )
-        result <- typed(r.arrival.blockTxs(peer, first, txs.take(2)))
+        result <- r.blockTxs(peer, first, txs.take(2))
         notes <- r.acquired
         held <- ok(store.batchRetrieveTxs(request.point, SortedSet.from(txs.indices)))
       yield
@@ -1180,7 +1203,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       for
         gate <- (Queue.unbounded[IO, Unit], Deferred[IO, Unit]).mapN(BodyGate.apply)
         r <- rig(new Gated(store, gate), asking)
-        client <- typed(r.arrival.block(peer, request, eb.encoded)).start
+        client <- r.block(peer, request, eb.encoded).start
         _ <- gate.reached.take
         arrived <- r.shared.ready.tryTake
         _ <- r.shared.outstanding.update(meanwhile)
@@ -1196,28 +1219,31 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         (notes, after)
     }
 
-  dirs.test("of two replies with a body whose writes overlap, one settles and nothing is lost") {
-    dir =>
-      val eb = body(Vector.tabulate(2)(tx))
-      val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
-      stored(dir / "leios").use { store =>
-        for
-          gate <- (Queue.unbounded[IO, Unit], Deferred[IO, Unit]).mapN(BodyGate.apply)
-          r <- rig(new Gated(store, gate), asking)
-          clients <- Vector(peer, otherPeer).traverse(id =>
-            typed(r.arrival.block(id, request, eb.encoded)).start
-          )
-          // both are writing before either settles
-          _ <- gate.reached.take.replicateA_(2)
-          _ <- gate.open.complete(())
-          results <- clients.traverse(_.joinWithNever)
-          notes <- r.acquired
-          after <- r.shared.outstanding.get
-        yield
-          assertEquals(results, Vector(Right(()), Right(())))
-          assertEquals(notes, Vector(bodyOf(request.point, eb)))
-          assertJobsLeft(after, request.point)
-      }
+  dirs.test(
+    "of two replies with a body, the one that comes while the other is written is dropped"
+  ) { dir =>
+    // the first claims the body, and the second is dropped before its writing, not settled second
+    // (`processDecodedLeiosBlock`, `Client/Replies.hs:544-600` at ouroboros-consensus ee9649b0)
+    val eb = body(Vector.tabulate(2)(tx))
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
+    stored(dir / "leios").use { store =>
+      for
+        gate <- (Queue.unbounded[IO, Unit], Deferred[IO, Unit]).mapN(BodyGate.apply)
+        r <- rig(new Gated(store, gate), asking)
+        first <- r.block(peer, request, eb.encoded).start
+        _ <- gate.reached.take
+        second <- typed(r.arrival.block(otherPeer, request, eb.encoded))
+        again <- gate.reached.tryTake
+        _ <- gate.open.complete(())
+        result <- first.joinWithNever
+        notes <- r.acquired
+        after <- r.shared.outstanding.get
+      yield
+        assertEquals((result, second), (Right(()), Right(())))
+        assertEquals(again, None, "the body is written once")
+        assertEquals(notes, Vector(bodyOf(request.point, eb)))
+        assertJobsLeft(after, request.point)
+    }
   }
 
   dirs.test("a body that arrives once its point holds it is dropped, not written again") { dir =>
@@ -1227,9 +1253,9 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       for
         log <- Ref.of[IO, Vector[Written]](Vector.empty)
         r <- rig(new Recording(rocks, log), asking)
-        first <- typed(r.arrival.block(peer, request, eb.encoded))
+        first <- r.block(peer, request, eb.encoded)
         held <- r.shared.outstanding.get
-        again <- typed(r.arrival.block(otherPeer, request, eb.encoded))
+        again <- r.block(otherPeer, request, eb.encoded)
         after <- r.shared.outstanding.get
         notes <- r.acquired
         writes <- log.get
@@ -1242,7 +1268,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   }
 
   dirs.test(
-    "of two replies with a closure's transactions whose writes overlap, the closure is acquired once"
+    "of two replies with a closure's transactions, the one that comes while the other is written is dropped"
   ) { dir =>
     val txs = Vector.tabulate(2)(tx)
     val eb = body(txs)
@@ -1253,16 +1279,24 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         waiting <- Ref.of[IO, List[TxsGate]](gates)
         r <- rig(new GatedTxs(store, waiting), asking)
         requests <- acquired(r, eb, request)
-        clients <- Vector(peer, otherPeer).traverse(id =>
-          typed(r.arrival.blockTxs(id, requests.head, txs)).start
+        first <- r.blockTxs(peer, requests.head, txs).start
+        _ <- gates.head.reached.get
+        second <- typed(
+          r.arrival.blockTxs(
+            otherPeer,
+            requests.head,
+            txs,
+            f => IO.raiseError(new AssertionError(f.toString))
+          )
         )
-        _ <- gates.traverse_(_.reached.get)
-        _ <- gates.traverse_(_.open.complete(()))
-        results <- clients.traverse(_.joinWithNever)
+        unwritten <- waiting.get.map(_.size)
+        _ <- gates.head.open.complete(())
+        result <- first.joinWithNever
         notes <- r.acquired
       yield
         assertEquals(requests.size, 1)
-        assertEquals(results, Vector(Right(()), Right(())))
+        assertEquals((result, second), (Right(()), Right(())))
+        assertEquals(unwritten, 1, "the transactions are written once")
         assertEquals(
           notes,
           Vector(bodyOf(request.point, eb), LeiosAcquisition.EbTxs(request.point))
@@ -1285,7 +1319,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       r <- rig(store, asking)
       requests <- acquired(r, first, request)
       _ <- requests.traverse_(req =>
-        typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(firstTxs)))
+        r.blockTxs(peer, req, offsetsOf(req).map(firstTxs))
           .map(assertEquals(_, Right(())))
       )
       held <- r.shared.outstanding.get
@@ -1296,7 +1330,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       // the one request the decision logic makes of a peer that offers the closure
       _ = assertEquals(nextRequests.size, 1)
       _ <- nextRequests.traverse_(req =>
-        typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(secondTxs)))
+        r.blockTxs(peer, req, offsetsOf(req).map(secondTxs))
           .map(assertEquals(_, Right(())))
       )
       notes <- r.acquired
@@ -1357,9 +1391,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         )
         requests <- acquired(r, eb, request)
         writes <- log.get
-        _ <- requests.traverse_(req =>
-          typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs)))
-        )
+        _ <- requests.traverse_(req => r.blockTxs(peer, req, offsetsOf(req).map(txs)))
         notes <- r.acquired
         whole <- ok(rocks.lookupEbClosure(request.point))
       yield
@@ -1433,10 +1465,10 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           _ <- r.shared.outstanding.set(reasking)
           laterRequests <- acquired(r, eb, later)
           bodies <- r.acquired
-          _ <- requests.traverse_(req => typed(r.arrival.blockTxs(peer, req, txs)))
+          _ <- requests.traverse_(req => r.blockTxs(peer, req, txs))
           one <- r.acquired
           between <- r.shared.outstanding.get
-          _ <- laterRequests.traverse_(req => typed(r.arrival.blockTxs(peer, req, txs)))
+          _ <- laterRequests.traverse_(req => r.blockTxs(peer, req, txs))
           other <- r.acquired
         yield
           assertEquals(request.point.hash, later.point.hash)
@@ -1463,7 +1495,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       for
         r <- rig(store, asking)
         requests <- acquired(r, eb, request)
-        _ <- requests.traverse_(req => typed(r.arrival.blockTxs(peer, req, txs)))
+        _ <- requests.traverse_(req => r.blockTxs(peer, req, txs))
         first <- r.acquired
         _ <- Vector(again, newest).traverse_(p =>
           r.shared.toFocus.offer(announcedAt(p)) *> LeiosFetchKernel.focusAnnounced(r.shared)
@@ -1500,11 +1532,11 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
-        _ <- typed(r.arrival.block(peer, request, eb.encoded))
+        _ <- r.block(peer, request, eb.encoded)
         held <- r.shared.outstanding.get
         (reasking, newer) = asked(eb.encoded, size(eb), closure(eb), held, 12)
         _ <- r.shared.outstanding.set(reasking)
-        _ <- typed(r.arrival.block(peer, newer, eb.encoded))
+        _ <- r.block(peer, newer, eb.encoded)
         both <- r.shared.outstanding.get
       yield
         assertJobsLeft(both, request.point)
@@ -1550,10 +1582,10 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       for
         r <- rig(store, asking)
         requests <- acquired(r, eb, request)
-        _ <- r.arrival.forged(announcing(p.slot, forged), forged)
+        _ <- r.forged(announcing(p.slot, forged), forged)
         notes <- r.acquired
         // the peer's transactions then come for nothing
-        late <- requests.traverse(req => typed(r.arrival.blockTxs(peer, req, txs)))
+        late <- requests.traverse(req => r.blockTxs(peer, req, txs))
         after <- r.shared.outstanding.get
         later <- r.acquired
       yield
@@ -1572,7 +1604,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     val eb = forgedAt(10).body
     def at(n: Long): EbPoint = EbPoint(slot(n), LeiosEb.hashOf(eb.transactions.toVector))
     def forge(r: Rig, n: Long): IO[Vector[LeiosAcquisition]] =
-      r.arrival.forged(announcing(slot(n), forgedAt(n)), forgedAt(n)) *> r.acquired
+      r.forged(announcing(slot(n), forgedAt(n)), forgedAt(n)) *> r.acquired
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, LeiosOutstanding.empty[Id](StdGen.mk(4), slot(0)))
@@ -1601,14 +1633,16 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         for
           gate <- (Queue.unbounded[IO, Unit], Deferred[IO, Unit]).mapN(BodyGate.apply)
           r <- rig(new Gated(store, gate), asking)
-          client <- typed(r.arrival.block(peer, request, eb.encoded)).start
+          // the client goes on to wait for its next request, and is stopped there
+          client <- (typed(r.arrival.block(peer, request, eb.encoded)) *> IO.never[Unit]).start
           _ <- gate.reached.take
-          stopping <- client.cancel.start
+          _ <- client.cancel
           _ <- gate.open.complete(())
-          _ <- stopping.joinWithNever
+          fatal <- r.fatal
           notes <- r.acquired
           after <- r.shared.outstanding.get
         yield
+          assertEquals(fatal, None)
           assertEquals(notes, Vector(bodyOf(request.point, eb)))
           assertJobsLeft(after, request.point)
       }
@@ -1621,56 +1655,22 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       val failing = new Failing(store, LeiosStoreError.Closed)
       for
         r <- rig(failing, asking)
-        // the answer is the peer's to give and it gave it: what reaches the node's sink is the
-        // store's error, and nothing is settled or reported
-        result <- typed(r.arrival.block(peer, request, eb.encoded))
-        error <- r.fatal.get
+        // the answer is the peer's to give and it gave it: what the receipts' scope fails with is
+        // the store's error, and nothing is settled or reported
+        result <- r.block(peer, request, eb.encoded)
+        error <- r.fatal
         after <- r.shared.outstanding.get
         notes <- r.acquired
       yield
         assertEquals(result, Right(()))
-        assertEquals(error, LeiosStoreError.Closed)
+        assertEquals(error, Some(LeiosStoreError.Closed))
         assertEquals(notes, Vector.empty)
         assertEquals(held(after, request.point), Some(EbFetchState.NoBody))
     }
   }
 
-  dirs.test("the store's failure stops the node also where the client was stopped meanwhile") {
+  dirs.test("an answer the writer's queue has no room for waits, and another with it is dropped") {
     dir =>
-      val eb = body(Vector.tabulate(3)(tx))
-      val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
-      stored(dir / "leios").use { store =>
-        for
-          gate <- (Queue.unbounded[IO, Unit], Deferred[IO, Unit]).mapN(BodyGate.apply)
-          log <- Deferred[IO, Unit]
-          r <- rig(
-            new Gated(new Failing(store, LeiosStoreError.Closed), gate),
-            asking,
-            logging = log.get
-          )
-          control <- TestControl.execute(
-            typed(r.arrival.block(peer, request, eb.encoded)).start
-              .flatMap(client => gate.reached.take *> client.cancel)
-          )
-          // the stop waits for the write, which is at the gate
-          _ <- control.tick
-          waiting <- control.results
-          // it does not wait for the failure's report, whose log is held
-          _ <- gate.open.complete(()) *> control.tick
-          stopped <- control.results
-          _ <- log.complete(()) *> control.tick
-          error <- r.fatal.tryGet
-        yield
-          assertEquals(waiting, None)
-          assert(stopped.exists(_.isSuccess), s"$stopped")
-          assertEquals(error, Some(LeiosStoreError.Closed))
-      }
-  }
-
-  dirs.test("an answer the writer's queue has no room for waits, and can be stopped waiting") {
-    dir =>
-      // three answers with one body come while the queue is full: each waits, and one is stopped
-      // there; once there is room the first of the others settles, and nothing is left of the third
       val eb = body(Vector.tabulate(3)(tx))
       val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
       stored(dir / "leios").use { store =>
@@ -1678,20 +1678,18 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           full <- (Queue.unbounded[IO, Unit], Deferred[IO, Unit]).mapN(BodyGate.apply)
           landed <- Ref.of[IO, Vector[Written]](Vector.empty)
           r <- rig(new Full(new Recording(store, landed), full), asking)
-          answer = (id: Id) => typed(r.arrival.block(id, request, eb.encoded))
-          staying <- Vector(peer, otherPeer).traverse(answer(_).start)
-          stopped <- answer(peer).start
-          _ <- full.reached.take.replicateA_(3)
-          _ <- stopped.cancel
+          waiting <- r.block(peer, request, eb.encoded).start
+          _ <- full.reached.take
+          dropped <- typed(r.arrival.block(otherPeer, request, eb.encoded))
           before <- (landed.get, r.acquired).tupled
           _ <- full.open.complete(())
-          results <- staying.traverse(_.joinWithNever)
+          result <- waiting.joinWithNever
           writes <- landed.get
           notes <- r.acquired
         yield
           assertEquals(before, (Vector.empty, Vector.empty))
-          assertEquals(results, Vector(Right(()), Right(())))
-          assertEquals(writes, Vector.fill(2)(Written.Body(Vector.empty)))
+          assertEquals((result, dropped), (Right(()), Right(())))
+          assertEquals(writes, Vector(Written.Body(Vector.empty)))
           assertEquals(notes, Vector(bodyOf(request.point, eb)))
       }
   }
@@ -1786,6 +1784,12 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   /** A store whose writer's queue is full until `room` opens. */
   private final class Full(underlying: LeiosStore[IO], room: BodyGate)
       extends ForwardingLeiosStore(underlying):
+    override def trySubmit[R](write: LeiosWrite[R])(using
+        Raise[IO, LeiosStoreError]
+    ): IO[LeiosSubmission[IO, R]] =
+      room.open.tryGet.flatMap(
+        _.fold(IO.pure(LeiosSubmission.Full[IO, R]()))(_ => underlying.trySubmit(write))
+      )
     override def submit[R](write: LeiosWrite[R], poll: Poll[IO])(using
         Raise[IO, LeiosStoreError]
     ): IO[LeiosPromise[IO, R]] =
