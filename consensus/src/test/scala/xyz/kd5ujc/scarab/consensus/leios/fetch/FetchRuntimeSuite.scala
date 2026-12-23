@@ -3,17 +3,21 @@ package xyz.kd5ujc.scarab.consensus.leios.fetch
 
 import cats.data.{NonEmptyMap, NonEmptySet, State}
 import cats.syntax.all.*
+import scala.collection.immutable.SortedMap
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   EbBounds,
+  ElId,
   IsBigLedgerPeer,
   JobCommitment,
   LeiosJob,
-  LeiosJobId
+  LeiosJobId,
+  LeiosJobPool,
+  StdGen
 }
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 import FetchRuntime.given
@@ -24,10 +28,8 @@ import FetchRuntimeSuite.*
   * flag is the notices told since it was last taken.
   *
   * Not here: "charge and blocked traces replay captured ownership exactly once" needs the traces
-  * (S13). "Obsolete and unfocused TX heads keep physical debt without a failure penalty" builds its
-  * four variants from the outstanding state (S9); here it runs on their common answer, that the job
-  * is not needed. The cases whose fixture asks `workStillNeeded` of TX work take its answer as a
-  * predicate until S9 can ask it.
+  * (S13). The cases whose fixture asks `workStillNeeded` of TX work take its answer as a predicate,
+  * but for the one whose subject that answer is, which builds the outstanding state.
   */
 class FetchRuntimeSuite extends munit.FunSuite:
 
@@ -722,18 +724,34 @@ class FetchRuntimeSuite extends munit.FunSuite:
     )
   }
 
-  // "obsolete and unfocused TX heads keep physical debt without a failure penalty", with the answer
-  // of `workStillNeeded` given: its four variants (completed, pruned, unfocused, all jobs
-  // completed) all answer that the overdue job is needed no more, which S9 derives from the
-  // outstanding state.
-  test("an overdue TX head nobody needs keeps its physical debt without a failure penalty") {
-    withTxHeads((_, _, _) =>
+  test("obsolete and unfocused TX heads keep physical debt without a failure penalty") {
+    withTxHeads((_, first, _) =>
       facts.map(before =>
-        val (expired, charges) = expireHeadsObserved(at(10000), _ => false)(before)
-        assertEquals(charges, Nil)
-        assertEquals(score(expired), 0.0)
-        assert(expired.blocked(0), "keeps FIFO debt")
-        assertEquals(expired.ledger, before.ledger)
+        val pool = LeiosJobPool.of(
+          bytes(65536),
+          128,
+          SortedMap(0 -> (LeiosTxHash.fromBytes(Bytes(Vector.fill(32)(0.toByte))), bytes(1000)))
+        )
+        val out = List(first, slot(first, 6)).foldLeft(
+          FetchOutstanding.empty[Int](StdGen.mk(0), Word64.fromUnsigned(0))
+        )((o, p) =>
+          o.recordReferencedPoint(p, None)
+            .acquireEbBody(p, pool)
+            .focusElectionIfUnfocused(ElId(p.slot, Bytes(Vector.fill(28)(0.toByte))), p.hash)
+        )
+        assertEquals(score(expireHeads(at(10000), out.stillNeeds)(before)), 1.0, "still needed")
+        List(
+          "completed" -> out.copy(ebState = out.ebState - first),
+          "pruned" -> out.copy(ebState = out.ebState.empty),
+          "unfocused" -> out.copy(elFocus = out.elFocus.empty),
+          "all jobs completed" -> out.abandonClosure(first)
+        ).foreach { (label, current) =>
+          val (expired, charges) = expireHeadsObserved(at(10000), current.stillNeeds)(before)
+          assertEquals(charges, Nil, label)
+          assertEquals(score(expired), 0.0, label)
+          assert(expired.blocked(0), s"$label keeps FIFO debt")
+          assertEquals(expired.ledger, before.ledger, label)
+        }
       )
     )
   }
@@ -1073,27 +1091,29 @@ object FetchRuntimeSuite:
   val rt: FetchRuntime[Reader, Int] = FetchRuntime[Reader, Int]
   val config: FetchConfig = FetchConfig.default
 
-  def env(admission: Admission): RuntimeEnv = RuntimeEnv(config, admission)
+  def env(admission: Admission, settings: FetchConfig = config): RuntimeEnv =
+    RuntimeEnv(settings, admission)
 
-  /** The facts, the samples each reader gives, whether the runtime closes, and the readiness flag:
-    * set by a notice, cleared when taken.
+  /** The facts, the samples each reader gives, whether the runtime closes, the readiness flag, set
+    * by a notice and cleared when taken, and the configuration.
     */
   final case class World(
       state: RuntimeState[Reader, Int],
       samples: Map[Reader, Option[RttObservation]],
       admission: Admission,
-      ready: Boolean
+      ready: Boolean,
+      settings: FetchConfig
   )
 
   object World:
-    val initial: World = World(RuntimeState.empty, Map.empty, Admission.Open, false)
+    val initial: World = World(RuntimeState.empty, Map.empty, Admission.Open, false, config)
 
   type Script[A] = State[World, A]
 
   /** One `atomically`: the transition's run, its notice raising the flag; a fault changes nothing.
     */
   def atomically[A](tx: Tx[A]): Script[Either[RuntimeError, A]] = State(world =>
-    tx.run(env(world.admission), world.state) match
+    tx.run(env(world.admission, world.settings), world.state) match
       case Left(error) => (world, Left(error))
       case Right((notice, state, value)) =>
         (
@@ -1122,11 +1142,13 @@ object FetchRuntimeSuite:
       now: MonotonicTime,
       request: FetchRequest
   ): Script[Either[AdmissionRejection, Key]] =
-    State
-      .inspect[World, Option[RttObservation]](world =>
-        world.state.liveSession(client).flatMap(s => world.samples.get(s.roundTrips)).flatten
-      )
-      .flatMap(rtt => need(rt.enqueueRequest[Tx](client, now, rtt, request)))
+    sampleOf(client).flatMap(rtt => need(rt.enqueueRequest[Tx](client, now, rtt, request)))
+
+  /** The sample the client's live session reads (`connectionRtt`). */
+  def sampleOf(client: ClientRef[Int]): Script[Option[RttObservation]] =
+    State.inspect(world =>
+      world.state.liveSession(client).flatMap(s => world.samples.get(s.roundTrips)).flatten
+    )
 
   def admitted(result: Either[AdmissionRejection, Key]): Key =
     result.fold(reason => munit.Assertions.fail(s"admission rejected: $reason"), identity)
