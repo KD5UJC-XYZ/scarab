@@ -1,0 +1,54 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.OfferTimes": {
+   "class": "Mirror",
+   "digest": "ed6c397004f2a73a",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      831,
+      836
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "OfferTimes"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OfferTimes#noted": {
+   "class": "Mirror",
+   "digest": "409a533da2951da5",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      838,
+      848
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "noteOfferTime"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object consensus.leios.fetch.OfferTimes",
+    "val consensus.leios.fetch.OfferTimes.none"
+   ],
+   "reason": "the companion object of a type, and the times of a peer that has offered nothing, noteOfferTime's Nothing"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/OfferTimes.scala"
+}

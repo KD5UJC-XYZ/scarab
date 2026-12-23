@@ -1,0 +1,177 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.FetchSelection": {
+   "class": "Mirror",
+   "digest": "12f36c004fc6d6a7",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      205,
+      208
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "FetchSelection"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.RequestSummary": {
+   "class": "Mirror",
+   "digest": "d649002fa2289386",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "note": "the point and the job as one Work",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      173,
+      186
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "FetchRequest"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.UsageSummary": {
+   "class": "Mirror",
+   "digest": "509c6d675fe998e6",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      187,
+      200
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "FetchUsage"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestSummary.of": {
+   "class": "Mirror",
+   "digest": "29572432ec534246",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace/Policy.hs",
+     "lines": [
+      41,
+      49
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "requestSummaryOf"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.UsageSummary.of": {
+   "class": "Mirror",
+   "digest": "e9dc82b64858c9e6",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace/Policy.hs",
+     "lines": [
+      51,
+      58
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "usageSummary"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.FetchLimit": {
+   "class": "Mirror",
+   "digest": "ab7cde3c0ace6f1b",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      222,
+      223
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "FetchLimit"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.FetchObservation": {
+   "class": "Gap",
+   "digest": "234052c6a9b2bee0",
+   "note": "the three reports the decision makes; those of the runtime, and the traces they become, wait for the traces (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace/Policy.hs",
+     "lines": [
+      36,
+      39
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Observation"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.HedgeCause": {
+   "class": "Mirror",
+   "digest": "0945d7b594c8d2e1",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      210,
+      211
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "FetchHedgeCause"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "given consensus.leios.fetch.FetchLimit.given_Order_FetchLimit",
+    "given consensus.leios.fetch.FetchLimit.given_Ordering_FetchLimit",
+    "object consensus.leios.fetch.FetchLimit",
+    "object consensus.leios.fetch.RequestSummary",
+    "object consensus.leios.fetch.UsageSummary"
+   ],
+   "reason": "the companion object of a type, and the derived order of the limits; its members are listed by their own keys"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/FetchObservation.scala"
+}
