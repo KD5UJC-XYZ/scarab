@@ -1,0 +1,10 @@
+name = "iog/hash-sigs-plutus"
+version = "0.1.0"
+compiler = "v1.1.21"
+plutus = "v3"
+description = "PoC: hash-based signature verification (Lamport, WOTS+, XMSS) in Plutus, with CPU/mem cost measurement"
+
+[[dependencies]]
+name = "aiken-lang/stdlib"
+version = "v2.2.0"
+source = "github"

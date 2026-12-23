@@ -1,0 +1,10 @@
+name = "scarab-demo/classical-guard"
+version = "0.1.0"
+compiler = "v1.1.21"
+plutus = "v3"
+description = "Ed25519 script guard for the guard-migration demo: IOG's SLH-DSA vault (cardano-pq-explorations 87cfed6d) with the signature check swapped for verifyEd25519Signature"
+
+[[dependencies]]
+name = "aiken-lang/stdlib"
+version = "v2.2.0"
+source = "github"
