@@ -56,6 +56,21 @@ object Progress:
     */
   final case class InvalidChunkBound(bytes: Long) extends DomainError
 
+  /** The most bytes one reply may have: a `Word` in the reference (`sizeLimitForState`,
+    * ouroboros-network `Driver/Limits.hs:378` at b658ab88), so never negative. One above the
+    * largest receive buffer is that buffer ([[ReceiveBuffer.MaxArray]]).
+    */
+  opaque type MessageLimit = Int
+
+  object MessageLimit:
+    def from(bytes: Long): Either[InvalidMessageLimit, MessageLimit] =
+      Either.cond(0 <= bytes, bytes.min(ReceiveBuffer.MaxArray).toInt, InvalidMessageLimit(bytes))
+
+    extension (limit: MessageLimit) def bytes: Int = limit
+
+  /** A limit on a reply's bytes that is negative. */
+  final case class InvalidMessageLimit(bytes: Long) extends DomainError
+
   /** The wire boundary of one reply: the bytes it consumed, without the input it left over, and the
     * read time of the chunk that held its last byte (`MessageReceipt`, `Driver/Progress.hs` 52-59
     * at b658ab88).

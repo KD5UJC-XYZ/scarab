@@ -80,12 +80,15 @@ trait MuxChannel[F[_]]:
     * `deadline` is the protocol's time limit in `state`, which its `Timeout` names: it limits the
     * decoding of the reply, not the scope's acquisition or the reply's completion, and its
     * `Timeout` is told to the scope and raised, as the reference's `ExceededTimeLimit` is
-    * (`Driver/Limits.hs` 375-391 and 306-316 at b658ab88). `maxBytes` is the protocol's size limit;
-    * one above the largest buffer, `Int.MaxValue` bytes, is that largest buffer. The handshake
-    * channel refuses an observed receive (`UnexpectedProtocol`).
+    * (`Driver/Limits.hs` 375-391 and 306-316 at b658ab88). `limit` is the protocol's size limit.
+    * The handshake channel refuses an observed receive (`UnexpectedProtocol`).
+    *
+    * Observed receives of one channel take turns: one asked for while another runs acquires its
+    * scope only after that one has ended and its scope was told how, so no scope hears of another's
+    * reply (one reply at a time, ouroboros-network `docs/progress-driver.md` 80-92 at b658ab88).
     */
   def recvObserved[A](
-      maxBytes: Long,
+      limit: Progress.MessageLimit,
       observer: Progress.Observer[F],
       acquire: F[Progress.ReceiveScope[F]],
       deadline: ProtocolDeadline,
@@ -1472,35 +1475,35 @@ object Mux:
       receive(maxBytes, decoder.initial)(decoder.resumeForMux)
 
     def recvObserved[A](
-        maxBytes: Long,
+        limit: Progress.MessageLimit,
         observer: Progress.Observer[F],
         acquire: F[Progress.ReceiveScope[F]],
         deadline: ProtocolDeadline,
         state: String
     )(decoder: IncrementalDecoder[A])(using Handle[F, NetworkError]): F[A] =
-      handshakeInput match
-        case Some(_) =>
-          NetworkError
-            .IllegalTransition(id, NetworkError.RuntimeViolation.UnexpectedProtocol(id))
-            .raise[F, A]
-        case None =>
-          // the scope registered, the decoder is started, and only its steps are timed: the
-          // reply's receipt is told outside the limit, still under the channel's lock
-          // (`recvMessageObserved` and `recvMessage`, `Driver/Limits.hs` 306-316 and 375-391 at
-          // b658ab88)
+      if id == Protocols.Handshake then
+        NetworkError
+          .IllegalTransition(id, NetworkError.RuntimeViolation.UnexpectedProtocol(id))
+          .raise[F, A]
+      else
+        // the lock is taken before the scope is acquired and held until the scope was told of the
+        // receive's end, so that receives take turns. The scope registered, the decoder is started,
+        // and only its steps are timed: the reply's receipt is told outside the limit
+        // (`recvMessageObserved` and `recvMessage`, `Driver/Limits.hs` 306-316 and 375-391 at
+        // b658ab88)
+        lock.lock.surround(
           Progress.observed(observer, acquire) { scope =>
             val observing = Observing(observer, scope)
-            val limit = maxBytes.min(Int.MaxValue.toLong).toInt
             F.delay(decoder.initial).flatMap { initial =>
-              val decoded = receiving(limit, initial, Some(observing))(decoder.resumeForMux)
-              lock.lock.surround(
-                Timed
-                  .within(deadline, id, state)(decoded)
-                  .product(observing.trailing)
-                  .flatMap((value, trailing) => observing.complete(trailing).as(value))
-              )
+              val decoded =
+                receiving(limit.bytes, initial, Some(observing))(decoder.resumeForMux)
+              Timed
+                .within(deadline, id, state)(decoded)
+                .product(observing.trailing)
+                .flatMap((value, trailing) => observing.complete(trailing).as(value))
             }
           }
+        )
 
     /** An observed receive's observer and the scope of its reply. */
     private final case class Observing(
