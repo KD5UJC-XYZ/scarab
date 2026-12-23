@@ -134,8 +134,8 @@ enum InputPublication derives CanEqual:
 
 /** One client run at a peer: its request numbers, its queues and what it observed (`Session`,
   * `Runtime.hs:144-190` at ee9649b0). `R` is how the round trip of the client's connection is read
-  * (`connectionRtt`), which admission reads; the transitions only keep it. `reportedBlocked` and
-  * `pressure` are for traces and are not here.
+  * (`connectionRtt`), which admission reads; the transitions only keep it. `reportedBlocked` is for
+  * traces and is not here.
   *
   * @param queued
   *   requests admitted and not yet taken by the client, the queue the reference shares with the
@@ -150,6 +150,8 @@ enum InputPublication derives CanEqual:
   *   when the last byte of the last complete reply was read
   * @param receiverReady
   *   when the handler of the last reply finished
+  * @param pressure
+  *   the limits that refused this peer's work in the last pass of the decision, as last reported
   */
 final case class Session[R, P](
     invocation: Invocation,
@@ -164,6 +166,7 @@ final case class Session[R, P](
     receiverReady: Option[MonotonicTime],
     localHandler: LocalHandler,
     input: InputPublication,
+    pressure: SortedSet[FetchLimit],
     closurePenalty: PeerPenalty
 ):
   /** `localHandler || publishingInput`: the head's time is not the peer's. */
@@ -195,6 +198,7 @@ object Session:
       None,
       LocalHandler.Free,
       InputPublication.Waiting,
+      SortedSet.empty,
       PeerPenalty.Clear
     )
 

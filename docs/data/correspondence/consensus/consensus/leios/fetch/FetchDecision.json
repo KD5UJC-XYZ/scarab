@@ -1,0 +1,105 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.FetchDecision": {
+   "class": "Mirror",
+   "digest": "c849bed1b4de56eb",
+   "evidence": [
+    "FetchDecisionSuite",
+    "FetchBookkeepingSuite"
+   ],
+   "note": "the runtime and the connection round trip are given by FetchTransactions; nothing in the node uses it until the fetch client is switched (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      770,
+      881
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "assignRequestsObserved"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchDecision#assignRequests": {
+   "class": "Mirror",
+   "digest": "93900ba158d48ccd",
+   "evidence": [
+    "FetchDecisionSuite",
+    "FetchBookkeepingSuite"
+   ],
+   "note": "each atomically of the reference is one FetchTransactions step; orderedOffers, admitObserved and assignJobs are private to the class",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      770,
+      881
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "assignRequestsObserved"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchDecision.closureSources": {
+   "class": "Mirror",
+   "digest": "b4e9d9092215971a",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      1015,
+      1035
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "orderedClosureSources"
+    }
+   ]
+  },
+  "type consensus.leios.fetch.FetchDecision.ClosureOfferTimes": {
+   "class": "Mirror",
+   "digest": "eefc06e7409b1822",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      1011,
+      1013
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ClosureOfferTimes"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.fetch.FetchTransactions#atomically",
+    "def consensus.leios.fetch.FetchTransactions#withRoundTrip",
+    "trait consensus.leios.fetch.FetchTransactions"
+   ],
+   "reason": "how the decision runs each atomically of the reference over the shared facts: the runtime's Ref is the node's"
+  },
+  {
+   "definitions": [
+    "object consensus.leios.fetch.FetchDecision"
+   ],
+   "reason": "the companion object of a type; its members are listed by their own keys"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/FetchDecision.scala"
+}

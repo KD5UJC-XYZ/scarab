@@ -105,8 +105,8 @@
   },
   "class consensus.leios.fetch.Session": {
    "class": "Gap",
-   "digest": "cef0d0d991b2900e",
-   "note": "the command queue is a value of the session, not the TVar of the kernel's peer registration, whose keys of an earlier invocation takeRequest skips; connectionRtt is a reader of any type, which the transitions only keep; reportedBlocked and pressure, which only traces read, wait for the traces (#1809)",
+   "digest": "8820f3a7a099fefe",
+   "note": "the command queue is a value of the session, not the TVar of the kernel's peer registration, whose keys of an earlier invocation takeRequest skips; connectionRtt is a reader of any type, which the transitions only keep; reportedBlocked, which only traces read, waits for the traces (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
