@@ -170,7 +170,7 @@
     {
      "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
      "lines": [
-      305,
+      280,
       310
      ],
      "repository": "IntersectMBO/ouroboros-network",
