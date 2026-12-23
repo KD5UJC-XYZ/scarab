@@ -24,11 +24,11 @@ import xyz.kd5ujc.scarab.storage.{
   NetworkIdentityFile,
   PlutusVmDatabase,
   RocksUtxoCheckpoint,
-  RocksUtxoStore,
   SnapshotCheck,
   SnapshotSidecar,
   SnapshotV9,
   SnapshotV10,
+  StaleStageCleanup,
   StateBacking,
   StateSnapshot,
   UtxoCheckpoint
@@ -66,6 +66,9 @@ object SclsBase:
       checkpoint: UtxoCheckpoint[F]
   ):
     def entries(using Raise[F, StorageError]): Stream[F, (TxIn, TxOut)] = checkpoint.entries
+
+  private[storage] def stagePrefix(database: java.nio.file.Path): String =
+    s"scarab-scls-base-${StaleStageCleanup.ownerTag(database)}-"
 
   /** Resolve both paths before creating scratch data. Returning the real scratch path prevents a
     * configured symlink from redirecting later writes into the source database.
@@ -178,9 +181,14 @@ object SclsBase:
         guard(checkpointDir)(CheckpointDigest.admit(checkpointDir.toNioPath, binding))
       )
       _ <- Resource.eval(lift(admitted.leftMap(Error.Storage(_))))
+      dbReal <- Resource.eval(guard(config.db)(config.db.toNioPath.toRealPath()))
+      prefix = stagePrefix(dbReal)
+      _ <- Resource.eval(
+        StaleStageCleanup.sweep[F](scratch.toNioPath, StaleStageCleanup.StageMatch.Prefix(prefix))
+      )
       logs <- Resource.make(guard(scratch) {
-        Path.fromNioPath(Files.createTempDirectory(scratch.toNioPath, "scarab-scls-base-"))
-      })(path => guard(path)(RocksUtxoStore.deleteTree(path.toNioPath)))
+        Path.fromNioPath(Files.createTempDirectory(scratch.toNioPath, prefix))
+      })(path => guard(path)(StaleStageCleanup.deleteTreeNoFollow(path.toNioPath)))
       checkpoint <- RocksUtxoCheckpoint.resource[F](checkpointDir, logs)
       stamp <- Resource.eval(checkpoint.flushed)
       _ <- Resource.eval(

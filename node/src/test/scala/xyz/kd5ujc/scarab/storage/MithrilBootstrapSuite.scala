@@ -551,3 +551,72 @@ class MithrilBootstrapSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         emptyStage(root)
     }
   }
+
+  test(
+    "stale Mithril stages and nested import stages are removed on the next bootstrap while live, sibling, symlink and non-directory entries stay intact"
+  ) {
+    StorageTestKit.tempDir.use { root =>
+      val cache = root / "cache"
+      val requested = config(root, Client.Source.Cached(cache))
+      val client = new Client[IO]:
+        def acquire(request: Client.Request, work: Path)(using
+            Raise[IO, Client.Error]
+        ): IO[Client.Verified] =
+          val directory = work / "verified"
+          writeVerifiedInput(directory, requested.immutable.identity)
+            .as(Client.Verified(directory, id, request.network, id, Bytes.empty))
+      val staleMithril = root / s"${Bootstrap.stagePrefix("db")}stale"
+      val staleNestedImport = root / s".${Bootstrap.stagePrefix("db")}stale.import-nested"
+      val siblingOther = root / s"${Bootstrap.stagePrefix("other")}live"
+      val symlinkStage = root / s"${Bootstrap.stagePrefix("db")}symlink"
+      val regularFile = root / s"${Bootstrap.stagePrefix("db")}file"
+      val nestedLockFile = root / s".${Bootstrap.stagePrefix("db")}stale.scarab-lock"
+      val outsideTop = root / "outside-top"
+      val outsideNested = root / "outside-nested"
+      for
+        _ <- IO.blocking {
+          Files.createDirectory(cache.toNioPath)
+          Files.createDirectories(outsideTop.toNioPath)
+          Files.writeString((outsideTop / "keep.txt").toNioPath, "top-safe")
+          Files.createDirectories(outsideNested.toNioPath)
+          Files.writeString((outsideNested / "keep.txt").toNioPath, "nested-safe")
+          Files.createDirectories(staleMithril.toNioPath)
+          Files.writeString((staleMithril / "partial").toNioPath, "dead-mithril")
+          Files.createSymbolicLink((staleMithril / "escape").toNioPath, outsideNested.toNioPath)
+          Files.createDirectories(staleNestedImport.toNioPath)
+          Files.writeString((staleNestedImport / "partial").toNioPath, "dead-import")
+          Files.createDirectories(siblingOther.toNioPath)
+          Files.createSymbolicLink(symlinkStage.toNioPath, outsideTop.toNioPath)
+          Files.writeString(regularFile.toNioPath, "not-a-dir")
+          Files.writeString(nestedLockFile.toNioPath, "")
+        }
+        blocked <- StorageTestKit.ok(DatabaseOwnership.resource[IO](root / "db").use { _ =>
+          attempt(bootstrap(requested, client))
+        })
+        stillThereWhileLocked <- IO.blocking(
+          Files.isDirectory(staleMithril.toNioPath) &&
+            Files.isDirectory(staleNestedImport.toNioPath)
+        )
+        succeeded <- attempt(bootstrap(requested, client))
+      yield
+        assertEquals(
+          blocked,
+          Left(Bootstrap.Error.Storage(StorageError.DatabaseInUse((root / "db").toString)))
+        )
+        assert(
+          stillThereWhileLocked,
+          "Mithril stages must not be removed while ownership lock is held"
+        )
+        assert(succeeded.isRight, succeeded.toString)
+        assert(!Files.exists(staleMithril.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(
+          !Files.exists(staleNestedImport.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        )
+        assert(Files.isDirectory(siblingOther.toNioPath))
+        assert(Files.isSymbolicLink(symlinkStage.toNioPath))
+        assertEquals(Files.readString((outsideTop / "keep.txt").toNioPath), "top-safe")
+        assertEquals(Files.readString((outsideNested / "keep.txt").toNioPath), "nested-safe")
+        assert(Files.isRegularFile(regularFile.toNioPath))
+        assert(Files.isRegularFile(nestedLockFile.toNioPath))
+    }
+  }

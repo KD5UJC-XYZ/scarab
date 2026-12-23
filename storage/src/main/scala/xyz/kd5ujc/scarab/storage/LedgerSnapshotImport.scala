@@ -111,6 +111,8 @@ object LedgerSnapshotImport:
   private final case class Batch(utxo: Utxo, pending: Vector[(TxIn, TxOut)])
   private val BatchSize = 1024
 
+  private[storage] def stagePrefix(dbName: String): String = s".$dbName.import-"
+
   def run[F[_]: Async](config: Config)(using
       outer: Handle[F, Error],
       env: Ask[F, ConsensusMirrorEnv],
@@ -142,12 +144,12 @@ object LedgerSnapshotImport:
         )
           .flatMap(exists => F.whenA(exists)(Error.Collision(name).raise[F, Unit]))
       }
-    val stage = Resource.make(
-      guard(config.db.toString) {
-        val db = config.db.toNioPath.toAbsolutePath.normalize()
-        Path.fromNioPath(JFiles.createTempDirectory(db.getParent, s".${db.getFileName}.import-"))
-      }
-    )(dir => guard(dir.toString)(RocksUtxoStore.deleteTree(dir.toNioPath)))
+    def stageResource(parent: java.nio.file.Path, prefix: String): Resource[F, Path] =
+      Resource.make(
+        guard(config.db.toString)(
+          Path.fromNioPath(JFiles.createTempDirectory(parent, prefix))
+        )
+      )(dir => guard(dir.toString)(StaleStageCleanup.deleteTreeNoFollow(dir.toNioPath)))
 
     /** The bytes copied are the bytes hashed and subsequently consumed; no second source read. */
     def copy(source: Path, target: Path): F[Bytes] =
@@ -344,14 +346,33 @@ object LedgerSnapshotImport:
     DatabaseOwnership
       .resource[F](config.db)
       .use { _ =>
-        collision *> stage.use { stage =>
-          for
-            materialized <- materialize(stage)
-            (source, evidence) = materialized
-            report <- prepare(stage, source, evidence)
-            _ <- publish[F](stage, config.db, Move.native[F])
-          yield report
-        }
+        for
+          _ <- collision
+          resolved <- DatabaseOwnership.resolve[F](config.db)
+          parentAndName <- (
+            Option(resolved.toNioPath.getParent),
+            Option(resolved.toNioPath.getFileName)
+          ) match
+            case (Some(parent), Some(fileName)) => F.pure((parent, fileName.toString))
+            case _ =>
+              StorageError
+                .Io(
+                  config.db.toString,
+                  new java.io.IOException(s"database path has no parent: $resolved")
+                )
+                .raise[F, (java.nio.file.Path, String)]
+          (parent, dbName) = parentAndName
+          prefix = stagePrefix(dbName)
+          _ <- StaleStageCleanup.sweep[F](parent, StaleStageCleanup.StageMatch.Prefix(prefix))
+          report <- stageResource(parent, prefix).use { stage =>
+            for
+              materialized <- materialize(stage)
+              (source, evidence) = materialized
+              report <- prepare(stage, source, evidence)
+              _ <- publish[F](stage, config.db, Move.native[F])
+            yield report
+          }
+        yield report
       }
       .handleErrorWith {
         case e: java.io.IOException =>

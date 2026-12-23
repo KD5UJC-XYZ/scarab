@@ -786,3 +786,96 @@ class SclsBaseSuite extends CatsEffectSuite:
       yield ()
     }
   }
+
+  test(
+    "stale SCLS base, import and export stages are removed once unlocked while live, sibling, symlink and non-directory entries stay intact"
+  ) {
+    tempDir.use { root =>
+      for
+        config <- fixture(root)
+        otherDb = root / "other-db"
+        _ <- IO.blocking(Files.createDirectories(otherDb.toNioPath))
+        dbReal <- IO.blocking(config.db.toNioPath.toRealPath())
+        otherReal <- IO.blocking(otherDb.toNioPath.toRealPath())
+        staleBase = root / s"${SclsBase.stagePrefix(dbReal)}stale"
+        staleImport = root / s"${SclsImport.stagePrefix(dbReal)}stale"
+        staleExport = root / s"${SclsInterchange.exportStagePrefix(dbReal)}stale"
+        siblingImport = root / s"${SclsImport.stagePrefix(otherReal)}live"
+        siblingBase = root / s"${SclsBase.stagePrefix(otherReal)}live"
+        symlinkImport = root / s"${SclsImport.stagePrefix(dbReal)}symlink"
+        regularImport = root / s"${SclsImport.stagePrefix(dbReal)}file"
+        outsideTop = root / "outside-top"
+        outsideNested = root / "outside-nested"
+        _ <- IO.blocking {
+          Files.createDirectories(outsideTop.toNioPath)
+          Files.writeString((outsideTop / "keep.txt").toNioPath, "top-safe")
+          Files.createDirectories(outsideNested.toNioPath)
+          Files.writeString((outsideNested / "keep.txt").toNioPath, "nested-safe")
+          Files.createDirectories(staleBase.toNioPath)
+          Files.writeString((staleBase / "LOG").toNioPath, "stale-base")
+          Files.createDirectories(staleImport.toNioPath)
+          Files.writeString((staleImport / "partial").toNioPath, "stale-import")
+          Files.createSymbolicLink((staleImport / "escape").toNioPath, outsideNested.toNioPath)
+          Files.createDirectories(staleExport.toNioPath)
+          Files.writeString((staleExport / "state.scls").toNioPath, "stale-export")
+          Files.createDirectories(siblingImport.toNioPath)
+          Files.createDirectories(siblingBase.toNioPath)
+          Files.createSymbolicLink(symlinkImport.toNioPath, outsideTop.toNioPath)
+          Files.writeString(regularImport.toNioPath, "not-a-dir")
+        }
+        // Holding DatabaseOwnership on config.db blocks SclsBase and leaves all stages untouched.
+        blocked <- ok(DatabaseOwnership.resource[IO](config.db).use { _ =>
+          attempt(SclsBase.resource[IO](config).use(_ => IO.unit))
+        })
+        stillThereWhileLocked <- IO.blocking(
+          Files.isDirectory(staleBase.toNioPath) &&
+            Files.isDirectory(staleImport.toNioPath) &&
+            Files.isDirectory(staleExport.toNioPath)
+        )
+        // Next SclsBase + SclsImport removes stale base and import stages without touching others.
+        imported <- attempt(SclsBase.resource[IO](config).use { base =>
+          importing(
+            SclsImport
+              .resource[IO](
+                base,
+                base.context,
+                Stream.emits(referenceScls.value).covary[IO],
+                root,
+                importConfig
+              )
+              .use(_ => IO.unit)
+          )
+        })
+        // Next SclsInterchange.exportFile removes stale export stage.
+        exported <- interchange(
+          SclsInterchange.exportFile[IO](
+            SclsInterchange.ExportConfig(
+              config,
+              root / "out.scls",
+              SclsRecord.Summary("stale cleanup export", "Scarab", None),
+              importConfig.projection
+            )
+          )
+        )
+      yield
+        assertEquals(
+          blocked,
+          Left(SclsBase.Error.Storage(StorageError.DatabaseInUse(config.db.toString)))
+        )
+        assert(
+          stillThereWhileLocked,
+          "SCLS stages must not be removed while database ownership lock is held"
+        )
+        assertEquals(imported, Right(Right(())))
+        assert(exported.isRight, exported.toString)
+        assert(!Files.exists(staleBase.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(!Files.exists(staleImport.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(!Files.exists(staleExport.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(Files.isDirectory(siblingImport.toNioPath))
+        assert(Files.isDirectory(siblingBase.toNioPath))
+        assert(Files.isSymbolicLink(symlinkImport.toNioPath))
+        assertEquals(Files.readString((outsideTop / "keep.txt").toNioPath), "top-safe")
+        assertEquals(Files.readString((outsideNested / "keep.txt").toNioPath), "nested-safe")
+        assert(Files.isRegularFile(regularImport.toNioPath))
+    }
+  }

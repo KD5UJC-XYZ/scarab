@@ -8,5 +8,13 @@
   "enum storage.scls.SclsInterchange.Error": null,
   "object storage.scls.SclsInterchange": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def storage.scls.SclsInterchange.exportStagePrefix"
+   ],
+   "reason": "Scarab's base-database-scoped staging prefix for SCLS export stale-stage cleanup under DatabaseOwnership (#1157)"
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/scls/SclsInterchange.scala"
 }

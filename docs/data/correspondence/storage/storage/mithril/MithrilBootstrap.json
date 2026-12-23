@@ -13,5 +13,14 @@
   "object storage.mithril.MithrilBootstrap.DirectorySync": null,
   "trait storage.mithril.MithrilBootstrap.DirectorySync": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def storage.mithril.MithrilBootstrap.isStaleStageName",
+    "def storage.mithril.MithrilBootstrap.stagePrefix"
+   ],
+   "reason": "Scarab's destination-scoped staging directory prefix and stale-stage predicate for Mithril bootstrap cleanup under DatabaseOwnership (#1157)"
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/mithril/MithrilBootstrap.scala"
 }

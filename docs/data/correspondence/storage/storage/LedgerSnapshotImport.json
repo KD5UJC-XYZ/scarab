@@ -16,5 +16,13 @@
   "object storage.LedgerSnapshotImport.Move": null,
   "trait storage.LedgerSnapshotImport.Move": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def storage.LedgerSnapshotImport.stagePrefix"
+   ],
+   "reason": "Scarab's database-scoped staging directory prefix for offline ledger snapshot import stale-stage cleanup under DatabaseOwnership (#1157)"
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/LedgerSnapshotImport.scala"
 }

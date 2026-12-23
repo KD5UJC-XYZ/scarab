@@ -1,0 +1,3 @@
+### Fixed (storage, #1157)
+
+- **Stale checkpoint `.tmp` directories and abandoned import, Mithril and SCLS stages are now collected.** Leftover RocksDB `<stem>.tmp` checkpoint directories are removed during start-up trim (`StateBacking.isTmpStem`, `UtxoBacking.trim`) without touching valid checkpoints, unrelated entries, or symbolic links. Abandoned offline staging directories for `LedgerSnapshotImport`, `MithrilBootstrap` (including nested ledger-import stages), and SCLS (`SclsBase`, `SclsImport`, `SclsInterchange`) are scoped to the database whose `DatabaseOwnership` lock is held and swept safely before creating a new stage, never deleting stages owned by a live process or following symbolic links. No persisted format changes.

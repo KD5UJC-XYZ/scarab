@@ -48,12 +48,13 @@ trait StateBacking[F[_], S]:
     */
   def retain(stems: Set[String])(using Raise[F, StorageError]): F[Unit]
 
-  /** [[retain]] at a start, best effort: each checkpoint that no listed snapshot refers to is
-    * deleted on its own, and one that cannot be is returned with why, never raised, as the
-    * reference's deletion of a temporary snapshot directory, its tables included, catches every
-    * failure (`defaultDeleteSnapshotIfTemporary`, ouroboros-consensus 82ecba32
+  /** [[retain]] at a start, best effort: each checkpoint that no listed snapshot refers to, and
+    * each leftover RocksDB temporary checkpoint directory ([[StateBacking.isTmpStem]]), is deleted
+    * on its own, and one that cannot be is returned with why, never raised, as the reference's
+    * deletion of a temporary snapshot directory, its tables included, catches every failure
+    * (`defaultDeleteSnapshotIfTemporary`, ouroboros-consensus 82ecba32
     * `Storage/LedgerDB/Snapshots.hs:316-330`). The checkpoints are those of snapshots the restore
-    * deleted and any a stopped earlier start left behind.
+    * deleted and any a stopped or killed earlier run left behind.
     */
   def trim(stems: Set[String])(using Raise[F, StorageError]): F[Vector[(String, StorageError)]]
 
@@ -81,6 +82,14 @@ object StateBacking:
 
   /** Whether `name` is a name [[stem]] gives. */
   def isStem(name: String): Boolean = Stem.matches(name)
+
+  private val TmpSuffix = ".tmp"
+
+  /** Whether `name` is the temporary directory RocksDB builds a checkpoint in (`<stem>.tmp`) before
+    * renaming it to `<stem>` ([[isStem]]).
+    */
+  def isTmpStem(name: String): Boolean =
+    name.endsWith(TmpSuffix) && isStem(name.stripSuffix(TmpSuffix))
 
 /** How a chain state holds the handle on its UTxO set. */
 trait UtxoHandle[S]:
@@ -169,20 +178,22 @@ final class UtxoBacking[F[_]: Sync, S](store: UtxoStore[F], root: Path)(using
   ): F[Vector[(String, StorageError)]] =
     val nio = root.toNioPath
     guard(root.toString) {
-      if !java.nio.file.Files.isDirectory(nio) then Vector.empty
+      if !java.nio.file.Files.isDirectory(nio, java.nio.file.LinkOption.NOFOLLOW_LINKS) then
+        Vector.empty
       else
         Using.resource(java.nio.file.Files.list(nio)) { dirs =>
           import scala.jdk.CollectionConverters.*
-          dirs.iterator.asScala
-            .filter(d =>
-              StateBacking.isStem(d.getFileName.toString) &&
-                !stems.contains(d.getFileName.toString)
-            )
-            .toVector
+          dirs.iterator.asScala.filter { d =>
+            val name = d.getFileName.toString
+            val matches =
+              StateBacking.isTmpStem(name) ||
+                (StateBacking.isStem(name) && !stems.contains(name))
+            matches && java.nio.file.Files.isDirectory(d, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+          }.toVector
         }
     }.flatMap(
       _.traverseFilter(d =>
-        F.blocking(RocksUtxoStore.deleteTree(d))
+        F.blocking(StaleStageCleanup.deleteTreeNoFollow(d))
           .attempt
           .map(_.left.toOption.map(e => d.getFileName.toString -> StorageError.Io(d.toString, e)))
       )

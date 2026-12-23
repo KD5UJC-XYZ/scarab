@@ -1031,3 +1031,141 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
       yield ()
     }
   }
+
+  test(
+    "stale import stages are removed on the next import while live, sibling, symlink and non-directory entries stay intact"
+  ) {
+    tempDir.use { root =>
+      for
+        input <- source(root, Era.Conway)
+        (ledger, db, _, _) = input
+        stale = root / s"${LedgerSnapshotImport.stagePrefix("db")}stale"
+        siblingOther = root / s"${LedgerSnapshotImport.stagePrefix("other")}live"
+        symlinkStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}symlink"
+        regularFile = root / s"${LedgerSnapshotImport.stagePrefix("db")}file"
+        outsideTop = root / "outside-top"
+        outsideNested = root / "outside-nested"
+        _ <- IO.blocking {
+          JFiles.createDirectories(outsideTop.toNioPath)
+          JFiles.writeString((outsideTop / "keep.txt").toNioPath, "top-safe")
+          JFiles.createDirectories(outsideNested.toNioPath)
+          JFiles.writeString((outsideNested / "keep.txt").toNioPath, "nested-safe")
+          JFiles.createDirectories(stale.toNioPath)
+          JFiles.writeString((stale / "partial").toNioPath, "dead-process")
+          JFiles.createSymbolicLink((stale / "escape").toNioPath, outsideNested.toNioPath)
+          JFiles.createDirectories(siblingOther.toNioPath)
+          JFiles.createSymbolicLink(symlinkStage.toNioPath, outsideTop.toNioPath)
+          JFiles.writeString(regularFile.toNioPath, "not-a-dir")
+        }
+        // While a live owner holds DatabaseOwnership on db, import is refused and stale is NOT removed.
+        blocked <- ok(DatabaseOwnership.resource[IO](db).use { _ =>
+          attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+        })
+        stillThereWhileLocked <- IO.blocking(JFiles.isDirectory(stale.toNioPath))
+        // Once the owner is gone, the next import cleans stale and succeeds.
+        imported <- attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+      yield
+        assertEquals(blocked, Left(Error.Storage(StorageError.DatabaseInUse(db.toString))))
+        assert(stillThereWhileLocked, "stage must not be removed while ownership lock is held")
+        assert(imported.isRight, imported.toString)
+        assert(!JFiles.exists(stale.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(JFiles.isDirectory(siblingOther.toNioPath))
+        assert(JFiles.isSymbolicLink(symlinkStage.toNioPath))
+        assertEquals(JFiles.readString((outsideTop / "keep.txt").toNioPath), "top-safe")
+        assertEquals(JFiles.readString((outsideNested / "keep.txt").toNioPath), "nested-safe")
+        assert(JFiles.isRegularFile(regularFile.toNioPath))
+    }
+  }
+
+  test(
+    "SCLS file import removes stale target stages once unlocked and never removes stages owned by a live process or sibling target"
+  ) {
+    val codec = SclsExport.Config(
+      SclsStreaming.Config.fromInts(1024 * 1024, 1000, 4096).fold(e => fail(e.toString), identity),
+      SclsEntrySorter.Config.fromInt(1024 * 1024).fold(e => fail(e.toString), identity)
+    )
+    def interchange[A](
+        body: Handle[IO, SclsInterchange.Error] ?=> IO[A]
+    ): IO[Either[SclsInterchange.Error, A]] =
+      Handle
+        .allow[SclsInterchange.Error](body.map(_.asRight[SclsInterchange.Error]))
+        .rescue(e => IO.pure(Left(e)))
+    tempDir.use { root =>
+      for
+        input <- source(root, Era.Conway)
+        (ledger, db, state, _) = input
+        pt = anchor(state)
+        _ <- attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+          .map(_.fold(e => fail(e.message), identity))
+        base = SclsBase.Config(db, root, pt, setup.identity)
+        artifact = root / "state.scls"
+        _ <- interchange(
+          SclsInterchange.exportFile[IO](
+            SclsInterchange.ExportConfig(
+              base,
+              artifact,
+              SclsRecord.Summary("stale cleanup test", "Scarab", None),
+              codec
+            )
+          )
+        ).map(_.fold(e => fail(e.toString), identity))
+        target = root / "target"
+        otherTarget = root / "other-target"
+        _ <- IO.blocking {
+          JFiles.createDirectories((target / "immutable").toNioPath)
+          JFiles.createDirectories(otherTarget.toNioPath)
+          val files = JFiles.list((db / "immutable").toNioPath)
+          try
+            files.iterator().asScala.foreach { p =>
+              JFiles.copy(p, (target / "immutable").toNioPath.resolve(p.getFileName))
+            }
+          finally files.close()
+        }
+        _ <- ok(NetworkIdentityFile.write[IO](target, setup.identity))
+        targetReal <- IO.blocking(target.toNioPath.toRealPath())
+        otherReal <- IO.blocking(otherTarget.toNioPath.toRealPath())
+        stale = root / s"${SclsImport.stagePrefix(targetReal)}stale"
+        siblingStage = root / s"${SclsImport.stagePrefix(otherReal)}live"
+        symlinkStage = root / s"${SclsImport.stagePrefix(targetReal)}symlink"
+        regularFile = root / s"${SclsImport.stagePrefix(targetReal)}file"
+        outsideTop = root / "outside-top"
+        outsideNested = root / "outside-nested"
+        _ <- IO.blocking {
+          JFiles.createDirectories(outsideTop.toNioPath)
+          JFiles.writeString((outsideTop / "keep.txt").toNioPath, "top-safe")
+          JFiles.createDirectories(outsideNested.toNioPath)
+          JFiles.writeString((outsideNested / "keep.txt").toNioPath, "nested-safe")
+          JFiles.createDirectories(stale.toNioPath)
+          JFiles.writeString((stale / "partial").toNioPath, "dead-scls")
+          JFiles.createSymbolicLink((stale / "escape").toNioPath, outsideNested.toNioPath)
+          JFiles.createDirectories(siblingStage.toNioPath)
+          JFiles.createSymbolicLink(symlinkStage.toNioPath, outsideTop.toNioPath)
+          JFiles.writeString(regularFile.toNioPath, "not-a-dir")
+        }
+        importCfg = SclsInterchange.ImportConfig(
+          base,
+          artifact,
+          target,
+          setup.geometry.byron.epochSlots,
+          SclsImport.Config(codec)
+        )
+        blocked <- ok(DatabaseOwnership.resource[IO](target).use { _ =>
+          interchange(SclsInterchange.importFile[IO](importCfg))
+        })
+        stillThereWhileLocked <- IO.blocking(JFiles.isDirectory(stale.toNioPath))
+        imported <- interchange(SclsInterchange.importFile[IO](importCfg))
+      yield
+        assertEquals(
+          blocked,
+          Left(SclsInterchange.Error.Storage(StorageError.DatabaseInUse(target.toString)))
+        )
+        assert(stillThereWhileLocked, "SCLS stage must not be removed while ownership lock is held")
+        assert(imported.isRight, imported.toString)
+        assert(!JFiles.exists(stale.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(JFiles.isDirectory(siblingStage.toNioPath))
+        assert(JFiles.isSymbolicLink(symlinkStage.toNioPath))
+        assertEquals(JFiles.readString((outsideTop / "keep.txt").toNioPath), "top-safe")
+        assertEquals(JFiles.readString((outsideNested / "keep.txt").toNioPath), "nested-safe")
+        assert(JFiles.isRegularFile(regularFile.toNioPath))
+    }
+  }

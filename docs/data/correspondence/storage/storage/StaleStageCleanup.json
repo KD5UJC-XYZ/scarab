@@ -1,0 +1,16 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def storage.StaleStageCleanup.deleteTreeNoFollow",
+    "def storage.StaleStageCleanup.matches",
+    "def storage.StaleStageCleanup.ownerTag",
+    "def storage.StaleStageCleanup.sweep",
+    "enum storage.StaleStageCleanup.StageMatch",
+    "object storage.StaleStageCleanup"
+   ],
+   "reason": "Scarab-specific filesystem cleanup of stale staging and temporary checkpoint directories left by a killed process, guarded by DatabaseOwnership and never following symbolic links (#1157)"
+  }
+ ],
+ "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/StaleStageCleanup.scala"
+}

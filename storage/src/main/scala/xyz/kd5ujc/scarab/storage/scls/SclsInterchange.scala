@@ -20,8 +20,8 @@ import xyz.kd5ujc.scarab.storage.{
   DatabaseOwnership,
   LedgerSnapshotImport,
   PlutusVmDatabase,
-  RocksUtxoStore,
-  SnapshotPoint
+  SnapshotPoint,
+  StaleStageCleanup
 }
 
 /** Offline file boundary. Output stays unpublished until its closed bytes have been read back;
@@ -89,13 +89,16 @@ object SclsInterchange:
     def fresh(path: Path): F[Unit] =
       guard(path)(Files.exists(path.toNioPath, LinkOption.NOFOLLOW_LINKS))
         .flatMap(found => F.whenA(found)(outer.raise[Error, Unit](Error.Collision(path))))
-    def stage(parent: Path): Resource[F, Path] = Resource.make(guard(parent) {
-      Path.fromNioPath(Files.createTempDirectory(parent.toNioPath, ".scarab-scls-"))
-    })(path => guard(path)(RocksUtxoStore.deleteTree(path.toNioPath)))
+    def stage(parent: Path, prefix: String): Resource[F, Path] = Resource.make(guard(parent) {
+      Path.fromNioPath(Files.createTempDirectory(parent.toNioPath, prefix))
+    })(path => guard(path)(StaleStageCleanup.deleteTreeNoFollow(path.toNioPath)))
     def ioErrors[A](path: Path)(body: F[A]): F[A] = body.handleErrorWith {
       case error: IOException => outer.raise(Error.Storage(StorageError.Io(path.toString, error)))
       case other              => F.raiseError(other)
     }
+
+  private[storage] def exportStagePrefix(baseDatabase: java.nio.file.Path): String =
+    s".scarab-scls-${StaleStageCleanup.ownerTag(baseDatabase)}-"
 
   def exportFile[F[_]: Async](config: ExportConfig)(using
       outer: Handle[F, Error],
@@ -112,7 +115,13 @@ object SclsInterchange:
         for
           external <- SclsBase.externalScratch[F](config.base.db, parent)
           _ <- fresh(config.out)
-          report <- stage(external).use { stage =>
+          baseReal <- guard(config.base.db)(config.base.db.toNioPath.toRealPath())
+          prefix = exportStagePrefix(baseReal)
+          _ <- StaleStageCleanup.sweep[F](
+            external.toNioPath,
+            StaleStageCleanup.StageMatch.Prefix(prefix)
+          )
+          report <- stage(external, prefix).use { stage =>
             val output = stage / "state.scls"
             for
               generated <- Resource
@@ -208,7 +217,14 @@ object SclsInterchange:
             report <- SclsBase.resource[F](config.base).use { base =>
               val scratch = Path.fromNioPath(target.getParent)
               SclsImport
-                .resource[F](base, base.context, files.readAll(config.input), scratch, config.codec)
+                .resourceFor[F](
+                  base,
+                  base.context,
+                  files.readAll(config.input),
+                  scratch,
+                  config.codec,
+                  Path.fromNioPath(target)
+                )
                 .use { prepared =>
                   LedgerSnapshotImport.publish[F](
                     prepared.directory,

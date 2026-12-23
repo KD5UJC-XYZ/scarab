@@ -708,6 +708,44 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
+  test(
+    "a leftover checkpoint .tmp directory is deleted at the start without touching valid checkpoints"
+  ) {
+    tempDir.use { dir =>
+      for
+        log1 <- events(dir)
+        _ <- runWith(dir, 600, 60, log1, Some("rocksdb"))
+        snaps <- snapshotsIn(dir)
+        validStem = snaps.head.fileName.toString.stripSuffix(".bin")
+        checkpointsRoot = dir / "utxo" / "checkpoints"
+        validDir = checkpointsRoot / validStem
+        tmpDir = checkpointsRoot / s"$validStem.tmp"
+        unrelatedTmp = checkpointsRoot / "operator-copy.tmp"
+        _ <- IO.blocking {
+          JFiles.createDirectories(tmpDir.toNioPath)
+          JFiles.write((tmpDir / "000001.sst").toNioPath, Array[Byte](1, 2, 3))
+          JFiles.createDirectories(unrelatedTmp.toNioPath)
+        }
+        log2 <- events(dir)
+        state <- whileOpen(dir, log2)(
+          IO.blocking(
+            (
+              JFiles.exists(tmpDir.toNioPath),
+              JFiles.isDirectory(validDir.toNioPath),
+              JFiles.isDirectory(unrelatedTmp.toNioPath)
+            )
+          )
+        )
+        seen <- log2.get
+      yield
+        assertEquals(state, (false, true, true))
+        assertEquals(
+          seen.collect { case StorageEvent.SnapshotRestored(name, _) => name }.toList,
+          List(snaps.head.fileName.toString)
+        )
+    }
+  }
+
   /** Whether block `i` changed the UTxO set: a Shelley-based block whose changes carry its number.
     */
   private def changesUtxo(i: Int): Boolean = headers(i) match

@@ -84,15 +84,86 @@ class StateBackingSuite extends CatsEffectSuite:
         RocksUtxoStore.resource[IO](dir / "live").use { store =>
           val root = dir / "checkpoints"
           val backing = new UtxoBacking[IO, MirrorState](store, root)
+          val tmpDir = root / s"${StateBacking.stem(anchor)}.tmp"
           for
             _ <- backing.checkpoint(anchor)
             _ <- backing.checkpoint(other)
-            _ <- IO.blocking(JFiles.createDirectories((root / "operator-copy").toNioPath))
+            _ <- IO.blocking {
+              JFiles.createDirectories((root / "operator-copy").toNioPath)
+              JFiles.createDirectories(tmpDir.toNioPath)
+            }
             _ <- backing.retain(Set(StateBacking.stem(anchor)))
           yield
             assert(JFiles.isDirectory((root / StateBacking.stem(anchor)).toNioPath))
             assert(!JFiles.exists((root / StateBacking.stem(other)).toNioPath))
             assert(JFiles.isDirectory((root / "operator-copy").toNioPath))
+            assert(JFiles.isDirectory(tmpDir.toNioPath))
+        }
+      }
+    }
+  }
+
+  test("isTmpStem matches only RocksDB temporary checkpoint directory names") {
+    val valid = StateBacking.stem(anchor)
+    assert(StateBacking.isTmpStem(s"$valid.tmp"))
+    assert(!StateBacking.isTmpStem(valid))
+    assert(!StateBacking.isTmpStem(s"$valid.tmp.tmp"))
+    assert(!StateBacking.isTmpStem("operator-copy.tmp"))
+    assert(!StateBacking.isTmpStem(".tmp"))
+    assert(!StateBacking.isTmpStem("snapshot-7-1.tmp"))
+  }
+
+  test(
+    "trim removes leftover <stem>.tmp directories while preserving retained checkpoints, unrelated entries and symlink targets"
+  ) {
+    tempDir.use { dir =>
+      ok {
+        RocksUtxoStore.resource[IO](dir / "live").use { store =>
+          val root = dir / "checkpoints"
+          val backing = new UtxoBacking[IO, MirrorState](store, root)
+          val retainedStem = StateBacking.stem(anchor)
+          val orphanStem = StateBacking.stem(other)
+          val retainedTmp = root / s"$retainedStem.tmp"
+          val orphanTmp = root / s"$orphanStem.tmp"
+          val unrelatedDir = root / "operator-copy"
+          val unrelatedTmp = root / "operator-copy.tmp"
+          val symlinkTmp = root / "snapshot-00000000000000000009-9.tmp"
+          val regularFileTmp = root / "snapshot-00000000000000000010-10.tmp"
+          val outsideTop = dir / "outside-top"
+          val outsideNested = dir / "outside-nested"
+          for
+            _ <- backing.checkpoint(anchor)
+            _ <- backing.checkpoint(other)
+            _ <- IO.blocking {
+              JFiles.createDirectories(outsideTop.toNioPath)
+              JFiles.writeString((outsideTop / "keep.txt").toNioPath, "top-safe")
+              JFiles.createDirectories(outsideNested.toNioPath)
+              JFiles.writeString((outsideNested / "keep.txt").toNioPath, "nested-safe")
+              JFiles.createDirectories(retainedTmp.toNioPath)
+              JFiles.writeString((retainedTmp / "000001.sst").toNioPath, "stale")
+              JFiles.createSymbolicLink(
+                (retainedTmp / "escape").toNioPath,
+                outsideNested.toNioPath
+              )
+              JFiles.createDirectories(orphanTmp.toNioPath)
+              JFiles.createDirectories(unrelatedDir.toNioPath)
+              JFiles.createDirectories(unrelatedTmp.toNioPath)
+              JFiles.createSymbolicLink(symlinkTmp.toNioPath, outsideTop.toNioPath)
+              JFiles.writeString(regularFileTmp.toNioPath, "not-a-dir")
+            }
+            failures <- backing.trim(Set(retainedStem))
+          yield
+            assertEquals(failures, Vector.empty)
+            assert(JFiles.isDirectory((root / retainedStem).toNioPath))
+            assert(!JFiles.exists((root / orphanStem).toNioPath))
+            assert(!JFiles.exists(retainedTmp.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            assert(!JFiles.exists(orphanTmp.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            assert(JFiles.isDirectory(unrelatedDir.toNioPath))
+            assert(JFiles.isDirectory(unrelatedTmp.toNioPath))
+            assert(JFiles.isSymbolicLink(symlinkTmp.toNioPath))
+            assertEquals(JFiles.readString((outsideTop / "keep.txt").toNioPath), "top-safe")
+            assertEquals(JFiles.readString((outsideNested / "keep.txt").toNioPath), "nested-safe")
+            assert(JFiles.isRegularFile(regularFileTmp.toNioPath))
         }
       }
     }

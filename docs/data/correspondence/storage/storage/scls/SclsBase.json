@@ -14,5 +14,13 @@
   "val storage.scls.SclsBase.Source#snapshot": null,
   "val storage.scls.SclsBase.Source#utxo": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def storage.scls.SclsBase.stagePrefix"
+   ],
+   "reason": "Scarab's database-scoped scratch prefix for SCLS base log staging cleanup under DatabaseOwnership (#1157)"
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/scls/SclsBase.scala"
 }

@@ -55,6 +55,12 @@ object MithrilBootstrap:
       artifact: MithrilClient.Artifact
   )
 
+  private[storage] def stagePrefix(destinationName: String): String =
+    s".$destinationName.mithril-"
+
+  private[storage] def isStaleStageName(destinationName: String, name: String): Boolean =
+    StaleStageCleanup.matches(StaleStageCleanup.StageMatch.Mithril(destinationName), name)
+
   /** `leiosLocks` is the instance of the Leios stores' permits the process makes once and gives
     * every open of a Leios store ([[LeiosStoreLocks]]); the import of the blocks opens one.
     */
@@ -228,21 +234,32 @@ object MithrilBootstrap:
         case MithrilClient.Source.Cached(original) =>
           separate(original)(destination.toNioPath)
       report <- DatabaseOwnership.resource[F](destination).use { _ =>
-        val stage = Resource.make(
-          guard(destination.toString) {
-            val resolved = destination.toNioPath
-            val parent = resolved.getParent.toRealPath()
-            Path.fromNioPath(
-              JFiles.createTempDirectory(parent, s".${resolved.getFileName}.mithril-")
-            )
-          }
-        )(path => guard(path.toString)(RocksUtxoStore.deleteTree(path.toNioPath)))
         for
           _ <- fresh(destination)
           _ <- config.request.source match
             case MithrilClient.Source.Download => F.unit
             case MithrilClient.Source.Cached(original) =>
               separate(original)(destination.toNioPath)
+          parentAndName <- guard(destination.toString) {
+            val resolved = destination.toNioPath
+            (Option(resolved.getParent), Option(resolved.getFileName)) match
+              case (Some(rawParent), Some(fileName)) =>
+                Right((rawParent.toRealPath(), fileName.toString))
+              case _ =>
+                Left(
+                  StorageError.Io(
+                    destination.toString,
+                    new java.io.IOException(s"database path has no parent: $resolved")
+                  )
+                )
+          }.flatMap(_.fold(_.raise[F, (JPath, String)], F.pure))
+          (parent, destName) = parentAndName
+          _ <- StaleStageCleanup.sweep[F](parent, StaleStageCleanup.StageMatch.Mithril(destName))
+          stage = Resource.make(
+            guard(destination.toString)(
+              Path.fromNioPath(JFiles.createTempDirectory(parent, stagePrefix(destName)))
+            )
+          )(path => guard(path.toString)(StaleStageCleanup.deleteTreeNoFollow(path.toNioPath)))
           result <- stage.use(path =>
             prepare(path).flatTap(_ => publish(path, destination, DirectorySync.native[F]))
           )
