@@ -217,6 +217,12 @@
     "val node.forge.Forger.DijkstraHeaders.Reference"
    ],
    "reason": "Scala plumbing: the settings the forger writes a Dijkstra header by, chosen once at start, and the reference builds' value of it (pq-prototype branch only)"
+  },
+  {
+   "definitions": [
+    "enum node.forge.Forger.Saying"
+   ],
+   "reason": "Scala plumbing: what the scheduling stream folds to say each epoch's leaderSchedule line, a computed schedule or a change of chain or clock; the reference publishes no schedule (#1101)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Forger.scala"
