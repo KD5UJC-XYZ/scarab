@@ -137,6 +137,18 @@ final class UtxoBacking[F[_]: Sync, S](store: UtxoStore[F], root: Path)(using
       guard(dir.toString)(CheckpointDigest.of(dir.toNioPath))
         .map(CheckpointBinding.Bound(UtxoKeyLayout.current, _))
 
+  /** Recognizable checkpoint backend on disk in an existing directory `nio`: `Memory` when it holds
+    * `utxo.bin` without RocksDB's `CURRENT`, `RocksDb` when it holds `CURRENT` without `utxo.bin`,
+    * `None` when it is empty or holds neither unambiguously.
+    */
+  private def checkpointBackend(nio: java.nio.file.Path): Option[UtxoStore.Backend] =
+    val hasMemory = java.nio.file.Files.isRegularFile(nio.resolve("utxo.bin"))
+    val hasRocks = java.nio.file.Files.exists(nio.resolve("CURRENT"))
+    (hasMemory, hasRocks) match
+      case (true, false) => Some(UtxoStore.Backend.Memory)
+      case (false, true) => Some(UtxoStore.Backend.RocksDb)
+      case _             => None
+
   def admit(anchor: Option[BlockRef], binding: CheckpointBinding)(using
       Raise[F, StorageError]
   ): F[Either[StorageError, Unit]] =
@@ -144,29 +156,48 @@ final class UtxoBacking[F[_]: Sync, S](store: UtxoStore[F], root: Path)(using
       case None => F.pure(Left(StorageError.Missing("snapshot anchor")))
       case Some(a) =>
         val dir = dirOf(a)
-        guard(dir.toString)(CheckpointDigest.admit(dir.toNioPath, binding))
+        guard(dir.toString) {
+          val nio = dir.toNioPath
+          // Check for a recognizable foreign backend before digest admission, so a damaged foreign
+          // checkpoint is kept as `BackendMismatch` rather than deleted as `DigestMismatch`, as
+          // the reference checks `MetadataBackendMismatch` before `snapshotChecksum`
+          // (ouroboros-consensus 82ecba32 `Storage/LedgerDB/V2/InMemory.hs:247-273`).
+          val foreign =
+            binding != CheckpointBinding.Unbacked &&
+              java.nio.file.Files.isDirectory(nio) &&
+              (store.backend, checkpointBackend(nio)).tupled.exists((ours, found) => ours != found)
+          if foreign then
+            Left(StorageError.UtxoCheckpoint(dir.toString, CheckpointProblem.BackendMismatch))
+          else CheckpointDigest.admit(nio, binding)
+        }
 
   def restore(anchor: Option[BlockRef])(using cats.mtl.Raise[F, StorageError]): F[Boolean] =
     anchor match
       case None => F.pure(false)
       case Some(a) =>
         val dir = dirOf(a)
-        store.restore(dir).flatMap {
-          case true => F.pure(true)
-          case false =>
-            guard(dir.toString) {
-              val nio = dir.toNioPath
-              java.nio.file.Files.isDirectory(nio) &&
-              (java.nio.file.Files.exists(nio.resolve("CURRENT")) ||
-                java.nio.file.Files.isRegularFile(nio.resolve("utxo.bin")))
-            }.flatMap {
-              case true =>
-                StorageError
-                  .UtxoCheckpoint(dir.toString, CheckpointProblem.BackendMismatch)
-                  .raise[F, Boolean]
+        guard(dir.toString) {
+          val nio = dir.toNioPath
+          if !java.nio.file.Files.isDirectory(nio) then Left(CheckpointProblem.Absent)
+          else
+            (store.backend, checkpointBackend(nio)) match
+              case (_, None) =>
+                if java.nio.file.Files.exists(nio.resolve("CURRENT")) ||
+                  java.nio.file.Files.isRegularFile(nio.resolve("utxo.bin"))
+                then Right(())
+                else Left(CheckpointProblem.Absent)
+              case (Some(ours), Some(found)) if ours != found =>
+                Left(CheckpointProblem.BackendMismatch)
+              case _ => Right(())
+        }.flatMap {
+          case Left(problem) =>
+            StorageError.UtxoCheckpoint(dir.toString, problem).raise[F, Boolean]
+          case Right(()) =>
+            store.restore(dir).flatMap {
+              case true => F.pure(true)
               case false =>
                 StorageError
-                  .UtxoCheckpoint(dir.toString, CheckpointProblem.Absent)
+                  .UtxoCheckpoint(dir.toString, CheckpointProblem.BackendMismatch)
                   .raise[F, Boolean]
             }
         }

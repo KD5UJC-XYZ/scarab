@@ -486,6 +486,8 @@ final class RocksUtxoStore[F[_]: Sync] private (
     opened(d => Using.resource(d.newIterator())(it => fold(it, 0L)((n, _, _) => Right(n + 1))))
   }
 
+  override def backend: Option[UtxoStore.Backend] = Some(UtxoStore.Backend.RocksDb)
+
   def memory(using cats.mtl.Raise[F, StorageError]): F[Map[String, Long]] = guardE("utxo memory") {
     opened { d =>
       def prop(name: String): Option[(String, Long)] =

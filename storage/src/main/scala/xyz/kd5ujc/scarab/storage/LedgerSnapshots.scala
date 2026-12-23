@@ -110,20 +110,18 @@ object LedgerSnapshots:
       case _: StorageError.Corrupt[?] | _: StorageError.Missing |
           _: StorageError.ReferenceBuildMismatch | _: StorageError.UnknownReferenceBuild =>
         Delete
-      case StorageError.UtxoCheckpoint(
-            _,
-            CheckpointProblem.DigestMismatch(_, _) | CheckpointProblem.MixedKeyLayouts |
-            CheckpointProblem.IndexTooLarge(_) | CheckpointProblem.UnknownKeyLength(_)
-          ) =>
-        Delete
+      case StorageError.UtxoCheckpoint(_, problem) =>
+        problem match
+          case CheckpointProblem.DigestMismatch(_, _) | CheckpointProblem.MixedKeyLayouts |
+              CheckpointProblem.IndexTooLarge(_) | CheckpointProblem.UnknownKeyLength(_) =>
+            Delete
+          case CheckpointProblem.LayoutMismatch(_, _) | CheckpointProblem.Unbound |
+              CheckpointProblem.BackendMismatch =>
+            Keep
+          case CheckpointProblem.Absent =>
+            Stop
       case _: StorageError.VersionMismatch => Keep
-      case StorageError.UtxoCheckpoint(
-            _,
-            CheckpointProblem.LayoutMismatch(_, _) | CheckpointProblem.Unbound |
-            CheckpointProblem.BackendMismatch
-          ) =>
-        Keep
-      case _ => Stop
+      case _                               => Stop
 
   final case class Restored[S](
       snapshot: Option[(String, StateSnapshot[S])],

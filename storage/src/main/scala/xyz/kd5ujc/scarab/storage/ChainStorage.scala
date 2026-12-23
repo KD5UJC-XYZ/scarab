@@ -1448,16 +1448,25 @@ object ChainStorage:
             (for
               _ <- lastSlot.set(ref.slot)
               _ <- Clock[F].monotonic.flatMap(now => lastTaken.set(Some(now)))
-              settled <- backing.settled(state)
-              binding <- backing.checkpoint(ref)
-              _ <- supervisor.supervise(
-                SnapshotFailure
-                  .capture {
-                    snapshotLock.lock.surround(snapshot(ref, settled, binding))
-                  }
-                  .guarantee(busy.set(false))
-                  .flatMap(reportSnapshot)
-              )
+              // Do not overwrite an existing snapshot at this anchor (e.g. a kept snapshot from
+              // another UTxO backend), as the reference skips writing when that snapshot already
+              // exists on disk (ouroboros-consensus 82ecba32 `Storage/LedgerDB/V2/InMemory.hs:208-214`).
+              exists <- snapshots.list.map(_.contains(FileLedgerSnapshots.nameOf(ref)))
+              _ <-
+                if exists then busy.set(false)
+                else
+                  for
+                    settled <- backing.settled(state)
+                    binding <- backing.checkpoint(ref)
+                    _ <- supervisor.supervise(
+                      SnapshotFailure
+                        .capture {
+                          snapshotLock.lock.surround(snapshot(ref, settled, binding))
+                        }
+                        .guarantee(busy.set(false))
+                        .flatMap(reportSnapshot)
+                    )
+                  yield ()
             yield ()).onError(_ => busy.set(false))
         }
       }
@@ -1517,13 +1526,17 @@ object ChainStorage:
           val body = snapshotLock.lock.surround {
             (latest.get, written.get).flatMapN {
               case (Some((ref, state)), done) if !done.contains(ref) =>
-                for
-                  _ <- backing.advance(state)
-                  settled <- backing.settled(state)
-                  binding <- backing.checkpoint(ref)
-                  ok <- snapshot(ref, settled, binding)
-                  _ <- events.emit(StorageEvent.ShutdownSnapshot(Some(ref), ok))
-                yield ()
+                snapshots.list.map(_.contains(FileLedgerSnapshots.nameOf(ref))).flatMap {
+                  case true => events.emit(StorageEvent.ShutdownSnapshot(Some(ref), false))
+                  case false =>
+                    for
+                      _ <- backing.advance(state)
+                      settled <- backing.settled(state)
+                      binding <- backing.checkpoint(ref)
+                      ok <- snapshot(ref, settled, binding)
+                      _ <- events.emit(StorageEvent.ShutdownSnapshot(Some(ref), ok))
+                    yield ()
+                }
               case (_, done) => events.emit(StorageEvent.ShutdownSnapshot(done, false))
             }
           }
