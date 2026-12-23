@@ -57,12 +57,15 @@ object FnDsaSign:
     def fromBytes(bytes: Bytes): Option[Entropy] = Option.when(bytes.size == Size)(bytes)
 
     /** [[Size]] bytes of `random`. */
-    def draw[F[_]: Sync](random: SecureRandom): F[Entropy] =
-      Sync[F].delay {
-        val out = new Array[Byte](Size)
-        random.nextBytes(out)
-        Bytes.wrap(out)
-      }
+    def draw[F[_]: Sync](random: SecureRandom): F[Entropy] = Sync[F].delay(drawn(random))
+
+    /** [[Size]] bytes of `random`, drawn where it is called: for a signer whose caller asks for its
+      * randomised signature outside an effect, as the KES leaf's does ([[FnDsaLeafSigner]]).
+      */
+    private[jvm] def drawn(random: SecureRandom): Entropy =
+      val out = new Array[Byte](Size)
+      random.nextBytes(out)
+      Bytes.wrap(out)
 
     extension (entropy: Entropy) def bytes: Bytes = entropy
 

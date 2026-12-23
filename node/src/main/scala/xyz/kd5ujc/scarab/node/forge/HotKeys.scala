@@ -18,6 +18,7 @@ import xyz.kd5ujc.scarab.consensus.PraosConfig
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.kes.{KesSigningKey, Sum6KesSigning}
 import xyz.kd5ujc.scarab.crypto.pq.{PqKesKey, PqShim, PqVrfKey}
+import xyz.kd5ujc.scarab.crypto.pq.jvm.{FnDsaLeafSigner, FnDsaSign}
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
 import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, PraosVrfCertificate, VrfSigningKey}
 import xyz.kd5ujc.scarab.crypto.witness.VerificationError
@@ -852,6 +853,16 @@ object HotKeys:
         Some(Fatal.Internal(error))
       case PqShim.Failure.Malformed => None
 
+  /** A refusal of the JVM's KES leaf: a signature that none of its attempts gave is a failure of
+    * this block, as the library's error is; anything else, for a key the leaf made itself from a
+    * 32-byte seed, is a defect.
+    */
+  private def jvmLeafFailure(error: ForgeError, refusal: FnDsaLeafSigner.Refusal): Option[Fatal] =
+    refusal match
+      case FnDsaLeafSigner.Refusal.Sign(FnDsaSign.Refusal.NoSignature) => None
+      case FnDsaLeafSigner.Refusal.Sign(_) | FnDsaLeafSigner.Refusal.Keygen(_) =>
+        Some(Fatal.Internal(error))
+
   /** Typed nested crypto defects have the same terminal policy as raw exceptions. */
   private[forge] def infrastructureFailure(error: ForgeError): Option[Fatal] = error match
     case ForgeError.VrfInput(PraosVrfCertificate.Failure.InternalFailure(cause)) =>
@@ -867,8 +878,8 @@ object HotKeys:
     case ForgeError.KesEvolution(PqKesKey.Failure.Library(failure)) =>
       libraryFailure(error, failure)
     case ForgeError.KesKey(_, PqKesKey.Failure.Library(failure)) => libraryFailure(error, failure)
-    case ForgeError.KesEvolution(PqKesKey.Failure.Jvm(failure))  => libraryFailure(error, failure)
-    case ForgeError.KesKey(_, PqKesKey.Failure.Jvm(failure))     => libraryFailure(error, failure)
+    case ForgeError.KesEvolution(PqKesKey.Failure.Jvm(refusal))  => jvmLeafFailure(error, refusal)
+    case ForgeError.KesKey(_, PqKesKey.Failure.Jvm(refusal))     => jvmLeafFailure(error, refusal)
     case ForgeError.KeyFile(_, ForgeKeyProblem.Vrf(PqVrfKey.Failure.Library(failure))) =>
       libraryFailure(error, failure)
     case ForgeError.CertificateLibraryFailure(failure) => libraryFailure(error, failure)

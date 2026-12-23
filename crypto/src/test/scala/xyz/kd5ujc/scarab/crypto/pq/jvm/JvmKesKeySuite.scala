@@ -15,20 +15,22 @@ import xyz.kd5ujc.scarab.crypto.pq.{
   VrfParamsSeed
 }
 
-/** The JVM's KES signing key ([[JvmKesKey]], [[SumKesSigning]]) against the library's
-  * ([[PqKesKey]], gouroboros 21e6ecb575's `SumScheme` through `native/pqshim`), both over the
-  * library's FN-DSA-512 leaf ([[FnDsaLeafSigner.Library]]), on key files the library generates from
-  * 20 seeds in each of the network's two schemes: the same data from a seed, the same root key from
-  * a file, the same data at every period of the 64, and at each a signature of the scheme's size
-  * that the JVM's verifier and the library's accept at that period only, whether the key was
-  * evolved there or read there from a file. Skipped where the library is not built.
+/** The JVM's KES signing key ([[JvmKesKey]], [[SumKesSigning]]) over the JVM's FN-DSA-512 leaf
+  * ([[FnDsaLeafSigner.Jvm]]) against the library's ([[PqKesKey]], gouroboros 21e6ecb575's
+  * `SumScheme` through `native/pqshim`), on key files the library generates from 20 seeds in each
+  * of the network's two schemes: the same data from a seed, the same root key from a file, the same
+  * data at every period of the 64, and at each a signature of the scheme's size that the JVM's
+  * verifier and the library's accept at that period only, whether the key was evolved there or read
+  * there from a file, and the library's signature that the JVM's verifier accepts. Skipped where
+  * the library is not built; the JVM's key alone, from key generation to verification, runs without
+  * it.
   */
 class JvmKesKeySuite extends CatsEffectSuite:
   import PqKesKey.Failure
 
-  // The sweeps make some thirty thousand FN-DSA key derivations in the library, every one the
-  // work the reference's own key does over the 64 periods; the longer bound is for that work,
-  // and no test here passes or fails by its time.
+  // The sweeps make some ten thousand FN-DSA key derivations on the JVM and thirty thousand in the
+  // library, every one the work the reference's own key does over the 64 periods; the longer bound
+  // is for that work, and no test here passes or fails by its time.
   override def munitIOTimeout: FiniteDuration = 20.minutes
 
   private val network = ResourceSuiteLocalFixture(
@@ -66,7 +68,7 @@ class JvmKesKeySuite extends CatsEffectSuite:
   )(using munit.Location): Unit =
     test(name) {
       val found = library
-      IO.blocking(body(found, FnDsaLeafSigner.Library(found.shim), new JvmCalls))
+      FnDsaLeafSigner.Jvm.make[IO].flatMap(leaf => IO.blocking(body(found, leaf, new JvmCalls)))
     }
 
   withKeys("the data of a seed are the library's, and the root key of a file is the library's") {
@@ -93,8 +95,9 @@ class JvmKesKeySuite extends CatsEffectSuite:
 
   /** At every period: the JVM's key and the library's hold the same data; the JVM's signature is a
     * signature object of the scheme, of its size, which the JVM's verifier and the library's accept
-    * at the period and refuse at the next one; and the key the file of that period reads as holds
-    * the same data and signs alike. At the last period the key does not evolve.
+    * at the period and refuse at the next one; the library's signature, which the JVM's verifier
+    * accepts; and the key the file of that period reads as holds the same data and signs alike. At
+    * the last period the key does not evolve.
     */
   private def sweep(
       network: PqShim.Network,
@@ -119,8 +122,12 @@ class JvmKesKeySuite extends CatsEffectSuite:
       assertEquals(read.verificationKey, root, at)
       assertEquals(read.period, period, at)
       assert(read.sameMaterial(ours), at)
+      val m = message(period)
+      val library = made(theirs.sign(m))
+      val body = PqObject.kesSignature(library).getOrElse(fail(s"$at: no library KES object")).body
+      assertEquals(Signatures.kesVerifyObject(root, period.toLong, m, library), Right(true), at)
+      assertEquals(SumKes.verify(scheme, root, period.toLong, m, body), Right(true), at)
       List("evolved" -> ours, "read" -> read).foreach { (how, key) =>
-        val m = message(period)
         val signature = made(key.sign(m))
         val obj = PqObject.kesSignature(signature).getOrElse(fail(s"$at, $how: no KES object"))
         assertEquals(obj.algorithm, scheme.algorithm, s"$at, $how")
@@ -239,14 +246,14 @@ class JvmKesKeySuite extends CatsEffectSuite:
   }
 
   test("the JVM's key counts its reads, signatures and evolutions") {
-    val network = library
-    val leaf = FnDsaLeafSigner.Library(network.shim)
     val calls = new JvmCalls
     val scheme = PqKesScheme.HashedCompactSum6FnDsa512
     for
+      leaf <- FnDsaLeafSigner.Jvm.make[IO]
       _ <- IO.blocking {
-        val key =
-          made(JvmKesKey.stored(calls, leaf, scheme, 0, file(network, scheme, seeds(1)).toArray))
+        val generated = made(SumKesSigning.generate(scheme, leaf, seeds(1)))
+        val key = made(JvmKesKey.stored(calls, leaf, scheme, 0, generated.data))
+        generated.erase()
         made(key.sign(message(0)))
         made(key.evolveTo(5))
         made(key.sign(message(5)))
@@ -259,4 +266,43 @@ class JvmKesKeySuite extends CatsEffectSuite:
       assertEquals(counted(JvmOperation.KesKeySign), 2L)
       assertEquals(counted(JvmOperation.KesKeyUpdate), 5L)
       assertEquals(counted(JvmOperation.KesVerify), 0L)
+  }
+
+  /** The leaf's signature in a KES signature's body, and the leaf's verifying key: in the hashed
+    * form after the leaf's signature, in the plain form the left or right one of the lowest level's
+    * pair, as the period is even or odd (`signLeaf` and `sign`, `kes/sum_leaf.go:370-444`).
+    */
+  private def leafOf(scheme: PqKesScheme, period: Int, body: Bytes): (Bytes, Bytes) =
+    val signature = body.take(FnDsa512.SignatureSize)
+    val keys = body.drop(FnDsa512.SignatureSize)
+    SumKes.Construction.of(scheme).form match
+      case SumKes.Form.HashedCompact => (signature, keys.take(FnDsa512.KeySize))
+      case SumKes.Form.Plain =>
+        (signature, keys.drop((period % 2) * FnDsa512.KeySize).take(FnDsa512.KeySize))
+
+  test("without the library: a key from the JVM's key generation signs, and the JVM verifies it") {
+    val periods = List(0, 1, 2, 31, 32, 33, 62, 63)
+    for
+      leaf <- FnDsaLeafSigner.Jvm.make[IO]
+      _ <- IO.blocking(schemes.foreach { scheme =>
+        val key = made(JvmKesKey.generated(new JvmCalls, leaf, scheme, seeds(2)))
+        val root = key.verificationKey
+        periods.foreach { period =>
+          val at = s"$scheme, period $period"
+          assertEquals(key.evolveTo(period), Right(()), at)
+          val m = message(period)
+          val signature = made(key.sign(m))
+          val body = PqObject.kesSignature(signature).getOrElse(fail(s"$at: no KES object")).body
+          assertEquals(body.size, SumKes.signatureSize(scheme), at)
+          val (leafSignature, leafKey) = leafOf(scheme, period, body)
+          assert(FnDsa512.verify(leafKey, m, leafSignature), s"$at: the leaf's signature")
+          assert(!FnDsa512.verify(leafKey, message(period + 1), leafSignature), at)
+          assertEquals(SumKes.verify(scheme, root, period.toLong, m, body), Right(true), at)
+          assertEquals(Signatures.kesVerifyObject(root, period.toLong, m, signature), Right(true))
+          val other = ((period + 1) % PqKesKey.Periods).toLong
+          assertEquals(Signatures.kesVerifyObject(root, other, m, signature), Right(false), at)
+        }
+        key.forget()
+      })
+    yield ()
   }

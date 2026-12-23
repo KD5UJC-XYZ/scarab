@@ -761,17 +761,15 @@ object KesFiles:
             Sum6KesSigning.Failure.VerificationKeyMismatch(_) |
             Sum6KesSigning.Failure.RightSeedMismatch(_) | PqKesKey.Failure.KeyLength(_, _) |
             PqKesKey.Failure.PeriodOutOfRange(_) |
-            PqKesKey.Failure.Library(PqShim.Failure.Malformed) |
-            PqKesKey.Failure.Jvm(PqShim.Failure.Malformed) =>
+            PqKesKey.Failure.Library(PqShim.Failure.Malformed) =>
           Read.Refused(error)
+        // the JVM's leaf makes a key of any 32-byte seed, and reading a key signs nothing: a
+        // failure of it is no verdict on the file
         case Sum6KesSigning.Failure.Forgotten | Sum6KesSigning.Failure.Sha512Unavailable(_) |
             PqKesKey.Failure.Forgotten | PqKesKey.Failure.Library(
               PqShim.Failure.Defect(_) | PqShim.Failure.Panicked |
               PqShim.Failure.UnexpectedResult(_)
-            ) | PqKesKey.Failure.Jvm(
-              PqShim.Failure.Defect(_) | PqShim.Failure.Panicked |
-              PqShim.Failure.UnexpectedResult(_)
-            ) =>
+            ) | PqKesKey.Failure.Jvm(_) =>
           Read.Unjudged(error)
     case ForgeError.KesFileFailure(_, _, _) | ForgeError.KeyFilesDefect(_) |
         ForgeError.KesKeyNotCertified(_, _) | ForgeError.CertificateFailure(_) |

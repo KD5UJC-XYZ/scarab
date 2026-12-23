@@ -8,6 +8,7 @@ import java.util.Arrays
 import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.KesSigningKey
+import xyz.kd5ujc.scarab.crypto.pq.jvm.FnDsaLeafSigner
 import xyz.kd5ujc.scarab.crypto.secret.KeyText
 
 /** The KES signing key of a pool on a post-quantum network, as Dingo's prototype stores it: the
@@ -103,9 +104,8 @@ object PqKesKey:
     case PeriodOutOfRange(period: BigInt)
     case Forgotten
 
-    /** The JVM's leaf (`crypto.pq.jvm.FnDsaLeafSigner`) failed where the library returns an error.
-      */
-    case Jvm(cause: PqShim.Failure)
+    /** The JVM's leaf ([[FnDsaLeafSigner.Jvm]]) made no key or no signature. */
+    case Jvm(cause: FnDsaLeafSigner.Refusal)
 
   /** `SumScheme.MaxPeriod` of depth 6 (`kes/sum_leaf.go:215-217`). */
   val Periods: Int = 64
