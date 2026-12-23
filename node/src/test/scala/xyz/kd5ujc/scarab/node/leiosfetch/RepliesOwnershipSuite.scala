@@ -2,28 +2,25 @@
 package xyz.kd5ujc.scarab.node.leiosfetch
 
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Poll}
+import cats.effect.{IO, Poll, Ref}
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.collection.immutable.SortedSet
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{LeiosAcquisition, LeiosJobPool, OfferedHalves, PeerOffer}
+import xyz.kd5ujc.scarab.consensus.leios.{LeiosAcquisition, LeiosJobPool, OfferedHalves}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   Acceptance,
   ArrivalBytes,
   AttemptKey,
   ClientRef,
   EbProgress,
-  FetchDecision,
+  FetchEvent,
   FetchRequest,
-  FetchRuntime,
-  FetchTransactions,
   MonotonicTime,
   PendingClaim,
   PendingOwner,
-  RttObservation,
   RuntimeError,
   RuntimeState,
   Work
@@ -84,26 +81,7 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
 
   /** One pass of the decision at `at`, `from` offering the closure. */
   private def assigned(ctx: Context, from: Int, at: MonotonicTime): IO[Unit] =
-    val transactions = new FetchTransactions[IO, FetchFacts.RoundTrips, Int]:
-      def atomically[A](transaction: Step[A]): IO[A] = ctx.facts.atomically(transaction)
-      def withRoundTrips[A](
-          transaction: (
-              FetchFacts.RoundTrips => Option[RttObservation]
-          ) => FetchRuntime.Transact[FetchFacts.RoundTrips, Int, A]
-      ): IO[A] = needed(ctx.facts.withRoundTrips(transaction))
-    ctx.outstanding.evalUpdate(
-      FetchDecision[FetchFacts.RoundTrips, Int]
-        .assignRequests[IO, Unit](
-          transactions,
-          at,
-          _ => Right(unbounded),
-          None,
-          Map.empty,
-          Map(from -> Map(point -> PeerOffer(Some(unbounded), OfferedHalves.Closure))),
-          _
-        )
-        .map(_._1)
-    )
+    ctx.assign(from, point, OfferedHalves.Closure, at)
 
   /** Whether any peer has jobs in flight, and how many requests each job left has. */
   private def picked(ctx: Context): IO[(Boolean, Vector[Int])] =
@@ -131,6 +109,34 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
   ): IO[Either[LeiosFetchFault, Unit]] =
     ctx.transactions(hedge.from, hedge.request, txs, hedge.ownership)
 
+  /** A request sent (`dispatchTx`, `Wire.hs:199-205` at ee9649b0). */
+  private def dispatched(ctx: Context, hedge: Hedge): IO[Unit] =
+    ctx.facts.commitRequest(hedge.client, hedge.key).map(assertEquals(_, true)) *>
+      ctx.facts.observeSend(hedge.client, later)
+
+  /** The answer to a request sent, off the wire and handled (`deliverTx`, `Wire.hs:207-216` at
+    * ee9649b0).
+    */
+  private def delivered(
+      ctx: Context,
+      hedge: Hedge,
+      txs: Vector[Bytes]
+  ): IO[Either[LeiosFetchFault, Unit]] =
+    needed(ctx.facts.installReceiver(hedge.client, hedge.key)) *>
+      ctx.facts.completeWire(hedge.client, hedge.key, later) *>
+      answered(ctx, hedge, txs).guarantee(
+        ctx.facts
+          .finishHandler(hedge.client, hedge.key, RuntimeState.workOf(hedge.request), later)
+      )
+
+  private val later = MonotonicTime.of(20.seconds)
+
+  /** `takeReady`: takes the signal if it is given, with no timer. */
+  private def takeReady(ctx: Context): IO[Boolean] =
+    ctx.facts.readiness
+      .waitForWakeup(Some(MonotonicTime.of(Duration.Zero)))
+      .map(_ == Readiness.WakeReason.Signalled)
+
   private val givenBack = (false, Vector(0))
 
   private def admitted(
@@ -156,7 +162,7 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
                 key <- admitted(ctx, client, fixture.request())
                 ownership = ReplyOwnership.of(ctx.facts.runtime, key, fixture.request())
                 sent <- caught(
-                  ctx.replies.block(ownership, peer, fixture.request(), fixture.eb.encoded)
+                  ctx.replies.block(ownership, peer, fixture.request(), fixture.eb.encoded).void
                 )
                 _ = assertEquals(sent, Right(()))
                 _ <- gate.awaitHeld(1)
@@ -247,7 +253,7 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
   )(using Raise[IO, RuntimeError]): IO[Hedge] =
     ctx.facts.takeRequest(client).map {
       case Some((key, request: FetchRequest.Transactions)) =>
-        Hedge(from, key, request, ReplyOwnership.of(ctx.facts.runtime, key, request))
+        Hedge(from, client, key, request, ReplyOwnership.of(ctx.facts.runtime, key, request))
       case other => fail(s"no request for the transactions: $other")
     }
 
@@ -330,6 +336,182 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
         (otherPeer, point, ArrivalBytes.extra(fixture.closure))
       )
     )
+  )
+
+  /** A writer that takes the first write of transactions, and never answers another. */
+  private def onceThenBlocked(calls: Ref[IO, Int]): Writer =
+    new Writer(
+      txs = IO.pure(TxWriteReceipt.BodyPresent(both, SortedSet.empty)),
+      room = Some(calls.updateAndGet(_ + 1).flatMap(n => IO.never[Unit].whenA(n > 1)))
+    )
+
+  // `discardedTx` (`Wire.hs:221-256` at ee9649b0). The first copy of completed work is the only
+  // write, and there is none where the work was pruned or is the forge's.
+  Discarded.values.foreach { mode =>
+    simulated(s"discarded TX submission: ${mode.named}")(
+      for
+        calls <- IO.ref(0)
+        ctx <- context(onceThenBlocked(calls))
+        _ <- ctx.live(
+          hedged(ctx)((first, second) =>
+            for
+              _ <- mode match
+                case Discarded.Pruned => ctx.outstanding.update(_.prunedToImmTip(slot(6)))
+                case Discarded.Forged => ctx.outstanding.update(_.markReceivingFromForge(point))
+                case Discarded.Completed | Discarded.BadCount | Discarded.BadSize =>
+                  answered(ctx, first, fixture.txs).map(assertEquals(_, Right(()))) *> settled *>
+                    ctx.pending.map(assertEquals(_, Set.empty[Work[EbPoint]]))
+              before <- calls.get
+              result <- dispatched(ctx, second) *> delivered(
+                ctx,
+                second,
+                mode match
+                  case Discarded.BadCount => Vector.empty
+                  case Discarded.BadSize  => fixture.txs.updated(0, ascii("tx zero longer"))
+                  case Discarded.Completed | Discarded.Pruned | Discarded.Forged => fixture.txs
+              )
+              after <- calls.get
+              out <- ctx.outstanding.read
+              facts <- ctx.facts.facts
+            yield
+              assertEquals(
+                result.leftMap {
+                  case LeiosFetchFault.TxsCountMismatch(_, _, _) => Discarded.BadCount.some
+                  case LeiosFetchFault.JobByteSizeMismatch(_, _) => Discarded.BadSize.some
+                  case _                                         => none[Discarded]
+                },
+                mode match
+                  case Discarded.BadCount | Discarded.BadSize                    => Left(Some(mode))
+                  case Discarded.Completed | Discarded.Pruned | Discarded.Forged => Right(())
+              )
+              assertEquals(after, before)
+              assertEquals(out.requestedJobs.contains(otherPeer), false)
+              assertEquals(facts.ledger.leases.contains(second.key), false)
+          )
+        )
+      yield ()
+    )
+  }
+
+  // `retryDiscardedCopy` (`Wire.hs:280-323` at ee9649b0)
+  simulated("discarded copy can retry after its unsubmitted winner is cancelled")(
+    for
+      gate <- hold
+      calls <- IO.ref(0)
+      ctx <- context(
+        Writer(
+          txs = IO.pure(TxWriteReceipt.BodyPresent(both, SortedSet.empty)),
+          room = Some(calls.getAndUpdate(_ + 1).flatMap(n => gate.pass.whenA(n == 0)))
+        )
+      )
+      _ <- ctx.live(
+        hedged(ctx)((first, second) =>
+          for
+            winner <- answered(ctx, first, fixture.txs).start
+            _ <- gate.awaitHeld(1)
+            _ <- dispatched(ctx, second) *>
+              delivered(ctx, second, fixture.txs).map(assertEquals(_, Right(())))
+            claims <- ctx.facts.facts.map(_.pending.toMap)
+            out <- ctx.outstanding.read
+            // the loser neither took the winning claim nor kept its assignment
+            _ = assertEquals(
+              claims,
+              Map(
+                RuntimeState.workOf(first.request) ->
+                  PendingClaim(PendingOwner.Network(first.key), Acceptance.Submitting)
+              )
+            )
+            _ = assertEquals(out.requestedJobs.keySet.toSet, Set(peer))
+            _ <- winner.cancel
+            again <- picked(ctx)
+            _ = assertEquals(again, givenBack)
+            // a fresh copy of the same work is written
+            _ <- assigned(ctx, otherPeer, later)
+            fresh <- needed(taken(ctx, second.client, otherPeer))
+            _ <- dispatched(ctx, fresh) *>
+              delivered(ctx, fresh, fixture.txs).map(assertEquals(_, Right(())))
+            _ <- settled
+            claims <- ctx.pending
+            _ = assertEquals(claims, Set.empty[Work[EbPoint]])
+            _ <- ctx.assertNoJobLeft(point)
+            submitted <- calls.get
+          yield assertEquals(submitted, 2)
+        )
+      )
+    yield ()
+  )
+
+  // `earlyReceiptTraceFailure` (`Wire.hs:328-372` at ee9649b0): the first write confirms nothing,
+  // so its job is picked again while the first handler is still in its event's sink.
+  simulated("an early receipt and late trace failure preserve the next logical assignment")(
+    for
+      receipt <- hold
+      telling <- hold
+      told <- IO.ref(false)
+      writes <- IO.ref(0)
+      ctx <- context(
+        Writer(txs =
+          writes
+            .getAndUpdate(_ + 1)
+            .flatMap(n =>
+              if n == 0 then
+                receipt.pass.as(TxWriteReceipt.BodyPresent(SortedSet.empty, SortedSet.empty))
+              else IO.pure(TxWriteReceipt.BodyPresent(both, SortedSet.empty))
+            )
+        )
+      ).map(
+        _.copy(tracing = {
+          case FetchEvent.TxsArrived(_, _, _) =>
+            told
+              .getAndSet(true)
+              .ifM(IO.unit, telling.pass *> IO.raiseError(OwnershipSuite.Startup))
+          case _ => IO.unit
+        })
+      )
+      _ <- ctx.live(
+        hedged(ctx)((first, second) =>
+          for
+            old <- delivered(ctx, first, fixture.txs).attempt.start
+            _ <- telling.awaitHeld(1)
+            _ <- dispatched(ctx, second) *> delivered(ctx, second, fixture.txs)
+            _ <- receipt.release *> settled
+            _ <- assigned(ctx, peer, later)
+            fresh <- needed(taken(ctx, first.client, peer))
+            _ <- telling.release
+            _ <- old.joinWithNever.map(assertEquals(_, Left(OwnershipSuite.Startup)))
+            jobs <- picked(ctx)
+            _ = assertEquals(jobs, (true, Vector(1)), "the next pick is not the old handler's")
+            _ <- dispatched(ctx, fresh) *> delivered(ctx, fresh, fixture.txs) *> settled
+          yield ()
+        )
+      )
+      _ <- ctx.pending.map(assertEquals(_, Set.empty[Work[EbPoint]]))
+      _ <- ctx.assertNoJobLeft(point)
+    yield ()
+  )
+
+  // `logicalDiscardReadiness` (`Wire.hs:258-278` at ee9649b0)
+  simulated("logical discard still wakes after physical credit already disappeared")(
+    for
+      ctx <- context(Writer())
+      _ <- ctx.live(
+        hedged(ctx)((first, _) =>
+          for
+            // its lease goes, its assignment stays
+            _ <- ctx.facts.discardAttempt(first.key)
+            _ <- takeReady(ctx)
+            before <- ctx.outstanding.read
+            result <- answered(ctx, first, Vector.empty)
+            woken <- takeReady(ctx)
+            after <- ctx.outstanding.read
+          yield
+            assertEquals(result.isLeft, true)
+            assertEquals(before.requestedJobs.keySet.toSet, Set(peer, otherPeer))
+            assertEquals(woken, true)
+            assertEquals(after.requestedJobs.keySet.toSet, Set(otherPeer))
+        )
+      )
+    yield ()
   )
 
   simulated("a store that refuses transactions fails the node, not the peer, and the claim goes")(
@@ -440,10 +622,19 @@ object RepliesOwnershipSuite:
   /** A peer's admitted request for the transactions, and what its handler does with its claims. */
   final case class Hedge(
       from: Int,
+      client: ClientRef[Int],
       key: AttemptKey[Int],
       request: FetchRequest.Transactions,
       ownership: ReplyOwnership[Int]
   )
+
+  /** `TxDiscardCase` (`Wire.hs:218-219` at ee9649b0). */
+  enum Discarded(val named: String) derives CanEqual:
+    case Completed extends Discarded("completed work bypasses blocked writer admission")
+    case Pruned extends Discarded("pruned work bypasses blocked writer admission")
+    case Forged extends Discarded("forge-owned work bypasses blocked writer admission")
+    case BadCount extends Discarded("completed work still checks reply count")
+    case BadSize extends Discarded("completed work still checks job size")
 
   val refusal: LeiosStoreError = LeiosStoreError.ForgedWriteIncomplete(fixture.point, 2, 0)
 
