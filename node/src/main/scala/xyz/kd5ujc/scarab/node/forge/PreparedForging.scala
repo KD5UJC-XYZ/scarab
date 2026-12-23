@@ -2,13 +2,15 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import cats.effect.Async
-import cats.mtl.Raise
+import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.CertifyDecision
-import xyz.kd5ujc.scarab.ledger.{PosixClock, StorageError, VrfCert}
+import xyz.kd5ujc.scarab.ledger.{NodeError, PosixClock, StorageError, VrfCert}
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
+import xyz.kd5ujc.scarab.network.Fibers
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
+import xyz.kd5ujc.scarab.node.Fatal
 import xyz.kd5ujc.scarab.node.mempool.*
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
 import xyz.kd5ujc.scarab.storage.UtxoReadView
@@ -16,7 +18,7 @@ import xyz.kd5ujc.scarab.storage.UtxoReadView
 private[forge] object PreparedForging:
   export PreparedTxs.Boundary
 
-  final case class Selection(body: BlockBuilder.Assembly, decision: Option[CertifyDecision])
+  final case class Selection(body: BlockBuilder.Assembly, certification: Option[Certification])
 
   /** The transactions a selection had no verdict on, which leave the pool once the attempt counts:
     * by body identifier, or, for a selection prepared ahead of the slot, by admission ticket, so
@@ -47,7 +49,9 @@ private[forge] object PreparedForging:
       */
     case Ahead(last: Long, full: Boolean, count: Int, withheld: Map[Mempool.Ticket, Rejection])
 
-    /** Not at all: a certifying block without its closure carries no transaction. */
+    /** Not at all: a block whose closure's application was cut short carries no transaction
+      * ([[Certification.CutShort]]).
+      */
     case Empty
 
     /** At slot onset, the selection ahead of it abandoned ([[EarlierSnapshots.Selection.AtOnset]]):
@@ -74,6 +78,18 @@ private[forge] object PreparedForging:
         withheld.iterator.map((entry, reason) => Mempool.Ticket.of(entry) -> reason).toMap
       )
 
+  /** What became of the closure of a certified endorser block by the time the block is needed. */
+  private enum Closure:
+    case NotHeld
+    case NotApplicable(cause: NodeError)
+    case Interrupted(by: Boundary)
+    case Applied(after: NewEpochState[Dijkstra])
+
+  private object Closure:
+    /** The outcome of an application that ended. */
+    def of(applied: Either[NodeError, NewEpochState[Dijkstra]]): Closure =
+      applied.fold(NotApplicable(_), Applied(_))
+
   sealed trait LookedAhead:
     def slot: BigInt
     def generation: Long
@@ -93,9 +109,9 @@ private[forge] object PreparedForging:
       filled: Filled
   ) extends LookedAhead
 
-/** Fill a prepared selection in ticket order. The wait for new tickets is interruptible by a tip
-  * change or slot onset. A reapplication in flight finishes. `prepareForging.fill` in consensus
-  * d6856cd1 `NodeKernel/Forge.hs:447-475`.
+/** Fill a prepared selection in ticket order. The wait for new tickets ends at the slot's onset, or
+  * when what the selection is made for is replaced. A reapplication in flight finishes.
+  * `prepareForging.fill` in consensus d6856cd1 `NodeKernel/Forge.hs:447-475`.
   */
 private[forge] final class PreparedForging[F[_]: Async](
     mempool: Mempool[F],
@@ -144,12 +160,118 @@ private[forge] final class PreparedForging[F[_]: Async](
       }
     }
 
+  /** The Dijkstra block of `slot` prepared on `parent` until `changed` (`prepareBlock`,
+    * ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:636-674`).
+    * It certifies only an endorser block whose closure the node holds and applies in time. Without
+    * a certificate, without the closure, or if the closure does not apply, it is an ordinary block.
+    * If the slot begins while the closure applies, it certifies with no transactions. None if
+    * `changed` says that what it was prepared for was replaced.
+    *
+    * @param tick
+    *   The parent's state after the closure, ticked to `slot`.
+    */
+  def ahead[S](
+      slot: BigInt,
+      slotMillis: BigInt,
+      parent: DijkstraParent[S],
+      clock: PosixClock,
+      certifying: LeiosCertifying[F, S],
+      tick: NewEpochState[Dijkstra] => Either[NodeError, NewEpochState[Dijkstra]],
+      block: TxMeasure,
+      eb: EbMeasure,
+      boundary: F[Option[Boundary]],
+      changed: F[Boundary]
+  )(using Raise[F, StorageError], Raise[F, Fatal]): F[Option[Result]] =
+    def ordinary(certification: Certification) =
+      dijkstra(slot, parent, parent.ticked, clock, certification, block, eb, boundary, changed)
+    DijkstraForge.decide(slot, slotMillis, parent, certifying).flatMap {
+      case why @ (CertifyDecision.NothingAnnounced | _: CertifyDecision.TooEarly |
+          _: CertifyDecision.NoCertificate) =>
+        ordinary(Certification.Declined(why))
+      case CertifyDecision.Certify(cert, point) =>
+        // looked up once, before the slot's time applies, and applied as it was read
+        // (`lookupClosure`, then `applyClosure` in the `timeout`, `:651-664`)
+        certifying
+          .closure(point)
+          .flatMap(
+            _.fold(Async[F].pure(Closure.NotHeld))(held =>
+              inTime(
+                certifying
+                  .closed(parent.chain, parent.tip, parent.unticked, held, slot)
+                  .flatMap(closed => Async[F].delay(closed.flatMap(tick))),
+                boundary,
+                changed
+              )
+            )
+          )
+          .flatMap {
+            case Closure.Applied(after) =>
+              dijkstra(
+                slot,
+                parent,
+                after,
+                clock,
+                Certification.Certifying(cert, point),
+                TxMeasure.zero,
+                eb,
+                boundary,
+                changed
+              )
+            case Closure.NotHeld              => ordinary(Certification.NotHeld(point))
+            case Closure.NotApplicable(cause) => ordinary(Certification.NotApplicable(point, cause))
+            case Closure.Interrupted(Boundary.Replaced) => Async[F].pure(None)
+            case Closure.Interrupted(Boundary.Slot) =>
+              Async[F].pure(
+                Some(
+                  Selection(
+                    BlockBuilder.Assembly.dijkstra(Vector.empty, Some(cert)),
+                    Some(Certification.CutShort(cert, point))
+                  ) -> Filled.Empty
+                )
+              )
+          }
+    }
+
+  /** `application` of a held closure and the tick after it, one step that the slot's onset cuts
+    * short, or that what it was prepared for was replaced (`timeout`, `NodeKernel/Forge.hs:656-664`
+    * at ee9649b0): a boundary already reached leaves it no time. An application cut short is
+    * cancelled and not waited for, since a blocking step ends only by itself; its fiber ends with a
+    * value (FIB-2).
+    */
+  private def inTime(
+      application: Raise[F, StorageError] ?=> F[Either[NodeError, NewEpochState[Dijkstra]]],
+      boundary: F[Option[Boundary]],
+      changed: F[Boundary]
+  )(using Raise[F, StorageError]): F[Closure] =
+    val F = Async[F]
+    val applying: F[Either[Throwable, Either[StorageError, Closure]]] =
+      F.defer(
+        Handle
+          .allow[StorageError](application.map(a => Closure.of(a).asRight[StorageError]))
+          .rescue(e => F.pure(Left(e)))
+      ).attempt
+    boundary.flatMap {
+      case Some(reached) => F.pure(Closure.Interrupted(reached))
+      case None =>
+        F.uncancelable { poll =>
+          poll(F.racePair(changed, applying)).flatMap {
+            case Left((reached, running)) =>
+              F.start(running.cancel) *> poll(reached.embedNever).map(Closure.Interrupted(_))
+            case Right((waiting, ended)) =>
+              waiting.cancel *> poll(ended.embedNever)
+                .flatMap(F.fromEither)
+                .flatMap(Fibers.land(_))
+          }
+        }
+    }
+
   def dijkstra(
       slot: BigInt,
       parent: DijkstraParent[?],
       ledger: NewEpochState[Dijkstra],
       clock: PosixClock,
-      decision: CertifyDecision,
+      certification: Certification,
       block: TxMeasure,
       eb: EbMeasure,
       boundary: F[Option[Boundary]],
@@ -175,19 +297,13 @@ private[forge] final class PreparedForging[F[_]: Async](
       ) { pt =>
         val snapshot = DijkstraSnapshots.snapshotOf(pt.state.kept, Vector.empty)
         val split = BlockBuilder.partition(snapshot, block, eb)
-        val certificate = decision match
-          case CertifyDecision.Certify(c, _)               => Some(c)
-          case CertifyDecision.CertifyWithoutClosure(c, _) => Some(c)
-          case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
-              CertifyDecision.NoCertificate(_, _) =>
-            None
         val body = BlockBuilder.Assembly.dijkstra(
           split.ranking.transactions,
-          certificate,
+          certification.certificate,
           split.endorsing(slot, parent.protVer)
         )
         (
-          Selection(body, Some(decision)),
+          Selection(body, Some(certification)),
           Filled.ahead(pt, pt.state.kept.size, pt.state.withheld)
         )
       }

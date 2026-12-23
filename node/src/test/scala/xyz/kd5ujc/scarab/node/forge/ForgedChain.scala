@@ -30,7 +30,7 @@ import xyz.kd5ujc.scarab.consensus.state.{
   MirrorState
 }
 import xyz.kd5ujc.scarab.ledger.state.MirrorEnv
-import xyz.kd5ujc.scarab.node.MirrorRules
+import xyz.kd5ujc.scarab.node.{MirrorRules, NodeHeaderRules}
 import xyz.kd5ujc.scarab.node.RefStateful
 import xyz.kd5ujc.scarab.node.mempool.ConwayPools
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
@@ -377,6 +377,7 @@ class ForgedChainSetup(val geometry: EpochGeometry):
             p.creds,
             follower,
             mempool,
+            NodeHeaderRules[MirrorState](config, globals),
             _ => IO.unit,
             PreparationLeadSlots.OneSlotBefore,
             forecastWindow = Some(BigInt(1000000)),

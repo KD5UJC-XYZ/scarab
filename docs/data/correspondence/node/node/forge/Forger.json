@@ -214,6 +214,12 @@
     "def node.forge.Forger.TipLedger#afterVoting"
    ],
    "reason": "Read the stored hard-fork voting-deadline count from the forger’s typed ledger context."
+  },
+  {
+   "definitions": [
+    "def node.forge.Forger.Claims#foundLed"
+   ],
+   "reason": "The slot runForge holds while it prepares its block (NodeKernel/Forge.hs:165-173, ouroboros-consensus ee9649b0), kept as a claim because the slot driver takes its slots from the clock's publications."
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Forger.scala"

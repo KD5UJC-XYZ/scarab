@@ -112,7 +112,7 @@ final class EarlierSnapshots[F[_]: Sync](
         case Right(selection) => Async[F].pure(selection)
         case Left(abandoned) =>
           boundary.flatMap(_.fold(changed)(Async[F].pure)).flatMap {
-            case PreparedTxs.Boundary.Tip => Async[F].pure(None)
+            case PreparedTxs.Boundary.Replaced => Async[F].pure(None)
             case PreparedTxs.Boundary.Slot =>
               forSlot(ledger, slot, clock).map((transactions, withheld) =>
                 Some(EarlierSnapshots.Selection.AtOnset(abandoned, transactions, withheld))

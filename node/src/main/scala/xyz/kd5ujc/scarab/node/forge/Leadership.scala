@@ -58,10 +58,11 @@ object Leadership:
     */
   private[forge] trait Keys[F[_]]:
     /** `f` with the VRF key in force, its verification key and its evaluations, both of the one
-      * generation of credentials leased for it; none while none is in force. `f` is a computation,
-      * not an effect: the lease lasts as long as it runs, and so never across a wait.
+      * generation of credentials leased for it, and that generation; none while none is in force.
+      * `f` is a computation, not an effect: the lease lasts as long as it runs, and so never across
+      * a wait.
       */
-    def lent[A](f: (Bytes, Evaluator) => A): F[Option[A]]
+    def lent[A](f: (Bytes, Evaluator) => A): F[Option[(Long, A)]]
 
     /** [[lent]], if the key in force is the key whose verification key is `vrf`; none while another
       * key or none is in force.

@@ -30,10 +30,13 @@ private[forge] final class Generations[F[_], A] private (
   /** `use` with the generation in force, under a lease on it that ends with `use`; none, without
     * running `use`, while no generation is in force.
     */
-  def leased[B](use: A => F[B]): F[Option[B]] =
+  def leased[B](use: A => F[B]): F[Option[B]] = leasedIn((_, value) => use(value))
+
+  /** [[leased]], `use` given the number of the generation it has the lease on too. */
+  def leasedIn[B](use: (Long, A) => F[B]): F[Option[B]] =
     Resource
       .make(state.modify(_.leased))(_.traverse_(lease => state.modify(_.released(lease)).flatten))
-      .use(_.traverse(lease => use(lease.value)))
+      .use(_.traverse(lease => use(lease.id, lease.value)))
 
   /** Whether a generation is in force. */
   def present: F[Boolean] = state.get.map(_.inForce.isDefined)
@@ -41,10 +44,15 @@ private[forge] final class Generations[F[_], A] private (
   /** `next` in force from now (none: no generation in force), never waiting for a lease. The
     * generation it supersedes is retired, and `retire` erases its keys when its last lease ends, or
     * now if no lease is held on it: `retire` names what of the superseded generation is erased, so
-    * that a key `next` takes over from it is not.
+    * that a key `next` takes over from it is not. The number it takes, which no other has.
     */
-  def install(next: Option[A])(retire: A => F[Unit]): F[Unit] =
-    F.uncancelable(_ => state.modify(_.installed(next, retire)).flatten)
+  def install(next: Option[A])(retire: A => F[Unit]): F[Long] =
+    F.uncancelable(_ =>
+      state.modify { s =>
+        val (after, erasure) = s.installed(next, retire)
+        (after, erasure.as(s.next))
+      }.flatten
+    )
 
 object Generations:
   /** `first` in force. */

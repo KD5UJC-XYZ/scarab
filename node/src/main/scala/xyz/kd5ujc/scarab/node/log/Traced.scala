@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.node.forge.{
   ForgeEvent,
   ClockTrace,
   ForgeTrace,
+  ForgedInvalid,
   KesEvolutionError,
   KesInfo,
   LeiosForgeTrace
@@ -618,7 +619,11 @@ object Traced:
     case ForgeTrace.ForgedInvalidBlock(slot, _, reason) =>
       EventKind.ForgedInvalidBlock.line(
         "slot" -> slot.asJson,
-        "reason" -> Json.obj("rule" -> reason.rule.asJson, "reason" -> reason.reason.asJson)
+        "reason" -> (reason match
+          case ForgedInvalid.Block(e) =>
+            Json.obj("rule" -> e.rule.asJson, "reason" -> e.reason.asJson)
+          case ForgedInvalid.Header(e) =>
+            Json.obj("rule" -> "header".asJson, "reason" -> e.message.asJson))
       )
     case ForgeTrace.AdoptedBlock(slot, hash, blockSize, _) =>
       EventKind.AdoptedBlock.line(
@@ -789,6 +794,24 @@ object Traced:
     // `tracing/Ouroboros/Consensus/Tracing/Render.hs:76-84`)
     case LeiosForgeTrace.NoLeiosCert(slot, announcing) =>
       EventKind.ForgeNoLeiosCert.line("announcingBlock" -> s"${announcing.hex}@$slot".asJson)
+    // the endorser block's slot and hash (ouroboros-consensus ee9649b0
+    // `tracing/Ouroboros/Consensus/Tracing/Consensus.hs:1604-1622`)
+    case LeiosForgeTrace.NoEndorserBlock(point) =>
+      EventKind.NoEndorserBlock.line(
+        "slot" -> point.slot.toBigInt.asJson,
+        "endorserBlock" -> point.hash.bytes.hex.asJson
+      )
+    case LeiosForgeTrace.EndorserBlockNotApplicable(point, cause) =>
+      EventKind.EndorserBlockNotApplicable.line(
+        "slot" -> point.slot.toBigInt.asJson,
+        "endorserBlock" -> point.hash.bytes.hex.asJson,
+        "error" -> cause.message.asJson
+      )
+    case LeiosForgeTrace.EndorserBlockCutShort(point) =>
+      EventKind.EndorserBlockCutShort.line(
+        "slot" -> point.slot.toBigInt.asJson,
+        "endorserBlock" -> point.hash.bytes.hex.asJson
+      )
     case LeiosForgeTrace.BlockCertified(atSlot, point) =>
       EventKind.LeiosBlockCertified.line(
         "atSlot" -> atSlot.asJson,

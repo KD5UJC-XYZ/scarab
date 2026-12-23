@@ -455,7 +455,7 @@ class PreparedTablesSuite extends FailsOnUncaught:
         1002,
         clock,
         IO.pure(None),
-        IO.pure(PreparedTxs.Boundary.Tip)
+        IO.pure(PreparedTxs.Boundary.Replaced)
       )
       atOnset <- snapshots.prepare(
         alonzo,

@@ -116,7 +116,7 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
         shelley,
         1002,
         clock,
-        turns.getAndUpdate(_ + 1).map(n => Option.when(n > 0)(PreparedTxs.Boundary.Tip)),
+        turns.getAndUpdate(_ + 1).map(n => Option.when(n > 0)(PreparedTxs.Boundary.Replaced)),
         IO.never
       )
     yield assertEquals(prepared, None)

@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node.forge
 import java.time.Instant
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.ValidationError
+import xyz.kd5ujc.scarab.ledger.{HeaderError, ValidationError}
 import xyz.kd5ujc.scarab.protocol.ChainSync
 
 /** The KES key's state, `HotKey.KESInfo` (consensus 82ecba329 `Protocol/Ledger/HotKey.hs` 61-79).
@@ -78,6 +78,16 @@ object CannotForge:
   *   The slot asked for.
   */
 final case class OutsideForecastRange(at: Option[BigInt], maxFor: BigInt, forSlot: BigInt)
+
+/** Why a forged block is invalid (`ExtValidationError`, ouroboros-consensus ee9649b0
+  * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Ledger/Extended.hs`).
+  */
+enum ForgedInvalid:
+  /** Chain selection refused the block. */
+  case Block(error: ValidationError)
+
+  /** The block's header is not one a peer would accept (`ExtValidationErrorHeader`). */
+  case Header(error: HeaderError)
 
 /** What the forging loop traces, in the order `forkBlockForging` traces it: `TraceForgeEvent` of
   * consensus 82ecba329 (`Node/Tracers.hs`; emitted by `NodeKernel.hs` 549-791), one case per
@@ -195,8 +205,11 @@ enum ForgeTrace:
     */
   case DidntAdoptBlock(slot: BigInt, hash: Bytes)
 
-  /** Our own rules refuse the block (`TraceForgedInvalidBlock`, `NodeKernel.hs` 770-783). */
-  case ForgedInvalidBlock(slot: BigInt, hash: Bytes, reason: ValidationError)
+  /** Our own rules refuse the block (`TraceForgedInvalidBlock`, `NodeKernel.hs` 770-783), or its
+    * header before anything of it is sent (`NodeKernel/Forge.hs:405-412`, ouroboros-consensus
+    * ee9649b0).
+    */
+  case ForgedInvalidBlock(slot: BigInt, hash: Bytes, reason: ForgedInvalid)
 
   /** The block is our tip (`TraceAdoptedBlock`, `NodeKernel.hs` 795).
     *

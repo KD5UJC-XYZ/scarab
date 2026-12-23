@@ -124,7 +124,7 @@ class KesConfirmedWriteBackSuite
       seen <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
       keys <- HotKeys.create[IO](p.creds, Some(files(p, 37, 3)), config, e => seen.update(_ :+ e))
       _ <- ok(toPeriod(keys, 51))
-      _ <- ok(keys.reload(51, Some(BigInt(0))))
+      _ <- ok(keys.reload(51, Some(BigInt(0)), IO.pure(HotKeys.From.Slot(0))))
       refused <- seen.get.map(_.collect { case ForgeEvent.KesReloadRefused(why) => why })
       reloaded <- seen.get.map(_.collect { case r: ForgeEvent.KesReloaded => r })
       current <- currentHot(keys)
@@ -145,12 +145,12 @@ class KesConfirmedWriteBackSuite
       seen <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
       keys <- HotKeys.create[IO](p.creds, Some(files(p, 36)), config, e => seen.update(_ :+ e))
       poisoned <- ok(toPeriod(keys, 62))
-      _ <- ok(keys.reload(62, Some(BigInt(0))))
+      _ <- ok(keys.reload(62, Some(BigInt(0)), IO.pure(HotKeys.From.Slot(0))))
       still <- ok(toPeriod(keys, 62))
       refused <- seen.get.map(_.collect { case ForgeEvent.KesReloadRefused(why) => why })
       // a reload with the clock back inside the window installs the file's key, never the erased
       // one, as the reference's reload makes a hot key afresh from the file
-      _ <- ok(keys.reload(61, Some(BigInt(0))))
+      _ <- ok(keys.reload(61, Some(BigInt(0)), IO.pure(HotKeys.From.Slot(0))))
       current <- currentHot(keys)
     yield
       assertEquals(

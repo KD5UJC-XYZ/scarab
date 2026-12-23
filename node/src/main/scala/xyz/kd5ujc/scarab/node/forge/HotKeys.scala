@@ -341,11 +341,13 @@ final class HotKeys[F[_]: Async] private (
     * has, and with the key it began with, whatever a reload does meanwhile.
     */
   private[forge] val keys: Leadership.Keys[F] = new Leadership.Keys[F]:
-    def lent[A](f: (Bytes, Leadership.Evaluator) => A): F[Option[A]] =
-      generations.leased(c => F.blocking(f(c.vrf.publicKey, Leadership.Evaluator.of(c.vrf))))
+    def lent[A](f: (Bytes, Leadership.Evaluator) => A): F[Option[(Long, A)]] =
+      generations.leasedIn((generation, c) =>
+        F.blocking(generation -> f(c.vrf.publicKey, Leadership.Evaluator.of(c.vrf)))
+      )
 
     def evaluating[A](vrf: Bytes)(f: Leadership.Evaluator => A): F[Option[A]] =
-      lent((key, evaluations) => Option.when(key == vrf)(f(evaluations))).map(_.flatten)
+      lent((key, evaluations) => Option.when(key == vrf)(f(evaluations))).map(_.flatMap(_._2))
 
   /** Nothing, or the first failure raised. */
   private def healthy(using Raise[F, Fatal]): F[Unit] =
@@ -558,13 +560,13 @@ final class HotKeys[F[_]: Async] private (
         evolved(c, kesPeriod).map(_.map(_ => Right(HotKeys.info(c, config))))
     }
 
-  /** Run `use` with healthy credentials and their generation, which cannot change meanwhile; none
-    * while forging is disabled.
+  /** Run `use` with healthy credentials and what is in force of them ([[HotKeys.Installed]]), which
+    * cannot change meanwhile; none while forging is disabled.
     */
-  def lockedIn[A](use: (HotKeys.Signer, Long) => Raise[F, Fatal] ?=> F[A])(using
+  def lockedIn[A](use: (HotKeys.Signer, HotKeys.Installed) => Raise[F, Fatal] ?=> F[A])(using
       Raise[F, Fatal]
   ): F[Option[A]] =
-    locked(c => installed.get.flatMap(i => use(c, i.generation)))
+    locked(c => installed.get.flatMap(use(c, _)))
 
   /** `updateBlockForging` of the reference (cardano-node 11.1.3,
     * `cardano-node/src/Cardano/Node/Run.hs` 620-668), run on SIGHUP: read the credentials again. A
@@ -578,9 +580,12 @@ final class HotKeys[F[_]: Async] private (
     * `counter` is the pool's issue counter on the chain. The reference treats a failure to read its
     * bulk credentials file as an absent file too (`CredentialsReadError`, lines 664-667); Scarab
     * reads no bulk credentials file. The key checked is the one the reload installs
-    * ([[HotKeys.kept]]).
+    * ([[HotKeys.kept]]). `from` is the first slot that credentials installed when it runs may sign
+    * ([[HotKeys.Installed]]).
     */
-  def reload(kesPeriod: BigInt, counter: Option[BigInt])(using Raise[F, Fatal]): F[Unit] =
+  def reload(kesPeriod: BigInt, counter: Option[BigInt], from: F[HotKeys.From])(using
+      Raise[F, Fatal]
+  ): F[Unit] =
     // the lines the reload says are written once its lease has ended, in the order it made them
     guardedThen { inUse =>
       source.fold(F.pure(Vector.empty[ForgeEvent])) { s =>
@@ -606,7 +611,7 @@ final class HotKeys[F[_]: Async] private (
                 config
               ) match
                 case Left(why) => refuse(why)
-                case Right(_)  => adopt(succession, candidate, kesPeriod)
+                case Right(_)  => adopt(succession, candidate, kesPeriod, from)
             }
         }
       }
@@ -618,10 +623,28 @@ final class HotKeys[F[_]: Async] private (
     * signs any more.
     */
   private def disable: F[Vector[ForgeEvent]] =
-    generations.install(None)(HotKeys.erased) *> poisoned.set(None) *>
+    generations
+      .install(None)(HotKeys.erased)
+      .flatMap { generation =>
+        poisoned.set(None) *> installed.set(
+          HotKeys.Installed(generation, None, HotKeys.From.NextKnown)
+        )
+      }
+      .as(Vector(ForgeEvent.BlockForgingUpdate(BlockForgingState.DisabledBlockForging)))
+
+  /** The clock fiber, about to publish `slot`, read the clock in it while the credentials of
+    * `generation` were in force: it is their first slot if they still are, and came into force
+    * while the slot was unknown. Credentials installed after that reading wait for the next one,
+    * since the slot may have passed before they were.
+    */
+  def known(generation: Long, slot: BigInt): F[Unit] =
+    def waits(i: HotKeys.Installed) =
+      i.generation == generation && i.from == HotKeys.From.NextKnown
+    installed.get.flatMap(i =>
       installed
-        .update(i => HotKeys.Installed(i.generation + 1, None))
-        .as(Vector(ForgeEvent.BlockForgingUpdate(BlockForgingState.DisabledBlockForging)))
+        .update(now => if waits(now) then now.copy(from = HotKeys.From.Slot(slot)) else now)
+        .whenA(waits(i))
+    )
 
   private def refuse(why: ReloadRefusal)(using Raise[F, Fatal]): F[Vector[ForgeEvent]] =
     val fatal = why match
@@ -638,11 +661,19 @@ final class HotKeys[F[_]: Async] private (
     * key the new ones keep). While forging is disabled no key is in use, and the file's keys are
     * taken. The VRF key is the one read, as the reference's new block forging takes it (`Run.hs`
     * 640-648).
+    *
+    * `from` is read once they are in force, so that it is never too early. The key's lock is held
+    * from before the switch until [[installed]] has it, and an end in between, by a failure or a
+    * cancellation, leaves the keys failed ([[guardedThen]]): nothing signs without it. Where it is
+    * unknown, only the clock fiber gives it ([[known]]), as the reference's new thread waits for
+    * the blockchain time: a slot worked out here could be one that passed before the clock moved
+    * back. A slot the fiber gave the credentials before in between is lost for these.
     */
   private def adopt(
       succession: HotKeys.Succession,
       found: HotKeySource.Candidate[F],
-      kesPeriod: BigInt
+      kesPeriod: BigInt,
+      from: F[HotKeys.From]
   )(using Raise[F, Fatal]): F[Vector[ForgeEvent]] =
     val candidate = found.credentials
     val kes = succession match
@@ -655,12 +686,13 @@ final class HotKeys[F[_]: Async] private (
     for
       // the period of the key in the file it was read from, to which the key in use goes now
       filed <- F.delay(candidate.kes.period)
-      _ <- F.uncancelable(_ =>
+      generation <- F.uncancelable(_ =>
         found.take(succession) *> generations.install(Some(next))(HotKeys.retired(succession))
       )
       _ <- poisoned.set(None)
       _ <- onDisk.set(filed)
-      _ <- installed.update(i => HotKeys.Installed(i.generation + 1, Some(found.vrf.publicKey)))
+      first <- from
+      _ <- installed.set(HotKeys.Installed(generation, Some(found.vrf.publicKey), first))
       _ <- found.adopt
       // a key installed at period 0 is brought to the wall clock's period at once, in memory; like
       // the key in use, further on than the file it was read again from, it is written there only
@@ -691,8 +723,40 @@ object HotKeys:
 
   /** The credentials in force: `generation` moves on at every reload that switches them or disables
     * forging, and `vrf` is their VRF verification key, none while forging is disabled.
+    *
+    * They sign no slot before `from`.
     */
-  final case class Installed(generation: Long, vrf: Option[Bytes])
+  final case class Installed(generation: Long, vrf: Option[Bytes], from: From):
+    def signs(slot: BigInt): Boolean = from match
+      case From.Start       => true
+      case From.NextKnown   => false
+      case From.Slot(first) => first <= slot
+
+  /** The first slot that credentials in force may sign.
+    *
+    * Those of a reload begin at the slot they came into force in: a reload cancels the reference's
+    * forging thread, and the one it starts begins at the current slot (`blockForgingController` and
+    * `runForge`, ouroboros-consensus ee9649b0 `NodeKernel.hs:836-844` and
+    * `NodeKernel/Forge.hs:150-161`; `knownSlotWatcher` before it, 82ecba329
+    * `NodeKernel.hs:428-440, 561` and 88ae3dbc2 `NodeKernel.hs:417-428, 551`). A slot that has
+    * passed may have been signed by another node while forging was disabled here.
+    */
+  enum From:
+    /** Credentials present at the start: no bound. The forger begins at the current slot then too,
+      * and as in the reference nothing remembers what a node signed before it was restarted. A node
+      * restarted within a slot it has forged finds its block at the tip and forges an alternative
+      * to it on the same predecessor, as on any block of the slot (`Forger`'s `blockContext`); only
+      * a slot that is immutable by then is refused.
+      */
+    case Start
+
+    /** The current slot was unknown as they came into force: they sign nothing until the clock,
+      * read after that, knows its slot, which is their first ([[HotKeys.known]]), as the
+      * reference's new thread waits for a slot its clock can know.
+      */
+    case NextKnown
+
+    case Slot(first: BigInt)
 
   /** The credentials in use as the key's lock lends them ([[HotKeys.locked]]): the KES key, the
     * certificate that names it and the cold key that issued it, the VRF verification key, and the
@@ -787,7 +851,7 @@ object HotKeys:
       filed <- F.delay(credentials.kes.period)
       generations <- Generations.of[F, PoolCredentials](credentials)
       // a node started as non-producing holds no key: forging disabled from the start
-      _ <- generations.install(None)(erased).unlessA(enabled)
+      generation <- if enabled then F.pure(0L) else generations.install(None)(erased)
       made <- (
         Ref.of[F, Option[Fatal]](None),
         Ref.of[F, Option[KesInfo]](None),
@@ -795,7 +859,7 @@ object HotKeys:
         Mutex[F],
         Ref.of[F, Boolean](false),
         SignallingRef.of[F, Installed](
-          Installed(0, Option.when(enabled)(credentials.vrf.publicKey))
+          Installed(generation, Option.when(enabled)(credentials.vrf.publicKey), From.Start)
         )
       ).mapN { (failure, poisoned, onDisk, lock, renamed, installed) =>
         new HotKeys[F](

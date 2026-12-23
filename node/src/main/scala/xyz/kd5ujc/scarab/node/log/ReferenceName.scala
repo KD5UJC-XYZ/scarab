@@ -136,7 +136,8 @@ object ReferenceName:
         EventKind.LeiosVoteArrivedTooLate | EventKind.LeiosAggregationFailed |
         EventKind.GetSnapshotFor | EventKind.ForgePrepared | EventKind.ForgePreparedPartial |
         EventKind.ForgeUnprepared | EventKind.ForgeNoLeiosCert | EventKind.LeiosEbValidating |
-        EventKind.LeiosEbTxApplying | EventKind.LeiosClaimNotRecorded =>
+        EventKind.LeiosEbTxApplying | EventKind.LeiosClaimNotRecorded | EventKind.NoEndorserBlock |
+        EventKind.EndorserBlockNotApplicable | EventKind.EndorserBlockCutShort =>
       Own
 
   private def forgeLoop(kind: EventKind): ReferenceName =

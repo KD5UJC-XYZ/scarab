@@ -928,6 +928,11 @@ enum ForgeError extends NodeError:
   /** A certification the forger decided on cannot be carried out ([[ForgeCertifyProblem]]). */
   case Certify(cause: ForgeCertifyProblem)
 
+  /** The header of the block just forged has no verdict, so the block is not sent
+    * ([[ForgeHeaderProblem]]).
+    */
+  case HeaderUnjudged(cause: ForgeHeaderProblem)
+
   def message: String = this match
     case KeyFile(f, r) => s"key file $f: ${r.message}"
     case KesFileFailure(f, op, cause) =>
@@ -953,6 +958,7 @@ enum ForgeError extends NodeError:
     case UnsupportedProtocol(r)         => s"cannot forge: $r"
     case Assembly(r)                    => s"block assembly: $r"
     case Certify(r)                     => s"cannot certify: $r"
+    case HeaderUnjudged(r)              => s"no verdict on the forged block's header: $r"
 
 enum KesFileOperation:
   case StageWrite, StageSync, StageReadback, DirectorySyncBeforeErase

@@ -7,5 +7,13 @@
   "def node.forge.Generations.of": null,
   "object node.forge.Generations": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.Generations#leasedIn"
+   ],
+   "reason": "Hand out the number of the leased credentials with them; upstream a forging thread has one set of credentials."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Generations.scala"
 }

@@ -226,7 +226,7 @@ class PreparedWithdrawalSuite extends FailsOnUncaught:
           DijkstraParent((), Some(tip), ticked, ticked, None),
           ticked,
           setup.txClock.at(state, Era.Dijkstra, slot),
-          CertifyDecision.NothingAnnounced,
+          Certification.Declined(CertifyDecision.NothingAnnounced),
           Capacity.dijkstraBlockUnit(ledger.params),
           Capacity.endorserBlockCapacity(ledger.params),
           turns.getAndUpdate(_ + 1).map(n => Option.when(n > 0)(PreparedTxs.Boundary.Slot)),

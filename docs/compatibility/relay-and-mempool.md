@@ -113,10 +113,19 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   ahead, or not at all where `PreparedForging` is false (true by default; cardano-node `644be620`
   `Configuration/POM.hs:451, 877-878`, `Run.hs:439-442`; ouroboros-consensus `ee9649b0`
   `NodeKernel/Forge.hs:109-114, 175-177`). For a led slot it prepares
-  on the current tip and starts over on a tip change. Each chunk revalidates at most 256 tickets in
-  ticket order against the evolving ledger state. Rejected tickets advance the cursor and leave
-  space for later transactions. Slot onset ends the wait for tickets or closure application and lets
-  an in-flight transaction chunk finish. Preparation is used when the target slot, predecessor and
+  once, on the tip of that moment: if another tip is the block's predecessor at the slot, the block is forged
+  without the preparation (`NodeKernel/Forge.hs:281-305, 755-772` at `ee9649b0`; rc-2026w49 started over). The
+  selections of the eras before Conway are given up as soon as the tip changes. If preparing
+  runs past the slot, the block is still forged for it, late, before any later slot is looked at
+  (`NodeKernel/Forge.hs:125-127, 165-173`). Under every build, credentials that a reload installs sign no slot
+  before the one they came into force in: a reload ends the reference's forging thread, and the one it starts begins
+  at the current slot (`NodeKernel.hs:836-844`, `NodeKernel/Forge.hs:150-161` at `ee9649b0`), or at the next slot
+  its clock can know. The reference may then forge that current slot again where Scarab has given it up, because the
+  VRF key changed or the reload came between signing and handing over
+  ([#1811](https://github.com/KD5UJC-XYZ/scarab/issues/1811)). Each chunk revalidates at most 256 tickets in ticket
+  order against the evolving ledger state. Rejected tickets advance the cursor and leave space for later
+  transactions. Slot onset ends the wait for tickets or closure application and lets an in-flight transaction chunk
+  finish. Preparation is used when the target slot, predecessor and
   installed credentials still match. A transaction that a selection prepared ahead of the slot has no
   verdict on leaves the pool once the attempt counts, under the approved withdrawal of
   [ADR 0017](../adr/0017-fibers-end-with-values.md#amendment-2026-10-28-no-verdict-on-our-own-block-or-the-forgers-tick-and-a-provider-failing-on-a-header),
@@ -134,15 +143,16 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   nothing: W49's preparation keeps the certificate it read and its forge uses it with no second lookup
   (ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:149-184, 412-418, 442`). A prepared certifying block can announce
   another EB with transactions validated after applying its certified closure. Where the closure is
-  not held or does not apply, or the slot begins before it is applied, the block carries the
-  certificate with zero transactions and announces no EB (`NodeKernel/Forge.hs:162, 419-433, 446`).
+  not held or does not apply, the block is an ordinary one, which certifies nothing. Where the slot
+  begins before the closure is applied, the block carries the certificate with zero transactions and
+  announces no EB (ouroboros-consensus `ee9649b0` `NodeKernel/Forge.hs:651-674`).
   A slot with no matching preparation gets an ordinary Dijkstra block of the pool's transactions: it reads no
   certificate, certifies nothing and announces no EB, whatever certificate and closure the node holds
   (ouroboros-consensus `ee9649b0` `NodeKernel/Forge.hs:288-357`; rc-2026w49's still certified). Release builds keep
   their existing forging path. See
   ouroboros-consensus `d6856cd1`, `NodeKernel.hs:1011-1046`, `NodeKernel/Forge.hs:127-240,351-498`, and
-  `Mempool/PreparedTxs.hs:49-169`. `ScheduledForgerSuite` exercises lookahead, tip replacement and
-  ticket selection. `DijkstraCertifySuite` checks that a block forged at its slot without a preparation
+  `Mempool/PreparedTxs.hs:49-169`. `ScheduledForgerSuite` exercises lookahead, tip replacement, a
+  preparation that runs past its slot, changes of the credentials meanwhile and ticket selection. `DijkstraCertifySuite` checks that a block forged at its slot without a preparation
   carries the pool's transaction, no certificate and no EB, where the node holds a certificate for its
   parent and the closure.
 - **Loaded W49 comparison, 2026-12-08 (#1689).** The default `leios-regimes` run used one Scarab

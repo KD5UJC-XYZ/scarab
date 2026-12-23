@@ -392,7 +392,8 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
         assertEquals(result, Right(()))
         assertEquals(chain.tipRef, None)
         val refused = events.collect {
-          case ForgeEvent.Loop(ForgeTrace.ForgedInvalidBlock(_, _, error)) => error.failure
+          case ForgeEvent.Loop(ForgeTrace.ForgedInvalidBlock(_, _, ForgedInvalid.Block(error))) =>
+            error.failure
         }
         assertEquals(refused, Vector(cause))
         assert(!events.exists(_.isInstanceOf[ForgeEvent.Failed]), events.toString)

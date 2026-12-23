@@ -545,9 +545,6 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
   // fixtures do not hold) are the recorded ones, not made here
   test("the forger's decision on the parent and its body reproduce block 24,193, byte for byte") {
     type F[A] = Either[Fatal, A]
-    given Raise[F, StorageError] = new Raise[F, StorageError]:
-      def functor = cats.Functor[F]
-      def raise[E <: StorageError, A](e: E): F[A] = Left(Fatal.Storage(e))
     val raw = certifyingBytes
     val header = certifying.header
     val parentRef = BlockRef(BigInt(505468), toParent.last.hash, BigInt(24192))
@@ -559,14 +556,17 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
       case other => fail(s"no Shelley-based ledger: $other")
     // the vote state holds the recorded certificate for the parent, the store the closure
     val certifyingSource = new LeiosCertifying[F, MirrorState]:
-      def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean] = Right(true)
+      def closure(point: EbPoint)(using
+          Raise[F, StorageError]
+      ): F[Option[LeiosCertifying.HeldClosure]] =
+        Right(Some(LeiosCertifying.HeldClosure(point, Bytes.empty, Vector.empty)))
       def certificate(rb: RbHash): F[Option[Certificate]] =
         Right(Option.when(Some(rb.bytes) == header.prevHash)(cert))
       def closed(
           chain: MirrorState,
           t: Option[BlockRef],
           p: NewEpochState[Dijkstra],
-          point: EbPoint,
+          held: LeiosCertifying.HeldClosure,
           slot: BigInt
       )(using Raise[F, StorageError]): F[Either[NodeError, NewEpochState[Dijkstra]]] =
         Right(Right(p))

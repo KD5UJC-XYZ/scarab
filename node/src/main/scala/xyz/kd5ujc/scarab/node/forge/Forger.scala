@@ -2,7 +2,12 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
-import xyz.kd5ujc.scarab.ledger.{ForgeDefect, ForgeLedgerProblem, ForgeProtocolProblem}
+import xyz.kd5ujc.scarab.ledger.{
+  ForgeDefect,
+  ForgeHeaderProblem,
+  ForgeLedgerProblem,
+  ForgeProtocolProblem
+}
 import cats.{Applicative, Eq}
 import cats.data.EitherT
 import cats.effect.{Async, Clock, Deferred, Ref}
@@ -16,6 +21,7 @@ import cats.syntax.all.*
 import java.time.{Duration, Instant}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
+import xyz.kd5ujc.scarab.consensus.HeaderRules
 import xyz.kd5ujc.scarab.consensus.VolatileChain
 import xyz.kd5ujc.scarab.ledger.{Block, Header}
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ValidationError}
@@ -23,7 +29,7 @@ import xyz.kd5ujc.scarab.ledger.{ClockProblem, NodeError}
 import xyz.kd5ujc.scarab.ledger.VrfCert
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold as Leader
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash}
-import xyz.kd5ujc.scarab.node.{Fatal, Follower, SessionEnd}
+import xyz.kd5ujc.scarab.node.{Fatal, Follower, NodeHeaderState, SessionEnd}
 import xyz.kd5ujc.scarab.consensus.{EraConsensusConfig, HardForkConfig, Praos, PraosConfig, TPraos}
 import xyz.kd5ujc.scarab.consensus.state.ProtocolState
 import xyz.kd5ujc.scarab.protocol.Era
@@ -336,6 +342,7 @@ final class Forger[F[_]: Async, S](
     val hot: HotKeys[F],
     follower: Follower[F, S],
     mempool: Mempool[F],
+    headerRules: HeaderRules[S, NodeHeaderState],
     events: ForgeEvents[F],
     forecastWindow: BigInt,
     now: F[Instant],
@@ -426,9 +433,15 @@ final class Forger[F[_]: Async, S](
     yield ()
   }
 
-  /** W49's `prepareForging` (consensus d6856cd1 `NodeKernel/Forge.hs:351-498`). This runs in the
-    * known-slot driver, after the current slot is settled. Preparation never evolves or signs with
-    * the KES key. The ordinary signing path checks the key at slot onset.
+  /** The look ahead from `currentSlot`, the latest slot the driver took and has settled
+    * (`lookAhead` and `prepareBlock`, ouroboros-consensus ee9649b0
+    * `NodeKernel/Forge.hs:156-173, 598-676`): whether the pool leads the slot the lead time
+    * reaches, and that slot's block prepared on the tip of the moment. It is prepared once: if the
+    * tip changes before the slot, the block is forged without preparation (`:281-305`, and the note
+    * at `:755-772`), and it is used if that tip is the predecessor again by then. A slot found led
+    * is forged even if it has passed when preparing ends ([[Forger.Claims.foundLed]]). Preparation
+    * never evolves or signs with the KES key. The ordinary signing path checks the key at slot
+    * onset.
     */
   private def prepareAhead(
       currentSlot: BigInt
@@ -444,16 +457,27 @@ final class Forger[F[_]: Async, S](
     ): F[Option[Prepared]] =
       val tip = base.tip
       val geometry = placement(base.state)
-      def atBoundary(
-          nowSlot: Option[BigInt],
-          nowTip: ChainSync.Point,
-          installed: HotKeys.Installed
-      ): Option[Boundary] =
-        if nowSlot.exists(_ >= slot) then Some(Boundary.Slot)
-        else Option.when(nowTip != tip || installed.generation != generation)(Boundary.Tip)
-      val signals = (shared.clock, chains.map(_.tip), hot.inForce).tupled
-      val boundary = signals.get.map(atBoundary.tupled)
-      val changed = signals.discrete.map(atBoundary.tupled).unNone.take(1).compile.lastOrError
+      // the slot's onset, or other credentials, whose reload ends the reference's forging thread
+      val ends: Signal[F, Option[Boundary]] = (shared.clock, hot.inForce).mapN((at, installed) =>
+        if at.exists(_ >= slot) then Some(Boundary.Slot)
+        else Option.when(installed.generation != generation)(Boundary.Replaced)
+      )
+      // the selections of the eras before Conway end at another tip too
+      val endsOrMoves = (ends, chains.map(_.tip)).mapN((end, now) =>
+        end.orElse(Option.when(now != tip)(Boundary.Replaced))
+      )
+      // the onset by the wall clock too, which can pass it with no slot published (the time left is
+      // read from the system time: ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:659-660`)
+      val onset = geometry.slotStart(slot)
+      def reached(boundary: Signal[F, Option[Boundary]]): F[Option[Boundary]] =
+        (boundary.get, now).mapN((end, at) =>
+          end.orElse(Option.unless(at.isBefore(onset))(Boundary.Slot))
+        )
+      def next(boundary: Signal[F, Option[Boundary]]): F[Boundary] =
+        F.race(
+          boundary.discrete.unNone.take(1).compile.lastOrError,
+          now.flatMap(at => sleep(Forger.between(at, onset)))
+        ).map(_.fold(identity, _ => Boundary.Slot))
       for
         _ <- pause(Forger.Point.Preparing(slot, tip))
         crossed <- crossedTo(base, geometry.epochOf(slot), slot)
@@ -461,7 +485,13 @@ final class Forger[F[_]: Async, S](
         result <- ticked match
           case Forger.Ticked.InEarlier(ledger) =>
             earlierSnapshots
-              .prepare(ledger, slot, clock.at(base.state, ledger.era, slot), boundary, changed)
+              .prepare(
+                ledger,
+                slot,
+                clock.at(base.state, ledger.era, slot),
+                reached(endsOrMoves),
+                next(endsOrMoves)
+              )
               .flatMap(_.flatTraverse { chosen =>
                 val (transactions, filled) = chosen match
                   case EarlierSnapshots.Selection.Prepared(txs, reasons, last, full) =>
@@ -473,7 +503,8 @@ final class Forger[F[_]: Async, S](
                   .map(_.map(assembly => (Selection(assembly, None), filled)))
               })
           case Forger.Ticked.InConway(l) =>
-            preparation.conway(slot, l, clock.at(base.state, Era.Conway, slot), boundary, changed)
+            preparation
+              .conway(slot, l, clock.at(base.state, Era.Conway, slot), reached(ends), next(ends))
           case Forger.Ticked.InDijkstra(nes, unticked) =>
             val parent = DijkstraParent(
               base.state,
@@ -485,90 +516,26 @@ final class Forger[F[_]: Async, S](
             val txClock = clock.at(base.state, Era.Dijkstra, slot)
             for
               eb <- endorserLimit(ticked.params, nes)
-              decision <- DijkstraForge.decideAhead(
+              result <- preparation.ahead(
                 slot,
                 BigInt(geometry.slotLengthMillis),
                 parent,
-                certifying
+                txClock,
+                certifying,
+                tickDijkstra(_, slot, geometry),
+                Capacity.dijkstraBlockUnit(ticked.params),
+                eb,
+                reached(ends),
+                next(ends)
               )
-              result <- {
-                def certified(
-                    cert: xyz.kd5ujc.scarab.crypto.bls.Certificate,
-                    point: xyz.kd5ujc.scarab.protocol.EbPoint
-                ) =
-                  val empty = (
-                    Selection(
-                      BlockBuilder.Assembly.dijkstra(Vector.empty, Some(cert)),
-                      Some(CertifyDecision.CertifyWithoutClosure(cert, point))
-                    ),
-                    Filled.Empty
-                  )
-                  F.race(changed, certifying.closed(base.state, base.tipRef, unticked, point, slot))
-                    .flatMap {
-                      case Left(b) => F.pure(Option.when(b == Boundary.Slot)(empty))
-                      case Right(result) =>
-                        result.flatMap(tickDijkstra(_, slot, geometry)) match
-                          case Left(_) => changed.map(b => Option.when(b == Boundary.Slot)(empty))
-                          case Right(on) =>
-                            preparation.dijkstra(
-                              slot,
-                              parent,
-                              on,
-                              txClock,
-                              CertifyDecision.Certify(cert, point),
-                              xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure.zero,
-                              eb,
-                              boundary,
-                              changed
-                            )
-                    }
-                decision match
-                  case CertifyDecision.CertifyWithoutClosure(cert, point) => certified(cert, point)
-                  case CertifyDecision.Certify(cert, point)               => certified(cert, point)
-                  case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
-                      CertifyDecision.NoCertificate(_, _) =>
-                    preparation.dijkstra(
-                      slot,
-                      parent,
-                      nes,
-                      txClock,
-                      decision,
-                      Capacity.dijkstraBlockUnit(ticked.params),
-                      eb,
-                      boundary,
-                      changed
-                    )
-              }
             yield result
       yield result.map((selection, filled) =>
         Prepared(slot, tip, generation, inputs, proof, ticked, selection, filled)
       )
 
-    def onTip(
-        base: VolatileChain[S],
-        generation: Long,
-        inputs: EpochInputs,
-        proof: VrfCert
-    ): F[Option[PreparedForging.LookedAhead]] =
-      prepareOn(base, generation, inputs, proof).flatMap {
-        case Some(ready) => F.pure(Some(ready))
-        case None =>
-          (chain.get, hot.inForce.get).flatMapN { (next, installed) =>
-            if next.tip == base.tip || installed.generation != generation || forecast(
-                next,
-                slot
-              ).isLeft
-            then F.pure(None)
-            else
-              inputsAt(next, slot, inputs.vrf) match
-                case Right(now) if now == inputs => F.defer(onTip(next, generation, inputs, proof))
-                case Right(_)                    => F.defer(look)
-                case Left(_)                     => F.pure(None)
-          }
-      }
-
+    // led, the slot is the driver's to settle whatever its preparation comes to
     def look: F[Option[PreparedForging.LookedAhead]] =
-      (chain.get, hot.inForce.get).flatMapN { (current, installed) =>
+      chain.get.flatMap { current =>
         if forecast(current, slot).isLeft then F.pure(None)
         else
           hot.keys
@@ -577,10 +544,13 @@ final class Forger[F[_]: Async, S](
                 .map(inputs => (inputs, Leadership.check(slot, inputs, evaluations)))
             }
             .flatMap {
-              case Some(Right((inputs, Right(proof)))) =>
-                onTip(current, installed.generation, inputs, proof)
-              case Some(Right((inputs, Left(_: ForgeError.NotLeader)))) =>
-                F.pure(Some(PreparedForging.NotLeading(slot, installed.generation, inputs)))
+              case Some((generation, Right((inputs, Right(proof))))) =>
+                shared.claims.update(_.foundLed(slot)) *>
+                  prepareOn(current, generation, inputs, proof)
+                    .flatTap(_ => pause(Forger.Point.Prepared(slot)))
+                    .widen
+              case Some((generation, Right((inputs, Left(_: ForgeError.NotLeader))))) =>
+                F.pure(Some(PreparedForging.NotLeading(slot, generation, inputs)))
               case _ => F.pure(None)
             }
       }
@@ -646,24 +616,25 @@ final class Forger[F[_]: Async, S](
                   Handle
                     .allow[StorageError](
                       certifying
-                        .closureHeld(point)
-                        .ifM(
-                          certifying
-                            .closed(current.state, current.tipRef, unticked, point, slot)
-                            .flatMap {
-                              // the pool's certifying view of the closure, kept until the tip
-                              // changes, on its state ticked to the slot after the tip
-                              case Right(closed) =>
-                                tickDijkstra(closed, slot, geometry).fold(
-                                  _ => F.unit,
-                                  base =>
-                                    dijkstraSnapshots
-                                      .certifying(point.hash, current.tipRef.map(_.hash), base)
-                                )
-                              case Left(_) => F.unit
-                            }
-                            .as(false),
-                          F.pure(true)
+                        .closure(point)
+                        .flatMap(
+                          _.fold(F.pure(true))(held =>
+                            certifying
+                              .closed(current.state, current.tipRef, unticked, held, slot)
+                              .flatMap {
+                                // the pool's certifying view of the closure, kept until the tip
+                                // changes, on its state ticked to the slot after the tip
+                                case Right(closed) =>
+                                  tickDijkstra(closed, slot, geometry).fold(
+                                    _ => F.unit,
+                                    base =>
+                                      dijkstraSnapshots
+                                        .certifying(point.hash, current.tipRef.map(_.hash), base)
+                                  )
+                                case Left(_) => F.unit
+                              }
+                              .as(false)
+                          )
                         )
                     )
                     .rescue(_ => F.pure(false))
@@ -725,9 +696,29 @@ final class Forger[F[_]: Async, S](
         .toOption
         .flatMap(current.state.protocol.counters.get)
         .map(_.toBigInt)
-      _ <- hot.reload(kesPeriodOf(placement(current.state).slotAt(instant)), counter)
+      _ <- hot.reload(
+        kesPeriodOf(placement(current.state).slotAt(instant)),
+        counter,
+        from
+      )
     yield ()
   }
+
+  /** The first slot that credentials coming into force now may sign, the current one: the later of
+    * the published slot and the wall clock's, which can be ahead of it, or behind it if the wall
+    * clock moved back. The published slot is read first: one published after that is not before the
+    * wall clock's, and would refuse a slot that was the current one here. Where the wall clock's
+    * slot is unknown, past the era history's horizon or before the system start, it is the next
+    * slot the clock fiber finds: a slot worked out from that reading could be far ahead, and the
+    * one after the published slot may have passed. It waits for nothing.
+    */
+  private def from: F[HotKeys.From] =
+    (shared.clock.get, now.flatMap(read)).mapN { case (published, (_, reading)) =>
+      reading match
+        case Forger.Reading.Known(slot) =>
+          HotKeys.From.Slot(published.foldLeft(slot)(_.max(_)))
+        case Forger.Reading.Unknown | Forger.Reading.BeforeStart(_) => HotKeys.From.NextKnown
+    }
 
   /** The slot the clock fiber published last, none before the first. */
   private[forge] def clockSlot: Signal[F, Option[BigInt]] = shared.clock
@@ -899,7 +890,8 @@ final class Forger[F[_]: Async, S](
   private def clocked(
       previous: Option[(Option[BigInt], Instant)]
   )(using Raise[F, Fatal]): F[Unit] =
-    now.flatMap { instant =>
+    // the credentials in force first: a slot starts none that were installed after its reading
+    (hot.inForce.get.map(_.generation), now).flatMapN { (generation, instant) =>
       read(instant).flatMap {
         case (geometry, Forger.Reading.BeforeStart(wait)) =>
           clockTrace(ClockTrace.StartTimeInTheFuture(geometry.systemStart, wait)) *>
@@ -928,6 +920,8 @@ final class Forger[F[_]: Async, S](
             case Some(_) | None =>
               for
                 started <- F.monotonic
+                _ <- pause(Forger.Point.Publishing(slot))
+                _ <- hot.known(generation, slot)
                 _ <- shared.clock.set(Some(slot))
                 finished <- F.monotonic
                 _ <- untilNext(geometry, slot, instant, finished - started)
@@ -940,8 +934,9 @@ final class Forger[F[_]: Async, S](
 
   /** The slot driver: each slot the clock fiber publishes, as `knownSlotWatcher` takes them (C1): a
     * slot to its end, then the latest slot the clock has reached, the slots the forging fiber has
-    * claimed in between first, in order. Any other slot that passes meanwhile gets no line and no
-    * count, as the reference passes over a slot that passes during its forging action.
+    * claimed in between and the slot the driver found led by looking ahead first, in order. Any
+    * other slot that passes meanwhile gets no line and no count, as the reference passes over a
+    * slot that passes during its forging action.
     */
   private def driving(
       last: Option[BigInt]
@@ -963,9 +958,11 @@ final class Forger[F[_]: Async, S](
       Raise[F, Fatal]
   ): F[BigInt] =
     shared.claims.modify(_.take(latest)).flatMap {
-      case Next.Claimed(slot, claim) =>
-        settle(last, slot, Some(claim), latest) *> upTo(Some(slot), latest)
-      case Next.Latest(claim) => settle(last, latest.through, claim, latest).as(latest.through)
+      case Next.Before(slot, claim) =>
+        settle(last, slot, claim, latest) *> upTo(Some(slot), latest)
+      case Next.Latest(claim) =>
+        (settle(last, latest.through, claim, latest) *> prepareAhead(latest.through))
+          .as(latest.through)
     }
 
   /** One slot, to its end: the summary of the epoch that ended before it, the slot's outcome, its
@@ -1006,7 +1003,6 @@ final class Forger[F[_]: Async, S](
         case None => if on then own(slot, kes, admitted, context, byron) else unowned(slot)
       _ <- shared.claims.update(_.settled(slot))
       _ <- watch
-      _ <- prepareAhead(slot).whenA(on)
     yield ()
 
   /** A slot the slot driver does not handle (forging is disabled): claimed by it, so that the
@@ -1178,11 +1174,11 @@ final class Forger[F[_]: Async, S](
                             }
                             .flatMap {
                               case None => F.pure(Forger.Decision.Disabled())
-                              case Some(Left(_: ForgeError.NotLeader)) =>
+                              case Some((_, Left(_: ForgeError.NotLeader))) =>
                                 ends(ForgeTrace.NodeNotLeader(slot), reached = true)
                               // led, or a check that fails otherwise: the forging fiber's attempt
                               // ends the slot as the reference would
-                              case Some(Left(_) | Right(_)) => F.pure(Forger.Decision.Led())
+                              case Some((_, Left(_) | Right(_))) => F.pure(Forger.Decision.Led())
                             }
                         })
                 }
@@ -1423,19 +1419,18 @@ final class Forger[F[_]: Async, S](
     }
 
   /** Whether a block built early would be another block now: built without a certificate, the vote
-    * state holds one for the parent now; built certifying without the closure, the store holds the
-    * closure now. The forge decides at the slot ([[DijkstraForge.decide]]), so such a block is
-    * forged again.
+    * state holds one for the parent now; built without the closure, the store holds it now.
     */
   private def certifiesNow(prepared: Prepared[S])(using Handle[F, NodeError]): F[Boolean] =
     prepared.certify match
-      case Some(CertifyDecision.NoCertificate(_, announcing)) =>
+      case Some(Certification.Declined(CertifyDecision.NoCertificate(_, announcing))) =>
         certifying.certificate(announcing).map(_.isDefined)
-      case Some(CertifyDecision.CertifyWithoutClosure(_, point)) =>
-        certifying.closureHeld(point)
+      case Some(Certification.NotHeld(point)) => certifying.closure(point).map(_.isDefined)
       case Some(
-            CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
-            CertifyDecision.Certify(_, _)
+            Certification.Declined(
+              CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _)
+            ) | Certification.NotApplicable(_, _) | Certification.CutShort(_, _) |
+            Certification.Certifying(_, _)
           ) | None =>
         F.pure(false)
 
@@ -1510,10 +1505,11 @@ final class Forger[F[_]: Async, S](
   /** The per-slot decision of one slot, as the reference's forging thread makes it at the slot: the
     * attempt with [[Leadership.check]], its block handed over at once, and its lines published as
     * they are. It is the oracle of the differential test (#1101, §7); while forging is disabled the
-    * slot is not attempted.
+    * slot is not attempted. There is no clock fiber then: `slot` is the current one, of which the
+    * credentials in force are told.
     */
   private[forge] def step(slot: BigInt): F[Either[Fatal, Unit]] =
-    Forger.scoped(perSlot(slot))
+    hot.inForce.get.flatMap(i => hot.known(i.generation, slot)) *> Forger.scoped(perSlot(slot))
 
   private def perSlot(slot: BigInt)(using Handle[F, NodeError], Raise[F, Fatal]): F[Unit] =
     hot.enabled.flatMap { on =>
@@ -1784,7 +1780,7 @@ final class Forger[F[_]: Async, S](
           )
         }
       ).flatMap(_.fold(disabled)(proceed))
-      (vrf, inputs, looked, decision) = leased
+      (_, (vrf, inputs, looked, decision)) = leased
       cert <- decision match
         case Right(cert) => proceed(cert)
         case Left(_: ForgeError.NotLeader) =>
@@ -1841,10 +1837,10 @@ final class Forger[F[_]: Async, S](
           perform(mempool.snapshot).map(Some(_))
       selected <- looked match
         case Some(p) =>
-          p.selection.decision.toVector
-            .flatMap(d => DijkstraForge.decided(slot, d))
+          p.selection.certification.toVector
+            .flatMap(DijkstraForge.decided(_))
             .traverse_(t => perform(hold.line(ForgeEvent.Leios(t))))
-            .as((p.selection.body, p.filled.withdrawal, p.selection.decision))
+            .as((p.selection.body, p.filled.withdrawal, p.selection.certification))
         case None =>
           ticked match
             // the pool's snapshot of the slot, on the ticked ledger, and the longest prefix of it the
@@ -1868,7 +1864,7 @@ final class Forger[F[_]: Async, S](
               yield (
                 assembly,
                 PreparedForging.Withheld.ById(withheld),
-                Option.empty[CertifyDecision]
+                Option.empty[Certification]
               )
             case Forger.Ticked.InConway(ledger) =>
               perform(select(context.base, slot, ledger)).map((chosen, withheld) =>
@@ -1878,7 +1874,7 @@ final class Forger[F[_]: Async, S](
                     BlockBuilder.body(chosen.map(h => BlockBuilder.piece(h.admitted)))
                   ),
                   PreparedForging.Withheld.ById(withheld),
-                  Option.empty[CertifyDecision]
+                  Option.empty[Certification]
                 )
               )
             // the pool's transactions of the slot for the ranking block alone: without a block
@@ -1899,9 +1895,9 @@ final class Forger[F[_]: Async, S](
                   clock.at(context.base.state, Era.Dijkstra, slot)
                 )
               ).map((body, withheld) =>
-                (body, PreparedForging.Withheld.ById(withheld), Option.empty[CertifyDecision])
+                (body, PreparedForging.Withheld.ById(withheld), Option.empty[Certification])
               )
-      (body, withheld, decision) = selected
+      (body, withheld, certification) = selected
       _ <- perform(hold.withdrawal(withheld))
       _ <- releaseSnapshot
         .fold(perform(mempool.snapshot))(proceed)
@@ -1922,6 +1918,11 @@ final class Forger[F[_]: Async, S](
         .flatMap(_.fold(_ => unpublished, proceed))
         .flatMap(_.fold(d => hold.defect(slot, epoch, d, ids), proceed))
       (block, signedWith) = signed
+      _ <- headerHolds(slot, context, block.header, hold)
+      // that the block certifies, reported of a block that passed the check (`:433-439`)
+      _ <- certification
+        .flatMap(DijkstraForge.certified(slot, _))
+        .traverse_(t => perform(hold.line(ForgeEvent.Leios(t))))
       // the endorser block's lines `forgeShelleyBlock` traces once the header is made
       // (`Shelley/Ledger/Forge.hs:124-138, 202-208` at ouroboros-consensus 2416493b)
       _ <- DijkstraForge
@@ -1955,7 +1956,44 @@ final class Forger[F[_]: Async, S](
         )
       )
       _ <- perform(hold.effect(forged(slot, block)))
-    yield Prepared(context, block, ids, inputs, signedWith, decision)
+    yield Prepared(context, block, ids, inputs, signedWith, certification)
+
+  /** The header of the block just forged, validated on the block it extends as a peer validates it,
+    * before the endorser block is announced or the block handed over: peers disconnect from a node
+    * that sends them an invalid header, and the header goes out before chain selection validates
+    * the block (`NodeKernel/Forge.hs:399-412`, ouroboros-consensus ee9649b0). A header that is
+    * invalid, or that the rules reach no verdict on or throw on, ends the slot (ADR 0017). The
+    * block's transactions stay in the pool. Releases 11.1 and 11.2 have no such check.
+    */
+  private def headerHolds(
+      slot: BigInt,
+      context: Forger.Context[S],
+      header: Header,
+      hold: Holding
+  )(using Handle[F, NodeError]): Step[Unit] =
+    def unjudged(problem: ForgeHeaderProblem): Step[Unit] =
+      perform(ForgeError.HeaderUnjudged(problem).raise[F, Unit])
+    globals.referenceBuild match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => proceed(())
+      case ReferenceBuild.Leios =>
+        val state = context.base.state
+        perform(
+          F.delay(
+            headerRules.validate(state, context.base.tipRef, headerRules.at(state), header)
+          ).attempt
+        ).flatMap {
+          case Right(HeaderRules.Outcome.Valid(_)) => proceed(())
+          case Right(HeaderRules.Outcome.Invalid(error)) =>
+            hold.giveUp(
+              ForgeTrace.ForgedInvalidBlock(slot, header.hash, ForgedInvalid.Header(error))
+            )
+          case Right(HeaderRules.Outcome.Unverifiable(defect)) =>
+            unjudged(ForgeHeaderProblem.Unverifiable(defect))
+          case Right(HeaderRules.Outcome.Later(_)) => unjudged(ForgeHeaderProblem.Unforecast(slot))
+          case Right(HeaderRules.Outcome.Undecided(defect)) =>
+            unjudged(ForgeHeaderProblem.Undecided(defect))
+          case Left(cause) => unjudged(ForgeHeaderProblem.Defect(cause))
+        }
 
   /** The block handed to chain selection (`Follower.adoptForged`) and what came of it, its lines
     * held.
@@ -1979,8 +2017,9 @@ final class Forger[F[_]: Async, S](
       // ([[Forger.checked]]);
       // the failures of the adoption come back as values, so that none crosses the lock's scope
       hot
-        .lockedIn { (_, generation) =>
-          if generation != prepared.generation then F.pure(Option.empty[Either[NodeError, Unit]])
+        .lockedIn { (_, installed) =>
+          if installed.generation != prepared.generation then
+            F.pure(Option.empty[Either[NodeError, Unit]])
           else
             handle
               .attempt(F.defer(withdrawals.sequence_ *> adopted(slot, prepared, hold)))
@@ -2059,7 +2098,11 @@ final class Forger[F[_]: Async, S](
       // slot ends.
       case Follower.Adoption.Invalid(e) =>
         val ids = prepared.ids.toSet
-        hold.line(ForgeEvent.Loop(ForgeTrace.ForgedInvalidBlock(slot, block.header.hash, e))) *>
+        hold.line(
+          ForgeEvent.Loop(
+            ForgeTrace.ForgedInvalidBlock(slot, block.header.hash, ForgedInvalid.Block(e))
+          )
+        ) *>
           hold.effect(
             assertions.unreachable(
               Property.Unreachable.ForgedInvalid,
@@ -2222,8 +2265,9 @@ final class Forger[F[_]: Async, S](
     * block the steps before let through: the key's window, and the body size and the decoding of
     * the block just built, which only a bug of ours can fail ([[ForgeDefect]]; the body is checked
     * before the key evolves or signs). None: forging was disabled meanwhile, or a reload installed
-    * another VRF key than `vrf`, which proved `cert`; nothing was signed, as the reference's
-    * forging thread ends when its block forging is replaced.
+    * another VRF key than `vrf`, which proved `cert`, or installed credentials once the slot had
+    * passed ([[HotKeys.Installed]]); nothing was signed, as the reference's forging thread ends
+    * when its block forging is replaced.
     */
   private def assemble(
       context: Forger.Context[S],
@@ -2284,9 +2328,9 @@ final class Forger[F[_]: Async, S](
     val assembled
         : F[Option[(Either[NotAdmitted, Either[ForgeError, (Bytes, Bytes, Int, BigInt)]], Long)]] =
       hot
-        .lockedIn { (c, generation) =>
-          if c.vrf != vrf then F.pure(None)
-          else signedWith(c).map(signed => Some(signed -> generation))
+        .lockedIn { (c, installed) =>
+          if c.vrf != vrf || !installed.signs(slot) then F.pure(None)
+          else signedWith(c).map(signed => Some(signed -> installed.generation))
         }
         .map(_.flatten)
     val oversized = body.rankingBodySizeDefect(params.maxBlockBodySize)
@@ -2570,8 +2614,14 @@ object Forger:
 
   /** Where a test suspends a fiber, to drive an interleaving (#1101, §7). */
   enum Point:
+    /** The clock fiber has read the clock in a slot it has not published, and is about to. */
+    case Publishing(slot: BigInt)
+
     /** W49 has acquired the predecessor for a target slot's prepared transactions. */
     case Preparing(slot: BigInt, tip: ChainSync.Point)
+
+    /** Preparing the block of a slot found led has ended, with a block or without. */
+    case Prepared(slot: BigInt)
 
     /** The scheduler has derived the inputs in force and is about to compute from them. */
     case Inputs(epochs: Vector[BigInt])
@@ -2720,7 +2770,7 @@ object Forger:
       ids: Vector[Bytes],
       inputs: EpochInputs,
       generation: Long,
-      certify: Option[CertifyDecision] = None
+      certify: Option[Certification] = None
   )
 
   /** What an attempt came to before its block is handed over; an attempt that ended carries the
@@ -2771,20 +2821,24 @@ object Forger:
     case Forging(result: Deferred[F, Final[F]])
     case Handed(result: Deferred[F, Final[F]], admitted: Admitted)
 
-  /** The next slot the driver handles on its way to `latest`: a claimed slot before it, or it. */
+  /** The next slot the driver handles on its way to `latest`: a slot before it that is claimed or
+    * was found led ahead of its onset, or `latest` itself.
+    */
   private[forge] enum Next[F[_]]:
-    case Claimed(slot: BigInt, claim: Claim[F])
+    case Before(slot: BigInt, claim: Option[Claim[F]])
     case Latest(claim: Option[Claim[F]])
 
   /** One claim per slot, set once, the slot driver's resolved-through `mark` (the highest slot
-    * whose outcome it has settled, the slots it passed over included), and `taken`, the clock
-    * fiber's publication that the slot driver took last, which admits the slots up to it (§5.5):
-    * their forges have begun. A slot at or below the mark cannot be claimed, and the forging fiber
-    * claims a slot only once the mark is just before it.
+    * whose outcome it has settled, the slots it passed over included), `ahead`, the slot the driver
+    * found led by looking ahead and has not settled yet, and `taken`, the clock fiber's publication
+    * that the slot driver took last, which admits the slots up to it (§5.5): their forges have
+    * begun. A slot at or below the mark cannot be claimed, and the forging fiber claims a slot only
+    * once the mark is just before it. The driver passes over neither a claimed slot nor `ahead`.
     */
   private[forge] final case class Claims[F[_]](
       mark: BigInt,
       owned: SortedMap[BigInt, Claim[F]],
+      ahead: Option[BigInt],
       taken: Option[Admitted]
   ):
     /** The next slot on the way to `latest`, the publication the slot driver takes, which is kept
@@ -2793,9 +2847,10 @@ object Forger:
       */
     def take(latest: Admitted): (Claims[F], Next[F]) =
       val took = copy(taken = Some(latest))
-      owned.iteratorFrom(mark + 1).nextOption().filter(_._1 < latest.through) match
-        case Some((slot, claim)) =>
-          (took.copy(mark = mark.max(slot - 1)), Next.Claimed(slot, claim))
+      val unsettled = owned.keysIteratorFrom(mark + 1).nextOption().toVector ++ ahead
+      unsettled.minOption.filter(_ < latest.through) match
+        case Some(slot) =>
+          (took.copy(mark = mark.max(slot - 1)), Next.Before(slot, owned.get(slot)))
         case None =>
           (took.copy(mark = mark.max(latest.through - 1)), Next.Latest(owned.get(latest.through)))
 
@@ -2804,7 +2859,18 @@ object Forger:
 
     /** `slot` settled: the mark at it, the claims up to it gone. */
     def settled(slot: BigInt): Claims[F] =
-      copy(mark = mark.max(slot), owned = owned.rangeFrom(slot + 1))
+      copy(
+        mark = mark.max(slot),
+        owned = owned.rangeFrom(slot + 1),
+        ahead = ahead.filter(_ > slot)
+      )
+
+    /** The driver, looking ahead, found `slot` led: it settles it before any later slot, also when
+      * the slot has passed by then, as the reference forges a slot it leads late when preparing its
+      * block ran past its onset (ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:125-127,
+      * 165-173`).
+      */
+    def foundLed(slot: BigInt): Claims[F] = copy(ahead = Some(slot).filter(_ > mark))
 
     /** `claim` on `slot` unless one is there, and the one that is. */
     def claim(slot: BigInt, claim: Claim[F]): (Claims[F], Option[Claim[F]]) =
@@ -2872,7 +2938,7 @@ object Forger:
     def create[F[_]: Async]: F[Shared[F]] =
       (
         SignallingRef.of[F, Option[BigInt]](None),
-        SignallingRef.of[F, Claims[F]](Claims(BigInt(-1), SortedMap.empty, None)),
+        SignallingRef.of[F, Claims[F]](Claims(BigInt(-1), SortedMap.empty, None, None)),
         Ref.of[F, Map[(Long, BigInt), KesResult]](Map.empty),
         Mutex[F],
         Ref.of[F, Published](Published(None))
@@ -3520,7 +3586,9 @@ object Forger:
     /** `estimateBlockSize` of the header (see [[ForgeTrace.AdoptedBlock]]). */
     def estimatedSize: Long = header.raw.size.toLong + body.size + 10
 
-  /** @param source
+  /** @param headerRules
+    *   The rules a peer's header is checked with, for the header of each forged block.
+    * @param source
     *   Where the KES key is written back after evolving and read from again at a reload; none: the
     *   key is kept in memory only, as the Haskell node does.
     * @param enabled
@@ -3552,6 +3620,7 @@ object Forger:
       credentials: PoolCredentials,
       follower: Follower[F, S],
       mempool: Mempool[F],
+      headerRules: HeaderRules[S, NodeHeaderState],
       events: ForgeEvents[F],
       preparedForging: PreparationLeadSlots,
       forecastWindow: Option[BigInt] = None,
@@ -3603,6 +3672,7 @@ object Forger:
           hot,
           follower,
           mempool,
+          headerRules,
           events,
           forecastWindow.getOrElse(config.geometry.stabilityWindow.toBigInt),
           clockNow,

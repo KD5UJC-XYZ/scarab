@@ -77,6 +77,7 @@ import xyz.kd5ujc.scarab.node.forge.{
   ForgeEpochStats,
   ForgeEvent,
   ForgeTrace,
+  ForgedInvalid,
   KesEvolutionError,
   KesInfo,
   OutsideForecastRange,
@@ -507,7 +508,7 @@ object LogSamples:
       ForgeTrace.ForgedInvalidBlock(
         BigInt(4201),
         hash,
-        ValidationError(point, BlockFailure.HeaderDiffers)
+        ForgedInvalid.Block(ValidationError(point, BlockFailure.HeaderDiffers))
       ),
       ForgeTrace.AdoptedBlock(BigInt(4201), hash, 1890L, Vector(hash))
     ) ++ List(
@@ -627,7 +628,15 @@ object LogSamples:
       LeiosForgeTrace.BlockCertified(BigInt(4214), point),
       LeiosForgeTrace.BlockForged(BigInt(4214), point, 3, 120L, 42000L),
       LeiosForgeTrace.BlockAnnounced(hash, point),
-      LeiosForgeTrace.CertifiedAndAnnounced(BigInt(4214), hash)
+      LeiosForgeTrace.CertifiedAndAnnounced(BigInt(4214), hash),
+      LeiosForgeTrace.NoEndorserBlock(point),
+      LeiosForgeTrace.EndorserBlockNotApplicable(
+        point,
+        xyz.kd5ujc.scarab.ledger.ForgeError.Certify(
+          xyz.kd5ujc.scarab.ledger.ForgeCertifyProblem.OnGenesis
+        )
+      ),
+      LeiosForgeTrace.EndorserBlockCutShort(point)
     )
 
   val scheduling: SchedulingReport = SchedulingReport(

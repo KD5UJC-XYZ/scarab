@@ -20,9 +20,9 @@ object LentKeys:
       evaluated: Leadership.Evaluator => Leadership.Evaluator
   ): Leadership.Keys[F] =
     new Leadership.Keys[F]:
-      def lent[A](f: (Bytes, Leadership.Evaluator) => A): F[Option[A]] =
+      def lent[A](f: (Bytes, Leadership.Evaluator) => A): F[Option[(Long, A)]] =
         keys.headOption.traverse(k =>
-          Sync[F].blocking(f(k.publicKey, evaluated(Leadership.Evaluator.of(k))))
+          Sync[F].blocking(0L -> f(k.publicKey, evaluated(Leadership.Evaluator.of(k))))
         )
       def evaluating[A](vrf: Bytes)(f: Leadership.Evaluator => A): F[Option[A]] =
         keys
