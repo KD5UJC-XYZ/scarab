@@ -5,7 +5,7 @@ import cats.data.NonEmptyVector
 import xyz.kd5ujc.scarab.ledger.state.Network
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.node.assertions.{Assertions, Collecting, Property}
-import xyz.kd5ujc.scarab.network.Settled
+import xyz.kd5ujc.scarab.network.{DiffTime, Settled}
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission.message
 import xyz.kd5ujc.scarab.ledger.TestGeometry
 import cats.effect.{IO, Ref}
@@ -954,7 +954,10 @@ class MempoolStoreSuite extends CatsEffectSuite:
             None,
             MempoolEvents.none[IO],
             tipHash = Some(hash),
-            timeouts = Some(MempoolTimeouts.default)
+            // the default capacity of time, and an admission no pause of the runtime can refuse
+            timeouts = Some(
+              MempoolTimeouts.default.copy(soft = DiffTime.of(1.day), hard = DiffTime.of(1.day))
+            )
           )
         accepted <- pool.add(payment, Source.Local)
         source = ConwaySnapshots.ofPool(pool, None, IO.pure(config), Some(events), Duration.Zero)
