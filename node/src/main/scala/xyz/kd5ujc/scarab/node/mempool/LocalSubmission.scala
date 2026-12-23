@@ -35,7 +35,7 @@ object LocalSubmission:
     */
   type NoReply = Rejection.Malformed | LedgerFailure.Unavailable | LedgerFailure.Unverifiable |
     Rejection.InputDefect | Rejection.RulesDefect | Rejection.TimedOut | RefusalPresentationError |
-    DijkstraNoEncoding | DijkstraFailureCbor.NotEncoded | Rejection.DijkstraUnjudged |
+    DijkstraNoEncoding | DijkstraFailureCbor.NoReferenceEncoding | Rejection.DijkstraUnjudged |
     Rejection.ConwayUnjudged | ConwayFailureCbor.NoReferenceEncoding | Rejection.EarlierUnjudged |
     LedgerFailureCbor.NoReferenceEncoding
 
@@ -52,20 +52,20 @@ object LocalSubmission:
 
   extension (reason: NoReply)
     def message: String = reason match
-      case m: Rejection.Malformed                   => m.message
-      case f: LedgerFailure.Unavailable             => f.message
-      case f: LedgerFailure.Unverifiable            => f.message
-      case d: Rejection.InputDefect                 => d.message
-      case d: Rejection.RulesDefect                 => d.message
-      case d: Rejection.TimedOut                    => d.message
-      case d: RefusalPresentationError              => d.message
-      case d: DijkstraNoEncoding                    => d.message
-      case d: DijkstraFailureCbor.NotEncoded        => d.message
-      case d: Rejection.DijkstraUnjudged            => d.message
-      case d: Rejection.ConwayUnjudged              => d.message
-      case d: ConwayFailureCbor.NoReferenceEncoding => d.message
-      case d: Rejection.EarlierUnjudged             => d.message
-      case d: LedgerFailureCbor.NoReferenceEncoding => d.message
+      case m: Rejection.Malformed                     => m.message
+      case f: LedgerFailure.Unavailable               => f.message
+      case f: LedgerFailure.Unverifiable              => f.message
+      case d: Rejection.InputDefect                   => d.message
+      case d: Rejection.RulesDefect                   => d.message
+      case d: Rejection.TimedOut                      => d.message
+      case d: RefusalPresentationError                => d.message
+      case d: DijkstraNoEncoding                      => d.message
+      case d: DijkstraFailureCbor.NoReferenceEncoding => d.message
+      case d: Rejection.DijkstraUnjudged              => d.message
+      case d: Rejection.ConwayUnjudged                => d.message
+      case d: ConwayFailureCbor.NoReferenceEncoding   => d.message
+      case d: Rejection.EarlierUnjudged               => d.message
+      case d: LedgerFailureCbor.NoReferenceEncoding   => d.message
 
   /** The transaction inside a wrapped one, with the era it names, read as far as the reference's
     * decoder of a `GenTx` decides before the transaction of an era (`dispatchDecoder`,
@@ -202,7 +202,7 @@ object LocalSubmission:
 
   /** Dijkstra's refusal in the era's types, by its own encoder (`EncCBOR (ApplyTxError
     * DijkstraEra)`, [[DijkstraFailureCbor]]): MEMPOOL's failures, its own among them. A failure the
-    * node has no writer of yet ([[DijkstraFailureCbor.NotEncoded]]) has no reply.
+    * reference has no constructor for ([[DijkstraFailureCbor.NoReferenceEncoding]]) has no reply.
     */
   private def dijkstraRefusal(
       failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]]
@@ -270,7 +270,7 @@ object LocalSubmission:
           LocalTxSubmissionServer.Response.ServiceUnavailable(
             LocalTxSubmissionServer.Unavailable.Presentation(error)
           )
-        case error: DijkstraFailureCbor.NotEncoded =>
+        case error: DijkstraFailureCbor.NoReferenceEncoding =>
           LocalTxSubmissionServer.Response.ServiceUnavailable(
             LocalTxSubmissionServer.Unavailable.Presentation(error)
           )

@@ -38,6 +38,16 @@
     "def ledger.DetachedRecords.Shapes.parameterUpdate"
    ],
    "reason": "the walk's shape of a parameter update below version 12, which the era codec's test reads a detached update by; the reference reads the stream and has no walk (DetachedRecords, #687)"
+  },
+  {
+   "definitions": [
+    "def ledger.DetachedRecords.Shapes.dijkstraLedgerPredFailure",
+    "def ledger.DetachedRecords.Shapes.ebLedgersPredFailure",
+    "def ledger.DetachedRecords.Shapes.ebPredFailure",
+    "val ledger.DetachedRecords.Shapes.ebTxIndexedMismatch",
+    "val ledger.DetachedRecords.Shapes.mismatch"
+   ],
+   "reason": "the walk's shapes for RecD Mismatch inside EB, EBLEDGERS and Dijkstra LEDGER predicate failures (BaseTypes.hs:868-873, cardano-ledger 8261c3ff); the reference reads the stream and has no walk (#1923)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/DetachedRecords.scala"

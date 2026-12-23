@@ -62,17 +62,15 @@ object Horizon:
   final case class Edge(timePs: BigInt, slot: BigInt, epoch: BigInt):
 
     /** `show` of the bound as the build of `layout` has it. 11.1.3's last field is the Peras round
-      * of an era with rounds (`boundPerasRound`), none in every era up to Conway; 11.2.4's is the
-      * number of the next round (`boundNextPerasRound`, `Summary.hs:90-100`, ouroboros-consensus
-      * 88ae3dbc), which an era without rounds leaves as it was, so 0 in every era up to Conway, the
-      * last the release builds enter. The Leios build's is 11.2.4's by its source, and is shown as
-      * 11.1.3's with the rest of its text ([[callStack]]).
+      * of an era with rounds (`boundPerasRound`), none in every era up to Conway; 11.2.4's
+      * (`Summary.hs:90-100`, ouroboros-consensus 88ae3dbc) and the Leios build's
+      * (`Summary.hs:90-100`, ouroboros-consensus ee9649b0) is the number of the next round
+      * (`boundNextPerasRound`), which an era without rounds leaves as it was, so 0.
       */
     def show(layout: StateLayout): String =
       val peras = layout match
-        case StateLayout.Node11_1 | StateLayout.Leios =>
-          "boundPerasRound = MkPerasEnabled Nothing"
-        case StateLayout.Node11_2 => "boundNextPerasRound = PerasRoundNo 0"
+        case StateLayout.Node11_1                     => "boundPerasRound = MkPerasEnabled Nothing"
+        case StateLayout.Node11_2 | StateLayout.Leios => "boundNextPerasRound = PerasRoundNo 0"
       s"Bound {boundTime = RelativeTime ${showSeconds(timePs)}, boundSlot = SlotNo $slot, " +
         s"boundEpoch = EpochNo $epoch, $peras}"
 
@@ -208,12 +206,15 @@ object Horizon:
     *   - 11.2.4: ouroboros-consensus 5.5.0.0, cardano-slotting 0.2.2.0, cardano-ledger-core
     *     1.23.0.0; `runQuery` asks through two functions that record frames of their own, `tryEra`
     *     and `runQueryEraIndexed` (`Qry.hs:495-573`, ouroboros-consensus 88ae3dbc).
-    *   - the Leios build: 11.1.3's. Its own names the unit hashes of its packages, which only its
-    *     refusal tells, and none is recorded (#826).
+    *   - Leios (`rc-2026w51`): ouroboros-consensus 5.5.0.0 (`Qry.hs:495-573`, `EpochInfo.hs:30-41`,
+    *     ouroboros-consensus ee9649b0), cardano-slotting 0.2.2.0, cardano-ledger-core 1.24.0.0
+    *     (`Plutus/TxInfo.hs:165-172`, cardano-ledger 8261c3ff); the same call stack and lines as
+    *     11.2.4 with the package unit hashes of the `rc-2026w51` `cardano-node` binary.
     */
   private def callStack(layout: StateLayout): String = layout match
-    case StateLayout.Node11_1 | StateLayout.Leios => CallStack11_1
-    case StateLayout.Node11_2                     => CallStack11_2
+    case StateLayout.Node11_1 => CallStack11_1
+    case StateLayout.Node11_2 => CallStack11_2
+    case StateLayout.Leios    => CallStackLeios
 
   private lazy val CallStack11_1: String =
     stack(
@@ -229,6 +230,19 @@ object Horizon:
       consensus = "ouroboros-consensus-5.5.0.0-Jjg3WwwE0176jH9IEZARBD",
       slotting = "cardano-slotting-0.2.2.0-1wtUZTqshiVLjB21eTdczq",
       ledger = "cardano-ledger-core-1.23.0.0-33DG9NEtJJ82oZYuLI5Znd",
+      queries = List(
+        ("tryEra", 505, 36, 42),
+        ("runQueryEraIndexed", 539, 22, 40),
+        ("runQuery", 571, 44, 52)
+      ),
+      toUtcTime = 172
+    )
+
+  private lazy val CallStackLeios: String =
+    stack(
+      consensus = "ouroboros-consensus-5.5.0.0-KbTGTUwyQLT7WgjfQ3yhCn",
+      slotting = "cardano-slotting-0.2.2.0-FKtJIZ4pQDoB3T1Dvh5UrJ",
+      ledger = "cardano-ledger-core-1.24.0.0-A3rJPweZE7YHoaUtsq0PCO",
       queries = List(
         ("tryEra", 505, 36, 42),
         ("runQueryEraIndexed", 539, 22, 40),

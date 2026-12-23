@@ -119,3 +119,17 @@ class HorizonSuite extends FunSuite:
       case Left(TranslationError.PastHorizon(slot, _)) => assertEquals(slot, BigInt(250))
       case other                                       => fail(s"$other")
   }
+
+  test("Leios layout renders rc-2026w51 call stack and boundNextPerasRound") {
+    val leios = History(StateLayout.Leios, Vector.empty, start, params, Some(params))
+      .at(Transition.Unknown(Some(10)))
+    val text = leios.pastHorizonText(500)
+    assert(text.contains("ouroboros-consensus-5.5.0.0-KbTGTUwyQLT7WgjfQ3yhCn"))
+    assert(text.contains("cardano-slotting-0.2.2.0-FKtJIZ4pQDoB3T1Dvh5UrJ"))
+    assert(text.contains("cardano-ledger-core-1.24.0.0-A3rJPweZE7YHoaUtsq0PCO"))
+    assert(text.contains("""("tryEra",SrcLoc"""))
+    assert(text.contains("""("runQueryEraIndexed",SrcLoc"""))
+    assert(text.contains("""("runQuery",SrcLoc"""))
+    assert(text.contains("boundNextPerasRound = PerasRoundNo 0"))
+    assert(!text.contains("boundPerasRound ="))
+  }

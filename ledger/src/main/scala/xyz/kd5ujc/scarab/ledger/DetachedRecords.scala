@@ -578,6 +578,54 @@ object DetachedRecords:
       */
     val actionId: Shape = pair
 
+    /** `Mismatch` (`RecD Mismatch <! From <! From`, `BaseTypes.hs:868-873`, cardano-ledger
+      * 8261c3ff): a `RecD` record of two fields at every decoder version.
+      */
+    val mismatch: Shape = pair
+
+    /** `EbTxHashMismatch` / `EbTxSizeMismatch` (`decodeRecordNamed` of `[txIx, Mismatch]`,
+      * `Dijkstra/Rules/EbLedgers.hs:144-161`, cardano-ledger 8261c3ff).
+      */
+    val ebTxIndexedMismatch: Shape = Fields(List(Item, pair), Item)
+
+    /** `DijkstraLedgerPredFailure` (`Summands`, `Dijkstra/Rules/Ledger.hs:267-278`, cardano-ledger
+      * 8261c3ff): tags 4 and 5 carry a `RecD Mismatch`; the four sub-rule failure shapes default to
+      * [[Shape.Item]] when no nested decoder needs detached records.
+      */
+    def dijkstraLedgerPredFailure(
+        utxow: Shape = Item,
+        entities: Shape = Item,
+        gov: Shape = Item,
+        subLedgers: Shape = Item
+    ): Shape = Sum {
+      case 1     => List(utxow)
+      case 2     => List(entities)
+      case 3     => List(gov)
+      case 4 | 5 => List(pair)
+      case 6     => List(subLedgers)
+      case _     => Nil
+    }
+
+    /** `EbLedgersPredFailure` (`Summands`, `Dijkstra/Rules/EbLedgers.hs:195-209`, cardano-ledger
+      * 8261c3ff): tags 1 to 4 carry a `RecD Mismatch`, tags 5 and 6 carry `[txIx, Mismatch]`, and
+      * tag 0 carries the nested ledger failure.
+      */
+    def ebLedgersPredFailure(ledger: Shape = dijkstraLedgerPredFailure()): Shape = Sum {
+      case 0             => List(ledger)
+      case 1 | 2 | 3 | 4 => List(pair)
+      case 5 | 6         => List(ebTxIndexedMismatch)
+      case _             => Nil
+    }
+
+    /** `EbPredFailure` (`Summands`, `Dijkstra/Rules/Eb.hs:152-166`, cardano-ledger 8261c3ff): tags
+      * 2 to 5 carry a `RecD Mismatch`, and tag 0 carries the nested `EbLedgersPredFailure`.
+      */
+    def ebPredFailure(ebLedgers: Shape = ebLedgersPredFailure()): Shape = Sum {
+      case 0             => List(ebLedgers)
+      case 2 | 3 | 4 | 5 => List(pair)
+      case _             => Nil
+    }
+
     /** `decodeMaryValue` (`eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs:286-306`, cardano-ledger
       * f649f975): a coin, or from Mary a `RecD` record of a coin and a multi-asset.
       */
