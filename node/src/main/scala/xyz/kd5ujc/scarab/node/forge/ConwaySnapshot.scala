@@ -88,8 +88,8 @@ object ConwaySnapshots:
       mempool: Mempool[F],
       utxoStore: Option[UtxoReadView[F]],
       environment: F[MempoolEnv],
-      snapshotLimit: FiniteDuration = ForgingSnapshot.snapshotTimeLimitDefault,
-      events: Option[MempoolEvents[F]] = None
+      events: Option[MempoolEvents[F]] = None,
+      snapshotLimit: FiniteDuration = ForgingSnapshot.unpreparedTimeLimit
   ): ConwaySnapshots[F] = new ConwaySnapshots[F]:
     def forSlot(ticked: ConwayPoolLedger, tip: ChainSync.Point, slot: BigInt, clock: PosixClock)(
         using Raise[F, StorageError]

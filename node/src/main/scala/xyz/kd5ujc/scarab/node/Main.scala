@@ -120,7 +120,6 @@ import xyz.kd5ujc.scarab.node.forge.{
   ConwaySnapshots,
   EarlierSnapshots,
   DijkstraSnapshots,
-  ForgingSnapshot,
   ForgeEvent,
   ForgeEvents,
   Forger,
@@ -3831,8 +3830,6 @@ object Main extends IOApp:
             // has downloaded the closure and the vote state holds a certificate for the parent
             // (`decideLeiosCertify`, `partitionMempool`, `NodeKernel/Forge.hs:324-396, 760-869`
             // at ouroboros-consensus 2416493b)
-            val snapshotLimit =
-              ForgingSnapshot.snapshotTimeLimit(Some(setup.config.settings.mempoolTimeouts))
             val snapshotEvents =
               Some(Log.mempool[IO](options.log.admits).alongside(measured.mempool))
             val certifying = (leiosStore, leiosVotes).tupled.map { (leios, votes) =>
@@ -3862,7 +3859,6 @@ object Main extends IOApp:
                 mempool,
                 Some(store),
                 chain.mempoolEnvironment.ask[MempoolEnv],
-                snapshotLimit,
                 snapshotEvents
               )
             ).flatMapN { (memoized, dijkstraSnapshots) =>
@@ -3892,7 +3888,6 @@ object Main extends IOApp:
                     mempool,
                     Some(store),
                     chain.mempoolEnvironment.ask[MempoolEnv],
-                    snapshotLimit,
                     snapshotEvents
                   )
                 ),

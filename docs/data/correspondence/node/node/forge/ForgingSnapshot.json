@@ -60,26 +60,6 @@
     }
    ]
   },
-  "def node.forge.ForgingSnapshot.snapshotTimeLimit": {
-   "class": "Mirror",
-   "digest": "16f41649cb7690a9",
-   "evidence": [
-    "MempoolStoreSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs",
-     "lines": [
-      105,
-      107
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "snapshotTimeLimit"
-    }
-   ]
-  },
   "def node.forge.ForgingSnapshot.traced": {
    "class": "Mirror",
    "digest": "425cb3cbf1ed8dae",
@@ -100,26 +80,6 @@
     }
    ]
   },
-  "val node.forge.ForgingSnapshot.snapshotTimeLimitDefault": {
-   "class": "Mirror",
-   "digest": "aceff91a5c99e6c8",
-   "evidence": [
-    "MempoolStoreSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs",
-     "lines": [
-      128,
-      129
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "snapshotTimeLimitDefault"
-    }
-   ]
-  },
   "val node.forge.ForgingSnapshot.snapshotTxsPerStep": {
    "class": "Mirror",
    "digest": "d29ddbe070bf8db3",
@@ -137,6 +97,27 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "snapshotTxsPerStep"
+    }
+   ]
+  },
+  "val node.forge.ForgingSnapshot.unpreparedTimeLimit": {
+   "class": "Mirror",
+   "digest": "134602184733c92f",
+   "evidence": [
+    "MempoolStoreSuite"
+   ],
+   "note": "The time limit of a block forged without a prepared one.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      752,
+      753
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "unpreparedTimeLimit"
     }
    ]
   }

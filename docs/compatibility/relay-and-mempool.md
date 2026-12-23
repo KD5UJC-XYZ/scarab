@@ -95,8 +95,10 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   default limits, as when a pause of the runtime falls in it.
 - **Forging snapshots on the Leios build.** An ordinary Conway or Dijkstra snapshot reuses the pool's
   transactions at the same parent hash and judged slot. Otherwise the node reapplies tickets in order,
-  checking elapsed time between chunks of 100. Input reads are included in each chunk. The limit is the
-  larger of 100 ms and a tenth of the configured mempool time capacity (500 ms by default). A chunk
+  checking elapsed time between chunks of 100. Input reads are included in each chunk. The limit is
+  100 ms, whatever the configured mempool time capacity (`unpreparedTimeLimit`, ouroboros-consensus `ee9649b0`
+  `NodeKernel/Forge.hs:752-753`; rc-2026w49 allowed a tenth of that capacity where longer). It holds for a block
+  forged without preparation: a prepared one takes transactions in until its slot. A chunk
   already in progress completes. The forger receives the prefix reached and leaves remaining tickets in
   the pool. The debug event `Mempool.GetSnapshotFor` gives the elapsed duration, tip, slot and outcome.
   The release builds, and a Shelley through Babbage selection made at its slot under any build, apply

@@ -932,7 +932,7 @@ class MempoolStoreSuite extends CatsEffectSuite:
     "Leios Conway snapshots distinguish an exact hit, an expired budget, and a finished chunk; releases keep reapplying"
   ) {
     import scala.concurrent.duration.*
-    import xyz.kd5ujc.scarab.node.forge.{ConwaySnapshots, ForgingSnapshot}
+    import xyz.kd5ujc.scarab.node.forge.ConwaySnapshots
     import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
     import cats.syntax.all.*
     val base = ledger(1)
@@ -947,14 +947,27 @@ class MempoolStoreSuite extends CatsEffectSuite:
         events = new MempoolEvents[IO]:
           def emit(event: MempoolEvent) = log.update(_ :+ event)
         pool <- Mempool
-          .create[IO](Right(base), 1000, config, None, MempoolEvents.none[IO], tipHash = Some(hash))
+          .create[IO](
+            Right(base),
+            1000,
+            config,
+            None,
+            MempoolEvents.none[IO],
+            tipHash = Some(hash),
+            timeouts = Some(MempoolTimeouts.default)
+          )
         accepted <- pool.add(payment, Source.Local)
-        source = ConwaySnapshots.ofPool(pool, None, IO.pure(config), Duration.Zero, Some(events))
+        source = ConwaySnapshots.ofPool(pool, None, IO.pure(config), Some(events), Duration.Zero)
         exact <- source.forSlot(base, tip, 1001, clock)
         later <- source.forSlot(base, tip, 1002, clock)
         fork <- source.forSlot(base, ChainSync.Point.Origin, 1001, clock)
         finished <- ConwaySnapshots
-          .ofPool(pool, None, IO.pure(config), 1.day, Some(events))
+          .ofPool(pool, None, IO.pure(config), Some(events), 1.day)
+          .forSlot(base, tip, 1002, clock)
+        // the node's, whatever the pool's capacity of time: `unpreparedTimeLimit`,
+        // ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:752-753`
+        _ <- ConwaySnapshots
+          .ofPool(pool, None, IO.pure(config), Some(events))
           .forSlot(base, tip, 1002, clock)
         heard <- log.get
       yield
@@ -966,15 +979,18 @@ class MempoolStoreSuite extends CatsEffectSuite:
           case ReferenceBuild.Leios =>
             assertEquals(later.held, Vector.empty)
             val trace = heard.collect { case e: MempoolEvent.GetSnapshotFor => e }
-            assertEquals(trace.map(_.slot), Vector[BigInt](1001, 1002, 1001, 1002))
-            assertEquals(trace.map(_.tip), Vector(Some(hash), Some(hash), None, Some(hash)))
+            assertEquals(trace.map(_.slot), Vector[BigInt](1001, 1002, 1001, 1002, 1002))
+            assertEquals(
+              trace.map(_.tip),
+              Vector(Some(hash), Some(hash), None, Some(hash), Some(hash))
+            )
             assertEquals(
               trace.map(_.limit),
-              Vector(Duration.Zero, Duration.Zero, Duration.Zero, 1.day)
+              Vector(Duration.Zero, Duration.Zero, Duration.Zero, 1.day, 100.millis)
             )
             assert(trace.forall(_.duration >= Duration.Zero))
             assertEquals(
-              trace.map(_.computed),
+              trace.take(4).map(_.computed),
               Vector(
                 None,
                 Some(0 -> TimeBoundedLoop.Done.TimeoutReached),
@@ -985,8 +1001,6 @@ class MempoolStoreSuite extends CatsEffectSuite:
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
             assertEquals(later, exact)
             assertEquals(heard, Vector.empty)
-    assertEquals(ForgingSnapshot.snapshotTimeLimit(None), 100.millis)
-    assertEquals(ForgingSnapshot.snapshotTimeLimit(Some(MempoolTimeouts.default)), 500.millis)
     ReferenceBuild.values.toList.traverse_(exercise)
   }
 

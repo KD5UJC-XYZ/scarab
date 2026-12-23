@@ -13,7 +13,6 @@ import xyz.kd5ujc.scarab.node.mempool.{
   MempoolEvent,
   MempoolEvents,
   MempoolState,
-  MempoolTimeouts,
   PoolLedger,
   TimeBoundedLoop
 }
@@ -29,24 +28,12 @@ private[node] object ForgingSnapshot:
     */
   val snapshotTxsPerStep: Int = 100
 
-  /** `snapshotTimeLimitDefault` (`Mempool/Query.hs:128-129`, ouroboros-consensus d6856cd1): the
-    * floor of the time limit.
+  /** `unpreparedTimeLimit`
+    * (`ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:752-753`,
+    * ouroboros-consensus ee9649b0): how long a block forged without preparation reapplies the
+    * pool's transactions. The pool's capacity of time does not lengthen it.
     */
-  val snapshotTimeLimitDefault: FiniteDuration = 100.millis
-
-  /** `snapshotTimeLimit` (`Mempool/Query.hs:105-107`, ouroboros-consensus d6856cd1): the floor, or
-    * a tenth of the pool's capacity of time when the mempool has its timeouts, which the node
-    * always passes (cardano-node 2d43d1c5 `cardano-node/src/Cardano/Node/Run.hs:413-416`),
-    * whichever is longer.
-    */
-  def snapshotTimeLimit(timeouts: Option[MempoolTimeouts]): FiniteDuration =
-    timeouts.fold(snapshotTimeLimitDefault)(t =>
-      (t.capacity.dividedBy(10).toPicoseconds / 1000)
-        .max(BigInt(snapshotTimeLimitDefault.toNanos))
-        .min(BigInt(Long.MaxValue))
-        .toLong
-        .nanos
-    )
+  val unpreparedTimeLimit: FiniteDuration = 100.millis
 
   type Measured[A] = (A, Option[(Int, TimeBoundedLoop.Done)])
 
