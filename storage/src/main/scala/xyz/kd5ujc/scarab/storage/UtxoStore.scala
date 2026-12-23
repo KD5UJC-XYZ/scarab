@@ -105,12 +105,19 @@ trait UtxoStore[F[_]] extends UtxoReadView[F]:
   /** Forget everything (a fresh store at stamp -1). */
   def reset(using cats.mtl.Raise[F, StorageError]): F[Unit]
 
+  /** Which on-disk checkpoint backend this store reads and writes, if any. */
+  def backend: Option[UtxoStore.Backend] = None
+
   /** Native memory the store holds, in bytes by name (RocksDB: table readers, memtables, block
     * cache); empty for the memory store. For the memory report only.
     */
   def memory(using cats.mtl.Raise[F, StorageError]): F[Map[String, Long]]
 
 object UtxoStore:
+  /** On-disk checkpoint format of a [[UtxoStore]] implementation. */
+  enum Backend derives CanEqual:
+    case Memory, RocksDb
+
   /** Flush the diff of an immutable state: write every change the store does not have yet. The
     * store is then at the state's block, also when its newest blocks changed nothing, so a snapshot
     * of that block is settled (`utxo.flushed == utxo.stamp`): the reference writes a snapshot's
@@ -376,6 +383,7 @@ final class MemoryUtxoStore[F[_]: Sync] private (state: Ref[F, MemoryUtxoStore.C
       )
   def size(using cats.mtl.Raise[F, StorageError]): F[Long] = state.get.map(_.entries.size.toLong)
   def reset(using cats.mtl.Raise[F, StorageError]): F[Unit] = state.set(Contents(Map.empty, -1))
+  override def backend: Option[UtxoStore.Backend] = Some(UtxoStore.Backend.Memory)
   def memory(using cats.mtl.Raise[F, StorageError]): F[Map[String, Long]] = F.pure(Map.empty)
 
   private def guard[A](what: String)(fa: => A)(using Raise[F, StorageError]): F[A] =

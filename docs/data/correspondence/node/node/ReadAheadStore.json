@@ -42,5 +42,13 @@
   "val node.ReadAheadStore.Readers": null,
   "val node.ReadAheadStore.Requests": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ReadAheadStore#backend"
+   ],
+   "reason": "Forwards the wrapped `UtxoStore`'s backend tag so `UtxoBacking` recognizes RocksDB vs memory checkpoints through the read-ahead tier (#1154)."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ReadAheadStore.scala"
 }

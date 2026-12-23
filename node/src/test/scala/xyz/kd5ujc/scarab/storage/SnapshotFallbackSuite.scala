@@ -342,9 +342,12 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
     }
   }
 
-  test("a checkpoint of another layout, or none, is the backend mismatch: kept (:613-617)") {
+  test(
+    "a checkpoint of another layout, backend, or none, is the backend mismatch: kept (:613-617)"
+  ) {
     Vector(
       CheckpointProblem.LayoutMismatch(UtxoKeyLayout.TxIdIndex16, UtxoKeyLayout.TxIdIndex16),
+      CheckpointProblem.BackendMismatch,
       CheckpointProblem.Unbound
     ).traverse_ { problem =>
       val error = StorageError.UtxoCheckpoint(newer, problem)
@@ -492,6 +495,7 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
     val kept = Vector(
       StorageError.VersionMismatch("snapshot sidecar schema", "00", "01"),
       StorageError.UtxoCheckpoint("c", CheckpointProblem.Unbound),
+      StorageError.UtxoCheckpoint("c", CheckpointProblem.BackendMismatch),
       StorageError.UtxoCheckpoint(
         "c",
         CheckpointProblem.LayoutMismatch(UtxoKeyLayout.TxIdIndex16, UtxoKeyLayout.TxIdIndex16)

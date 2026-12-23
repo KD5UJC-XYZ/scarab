@@ -168,6 +168,7 @@ final class WarmUtxoStore[F[_]: Async] private (
       (tier.update(_.moving(touched)) *> change).guarantee(tier.update(_.quiet))
     )
 
+  override def backend: Option[UtxoStore.Backend] = store.backend
   def stamp(using Raise[F, StorageError]): F[Long] = store.stamp
   def all(using Raise[F, StorageError]): F[Map[TxIn, TxOut]] = store.all
   def select(keep: TxOut => Boolean)(using Raise[F, StorageError]): F[Map[TxIn, TxOut]] =

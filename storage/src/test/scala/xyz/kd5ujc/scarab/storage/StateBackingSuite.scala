@@ -117,3 +117,108 @@ class StateBackingSuite extends CatsEffectSuite:
       }
     }
   }
+
+  test("admitting and restoring a rocksdb checkpoint with a memory store reports BackendMismatch") {
+    tempDir.use { dir =>
+      val root = dir / "checkpoints"
+      for
+        binding <- ok(
+          RocksUtxoStore.resource[IO](dir / "live").use { rocks =>
+            val rocksBacking = new UtxoBacking[IO, MirrorState](rocks, root)
+            rocks.write(Vector.empty, 1L) *> rocksBacking.checkpoint(anchor)
+          }
+        )
+        memory <- MemoryUtxoStore[IO]
+        memBacking = new UtxoBacking[IO, MirrorState](memory, root)
+        admitted <- ok(memBacking.admit(Some(anchor), binding))
+        restored <- attempt(memBacking.restore(Some(anchor)))
+        // Even if the foreign RocksDB checkpoint is damaged, admission still classifies it as
+        // BackendMismatch before checking the digest so it is kept rather than deleted.
+        _ <- IO.blocking(
+          JFiles.write(
+            (root / StateBacking.stem(anchor) / "CURRENT").toNioPath,
+            "CORRUPT\n".getBytes
+          )
+        )
+        damagedAdmitted <- ok(memBacking.admit(Some(anchor), binding))
+      yield
+        assert(admitted.left.exists(refused(CheckpointProblem.BackendMismatch)), admitted.toString)
+        assert(restored.left.exists(refused(CheckpointProblem.BackendMismatch)), restored.toString)
+        assert(
+          damagedAdmitted.left.exists(refused(CheckpointProblem.BackendMismatch)),
+          damagedAdmitted.toString
+        )
+    }
+  }
+
+  test(
+    "admitting and restoring a memory checkpoint with a rocksdb store reports BackendMismatch and keeps the live store open"
+  ) {
+    tempDir.use { dir =>
+      val root = dir / "checkpoints"
+      for
+        memory <- MemoryUtxoStore[IO]
+        memBacking = new UtxoBacking[IO, MirrorState](memory, root)
+        binding <- ok(memory.write(Vector.empty, 1L) *> memBacking.checkpoint(anchor))
+        outcome <- ok(
+          RocksUtxoStore.resource[IO](dir / "live").use { rocks =>
+            val rocksBacking = new UtxoBacking[IO, MirrorState](rocks, root)
+            for
+              _ <- rocks.write(Vector.empty, 5L)
+              admitted <- rocksBacking.admit(Some(anchor), binding)
+              restored <- attempt(rocksBacking.restore(Some(anchor)))
+              // Truncating utxo.bin still yields BackendMismatch (kept), never DigestMismatch (deleted).
+              _ <- IO.blocking(
+                JFiles.write(
+                  (root / StateBacking.stem(anchor) / "utxo.bin").toNioPath,
+                  Array.emptyByteArray
+                )
+              )
+              damagedAdmitted <- rocksBacking.admit(Some(anchor), binding)
+              flushedAfter <- rocks.flushed
+            yield (admitted, restored, damagedAdmitted, flushedAfter)
+          }
+        )
+      yield
+        val (admitted, restored, damagedAdmitted, flushedAfter) = outcome
+        assert(admitted.left.exists(refused(CheckpointProblem.BackendMismatch)), admitted.toString)
+        assert(restored.left.exists(refused(CheckpointProblem.BackendMismatch)), restored.toString)
+        assert(
+          damagedAdmitted.left.exists(refused(CheckpointProblem.BackendMismatch)),
+          damagedAdmitted.toString
+        )
+        assertEquals(flushedAfter, 5L)
+    }
+  }
+
+  test(
+    "restoring an empty or missing directory fails with Absent for both memory and rocksdb backings and keeps rocksdb open"
+  ) {
+    tempDir.use { dir =>
+      val root = dir / "checkpoints"
+      for
+        _ <- IO.blocking(JFiles.createDirectories((root / StateBacking.stem(anchor)).toNioPath))
+        memory <- MemoryUtxoStore[IO]
+        memBacking = new UtxoBacking[IO, MirrorState](memory, root)
+        memEmpty <- attempt(memBacking.restore(Some(anchor)))
+        memMissing <- attempt(memBacking.restore(Some(other)))
+        rocksOutcome <- ok(
+          RocksUtxoStore.resource[IO](dir / "live").use { rocks =>
+            val rocksBacking = new UtxoBacking[IO, MirrorState](rocks, root)
+            for
+              _ <- rocks.write(Vector.empty, 7L)
+              empty <- attempt(rocksBacking.restore(Some(anchor)))
+              missing <- attempt(rocksBacking.restore(Some(other)))
+              flushedAfter <- rocks.flushed
+            yield (empty, missing, flushedAfter)
+          }
+        )
+      yield
+        val (rocksEmpty, rocksMissing, flushedAfter) = rocksOutcome
+        assert(memEmpty.left.exists(refused(CheckpointProblem.Absent)), memEmpty.toString)
+        assert(memMissing.left.exists(refused(CheckpointProblem.Absent)), memMissing.toString)
+        assert(rocksEmpty.left.exists(refused(CheckpointProblem.Absent)), rocksEmpty.toString)
+        assert(rocksMissing.left.exists(refused(CheckpointProblem.Absent)), rocksMissing.toString)
+        assertEquals(flushedAfter, 7L)
+    }
+  }
