@@ -6,6 +6,7 @@ import cats.effect.kernel.{Deferred, Resource, Temporal}
 import cats.mtl.Raise
 import cats.syntax.all.*
 import monocle.Lens
+import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.consensus.leios.IsBigLedgerPeer
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   Admission,
@@ -17,6 +18,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   FetchRequest,
   FetchRuntime,
   FetchSettings,
+  FetchTransactions,
   InputPublication,
   InvalidFetchSettings,
   LocalToken,
@@ -67,8 +69,9 @@ import FetchRuntime.given
   * reference's transitions run one each. A client is opened only by [[client]], with its control:
   * what a session reads its round trip by is made there and nowhere else, so no composed
   * transaction can open one. What the reference composes with state of its own beside these (the
-  * kernel's peers, the announcement state, the outstanding work) cannot be one step with them until
-  * that state is held here too.
+  * announcement state, the outstanding work) cannot be one step with them until that state is held
+  * here too. The kernel's peers are ([[FetchPeerTable]]), as their offers are published with the
+  * signal, unregistered with their session and pruned with the forged work.
   *
   * `A` is an accepted announcement, the metadata queue's payload; `G` a forged endorser block; `E`
   * a receipt's fault.
@@ -186,21 +189,72 @@ final class FetchFacts[F[_], P, A, G, E] private (
         .map((held, _, Readiness.Notice.Quiet))
     )
 
-  /** The transaction of `pruneLeiosFetchToImmTip` over the facts (`Kernel.hs:814-816,824-826` at
-    * ee9649b0): the slot the fetch is pruned to, which a body waiting for room looks at, and the
-    * completed forged work before it forgotten.
+  /** The transaction of `pruneLeiosFetchToImmTip` over the facts (`Kernel.hs:814-826` at ee9649b0):
+    * the slot the fetch is pruned to, which a body waiting for room looks at, the completed forged
+    * work before it forgotten, and the registered peers' offers and claims.
     */
   def pruneTo(slot: Word64): F[Unit] =
     shared.commit(held =>
       (
         forged.pruneIn(
-          held.copy(prunedSlot = slot),
+          held.copy(prunedSlot = slot, peers = held.peers.prunedTo(slot)),
           point => point.slot.toBigInt >= slot.toBigInt
         ),
         (),
         Readiness.Notice.Notify
       )
     )
+
+  /** The registered peers now. */
+  def peers: F[FetchPeerTable[P]] = shared.get.map(_.peers)
+
+  /** [[FetchPeerTable.register]] as one step. */
+  private[leiosfetch] def register(
+      existing: SortedMap[P, FetchPeer] => Option[P],
+      key: Long => P,
+      isBig: IsBigLedgerPeer
+  )(using Raise[F, RuntimeError]): F[P] =
+    F.uncancelable(_ =>
+      shared
+        .write(held =>
+          held.peers
+            .register(existing, key, isBig)
+            .fold(
+              error => (held, error.asLeft),
+              (table, id) => (held.copy(peers = table), id.asRight)
+            )
+        )
+        .flatMap(raised)
+    )
+
+  /** The peer's mini-protocol over, and with it its registration and its session (`unregister`,
+    * `Kernel.hs:357-373` at ee9649b0). The caller holds the outstanding work.
+    */
+  private[leiosfetch] def unregister(peer: P): F[Unit] =
+    shared.commit(held =>
+      run(held.copy(peers = held.peers.unregister(peer)), runtime.closePeer[Step](peer))
+    )
+
+  /** What is held of the peer changed, given the slot the fetch is pruned to; none where nothing is
+    * held of it. No client waits on it.
+    */
+  private[leiosfetch] def changePeer[X](peer: P)(
+      change: (FetchPeer, Word64) => (FetchPeer, X, Readiness.Notice)
+  ): F[Option[X]] =
+    shared.announce(held =>
+      held.peers.get(peer) match
+        case None => (held, None, Readiness.Notice.Quiet)
+        case Some(known) =>
+          val (next, value, notice) = change(known, held.prunedSlot)
+          (held.copy(peers = held.peers.replaced(peer, next)), value.some, notice)
+    )
+
+  /** One run of an admission to the queues, for the kernel: its answer, or the wait for the next
+    * change (`submitWork`, retried).
+    */
+  private[leiosfetch] def attempted[X](
+      admission: State => Option[(State, X, Readiness.Notice)]
+  ): F[Either[F[Unit], X]] = shared.attempted(admission)
 
   /** `runtimeClosing` (`Kernel.hs:281-283` at ee9649b0). */
   def closing: F[Boolean] = shared.get.map(_.closing)
@@ -242,6 +296,19 @@ final class FetchFacts[F[_], P, A, G, E] private (
       transaction: (RoundTrips => Option[RttObservation]) => FetchRuntime.Transact[RoundTrips, P, X]
   )(using Raise[F, RuntimeError]): F[X] =
     commitOrRaise(held => tryRun(held, transaction(sampleOf(held))))
+
+  /** The transactions of the decision over these facts. */
+  def transactions(using Raise[F, RuntimeError]): FetchTransactions[F, RoundTrips, P] =
+    new FetchTransactions[F, RoundTrips, P]:
+      def atomically[X](transaction: FetchRuntime.Step[RoundTrips, P, X]): F[X] =
+        FetchFacts.this.atomically(transaction)
+      def withRoundTrips[X](
+          transaction: (RoundTrips => Option[RttObservation]) => FetchRuntime.Transact[
+            RoundTrips,
+            P,
+            X
+          ]
+      ): F[X] = FetchFacts.this.withRoundTrips(transaction)
 
   /** A connection whose round trip the facts hold while the resource is in use: what its KeepAlive
     * measures, published with [[observeRoundTrip]], none until its first sample.
@@ -578,7 +645,8 @@ object FetchFacts:
       bodies: OwnedWork[EbPoint, BodyWork[F, P, E]],
       forged: OwnedWork[EbPoint, ForgedWork[G]],
       receipts: ReceiptState[F, E],
-      prunedSlot: Word64
+      prunedSlot: Word64,
+      peers: FetchPeerTable[P]
   ):
     /** `lfcBodyRetired` (`Kernel.hs:298` at ee9649b0). */
     def retired(point: EbPoint): Boolean = point.slot.toBigInt < prunedSlot.toBigInt
@@ -633,7 +701,8 @@ object FetchFacts:
                   OwnedWork.empty(capacities.bodies),
                   OwnedWork.empty(capacities.forged),
                   ReceiptState.empty,
-                  prunedSlot
+                  prunedSlot,
+                  FetchPeerTable.empty
                 ),
                 readiness
               )

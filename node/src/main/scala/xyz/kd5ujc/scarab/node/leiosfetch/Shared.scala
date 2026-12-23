@@ -48,6 +48,13 @@ final class Shared[F[_], S <: AnyRef] private (
       (held.copy(state = after), value)
     )
 
+  /** [[write]] with the coordinator's signal, as one step. */
+  def announce[A](change: S => (S, A, Readiness.Notice)): F[A] =
+    readiness.publish(cell)(held =>
+      val (after, value, notice) = change(held.state)
+      (held.copy(state = after), (value, notice))
+    )
+
   /** Runs `attempt` until it answers, as STM retries a transaction: a run with no answer changes
     * nothing and waits for the next change. Only that wait can be cancelled: an answer is committed
     * and given to `answer`, which runs before anything else can cancel. A [[Masked]] region waits
