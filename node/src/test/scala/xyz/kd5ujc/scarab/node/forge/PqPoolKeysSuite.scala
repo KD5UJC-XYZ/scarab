@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
-import cats.effect.IO
+import cats.Applicative
+import cats.effect.{IO, Ref}
+import cats.mtl.{Handle, Tell}
 import java.nio.file.{Files, Path}
 import java.nio.file.attribute.PosixFilePermissions
 import munit.CatsEffectSuite
@@ -31,12 +33,15 @@ import xyz.kd5ujc.scarab.ledger.{
   ForgeError,
   ForgeKeyProblem,
   Header,
+  NodeError,
   Nonce,
   OCertError,
   OCertRules,
   PqFixtures,
   Verdicts
 }
+import xyz.kd5ujc.scarab.node.{Main, PqBackend}
+import xyz.kd5ujc.scarab.node.log.{Line, Log, NodeEvent, Traced}
 
 /** A pool's key files as bursa 8421712 writes them for Dingo's post-quantum prototype, read, used
   * and written back by [[PoolKeys.PostQuantum]], and what they sign checked by the verdicts of the
@@ -298,18 +303,14 @@ class PqPoolKeysSuite extends CatsEffectSuite:
   }
 
   /** The keys of a JVM block producer as the node makes them: the certificate checked, the VRF key
-    * proved and the KES key computed on the JVM, over the library's FN-DSA-512 leaf.
+    * proved and the KES key computed and signed with on the JVM, over `leaf`.
     */
-  private def jvmProducer(
-      network: PqShim.Network,
-      jvm: JvmVerifier,
-      scheme: PqKesScheme
-  ): PoolKeys =
+  private def jvmProducer(jvm: JvmVerifier, leaf: FnDsaLeafSigner, scheme: PqKesScheme): PoolKeys =
     new PoolKeys.PostQuantum(
       gate(scheme),
       jvm,
       PoolKeys.VrfProver.Jvm(jvm),
-      PoolKeys.KesSigner.Jvm(jvm, FnDsaLeafSigner.Library(network.shim))
+      PoolKeys.KesSigner.Jvm(jvm, leaf)
     )
 
   test(
@@ -320,7 +321,8 @@ class PqPoolKeysSuite extends CatsEffectSuite:
       val network = found.fold(why => fail(why.toString), identity)
       for
         jvm <- IO(JvmVerifier(setup))
-        _ <- IO.blocking(schemes.foreach(sameHotKey(network, jvm, _)))
+        leaf <- FnDsaLeafSigner.Jvm.make[IO]
+        _ <- IO.blocking(schemes.foreach(sameHotKey(network, jvm, leaf, _)))
         calls <- jvm.calls.stats[IO].map(_.toMap)
       yield
         // per scheme: a key read by the load, by the write-back's read-back and by the recovery;
@@ -337,11 +339,16 @@ class PqPoolKeysSuite extends CatsEffectSuite:
     * at every step, a header signed by the JVM's that the verdicts of either accept, and the key
     * file each writes back read by the other.
     */
-  private def sameHotKey(network: PqShim.Network, jvm: JvmVerifier, scheme: PqKesScheme): Unit =
+  private def sameHotKey(
+      network: PqShim.Network,
+      jvm: JvmVerifier,
+      leaf: FnDsaLeafSigner,
+      scheme: PqKesScheme
+  ): Unit =
     val dir = Files.createTempDirectory("pq-pool-keys")
     val files = written(network, scheme, Files.createTempDirectory(dir, "pool"), 0)
     val library = new PoolKeys.PostQuantum(network, gate(scheme))
-    val ours = jvmProducer(network, jvm, scheme)
+    val ours = jvmProducer(jvm, leaf, scheme)
     val theirs = loaded(KeyFiles.load(files.vrf, files.kes, files.opCert)(using library))
     val c = loaded(KeyFiles.load(files.vrf, files.kes, files.opCert)(using ours))
     assert(c.kes.isInstanceOf[JvmKesKey], c.kes.getClass.toString)
@@ -400,23 +407,23 @@ class PqPoolKeysSuite extends CatsEffectSuite:
     assertEquals(KesFiles.persist(files.kes, again)(using ours), Persisted.Unchanged)
     List(read, again, c.kes, theirs.kes).foreach(_.forget())
 
-  test("the log says the library signs while the KES key's leaf is the library's") {
+  test("the log says which signs: the implementation of the KES key's leaf") {
     assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
     PqShimLibrary.network(setup).use { found =>
-      IO {
+      for
+        jvm <- IO(JvmVerifier(setup))
+        leaf <- FnDsaLeafSigner.Jvm.make[IO]
+      yield
         val network = found.fold(why => fail(why.toString), identity)
-        val jvm = JvmVerifier(setup)
         assertEquals(
-          xyz.kd5ujc.scarab.node.PqBackend.signing(PoolKeys.KesSigner.Library(network)),
-          xyz.kd5ujc.scarab.node.PqBackend.Shim
+          PqBackend.signing(PoolKeys.KesSigner.Library(network)),
+          PqBackend.Shim
         )
         assertEquals(
-          xyz.kd5ujc.scarab.node.PqBackend.signing(
-            PoolKeys.KesSigner.Jvm(jvm, FnDsaLeafSigner.Library(network.shim))
-          ),
-          xyz.kd5ujc.scarab.node.PqBackend.Shim
+          PqBackend.signing(PoolKeys.KesSigner.Jvm(jvm, FnDsaLeafSigner.Library(network.shim))),
+          PqBackend.Shim
         )
-      }
+        assertEquals(PqBackend.signing(PoolKeys.KesSigner.Jvm(jvm, leaf)), PqBackend.Jvm)
     }
   }
 
@@ -560,10 +567,11 @@ class PqPoolKeysSuite extends CatsEffectSuite:
       val network = found.fold(why => fail(why.toString), identity)
       for
         jvm <- IO(JvmVerifier(setup))
+        leaf <- FnDsaLeafSigner.Jvm.make[IO]
         led <- IO.blocking {
           val files = written(network, scheme, Files.createTempDirectory("pq-pool-keys"), 0)
           val library = new PoolKeys.PostQuantum(network, gate(scheme))
-          val onJvm = jvmProducer(network, jvm, scheme)
+          val onJvm = jvmProducer(jvm, leaf, scheme)
           val theirs = loaded(library.vrfSigningKey(files.vrf))
           val ours = loaded(onJvm.vrfSigningKey(files.vrf))
           assertEquals(ours.publicKey, theirs.publicKey)
@@ -599,5 +607,77 @@ class PqPoolKeysSuite extends CatsEffectSuite:
         // every slot's output once, and a proof for each slot led only
         assertEquals(calls(JvmOperation.VrfOutput), slots.size.toLong)
         assertEquals(calls(JvmOperation.VrfProve), led.size.toLong)
+    }
+  }
+
+  /** A `Log` that keeps every line. */
+  private def collecting(lines: Ref[IO, Vector[Line]]): Log[IO] = new Tell[IO, Line]:
+    def functor = Applicative[IO]
+    def tell(line: Line) = lines.update(_ :+ line)
+
+  test(
+    "a JVM block producer loads no library: its keys prove and sign on the JVM, and the log says so"
+  ) {
+    // the library makes the pool's files and checks the header; the node's cryptography does not
+    // load it
+    assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
+    val scheme = PqKesScheme.HashedCompactSum6FnDsa512
+    PqShimLibrary.network(setup).use { found =>
+      val network = found.fold(why => fail(why.toString), identity)
+      val files = written(network, scheme, Files.createTempDirectory("pq-pool-keys"), 0)
+      val forge = Main.ForgeFiles(files.vrf, files.kes, files.opCert)
+      for
+        lines <- Ref[IO].of(Vector.empty[Line])
+        _ <- Handle
+          .allow[NodeError] {
+            given Log[IO] = collecting(lines)
+            Main.cryptography(gate(scheme), PqBackend.Jvm, Some(forge)).use { crypto =>
+              IO.blocking {
+                assertEquals(crypto.shim, None, "no library is loaded")
+                assert(crypto.jvm.isDefined, "the JVM's calls are counted")
+                val signing = crypto.signing.getOrElse(fail("a block producer signs"))
+                assertEquals(signing.files, forge)
+                given PoolKeys = signing.keys
+                val c = loaded(KeyFiles.load(files.vrf, files.kes, files.opCert))
+                assert(c.vrf.isInstanceOf[JvmVrfKey], c.vrf.getClass.toString)
+                assert(c.kes.isInstanceOf[JvmKesKey], c.kes.getClass.toString)
+                val fixture: Header.Shelley =
+                  PqFixtures.header.map(_.dijkstraView).getOrElse(fail("fixture"))
+                assertEquals(
+                  c.kes.evolveTo((fixture.slot / PqFixtures.slotsPerKesPeriod).toInt),
+                  Right(())
+                )
+                val forged = fixture.copy(
+                  issuerVkey = c.coldVkey,
+                  vrfVkey = c.vrf.publicKey,
+                  opCert = c.opCert,
+                  kesSignature = c.kes.sign(fixture.signable).fold(f => fail(f.toString), identity)
+                )
+                List(crypto.verdicts, new Verdicts.PostQuantum(network, gate(scheme))).foreach(
+                  verdicts =>
+                    assertEquals(
+                      verdicts
+                        .opCert(forged, PqFixtures.slotsPerKesPeriod, PqFixtures.maxKesEvolutions),
+                      Right(())
+                    )
+                )
+                c.kes.forget()
+              }
+            }
+          }
+          .rescue(e => IO(fail(e.message)))
+        logged <- lines.get
+      yield assertEquals(
+        logged,
+        Vector(
+          Traced[NodeEvent].line(
+            NodeEvent.PostQuantumCryptography(
+              PqBackend.Jvm,
+              Some(PqBackend.Jvm),
+              Some(PqBackend.Jvm)
+            )
+          )
+        )
+      )
     }
   }

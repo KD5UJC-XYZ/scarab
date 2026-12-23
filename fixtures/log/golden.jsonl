@@ -305,7 +305,7 @@
 {"event":"officialConfiguration","at":"2026-10-16T12:00:00Z","network":"preview","page":"https://book.play.dev.cardano.org/env-preview.html","repository":"https://github.com/input-output-hk/cardano-playground","revision":"219434e5926731a4d41ee1a5939842e496ad82ad","retrieved":"2026-12-04"}
 {"event":"officialConfiguration","at":"2026-10-16T12:00:00Z","network":"preprod","page":"https://book.play.dev.cardano.org/env-preprod.html","repository":"https://github.com/input-output-hk/cardano-playground","revision":"219434e5926731a4d41ee1a5939842e496ad82ad","retrieved":"2026-12-04"}
 {"event":"officialConfiguration","at":"2026-10-16T12:00:00Z","network":"mainnet","page":"https://book.play.dev.cardano.org/env-mainnet.html","repository":"https://github.com/input-output-hk/cardano-playground","revision":"219434e5926731a4d41ee1a5939842e496ad82ad","retrieved":"2026-12-04"}
-{"event":"postQuantumCryptography","at":"2026-10-16T12:00:00Z","verifies":"jvm","proves":"jvm","signs":"shim"}
+{"event":"postQuantumCryptography","at":"2026-10-16T12:00:00Z","verifies":"jvm","proves":"jvm","signs":"jvm"}
 {"event":"postQuantumCryptography","at":"2026-10-16T12:00:00Z","verifies":"shim","proves":null,"signs":null}
 {"event":"configKeysIgnored","at":"2026-10-16T12:00:00Z","keys":["MinNodeVersion","TraceOptions"]}
 {"event":"leiosNotifyAnnouncement","at":"2026-10-16T12:00:00Z","connection":3,"slot":2425,"ebHash":"2525252525252525252525252525252525252525252525252525252525252525","relayed":true,"ageMillis":34}

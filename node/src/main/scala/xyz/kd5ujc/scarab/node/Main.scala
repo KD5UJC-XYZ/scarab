@@ -1479,7 +1479,7 @@ object Main extends IOApp:
     * the verdicts the rules ask for, the signing of a block producer where the node forges, and the
     * library where one is loaded.
     */
-  private final case class Cryptography(
+  private[node] final case class Cryptography(
       verdicts: Verdicts,
       signing: Option[Signing],
       shim: Option[PqShim],
@@ -1490,7 +1490,7 @@ object Main extends IOApp:
     * cryptography can sign and prove ([[cryptography]]), so a node whose cryptography only verifies
     * has no keys to read credentials or build a forger with.
     */
-  private final case class Signing(files: ForgeFiles, keys: PoolKeys)
+  private[node] final case class Signing(files: ForgeFiles, keys: PoolKeys)
 
   /** A block producer's credentials, read with the keys of its [[Signing]]: what the forger is
     * built from.
@@ -1501,11 +1501,11 @@ object Main extends IOApp:
     * verifier `backend` names ([[PqBackend]]), and, where it verifies or `forge` makes the node a
     * block producer, which signs and proves with it, the library `SCARAB_PQSHIM` names, loaded and
     * checked ([[PqShim.load]]) and bound to the network's VRF setup, which it holds until the node
-    * ends ([[PqShim.network]]); the node refuses to start without it ([[NativeLibraryError]]). A
-    * block producer on the JVM loads it for its KES key's leaf alone, where that is the library's
-    * (`jvmLeaf`). Which verifies, which proves and which signs is logged once they are ready.
+    * ends ([[PqShim.network]]); the node refuses to start without it ([[NativeLibraryError]]). On
+    * the JVM the node loads no library, and a block producer's keys prove and sign on the JVM too.
+    * Which verifies, which proves and which signs is logged once they are ready.
     */
-  private def cryptography(
+  private[node] def cryptography(
       setting: PqCrypto,
       backend: PqBackend,
       forge: Option[ForgeFiles]
@@ -1538,10 +1538,6 @@ object Main extends IOApp:
             IO.pure
           )
         )
-    // The FN-DSA-512 leaf a JVM block producer's KES key signs with, and the library loaded for
-    // it: the library's leaf, until the JVM has its own
-    def jvmLeaf(on: PqCrypto.Enabled): Resource[IO, (FnDsaLeafSigner, Option[PqShim])] =
-      library(on).map(network => (FnDsaLeafSigner.Library(network.shim), Some(network.shim)))
     setting match
       case PqCrypto.Disabled =>
         Resource.pure(
@@ -1561,37 +1557,30 @@ object Main extends IOApp:
               )
             )
           case PqBackend.Jvm =>
-            // a node that does not forge loads no library and has no signing; one that forges
-            // checks its certificate, proves its VRF certificates and computes its KES key on the
-            // JVM, and loads the library only for the KES key's leaf, where that is the library's
-            Resource
-              .eval(IO(JvmVerifier(on.vrfParamsSeed)))
-              .flatMap { jvm =>
-                val verdicts = new Verdicts.PostQuantum(jvm, on)
-                forge.fold(
-                  Resource.pure[IO, (Cryptography, Option[PoolKeys.KesSigner])](
+            // no library: a node that does not forge has no signing; one that forges checks its
+            // certificate, proves its VRF certificates and computes and signs with its KES key,
+            // over the JVM's FN-DSA-512 leaf, on the JVM
+            Resource.eval(
+              for
+                jvm <- IO(JvmVerifier(on.vrfParamsSeed))
+                verdicts = new Verdicts.PostQuantum(jvm, on)
+                made <- forge.fold(
+                  IO.pure[(Cryptography, Option[PoolKeys.KesSigner])](
                     (Cryptography(verdicts, None, None, Some(jvm.calls)), None)
                   )
                 )(files =>
-                  jvmLeaf(on).map { (leaf, shim) =>
+                  FnDsaLeafSigner.Jvm.make[IO].map { leaf =>
                     val signer = PoolKeys.KesSigner.Jvm(jvm, leaf)
+                    val keys =
+                      new PoolKeys.PostQuantum(on, jvm, PoolKeys.VrfProver.Jvm(jvm), signer)
                     (
-                      Cryptography(
-                        verdicts,
-                        Some(
-                          Signing(
-                            files,
-                            new PoolKeys.PostQuantum(on, jvm, PoolKeys.VrfProver.Jvm(jvm), signer)
-                          )
-                        ),
-                        shim,
-                        Some(jvm.calls)
-                      ),
+                      Cryptography(verdicts, Some(Signing(files, keys)), None, Some(jvm.calls)),
                       Some(signer)
                     )
                   }
                 )
-              }
+              yield made
+            )
         made
           .evalTap((_, signer) =>
             Log[IO].emit[NodeEvent](

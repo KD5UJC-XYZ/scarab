@@ -75,6 +75,14 @@
     "def node.Main.raised"
    ],
    "reason": "How the node raises the failure a loop beside it ended with (consensus.Background.ending) through its fatal sink (FIB-2, ADR 0017, #1160). The reference links such a thread to its parent (async and link, as cardano-node 2d43d1c5 starts its resource-stats thread in cardano-node/src/Cardano/Node/Tracing/Tracers/Resources.hs:24-26), which has no definition of its own to map."
+  },
+  {
+   "definitions": [
+    "class node.Main.Cryptography",
+    "class node.Main.Signing",
+    "def node.Main.cryptography"
+   ],
+   "reason": "Scala plumbing: the cryptography of a run chosen once from the post-quantum setting of the network's genesis and --pq-crypto (pq-prototype branch only): the verdicts, the pool keys a block producer reads and signs with, and the library where one is loaded, none on the JVM; no upstream node has the option"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala"
