@@ -1400,4 +1400,132 @@ class DijkstraClosureSuite extends FunSuite:
     assert(decEbLedgers(badTxIx).isLeft)
     val badHash = ok(xyz.kd5ujc.scarab.codec.Cbor.decode(ok(Bytes.fromHex("820582008241aa41bb"))))
     assert(decEbLedgers(badHash).isLeft)
+
+    // Detached `RecD Mismatch` encodings (`9f ff <supplied> <expected>`, `BaseTypes.hs:868-873`,
+    // `Decoding/Coders.hs:478-502`, cardano-ledger 8261c3ff) decode through `DetachedRecords`
+    val detachedEbLedgersCases: Vector[(String, EbLedgersPredFailure.NonLedger[Dijkstra], String)] =
+      Vector(
+        (
+          "tag 1 TxsSizeTooBig",
+          EbLedgersPredFailure.EbLedgersEbTxsSizeTooBig[Dijkstra](Mismatch(w32(100L), w32(50L))),
+          "82019fff18641832"
+        ),
+        (
+          "tag 2 ExUnitsTooBig",
+          EbLedgersPredFailure.EbLedgersEbExUnitsTooBig[Dijkstra](
+            Mismatch(
+              xyz.kd5ujc.scarab.plutus.ExUnits(BigInt(10), BigInt(20)),
+              xyz.kd5ujc.scarab.plutus.ExUnits(BigInt(5), BigInt(15))
+            )
+          ),
+          "82029fff820a1482050f"
+        ),
+        (
+          "tag 3 RefScriptsSizeTooBig",
+          EbLedgersPredFailure.EbLedgersEbRefScriptsSizeTooBig[Dijkstra](Mismatch(12L, 8L)),
+          "82039fff0c08"
+        ),
+        (
+          "tag 4 TxsCountMismatch (definite outer)",
+          EbLedgersPredFailure.EbLedgersEbTxsCountMismatch[Dijkstra](Mismatch(5L, 4L)),
+          "82049fff0504"
+        ),
+        (
+          "tag 4 TxsCountMismatch (indefinite outer)",
+          EbLedgersPredFailure.EbLedgersEbTxsCountMismatch[Dijkstra](Mismatch(5L, 4L)),
+          "9f049fff0504ff"
+        ),
+        (
+          "tag 5 TxHashMismatch",
+          EbLedgersPredFailure.EbLedgersEbTxHashMismatch[Dijkstra](ix, Mismatch(h1, h2)),
+          "820582079fff5820" + "aa" * 32 + "5820" + "bb" * 32
+        ),
+        (
+          "tag 6 TxSizeMismatch (indefinite outer)",
+          EbLedgersPredFailure
+            .EbLedgersEbTxSizeMismatch[Dijkstra](ix, Mismatch(w32(200L), w32(201L))),
+          "9f069f079fff18c818c9ffff"
+        )
+      )
+    detachedEbLedgersCases.foreach { (label, expected, rawHex) =>
+      assertEquals(
+        EbLedgersPredFailure.decodeNonLedgerBytes[Dijkstra](ok(Bytes.fromHex(rawHex))),
+        Right(expected),
+        label
+      )
+    }
+
+    val detachedEbCases: Vector[(String, EbPredFailure.NonLedgers[Dijkstra], String)] = Vector(
+      (
+        "EB tag 2 ReferencesSizeTooBig",
+        EbPredFailure.EbReferencesSizeTooBigInEB[Dijkstra](Mismatch(100L, 50L)),
+        "82029fff18641832"
+      ),
+      (
+        "EB tag 3 AnnouncementSlotMismatch",
+        EbPredFailure.EbAnnouncementSlotMismatchInEB[Dijkstra](
+          Mismatch(SlotNo.fromUnsigned(10L), SlotNo.fromUnsigned(11L))
+        ),
+        "82039fff0a0b"
+      ),
+      (
+        "EB tag 4 AnnouncementHashMismatch",
+        EbPredFailure.EbAnnouncementHashMismatchInEB[Dijkstra](Mismatch(ebH1, ebH2)),
+        "82049fff5820" + "cc" * 32 + "5820" + "dd" * 32
+      ),
+      (
+        "EB tag 5 AnnouncementSizeMismatch",
+        EbPredFailure.EbAnnouncementSizeMismatchInEB[Dijkstra](Mismatch(12L, 14L)),
+        "82059fff0c0e"
+      )
+    )
+    detachedEbCases.foreach { (label, expected, rawHex) =>
+      assertEquals(
+        EbPredFailure.decodeNonLedgersBytes[Dijkstra](ok(Bytes.fromHex(rawHex))),
+        Right(expected),
+        label
+      )
+    }
+
+    // Detached Mismatch inside nested EB -> EBLEDGERS -> LEDGER (tags 4 and 5)
+    assertEquals(
+      DijkstraLedgerPredFailure.decodeBytesWith[Dijkstra](ok(Bytes.fromHex("82049fff186418c8")))(
+        rejectSub(1),
+        rejectSub(2),
+        rejectSub(3),
+        rejectSub(6)
+      ),
+      Right(treasuryFailure)
+    )
+    assertEquals(
+      EbPredFailure.decodeBytesWith[Dijkstra](ok(Bytes.fromHex("8200820082059fff0a05")))(
+        decEbLedgers
+      ),
+      Right(
+        EbPredFailure.EbLedgersFailure[Dijkstra](
+          EbLedgersPredFailure.EbLedgersLedgerFailure[Dijkstra](refScriptsFailure)
+        )
+      )
+    )
+    assertEquals(
+      EbPredFailure.decodeBytesWith[Dijkstra](ok(Bytes.fromHex("8200820082049fff186418c8")))(
+        decEbLedgers
+      ),
+      Right(
+        EbPredFailure.EbLedgersFailure[Dijkstra](
+          EbLedgersPredFailure.EbLedgersLedgerFailure[Dijkstra](treasuryFailure)
+        )
+      )
+    )
+
+    // Non-empty indefinite Mismatch (`9f 05 04 ff`) is still refused through the byte-level decoders
+    assert(
+      EbLedgersPredFailure.decodeNonLedgerBytes[Dijkstra](ok(Bytes.fromHex("82049f0504ff"))).isLeft
+    )
+    assert(EbPredFailure.decodeNonLedgersBytes[Dijkstra](ok(Bytes.fromHex("82059f0c0eff"))).isLeft)
+    assert(
+      EbPredFailure
+        .decodeBytesWith[Dijkstra](ok(Bytes.fromHex("8200820082059f0a05ff")))(decEbLedgers)
+        .isLeft
+    )
   }
