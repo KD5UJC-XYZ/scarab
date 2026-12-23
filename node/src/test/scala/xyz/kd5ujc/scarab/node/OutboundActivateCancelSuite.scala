@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{Deferred, Fiber, IO, Ref, Resource}
+import cats.effect.{Deferred, Fiber, IO, Outcome, Ref, Resource}
 import cats.effect.std.Supervisor
 import cats.effect.testkit.TestControl
 import cats.mtl.{Handle, Raise, Stateful}
@@ -353,15 +353,24 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
         entered <- Ref.of[IO, Boolean](false)
         finalized <- Ref.of[IO, Boolean](false)
         childCancelled <- Deferred[IO, Unit]
+        releaseJoin <- Deferred[IO, Unit]
         holdMonitor <- Deferred[IO, Unit]
-        _ <- rig(
-          cancelRightAfterSupervise(
-            entered,
-            finalized,
-            afterCancel = childCancelled.complete(()).void
-          ),
-          beforeObservation = Some(holdMonitor.get)
-        ).use { current =>
+        gatedSupervisor = Resource
+          .eval((Deferred[IO, Unit], Supervisor[IO](await = false).allocated).tupled)
+          .flatMap { case (gate, (underlying, releaseUnderlying)) =>
+            val wrapped = new Supervisor[IO]:
+              def supervise[A](fa: IO[A]): IO[Fiber[IO, Throwable, A]] =
+                underlying
+                  .supervise(gate.get *> entered.set(true) *> fa.onCancel(finalized.set(true)))
+                  .flatTap(_ => releaseUnderlying *> childCancelled.complete(()).void)
+                  .map(real =>
+                    new Fiber[IO, Throwable, A]:
+                      def cancel = real.cancel
+                      def join = releaseJoin.get *> real.join
+                  )
+            Resource.make(IO.pure(wrapped))(_ => releaseUnderlying)
+          }
+        _ <- rig(gatedSupervisor, beforeObservation = Some(holdMonitor.get)).use { current =>
           (for
             established <- current.outbound.establish(
               peer,
@@ -374,6 +383,8 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
             activateFiber <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable).start
             _ <- childCancelled.get
             _ <- activateFiber.cancel
+            activateOutcome <- activateFiber.join
+            _ <- releaseJoin.complete(())
             beforeClose <- IO.monotonic
             closedResult <- handle.close
             afterClose <- IO.monotonic
@@ -384,6 +395,10 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
             fatals <- current.fatalities.get
           yield
             assert(established.isRight)
+            assertEquals(
+              activateOutcome,
+              Outcome.canceled[IO, Throwable, Either[PeerActionError, Unit]]
+            )
             assertEquals(didEnter, false)
             assertEquals(didFinalize, false)
             assertEquals(afterClose - beforeClose, Duration.Zero)
@@ -393,21 +408,17 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
                   errors.toVector.map(_.protocol),
                   Vector(Protocols.ChainSync, Protocols.BlockFetch)
                 )
-              case Right(
-                    PeerStateActions.CloseResult(_, PeerStateActions.CloseCompletion.Clean, _)
-                  ) =>
-                ()
               case other =>
-                fail(s"expected immediate close without closeTimeout, obtained $other")
+                fail(s"expected ApplicationFailures from watcher-settled close, obtained $other")
             assertEquals(fatals, Vector.empty)
-          ).guarantee(holdMonitor.complete(()).void)
+          ).guarantee(releaseJoin.complete(()).void *> holdMonitor.complete(()).void)
         }
       yield ()
     }
   }
 
   test(
-    "a pre-start session defect reaches the fatal sink instead of being downgraded to a peer loss"
+    "a pre-start session defect reaches the fatal sink instead of being downgraded to a peer loss (Release and Leios)"
   ) {
     val defect = NetworkError.InternalFailure(
       NetworkError.Defect(new IllegalStateException("injected pre-start session defect"))
@@ -419,27 +430,39 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
         throw defect
       def withLeios(leios: LeiosChainSync[IO]): HeaderCheck[IO] = this
 
-    seeds.traverse_ { seed =>
-      Settled.seededTimed(seed) { _ =>
-        rig(Supervisor[IO](await = false), headers = Some(failingHeaders)).use { current =>
+    Vector(false, true).traverse_ { withLeios =>
+      seeds.traverse_ { seed =>
+        Settled.seededTimed(seed) { _ =>
           for
-            established <- current.outbound.establish(
-              peer,
-              DiffusionMode.InitiatorOnly,
-              Provenance.Outbound
-            )
-            handle <- current.outbound
-              .monitorPeerConnection(peer)
-              .flatMap(_.liftTo[IO](new AssertionError("missing connection handle")))
-            activated <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
-            _ <- handle.awaitCold
-            fatals <- current.fatalities.get
-            losses <- current.losses.get
-          yield
-            assert(established.isRight, s"seed=$seed")
-            assert(activated.isLeft, s"seed=$seed activated=$activated")
-            assertEquals(fatals, Vector(Fatal.Defect(defect)), s"seed=$seed")
-            assertEquals(losses, Vector.empty, s"seed=$seed")
+            leiosDeps <-
+              if withLeios then leiosDependencies.map(Some(_)) else IO.pure(None)
+            _ <- rig(
+              Supervisor[IO](await = false),
+              build = if withLeios then ReferenceBuild.Leios else ReferenceBuild.Release11_1,
+              headers = Some(failingHeaders),
+              leios = leiosDeps.map(_._1),
+              leiosNotify = leiosDeps.map(_._2)
+            ).use { current =>
+              for
+                established <- current.outbound.establish(
+                  peer,
+                  DiffusionMode.InitiatorOnly,
+                  Provenance.Outbound
+                )
+                handle <- current.outbound
+                  .monitorPeerConnection(peer)
+                  .flatMap(_.liftTo[IO](new AssertionError("missing connection handle")))
+                activated <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
+                _ <- handle.awaitCold
+                fatals <- current.fatalities.get
+                losses <- current.losses.get
+              yield
+                assert(established.isRight, s"leios=$withLeios seed=$seed")
+                assert(activated.isLeft, s"leios=$withLeios seed=$seed activated=$activated")
+                assertEquals(fatals, Vector(Fatal.Defect(defect)), s"leios=$withLeios seed=$seed")
+                assertEquals(losses, Vector.empty, s"leios=$withLeios seed=$seed")
+            }
+          yield ()
         }
       }
     }
@@ -579,6 +602,67 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
             after <- IO.monotonic
             didEnter <- entered.get
             didFinalize <- finalized.get
+            fatals <- current.fatalities.get
+          yield
+            assertEquals(didEnter, false)
+            assertEquals(didFinalize, false)
+            assertEquals(
+              established,
+              Left(
+                EstablishmentError.Failed(
+                  PeerError.Unavailable(
+                    PeerError.Unavailability.Network(
+                      NetworkError.BearerClosed(NetworkError.Closure.Aborted)
+                    )
+                  )
+                )
+              )
+            )
+            assertEquals(after - before, Duration.Zero)
+            assertEquals(fatals, Vector.empty)
+        }
+      yield ()
+    }
+  }
+
+  test(
+    "cancelling the dial fiber before entry in outboundUse returns an EstablishmentError instead of hanging"
+  ) {
+    TestControl.executeEmbed {
+      for
+        dialEntered <- Ref.of[IO, Boolean](false)
+        dialFinalized <- Ref.of[IO, Boolean](false)
+        count <- Ref.of[IO, Int](0)
+        cancelSecondSupervise = Resource
+          .eval((Deferred[IO, Unit], Supervisor[IO](await = false).allocated).tupled)
+          .flatMap { case (gate, (underlying, releaseUnderlying)) =>
+            val wrapped = new Supervisor[IO]:
+              def supervise[A](fa: IO[A]): IO[Fiber[IO, Throwable, A]] =
+                count.getAndUpdate(_ + 1).flatMap {
+                  case 0 => underlying.supervise(fa)
+                  case _ =>
+                    underlying
+                      .supervise(
+                        gate.get *> dialEntered.set(true) *> fa.onCancel(dialFinalized.set(true))
+                      )
+                      .flatTap(_.cancel)
+                }
+            Resource.make(IO.pure(wrapped))(_ => releaseUnderlying)
+          }
+        _ <- rig(
+          Supervisor[IO](await = false),
+          outerSupervisor = cancelSecondSupervise
+        ).use { current =>
+          for
+            before <- IO.monotonic
+            established <- current.outbound.establish(
+              peer,
+              DiffusionMode.InitiatorOnly,
+              Provenance.Outbound
+            )
+            after <- IO.monotonic
+            didEnter <- dialEntered.get
+            didFinalize <- dialFinalized.get
             fatals <- current.fatalities.get
           yield
             assertEquals(didEnter, false)

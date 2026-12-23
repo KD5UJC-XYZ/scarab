@@ -335,11 +335,15 @@ final class OutboundPeers[F[_]: Async, A] private (
               hot.network
             )
             _ <- Resource.onFinalize(
-              warm.mux.failure.flatMap(cause =>
-                warm.applications.abortRunning(
-                  cause.getOrElse(NetworkError.BearerClosed(NetworkError.Closure.Aborted))
-                )
-              )
+              ready.tryGet.flatMap {
+                case Some(Right(_)) =>
+                  warm.mux.failure.flatMap(cause =>
+                    warm.applications.abortRunning(
+                      cause.getOrElse(NetworkError.BearerClosed(NetworkError.Closure.Aborted))
+                    )
+                  )
+                case _ => F.unit
+              }
             )
             children <- childSupervisor
           yield (slot, warm, children)
@@ -726,8 +730,9 @@ final class OutboundPeers[F[_]: Async, A] private (
             val failure: Either[PeerActionError, Unit] =
               Left(PeerActionError.ConnectionFailure(error))
             failHotResults(results, error) *>
-              started.complete(failure).void *>
-              link.warm.applications.notifyChange.as(failure)
+              started.complete(failure) *>
+              link.warm.applications.notifyChange *>
+              started.get
           }
       }
     }
@@ -736,9 +741,9 @@ final class OutboundPeers[F[_]: Async, A] private (
       link: Link[F],
       started: Deferred[F, Either[PeerActionError, Unit]],
       results: ProtocolResults.Hot[F, SessionEnd],
-      fiber: Fiber[F, Throwable, Unit]
+      watcher: Fiber[F, Throwable, Unit]
   ): F[Either[PeerActionError, Unit]] =
-    F.race(started.get, fiber.join).flatMap {
+    F.race(started.get, watcher.join).flatMap {
       case Left(result)   => F.pure(result)
       case Right(outcome) => settleUnstarted(link, started, results, outcome)
     }
@@ -772,17 +777,31 @@ final class OutboundPeers[F[_]: Async, A] private (
                 supervised <- link.children.supervise(runSession).attempt
                 start <- supervised match
                   case Right(fiber) =>
-                    // Watch outside `link.children` so that if `children` cancels the child before
-                    // its first step and the caller waiting in `activate` is also cancelled, the
-                    // hot handles and `started` still settle and never pin a concurrent `close`.
-                    val watch = F.race(started.get, fiber.join).flatMap {
-                      case Left(_)        => F.unit
-                      case Right(outcome) => settleUnstarted(link, started, results, outcome).void
-                    }
+                    // Single owner for settling an unstarted child, supervised outside
+                    // `link.children` so that if `children` cancels the child before its first
+                    // step and the caller waiting in `activate` is also cancelled, the hot handles
+                    // and `started` still settle with one cause and never pin a concurrent `close`.
+                    val watch: F[Unit] =
+                      F.race(started.get, fiber.join)
+                        .flatMap {
+                          case Left(_) => F.unit
+                          case Right(outcome) =>
+                            settleUnstarted(link, started, results, outcome).void
+                        }
+                        .handleErrorWith(cause =>
+                          F.uncancelable { _ =>
+                            val error = NetworkError.Defect(cause)
+                            failHotResults(results, error) *>
+                              started
+                                .complete(Left(PeerActionError.ConnectionFailure(error)))
+                                .void *>
+                              link.warm.applications.notifyChange
+                          }
+                        )
                     supervisor.supervise(watch).attempt.flatMap {
-                      case Right(_) =>
+                      case Right(watcher) =>
                         link.warm.applications.notifyChange.as(
-                          ActivationStart.Started(results, fiber)
+                          ActivationStart.Started(results, watcher)
                         )
                       case Left(_: IllegalStateException) =>
                         cancellationError(link).flatMap { error =>
@@ -945,87 +964,103 @@ final class OutboundPeers[F[_]: Async, A] private (
               .map(_ -> key)
           )
           .use { (connection, sourceKey) =>
-            val abort: PeerError => F[Unit] = error =>
-              connection.mux.abort(NetworkError.BearerClosed(NetworkError.Closure.AbortedBy(error)))
-            // an invariant of the Genesis code met on this connection ends it, uncharged
-            val invariant: GenesisInternalProblem => F[Unit] =
-              problem => abort(PeerError.GenesisInvariant(problem))
-            // the Leios build's ChainSync client runs inside the peer's bracket, sharing its vars
-            // with the connection's LeiosFetch client (`bracketLeiosPeer`, ouroboros-consensus
-            // 2416493b `NodeToNode.hs` 1473)
-            def withLeios[R](use: Option[LeiosChainSync[F]] => F[R]): F[R] =
-              hot.leios.fold(use(None))(_.chainSyncOf(link.connection.id)(l => use(Some(l))))
-            withLeios { leios =>
-              GenesisRuntime
-                .controls(
-                  hot.genesis,
-                  hot.pool,
-                  peer.hashCode.toLong,
-                  connection.mux.connectionId,
-                  abort,
-                  invariant,
-                  leios
-                )
-                .use { (fetching, genesis) =>
-                  Peer
-                    .over(
-                      connection,
-                      hot.peer,
-                      hot.heightSnapshot,
-                      genesis.fold(
-                        Peer.Chain.Praos(
-                          hot.headers.map(h =>
-                            leios.fold(h.withInvariant(invariant))(
-                              h.withInvariant(invariant).withLeios
-                            )
-                          )
-                        )
-                      )(bound =>
-                        Peer.Chain.Genesis(
-                          leios.fold(bound.headers)(bound.headers.withLeios),
-                          bound.control
-                        )
-                      ),
-                      Some(metered(peer, sourceKey.activationGeneration)),
-                      Some(hot.pool),
-                      Some(rejectedCachedBlock(sourceKey, _)),
-                      fetchIdentity = Some(peer.hashCode.toLong),
-                      patience = genesis.map(_.patience),
-                      received = genesis.map(_.received),
-                      chainSyncObserver = genesis.map(_.observer),
-                      fetchSession = fetching,
-                      retainedHeaders = genesis.fold(BlockPool.Retained)(_.retainedHeaders),
-                      selectionWork = genesis.map(_.work)
+            // Classify and publish terminal outcomes before `startHotProtocols` unwinds: its
+            // Leios client finalizers complete their protocol handles on unwind and wake the
+            // monitor, which must already see `link.terminal` for a node-fatal pre-start defect.
+            SessionEnd
+              .scoped(node) { (_, _) ?=>
+                val abort: PeerError => F[Unit] = error =>
+                  connection.mux.abort(
+                    NetworkError.BearerClosed(NetworkError.Closure.AbortedBy(error))
+                  )
+                // an invariant of the Genesis code met on this connection ends it, uncharged
+                val invariant: GenesisInternalProblem => F[Unit] =
+                  problem => abort(PeerError.GenesisInvariant(problem))
+                // the Leios build's ChainSync client runs inside the peer's bracket, sharing its
+                // vars with the connection's LeiosFetch client (`bracketLeiosPeer`,
+                // ouroboros-consensus 2416493b `NodeToNode.hs` 1473)
+                def withLeios[R](use: Option[LeiosChainSync[F]] => F[R]): F[R] =
+                  hot.leios.fold(use(None))(_.chainSyncOf(link.connection.id)(l => use(Some(l))))
+                withLeios { leios =>
+                  GenesisRuntime
+                    .controls(
+                      hot.genesis,
+                      hot.pool,
+                      peer.hashCode.toLong,
+                      connection.mux.connectionId,
+                      abort,
+                      invariant,
+                      leios
                     )
-                    .use { over =>
-                      session.connection.complete(connection) *> started.complete(Right(())) *>
-                        follow(over)
-                          .flatTap {
-                            // asked to stop: bring the pipeline to rest before the wire is ended
-                            case SessionEnd.Stopped(_) => asked.flatMap(a => over.quiesce.whenA(a))
-                            case end
-                                if SessionEnd
-                                  .returnDelay(end)
-                                  .nonEmpty || end == SessionEnd.Returned =>
-                              session.result.get.flatMap(_.complete(Right(end))) *> over.quiesce
-                            case end =>
-                              publish(link, end).whenA(
-                                SessionEnd.networkFailure(end).nonEmpty
-                              ) *>
-                                SessionEnd.networkFailure(end).traverse_(connection.mux.abort)
-                          }
-                    }
-                    .flatMap {
-                      case SessionEnd.Stopped(_) =>
-                        connection.finishGracefully(false).as(SessionEnd.Stopped(true))
-                      case SessionEnd.Returned =>
-                        connection.finishGracefully(false).as(SessionEnd.Returned)
-                      case end if SessionEnd.returnDelay(end).nonEmpty =>
-                        connection.finishGracefully(true).as(end)
-                      case other => F.pure(other)
+                    .use { (fetching, genesis) =>
+                      Peer
+                        .over(
+                          connection,
+                          hot.peer,
+                          hot.heightSnapshot,
+                          genesis.fold(
+                            Peer.Chain.Praos(
+                              hot.headers.map(h =>
+                                leios.fold(h.withInvariant(invariant))(
+                                  h.withInvariant(invariant).withLeios
+                                )
+                              )
+                            )
+                          )(bound =>
+                            Peer.Chain.Genesis(
+                              leios.fold(bound.headers)(bound.headers.withLeios),
+                              bound.control
+                            )
+                          ),
+                          Some(metered(peer, sourceKey.activationGeneration)),
+                          Some(hot.pool),
+                          Some(rejectedCachedBlock(sourceKey, _)),
+                          fetchIdentity = Some(peer.hashCode.toLong),
+                          patience = genesis.map(_.patience),
+                          received = genesis.map(_.received),
+                          chainSyncObserver = genesis.map(_.observer),
+                          fetchSession = fetching,
+                          retainedHeaders = genesis.fold(BlockPool.Retained)(_.retainedHeaders),
+                          selectionWork = genesis.map(_.work)
+                        )
+                        .use { over =>
+                          session.connection.complete(connection) *> started.complete(Right(())) *>
+                            follow(over)
+                              .flatTap {
+                                // asked to stop: bring the pipeline to rest before the wire is
+                                // ended
+                                case SessionEnd.Stopped(_) =>
+                                  asked.flatMap(a => over.quiesce.whenA(a))
+                                case end
+                                    if SessionEnd
+                                      .returnDelay(end)
+                                      .nonEmpty || end == SessionEnd.Returned =>
+                                  session.result.get.flatMap(_.complete(Right(end))) *>
+                                    over.quiesce
+                                case end =>
+                                  publish(link, end).whenA(
+                                    SessionEnd.networkFailure(end).nonEmpty
+                                  ) *>
+                                    SessionEnd.networkFailure(end).traverse_(connection.mux.abort)
+                              }
+                        }
+                        .flatMap {
+                          case SessionEnd.Stopped(_) =>
+                            connection.finishGracefully(false).as(SessionEnd.Stopped(true))
+                          case SessionEnd.Returned =>
+                            connection.finishGracefully(false).as(SessionEnd.Returned)
+                          case end if SessionEnd.returnDelay(end).nonEmpty =>
+                            connection.finishGracefully(true).as(end)
+                          case other => F.pure(other)
+                        }
                     }
                 }
-            }
+              }
+              .flatTap { end =>
+                FailurePolicy.disposition(end) match
+                  case Disposition.Settled => F.unit
+                  case _                   => link.terminal.complete(end).void
+              }
           }
       }
 
