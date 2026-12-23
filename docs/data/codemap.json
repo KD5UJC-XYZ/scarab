@@ -1226,7 +1226,7 @@
     {
       "module": "consensus",
       "path": "consensus/leios/fetch",
-      "responsibility": "The pure parts of the LeiosFetch client of rc-2026w51, not used by the node yet: its checked configuration, a request, the ledger of live requests, a request's deadline, a peer's stall score, the origins of a closure, and the request runtime's state and its transitions",
+      "responsibility": "The pure parts of the LeiosFetch client of rc-2026w51, not used by the node yet: its checked configuration, a request, the ledger of live requests, a request's deadline, a peer's stall score, the origins of a closure, the request runtime's state and its transitions, what is wanted, and the decision of what is asked of which peer",
       "entryPoints": [
         "FetchConfig",
         "FetchRequest",
@@ -1234,7 +1234,9 @@
         "RequestClock",
         "PeerPenalty",
         "ClosureCoverage",
-        "FetchRuntime"
+        "FetchRuntime",
+        "FetchOutstanding",
+        "FetchDecision"
       ],
       "suites": [
         "FetchConfigSuite",
@@ -1243,7 +1245,10 @@
         "PeerPenaltySuite",
         "ClosureCoverageSuite",
         "FetchRuntimeSuite",
-        "FetchRuntimeLawsSuite"
+        "FetchRuntimeLawsSuite",
+        "FetchOutstandingSuite",
+        "FetchDecisionSuite",
+        "FetchBookkeepingSuite"
       ],
       "docs": [
         "docs/leios.md"
