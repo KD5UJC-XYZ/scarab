@@ -96,6 +96,36 @@ class MaskedSuite extends FailsOnUncaught:
     }
   )
 
+  // A stop has the attempt run again before it is raised: if that fails, its error is the wait's end
+  // and the stop is pending.
+  test("a call whose attempt fails as it is stopped keeps the error, and the stop is pending") {
+    val program =
+      for
+        entered <- Deferred[IO, Unit]
+        attempts <- Ref[IO].of(0)
+        met <- Deferred[IO, (Either[Throwable, Either[Stopped, Unit]], Boolean)]
+        caller <- Masked.run {
+          val region = summon[Masked[IO]]
+          val attempt = attempts
+            .getAndUpdate(_ + 1)
+            .flatMap(tried =>
+              if tried == 0 then IO.none[Unit] else IO.raiseError(OwnershipSuite.Startup)
+            )
+          stoppable(region.blocking(attempt)(entered.complete(()) >> IO.never[Unit])).attempt
+            .product(region.pending)
+            .flatMap(met.complete)
+            .void
+        }.start
+        _ <- entered.get >> caller.cancel
+        ended <- met.get
+      yield ended
+    (1L to 30L).toList.traverse_(seed =>
+      TestControl
+        .executeEmbed(program, EveryStep, Some(seedOf(seed)))
+        .map(ended => assertEquals(ended, (Left(OwnershipSuite.Startup), true), s"seed $seed"))
+    )
+  }
+
   // A wait ended by its own fiber's cancellation gives back the stop that had claimed it.
   test("a wait that a race of the region gives up leaves the stop pending") {
     val program = (gate: Deferred[IO, Unit]) =>

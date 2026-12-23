@@ -199,9 +199,8 @@ class OwnershipSuite extends FailsOnUncaught:
 
   // `withOwnedWorkN` (`OwnedWork.hs:156-170` at ee9649b0): a waiter of the action's in a masked
   // region runs the queue's transaction there, so the owner's cancellation lands at its wait and the
-  // abort follows the action's handlers. A worker's failure refuses it, in the step that fails the
-  // queue (`OwnedWork.hs:187-192`), and cancels the action, whichever reaches the wait first, as
-  // for a thread woken in STM. Not a case of the reference's suites.
+  // abort follows the action's handlers. A worker's failure refuses it first, in the step that fails
+  // the queue (`OwnedWork.hs:187-192`). Not a case of the reference's suites.
   for
     wait <- List(Waits.Submit, Waits.Capacity, Waits.Admission)
     cancelled <- List(false, true)
@@ -245,20 +244,17 @@ class OwnershipSuite extends FailsOnUncaught:
           result <- ended.fold(IO.pure(none[Either[Fault, Unit]]), IO.raiseError, _.map(_.some))
           seen <- refused.tryGet
         yield (result, seen)
-      (1L to 30L).toList.traverse_(seed =>
+      (1L to 300L).toList.traverse_(seed =>
         TestControl
           .executeEmbed(program, EveryStep, Some(seedOf(seed)))
-          .map((result, seen) =>
+          .map(outcome =>
             assertEquals(
-              result,
-              Option.unless(cancelled)(Fault.Worker.asLeft[Unit]),
+              outcome,
+              (
+                Option.unless(cancelled)(Fault.Worker.asLeft[Unit]),
+                Some(Either.cond(!cancelled, WorkClosed.asLeft[Unit], Stopped.Cancelled))
+              ),
               s"seed $seed"
-            )
-            val stopped = Stopped.Cancelled.asLeft[Either[WorkClosed.type, Unit]]
-            val refused = WorkClosed.asLeft[Unit].asRight[Stopped]
-            assert(
-              seen.exists(end => end == stopped || (!cancelled && end == refused)),
-              s"seed $seed: the wait ended with $seen"
             )
           )
       )

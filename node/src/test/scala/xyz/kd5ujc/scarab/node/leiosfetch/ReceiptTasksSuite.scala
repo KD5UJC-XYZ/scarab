@@ -642,6 +642,53 @@ class ReceiptTasksSuite extends FailsOnUncaught:
       )
     }
 
+  // A thread woken from STM's `retry` runs its transaction again before an exception thrown since can
+  // land, which it does only if the transaction blocks again. So a wait whose answer came before
+  // the stop answers, whichever its fiber sees first, and the stop ends the next one. Not a case of
+  // the reference's suites.
+  for
+    wait <- List(Blocked.Transaction, Blocked.Call)
+    by <- Stopped.values.toList
+  do
+    test(s"a $wait answered just before its stop, $by, answers, and the next wait is stopped") {
+      val program =
+        for
+          office <- office
+          tasks = office.tasks
+          entered <- Deferred[IO, Unit]
+          answer <- Deferred[IO, Unit]
+          seen <- Deferred[IO, (Either[Stopped, Unit], Either[Stopped, Unit])]
+          caller <- tasks
+            .submitting(
+              (
+                stoppable(entered.complete(()) >> (wait match
+                  case Blocked.Call => summon[Producer[IO]].blocking(answer.tryGet)(answer.get)
+                  case Blocked.Transaction =>
+                    summon[Producer[IO]].atomically(office.shared)(state =>
+                      Option.when(state.accepted(0))((state, (), Readiness.Notice.Quiet))
+                    ))),
+                stoppable(office.blocked(wait))
+              ).tupled.flatMap(seen.complete).void
+            )
+            .start
+          _ <- caught[Fault, Unit](
+            tasks.withReceiptTasks(
+              entered.get >> answer.complete(()) >> office.shared.commit(state =>
+                (state.copy(accepted = Set(0)), (), Readiness.Notice.Quiet)
+              ) >> (by match
+                case Stopped.Cancelled => caller.cancel
+                case Stopped.Aborted   => IO.raiseError(Startup))
+            )
+          ).attempt
+          ends <- seen.get
+        yield ends
+      (1L to 500L).toList.traverse_(seed =>
+        TestControl
+          .executeEmbed(program, EveryStep, Some(seedOf(seed)))
+          .map(ends => assertEquals(ends, (Right(()), Left(by)), s"seed $seed"))
+      )
+    }
+
   // `abort` (`ReceiptTasks.hs:160-173` at ee9649b0) throws to each producer whatever its owner has
   // thrown to it: the caller's cancellation claims a wait, the scope aborts while that wait is
   // still ending, and the producer, which catches the first stop and blocks again, is stopped by

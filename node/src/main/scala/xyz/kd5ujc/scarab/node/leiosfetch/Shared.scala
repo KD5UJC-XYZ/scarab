@@ -56,36 +56,37 @@ final class Shared[F[_], S <: AnyRef] private (
   def await[A, B](attempt: Transaction[S, A])(answer: A => F[B])(using
       unmasked: NotGiven[Masked[F]]
   ): F[B] =
-    F.uncancelable(poll => awaitWithin(poll(_))(attempt)(answer))
-
-  /** [[await]] for a caller already masked, each wait for a change run by `waiting`. The waiter is
-    * registered in the step of the run that had no answer, so no change between them is missed.
-    */
-  private[leiosfetch] def awaitWithin[A, B](waiting: F[Unit] => F[Unit])(
-      attempt: Transaction[S, A]
-  )(answer: A => F[B]): F[B] =
-    F.untilDefinedM(
-      F.deferred[Unit]
-        .flatMap(fresh =>
-          readiness.publish(cell)(held =>
-            attempt(held.state) match
-              case None =>
-                val watcher = held.watching.getOrElse(fresh)
-                (
-                  held.copy(watching = Some(watcher)),
-                  (Waited.Retry(watcher), Readiness.Notice.Quiet)
-                )
-              case Some((after, value, notice)) =>
-                if after eq held.state then (held, (Waited.Done(value, None), notice))
-                else (Cell(after, None), (Waited.Done(value, held.watching), notice))
-          )
-        )
-        .flatMap {
-          case Waited.Done(value, woken) =>
-            woken.traverse_(_.complete(())) >> answer(value).map(Some(_))
-          case Waited.Retry(watcher) => waiting(watcher.get).as(None)
-        }
+    F.uncancelable(poll =>
+      F.untilDefinedM(attempted(attempt).flatMap {
+        case Right(value)  => answer(value).map(_.some)
+        case Left(changed) => poll(changed).as(None)
+      })
     )
+
+  /** One run of `attempt`, for a caller already masked: its answer, committed, or the wait for the
+    * next change. That wait is registered in the step of the run, so no change after it is missed.
+    */
+  private[leiosfetch] def attempted[A](attempt: Transaction[S, A]): F[Either[F[Unit], A]] =
+    F.deferred[Unit]
+      .flatMap(fresh =>
+        readiness.publish(cell)(held =>
+          attempt(held.state) match
+            case None =>
+              val watcher = held.watching.getOrElse(fresh)
+              (
+                held.copy(watching = Some(watcher)),
+                (Waited.Retry(watcher), Readiness.Notice.Quiet)
+              )
+            case Some((after, value, notice)) =>
+              if after eq held.state then (held, (Waited.Done(value, None), notice))
+              else (Cell(after, None), (Waited.Done(value, held.watching), notice))
+        )
+      )
+      .flatMap {
+        case Waited.Done(value, woken) =>
+          woken.traverse_(_.complete(())).as(value.asRight)
+        case Waited.Retry(watcher) => F.pure(watcher.get.asLeft)
+      }
 
   /** What the waiters wait on, for a test of when they are woken. */
   private[leiosfetch] def watcher: F[Option[Deferred[F, Unit]]] = cell.get.map(_.watching)

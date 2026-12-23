@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node.leiosfetch
 
 import cats.effect.Concurrent
-import cats.effect.kernel.Outcome
+import cats.effect.kernel.{Outcome, Poll}
 import cats.effect.std.Semaphore
 import cats.effect.syntax.all.*
 import cats.mtl.Raise
@@ -25,10 +25,12 @@ import Masked.Stopped
   *     stays over: every later wait of the registration is stopped too.
   *
   * A stop is looked at only once a wait is known to block, as STM's `retry` is where a masked
-  * transaction can be interrupted: what can go on goes on, the stop pending. cats-effect does not
-  * tell whether an effect would block, so [[blocking]] takes the attempt that does not wait beside
-  * the wait. Any other wait in a region, such as a bare `Deferred.get`, is not interruptible: no
-  * stop ends it, and whoever stops the region waits for it.
+  * transaction can be interrupted: what can go on goes on, the stop pending. So a stop that finds a
+  * wait has the attempt run once more, as a thread woken from `retry` runs again before an
+  * exception can land, and only one that still cannot go on is stopped. cats-effect does not tell
+  * whether an effect would block, so [[blocking]] takes the attempt that does not wait beside the
+  * wait. Any other wait in a region, such as a bare `Deferred.get`, is not interruptible: no stop
+  * ends it, and whoever stops the region waits for it.
   *
   * It belongs to its region: a fiber that outlives the region, such as a receipt, does not use it.
   */
@@ -46,8 +48,12 @@ final class Masked[F[_]] private (cancellation: Semaphore[F], aborts: List[F[Uni
   def atomically[S <: AnyRef, A](shared: Shared[F, S])(attempt: Shared.Transaction[S, A])(using
       Raise[F, Stopped]
   ): F[A] =
+    val again: F[Option[A]] = shared.attempted(attempt).map(_.toOption)
     F.uncancelable(poll =>
-      shared.awaitWithin[A, A](changed => poll(interruptible(changed)))(attempt)(F.pure)
+      F.untilDefinedM(shared.attempted(attempt).flatMap {
+        case Right(answer) => F.pure(answer.some)
+        case Left(changed) => interruptible(poll)(changed.as(none[A]))(again.map(_.map(_.some)))
+      })
     )
 
   /** A blocking call outside the shared state, such as the writer's admission: `attempt` is its try
@@ -56,37 +62,45 @@ final class Masked[F[_]] private (cancellation: Semaphore[F], aborts: List[F[Uni
     * keeps its result, the stop pending for the next. One that cancels itself is taken as stopped.
     */
   def blocking[A](attempt: F[Option[A]])(wait: F[A])(using Raise[F, Stopped]): F[A] =
-    attempt.flatMap(_.fold(interruptible(wait))(F.pure))
+    F.uncancelable(poll => attempt.flatMap(_.fold(interruptible(poll)(wait)(attempt))(F.pure)))
 
   /** Whether the caller's cancellation is pending, for a test of what consumed it. */
   private[leiosfetch] def pending: F[Boolean] = cancellation.available.map(_ > 0)
 
-  /** `wait`, which blocks, ended by the first stop to claim it. */
-  private def interruptible[A](wait: F[A])(using stop: Raise[F, Stopped]): F[A] =
-    F.uncancelable(poll =>
-      (F.deferred[Stopped], F.start(wait)).flatMapN((claimed, waiting) =>
-        def watch(stopped: Stopped, arrived: F[Unit], giveBack: F[Unit]): F[Unit] =
-          F.uncancelable(armed =>
-            armed(arrived) >> claimed.complete(stopped).ifM(waiting.cancel, giveBack)
-          )
-        val watchers =
-          watch(Stopped.Cancelled, cancellation.acquire, cancellation.release) ::
-            aborts.map(watch(Stopped.Aborted, _, F.unit))
-        // The cancellation claimed the wait, which did not end by it.
-        val undelivered: F[Unit] =
-          claimed.tryGet.flatMap(by => cancellation.release.whenA(by.contains(Stopped.Cancelled)))
-        // The watchers have ended before the claim is read.
-        watchers
-          .traverse_(_.background.void)
-          .surround(poll(waiting.join).onCancel(waiting.cancel))
-          .onCancel(undelivered)
-          .flatMap {
-            case Outcome.Succeeded(value) => undelivered >> value
-            case Outcome.Errored(cause)   => undelivered >> F.raiseError(cause)
-            case Outcome.Canceled() =>
-              claimed.tryGet.flatMap(by => stop.raise(by.getOrElse(Stopped.Cancelled)))
-          }
-      )
+  /** `wait`, which blocks, for a caller masked but for `poll`. The first stop to claim it cancels
+    * it, and is raised if `again` still has no answer.
+    */
+  private def interruptible[A](poll: Poll[F])(wait: F[A])(again: F[Option[A]])(using
+      stop: Raise[F, Stopped]
+  ): F[A] =
+    (F.deferred[Stopped], F.start(wait)).flatMapN((claimed, waiting) =>
+      def watch(stopped: Stopped, arrived: F[Unit], giveBack: F[Unit]): F[Unit] =
+        F.uncancelable(armed =>
+          armed(arrived) >> claimed.complete(stopped).ifM(waiting.cancel, giveBack)
+        )
+      val watchers =
+        watch(Stopped.Cancelled, cancellation.acquire, cancellation.release) ::
+          aborts.map(watch(Stopped.Aborted, _, F.unit))
+      // The cancellation claimed the wait, which did not end by it.
+      val undelivered: F[Unit] =
+        claimed.tryGet.flatMap(by => cancellation.release.whenA(by.contains(Stopped.Cancelled)))
+      // The watchers have ended before the claim is read.
+      watchers
+        .traverse_(_.background.void)
+        .surround(poll(waiting.join).onCancel(waiting.cancel))
+        .onCancel(undelivered)
+        .flatMap {
+          case Outcome.Succeeded(value) => undelivered >> value
+          case Outcome.Errored(cause)   => undelivered >> F.raiseError(cause)
+          case Outcome.Canceled() =>
+            again
+              .onError(_ => undelivered)
+              .flatMap(
+                _.fold(claimed.tryGet.flatMap(by => stop.raise(by.getOrElse(Stopped.Cancelled))))(
+                  undelivered.as(_)
+                )
+              )
+        }
     )
 
 object Masked:
