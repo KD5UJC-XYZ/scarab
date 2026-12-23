@@ -1,0 +1,42 @@
+{
+ "entries": {
+  "def node.log.LeiosFetchLines.line": {
+   "class": "Gap",
+   "digest": "da524da59cf93cd2",
+   "note": "one function over a typed event, where the reference has a LogFormatting instance; the fields of the six client traces and of HedgeOpened and PenaltyCharged; the other four policy traces, the detail and server traces and the metrics are missing (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/LeiosFetch.hs",
+     "lines": [
+      46,
+      91
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "TraceLeiosFetchClientBlockArrived"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/LeiosFetch.hs",
+     "lines": [
+      446,
+      497
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "routineFields"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.log.LeiosFetchLines"
+   ],
+   "reason": "holds the lines"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LeiosFetchLines.scala"
+}

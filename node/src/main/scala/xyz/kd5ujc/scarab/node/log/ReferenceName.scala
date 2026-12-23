@@ -74,6 +74,23 @@ object ReferenceName:
       Mirrored("TxSubmission.TxInbound.Collected", "TraceTxSubmissionCollected")
     case EventKind.TxSubmissionProcessed =>
       Mirrored("TxSubmission.TxInbound.Processed", "TraceTxSubmissionProcessed")
+    // The LeiosFetch clients ([[LeiosFetchLines]]).
+    case EventKind.LeiosBlockArrived =>
+      Mirrored("LeiosFetch.Client.BlockArrived", "BlockArrived")
+    case EventKind.LeiosBlockTxSources =>
+      Mirrored("LeiosFetch.Client.BlockTxSources", "BlockTxSources")
+    case EventKind.LeiosTxsArrived =>
+      Mirrored("LeiosFetch.Client.TxsArrived", "TxsArrived")
+    case EventKind.LeiosBlockAcquired =>
+      Mirrored("LeiosFetch.Client.BlockAcquired", "BlockAcquired")
+    case EventKind.LeiosBlockTxsAcquired =>
+      Mirrored("LeiosFetch.Client.BlockTxsAcquired", "BlockTxsAcquired")
+    case EventKind.LeiosClosureSummary =>
+      Mirrored("LeiosFetch.Client.ClosureSummary", "ClosureSummary")
+    case EventKind.LeiosHedgeOpened =>
+      Mirrored("LeiosFetch.Client.HedgeOpened", "HedgeOpened")
+    case EventKind.LeiosPenaltyCharged =>
+      Mirrored("LeiosFetch.Client.PenaltyCharged", "PenaltyCharged")
     case EventKind.Started | EventKind.Blst | EventKind.PlutusCrypto | EventKind.PlutusVm |
         EventKind.PraosSyncUntrusted | EventKind.ReferenceBuild | EventKind.UnstableReferenceBuild |
         EventKind.OfficialConfiguration | EventKind.ConfigKeysIgnored | EventKind.Listening |
