@@ -374,7 +374,9 @@
   {
    "definitions": [
     "def node.ntc.DijkstraFailureCbor.NoReferenceEncoding#message",
+    "def node.ntc.DijkstraFailureCbor.PoolParametersCause#message",
     "enum node.ntc.DijkstraFailureCbor.NoReferenceEncoding",
+    "enum node.ntc.DijkstraFailureCbor.PoolParametersCause",
     "object node.ntc.DijkstraFailureCbor",
     "type node.ntc.DijkstraFailureCbor.Result",
     "type node.ntc.DijkstraFailureCbor.Unencodable"

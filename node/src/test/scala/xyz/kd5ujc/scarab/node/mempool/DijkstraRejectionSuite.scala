@@ -13,6 +13,8 @@ import xyz.kd5ujc.scarab.ledger.{
   DecoderVersion,
   Horizon,
   MempoolProblem,
+  PoolRelayError,
+  PreprodDeepTx,
   RewardAccount,
   TranslationError,
   TxIn,
@@ -555,16 +557,15 @@ class DijkstraRejectionSuite extends FunSuite:
     }
 
     // RegPool without BlsKey: 10 fields (`withStakePoolParamsFlatEncoding`,
-    // `State/StakePool.hs:785-805`, cardano-ledger 8261c3ff).
-    // Also tests chunked DNS text in relays (`7f 61 61 61 62 ff` -> `"ab"`) normalized to definite `626162`
-    // and PoolMetadata (`["https://a.io", h32]`).
-    val chunkedRelay = hex("8182027f61616162ff") // [[2, (_ "a", "b")]]
+    // `State/StakePool.hs:785-805`, cardano-ledger 8261c3ff), with definite DNS text in relays as a
+    // Dijkstra transaction carries (`BaseTypes.hs:692-698`, `Decoder.hs:1551-1556`, cardano-ledger
+    // 8261c3ff) and PoolMetadata (`["https://a.io", h32]`).
     val canonicalRelayHex = "818202626162" // [[2, "ab"]]
     val metaRaw = hex("826c68747470733a2f2f612e696f5820" + h32.hex)
     val meta = PoolMetadata
       .read(metaRaw, DecoderVersion.Dijkstra, StateLayout.Leios)
       .fold(e => fail(e.toString), identity)
-    val poolNoBls = basePoolParams(PoolParamsBlsKey.Leios(None), chunkedRelay, Some(meta))
+    val poolNoBls = basePoolParams(PoolParamsBlsKey.Leios(None), hex(canonicalRelayHex), Some(meta))
     val commonTailHex =
       "0a14" + // pledge 10, cost 20
         "d81e820102" + // margin 1/2
@@ -573,6 +574,13 @@ class DijkstraRejectionSuite extends FunSuite:
         canonicalRelayHex +
         metaRaw.hex
     val noBlsCert = DijkstraTxCert.DijkstraTxCertPool(PoolCert.RegPool(poolNoBls))
+    val expectedNoBls = LocalTxSubmissionServer.Response.Rejected(
+      hex(
+        "8182078182018201820a81828202" +
+          "8a03581c" + kh28b.hex + "5820" + h32.hex + commonTailHex +
+          "581c" + script.hex
+      )
+    )
     assertEquals(
       answer(
         utxow(
@@ -581,13 +589,26 @@ class DijkstraRejectionSuite extends FunSuite:
           )
         )
       ),
-      LocalTxSubmissionServer.Response.Rejected(
-        hex(
-          "8182078182018201820a81828202" +
-            "8a03581c" + kh28b.hex + "5820" + h32.hex + commonTailHex +
-            "581c" + script.hex
+      expectedNoBls
+    )
+
+    // Normalization of an already-held StakePoolParams whose stored relay bytes contain chunked
+    // DNS text (`7f 61 61 61 62 ff` -> `"ab"`): PoolRelays.encode writes canonical definite text.
+    val chunkedRelay = hex("8182027f61616162ff") // [[2, (_ "a", "b")]]
+    val heldChunkedCert = DijkstraTxCert.DijkstraTxCertPool(
+      PoolCert.RegPool(basePoolParams(PoolParamsBlsKey.Leios(None), chunkedRelay, Some(meta)))
+    )
+    assertEquals(
+      answer(
+        utxow(
+          DijkstraUtxowPredFailure.MissingRedeemers(
+            NonEmptyList.one(
+              DijkstraPlutusPurpose.DijkstraCertifying(AsItem(heldChunkedCert)) -> script
+            )
+          )
         )
-      )
+      ),
+      expectedNoBls
     )
 
     // RegPool with BlsKey: 11 fields, `[key, proof]` inserted right after `vrf`
@@ -616,7 +637,7 @@ class DijkstraRejectionSuite extends FunSuite:
       )
     )
 
-    // Unreadable relays keep the typed NoReferenceEncoding.PoolParameters path (no reply)
+    // Unreadable relays keep the typed NoReferenceEncoding.PoolParameters path and its PoolRelayError cause
     val badPool = basePoolParams(PoolParamsBlsKey.Leios(None), relays = hex("ff"))
     val badCert = DijkstraTxCert.DijkstraTxCertPool(PoolCert.RegPool(badPool))
     answer(
@@ -628,11 +649,15 @@ class DijkstraRejectionSuite extends FunSuite:
     ) match
       case LocalTxSubmissionServer.Response.ServiceUnavailable(
             LocalTxSubmissionServer.Unavailable.Presentation(
-              DijkstraFailureCbor.NoReferenceEncoding.PoolParameters(p)
+              DijkstraFailureCbor.NoReferenceEncoding.PoolParameters(
+                p,
+                DijkstraFailureCbor.PoolParametersCause.Relays(PoolRelayError.NotCbor(_))
+              )
             )
           ) =>
         assertEquals(p, badPool)
-      case other => fail(s"expected PoolParameters presentation error, got: $other")
+      case other =>
+        fail(s"expected PoolParameters(Relays(NotCbor)) presentation error, got: $other")
   }
 
   // ---- Part 2: UTXOS CollectErrors (CollectError & DijkstraContextError at v12)
@@ -679,6 +704,17 @@ class DijkstraRejectionSuite extends FunSuite:
           DijkstraContextError.PointerPresentInOutput(TxOutSource.TxOutFromOutput(3))
         ),
         "83115820" + h32.hex + "8212820103"
+      ),
+      (
+        "nested SubTxContextError preserves outermost-first txIds (17 -> 17)",
+        DijkstraContextError.SubTxContextError(
+          h32,
+          DijkstraContextError.SubTxContextError(
+            hex("77" * 32),
+            DijkstraContextError.PointerPresentInOutput(TxOutSource.TxOutFromOutput(3))
+          )
+        ),
+        "83115820" + h32.hex + "83115820" + ("77" * 32) + "8212820103"
       ),
       (
         "PointerPresentInOutput input (18)",
@@ -765,12 +801,29 @@ class DijkstraRejectionSuite extends FunSuite:
       )
       .at(Horizon.Transition.Unknown(Some(BigInt(10))))
     val pastSlot = BigInt(500)
-    val pastText = horizon.pastHorizonText(pastSlot)
-    val pastTextBytes = Bytes(pastText.getBytes(java.nio.charset.StandardCharsets.UTF_8).toVector)
-    val pastTextHex =
-      if pastTextBytes.size < 24 then f"${0x60 + pastTextBytes.size}%02x" + pastTextBytes.hex
-      else if pastTextBytes.size <= 0xff then f"78${pastTextBytes.size}%02x" + pastTextBytes.hex
-      else f"79${pastTextBytes.size}%04x" + pastTextBytes.hex
+    // Literal expected PastHorizonException text for StateLayout.Leios (rc-2026w51:
+    // ouroboros-consensus ee9649b0, cardano-ledger 8261c3ff), not computed via horizon.pastHorizonText.
+    val expectedPastText =
+      """PastHorizon {pastHorizonCallStack = [""" +
+        """("tryEra",SrcLoc {srcLocPackage = "ouroboros-consensus-5.5.0.0-KbTGTUwyQLT7WgjfQ3yhCn", srcLocModule = "Ouroboros.Consensus.HardFork.History.Qry", srcLocFile = "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/History/Qry.hs", srcLocStartLine = 505, srcLocStartCol = 36, srcLocEndLine = 505, srcLocEndCol = 42}),""" +
+        """("runQueryEraIndexed",SrcLoc {srcLocPackage = "ouroboros-consensus-5.5.0.0-KbTGTUwyQLT7WgjfQ3yhCn", srcLocModule = "Ouroboros.Consensus.HardFork.History.Qry", srcLocFile = "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/History/Qry.hs", srcLocStartLine = 539, srcLocStartCol = 22, srcLocEndLine = 539, srcLocEndCol = 40}),""" +
+        """("runQuery",SrcLoc {srcLocPackage = "ouroboros-consensus-5.5.0.0-KbTGTUwyQLT7WgjfQ3yhCn", srcLocModule = "Ouroboros.Consensus.HardFork.History.Qry", srcLocFile = "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/History/Qry.hs", srcLocStartLine = 571, srcLocStartCol = 44, srcLocEndLine = 571, srcLocEndCol = 52}),""" +
+        """("interpretQuery",SrcLoc {srcLocPackage = "ouroboros-consensus-5.5.0.0-KbTGTUwyQLT7WgjfQ3yhCn", srcLocModule = "Ouroboros.Consensus.HardFork.History.EpochInfo", srcLocFile = "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/History/EpochInfo.hs", srcLocStartLine = 40, srcLocStartCol = 48, srcLocEndLine = 40, srcLocEndCol = 62}),""" +
+        """("interpretQuery'",SrcLoc {srcLocPackage = "ouroboros-consensus-5.5.0.0-KbTGTUwyQLT7WgjfQ3yhCn", srcLocModule = "Ouroboros.Consensus.HardFork.History.EpochInfo", srcLocFile = "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/History/EpochInfo.hs", srcLocStartLine = 35, srcLocStartCol = 9, srcLocEndLine = 35, srcLocEndCol = 24}),""" +
+        """("epochInfoSlotToRelativeTime_",SrcLoc {srcLocPackage = "cardano-slotting-0.2.2.0-FKtJIZ4pQDoB3T1Dvh5UrJ", srcLocModule = "Cardano.Slotting.EpochInfo.API", srcLocFile = "src/Cardano/Slotting/EpochInfo/API.hs", srcLocStartLine = 55, srcLocStartCol = 5, srcLocEndLine = 55, srcLocEndCol = 33}),""" +
+        """("a use of `epochInfoSlotToRelativeTime_'",SrcLoc {srcLocPackage = "cardano-slotting-0.2.2.0-FKtJIZ4pQDoB3T1Dvh5UrJ", srcLocModule = "Cardano.Slotting.EpochInfo.API", srcLocFile = "src/Cardano/Slotting/EpochInfo/API.hs", srcLocStartLine = 114, srcLocStartCol = 31, srcLocEndLine = 114, srcLocEndCol = 59}),""" +
+        """("epochInfoSlotToRelativeTime",SrcLoc {srcLocPackage = "cardano-slotting-0.2.2.0-FKtJIZ4pQDoB3T1Dvh5UrJ", srcLocModule = "Cardano.Slotting.EpochInfo.API", srcLocFile = "src/Cardano/Slotting/EpochInfo/API.hs", srcLocStartLine = 130, srcLocStartCol = 42, srcLocEndLine = 130, srcLocEndCol = 69}),""" +
+        """("epochInfoSlotToRelativeTime_",SrcLoc {srcLocPackage = "cardano-slotting-0.2.2.0-FKtJIZ4pQDoB3T1Dvh5UrJ", srcLocModule = "Cardano.Slotting.EpochInfo.API", srcLocFile = "src/Cardano/Slotting/EpochInfo/API.hs", srcLocStartLine = 55, srcLocStartCol = 5, srcLocEndLine = 55, srcLocEndCol = 33}),""" +
+        """("a use of `epochInfoSlotToRelativeTime_'",SrcLoc {srcLocPackage = "cardano-slotting-0.2.2.0-FKtJIZ4pQDoB3T1Dvh5UrJ", srcLocModule = "Cardano.Slotting.EpochInfo.API", srcLocFile = "src/Cardano/Slotting/EpochInfo/API.hs", srcLocStartLine = 114, srcLocStartCol = 31, srcLocEndLine = 114, srcLocEndCol = 59}),""" +
+        """("epochInfoSlotToRelativeTime",SrcLoc {srcLocPackage = "cardano-slotting-0.2.2.0-FKtJIZ4pQDoB3T1Dvh5UrJ", srcLocModule = "Cardano.Slotting.EpochInfo.API", srcLocFile = "src/Cardano/Slotting/EpochInfo/API.hs", srcLocStartLine = 95, srcLocStartCol = 30, srcLocEndLine = 95, srcLocEndCol = 57}),""" +
+        """("epochInfoSlotToUTCTime",SrcLoc {srcLocPackage = "cardano-ledger-core-1.24.0.0-A3rJPweZE7YHoaUtsq0PCO", srcLocModule = "Cardano.Ledger.Plutus.TxInfo", srcLocFile = "src/Cardano/Ledger/Plutus/TxInfo.hs", srcLocStartLine = 172, srcLocStartCol = 9, srcLocEndLine = 172, srcLocEndCol = 31})], """ +
+        """pastHorizonExpression = Some (EPair (ERelToAbsTime (ERelSlotToTime (EAbsToRelSlot (ELit (SlotNo 500))))) (ESlotLength (ELit (SlotNo 500)))), """ +
+        """pastHorizonSummary = [EraSummary {eraStart = Bound {boundTime = RelativeTime 0s, boundSlot = SlotNo 0, boundEpoch = EpochNo 0, boundNextPerasRound = PerasRoundNo 0}, """ +
+        """eraEnd = EraEnd (Bound {boundTime = RelativeTime 100s, boundSlot = SlotNo 100, boundEpoch = EpochNo 1, boundNextPerasRound = PerasRoundNo 0}), """ +
+        """eraParams = EraParams {eraEpochSize = EpochSize 100, eraSlotLength = SlotLength 1s, eraSafeZone = StandardSafeZone 30, eraGenesisWin = GenesisWindow {unGenesisWindow = 30}, eraPerasRoundLength = MkPerasEnabled Nothing}}]}"""
+    val pastTextBytes =
+      Bytes(expectedPastText.getBytes(java.nio.charset.StandardCharsets.UTF_8).toVector)
+    val pastTextHex = f"79${pastTextBytes.size}%04x" + pastTextBytes.hex
     val impossibleText = s"Missing TxInfoResult for ${h32.hex}"
     val impossibleBytes =
       Bytes(impossibleText.getBytes(java.nio.charset.StandardCharsets.UTF_8).toVector)
@@ -920,19 +973,23 @@ class DijkstraRejectionSuite extends FunSuite:
       case other => fail(s"expected ContextError presentation error, got: $other")
   }
 
-  test("deeply nested SubTxContextError encodes stack-safely without overflow") {
+  test("deeply nested SubTxContextError encodes stack-safely on a 256 KiB stack") {
     val leaf: DijkstraContextError[Dijkstra] =
       DijkstraContextError.PointerPresentInOutput(TxOutSource.TxOutFromOutput(0))
     val depth = 2000
     val deep =
       (0 until depth).foldLeft(leaf)((acc, _) => DijkstraContextError.SubTxContextError(h32, acc))
-    val encoded = DijkstraFailureCbor.utxos(
-      ConwayUtxosPredFailure.CollectErrors(
-        NonEmptyList.one(CollectError.BadTranslation[Dijkstra](deep))
+    val encoded = PreprodDeepTx.onSmallStack {
+      DijkstraFailureCbor.utxos(
+        ConwayUtxosPredFailure.CollectErrors(
+          NonEmptyList.one(CollectError.BadTranslation[Dijkstra](deep))
+        )
       )
-    )
+    }
     assert(encoded.isRight, s"expected Right, got $encoded")
     val bytes = encoded.fold(e => fail(e.toString), identity)
+    // 5-byte outer CollectErrors/BadTranslation header + 2000 * 36-byte SubTx frames + 5-byte leaf
+    assertEquals(bytes.size, 5 + depth * 36 + 5)
     val expectedPrefix = hex("8201818203" + "83115820" + h32.hex)
     assertEquals(bytes.take(expectedPrefix.size), expectedPrefix)
     assertEquals(bytes.drop(bytes.size - 5), hex("8212820100"))

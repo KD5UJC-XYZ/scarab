@@ -7,7 +7,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Address,
-  PoolRelay,
+  PoolRelayError,
   PoolRelays,
   TranslationError,
   TxIn,
@@ -113,6 +113,18 @@ object DijkstraFailureCbor:
   /** Sets and maps are written at Dijkstra's version. */
   private given ProtVer = Versions.eraLow(ShelleyBasedEra.SDijkstra)
 
+  /** Why a held pool registration's relays or metadata cannot be written in the reference's format.
+    */
+  enum PoolParametersCause extends DomainError:
+    case Relays(cause: PoolRelayError)
+    case MetadataDecode(cause: Cbor.Error)
+    case MetadataShape(metadata: PoolMetadata)
+
+    def message: String = this match
+      case Relays(cause)         => s"unreadable pool relays: $cause"
+      case MetadataDecode(cause) => s"unreadable pool metadata CBOR: ${cause.message}"
+      case MetadataShape(m)      => s"unexpected pool metadata shape: ${m.bytes.hex}"
+
   /** What the reference has no constructor for: a context error of the node's own, and a pool
     * registration's relays or metadata that do not read as the reference's types.
     */
@@ -125,12 +137,12 @@ object DijkstraFailureCbor:
     /** A pool registration whose relays or metadata do not read as the reference's
       * `StrictSeq StakePoolRelay` and `PoolMetadata`, which its `EncCBOR` writes from their values.
       */
-    case PoolParameters(params: StakePoolParams)
+    case PoolParameters(params: StakePoolParams, cause: PoolParametersCause)
 
     def message: String = this match
       case ContextError(error) => s"no reference encoding of the context error $error"
-      case PoolParameters(params) =>
-        s"no reference encoding of the pool registration of ${params.id.bytes.hex}"
+      case PoolParameters(params, cause) =>
+        s"no reference encoding of the pool registration of ${params.id.bytes.hex}: ${cause.message}"
 
   /** Why a failure has no bytes. */
   type Unencodable = NoReferenceEncoding | ConwayFailureCbor.Unencodable
@@ -488,16 +500,19 @@ object DijkstraFailureCbor:
     case CollectError.BadTranslation(c) => context(c).map(wrap(3))
 
   /** `EncCBOR (DijkstraContextError era)` (`Dijkstra/TxInfo.hs:266-286`, cardano-ledger 8261c3ff):
-    * tags 16 to 24. Unwinds nested `SubTxContextError` frames iteratively so arbitrary nesting
-    * stays stack-safe.
+    * tags 16 to 24. Unwinds nested `SubTxContextError` frames iteratively and writes all enclosing
+    * headers into one buffer in O(n) bytes so arbitrary nesting stays stack-safe.
     */
   private def context(e: DijkstraContextError[Dijkstra]): Result[Bytes] =
-    def wrapSub(txIds: List[Bytes], base: Result[Bytes]): Result[Bytes] =
-      base.map(b =>
-        txIds.foldLeft(b)((inner, txId) =>
-          sum(17, Fields.two(w => { w.bytes(txId); () }, raw(_, inner)))
-        )
-      )
+    def wrapSub(revTxIds: List[Bytes], base: Result[Bytes]): Result[Bytes] =
+      if revTxIds.isEmpty then base
+      else
+        base.map { inner =>
+          build { w =>
+            revTxIds.reverse.foreach(txId => { w.array(3).uint(17).bytes(txId); () })
+            w.raw(inner)
+          }
+        }
     @tailrec
     def go(cur: DijkstraContextError[Dijkstra], txIds: List[Bytes]): Result[Bytes] = cur match
       case DijkstraContextError.SubTxContextError(txId, inner) => go(inner, txId :: txIds)
@@ -625,7 +640,7 @@ object DijkstraFailureCbor:
   private def certificate(c: DijkstraTxCert): Result[Bytes] = c match
     case DijkstraTxCert.DijkstraTxCertDeleg(d) => Right(delegation(d))
     case DijkstraTxCert.DijkstraTxCertPool(PoolCert.RegPool(params)) =>
-      registration(params).toRight(NoReferenceEncoding.PoolParameters(params))
+      registration(params).leftMap(NoReferenceEncoding.PoolParameters(params, _))
     case DijkstraTxCert.DijkstraTxCertPool(PoolCert.RetirePool(pool, epochNo)) =>
       Right(build { w =>
         w.array(3).uint(4).bytes(pool.bytes); epoch(w, epochNo)
@@ -674,58 +689,46 @@ object DijkstraFailureCbor:
   /** A Dijkstra pool registration (`encodePoolCert`, `Shelley/TxCert.hs:446-452`, and
     * `withStakePoolParamsFlatEncoding`, `State/StakePool.hs:785-805`, cardano-ledger 8261c3ff): at
     * version 12 an array of 10 fields when `sppBlsKey` is absent, or 11 fields with `[key, proof]`
-    * inserted after `sppVrf` when present. Relays accept Dijkstra's chunked DNS text
-    * ([[PoolRelays.decodeState]]) and write canonical definite strings.
+    * inserted after `sppVrf` when present. In transactions `DnsName` reads definite text
+    * (`BaseTypes.hs:692-698`, `Decoder.hs:1551-1556`, cardano-ledger 8261c3ff);
+    * [[PoolRelays.decodeState]] also accepts held registrations with chunked DNS text and
+    * [[PoolRelays.encode]] writes canonical `StrictSeq StakePoolRelay` CBOR.
     */
-  private def registration(p: StakePoolParams): Option[Bytes] =
+  private def registration(p: StakePoolParams): Either[PoolParametersCause, Bytes] =
     val bls = p.blsKey match
       case PoolParamsBlsKey.Leios(key)                           => key
       case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 => None
-    (
-      poolRelays(p.relays),
-      p.metadata.traverse(poolMetadata)
-    ).mapN { (relays, metadata) =>
-      build { w =>
-        w.array(if bls.isDefined then 11 else 10).uint(3).bytes(p.id.bytes).bytes(p.vrf.bytes)
-        bls.foreach(k => { w.array(2).bytes(k.key).bytes(k.proofOfPossession); () })
-        coin(w, p.pledge); coin(w, p.cost)
-        raw(w, EncCBOR.unitInterval.encCBOR(p.margin).bytes)
-        rewardAccount(w, Convert.rewardAccountBack(p.accountAddress))
-        hashSet(w, p.owners.iterator.map(_.bytes).toSet)
-        w.raw(relays)
-        metadata.fold({ w.nul; () })(raw(w, _))
-      }
-    }
-
-  private def poolRelays(rawBytes: Bytes): Option[Bytes] =
-    PoolRelays.decodeState(rawBytes).toOption.map { relays =>
-      build { w =>
-        list(w, relays) { (out, relay) =>
-          def optional[A](value: Option[A])(write: A => CborOut): Unit =
-            value.fold({ out.nul; () })(item => { write(item); () })
-          relay match
-            case PoolRelay.SingleHostAddr(port, ipv4, ipv6) =>
-              out.array(4).uint(0)
-              optional(port)(p => out.uint(p.toInt))
-              optional(ipv4)(a => out.bytes(a.octets))
-              optional(ipv6)(a => out.bytes(a.wire))
-            case PoolRelay.SingleHostName(port, name) =>
-              out.array(3).uint(1); optional(port)(p => out.uint(p.toInt)); out.text(name); ()
-            case PoolRelay.MultiHostName(name) => out.array(2).uint(2).text(name); ()
-        }; ()
-      }
+    for
+      relays <- PoolRelays
+        .decodeState(p.relays)
+        .leftMap(PoolParametersCause.Relays(_))
+        .map(PoolRelays.encode)
+      metadata <- p.metadata.traverse(poolMetadata)
+    yield build { w =>
+      w.array(if bls.isDefined then 11 else 10).uint(3).bytes(p.id.bytes).bytes(p.vrf.bytes)
+      bls.foreach(k => { w.array(2).bytes(k.key).bytes(k.proofOfPossession); () })
+      coin(w, p.pledge); coin(w, p.cost)
+      raw(w, EncCBOR.unitInterval.encCBOR(p.margin).bytes)
+      rewardAccount(w, Convert.rewardAccountBack(p.accountAddress))
+      hashSet(w, p.owners.iterator.map(_.bytes).toSet)
+      w.raw(relays)
+      metadata.fold({ w.nul; () })(raw(w, _))
     }
 
   /** `EncCBOR PoolMetadata` (`State/StakePool.hs:728-732`, cardano-ledger 8261c3ff): `[url, hash]`.
     */
-  private def poolMetadata(m: PoolMetadata): Option[Bytes] =
-    Cbor.decode(m.bytes, Cbor.Limits.Unbounded).toOption.map(_.value).flatMap {
-      case CborValue.Arr(Vector(url, _)) =>
-        url.value match
-          case CborValue.Text(u) => Some(build(_.array(2).text(u).bytes(m.hash)))
-          case _                 => None
-      case _ => None
-    }
+  private def poolMetadata(m: PoolMetadata): Either[PoolParametersCause, Bytes] =
+    Cbor
+      .decode(m.bytes, Cbor.Limits.Unbounded)
+      .leftMap(PoolParametersCause.MetadataDecode(_))
+      .flatMap { node =>
+        node.value match
+          case CborValue.Arr(Vector(url, _)) =>
+            url.value match
+              case CborValue.Text(u) => Right(build(_.array(2).text(u).bytes(m.hash)))
+              case _                 => Left(PoolParametersCause.MetadataShape(m))
+          case _ => Left(PoolParametersCause.MetadataShape(m))
+      }
 
   // ---- ENTITIES and SUBENTITIES
 
