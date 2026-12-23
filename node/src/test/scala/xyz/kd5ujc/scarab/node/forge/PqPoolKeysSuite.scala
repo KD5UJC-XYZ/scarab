@@ -19,7 +19,13 @@ import xyz.kd5ujc.scarab.crypto.pq.{
   PqVrfKey,
   VrfParamsSeed
 }
-import xyz.kd5ujc.scarab.crypto.pq.jvm.{JvmOperation, JvmVerifier, JvmVrfKey}
+import xyz.kd5ujc.scarab.crypto.pq.jvm.{
+  FnDsaLeafSigner,
+  JvmKesKey,
+  JvmOperation,
+  JvmVerifier,
+  JvmVrfKey
+}
 import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCertificate as Vrf}
 import xyz.kd5ujc.scarab.ledger.{
   ForgeError,
@@ -291,6 +297,129 @@ class PqPoolKeysSuite extends CatsEffectSuite:
       }
   }
 
+  /** The keys of a JVM block producer as the node makes them: the certificate checked, the VRF key
+    * proved and the KES key computed on the JVM, over the library's FN-DSA-512 leaf.
+    */
+  private def jvmProducer(
+      network: PqShim.Network,
+      jvm: JvmVerifier,
+      scheme: PqKesScheme
+  ): PoolKeys =
+    new PoolKeys.PostQuantum(
+      gate(scheme),
+      jvm,
+      PoolKeys.VrfProver.Jvm(jvm),
+      PoolKeys.KesSigner.Jvm(jvm, FnDsaLeafSigner.Library(network.shim))
+    )
+
+  test(
+    "a key file read by the library's KES key and by the JVM's is the same hot key, and either reads what the other writes back"
+  ) {
+    assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
+    PqShimLibrary.network(setup).use { found =>
+      val network = found.fold(why => fail(why.toString), identity)
+      for
+        jvm <- IO(JvmVerifier(setup))
+        _ <- IO.blocking(schemes.foreach(sameHotKey(network, jvm, _)))
+        calls <- jvm.calls.stats[IO].map(_.toMap)
+      yield
+        // per scheme: a key read by the load, by the write-back's read-back and by the recovery;
+        // one signature; the evolution to the fixture's period and three more
+        assert(calls(JvmOperation.KesKeyRoot) >= 2L * 3L, s"${calls(JvmOperation.KesKeyRoot)}")
+        assertEquals(calls(JvmOperation.KesKeySign), 2L)
+        assert(calls(JvmOperation.KesKeyUpdate) >= 2L * 3L, s"${calls(JvmOperation.KesKeyUpdate)}")
+        // the certificate is checked on the JVM, at the load and by the JVM's verdicts
+        assert(calls(JvmOperation.VerifyFnDsa512) >= 2L, s"${calls(JvmOperation.VerifyFnDsa512)}")
+    }
+  }
+
+  /** A pool's files read with the library's keys and with a JVM block producer's: the same hot key
+    * at every step, a header signed by the JVM's that the verdicts of either accept, and the key
+    * file each writes back read by the other.
+    */
+  private def sameHotKey(network: PqShim.Network, jvm: JvmVerifier, scheme: PqKesScheme): Unit =
+    val dir = Files.createTempDirectory("pq-pool-keys")
+    val files = written(network, scheme, Files.createTempDirectory(dir, "pool"), 0)
+    val library = new PoolKeys.PostQuantum(network, gate(scheme))
+    val ours = jvmProducer(network, jvm, scheme)
+    val theirs = loaded(KeyFiles.load(files.vrf, files.kes, files.opCert)(using library))
+    val c = loaded(KeyFiles.load(files.vrf, files.kes, files.opCert)(using ours))
+    assert(c.kes.isInstanceOf[JvmKesKey], c.kes.getClass.toString)
+    assert(theirs.kes.isInstanceOf[PqKesKey], theirs.kes.getClass.toString)
+    assertEquals(c.kes.verificationKey, theirs.kes.verificationKey, s"$scheme")
+    assertEquals(c.kes.verificationKey, files.root, s"$scheme")
+    assertEquals(c.kes.period, theirs.kes.period, s"$scheme")
+    assertEquals(c.kes.toBytes, theirs.kes.toBytes, s"$scheme")
+    assertEquals(c.opCert, theirs.opCert, s"$scheme")
+    assertEquals(c.coldVkey, theirs.coldVkey, s"$scheme")
+    assertEquals(c.poolId, theirs.poolId, s"$scheme")
+    // the JVM's key signs in the period of the fixture's slot a header the verdicts of either
+    // implementation accept
+    val fixture: Header.Shelley =
+      PqFixtures.header.map(_.dijkstraView).getOrElse(fail("fixture"))
+    val period = (fixture.slot / PqFixtures.slotsPerKesPeriod).toInt
+    assert(period + 5 < PqKesKey.Periods, s"the fixture's period $period leaves five more")
+    assertEquals(c.kes.evolveTo(period), Right(()))
+    assertEquals(theirs.kes.evolveTo(period), Right(()))
+    assertEquals(c.kes.toBytes, theirs.kes.toBytes, s"$scheme, period $period")
+    val forged = fixture.copy(
+      issuerVkey = c.coldVkey,
+      vrfVkey = c.vrf.publicKey,
+      opCert = c.opCert,
+      kesSignature = c.kes.sign(fixture.signable).fold(f => fail(f.toString), identity)
+    )
+    List[Verdicts](
+      new Verdicts.PostQuantum(network, gate(scheme)),
+      new Verdicts.PostQuantum(jvm, gate(scheme))
+    ).foreach(verdicts =>
+      assertEquals(
+        verdicts.opCert(forged, PqFixtures.slotsPerKesPeriod, PqFixtures.maxKesEvolutions),
+        Right(()),
+        s"$scheme"
+      )
+    )
+    // what the JVM's key writes back, the library's reads, and the other way round
+    assertEquals(c.kes.evolveTo(period + 3), Right(()))
+    assertEquals(
+      KesFiles.persist(files.kes, c.kes)(using ours),
+      Persisted.Written(WriteProtocol.Exchanged)
+    )
+    val read = loaded(library.kesSigningKey(files.kes))
+    assertEquals(read.period, period + 3)
+    assertEquals(read.toBytes, c.kes.toBytes)
+    assertEquals(theirs.kes.evolveTo(period + 5), Right(()))
+    assertEquals(
+      KesFiles.persist(files.kes, theirs.kes)(using library),
+      Persisted.Written(WriteProtocol.Exchanged)
+    )
+    val again = loaded(KesFiles.recover(files.kes)(using ours))
+    assert(again.isInstanceOf[JvmKesKey], again.getClass.toString)
+    assertEquals(again.period, period + 5)
+    assertEquals(again.toBytes, theirs.kes.toBytes)
+    assertEquals(again.verificationKey, files.root)
+    assertEquals(KesFiles.persist(files.kes, again)(using ours), Persisted.Unchanged)
+    List(read, again, c.kes, theirs.kes).foreach(_.forget())
+
+  test("the log says the library signs while the KES key's leaf is the library's") {
+    assume(PqShimLibrary.present, s"${PqShimLibrary.path} is not built")
+    PqShimLibrary.network(setup).use { found =>
+      IO {
+        val network = found.fold(why => fail(why.toString), identity)
+        val jvm = JvmVerifier(setup)
+        assertEquals(
+          xyz.kd5ujc.scarab.node.PqBackend.signing(PoolKeys.KesSigner.Library(network)),
+          xyz.kd5ujc.scarab.node.PqBackend.Shim
+        )
+        assertEquals(
+          xyz.kd5ujc.scarab.node.PqBackend.signing(
+            PoolKeys.KesSigner.Jvm(jvm, FnDsaLeafSigner.Library(network.shim))
+          ),
+          xyz.kd5ujc.scarab.node.PqBackend.Shim
+        )
+      }
+    }
+  }
+
   withNetwork("keys of another kind, scheme or certificate are refused, each with its reason") {
     (network, dir) =>
       val files = written(network, PqKesScheme.Sum6FnDsa512, Files.createTempDirectory(dir, "a"), 0)
@@ -434,17 +563,17 @@ class PqPoolKeysSuite extends CatsEffectSuite:
         led <- IO.blocking {
           val files = written(network, scheme, Files.createTempDirectory("pq-pool-keys"), 0)
           val library = new PoolKeys.PostQuantum(network, gate(scheme))
-          val onJvm = new PoolKeys.PostQuantum(network, gate(scheme), PoolKeys.VrfProver.Jvm(jvm))
+          val onJvm = jvmProducer(network, jvm, scheme)
           val theirs = loaded(library.vrfSigningKey(files.vrf))
           val ours = loaded(onJvm.vrfSigningKey(files.vrf))
           assertEquals(ours.publicKey, theirs.publicKey)
-          // the credentials of a JVM block producer: the JVM's VRF key, the library's KES key
+          // the credentials of a JVM block producer: the JVM's VRF key and KES key
           val c = {
             given PoolKeys = onJvm
             loaded(KeyFiles.load(files.vrf, files.kes, files.opCert))
           }
           assert(c.vrf.isInstanceOf[JvmVrfKey], c.vrf.getClass.toString)
-          assert(c.kes.isInstanceOf[PqKesKey], c.kes.getClass.toString)
+          assert(c.kes.isInstanceOf[JvmKesKey], c.kes.getClass.toString)
           val withLibrary = schedule(theirs)
           val withJvm = schedule(ours)
           val led = withLibrary.collect { case (slot, Some(_)) => slot }
