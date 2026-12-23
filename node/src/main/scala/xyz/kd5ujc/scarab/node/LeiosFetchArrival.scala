@@ -11,7 +11,7 @@ import cats.syntax.all.*
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
-import xyz.kd5ujc.scarab.consensus.leios.fetch.Work
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{LeiosTxsReplyFault, ReplyChecks, Work}
 import xyz.kd5ujc.scarab.consensus.leios.{
   AcquiredFrom,
   BytesSize,
@@ -27,7 +27,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosJobPool,
   LeiosOutstanding,
   LeiosReceiptSettlement,
-  LeiosTxsReplyFault,
   LocalWrites,
   TxState,
   VersionWord16
@@ -187,9 +186,9 @@ final class LeiosFetchArrival[F[_], P](
       (LeiosReceiptSettlement.settleTxRequest(peer, request, SortedSet.empty, o), Vector.empty)
     )
     for
-      aligned <- checked(LeiosFetchLogic.alignedReply(request, txs))
+      aligned <- checked(ReplyChecks.aligned(request.jobs, txs))
       _ <- request.jobs.toSortedMap.toVector.traverse_((i, job) =>
-        checked(LeiosFetchLogic.checkJobSize(aligned, LeiosJobId(i), job))
+        checked(ReplyChecks.checkJobSize(aligned, LeiosJobId(i), job))
       )
       jobs <- shared.outstanding.evalModify(o =>
         val refunded = LeiosFetchLogic.refundTxRequest(peer, batchBytes, o)
@@ -204,7 +203,7 @@ final class LeiosFetchArrival[F[_], P](
       _ <- shared.wake
       pending <- jobs.toVector
         .traverse((i, job) =>
-          checked(LeiosFetchLogic.checkJobCommitment(aligned, LeiosJobId(i), job))
+          checked(ReplyChecks.checkJobCommitment(aligned, LeiosJobId(i), job))
             .tupleLeft(Work.Job(point, LeiosJobId(i)): Work[EbPoint])
         )
       _ <- Masked.run(

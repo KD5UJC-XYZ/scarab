@@ -6,7 +6,7 @@ import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.fetch.Work
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{LeiosTxsReplyFault, ReplyChecks, Work}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -861,7 +861,7 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
       LeiosJobPool.of(size(1000), 10, SortedMap.from(misses(0 to 1))(using Ordering.Int.reverse))
     val smallJob = small.lookup(LeiosJobId(0)).fold(fail("no job"))(identity)
     assertEquals(
-      LeiosFetchLogic.checkJobCommitment(sized, LeiosJobId(0), smallJob).map(_.map(_._1)),
+      ReplyChecks.checkJobCommitment(sized, LeiosJobId(0), smallJob).map(_.map(_._1)),
       Right(Vector(0, 1))
     )
     assertEquals(
@@ -1065,24 +1065,24 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
       LeiosFetchRequest.BlockTxs(point(1, 'a'), NonEmptyMap.one(0, job))
     val txs = Vector(0, 1, 2).map(txBytesOf)
     val good = SortedMap.from(txs.zipWithIndex.map(_.swap))
-    assertEquals(LeiosFetchLogic.alignedReply(req, txs), Right(good))
+    assertEquals(ReplyChecks.aligned(req.jobs, txs), Right(good))
     assertEquals(
-      LeiosFetchLogic.alignedReply(req, txs.init),
+      ReplyChecks.aligned(req.jobs, txs.init),
       Left(LeiosTxsReplyFault.WrongCount(3, 2))
     )
-    assertEquals(LeiosFetchLogic.checkJobSize(good, id, job), Right(()))
+    assertEquals(ReplyChecks.checkJobSize(good, id, job), Right(()))
     assertEquals(
-      LeiosFetchLogic.checkJobCommitment(good, id, job).map(_.map(_._1)),
+      ReplyChecks.checkJobCommitment(good, id, job).map(_.map(_._1)),
       Right(Vector(0, 1, 2))
     )
     assertEquals(
-      LeiosFetchLogic
+      ReplyChecks
         .checkJobSize(good.updated(2, txBytesOf(2) ++ Bytes(Vector[Byte](0))), id, job),
       Left(LeiosTxsReplyFault.JobByteSizeMismatch(id))
     )
     // the right sizes, the wrong transaction
     assertEquals(
-      LeiosFetchLogic.checkJobCommitment(good.updated(2, txBytesOf(7)), id, job),
+      ReplyChecks.checkJobCommitment(good.updated(2, txBytesOf(7)), id, job),
       Left(LeiosTxsReplyFault.JobCommitmentMismatch(id))
     )
     // the right transactions, at a size the body does not declare: the total agrees, not the sizes
@@ -1090,9 +1090,9 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
       .updated(0, (txHashOf(0), size(31)))
       .updated(1, (txHashOf(1), size(33)))
     val odd = LeiosJobPool.of(size(1000), 10, declared).lookup(id).fold(fail("no job"))(identity)
-    assertEquals(LeiosFetchLogic.checkJobSize(good, id, odd), Right(()))
+    assertEquals(ReplyChecks.checkJobSize(good, id, odd), Right(()))
     assertEquals(
-      LeiosFetchLogic.checkJobCommitment(good, id, odd),
+      ReplyChecks.checkJobCommitment(good, id, odd),
       Left(LeiosTxsReplyFault.JobCommitmentMismatch(id))
     )
   }

@@ -4,30 +4,11 @@ package xyz.kd5ujc.scarab.consensus.leios
 import cats.Order
 import cats.data.{NonEmptyMap, NonEmptySet, NonEmptyVector}
 import scala.collection.immutable.{SortedMap, SortedSet}
-import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.Work
-import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 import LeiosOrders.given
-
-/** Why an answer to a transactions request is not one an honest peer sends
-  * (`ExnLeiosBlockTxsWrongCount` and `ExnLeiosBlockTxsJobMismatch`,
-  * `MiniProtocol/LeiosFetch/Client/Replies.hs` of ouroboros-consensus d6856cd1); it costs the peer
-  * its connection.
-  */
-enum LeiosTxsReplyFault extends DomainError:
-  /** Not as many transactions arrived as were requested. */
-  case WrongCount(requested: Int, arrived: Int)
-
-  /** The job's transactions are of another total size than the job's (`JobBytesSizeMismatch`). */
-  case JobByteSizeMismatch(job: LeiosJobId)
-
-  /** The job's transactions are not the ones, at the sizes, the job commits to
-    * (`JobCommitmentMismatch`).
-    */
-  case JobCommitmentMismatch(job: LeiosJobId)
 
 /** What one pass of the decision gives (`leiosFetchLogicIteration`'s result): the new state, the
   * requests to send to each peer and what of each peer's offers to prune ([[OfferPrune.prune]]).
@@ -465,54 +446,6 @@ object LeiosFetchLogic:
       case Some(EbFetchState.BodyAcquired(jobs)) =>
         jobs.restrictToPending(request.jobs.toSortedMap)
       case Some(EbFetchState.NoBody) | None => SortedMap.empty
-
-  /** The answer's transactions by the offset each is for: the union of the covered jobs' offsets,
-    * ascending, is the order the peer read the request's bitmap in (`processLeiosBlockTxs`,
-    * `Client/Replies.hs` at d6856cd1). An answer of another number of transactions is refused.
-    */
-  def alignedReply(
-      request: LeiosFetchRequest.BlockTxs,
-      txs: Vector[Bytes]
-  ): Either[LeiosTxsReplyFault, SortedMap[Int, Bytes]] =
-    val offsets =
-      request.jobs.foldLeft(SortedSet.empty[Int])((acc, job) => acc ++ job.offsets.toSortedSet)
-    if txs.sizeIs != offsets.size then Left(LeiosTxsReplyFault.WrongCount(offsets.size, txs.size))
-    else Right(SortedMap.from(offsets.iterator.zip(txs)))
-
-  /** `checkJobSize` (`Client/Replies.hs` at d6856cd1): the sizes of the job's transactions in the
-    * answer sum to the job's, the sum a `Word32` as the reference's. No hashing, so that a
-    * redundant answer costs no CPU.
-    */
-  def checkJobSize(
-      aligned: SortedMap[Int, Bytes],
-      id: LeiosJobId,
-      job: LeiosJob
-  ): Either[LeiosTxsReplyFault, Unit] =
-    val sizes = job.offsets.toSortedSet.iterator.flatMap(aligned.get).map(_.size.toLong)
-    Either.cond(
-      BytesSize.wrap(sizes.sum) == job.bytes,
-      (),
-      LeiosTxsReplyFault.JobByteSizeMismatch(id)
-    )
-
-  /** `checkJobCommitment` (`Client/Replies.hs` at d6856cd1): the job's transactions, ascending by
-    * offset, each with its hash, if their hashes and sizes are the ones the job commits to. Only
-    * the first answer for a job is hashed.
-    */
-  def checkJobCommitment(
-      aligned: SortedMap[Int, Bytes],
-      id: LeiosJobId,
-      job: LeiosJob
-  ): Either[LeiosTxsReplyFault, Vector[(Int, LeiosTxHash, Bytes)]] =
-    val hashed = job.offsets.toSortedSet.toVector.flatMap(off =>
-      aligned.get(off).map(bs => (off, LeiosTxHash.fromBytes(Blake2b.hash256.hash(bs)), bs))
-    )
-    Either.cond(
-      JobCommitment.of(hashed.map((_, h, bs) => (h, BytesSize.wrap(bs.size.toLong)))) ==
-        job.commitment,
-      hashed,
-      LeiosTxsReplyFault.JobCommitmentMismatch(id)
-    )
 
   /** The point's pool changed by `f`, where the body is held. */
   private def onPool(states: SortedMap[EbPoint, EbState], point: EbPoint)(
