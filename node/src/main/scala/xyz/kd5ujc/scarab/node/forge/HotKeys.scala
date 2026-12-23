@@ -867,6 +867,8 @@ object HotKeys:
     case ForgeError.KesEvolution(PqKesKey.Failure.Library(failure)) =>
       libraryFailure(error, failure)
     case ForgeError.KesKey(_, PqKesKey.Failure.Library(failure)) => libraryFailure(error, failure)
+    case ForgeError.KesEvolution(PqKesKey.Failure.Jvm(failure))  => libraryFailure(error, failure)
+    case ForgeError.KesKey(_, PqKesKey.Failure.Jvm(failure))     => libraryFailure(error, failure)
     case ForgeError.KeyFile(_, ForgeKeyProblem.Vrf(PqVrfKey.Failure.Library(failure))) =>
       libraryFailure(error, failure)
     case ForgeError.CertificateLibraryFailure(failure) => libraryFailure(error, failure)

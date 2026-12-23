@@ -761,10 +761,14 @@ object KesFiles:
             Sum6KesSigning.Failure.VerificationKeyMismatch(_) |
             Sum6KesSigning.Failure.RightSeedMismatch(_) | PqKesKey.Failure.KeyLength(_, _) |
             PqKesKey.Failure.PeriodOutOfRange(_) |
-            PqKesKey.Failure.Library(PqShim.Failure.Malformed) =>
+            PqKesKey.Failure.Library(PqShim.Failure.Malformed) |
+            PqKesKey.Failure.Jvm(PqShim.Failure.Malformed) =>
           Read.Refused(error)
         case Sum6KesSigning.Failure.Forgotten | Sum6KesSigning.Failure.Sha512Unavailable(_) |
             PqKesKey.Failure.Forgotten | PqKesKey.Failure.Library(
+              PqShim.Failure.Defect(_) | PqShim.Failure.Panicked |
+              PqShim.Failure.UnexpectedResult(_)
+            ) | PqKesKey.Failure.Jvm(
               PqShim.Failure.Defect(_) | PqShim.Failure.Panicked |
               PqShim.Failure.UnexpectedResult(_)
             ) =>

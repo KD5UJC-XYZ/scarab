@@ -103,6 +103,10 @@ object PqKesKey:
     case PeriodOutOfRange(period: BigInt)
     case Forgotten
 
+    /** The JVM's leaf (`crypto.pq.jvm.FnDsaLeafSigner`) failed where the library returns an error.
+      */
+    case Jvm(cause: PqShim.Failure)
+
   /** `SumScheme.MaxPeriod` of depth 6 (`kes/sum_leaf.go:215-217`). */
   val Periods: Int = 64
 
