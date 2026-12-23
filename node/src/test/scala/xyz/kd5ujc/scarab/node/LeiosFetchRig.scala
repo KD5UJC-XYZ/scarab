@@ -47,12 +47,15 @@ object LeiosFetchRig:
     maxVersion = version
   )
 
-  /** The node's fetch over `store`, from its complete closures, acquiring on `acquisitions`. */
+  /** The node's fetch over `store`, from its complete closures, acquiring on `acquisitions`, the
+    * store's failure told to `fatal`.
+    */
   def node(
       store: LeiosStore[IO],
       acquisitions: LeiosAcquisitions[IO],
       slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun,
-      limits: LeiosAnnouncementAgeLimits = LeiosAnnouncementAgeLimits.Default
+      limits: LeiosAnnouncementAgeLimits = LeiosAnnouncementAgeLimits.Default,
+      fatal: LeiosStoreError => IO[Unit] = e => IO.raiseError(new AssertionError(e.toString))
   ): IO[LeiosFetchNode[IO]] =
     LeiosStoreSuite.ok(
       LeiosTxCache
@@ -62,7 +65,7 @@ object LeiosFetchRig:
             store,
             StdGen.mk(4),
             LeiosStoreSuite.slot(0),
-            e => IO.raiseError(new AssertionError(e.toString)),
+            fatal,
             _ => IO.pure(None),
             slotOnset,
             LeiosNotifyRelaySuite.neverDue,

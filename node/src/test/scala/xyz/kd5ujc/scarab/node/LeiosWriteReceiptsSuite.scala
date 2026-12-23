@@ -572,6 +572,29 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
     )
   )
 
+  test("the node's kernel tells it of a write that fails, while it runs")(
+    Settled(settle =>
+      for
+        store <- Scripted.create
+        acquired <- LeiosAcquired.create[IO]
+        told <- Ref.of[IO, Vector[LeiosStoreError]](Vector.empty)
+        node <- LeiosFetchRig.node(
+          store,
+          acquired.acquisitions,
+          fatal = e => told.update(_ :+ e)
+        )
+        before <- LeiosFetchRig
+          .running(node, None)
+          .surround(
+            settle *> told.get <* node.shared.receipts.refused(LeiosStoreError.Closed) <* settle
+          )
+        after <- told.get
+      yield
+        assertEquals(before, Vector.empty)
+        assertEquals(after, Vector(LeiosStoreError.Closed))
+    )
+  )
+
   test("a write the store refuses stops the node, and its answer is not the peer's fault")(
     Settled(settle =>
       rig().flatMap(r =>
