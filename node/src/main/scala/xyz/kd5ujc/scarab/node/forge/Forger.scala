@@ -466,8 +466,18 @@ final class Forger[F[_]: Async, S](
       val endsOrMoves = (ends, chains.map(_.tip)).mapN((end, now) =>
         end.orElse(Option.when(now != tip)(Boundary.Replaced))
       )
+      // the onset by the wall clock too, which can pass it with no slot published (the time left is
+      // read from the system time: ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:659-660`)
+      val onset = geometry.slotStart(slot)
+      def reached(boundary: Signal[F, Option[Boundary]]): F[Option[Boundary]] =
+        (boundary.get, now).mapN((end, at) =>
+          end.orElse(Option.unless(at.isBefore(onset))(Boundary.Slot))
+        )
       def next(boundary: Signal[F, Option[Boundary]]): F[Boundary] =
-        boundary.discrete.unNone.take(1).compile.lastOrError
+        F.race(
+          boundary.discrete.unNone.take(1).compile.lastOrError,
+          now.flatMap(at => sleep(Forger.between(at, onset)))
+        ).map(_.fold(identity, _ => Boundary.Slot))
       for
         _ <- pause(Forger.Point.Preparing(slot, tip))
         crossed <- crossedTo(base, geometry.epochOf(slot), slot)
@@ -479,7 +489,7 @@ final class Forger[F[_]: Async, S](
                 ledger,
                 slot,
                 clock.at(base.state, ledger.era, slot),
-                endsOrMoves.get,
+                reached(endsOrMoves),
                 next(endsOrMoves)
               )
               .flatMap(_.flatTraverse { chosen =>
@@ -494,7 +504,7 @@ final class Forger[F[_]: Async, S](
               })
           case Forger.Ticked.InConway(l) =>
             preparation
-              .conway(slot, l, clock.at(base.state, Era.Conway, slot), ends.get, next(ends))
+              .conway(slot, l, clock.at(base.state, Era.Conway, slot), reached(ends), next(ends))
           case Forger.Ticked.InDijkstra(nes, unticked) =>
             val parent = DijkstraParent(
               base.state,
@@ -515,7 +525,7 @@ final class Forger[F[_]: Async, S](
                 tickDijkstra(_, slot, geometry),
                 Capacity.dijkstraBlockUnit(ticked.params),
                 eb,
-                ends.get,
+                reached(ends),
                 next(ends)
               )
             yield result

@@ -11,6 +11,7 @@ import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
 import io.circe.parser
 import java.nio.file.{Files, Path}
+import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, VolatileChain}
@@ -1225,7 +1226,9 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       certifying: LeiosCertifying[IO, MirrorState],
       counter: Long = 0,
       at: (Forger.Point, SignallingRef[IO, VolatileChain[MirrorState]]) => IO[Unit] = (_, _) =>
-        IO.unit
+        IO.unit,
+      known: Option[BigInt => Boolean] = None,
+      onEvent: ForgeEvent => IO[Unit] = _ => IO.unit
   ): IO[Ran] =
     given xyz.kd5ujc.scarab.node.read.TxClock[MirrorState] = setup.txClock
     val signable =
@@ -1282,9 +1285,10 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               follower,
               mempool,
               rules,
-              e => events.update(_ :+ e),
+              e => events.update(_ :+ e) *> onEvent(e),
               PreparationLeadSlots.OneSlotBefore,
               now = Some(IO.realTimeInstant.map(t => start.plusMillis(t.toEpochMilli))),
+              horizon = known.map(k => (_: VolatileChain[MirrorState], s: BigInt) => k(s)),
               chains = Some(ref),
               dijkstraSnapshots = Some(snapshots),
               onForgedEb =
@@ -1376,6 +1380,62 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       )
       assertEquals(ran.handedOn.map(_.forged.point.slot.toBigInt), Vector(slot))
       assertEquals(ran.received.size, 1)
+  }
+
+  // the time left to the onset is the wall clock's, read once the closure is looked up
+  // (`NodeKernel/Forge.hs:651-664` at ee9649b0): the clock fiber finds the slot unknown at its
+  // onset and publishes none for a minute
+  List("the closure is looked up", "the closure applies").foreach { during =>
+    test(s"a live forger, the slot begun but unknown while $during, certifies with nothing more") {
+      for
+        c <- certifiable
+        (after, tip, slot, point, _, real) = c
+        lost <- Deferred[IO, Unit]
+        prepared <- Ref.of[IO, Option[FiniteDuration]](None)
+        looked = during == "the closure is looked up"
+        applied = applying(
+          real,
+          nes => if looked then IO.pure(Right(nes)) else IO.never
+        )
+        certifying = new LeiosCertifying[IO, MirrorState]:
+          def closure(point: EbPoint)(using Raise[IO, StorageError]) =
+            lost.get.whenA(looked) *> applied.closure(point)
+          def certificate(rbHash: RbHash) = applied.certificate(rbHash)
+          def closed(
+              chain: MirrorState,
+              t: Option[BlockRef],
+              p: NewEpochState[Dijkstra],
+              held: LeiosCertifying.HeldClosure,
+              s: BigInt
+          )(using Raise[IO, StorageError]) = applied.closed(chain, t, p, held, s)
+        ran <- live(
+          after,
+          tip,
+          slot,
+          certifying,
+          at = {
+            case (Forger.Point.Prepared(`slot`), _) =>
+              IO.realTime.flatMap(t => prepared.set(Some(t)))
+            case _ => IO.unit
+          },
+          known = Some(_ != slot),
+          onEvent = {
+            case ForgeEvent.Clock(_: ClockTrace.CurrentSlotUnknown) => lost.complete(()).void
+            case _                                                  => IO.unit
+          }
+        )
+        ended <- prepared.get
+      yield
+        assertEquals(ran.handedOn, Vector.empty, ran.events.toString)
+        assertEquals(ran.received.size, 1, ran.events.toString)
+        val block = leiosBlock(ran.received.head)
+        assertEquals(block.header.slot, slot)
+        assert(block.leiosCertificate.isDefined)
+        assertEquals(DijkstraEraTxs.ofBlock(ran.received.head).map(_.id), Vector.empty)
+        assert(ran.leios.contains(LeiosForgeTrace.EndorserBlockCutShort(point)), ran.leios.toString)
+        // at the onset, not when the clock fiber next publishes a slot
+        assertEquals(ended, Some(geometry.slotLengthMillis.toLong.millis))
+    }
   }
 
   // `validateHeader` runs before `onForgedLeiosEb` and `addBlockAsync` (ouroboros-consensus
