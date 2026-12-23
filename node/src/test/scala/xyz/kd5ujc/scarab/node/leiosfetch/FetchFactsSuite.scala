@@ -192,15 +192,13 @@ class FetchFactsSuite extends FailsOnUncaught:
         IO.unit,
         facts.runtime.releaseLocalForge[Total](point(0))
       )
-      transferred <- unstopped(
-        facts.receipts
-          .submittingResult(
-            facts.receipts.withReceiptTransfer(facts.abandonBody(release))(
-              Raise[IO, Throwable].raise[Throwable, Unit](new Exception("transfer failed"))
-            )
+      transferred <- facts.receipts
+        .submittingResult(
+          facts.receipts.withReceiptTransfer(facts.abandonBody(release))(
+            Raise[IO, Throwable].raise[Throwable, Unit](new Exception("transfer failed"))
           )
-          .map(_.flatten)
-      )
+        )
+        .map(_.map(_.flatten))
       refused <- faults(clientOf(facts, 1).use(IO.pure))
       claims <- facts.facts.map(_.localForges.toList)
       queues <- List(
@@ -210,7 +208,7 @@ class FetchFactsSuite extends FailsOnUncaught:
       ).sequence
     yield
       assert(opened.isRight)
-      assertEquals(transferred, None)
+      assertEquals(transferred, Right(None))
       assertEquals(claims, Nil, "the failed transfer kept the accepted claim")
       assertEquals(refused.map(_ => ()), Left(RuntimeError.ClientClosed))
       assertEquals(queues, List.fill(3)(Left(WorkClosed)))
@@ -758,10 +756,8 @@ object FetchFactsSuite:
     )
 
   /** A producer's wait that only an interruption ends. */
-  def parked(using
-      producer: ReceiptTasks.Producer[IO],
-      stop: Raise[IO, Masked.Stopped]
-  ): IO[Unit] = producer.blocking(IO.none[Unit])(IO.never[Unit])
+  def parked(using producer: ReceiptTasks.Producer[IO]): IO[Unit] =
+    producer.blocking(IO.none[Unit])(IO.never[Unit])
 
   /** `failedReceiptTransfer` (`Wire.hs:385-442` at ee9649b0): whether the scope ended with the
     * original cause, the producer was joined, the accepted claim was released after admission
@@ -852,7 +848,7 @@ object FetchFactsSuite:
                   )
                 )(held)
               else (held, Readiness.Notice.Quiet)
-            producer <- (start.get >> OwnershipSuite.caught[Masked.Stopped, Unit](
+            producer <- (start.get >>
               facts.receipts.submitting(
                 facts.completeWire(a, key, now) >> facts
                   .claimUseful(key)
@@ -868,8 +864,7 @@ object FetchFactsSuite:
                     )
                     .flatMap(handed.complete)
                     .void
-              )
-            )).start
+              )).start
             outcome <- OwnershipSuite
               .caught[Throwable, Unit](
                 facts.receipts.withReceiptTasks(
@@ -918,12 +913,6 @@ object FetchFactsSuite:
       new java.util.concurrent.CancellationException("the work was cancelled"),
       new IllegalStateException("a queued key without its entry")
     )
-
-  /** A producer's program, which no abort stops. */
-  def unstopped[A](body: Raise[IO, Masked.Stopped] ?=> IO[A]): IO[A] =
-    Handle
-      .allow[Masked.Stopped](body)
-      .rescue(_ => IO.raiseError(new AssertionError("the producer was stopped")))
 
   /** A program on owned work, or its refusal. */
   def closedOrNot[A](body: Raise[IO, WorkClosed.type] ?=> IO[A]): IO[Either[WorkClosed.type, A]] =

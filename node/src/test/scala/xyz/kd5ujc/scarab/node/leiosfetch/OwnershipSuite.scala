@@ -14,7 +14,6 @@ import monocle.Lens
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{OwnedWork, WorkAdmission, WorkCapacity, WorkClosed}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 
-import Masked.Stopped
 import ReceiptTasks.ReceiptState
 import ReceiptTasksSuite.submitting
 
@@ -212,7 +211,7 @@ class OwnershipSuite extends FailsOnUncaught:
           queue <- single
           entered <- Deferred[IO, Unit]
           waiting <- Deferred[IO, Unit]
-          refused <- Deferred[IO, Either[Stopped, Either[WorkClosed.type, Unit]]]
+          refused <- Deferred[IO, Either[WorkClosed.type, Unit]]
           admission <- open(queue.workers.submit(0, ()))
           scope <- caught[Fault, Unit](
             queue.workers.withOwnedWork(faults)((_, _) =>
@@ -222,17 +221,17 @@ class OwnershipSuite extends FailsOnUncaught:
             )(
               entered.get >> Masked
                 .run(
-                  waiting.complete(()) >> ReceiptTasksSuite
-                    .stoppable(wait match
-                      case Waits.Submit =>
-                        summon[Masked[IO]]
-                          .atomically(queue.shared)(queue.workers.submission(1, ()))
-                          .map(_.void)
-                      case Waits.Capacity =>
-                        summon[Masked[IO]].atomically(queue.shared)(queue.workers.capacity(1))
-                      case Waits.Admission =>
-                        summon[Masked[IO]]
-                          .atomically(queue.shared)(queue.workers.admitted(admission)))
+                  waiting.complete(()) >> (wait match
+                    case Waits.Submit =>
+                      summon[Masked[IO]]
+                        .atomically(queue.shared)(queue.workers.submission(1, ()))
+                        .map(_.void)
+                    case Waits.Capacity =>
+                      summon[Masked[IO]].atomically(queue.shared)(queue.workers.capacity(1))
+                    case Waits.Admission =>
+                      summon[Masked[IO]]
+                        .atomically(queue.shared)(queue.workers.admitted(admission))
+                  )
                     .flatMap(refused.complete)
                 )
                 .void >> IO.never[Unit]
@@ -252,7 +251,7 @@ class OwnershipSuite extends FailsOnUncaught:
               outcome,
               (
                 Option.unless(cancelled)(Fault.Worker.asLeft[Unit]),
-                Some(Either.cond(!cancelled, WorkClosed.asLeft[Unit], Stopped.Cancelled))
+                Option.unless(cancelled)(WorkClosed.asLeft[Unit])
               ),
               s"seed $seed"
             )
@@ -482,12 +481,8 @@ class OwnershipSuite extends FailsOnUncaught:
       producer = (_: Int, _: Unit) => (r: Handle[IO, Fault]) ?=> failAfterGate(r).as(IO.pure(false))
       result <- caught[Fault, Unit](
         tasks.withReceiptTasks(
-          ReceiptTasksSuite
-            .stoppable(
-              tasks.submitting(
-                tasks.forkReceipt(failAfterGate(summon[Handle[IO, Fault]]))
-              )
-            )
+          tasks
+            .submitting(tasks.forkReceipt(failAfterGate(summon[Handle[IO, Fault]])))
             .void
             .whenA(receiptAlso) >>
             left.withOwnedWork(faults)(producer)(

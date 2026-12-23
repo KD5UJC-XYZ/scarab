@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.leiosfetch
 
+import cats.data.EitherT
 import cats.effect.{Deferred, IO, Ref}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
@@ -8,162 +9,88 @@ import scala.compiletime.testing.typeChecks
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 
 import Masked.Stopped
-import OwnershipSuite.{EveryStep, seedOf}
-import ReceiptTasksSuite.{Blocked, blocking, gated, office, stoppable}
+import MaskedSuite.*
+import OwnershipSuite.{EveryStep, Startup, seedOf}
+import ReceiptTasksSuite.{blocking, gated}
 
-/** [[Masked]]: when a stop reaches a region, how often, and what is left of it otherwise. The rules
-  * are those of a thread under `mask_`, which the reference takes from its runtime, so none of
-  * these is a case of its suites; the cases of the receipt tasks are in [[ReceiptTasksSuite]].
+/** [[Masked]]: when a stop reaches a region, and how the region ends. The rules are those of a
+  * thread under `mask_`, which the reference takes from its runtime, so none of these is a case of
+  * its suites; the cases of the receipt tasks are in [[ReceiptTasksSuite]].
   */
 class MaskedSuite extends FailsOnUncaught:
 
-  // A thread's exceptions are delivered one by one, each once: two waits side by side see one
-  // cancellation once between them, and the other goes on.
-  List(Blocked.Transaction, Blocked.Call).foreach(wait =>
-    test(s"one cancellation ends one of two parallel waits in $wait") {
-      val program =
-        for
-          office <- office
-          release <- Deferred[IO, Unit]
-          entered <- Deferred[IO, Unit]
-          met <- Deferred[IO, ((Either[Stopped, Unit], Either[Stopped, Unit]), Boolean)]
-          caller <- Masked.run {
-            val waiting = stoppable(wait match
-              case Blocked.Call => blocking(release.get)
-              case Blocked.Transaction =>
-                summon[Masked[IO]].atomically(office.shared)(state =>
-                  Option.when(state.accepted(0))((state, (), Readiness.Notice.Quiet))
-                ))
-              // The one that is stopped lets the other go on.
-              .flatTap(result =>
-                (release.complete(()) >> office.shared.commit(state =>
-                  (state.copy(accepted = Set(0)), (), Readiness.Notice.Quiet)
-                )).whenA(result.isLeft)
-              )
-            entered.complete(()) >> IO
-              .both(waiting, waiting)
-              .product(summon[Masked[IO]].pending)
-              .flatMap(met.complete)
-              .void
-          }.start
-          _ <- entered.get >> caller.cancel
-          (stops, left) <- met.get
-        yield (List(stops._1, stops._2).count(_ == Left(Stopped.Cancelled)), left)
-      (1L to 60L).toList.traverse_(seed =>
-        TestControl
-          .executeEmbed(program, EveryStep, Some(seedOf(seed)))
-          .map(outcome => assertEquals(outcome, (1, false), s"seed $seed"))
-      )
-    }
-  )
-
   // A call that ended although it was told to stop keeps its result, a value or an error, and the
-  // cancellation is met at the next wait, and there only.
-  List(7.asRight[OwnershipSuite.Startup.type], OwnershipSuite.Startup.asLeft[Int]).foreach(result =>
-    test(s"a call that ends as it is stopped keeps its result, and the stop is pending: $result") {
+  // stop ends the next wait.
+  List(7.asRight[Startup.type], Startup.asLeft[Int]).foreach(result =>
+    test(s"a call that ends as it is stopped keeps its result, and the next is stopped: $result") {
       val program = (gate: Deferred[IO, Unit]) =>
         for
           entered <- Deferred[IO, Unit]
-          met <- Deferred[
-            IO,
-            (Either[Throwable, Either[Stopped, Int]], Boolean, Either[Stopped, Unit], Boolean)
-          ]
-          caller <- Masked.run {
-            val region = summon[Masked[IO]]
-            (
-              stoppable(
-                blocking(
-                  IO.uncancelable(_ => entered.complete(()) >> gate.get >> IO.fromEither(result))
-                )
-              ).attempt,
-              region.pending,
-              stoppable(blocking(IO.never[Unit])),
-              region.pending
-            ).tupled.flatMap(met.complete).void
-          }.start
+          met <- Deferred[IO, Either[Startup.type, Int]]
+          went <- Ref[IO].of(false)
+          caller <- Masked
+            .run(
+              blocking(
+                IO.uncancelable(_ => entered.complete(()) >> gate.get >> IO.fromEither(result))
+              ).map(_.asRight[Startup.type])
+                .recover { case Startup => Startup.asLeft[Int] }
+                .flatMap(met.complete) >> blocking(IO.never[Unit]) >> went.set(true)
+            )
+            .start
           _ <- entered.get >> caller.cancel
-          stops <- met.get
-        yield stops
+          kept <- met.get
+          on <- went.get
+        yield (kept, on)
       (1L to 30L).toList.traverse_(seed =>
         gated(seed)(program).map(outcome =>
-          assertEquals(
-            outcome,
-            Some((result.map(_.asRight[Stopped]), true, Left(Stopped.Cancelled), false)),
-            s"seed $seed"
-          )
+          assertEquals(outcome, Some((result, false)), s"seed $seed")
         )
       )
     }
   )
 
-  // A stop has the attempt run again before it is raised: if that fails, its error is the wait's end
-  // and the stop is pending.
-  test("a call whose attempt fails as it is stopped keeps the error, and the stop is pending") {
+  // A stop has the attempt run again: a typed refusal it meets there is the wait's end, as
+  // `waitForBodyCapacity` throws `WorkClosed` (`Client/Replies.hs:603-615` at ee9649b0). The stop
+  // ends the next wait, and a refusal that leaves the region reaches its caller.
+  test("a refusal in the effect's own error is kept, and no caller waits for ever") {
     val program =
       for
         entered <- Deferred[IO, Unit]
         attempts <- Ref[IO].of(0)
-        met <- Deferred[IO, (Either[Throwable, Either[Stopped, Unit]], Boolean)]
-        caller <- Masked.run {
-          val region = summon[Masked[IO]]
-          val attempt = attempts
-            .getAndUpdate(_ + 1)
-            .flatMap(tried =>
-              if tried == 0 then IO.none[Unit] else IO.raiseError(OwnershipSuite.Startup)
-            )
-          stoppable(region.blocking(attempt)(entered.complete(()) >> IO.never[Unit])).attempt
-            .product(region.pending)
-            .flatMap(met.complete)
-            .void
-        }.start
+        met <- Deferred[IO, Either[Refused.type, Unit]]
+        attempt = EitherT(
+          attempts.getAndUpdate(_ + 1).map(n => Either.cond(n == 0, none[Unit], Refused))
+        )
+        caller <- Masked
+          .run[Refusing, Unit](
+            EitherT.liftF(
+              summon[Masked[Refusing]]
+                .blocking(attempt)(EitherT.liftF(entered.complete(()) >> IO.never[Unit]))
+                .value
+                .flatMap(met.complete)
+            ) >> summon[Masked[Refusing]]
+              .blocking(EitherT.pure[IO, Refused.type](none[Unit]))(EitherT.liftF(IO.never))
+          )
+          .value
+          .start
         _ <- entered.get >> caller.cancel
-        ended <- met.get
-      yield ended
+        refused <- met.get
+        left <- Masked.run[Refusing, Unit](EitherT.leftT(Refused)).value
+      yield (refused, left)
     (1L to 30L).toList.traverse_(seed =>
       TestControl
         .executeEmbed(program, EveryStep, Some(seedOf(seed)))
-        .map(ended => assertEquals(ended, (Left(OwnershipSuite.Startup), true), s"seed $seed"))
+        .map(outcome => assertEquals(outcome, (Left(Refused), Left(Refused)), s"seed $seed"))
     )
   }
 
-  // A wait ended by its own fiber's cancellation gives back the stop that had claimed it.
-  test("a wait that a race of the region gives up leaves the stop pending") {
-    val program = (gate: Deferred[IO, Unit]) =>
-      for
-        entered <- Deferred[IO, Unit]
-        ending <- Deferred[IO, Unit]
-        met <- Deferred[IO, Either[Stopped, Unit]]
-        caller <- Masked
-          .run(
-            stoppable(
-              blocking(
-                (entered.complete(()) >> IO.never[Unit]).onCancel(ending.complete(()) >> gate.get)
-              )
-            ).start.flatMap(child => entered.get >> child.cancel) >>
-              stoppable(blocking(IO.never[Unit])).flatMap(met.complete).void
-          )
-          .start
-        _ <- ending.get >> caller.cancel
-        stopped <- met.get
-      yield stopped
-    (1L to 30L).toList.traverse_(seed =>
-      gated(seed)(program).map(outcome =>
-        assertEquals(outcome, Some(Stopped.Cancelled.asLeft[Unit]), s"seed $seed")
-      )
-    )
-  }
-
-  // A region that catches its stop goes on to its end, which its caller waits for; the caller ends
-  // cancelled, where the reference's thread returns.
   test("a cancelled caller waits for its region, and ends cancelled") {
     val program =
       for
         entered <- Deferred[IO, Unit]
         ended <- Ref[IO].of(false)
         caller <- Masked
-          .run(
-            stoppable(entered.complete(()) >> blocking(IO.never[Unit])) >> ended.set(true)
-          )
+          .run((entered.complete(()) >> blocking(IO.never[Unit])).guarantee(ended.set(true)))
           .start
         _ <- entered.get >> caller.cancel
         whole <- ended.get
@@ -177,19 +104,18 @@ class MaskedSuite extends FailsOnUncaught:
   }
 
   test("a region gives its value or its error to its caller") {
-    val failure = new Exception("region")
     for
       value <- Masked.run(IO.pure(1))
-      error <- Masked.run(IO.raiseError[Int](failure)).attempt
-      built <- Masked.run[IO, Int](throw failure).attempt
-      stopped <- stoppable(Masked.run(blocking(IO.canceled)))
+      error <- Masked.run(IO.raiseError[Int](Startup)).attempt
+      built <- Masked.run[IO, Int](throw Startup).attempt
+      stopped <- Masked.run(blocking(IO.canceled))
       own <- Masked.run(IO.canceled.as(2))
     yield
-      assertEquals(value, 1)
-      assertEquals(error, Left(failure))
-      assertEquals(built, Left(failure))
+      assertEquals(value, Right(1))
+      assertEquals(error, Left(Startup))
+      assertEquals(built, Left(Startup))
       assertEquals(stopped, Left(Stopped.Cancelled), "a call that cancelled itself")
-      assertEquals(own, 2, "a region cancelled itself")
+      assertEquals(own, Right(2), "a region cancelled itself")
   }
 
   // What the types refuse: a submission outside a region, and, in a region, a region or a wait that
@@ -214,3 +140,9 @@ class MaskedSuite extends FailsOnUncaught:
       )
     )
   }
+
+object MaskedSuite:
+  /** A refusal that the effect itself carries, not an exception. */
+  case object Refused derives CanEqual
+
+  type Refusing[A] = EitherT[IO, Refused.type, A]

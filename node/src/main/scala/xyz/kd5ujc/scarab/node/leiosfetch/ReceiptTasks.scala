@@ -9,7 +9,6 @@ import cats.syntax.all.*
 import monocle.Lens
 import xyz.kd5ujc.scarab.network.Fibers
 
-import Masked.Stopped
 import ReceiptTasks.{Phase, Producer, ReceiptState}
 
 /** The node's owners of accepted writes, which outlive the client that submitted them
@@ -54,14 +53,6 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
   /** `atomically receiptClosing`. */
   def closing: F[Boolean] = shared.get.map(closingIn)
 
-  /** Waits for the scope's abort, which is never taken back. */
-  private val scopeAborted: F[Unit] =
-    shared.await[Unit, Unit](state =>
-      Option.when(receipts.get(state).phase == Phase.Aborting)(
-        (state, (), Readiness.Notice.Quiet)
-      )
-    )(F.pure)
-
   /** `recordFailure` (`ReceiptTasks.hs:101-104` at ee9649b0) as part of a transaction: the first
     * failure closes admission; one recorded while aborting, or after another, is dropped.
     */
@@ -79,9 +70,9 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
     * `None` if admission is closed.
     *
     * It runs in the caller's region, so that its result is the region's whatever has stopped it:
-    * the handler decides from it who owns the assignment (`Client/Replies.hs:981-998`). While
-    * `action` is registered the scope's abort stops it at each of its blocking waits, where the
-    * reference throws to its thread once; after it, the abort does not reach the region.
+    * the handler decides from it who owns the assignment (`Client/Replies.hs:981-998`). The region
+    * is registered as the reference registers its thread, so the scope's abort stops whichever wait
+    * it blocks in.
     */
   def withReceiptSubmissionResult[A](action: Producer[F] ?=> F[A])(using
       region: Masked[F]
@@ -94,12 +85,15 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
           quiet(
             put(
               state,
-              part.copy(nextId = part.nextId + 1, producers = part.producers + part.nextId)
+              part.copy(
+                nextId = part.nextId + 1,
+                producers = part.producers.updated(part.nextId, region)
+              )
             ),
             part.nextId.some
           )
       )
-    )(_.traverse(_ => action(using ReceiptTasks.producer(region, scopeAborted))))(
+    )(_.traverse(_ => action(using ReceiptTasks.producer(region))))(
       _.traverse_(id =>
         shared.commit(state =>
           val part = receipts.get(state)
@@ -116,14 +110,12 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
     * if the scope aborts. Only a producer transfers.
     */
   def withReceiptTransfer[A](abandonAccepted: S => (S, Readiness.Notice))(
-      transfer: (Handle[F, E], Raise[F, Stopped]) ?=> F[A]
-  )(using @scala.annotation.unused producer: Producer[F]): F[Option[A]] =
+      transfer: Handle[F, E] ?=> F[A]
+  )(using producer: Producer[F]): F[Option[A]] =
     F.uncancelable(_ =>
       Fibers
         .scoped[F, E, A](faults.defect)(
-          Handle
-            .allow[Stopped](transfer)
-            .rescue(_ => Raise[F, E].raise(faults.cancelled))
+          producer.transferring(transfer)(Raise[F, E].raise(faults.cancelled))
         )
         .flatMap(
           _.fold(
@@ -258,8 +250,7 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
                   closed >> poll(F.race(failure, joined)).map(_.as(result))
               }
           // The action's own handlers run first, as the reference's `onException abort` follows
-          // the action's: a region it runs hears the cancellation, and one that catches it and blocks
-          // again holds the abort back, as the reference's thread would.
+          // the action's: a region it runs is stopped by the cancellation.
           val aborted: F[Unit] = running.cancel >> abort
           supervised
             .guaranteeCase {
@@ -271,13 +262,16 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
     )
 
   /** `abort` (`ReceiptTasks.hs:160-174` at ee9649b0): admission closes and the scope aborts, in one
-    * step, which stops every producer at its next blocking wait; then the producers are waited for,
-    * and every receipt is cancelled and joined.
+    * step; every producer is stopped at its next blocking wait and waited for, and every receipt is
+    * cancelled and joined.
     */
   private def abort: F[Unit] =
-    shared.commit(state =>
-      quiet(put(state, receipts.get(state).copy(phase = Phase.Aborting)), ())
-    ) >>
+    shared
+      .commit(state =>
+        val part = receipts.get(state)
+        quiet(put(state, part.copy(phase = Phase.Aborting)), part.producers.values.toList)
+      )
+      .flatMap(_.traverse_(_.abort)) >>
       shared
         .await[List[Fiber[F, Throwable, Unit]], List[Fiber[F, Throwable, Unit]]](state =>
           val part = receipts.get(state)
@@ -298,13 +292,13 @@ object ReceiptTasks:
     case Open, Closing, Aborting
 
   /** `ReceiptState` (`ReceiptTasks.hs:38-51` at ee9649b0): the phase; the next identity of a
-    * producer or receipt, never sent; the running producers; each installed receipt; and the first
-    * failure, kept until the scope ends.
+    * producer or receipt, never sent; the regions of the running producers, for the abort to stop;
+    * each installed receipt; and the first failure, kept until the scope ends.
     */
   final case class ReceiptState[F[_], E](
       phase: Phase,
       nextId: BigInt,
-      producers: Set[BigInt],
+      producers: Map[BigInt, Masked[F]],
       children: Map[BigInt, Fiber[F, Throwable, Unit]],
       failure: Option[E]
   )
@@ -312,12 +306,11 @@ object ReceiptTasks:
   object ReceiptState:
     /** `newReceiptTasks` (`ReceiptTasks.hs:53-54` at ee9649b0). */
     def empty[F[_], E]: ReceiptState[F, E] =
-      ReceiptState(Phase.Open, BigInt(0), Set.empty, Map.empty, None)
+      ReceiptState(Phase.Open, BigInt(0), Map.empty, Map.empty, None)
 
   /** A region registered with the scope ([[ReceiptTasks.withReceiptSubmissionResult]]): a
     * [[Masked]] whose blocking waits the scope's abort stops too.
     */
   opaque type Producer[F[_]] <: Masked[F] = Masked[F]
 
-  private def producer[F[_]](region: Masked[F], aborted: F[Unit]): Producer[F] =
-    region.abortedBy(aborted)
+  private def producer[F[_]](region: Masked[F]): Producer[F] = region

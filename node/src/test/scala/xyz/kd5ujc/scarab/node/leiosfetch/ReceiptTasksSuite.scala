@@ -36,14 +36,12 @@ class ReceiptTasksSuite extends FailsOnUncaught:
       callback <- Ref[IO].of(false)
       transferred <- Deferred[IO, Option[Unit]]
       producer <- TestControl.execute(
-        stoppable(
-          tasks.submitting(
-            entered.complete(()) >> blocking(accepted.get) >>
-              tasks
-                .withReceiptTransfer(keep)(tasks.forkReceipt(durable.get >> callback.set(true)))
-                .flatMap(transferred.complete)
-                .void
-          )
+        tasks.submitting(
+          entered.complete(()) >> blocking(accepted.get) >>
+            tasks
+              .withReceiptTransfer(keep)(tasks.forkReceipt(durable.get >> callback.set(true)))
+              .flatMap(transferred.complete)
+              .void
         )
       )
       _ <- producer.tick >> entered.get
@@ -61,7 +59,7 @@ class ReceiptTasksSuite extends FailsOnUncaught:
       ended <- scope.results
       called <- callback.get
       handed <- transferred.get
-      late <- stoppable(tasks.submittingResult(IO.unit))
+      late <- tasks.submittingResult(IO.unit)
     yield
       assert(closing, "the drain did not close admission")
       assertEquals(producing, None, "drain ignored an admitted producer")
@@ -80,15 +78,15 @@ class ReceiptTasksSuite extends FailsOnUncaught:
       entered <- Deferred[IO, Unit]
       finished <- Ref[IO].of(false)
       result <- caught[Fault, Unit](
-        stoppable(
-          tasks.withReceiptTasks(
+        tasks
+          .withReceiptTasks(
             tasks.submitting(
               tasks.forkReceipt(
                 (entered.complete(()) >> IO.never[Unit]).guarantee(finished.set(true))
               )
             ) >> entered.get >> IO.raiseError(Startup)
           )
-        ).void
+          .void
       ).attempt
       ran <- finished.get
       closing <- tasks.closing
@@ -106,14 +104,12 @@ class ReceiptTasksSuite extends FailsOnUncaught:
       entered <- Deferred[IO, Unit]
       finished <- Ref[IO].of(false)
       scope <- caught[Fault, Either[Stopped, Unit]](
-        stoppable(
-          tasks.withReceiptTasks(
-            tasks.submitting(
-              tasks.forkReceipt(
-                (entered.complete(()) >> release.get >> Raise[IO, Fault].raise[Fault, Unit](
-                  Fault.Worker
-                )).guarantee(finished.set(true))
-              )
+        tasks.withReceiptTasks(
+          tasks.submitting(
+            tasks.forkReceipt(
+              (entered.complete(()) >> release.get >> Raise[IO, Fault].raise[Fault, Unit](
+                Fault.Worker
+              )).guarantee(finished.set(true))
             )
           )
         )
@@ -144,8 +140,8 @@ class ReceiptTasksSuite extends FailsOnUncaught:
           release <- Deferred[IO, Unit]
           result <- caught[Fault, Either[Stopped, Unit]](
             tasks.withReceiptTasks(
-              stoppable(
-                tasks.submitting(tasks.forkReceipt(release.get >> IO.canceled))
+              tasks.submitting(
+                tasks.forkReceipt(release.get >> IO.canceled)
               ) <* (if draining then release.complete(()) else release.complete(()) >> IO.never)
             )
           )
@@ -175,18 +171,19 @@ class ReceiptTasksSuite extends FailsOnUncaught:
             entered <- Deferred[IO, Unit]
             finished <- Ref[IO].of(false)
             produced <- Deferred[IO, Either[Stopped, Unit]]
-            submit = stoppable(
-              tasks.submitting(
+            submit = tasks
+              .submitting(
                 (entered.complete(()) >> office.blocked(wait)).guarantee(finished.set(true))
               )
-            ).flatMap(produced.complete).void
+              .flatMap(produced.complete)
+              .void
             _ <- (if masked then IO.uncancelable(_ => submit) else submit).start
             result <- caught[Fault, Unit](
               tasks.withReceiptTasks(entered.get >> IO.raiseError(Startup))
             ).attempt
             ran <- finished.get
             stopped <- produced.get
-            producers <- office.shared.get.map(_.receipts.producers)
+            producers <- office.shared.get.map(_.receipts.producers.keySet)
           yield (result, ran, stopped, producers)
         (1L to 30L).toList.traverse_(seed =>
           TestControl
@@ -217,25 +214,22 @@ class ReceiptTasksSuite extends FailsOnUncaught:
           office <- office
           tasks = office.tasks
           entered <- Deferred[IO, Unit]
-          stopped <- Deferred[IO, Either[Stopped, Unit]]
+          stopped <- Ref[IO].of(false)
           result <- caught[Fault, Unit](
             tasks.withReceiptTasks(
-              stoppable(
-                tasks.submitting(
-                  tasks.forkReceipt(
-                    entered.get >> Raise[IO, Fault].raise[Fault, Unit](Fault.Worker)
-                  )
+              tasks.submitting(
+                tasks.forkReceipt(
+                  entered.get >> Raise[IO, Fault].raise[Fault, Unit](Fault.Worker)
                 )
-              ) >> stoppable(
-                tasks.submitting(
-                  entered
-                    .complete(()) >> stoppable(office.blocked(wait)).flatMap(stopped.complete).void
+              ) >> tasks
+                .submitting(
+                  (entered.complete(()) >> office.blocked(wait)).guarantee(stopped.set(true))
                 )
-              ).void
+                .void
             )
           )
-          producer <- stopped.tryGet
-          producers <- office.shared.get.map(_.receipts.producers)
+          producer <- stopped.get
+          producers <- office.shared.get.map(_.receipts.producers.keySet)
         yield (result, producer, producers)
       (1L to 30L).toList.traverse_(seed =>
         TestControl
@@ -243,7 +237,7 @@ class ReceiptTasksSuite extends FailsOnUncaught:
           .map(outcome =>
             assertEquals(
               outcome,
-              (Fault.Worker.asLeft[Unit], Some(Stopped.Cancelled.asLeft[Unit]), Set.empty[BigInt]),
+              (Fault.Worker.asLeft[Unit], true, Set.empty[BigInt]),
               s"seed $seed"
             )
           )
@@ -255,22 +249,21 @@ class ReceiptTasksSuite extends FailsOnUncaught:
           office <- office
           tasks = office.tasks
           entered <- Deferred[IO, Unit]
-          stopped <- Deferred[IO, Either[Stopped, Unit]]
+          stopped <- Ref[IO].of(false)
           scope <- caught[Fault, Unit](
             tasks.withReceiptTasks(
-              stoppable(
-                tasks.submitting(
-                  entered
-                    .complete(()) >> stoppable(office.blocked(wait)).flatMap(stopped.complete).void
+              tasks
+                .submitting(
+                  (entered.complete(()) >> office.blocked(wait)).guarantee(stopped.set(true))
                 )
-              ).void
+                .void
             )
           ).start
           _ <- entered.get
           _ <- scope.cancel
           ended <- scope.join
-          producer <- stopped.tryGet
-          producers <- office.shared.get.map(_.receipts.producers)
+          producer <- stopped.get
+          producers <- office.shared.get.map(_.receipts.producers.keySet)
         yield (ended.isCanceled, producer, producers)
       (1L to 30L).toList.traverse_(seed =>
         TestControl
@@ -278,7 +271,7 @@ class ReceiptTasksSuite extends FailsOnUncaught:
           .map(outcome =>
             assertEquals(
               outcome,
-              (true, Some(Stopped.Cancelled.asLeft[Unit]), Set.empty[BigInt]),
+              (true, true, Set.empty[BigInt]),
               s"seed $seed"
             )
           )
@@ -297,18 +290,16 @@ class ReceiptTasksSuite extends FailsOnUncaught:
         entered <- Deferred[IO, Unit]
         armed <- Deferred[IO, Unit]
         seen <- Deferred[IO, ReceiptState[IO, Fault]]
-        producer <- stoppable(
-          tasks.submitting(
+        producer <- tasks
+          .submitting(
             entered.complete(()) >> office.blocked(Blocked.Transaction)
           )
-        ).start
+          .start
         _ <- entered.get
         result <- caught[Fault, Unit](
           tasks.withReceiptTasks(
-            stoppable(
-              tasks.submitting(
-                tasks.forkReceipt(armed.get >> Raise[IO, Fault].raise[Fault, Unit](Fault.Worker))
-              )
+            tasks.submitting(
+              tasks.forkReceipt(armed.get >> Raise[IO, Fault].raise[Fault, Unit](Fault.Worker))
             ) >>
               (armed.complete(()) >> IO.never[Unit]).onCancel(
                 office.shared.get.flatMap(state => seen.complete(state.receipts)).void
@@ -317,7 +308,7 @@ class ReceiptTasksSuite extends FailsOnUncaught:
         )
         inHandler <- seen.tryGet
         stopped <- producer.joinWithNever
-      yield (result, inHandler.map(r => (r.phase, r.producers)), stopped)
+      yield (result, inHandler.map(r => (r.phase, r.producers.keySet)), stopped)
     (1L to 30L).toList.traverse_(seed =>
       TestControl
         .executeEmbed(program, EveryStep, Some(seedOf(seed)))
@@ -346,15 +337,12 @@ class ReceiptTasksSuite extends FailsOnUncaught:
           office <- office
           tasks = office.tasks
           entered <- Deferred[IO, Unit]
-          stopped <- Deferred[IO, Either[Stopped, Unit]]
           result <- caught[Fault, Unit](
             tasks.withReceiptTasks(
               Masked
                 .run(
-                  stoppable(
-                    tasks.withReceiptSubmission(entered.complete(()) >> office.blocked(wait))
-                  )
-                    .flatTap(stopped.complete)
+                  tasks
+                    .withReceiptSubmission(entered.complete(()) >> office.blocked(wait))
                     .guarantee(
                       office.shared.commit(state =>
                         (office.release(0)(state) match
@@ -370,16 +358,15 @@ class ReceiptTasksSuite extends FailsOnUncaught:
                 )
             )
           )
-          producer <- stopped.tryGet
           state <- office.shared.get
-        yield (result, producer, state.released, state.receipts.failure)
+        yield (result, state.released, state.receipts.failure)
       (1L to 30L).toList.traverse_(seed =>
         TestControl
           .executeEmbed(program, EveryStep, Some(seedOf(seed)))
           .map(outcome =>
             assertEquals(
               outcome,
-              (().asRight[Fault], Some(Stopped.Cancelled.asLeft[Unit]), Map(0 -> false), None),
+              (().asRight[Fault], Vector(0 -> false), None),
               s"seed $seed"
             )
           )
@@ -400,7 +387,7 @@ class ReceiptTasksSuite extends FailsOnUncaught:
       test(
         s"a producer cancelled once the writer accepted in $writer leaves the write owned, with $caller"
       ) {
-        def accepted(using Producer[IO], Raise[IO, Stopped], Office): IO[Unit] =
+        def accepted(using Producer[IO], Office): IO[Unit] =
           writer match
             case Blocked.Transaction => summon[Office].accept(0)
             case Blocked.Call        => summon[Office].acceptCall(0)
@@ -409,15 +396,13 @@ class ReceiptTasksSuite extends FailsOnUncaught:
             office <- office
             tasks = office.tasks
             installed <- Ref[IO].of(false)
-            submit = stoppable(
-              tasks.submitting(
-                accepted(using summon, summon, office) >>
-                  tasks
-                    .withReceiptTransfer(office.release(0))(
-                      tasks.forkReceipt(installed.set(true))
-                    )
-                    .void
-              )
+            submit = tasks.submitting(
+              accepted(using summon, office) >>
+                tasks
+                  .withReceiptTransfer(office.release(0))(
+                    tasks.forkReceipt(installed.set(true))
+                  )
+                  .void
             )
             result <- caught[Fault, Unit](
               tasks.withReceiptTasks(
@@ -437,7 +422,7 @@ class ReceiptTasksSuite extends FailsOnUncaught:
             .map(outcome =>
               assertEquals(
                 outcome,
-                (().asRight[Fault], true, Map.empty[Int, Boolean]),
+                (().asRight[Fault], true, Vector.empty[(Int, Boolean)]),
                 s"seed $seed: the accepted write was not handed on"
               )
             )
@@ -456,7 +441,9 @@ class ReceiptTasksSuite extends FailsOnUncaught:
         tasks = office.tasks
         result <- caught[Fault, Unit](
           tasks.withReceiptTasks(
-            stoppable(tasks.submitting(office.acceptCall(1) >> blocking(IO.never[Unit]))).start
+            tasks
+              .submitting(office.acceptCall(1) >> blocking(IO.never[Unit]))
+              .start
               .flatMap(producer =>
                 office.shared.await[Unit, Unit](state =>
                   Option.when(state.accepted(1))((state, (), Readiness.Notice.Quiet))
@@ -464,7 +451,7 @@ class ReceiptTasksSuite extends FailsOnUncaught:
               )
           )
         )
-        producers <- office.shared.get.map(_.receipts.producers)
+        producers <- office.shared.get.map(_.receipts.producers.keySet)
       yield (result, producers)
     (1L to 60L).toList.traverse_(seed =>
       TestControl
@@ -475,102 +462,74 @@ class ReceiptTasksSuite extends FailsOnUncaught:
     )
   }
 
-  // A stop is a `throwTo`, delivered once (`ReceiptTasks.hs:160-168` at ee9649b0, and the TX
-  // handler's caller under `mask_`): a producer that catches the stop its caller's cancellation
-  // brought at a blocking wait, in a transaction or a call, goes on, and its next wait answers.
-  // Not a case of the reference's suites.
-  List(Blocked.Transaction, Blocked.Call).foreach(wait =>
-    test(s"a producer that caught its stop in $wait goes on to its next wait") {
-      val program =
-        for
-          office <- office
-          tasks = office.tasks
-          entered <- Deferred[IO, Unit]
-          went <- Deferred[IO, Either[Stopped, Unit]]
-          result <- caught[Fault, Unit](
-            tasks.withReceiptTasks(
-              stoppable(
-                tasks.submitting(
-                  (entered.complete(()) >> stoppable(office.blocked(wait))) >>
-                    stoppable(office.accept(1)).flatMap(went.complete).void
-                )
-              ).start
-                .flatMap(caller => entered.get >> caller.cancel)
-            )
-          )
-          after <- went.get
-          accepted <- office.shared.get.map(_.accepted)
-        yield (result, after, accepted)
-      (1L to 30L).toList.traverse_(seed =>
-        TestControl
-          .executeEmbed(program, EveryStep, Some(seedOf(seed)))
-          .map(outcome =>
-            assertEquals(
-              outcome,
-              (().asRight[Fault], ().asRight[Stopped], Set(1)),
-              s"seed $seed"
-            )
-          )
-      )
-    }
-  )
-
   // `processLeiosBlockTxs` (`Client/Replies.hs:979-1008` at ee9649b0): the bracket around the
-  // submission decides from its result who owns the assignment, and the reply and its trace follow,
-  // all in the handler's `mask_`. A caller cancelled once the write is handed on, or while the
-  // scope aborts, leaves the assignment with the receipt; one stopped before the writer's
-  // acceptance has it cleaned up. Not a case of the reference's suites.
-  for
-    accepted <- List(false, true)
-    masked <- List(false, true)
+  // submission decides from its result who owns the assignment, and the reply follows, all in the
+  // handler's `mask_`. A handler stopped, by its caller's cancellation or the scope's abort, once the
+  // write is handed on leaves the assignment with the receipt; one stopped before the writer's
+  // acceptance has it cleaned up; and after a transfer that failed the teardown owns it
+  // (`AcceptedAborting`), so it is neither cleaned up nor replied to, its claim released once. Not a
+  // case of the reference's suites.
+  for (handoff, aborted) <- List(
+      (Handoff.Installed, false),
+      (Handoff.Installed, true),
+      (Handoff.Blocked, false),
+      (Handoff.Blocked, true),
+      (Handoff.Failed, false)
+    )
   do
-    val when = if accepted then "after the transfer" else "before the writer's acceptance"
-    val caller = if masked then "aborted scope" else "cancelled caller"
-    test(s"the handler's bracket sees who owns the write, with a $caller $when") {
+    val by = if aborted then "the abort" else "its caller"
+    test(s"the handler's bracket sees who owns the write: $handoff, stopped by $by") {
       val program = (gate: Deferred[IO, Unit]) =>
         for
           office <- office
           tasks = office.tasks
           entered <- Deferred[IO, Unit]
           steps <- Ref[IO].of(Vector.empty[Step])
-          ended <- Deferred[IO, Option[Option[Unit]]]
-          handler = Masked.run(
-            stoppable(
-              tasks.withReceiptSubmissionResult(
-                if accepted then
-                  office.accept(0) >> tasks
-                    .withReceiptTransfer(office.release(0))(tasks.forkReceipt(IO.unit))
-                    .flatTap(_ => entered.complete(()) >> gate.get)
-                else entered.complete(()) >> office.blocked(Blocked.Call).as(none[Unit])
-              )
-            ).map(_.toOption.flatten)
-              .flatTap(owned => steps.update(_ :+ Step.Unpicked).whenA(owned.flatten.isEmpty))
-              .flatTap(owned => steps.update(_ :+ Step.Replied).whenA(owned.flatten.isDefined))
-              .flatMap(ended.complete)
-              .void
-          )
-          caller <- (if masked then IO.uncancelable(_ => handler) else handler).start
+          unpick = steps.update(_ :+ Step.Unpicked)
+          caller <- Masked
+            .run(
+              tasks
+                .withReceiptSubmissionResult(handoff match
+                  case Handoff.Blocked =>
+                    entered.complete(()) >> office.blocked(Blocked.Call).as(none[Unit])
+                  case _ =>
+                    office.accept(0) >> tasks
+                      .withReceiptTransfer(office.release(0))(
+                        if handoff == Handoff.Failed then Raise[IO, Fault].raise(Fault.Worker)
+                        else tasks.forkReceipt(IO.unit)
+                      )
+                      .flatTap(_ => entered.complete(()) >> gate.get))
+                .guaranteeCase {
+                  case Outcome.Succeeded(owned) => owned.flatMap(o => unpick.whenA(o.isEmpty))
+                  case _                        => unpick
+                }
+                .flatMap(owned => steps.update(_ :+ Step.Replied).whenA(owned.flatten.isDefined))
+            )
+            .start
           result <- caught[Fault, Unit](
             tasks.withReceiptTasks(
               entered.get >>
-                (if masked then IO.raiseError[Unit](Startup) else caller.cancel)
+                (if aborted then IO.raiseError[Unit](Startup) else caller.cancel)
             )
           ).attempt
-          outcome <- ended.get
-          _ <- gate.get
+          _ <- caller.join >> gate.get
           taken <- steps.get
           state <- office.shared.get
-        yield (result, outcome, taken, state.released, state.receipts.producers)
+        yield (result, taken, state.released, state.receipts.producers.keySet)
       (1L to 30L).toList.traverse_(seed =>
         gated(seed)(program).map(outcome =>
           assertEquals(
             outcome,
             Some(
               (
-                if masked then Left(Startup) else Right(().asRight[Fault]),
-                Option.when(accepted)(Some(())),
-                Vector(if accepted then Step.Replied else Step.Unpicked),
-                Map.empty[Int, Boolean],
+                if aborted then Left(Startup)
+                else Right(Either.cond(handoff != Handoff.Failed, (), Fault.Worker)),
+                handoff match
+                  case Handoff.Installed => Vector(Step.Replied)
+                  case Handoff.Blocked   => Vector(Step.Unpicked)
+                  case Handoff.Failed    => Vector.empty[Step]
+                ,
+                Option.when(handoff == Handoff.Failed)(0 -> true).toVector,
                 Set.empty[BigInt]
               )
             ),
@@ -594,23 +553,21 @@ class ReceiptTasksSuite extends FailsOnUncaught:
           office <- office
           tasks = office.tasks
           entered <- Deferred[IO, Unit]
-          seen <- Deferred[IO, (Option[Unit], Option[Fault], Either[Stopped, Unit])]
-          caller <- stoppable(
-            tasks.submitting(
+          seen <- Deferred[IO, (Option[Unit], Option[Fault])]
+          went <- Ref[IO].of(false)
+          caller <- tasks
+            .submitting(
               entered.complete(()) >> gate.get >> office.acceptReady(writer) >>
                 tasks
                   .withReceiptTransfer(office.release(0))(
                     office.acceptReady(writer) >> tasks.forkReceipt(IO.unit)
                   )
                   .flatMap(owned =>
-                    office.shared.get.flatMap(state =>
-                      stoppable(office.blocked(writer)).flatMap(stopped =>
-                        seen.complete((owned, state.receipts.failure, stopped)).void
-                      )
-                    )
-                  )
+                    office.shared.get
+                      .flatMap(state => seen.complete((owned, state.receipts.failure)))
+                  ) >> office.blocked(writer) >> went.set(true)
             )
-          ).start
+            .start
           result <- caught[Fault, Unit](
             tasks.withReceiptTasks(
               entered.get >> (by match
@@ -618,9 +575,11 @@ class ReceiptTasksSuite extends FailsOnUncaught:
                 case Stopped.Aborted   => IO.raiseError(Startup))
             )
           ).attempt
+          _ <- caller.join
           producer <- seen.get
+          on <- went.get
           state <- office.shared.get
-        yield (result, producer, state.released, state.receipts.producers)
+        yield (result, producer, on, state.released, state.receipts.producers.keySet)
       (1L to 30L).toList.traverse_(seed =>
         gated(seed)(program).map(outcome =>
           assertEquals(
@@ -631,8 +590,9 @@ class ReceiptTasksSuite extends FailsOnUncaught:
                   case Stopped.Cancelled => Right(().asRight[Fault])
                   case Stopped.Aborted   => Left(Startup)
                 ,
-                (Some(()), None, by.asLeft[Unit]),
-                Map.empty[Int, Boolean],
+                (Some(()), None),
+                false,
+                Vector.empty[(Int, Boolean)],
                 Set.empty[BigInt]
               )
             ),
@@ -657,18 +617,15 @@ class ReceiptTasksSuite extends FailsOnUncaught:
           tasks = office.tasks
           entered <- Deferred[IO, Unit]
           answer <- Deferred[IO, Unit]
-          seen <- Deferred[IO, (Either[Stopped, Unit], Either[Stopped, Unit])]
+          answered <- Ref[IO].of(0)
           caller <- tasks
             .submitting(
-              (
-                stoppable(entered.complete(()) >> (wait match
-                  case Blocked.Call => summon[Producer[IO]].blocking(answer.tryGet)(answer.get)
-                  case Blocked.Transaction =>
-                    summon[Producer[IO]].atomically(office.shared)(state =>
-                      Option.when(state.accepted(0))((state, (), Readiness.Notice.Quiet))
-                    ))),
-                stoppable(office.blocked(wait))
-              ).tupled.flatMap(seen.complete).void
+              entered.complete(()) >> (wait match
+                case Blocked.Call => summon[Producer[IO]].blocking(answer.tryGet)(answer.get)
+                case Blocked.Transaction =>
+                  summon[Producer[IO]].atomically(office.shared)(state =>
+                    Option.when(state.accepted(0))((state, (), Readiness.Notice.Quiet))
+                  )) >> answered.update(_ + 1) >> office.blocked(wait) >> answered.update(_ + 1)
             )
             .start
           _ <- caught[Fault, Unit](
@@ -680,145 +637,68 @@ class ReceiptTasksSuite extends FailsOnUncaught:
                 case Stopped.Aborted   => IO.raiseError(Startup))
             )
           ).attempt
-          ends <- seen.get
-        yield ends
+          _ <- caller.join
+          waits <- answered.get
+        yield waits
       (1L to 500L).toList.traverse_(seed =>
         TestControl
           .executeEmbed(program, EveryStep, Some(seedOf(seed)))
-          .map(ends => assertEquals(ends, (Right(()), Left(by)), s"seed $seed"))
+          .map(waits => assertEquals(waits, 1, s"seed $seed"))
       )
     }
 
-  // `abort` (`ReceiptTasks.hs:160-173` at ee9649b0) throws to each producer whatever its owner has
-  // thrown to it: the caller's cancellation claims a wait, the scope aborts while that wait is
-  // still ending, and the producer, which catches the first stop and blocks again, is stopped by
-  // the abort, as often as it blocks while registered. Not a case of the reference's suites.
-  test("an abort that comes while a cancellation is being delivered still stops the next waits") {
-    val program = (gate: Deferred[IO, Unit]) =>
-      for
-        office <- office
-        tasks = office.tasks
-        entered <- Deferred[IO, Unit]
-        ending <- Deferred[IO, Unit]
-        stops <- Deferred[IO, List[Either[Stopped, Unit]]]
-        caller <- tasks
-          .submitting(
-            List(
-              stoppable(
-                blocking(
-                  (entered.complete(()) >> IO.never[Unit])
-                    .onCancel(ending.complete(()) >> gate.get)
-                )
-              ),
-              stoppable(office.blocked(Blocked.Transaction)),
-              stoppable(office.blocked(Blocked.Call))
-            ).sequence.flatMap(stops.complete).void
-          )
-          .start
-        cancelling <- (entered.get >> caller.cancel).start
-        result <- caught[Fault, Unit](
-          tasks.withReceiptTasks(ending.get >> IO.raiseError(Startup))
-        ).attempt
-        _ <- cancelling.join
-        met <- stops.get
-        producers <- office.shared.get.map(_.receipts.producers)
-      yield (result, met, producers)
-    (1L to 30L).toList.traverse_(seed =>
-      gated(seed)(program).map(outcome =>
-        assertEquals(
-          outcome,
-          Some(
-            (
-              Left(Startup),
-              List(Stopped.Cancelled, Stopped.Aborted, Stopped.Aborted).map(_.asLeft[Unit]),
-              Set.empty[BigInt]
-            )
-          ),
-          s"seed $seed"
-        )
-      )
-    )
-  }
-
-  // The other way round: the abort claims the wait, the cancellation comes while it is ending, and
-  // is kept for the region's first wait that the abort does not stop, after the submission.
-  test("a cancellation that comes while an abort is being delivered is kept for a later wait") {
-    val program = (gate: Deferred[IO, Unit]) =>
-      for
-        office <- office
-        tasks = office.tasks
-        entered <- Deferred[IO, Unit]
-        ending <- Deferred[IO, Unit]
-        stops <- Deferred[IO, (Either[Stopped, Unit], Either[Stopped, Unit])]
-        caller <- Masked
-          .run(
-            (
-              stoppable(
-                tasks.withReceiptSubmission(
-                  blocking(
-                    (entered.complete(()) >> IO.never[Unit])
-                      .onCancel(ending.complete(()) >> gate.get)
-                  )
-                )
-              ),
-              stoppable(office.blocked(Blocked.Call))
-            ).tupled.flatMap(stops.complete)
-          )
-          .start
-        cancelling <- (ending.get >> caller.cancel).start
-        result <- caught[Fault, Unit](
-          tasks.withReceiptTasks(entered.get >> IO.raiseError(Startup))
-        ).attempt
-        _ <- cancelling.join
-        met <- stops.get
-      yield (result, met)
-    (1L to 30L).toList.traverse_(seed =>
-      gated(seed)(program).map(outcome =>
-        assertEquals(
-          outcome,
-          Some(
-            (
-              Left(Startup),
-              (Stopped.Aborted.asLeft[Unit], Stopped.Cancelled.asLeft[Unit])
-            )
-          ),
-          s"seed $seed"
-        )
-      )
-    )
-  }
-
-  // `withReceiptSubmissionResult` (`ReceiptTasks.hs:68-83` at ee9649b0): whenever its caller is
-  // cancelled, before the registration, at it or after, no registration is left, so the scope
-  // drains; and so when the region's capability has leaked to a fiber that can be cancelled. Not a
-  // case of the reference's suites.
-  List(false, true).foreach(leaked =>
-    val caller = if leaked then "a fiber of the region" else "its caller"
-    test(s"no registration is left behind, whenever $caller is cancelled") {
+  // `myThreadId` of the registration (`ReceiptTasks.hs:69` at ee9649b0): the abort stops whatever wait
+  // the region blocks in, one built before it was registered too. Not a case of the reference's
+  // suites.
+  List(Blocked.Transaction, Blocked.Call).foreach(wait =>
+    test(s"an abort stops a wait in $wait that was built before the registration") {
       val program =
         for
           office <- office
           tasks = office.tasks
-          never = (region: Masked[IO]) =>
-            tasks.withReceiptSubmission(stoppable(office.blocked(Blocked.Call)).void)(using region)
+          entered <- Deferred[IO, Unit]
+          producer <- Masked.run {
+            val built = office.blocked(wait)
+            tasks.withReceiptSubmission(entered.complete(()) >> built)
+          }.start
           result <- caught[Fault, Unit](
-            tasks.withReceiptTasks(
-              if leaked then
-                Masked.run(never(summon[Masked[IO]]).start.flatMap(child => child.cancel))
-              else Masked.run(never(summon[Masked[IO]])).start.flatMap(_.cancel)
-            )
-          )
-          producers <- office.shared.get.map(_.receipts.producers)
-        yield (result, producers)
-      (1L to 200L).toList.traverse_(seed =>
+            tasks.withReceiptTasks(entered.get >> IO.raiseError(Startup))
+          ).attempt
+          stopped <- producer.joinWithNever
+        yield (result, stopped)
+      (1L to 30L).toList.traverse_(seed =>
         TestControl
           .executeEmbed(program, EveryStep, Some(seedOf(seed)))
           .map(outcome =>
-            assertEquals(outcome, (().asRight[Fault], Set.empty[BigInt]), s"seed $seed")
+            assertEquals(outcome, (Left(Startup), Left(Stopped.Aborted)), s"seed $seed")
           )
       )
     }
   )
+
+  // `withReceiptSubmissionResult` (`ReceiptTasks.hs:68-83` at ee9649b0): whenever its caller is
+  // cancelled, before the registration, at it or after, no registration is left, so the scope
+  // drains. Not a case of the reference's suites.
+  test("no registration is left behind, whenever its caller is cancelled") {
+    val program =
+      for
+        office <- office
+        tasks = office.tasks
+        result <- caught[Fault, Unit](
+          tasks.withReceiptTasks(
+            tasks.submitting(office.blocked(Blocked.Call)).start.flatMap(_.cancel)
+          )
+        )
+        producers <- office.shared.get.map(_.receipts.producers.keySet)
+      yield (result, producers)
+    (1L to 200L).toList.traverse_(seed =>
+      TestControl
+        .executeEmbed(program, EveryStep, Some(seedOf(seed)))
+        .map(outcome =>
+          assertEquals(outcome, (().asRight[Fault], Set.empty[BigInt]), s"seed $seed")
+        )
+    )
+  }
 
   // `withReceiptSubmissionResult` (`ReceiptTasks.hs:76-83` at ee9649b0) unregisters its producer
   // whatever ends the action, building it included. Not a case of the reference's suites.
@@ -826,10 +706,8 @@ class ReceiptTasksSuite extends FailsOnUncaught:
     for
       office <- office
       tasks = office.tasks
-      built <- stoppable(
-        tasks.submitting(throw new IllegalStateException("built"))
-      ).attempt
-      producers <- office.shared.get.map(_.receipts.producers)
+      built <- tasks.submitting(throw new IllegalStateException("built")).attempt
+      producers <- office.shared.get.map(_.receipts.producers.keySet)
     yield
       assert(built.isLeft, "the failure was lost")
       assertEquals(producers, Set.empty[BigInt], "the producer stayed")
@@ -857,7 +735,7 @@ class ReceiptTasksSuite extends FailsOnUncaught:
           .map((outcome, producer, released, installed) =>
             assertEquals(outcome, schedule.cause, s"seed $seed: the original cause was lost")
             assertEquals(producer, schedule.producer, s"seed $seed: the producer was not joined")
-            assertEquals(released, Map(0 -> true), s"seed $seed: the claim was not released")
+            assertEquals(released, Vector(0 -> true), s"seed $seed: the claim was not released")
             assert(!installed, s"seed $seed: a receipt was invented")
           )
       )
@@ -870,11 +748,9 @@ class ReceiptTasksSuite extends FailsOnUncaught:
     for
       office <- office
       tasks = office.tasks
-      transferred <- stoppable(
-        tasks.submittingResult(
-          tasks.withReceiptTransfer(office.release(0))(
-            Raise[IO, Fault].raise[Fault, Unit](Fault.Worker)
-          )
+      transferred <- tasks.submittingResult(
+        tasks.withReceiptTransfer(office.release(0))(
+          Raise[IO, Fault].raise[Fault, Unit](Fault.Worker)
         )
       )
       signalled <- office.shared.readiness.waitForWakeup(Some(MonotonicTime.of(Duration.Zero)))
@@ -883,7 +759,7 @@ class ReceiptTasksSuite extends FailsOnUncaught:
       assertEquals(transferred, Right(Some(None)))
       assertEquals(state.receipts.failure, Some(Fault.Worker))
       assertEquals(state.receipts.phase, ReceiptTasks.Phase.Closing)
-      assertEquals(state.released, Map(0 -> true), "the release was not in the failure's step")
+      assertEquals(state.released, Vector(0 -> true), "the release was not in the failure's step")
       assertEquals(signalled, Readiness.WakeReason.Signalled, "the release's notice was lost")
   }
 
@@ -894,7 +770,7 @@ class ReceiptTasksSuite extends FailsOnUncaught:
         office <- office
         tasks = office.tasks
         observer <- office.shared
-          .await[Map[Int, Boolean], Map[Int, Boolean]](state =>
+          .await[Vector[(Int, Boolean)], Vector[(Int, Boolean)]](state =>
             state.receipts.failure.as((state, state.released, Readiness.Notice.Quiet))
           )(IO.pure)
           .start
@@ -910,7 +786,7 @@ class ReceiptTasksSuite extends FailsOnUncaught:
     (1L to 60L).toList.traverse_(seed =>
       TestControl
         .executeEmbed(program, EveryStep, Some(seedOf(seed)))
-        .map(seen => assertEquals(seen, Map(0 -> true), s"seed $seed"))
+        .map(seen => assertEquals(seen, Vector(0 -> true), s"seed $seed"))
     )
   }
 
@@ -939,11 +815,11 @@ object ReceiptTasksSuite:
   final case class Desk(
       receipts: ReceiptState[IO, Fault],
       accepted: Set[Int],
-      released: Map[Int, Boolean]
+      released: Vector[(Int, Boolean)]
   )
 
   object Desk:
-    val empty: Desk = Desk(ReceiptState.empty, Set.empty, Map.empty)
+    val empty: Desk = Desk(ReceiptState.empty, Set.empty, Vector.empty)
     val receipts: Lens[Desk, ReceiptState[IO, Fault]] =
       Lens[Desk, ReceiptState[IO, Fault]](_.receipts)(r => _.copy(receipts = r))
 
@@ -951,7 +827,7 @@ object ReceiptTasksSuite:
     /** The writer's acceptance of write `id`: a blocking transaction of the producer. */
     def accept(
         id: Int
-    )(using producer: Producer[IO], stop: Raise[IO, Stopped]): IO[Unit] =
+    )(using producer: Producer[IO]): IO[Unit] =
       producer.atomically(shared)(state =>
         Some((state.copy(accepted = state.accepted + id), (), Readiness.Notice.Quiet))
       )
@@ -961,7 +837,7 @@ object ReceiptTasksSuite:
       */
     def acceptCall(
         id: Int
-    )(using producer: Producer[IO], stop: Raise[IO, Stopped]): IO[Unit] =
+    )(using producer: Producer[IO]): IO[Unit] =
       blocking(
         shared.commit(state =>
           (state.copy(accepted = state.accepted + id), (), Readiness.Notice.Quiet)
@@ -971,7 +847,7 @@ object ReceiptTasksSuite:
     /** The writer's acceptance of a write, which need not wait. */
     def acceptReady(
         writer: Blocked
-    )(using region: Masked[IO], stop: Raise[IO, Stopped]): IO[Unit] = writer match
+    )(using region: Masked[IO]): IO[Unit] = writer match
       case Blocked.Transaction =>
         region.atomically(shared)(state =>
           Some((state.copy(accepted = state.accepted + 0), (), Readiness.Notice.Quiet))
@@ -981,14 +857,14 @@ object ReceiptTasksSuite:
     /** A wait of the region that only a stop ends. */
     def blocked(
         wait: Blocked
-    )(using region: Masked[IO], stop: Raise[IO, Stopped]): IO[Unit] = wait match
+    )(using region: Masked[IO]): IO[Unit] = wait match
       case Blocked.Call        => blocking(IO.never[Unit])
       case Blocked.Transaction => region.atomically(shared)(_ => None)
 
     /** `abandonAccepted` of write `id`, which records whether admission was closed in its step. */
     def release(id: Int)(state: Desk): (Desk, Readiness.Notice) =
       (
-        state.copy(released = state.released.updated(id, tasks.closingIn(state))),
+        state.copy(released = state.released :+ (id, tasks.closingIn(state))),
         Readiness.Notice.Notify
       )
 
@@ -1005,20 +881,16 @@ object ReceiptTasksSuite:
     /** A handler's submission, in a region of its own, as the TX handler calls
       * `withReceiptSubmissionResult` under `mask_` (`Client/Replies.hs:979-987` at ee9649b0).
       */
-    def submittingResult[A](action: Producer[IO] ?=> IO[A]): IO[Option[A]] =
+    def submittingResult[A](action: Producer[IO] ?=> IO[A]): IO[Either[Stopped, Option[A]]] =
       Masked.run(tasks.withReceiptSubmissionResult(action))
 
     /** [[submittingResult]], for `withReceiptSubmission`. */
-    def submitting(action: Producer[IO] ?=> IO[Unit]): IO[Unit] =
+    def submitting(action: Producer[IO] ?=> IO[Unit]): IO[Either[Stopped, Unit]] =
       Masked.run(tasks.withReceiptSubmission(action))
 
   /** A call of a region that cannot go on at once. */
-  def blocking[A](call: IO[A])(using region: Masked[IO], stop: Raise[IO, Stopped]): IO[A] =
+  def blocking[A](call: IO[A])(using region: Masked[IO]): IO[A] =
     region.blocking(IO.none[A])(call)
-
-  /** A producer's program, or its stop. */
-  def stoppable[A](body: Raise[IO, Stopped] ?=> IO[A]): IO[Either[Stopped, A]] =
-    caught[Stopped, A](body)
 
   /** A program run until all its fibers wait, when its gate opens, and then to its end: `None` if
     * it does not end. What it does before its gate has then all been done, whatever the
@@ -1051,6 +923,12 @@ object ReceiptTasksSuite:
   enum Step derives CanEqual:
     case Unpicked, Replied
 
+  /** How far the TX handler's submission comes: its receipt owner installed, the transfer failed,
+    * or blocked before the writer's acceptance.
+    */
+  enum Handoff derives CanEqual:
+    case Installed, Failed, Blocked
+
   /** Where a producer is blocked: in a transaction over the shared state, or in a call outside it.
     */
   enum Blocked derives CanEqual:
@@ -1081,7 +959,7 @@ object ReceiptTasksSuite:
     (
         Either[Throwable, Either[Fault, Unit]],
         Outcome[cats.Id, Throwable, Either[Stopped, Unit]],
-        Map[Int, Boolean],
+        Vector[(Int, Boolean)],
         Boolean
     )
   ] =
@@ -1092,18 +970,16 @@ object ReceiptTasksSuite:
       entered <- Deferred[IO, Unit]
       installed <- Ref[IO].of(false)
       handed <- Deferred[IO, Option[Unit]]
-      submit = start.get >> stoppable(
-        tasks.submitting(
-          office.accept(0) >>
-            tasks
-              .withReceiptTransfer(office.release(0))(
-                entered.complete(()) >> (schedule match
-                  case Schedule.InstallFault => Raise[IO, Fault].raise[Fault, Unit](Fault.Worker)
-                  case _ => blocking(IO.never[Unit])) >> tasks.forkReceipt(installed.set(true))
-              )
-              .flatMap(handed.complete)
-              .void
-        )
+      submit = start.get >> tasks.submitting(
+        office.accept(0) >>
+          tasks
+            .withReceiptTransfer(office.release(0))(
+              entered.complete(()) >> (schedule match
+                case Schedule.InstallFault => Raise[IO, Fault].raise[Fault, Unit](Fault.Worker)
+                case _ => blocking(IO.never[Unit])) >> tasks.forkReceipt(installed.set(true))
+            )
+            .flatMap(handed.complete)
+            .void
       )
       producer <- (if masked then IO.uncancelable(_ => submit) else submit).start
       outcome <- caught[Fault, Unit](
