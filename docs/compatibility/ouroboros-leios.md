@@ -115,8 +115,10 @@ Gaps:
 - An announcement whose election is pruned while it is validated is still relayed, where the reference checks the pruned
   slot before it relays (#1678). The fetch refuses its point.
 - What the client receives is not traced as the reference traces it (#1573).
-- A write is made and confirmed by the handler of the answer, where rc-2026w51 submits it to the store's writer queue and
-  settles its receipt in a task of its own (#1688).
+- The handler of an answer hands its write to the store's writer queue, as rc-2026w51 does, and then waits for the
+  receipt and settles it, where rc-2026w51 returns once the write is accepted and settles its receipt in a task of its
+  own (#1809).
+- The writer's queue is not traced: neither a full queue, nor a write abandoned, nor a job done (#1690).
 - The fetch state does not say that the node's own forge is about to hold an endorser block
   (`ReceivingFromForge`), so one may still be asked of a peer while it is written (#1809).
 

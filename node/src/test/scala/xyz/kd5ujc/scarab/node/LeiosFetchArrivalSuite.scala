@@ -3,8 +3,8 @@ package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.{NonEmptyMap, NonEmptyVector}
-import cats.effect.{Deferred, IO, Ref, Resource}
-import cats.effect.std.{Queue, Semaphore}
+import cats.effect.{Deferred, IO, Poll, Ref, Resource}
+import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
@@ -58,16 +58,18 @@ import xyz.kd5ujc.scarab.protocol.{
 }
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 import xyz.kd5ujc.scarab.storage.{
-  BodyWriteReceipt,
   ForwardingLeiosStore,
+  LandingLeiosStore,
   LeiosEb,
+  LeiosPromise,
   LeiosStore,
   LeiosStoreError,
   LeiosStoreLocks,
   LeiosStoreSuite,
+  LeiosWrite,
   LocalFill,
   RocksLeiosStore,
-  TxWriteReceipt
+  writeEbBody
 }
 
 import Peers.*
@@ -201,7 +203,6 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   private def rig(
       store: LeiosStore[IO],
       initial: LeiosOutstanding[Id],
-      depth: Long = LeiosFetchArrival.WriterQueueDepth,
       mempool: LeiosMempoolTxs[IO] = LeiosMempoolTxs.none[IO],
       limits: LeiosFetchStaticEnv = env,
       prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => IO[Unit]] = None,
@@ -212,7 +213,6 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       acquisitions <- LeiosAcquisitions.create[IO]
       subscription <- acquisitions.subscribed
       shared <- LeiosFetchShared.create[IO, Int](initial, cache, acquisitions)
-      slots <- Semaphore[IO](depth)
       fatal <- Deferred[IO, LeiosStoreError]
     yield Rig(
       LeiosFetchArrival(
@@ -220,7 +220,6 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         store,
         limits,
         e => logging *> fatal.complete(e).void,
-        slots,
         mempool,
         prevalidate
       ),
@@ -935,8 +934,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       val txs = Vector.tabulate(4)(tx)
       val eb = body(txs)
       val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
-      stored(dir / "leios").use { rocks =>
-        TestControl.executeEmbed(
+      TestControl.executeEmbed(
+        stored(dir / "leios").use { rocks =>
           for
             log <- Ref.of[IO, Vector[Written]](Vector.empty)
             index <- Ref.of[IO, Map[LeiosTxHash, Bytes]](Map.empty)
@@ -974,8 +973,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
             assertEquals(fetched, fresh.map(_ => Right(())))
             assertNoJobLeft(after, again.point)
             assertEquals(whole.map(_.map(_._2)), Some(txs))
-        )
-      }
+        }
+      )
   }
 
   /** The requests the kernel queued for `vars`, taken. */
@@ -998,8 +997,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     val txs = Vector.tabulate(4)(tx)
     val eb = body(txs)
     val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
-    stored(dir / "leios").use { rocks =>
-      TestControl.executeEmbed(
+    TestControl.executeEmbed(
+      stored(dir / "leios").use { rocks =>
         for
           index <- Ref.of[IO, Map[LeiosTxHash, Bytes]](Map.empty)
           r <- rig(
@@ -1045,8 +1044,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           assertNoJobLeft(after, again.point)
           assert(after.requestedJobsPerPeer.isEmpty, "nothing is in flight")
           assertEquals(whole.map(_.map(_._2)), Some(txs), "the closure completes")
-      )
-    }
+      }
+    )
   }
 
   dirs.test("a reply whose write lands after its point is pruned retires nothing of the newer's") {
@@ -1056,8 +1055,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       val txs = Vector.tabulate(4)(tx)
       val eb = body(txs)
       val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
-      stored(dir / "leios").use { rocks =>
-        TestControl.executeEmbed(
+      TestControl.executeEmbed(
+        stored(dir / "leios").use { rocks =>
           for
             gate <- (Deferred[IO, Unit], Deferred[IO, Unit]).mapN(TxsGate.apply)
             first <- Ref.of[IO, List[TxsGate]](List(gate))
@@ -1096,8 +1095,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
             assertEquals(fetched, fresh.map(_ => Right(())))
             assertNoJobLeft(after, again.point)
             assertEquals(whole.map(_.map(_._2)), Some(txs))
-        )
-      }
+        }
+      )
   }
 
   dirs.test(
@@ -1668,44 +1667,33 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       }
   }
 
-  dirs.test("an answer waits for a slot of the writers' queue, and can be stopped waiting") { dir =>
-    // one slot: the first answer's write holds it at the gate; the second waits for it and writes
-    // nothing, until its client is stopped or the first write lands
-    val eb = body(Vector.tabulate(3)(tx))
-    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
-    stored(dir / "leios").use { store =>
-      for
-        gate <- (Queue.unbounded[IO, Unit], Deferred[IO, Unit]).mapN(BodyGate.apply)
-        r <- rig(new Gated(store, gate), asking, depth = 1)
-        answer = (id: Id) => typed(r.arrival.block(id, request, eb.encoded))
-        (others, stop) <- (Deferred[IO, Unit], Deferred[IO, Unit]).tupled
-        control <- TestControl.execute(
-          (
-            answer(peer),
-            others.get *> answer(otherPeer),
-            others.get *> answer(peer).race(stop.get)
-          ).parTupled
-        )
-        // the first holds the slot before the others come
-        _ <- control.tick
-        _ <- others.complete(())
-        _ <- control.tick
-        writing <- gate.reached.tryTakeN(None)
-        _ <- stop.complete(())
-        _ <- control.tick
-        waiting <- control.results
-        _ <- gate.open.complete(())
-        _ <- control.tick
-        ended <- control.results
-        admitted <- gate.reached.tryTakeN(None)
-        notes <- r.acquired
-      yield
-        assertEquals(writing.size, 1, "the others wait for the slot")
-        assertEquals(waiting, None)
-        assert(ended.exists(_.isSuccess), s"the answers are taken: $ended")
-        assertEquals(admitted.size, 1, "one of them was stopped, the other admitted")
-        assertEquals(notes, Vector(bodyOf(request.point, eb)))
-    }
+  dirs.test("an answer the writer's queue has no room for waits, and can be stopped waiting") {
+    dir =>
+      // three answers with one body come while the queue is full: each waits, and one is stopped
+      // there; once there is room the first of the others settles, and nothing is left of the third
+      val eb = body(Vector.tabulate(3)(tx))
+      val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
+      stored(dir / "leios").use { store =>
+        for
+          full <- (Queue.unbounded[IO, Unit], Deferred[IO, Unit]).mapN(BodyGate.apply)
+          landed <- Ref.of[IO, Vector[Written]](Vector.empty)
+          r <- rig(new Full(new Recording(store, landed), full), asking)
+          answer = (id: Id) => typed(r.arrival.block(id, request, eb.encoded))
+          staying <- Vector(peer, otherPeer).traverse(answer(_).start)
+          stopped <- answer(peer).start
+          _ <- full.reached.take.replicateA_(3)
+          _ <- stopped.cancel
+          before <- (landed.get, r.acquired).tupled
+          _ <- full.open.complete(())
+          results <- staying.traverse(_.joinWithNever)
+          writes <- landed.get
+          notes <- r.acquired
+        yield
+          assertEquals(before, (Vector.empty, Vector.empty))
+          assertEquals(results, Vector(Right(()), Right(())))
+          assertEquals(writes, Vector.fill(2)(Written.Body(Vector.empty)))
+          assertEquals(notes, Vector(bodyOf(request.point, eb)))
+      }
   }
 
   test("a transaction's bytes are the ones inside its tag 24, as the reference hashes them") {
@@ -1778,27 +1766,30 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
 
   /** A store whose writes of a body fail with `error`. */
   private final class Failing(underlying: LeiosStore[IO], error: LeiosStoreError)
-      extends ForwardingLeiosStore(underlying):
-    override def writeEbBody(
-        point: EbPoint,
-        body: LeiosEb,
-        fills: Vector[LocalFill],
-        txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] = error.raise[IO, BodyWriteReceipt]
+      extends LandingLeiosStore(underlying):
+    def landing[R](write: LeiosWrite[R])(land: IO[R])(using Raise[IO, LeiosStoreError]): IO[R] =
+      write match
+        case LeiosWrite.EbBody(_, _, _, _) => error.raise[IO, R]
+        case LeiosWrite.Txs(_, _)          => land
 
   /** A gate of [[Gated]]: told each write that reaches it, and what they wait for. */
   private final case class BodyGate(reached: Queue[IO, Unit], open: Deferred[IO, Unit])
 
-  /** A store whose writes of a body wait at `gate`. */
+  /** A store whose writes of a body, once accepted, wait at `gate`. */
   private final class Gated(underlying: LeiosStore[IO], gate: BodyGate)
+      extends LandingLeiosStore(underlying):
+    def landing[R](write: LeiosWrite[R])(land: IO[R])(using Raise[IO, LeiosStoreError]): IO[R] =
+      write match
+        case LeiosWrite.EbBody(_, _, _, _) => gate.reached.offer(()) *> gate.open.get *> land
+        case LeiosWrite.Txs(_, _)          => land
+
+  /** A store whose writer's queue is full until `room` opens. */
+  private final class Full(underlying: LeiosStore[IO], room: BodyGate)
       extends ForwardingLeiosStore(underlying):
-    override def writeEbBody(
-        point: EbPoint,
-        body: LeiosEb,
-        fills: Vector[LocalFill],
-        txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] =
-      gate.reached.offer(()) *> gate.open.get *> underlying.writeEbBody(point, body, fills, txs)
+    override def submit[R](write: LeiosWrite[R], poll: Poll[IO])(using
+        Raise[IO, LeiosStoreError]
+    ): IO[LeiosPromise[IO, R]] =
+      poll(room.reached.offer(()) *> room.open.get) *> underlying.submit(write, poll)
 
   /** A gate of [[GatedTxs]]: completed when a write reaches it, and the write's wait. */
   private final case class TxsGate(reached: Deferred[IO, Unit], open: Deferred[IO, Unit])
@@ -1807,14 +1798,14 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     * for them, and wait there until it opens.
     */
   private final class GatedTxs(underlying: LeiosStore[IO], gates: Ref[IO, List[TxsGate]])
-      extends ForwardingLeiosStore(underlying):
-    override def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
-        Raise[IO, LeiosStoreError]
-    ): IO[TxWriteReceipt] =
-      gates
-        .modify(left => (left.drop(1), left.headOption))
-        .flatMap(_.traverse_(g => g.reached.complete(()) *> g.open.get)) *>
-        underlying.writeTxs(point, txs)
+      extends LandingLeiosStore(underlying):
+    def landing[R](write: LeiosWrite[R])(land: IO[R])(using Raise[IO, LeiosStoreError]): IO[R] =
+      write match
+        case LeiosWrite.EbBody(_, _, _, _) => land
+        case LeiosWrite.Txs(_, _) =>
+          gates
+            .modify(left => (left.drop(1), left.headOption))
+            .flatMap(_.traverse_(g => g.reached.complete(()) *> g.open.get)) *> land
 
   /** A write of [[Recording]], with the offsets of the transactions given and the fills. */
   private enum Written derives CanEqual:
@@ -1823,16 +1814,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
 
   /** A store that records its writes in the order they land. */
   private final class Recording(underlying: LeiosStore[IO], log: Ref[IO, Vector[Written]])
-      extends ForwardingLeiosStore(underlying):
-    override def writeEbBody(
-        point: EbPoint,
-        body: LeiosEb,
-        fills: Vector[LocalFill],
-        txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] =
-      underlying.writeEbBody(point, body, fills, txs) <*
-        log.update(_ :+ Written.Body(txs.keys.toVector, fills))
-    override def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
-        Raise[IO, LeiosStoreError]
-    ): IO[TxWriteReceipt] =
-      underlying.writeTxs(point, txs) <* log.update(_ :+ Written.Txs(txs.keys.toVector))
+      extends LandingLeiosStore(underlying):
+    def landing[R](write: LeiosWrite[R])(land: IO[R])(using Raise[IO, LeiosStoreError]): IO[R] =
+      land <* log.update(_ :+ (write match
+        case LeiosWrite.EbBody(_, _, fills, txs) => Written.Body(txs.keys.toVector, fills)
+        case LeiosWrite.Txs(_, txs)              => Written.Txs(txs.keys.toVector)))

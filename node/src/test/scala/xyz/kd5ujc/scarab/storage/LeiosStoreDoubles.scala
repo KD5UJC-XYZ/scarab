@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
-import cats.effect.IO
-import cats.mtl.Raise
+import cats.effect.{IO, Poll}
+import cats.mtl.{Handle, Raise}
+import cats.syntax.all.*
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash}
@@ -12,16 +13,14 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
   * other test implements [[LeiosStore]], so an operation added to it is added here alone.
   */
 class ForwardingLeiosStore(underlying: LeiosStore[IO]) extends LeiosStore[IO]:
-  def writeEbBody(
-      point: EbPoint,
-      body: LeiosEb,
-      fills: Vector[LocalFill],
-      txs: SortedMap[Int, Bytes]
-  )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] =
-    underlying.writeEbBody(point, body, fills, txs)
-  def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
+  def submit[R](write: LeiosWrite[R], poll: Poll[IO])(using
       Raise[IO, LeiosStoreError]
-  ): IO[TxWriteReceipt] = underlying.writeTxs(point, txs)
+  ): IO[LeiosPromise[IO, R]] = underlying.submit(write, poll)
+  def trySubmit[R](write: LeiosWrite[R])(using
+      Raise[IO, LeiosStoreError]
+  ): IO[LeiosSubmission[IO, R]] = underlying.trySubmit(write)
+  def flush(using Raise[IO, LeiosStoreError]): IO[Unit] = underlying.flush
+  def writerFailure: IO[LeiosStoreError] = underlying.writerFailure
   def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]): IO[Option[Bytes]] =
     underlying.lookupEbBody(point)
   def lookupEbClosure(point: EbPoint)(using
@@ -46,20 +45,41 @@ class ForwardingLeiosStore(underlying: LeiosStore[IO]) extends LeiosStore[IO]:
   def markChain(mark: LeiosStore.ChainMark)(using Raise[IO, LeiosStoreError]): IO[Unit] =
     underlying.markChain(mark)
 
+/** A store that accepts every write at once, and lands each as `landing` does: `land` is the write
+  * `underlying` makes of it. A write lands as its promise is awaited, which its submitter does
+  * once.
+  */
+abstract class LandingLeiosStore(underlying: LeiosStore[IO])
+    extends ForwardingLeiosStore(underlying):
+  def landing[R](write: LeiosWrite[R])(land: IO[R])(using Raise[IO, LeiosStoreError]): IO[R]
+
+  override def submit[R](write: LeiosWrite[R], poll: Poll[IO])(using
+      Raise[IO, LeiosStoreError]
+  ): IO[LeiosPromise[IO, R]] =
+    IO.pure(
+      LeiosPromise(
+        Handle
+          .allow[LeiosStoreError](
+            landing(write)(underlying.write(write)).map(_.asRight[LeiosStoreError])
+          )
+          .rescue(e => IO.pure(e.asLeft[R]))
+      )
+    )
+
 /** A store none of whose operations is expected: each fails the test, saying `why`, but those a
   * stand-in overrides.
   */
 class UnexpectedLeiosStore(why: String) extends LeiosStore[IO]:
   private def unexpected[A]: IO[A] = IO.raiseError(new AssertionError(why))
-  def writeEbBody(
-      point: EbPoint,
-      body: LeiosEb,
-      fills: Vector[LocalFill],
-      txs: SortedMap[Int, Bytes]
-  )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] = unexpected
-  def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
+  def submit[R](write: LeiosWrite[R], poll: Poll[IO])(using
       Raise[IO, LeiosStoreError]
-  ): IO[TxWriteReceipt] = unexpected
+  ): IO[LeiosPromise[IO, R]] = unexpected
+  def trySubmit[R](write: LeiosWrite[R])(using
+      Raise[IO, LeiosStoreError]
+  ): IO[LeiosSubmission[IO, R]] = unexpected
+  def flush(using Raise[IO, LeiosStoreError]): IO[Unit] = unexpected
+  // waited for from the open on, and nothing is ever written
+  def writerFailure: IO[LeiosStoreError] = IO.never
   def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]): IO[Option[Bytes]] =
     unexpected
   def lookupEbClosure(point: EbPoint)(using

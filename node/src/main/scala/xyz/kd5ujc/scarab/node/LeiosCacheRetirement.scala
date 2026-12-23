@@ -25,8 +25,10 @@ final class LeiosCacheRetirement[F[_]: FlatMap](cache: LeiosTxCache[F], store: L
   // one compilation to the next, so the release build was not reproducible. A member the store
   // gains and this list lacks leaves the class abstract, which does not compile.
   export store.{
-    writeEbBody,
-    writeTxs,
+    submit,
+    trySubmit,
+    flush,
+    writerFailure,
     lookupEbBody,
     lookupEbClosure,
     batchRetrieveTxs,

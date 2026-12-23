@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.node
 import cats.data.NonEmptyVector
 import cats.{Applicative, Functor}
 import cats.effect.Async
-import cats.effect.std.Semaphore
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -38,6 +37,7 @@ import xyz.kd5ujc.scarab.storage.{
   LeiosEb,
   LeiosStore,
   LeiosStoreError,
+  LeiosWrite,
   LocalFill,
   TxWriteReceipt
 }
@@ -55,11 +55,13 @@ import xyz.kd5ujc.scarab.storage.{
   * node, and is never charged to the peer.
   *
   * An answer is settled before the next one of its peer is taken: the client waits for its write to
-  * land. A write that started, and what is recorded and reported once it lands, are one
-  * uncancelable step, so a peer that goes meanwhile loses nothing of it.
+  * land, where the reference's returns once the writer has accepted it and leaves the rest to a
+  * task of the node (`ReceiptTasks.hs:85-128` at ee9649b0; #1809). A write that was accepted, and
+  * what is recorded and reported once it lands, are one uncancelable step, so a peer that goes
+  * meanwhile loses nothing of it.
   *
-  * A write takes one of `slots`, which the node's writers share, and gives it back as it lands; an
-  * answer waits for one, cancelably ([[LeiosFetchArrival.WriterQueueDepth]]).
+  * A write is handed to the store's one writer ([[LeiosStore.submit]]). Where its queue is full the
+  * answer waits for room, cancelably.
   *
   * Not mirrored (#1573): what arrived is not traced.
   *
@@ -75,7 +77,6 @@ final class LeiosFetchArrival[F[_], P](
     store: LeiosStore[F],
     env: LeiosFetchStaticEnv,
     fatal: LeiosStoreError => F[Unit],
-    slots: Semaphore[F],
     mempool: LeiosMempoolTxs[F],
     prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => F[Unit]] = None
 )(using F: Async[F]):
@@ -187,7 +188,7 @@ final class LeiosFetchArrival[F[_], P](
   )(using Raise[F, NetworkError]): F[Unit] =
     val point = request.point
     landed(
-      store.writeTxs(point, SortedMap.from(ingested.iterator.map((off, _, bytes) => off -> bytes)))
+      LeiosWrite.Txs(point, SortedMap.from(ingested.iterator.map((off, _, bytes) => off -> bytes)))
     ) { receipt =>
       val (confirmed, wrongSize) = receipt match
         case TxWriteReceipt.BodyUnavailable => (SortedSet.empty[Int], SortedSet.empty[Int])
@@ -228,36 +229,31 @@ final class LeiosFetchArrival[F[_], P](
     val el = anc.fields.election
     val point = EbPoint(el.slot, eb.point.hash)
     val refs = references(eb.body)
-    val written = shared.txCache.insertBody(point, eb.body) *> landed(
-      store
-        .writeEbBody(
-          point,
-          eb.body,
-          Vector.empty,
-          SortedMap.from(eb.closure.toVector.zipWithIndex.map { case ((_, bytes), off) =>
-            off -> bytes
-          })
-        )
-        .flatMap(forgedWrite(point, refs.keySet, _))
-    ) {
-      case ForgedWrite.Held =>
-        shared.txCache.insertLandedTxs(
-          point,
-          refs.view.mapValues(_._1),
-          TxState.Validated(eb.txsProtVer)
-        ) *>
-          shared.settle(
-            _.holdForgedEb(
-              el,
-              point.hash,
-              BytesSize.wrap(eb.body.encodedSize),
-              LeiosFetchArrival.closureBytes(eb.body)
-            )
-          ) *> shared.wake
-      case ForgedWrite.Retired =>
-        shared.settle(o => (LeiosReceiptSettlement.retireForged(point, o), Vector.empty)) *>
-          shared.wake
-    }
+    val closure = SortedMap.from(eb.closure.toVector.zipWithIndex.map { case ((_, bytes), off) =>
+      off -> bytes
+    })
+    val written = shared.txCache.insertBody(point, eb.body) *>
+      landed(LeiosWrite.EbBody(point, eb.body, Vector.empty, closure))(
+        forgedWrite(point, refs.keySet, _).flatMap {
+          case ForgedWrite.Held =>
+            shared.txCache.insertLandedTxs(
+              point,
+              refs.view.mapValues(_._1),
+              TxState.Validated(eb.txsProtVer)
+            ) *>
+              shared.settle(
+                _.holdForgedEb(
+                  el,
+                  point.hash,
+                  BytesSize.wrap(eb.body.encodedSize),
+                  LeiosFetchArrival.closureBytes(eb.body)
+                )
+              ) *> shared.wake
+          case ForgedWrite.Retired =>
+            shared.settle(o => (LeiosReceiptSettlement.retireForged(point, o), Vector.empty)) *>
+              shared.wake
+        }
+      )
     shared.outstanding.modify(_.announced(anc.fields, anc.onset)).flatMap(shared.wake.whenA(_)) *>
       shared.outstanding.get.map(_.isPruned(point.slot)).ifM(F.unit, written)
 
@@ -298,7 +294,7 @@ final class LeiosFetchArrival[F[_], P](
     mempool(SortedSet.from(refs.values.map(_._1))).flatMap { pool =>
       val pooled = refs.flatMap { case (off, (hash, _)) => pool.held.get(hash).map(off -> _) }
       val fills = (located -- pooled.keySet).toVector.map(LocalFill(_, _))
-      landed(store.writeEbBody(point, eb, fills, pooled)) {
+      landed(LeiosWrite.EbBody(point, eb, fills, pooled)) {
         case BodyWriteReceipt.BodyPresent(held) =>
           val validated = landedAt(refs, pooled.keySet & held)
           pool.protVer.traverse_(v =>
@@ -375,25 +371,28 @@ final class LeiosFetchArrival[F[_], P](
           (next, Option.when(completed)(LeiosAcquisition.EbTxs(point)).toVector)
     } *> shared.wake
 
-  /** `write` on a slot of the writers' queue, waited for cancelably, then `settle` of what it gave,
-    * write and settling one uncancelable step. The slot is given back as the write lands.
+  /** `write` handed to the store's writer, waiting cancelably while its queue is full, then
+    * `settle` of its receipt: from the acceptance on one uncancelable step.
     *
-    * The store's failure goes to `fatal` on a fiber of its own, as the reference's writer thread
-    * reports its own failure whatever becomes of the client that submitted the write
-    * (`leiosdb-writer`, `Storage/LeiosDB/Impl/SQLite.hs:302-322` at d6856cd1): a client stopped
-    * during the write neither hides the failure nor waits for its report. It stops the node, so the
-    * slot of a write that failed is not given back.
+    * The store's failure goes to `fatal` on a fiber of its own: a client stopped during the write
+    * neither hides the failure nor waits for its report. The failure of a write also reaches the
+    * node with no client's help ([[LeiosStore.writerFailure]]).
     */
-  private def landed[A](write: Raise[F, LeiosStoreError] ?=> F[A])(settle: A => F[Unit]): F[Unit] =
+  private def landed[R](write: LeiosWrite[R])(
+      settle: Raise[F, LeiosStoreError] ?=> R => F[Unit]
+  ): F[Unit] =
     F.uncancelable(poll =>
-      poll(slots.acquire) *> Handle
-        .allow[LeiosStoreError](write.map(_.asRight[LeiosStoreError]))
-        .rescue(e => F.pure(e.asLeft[A]))
+      Handle
+        .allow[LeiosStoreError](
+          store
+            .submit(write, poll)
+            .flatMap(_.await)
+            .flatMap(receipt => settle(receipt))
+            .as(none[LeiosStoreError])
+        )
+        .rescue(e => F.pure(e.some))
         .flatMap(
-          _.fold(
-            e => F.start(fatal(e)).flatMap(reporting => poll(reporting.joinWithUnit)),
-            a => slots.release *> settle(a)
-          )
+          _.traverse_(e => F.start(fatal(e)).flatMap(reporting => poll(reporting.joinWithUnit)))
         )
     )
 
@@ -476,13 +475,6 @@ object LeiosFetchArrival:
     eb.transactions.foldLeft(BigInt(0))(_ + _._2.toLong)
 
   private def word32(size: BytesSize): Word32 = Word32.wrap(size.toLong)
-
-  /** `writerQueueDepth` (`Storage/LeiosDB/Impl/SQLite/WriteQueue.hs:163-176` at ouroboros-consensus
-    * d6856cd1): a slot for each of 20 upstream peers' fetch clients, 3 for the forge, 4 for
-    * maintenance and 2 to spare. The reference frees a slot as its writer takes the write; here it
-    * is held until the write lands (a Deviation, 2026-11-21).
-    */
-  val WriterQueueDepth: Long = 29
 
 /** Of the transactions asked for, those the node's mempool holds (`lfcMempoolTxs`,
   * `Client/Replies.hs:163-165` at ouroboros-consensus d6856cd1).

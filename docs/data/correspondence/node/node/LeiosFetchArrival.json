@@ -2,8 +2,7 @@
  "baseline": {
   "class node.LeiosFetchArrival": null,
   "def node.LeiosFetchArrival#blockTxs": null,
-  "object node.LeiosFetchArrival": null,
-  "val node.LeiosFetchArrival.WriterQueueDepth": null
+  "object node.LeiosFetchArrival": null
  },
  "entries": {
   "def node.LeiosFetchArrival#block": {
@@ -47,7 +46,7 @@
   },
   "def node.LeiosFetchArrival#forged": {
    "class": "Gap",
-   "digest": "18d394857146773a",
+   "digest": "f603e5bb7e72be67",
    "evidence": [
     "LeiosForgedEbSuite",
     "LeiosReceiptArrivalSuite"

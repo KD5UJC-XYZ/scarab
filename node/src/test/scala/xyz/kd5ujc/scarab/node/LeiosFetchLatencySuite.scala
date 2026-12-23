@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref, Resource}
-import cats.effect.std.{AtomicCell, Queue, Semaphore}
+import cats.effect.std.{AtomicCell, Queue}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.Stream
@@ -92,7 +92,6 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
       acquisitions <- LeiosAcquisitions.create[IO]
       published <- acquisitions.subscribed
       shared <- LeiosFetchShared.create[IO, Int](announced, cache, acquisitions)
-      slots <- Semaphore[IO](LeiosFetchArrival.WriterQueueDepth)
       forgedEbs <- Queue.unbounded[IO, AnnouncedEb]
       central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
       asked <- Ref.of[IO, Vector[Asked]](Vector.empty)
@@ -101,7 +100,6 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
         store,
         env,
         e => IO.raiseError(new AssertionError(e.toString)),
-        slots,
         mempool
       )
       start <- IO.monotonic
@@ -145,9 +143,9 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
 
   dirs.test("a closure the mempool holds is acquired in the offer's round, and none is fetched") {
     dir =>
-      stored(dir / "leios").use { store =>
-        TestControl
-          .executeEmbed(
+      TestControl
+        .executeEmbed(
+          stored(dir / "leios").use(store =>
             offered(
               store,
               LeiosMempoolTxs.of(
@@ -163,39 +161,37 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
               )
             )
           )
-          .map(run =>
-            // the offer wakes the decision at once; the body's arrival completes the closure
-            assertEquals(run, Run(Vector(Asked.Body(Duration.Zero)), Duration.Zero))
-          )
-      }
+        )
+        .map(run =>
+          // the offer wakes the decision at once; the body's arrival completes the closure
+          assertEquals(run, Run(Vector(Asked.Body(Duration.Zero)), Duration.Zero))
+        )
   }
 
   dirs.test(
     "a closure fetched from the peer takes the decision's next round, one loop interval on"
   ) { dir =>
-    stored(dir / "leios").use { store =>
-      TestControl
-        .executeEmbed(offered(store, LeiosMempoolTxs.none[IO]))
-        .map(run =>
-          assertEquals(
-            run,
-            Run(
-              Vector(
-                Asked.Body(Duration.Zero),
-                Asked.Txs(LeiosFetchKernel.LoopInterval, txs.indices.toVector)
-              ),
-              LeiosFetchKernel.LoopInterval
-            )
+    TestControl
+      .executeEmbed(stored(dir / "leios").use(store => offered(store, LeiosMempoolTxs.none[IO])))
+      .map(run =>
+        assertEquals(
+          run,
+          Run(
+            Vector(
+              Asked.Body(Duration.Zero),
+              Asked.Txs(LeiosFetchKernel.LoopInterval, txs.indices.toVector)
+            ),
+            LeiosFetchKernel.LoopInterval
           )
         )
-    }
+      )
   }
 
   dirs.test("a closure the mempool holds in part fetches only the rest, in the next round") { dir =>
     val (inPool, missed) = txs.indices.toVector.partition(_ % 2 == 0)
-    stored(dir / "leios").use { store =>
-      TestControl
-        .executeEmbed(
+    TestControl
+      .executeEmbed(
+        stored(dir / "leios").use(store =>
           offered(
             store,
             LeiosMempoolTxs.of(
@@ -211,14 +207,14 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
             )
           )
         )
-        .map(run =>
-          assertEquals(
-            run,
-            Run(
-              Vector(Asked.Body(Duration.Zero), Asked.Txs(LeiosFetchKernel.LoopInterval, missed)),
-              LeiosFetchKernel.LoopInterval
-            )
+      )
+      .map(run =>
+        assertEquals(
+          run,
+          Run(
+            Vector(Asked.Body(Duration.Zero), Asked.Txs(LeiosFetchKernel.LoopInterval, missed)),
+            LeiosFetchKernel.LoopInterval
           )
         )
-    }
+      )
   }

@@ -1,0 +1,196 @@
+{
+ "entries": {
+  "class storage.LeiosWriter": {
+   "class": "Mirror",
+   "digest": "8414ec56175a3a80",
+   "evidence": [
+    "LeiosWriterSuite"
+   ],
+   "note": "one fiber, one bounded FIFO queue and one seal, checked in the step that queues. Submissions that wait are let in oldest first, an order the reference allows and does not promise.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/WriteQueue.hs",
+     "lines": [
+      97,
+      103
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "WriteQueue"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/WriteQueue.hs",
+     "lines": [
+      105,
+      155
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitJob"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "lines": [
+      237,
+      351
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "startWriter"
+    }
+   ]
+  },
+  "def storage.LeiosWriter#awaited": {
+   "class": "Mirror",
+   "digest": "c522f3a5579d7f3c",
+   "evidence": [
+    "LeiosWriterSuite"
+   ],
+   "note": "submitJob and await in one",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/WriteQueue.hs",
+     "lines": [
+      105,
+      155
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitJob"
+    }
+   ]
+  },
+  "def storage.LeiosWriter#failure": {
+   "class": "Mirror",
+   "digest": "e0c1c0f0573d6f63",
+   "evidence": [
+    "LeiosWriterSuite"
+   ],
+   "note": "a value that completes in place of the link's exception; whoever takes it answers for it, which shutdown reads",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "lines": [
+      326,
+      342
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "forkLinkedThread"
+    }
+   ]
+  },
+  "def storage.LeiosWriter#shutdown": {
+   "class": "Mirror",
+   "digest": "7d0aa80539e7d2bf",
+   "evidence": [
+    "LeiosWriterSuite"
+   ],
+   "note": "The reference raises the failure of a job ahead of its Shutdown and leaves an earlier one to the link; here shutdown raises either, unless failure gave it to someone. A submission after the stop took its place is answered Closed at once, where the reference queues it and its promise gives that the writer is closed; the stop waits for no room.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "lines": [
+      154,
+      173
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "close"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/WriteQueue.hs",
+     "lines": [
+      90,
+      92
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Shutdown"
+    }
+   ]
+  },
+  "def storage.LeiosWriter#submit": {
+   "class": "Gap",
+   "digest": "a14745f26b5ae5e6",
+   "evidence": [
+    "LeiosWriterSuite"
+   ],
+   "note": "The queue, its order, its depth, the slot freed as the writer takes the job and the seal are the reference's. A full queue and a submission abandoned are not traced, and a failure does not name the write and the place it was submitted from.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1690",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/WriteQueue.hs",
+     "lines": [
+      105,
+      155
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitJob"
+    }
+   ]
+  },
+  "def storage.LeiosWriter.start": {
+   "class": "Mirror",
+   "digest": "401a418c9ed8f57c",
+   "evidence": [
+    "LeiosWriterSuite"
+   ],
+   "note": "the store gives it each job as an effect",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "lines": [
+      237,
+      351
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "startWriter"
+    }
+   ]
+  },
+  "val storage.LeiosWriter.Depth": {
+   "class": "Mirror",
+   "digest": "d5929fce36d55219",
+   "evidence": [
+    "LeiosWriterSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/WriteQueue.hs",
+     "lines": [
+      167,
+      180
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "writerQueueDepth"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def storage.LeiosWriter#trySubmit"
+   ],
+   "reason": "a submission that does not wait, for a caller that must know whether it would: the reference's submitJob takes this step first and always goes on to wait"
+  },
+  {
+   "definitions": [
+    "object storage.LeiosWriter"
+   ],
+   "reason": "the companion that holds the depth, the start and the queue's private state"
+  }
+ ],
+ "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/LeiosWriter.scala"
+}

@@ -1,5 +1,26 @@
 {
  "entries": {
+  "class storage.LeiosPromise": {
+   "class": "Mirror",
+   "digest": "95647083400efdfb",
+   "evidence": [
+    "LeiosWriterSuite"
+   ],
+   "note": "a failure is raised where it is awaited, as there, and is a value until then (ADR 0017)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "lines": [
+      216,
+      223
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Promise"
+    }
+   ]
+  },
   "class storage.LocalFill": {
    "class": "Mirror",
    "digest": "673a62494b033081",
@@ -17,6 +38,26 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "LocalFill"
+    }
+   ]
+  },
+  "def storage.LeiosPromise#await": {
+   "class": "Mirror",
+   "digest": "da957ff80e5ecd9b",
+   "evidence": [
+    "LeiosWriterSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "lines": [
+      216,
+      223
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Promise"
     }
    ]
   },
@@ -56,6 +97,26 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "maybeValidateAll"
+    }
+   ]
+  },
+  "def storage.LeiosStore#flush": {
+   "class": "Mirror",
+   "digest": "b40fbe153304bc7e",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/WriteQueue.hs",
+     "lines": [
+      83,
+      85
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Flush"
     }
    ]
   },
@@ -191,6 +252,29 @@
     }
    ]
   },
+  "def storage.LeiosStore#submit": {
+   "class": "Gap",
+   "digest": "e761ffa793526999",
+   "evidence": [
+    "LeiosWriterSuite",
+    "LeiosStoreSuite"
+   ],
+   "note": "The queue, its order, its depth, the slot freed as the writer takes the job and the seal are the reference's. A full queue and a submission abandoned are not traced, and a failure does not name the write and the place it was submitted from.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1690",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/WriteQueue.hs",
+     "lines": [
+      105,
+      155
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitJob"
+    }
+   ]
+  },
   "def storage.LeiosStore#truncateImmutable": {
    "class": "Mirror",
    "digest": "30320dd6bb117d8a",
@@ -208,47 +292,25 @@
     }
    ]
   },
-  "def storage.LeiosStore#writeEbBody": {
-   "class": "Gap",
-   "digest": "28d76d74b48e811d",
+  "def storage.LeiosStore#writerFailure": {
+   "class": "Mirror",
+   "digest": "50c0fb78df2fca2c",
    "evidence": [
+    "LeiosWriterSuite",
     "LeiosStoreSuite"
    ],
-   "note": "the reference's writeEbBody returns a Promise once the write is submitted to the writer's queue, and a write that fails raises when the caller awaits it; here the call returns once the write has committed, with the receipt, or raises the failure itself. The receipt is the reference's: LeiosDbCasesSuite runs the reference's cases of it, through the call; no suite compares a failure delivered on await (#1688)",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
-   "structure": "differs",
+   "note": "the failure the reference's linked writer thread rethrows into its node, which the node waits for here",
+   "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
      "lines": [
-      141,
-      170
+      326,
+      342
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "writeEbBody"
-    }
-   ]
-  },
-  "def storage.LeiosStore#writeTxs": {
-   "class": "Gap",
-   "digest": "2e2e9bcd9fdd5d9d",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "the reference's writeTxs returns a Promise once the write is submitted to the writer's queue, and a write that fails raises when the caller awaits it; here the call returns once the write has committed, with the receipt, or raises the failure itself. The receipt is the reference's: LeiosDbCasesSuite runs the reference's cases of it, through the call; no suite compares a failure delivered on await (#1688)",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
-     "lines": [
-      171,
-      190
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "writeTxs"
+     "symbol": "forkLinkedThread"
     }
    ]
   },
@@ -292,6 +354,37 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "maybeValidateAll"
+    }
+   ]
+  },
+  "enum storage.LeiosWrite": {
+   "class": "Mirror",
+   "digest": "8c16638c303c9e3c",
+   "evidence": [
+    "LeiosStoreSuite",
+    "LeiosDbCasesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "lines": [
+      141,
+      190
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "writeEbBody"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "lines": [
+      171,
+      190
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "writeTxs"
     }
    ]
   },
@@ -348,6 +441,14 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def storage.LeiosStore#trySubmit",
+    "def storage.LeiosWrite#point",
+    "enum storage.LeiosSubmission"
+   ],
+   "reason": "a submission that does not wait, for a caller that must know whether it would: the reference's submitJob takes this step first and always goes on to wait"
+  },
   {
    "definitions": [
     "def storage.LeiosStoreError#message",

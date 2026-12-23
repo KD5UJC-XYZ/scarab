@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import cats.Monad
 import cats.data.NonEmptyVector
+import cats.effect.Poll
 import cats.mtl.Raise
+import cats.mtl.syntax.all.*
+import cats.syntax.all.*
 import fs2.io.file.Path
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
@@ -44,6 +48,65 @@ enum TxWriteReceipt derives CanEqual:
     * `wrongSize` does not say that all of them landed.
     */
   case BodyPresent(confirmed: SortedSet[Int], wrongSize: SortedSet[Int])
+
+/** A write to the volatile partition at a point, which gives a receipt `R` once it has committed
+  * (`LeiosDbWriter`, ouroboros-consensus ee9649b0 `Storage/LeiosDB/API.hs:138-192`).
+  */
+enum LeiosWrite[R]:
+  /** Store a body at this point, recording the point in the volatile partition whether or not the
+    * body is held already, and fill what it can from local bytes in the same write (`writeEbBody`,
+    * `sqlInsertEbBody`, ouroboros-consensus d6856cd1 `Storage/LeiosDB/API.hs:125-153` and
+    * `Impl/SQLite/Insert.hs:67-157`): `txs`, the transactions the writer holds, by offset, each
+    * written as [[Txs]] would; and at the other offsets the `fills`, each copied only if the
+    * source's bytes hash to the transaction this body lists there.
+    *
+    * The bytes of `txs` must hash to the transactions the body lists at their offsets: it is not
+    * checked.
+    *
+    * Nothing is written at a point promotion passed ([[LeiosStore.promoteToImmutable]]). The
+    * receipt is read once the write has committed, from the partition the point's reads then go to
+    * (`Storage/LeiosDB/API.hs:164-167` at ee9649b0): the offsets the point holds there, filled,
+    * given or held already. So a point the immutable partition holds is confirmed from it with
+    * nothing written, and one promotion passed and left out is unavailable, also where that
+    * promotion came after the write.
+    */
+  case EbBody(
+      point: EbPoint,
+      body: LeiosEb,
+      fills: Vector[LocalFill],
+      txs: SortedMap[Int, Bytes]
+  ) extends LeiosWrite[BodyWriteReceipt]
+
+  /** Store transactions of the endorser block at this point, and only there, by offset in the
+    * volatile partition (`writeTxs`, `sqlInsertTxs`, ouroboros-consensus d6856cd1
+    * `Storage/LeiosDB/API.hs:154-169` and `Impl/SQLite/Insert.hs:159-206`). All are dropped if the
+    * volatile partition holds no body at the point; one is dropped if its offset is not in the
+    * body, or its size is not the one the body declares. Nothing else is checked: the bytes must
+    * hash to the transaction the body lists at their offset. The receipt is read as [[EbBody]]'s
+    * is, and says which of those given the point holds (`Storage/LeiosDB/API.hs:188-190` at
+    * ee9649b0).
+    */
+  case Txs(point: EbPoint, txs: SortedMap[Int, Bytes]) extends LeiosWrite[TxWriteReceipt]
+
+  def point: EbPoint
+
+/** What an accepted write gives once it is done (`Promise`, ouroboros-consensus ee9649b0
+  * `Storage/LeiosDB/API.hs:216-223`): `result`, which can be waited for more than once. The failure
+  * is a value in it and is raised where it is awaited, so that another fiber than the submitter's
+  * may wait (ADR 0017). Not waiting hides no failure: a failed write stops the store's writer
+  * ([[LeiosStore.writerFailure]]).
+  */
+final class LeiosPromise[F[_], A](result: F[Either[LeiosStoreError, A]]):
+  def await(using F: Monad[F], raise: Raise[F, LeiosStoreError]): F[A] =
+    result.flatMap(_.fold(_.raise[F, A], F.pure))
+
+/** What an offer of a write that does not wait gives ([[LeiosStore.trySubmit]]). */
+enum LeiosSubmission[F[_], A]:
+  /** The write is in the writer's queue. */
+  case Accepted(promise: LeiosPromise[F, A])
+
+  /** The queue is full: the write was not submitted. */
+  case Full()
 
 /** A record of the Leios store that does not decode. */
 enum LeiosRecord derives CanEqual:
@@ -91,6 +154,12 @@ enum LeiosStoreError extends DomainError:
   /** The store was released. */
   case Closed
 
+  /** A write failed with `cause` and stopped the store's writer before it served this one: the
+    * store takes no write any more (the seal of `submitJob`, ouroboros-consensus ee9649b0
+    * `Storage/LeiosDB/Impl/SQLite/WriteQueue.hs:105-155`).
+    */
+  case WriterStopped(cause: LeiosStoreError)
+
   /** RocksDB or the operating system failed. */
   case Io(cause: Throwable)
 
@@ -112,14 +181,15 @@ enum LeiosStoreError extends DomainError:
     case ForgedWriteIncomplete(p, expected, confirmed) =>
       s"the Leios store confirmed $confirmed of the $expected transactions of the forged endorser block ${p.hash.bytes.hex} at slot ${p.slot.toBigInt}"
     case Closed => "the Leios store is closed"
-    case Io(e)  => s"the Leios store failed: ${e.getMessage}"
+    case WriterStopped(cause) =>
+      s"the Leios store writes nothing more, since a write failed: ${cause.message}"
+    case Io(e) => s"the Leios store failed: ${e.getMessage}"
 
 /** The store of endorser blocks: their points, bodies and transactions, mirroring the reference's
   * `LeiosDbReader` and `LeiosDbWriter` (ouroboros-consensus d6856cd1
-  * `Storage/LeiosDB/API.hs:82-171`). Writes are serialised, as the reference's single write queue
-  * serialises them, and return once they are done, as its `Promise` s do. A write never says which
-  * endorser blocks it completed: what is acquired, and at which point, is for LeiosFetch to know
-  * (`API.hs:157-159`).
+  * `Storage/LeiosDB/API.hs:82-171`). Writes go to one writer through one queue, as the reference's
+  * do ([[submit]]). A write never says which endorser blocks it completed: what is acquired, and at
+  * which point, is for LeiosFetch to know (`API.hs:157-159`).
   *
   * Every point holds its own body and transactions, also when another point names the same endorser
   * block. The reads of a point older than the promoted slot, which [[promoteToImmutable]] moves, go
@@ -127,42 +197,38 @@ enum LeiosStoreError extends DomainError:
   * those of any other point to the volatile one; neither stands in for the other (`API.hs:82-87`).
   */
 trait LeiosStore[F[_]]:
-  /** Store a body at this point, recording the point in the volatile partition whether or not the
-    * body is held already, and fill what it can from local bytes in the same write (`writeEbBody`,
-    * `sqlInsertEbBody`, ouroboros-consensus d6856cd1 `Storage/LeiosDB/API.hs:125-153` and
-    * `Impl/SQLite/Insert.hs:67-157`): `txs`, the transactions the writer holds, by offset, each
-    * written as [[writeTxs]] would; and at the other offsets the `fills`, each copied only if the
-    * source's bytes hash to the transaction this body lists there.
+  /** Hand `write` to the store's writer (`submitJob`, ouroboros-consensus ee9649b0
+    * `Storage/LeiosDB/Impl/SQLite/WriteQueue.hs:105-155`). This ends once the write is accepted, in
+    * a queue of [[LeiosWriter.Depth]] whose slots are free again as the writer takes their jobs;
+    * the promise waits for the write to commit and gives its receipt. Writes are served in the
+    * order they are accepted, and one accepted is served also if nobody waits for it, or if the
+    * store is released meanwhile.
     *
-    * The bytes of `txs` must hash to the transactions the body lists at their offsets: it is not
-    * checked.
-    *
-    * Nothing is written at a point promotion passed ([[promoteToImmutable]]). The receipt is read
-    * once the write has committed, from the partition the point's reads then go to
-    * (`Storage/LeiosDB/API.hs:164-167` at ee9649b0): the offsets the point holds there, filled,
-    * given or held already. So a point the immutable partition holds is confirmed from it with
-    * nothing written, and one promotion passed and left out is unavailable, also where that
-    * promotion came after the write.
+    * It waits only while the queue is full. Only that wait can be canceled, through `poll`, that of
+    * the `uncancelable` the caller is in: a write that was accepted always gives its promise, and a
+    * submission canceled first writes nothing.
     */
-  def writeEbBody(
-      point: EbPoint,
-      body: LeiosEb,
-      fills: Vector[LocalFill],
-      txs: SortedMap[Int, Bytes]
-  )(using Raise[F, LeiosStoreError]): F[BodyWriteReceipt]
-
-  /** Store transactions of the endorser block at this point, and only there, by offset in the
-    * volatile partition (`writeTxs`, `sqlInsertTxs`, ouroboros-consensus d6856cd1
-    * `Storage/LeiosDB/API.hs:154-169` and `Impl/SQLite/Insert.hs:159-206`). All are dropped if the
-    * volatile partition holds no body at the point; one is dropped if its offset is not in the
-    * body, or its size is not the one the body declares. Nothing else is checked: the bytes must
-    * hash to the transaction the body lists at their offset. The receipt is read as
-    * [[writeEbBody]]'s is, and says which of those given the point holds
-    * (`Storage/LeiosDB/API.hs:188-190` at ee9649b0).
-    */
-  def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
+  def submit[R](write: LeiosWrite[R], poll: Poll[F])(using
       Raise[F, LeiosStoreError]
-  ): F[TxWriteReceipt]
+  ): F[LeiosPromise[F, R]]
+
+  /** [[submit]] if it would not wait, and otherwise [[LeiosSubmission.Full]]. */
+  def trySubmit[R](write: LeiosWrite[R])(using
+      Raise[F, LeiosStoreError]
+  ): F[LeiosSubmission[F, R]]
+
+  /** Wait until every write accepted before has landed (`Flush`, ouroboros-consensus ee9649b0
+    * `Storage/LeiosDB/Impl/SQLite/WriteQueue.hs:83-85`).
+    */
+  def flush(using Raise[F, LeiosStoreError]): F[Unit]
+
+  /** Completes with the failure of the write that stopped the store's writer, whether or not anyone
+    * waits for that write, and never otherwise. The node stops on it, as the reference's writer
+    * thread is linked to its node (`leiosdb-writer`, ouroboros-consensus ee9649b0
+    * `Storage/LeiosDB/Impl/SQLite.hs:326-342`). A failure nobody was given here is raised as the
+    * store is released.
+    */
+  def writerFailure: F[LeiosStoreError]
 
   /** The body at this point, as received (`lookupEbBody`), if the store holds one there. */
   def lookupEbBody(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Option[Bytes]]
@@ -194,9 +260,9 @@ trait LeiosStore[F[_]]:
       Raise[F, LeiosStoreError]
   ): F[Vector[EbPoint]]
 
-  /** Delete the volatile endorser blocks older than the promoted slot (`garbageCollect`,
-    * ouroboros-consensus d6856cd1 `Storage/LeiosDB/API.hs:55-58`). The immutable partition keeps
-    * what was promoted.
+  /** Delete the volatile endorser blocks older than the promoted slot, in jobs of the store's
+    * writer (`garbageCollect`, ouroboros-consensus d6856cd1 `Storage/LeiosDB/API.hs:55-58`). The
+    * immutable partition keeps what was promoted.
     */
   def garbageCollect(using Raise[F, LeiosStoreError]): F[Unit]
 
