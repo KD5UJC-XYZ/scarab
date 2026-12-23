@@ -829,7 +829,8 @@ object FetchFactsSuite:
                       ]]
                       _ <- facts.runtime.settleReceipt[Total](key, work)
                       replacement <- tried(
-                        facts.runtime.enqueueRequest[Transaction](candidate, now, None, request)
+                        facts.runtime
+                          .enqueueRequest[Transaction](candidate, now, _ => None, request)
                       )
                       _ <-
                         if replacement == Right(Left(AdmissionRejection.SourceClosed)) then

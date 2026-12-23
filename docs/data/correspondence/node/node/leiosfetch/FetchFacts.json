@@ -2,7 +2,7 @@
  "entries": {
   "class node.leiosfetch.FetchFacts": {
    "class": "Gap",
-   "digest": "9637060675c758ee",
+   "digest": "cc7a6990e82ff29e",
    "note": "the runtime's TVar of RuntimeState, its readiness, the kernel's workClosing, the three queues of owned work and the receipt tasks in one Shared state: each transition is one Readiness.publish of a pure step, so what is one STM transaction there is one modify here; a transaction composed with state outside these (the kernel's peers, the announcement state, LeiosOutstanding) is not one step; FetchFactsSuite runs the Wait.hs cases and OwnershipSuite the kernel-free Ownership.hs cases through it, and no suite compares the two (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -94,11 +94,11 @@
   },
   "def node.leiosfetch.FetchFacts#enqueue": {
    "class": "Mirror",
-   "digest": "b2b9991e60820f24",
+   "digest": "8c0cabf3557db0fa",
    "evidence": [
     "FetchFactsSuite"
    ],
-   "note": "the round trip of the session's connection is read in the same step, as the reference reads connectionRtt in enqueueRequest's transaction",
+   "note": "the round trip of the session's connection is read in the same step and only for an admitted request, as the reference reads connectionRtt in enqueueRequest's transaction",
    "structure": "same",
    "upstream": [
     {
@@ -211,7 +211,7 @@
   {
    "definitions": [
     "def node.leiosfetch.FetchFacts#connection",
-    "def node.leiosfetch.FetchFacts#withRoundTrip"
+    "def node.leiosfetch.FetchFacts#withRoundTrips"
    ],
    "reason": "a connection's round-trip cell while it is in use, and a composed admission given the sample of the same step: the reference's per-connection TVar and its read inside the admitting atomically"
   },

@@ -18,7 +18,8 @@ import xyz.kd5ujc.scarab.protocol.EbPoint
   * transition without `Tell` never notifies, as the reference's `enqueueRequest`, `commitRequest`
   * and `claimUseful` do not. A raised error leaves the state as it was, as `throwSTM` does.
   *
-  * `R` is how a session's connection round trip is read: kept, never run, here.
+  * `R` is how a session's connection round trip is read: kept here, and read only by what an
+  * admission is given for it.
   */
 final class FetchRuntime[R, P: Order]:
   type State = RuntimeState[R, P]
@@ -81,13 +82,14 @@ final class FetchRuntime[R, P: Order]:
     facts.flatMap(st => closePeer(client.peer).whenA(st.liveSession(client).isDefined))
 
   /** `enqueueRequest` (`Runtime.hs:314-366` at ee9649b0): the request admitted, leased and queued
-    * for the client, or the reason it is not; nothing changes on a refusal. `sample` is what the
-    * session's round-trip reader gave, which the reference reads in the same transaction.
+    * for the client, or the reason it is not; nothing changes on a refusal. `sampled` is what a
+    * session's round-trip reader gives in this transaction: read, as the reference reads it, only
+    * once the request has its lease, so that a refusal does not depend on it.
     */
   def enqueueRequest[G[_]: Monad: Facts: Faults: Env](
       client: ClientRef[P],
       now: MonotonicTime,
-      sample: Option[RttObservation],
+      sampled: R => Option[RttObservation],
       request: FetchRequest
   ): G[Either[AdmissionRejection, AttemptKey[P]]] =
     for
@@ -95,7 +97,7 @@ final class FetchRuntime[R, P: Order]:
       st <- facts
       admitted <- (env.admission, st.liveSession(client)) match
         case (Admission.Open, Some(session)) =>
-          admit(env.config, st, client.peer, session, now, sample, request)
+          admit(env.config, st, client.peer, session, now, sampled, request)
         case _ => refuse[G](AdmissionRejection.SourceClosed)
     yield admitted
 
@@ -105,7 +107,7 @@ final class FetchRuntime[R, P: Order]:
       peer: P,
       session: Session[R, P],
       now: MonotonicTime,
-      sample: Option[RttObservation],
+      sampled: R => Option[RttObservation],
       request: FetchRequest
   ): G[Either[AdmissionRejection, AttemptKey[P]]] =
     val work = RuntimeState.workOf(request)
@@ -124,6 +126,7 @@ final class FetchRuntime[R, P: Order]:
         st.ledger.reserve(config, session.peerSize, key, Lease(work, bytes)) match
           case Left(reason) => refuse[G](AdmissionRejection.ReservationRejected(reason))
           case Right(leased) =>
+            val sample = sampled(session.roundTrips)
             val clock = RequestClock.of(TimingSnapshot.of(config, now, sample, bytes))
             val attempt =
               Attempt(request, work, clock, Commitment.Uncommitted, Settlement.Open)

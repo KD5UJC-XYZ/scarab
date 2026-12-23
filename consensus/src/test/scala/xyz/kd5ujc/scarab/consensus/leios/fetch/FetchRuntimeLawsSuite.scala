@@ -151,7 +151,7 @@ object FetchRuntimeLawsSuite:
           )
         case Enqueue(i, request, lease) =>
           client(i).fold(later)(c =>
-            val (next, result) = later.run(rt.enqueueRequest[Tx](c, at(now), None, request))
+            val (next, result) = later.run(rt.enqueueRequest[Tx](c, at(now), _ => None, request))
             result
               .flatMap(_.toOption)
               .fold(next)(k =>

@@ -2,7 +2,7 @@
  "entries": {
   "class consensus.leios.fetch.FetchDecision": {
    "class": "Mirror",
-   "digest": "c849bed1b4de56eb",
+   "digest": "6057bdbb50b81671",
    "evidence": [
     "FetchDecisionSuite",
     "FetchBookkeepingSuite"
@@ -24,7 +24,7 @@
   },
   "def consensus.leios.fetch.FetchDecision#assignRequests": {
    "class": "Mirror",
-   "digest": "93900ba158d48ccd",
+   "digest": "e7dd3283908c8767",
    "evidence": [
     "FetchDecisionSuite",
     "FetchBookkeepingSuite"
@@ -46,7 +46,7 @@
   },
   "def consensus.leios.fetch.FetchDecision.closureSources": {
    "class": "Mirror",
-   "digest": "b4e9d9092215971a",
+   "digest": "8cabe9befcdb9850",
    "evidence": [
     "FetchDecisionSuite"
    ],
@@ -66,7 +66,7 @@
   },
   "type consensus.leios.fetch.FetchDecision.ClosureOfferTimes": {
    "class": "Mirror",
-   "digest": "eefc06e7409b1822",
+   "digest": "80857a2078b13d70",
    "evidence": [
     "FetchDecisionSuite"
    ],
@@ -89,7 +89,7 @@
   {
    "definitions": [
     "def consensus.leios.fetch.FetchTransactions#atomically",
-    "def consensus.leios.fetch.FetchTransactions#withRoundTrip",
+    "def consensus.leios.fetch.FetchTransactions#withRoundTrips",
     "trait consensus.leios.fetch.FetchTransactions"
    ],
    "reason": "how the decision runs each atomically of the reference over the shared facts: the runtime's Ref is the node's"

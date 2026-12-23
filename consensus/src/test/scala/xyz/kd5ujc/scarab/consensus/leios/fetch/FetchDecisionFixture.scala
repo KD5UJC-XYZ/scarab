@@ -42,9 +42,8 @@ object FetchDecisionFixture:
           value
         )
       )
-    def withRoundTrip[A](client: ClientRef[Int])(
-        transaction: Option[RttObservation] => Tx[A]
-    ): Script[A] = sampleOf(client).flatMap(rtt => need(transaction(rtt)))
+    def withRoundTrips[A](transaction: (Reader => Option[RttObservation]) => Tx[A]): Script[A] =
+      sampled.flatMap(read => need(transaction(read)))
 
   private val decision = FetchDecision[Reader, Int]
 
@@ -57,9 +56,9 @@ object FetchDecisionFixture:
   /** `assignRequestsObserved`. */
   def observed(
       now: MonotonicTime,
-      offers: collection.Map[Int, collection.Map[EbPoint, PeerOffer]],
+      offers: Offers,
       out: Outstanding,
-      times: FetchDecision.ClosureOfferTimes[Int] = Map.empty,
+      times: Times = Map.empty,
       forecast: Word64 => Either[Unit, EbBounds] = everywhere,
       horizon: Option[LeiosVotingHorizon] = None
   ): Script[(Outstanding, Observations)] =

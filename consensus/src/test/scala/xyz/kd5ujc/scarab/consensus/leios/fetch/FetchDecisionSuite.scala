@@ -130,7 +130,9 @@ class FetchDecisionSuite extends munit.FunSuite:
         _ <- need(rt.discardAttempt[Tx](loans.last))
         _ <- assign(at(0), bothFrom0, accumulating)
         st <- facts
+        owners <- List(job(early), job(later)).traverse(ownersOf)
       yield
+        assertEquals(owners.map(_.size), List(1, 1))
         // both fit now, and the first command admitted is the earlier large job
         assertEquals(st.ledger.leases.values.toList.map(_.work), List(job(early), job(later)))
         assertEquals(st.ledger.usage(0), usageOf(65000, 0, 2))
@@ -335,7 +337,7 @@ class FetchDecisionSuite extends munit.FunSuite:
   }
 
   /** A map that fails the test if it is read. */
-  private def unread[K, V](what: String): collection.Map[K, V] =
+  private def unread[K, V](what: String): Map[K, V] =
     new scala.collection.immutable.AbstractMap[K, V]:
       def get(key: K): Option[V] = fail(what)
       def iterator: Iterator[(K, V)] = fail(what)
@@ -421,13 +423,14 @@ class FetchDecisionSuite extends munit.FunSuite:
       for
         first <- clientOf(1)
         result <- observed(at(10), closures(held, 0, 1), holding, Map(1 -> Map(held -> at(3))))
-      yield
-        val selected = admissions(result._2)
-        assertEquals(selected.size, 5)
-        selected.foreach { (key, why) =>
-          assertEquals(ClientRef(key.peer, key.invocation), first)
-          assertEquals(why, Some(FetchSelection(at(10), Score.zero, Some(at(3)))))
-        }
+        selected = admissions(result._2)
+        _ = assertEquals(selected.size, 5)
+        // the session goes: what is formatted later still has the original facts
+        _ <- need(rt.closePeer[Tx](1))
+      yield selected.foreach { (key, why) =>
+        assertEquals(ClientRef(key.peer, key.invocation), first)
+        assertEquals(why, Some(FetchSelection(at(10), Score.zero, Some(at(3)))))
+      }
     )
   }
 
@@ -857,6 +860,58 @@ class FetchDecisionSuite extends munit.FunSuite:
   }
 
   // Scarab's own
+
+  test("a pass takes only offers and times that cannot change under it") {
+    // `compileErrors` takes literals only
+    assertNoDiff(
+      compileErrors(
+        """def pass(t: FetchTransactions[Script, Int, Int], offers: Offers, times: Times) =
+          FetchDecision[Int, Int].assignRequests(
+            t, at(0), everywhere, None, times, offers, nothing)"""
+      ),
+      ""
+    )
+    assert(
+      compileErrors(
+        """def pass(
+              t: FetchTransactions[Script, Int, Int],
+              offers: scala.collection.mutable.Map[Int, Map[EbPoint, PeerOffer]],
+              times: Times) =
+          FetchDecision[Int, Int].assignRequests(
+            t, at(0), everywhere, None, times, offers, nothing)"""
+      ).nonEmpty
+    )
+    assert(
+      compileErrors(
+        """def pass(
+              t: FetchTransactions[Script, Int, Int],
+              offers: Map[Int, scala.collection.mutable.Map[EbPoint, PeerOffer]],
+              times: Times) =
+          FetchDecision[Int, Int].assignRequests(
+            t, at(0), everywhere, None, times, offers, nothing)"""
+      ).nonEmpty
+    )
+    assert(
+      compileErrors(
+        """def pass(
+              t: FetchTransactions[Script, Int, Int],
+              offers: Offers,
+              times: scala.collection.mutable.Map[Int, Map[EbPoint, MonotonicTime]]) =
+          FetchDecision[Int, Int].assignRequests(
+            t, at(0), everywhere, None, times, offers, nothing)"""
+      ).nonEmpty
+    )
+    assert(
+      compileErrors(
+        """def pass(
+              t: FetchTransactions[Script, Int, Int],
+              offers: Offers,
+              times: Map[Int, scala.collection.mutable.Map[EbPoint, MonotonicTime]]) =
+          FetchDecision[Int, Int].assignRequests(
+            t, at(0), everywhere, None, times, offers, nothing)"""
+      ).nonEmpty
+    )
+  }
 
   test("a further copy says why it was opened, and a first copy says nothing") {
     def causes(reports: Observations): Vector[(Int, HedgeCause)] =
