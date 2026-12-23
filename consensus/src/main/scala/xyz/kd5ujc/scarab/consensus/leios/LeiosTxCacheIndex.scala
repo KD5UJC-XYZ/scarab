@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios
 
+import cats.syntax.all.*
 import scala.collection.immutable.{SortedMap, SortedSet}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.ArrivalBytes
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.{ebPointOrdering, txHashOrdering}
 import xyz.kd5ujc.scarab.ledger.era.Version
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash, TxLocation}
@@ -193,6 +195,19 @@ final case class LeiosTxCacheIndex[A, V] private (
             TxArrivalPrior.WasHeld
           )
       (copy(txState = txState.updated(txh, tx)), prior)
+
+  /** `classifyTxs` (ouroboros-consensus ee9649b0 `Leios/TxCache/Reference.hs:66-76`): the bytes of
+    * these transactions, by their sizes, as the index stands: all evicted where `point` is not
+    * retained, otherwise needed where the index holds no such transaction and redundant where it
+    * does. Each occurrence of a repeated hash counts. Nothing is recorded.
+    */
+  def classifyTxs(point: EbPoint, txs: Vector[(LeiosTxHash, BytesSize)]): ArrivalBytes =
+    val retained = pointState.contains(point)
+    txs.foldMap((txh, size) =>
+      if !retained then ArrivalBytes.evicted(size)
+      else if txState.contains(txh) then ArrivalBytes.extra(size)
+      else ArrivalBytes.good(size)
+    )
 
   /** `lookupTx` (`Reference.hs:250-252` at d6856cd1). */
   def lookupTx(txh: LeiosTxHash): Option[TxState[A, V]] = txState.get(txh).map(_.state)

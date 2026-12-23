@@ -6,6 +6,7 @@ import org.scalacheck.{Gen, Prop, Shrink}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.ebPointOrdering
+import xyz.kd5ujc.scarab.consensus.leios.fetch.ArrivalBytes
 import xyz.kd5ujc.scarab.ledger.era.Version
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash, TxLocation}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -113,6 +114,17 @@ class LeiosTxCacheIndexSuite extends ScalaCheckSuite:
   test("landing an applied transaction: it is held as validated") {
     val idx = empty.body(1, 1, 10).insertLandedTx(at(1, 1), 0, tx(10), Validated(9))._1
     assertEquals(idx.lookupTx(tx(10)), Some(Validated(9)))
+  }
+
+  test("an answer's bytes are classified by what the cache holds, each occurrence apart") {
+    val held = empty.bodyLanded(1, 1, 1)
+    val sent = Vector(1 -> 3L, 2 -> 5L, 2 -> 5L).map((t, n) => tx(t) -> BytesSize.wrap(n))
+    val (good, extra) = (BytesSize.wrap(10L), BytesSize.wrap(3L))
+    assertEquals(
+      held.classifyTxs(at(1, 1), sent),
+      ArrivalBytes(BytesSize.zero, BytesSize.zero, good, extra)
+    )
+    assertEquals(held.classifyTxs(at(2, 1), sent), ArrivalBytes.evicted(good + extra))
   }
 
   test("landing at a point the cache does not retain is a no-op") {

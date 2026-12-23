@@ -37,6 +37,26 @@
     }
    ]
   },
+  "def node.LeiosTxCache#classifyTxs": {
+   "class": "Mirror",
+   "digest": "9f98c584f7bb5c9d",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      125,
+      125
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "classifyTxs"
+    }
+   ]
+  },
   "def node.LeiosTxCache#evictOlderThan": {
    "class": "Mirror",
    "digest": "b2c6f4178401faae",
@@ -90,6 +110,27 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "newPureLeiosTxCache"
+    }
+   ]
+  },
+  "def node.LeiosTxCache#insertLanded": {
+   "class": "Mirror",
+   "digest": "b6dab61ea75e218c",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "note": "without the size the reference's MkLandedTx carries, and without the arrival it returns, which only its accounting reads",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      135,
+      135
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "insertLandedTxs"
     }
    ]
   },

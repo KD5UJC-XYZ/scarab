@@ -237,6 +237,47 @@ final case class FetchOutstanding[P] private[fetch] (
   def abandonClosure(point: EbPoint): FetchOutstanding[P] =
     jobsAt(point)(_ => LeiosJobPool.empty).copy(coverage = coverage - point)
 
+  /** `retireUnavailable` (`Client/Replies.hs:1191-1195` at ee9649b0): the store has let the point
+    * go for good, so nothing more is fetched there, and what was counted of its closure is dropped.
+    */
+  def retireUnavailable(point: EbPoint): FetchOutstanding[P] =
+    acquireEbBody(point, LeiosJobPool.empty).abandonClosure(point)
+
+  /** `withInitialCoverage` (`Client/Replies.hs:1255-1262` at ee9649b0): the closure of `total`
+    * bytes is received from here on, `held` of them there already.
+    */
+  def beginCoverage(point: EbPoint, total: Word64, held: Word64): FetchOutstanding[P] =
+    copy(coverage = coverage.updatedWith(point)(_ => ClosureCoverage.begin(total, held)))
+
+  /** The coverage of a closure the node's own forge wrote, unless a peer's body began one
+    * (`settleForgedEb`, `Client/Replies.hs:900-909` at ee9649b0).
+    */
+  def beginForgedCoverage(point: EbPoint, total: Word64): FetchOutstanding[P] =
+    copy(coverage = coverage.updatedWith(point)(_.orElse(Some(ClosureCoverage.beginForged(total)))))
+
+  /** The transactions of an answer the store confirmed, counted once where the body is held
+    * (`settleTxs`, `Client/Replies.hs:1140-1146` at ee9649b0).
+    */
+  def confirmCoverage(point: EbPoint, stored: SortedMap[Int, BytesSize]): FetchOutstanding[P] =
+    ebState.get(point).map(_.progress) match
+      case Some(EbProgress.BodyAcquired(_)) =>
+        copy(coverage = coverage.updatedWith(point)(_.flatMap(_.confirm(stored))))
+      case Some(EbProgress.NoBody | EbProgress.ReceivingFromForge(_)) | None => this
+
+  /** `finishPointCoverage` (`Client/Replies.hs:1264-1271` at ee9649b0): the summary of the closure,
+    * now complete, given once.
+    */
+  def finishCoverage(
+      point: EbPoint,
+      completion: ClosureCompletion
+  ): (FetchOutstanding[P], Option[ClosureSummary]) =
+    coverage
+      .get(point)
+      .flatMap(_.finish(completion))
+      .fold((this, None))((summary, done) =>
+        (copy(coverage = coverage.updated(point, done)), Some(summary))
+      )
+
   /** `workStillNeeded` (`Decision.hs:727-735` at ee9649b0): whether the work would be fetched now,
     * whoever was asked for it.
     */
@@ -246,7 +287,8 @@ final case class FetchOutstanding[P] private[fetch] (
       case (Work.Job(_, id), Some(EbProgress.BodyAcquired(jobs))) => jobs.lookup(id).isDefined
       case _                                                      => false)
 
-  private def isPruned(slot: Word64): Boolean = slot.toBigInt < prunedSlot.toBigInt
+  /** Whether the pruning has passed the slot. */
+  def isPruned(slot: Word64): Boolean = slot.toBigInt < prunedSlot.toBigInt
 
   /** The progress at the point changed by `f`, if it is tracked. */
   private def tracking(point: EbPoint)(f: EbProgress => EbProgress): FetchOutstanding[P] =

@@ -2,7 +2,7 @@
  "entries": {
   "class consensus.leios.fetch.FetchOutstanding": {
    "class": "Mirror",
-   "digest": "ac4aa7b453909e56",
+   "digest": "42413441d8a13074",
    "evidence": [
     "FetchOutstandingSuite",
     "FetchDecisionSuite",
@@ -83,6 +83,88 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "acquireEbBody"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#beginCoverage": {
+   "class": "Mirror",
+   "digest": "fbb4a532aed879d8",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      1255,
+      1262
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withInitialCoverage"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#beginForgedCoverage": {
+   "class": "Mirror",
+   "digest": "9968f2a1a004f77e",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "note": "the coverage the forge's settlement begins where a peer's body began none",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      845,
+      938
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "settleForgedEb"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#confirmCoverage": {
+   "class": "Mirror",
+   "digest": "b10088ed403413fe",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "note": "the coverage of the settlement's observed state",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      1118,
+      1189
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "settleTxs"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#finishCoverage": {
+   "class": "Mirror",
+   "digest": "62816673f74f2f72",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      1264,
+      1271
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "finishPointCoverage"
     }
    ]
   },
@@ -290,6 +372,26 @@
     }
    ]
   },
+  "def consensus.leios.fetch.FetchOutstanding#retireUnavailable": {
+   "class": "Mirror",
+   "digest": "bd5d94cc89bc50e0",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      1194,
+      1195
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "retireUnavailable"
+    }
+   ]
+  },
   "def consensus.leios.fetch.FetchOutstanding#settleReceivingFromForge": {
    "class": "Mirror",
    "digest": "075e80971d7624a4",
@@ -486,6 +588,12 @@
     "object consensus.leios.fetch.FetchOutstanding"
    ],
    "reason": "the companion object of a type; its members are listed by their own keys"
+  },
+  {
+   "definitions": [
+    "def consensus.leios.fetch.FetchOutstanding#isPruned"
+   ],
+   "reason": "the comparison with outstandingPrunedSlot, written out at its uses in the reference"
   }
  ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/FetchOutstanding.scala"
