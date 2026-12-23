@@ -243,15 +243,24 @@ object LeiosFetchRig:
       next: Raise[IO, NetworkError] ?=> IO[LeiosFetchPipelined.Instruction[IO, Unit]],
       settings: LeiosFetchPipelined.Settings = LeiosFetchPipelined.Settings()
   )(using Raise[IO, NetworkError]): IO[Unit] =
-    val nobody = new LeiosFetchObserver[IO]:
+    tellingSends(channel, next, _ => IO.unit, settings)
+
+  /** The LeiosFetch client over `next`, with `told` given the time of each request's send. */
+  def tellingSends(
+      channel: MuxChannel[IO],
+      next: Raise[IO, NetworkError] ?=> IO[LeiosFetchPipelined.Instruction[IO, Unit]],
+      told: FiniteDuration => IO[Unit],
+      settings: LeiosFetchPipelined.Settings = LeiosFetchPipelined.Settings()
+  )(using Raise[IO, NetworkError]): IO[Unit] =
+    val observer = new LeiosFetchObserver[IO]:
       def receiving(using Raise[IO, NetworkError]): IO[Progress.ReceiveScope[IO]] =
         IO.pure(Progress.ReceiveScope(IO.unit, IO.unit, (_, _) => IO.unit, _ => IO.unit))
-      def sent(at: FiniteDuration): IO[Unit] = IO.unit
+      def sent(at: FiniteDuration): IO[Unit] = told(at)
     Progress.ChunkBound
       .from(LeiosFetch.BlockTxsByteLimit.toLong)
       .fold(
         e => IO.raiseError(new AssertionError(e.toString)),
-        LeiosFetchPipelined.run[IO, Unit](channel, next, nobody, _, settings)
+        LeiosFetchPipelined.run[IO, Unit](channel, next, observer, _, settings)
       )
 
   /** `anc` accepted by `central` , with nothing owed for it, and relayed, for as long as the node

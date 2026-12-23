@@ -25,10 +25,11 @@ import Progress.{ChunkBound, MessageReceipt, ReceiveFailure, ReceiveScope, Trail
   * chunk is a batch the channel takes from its ingress queue, so a case that needs its input in
   * several chunks lets the peer send the next part once the receive has taken the last one
   * (`receivedChunk`). The mux never queues an empty SDU, so the reference's empty reads have no
-  * counterpart; nor do its byte-representation, send-hook and byte-span cases
-  * (`prop_strictByteInput` in part, `prop_blockedSend`, `prop_cancelledSend`,
-  * `prop_byteSpanAnnotations`), which test the typed-protocols driver and codec utilities and not
-  * the channel: Scarab's sender reads the clock after `send` returns.
+  * counterpart; nor does its byte-representation case (`prop_strictByteInput` in part), as input
+  * here is one type of bytes, nor `prop_byteSpanAnnotations`, which tests a codec utility that cuts
+  * an annotation's bytes from the input by their offsets (`runWithByteSpan`): Scarab has none, and
+  * its decoders take such a slice themselves. Its send-hook cases (`prop_blockedSend`,
+  * `prop_cancelledSend`) are in `LeiosFetchPipelinedSuite`, over the client that has the hook.
   */
 class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
   override def scalaCheckTestParameters =
@@ -256,53 +257,56 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
 
   test("the channel preserves read times across trailing replies"):
     val first = raw(0x82, 0x01, 0x81, 0x18, 0x01)
-    for
-      hooks <- Ref[IO].of(Vector.empty[(Reply, Hook)])
-      terminals <- Ref[IO].of(Vector.empty[(Reply, FiniteDuration, FiniteDuration, Trailing)])
-      note = (name: Reply, hook: Hook) => hooks.update(_ :+ (name, hook))
-      scope = (name: Reply) =>
-        quiet.copy(
-          awaiting = note(name, Hook.Await),
-          receivedChunk = note(name, Hook.Chunk),
-          complete = (receipt, left) =>
-            IO.monotonic.flatMap(decodedAt =>
-              note(name, Hook.Complete) *>
-                terminals.update(_ :+ (name, receipt.observedAt, decodedAt, left))
-            ),
-          failed = _ => IO.raiseError(new AssertionError("valid fixture failed"))
+    // the reference's tracer takes 10 ms over each message it is told of, as the simulated clock
+    // does here between the two receives
+    Settled.advanced((_, advance) =>
+      for
+        hooks <- Ref[IO].of(Vector.empty[(Reply, Hook)])
+        terminals <- Ref[IO].of(Vector.empty[(Reply, FiniteDuration, FiniteDuration, Trailing)])
+        note = (name: Reply, hook: Hook) => hooks.update(_ :+ (name, hook))
+        scope = (name: Reply) =>
+          quiet.copy(
+            awaiting = note(name, Hook.Await),
+            receivedChunk = note(name, Hook.Chunk),
+            complete = (receipt, left) =>
+              IO.monotonic.flatMap(decodedAt =>
+                note(name, Hook.Complete) *>
+                  terminals.update(_ :+ (name, receipt.observedAt, decodedAt, left))
+              ),
+            failed = _ => IO.raiseError(new AssertionError("valid fixture failed"))
+          )
+        acquire = (name: Reply) => note(name, Hook.Acquired).as(scope(name))
+        result <- observer().flatMap { obs =>
+          exchange(
+            c =>
+              (
+                c.receive(1024, obs, acquire(Reply.A))(batch) <* advance(10.millis),
+                c.receive(1024, obs, acquire(Reply.B))(batch)
+              ).tupled,
+            s => s.send(first ++ encodeReply(7, 8))
+          )
+        }
+        completedAt <- terminals.get
+        called <- hooks.get
+      yield
+        assertEquals(result, Right((Batch(List(1)), Batch(List(7, 8)))))
+        completedAt match
+          case Vector((Reply.A, ta, da, Trailing.Buffered), (Reply.B, tb, db, Trailing.Empty)) =>
+            assertEquals(tb, ta)
+            assert(ta <= da && da < db, s"$ta $da $db")
+          case other => fail(s"terminals $other")
+        assertEquals(
+          called,
+          Vector(
+            (Reply.A, Hook.Acquired),
+            (Reply.A, Hook.Await),
+            (Reply.A, Hook.Chunk),
+            (Reply.A, Hook.Complete),
+            (Reply.B, Hook.Acquired),
+            (Reply.B, Hook.Complete)
+          )
         )
-      acquire = (name: Reply) => note(name, Hook.Acquired).as(scope(name))
-      result <- observer().flatMap { obs =>
-        exchange(
-          c =>
-            (
-              c.receive(1024, obs, acquire(Reply.A))(batch),
-              c.receive(1024, obs, acquire(Reply.B))(batch)
-            ).tupled,
-          s => s.send(first ++ encodeReply(7, 8))
-        )
-      }
-      completedAt <- terminals.get
-      called <- hooks.get
-    yield
-      assertEquals(result, Right((Batch(List(1)), Batch(List(7, 8)))))
-      completedAt match
-        case Vector((Reply.A, ta, da, Trailing.Buffered), (Reply.B, tb, db, Trailing.Empty)) =>
-          assertEquals(tb, ta)
-          // the reference's strict `da < db` rests on a 10 ms tracer delay, a sleep here (TST-2)
-          assert(ta <= da && da <= db, s"$ta $da $db")
-        case other => fail(s"terminals $other")
-      assertEquals(
-        called,
-        Vector(
-          (Reply.A, Hook.Acquired),
-          (Reply.A, Hook.Await),
-          (Reply.A, Hook.Chunk),
-          (Reply.A, Hook.Complete),
-          (Reply.B, Hook.Acquired),
-          (Reply.B, Hook.Complete)
-        )
-      )
+    )
 
   // --- prop_readAhead (Progress.hs 428-449) ---
 

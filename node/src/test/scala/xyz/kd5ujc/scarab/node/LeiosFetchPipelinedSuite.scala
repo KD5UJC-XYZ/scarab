@@ -6,18 +6,21 @@ import cats.effect.std.Queue
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
+import fs2.Chunk
 import java.nio.charset.StandardCharsets.US_ASCII
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.network.{
+  Bearer,
   FailsOnUncaught,
   Fibers,
   LeiosFetchJob,
   LeiosFetchJobActions,
   LeiosFetchPipelined,
   LeiosFetchServer,
+  Mux,
   MuxChannel,
   NetworkError,
   Peers,
@@ -42,7 +45,8 @@ import Peers.*
   * `Test/Consensus/Leios/LeiosFetch/Client.hs` of ouroboros-consensus ee9649b0, which tell the
   * server's delays from the client's by the time; and cases of Scarab's own for how the client ends
   * while it waits for work, for the operations attached to a request, and for a reply that comes
-  * before its request's send has returned. A request is told by the slot of its point.
+  * before its request's send has returned; and the two cases of the reference's progress driver
+  * about the time of a send. A request is told by the slot of its point.
   */
 class LeiosFetchPipelinedSuite extends FailsOnUncaught:
   private def point(n: Int): EbPoint =
@@ -398,6 +402,89 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
             assertEquals(ended, (sent(1) :+ None, Vector(1), Some(Right(()))))
         }
       }
+    )
+  }
+
+  /** Clients that ask for body 1 and then body 2, and then wait. */
+  private def twoBodies(next: Ref[IO, List[Int]]): IO[LeiosFetchPipelined.Instruction[IO, Unit]] =
+    next
+      .modify {
+        case n :: rest => (rest, IO.pure(n))
+        case Nil       => (Nil, IO.never[Int])
+      }
+      .flatten
+      .map(n => Right(LeiosFetchJob.Block(point(n), LeiosFetchJobActions.none, _ => IO.unit)))
+
+  // prop_blockedSend (`Test/Ouroboros/Network/Driver/Progress.hs` 451-503 at ouroboros-network
+  // b658ab88). Its first message is twice the egress limit; here the limit and the SDU are small.
+  test("a blocked send is told of only once it has returned") {
+    Settled.advanced((settle, advance) =>
+      typed(
+        for
+          gate <- Deferred[IO, Unit]
+          attempts <- Ref[IO].of(0)
+          times <- Ref[IO].of(Vector.empty[FiniteDuration])
+          next <- Ref[IO].of(List(1, 2))
+          protocols = Set(Protocols.LeiosFetch)
+          pair <- Bearer.inMemory[IO]()
+          gated = new Bearer[IO]:
+            def reads = pair._1.reads
+            def write(bytes: Chunk[Byte]) = gate.get *> pair._1.write(bytes)
+            def close = pair._1.close
+          _ <- (
+            Mux.resource(gated, protocols, Mux.Config(egressBufferBytes = 8, sduSize = 8)),
+            Mux.resource(pair._2, protocols, Mux.Config(role = Mux.Role.Responder))
+          ).tupled.use { (c, _) =>
+            for
+              raw <- c.channel(Protocols.LeiosFetch)
+              channel = new ForwardingChannel(raw):
+                override def send(message: Bytes)(using Raise[IO, NetworkError]): IO[Unit] =
+                  attempts.update(_ + 1) *> super.send(message)
+              _ <- LeiosFetchRig
+                .tellingSends(channel, twoBodies(next), at => times.update(_ :+ at))
+                .background
+                .surround(
+                  for
+                    _ <- advance(1.second)
+                    before <- (attempts.get, times.get).tupled
+                    released <- IO.monotonic
+                    _ <- gate.complete(()) *> settle
+                    after <- times.get
+                  yield
+                    assertEquals(before._1, 2)
+                    assertEquals(before._2.size, 1)
+                    assert(before._2.forall(_ < released), s"$before $released")
+                    assertEquals(after, before._2 :+ released)
+                )
+            yield ()
+          }
+        yield ()
+      ).map(assertEquals(_, Right(())))
+    )
+  }
+
+  // prop_cancelledSend (`Test/Ouroboros/Network/Driver/Progress.hs` 767-782 at ouroboros-network
+  // b658ab88)
+  test("a blocked send that is cancelled is not told of") {
+    Settled(settle =>
+      typed(
+        linked(protocols = Set(Protocols.LeiosFetch)).use { (c, _) =>
+          for
+            entered <- Deferred[IO, Unit]
+            times <- Ref[IO].of(Vector.empty[FiniteDuration])
+            next <- Ref[IO].of(List(1))
+            raw <- c.channel(Protocols.LeiosFetch)
+            channel = new ForwardingChannel(raw):
+              override def send(message: Bytes)(using Raise[IO, NetworkError]): IO[Unit] =
+                entered.complete(()) *> IO.never
+            client <- LeiosFetchRig
+              .tellingSends(channel, twoBodies(next), at => times.update(_ :+ at))
+              .start
+            _ <- entered.get *> client.cancel *> settle
+            told <- times.get
+          yield assertEquals(told, Vector.empty)
+        }
+      ).map(assertEquals(_, Right(())))
     )
   }
 
