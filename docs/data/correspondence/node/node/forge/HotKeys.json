@@ -66,16 +66,15 @@
  "glue": [
   {
    "definitions": [
-    "def node.forge.Forecastable.until"
+    "def node.forge.HotKeys.Installed#signs"
    ],
-   "reason": "Construct the local KES persistence capability from an exclusive forecast limit."
+   "reason": "Compare a slot with the first one the credentials of a reload may sign; upstream the new forging thread starts at the current slot instead."
   },
   {
    "definitions": [
-    "def node.forge.Admitted#lets",
-    "def node.forge.Admitted#only"
+    "def node.forge.Forecastable.until"
    ],
-   "reason": "Hold the admission of a slot that has passed to the credentials it was found led with, as the reference's forging thread ends with its credentials (ouroboros-consensus ee9649b0 NodeKernel.hs:836-844)."
+   "reason": "Construct the local KES persistence capability from an exclusive forecast limit."
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/HotKeys.scala"

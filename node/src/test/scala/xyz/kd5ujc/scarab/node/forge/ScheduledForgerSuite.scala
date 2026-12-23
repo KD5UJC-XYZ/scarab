@@ -1117,10 +1117,7 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
         case (Forger.Point.Preparing(`target`, _), change) =>
           off.traverse_(change.reload) *> change.clocked(latest) *> change.reload(on(p, seed))
         case _ => IO.unit
-      }.map { (forged, checked) =>
-        assertEquals(forged, Vector(first, latest))
-        assert(!checked.contains(target), checked.toString)
-      }
+      }.map(forged => assertEquals(forged, Vector(first, latest)))
     }
   }
 
@@ -1133,7 +1130,7 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
       case (Forger.Point.Disabled(`first`), change) =>
         change.clocked(latest) *> change.reload(found(p, seed))
       case _ => IO.unit
-    }.map((forged, _) => assertEquals(forged, Vector(latest)))
+    }.map(forged => assertEquals(forged, Vector(latest)))
   }
 
   test("credentials replaced while a slot that has passed is forged do not sign it") {
@@ -1147,12 +1144,12 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
       // the slot is settled and handed over by then, under the credentials it was found led with
       case (Forger.Point.Context(`target`), change) => change.reload(certifiedFor(p, seed + 1))
       case _                                        => IO.unit
-    }.map((forged, _) => assertEquals(forged, Vector(first, latest)))
+    }.map(forged => assertEquals(forged, Vector(first, latest)))
   }
 
-  // the driver claims no slot that has passed when it is found led (a Gap of #1811: the reference
-  // looks from the slot after the one it forged, also when that one has passed by then)
-  test("a slot that has passed before the driver looks ahead to it is passed over") {
+  // the reference looks from the slot after the one it forged, also when that one has passed by then
+  // (`firstLeadingSlot`, ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:156-173, 504-551`)
+  test("a slot that has passed before the driver looks ahead to it is forged late") {
     val first = BigInt(5000)
     val latest = first + 3
     val seed = seedLeading(Vector(first, first + 1, first + 2, latest))
@@ -1160,47 +1157,141 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     forgedAcross(p, first, latest, enabled = true) {
       case (Forger.Point.Handing(`first`), change) => change.clocked(latest)
       case _                                       => IO.unit
-    }.map((forged, _) => assertEquals(forged, Vector(first, latest)))
+    }.map(forged => assertEquals(forged, Vector(first, first + 1, latest)))
+  }
+
+  test("credentials replaced before the driver looks ahead forge the slot it finds, also late") {
+    val first = BigInt(5000)
+    val target = first + 1
+    val latest = target + 2
+    val seed = seedLeading(Vector(target, latest), idle = Vector(first))
+    val p = pool(kesStart = 50, seed = seed)
+    forgedAcross(p, first, latest, enabled = true) {
+      case (Forger.Point.Updating(`first`), change)  => change.reload(certifiedFor(p, seed + 1))
+      case (Forger.Point.Prepared(`target`), change) => change.clocked(latest)
+      case _                                         => IO.unit
+    }.map(forged => assertEquals(forged, Vector(target, latest)))
+  }
+
+  test("another VRF key installed before a block is signed ends its slot, nothing signed") {
+    val slot = BigInt(5000)
+    val seed = seedLeading(Vector(slot))
+    val p = pool(kesStart = 50, seed = seed)
+    seenAcross(p, slot, enabled = true) {
+      case (Forger.Point.Signing(`slot`), change) =>
+        change.reload(
+          HotKeySource.Read.Found(
+            HotCredentials(kesOf(seed), p.creds.opCert, p.creds.coldVkey),
+            vrfOf(seed + 100),
+            IO.unit
+          )
+        )
+      case _ => IO.unit
+    }.map { events =>
+      assertEquals(traced[ForgeTrace.NodeIsLeader](events).map(_.slot), Vector(slot))
+      assertEquals(traced[ForgeTrace.ForgedBlock](events), Vector.empty)
+      assertEquals(traced[ForgeTrace.ForgedInvalidBlock](events), Vector.empty)
+    }
+  }
+
+  // the credentials a reload installs sign the slot they came into force in, late too, and none
+  // before it
+  List[(String, Boolean, (During, BigInt, IO[Unit]) => IO[Unit])](
+    ("in the same slot forges it once", true, (_, _, on) => on),
+    (
+      "in the same slot forges it, late too",
+      true,
+      (change, latest, on) => on *> change.clocked(latest)
+    ),
+    (
+      "in a later slot does not forge it",
+      false,
+      (change, latest, on) => change.clocked(latest) *> on
+    ),
+    (
+      "in a later slot that the clock fiber has not published yet does not forge it",
+      false,
+      (change, _, on) => change.movedBy(1.second) *> on
+    ),
+    (
+      "in a later slot, the wall clock moved back before it, does not forge it",
+      false,
+      (change, latest, on) => change.clocked(latest) *> change.movedBy(-(2.seconds)) *> on
+    )
+  ).foreach { (how, signs, on) =>
+    test(s"forging switched off while a slot's block is made, and on again $how") {
+      val first = BigInt(5000)
+      val target = first + 1
+      val latest = target + 2
+      val seed = seedLeading(Vector(first, target, target + 1, latest))
+      val p = pool(kesStart = 50, seed = seed)
+      forgedAcross(p, first, latest, enabled = true) {
+        case (Forger.Point.Signing(`target`), change) =>
+          change.reload(absent) *> on(change, latest, change.reload(found(p, seed)))
+        case _ => IO.unit
+      }.map(forged =>
+        assertEquals(
+          forged.filterNot(_ == target + 1),
+          Vector(first, target, latest).filter(s => signs || s != target)
+        )
+      )
+    }
   }
 
   private def absent: HotKeySource.Read[IO] =
     HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey"))
 
-  /** What a test does at a [[Forger.Point]]: a reload of the credentials, and a wait for the clock.
+  /** What a test does at a [[Forger.Point]]: a reload of the credentials, a wait for the clock, and
+    * a wall clock moved by `by`, which the clock fiber reads only when it next wakes.
     */
-  private final class During(h: Harness, reading: Ref[IO, HotKeySource.Read[IO]]):
+  private final class During(
+      h: Harness,
+      reading: Ref[IO, HotKeySource.Read[IO]],
+      moved: Ref[IO, FiniteDuration]
+  ):
+    def movedBy(by: FiniteDuration): IO[Unit] = moved.set(by)
     def clocked(slot: BigInt): IO[Unit] = h.clocked(slot)
     def reload(read: HotKeySource.Read[IO]): IO[Unit] =
       reading.set(read) *> h.forger.reload.map(r => assertEquals(r, Right(())))
 
-  /** The slots the Leios build forges from `first` until `latest` is settled, and those it logs a
-    * leadership check of, `at` run at each of the forger's points.
+  /** The slots the Leios build forges from `first` until `latest` is settled, `at` run at each of
+    * the forger's points.
     */
   private def forgedAcross(p: Pool, first: BigInt, latest: BigInt, enabled: Boolean)(
       at: (Forger.Point, During) => IO[Unit]
-  ): IO[(Vector[BigInt], Vector[BigInt])] =
+  ): IO[Vector[BigInt]] =
+    seenAcross(p, latest, enabled)(at)
+      .map(_.collect { case f: ForgeEvent.Forged if f.slot >= first => f.slot })
+
+  /** What the Leios build reports until `latest` is settled, `at` run at each of its points. */
+  private def seenAcross(p: Pool, latest: BigInt, enabled: Boolean)(
+      at: (Forger.Point, During) => IO[Unit]
+  ): IO[Vector[ForgeEvent]] =
     cats.effect.testkit.TestControl.executeEmbed(withHandle {
       for
         self <- Deferred[IO, During]
         reading <- Ref.of[IO, HotKeySource.Read[IO]](absent)
+        moved <- Ref.of[IO, FiniteDuration](Duration.Zero)
         h <- harness(
           p,
           alone(p),
           live = true,
+          clock = Some(
+            (IO.realTimeInstant, moved.get).mapN((at, by) =>
+              at.plusSeconds(5000).plusMillis(by.toMillis)
+            )
+          ),
           unbounded = true,
           enabled = enabled,
           source = Some(keysFrom(reading)),
           build = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios,
           pause = Some(point => self.get.flatMap(at(point, _)))
         )
-        _ <- self.complete(During(h, reading))
+        _ <- self.complete(During(h, reading, moved))
         worker <- h.forger.run.start
         _ <- h.settled(latest).guarantee(worker.cancel)
         events <- h.seen
-      yield (
-        events.collect { case f: ForgeEvent.Forged if f.slot >= first => f.slot },
-        traced[ForgeTrace.StartLeadershipCheck](events).map(_.slot)
-      )
+      yield events
     })
 
   test("a block forged ahead of its slot keeps its time: forged before the onset, adopted after") {

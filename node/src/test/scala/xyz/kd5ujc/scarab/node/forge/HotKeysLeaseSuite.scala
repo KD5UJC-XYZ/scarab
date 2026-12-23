@@ -9,6 +9,7 @@ import cats.syntax.all.*
 import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
+import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
 import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, PraosVrfCertificate}
@@ -109,7 +110,10 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       files <- filesOf(withVrf(p, 41, 141))
       hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
       ran <- whileEvaluating(hot, start.publicKey)(
-        ok(hot.reload(50, Some(0))) *> (IO(erased(start)), hot.inForce.get).tupled
+        ok(hot.reload(50, Some(0), IO.pure(BigInt(0)))) *> (
+          IO(erased(start)),
+          hot.inForce.get
+        ).tupled
       )
       (proved, (during, installed)) = ran
       after <- IO(erased(start))
@@ -127,6 +131,52 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
   }
 
   test(
+    "each reload that installs credentials gives them their first slot, read once they are in " +
+      "force and before anything signs with them; a refused one leaves them as they are"
+  ) {
+    val p = pool(kesStart = 50, seed = 44)
+    TestControl.executeEmbed(
+      for
+        files <- filesOf(found(p, 44))
+        hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
+        // reloads what `next` holds; the first slot is read with the credentials in force then, and
+        // nothing can sign with them at that moment
+        reloaded = (next: HotKeySource.Read[IO], slot: Int) =>
+          for
+            _ <- files.hold(next)
+            read <- Ref.of[IO, Option[(Option[Bytes], Boolean)]](None)
+            signs = Forger
+              .scoped(hot.lockedIn((_, _) => IO.unit))
+              .as(true)
+              .timeoutTo(1.second, IO.pure(false))
+            first = (hot.keys.lent((vrf, _) => vrf).map(_.map(_._2)), signs).tupled
+              .flatMap(seen => read.set(Some(seen)))
+              .as(BigInt(slot))
+            _ <- ok(hot.reload(50, Some(0), first))
+            seen <- read.get
+            installed <- hot.inForce.get
+            // what is prepared with a lease is kept only while its generation is the one in force
+            generation <- hot.keys.lent((_, _) => ()).map(_.map(_._1))
+            _ = assertEquals(generation, installed.vrf.as(installed.generation))
+          yield (seen, installed.from)
+        start <- hot.inForce.get
+        same <- reloaded(found(p, 44), 7)
+        other <- reloaded(certifiedFor(p, 45), 8)
+        refused <- reloaded(certifiedFor(p, 46, counter = 9), 9)
+        off <- reloaded(HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey")), 10)
+        on <- reloaded(certifiedFor(p, 45), 11)
+      yield
+        val unsigned = Some((Some(p.creds.vrf.publicKey), false))
+        assertEquals(start.from, None, "credentials present at the start")
+        assertEquals(same, (unsigned, Some(BigInt(7))))
+        assertEquals(other, (unsigned, Some(BigInt(8))))
+        assertEquals(refused, (None, Some(BigInt(8))))
+        assertEquals(off, (None, None))
+        assertEquals(on, (unsigned, Some(BigInt(11))))
+    )
+  }
+
+  test(
     "an evaluation after a reload uses the key it installed, and inputs that name the superseded " +
       "key are not evaluated"
   ) {
@@ -137,7 +187,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       files <- filesOf(withVrf(p, 42, 142))
       hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
       before <- hot.keys.evaluating(start.publicKey)(_.output(alpha))
-      _ <- ok(hot.reload(50, Some(0)))
+      _ <- ok(hot.reload(50, Some(0), IO.pure(BigInt(0))))
       next <- hot.keys.evaluating(other.publicKey)(_.output(alpha))
       superseded <- hot.keys.evaluating(start.publicKey)(_.output(alpha))
       read <- files.keys
@@ -159,7 +209,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
     for
       files <- filesOf(found(p, 43))
       hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
-      _ <- ok(hot.reload(50, Some(0)))
+      _ <- ok(hot.reload(50, Some(0), IO.pure(BigInt(0))))
       again <- hot.keys.evaluating(start.publicKey)(_.output(alpha))
       read <- files.keys
       kes <- currentHot(hot).map(_.kes)
@@ -183,7 +233,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       // another pool's credentials
       files <- filesOf(found(stranger, 45))
       hot <- HotKeys.create[IO](p.creds, Some(files), config, e => seen.update(_ :+ e))
-      _ <- ok(hot.reload(50, Some(0)))
+      _ <- ok(hot.reload(50, Some(0), IO.pure(BigInt(0))))
       events <- seen.get
       read <- files.keys
       still <- hot.keys.evaluating(p.creds.vrf.publicKey)(_.prove(alpha))
@@ -206,7 +256,9 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       files <- filesOf(HotKeySource.Read.Absent(Path.of("kes.skey")))
       hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
       ran <- whileEvaluating(hot, p.creds.vrf.publicKey)(
-        ok(hot.reload(50, Some(0))) *> IO((erased(p.creds.vrf), p.creds.kes.isForgotten))
+        ok(hot.reload(50, Some(0), IO.pure(BigInt(0)))) *> IO(
+          (erased(p.creds.vrf), p.creds.kes.isForgotten)
+        )
       )
       (proved, during) = ran
       enabled <- hot.enabled
@@ -230,7 +282,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit, enabled = false)
       before <- (hot.enabled, hot.keys.evaluating(p.creds.vrf.publicKey)(_.output(alpha))).tupled
       startUp <- IO((erased(p.creds.vrf), p.creds.kes.isForgotten))
-      _ <- ok(hot.reload(50, Some(0)))
+      _ <- ok(hot.reload(50, Some(0), IO.pure(BigInt(0))))
       after <- hot.keys.evaluating(p.creds.vrf.publicKey)(_.output(alpha))
       read <- files.keys
     yield
@@ -279,7 +331,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
             // the files alternate between the pool's VRF key and another, the KES key the same
             reloads = (1 to 4).toList.traverse(i =>
               files.hold(if i % 2 == 0 then found(p, 49) else withVrf(p, 49, 149)) *>
-                Forger.scoped(hot.reload(50, Some(0)))
+                Forger.scoped(hot.reload(50, Some(0), IO.pure(BigInt(0))))
             )
             ran <- (evaluations, reloads).parTupled
             (results, reloaded) = ran
@@ -324,7 +376,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
             hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
             began <- files.nextRead
             cancelled <- Resource
-              .make(Forger.scoped(hot.reload(50, Some(0))).start)(_.cancel)
+              .make(Forger.scoped(hot.reload(50, Some(0), IO.pure(BigInt(0)))).start)(_.cancel)
               .use(reloading =>
                 // the cancel comes `seed` steps of the canceller later: the runtime may run the
                 // reload at every second one, so that across the seeds the cancel lands anywhere
@@ -335,9 +387,9 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
               )
             // a reload after it: refused at once if the cancel left the keys failed
             _ <- files.hold(found(p, 50))
-            after <- Forger.scoped(hot.reload(50, Some(0)))
+            after <- Forger.scoped(hot.reload(50, Some(0), IO.pure(BigInt(0))))
             read <- files.keys
-            inForce <- hot.keys.lent((vrf, _) => vrf)
+            inForce <- hot.keys.lent((vrf, _) => vrf).map(_.map(_._2))
           yield
             val live = (p.creds.vrf +: read.map(_._1)).filterNot(erased)
             assertEquals(live.size, 1, s"seed $seed: keys not erased")
@@ -455,7 +507,9 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
           e => (writing.complete(()) *> release.get).whenA(last(e))
         )
         seen <- Resource
-          .make(ok(hot.reload(50, Some(0))).start)(f => release.complete(()) *> f.cancel)
+          .make(ok(hot.reload(50, Some(0), IO.pure(BigInt(0)))).start)(f =>
+            release.complete(()) *> f.cancel
+          )
           .use(reloading =>
             IO.race(writing.get, reloading.join)
               .flatMap {

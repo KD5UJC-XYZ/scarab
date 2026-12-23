@@ -117,10 +117,12 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   without the preparation (`NodeKernel/Forge.hs:281-305, 755-772` at `ee9649b0`; rc-2026w49 started over). The
   selections of the eras before Conway are given up as soon as the tip changes. If preparing
   runs past the slot, the block is still forged for it, late, before any later slot is looked at
-  (`NodeKernel/Forge.hs:125-127, 165-173`), but not once the credentials were replaced or forging was disabled
-  meanwhile, which ends the reference's forging thread (`NodeKernel.hs:836-844`). A slot that has passed before the
-  node looks ahead to it is passed over, where the reference would still forge it if it leads it
-  (`NodeKernel/Forge.hs:156-173`; [#1811](https://github.com/KD5UJC-XYZ/scarab/issues/1811)). Each chunk revalidates at most 256 tickets in
+  (`NodeKernel/Forge.hs:125-127, 165-173`). Under every build, credentials that a reload installs sign no slot
+  before the one they came into force in: a reload ends the reference's forging thread, and the one it starts begins
+  at the current slot (`NodeKernel.hs:836-844`, `NodeKernel/Forge.hs:150-161` at `ee9649b0`). The reference may then
+  forge that current slot again where Scarab has given it up, because the VRF key changed or the reload came between
+  signing and handing over ([#1811](https://github.com/KD5UJC-XYZ/scarab/issues/1811)). Each chunk revalidates at
+  most 256 tickets in
   ticket order against the evolving ledger state. Rejected tickets advance the cursor and leave
   space for later transactions. Slot onset ends the wait for tickets or closure application and lets
   an in-flight transaction chunk finish. Preparation is used when the target slot, predecessor and
