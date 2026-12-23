@@ -296,6 +296,7 @@ class HaskellImportSuite extends CatsEffectSuite:
     "an incomplete W49 immutable row preserves the destination and removes the failed import stage"
   ) {
     import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, ok as leiosOk, point, tx}
+    import xyz.kd5ujc.scarab.storage.writeEbBody
     import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
     import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.{open, w49Schema, insertMarked}
     tempDir.use { dir =>

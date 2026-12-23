@@ -87,22 +87,62 @@
   },
   "def storage.RocksLeiosStore#collectBatch": {
    "class": "Mirror",
-   "digest": "0599f2670cca60c7",
+   "digest": "b1d295ea5e5bda7e",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "takes the oldest rows first, where the reference names no order",
+   "note": "one job of the writer, as there; takes the oldest rows first, where the reference names no order",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
      "lines": [
-      220,
-      230
+      240,
+      252
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "deleteEbsBefore"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "lines": [
+      312,
+      320
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "collect"
+    }
+   ]
+  },
+  "def storage.RocksLeiosStore#flush": {
+   "class": "Mirror",
+   "digest": "2c4701274062595c",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/WriteQueue.hs",
+     "lines": [
+      83,
+      85
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Flush"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "lines": [
+      300,
+      302
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Flush"
     }
    ]
   },
@@ -117,11 +157,11 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
      "lines": [
-      207,
-      210
+      225,
+      232
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "sqlGarbageCollect"
     }
    ]
@@ -293,7 +333,7 @@
   },
   "def storage.RocksLeiosStore#markChain": {
    "class": "Deviation",
-   "digest": "fae662a29046c45b",
+   "digest": "63726b2021b4e6ce",
    "evidence": [
     "LeiosStoreSuite",
     "LeiosBackgroundSuite"
@@ -398,6 +438,120 @@
     }
    ]
   },
+  "def storage.RocksLeiosStore#submit": {
+   "class": "Gap",
+   "digest": "af676ac925fa2da7",
+   "evidence": [
+    "LeiosWriterSuite",
+    "LeiosStoreSuite"
+   ],
+   "note": "The queue, its order, its depth, the slot freed as the writer takes the job and the seal are the reference's. A full queue and a submission abandoned are not traced, and a failure does not name the write and the place it was submitted from.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1690",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/WriteQueue.hs",
+     "lines": [
+      105,
+      155
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitJob"
+    }
+   ]
+  },
+  "def storage.RocksLeiosStore#submitThen": {
+   "class": "Mirror",
+   "digest": "68a7ab5a4af62278",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "note": "submit, with an action a test runs between the commit and the read of the receipt, which is read under a lock a promotion takes only to move the slot, as there; a point whose hash is not 32 bytes is refused to its submitter before the queue, where the reference's type has no such point",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/WriteQueue.hs",
+     "lines": [
+      105,
+      155
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitJob"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
+     "lines": [
+      67,
+      157
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "sqlInsertEbBody"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "lines": [
+      157,
+      165
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "sqlConfirmBody"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "lines": [
+      285,
+      293
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "sqlConfirmBody"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
+     "lines": [
+      165,
+      176
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "sqlInsertTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
+     "lines": [
+      184,
+      212
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "writeTxBytes"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "lines": [
+      172,
+      190
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "sqlConfirmTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "lines": [
+      294,
+      299
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "sqlConfirmTxs"
+    }
+   ]
+  },
   "def storage.RocksLeiosStore#truncateImmutable": {
    "class": "Mirror",
    "digest": "b5f95aaa530f7d1b",
@@ -460,187 +614,24 @@
     }
    ]
   },
-  "def storage.RocksLeiosStore#writeEbBody": {
+  "def storage.RocksLeiosStore#writerFailure": {
    "class": "Mirror",
-   "digest": "64059ae6888363d4",
+   "digest": "ff5520e639207467",
    "evidence": [
+    "LeiosWriterSuite",
     "LeiosStoreSuite"
    ],
-   "note": "the receipt is read after the commit under a lock a promotion takes only to move the slot, as there; the call answers once it is read, where the reference hands back a promise of its writer's queue (#1688)",
-   "structure": "differs",
+   "structure": "same",
    "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      67,
-      157
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "sqlInsertEbBody"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
-     "lines": [
-      157,
-      165
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "sqlConfirmBody"
-    },
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
      "lines": [
-      285,
-      293
+      326,
+      342
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "sqlConfirmBody"
-    }
-   ]
-  },
-  "def storage.RocksLeiosStore#writeEbBodyThen": {
-   "class": "Mirror",
-   "digest": "44434d28e49cee44",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "writeEbBody, with an action a test runs between the commit and the read of the receipt",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      67,
-      157
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "sqlInsertEbBody"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
-     "lines": [
-      157,
-      165
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "sqlConfirmBody"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
-     "lines": [
-      285,
-      293
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "sqlConfirmBody"
-    }
-   ]
-  },
-  "def storage.RocksLeiosStore#writeTxs": {
-   "class": "Mirror",
-   "digest": "6509388d33e40e22",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "the receipt is read after the commit under a lock a promotion takes only to move the slot, as there; the call answers once it is read, where the reference hands back a promise of its writer's queue (#1688)",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      165,
-      176
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "sqlInsertTxs"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      184,
-      212
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "writeTxBytes"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
-     "lines": [
-      172,
-      190
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "sqlConfirmTxs"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
-     "lines": [
-      294,
-      299
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "sqlConfirmTxs"
-    }
-   ]
-  },
-  "def storage.RocksLeiosStore#writeTxsThen": {
-   "class": "Mirror",
-   "digest": "89ef88f0ff4e0eae",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "writeTxs, with an action a test runs between the commit and the read of the receipt",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      165,
-      176
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "sqlInsertTxs"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      184,
-      212
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "writeTxBytes"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
-     "lines": [
-      172,
-      190
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "sqlConfirmTxs"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
-     "lines": [
-      294,
-      299
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "sqlConfirmTxs"
+     "symbol": "forkLinkedThread"
     }
    ]
   },
@@ -681,6 +672,12 @@
     "val storage.RocksLeiosStore.View#promoted"
    ],
    "reason": "a read through a RocksDB snapshot taken after a look at the promoted slot, where the reference reads inside one SQLite transaction (dbWithTransaction) after the same look"
+  },
+  {
+   "definitions": [
+    "def storage.RocksLeiosStore#trySubmit"
+   ],
+   "reason": "a submission that does not wait, for a caller that must know whether it would: the reference's submitJob takes this step first and always goes on to wait"
   },
   {
    "definitions": [

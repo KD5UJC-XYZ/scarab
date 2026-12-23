@@ -206,13 +206,16 @@ class LeiosStoreSuite extends CatsEffectSuite:
       (
         attempt(s.writeEbBody(short, body(1), Vector.empty, SortedMap.empty)),
         attempt(s.lookupEbBody(short)),
-        attempt(s.promoteToImmutable(slot(2), Vector(short)))
-      ).mapN((written, read, promoted) =>
+        attempt(s.promoteToImmutable(slot(2), Vector(short))),
+        // refused before it is a job of the writer, which goes on
+        attempt(s.writeEbBody(point(1, 1), body(1), Vector.empty, SortedMap.empty))
+      ).mapN { (written, read, promoted, next) =>
         assertEquals(
           Vector(written.void, read.void, promoted),
           Vector.fill(3)(Left(LeiosStoreError.HashLength(2)))
         )
-      )
+        assertEquals(next, Right(present()))
+      }
     }
   }
 
@@ -1019,7 +1022,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
       val (left, taken, cut) = (point(5, 1), point(5, 2), point(15, 3))
       def write(s: RocksLeiosStore[IO], at: EbPoint)(between: IO[Unit])(using
           Handle[IO, LeiosStoreError]
-      ) = s.writeEbBodyThen(at, body(2), Vector.empty, txsOf(2))(between)
+      ) = s.writeThen(LeiosWrite.EbBody(at, body(2), Vector.empty, txsOf(2)))(between)
       store(dir / "leios").use(s =>
         ok(
           for
@@ -1031,10 +1034,12 @@ class LeiosStoreSuite extends CatsEffectSuite:
             promoted <- write(s, taken)(s.promoteToImmutable(slot(6), Vector(taken)))
             // and the same of transactions, whose point a promotion passed as it left it out
             _ <- s.writeEbBody(cut, body(2), Vector.empty, SortedMap.empty)
-            txs <- s.writeTxsThen(cut, txsOf(2))(s.promoteToImmutable(slot(16), Vector.empty))
+            txs <- s.writeThen(LeiosWrite.Txs(cut, txsOf(2)))(
+              s.promoteToImmutable(slot(16), Vector.empty)
+            )
             // a truncation takes the promoted copy away between the two
             _ <- s.garbageCollect
-            truncated <- s.writeTxsThen(taken, txsOf(2))(s.truncateImmutable(slot(5)))
+            truncated <- s.writeThen(LeiosWrite.Txs(taken, txsOf(2)))(s.truncateImmutable(slot(5)))
           yield
             assertEquals(omitted, BodyWriteReceipt.BodyUnavailable)
             assertEquals(volatile, Some(body(2).encoded -> txsOf(2)), "the write had landed")
@@ -1050,8 +1055,9 @@ class LeiosStoreSuite extends CatsEffectSuite:
       // the volatile partition keeps the endorser block: it is held before the truncation in the
       // one partition and after it in the other, and in neither's reads in between
       val at = point(5, 1)
-      store(dir / "leios").use(s =>
-        TestControl.executeEmbed(
+      // the store is opened under the control too: its writer runs where it was opened
+      TestControl.executeEmbed(
+        store(dir / "leios").use(s =>
           for
             _ <- ok(s.writeEbBody(at, body(2), Vector.empty, whole))
             _ <- ok(s.promoteToImmutable(slot(6), Vector(at)))
@@ -1095,7 +1101,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
           _ <- ok(s.writeEbBody(at, body(2), Vector.empty, SortedMap(0 -> tx(0))))
           // passed and left out: the volatile partition still has the body and one transaction
           _ <- ok(s.promoteToImmutable(slot(6), Vector.empty))
-          receipt <- ok(s.writeTxsThen(at, whole)(ok(s.truncateImmutable(slot(5)))))
+          receipt <- ok(s.writeThen(LeiosWrite.Txs(at, whole))(ok(s.truncateImmutable(slot(5)))))
         yield assertEquals(receipt, confirmed(0)())
       )
   }
@@ -1210,6 +1216,152 @@ class LeiosStoreSuite extends CatsEffectSuite:
     LeiosStoreLocks
       .make[IO]
       .flatMap(locks => attempt(RocksLeiosStore.resource[IO](dir, locks).use_))
+
+  /** `s` with its writer busy until the `IO` given back is run: it holds a write of a body at `at`,
+    * committed and not yet confirmed.
+    */
+  private def busy(s: RocksLeiosStore[IO], at: EbPoint): IO[IO[Unit]] =
+    for
+      (taken, open) <- (IO.deferred[Unit], IO.deferred[Unit]).tupled
+      _ <- IO.uncancelable(poll =>
+        ok(
+          s.submitThen(LeiosWrite.EbBody(at, body(1), Vector.empty, SortedMap.empty), poll)(
+            taken.complete(()) *> open.get
+          )
+        )
+      )
+      _ <- taken.get
+    yield open.complete(()).void
+
+  private def submitted[R](s: LeiosStore[IO], write: LeiosWrite[R]): IO[LeiosPromise[IO, R]] =
+    IO.uncancelable(poll => ok(s.submit(write, poll)))
+
+  dirs.test("a receipt waits for the blob commit") { dir =>
+    // `testReceiptCommitBarrier`, ouroboros-consensus ee9649b0
+    // `ouroboros-consensus/test/leios-storage-test/Test/Ouroboros/Storage/LeiosDB.hs`, whose
+    // barrier is a second SQLite connection's lock; here the writer is held by another write
+    val at = point(5, 1)
+    TestControl.executeEmbed(
+      store(dir / "leios").use(s =>
+        for
+          _ <- ok(s.writeEbBody(at, body(1), Vector.empty, SortedMap.empty))
+          open <- busy(s, point(5, 2))
+          promise <- submitted(s, LeiosWrite.Txs(at, txsOf(1)))
+          pending <- ok(promise.await).map(_.some).timeoutTo(1.second, IO.none)
+          _ <- open
+          receipt <- ok(promise.await)
+        yield
+          assertEquals(pending, None)
+          assertEquals(receipt, confirmed(0)())
+      )
+    )
+  }
+
+  dirs.test("a store released with writes in its queue has them all, made in their order") { dir =>
+    // bodies and then their transactions, which a write made before its body would drop: as many as
+    // the queue holds, none of them waited for, behind a write that lasts into the release
+    val points = Vector.tabulate(LeiosWriter.Depth / 2)(i => point(10L + i, i))
+    val writes: Vector[LeiosWrite[?]] =
+      points.map(LeiosWrite.EbBody(_, body(2), Vector.empty, SortedMap.empty)) ++
+        points.map(LeiosWrite.Txs(_, txsOf(2)))
+    for
+      (s, release) <- store(dir / "leios").allocated
+      open <- busy(s, point(5, 2))
+      promises <- writes.traverse(w => submitted(s, w).map(p => attempt(p.await).map(_.isRight)))
+      _ <- release.both(open)
+      landed <- promises.sequence
+      after <- attempt(s.writeEbBody(point(90, 1), body(1), Vector.empty, SortedMap.empty))
+      held <- store(dir / "leios").use(again =>
+        ok(points.traverse(again.stored(Volatile, _)).product(again.scanEbPoints))
+      )
+    yield
+      assertEquals(landed, writes.map(_ => true))
+      assertEquals(after, Left(LeiosStoreError.Closed))
+      assertEquals(held._1, points.map(_ => Some(body(2).encoded -> txsOf(2))))
+      assertEquals(held._2, point(5, 2) +: points)
+  }
+
+  dirs.test("the writes queued behind a job of a collection run before its next one") { dir =>
+    // three jobs' worth of rows to collect; the first is queued before a write, the others after
+    val old = Vector.tabulate(2 * RocksLeiosStore.GcBatch + 1)(i => point(1L + i, i))
+    val late = point(100, 1)
+    TestControl.executeEmbed(
+      store(dir / "leios").use(s =>
+        for
+          _ <- ok(old.traverse_(s.writeEbBody(_, body(1), Vector.empty, txsOf(1))))
+          open <- busy(s, point(200, 2))
+          collecting <- ok(s.garbageCollect).start
+          // its first job is in the queue once nothing else can run
+          pending <- collecting.join.map(_.some).timeoutTo(1.second, IO.none)
+          left <- IO.deferred[Int]
+          write <- IO.uncancelable(poll =>
+            ok(
+              s.submitThen(LeiosWrite.EbBody(late, body(1), Vector.empty, txsOf(1)), poll)(
+                ok(s.points(Volatile)).flatMap(p => left.complete(p.count(old.contains))).void
+              )
+            )
+          )
+          // the slot a job deletes below is the one of its turn, and a promotion does not wait for
+          // the writer
+          _ <- ok(s.promoteToImmutable(slot(100), Vector.empty))
+          before <- ok(s.points(Volatile))
+          _ <- open
+          receipt <- ok(write.await)
+          during <- left.get
+          _ <- collecting.joinWithNever
+          after <- ok(s.points(Volatile))
+        yield
+          assertEquals(pending, None)
+          assertEquals(before, old :+ point(200, 2))
+          assertEquals(receipt, present(0))
+          assertEquals(during, old.size - RocksLeiosStore.GcBatch)
+          assertEquals(after, Vector(late, point(200, 2)))
+      )
+    )
+  }
+
+  dirs.test("a flush ends once every write accepted before it has landed") { dir =>
+    val at = point(5, 1)
+    TestControl.executeEmbed(
+      store(dir / "leios").use(s =>
+        for
+          open <- busy(s, point(5, 2))
+          _ <- submitted(s, LeiosWrite.EbBody(at, body(1), Vector.empty, txsOf(1)))
+          flushing <- ok(s.flush).start
+          pending <- flushing.join.map(_.some).timeoutTo(1.second, IO.none)
+          _ <- open *> flushing.joinWithNever
+          held <- ok(s.stored(Volatile, at))
+        yield
+          assertEquals(pending, None)
+          assertEquals(held, Some(body(1).encoded -> txsOf(1)))
+      )
+    )
+  }
+
+  dirs.test("a write that fails stops the store's writes and not its reads") { dir =>
+    object Broken extends RuntimeException with scala.util.control.NoStackTrace
+    val at = point(5, 1)
+    val stopped = Left(LeiosStoreError.WriterStopped(LeiosStoreError.Io(Broken)))
+    store(dir / "leios").use(s =>
+      for
+        failed <- attempt(
+          s.writeThen(LeiosWrite.EbBody(at, body(1), Vector.empty, txsOf(1)))(IO.raiseError(Broken))
+        )
+        failure <- s.writerFailure
+        later <- (
+          attempt(s.writeTxs(at, txsOf(1))).map(_.void),
+          attempt(s.trySubmit(LeiosWrite.Txs(at, txsOf(1)))).map(_.void),
+          attempt(s.garbageCollect),
+          attempt(s.flush)
+        ).mapN(Vector(_, _, _, _))
+        held <- ok(s.lookupEbBody(at))
+      yield
+        assertEquals(failed, Left(LeiosStoreError.Io(Broken)))
+        assertEquals(failure, LeiosStoreError.Io(Broken))
+        assertEquals(later, Vector.fill(4)(stopped))
+        assertEquals(held, Some(body(1).encoded))
+    )
+  }
 
 object LeiosStoreSuite:
   def slot(n: Long): Word64 =

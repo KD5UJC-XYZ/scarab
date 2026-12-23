@@ -9,7 +9,6 @@ import fs2.io.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, BytesSize, EbFetchState, LeiosJobPool}
-import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.LeiosBlock
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotifyServer, NetworkError}
@@ -19,17 +18,16 @@ import xyz.kd5ujc.scarab.node.forge.{
   ForgeFixture,
   ForgedLeiosEb
 }
-import xyz.kd5ujc.scarab.protocol.{EbPoint, HfcHeader, TxBitmaps}
+import xyz.kd5ujc.scarab.protocol.{HfcHeader, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{
-  BodyWriteReceipt,
-  ForwardingLeiosStore,
+  LandingLeiosStore,
   LeiosEb,
   LeiosStore,
   LeiosStoreError,
   LeiosStoreLocks,
   LeiosStoreSuite,
-  LocalFill,
+  LeiosWrite,
   RocksLeiosStore
 }
 
@@ -311,14 +309,11 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
 
   /** A store whose writes of a body first run `gate`. */
   private final class Gated(underlying: LeiosStore[IO], gate: IO[Unit])
-      extends ForwardingLeiosStore(underlying):
-    override def writeEbBody(
-        point: EbPoint,
-        body: LeiosEb,
-        fills: Vector[LocalFill],
-        txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]): IO[BodyWriteReceipt] =
-      gate *> underlying.writeEbBody(point, body, fills, txs)
+      extends LandingLeiosStore(underlying):
+    def landing[R](write: LeiosWrite[R])(land: IO[R])(using Raise[IO, LeiosStoreError]): IO[R] =
+      write match
+        case LeiosWrite.EbBody(_, _, _, _) => gate *> land
+        case LeiosWrite.Txs(_, _)          => land
 
   dirs.test("the announcement's point is recorded at the size of the forged body") { dir =>
     rig(dir / "leios").use { (node, store, acquired) =>

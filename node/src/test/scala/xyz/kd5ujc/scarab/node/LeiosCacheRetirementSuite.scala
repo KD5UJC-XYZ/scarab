@@ -17,7 +17,8 @@ import xyz.kd5ujc.scarab.storage.{
   LeiosStoreLocks,
   LeiosStoreSuite,
   RocksLeiosStore,
-  UnexpectedLeiosStore
+  UnexpectedLeiosStore,
+  writeEbBody
 }
 
 /** The transaction cache retired before a promotion (`testCacheFence` and `testLateCacheReceipt`,

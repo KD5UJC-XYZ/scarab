@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.consensus.{HeaderRules, Praos2}
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.effect.{Async, Clock, Deferred, Ref, Resource}
-import cats.effect.std.{AtomicCell, Queue, Semaphore}
+import cats.effect.std.{AtomicCell, Queue}
 import cats.mtl.Raise
 import cats.syntax.all.*
 import fs2.Stream
@@ -332,16 +332,16 @@ object LeiosFetchNode:
     LeiosFetchKernel.Forecasts(slot => forecast(rules, immutable, reached(slot)), horizon)
 
   /** The node's fetch over `store`, from its complete closures at or after `immutableTip`
-    * ([[LeiosFetchKernel.initialized]]). Its writes take a slot each of one writers' queue its
-    * peers share ([[LeiosFetchArrival.WriterQueueDepth]]), and the store's failure goes to `fatal`,
-    * which stops the node. What it acquires is emitted on `acquisitions`, the node's broadcast,
-    * which its LeiosNotify servers ([[notifier]]) read too. `onset` places a slot on the wall clock
-    * since the system start, and `slotOnset` in picoseconds since the Unix epoch, which the age of
-    * an announcement is read from, judged by `limits`. The servers are pruned to the slot of the
-    * immutable tip `immutableTipNow` reads, and relay a vote until the end of its election slot's
-    * vote window, `voteDeadline`, in picoseconds since the Unix epoch. A body's transactions are
-    * taken from the node's mempool where it holds them, `mempool` ([[LeiosMempoolTxs]]), and its
-    * handlers keep the node's transaction cache `txCache` ([[LeiosTxCache]]).
+    * ([[LeiosFetchKernel.initialized]]). Its writes go to the store's one writer
+    * ([[LeiosStore.submit]]), and the store's failure to `fatal`, which stops the node. What it
+    * acquires is emitted on `acquisitions`, the node's broadcast, which its LeiosNotify servers
+    * ([[notifier]]) read too. `onset` places a slot on the wall clock since the system start, and
+    * `slotOnset` in picoseconds since the Unix epoch, which the age of an announcement is read
+    * from, judged by `limits`. The servers are pruned to the slot of the immutable tip
+    * `immutableTipNow` reads, and relay a vote until the end of its election slot's vote window,
+    * `voteDeadline`, in picoseconds since the Unix epoch. A body's transactions are taken from the
+    * node's mempool where it holds them, `mempool` ([[LeiosMempoolTxs]]), and its handlers keep the
+    * node's transaction cache `txCache` ([[LeiosTxCache]]).
     */
   def create[F[_]: Async](
       store: LeiosStore[F],
@@ -362,10 +362,9 @@ object LeiosFetchNode:
       LeiosFetchKernel
         .initialized[F, Long](store, prng, immutableTip)
         .flatMap(LeiosFetchShared.create[F, Long](_, txCache, acquisitions)),
-      Semaphore[F](LeiosFetchArrival.WriterQueueDepth),
       AtomicCell[F].of(LeiosCentral.empty[F]),
       Queue.unbounded[F, AnnouncedEb]
-    ).mapN((shared, slots, central, forgedEbs) =>
+    ).mapN((shared, central, forgedEbs) =>
       new LeiosFetchNode(
         shared,
         LeiosFetchArrival(
@@ -373,7 +372,6 @@ object LeiosFetchNode:
           store,
           LeiosFetchStaticEnv.demo,
           fatal,
-          slots,
           mempool,
           prevalidate
         ),

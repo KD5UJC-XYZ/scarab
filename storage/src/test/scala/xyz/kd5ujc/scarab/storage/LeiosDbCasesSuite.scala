@@ -27,11 +27,11 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, TxLocation}
   *
   * Of the receipts' cases, two drive SQLite's transactions from a second connection and have none
   * either: a commit held back by another connection's write lock, and one its deferred foreign key
-  * refuses. A write here commits inside the call that gives the receipt, which has none to give if
-  * the commit fails. The two cases of the transaction cache, which the reference runs over each of
-  * its two caches, are in the node's `LeiosCacheRetirementSuite`, over the one cache here. Where
-  * the reference pauses its tracer inside a promotion or a truncation, a case here runs at the same
-  * place.
+  * refuses. [[LeiosStoreSuite]] holds the commit back with another write of the writer's, and has a
+  * write that fails after its commit, whose submitter gets the failure and no receipt. The two
+  * cases of the transaction cache, which the reference runs over each of its two caches, are in the
+  * node's `LeiosCacheRetirementSuite`, over the one cache here. Where the reference pauses its
+  * tracer inside a promotion or a truncation, a case here runs at the same place.
   */
 class LeiosDbCasesSuite extends CatsEffectSuite:
   import LeiosDbCasesSuite.*
