@@ -1002,7 +1002,10 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     })
   }
 
-  test("W49 starts preparation again on a replacement tip and signs on that predecessor") {
+  // Preparing works on the tip it starts on and never starts again: a block prepared on a tip that
+  // changes before its slot is not forged, and the slot's block is made without preparation
+  // (ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:281-305` and the note at `:755-772`)
+  test("a tip that changes while the block is prepared leaves the slot to an unprepared block") {
     import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
     val first = BigInt(5000)
     val target = first + 1
@@ -1032,12 +1035,68 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
         preparedOn <- tips.get
         chain <- h.chain
       yield
-        assertEquals(preparedOn.size, 2)
+        assertEquals(preparedOn.size, 1)
         assert(preparedOn.head != ChainSync.Point.Origin)
-        assertEquals(preparedOn.last, ChainSync.Point.Origin)
-        assertEquals(traced[ForgeTrace.ForgePrepared](seen).map(_.slot), Vector(target))
+        assertEquals(traced[ForgeTrace.ForgePrepared](seen).map(_.slot), Vector.empty)
+        assertEquals(traced[ForgeTrace.ForgeUnprepared](seen).map(_.slot), Vector(first, target))
         assertEquals(chain.blocks.map(_._1.slot), Vector(target))
     })
+  }
+
+  // "When preparing runs past the slot's onset, the block is forged for its slot all the same,
+  // late. Only looking ahead again tells which slot it is by then." (`runForge`,
+  // ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:125-127, 156-173`)
+  List(false, true).foreach { abandoned =>
+    test(
+      "a led slot that passes while its block is prepared is forged late, once, " +
+        (if abandoned then "also if preparing gives no block" else "from the prepared block")
+    ) {
+      import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+      val first = BigInt(5000)
+      val target = first + 1
+      val latest = target + 2
+      // the pool leads the slot between too, which passes unseen, as it does in the reference
+      val seed = seedLeading(Vector(first, target, target + 1, latest))
+      cats.effect.testkit.TestControl.executeEmbed(withHandle {
+        val p = pool(kesStart = 50, seed = seed)
+        for
+          self <- Deferred[IO, Harness]
+          looked <- Ref.of[IO, Vector[BigInt]](Vector.empty)
+          h <- harness(
+            p,
+            alone(p),
+            live = true,
+            unbounded = true,
+            build = ReferenceBuild.Leios,
+            pause = Some {
+              case Forger.Point.Preparing(slot, _) =>
+                // the tip replaced before the slot: preparing gives no block
+                looked.update(_ :+ slot) *> self.get
+                  .flatMap(_.ref.update(c => c.copy(blocks = Vector.empty)))
+                  .whenA(abandoned && slot == target)
+              case Forger.Point.Prepared(`target`) => self.get.flatMap(_.clocked(latest))
+              case _                               => IO.unit
+            }
+          )
+          _ <- self.complete(h)
+          worker <- h.forger.run.start
+          _ <- h.settled(latest).guarantee(worker.cancel)
+          events <- h.seen
+          asked <- looked.get
+          chain <- h.chain
+        yield
+          val forged = events.collect { case f: ForgeEvent.Forged => f.slot }
+          assertEquals(forged, Vector(first, target, latest))
+          assertEquals(endedIn(events), Vector(first, target, latest))
+          assertEquals(
+            traced[ForgeTrace.ForgePrepared](events).map(_.slot),
+            Vector(target).filterNot(_ => abandoned)
+          )
+          assertEquals(chain.blocks.map(_._1.slot).lastOption, Some(latest))
+          // nothing is prepared for the slot that passed
+          assertEquals(asked.filter(_ <= latest), Vector(target))
+      })
+    }
   }
 
   test("a block forged ahead of its slot keeps its time: forged before the onset, adopted after") {

@@ -113,7 +113,10 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   ahead, or not at all where `PreparedForging` is false (true by default; cardano-node `644be620`
   `Configuration/POM.hs:451, 877-878`, `Run.hs:439-442`; ouroboros-consensus `ee9649b0`
   `NodeKernel/Forge.hs:109-114, 175-177`). For a led slot it prepares
-  on the current tip and starts over on a tip change. Each chunk revalidates at most 256 tickets in
+  once, on the tip of that moment: if the tip changes before the slot, the block is forged without the
+  preparation (`NodeKernel/Forge.hs:281-305, 755-772` at `ee9649b0`; rc-2026w49 started over). If preparing
+  runs past the slot, the block is still forged for it, late, before any later slot is looked at
+  (`NodeKernel/Forge.hs:125-127, 165-173`). Each chunk revalidates at most 256 tickets in
   ticket order against the evolving ledger state. Rejected tickets advance the cursor and leave
   space for later transactions. Slot onset ends the wait for tickets or closure application and lets
   an in-flight transaction chunk finish. Preparation is used when the target slot, predecessor and
@@ -142,8 +145,8 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   (ouroboros-consensus `ee9649b0` `NodeKernel/Forge.hs:288-357`; rc-2026w49's still certified). Release builds keep
   their existing forging path. See
   ouroboros-consensus `d6856cd1`, `NodeKernel.hs:1011-1046`, `NodeKernel/Forge.hs:127-240,351-498`, and
-  `Mempool/PreparedTxs.hs:49-169`. `ScheduledForgerSuite` exercises lookahead, tip replacement and
-  ticket selection. `DijkstraCertifySuite` checks that a block forged at its slot without a preparation
+  `Mempool/PreparedTxs.hs:49-169`. `ScheduledForgerSuite` exercises lookahead, tip replacement, a
+  preparation that runs past its slot and ticket selection. `DijkstraCertifySuite` checks that a block forged at its slot without a preparation
   carries the pool's transaction, no certificate and no EB, where the node holds a certificate for its
   parent and the closure.
 - **Loaded W49 comparison, 2026-12-08 (#1689).** The default `leios-regimes` run used one Scarab
