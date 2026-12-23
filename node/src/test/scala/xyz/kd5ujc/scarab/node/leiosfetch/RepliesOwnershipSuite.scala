@@ -11,15 +11,21 @@ import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{LeiosJobPool, OfferedHalves, PeerOffer}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  Acceptance,
   ArrivalBytes,
   AttemptKey,
+  ClientRef,
   EbProgress,
   FetchDecision,
   FetchRequest,
   FetchRuntime,
   FetchTransactions,
   MonotonicTime,
+  PendingClaim,
+  PendingOwner,
   RttObservation,
+  RuntimeError,
+  RuntimeState,
   Work
 }
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, Settled}
@@ -65,7 +71,7 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
       ctx
         .client(peer)
         .use(client =>
-          assigned(ctx) *> ctx.facts.takeRequest(client).flatMap {
+          assigned(ctx, peer, MonotonicTime.of(Duration.Zero)) *> ctx.facts.takeRequest(client).flatMap {
             case Some((key, request: FetchRequest.Transactions)) =>
               picked(ctx).map(assertEquals(_, (true, Vector(1)))) *>
                 next(request, ReplyOwnership.of(ctx.facts.runtime, key, request))
@@ -74,8 +80,8 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
         )
     )
 
-  /** One pass of the decision, `peer` offering the closure. */
-  private def assigned(ctx: Context): IO[Unit] =
+  /** One pass of the decision at `at`, `from` offering the closure. */
+  private def assigned(ctx: Context, from: Int, at: MonotonicTime): IO[Unit] =
     val transactions = new FetchTransactions[IO, FetchFacts.RoundTrips, Int]:
       def atomically[A](transaction: Step[A]): IO[A] = ctx.facts.atomically(transaction)
       def withRoundTrips[A](
@@ -87,11 +93,11 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
       FetchDecision[FetchFacts.RoundTrips, Int]
         .assignRequests[IO, Unit](
           transactions,
-          MonotonicTime.of(Duration.Zero),
+          at,
           _ => Right(unbounded),
           None,
           Map.empty,
-          Map(peer -> Map(point -> PeerOffer(Some(unbounded), OfferedHalves.Closure))),
+          Map(from -> Map(point -> PeerOffer(Some(unbounded), OfferedHalves.Closure))),
           _
         )
         .map(_._1)
@@ -108,6 +114,20 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
         }
       )
     )
+
+  /** The writer has accepted what this request's answer submitted. */
+  private def claimOf(hedge: Hedge): Map[Work[EbPoint], PendingClaim[Int]] =
+    Map(
+      RuntimeState.workOf(hedge.request) ->
+        PendingClaim(PendingOwner.Network(hedge.key), Acceptance.Accepted)
+    )
+
+  private def answered(
+      ctx: Context,
+      hedge: Hedge,
+      txs: Vector[Bytes]
+  ): IO[Either[LeiosFetchFault, Unit]] =
+    ctx.transactions(hedge.from, hedge.request, txs, hedge.ownership)
 
   private val givenBack = (false, Vector(0))
 
@@ -193,28 +213,69 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
       assertEquals(arrivals, Vector((peer, point, ArrivalBytes.evicted(fixture.size))))
   )
 
-  simulated("the transactions' claim is accepted with the write and settled with its receipt")(
+  /** The fixture's body acquired, and two peers each with a request of its own for its transactions,
+    * as the decision hedges: the second is admitted once the first's reply is overdue.
+    */
+  private def hedged(ctx: Context)(
+      next: (Hedge, Hedge) => IO[Unit]
+  )(using IO[Unit]): IO[Unit] =
+    val sent = MonotonicTime.of(Duration.Zero)
+    ctx.receive(peer, fixture) *> settled *> needed(
+      (ctx.client(peer), ctx.client(otherPeer)).tupled.use((first, second) =>
+        for
+          _ <- assigned(ctx, peer, sent)
+          mine <- taken(ctx, first, peer)
+          committed <- ctx.facts.commitRequest(first, mine.key)
+          _ = assert(committed)
+          _ <- ctx.facts.observeSend(first, sent)
+          overdue <- ctx.facts.nextDeadline.map(_.getOrElse(fail("no deadline")))
+          _ <- ctx.facts.expireHeads(overdue, _ => true)
+          _ <- assigned(ctx, otherPeer, overdue)
+          theirs <- taken(ctx, second, otherPeer)
+          _ <- next(mine, theirs)
+        yield ()
+      )
+    )
+
+  private def taken(
+      ctx: Context,
+      client: ClientRef[Int],
+      from: Int
+  )(using Raise[IO, RuntimeError]): IO[Hedge] =
+    ctx.facts.takeRequest(client).map {
+      case Some((key, request: FetchRequest.Transactions)) =>
+        Hedge(from, key, request, ReplyOwnership.of(ctx.facts.runtime, key, request))
+      case other => fail(s"no request for the transactions: $other")
+    }
+
+  simulated("of two hedges one submits; its claim is accepted with the write, then its receipt's")(
     for
       gate <- hold
-      ctx <- context(Writer(txs = gate.pass.as(TxWriteReceipt.BodyPresent(both, SortedSet.empty))))
+      writes <- IO.ref(0)
+      ctx <- context(
+        Writer(txs =
+          writes.update(_ + 1) *> gate.pass.as(TxWriteReceipt.BodyPresent(both, SortedSet.empty))
+        )
+      )
       _ <- ctx.live(
-        requested(ctx)((request, ownership) =>
+        hedged(ctx)((winner, loser) =>
           for
-            sent <- ctx.transactions(peer, request, fixture.txs, ownership)
-            _ = assertEquals(sent, Right(()))
+            leased <- ctx.facts.facts.map(_.ledger.leases.keySet.toSet)
+            _ = assertEquals(leased, Set(winner.key, loser.key))
+            _ <- answered(ctx, winner, fixture.txs).map(assertEquals(_, Right(())))
             _ <- gate.awaitHeld(1)
-            held <- ctx.pending
-            _ = assertEquals(held.size, 1)
+            accepted <- ctx.facts.facts
+            _ = assertEquals(accepted.pending.toMap, claimOf(winner))
+            _ = assertEquals(accepted.ledger.leases.keySet.toSet, Set(loser.key))
             // the receipt's to complete or give back, not the handler's
             jobs <- picked(ctx)
-            _ = assertEquals(jobs, (true, Vector(1)))
-            // another copy of the same answer: its submission is the first one's
-            _ <- ctx.transactions(
-              otherPeer,
-              request,
-              fixture.txs,
-              ownership.copy(claimUseful = false.pure[Step])
-            )
+            _ = assertEquals(jobs, (true, Vector(2)))
+            _ <- answered(ctx, loser, fixture.txs).map(assertEquals(_, Right(())))
+            _ <- settled
+            offered <- writes.get
+            _ = assertEquals(offered, 1)
+            after <- ctx.facts.facts
+            _ = assertEquals(after.pending.toMap, claimOf(winner))
             arrivals <- ctx.txsArrivals
           yield assertEquals(
             arrivals,
@@ -337,6 +398,15 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
 
 object RepliesOwnershipSuite:
   val both: SortedSet[Int] = SortedSet(0, 1)
+
+  /** A peer's admitted request for the transactions, and what its handler does with its claims. */
+  final case class Hedge(
+      from: Int,
+      key: AttemptKey[Int],
+      request: FetchRequest.Transactions,
+      ownership: ReplyOwnership[Int]
+  )
+
   val refusal: LeiosStoreError = LeiosStoreError.ForgedWriteIncomplete(fixture.point, 2, 0)
 
   /** A writer each case answers for: how a body's write lands, with nothing held; what a write of
