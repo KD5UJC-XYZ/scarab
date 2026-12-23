@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.node.leiosfetch
 
 import cats.data.{NonEmptyMap, NonEmptyVector}
-import cats.effect.std.AtomicCell
 import cats.effect.{Deferred, IO, Resource}
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
@@ -185,7 +184,7 @@ object RepliesFixture:
   /** `LeiosFetchClientContext`: what the handlers run over, and what they told. */
   final case class Context(
       facts: Facts,
-      outstanding: AtomicCell[IO, FetchOutstanding[Int]],
+      outstanding: MVar[IO, FetchOutstanding[Int]],
       cache: LeiosTxCache[IO],
       store: LeiosStore[IO],
       acquisitions: SignallingRef[IO, Vector[LeiosAcquisition]],
@@ -194,7 +193,8 @@ object RepliesFixture:
       reuse: LocalReuse[IO] = noSource,
       now: FiniteDuration = 0.seconds,
       tracing: FetchEvent[Int] => IO[Unit] = _ => IO.unit,
-      prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => IO[Unit]] = None
+      prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => IO[Unit]] = None,
+      emitting: Vector[LeiosAcquisition] => IO[Unit] = _ => IO.unit
   ):
     def replies: Replies[IO, Int, Unit, Unit, Fault] =
       Replies(
@@ -204,7 +204,7 @@ object RepliesFixture:
         cache,
         reuse,
         store,
-        acquired => acquisitions.update(_ ++ acquired),
+        acquired => acquisitions.update(_ ++ acquired) *> emitting(acquired),
         IO.pure(now),
         event => tracing(event) *> events.update(_ :+ event),
         Fault.Storage(_),
@@ -294,7 +294,7 @@ object RepliesFixture:
 
     /** The transactions of all pending jobs at the point (`closureRequest`). */
     def closureRequest(point: EbPoint): IO[FetchRequest.Transactions] =
-      outstanding.get.map(o =>
+      outstanding.read.map(o =>
         o.ebState.get(point).map(_.progress) match
           case Some(EbProgress.BodyAcquired(pool)) =>
             NonEmptyMap
@@ -332,7 +332,7 @@ object RepliesFixture:
     })
     def pending: IO[Set[Work[EbPoint]]] = facts.facts.map(_.pending.keySet.toSet)
     def progress(point: EbPoint): IO[Option[EbProgress]] =
-      outstanding.get.map(_.ebState.get(point).map(_.progress))
+      outstanding.read.map(_.ebState.get(point).map(_.progress))
     def lookup(raw: Bytes): IO[Option[LeiosTxCache.State]] =
       cache.lookup.map(_(LeiosEb.hashTx(raw)))
 
@@ -343,7 +343,7 @@ object RepliesFixture:
     def assertRetired(block: Block)(using Location): IO[Unit] =
       for
         _ <- assertNoJobLeft(block.point)
-        covered <- outstanding.get.map(_.coverage.keySet.toSet)
+        covered <- outstanding.read.map(_.coverage.keySet.toSet)
         claims <- pending
         located <- cache.insertBody(block.point, block.eb)
       yield
@@ -373,7 +373,7 @@ object RepliesFixture:
           )
         )
         .rescue(e => IO.raiseError(new AssertionError(s"settings refused: $e")))
-      outstanding <- AtomicCell[IO].of(
+      outstanding <- MVar.of[IO, FetchOutstanding[Int]](
         announced(FetchOutstanding.empty[Int](StdGen.mk(0), slot(0)), block.point)
       )
       cache <- LeiosTxCache.create[IO]

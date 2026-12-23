@@ -1,0 +1,18 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def node.leiosfetch.MVar.evalModify",
+    "def node.leiosfetch.MVar.evalUpdate",
+    "def node.leiosfetch.MVar.modify",
+    "def node.leiosfetch.MVar.of",
+    "def node.leiosfetch.MVar.read",
+    "def node.leiosfetch.MVar.update",
+    "object node.leiosfetch.MVar",
+    "type node.leiosfetch.MVar"
+   ],
+   "reason": "StrictMVar over AtomicCell, with a read that takes the lock as readMVar does: a type of the reference's libraries"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/MVar.scala"
+}

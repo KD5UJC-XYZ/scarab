@@ -3,7 +3,6 @@ package xyz.kd5ujc.scarab.node.leiosfetch
 
 import cats.data.NonEmptyVector
 import cats.effect.kernel.{Async, Outcome}
-import cats.effect.std.AtomicCell
 import cats.effect.syntax.all.*
 import cats.mtl.syntax.all.*
 import cats.mtl.{Handle, Raise}
@@ -85,7 +84,7 @@ import Replies.{References, Submission}
   */
 final class Replies[F[_], P, A, G, E](
     config: FetchConfig,
-    outstanding: AtomicCell[F, FetchOutstanding[P]],
+    outstanding: MVar[F, FetchOutstanding[P]],
     facts: FetchFacts[F, P, A, G, E],
     cache: LeiosTxCache[F],
     localReuse: LocalReuse[F],
@@ -236,12 +235,12 @@ final class Replies[F[_], P, A, G, E](
 
   /** `bodyStillNeeded` (`Client/Replies.hs:684-690` at ee9649b0). */
   private def stillNeeded(point: EbPoint): F[Boolean] =
-    outstanding.get.map(_.ebState.get(point).map(_.progress).contains(EbProgress.NoBody))
+    outstanding.read.map(_.ebState.get(point).map(_.progress).contains(EbProgress.NoBody))
 
   /** `traceUnusedBody` (`Client/Replies.hs:692-702` at ee9649b0). */
   private def dropUnused(peer: P, point: EbPoint, eb: LeiosEb): F[Unit] =
     val size = BytesSize.wrap(eb.encodedSize)
-    outstanding.get.flatMap(o =>
+    outstanding.read.flatMap(o =>
       val bytes = o.ebState.get(point).map(_.progress) match
         case Some(EbProgress.BodyAcquired(_) | EbProgress.ReceivingFromForge(_)) =>
           ArrivalBytes.extra(size)
@@ -487,7 +486,7 @@ final class Replies[F[_], P, A, G, E](
         jobs.toVector.traverse_((id, job) => ReplyChecks.checkJobSize(aligned, LeiosJobId(id), job))
       )
     def checked(aligned: SortedMap[Int, Bytes], at: FiniteDuration): F[Submission] =
-      outstanding.get.flatMap { o =>
+      outstanding.read.flatMap { o =>
         val (pending, discardedAs) = o.ebState.get(point).map(_.progress) match
           case Some(EbProgress.BodyAcquired(pool)) =>
             (pool.restrictToPending(jobs), ArrivalBytes.extra(_))

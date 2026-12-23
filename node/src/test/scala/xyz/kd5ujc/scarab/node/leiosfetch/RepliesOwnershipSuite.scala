@@ -9,7 +9,12 @@ import cats.syntax.all.*
 import scala.collection.immutable.SortedSet
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{LeiosJobPool, OfferedHalves, PeerOffer}
+import xyz.kd5ujc.scarab.consensus.leios.{
+  LeiosAcquisition,
+  LeiosJobPool,
+  OfferedHalves,
+  PeerOffer
+}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   Acceptance,
   ArrivalBytes,
@@ -105,7 +110,7 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
 
   /** Whether any peer has jobs in flight, and how many requests each job left has. */
   private def picked(ctx: Context): IO[(Boolean, Vector[Int])] =
-    ctx.outstanding.get.map(o =>
+    ctx.outstanding.read.map(o =>
       (
         o.requestedJobs.nonEmpty,
         o.ebState.get(point).map(_.progress).toVector.flatMap {
@@ -294,6 +299,41 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
       assertEquals(jobs, (false, Vector.empty))
   )
 
+  // The reference's `readMVar` waits for the settlement that holds the state (Client/Replies.hs
+  // 1023 and 1135-1161 at ee9649b0), so the second answer finds no pending job and is not hashed.
+  simulated("an answer that comes as another settles the job is extra, whatever it commits to")(
+    for
+      telling <- hold
+      ctx <- context(
+        Writer(txs = IO.pure(TxWriteReceipt.BodyPresent(both, SortedSet.empty)))
+      ).map(
+        _.copy(emitting =
+          acquired => telling.pass.whenA(acquired.contains(LeiosAcquisition.EbTxs(point)))
+        )
+      )
+      others = Vector(ascii("xx zero"), ascii("xx one"))
+      _ <- ctx.live(
+        hedged(ctx)((first, second) =>
+          for
+            _ <- answered(ctx, first, fixture.txs).map(assertEquals(_, Right(())))
+            _ <- telling.awaitHeld(1)
+            late <- answered(ctx, second, others).start
+            _ <- settled
+            _ <- telling.release
+            sent <- late.joinWithNever
+          yield assertEquals(sent, Right(()))
+        )
+      )
+      arrivals <- ctx.txsArrivals
+    yield assertEquals(
+      arrivals,
+      Vector(
+        (peer, point, ArrivalBytes.good(fixture.closure)),
+        (otherPeer, point, ArrivalBytes.extra(fixture.closure))
+      )
+    )
+  )
+
   simulated("a store that refuses transactions fails the node, not the peer, and the claim goes")(
     for
       ctx <- context(Writer(refused = Some(refusal)))
@@ -358,7 +398,7 @@ class RepliesOwnershipSuite extends FailsOnUncaught:
       notes <- ctx.notes
       progress <- ctx.progress(point)
       claims <- ctx.pending
-      covered <- ctx.outstanding.get.map(_.coverage.contains(point))
+      covered <- ctx.outstanding.read.map(_.coverage.contains(point))
     yield
       assertEquals(
         faults,

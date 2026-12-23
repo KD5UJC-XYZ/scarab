@@ -155,7 +155,7 @@ class RepliesSuite extends FailsOnUncaught:
         )
         notes <- ctx.notes
         summaries <- ctx.summaries
-        o <- ctx.outstanding.get
+        o <- ctx.outstanding.read
         located <- ctx.cache.insertBody(forged.point, forged.body).map(_._2)
       yield
         assert(!confirmed)
@@ -186,7 +186,7 @@ class RepliesSuite extends FailsOnUncaught:
       )
       ended <- ctx.running(ctx.forgeMarked(forged)).soon
       notes <- ctx.notes
-      o <- ctx.outstanding.get
+      o <- ctx.outstanding.read
       located <- ctx.cache.insertBody(forged.point, forged.body).map(_._2)
     yield
       assertEquals(
@@ -248,7 +248,7 @@ class RepliesSuite extends FailsOnUncaught:
     for
       _ <- acquireBody(ctx, forgedBlock)
       _ <- ctx.facts.readiness.await.whileM_(ctx.pending.map(_.nonEmpty)).soon
-      covered <- ctx.outstanding.get.map(_.coverage.contains(forged.point))
+      covered <- ctx.outstanding.read.map(_.coverage.contains(forged.point))
       _ = assert(covered, "body acquisition established coverage")
       _ <- retireTarget(store)
     yield ()
@@ -258,7 +258,7 @@ class RepliesSuite extends FailsOnUncaught:
     val other = hashOf(LeiosEb.of(NonEmptyVector.one(ascii("other closure"))).encoded)
     ctx.outstanding.update(o =>
       o.elFocus.keys.foldLeft(o)(_.focusElection(_, ElectionFocus.Announced(other)))
-    ) *> ctx.outstanding.get.map(o => assert(!o.isFocused(forged.point)))
+    ) *> ctx.outstanding.read.map(o => assert(!o.isFocused(forged.point)))
   )
 
   over("closure summaries count confirmed network payload once")(store =>
