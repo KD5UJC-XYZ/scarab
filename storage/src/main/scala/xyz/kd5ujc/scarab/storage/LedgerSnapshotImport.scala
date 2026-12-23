@@ -354,9 +354,17 @@ object LedgerSnapshotImport:
                 )
                 .raise[F, (java.nio.file.Path, String)]
           (parent, dbName) = parentAndName
+          protectedPaths <- guard(config.ledger.toString) {
+            val ledgerPath = StaleStageCleanup.realOrNormalized(config.ledger.toNioPath)
+            config.trust match
+              case Trust.Verify(manifestFile, _) =>
+                Vector(ledgerPath, StaleStageCleanup.realOrNormalized(manifestFile.toNioPath))
+              case Trust.Unverified => Vector(ledgerPath)
+          }
           _ <- StaleStageCleanup.sweepLeased[F](
             parent,
-            StaleStageCleanup.StageMatch.LedgerImport(dbName)
+            StaleStageCleanup.StageMatch.LedgerImport(dbName),
+            exclude = protectedPaths
           )
           _ <- collision(ownedDb)
           report <- StaleStageCleanup.leasedStage[F](parent, stagePrefix(dbName)).use { stage =>

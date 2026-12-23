@@ -1208,3 +1208,90 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
         assert(JFiles.isRegularFile(regularFile.toNioPath))
     }
   }
+
+  test(
+    "explicit ledger and SCLS inputs inside eligible marked stages survive sweep while stale siblings are collected"
+  ) {
+    val codec = SclsExport.Config(
+      SclsStreaming.Config.fromInts(1024 * 1024, 1000, 4096).fold(e => fail(e.toString), identity),
+      SclsEntrySorter.Config.fromInt(1024 * 1024).fold(e => fail(e.toString), identity)
+    )
+    def interchange[A](
+        body: Handle[IO, SclsInterchange.Error] ?=> IO[A]
+    ): IO[Either[SclsInterchange.Error, A]] =
+      Handle
+        .allow[SclsInterchange.Error](body.map(_.asRight[SclsInterchange.Error]))
+        .rescue(e => IO.pure(Left(e)))
+    tempDir.use { root =>
+      for
+        input <- source(root, Era.Conway)
+        (origLedger, db, state, _) = input
+        pt = anchor(state)
+        // Place the explicitly selected ledger input inside an otherwise eligible marked stage.
+        inputStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}88888"
+        selectedLedger = inputStage / "source"
+        staleLedgerStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}10001"
+        _ <- IO.blocking {
+          JFiles.createDirectories(selectedLedger.toNioPath)
+          JFiles.writeString((inputStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+          Vector("state", "tables", "meta").foreach { name =>
+            JFiles.copy((origLedger / name).toNioPath, (selectedLedger / name).toNioPath)
+          }
+          JFiles.createDirectories(staleLedgerStage.toNioPath)
+          JFiles.writeString((staleLedgerStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+        }
+        ledgerReport <- attempt(LedgerSnapshotImport.run[IO](config(selectedLedger, db)))
+        // Export SCLS artifact into an otherwise eligible marked SCLS stage.
+        base = SclsBase.Config(db, root, pt, setup.identity)
+        sclsInputStage = root / s"${SclsImport.StagePrefix}88888"
+        selectedArtifact = sclsInputStage / "state.scls"
+        staleSclsStage = root / s"${SclsImport.StagePrefix}10001"
+        _ <- IO.blocking {
+          JFiles.createDirectories(sclsInputStage.toNioPath)
+          JFiles.writeString((sclsInputStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+          JFiles.createDirectories(staleSclsStage.toNioPath)
+          JFiles.writeString((staleSclsStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+        }
+        _ <- interchange(
+          SclsInterchange.exportFile[IO](
+            SclsInterchange.ExportConfig(
+              base,
+              selectedArtifact,
+              SclsRecord.Summary("excluded input test", "Scarab", None),
+              codec
+            )
+          )
+        ).map(_.fold(e => fail(e.toString), identity))
+        target = root / "target"
+        _ <- IO.blocking {
+          JFiles.createDirectories((target / "immutable").toNioPath)
+          val files = JFiles.list((db / "immutable").toNioPath)
+          try
+            files.iterator().asScala.foreach { p =>
+              JFiles.copy(p, (target / "immutable").toNioPath.resolve(p.getFileName))
+            }
+          finally files.close()
+        }
+        _ <- ok(NetworkIdentityFile.write[IO](target, setup.identity))
+        sclsReport <- interchange(
+          SclsInterchange.importFile[IO](
+            SclsInterchange.ImportConfig(
+              base,
+              selectedArtifact,
+              target,
+              setup.geometry.byron.epochSlots,
+              SclsImport.Config(codec)
+            )
+          )
+        )
+      yield
+        assert(ledgerReport.isRight, ledgerReport.toString)
+        assert(JFiles.isRegularFile((selectedLedger / "state").toNioPath))
+        assert(
+          !JFiles.exists(staleLedgerStage.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        )
+        assert(sclsReport.isRight, sclsReport.toString)
+        assert(JFiles.isRegularFile(selectedArtifact.toNioPath))
+        assert(!JFiles.exists(staleSclsStage.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+    }
+  }

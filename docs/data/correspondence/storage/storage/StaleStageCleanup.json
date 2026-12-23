@@ -3,11 +3,11 @@
   {
    "definitions": [
     "def storage.StaleStageCleanup.deleteChildDirectory",
-    "def storage.StaleStageCleanup.deleteChildFile",
     "def storage.StaleStageCleanup.holdStageLease",
     "def storage.StaleStageCleanup.leasedStage",
     "def storage.StaleStageCleanup.listChildDirectories",
     "def storage.StaleStageCleanup.matches",
+    "def storage.StaleStageCleanup.realOrNormalized",
     "def storage.StaleStageCleanup.sweepLeased",
     "enum storage.StaleStageCleanup.StageMatch",
     "object storage.StaleStageCleanup",

@@ -104,6 +104,20 @@ object SclsImport:
       env: Ask[F, ConsensusMirrorEnv],
       dbLocks: xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[F]
   ): Resource[F, Prepared] =
+    resourceExcluding(base, expected, input, scratch, config, Vector.empty)
+
+  private[scls] def resourceExcluding[F[_]: Async](
+      base: SclsBase.Source[F],
+      expected: SclsAdmission.Context,
+      input: Stream[F, Byte],
+      scratch: Path,
+      config: Config,
+      exclude: Vector[java.nio.file.Path]
+  )(using
+      outer: Raise[F, Error],
+      env: Ask[F, ConsensusMirrorEnv],
+      dbLocks: xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[F]
+  ): Resource[F, Prepared] =
     val F = Async[F]
     def mapped[E](wrap: E => Error): Raise[F, E] = new Raise[F, E]:
       def functor: Functor[F] = F
@@ -328,7 +342,7 @@ object SclsImport:
       external <- Resource.eval(SclsBase.externalScratch[F](base.database, scratch))
       _ <- Resource.eval(
         StaleStageCleanup
-          .sweepLeased[F](external.toNioPath, StaleStageCleanup.StageMatch.SclsImport)
+          .sweepLeased[F](external.toNioPath, StaleStageCleanup.StageMatch.SclsImport, exclude)
       )
       prepared <- StaleStageCleanup
         .leasedStage[F](external.toNioPath, StagePrefix)

@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.storage
 
 import cats.effect.IO
+import cats.syntax.all.*
 import java.nio.file.Files as JFiles
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
@@ -242,6 +243,84 @@ class StateBackingSuite extends CatsEffectSuite:
         assert(JFiles.isSymbolicLink(swappedSym), "replaced symlink must not be unlinked")
         assertEquals(JFiles.readString(outsideFile), "untouched")
         assertEquals(JFiles.readString(swappedDir.resolve("fresh.txt")), "new-owner")
+    }
+  }
+
+  test(
+    "leasedStage finalizer preserves a replacement directory on both normal and failing exit, and interrupted draining keeps .scarab-stage-lock recoverable"
+  ) {
+    tempDir.use { dir =>
+      val parent = dir.toNioPath
+      DatabaseOwnership.Locks.resource[IO].use { locks =>
+        given DatabaseOwnership.Locks[IO] = locks
+        for
+          // 1. Replacement during normal release and during failing exit: neither deletes replacement.
+          _ <- Vector(false, true).traverse_ { shouldFail =>
+            for
+              captured <- IO.ref(Option.empty[java.nio.file.Path])
+              outcome <- ok {
+                StaleStageCleanup
+                  .leasedStage[IO](parent, ".db.import-")
+                  .use { stage =>
+                    val stagePath = stage.toNioPath
+                    val moved = parent.resolve(s"moved-$shouldFail")
+                    captured.set(Some(stagePath)) *>
+                      IO.blocking {
+                        JFiles.move(stagePath, moved)
+                        JFiles.createDirectories(stagePath)
+                        JFiles.writeString(stagePath.resolve("replacement.txt"), "keep-me")
+                      } *>
+                      (if shouldFail then IO.raiseError(new RuntimeException("boom")) else IO.unit)
+                  }
+              }.attempt
+              stagePath <- captured.get.map(_.getOrElse(fail("stage path not captured")))
+              kept <- IO.blocking(JFiles.readString(stagePath.resolve("replacement.txt")))
+            yield
+              assertEquals(outcome.isLeft, shouldFail)
+              assertEquals(kept, "keep-me")
+          }
+          // 2. Interrupted drain leaves .scarab-stage-lock intact so the next sweep recovers it.
+          blockedStage = parent.resolve(".db.import-99999")
+          lockedSub = blockedStage.resolve("000-locked")
+          lockedPerms = java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x")
+          openPerms = java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x")
+          _ <- IO.blocking {
+            JFiles.createDirectories(lockedSub)
+            JFiles.writeString(lockedSub.resolve("payload.sst"), "bulk")
+            JFiles.writeString(blockedStage.resolve(StaleStageCleanup.StageLockFile), "")
+            JFiles.setPosixFilePermissions(lockedSub, lockedPerms)
+          }
+          failedDrain <- IO.blocking(
+            StaleStageCleanup.deleteChildDirectory(
+              parent,
+              blockedStage.getFileName,
+              deferRootFile = Some(StaleStageCleanup.StageLockFile)
+            )
+          )
+          markerSurvived <- IO.blocking(
+            JFiles.isRegularFile(
+              blockedStage.resolve(StaleStageCleanup.StageLockFile),
+              java.nio.file.LinkOption.NOFOLLOW_LINKS
+            )
+          )
+          _ <- IO.blocking(JFiles.setPosixFilePermissions(lockedSub, openPerms))
+          _ <- ok(
+            StaleStageCleanup.sweepLeased[IO](
+              parent,
+              StaleStageCleanup.StageMatch.LedgerImport("db")
+            )
+          )
+          goneAfterRecovery <- IO.blocking(
+            !JFiles.exists(blockedStage, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+          )
+        yield
+          assert(
+            failedDrain.isLeft,
+            s"expected drain failure on unwritable child, got $failedDrain"
+          )
+          assert(markerSurvived, ".scarab-stage-lock must remain after interrupted drain")
+          assert(goneAfterRecovery, "subsequent sweep must collect recovered stage")
+      }
     }
   }
 

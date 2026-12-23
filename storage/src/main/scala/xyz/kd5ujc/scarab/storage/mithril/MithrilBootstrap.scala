@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.storage.mithril
 
 import cats.Functor
 import scala.util.Using
-import cats.effect.{Async, Resource}
+import cats.effect.Async
 import cats.mtl.{Ask, Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -257,33 +257,16 @@ object MithrilBootstrap:
           _ <- StaleStageCleanup.sweepLeased[F](
             parent,
             StaleStageCleanup.StageMatch.Mithril(destName),
-            exclude = cachedReal
+            exclude = cachedReal.toVector
           )
-          stage = Resource.make(
-            guard(destination.toString)(
-              Path.fromNioPath(JFiles.createTempDirectory(parent, stagePrefix(destName)))
-            )
-          )(path =>
-            Option(path.toNioPath.getFileName).traverse_ { name =>
-              guard(path.toString)(StaleStageCleanup.deleteChildDirectory(parent, name)).flatMap {
-                case Right(_)  => F.unit
-                case Left(err) => StorageError.Io(path.toString, err).raise[F, Unit]
-              }
-            }
-          )
-          result <- stage.use { path =>
-            for
-              prepared <- StaleStageCleanup
-                .holdStageLease[F](path.toNioPath)
-                .use(_ => prepare(path))
-              _ <- guard(path.toString)(
-                StaleStageCleanup.deleteChildFile(path.toNioPath, StaleStageCleanup.StageLockFile)
-              ).flatMap {
-                case Right(()) => F.unit
-                case Left(err) => StorageError.Io(path.toString, err).raise[F, Unit]
-              }
-              _ <- publish(path, ownedDestination, DirectorySync.native[F])
-            yield prepared
+          result <- StaleStageCleanup.leasedStage[F](parent, stagePrefix(destName)).use {
+            outerStage =>
+              val payload = outerStage / "db"
+              for
+                _ <- guard(payload.toString)(JFiles.createDirectory(payload.toNioPath))
+                prepared <- prepare(payload)
+                _ <- publish(payload, ownedDestination, DirectorySync.native[F])
+              yield prepared
           }
         yield result
       }

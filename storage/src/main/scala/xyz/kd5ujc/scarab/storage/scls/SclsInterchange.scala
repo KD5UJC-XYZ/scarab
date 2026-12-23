@@ -203,6 +203,8 @@ object SclsInterchange:
           Files.isRegularFile(config.input.toNioPath, LinkOption.NOFOLLOW_LINKS)
         )
         _ <- lift(Either.cond(inputRegular, (), Error.SourceNotRegular(config.input)))
+        inputReal <- guard(config.input)(StaleStageCleanup.realOrNormalized(config.input.toNioPath))
+        protectedInputs = Vector(inputReal)
         report <- DatabaseOwnership.resourceResolved[F](config.db).use { ownedTarget =>
           for
             targetParent <- Option(ownedTarget.toNioPath.getParent) match
@@ -218,7 +220,8 @@ object SclsInterchange:
                 )
             _ <- StaleStageCleanup.sweepLeased[F](
               targetParent,
-              StaleStageCleanup.StageMatch.SclsImport
+              StaleStageCleanup.StageMatch.SclsImport,
+              exclude = protectedInputs
             )
             targetMarked <- PlutusVmDatabase.isScalusMarked[F](ownedTarget.toNioPath)
             _ <- lift(
@@ -252,12 +255,13 @@ object SclsInterchange:
                 )
                 scratch = Path.fromNioPath(targetParent)
                 published <- SclsImport
-                  .resource[F](
+                  .resourceExcluding[F](
                     base,
                     base.context,
                     files.readAll(config.input),
                     scratch,
-                    config.codec
+                    config.codec,
+                    protectedInputs
                   )
                   .use { prepared =>
                     LedgerSnapshotImport.publish[F](

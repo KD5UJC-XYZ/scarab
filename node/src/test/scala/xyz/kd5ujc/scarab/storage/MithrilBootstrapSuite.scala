@@ -556,8 +556,9 @@ class MithrilBootstrapSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     "stale leased Mithril stages and nested import stages are removed while overlapping-name, cached-input, unleased, live, symlink and non-directory entries stay intact"
   ) {
     StorageTestKit.tempDir.use { root =>
-      // Use a cached input whose name starts with `.db.mithril-` to verify operator inputs survive.
-      val cache = root / s"${Bootstrap.stagePrefix("db")}backup"
+      // Use a numeric-suffixed, marked directory as cached input so only the explicit exclusion
+      // protects it, alongside an eligible stale sibling that is collected.
+      val cache = root / s"${Bootstrap.stagePrefix("db")}88888"
       val requested = config(root, Client.Source.Cached(cache))
       val client = new Client[IO]:
         def acquire(request: Client.Request, work: Path)(using
@@ -578,6 +579,7 @@ class MithrilBootstrapSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       for
         _ <- IO.blocking {
           Files.createDirectory(cache.toNioPath)
+          Files.writeString((cache / StaleStageCleanup.StageLockFile).toNioPath, "")
           Files.writeString((cache / "cached-input").toNioPath, "operator-cache")
           Files.createDirectories(outsideTop.toNioPath)
           Files.writeString((outsideTop / "keep.txt").toNioPath, "top-safe")
