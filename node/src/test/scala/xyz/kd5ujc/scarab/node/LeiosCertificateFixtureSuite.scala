@@ -454,7 +454,10 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
       val election = ElId(Word64.fromUnsigned(505468L), announced.issuer.bytes)
       assertEquals(
         out.elFocus.get(election),
-        Some(xyz.kd5ujc.scarab.consensus.leios.ElectionFocus.Certified(announced.announcement.hash))
+        Some(
+          xyz.kd5ujc.scarab.consensus.leios.fetch.ElectionFocus
+            .Certified(announced.announcement.hash)
+        )
       )
   }
 

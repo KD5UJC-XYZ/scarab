@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.consensus.leios.fetch
 
 import xyz.kd5ujc.scarab.codec.DomainError
-import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, IsBigLedgerPeer, LeiosFetchStaticEnv}
+import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, IsBigLedgerPeer}
 import xyz.kd5ujc.scarab.protocol.LeiosFetch
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -131,6 +131,9 @@ final case class FetchConfig private (
     case IsBigLedgerPeer.NotBigLedgerPeer => peerCredit
 
 object FetchConfig:
+  /** `maxLeiosTxsRequestBytesSize` (`LeiosFetch/Type.hs:218-219` at d6856cd1). */
+  val MaxLeiosTxsRequestBytesSize: BytesSize = BytesSize.wrap(500L * 1000L)
+
   /** Requests queued or sent at one peer, those for no bytes among them; the wire's pipeline has
     * the same bound (`maxOutstandingRequests`, `Config.hs:51-54` at ee9649b0).
     */
@@ -172,7 +175,7 @@ object FetchConfig:
     val transactions = settings.jobTransactions
     for
       _ <- Either.cond(
-        target > 0 && target <= LeiosFetchStaticEnv.MaxLeiosTxsRequestBytesSize.toLong,
+        target > 0 && target <= MaxLeiosTxsRequestBytesSize.toLong,
         (),
         InvalidFetchSettings.JobTargetOutOfRange
       )

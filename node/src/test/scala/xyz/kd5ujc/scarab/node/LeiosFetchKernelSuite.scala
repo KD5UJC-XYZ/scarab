@@ -94,7 +94,7 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
       shared: LeiosFetchShared[IO, Int],
       env: LeiosFetchStaticEnv,
       currentSlot: IO[Option[Word64]],
-      forecasts: IO[LeiosFetchKernel.Forecasts[E]],
+      forecasts: IO[FetchKernel.Forecasts[E]],
       immutableTips: Stream[IO, BigInt],
       defect: Throwable => IO[Unit]
   ): Resource[IO, Unit] =

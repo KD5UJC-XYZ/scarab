@@ -515,29 +515,9 @@
     }
    ]
   },
-  "val consensus.leios.LeiosFetchStaticEnv.MaxLeiosTxsRequestBytesSize": {
-   "class": "Mirror",
-   "digest": "eaef2807769f2230",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoOnlyTestFetch.hs",
-     "lines": [
-      228,
-      229
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "maxLeiosTxsRequestBytesSize"
-    }
-   ]
-  },
   "val consensus.leios.LeiosFetchStaticEnv.demo": {
    "class": "Mirror",
-   "digest": "ea5afbfdb42971fe",
+   "digest": "7c6c1bfc0938f6dd",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],

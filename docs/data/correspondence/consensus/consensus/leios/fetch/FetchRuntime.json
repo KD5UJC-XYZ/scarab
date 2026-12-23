@@ -2,7 +2,7 @@
  "entries": {
   "class consensus.leios.fetch.FetchRuntime": {
    "class": "Gap",
-   "digest": "bd422354872154f2",
+   "digest": "d6dba012ac046320",
    "note": "the transitions as programs over cats-mtl capabilities: the facts are the Stateful state, runtimeConfig and runtimeClosing the RuntimeEnv asked for, and notifyReadiness a told RuntimeNotice; FetchFacts holds them in one Ref; FetchRuntimeSuite runs the reference's cases, and no suite compares the two (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",

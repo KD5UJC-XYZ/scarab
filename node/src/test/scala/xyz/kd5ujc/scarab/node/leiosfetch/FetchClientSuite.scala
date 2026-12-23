@@ -10,13 +10,7 @@ import java.util.Base64
 import scala.collection.immutable.SortedSet
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{
-  BytesSize,
-  ElId,
-  LeiosFetchLogic,
-  LeiosJobPool,
-  OfferedHalves
-}
+import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, ElId, LeiosJobPool, OfferedHalves}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   Acceptance,
   ArrivalBytes,
@@ -28,7 +22,8 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   MonotonicTime,
   PendingClaim,
   PendingOwner,
-  RuntimeState
+  RuntimeState,
+  TxOffsets
 }
 import xyz.kd5ujc.scarab.network.{
   FailsOnUncaught,
@@ -588,7 +583,7 @@ object FetchClientSuite:
     case _                                                   => false
 
   def offsetsOf(bitmaps: TxBitmaps): Vector[Int] =
-    LeiosFetchLogic.bitmapOffsets(
+    TxOffsets.bitmapOffsets(
       bitmaps.windows.map((window, mask) => (window.toInt, mask.toBigInt.toLong))
     )
 

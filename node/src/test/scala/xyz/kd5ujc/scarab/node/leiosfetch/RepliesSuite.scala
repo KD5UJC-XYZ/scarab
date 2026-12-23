@@ -8,18 +8,13 @@ import fs2.io.file.Files
 import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{
-  AcquiredFrom,
-  BytesSize,
-  ElectionFocus,
-  LeiosAcquisition,
-  TxState
-}
+import xyz.kd5ujc.scarab.consensus.leios.{AcquiredFrom, BytesSize, LeiosAcquisition, TxState}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   ArrivalBytes,
   ClosureCompletion,
   ClosureSummary,
   EbProgress,
+  ElectionFocus,
   FetchEvent,
   FetchRequest
 }

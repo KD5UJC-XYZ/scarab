@@ -14,10 +14,9 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   IsBigLedgerPeer,
   LeiosFetchStaticEnv,
   LeiosNotifyPeerState,
-  LeiosVotingHorizon,
   StdGen
 }
-import xyz.kd5ujc.scarab.consensus.leios.fetch.WorkCapacities
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{LeiosVotingHorizon, WorkCapacities}
 import xyz.kd5ujc.scarab.network.{
   LeiosFetchInitiator,
   LeiosFetchPipelined,
@@ -31,7 +30,7 @@ import xyz.kd5ujc.scarab.network.{
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosNotify, LeiosTxHash}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.node.forge.OnForgedLeiosEb
-import xyz.kd5ujc.scarab.node.leiosfetch.Admission
+import xyz.kd5ujc.scarab.node.leiosfetch.{Admission, FetchKernel}
 import xyz.kd5ujc.scarab.ledger.ForgeError
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
@@ -244,7 +243,7 @@ final class LeiosFetchNode[F[_]] private (
     */
   def kernel[E](
       currentSlot: F[Option[Word64]],
-      forecasts: F[LeiosFetchKernel.Forecasts[E]],
+      forecasts: F[FetchKernel.Forecasts[E]],
       immutableTips: Stream[F, BigInt],
       defect: Throwable => F[Unit]
   ): Resource[F, Unit] =
@@ -301,8 +300,8 @@ object LeiosFetchNode:
       .flatMap(_.leftMap(Unforecast.View(_)))
 
   /** What one pass of the fetch decision forecasts from the immutable tip ([[forecast]],
-    * [[LeiosFetchKernel.Forecasts]], `Kernel.hs:549-580` at ouroboros-consensus d6856cd1). A slot
-    * older than the tip, of a point the pruning has yet to drop, gets the tip's own view.
+    * [[FetchKernel.Forecasts]], `Kernel.hs:549-580` at ouroboros-consensus d6856cd1). A slot older
+    * than the tip, of a point the pruning has yet to drop, gets the tip's own view.
     *
     * The horizon is the certification gap of the ledger at the current slot, in slots of
     * `slotMillis`, the length of a slot of the Shelley-based eras; none where the tip's era history
@@ -312,7 +311,7 @@ object LeiosFetchNode:
       rules: NodeHeaderRules[S],
       immutable: xyz.kd5ujc.scarab.consensus.Anchor[S],
       slotMillis: BigInt
-  ): LeiosFetchKernel.Forecasts[Unforecast] =
+  ): FetchKernel.Forecasts[Unforecast] =
     val anchorSlot = Word64.clamped(immutable.block.fold(BigInt(0))(_.slot))
     def reached(slot: Word64): Word64 =
       if slot.toBigInt < anchorSlot.toBigInt then anchorSlot else slot
@@ -333,7 +332,7 @@ object LeiosFetchNode:
           .toOption
         window <- Word64.from(gap).toOption
       yield LeiosVotingHorizon(current, window)
-    LeiosFetchKernel.Forecasts(slot => forecast(rules, immutable, reached(slot)), horizon)
+    FetchKernel.Forecasts(slot => forecast(rules, immutable, reached(slot)), horizon)
 
   /** The node's fetch over `store`, from its complete closures at or after `immutableTip`
     * ([[LeiosFetchKernel.initialized]]). Its writes go to the store's one writer

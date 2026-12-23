@@ -2,11 +2,16 @@
 package xyz.kd5ujc.scarab.consensus.leios
 
 import cats.data.{NonEmptyMap, NonEmptySet, NonEmptyVector}
-import munit.ScalaCheckSuite
-import org.scalacheck.{Gen, Prop}
+import munit.FunSuite
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.fetch.{LeiosTxsReplyFault, ReplyChecks, Work}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  ElectionFocus,
+  LeiosTxsReplyFault,
+  LeiosVotingHorizon,
+  ReplyChecks,
+  Work
+}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -19,7 +24,7 @@ import LeiosOrders.given
   * the cases of the same file at ee9649b0 for the certified focus and the three tiers; and cases of
   * Scarab's own for what each point's state, job pool and answer check do.
   */
-class LeiosFetchLogicSuite extends ScalaCheckSuite:
+class LeiosFetchLogicSuite extends FunSuite:
   private type Pid = Int
   private val peerA: Pid = 0
   private val peerB: Pid = 1
@@ -331,59 +336,6 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     assertEquals(d.prunes, SortedMap.empty[Pid, NonEmptyMap[EbPoint, OfferPrune]])
   }
 
-  /** Offers of one endorser block at `slots`, the payload the slot: a certified focus at the slots
-    * of `certified`, an announced one at the others.
-    */
-  private def ranked(certified: Set[Long], slots: Long*): Vector[(EbPoint, ElectionFocus, Long)] =
-    slots.toVector.map { a =>
-      val p = point(a, 'x')
-      val focus =
-        if certified(a) then ElectionFocus.Certified(p.hash) else ElectionFocus.Announced(p.hash)
-      (p, focus, a)
-    }
-
-  test("consensus voting tiers precede freshest stale work") {
-    val offers = ranked(Set.empty, 0, 105, 90, 50, 100, 89, 101, 95)
-    assertEquals(
-      LeiosFetchLogic.priorityTiers(horizon(100), offers),
-      (Vector.empty[Long], Vector[Long](90, 95, 100, 101, 105), Vector[Long](89, 50, 0))
-    )
-    // with the horizon unknown, everything is worth voting on, oldest first
-    assertEquals(
-      LeiosFetchLogic.priorityTiers(None, offers),
-      (Vector.empty[Long], Vector[Long](0, 50, 89, 90, 95, 100, 101, 105), Vector.empty[Long])
-    )
-  }
-
-  test("certified points precede both other tiers, oldest first") {
-    assertEquals(
-      LeiosFetchLogic
-        .priorityTiers(
-          horizon(100),
-          ranked(Set(100, 0, 95), 0, 105, 90, 50, 100, 89, 101, 95)
-        ),
-      (Vector[Long](0, 95, 100), Vector[Long](90, 101, 105), Vector[Long](89, 50))
-    )
-  }
-
-  test("certified points precede other points while syncing") {
-    assertEquals(
-      LeiosFetchLogic.priorityTiers(None, ranked(Set(50, 95), 100, 95, 90, 50, 0)),
-      (Vector[Long](50, 95), Vector[Long](0, 90, 100), Vector.empty[Long])
-    )
-  }
-
-  test("priority window arithmetic does not wrap at the maximum slot") {
-    val last = Word64.fromUnsigned(-1L)
-    assertEquals(
-      LeiosFetchLogic.priorityTiers(
-        Some(LeiosVotingHorizon(last, last)),
-        Vector((EbPoint(last, eb('x')), ElectionFocus.Announced(eb('x')), ()))
-      ),
-      (Vector.empty[Unit], Vector(()), Vector.empty[Unit])
-    )
-  }
-
   test("a peer is asked for what a certificate names first, then by age within the window") {
     val (stale, old, fresh) = (point(5, 'a'), point(95, 'b'), point(99, 'c'))
     val listed = Vector(stale, old, fresh).foldLeft(empty)(announced)
@@ -422,23 +374,7 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     assertEquals(asked(certified, None, budget = 1500), Vector(fresh))
   }
 
-  test("offers of one slot keep their order in every tier, and the peer's are by point") {
-    def at(s: Long, c: Char, certified: Boolean): (EbPoint, ElectionFocus, Char) =
-      val focus =
-        if certified then ElectionFocus.Certified(eb(c)) else ElectionFocus.Announced(eb(c))
-      (point(s, c), focus, c)
-    val offers = Vector(
-      at(5, 'f', certified = false),
-      at(5, 'e', certified = false),
-      at(95, 'd', certified = false),
-      at(95, 'c', certified = false),
-      at(7, 'b', certified = true),
-      at(7, 'a', certified = true)
-    )
-    assertEquals(
-      LeiosFetchLogic.priorityTiers(horizon(100), offers),
-      (Vector('b', 'a'), Vector('d', 'c'), Vector('f', 'e'))
-    )
+  test("a peer's offers of one slot are walked by point") {
     // two elections of a stale slot: the lower hash first, though the map given runs backwards
     val (lower, higher) = (point(5, 'a'), point(5, 'b'))
     val elsewhere = ElId(slot(5), Bytes(Vector.fill[Byte](28)(1)))
@@ -954,24 +890,6 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
       },
       Vector(point(1, 'a') -> Vector(0, 1), point(1, 'a') -> Vector(2))
     )
-  }
-
-  test("popLeftmostOffset as the reference's examples") {
-    def all(w: Long) = Vector.unfold(w)(LeiosFetchLogic.popLeftmostOffset)
-    assertEquals(all(0L), Vector.empty)
-    assertEquals(all(1L), Vector(63))
-    assertEquals(all(1L << 34), Vector(29))
-    assertEquals(all(Long.MinValue | (1L << 62) | 8L), Vector(0, 1, 60))
-  }
-
-  property("bitmapOffsets inverts offsetsToBitmap") {
-    Prop.forAll(Gen.containerOf[Set, Int](Gen.choose(0, 17141))) { offsets =>
-      val sorted = SortedSet.from(offsets)
-      val bitmaps = LeiosFetchLogic.offsetsToBitmap(sorted)
-      LeiosFetchLogic.bitmapOffsets(bitmaps) == sorted.toVector &&
-      bitmaps.map(_._1) == bitmaps.map(_._1).sorted.distinct &&
-      bitmaps.forall(_._2 != 0L)
-    }
   }
 
   /** The point held with one job per transaction of `ids`, and the decision's transactions requests

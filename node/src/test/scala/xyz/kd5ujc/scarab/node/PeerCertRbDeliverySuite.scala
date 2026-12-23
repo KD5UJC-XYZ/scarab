@@ -11,6 +11,7 @@ import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.leios.fetch.ElectionFocus
 import xyz.kd5ujc.scarab.consensus.{
   Anchor,
   BlockRef,
@@ -23,7 +24,6 @@ import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
 import xyz.kd5ujc.scarab.consensus.leios.{
   CertRb,
   ElId,
-  ElectionFocus,
   LeiosCertification,
   LeiosOutstanding,
   LeiosView,

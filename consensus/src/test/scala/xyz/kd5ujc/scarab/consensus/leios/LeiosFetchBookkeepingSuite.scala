@@ -6,6 +6,7 @@ import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.leios.fetch.LeiosVotingHorizon
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 

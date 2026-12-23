@@ -9,15 +9,14 @@ import cats.syntax.all.*
 import fs2.Stream
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.consensus.leios.{
-  EbBounds,
   LeiosFetchLogic,
   LeiosFetchStaticEnv,
   LeiosOutstanding,
-  LeiosVotingHorizon,
   OfferPrune,
   StdGen
 }
 import xyz.kd5ujc.scarab.node.forge.AnnouncedEb
+import xyz.kd5ujc.scarab.node.leiosfetch.FetchKernel
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 
@@ -31,16 +30,6 @@ object LeiosFetchKernel:
     * d6856cd1).
     */
   val LoopInterval: FiniteDuration = 20.millis
-
-  /** What one pass of the decision forecasts from the immutable tip, all from one reading of it
-    * (`forecastEbBounds` and `mbHorizon`, `Kernel.hs:549-580` at d6856cd1): the ledger's bounds on
-    * an endorser block of a slot, `E` why they cannot be forecast; and, for the current slot, how
-    * far back a point is still worth voting on, none where the ledger does not reach that far.
-    */
-  final case class Forecasts[+E](
-      ebBounds: Word64 => Either[E, EbBounds],
-      votingHorizon: Word64 => Option[LeiosVotingHorizon]
-  )
 
   /** The fetch logic's state at the start (`newLeiosFetchKernel`, `Kernel.hs:205-239` at d6856cd1):
     * every endorser block whose whole closure the store holds, announced no earlier than the
@@ -72,7 +61,7 @@ object LeiosFetchKernel:
       shared: LeiosFetchShared[F, P],
       env: LeiosFetchStaticEnv,
       currentSlot: F[Option[Word64]],
-      forecasts: F[Forecasts[E]]
+      forecasts: F[FetchKernel.Forecasts[E]]
   )(using F: Async[F]): F[Unit] =
     for
       (decision, peers) <- shared.outstanding.evalModify { outstanding =>
@@ -152,7 +141,7 @@ object LeiosFetchKernel:
       central: LeiosChainSync.Central[F],
       env: LeiosFetchStaticEnv,
       currentSlot: F[Option[Word64]],
-      forecasts: F[Forecasts[E]],
+      forecasts: F[FetchKernel.Forecasts[E]],
       immutableTips: Stream[F, BigInt],
       acquireForged: AnnouncedEb => F[F[Boolean]],
       fatal: LeiosStoreError => F[Unit],

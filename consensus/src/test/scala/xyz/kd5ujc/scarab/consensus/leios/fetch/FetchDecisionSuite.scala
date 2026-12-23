@@ -7,13 +7,10 @@ import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   EbBounds,
-  ElectionFocus,
   IsBigLedgerPeer,
-  LeiosFetchLogic,
   LeiosJob,
   LeiosJobId,
   LeiosJobPool,
-  LeiosVotingHorizon,
   OfferedHalves,
   PeerOffer,
   StdGen
@@ -637,7 +634,7 @@ class FetchDecisionSuite extends munit.FunSuite:
 
   test("priority tiers and unknown horizon retain deterministic EB ordering") {
     def slots(horizon: Option[LeiosVotingHorizon]): Vector[Word64] =
-      val (certified, high, low) = LeiosFetchLogic.priorityTiers(
+      val (certified, high, low) = FetchDecision.priorityTiers(
         horizon,
         Vector(1L, 2L, 9L, 10L)
           .map(movedTo(target, _))

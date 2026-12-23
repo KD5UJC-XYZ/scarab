@@ -65,7 +65,7 @@
   },
   "def consensus.leios.fetch.FetchConfig.from": {
    "class": "Mirror",
-   "digest": "4de396c9c331b79a",
+   "digest": "81c1393ac70a0f09",
    "evidence": [
     "FetchConfigSuite"
    ],
@@ -164,6 +164,26 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "maxIngressBytes"
+    }
+   ]
+  },
+  "val consensus.leios.fetch.FetchConfig.MaxLeiosTxsRequestBytesSize": {
+   "class": "Mirror",
+   "digest": "eaef2807769f2230",
+   "evidence": [
+    "FetchConfigSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoOnlyTestFetch.hs",
+     "lines": [
+      228,
+      229
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "maxLeiosTxsRequestBytesSize"
     }
    ]
   },

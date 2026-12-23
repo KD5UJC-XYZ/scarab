@@ -24,12 +24,12 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosFetchRequest,
   LeiosOrders,
   LeiosOutstanding,
-  LocalWrites,
   LeiosRollForward,
+  LocalWrites,
   PeerOffer,
   TwoCertificationClaims
 }
-import xyz.kd5ujc.scarab.consensus.leios.fetch.WorkCapacities
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{TxOffsets, WorkCapacities}
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.network.{
   LeiosFetchJob,
@@ -456,7 +456,7 @@ object LeiosFetchStoreHandler:
           Raise[F, NetworkError]
       ): F[Vector[Bytes]] =
         val offsets = SortedSet.from(
-          LeiosFetchLogic.bitmapOffsets(
+          TxOffsets.bitmapOffsets(
             bitmaps.windows.map((w, m) => (w.toInt, m.toBigInt.longValue))
           )
         )

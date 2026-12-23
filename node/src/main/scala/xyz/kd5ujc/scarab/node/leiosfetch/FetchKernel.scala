@@ -7,18 +7,19 @@ import cats.effect.kernel.{Async, Clock, Outcome}
 import cats.effect.syntax.all.*
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.consensus.leios.{AnnouncementFields, ElId, LeiosClaim, StdGen}
+import xyz.kd5ujc.scarab.consensus.leios.{AnnouncementFields, EbBounds, ElId, LeiosClaim, StdGen}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   FetchDecision,
   FetchObservation,
   FetchOutstanding,
   FetchRuntime,
+  LeiosVotingHorizon,
   MonotonicTime,
   RuntimeError,
   WorkClosed
 }
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
-import xyz.kd5ujc.scarab.node.{LeiosAnnouncementToFocus, LeiosFetchKernel, LeiosTxCache}
+import xyz.kd5ujc.scarab.node.{LeiosAnnouncementToFocus, LeiosTxCache}
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -182,7 +183,7 @@ final class FetchKernel[F[_], P: Order, E](
     */
   def decideForever[R](
       currentSlot: F[Option[Word64]],
-      forecasts: F[LeiosFetchKernel.Forecasts[R]]
+      forecasts: F[FetchKernel.Forecasts[R]]
   )(using Raise[F, RuntimeError]): F[Nothing] =
     (facts.nextDeadline.flatMap(facts.readiness.waitForWakeup) *>
       decide(currentSlot, forecasts)).foreverM
@@ -195,7 +196,7 @@ final class FetchKernel[F[_], P: Order, E](
     */
   def decide[R](
       currentSlot: F[Option[Word64]],
-      forecasts: F[LeiosFetchKernel.Forecasts[R]]
+      forecasts: F[FetchKernel.Forecasts[R]]
   )(using Raise[F, RuntimeError]): F[Vector[FetchObservation[P]]] =
     Clock[F].monotonic
       .map(MonotonicTime.of)
@@ -248,6 +249,16 @@ final class FetchKernel[F[_], P: Order, E](
       facts.pruneTo(immutableTip)
 
 object FetchKernel:
+  /** What one pass of the decision forecasts from the immutable tip, all from one reading of it
+    * (`forecastEbBounds` and `mbHorizon`, `Kernel.hs:549-580` at d6856cd1): the ledger's bounds on
+    * an endorser block of a slot, `E` why they cannot be forecast; and, for the current slot, how
+    * far back a point is still worth voting on, none where the ledger does not reach that far.
+    */
+  final case class Forecasts[+E](
+      ebBounds: Word64 => Either[E, EbBounds],
+      votingHorizon: Word64 => Option[LeiosVotingHorizon]
+  )
+
   /** The outstanding work at the start (`newLeiosFetchKernel`, `Kernel.hs:250-259` at ee9649b0):
     * every endorser block whose whole closure the store holds, announced no earlier than the
     * immutable tip, held with nothing to fetch, and everything pruned below the tip.

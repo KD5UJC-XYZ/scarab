@@ -9,11 +9,12 @@ import fs2.Stream
 import scala.collection.immutable.SortedMap
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, EbBounds, LeiosVotingHorizon, StdGen}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.LeiosVotingHorizon
+import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, EbBounds, StdGen}
 import xyz.kd5ujc.scarab.ledger.{ForgeError, LeiosBlock, LeiosHeader}
 import xyz.kd5ujc.scarab.network.{HotBundle, IngressLimits, Mux, NodeToNode, NodeToNodeServer}
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
-import xyz.kd5ujc.scarab.node.leiosfetch.Admission
+import xyz.kd5ujc.scarab.node.leiosfetch.{Admission, FetchKernel}
 import xyz.kd5ujc.scarab.protocol.{EbPoint, NtnVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
@@ -84,12 +85,12 @@ object LeiosFetchRig:
     )
 
   /** Forecasts of no bounds, every slot within ten of the current one worth voting on. */
-  val unbounded: LeiosFetchKernel.Forecasts[Unit] =
-    LeiosFetchKernel.Forecasts(_ => Left(()), horizon)
+  val unbounded: FetchKernel.Forecasts[Unit] =
+    FetchKernel.Forecasts(_ => Left(()), horizon)
 
   /** Forecasts of `bounds` at every slot, with the same horizon. */
-  def bounded(bounds: EbBounds): LeiosFetchKernel.Forecasts[Unit] =
-    LeiosFetchKernel.Forecasts(_ => Right(bounds), horizon)
+  def bounded(bounds: EbBounds): FetchKernel.Forecasts[Unit] =
+    FetchKernel.Forecasts(_ => Right(bounds), horizon)
 
   private def horizon(current: Word64): Option[LeiosVotingHorizon] =
     Some(LeiosVotingHorizon(current, LeiosStoreSuite.slot(10)))

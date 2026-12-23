@@ -68,7 +68,7 @@
   },
   "def node.LeiosFetchNode.forecasts": {
    "class": "Mirror",
-   "digest": "d9aa92fc050fa585",
+   "digest": "308e2e97d99f098b",
    "evidence": [
     "LeiosFetchForecastSuite"
    ],

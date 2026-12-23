@@ -10,13 +10,13 @@ import fs2.io.file.{Files, Path}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{ElectionFocus, LeiosVotingHorizon}
 import xyz.kd5ujc.scarab.consensus.leios.{
   AcquiredFrom,
   AnnouncementFields,
   BytesSize,
   EbBounds,
   EbFetchState,
-  ElectionFocus,
   ElId,
   IsBigLedgerPeer,
   LeiosAcquisition,
@@ -25,7 +25,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosJobId,
   LeiosJobPool,
   LeiosOutstanding,
-  LeiosVotingHorizon,
   OfferedHalves,
   PeerOffer,
   StdGen,
@@ -36,7 +35,7 @@ import xyz.kd5ujc.scarab.ledger.era.Version
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, NetworkError, Peers}
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
-import xyz.kd5ujc.scarab.node.leiosfetch.WriteReceipts
+import xyz.kd5ujc.scarab.node.leiosfetch.{FetchKernel, WriteReceipts}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetchFault, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
@@ -618,7 +617,7 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
       LeiosFetchStaticEnv.demo.copy(maxJobTxCount = 1),
       IO.pure(Some(point.slot)),
       IO.pure(
-        LeiosFetchKernel.Forecasts[Unit](
+        FetchKernel.Forecasts[Unit](
           _ => Left(()),
           current => Some(LeiosVotingHorizon(current, slot(10)))
         )

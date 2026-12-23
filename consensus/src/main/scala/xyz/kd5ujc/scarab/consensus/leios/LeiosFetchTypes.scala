@@ -209,7 +209,7 @@ enum LeiosFetchRequest derives CanEqual:
   case Block(point: EbPoint, offeredSize: BytesSize, bounds: EbBounds)
 
   /** Transactions of a body: the jobs the request covers by id, each with its commitment. Only the
-    * union of their offsets goes on the wire ([[LeiosFetchLogic.offsetsToBitmap]]).
+    * union of their offsets goes on the wire ([[fetch.TxOffsets.offsetsToBitmap]]).
     */
   case BlockTxs(point: EbPoint, jobs: NonEmptyMap[Int, LeiosJob])
 
@@ -230,16 +230,13 @@ final case class LeiosFetchStaticEnv(
   def maxRequestedBytesSizePerBigLedgerPeer: BytesSize = maxLeiosFetchIngressQueue
 
 object LeiosFetchStaticEnv:
-  /** `maxLeiosTxsRequestBytesSize` (`LeiosFetch/Type.hs:218-219` at d6856cd1). */
-  val MaxLeiosTxsRequestBytesSize: BytesSize = BytesSize.wrap(500L * 1000L)
-
   /** `defaultLeiosFetchStaticEnv` (`Decision.hs:759-772` at d6856cd1), the limits the node runs
     * with: five million bytes per peer, the request bound, jobs of 64 KiB and at most 20,000
     * transactions, ingress queues of 1 MiB and 60 MiB.
     */
   val demo: LeiosFetchStaticEnv = LeiosFetchStaticEnv(
     maxRequestedBytesSizePerPeer = BytesSize.wrap(5L * 1000000L),
-    maxRequestBytesSize = MaxLeiosTxsRequestBytesSize,
+    maxRequestBytesSize = fetch.FetchConfig.MaxLeiosTxsRequestBytesSize,
     maxJobBytesSize = BytesSize.wrap(64L * 1024L),
     maxJobTxCount = 20000,
     maxLeiosNotifyIngressQueue = BytesSize.wrap(1L << 20),

@@ -9,7 +9,6 @@ import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   IsBigLedgerPeer,
-  LeiosVotingHorizon,
   OfferedHalves,
   PeerOffer,
   StdGen

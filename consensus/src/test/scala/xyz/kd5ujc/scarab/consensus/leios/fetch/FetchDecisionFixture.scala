@@ -9,10 +9,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   EbBounds,
   ElId,
-  ElectionFocus,
   JobCommitment,
   LeiosJobPool,
-  LeiosVotingHorizon,
   OfferedHalves,
   PeerOffer,
   StdGen

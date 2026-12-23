@@ -7,7 +7,7 @@ import cats.mtl.{Ask, Handle, Raise, Stateful, Tell}
 import cats.syntax.all.*
 import scala.annotation.tailrec
 import scala.collection.immutable.Queue
-import xyz.kd5ujc.scarab.consensus.leios.{IsBigLedgerPeer, LeiosFetchStaticEnv}
+import xyz.kd5ujc.scarab.consensus.leios.IsBigLedgerPeer
 import xyz.kd5ujc.scarab.protocol.EbPoint
 
 /** The transitions of the facts the clients and the coordinator share (ouroboros-consensus ee9649b0
@@ -118,7 +118,7 @@ final class FetchRuntime[R, P: Order]:
       case (_, FetchRequest.Transactions(_, jobs)) if jobs.length != 1 =>
         fail(RuntimeError.InvalidRequestGeometry)
       case (_, FetchRequest.Transactions(_, _))
-          if bytes > LeiosFetchStaticEnv.MaxLeiosTxsRequestBytesSize =>
+          if bytes > FetchConfig.MaxLeiosTxsRequestBytesSize =>
         refuse[G](AdmissionRejection.ProtocolInvalid)
       case _ if st.blocked(peer)       => refuse[G](AdmissionRejection.SourceBlocked)
       case _ if !st.workEligible(work) => refuse[G](AdmissionRejection.WorkIneligible)

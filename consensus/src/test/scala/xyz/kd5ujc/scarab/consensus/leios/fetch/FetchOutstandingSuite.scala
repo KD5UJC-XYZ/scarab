@@ -8,7 +8,6 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   ElId,
-  ElectionFocus,
   JobCommitment,
   LeiosJobId,
   LeiosJobPool,

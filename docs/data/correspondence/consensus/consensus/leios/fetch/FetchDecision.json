@@ -22,6 +22,27 @@
     }
    ]
   },
+  "class consensus.leios.fetch.LeiosVotingHorizon": {
+   "class": "Mirror",
+   "digest": "b6efeb15349b836f",
+   "evidence": [
+    "PriorityTiersSuite"
+   ],
+   "note": "the pair of the current slot and the window, named",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      706,
+      725
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "fetchPriorityTiers"
+    }
+   ]
+  },
   "def consensus.leios.fetch.FetchDecision#assignRequests": {
    "class": "Mirror",
    "digest": "e7dd3283908c8767",
@@ -61,6 +82,26 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "orderedClosureSources"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchDecision.priorityTiers": {
+   "class": "Mirror",
+   "digest": "0924e5146470ca7a",
+   "evidence": [
+    "PriorityTiersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      706,
+      725
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "fetchPriorityTiers"
     }
    ]
   },

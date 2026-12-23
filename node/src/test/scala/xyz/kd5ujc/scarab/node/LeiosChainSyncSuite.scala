@@ -12,10 +12,10 @@ import scala.collection.immutable.SortedMap
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.Praos2
+import xyz.kd5ujc.scarab.consensus.leios.fetch.ElectionFocus
 import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   ElId,
-  ElectionFocus,
   IsBigLedgerPeer,
   LeiosOutstanding,
   OfferedHalves,

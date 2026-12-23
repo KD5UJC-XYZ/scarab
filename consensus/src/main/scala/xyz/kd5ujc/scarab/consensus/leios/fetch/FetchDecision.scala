@@ -8,10 +8,8 @@ import cats.syntax.all.*
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.consensus.leios.{
   EbBounds,
-  LeiosFetchLogic,
   LeiosJobId,
   LeiosJobPool,
-  LeiosVotingHorizon,
   OfferedHalves,
   PeerOffer,
   StdGen
@@ -37,6 +35,12 @@ trait FetchTransactions[F[_], R, P]:
       transaction: (R => Option[RttObservation]) => FetchRuntime.Transact[R, P, A]
   ): F[A]
 
+/** How far back a point is still worth voting on, with the current slot (the horizon of
+  * `leiosFetchLogicIteration`, `Decision.hs:796-800` at ouroboros-consensus d6856cd1): `window` is
+  * `3 * L_hdr + L_vote + L_diff` in slots, as of the ledger at `current`.
+  */
+final case class LeiosVotingHorizon(current: Word64, window: Word64) derives CanEqual
+
 /** The decision of what is asked of which peer, for all of them at once (`assignRequestsObserved`,
   * ouroboros-consensus ee9649b0 `MiniProtocol/LeiosFetch/Decision.hs:770-881`). The outstanding
   * state is the caller's to hold for the whole pass; the facts are read and written a transaction
@@ -54,7 +58,7 @@ final class FetchDecision[R, P: Order]:
   private val runtime = FetchRuntime[R, P]
 
   /** `assignRequestsObserved` (`Decision.hs:770-881` at ee9649b0): one pass over the focused
-    * points, the most urgent first ([[LeiosFetchLogic.priorityTiers]]). Each body is asked of the
+    * points, the most urgent first ([[FetchDecision.priorityTiers]]). Each body is asked of the
     * peers that offer it, in their order, and each closure's jobs of the peers that offer it, the
     * best first ([[FetchDecision.closureSources]]); the admission refuses a copy unless every
     * earlier one is stalled. A refusal for want of room at a peer keeps that peer, for the rest of
@@ -291,6 +295,32 @@ final class FetchDecision[R, P: Order]:
     )
 
 object FetchDecision:
+  /** `fetchPriorityTiers` (`Decision.hs:706-725` at ee9649b0), in the order they are fetched: the
+    * points a verified certificate names, oldest first, as no block certifying one can be selected
+    * until the node holds its closure; then those still worth voting on, oldest first; then the
+    * rest, freshest first. While the horizon is unknown every uncertified point is in the second
+    * tier. A point is stale if its slot plus the window is before the current slot, the sum not
+    * wrapping at the greatest slot. The sorts are stable, over the order the offers are given in.
+    */
+  def priorityTiers[V](
+      horizon: Option[LeiosVotingHorizon],
+      offers: Vector[(EbPoint, ElectionFocus, V)]
+  ): (Vector[V], Vector[V], Vector[V]) =
+    def slotOf(offer: (EbPoint, ElectionFocus, V)): BigInt = offer._1.slot.toBigInt
+    def stale(slot: BigInt): Boolean =
+      horizon.exists(h => slot + h.window.toBigInt < h.current.toBigInt)
+    val (certified, uncertified) = offers.partition((_, focus, _) =>
+      focus match
+        case ElectionFocus.Certified(_) => true
+        case ElectionFocus.Announced(_) => false
+    )
+    val (low, high) = uncertified.partition(offer => stale(slotOf(offer)))
+    (
+      certified.sortBy(slotOf).map(_._3),
+      high.sortBy(slotOf).map(_._3),
+      low.sortBy(slotOf)(using Ordering[BigInt].reverse).map(_._3)
+    )
+
   /** When each registered peer first offered each closure (`ClosureOfferTimes`,
     * `Decision.hs:1011-1013` at ee9649b0). A source without a time stays eligible.
     */
@@ -323,7 +353,7 @@ object FetchDecision:
   ): Vector[EbPoint] =
     val focused = outstanding.ebState.keys.toVector
       .flatMap(point => outstanding.pointFocus(point).map(focus => (point, focus, point)))
-    val (certified, high, low) = LeiosFetchLogic.priorityTiers(horizon, focused)
+    val (certified, high, low) = priorityTiers(horizon, focused)
     certified ++ high ++ low
 
   private def bodySize(offered: OfferedHalves) = offered match

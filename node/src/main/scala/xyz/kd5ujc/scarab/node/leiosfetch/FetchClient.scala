@@ -9,7 +9,7 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.collection.immutable.SortedSet
 import scala.concurrent.duration.FiniteDuration
-import xyz.kd5ujc.scarab.consensus.leios.{LeiosFetchLogic, LeiosJob}
+import xyz.kd5ujc.scarab.consensus.leios.LeiosJob
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   AttemptKey,
   ClientRef,
@@ -21,7 +21,8 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   InputPublication,
   MonotonicTime,
   RuntimeError,
-  RuntimeState
+  RuntimeState,
+  TxOffsets
 }
 import xyz.kd5ujc.scarab.ledger.rules.contramap
 import xyz.kd5ujc.scarab.network.{
@@ -250,7 +251,7 @@ object FetchClient:
   /** The wire bitmaps of a transactions request, the union of its jobs' offsets. */
   def bitmaps(jobs: NonEmptyMap[Int, LeiosJob]): Either[LeiosWireError, TxBitmaps] =
     val offsets = jobs.foldLeft(SortedSet.empty[Int])((all, job) => all ++ job.offsets.toSortedSet)
-    LeiosFetchLogic
+    TxOffsets
       .offsetsToBitmap(offsets)
       .traverse((window, mask) =>
         (Word16.from(BigInt(window)), Word64.from(BigInt(mask) & Word64.Max)).tupled

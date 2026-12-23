@@ -13,6 +13,7 @@ import fs2.io.file.{Files, Path}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.leios.fetch.LeiosVotingHorizon
 import xyz.kd5ujc.scarab.consensus.leios.{
   AcquiredFrom,
   AnnouncementFields,
@@ -25,7 +26,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosFetchRequest,
   LeiosFetchStaticEnv,
   LeiosOutstanding,
-  LeiosVotingHorizon,
   LocalWrites,
   OfferedHalves,
   PeerOffer,
@@ -49,7 +49,7 @@ import xyz.kd5ujc.scarab.network.{
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
-import xyz.kd5ujc.scarab.node.leiosfetch.WriteReceipts
+import xyz.kd5ujc.scarab.node.leiosfetch.{FetchKernel, WriteReceipts}
 import xyz.kd5ujc.scarab.protocol.{
   EbHash,
   EbPoint,
@@ -1044,7 +1044,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
                 pairs,
                 IO.pure(Some(again.point.slot)),
                 IO.pure(
-                  LeiosFetchKernel.Forecasts[Unit](
+                  FetchKernel.Forecasts[Unit](
                     _ => Left(()),
                     current => Some(LeiosVotingHorizon(current, slot(10)))
                   )

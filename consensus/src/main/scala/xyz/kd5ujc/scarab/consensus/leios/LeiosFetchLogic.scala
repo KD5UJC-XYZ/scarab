@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.consensus.leios
 import cats.Order
 import cats.data.{NonEmptyMap, NonEmptySet, NonEmptyVector}
 import scala.collection.immutable.{SortedMap, SortedSet}
-import xyz.kd5ujc.scarab.consensus.leios.fetch.Work
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{FetchDecision, LeiosVotingHorizon, Work}
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
@@ -18,12 +18,6 @@ final case class LeiosFetchDecision[P](
     requests: SortedMap[P, NonEmptyVector[LeiosFetchRequest]],
     prunes: SortedMap[P, NonEmptyMap[EbPoint, OfferPrune]]
 )
-
-/** How far back a point is still worth voting on, with the current slot (the horizon of
-  * `leiosFetchLogicIteration`, `Decision.hs:796-800` at ouroboros-consensus d6856cd1): `window` is
-  * `3 * L_hdr + L_vote + L_diff` in slots, as of the ledger at `current`.
-  */
-final case class LeiosVotingHorizon(current: Word64, window: Word64) derives CanEqual
 
 /** The Leios fetch decision and its bookkeeping, pure
   * (`MiniProtocol/LeiosFetch/Decision.hs:595-1180` and the checks of `Client/Replies.hs` at
@@ -75,32 +69,6 @@ object LeiosFetchLogic:
       case IsBigLedgerPeer.NotBigLedgerPeer => env.maxRequestedBytesSizePerPeer
     cap.toLong - acc.requestedBytesSizePerPeer.getOrElse(peer, BytesSize.zero).toLong
 
-  /** `fetchPriorityTiers` (`Decision.hs:706-725` at ee9649b0), in the order they are fetched: the
-    * points a verified certificate names, oldest first, as no block certifying one can be selected
-    * until the node holds its closure; then those still worth voting on, oldest first; then the
-    * rest, freshest first. While the horizon is unknown every uncertified point is in the second
-    * tier. A point is stale if its slot plus the window is before the current slot, the sum not
-    * wrapping at the greatest slot. The sorts are stable, over the order the offers are given in.
-    */
-  def priorityTiers[V](
-      horizon: Option[LeiosVotingHorizon],
-      offers: Vector[(EbPoint, ElectionFocus, V)]
-  ): (Vector[V], Vector[V], Vector[V]) =
-    def slotOf(offer: (EbPoint, ElectionFocus, V)): BigInt = offer._1.slot.toBigInt
-    def stale(slot: BigInt): Boolean =
-      horizon.exists(h => slot + h.window.toBigInt < h.current.toBigInt)
-    val (certified, uncertified) = offers.partition((_, focus, _) =>
-      focus match
-        case ElectionFocus.Certified(_) => true
-        case ElectionFocus.Announced(_) => false
-    )
-    val (low, high) = uncertified.partition(offer => stale(slotOf(offer)))
-    (
-      certified.sortBy(slotOf).map(_._3),
-      high.sortBy(slotOf).map(_._3),
-      low.sortBy(slotOf)(using Ordering[BigInt].reverse).map(_._3)
-    )
-
   /** A peer's walk: the state, its requests in the order decided and what of its offers to prune.
     */
   private final case class Walk[P](
@@ -119,10 +87,10 @@ object LeiosFetchLogic:
     case Saturated(walk: Walk[P])
 
   /** `assignPeer` (`Decision.hs:897-979` at d6856cd1): the peer's offers of focused points, one
-    * tier after the other ([[priorityTiers]], three of them as `orderedOffers` has at ee9649b0,
-    * `:883-892`), each classified until a request does not fit in the peer's budget. The walk ends
-    * there rather than going on to smaller ones, so that those cannot keep it waiting. An offer of
-    * a point no election focuses is skipped, not pruned.
+    * tier after the other ([[fetch.FetchDecision.priorityTiers]], three of them as `orderedOffers`
+    * has at ee9649b0, `:883-892`), each classified until a request does not fit in the peer's
+    * budget. The walk ends there rather than going on to smaller ones, so that those cannot keep it
+    * waiting. An offer of a point no election focuses is skipped, not pruned.
     */
   private def assignPeer[P: Order, E](
       env: LeiosFetchStaticEnv,
@@ -138,7 +106,7 @@ object LeiosFetchLogic:
     val focused = offers.toVector
       .sortBy(_._1)
       .flatMap((point, offer) => acc.pointFocus(point).map(focus => (point, focus, (point, offer))))
-    val (certified, high, low) = priorityTiers(horizon, focused)
+    val (certified, high, low) = FetchDecision.priorityTiers(horizon, focused)
     @scala.annotation.tailrec
     def go(walk: Walk[P], rest: List[(EbPoint, PeerOffer)]): Walk[P] = rest match
       case Nil => walk
@@ -335,37 +303,6 @@ object LeiosFetchLogic:
         else (done, batch :+ j, bytes + j._2.bytes.toLong)
       }
     done :+ flush(current)
-
-  /** `offsetsToBitmap` (`LeiosDemoLogic.hs` 702-712 at 2416493b): the offsets as the wire's
-    * windows, ascending, each a 64-bit mask whose most significant bit is the window's first
-    * offset. The window is `fromIntegral` into a `Word16`.
-    */
-  def offsetsToBitmap(offsets: SortedSet[Int]): Vector[(Int, Long)] =
-    offsets
-      .foldLeft(SortedMap.empty[Int, Long]) { (chunks, off) =>
-        val q = Math.floorDiv(off, 64)
-        val r = Math.floorMod(off, 64)
-        chunks.updated(q, chunks.getOrElse(q, 0L) | (1L << (63 - r)))
-      }
-      .toVector
-      .map((q, bm) => (q & 0xffff, bm))
-
-  /** `popLeftmostOffset` (`LeiosDemoLogic.hs` 312-329 at 2416493b): the most significant set bit's
-    * offset in the window, and the mask without it.
-    */
-  def popLeftmostOffset(w: Long): Option[(Int, Long)] =
-    if w == 0L then None
-    else
-      val zs = java.lang.Long.numberOfLeadingZeros(w)
-      Some((zs, w & ~(1L << (63 - zs))))
-
-  /** `bitmapOffsets` (`LeiosDemoLogic.hs` 1339-1346 at 2416493b): the offsets of the wire's windows
-    * in their order, the inverse of [[offsetsToBitmap]].
-    */
-  def bitmapOffsets(bitmaps: Vector[(Int, Long)]): Vector[Int] =
-    bitmaps.flatMap { (idx, bitmap) =>
-      Vector.unfold(bitmap)(popLeftmostOffset).map(i => 64 * idx + i)
-    }
 
   /** `removePeerFromOutstanding` (`Decision.hs:603-632` at d6856cd1): the peer is gone: its budget,
     * its body requests and its jobs in flight are released, so others may be asked for them.

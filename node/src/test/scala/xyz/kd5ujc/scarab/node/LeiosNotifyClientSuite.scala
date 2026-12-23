@@ -15,10 +15,10 @@ import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.HeaderRules
 import xyz.kd5ujc.scarab.consensus.Praos2
+import xyz.kd5ujc.scarab.consensus.leios.fetch.ElectionFocus
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncingHeader,
   BytesSize,
-  ElectionFocus,
   IsBigLedgerPeer,
   LeiosFetchRequest,
   LeiosNotifyPeerState,

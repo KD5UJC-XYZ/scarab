@@ -5,14 +5,7 @@ import cats.Order
 import cats.data.NonEmptySet
 import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.concurrent.duration.FiniteDuration
-import xyz.kd5ujc.scarab.consensus.leios.{
-  BytesSize,
-  ElId,
-  ElectionFocus,
-  LeiosJobId,
-  LeiosJobPool,
-  StdGen
-}
+import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, ElId, LeiosJobId, LeiosJobPool, StdGen}
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64

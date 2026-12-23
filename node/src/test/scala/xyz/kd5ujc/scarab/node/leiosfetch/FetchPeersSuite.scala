@@ -19,7 +19,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 }
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{FetchOutstanding, MonotonicTime, OfferTimes}
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, Settled}
-import xyz.kd5ujc.scarab.node.{LeiosAnnouncementToFocus, LeiosFetchKernel, LeiosPeerLifetimeId}
+import xyz.kd5ujc.scarab.node.{LeiosAnnouncementToFocus, LeiosPeerLifetimeId}
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.protocol.{ChainSync, EbPoint}
 import xyz.kd5ujc.scarab.storage.UnexpectedLeiosStore
@@ -288,8 +288,8 @@ object FetchPeersSuite:
   def trusted(size: Long): PeerOffer = bodyOf(size).copy(ebBounds = Some(unbounded))
 
   /** Every endorser block may be fetched, and none is too late to vote on. */
-  val everything: IO[LeiosFetchKernel.Forecasts[Unit]] =
-    IO.pure(LeiosFetchKernel.Forecasts(_ => Right(unbounded), _ => None))
+  val everything: IO[FetchKernel.Forecasts[Unit]] =
+    IO.pure(FetchKernel.Forecasts(_ => Right(unbounded), _ => None))
 
   def rig: IO[Rig] = contextOf[Id](
     new UnexpectedLeiosStore("nothing is stored here"),

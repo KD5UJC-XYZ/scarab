@@ -7,11 +7,11 @@ import cats.effect.std.AtomicCell
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.leios.fetch.ElectionFocus
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncementFields,
   BytesSize,
   ElId,
-  ElectionFocus,
   LeiosClaim,
   LeiosOutstanding,
   StdGen

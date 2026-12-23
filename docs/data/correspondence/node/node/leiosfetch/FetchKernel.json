@@ -19,6 +19,27 @@
     }
    ]
   },
+  "class node.leiosfetch.FetchKernel.Forecasts": {
+   "class": "Mirror",
+   "digest": "a85f3577491fed9e",
+   "evidence": [
+    "LeiosFetchForecastSuite"
+   ],
+   "note": "forecastEbBounds and mbHorizon of one pass, from one reading of the immutable tip",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      529,
+      611
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosFetchDecisionLoop"
+    }
+   ]
+  },
   "def node.leiosfetch.FetchKernel#admitAnnouncement": {
    "class": "Mirror",
    "digest": "e088d824e5e3a049",
@@ -63,7 +84,7 @@
   },
   "def node.leiosfetch.FetchKernel#decide": {
    "class": "Gap",
-   "digest": "a4eb61c146832ac5",
+   "digest": "9ce9eaffc793f2ec",
    "note": "one pass of the loop with the same reads in the same order under the outstanding lock; the penalty charges and the observations of the pass are returned or dropped, and told to no one yet (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -82,7 +103,7 @@
   },
   "def node.leiosfetch.FetchKernel#decideForever": {
    "class": "Mirror",
-   "digest": "227a3f59c1139f60",
+   "digest": "f3b7923cf9df683c",
    "evidence": [
     "FetchKernelSuite"
    ],

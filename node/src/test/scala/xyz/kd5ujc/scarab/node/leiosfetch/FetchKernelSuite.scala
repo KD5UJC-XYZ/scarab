@@ -40,7 +40,6 @@ import xyz.kd5ujc.scarab.node.{
   LeiosAnnouncementToFocus,
   LeiosCentral,
   LeiosClaims,
-  LeiosFetchKernel,
   LeiosFetchRig,
   ShouldRelay
 }
@@ -685,8 +684,8 @@ object FetchKernelSuite:
     (LeiosClaim(a.point.slot, rb(a.branch)), a.fields)
 
   /** Every endorser block may be fetched, and none is too late to vote on. */
-  val everything: IO[LeiosFetchKernel.Forecasts[Unit]] =
-    IO.pure(LeiosFetchKernel.Forecasts(_ => Right(unbounded), _ => None))
+  val everything: IO[FetchKernel.Forecasts[Unit]] =
+    IO.pure(FetchKernel.Forecasts(_ => Right(unbounded), _ => None))
 
   /** The queue of verified claims, and how many times its one consumer asked for a batch. */
   final class Claims(queue: LeiosClaims[IO], asked: Ref[IO, Int]):
