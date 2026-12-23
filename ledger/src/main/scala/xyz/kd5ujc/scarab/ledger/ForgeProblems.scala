@@ -115,6 +115,9 @@ enum ForgeHeaderProblem:
   /** A defect of the node's own state or configuration. */
   case Undecided(cause: HeaderDefect)
 
+  /** The rules threw: a defect of theirs. */
+  case Defect(cause: Throwable)
+
 enum ForgeLedgerProblem:
   case Vocabulary(cause: VocabError)
   case Tick(cause: TickFailure)

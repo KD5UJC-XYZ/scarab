@@ -542,6 +542,57 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
     }
   }
 
+  // no verdict on our own block ends its slot, not the node (ADR 0017, the amendment on our own
+  // block and the forger's tick)
+  test("header rules that throw on a forged header end its slot, and the next led slot forges") {
+    val p = pool(kesStart = 50, seed = 4)
+    val thrown = new ArithmeticException("the rules of a header")
+    val real = NodeHeaderRules[MirrorState](
+      config.copy(geometry = geometry.copy(securityParam = TestGeometry.k(1000000))),
+      globals.copy(referenceBuild = ReferenceBuild.Leios)
+    )
+    def throwing(inView: Boolean, slot: BigInt) = new HeaderRules[MirrorState, NodeHeaderState]:
+      private val views = new java.util.concurrent.atomic.AtomicInteger(0)
+      def at(state: MirrorState) =
+        if inView && views.getAndIncrement() == 0 then throw thrown else real.at(state)
+      def validate(
+          anchor: MirrorState,
+          tip: Option[BlockRef],
+          prev: NodeHeaderState,
+          header: Header
+      ) =
+        if !inView && header.slot == slot then throw thrown
+        else real.validate(anchor, tip, prev, header)
+    val led = (5000 until 5040)
+      .map(BigInt(_))
+      .filter(s =>
+        Leadership
+          .check(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
+          .isRight
+      )
+      .toVector
+    withHandle {
+      List(true, false).traverse_ { inView =>
+        for
+          h <- harness(
+            p,
+            ledgerWith(p, 1),
+            build = ReferenceBuild.Leios,
+            headerRules = Some(throwing(inView, led.head))
+          )
+          ends <- led.traverse(h.forger.step(_))
+          events <- h.seen
+        yield
+          assertEquals(ends, led.as(Right(())))
+          assertEquals(
+            events.collect { case ForgeEvent.Failed(s, e) => s -> e },
+            Vector(led.head -> ForgeError.HeaderUnjudged(ForgeHeaderProblem.Defect(thrown)))
+          )
+          assertEquals(events.collect { case f: ForgeEvent.Forged => f.slot }, led.tail)
+      }
+    }
+  }
+
   test("a block whose VRF key is not the registered one is forged, refused and its txs removed") {
     val p = pool(kesStart = 50, seed = 4)
     val otherVrf =

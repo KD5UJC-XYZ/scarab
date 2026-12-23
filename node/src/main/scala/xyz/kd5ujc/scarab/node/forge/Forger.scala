@@ -1914,8 +1914,8 @@ final class Forger[F[_]: Async, S](
     * before the endorser block is announced or the block handed over: peers disconnect from a node
     * that sends them an invalid header, and the header goes out before chain selection validates
     * the block (`NodeKernel/Forge.hs:399-412`, ouroboros-consensus ee9649b0). A header that is
-    * invalid, or that the rules reach no verdict on, ends the slot. The block's transactions stay
-    * in the pool. Releases 11.1 and 11.2 have no such check.
+    * invalid, or that the rules reach no verdict on or throw on, ends the slot (ADR 0017). The
+    * block's transactions stay in the pool. Releases 11.1 and 11.2 have no such check.
     */
   private def headerHolds(
       slot: BigInt,
@@ -1932,23 +1932,24 @@ final class Forger[F[_]: Async, S](
         perform(
           F.delay(
             headerRules.validate(state, context.base.tipRef, headerRules.at(state), header)
-          )
+          ).attempt
         ).flatMap {
-          case HeaderRules.Outcome.Valid(_) => proceed(())
-          case HeaderRules.Outcome.Invalid(error) =>
+          case Right(HeaderRules.Outcome.Valid(_)) => proceed(())
+          case Right(HeaderRules.Outcome.Invalid(error)) =>
             hold.giveUp(
               ForgeTrace.ForgedInvalidBlock(slot, header.hash, ForgedInvalid.Header(error))
             )
-          case HeaderRules.Outcome.Unverifiable(defect) =>
+          case Right(HeaderRules.Outcome.Unverifiable(defect)) =>
             unjudged(ForgeHeaderProblem.Unverifiable(defect))
-          case HeaderRules.Outcome.Later(_) => unjudged(ForgeHeaderProblem.Unforecast(slot))
-          case HeaderRules.Outcome.Undecided(defect) =>
+          case Right(HeaderRules.Outcome.Later(_)) => unjudged(ForgeHeaderProblem.Unforecast(slot))
+          case Right(HeaderRules.Outcome.Undecided(defect)) =>
             unjudged(ForgeHeaderProblem.Undecided(defect))
         }
 
   /** The block handed to chain selection (`Follower.adoptForged`) and what came of it, its lines
     * held.
     */
+          case Left(cause) => unjudged(ForgeHeaderProblem.Defect(cause))
   private def handover(slot: BigInt, built: Attempted.Built[F, S])(using
       handle: Handle[F, NodeError],
       terminal: Raise[F, Fatal]
@@ -2571,9 +2572,9 @@ object Forger:
 
     /** The forging fiber's wake for a slot has come, and it is about to claim the slot. */
     case Waking(slot: BigInt)
-
     /** Preparing the block of a slot found led has ended, with a block or without. */
     case Prepared(slot: BigInt)
+
 
     /** The forging fiber has claimed a slot and is about to make its early attempt. */
     case Woke(slot: BigInt)
@@ -2789,8 +2790,8 @@ object Forger:
     /** The next slot on the way to `latest`, the publication the slot driver takes, which is kept
       * as `taken`; the mark just before that slot: the slots passed over on the way are settled
       * with no outcome.
-      */
       ahead: Option[BigInt],
+      */
     def take(latest: Admitted): (Claims[F], Next[F]) =
       val took = copy(taken = Some(latest))
       val unsettled = owned.keysIteratorFrom(mark + 1).nextOption().toVector ++ ahead
