@@ -245,7 +245,7 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                   announcement(header, rb, n).traverse_(anc =>
                     counted.acquire *> LeiosCentral.announced(
                       central,
-                      ShouldRelay.DoRelay,
+                      IO.pure(ShouldRelay.DoRelay),
                       anc,
                       _ => IO.pure(Admission.Admitted()),
                       IO.unit

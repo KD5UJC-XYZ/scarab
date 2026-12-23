@@ -230,7 +230,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
           validity(imm, _),
           (a, v) =>
             LeiosChainSync.processCentrally(shared, central)(
-              v.relay,
+              ShouldRelay.asOf(limits, v.onsetPicos)(clock.now),
               a,
               v.onset,
               v.acceptedAt
@@ -289,7 +289,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
                   case AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh)) =>
                     F.pure(
                       AnnouncementVerdict.Process(
-                        Validated(relay, at, age, LeiosNotifyHandling.picos(now))
+                        Validated(relay, onsetPicos, at, age, LeiosNotifyHandling.picos(now))
                       )
                     )
                   // our own immutable tip unread: no verdict, and nothing against the peer
@@ -422,12 +422,14 @@ private[node] final class LeiosNotifyHandling[F[_]](
       }
 
 private[node] object LeiosNotifyHandling:
-  /** What an announcement's validation found: whether to relay it, its slot's onset since the
-    * system start, if known, its age, and the wall-clock time in picoseconds the age was read at,
-    * which the node's acceptance of it keeps.
+  /** What an announcement's validation found: whether its age then lets it be relayed, which is
+    * what is told of it, and is judged again as the node accepts it; its slot's onset in
+    * picoseconds since the Unix epoch, and since the system start, if known; its age; and the
+    * wall-clock time in picoseconds the age was read at, which the node's acceptance of it keeps.
     */
   final case class Validated(
       relay: ShouldRelay,
+      onsetPicos: BigInt,
       onset: Option[FiniteDuration],
       age: FiniteDuration,
       acceptedAt: BigInt

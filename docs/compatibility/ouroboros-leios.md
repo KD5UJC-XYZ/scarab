@@ -102,10 +102,11 @@ which run a whole node against a simulated peer, are not ported.
   the peer that sent it is gone, and the same answer from another peer is dropped. A write that fails stops the node.
 - An announcement is accepted, and relayed to the node's peers, only together with its place in a queue of 128 whose
   worker focuses its election; an endorser block the node forged only with that and a place in a queue of four, which
-  it keeps until its write is settled, and nothing of it is asked of a peer from then on (`enqueueLeiosAnnouncement`,
+  it keeps until its write is settled, and no request for it is decided from then on (`enqueueLeiosAnnouncement`,
   `onForgedLeiosEb` and `withLeiosFetchWorkers`, `ee9649b0` `MiniProtocol/LeiosFetch/Kernel.hs:553-681`). Where a queue is
   full nothing is accepted and the caller waits: a peer's client, or the forge, which has not yet submitted its ranking
-  block, as in the reference. `LeiosAdmissionSuite` has the cases of the reference's `LeiosFetch/Ownership.hs` that
+  block, as in the reference. Whether its election is pruned, and whether it is still young enough to relay, are judged
+  as it is accepted, after any wait (`onValidAnnouncement`, `Leios/AnnounceState.hs:111-137`). `LeiosAdmissionSuite` has the cases of the reference's `LeiosFetch/Ownership.hs` that
   need no part of its new fetch policy.
 - What is acquired is reported once its write has landed, to chain selection, the voter, the LeiosNotify servers and
   the egress credit alike. The store's receipt says so, as rc-2026w51's does (ouroboros-consensus `ee9649b0`
@@ -123,8 +124,8 @@ Gaps:
 - The LeiosNotify server drops an offer to a peer that has no credit left when the offer reaches its queue, and a
   peer that connects after it was acquired is not offered it, where the reference relays a log each peer reads at its
   own pace (#1678).
-- An announcement whose election is pruned while it is validated is still relayed, where the reference checks the pruned
-  slot before it relays (#1678). The fetch refuses its point.
+- A request decided before the node's own forge claimed the endorser block, and not yet sent, is still sent, where the
+  reference checks the claim again as it sends one (`commitRequest`, `ee9649b0` `LeiosFetch/Runtime.hs:392-413`) (#1809).
 - What the client receives is not traced as the reference traces it (#1573).
 - The handler of a body waits for the store's writer to take its write in, where rc-2026w51's hands the body to two
   workers of the node, which prepare and write it (`withBodyWorkers`, `Client/Replies.hs:605-628`) (#1809).

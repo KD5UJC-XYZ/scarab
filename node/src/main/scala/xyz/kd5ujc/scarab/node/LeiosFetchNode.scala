@@ -11,7 +11,6 @@ import cats.syntax.all.*
 import fs2.Stream
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.consensus.leios.{
-  AnnouncingHeader,
   IsBigLedgerPeer,
   LeiosFetchStaticEnv,
   LeiosNotifyPeerState,
@@ -172,7 +171,8 @@ final class LeiosFetchNode[F[_]] private (
     * not, the endorser block queued for the node's worker ([[kernel]]) and its point claimed,
     * unless it is pruned, and the announcement accepted as a peer's is, stamped before that step:
     * counted once per election, and relayed to the peers with a credit where it is at most
-    * `maxAnnouncementAgeSend` old by the clock ([[ShouldRelay.ofAge]]).
+    * `maxAnnouncementAgeSend` old by the clock then ([[ShouldRelay.asOf]]). One of an election
+    * pruned already is not accepted.
     *
     * The forge then goes on: neither the store nor the fetch logic delays it adding its ranking
     * block, and cancelling it does not interrupt the worker. But the queue holds four endorser
@@ -189,8 +189,8 @@ final class LeiosFetchNode[F[_]] private (
     */
   val onForged: OnForgedLeiosEb[F] = new OnForgedLeiosEb(eb =>
     val anc = eb.announcing
-    (shared.validatedNow, onset(anc.header.slot), relayedNow(anc))
-      .flatMapN { (validatedAt, at, relay) =>
+    (shared.validatedNow, onset(anc.header.slot), slotOnset(anc.header.slot))
+      .flatMapN { (validatedAt, at, slotAt) =>
         val focus = LeiosAnnouncementToFocus(anc.fields, at)
         // under the fetch logic's state, as every claim is, so that no decision that read what the
         // node writes before this asks a peer for it after
@@ -202,7 +202,7 @@ final class LeiosFetchNode[F[_]] private (
           )
         LeiosCentral.announced(
           central,
-          relay,
+          ShouldRelay.asOf(limits, slotAt)(Clock[F].realTimeInstant),
           anc,
           _ => admission,
           shared.accepted(anc, validatedAt)
@@ -213,14 +213,6 @@ final class LeiosFetchNode[F[_]] private (
         case Left(Admission.Unadmitted.Failed) => ForgeError.EndorserBlockUnadmitted.raise
       }
   )
-
-  /** Whether `anc` is relayed, as old as the clock reads now from its slot's onset
-    * ([[ShouldRelay.ofAge]]).
-    */
-  private def relayedNow(anc: AnnouncingHeader): F[ShouldRelay] =
-    (slotOnset(anc.header.slot), Clock[F].realTimeInstant).mapN((onset, now) =>
-      ShouldRelay.ofAge(limits)(LeiosNotifyHandling.age(onset, now))
-    )
 
   /** The LeiosFetch server's answers (`hLeiosFetchServer`, `NodeToNode.hs` 957-961 at
     * ouroboros-consensus 2416493b).

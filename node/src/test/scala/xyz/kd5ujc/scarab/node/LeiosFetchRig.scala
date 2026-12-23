@@ -132,7 +132,7 @@ object LeiosFetchRig:
       publishLocally: IO[Unit] = IO.unit
   ): IO[Unit] =
     LeiosCentral
-      .announced(central, relay, anc, _ => IO.pure(Admission.Admitted()), publishLocally)
+      .announced(central, IO.pure(relay), anc, _ => IO.pure(Admission.Admitted()), publishLocally)
       .void
 
   /** `eb` 's body and the transactions `txs`, at their offsets, written at `point`. */

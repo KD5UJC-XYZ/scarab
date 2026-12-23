@@ -1,26 +1,36 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{IO, Resource}
+import cats.effect.{Deferred, IO, Outcome, Resource}
 import cats.effect.std.Queue
-import cats.mtl.Handle
+import cats.effect.testkit.TestControl
+import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
+import fs2.concurrent.Signal
+import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.{HeaderRules, Praos2}
+import xyz.kd5ujc.scarab.consensus.state.{PBftState, ProtocolState}
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncementFields,
   AnnouncingHeader,
   BytesSize,
   ElId,
+  IsBigLedgerPeer,
   LeiosAcquisition,
+  LeiosNotifyPeerState,
   LocalWrites,
-  VersionWord16
+  VersionWord16,
+  VoteElection
 }
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
-import xyz.kd5ujc.scarab.ledger.PeerError
+import xyz.kd5ujc.scarab.ledger.{LeiosHeader, PeerError}
 import xyz.kd5ujc.scarab.ledger.era.Version
-import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotifyServer, Settled}
+import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotification, LeiosNotifyServer, Settled}
 import xyz.kd5ujc.scarab.node.forge.{AnnouncedEb, ForgedLeiosEb}
 import xyz.kd5ujc.scarab.node.leiosfetch.Admission
+import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.LeiosStoreSuite
 
 /** What the node takes in of an accepted announcement, and of an endorser block it forged, before
@@ -78,7 +88,7 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
       .allow[PeerError](
         LeiosChainSync
           .processCentrally(r.node.shared, r.node.central)(
-            ShouldRelay.DoRelay,
+            IO.pure(ShouldRelay.DoRelay),
             announcing(n),
             None,
             BigInt(0)
@@ -105,6 +115,7 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
             accepted <- seen(r, 4)
             recorded <- r.node.shared.announcements.get
             claims <- r.node.shared.receipts.writes
+            fetching <- r.node.shared.outstanding.get
             relayed <- replies.poll
             // what waits holds neither cell: the node goes on with another announcement
             other <- heard(r, 9)
@@ -120,6 +131,12 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
             assertEquals(accepted, false)
             assertEquals(recorded.isAccepted(rbHash(4)), false)
             assert(!claims.forging.contains(point(4)), clue(claims))
+            // the other four took their elections' focus, so their worker has done all it could
+            assertEquals(
+              (0 to 4).toVector
+                .map(n => fetching.elFocus.contains(announcing(n).fields.election)),
+              Vector(true, true, true, true, false)
+            )
             assertEquals(relayed, None)
             assertEquals(other, Right(()))
             assertEquals(ended, Some(()))
@@ -310,12 +327,14 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
         _ <- LeiosFetchKernel.pruned(r.node.shared, r.node.central, slot(7))
         // one forged that late is not queued, though its announcement is taken in
         _ <- forge(r, 1)
+        late <- seen(r, 1)
         claims <- r.node.shared.receipts.writes
         _ <- LeiosFetchRig.running(r.node, None).surround(settle)
         written <- r.store.written.get
         state <- r.node.shared.outstanding.get
         writes <- r.node.shared.receipts.writes
       yield
+        assertEquals(late, false, "an announcement of an election already pruned is not new")
         assertEquals(claims.forging.toVector, Vector(point(0)))
         assertEquals(written, 0)
         assert(!state.ebState.contains(point(0)), clue(state.ebState))
@@ -397,6 +416,147 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
     )
   )
 
+  /** What came of the recorded header's announcement, which `announce` handed to the node while its
+    * queue of announcements was full, once `meanwhile` had happened and the clock had moved on by
+    * `by`: the wait seen before that, then whether it was accepted, whether it was relayed, and how
+    * many announcements it left queued.
+    */
+  private def delayed(announce: Rig => IO[Unit], by: FiniteDuration)(
+      meanwhile: Rig => IO[Unit]
+  ): IO[Delayed] =
+    Deferred[IO, Unit].flatMap { moved =>
+      val program =
+        for
+          store <- Scripted.create
+          acquisitions <- LeiosAcquisitions.create[IO]
+          acquired <- acquisitions.subscribed
+          // every slot begins as the clock starts
+          node <- LeiosFetchRig.node(store, acquisitions, slotOnset = _ => IO.pure(BigInt(0)))
+          r = Rig(node, store, acquired)
+          after <- r.node
+            .notifier(LeiosVotesSuite.noVotes)
+            .use(replies =>
+              for
+                _ <- replies.requested
+                _ <- (0 until 128).toVector.traverse_(n =>
+                  r.node.shared.receipts.admitAnnouncement(
+                    hash(n),
+                    LeiosAnnouncementToFocus(announcing(n).fields, None)
+                  )
+                )
+                ended <- IO.ref(false)
+                running <- (announce(r) *> ended.set(true)).start
+                _ <- moved.get
+                waited <- ended.get.map(!_)
+                _ <- meanwhile(r)
+                _ <- LeiosFetchRig.focused(r.node.shared)
+                _ <- running.joinWithNever
+                accepted <- r.node.central.get.map(
+                  _.selfPeer.live.contains(recorded.fields.election)
+                )
+                relayed <- replies.poll.map(_.isDefined)
+                left <- r.node.shared.receipts.takenAnnouncements
+              yield Delayed(waited, accepted, relayed, left.size)
+            )
+        yield after
+      for
+        control <- TestControl.execute(program)
+        // until the announcement waits for its place, and nothing else can run
+        _ <- control.tick
+        _ <- control.advanceAndTick(by)
+        _ <- moved.complete(())
+        _ <- control.tick
+        ended <- control.results
+      yield ended match
+        case Some(Outcome.Succeeded(result)) => result
+        case other                           => fail(s"the announcement did not end: $other")
+    }
+
+  private def peerless(run: Raise[IO, PeerError] ?=> IO[Unit]): IO[Unit] =
+    Handle.allow[PeerError](run).rescue(e => IO.raiseError(new AssertionError(e.toString)))
+
+  /** A way an announcement comes to the node, through the handler the node runs, and how many of an
+    * election pruned already it queues: the forge's is queued whether it is new or not
+    * (`Kernel.hs:621-627` at ee9649b0).
+    */
+  private final case class Arrival(from: String, queuedOncePruned: Int)(
+      val announce: Rig => IO[Unit]
+  )
+
+  private val arrivals: List[Arrival] = List(
+    Arrival("ChainSync", 0)(r =>
+      LeiosPeerVars
+        .create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
+        .flatMap(vars =>
+          peerless(r.node.chainSync(vars).rolledForwardLeios(LeiosFetchRig.header, beforeLeios))
+        )
+    ),
+    Arrival("LeiosNotify", 0)(r =>
+      (
+        LeiosVotes.create[IO](IO.pure(Right(None)), IO.pure(_ => true)),
+        LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer),
+        IO.ref(LeiosNotifyPeerState.empty)
+      ).flatMapN((votes, vars, state) =>
+        peerless(
+          r.node
+            .notifyHandling(
+              1L,
+              vars,
+              LeiosNotifyContext[IO](
+                votes,
+                AtOrigin,
+                SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
+                _ => IO.unit,
+                AnnouncedHeaders(BigInt(21600))
+              ),
+              state
+            )
+            .handle(
+              LeiosNotification.Announcement(
+                HfcHeader
+                  .encode(HfcHeader.Dijkstra(LeiosFetchRig.header.raw))
+                  .fold(e => fail(e.toString), identity)
+              )
+            )
+        )
+      )
+    ),
+    Arrival("the node's forge", 1)(r => LeiosFetchRig.forge(r.node, recorded, eb))
+  )
+
+  arrivals.foreach { arrival =>
+    import arrival.{announce, from}
+
+    // `onValidAnnouncement` reads the pruning frontier as it accepts
+    // (`Leios/AnnounceState.hs:116-119` at ee9649b0)
+    test(s"an announcement from $from whose election is pruned as it waits is not accepted") {
+      delayed(announce, 1.second)(r =>
+        LeiosFetchKernel.pruned(
+          r.node.shared,
+          r.node.central,
+          Word64.clamped(recorded.header.slot + 1)
+        )
+      ).map(
+        assertEquals(
+          _,
+          Delayed(waited = true, accepted = false, relayed = false, arrival.queuedOncePruned)
+        )
+      )
+    }
+
+    // the log's expiry (`Leios/AnnounceState.hs:125-130`, `Leios/NotifyLog.hs:129-138` at ee9649b0)
+    test(s"an announcement from $from is relayed by its age once it has waited, not before") {
+      (
+        delayed(announce, 300.seconds)(_ => IO.unit),
+        // the simulated wall clock counts whole milliseconds
+        delayed(announce, 300.seconds + 1.milli)(_ => IO.unit)
+      ).mapN { (atBound, past) =>
+        assertEquals(atBound, Delayed(waited = true, accepted = true, relayed = true, 1))
+        assertEquals(past, Delayed(waited = true, accepted = true, relayed = false, 1))
+      }
+    }
+  }
+
   private def point(n: Int) = announcing(n).fields.point
 
   /** Another header of the election of `announcing(n)` , of the same endorser block. */
@@ -408,6 +568,43 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
 
 object LeiosAdmissionSuite:
   export LeiosWriteReceiptsSuite.Begun
+
+  /** What came of an announcement that waited for its place. */
+  final case class Delayed(waited: Boolean, accepted: Boolean, relayed: Boolean, queued: Int)
+
+  /** The announcement of the testnet's recorded header. */
+  lazy val recorded: AnnouncingHeader =
+    AnnouncingHeader
+      .of(LeiosFetchRig.header)
+      .getOrElse(throw new AssertionError("the header announces nothing"))
+
+  private lazy val setup: NodeSetup = RecordedLeiosSetup
+    .fromConfigFile(java.nio.file.Path.of("fixtures", "leios", "testnet", "config", "config.json"))
+    .fold(e => throw new AssertionError(e.message), identity)
+
+  /** A predecessor of before Leios, whose successor claims nothing certified. */
+  lazy val beforeLeios: NodeHeaderState =
+    NodeHeaderState.Byron(
+      PBftState.empty,
+      ProtocolState.initial(Era.Conway, setup.identity.shelleyGenesis),
+      None,
+      None
+    )
+
+  /** An immutable tip at the origin, which finds every announcing header valid, its slot begun as
+    * the clock starts.
+    */
+  object AtOrigin extends LeiosNotifyView[IO]:
+    def immutable: IO[LeiosImmutableTip] = IO.pure(new LeiosImmutableTip:
+      val slot = None
+      def onset(header: LeiosHeader) = HeaderRules.TimeForecast.Known(BigInt(0))
+      def validate(header: LeiosHeader) =
+        AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh))
+      def slotOnset(at: Word64) = HeaderRules.TimeForecast.Known(BigInt(0))
+      def election(at: Word64) = Right(VoteElection.OutsideHorizon))
+    def election(imm: LeiosImmutableTip, at: Word64): IO[LeiosVoteElections.Read] =
+      IO.pure(imm.election(at).map(_ => VoteElection.OutsideHorizon))
+    def gate: Signal[IO, Boolean] = Signal.constant[IO, Boolean](true)
 
   case object Startup extends RuntimeException("the node fails as it starts")
 

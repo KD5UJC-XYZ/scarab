@@ -30,6 +30,24 @@
   "val node.LeiosNotifyOutgoing.empty": null
  },
  "entries": {
+  "def node.LeiosCentral#counting": {
+   "class": "Mirror",
+   "digest": "727227aedd18ac6c",
+   "note": "The verdict of onValidAnnouncement: an election pruned already, a repeat and a third are not new. The writes and the relay are LeiosCentral.announced's; a stale operational certificate is refused before (LeiosNotifyHandling).",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      111,
+      144
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "onValidAnnouncement"
+    }
+   ]
+  },
   "def node.ShouldRelay.ofAge": {
    "class": "Mirror",
    "digest": "be3abd70153f01a4",
@@ -55,6 +73,12 @@
     "object node.ShouldRelay"
    ],
    "reason": "Scala namespace for the result of the announcement age check."
+  },
+  {
+   "definitions": [
+    "def node.ShouldRelay.asOf"
+   ],
+   "reason": "ShouldRelay.ofAge at the time a clock reads."
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosNotifyRelay.scala"

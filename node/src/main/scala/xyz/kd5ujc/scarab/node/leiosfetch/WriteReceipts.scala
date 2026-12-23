@@ -87,8 +87,9 @@ final class WriteReceipts[F[_]] private (shared: Shared[F, Held[F]])(using F: Te
   /** The queues' part of `onForgedLeiosEb` (`Kernel.hs:612-636` at ee9649b0), tried once: the
     * announcement `anc` of `eb` queued for its election's focus and, unless its point is `pruned`,
     * `eb` queued to be written, all or neither. The entry that is new claims its point
-    * (`claimLocalForge`, `Runtime.hs:805-810`), so nothing of it is asked of a peer from this step
-    * on; one that joins another, or finds its point written already, claims nothing.
+    * (`claimLocalForge`, `Runtime.hs:805-810`), so no decision from this step on asks a peer for
+    * any of it, though a request decided before may still be sent; one that joins another, or finds
+    * its point written already, claims nothing.
     */
   def admitForged(
       anc: LeiosAnnouncementToFocus,

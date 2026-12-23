@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.Functor
 import cats.effect.{Async, Clock, Concurrent, Outcome, Ref, Resource, Unique}
 import cats.effect.std.{AtomicCell, Queue}
 import cats.syntax.all.*
+import java.time.Instant
 import scala.collection.immutable.{Queue as Fifo, SortedMap}
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.consensus.leios.{
@@ -43,6 +45,14 @@ object ShouldRelay:
     */
   def ofAge(limits: LeiosAnnouncementAgeLimits)(age: FiniteDuration): ShouldRelay =
     if limits.relays(age) then DoRelay else DoNotRelay
+
+  /** [[ofAge]] of an announcement whose slot began at `onsetPicos`, in picoseconds since the Unix
+    * epoch, as old as `clock` says whenever this is run.
+    */
+  def asOf[F[_]: Functor](limits: LeiosAnnouncementAgeLimits, onsetPicos: BigInt)(
+      clock: F[Instant]
+  ): F[ShouldRelay] =
+    clock.map(now => ofAge(limits)(LeiosNotifyHandling.age(onsetPicos, now)))
 
 /** One downstream peer's LeiosNotify queue, its credits and what it has been announced
   * (`OutgoingLeiosNotify` and the credit counter, `NodeToNode.hs` 408-428 and 769-785 at
@@ -187,19 +197,35 @@ object LeiosNotifyOutgoing:
 /** The node's central announcement state (`CentralState`, `LeiosDemoLogic/Announcements.hs` 238-268
   * at ouroboros-consensus 2416493b): the announcements it counted as itself (`selfPeer`), each
   * running LeiosNotify server's queue (`queues`), and for each election the peers its first
-  * announcement went to (`gate`), the only ones a second is sent to.
+  * announcement went to (`gate`), the only ones a second is sent to. Every election before
+  * `prunedTo` is forgotten, and an announcement of one is ignored (`prunedTo`, ouroboros-consensus
+  * ee9649b0 `Ouroboros/Consensus/Leios/AnnounceState.hs:74-75`).
   */
 final case class LeiosCentral[F[_]](
     selfPeer: LeiosAnnouncements[AnnouncingHeader],
     queues: Map[Unique.Token, LeiosNotifyOutgoing.Cell[F]],
-    gate: SortedMap[ElId, Set[Unique.Token]]
+    gate: SortedMap[ElId, Set[Unique.Token]],
+    prunedTo: Word64
 ):
   /** `pruneCentralState` (`Announcements.hs` 284-293): the elections below the immutable tip go. */
   def prunedToImmTip(immTip: Word64): LeiosCentral[F] =
     copy(
       selfPeer = selfPeer.prunedToImmTip(immTip),
-      gate = gate.dropWhile((el, _) => el.slot.toBigInt < immTip.toBigInt)
+      gate = gate.dropWhile((el, _) => el.slot.toBigInt < immTip.toBigInt),
+      prunedTo = immTip
     )
+
+  /** The election's announcements with `anc`, and the central ones, where `anc` is new: none for a
+    * repeat, a third, or one of an election pruned already, which would look new
+    * (`onValidAnnouncement`, ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Leios/AnnounceState.hs:116-125`).
+    */
+  def counting(
+      anc: AnnouncingHeader
+  ): Option[(ElState[AnnouncingHeader], LeiosAnnouncements[AnnouncingHeader])] =
+    val el = anc.fields.election
+    if el.slot.toBigInt < prunedTo.toBigInt then None
+    else selfPeer.extendLive(el, anc).toOption
 
   /** `insertPeerCentral` (`Announcements.hs` 295-306). */
   def inserted(peer: Unique.Token, queue: LeiosNotifyOutgoing.Cell[F]): LeiosCentral[F] =
@@ -214,14 +240,19 @@ final case class LeiosCentral[F[_]](
 
 object LeiosCentral:
   def empty[F[_]]: LeiosCentral[F] =
-    LeiosCentral(LeiosAnnouncements.empty[AnnouncingHeader], Map.empty, SortedMap.empty)
+    LeiosCentral(
+      LeiosAnnouncements.empty[AnnouncingHeader],
+      Map.empty,
+      SortedMap.empty,
+      Word64.clamped(0)
+    )
 
   /** `onAnnouncementCentral` (`Announcements.hs` 338-414 at 2416493b): an announcement the node had
     * not counted is counted, relayed at once where `relay` says so, then published locally
-    * (`publishLocally`, given the election's announcements with this one); a repeat, or a third for
-    * its election, changes nothing. An election's first announcement goes to every peer whose
-    * server runs and has a credit, which the gate records; its second, the equivocation, only to
-    * the peers the first went to.
+    * (`publishLocally`); a repeat, a third for its election, or one of an election pruned already
+    * ([[LeiosCentral.counting]]) changes nothing. An election's first announcement goes to every
+    * peer whose server runs and has a credit, which the gate records; its second, the equivocation,
+    * only to the peers the first went to.
     *
     * What is owed for the announcement is admitted first, by `admit`, which is given the election's
     * announcements with this one, or none where it is not counted, and which does not wait: the
@@ -232,10 +263,16 @@ object LeiosCentral:
     * published, the central state is released, and all of it is tried again once the queue has
     * changed, as STM retries. Only that wait can be cancelled. Where nothing is admitted any more
     * the announcement is not counted, and the answer says why.
+    *
+    * So nothing read before the wait decides anything after it. Each try reads what is pruned, and
+    * `relay` is run by the one that counts the announcement, once it is admitted: the reference
+    * gives the log the time until which the announcement is relayed, which the log refuses once it
+    * is past (`onValidAnnouncement`, `Leios/AnnounceState.hs:125-130`, and `appendNotifyLog`,
+    * `Leios/NotifyLog.hs:129-138` there). One relayed no more is counted all the same.
     */
   def announced[F[_]](
       central: AtomicCell[F, LeiosCentral[F]],
-      relay: ShouldRelay,
+      relay: F[ShouldRelay],
       anc: AnnouncingHeader,
       admit: Option[ElState[AnnouncingHeader]] => F[Admission[F]],
       publishLocally: F[Unit]
@@ -261,20 +298,22 @@ object LeiosCentral:
         elSt: ElState[AnnouncingHeader],
         self: LeiosAnnouncements[AnnouncingHeader]
     ): F[LeiosCentral[F]] =
-      (relay match
-        case ShouldRelay.DoNotRelay => F.pure(Set.empty[Unique.Token])
-        case ShouldRelay.DoRelay    => send(st, elSt)
-      ).flatMap { sent =>
-        // `insertElBimapLs`: no entry for an empty set
-        val gate =
-          if sent.isEmpty then st.gate
-          else st.gate.updated(el, st.gate.getOrElse(el, Set.empty) ++ sent)
-        publishLocally.as(st.copy(selfPeer = self, gate = gate))
-      }
+      relay
+        .flatMap {
+          case ShouldRelay.DoNotRelay => F.pure(Set.empty[Unique.Token])
+          case ShouldRelay.DoRelay    => send(st, elSt)
+        }
+        .flatMap { sent =>
+          // `insertElBimapLs`: no entry for an empty set
+          val gate =
+            if sent.isEmpty then st.gate
+            else st.gate.updated(el, st.gate.getOrElse(el, Set.empty) ++ sent)
+          publishLocally.as(st.copy(selfPeer = self, gate = gate))
+        }
     // the wait for room, or how it ended
     val attempt: F[Either[F[Unit], Either[Admission.Unadmitted, Unit]]] =
       central.evalModify { st =>
-        val counted = st.selfPeer.extendLive(el, anc).toOption
+        val counted = st.counting(anc)
         admit(counted.map(_._1)).flatMap {
           case Admission.Full(changed) => F.pure((st, changed.asLeft))
           case Admission.Refused(why)  => F.pure((st, why.asLeft.asRight))

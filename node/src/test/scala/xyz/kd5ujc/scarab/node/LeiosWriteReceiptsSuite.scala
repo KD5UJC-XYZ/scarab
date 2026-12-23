@@ -902,8 +902,10 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
   )
 
   // `test_txsWhileForging` (`Replies.hs:947-962` at ee9649b0), without the bytes it counts, and
-  // `queuedSuppression` (`Ownership.hs` there): the forge's claim keeps the jobs of its endorser
-  // block from being written for a peer or asked of another
+  // the part of `queuedSuppression` (`Ownership.hs:593-607` there) that concerns the decision: once
+  // the forge has claimed its endorser block, what a peer sends of it is not written, and no other
+  // peer is asked for it. Not that a request decided before the claim, and not yet sent, is held
+  // back, which the reference checks as it sends one: the client here sends it
   test("transactions sent by a peer while the node's own forge writes them are dropped")(
     Settled(settle =>
       for
