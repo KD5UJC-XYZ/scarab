@@ -47,7 +47,6 @@ import xyz.kd5ujc.scarab.network.{
 import xyz.kd5ujc.scarab.network.selection.FailureClass
 import xyz.kd5ujc.scarab.node.{FailurePolicy, Fault as PeerFault, Peer}
 import xyz.kd5ujc.scarab.protocol.{
-  ChainSync,
   EbPoint,
   IncrementalDecoder,
   LeiosFetch,
@@ -336,8 +335,7 @@ class FetchClientSuite extends FailsOnUncaught:
   )
 
   // `decodePause` (`Wire.hs:830-897` at ee9649b0): the decoder here is a function that takes no
-  // time, so its pause is one of the channel, between the chunk it tells of and the reply's end or
-  // the next wait, after two seconds.
+  // time, so its pause, of two seconds, comes just before it, once the channel told of the chunk.
   List(
     true -> "already received input cannot earn a stall while our decoder is paused",
     false -> "needing more input after decoding retains the original absolute deadline"
@@ -349,7 +347,12 @@ class FetchClientSuite extends FailsOnUncaught:
           chunk <- hold
           decoder <- hold
           _ <- ctx.live(
-            wired(ctx, silent, channel = pausing(whole, chunk, decoder, _))(run =>
+            wired(
+              ctx,
+              silent,
+              channel = pausing(decoder, _),
+              server = (theirs, _) => onceSending(whole, chunk)(theirs)
+            )(run =>
               for
                 key <- run.asks(fixture.request())
                 fired = IO.monotonic.flatMap(now =>
@@ -609,12 +612,14 @@ object FetchClientSuite:
     def stop: IO[Unit] = ctx.facts.stop(client)
     def ended: IO[Either[NetworkError, Unit]] = result
 
-  /** `test` beside the client of [[peer]] and a server that answers with `serving`. */
+  /** `test` beside the client of [[peer]] and a `server` that answers with `serving`. */
   def wired[A](
       ctx: Context,
       serving: LeiosFetchRequestHandler[IO],
       settings: LeiosFetchPipelined.Settings = LeiosFetchPipelined.Settings(),
-      channel: MuxChannel[IO] => MuxChannel[IO] = identity
+      channel: MuxChannel[IO] => MuxChannel[IO] = identity,
+      server: (MuxChannel[IO], LeiosFetchRequestHandler[IO]) => Net ?=> IO[Unit] =
+        LeiosFetchServer.run(_, _)
   )(test: Run => IO[A]): IO[A] =
     refusing(
       Peers
@@ -629,7 +634,7 @@ object FetchClientSuite:
                     IO.deferred[Either[NetworkError, Unit]]
                       .flatMap(result =>
                         (
-                          Peers.typed(LeiosFetchServer.run(theirs, serving)).background,
+                          Peers.typed(server(theirs, serving)).background,
                           Peers
                             .typed(ctx.fetching.run(client, channel(mine), settings))
                             .flatMap(result.complete)
@@ -642,15 +647,11 @@ object FetchClientSuite:
         )
     )
 
-  /** The client's channel, on which one chunk comes when `chunk` lets it, of a whole reply or of a
-    * part of one, and is then decoded until `decoder` lets it go on.
+  /** The client's channel, which stops after each chunk it told the client of until `decoder` lets
+    * it go on: a decoder that takes its time. What the client is told, and when, stays the
+    * channel's own.
     */
-  def pausing(
-      whole: Boolean,
-      chunk: Hold,
-      decoder: Hold,
-      underlying: MuxChannel[IO]
-  ): MuxChannel[IO] =
+  def pausing(decoder: Hold, underlying: MuxChannel[IO]): MuxChannel[IO] =
     new Peers.ForwardingChannel(underlying):
       override def recvObserved[A](
           limit: Progress.MessageLimit,
@@ -659,28 +660,24 @@ object FetchClientSuite:
           deadline: ProtocolDeadline,
           state: String
       )(decoding: IncrementalDecoder[A])(using Handle[IO, NetworkError]): IO[A] =
-        val reply = LeiosFetch
-          .encode(LeiosFetch.Message.Block(fixture.eb.encoded))
-          .fold(e => munit.Assertions.fail(e.toString), identity)
-        acquire.flatMap(scope =>
-          for
-            _ <- scope.awaiting *> chunk.pass *> scope.receivedChunk
-            at <- IO.monotonic
-            _ <- decoder.pass
-            decoded <-
-              if whole then
-                decoding.decodePrefix(reply) match
-                  case ChainSync.DecodeResult.Decoded(value, _) =>
-                    scope
-                      .complete(
-                        Progress.MessageReceipt(reply.size.toLong, at),
-                        Progress.Trailing.Empty
-                      )
-                      .as(value)
-                  case other => IO.raiseError(new AssertionError(s"not a reply: $other"))
-              else scope.awaiting *> IO.never[A]
-          yield decoded
-        )
+        super.recvObserved(
+          limit,
+          observer,
+          acquire.map(scope => scope.copy(receivedChunk = scope.receivedChunk *> decoder.pass)),
+          deadline,
+          state
+        )(decoding)
+
+  /** A peer that sends the fixture's body once `chunk` lets it, whole or its first two bytes, and
+    * nothing else.
+    */
+  def onceSending(whole: Boolean, chunk: Hold)(channel: MuxChannel[IO])(using Net): IO[Unit] =
+    LeiosFetch
+      .encode(LeiosFetch.Message.Block(fixture.eb.encoded))
+      .fold(
+        e => IO.raiseError(new AssertionError(e.toString)),
+        reply => chunk.pass *> channel.send(if whole then reply else reply.take(2)) *> IO.never
+      )
 
   /** `store`, whose queue is full for transactions: what waits for room waits at `parked`. */
   final class FullForTxs(store: LeiosStore[IO], parked: Hold) extends ForwardingLeiosStore(store):
