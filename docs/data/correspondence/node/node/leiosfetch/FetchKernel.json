@@ -1,0 +1,198 @@
+{
+ "entries": {
+  "class node.leiosfetch.FetchKernel": {
+   "class": "Gap",
+   "digest": "bfa98e56ba96719a",
+   "note": "the admissions, workers, decision loop, focuser and pruning of the reference's kernel over the shared facts; the acceptance of an announcement and its admission are one transaction there and here a step taken under the announcement state's cell, which each worker passes before it acts; its policy events and detail traces are not told, and no part of the node uses it yet (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      171,
+      205
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosFetchKernel"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchKernel#admitAnnouncement": {
+   "class": "Mirror",
+   "digest": "e088d824e5e3a049",
+   "evidence": [
+    "FetchKernelSuite"
+   ],
+   "note": "tried once: where the queue is full the caller releases the announcement state and tries again",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      553,
+      567
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "enqueueLeiosAnnouncement"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchKernel#admitForged": {
+   "class": "Mirror",
+   "digest": "e6c54be0b6a2360b",
+   "evidence": [
+    "FetchKernelSuite"
+   ],
+   "note": "the two submissions and the claim of the point in one step; the acceptance, which its caller makes, precedes it under the announcement state's cell",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      612,
+      636
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "onForgedLeiosEb"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchKernel#decide": {
+   "class": "Gap",
+   "digest": "a4eb61c146832ac5",
+   "note": "one pass of the loop with the same reads in the same order under the outstanding lock; the penalty charges and the observations of the pass are returned or dropped, and told to no one yet (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      685,
+      761
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosFetchDecisionLoop"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchKernel#decideForever": {
+   "class": "Mirror",
+   "digest": "227a3f59c1139f60",
+   "evidence": [
+    "FetchKernelSuite"
+   ],
+   "note": "the wait's reason is not told",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      685,
+      761
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosFetchDecisionLoop"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchKernel#focusForever": {
+   "class": "Mirror",
+   "digest": "57ddb241ca64a9bf",
+   "evidence": [
+    "FetchKernelSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      776,
+      796
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosFetchCertificateFocuser"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchKernel#prunedToImmTip": {
+   "class": "Mirror",
+   "digest": "8aaae0cb8dd8c3a6",
+   "evidence": [
+    "FetchKernelSuite",
+    "FetchPeersSuite"
+   ],
+   "note": "the announcement state is pruned by its owner, before",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      804,
+      829
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneLeiosFetchToImmTip"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchKernel#withWorkers": {
+   "class": "Mirror",
+   "digest": "24c1f12fdeb02f97",
+   "evidence": [
+    "FetchKernelSuite"
+   ],
+   "note": "the scopes nest as there, and every forge claim is cleared last",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      643,
+      658
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withLeiosFetchWorkers"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchKernel.initialized": {
+   "class": "Mirror",
+   "digest": "ae6e74811201240e",
+   "evidence": [
+    "LeiosFetchKernelSuite"
+   ],
+   "note": "the state only: the facts are created beside it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      231,
+      259
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newLeiosFetchKernel"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.leiosfetch.FetchKernel"
+   ],
+   "reason": "holds the start of the state"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/FetchKernel.scala"
+}

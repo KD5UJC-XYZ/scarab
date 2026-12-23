@@ -3,7 +3,7 @@
   "class node.leiosfetch.FetchFacts": {
    "class": "Gap",
    "digest": "cc7a6990e82ff29e",
-   "note": "the runtime's TVar of RuntimeState, its readiness, the kernel's workClosing, the three queues of owned work and the receipt tasks in one Shared state: each transition is one Readiness.publish of a pure step, so what is one STM transaction there is one modify here; a transaction composed with state outside these (the kernel's peers, the announcement state, LeiosOutstanding) is not one step; FetchFactsSuite runs the Wait.hs cases and OwnershipSuite the kernel-free Ownership.hs cases through it, and no suite compares the two (#1809)",
+   "note": "the runtime's TVar of RuntimeState, its readiness, the kernel's workClosing, the three queues of owned work and the receipt tasks in one Shared state: each transition is one Readiness.publish of a pure step, so what is one STM transaction there is one modify here; a transaction composed with state outside these (the announcement state, LeiosOutstanding) is not one step; FetchFactsSuite runs the Wait.hs cases and OwnershipSuite the kernel-free Ownership.hs cases through it, and no suite compares the two (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -209,7 +209,7 @@
   },
   "def node.leiosfetch.FetchFacts#pruneTo": {
    "class": "Mirror",
-   "digest": "adcb766a8dc823e2",
+   "digest": "6444857980d6db0a",
    "evidence": [
     "PreparationSuite"
    ],
@@ -292,7 +292,7 @@
   },
   "def node.leiosfetch.FetchFacts.create": {
    "class": "Mirror",
-   "digest": "348583dd6e13cf51",
+   "digest": "fe4854ee1727849a",
    "evidence": [
     "FetchFactsSuite"
    ],
@@ -343,9 +343,25 @@
   },
   {
    "definitions": [
+    "def node.leiosfetch.FetchFacts#peers",
+    "def node.leiosfetch.FetchFacts#transactions"
+   ],
+   "reason": "a read of the kernel's peers, and the transactions the decision runs over these facts"
+  },
+  {
+   "definitions": [
     "def node.leiosfetch.FetchFacts#watcher"
    ],
    "reason": "a test's read of what the waiting clients wait on"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#attempted",
+    "def node.leiosfetch.FetchFacts#changePeer",
+    "def node.leiosfetch.FetchFacts#register",
+    "def node.leiosfetch.FetchFacts#unregister"
+   ],
+   "reason": "one step each on the state for the kernel and its peers: an admission tried once, a peer's record changed, registered, or unregistered with its session; the operations they serve are mapped in FetchKernel and FetchPeers"
   },
   {
    "definitions": [

@@ -2,12 +2,13 @@
  "glue": [
   {
    "definitions": [
+    "def node.leiosfetch.Shared#announce",
     "def node.leiosfetch.Shared#attempted",
     "def node.leiosfetch.Shared#await",
     "def node.leiosfetch.Shared#commit",
     "def node.leiosfetch.Shared#write"
    ],
-   "reason": "atomically, a transaction that retries until it answers (STM retry, woken by any write), and a write that no transaction waits on; one run of such a transaction, with the wait for the next change if it had no answer, which a Masked region uses"
+   "reason": "atomically, a transaction that retries until it answers (STM retry, woken by any write), and a write that no transaction waits on; one run of such a transaction, with the wait for the next change if it had no answer, which a Masked region uses; announce is such a write with its signal"
   },
   {
    "definitions": [

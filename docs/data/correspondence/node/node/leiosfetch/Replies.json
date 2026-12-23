@@ -25,7 +25,7 @@
   },
   "def node.leiosfetch.Replies#block": {
    "class": "Gap",
-   "digest": "66208cceb9cabe39",
+   "digest": "81ac6469fbaae017",
    "evidence": [
     "RepliesOwnershipSuite",
     "RepliesSuite",
@@ -112,7 +112,7 @@
   },
   "def node.leiosfetch.Replies#transactions": {
    "class": "Gap",
-   "digest": "2abdc84158794f54",
+   "digest": "e45c5147d6d98e27",
    "note": "the store's refusal recorded as the receipts' failure, where the reference throws it in the client's thread; a receipt's fault told to the caller's late, where the reference throws it to the client's thread; a voting node's confirmed transactions offered for pre-validation (#79); the policy and detail events not told; nothing in the node uses it until the fetch client is switched (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -168,6 +168,12 @@
     "type node.leiosfetch.Replies.References"
    ],
    "reason": "the companion, and the body's references by offset that the reference's settlements bind as refs"
+  },
+  {
+   "definitions": [
+    "enum node.leiosfetch.Replies.Handled"
+   ],
+   "reason": "whether the handler ended or was stopped by the failing receipts, which in the reference ends the client's own thread"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/Replies.scala"

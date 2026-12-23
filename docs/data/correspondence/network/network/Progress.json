@@ -426,6 +426,12 @@
  "glue": [
   {
    "definitions": [
+    "def network.Progress.MessageLimit.of"
+   ],
+   "reason": "a limit from a word, which is never negative"
+  },
+  {
+   "definitions": [
     "def network.Progress.ChunkBound.bytes",
     "def network.Progress.Observer#get",
     "def network.Progress.Observer#update",
