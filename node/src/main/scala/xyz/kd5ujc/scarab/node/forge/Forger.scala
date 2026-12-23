@@ -200,11 +200,12 @@ enum ForgeEvent:
   /** The forger's counters for an epoch that has just ended (see [[ForgeStats]]). */
   case EpochSummary(epoch: BigInt, stats: ForgeEpochStats)
 
-  /** The leader schedule of `epoch` is complete, or a restart changed it (#1101, decision 7): the
-    * slots the pool leads in it (`slots`), the number a pool of its stake leads on average
-    * (`expected`, for comparison, computed in floating point and never used for a decision), and
-    * whether the epoch's nonce is settled, a block at or after its freeze slot being immutable. The
-    * reference does not publish its schedule.
+  /** The leader schedule of `epoch` is complete, or a restart changed it, or the epoch has begun
+    * and its nonce, not settled when the line was said, is (#1101, decision 7): the slots the pool
+    * leads in it (`slots`), the number a pool of its stake leads on average (`expected`, for
+    * comparison, computed in floating point and never used for a decision), and whether the epoch's
+    * nonce is settled, a block at or after its freeze slot being immutable. The reference does not
+    * publish its schedule.
     */
   case Scheduled(epoch: BigInt, slots: Vector[BigInt], expected: Double, settled: Boolean)
 
@@ -752,22 +753,37 @@ final class Forger[F[_]: Async, S](
   /** The scheduler: the inputs of the epochs the pool can still lead in, derived from the committed
     * chain and the credentials in force at every change of either, and the schedule computed from
     * them ([[LeaderSchedule.computed]]); the `leaderSchedule` line when an epoch's schedule is
-    * complete and differs from the one last said.
+    * complete and differs from the one last said, and once more, settled, when the clock is in an
+    * epoch whose line said its nonce was not settled and it is: at the epoch's first slot or, if it
+    * is not settled by then, at the change of the chain that settles it. One fiber says them all,
+    * from what it said last.
     */
   private def scheduling: F[Unit] =
-    (
-      SignallingRef.of[F, LeaderSchedule.InForce](LeaderSchedule.InForce.none),
-      Ref.of[F, Map[BigInt, Vector[BigInt]]](Map.empty)
-    ).flatMapN { (inForce, said) =>
+    SignallingRef.of[F, LeaderSchedule.InForce](LeaderSchedule.InForce.none).flatMap { inForce =>
       val pumped = (chains, hot.inForce).tupled.discrete
         .evalMap((c, i) => known(c, i))
         .changes
         .evalMap(i => pause(Forger.Point.Inputs(i.epochs.map(_.epoch))) *> inForce.set(i))
         .compile
         .drain
-      val computed = schedule.computed(inForce).evalMap(announce(said, _)).compile.drain
-      F.both(pumped, computed).void
+      val said = schedule
+        .computed(inForce)
+        .map(Forger.Saying.Computed[S](_))
+        .merge((chains, shared.clock).tupled.discrete.map(Forger.Saying.Moved(_, _)))
+        .evalScan(Map.empty[BigInt, ForgeEvent.Scheduled])(saying)
+        .compile
+        .drain
+      F.both(pumped, said).void
     }
+
+  /** The lines said last, by epoch, after `next`. */
+  private def saying(
+      said: Map[BigInt, ForgeEvent.Scheduled],
+      next: Forger.Saying[S]
+  ): F[Map[BigInt, ForgeEvent.Scheduled]] =
+    next match
+      case Forger.Saying.Computed(added)     => announce(said, added)
+      case Forger.Saying.Moved(current, now) => settledSince(said, current, now)
 
   /** The inputs known on `current` with the VRF key of `installed`: those of the epochs
     * [[Forger.scheduledEpochs]] gives, read through the slot's own ledger view ([[viewOf]]), so the
@@ -792,37 +808,52 @@ final class Forger[F[_]: Async, S](
       )(e => viewOf(current, e, geometry.firstSlot(e)))
     }
 
+  /** The line of a complete schedule whose led slots differ from those said last for its epoch. */
   private def announce(
-      said: Ref[F, Map[BigInt, Vector[BigInt]]],
+      said: Map[BigInt, ForgeEvent.Scheduled],
       added: LeaderSchedule.Added
-  ): F[Unit] =
+  ): F[Map[BigInt, ForgeEvent.Scheduled]] =
     val s = added.schedule
-    val geometry = s.inputs.geometry
     val epoch = s.inputs.epoch
     val slots = s.led.keys.toVector
-    said
-      .modify(m =>
-        if m.get(epoch).contains(slots) then (m, false)
-        else (m.filter((e, _) => e >= epoch - 1).updated(epoch, slots), true)
-      )
-      .flatMap(changed =>
-        chain.get
-          .flatMap(c =>
-            events.emit(
-              ForgeEvent.Scheduled(
-                epoch,
-                slots,
-                Forger.expected(s.inputs),
-                clock
-                  .eraAt(c.state, geometry.firstSlot(epoch) - 1)
-                  .flatMap(era => Forger.freeze(geometry, epoch, era))
-                  .exists(cutoff => c.anchor.block.exists(_.slot >= cutoff))
-              )
-            )
-          )
-          .whenA(changed)
-      )
-      .whenA(s.complete)
+    if !s.complete || said.get(epoch).exists(_.slots == slots) then F.pure(said)
+    else
+      chain.get.flatMap { c =>
+        val line = new ForgeEvent.Scheduled(
+          epoch,
+          slots,
+          Forger.expected(s.inputs),
+          settledOn(c, s.inputs.geometry, epoch)
+        )
+        events.emit(line).as(said.filter((e, _) => e >= epoch - 1).updated(epoch, line))
+      }
+
+  /** The line of the clock's epoch said again, settled, if the one said last was not and the nonce
+    * is settled on `current`.
+    */
+  private def settledSince(
+      said: Map[BigInt, ForgeEvent.Scheduled],
+      current: VolatileChain[S],
+      now: Option[BigInt]
+  ): F[Map[BigInt, ForgeEvent.Scheduled]] =
+    val geometry = placement(current.state)
+    now
+      .map(geometry.epochOf)
+      .flatMap(epoch => said.get(epoch).filterNot(_.settled))
+      .filter(line => settledOn(current, geometry, line.epoch))
+      .fold(F.pure(said)) { line =>
+        val again = new ForgeEvent.Scheduled(line.epoch, line.slots, line.expected, true)
+        events.emit(again).as(said.updated(line.epoch, again))
+      }
+
+  /** Whether the nonce of `epoch` is settled on `c`: a block at or after its freeze slot is
+    * immutable.
+    */
+  private def settledOn(c: VolatileChain[S], geometry: EpochGeometry, epoch: BigInt): Boolean =
+    clock
+      .eraAt(c.state, geometry.firstSlot(epoch) - 1)
+      .flatMap(era => Forger.freeze(geometry, epoch, era))
+      .exists(cutoff => c.anchor.block.exists(_.slot >= cutoff))
 
   // ---- the clock fiber
 
@@ -2658,6 +2689,13 @@ object Forger:
       next: Option[ScheduleGauge],
       nextLeader: Option[BigInt]
   )
+
+  /** What the scheduler's `leaderSchedule` lines are said on: a schedule computed, or the committed
+    * chain or the clock's slot moved.
+    */
+  private[forge] enum Saying[S]:
+    case Computed(added: LeaderSchedule.Added)
+    case Moved(chain: VolatileChain[S], clock: Option[BigInt])
 
   /** Where a test suspends a fiber, to drive an interleaving (#1101, §7). */
   enum Point:
