@@ -42,6 +42,25 @@
     }
    ]
   },
+  "def node.forge.PreparedForging#ahead": {
+   "class": "Gap",
+   "digest": "b9ba8142b3298808",
+   "note": "The certificate, closure lookup, timed application and the four outcomes are prepareBlock's. Two things differ. The transactions are still collected until the slot by W49's preparation (dijkstra), not taken as one snapshot with a time limit. A closure whose references are not the ones announced makes an ordinary block, where the reference's application throws InvalidEndorserBlockReferences (cardano-ledger 8261c3ff eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block.hs:139-171), as does a defect of the node's own rules, which the reference's total application does not have.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1811",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      636,
+      674
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "certifiableTip"
+    }
+   ]
+  },
   "def node.forge.PreparedForging#conway": {
    "class": "Deviation",
    "digest": "3a0f0fa4981ded87",
@@ -64,7 +83,7 @@
   },
   "def node.forge.PreparedForging#dijkstra": {
    "class": "Deviation",
-   "digest": "09f683ab146f7ca9",
+   "digest": "fe733bee8c04ed5c",
    "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7611976299",
    "note": "The admissions the rules have no verdict on, where ADR 0017 records that the reference's rules raise an exception, are named by admission ticket for the forger's withdrawal, the approved Deviation ADR 0017 covers (Mempool#withdrawTickets): only those admissions leave the pool, and one admitted again since keeps its place. A live W49 provider-exception outcome remains unverified. W49's preparation removes nothing from the pool (Mempool/PreparedTxs.hs:12-15).",
    "record": "docs/adr/0017-fibers-end-with-values.md#amendment-2026-10-28-no-verdict-on-our-own-block-or-the-forgers-tick-and-a-provider-failing-on-a-header",

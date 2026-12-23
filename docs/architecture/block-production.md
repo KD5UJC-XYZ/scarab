@@ -157,8 +157,7 @@ step by step and trace by trace, with the reference's trace names, severities an
    made ahead instead, and is logged by how the preparation filled it: `forgePrepared`, or `forgePreparedPartial`
    where tickets were left and it had room, for a selection filled ahead; `forgeUnprepared` for a Shelley through
    Babbage slot whose preparation a table carry abandoned, which takes the ordinary selection made at its onset;
-   and neither for a certifying block whose preparation found no closure to apply, or whose slot began before the
-   closure was applied. A slot with no matching preparation is logged `forgeUnprepared`, makes its
+   and neither for a certifying block whose slot began before the closure was applied (`endorserBlockCutShort`). A slot with no matching preparation is logged `forgeUnprepared`, makes its
    selection at the slot and certifies nothing. What a certifying block carries is in
    [prepared forging on the Leios build](../compatibility/relay-and-mempool.md#validation-time-limits).
 7. The body is encoded from the held transactions' parts as they were received, with each verdict's flag

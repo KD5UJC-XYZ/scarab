@@ -485,60 +485,18 @@ final class Forger[F[_]: Async, S](
             val txClock = clock.at(base.state, Era.Dijkstra, slot)
             for
               eb <- endorserLimit(ticked.params, nes)
-              decision <- DijkstraForge.decideAhead(
+              result <- preparation.ahead(
                 slot,
                 BigInt(geometry.slotLengthMillis),
                 parent,
-                certifying
+                txClock,
+                certifying,
+                tickDijkstra(_, slot, geometry),
+                Capacity.dijkstraBlockUnit(ticked.params),
+                eb,
+                boundary,
+                changed
               )
-              result <- {
-                def certified(
-                    cert: xyz.kd5ujc.scarab.crypto.bls.Certificate,
-                    point: xyz.kd5ujc.scarab.protocol.EbPoint
-                ) =
-                  val empty = (
-                    Selection(
-                      BlockBuilder.Assembly.dijkstra(Vector.empty, Some(cert)),
-                      Some(CertifyDecision.CertifyWithoutClosure(cert, point))
-                    ),
-                    Filled.Empty
-                  )
-                  F.race(changed, certifying.closed(base.state, base.tipRef, unticked, point, slot))
-                    .flatMap {
-                      case Left(b) => F.pure(Option.when(b == Boundary.Slot)(empty))
-                      case Right(result) =>
-                        result.flatMap(tickDijkstra(_, slot, geometry)) match
-                          case Left(_) => changed.map(b => Option.when(b == Boundary.Slot)(empty))
-                          case Right(on) =>
-                            preparation.dijkstra(
-                              slot,
-                              parent,
-                              on,
-                              txClock,
-                              CertifyDecision.Certify(cert, point),
-                              xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure.zero,
-                              eb,
-                              boundary,
-                              changed
-                            )
-                    }
-                decision match
-                  case CertifyDecision.CertifyWithoutClosure(cert, point) => certified(cert, point)
-                  case CertifyDecision.Certify(cert, point)               => certified(cert, point)
-                  case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
-                      CertifyDecision.NoCertificate(_, _) =>
-                    preparation.dijkstra(
-                      slot,
-                      parent,
-                      nes,
-                      txClock,
-                      decision,
-                      Capacity.dijkstraBlockUnit(ticked.params),
-                      eb,
-                      boundary,
-                      changed
-                    )
-              }
             yield result
       yield result.map((selection, filled) =>
         Prepared(slot, tip, generation, inputs, proof, ticked, selection, filled)
@@ -1423,19 +1381,18 @@ final class Forger[F[_]: Async, S](
     }
 
   /** Whether a block built early would be another block now: built without a certificate, the vote
-    * state holds one for the parent now; built certifying without the closure, the store holds the
-    * closure now. The forge decides at the slot ([[DijkstraForge.decide]]), so such a block is
-    * forged again.
+    * state holds one for the parent now; built without the closure, the store holds it now.
     */
   private def certifiesNow(prepared: Prepared[S])(using Handle[F, NodeError]): F[Boolean] =
     prepared.certify match
-      case Some(CertifyDecision.NoCertificate(_, announcing)) =>
+      case Some(Certification.Declined(CertifyDecision.NoCertificate(_, announcing))) =>
         certifying.certificate(announcing).map(_.isDefined)
-      case Some(CertifyDecision.CertifyWithoutClosure(_, point)) =>
-        certifying.closureHeld(point)
+      case Some(Certification.NotHeld(point)) => certifying.closureHeld(point)
       case Some(
-            CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
-            CertifyDecision.Certify(_, _)
+            Certification.Declined(
+              CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _)
+            ) | Certification.NotApplicable(_, _) | Certification.CutShort(_, _) |
+            Certification.Certifying(_, _)
           ) | None =>
         F.pure(false)
 
@@ -1841,10 +1798,10 @@ final class Forger[F[_]: Async, S](
           perform(mempool.snapshot).map(Some(_))
       selected <- looked match
         case Some(p) =>
-          p.selection.decision.toVector
+          p.selection.certification.toVector
             .flatMap(d => DijkstraForge.decided(slot, d))
             .traverse_(t => perform(hold.line(ForgeEvent.Leios(t))))
-            .as((p.selection.body, p.filled.withdrawal, p.selection.decision))
+            .as((p.selection.body, p.filled.withdrawal, p.selection.certification))
         case None =>
           ticked match
             // the pool's snapshot of the slot, on the ticked ledger, and the longest prefix of it the
@@ -1868,7 +1825,7 @@ final class Forger[F[_]: Async, S](
               yield (
                 assembly,
                 PreparedForging.Withheld.ById(withheld),
-                Option.empty[CertifyDecision]
+                Option.empty[Certification]
               )
             case Forger.Ticked.InConway(ledger) =>
               perform(select(context.base, slot, ledger)).map((chosen, withheld) =>
@@ -1878,7 +1835,7 @@ final class Forger[F[_]: Async, S](
                     BlockBuilder.body(chosen.map(h => BlockBuilder.piece(h.admitted)))
                   ),
                   PreparedForging.Withheld.ById(withheld),
-                  Option.empty[CertifyDecision]
+                  Option.empty[Certification]
                 )
               )
             // the pool's transactions of the slot for the ranking block alone: without a block
@@ -1899,9 +1856,9 @@ final class Forger[F[_]: Async, S](
                   clock.at(context.base.state, Era.Dijkstra, slot)
                 )
               ).map((body, withheld) =>
-                (body, PreparedForging.Withheld.ById(withheld), Option.empty[CertifyDecision])
+                (body, PreparedForging.Withheld.ById(withheld), Option.empty[Certification])
               )
-      (body, withheld, decision) = selected
+      (body, withheld, certification) = selected
       _ <- perform(hold.withdrawal(withheld))
       _ <- releaseSnapshot
         .fold(perform(mempool.snapshot))(proceed)
@@ -1955,7 +1912,7 @@ final class Forger[F[_]: Async, S](
         )
       )
       _ <- perform(hold.effect(forged(slot, block)))
-    yield Prepared(context, block, ids, inputs, signedWith, decision)
+    yield Prepared(context, block, ids, inputs, signedWith, certification)
 
   /** The block handed to chain selection (`Follower.adoptForged`) and what came of it, its lines
     * held.
@@ -2720,7 +2677,7 @@ object Forger:
       ids: Vector[Bytes],
       inputs: EpochInputs,
       generation: Long,
-      certify: Option[CertifyDecision] = None
+      certify: Option[Certification] = None
   )
 
   /** What an attempt came to before its block is handed over; an attempt that ended carries the

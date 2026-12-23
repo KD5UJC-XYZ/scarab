@@ -134,8 +134,9 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   nothing: W49's preparation keeps the certificate it read and its forge uses it with no second lookup
   (ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:149-184, 412-418, 442`). A prepared certifying block can announce
   another EB with transactions validated after applying its certified closure. Where the closure is
-  not held or does not apply, or the slot begins before it is applied, the block carries the
-  certificate with zero transactions and announces no EB (`NodeKernel/Forge.hs:162, 419-433, 446`).
+  not held or does not apply, the block is an ordinary one, which certifies nothing. Where the slot
+  begins before the closure is applied, the block carries the certificate with zero transactions and
+  announces no EB (ouroboros-consensus `ee9649b0` `NodeKernel/Forge.hs:651-674`).
   A slot with no matching preparation gets an ordinary Dijkstra block of the pool's transactions: it reads no
   certificate, certifies nothing and announces no EB, whatever certificate and closure the node holds
   (ouroboros-consensus `ee9649b0` `NodeKernel/Forge.hs:288-357`; rc-2026w49's still certified). Release builds keep

@@ -627,7 +627,15 @@ object LogSamples:
       LeiosForgeTrace.BlockCertified(BigInt(4214), point),
       LeiosForgeTrace.BlockForged(BigInt(4214), point, 3, 120L, 42000L),
       LeiosForgeTrace.BlockAnnounced(hash, point),
-      LeiosForgeTrace.CertifiedAndAnnounced(BigInt(4214), hash)
+      LeiosForgeTrace.CertifiedAndAnnounced(BigInt(4214), hash),
+      LeiosForgeTrace.NoEndorserBlock(point),
+      LeiosForgeTrace.EndorserBlockNotApplicable(
+        point,
+        xyz.kd5ujc.scarab.ledger.ForgeError.Certify(
+          xyz.kd5ujc.scarab.ledger.ForgeCertifyProblem.OnGenesis
+        )
+      ),
+      LeiosForgeTrace.EndorserBlockCutShort(point)
     )
 
   val scheduling: SchedulingReport = SchedulingReport(

@@ -141,9 +141,11 @@ enum CertifyDefect derives CanEqual:
     */
   case OnGenesis
 
-/** `decideLeiosCertify` 's outcome (`NodeKernel/Forge.hs:324-396`, ouroboros-consensus 2416493b):
-  * the certificate this block carries, or why it carries none. The reference returns `Nothing` for
-  * every case but the last and traces two of them.
+/** What the forger decides from the announcement and the vote state (`prepareBlock`,
+  * ouroboros-consensus ee9649b0
+  * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:637-646`):
+  * the certificate a block can carry, or why there is none. Whether the block carries it depends on
+  * the certified closure, which the forger looks for next.
   */
 enum CertifyDecision derives CanEqual:
   /** The parent announced nothing this block may still certify, or the era has no Leios. */
@@ -160,20 +162,14 @@ enum CertifyDecision derives CanEqual:
     */
   case NoCertificate(announced: EbPoint, announcing: RbHash)
 
-  /** This block carries `certificate` and certifies the endorser block announced at `announced`,
-    * whose closure the node holds: the block takes no transaction of its own and announces the
-    * endorser block of the pool's transactions on the closure applied (`certifying`, a65b396b
-    * `NodeKernel/Forge.hs:477-492`).
+  /** The vote state holds `certificate` of the endorser block announced at `announced` (`Just
+    * cert`, `NodeKernel/Forge.hs:646`, ouroboros-consensus ee9649b0).
     */
   case Certify(certificate: Certificate, announced: EbPoint)
 
-  /** This block carries `certificate` and certifies the endorser block announced at `announced`,
-    * whose closure the node does not hold: the block carries no transaction and announces no
-    * endorser block (`certifying` 's `Nothing`, a65b396b `NodeKernel/Forge.hs:420-431, 484-485`),
-    * and chain selection parks it until the closure is acquired (`getLeiosCertToForge`,
-    * `NodeKernel.hs:1061-1067`).
-    */
-  case CertifyWithoutClosure(certificate: Certificate, announced: EbPoint)
+object CertifyDecision:
+  /** The decisions without a certificate: the block is an ordinary one. */
+  type Declined = NothingAnnounced.type | TooEarly | NoCertificate
 
 /** The decisions of Leios voting and certifying (`LeiosVoting.hs`, `NodeKernel/Forge.hs`,
   * ouroboros-consensus 2416493b), over the node's capabilities.
@@ -200,9 +196,9 @@ object LeiosVoting:
   def seats(keys: Vector[VotingKey], committee: TipCommittee): Vector[(VotingKey, SeatId)] =
     keys.flatMap(k => committee.committee.seatOf(k.verification).map(k -> _))
 
-  /** `decideLeiosCertify` (`NodeKernel/Forge.hs:324-396`, ouroboros-consensus 2416493b): whether
-    * the block forged for `slot` on top of the selection's tip carries a certificate, in the
-    * reference's order:
+  /** `prepareBlock` 's first two steps (`NodeKernel/Forge.hs:637-646`, ouroboros-consensus
+    * ee9649b0; `decideLeiosCertify` before rc-2026w49): whether the vote state has a certificate
+    * for the block forged for `slot` on top of the selection's tip, in the reference's order:
     *
     *   1. what the parent announced, read from its chain-dependent state ticked to `slot`
     *      (`tickedProtocolStateLeiosAnnouncement`, `Shelley/Ledger/Leios.hs:341-343`; the tick
@@ -219,20 +215,14 @@ object LeiosVoting:
     *      share, the announcement's epoch, is the tick's: the state ticked to `slot` across an
     *      epoch boundary holds no announcement to certify;
     *   1. the certificate the vote state assembled for the parent, the parent being the announcing
-    *      block (`getLeiosCertToForge`, ouroboros-consensus a65b396b
-    *      `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1061-1084`),
-    *      which rc-2026w49 asks without the closure: a node certifies whether it holds the closure
-    *      or not;
-    *   1. the closure in the store (`lookupEbBody`, `lookupEbClosure`, `certifying`,
-    *      `NodeKernel/Forge.hs:477-492` at a65b396b), which decides only what the certifying block
-    *      carries.
+    *      block (`getLeiosCert tip`, `NodeKernel/Forge.hs:642` at ee9649b0). The closure is the
+    *      forger's next question.
     */
   def decideLeiosCertify[F[_]: Monad](
       slot: Word64,
       announced: Option[EbPoint],
       minGap: Option[BigInt],
       tip: Option[RbHash],
-      closureHeld: EbPoint => F[Boolean],
       queryCert: RbHash => F[Option[Certificate]]
   )(using defect: Raise[F, CertifyDefect]): F[CertifyDecision] =
     (announced, minGap).tupled match
@@ -247,14 +237,11 @@ object LeiosVoting:
             case None =>
               defect.raise[CertifyDefect, CertifyDecision](CertifyDefect.OnGenesis)
             case Some(rbHash) =>
-              queryCert(rbHash).flatMap {
-                case None => Monad[F].pure(CertifyDecision.NoCertificate(point, rbHash))
-                case Some(certificate) =>
-                  closureHeld(point).map {
-                    case true  => CertifyDecision.Certify(certificate, point)
-                    case false => CertifyDecision.CertifyWithoutClosure(certificate, point)
-                  }
-              }
+              queryCert(rbHash).map(
+                _.fold(CertifyDecision.NoCertificate(point, rbHash))(
+                  CertifyDecision.Certify(_, point)
+                )
+              )
 
   /** `minCertificationGap` (`LeiosDemoTypes.hs:2834-2841`, ouroboros-consensus 2416493b): the
     * certification gap of the era's slot length and the parameters' three periods

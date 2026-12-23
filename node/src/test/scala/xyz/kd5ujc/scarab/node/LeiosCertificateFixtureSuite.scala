@@ -545,9 +545,6 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
   // fixtures do not hold) are the recorded ones, not made here
   test("the forger's decision on the parent and its body reproduce block 24,193, byte for byte") {
     type F[A] = Either[Fatal, A]
-    given Raise[F, StorageError] = new Raise[F, StorageError]:
-      def functor = cats.Functor[F]
-      def raise[E <: StorageError, A](e: E): F[A] = Left(Fatal.Storage(e))
     val raw = certifyingBytes
     val header = certifying.header
     val parentRef = BlockRef(BigInt(505468), toParent.last.hash, BigInt(24192))

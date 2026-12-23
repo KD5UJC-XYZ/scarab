@@ -26,9 +26,8 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
   *   the node's chain state, which the closure's rules read their clock and horizon from
   */
 trait LeiosCertifying[F[_], S]:
-  /** `isJust <$> lookupEbClosure` (`:354`): whether the node has downloaded the whole closure of
-    * the endorser block at `point`, which it has not while its store holds the body and not the
-    * whole closure.
+  /** Whether the node holds the endorser block at `point`, its body and its whole closure
+    * (`lookupClosure`, `NodeKernel/Forge.hs:716-720`, ouroboros-consensus ee9649b0).
     */
   def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean]
 
@@ -40,8 +39,9 @@ trait LeiosCertifying[F[_], S]:
   /** `resolveAndApplyLeiosClosure` of the endorser block at `point` on `parent`, the unticked
     * ledger state of the chain `chain` at its tip `tip`, the parent of the block forged in `slot`:
     * the closure read from the store and applied to `parent` with the environment of its tip's slot
-    * (`Shelley/Ledger/Leios.hs:210-252` at 2416493b). Its failure is the node's stop, the
-    * reference's `error` (`NodeKernel/Forge.hs:837-841`), never a verdict.
+    * (`Shelley/Ledger/Leios.hs:210-252` at 2416493b). A closure that does not apply is a failure,
+    * on which the forger certifies nothing (`NodeKernel/Forge.hs:669-671`, ouroboros-consensus
+    * ee9649b0).
     */
   def closed(
       chain: S,

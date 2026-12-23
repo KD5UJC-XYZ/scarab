@@ -18,9 +18,9 @@ import xyz.kd5ujc.scarab.storage.{LeiosStore, UtxoReadView, UtxoStore}
   * certified closure applied as block application applies it ([[MirrorDijkstra.closedForForging]]),
   * the stored outputs it reads fetched from `utxoStore` first (`readTables` of the forker at the
   * parent, ouroboros-consensus 2416493b `NodeKernel/Forge.hs:761, 833`). Whether a closure is held
-  * is the store's read of the closure ([[LeiosStore.lookupEbClosure]]), the read the reference's
-  * forge takes (`lookupEbClosure`, `NodeKernel/Forge.hs:344-360`), and the closure applied is the
-  * one block application reads.
+  * is the store's read of the body and of the closure, the reads the reference's forge takes
+  * (`lookupClosure`, `NodeKernel/Forge.hs:716-720`, ouroboros-consensus ee9649b0), and the closure
+  * applied is the one block application reads.
   */
 object LeiosCertifier:
   def apply[F[_]: Sync](
@@ -30,7 +30,10 @@ object LeiosCertifier:
       env: (MirrorState, BigInt) => MirrorDijkstra.Env
   ): LeiosCertifying[F, MirrorState] = new LeiosCertifying[F, MirrorState]:
     def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean] =
-      store.lookupEbClosure(point)(using LeiosStorage.lifted[F]).map(_.isDefined)
+      (
+        store.lookupEbBody(point)(using LeiosStorage.lifted[F]),
+        store.lookupEbClosure(point)(using LeiosStorage.lifted[F])
+      ).mapN((body, closure) => body.isDefined && closure.isDefined)
 
     def certificate(rbHash: RbHash): F[Option[Certificate]] = certificates(rbHash)
 

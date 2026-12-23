@@ -6,6 +6,7 @@ import xyz.kd5ujc.scarab.ledger.era.Version
 import cats.data.NonEmptyVector
 import cats.effect.{Deferred, IO, Ref}
 import cats.mtl.{Handle, Raise}
+import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import io.circe.parser
 import java.nio.file.{Files, Path}
@@ -230,28 +231,34 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       case SnapShots.Layout.Leios(epoch, size, age, _) =>
         SnapShots.Layout.Leios(epoch, size, age, committee)
       case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) => fail("not the Leios layout")
+    withPeriods(
+      nes.copy(es =
+        nes.es.copy(snapshots =
+          snapshots
+            .copy(set = set.copy(pools = set.pools.empty.updated(id, merged)), layout = layout)
+        )
+      ),
+      periodMillis
+    )
+  })
+
+  /** `nes` with each of the three Leios periods of its parameters at `millis`. */
+  private def withPeriods(nes: NewEpochState[Dijkstra], millis: BigInt): NewEpochState[Dijkstra] =
     val ls = nes.es.ls
     val g = ls.utxo.gov
-    val shortened = xyz.kd5ujc.scarab.ledger.era.GovStateRecord
+    val changed = xyz.kd5ujc.scarab.ledger.era.GovStateRecord
       .view(g.cgsCurPParams)
       .copy(
-        leiosAnnouncementPeriodLength = periodMillis,
-        leiosVotePeriodLength = periodMillis,
-        leiosDiffusionPeriodLength = periodMillis
+        leiosAnnouncementPeriodLength = millis,
+        leiosVotePeriodLength = millis,
+        leiosDiffusionPeriodLength = millis
       )
     val gov = g.copy(cgsCurPParams =
       xyz.kd5ujc.scarab.ledger.era.GovStateRecord.dijkstra
-        .pparams(shortened)
+        .pparams(changed)
         .fold(e => fail(e.toString), identity)
     )
-    nes.copy(es =
-      nes.es.copy(
-        snapshots = snapshots
-          .copy(set = set.copy(pools = set.pools.empty.updated(id, merged)), layout = layout),
-        ls = ls.copy(utxo = ls.utxo.copy(gov = gov))
-      )
-    )
-  })
+    nes.copy(es = nes.es.copy(ls = ls.copy(utxo = ls.utxo.copy(gov = gov))))
 
   /** `3 * 100 + 100 + 100` ms over the devnet's 100 ms slots. */
   private val gap = BigInt(5)
@@ -555,8 +562,51 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(at, CertifyDecision.Certify(certificate, point))
       assertEquals(later, CertifyDecision.Certify(certificate, point))
       assertEquals(
-        DijkstraForge.decided(forged.slot + gap, at),
+        DijkstraForge.decided(
+          forged.slot + gap,
+          Certification.Certifying(certificate, point)
+        ),
         Vector(LeiosForgeTrace.BlockCertified(forged.slot + gap, point))
+      )
+  }
+
+  test(
+    "decideLeiosCertify in the forger: the gap is of the parameters of the state ticked to the slot"
+  ) {
+    // `certifiablePolyPraos` reads the periods of the view of the ticked ledger state
+    // (`PolyPraos.hs:907-931`, `Ledger/Extended.hs:237`, ouroboros-consensus ee9649b0). Parameters
+    // change only on entering an epoch, where the tick also clears the announcement (the next
+    // test), so the announcement is kept here by hand
+    for
+      a <- announcing
+      (forged, endorsing, after) = a
+      vs <- votes(after, forged.header.hash, Vector(0, 1, 2, 3))
+      cert <- vs.certificate(RbHash.fromBytes(forged.header.hash).get)
+      c = certifier(closureOf(endorsing), vs)
+      slot = forged.slot + gap
+      parent = parentOf(after, refOf(forged.header), slot)
+      point = endorsing.forged.point
+      longer <- decide(
+        parent.copy(ticked = withPeriods(parent.ticked, 2 * periodMillis)),
+        slot,
+        c
+      )
+      shorter <- decide(
+        parent.copy(unticked = withPeriods(parent.unticked, 2 * periodMillis)),
+        slot,
+        c
+      )
+    yield
+      assertEquals(
+        longer,
+        CertifyDecision.TooEarly(
+          point,
+          xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned((forged.slot + 2 * gap).toLong)
+        )
+      )
+      assertEquals(
+        shorter,
+        CertifyDecision.Certify(cert.getOrElse(fail("no certificate of four votes")), point)
       )
   }
 
@@ -601,8 +651,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test(
-    "no certificate, or no announcement: the block certifies nothing and takes the pool's transaction; " +
-      "without the closure it certifies, with no transaction and no endorser block (#1573)"
+    "no certificate, or no announcement: the block certifies nothing and takes the pool's transaction"
   ) {
     for
       a <- announcing
@@ -615,7 +664,6 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       fewer <- votes(after, forged.header.hash, Vector(0, 1))
       all <- votes(after, forged.header.hash, Vector(0, 1, 2, 3))
       noCert <- decide(parentOf(after, tip, slot), slot, certifier(closureOf(endorsing), fewer))
-      noClosure <- decide(parentOf(after, tip, slot), slot, certifier(Map.empty, all))
       nothing <- decide(parentOf(s39, tip39, slot), slot, certifier(closureOf(endorsing), all))
       mempool <- pool(after, tip)
       split <- partitioned(
@@ -626,43 +674,21 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         certifier(closureOf(endorsing), fewer),
         mempool
       )
-      // rc-2026w49 certifies without the closure (`getLeiosCertToForge`, ouroboros-consensus
-      // a65b396b `NodeKernel.hs:1061-1084`), and the block then carries nothing else
-      // (`certifying` 's `Nothing`, `NodeKernel/Forge.hs:420-431, 484-485`)
-      bare <- partitioned(
-        after,
-        parentOf(after, tip, slot),
-        slot,
-        noClosure,
-        certifier(Map.empty, all),
-        mempool
-      )
-      certificate <- all.certificate(RbHash.fromBytes(forged.header.hash).get)
     yield
       assertEquals(
         noCert,
         CertifyDecision.NoCertificate(point, RbHash.fromBytes(forged.header.hash).get)
       )
-      assertEquals(
-        noClosure,
-        CertifyDecision.CertifyWithoutClosure(certificate.getOrElse(fail("no certificate")), point)
-      )
       assertEquals(nothing, CertifyDecision.NothingAnnounced)
       assertEquals(
-        DijkstraForge.decided(slot, noCert),
+        DijkstraForge.decided(
+          slot,
+          Certification.Declined(
+            CertifyDecision.NoCertificate(point, RbHash.fromBytes(forged.header.hash).get)
+          )
+        ),
         Vector(LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, forged.header.hash))
       )
-      assertEquals(
-        DijkstraForge.decided(slot, noClosure),
-        Vector(LeiosForgeTrace.BlockCertified(slot, point))
-      )
-      bare.body match
-        case BlockBuilder.Assembly.InDijkstra(body, endorsing) =>
-          assertEquals(body.leiosCertificate, certificate)
-          assertEquals(body.transactions, Vector.empty)
-          assertEquals(endorsing, None)
-        case other => fail(s"not a Dijkstra body: $other")
-      assertEquals(bare.withheld, Map.empty)
       split.body match
         case BlockBuilder.Assembly.InDijkstra(body, endorsing) =>
           assertEquals(body.leiosCertificate, None)
@@ -780,6 +806,339 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         case CertifyDecision.Certify(certificate, _) => certificate
         case other                                   => fail(s"does not certify: $other")
     yield (forge(tip, slot, certB, split.body), split, cert, after, forged, endorsing)
+
+  // --- preparing a block (`prepareBlock`, ouroboros-consensus ee9649b0) ------------------------
+
+  /** `certifying` with every certificate request recorded, oldest first. */
+  private def recording(
+      requests: Ref[IO, Vector[RbHash]],
+      certifying: LeiosCertifying[IO, MirrorState]
+  ): LeiosCertifying[IO, MirrorState] = new LeiosCertifying[IO, MirrorState]:
+    def closureHeld(point: EbPoint)(using Raise[IO, StorageError]) = certifying.closureHeld(point)
+    def certificate(rbHash: RbHash) =
+      requests.update(_ :+ rbHash) *> certifying.certificate(rbHash)
+    def closed(
+        chain: MirrorState,
+        t: Option[BlockRef],
+        p: NewEpochState[Dijkstra],
+        point: EbPoint,
+        s: BigInt
+    )(using Raise[IO, StorageError]) = certifying.closed(chain, t, p, point, s)
+
+  /** `certifying` with the closure's application replaced by `application`. */
+  private def applying(
+      certifying: LeiosCertifying[IO, MirrorState],
+      application: NewEpochState[Dijkstra] => Raise[IO, StorageError] ?=> IO[
+        Either[NodeError, NewEpochState[Dijkstra]]
+      ]
+  ): LeiosCertifying[IO, MirrorState] = new LeiosCertifying[IO, MirrorState]:
+    def closureHeld(point: EbPoint)(using Raise[IO, StorageError]) = certifying.closureHeld(point)
+    def certificate(rbHash: RbHash) = certifying.certificate(rbHash)
+    def closed(
+        chain: MirrorState,
+        t: Option[BlockRef],
+        p: NewEpochState[Dijkstra],
+        point: EbPoint,
+        s: BigInt
+    )(using Raise[IO, StorageError]) = application(p)
+
+  /** The block of `slot` prepared on `tip`, whose state is `state`, with the pool holding the
+    * devnet's transaction. The boundary is `reached` from the start, or `changed`; unless `changed`
+    * says otherwise the slot begins once the pool is being read, so that the closure is applied in
+    * time and the pool's transactions are taken.
+    */
+  private def prepared(
+      state: MirrorState,
+      tip: BlockRef,
+      slot: BigInt,
+      certifying: LeiosCertifying[IO, MirrorState],
+      reached: Option[PreparedForging.Boundary] = None,
+      changed: Option[IO[PreparedForging.Boundary]] = None
+  )(using
+      Raise[IO, StorageError]
+  ): IO[Option[(PreparedForging.Selection, PreparedForging.Filled)]] =
+    (pool(state, tip), Deferred[IO, Unit]).flatMapN { (mempool, reading) =>
+      val parent = parentOf(state, tip, slot)
+      val params = MirrorEra.params(parent.ticked)
+      new PreparedForging[IO](mempool, None, reading.complete(()).as(envOf(state, slot))).ahead(
+        slot,
+        BigInt(geometry.slotLengthMillis),
+        parent,
+        setup.txClock.at(state, Era.Dijkstra, slot),
+        certifying,
+        nes => Right(ticked(nes, slot)),
+        Capacity.dijkstraBlockUnit(params),
+        Capacity.endorserBlockCapacity(params),
+        IO.pure(reached),
+        changed.getOrElse(reading.get.as(PreparedForging.Boundary.Slot))
+      )
+    }
+
+  /** What a prepared block carries: its certificate, its transactions and those of the endorser
+    * block it announces.
+    */
+  private def carried(
+      selection: PreparedForging.Selection
+  ): (Option[Certificate], Vector[Bytes], Vector[Bytes]) = selection.body match
+    case BlockBuilder.Assembly.InDijkstra(body, endorsing) =>
+      (
+        body.leiosCertificate,
+        body.transactions.map(_.id),
+        endorsing.fold(Vector.empty)(_.transactions.toVector.map(_.id))
+      )
+    case other => fail(s"not a Dijkstra body: $other")
+
+  private def linesOf(slot: BigInt, selection: PreparedForging.Selection): Vector[LeiosForgeTrace] =
+    selection.certification.toVector.flatMap(DijkstraForge.decided(slot, _))
+
+  /** A scenario's chain after block 39: its last block and the state after it, with the endorser
+    * block each block announces, newest first.
+    */
+  private final case class Extended(
+      tip: BlockRef,
+      state: MirrorState,
+      announced: List[Option[BlockBuilder.Endorsing]]
+  )
+
+  /** `on` with one more block, in the next slot the test pool leads. */
+  private def extended(on: Extended, announces: Boolean): Extended =
+    val inputs = inputsOf(on.state, on.tip)
+    val (slot, cert) = Iterator
+      .iterate(on.tip.slot + 1)(_ + 1)
+      .takeWhile(geometry.epochOf(_) == epoch)
+      .collectFirst(Function.unlift(s => led(inputs, s).map(s -> _)))
+      .getOrElse(fail("the test pool leads no further slot of the epoch"))
+    val endorsing = Option.when(announces)(
+      BlockBuilder.Endorsing(
+        slot,
+        VersionWord16.toVersionWord16(Version.lit(12)),
+        NonEmptyVector.one(tx)
+      )
+    )
+    val block =
+      forge(on.tip, slot, cert, BlockBuilder.Assembly.dijkstra(Vector.empty, None, endorsing))
+    MirrorRules.applyBlock(
+      on.state,
+      block.header,
+      block.raw,
+      setup.praos,
+      setup.globals,
+      setup.byronRules,
+      setup.handOver,
+      setup.byronHistory,
+      PlutusBackend.default
+    ) match
+      case Right(Right(after)) => Extended(refOf(block.header), after, endorsing :: on.announced)
+      case other               => fail(s"the block of slot $slot was not applied: $other")
+
+  // `prop_certifiesExactlyWhenAllowed` (ouroboros-consensus ee9649b0
+  // `ouroboros-consensus-diffusion/test/consensus-test/Test/Consensus/Leios/Forge.hs:367-569`),
+  // over every scenario its generator gives: chains of up to six blocks, each announcing an endorser
+  // block or not, with a certificate or not and the closures or not. The chains extend the devnet's
+  // block 39, which announces nothing, where the reference's extend genesis
+  test(
+    "the block contains a Leios certificate exactly when its predecessor announces and the node has " +
+      "a certificate and the endorser block"
+  ) {
+    def check(chain: Extended, hasCert: Boolean, hasEb: Boolean): IO[Unit] =
+      val predecessor = RbHash.fromBytes(chain.tip.hash).getOrElse(fail("not 32 bytes"))
+      val announced = chain.announced.headOption.flatten.map(_.forged.point)
+      val closures =
+        if hasEb then chain.announced.flatten.map(closureOf).fold(Map.empty)(_ ++ _) else Map.empty
+      val slot = chain.tip.slot + gap
+      val clue = s"announces ${chain.announced.reverse.map(_.isDefined)}, $hasCert, $hasEb"
+      for
+        vs <- votes(
+          chain.state,
+          chain.tip.hash,
+          if hasCert then Vector(0, 1, 2, 3) else Vector.empty
+        )
+        cert <- vs.certificate(predecessor)
+        requests <- Ref.of[IO, Vector[RbHash]](Vector.empty)
+        out <- prepared(
+          chain.state,
+          chain.tip,
+          slot,
+          recording(requests, certifier(closures, vs))
+        )
+        asked <- requests.get
+      yield
+        val (selection, _) = out.getOrElse(fail(s"nothing prepared: $clue"))
+        val (inBlock, txs, ebTxs) = carried(selection)
+        assertEquals(cert.isDefined, hasCert, clue)
+        assertEquals(asked, announced.toVector.as(predecessor), clue)
+        assertEquals(inBlock, announced.flatMap(_ => cert).filter(_ => hasEb), clue)
+        // a block that certifies takes no transaction of its own; an ordinary one takes the pool's
+        assertEquals(txs, Vector.empty ++ Option.when(inBlock.isEmpty)(tx.id), clue)
+        assertEquals(ebTxs, Vector.empty, clue)
+        assertEquals(
+          linesOf(slot, selection),
+          announced.toVector.map(point =>
+            if !hasCert then LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, chain.tip.hash)
+            else if !hasEb then LeiosForgeTrace.NoEndorserBlock(point)
+            else LeiosForgeTrace.BlockCertified(slot, point)
+          ),
+          clue
+        )
+        assertEquals(
+          selection.certification.contains(
+            Certification.Declined(CertifyDecision.NothingAnnounced)
+          ),
+          announced.isEmpty,
+          clue
+        )
+    def each(chain: Extended, more: Int): IO[Int] =
+      (List(true, false), List(true, false)).tupled.traverse_(check(chain, _, _)) *>
+        (if more == 0 then IO.pure(4)
+         else
+           List(true, false)
+             .foldMapM(a => IO(extended(chain, a)).flatMap(each(_, more - 1)))
+             .map(_ + 4))
+    injected.flatMap(s => each(Extended(tip39, s, Nil), 6)).map(assertEquals(_, 4 * 127))
+  }
+
+  /** The announcing block's successor, `gap` slots later, whose certificate and closure the node
+    * holds.
+    */
+  private lazy val certifiable: IO[
+    (MirrorState, BlockRef, BigInt, EbPoint, Certificate, LeiosCertifying[IO, MirrorState])
+  ] =
+    for
+      a <- announcing
+      (forged, endorsing, after) = a
+      vs <- votes(after, forged.header.hash, Vector(0, 1, 2, 3))
+      cert <- vs.certificate(RbHash.fromBytes(forged.header.hash).get)
+    yield (
+      after,
+      refOf(forged.header),
+      forged.slot + gap,
+      endorsing.forged.point,
+      cert.getOrElse(fail("no certificate of four votes")),
+      certifier(closureOf(endorsing), vs)
+    )
+
+  test(
+    "a closure that applies in time: the endorser block takes the pool's transactions after it"
+  ) {
+    for
+      c <- certifiable
+      (after, tip, slot, point, cert, real) = c
+      out <- prepared(after, tip, slot, applying(real, nes => IO.pure(Right(nes))))
+    yield
+      val (selection, _) = out.getOrElse(fail("nothing prepared"))
+      assertEquals(carried(selection), (Some(cert), Vector.empty, Vector(tx.id)))
+      assertEquals(linesOf(slot, selection), Vector(LeiosForgeTrace.BlockCertified(slot, point)))
+  }
+
+  test("a closure that is held and does not apply: an ordinary block, which certifies nothing") {
+    val cause = ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftConway)
+    for
+      c <- certifiable
+      (after, tip, slot, point, _, real) = c
+      out <- prepared(after, tip, slot, applying(real, _ => IO.pure(Left(cause))))
+    yield
+      val (selection, _) = out.getOrElse(fail("nothing prepared"))
+      assertEquals(carried(selection), (None, Vector(tx.id), Vector.empty))
+      assertEquals(
+        linesOf(slot, selection),
+        Vector(LeiosForgeTrace.EndorserBlockNotApplicable(point, cause))
+      )
+  }
+
+  test("a closure gone from the store when it is applied is not held: an ordinary block") {
+    val missing = xyz.kd5ujc.scarab.ledger.DijkstraBlockDefect.Closure(
+      xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect.Missing(ebHash(1))
+    )
+    for
+      c <- certifiable
+      (after, tip, slot, point, _, real) = c
+      gone = xyz.kd5ujc.scarab.ledger.ChainError.DijkstraBlock(slot, missing)
+      out <- prepared(after, tip, slot, applying(real, _ => IO.pure(Left(gone))))
+    yield
+      val (selection, _) = out.getOrElse(fail("nothing prepared"))
+      assertEquals(carried(selection), (None, Vector(tx.id), Vector.empty))
+      assertEquals(linesOf(slot, selection), Vector(LeiosForgeTrace.NoEndorserBlock(point)))
+  }
+
+  test(
+    "the slot begins while the closure applies: the block certifies with no transactions, and does " +
+      "not wait for the application"
+  ) {
+    for
+      c <- certifiable
+      (after, tip, slot, point, cert, real) = c
+      begun <- Deferred[IO, Unit]
+      release <- Deferred[IO, Unit]
+      // as an application that runs in a blocking step, it ends only by itself
+      stuck = applying(
+        real,
+        nes => IO.uncancelable(_ => begun.complete(()) *> release.get.as(Right(nes)))
+      )
+      out <- prepared(
+        after,
+        tip,
+        slot,
+        stuck,
+        changed = Some(begun.get.as(PreparedForging.Boundary.Slot))
+      )
+      _ <- release.complete(())
+    yield
+      val (selection, filled) = out.getOrElse(fail("nothing prepared"))
+      assertEquals(carried(selection), (Some(cert), Vector.empty, Vector.empty))
+      assertEquals(filled, PreparedForging.Filled.Empty)
+      assertEquals(
+        linesOf(slot, selection),
+        Vector(
+          LeiosForgeTrace.EndorserBlockCutShort(point),
+          LeiosForgeTrace.BlockCertified(slot, point)
+        )
+      )
+  }
+
+  test("the slot has begun already: a held closure is not applied, one not held is not certified") {
+    for
+      c <- certifiable
+      (after, tip, slot, point, cert, real) = c
+      begun = Some(PreparedForging.Boundary.Slot)
+      held <- prepared(after, tip, slot, applying(real, _ => IO(fail("applied"))), reached = begun)
+      vs <- votes(after, tip.hash, Vector(0, 1, 2, 3))
+      lacking <- prepared(after, tip, slot, certifier(Map.empty, vs), reached = begun)
+    yield
+      assertEquals(
+        held.flatMap(_._1.certification),
+        Some(Certification.CutShort(cert, point))
+      )
+      assertEquals(lacking.flatMap(_._1.certification), Some(Certification.NotHeld(point)))
+  }
+
+  test("the tip changes while the closure applies: nothing is prepared") {
+    for
+      c <- certifiable
+      (after, tip, slot, _, _, real) = c
+      begun <- Deferred[IO, Unit]
+      out <- prepared(
+        after,
+        tip,
+        slot,
+        applying(real, _ => begun.complete(()) *> IO.never),
+        changed = Some(begun.get.as(PreparedForging.Boundary.Tip))
+      )
+    yield assertEquals(out, None)
+  }
+
+  test("a storage failure of the closure's application is raised to the forger") {
+    val failure = StorageError.Io("leios", new java.io.IOException("read"))
+    for
+      c <- certifiable
+      (after, tip, slot, _, _, real) = c
+      out <- Handle
+        .allow[StorageError](
+          prepared(after, tip, slot, applying(real, _ => failure.raise))
+            .map(_.asRight[StorageError])
+        )
+        .rescue(e => IO.pure(Left(e)))
+    yield assertEquals(out, Left(failure))
+  }
 
   /** [[pool]] as the node keeps it: synchronised with the tip `tip`, which it names. */
   private def poolAt(state: MirrorState, tip: BlockRef): IO[Mempool[IO]] =
