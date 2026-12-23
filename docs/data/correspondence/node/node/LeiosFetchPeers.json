@@ -9,7 +9,6 @@
   "def node.LeiosFetchShared#bracketPeer": null,
   "def node.LeiosFetchShared#wake": null,
   "def node.LeiosFetchShared.create": null,
-  "def node.LeiosFetchStoreHandler.apply": null,
   "def node.LeiosPeerVars.create": null,
   "def node.LeiosRequestsToSend#offer": null,
   "def node.LeiosRequestsToSend#take": null,
@@ -19,7 +18,6 @@
   "enum node.LeiosRequestsToSend.Taken": null,
   "object node.LeiosFetchJobs": null,
   "object node.LeiosFetchShared": null,
-  "object node.LeiosFetchStoreHandler": null,
   "object node.LeiosPeerVars": null,
   "object node.LeiosRequestsToSend": null,
   "val node.LeiosFetchShared#outstanding": null,
@@ -46,26 +44,6 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "LeiosFetchKernel"
-    }
-   ]
-  },
-  "class node.LeiosPeerLifetimeId": {
-   "class": "Mirror",
-   "digest": "fcf155fd810bc6f5",
-   "evidence": [
-    "LeiosFetchArrivalSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
-     "lines": [
-      182,
-      183
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "LeiosPeerLifetimeId"
     }
    ]
   },
@@ -241,10 +219,7 @@
   },
   {
    "definitions": [
-    "class node.LeiosAnnouncementToFocus",
-    "def node.LeiosFetchShared#settle",
-    "given node.LeiosPeerLifetimeId.given_Order_LeiosPeerLifetimeId_P",
-    "object node.LeiosPeerLifetimeId"
+    "def node.LeiosFetchShared#settle"
    ],
    "reason": "the Leios fetch kernel's Scala plumbing with no counterpart of its own: the companions, the order of a peer's registrations, the mempool's answer and a queued announcement as named records, and the one place that changes the fetch state and reports what that acquired in one uncancelable step"
   },

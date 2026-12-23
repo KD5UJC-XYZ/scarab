@@ -5,16 +5,14 @@ import cats.{Applicative, Order}
 import cats.data.NonEmptyVector
 import cats.effect.{Async, Clock, Deferred, Ref, Resource}
 import cats.effect.std.{AtomicCell, Queue}
-import cats.mtl.{Handle, Raise}
+import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
-import scala.collection.immutable.{SortedMap, SortedSet}
-import scala.concurrent.duration.FiniteDuration
+import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{
   AcceptedAnnouncement,
-  AnnouncementFields,
   AnnouncingHeader,
   ElId,
   IsBigLedgerPeer,
@@ -29,13 +27,12 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   PeerOffer,
   TwoCertificationClaims
 }
-import xyz.kd5ujc.scarab.consensus.leios.fetch.{TxOffsets, WorkCapacities}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.WorkCapacities
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.network.{
   LeiosFetchJob,
   LeiosFetchJobActions,
   LeiosFetchPipelined,
-  LeiosFetchRequestHandler,
   NetworkError,
   Protocols
 }
@@ -44,28 +41,13 @@ import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
   EbHash,
   EbPoint,
-  LeiosFetchRefusal,
   LeiosWireError,
   ProtocolError,
   TxBitmaps
 }
-import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word64}
-import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 import LeiosOrders.given
-
-/** One registration of an upstream peer with the decision loop, from when the first of its
-  * mini-protocols registers it until it is unregistered (`LeiosPeerLifetimeId`,
-  * `MiniProtocol/LeiosFetch/Kernel.hs:169-183` of ouroboros-consensus d6856cd1). What the fetch
-  * logic holds of a peer is keyed by this rather than by the peer, which the peer's later
-  * registrations share: an answer taken in while the peer registers again must not act on the new
-  * registration. They order by their peer first.
-  */
-final case class LeiosPeerLifetimeId[P](peer: P, registration: Long) derives CanEqual
-
-object LeiosPeerLifetimeId:
-  given [P: Order]: Order[LeiosPeerLifetimeId[P]] =
-    Order.whenEqual(Order.by(_.peer), Order.by(_.registration))
 
 /** What the fetch logic knows of one upstream peer, for one registration of it (`LeiosFetchPeer`,
   * `Kernel.hs:185-203` at d6856cd1): whether it is a big-ledger peer, its offers by point, the
@@ -171,12 +153,6 @@ object LeiosRequestsToSend:
     Deferred[F, Unit].flatMap(changed =>
       Ref.of[F, State[F]](State.Open(Vector.empty, changed)).map(new LeiosRequestsToSend(_))
     )
-
-/** An announcement the node accepted as new and as proving no equivocation, which
-  * [[LeiosFetchKernel.registered]] has yet to act on: what it names, and the onset of its slot
-  * since the system start where that is known.
-  */
-final case class LeiosAnnouncementToFocus(fields: AnnouncementFields, onset: Option[FiniteDuration])
 
 /** The node's LeiosFetch state, which its peers' mini-protocols share (`LeiosFetchKernel`,
   * `MiniProtocol/LeiosFetch/Kernel.hs:151-167`, and the state of `LeiosFetchClientContext`,
@@ -436,42 +412,3 @@ object LeiosFetchJobs:
           j => F.pure(Right(j))
         )
     }
-
-/** The LeiosFetch server's answers, from the node's endorser-block store (`serveEb` and `serveTxs`,
-  * `Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs:114-153` of ouroboros-consensus d6856cd1).
-  * A body is answered with the bytes the store holds, as they arrived, never decoded. Transactions
-  * are answered ascending by offset; the store must hold every offset asked for, or the request
-  * named what this node never offered, and the refusal names the ones it lacks.
-  */
-object LeiosFetchStoreHandler:
-  def apply[F[_]](store: LeiosStore[F])(using F: Async[F]): LeiosFetchRequestHandler[F] =
-    new LeiosFetchRequestHandler[F]:
-      def block(point: EbPoint)(using Raise[F, NetworkError]): F[Bytes] =
-        stored(store.lookupEbBody(point)).flatMap {
-          case None        => refused(LeiosFetchRefusal.UnknownBlockRequested(point))
-          case Some(bytes) => F.pure(bytes)
-        }
-
-      def blockTxs(point: EbPoint, bitmaps: TxBitmaps)(using
-          Raise[F, NetworkError]
-      ): F[Vector[Bytes]] =
-        val offsets = SortedSet.from(
-          TxOffsets.bitmapOffsets(
-            bitmaps.windows.map((w, m) => (w.toInt, m.toBigInt.longValue))
-          )
-        )
-        stored(store.batchRetrieveTxs(point, offsets)).flatMap { held =>
-          val missing = offsets.diff(held.keySet)
-          if missing.isEmpty then F.pure(held.values.toVector)
-          else refused(LeiosFetchRefusal.UnknownTxsRequested(point, missing.toVector))
-        }
-
-      private def stored[A](
-          read: Raise[F, LeiosStoreError] ?=> F[A]
-      )(using Raise[F, NetworkError]): F[A] =
-        Handle
-          .allow[LeiosStoreError](read)
-          .rescue(e => refused[F, A](LeiosFetchRefusal.Store(e)))
-
-  private def refused[F[_], A](refusal: LeiosFetchRefusal)(using Raise[F, NetworkError]): F[A] =
-    NetworkError.LeiosFetchRefused(refusal).raise[F, A]
