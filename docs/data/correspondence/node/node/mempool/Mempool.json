@@ -90,6 +90,16 @@
     "object node.mempool.Mempool.Ticket"
    ],
    "reason": "Identity of the exact admission for the previously approved withdrawal of verifier defects; matching it under the pool lock preserves any replacement admission of the same transaction body."
+  },
+  {
+   "definitions": [
+    "def node.mempool.TxOrigin#source",
+    "def node.mempool.TxOrigin.of",
+    "def node.mempool.TxOrigin.on",
+    "enum node.mempool.TxOrigin",
+    "object node.mempool.TxOrigin"
+   ],
+   "reason": "who offered a transaction, for the pool's own mempoolAdded and mempoolRejected lines: a local client or a peer by its connection's remote address; it decides the admission's Source, as before; the reference's AddTxOnBehalfOf names no peer"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/Mempool.scala"

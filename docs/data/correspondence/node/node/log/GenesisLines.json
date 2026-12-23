@@ -6,9 +6,10 @@
  "glue": [
   {
    "definitions": [
-    "def node.log.GenesisLines.connection"
+    "def node.log.GenesisLines.connection",
+    "def node.log.GenesisLines.socket"
    ],
-   "reason": "a connection's two addresses, shared by the lines that name a peer (#1742)"
+   "reason": "a connection's addresses, shared by the lines that name a peer (#1742)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/GenesisLines.scala"

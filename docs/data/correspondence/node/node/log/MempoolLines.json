@@ -2,7 +2,7 @@
  "entries": {
   "def node.log.MempoolLines.beside": {
    "class": "Gap",
-   "digest": "280610069accb393",
+   "digest": "b223f04efa6c2224",
    "note": "one function over the mempool's typed events, beside the pool's own lines, where the reference has a LogFormatting instance per trace type; the fields at normal detail; no suite compares the lines with the reference's in CI (devnet.py pool --observability 3 does, by hand); a refusal has its line where the reference traces TraceMempoolRejectedTx (the rules, the soft time limit, a duplicate), none for a defect of the node's state, no verdict, a transaction larger than the pool (it waits) or no ledger state; built only where a sink wants its kind",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
    "structure": "differs",
