@@ -32,12 +32,13 @@ object Render:
     * paragraph separator (`Zl` U+2028, `Zp` U+2029) is written through `show` too, so that a text a
     * peer chose (a handshake refusal's) can neither start a line of its own, reorder what a viewer
     * shows, nor reach the reader's terminal (#1153, #1825). `show` escapes every control character
-    * and every character above DEL, so no top-level field name or string value holds any of them
-    * raw; a string inside a non-string JSON value (an object or list) uses compact JSON's own
-    * escaping. The reference writes such a text through `show` as well: its human format writes an
-    * event's `forHuman` (`Formatter.hs` 204-208), and the handshake's is the message through `show`
-    * (ouroboros-network f4bf3dd0 `ouroboros-network/tracing/Ouroboros/Network/Tracing.hs` 69-70,
-    * base 4.18.3.0 `GHC/Show.hs` 375-376).
+    * and every character above DEL, so no top-level field name or string value holds a control,
+    * format or separator character raw; a string inside a non-string JSON value (an object or list)
+    * uses compact JSON's own escaping. The reference writes such a text through `show` as well: its
+    * human format writes an event's `forHuman` (`Formatter.hs` 204-208), and the handshake's is the
+    * message through `show` (ouroboros-network f4bf3dd0
+    * `ouroboros-network/tracing/Ouroboros/Network/Tracing.hs` 69-70, base 4.18.3.0 `GHC/Show.hs`
+    * 375-376).
     */
   def human(line: Line, at: Instant): String =
     val fields =

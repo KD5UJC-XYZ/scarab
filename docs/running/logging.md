@@ -62,7 +62,7 @@ control character (`Cc`: C0 such as a newline, a carriage return, a tab, or the 
 DEL; or C1), a Unicode format character (`Cf`, such as bidirectional overrides and isolates U+202A–U+202E,
 U+2066–U+2069, or supplementary-plane format controls), or a Unicode line or paragraph separator (`Zl` U+2028, `Zp`
 U+2029). `show` escapes each of them (`\n`, `\ESC`, `\DEL`, `\155`, `\8238`, `\8232`), and every other character above
-DEL, so no top-level field name or string value holds any of them raw. A control, bidirectional or separator character
+DEL, so no top-level field name or string value holds a control, format or separator character raw. A control, bidirectional or separator character
 in a peer's text, such as a handshake refusal's, can therefore neither start a line of its own, reorder what a viewer
 shows, nor reach the terminal that shows the log (#1153, #1825). A top-level string value with none of those characters
 is written as it is:
