@@ -435,7 +435,7 @@ final class Forger[F[_]: Async, S](
 
   /** The look ahead from `currentSlot`, the latest slot the driver took and has settled
     * (`lookAhead` and `prepareBlock`, ouroboros-consensus ee9649b0
-    * `NodeKernel/Forge.hs:141-173, 598-676`): whether the pool leads the slot the lead time
+    * `NodeKernel/Forge.hs:156-173, 598-676`): whether the pool leads the slot the lead time
     * reaches, and that slot's block prepared on the tip of the moment. It is prepared once: if the
     * tip changes before the slot, the block is forged without preparation (`:281-305`, and the note
     * at `:755-772`). A slot found led is forged even if it has passed when preparing ends
