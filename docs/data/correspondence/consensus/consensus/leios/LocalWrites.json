@@ -1,0 +1,140 @@
+{
+ "entries": {
+  "class consensus.leios.LocalWrites": {
+   "class": "Gap",
+   "digest": "490c9b7c6b5af499",
+   "note": "pending and localForges alone, for the decision of the older build, which keeps its requests elsewhere; a claim has no owner recorded and no flag of its acceptance, since whoever took it gives it up by the works it was given",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      126,
+      132
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "RuntimeState"
+    }
+   ]
+  },
+  "def consensus.leios.LocalWrites#claimed": {
+   "class": "Gap",
+   "digest": "4335ca1405a223d7",
+   "note": "of several works at once, a request here having several jobs, and refused for a point the node forges, which the reference's callers check apart",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      550,
+      561
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "claimUseful"
+    }
+   ]
+  },
+  "def consensus.leios.LocalWrites#forgeReleased": {
+   "class": "Mirror",
+   "digest": "ed39f868c8700e9b",
+   "evidence": [
+    "LocalWritesSuite",
+    "LeiosWriteReceiptsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      816,
+      821
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "releaseLocalForge"
+    }
+   ]
+  },
+  "def consensus.leios.LocalWrites#forged": {
+   "class": "Mirror",
+   "digest": "be0af41097f4525a",
+   "evidence": [
+    "LocalWritesSuite",
+    "LeiosWriteReceiptsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      805,
+      810
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "claimLocalForge"
+    }
+   ]
+  },
+  "def consensus.leios.LocalWrites#owns": {
+   "class": "Mirror",
+   "digest": "2726b1bc3e906603",
+   "evidence": [
+    "LocalWritesSuite",
+    "LeiosWriteReceiptsSuite"
+   ],
+   "note": "its first two conditions, negated",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      299,
+      307
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "workEligible"
+    }
+   ]
+  },
+  "def consensus.leios.LocalWrites#released": {
+   "class": "Mirror",
+   "digest": "dd96f03e5fc7a4df",
+   "evidence": [
+    "LocalWritesSuite",
+    "LeiosWriteReceiptsSuite"
+   ],
+   "note": "and clearUnsubmitted, without the owner compared: only who holds a claim gives it up",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      577,
+      594
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "settleReceipt"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.LocalWrites#jobsAt",
+    "def consensus.leios.LocalWrites.works",
+    "object consensus.leios.LocalWrites",
+    "val consensus.leios.LocalWrites.none"
+   ],
+   "reason": "the jobs of one point as the older decision excludes them, the sorted set of works, and the state with nothing in it"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LocalWrites.scala"
+}
