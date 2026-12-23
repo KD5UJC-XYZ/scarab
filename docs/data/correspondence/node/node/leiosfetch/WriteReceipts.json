@@ -1,5 +1,47 @@
 {
  "entries": {
+  "def node.leiosfetch.WriteReceipts#admitAnnouncement": {
+   "class": "Mirror",
+   "digest": "1a4eaaf59992517d",
+   "evidence": [
+    "LeiosAdmissionSuite"
+   ],
+   "note": "one try: a full queue is an answer that carries the wait, for the caller to leave the announcement state it holds; the registration wakes the decision, not the admission",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      553,
+      567
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "enqueueLeiosAnnouncement"
+    }
+   ]
+  },
+  "def node.leiosfetch.WriteReceipts#admitForged": {
+   "class": "Mirror",
+   "digest": "3037bd4c31bc69ab",
+   "evidence": [
+    "LeiosAdmissionSuite"
+   ],
+   "note": "the queues' part of the transaction, with claimLocalForge for a new entry; LeiosFetchNode.onForged makes it one step with the acceptance, holding the announcement state and the fetch logic's; one try, as admitAnnouncement",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      612,
+      636
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "onForgedLeiosEb"
+    }
+   ]
+  },
   "def node.leiosfetch.WriteReceipts#claim": {
    "class": "Gap",
    "digest": "667beeaa2b52c8c2",
@@ -16,28 +58,6 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "claimUseful"
-    }
-   ]
-  },
-  "def node.leiosfetch.WriteReceipts#claimForge": {
-   "class": "Gap",
-   "digest": "0a24ca0fd3231cdc",
-   "evidence": [
-    "LeiosWriteReceiptsSuite"
-   ],
-   "note": "taken in the step that registers the announcement, not as the forge queues the endorser block",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
-     "lines": [
-      805,
-      810
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "claimLocalForge"
     }
    ]
   },
@@ -61,6 +81,26 @@
     }
    ]
   },
+  "def node.leiosfetch.WriteReceipts#prunedForged": {
+   "class": "Mirror",
+   "digest": "5808bf33b1697176",
+   "evidence": [
+    "LeiosAdmissionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      804,
+      835
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneLeiosFetchToImmTip"
+    }
+   ]
+  },
   "def node.leiosfetch.WriteReceipts#release": {
    "class": "Gap",
    "digest": "325296af12fe0fb9",
@@ -77,27 +117,6 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "settleReceipt"
-    }
-   ]
-  },
-  "def node.leiosfetch.WriteReceipts#releaseForge": {
-   "class": "Mirror",
-   "digest": "ddfd48decb6a9f7a",
-   "evidence": [
-    "LeiosWriteReceiptsSuite"
-   ],
-   "note": "the caller then wakes the decision, which listens to a signal of its own",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
-     "lines": [
-      816,
-      821
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "releaseLocalForge"
     }
    ]
   },
@@ -123,8 +142,8 @@
   },
   "def node.leiosfetch.WriteReceipts#supervised": {
    "class": "Gap",
-   "digest": "bd520093e893a8b1",
-   "note": "a resource: the scope runs on a fiber of its own, and its first failure goes to what stops the node, where the reference raises it in the thread that holds the scope",
+   "digest": "915a980391dc533f",
+   "note": "a resource: the scope and the workers of the two queues run on a fiber of its own, and its first failure goes to what stops the node, where the reference raises it in the thread that holds the scope; the body workers are not here yet",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -141,8 +160,8 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
      "lines": [
-      638,
-      656
+      643,
+      681
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
@@ -170,16 +189,39 @@
      "symbol": "withReceiptTransfer"
     }
    ]
+  },
+  "def node.leiosfetch.WriteReceipts.Held#closing": {
+   "class": "Mirror",
+   "digest": "68cefefcf124f024",
+   "evidence": [
+    "LeiosAdmissionSuite"
+   ],
+   "note": "workClosing of newLeiosFetchKernelFromState",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      281,
+      283
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newLeiosFetchKernelFromState"
+    }
+   ]
   }
  },
  "glue": [
   {
    "definitions": [
     "class node.leiosfetch.WriteReceipts",
+    "class node.leiosfetch.WriteReceipts.ForgedWork",
     "class node.leiosfetch.WriteReceipts.Held",
     "def node.leiosfetch.WriteReceipts#closing",
     "def node.leiosfetch.WriteReceipts#quiescent",
     "def node.leiosfetch.WriteReceipts#refused",
+    "def node.leiosfetch.WriteReceipts#takenAnnouncements",
     "def node.leiosfetch.WriteReceipts#writes",
     "def node.leiosfetch.WriteReceipts.Held#writing",
     "def node.leiosfetch.WriteReceipts.create",
@@ -188,7 +230,7 @@
     "object node.leiosfetch.WriteReceipts.NoOwnedWork",
     "object node.leiosfetch.WriteReceipts.ReceiptCancelled"
    ],
-   "reason": "the receipts and the claims in one state until the fetch runs on FetchFacts, which has both; a store's refusal, an exception of the reference's writer, recorded as the failure it is; the failures as values, and a test's wait for all of it to be settled"
+   "reason": "the receipts, the claims and the two queues of owned work in one state until the fetch runs on FetchFacts, which has both; a store's refusal, an exception of the reference's writer, recorded as the failure it is; the failures as values, and a test's wait for all of it to be settled and its reading of the queued announcements"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/WriteReceipts.scala"

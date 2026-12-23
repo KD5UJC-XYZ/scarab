@@ -29,30 +29,25 @@
     }
    ]
   },
-  "def node.LeiosFetchKernel.focusAnnounced": {
+  "def node.LeiosFetchKernel.registered": {
    "class": "Mirror",
-   "digest": "8a3a63dcb2de20d9",
+   "digest": "7bf59591ea658db5",
+   "evidence": [
+    "LeiosAdmissionSuite",
+    "LeiosFetchKernelSuite"
+   ],
+   "note": "the update is LeiosOutstanding.announced",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
      "lines": [
-      471,
-      476
+      569,
+      591
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "leiosFetchAnnouncementFocuser"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
-     "lines": [
-      486,
-      512
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "onNewLeiosAnnouncement"
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "registerAnnouncement"
     }
    ]
   }

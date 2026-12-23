@@ -29,6 +29,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   PeerOffer,
   TwoCertificationClaims
 }
+import xyz.kd5ujc.scarab.consensus.leios.fetch.WorkCapacities
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.network.{
   LeiosFetchJob,
@@ -171,7 +172,7 @@ object LeiosRequestsToSend:
     )
 
 /** An announcement the node accepted as new and as proving no equivocation, which
-  * [[LeiosFetchKernel.focusAnnounced]] has yet to act on: what it names, and the onset of its slot
+  * [[LeiosFetchKernel.registered]] has yet to act on: what it names, and the onset of its slot
   * since the system start where that is known.
   */
 final case class LeiosAnnouncementToFocus(fields: AnnouncementFields, onset: Option[FiniteDuration])
@@ -188,17 +189,15 @@ final case class LeiosAnnouncementToFocus(fields: AnnouncementFields, onset: Opt
   *     ([[LeiosFetchShared.Registrations]]);
   *   - `prunedSlot`: the slot the peers' offers and claims were last pruned to. Nothing older is
   *     recorded afterwards;
-  *   - `toFocus`: the announcements the focuser has yet to act on. It is written only for an
-  *     election's first announcement, so it never holds more than there are volatile elections;
   *   - `txCache`: the node's transaction cache ([[LeiosTxCache]]), which the same handlers and the
   *     voting thread update;
   *   - `announcements`: the announcements the node accepted, with when, which the voter reads
   *     (`AnnounceState`, ouroboros-consensus a65b396b
   *     `Ouroboros/Consensus/Leios/AnnounceState.hs:71-201`);
-  *   - `receipts`: what the node is writing and the tasks that settle it
-  *     ([[leiosfetch.WriteReceipts]]; `pending` and `localForges` of the runtime's facts and
-  *     `lfcReceiptTasks`, ouroboros-consensus ee9649b0), claimed and read while `outstanding` is
-  *     held;
+  *   - `receipts`: what the node is writing and the tasks that settle it, and its queues of
+  *     announcements to focus and of endorser blocks it forged ([[leiosfetch.WriteReceipts]];
+  *     `pending` and `localForges` of the runtime's facts and `lfcReceiptTasks`,
+  *     ouroboros-consensus ee9649b0), claimed and read while `outstanding` is held;
   *   - `acquisitions`: where what is acquired is emitted, while `outstanding` is held.
   */
 final class LeiosFetchShared[F[_], P: Order] private (
@@ -206,7 +205,6 @@ final class LeiosFetchShared[F[_], P: Order] private (
     val ready: Queue[F, Unit],
     registrations: Ref[F, LeiosFetchShared.Registrations[F, P]],
     prunedSlot: Ref[F, Word64],
-    private[node] val toFocus: Queue[F, LeiosAnnouncementToFocus],
     val txCache: LeiosTxCache[F],
     val announcements: SignallingRef[F, LeiosAnnounceState],
     val receipts: WriteReceipts[F],
@@ -303,12 +301,13 @@ final class LeiosFetchShared[F[_], P: Order] private (
     )
 
   /** The peers' part of `pruneLeiosFetchToImmTip` (`Kernel.hs:658-667` at d6856cd1): nothing older
-    * than `immTip` is recorded from now on, then every peer's offers and claims below it go. Both
-    * are keyed slot first, so those are a prefix.
+    * than `immTip` is recorded from now on, the endorser blocks the node forged before it are
+    * forgotten once written, then every peer's offers and claims below it go. Both are keyed slot
+    * first, so those are a prefix.
     */
   private[node] def prunedPeers(immTip: Word64): F[Unit] =
     val tip = immTip.toBigInt
-    prunedSlot.set(immTip) *> peers.flatMap(
+    prunedSlot.set(immTip) *> receipts.prunedForged(immTip) *> peers.flatMap(
       _.values.toVector.traverse_(vars =>
         vars.offerings.update(_.dropWhile((point, _) => point.slot.toBigInt < tip)) *>
           vars.certificationClaims.update(_.dropWhile((el, _) => el.slot.toBigInt < tip))
@@ -370,17 +369,17 @@ object LeiosFetchShared:
   def create[F[_]: Async, P: Order](
       initial: LeiosOutstanding[LeiosPeerLifetimeId[P]],
       txCache: LeiosTxCache[F],
-      acquisitions: LeiosAcquisitions[F]
+      acquisitions: LeiosAcquisitions[F],
+      capacities: WorkCapacities = WorkCapacities.default
   ): F[LeiosFetchShared[F, P]] =
     (
       AtomicCell[F].of(initial),
       Queue.bounded[F, Unit](1),
       Ref.of[F, Registrations[F, P]](Registrations.empty),
       Ref.of[F, Word64](initial.outstandingPrunedSlot),
-      Queue.unbounded[F, LeiosAnnouncementToFocus],
       SignallingRef[F, LeiosAnnounceState](LeiosAnnounceState.empty),
-      WriteReceipts.create[F]
-    ).mapN(new LeiosFetchShared(_, _, _, _, _, txCache, _, _, acquisitions))
+      WriteReceipts.create[F](capacities)
+    ).mapN(new LeiosFetchShared(_, _, _, _, txCache, _, _, acquisitions))
 
   /** [[create]] with an empty transaction cache and a broadcast of its own. */
   def create[F[_]: Async, P: Order](

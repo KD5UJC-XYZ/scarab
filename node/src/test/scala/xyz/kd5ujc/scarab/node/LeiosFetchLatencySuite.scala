@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref, Resource}
-import cats.effect.std.{AtomicCell, Queue}
+import cats.effect.std.AtomicCell
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.Stream
@@ -27,7 +27,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.network.Peers.typed
 import xyz.kd5ujc.scarab.protocol.EbPoint
-import xyz.kd5ujc.scarab.node.forge.AnnouncedEb
 import xyz.kd5ujc.scarab.storage.{
   LeiosEb,
   LeiosStore,
@@ -92,7 +91,6 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
       acquisitions <- LeiosAcquisitions.create[IO]
       published <- acquisitions.subscribed
       shared <- LeiosFetchShared.create[IO, Int](announced, cache, acquisitions)
-      forgedEbs <- Queue.unbounded[IO, AnnouncedEb]
       central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
       asked <- Ref.of[IO, Vector[Asked]](Vector.empty)
       arrival = LeiosFetchArrival(
@@ -135,8 +133,7 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
           )
         ),
         Stream.empty,
-        forgedEbs,
-        _ => IO.unit,
+        _ => IO.pure(IO.pure(false)),
         e => IO.raiseError(new AssertionError(e.toString)),
         IO.raiseError
       )

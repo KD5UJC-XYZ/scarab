@@ -80,6 +80,26 @@
     }
    ]
   },
+  "def consensus.leios.LocalWrites#forgesReleased": {
+   "class": "Mirror",
+   "digest": "1faca98cb4b443d7",
+   "evidence": [
+    "LeiosAdmissionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      643,
+      681
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withLeiosFetchWorkers"
+    }
+   ]
+  },
   "def consensus.leios.LocalWrites#owns": {
    "class": "Mirror",
    "digest": "2726b1bc3e906603",

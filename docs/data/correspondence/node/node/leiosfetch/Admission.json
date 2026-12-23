@@ -1,0 +1,13 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "enum node.leiosfetch.Admission",
+    "enum node.leiosfetch.Admission.Unadmitted",
+    "object node.leiosfetch.Admission"
+   ],
+   "reason": "what one run of a composed STM transaction comes to, as values: the commit, the retry of a full queue as the wait the caller makes outside the states it holds, and WorkClosed with its cause, runtimeClosing or a failed queue"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/Admission.scala"
+}

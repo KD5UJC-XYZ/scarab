@@ -3,7 +3,6 @@ package xyz.kd5ujc.scarab.node
 
 import cats.Order
 import cats.effect.{Async, Resource}
-import cats.effect.std.Queue
 import cats.effect.syntax.all.*
 import cats.mtl.Raise
 import cats.syntax.all.*
@@ -24,9 +23,8 @@ import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 
 /** The threads of the node's Leios fetch logic (`MiniProtocol/LeiosFetch/Kernel.hs:450-670` of
   * ouroboros-consensus d6856cd1): the decision loop, which assigns the peers' offers to requests
-  * whenever it is woken; the focuser of announcements; the worker that takes in what the node's
-  * forge produced; and the pruning at the immutable tip. The focuser of certificates is
-  * [[LeiosFocus]].
+  * whenever it is woken; the workers of the announcements to focus and of what the node's forge
+  * produced; and the pruning at the immutable tip. The focuser of certificates is [[LeiosFocus]].
   */
 object LeiosFetchKernel:
   /** The loop's pace: at most one decision per 20 ms (`loopInterval`, `Kernel.hs:610-611` at
@@ -105,16 +103,17 @@ object LeiosFetchKernel:
       )
     yield ()
 
-  /** `onNewLeiosAnnouncement` of the next announcement to focus, waiting for one
-    * (`leiosFetchAnnouncementFocuser`, `Kernel.hs:471-512` at d6856cd1): its endorser block is
-    * listed to fetch if it takes its election's focus, and then the decision is woken. A second
+  /** `registerAnnouncement` (`Kernel.hs:569-591` at ee9649b0) of a queued announcement: its
+    * endorser block is listed to fetch if it takes its election's focus, and then the decision is
+    * woken. One pruned meanwhile, or whose election has its focus, changes nothing. A second
     * announcement of an election is an equivocation, and is never tracked: a pool could double what
     * its slots cost the node. If it turns out to be the certified one, the certificate tracks it.
     */
-  def focusAnnounced[F[_]: Async, P](shared: LeiosFetchShared[F, P]): F[Unit] =
-    shared.toFocus.take.flatMap(anc =>
-      shared.outstanding.modify(_.announced(anc.fields, anc.onset)).flatMap(shared.wake.whenA(_))
-    )
+  def registered[F[_]: Async, P](
+      shared: LeiosFetchShared[F, P],
+      anc: LeiosAnnouncementToFocus
+  ): F[Unit] =
+    shared.outstanding.modify(_.announced(anc.fields, anc.onset)).flatMap(shared.wake.whenA(_))
 
   /** `pruneLeiosFetchToImmTip` (`Kernel.hs:643-670` at d6856cd1), after what the LeiosNotify side
     * holds until the immutable tip passes it (`leiosImmutableTipPruner`,
@@ -134,13 +133,15 @@ object LeiosFetchKernel:
   /** The threads, for the life of the resource. The loop waits to be woken, decides, and waits out
     * the rest of [[LoopInterval]] since it was woken. The pruning follows `immutableTips`, the slot
     * of the ledger's immutable tip each time it moves, a slot past every `Word64` pruning nothing.
-    * `forged` holds the endorser blocks the forge queued, taken in one at a time with
-    * `acquireForged` (`NodeKernel.forgedEndorserBlocks`, `NodeKernel.hs:638-677` at d6856cd1).
     *
     * The receipt tasks' scope encloses them ([[WriteReceipts.supervised]], as `withReceiptTasks`
-    * encloses the workers, `withLeiosFetchWorkers`, `Kernel.hs:638-656` at ee9649b0): it ends after
-    * them, and after the peers' clients, which run only while this resource is held. A write the
-    * store failed goes to `fatal`.
+    * encloses the workers, `withLeiosFetchWorkers`, `Kernel.hs:643-686` at ee9649b0): it ends after
+    * them, and after the peers' clients, which run only while this resource is held. In it one
+    * worker registers the queued announcements ([[registered]]) and one takes in the endorser
+    * blocks the forge queued with `acquireForged` ([[LeiosFetchArrival.forged]]), each entry once
+    * `central` is free: an entry is admitted while it is held, before its announcement is accepted
+    * and relayed, which the reference makes one transaction, and nothing that comes of it may be
+    * seen first. A write the store failed goes to `fatal`.
     *
     * None raises; an exception in any goes to `defect`, which stops the node, as the reference's
     * threads are linked to it (`forkLinkedThread`). So an announcement accepted or an endorser
@@ -153,8 +154,7 @@ object LeiosFetchKernel:
       currentSlot: F[Option[Word64]],
       forecasts: F[Forecasts[E]],
       immutableTips: Stream[F, BigInt],
-      forged: Queue[F, AnnouncedEb],
-      acquireForged: AnnouncedEb => F[Unit],
+      acquireForged: AnnouncedEb => F[F[Boolean]],
       fatal: LeiosStoreError => F[Unit],
       defect: Throwable => F[Unit]
   )(using F: Async[F]): Resource[F, Unit] =
@@ -169,9 +169,12 @@ object LeiosFetchKernel:
         .evalMap(slot => Word64.from(slot).fold(_ => F.unit, pruned(shared, central, _)))
         .compile
         .drain
-    shared.receipts.supervised(fatal, defect) *> Vector(
+    val relayed: F[Unit] = central.update(identity)
+    shared.receipts.supervised(
+      relayed *> registered(shared, _),
+      relayed *> acquireForged(_),
+      shared.wake
+    )(fatal, defect) *> Vector(
       deciding.foreverM[Unit],
-      focusAnnounced(shared).foreverM[Unit],
-      forged.take.flatMap(acquireForged).foreverM[Unit],
       pruning
     ).traverse_(_.handleErrorWith(defect).background.void)

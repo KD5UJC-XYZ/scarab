@@ -276,14 +276,14 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       // the relay comes first, then what is published locally
       seen <- SignallingRef.of[IO, Vector[Reply]](Vector.empty)
       local = a.get.flatMap(o => seen.set(o.messages.toVector)) *> published.update(_ + 1)
-      _ <- LeiosCentral.announced(central, ShouldRelay.DoRelay, first, _ => local)
+      _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first, local)
       // a peer with no credit missed the first; given one now, it is not sent the equivocation
       _ <- b.update(_.copy(credits = 1))
-      _ <- LeiosCentral.announced(central, ShouldRelay.DoRelay, rival, _ => local)
+      _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, rival, local)
       // a repeat and a third change nothing, and publish nothing
-      _ <- LeiosCentral.announced(central, ShouldRelay.DoRelay, first, _ => local)
+      _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first, local)
       third = rival.copy(header = rival.header.copy(hash = Bytes(Vector.fill(32)(8.toByte))))
-      _ <- LeiosCentral.announced(central, ShouldRelay.DoRelay, third, _ => local)
+      _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, third, local)
       (sa, sb, count, before, st) <- (a.get, b.get, published.get, seen.get, central.get).tupled
     yield
       assertEquals(sa.messages.toVector, Vector(announcementOf(first), announcementOf(rival)))
@@ -299,11 +299,11 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       ta <- IO.unique
       central <- AtomicCell[IO].of(LeiosCentral.empty[IO].inserted(ta, a))
       published <- SignallingRef.of[IO, Int](0)
-      _ <- LeiosCentral.announced(
+      _ <- LeiosFetchRig.announced(
         central,
         ShouldRelay.DoNotRelay,
         first,
-        _ => published.update(_ + 1)
+        published.update(_ + 1)
       )
       (sa, count, st) <- (a.get, published.get, central.get).tupled
     yield
@@ -318,7 +318,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       a <- queue(1)
       ta <- IO.unique
       central <- AtomicCell[IO].of(LeiosCentral.empty[IO].inserted(ta, a))
-      _ <- LeiosCentral.announced(central, ShouldRelay.DoRelay, first, _ => IO.unit)
+      _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first)
       st <- central.get
     yield
       assertEquals(st.deleted(ta).queues.keySet, Set.empty)
@@ -736,7 +736,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             for
               _ <- credited(b, 2)
               // the announcement takes one credit, leaving the last
-              _ <- LeiosCentral.announced(central, ShouldRelay.DoRelay, first, _ => IO.unit)
+              _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first)
               // the votes queued first, and more of them
               _ <- voted.offer(vote).replicateA_(3)
               _ <- notified.offer(acquiredBody(p, body(1)))
@@ -788,7 +788,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
           )
           .use { b =>
             credited(b, credits + 1) *>
-              LeiosCentral.announced(central, ShouldRelay.DoRelay, first, _ => IO.unit) *>
+              LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first) *>
               b.pump.background.surround(waiting.get *> b.next.replicateA(n))
           }
       yield replies

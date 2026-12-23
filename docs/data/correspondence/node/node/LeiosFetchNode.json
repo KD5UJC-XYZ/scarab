@@ -2,7 +2,6 @@
  "baseline": {
   "class node.LeiosFetchNode": null,
   "class node.LeiosNotifyContext": null,
-  "def node.LeiosFetchNode#announcedCentrally": null,
   "def node.LeiosFetchNode#chainSync": null,
   "def node.LeiosFetchNode#chainSyncOf": null,
   "def node.LeiosFetchNode#initiator": null,
@@ -89,5 +88,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "val node.LeiosFetchNode#central"
+   ],
+   "reason": "the announcement state every path accepts into, handed to the clients and servers of the node's peers"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetchNode.scala"
 }

@@ -159,10 +159,11 @@ class LeiosReceiptArrivalSuite extends FailsOnUncaught:
         sent: Vector[Bytes] = txs
     ): IO[Either[NetworkError, Unit]] = blockTxs(peer, request, sent)
 
-    def forge: IO[Unit] = arrival.forged(
-      LeiosAnnouncementToFocus(AnnouncementFields(election, point.hash, size(eb)), None),
-      forged
-    ) <* fatal
+    def forge: IO[Unit] =
+      LeiosFetchKernel.registered(
+        shared,
+        LeiosAnnouncementToFocus(AnnouncementFields(election, point.hash, size(eb)), None)
+      ) *> arrival.forged(election, forged) *> fatal.void
 
     /** One request for every job left at the point (`closureRequest`). */
     def closureRequest: IO[LeiosFetchRequest.BlockTxs] =

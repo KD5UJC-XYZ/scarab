@@ -153,7 +153,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
           LeiosEb.hashTx(bytes) -> bytes
         }
         for
-          _ <- node.onForged.forged(announcing, forged)
+          _ <- LeiosFetchRig.forge(node, announcing, forged)
           // the write that completed the closure offered the point to chain selection's set
           completed <- acquired.next
           body <- ok(store.lookupEbBody(point))
@@ -216,7 +216,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         AnnouncingHeader.of(decoded.header).getOrElse(fail("no EB announcement in signed header"))
       for
         _ <- rig(path).use { (node, _, acquired) =>
-          node.onForged.forged(header, eb) *> acquired.next.map(point =>
+          LeiosFetchRig.forge(node, header, eb) *> acquired.next.map(point =>
             assertEquals(point, eb.point)
           )
         }
@@ -240,7 +240,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
       val hashes = forged.closure.toVector.map(_._1)
       for
         before <- node.shared.txCache.lookup
-        _ <- node.onForged.forged(announcing, forged) *> acquired.next
+        _ <- LeiosFetchRig.forge(node, announcing, forged) *> acquired.next
         after <- node.shared.txCache.lookup
       yield
         assertEquals(hashes.map(before), hashes.map(_ => None))
@@ -270,7 +270,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
       _ <- rig(dir / "leios").use { (node, store, acquired) =>
         for
           subscription <- acquired.acquisitions.subscribed
-          _ <- node.onForged.forged(announcing, forged) *> acquired.next
+          _ <- LeiosFetchRig.forge(node, announcing, forged) *> acquired.next
           closure <- ok(store.lookupEbClosure(forged.point))
           acquisitions <- subscription.tryTakeN(None)
           _ <- acquisitions.traverse_(meter.acquired)
@@ -299,7 +299,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
             )
             // a forging fiber, which hands the endorser block over and is then stopped
             _ <- LeiosFetchRig.running(node, None).surround {
-              node.onForged.forged(announcing, forged).start.flatMap(_.joinWithNever) *>
+              LeiosFetchRig.forge(node, announcing, forged).start.flatMap(_.joinWithNever) *>
                 reached.get *> open.complete(()) *> acquired.next
             }
             closure <- ok(rocks.lookupEbClosure(forged.point))
@@ -318,7 +318,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
   dirs.test("the announcement's point is recorded at the size of the forged body") { dir =>
     rig(dir / "leios").use { (node, store, acquired) =>
       for
-        _ <- node.onForged.forged(announcing, forged) *> acquired.next
+        _ <- LeiosFetchRig.forge(node, announcing, forged) *> acquired.next
         points <- ok(store.scanEbPoints)
         body <- ok(store.lookupEbBody(forged.point))
         closure <- ok(store.lookupEbClosure(forged.point))
@@ -341,7 +341,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
       node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use { downstream =>
         for
           held <- downstream.requested.replicateA(3)
-          _ <- node.onForged.forged(announcing, forged)
+          _ <- LeiosFetchRig.forge(node, announcing, forged)
           replies <- downstream.next.replicateA(3)
         yield
           assertEquals(held, List.fill(3)(LeiosNotifyServer.Requested.NotExcessive))
@@ -373,7 +373,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
       node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use { downstream =>
         for
           _ <- downstream.requested.replicateA(3)
-          _ <- node.onForged.forged(announcing, forged)
+          _ <- LeiosFetchRig.forge(node, announcing, forged)
           queued <- downstream.poll
         yield assertEquals(queued, None)
       }
@@ -387,7 +387,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
     def relayed(name: String, limits: LeiosAnnouncementAgeLimits): IO[Boolean] =
       rig(dir / name, onset, limits).use { (node, _, _) =>
         node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use { downstream =>
-          downstream.requested *> node.onForged.forged(announcing, forged) *>
+          downstream.requested *> LeiosFetchRig.forge(node, announcing, forged) *>
             downstream.poll.map(_.isDefined)
         }
       }

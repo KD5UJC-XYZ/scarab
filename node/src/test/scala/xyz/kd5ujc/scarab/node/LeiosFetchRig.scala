@@ -3,12 +3,17 @@ package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Resource}
-import cats.mtl.Raise
+import cats.mtl.{Handle, Raise}
+import cats.syntax.all.*
 import fs2.Stream
 import scala.collection.immutable.SortedMap
+import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{EbBounds, LeiosVotingHorizon, StdGen}
+import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, EbBounds, LeiosVotingHorizon, StdGen}
+import xyz.kd5ujc.scarab.ledger.{ForgeError, LeiosBlock, LeiosHeader}
 import xyz.kd5ujc.scarab.network.{HotBundle, IngressLimits, Mux, NodeToNode, NodeToNodeServer}
+import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
+import xyz.kd5ujc.scarab.node.leiosfetch.Admission
 import xyz.kd5ujc.scarab.protocol.{EbPoint, NtnVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
@@ -92,6 +97,43 @@ object LeiosFetchRig:
   /** The fetch's threads at `slot`, its immutable tip staying where it is. */
   def running(node: LeiosFetchNode[IO], slot: Option[Word64]): Resource[IO, Unit] =
     node.kernel[Unit](IO.pure(slot), IO.pure(unbounded), Stream.empty, IO.raiseError)
+
+  /** The testnet's block 64,853, which announces an endorser block. */
+  lazy val block: LeiosBlock =
+    java.nio.file.Files
+      .readAllLines(java.nio.file.Path.of("fixtures", "leios", "testnet", "blocks-rc-2026w44.tsv"))
+      .asScala
+      .map(_.split('\t'))
+      .collectFirst { case r if r(0) == "announcing-with-txs" => Bytes.fromHex(r(5)).toOption }
+      .flatten
+      .flatMap(LeiosBlock.decode(_).toOption)
+      .getOrElse(throw new AssertionError("no block 64,853"))
+
+  /** Its header, for an announcement whose fields a test gives. */
+  def header: LeiosHeader = block.header
+
+  /** `eb` , announced by `anc` , handed to `node` as its forge hands it. */
+  def forge(node: LeiosFetchNode[IO], anc: AnnouncingHeader, eb: ForgedLeiosEb): IO[Unit] =
+    Handle
+      .allow[ForgeError](node.onForged.forged(anc, eb))
+      .rescue(e => IO.raiseError(new AssertionError(e.toString)))
+
+  /** Every announcement queued for its election's focus registered, as the node's worker does. */
+  def focused[P](shared: LeiosFetchShared[IO, P]): IO[Int] =
+    shared.receipts.takenAnnouncements
+      .flatTap(_.traverse_(LeiosFetchKernel.registered(shared, _)))
+      .map(_.size)
+
+  /** `anc` accepted and relayed by `central` , with nothing owed for it. */
+  def announced(
+      central: LeiosChainSync.Central[IO],
+      relay: ShouldRelay,
+      anc: AnnouncingHeader,
+      publishLocally: IO[Unit] = IO.unit
+  ): IO[Unit] =
+    LeiosCentral
+      .announced(central, relay, anc, _ => IO.pure(Admission.Admitted()), publishLocally)
+      .void
 
   /** `eb` 's body and the transactions `txs`, at their offsets, written at `point`. */
   def write(store: LeiosStore[IO], point: EbPoint, eb: LeiosEb, txs: Vector[(Int, Bytes)])(using

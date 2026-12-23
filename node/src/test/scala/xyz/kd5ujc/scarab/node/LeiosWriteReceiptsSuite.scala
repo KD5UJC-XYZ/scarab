@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
 import xyz.kd5ujc.scarab.consensus.leios.{
   AcquiredFrom,
   AnnouncementFields,
+  AnnouncingHeader,
   BytesSize,
   EbBounds,
   EbFetchState,
@@ -40,7 +41,7 @@ import xyz.kd5ujc.scarab.network.{
   Settled
 }
 import xyz.kd5ujc.scarab.network.Peers.{linked, typed}
-import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
+import xyz.kd5ujc.scarab.node.forge.{AnnouncedEb, ForgedLeiosEb}
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetchFault, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
@@ -124,7 +125,19 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
         vars.offerings.set(SortedMap(point -> offer)) *> use(Peer(this, id, vars))
       )
 
-    def forge: IO[Unit] = arrival.forged(LeiosAnnouncementToFocus(announcement, None), forged)
+    /** The endorser block admitted as the node's forge admits it, for [[supervised]] 's worker. */
+    def forge: IO[Unit] =
+      shared.outstanding
+        .evalModify(o =>
+          shared.receipts
+            .admitForged(
+              LeiosAnnouncementToFocus(announcement, None),
+              AnnouncedEb(AnnouncingHeader(LeiosFetchRig.header, announcement), forged),
+              pruned = false
+            )
+            .tupleLeft(o)
+        )
+        .void
 
     /** One pass of the decision over the registered peers' offers. */
     def decide: IO[Unit] = LeiosFetchKernel.step(shared, env, slotNow, forecasts)
@@ -537,26 +550,28 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
     Settled(settle =>
       for
         r <- rig(announced = false)
-        _ <- r.peer(1)(p =>
-          for
-            forging <- begun(settle)(r.forge)
-            returned <- forging.result
-            _ <- r.decide
-            during <- p.asked
-            before <- r.acquired
-            _ <- r.woken
-            _ <- r.store.land *> settle
-            after <- r.acquired
-            woken <- r.woken
-            _ <- r.decide
-            later <- p.asked
-          yield
-            assertEquals(returned, Some(()), "the worker waits for the store")
-            assertEquals(during, Vector.empty)
-            assertEquals(before, Vector.empty)
-            assertEquals(after, Vector(acquiredBody(AcquiredFrom.Forged), acquiredClosure))
-            assertEquals(later, Vector.empty)
-            assert(woken, "the claim given up wakes the decision")
+        _ <- supervised(r).surround(
+          r.peer(1)(p =>
+            for
+              forging <- begun(settle)(r.forge)
+              returned <- forging.result
+              _ <- r.decide
+              during <- p.asked
+              before <- r.acquired
+              _ <- r.woken
+              _ <- r.store.land *> settle
+              after <- r.acquired
+              woken <- r.woken
+              _ <- r.decide
+              later <- p.asked
+            yield
+              assertEquals(returned, Some(()), "the worker waits for the store")
+              assertEquals(during, Vector.empty)
+              assertEquals(before, Vector.empty)
+              assertEquals(after, Vector(acquiredBody(AcquiredFrom.Forged), acquiredClosure))
+              assertEquals(later, Vector.empty)
+              assert(woken, "the claim given up wakes the decision")
+          )
         )
       yield ()
     )
@@ -617,7 +632,11 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
       .eval(Ref.of[IO, Vector[LeiosStoreError]](Vector.empty))
       .flatMap(told =>
         r.shared.receipts
-          .supervised(e => told.update(_ :+ e), IO.raiseError)
+          .supervised(
+            LeiosFetchKernel.registered(r.shared, _),
+            eb => r.arrival.forged(eb.announcing.fields.election, eb.forged),
+            r.shared.wake
+          )(e => told.update(_ :+ e), IO.raiseError)
           .as(told.get)
       )
 
@@ -783,20 +802,22 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
     Settled(settle =>
       for
         r <- rig()
-        _ <- r.peer(1)(p =>
-          for
-            _ <- begun(settle)(p.answers)
-            _ <- begun(settle)(r.forge)
-            _ <- r.store.landFirst *> settle
-            during <- (r.acquired, r.jobsLeft).tupled
-            _ <- r.store.landFirst *> settle
-            after <- (r.acquired, r.jobsLeft).tupled
-          yield
-            assertEquals(during, (Vector.empty, None))
-            assertEquals(
-              after,
-              (Vector(acquiredBody(AcquiredFrom.Forged), acquiredClosure), Some(0))
-            )
+        _ <- supervised(r).surround(
+          r.peer(1)(p =>
+            for
+              _ <- begun(settle)(p.answers)
+              _ <- begun(settle)(r.forge)
+              _ <- r.store.landFirst *> settle
+              during <- (r.acquired, r.jobsLeft).tupled
+              _ <- r.store.landFirst *> settle
+              after <- (r.acquired, r.jobsLeft).tupled
+            yield
+              assertEquals(during, (Vector.empty, None))
+              assertEquals(
+                after,
+                (Vector(acquiredBody(AcquiredFrom.Forged), acquiredClosure), Some(0))
+              )
+          )
         )
       yield ()
     )
@@ -812,22 +833,24 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
       Settled(settle =>
         for
           r <- rig()
-          _ <- r.peer(1)(p =>
-            for
-              _ <- begun(settle)(p.answers) *> r.store.land *> settle *> r.acquired
-              _ <- begun(settle)(p.answers)
-              _ <- begun(settle)(r.forge)
-              jobs <- r.store.written.get.map(_ - 2)
-              _ <- r.store.wrongSize.set(refused)
-              _ <- r.store.landFirst.replicateA_(jobs) *> settle
-              during <- (r.acquired, r.jobsLeft).tupled
-              inFlight <- r.shared.outstanding.get.map(_.requestedJobsPerPeer)
-              _ <- r.store.landFirst *> settle
-              after <- (r.acquired, r.jobsLeft).tupled
-            yield
-              assertEquals(during, (Vector.empty, Some(2)))
-              assert(inFlight.isEmpty, clue(inFlight))
-              assertEquals(after, (Vector(acquiredClosure), Some(0)))
+          _ <- supervised(r).surround(
+            r.peer(1)(p =>
+              for
+                _ <- begun(settle)(p.answers) *> r.store.land *> settle *> r.acquired
+                _ <- begun(settle)(p.answers)
+                _ <- begun(settle)(r.forge)
+                jobs <- r.store.written.get.map(_ - 2)
+                _ <- r.store.wrongSize.set(refused)
+                _ <- r.store.landFirst.replicateA_(jobs) *> settle
+                during <- (r.acquired, r.jobsLeft).tupled
+                inFlight <- r.shared.outstanding.get.map(_.requestedJobsPerPeer)
+                _ <- r.store.landFirst *> settle
+                after <- (r.acquired, r.jobsLeft).tupled
+              yield
+                assertEquals(during, (Vector.empty, Some(2)))
+                assert(inFlight.isEmpty, clue(inFlight))
+                assertEquals(after, (Vector(acquiredClosure), Some(0)))
+            )
           )
         yield ()
       )
@@ -858,19 +881,21 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
     Settled(settle =>
       for
         r <- rig()
-        _ <- r.peer(1)(p =>
-          for
-            _ <- r.decide
-            requests <- p.asked
-            _ <- begun(settle)(r.forge)
-            late <- requests.traverse(p.answer)
-            writes <- r.store.written.get
-            _ <- r.store.land *> settle
-            acquired <- r.acquired
-          yield
-            assertEquals(late, Vector(Right(())))
-            assertEquals(writes, 1)
-            assertEquals(acquired, Vector(acquiredBody(AcquiredFrom.Forged), acquiredClosure))
+        _ <- supervised(r).surround(
+          r.peer(1)(p =>
+            for
+              _ <- r.decide
+              requests <- p.asked
+              _ <- begun(settle)(r.forge)
+              late <- requests.traverse(p.answer)
+              writes <- r.store.written.get
+              _ <- r.store.land *> settle
+              acquired <- r.acquired
+            yield
+              assertEquals(late, Vector(Right(())))
+              assertEquals(writes, 1)
+              assertEquals(acquired, Vector(acquiredBody(AcquiredFrom.Forged), acquiredClosure))
+          )
         )
       yield ()
     )
@@ -883,29 +908,31 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
     Settled(settle =>
       for
         r <- rig()
-        _ <- r.peer(1)(first =>
-          r.peer(2)(second =>
-            for
-              _ <- second.vars.offerings.set(SortedMap.empty)
-              _ <- begun(settle)(first.answers) *> r.store.land *> settle
-              _ <- r.decide
-              requests <- first.asked
-              _ <- begun(settle)(r.forge)
-              late <- requests.traverse(first.answer)
-              writes <- r.store.written.get
-              _ <- second.vars.offerings.set(SortedMap(point -> offer))
-              _ <- r.decide
-              during <- (first.asked, second.asked).tupled
-              _ <- r.store.land *> settle
-              acquired <- r.acquired
-              left <- r.jobsLeft
-            yield
-              assert(requests.nonEmpty && requests.forall(isTxs), clue(requests))
-              assertEquals(late, requests.map(_ => Right(())))
-              assertEquals(writes, 2, "the fetched body's and the forge's")
-              assertEquals(during, (Vector.empty, Vector.empty))
-              assertEquals(acquired, Vector(fetchedBody, acquiredClosure))
-              assertEquals(left, Some(0))
+        _ <- supervised(r).surround(
+          r.peer(1)(first =>
+            r.peer(2)(second =>
+              for
+                _ <- second.vars.offerings.set(SortedMap.empty)
+                _ <- begun(settle)(first.answers) *> r.store.land *> settle
+                _ <- r.decide
+                requests <- first.asked
+                _ <- begun(settle)(r.forge)
+                late <- requests.traverse(first.answer)
+                writes <- r.store.written.get
+                _ <- second.vars.offerings.set(SortedMap(point -> offer))
+                _ <- r.decide
+                during <- (first.asked, second.asked).tupled
+                _ <- r.store.land *> settle
+                acquired <- r.acquired
+                left <- r.jobsLeft
+              yield
+                assert(requests.nonEmpty && requests.forall(isTxs), clue(requests))
+                assertEquals(late, requests.map(_ => Right(())))
+                assertEquals(writes, 2, "the fetched body's and the forge's")
+                assertEquals(during, (Vector.empty, Vector.empty))
+                assertEquals(acquired, Vector(fetchedBody, acquiredClosure))
+                assertEquals(left, Some(0))
+            )
           )
         )
       yield ()
@@ -955,8 +982,7 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
     )
   )
 
-  // `incompleteForgedReceipt` (`Ownership.hs` at ee9649b0), from the worker's submission on: its
-  // bounded queue comes with #1809's next stage
+  // `incompleteForgedReceipt` (`Ownership.hs` at ee9649b0)
   test("incomplete forged receipt preserves its supervised cause and releases owners")(
     Settled(settle =>
       rig().flatMap(r =>

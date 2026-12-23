@@ -19,6 +19,7 @@ import xyz.kd5ujc.scarab.crypto.bls.Vote
 import xyz.kd5ujc.scarab.ledger.OfferedPart
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.{Reply, Requested}
+import xyz.kd5ujc.scarab.node.leiosfetch.Admission
 import xyz.kd5ujc.scarab.protocol.{EbPoint, HfcHeader}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -221,13 +222,24 @@ object LeiosCentral:
     * its election, changes nothing. An election's first announcement goes to every peer whose
     * server runs and has a credit, which the gate records; its second, the equivocation, only to
     * the peers the first went to.
+    *
+    * What is owed for the announcement is admitted first, by `admit`, which is given the election's
+    * announcements with this one, or none where it is not counted, and which does not wait: the
+    * reference accepts, admits and appends to the relays' log in one transaction
+    * (`onForgedLeiosEb`, ouroboros-consensus ee9649b0 `MiniProtocol/LeiosFetch/Kernel.hs:612-636`,
+    * and `enqueueLeiosAnnouncement`, 553-567, with `onValidAnnouncement`,
+    * `Leios/AnnounceState.hs:111-137`). Where its queue is full nothing is counted, relayed or
+    * published, the central state is released, and all of it is tried again once the queue has
+    * changed, as STM retries. Only that wait can be cancelled. Where nothing is admitted any more
+    * the announcement is not counted, and the answer says why.
     */
   def announced[F[_]](
       central: AtomicCell[F, LeiosCentral[F]],
       relay: ShouldRelay,
       anc: AnnouncingHeader,
-      publishLocally: ElState[AnnouncingHeader] => F[Unit]
-  )(using F: Async[F]): F[Unit] =
+      admit: Option[ElState[AnnouncingHeader]] => F[Admission[F]],
+      publishLocally: F[Unit]
+  )(using F: Async[F]): F[Either[Admission.Unadmitted, Unit]] =
     val el = anc.fields.election
     def tryEnqueue(queue: LeiosNotifyOutgoing.Cell[F]): F[Boolean] =
       queue.modify(o => o.announcing(anc).fold((o, false))((_, true)))
@@ -244,20 +256,37 @@ object LeiosCentral:
             .flatMap(st.queues.get)
             .traverse_(tryEnqueue)
             .as(Set.empty)
-    central.evalUpdate(st =>
-      st.selfPeer.extendLive(el, anc) match
-        case Left(_) => F.pure(st)
-        case Right((elSt, self)) =>
-          (relay match
-            case ShouldRelay.DoNotRelay => F.pure(Set.empty[Unique.Token])
-            case ShouldRelay.DoRelay    => send(st, elSt)
-          ).flatMap { sent =>
-            // `insertElBimapLs`: no entry for an empty set
-            val gate =
-              if sent.isEmpty then st.gate
-              else st.gate.updated(el, st.gate.getOrElse(el, Set.empty) ++ sent)
-            publishLocally(elSt).as(st.copy(selfPeer = self, gate = gate))
-          }
+    def accept(
+        st: LeiosCentral[F],
+        elSt: ElState[AnnouncingHeader],
+        self: LeiosAnnouncements[AnnouncingHeader]
+    ): F[LeiosCentral[F]] =
+      (relay match
+        case ShouldRelay.DoNotRelay => F.pure(Set.empty[Unique.Token])
+        case ShouldRelay.DoRelay    => send(st, elSt)
+      ).flatMap { sent =>
+        // `insertElBimapLs`: no entry for an empty set
+        val gate =
+          if sent.isEmpty then st.gate
+          else st.gate.updated(el, st.gate.getOrElse(el, Set.empty) ++ sent)
+        publishLocally.as(st.copy(selfPeer = self, gate = gate))
+      }
+    // the wait for room, or how it ended
+    val attempt: F[Either[F[Unit], Either[Admission.Unadmitted, Unit]]] =
+      central.evalModify { st =>
+        val counted = st.selfPeer.extendLive(el, anc).toOption
+        admit(counted.map(_._1)).flatMap {
+          case Admission.Full(changed) => F.pure((st, changed.asLeft))
+          case Admission.Refused(why)  => F.pure((st, why.asLeft.asRight))
+          case Admission.Admitted() =>
+            counted.fold(F.pure(st))(accept(st, _, _)).map((_, ().asRight.asRight))
+        }
+      }
+    F.uncancelable(poll =>
+      F.untilDefinedM(attempt.flatMap {
+        case Left(changed) => poll(changed).as(None)
+        case Right(ended)  => F.pure(Some(ended))
+      })
     )
 
 /** The node's LeiosNotify servers (`hLeiosNotifyServer`, `NodeToNode.hs` 769-936 at

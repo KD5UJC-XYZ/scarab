@@ -757,7 +757,7 @@ object KesFiles:
         ForgeError.KesUpdateInterrupted | ForgeError.KesEvolution(_) | ForgeError.VrfInput(_) |
         ForgeError.VrfProof(_) | ForgeError.LeaderThreshold(_) | ForgeError.NotLeader(_) |
         ForgeError.LedgerViewUnavailable(_, _) | ForgeError.UnsupportedProtocol(_) |
-        ForgeError.Assembly(_) | ForgeError.Certify(_) =>
+        ForgeError.Assembly(_) | ForgeError.Certify(_) | ForgeError.EndorserBlockUnadmitted =>
       Read.Unjudged(error)
 
   private def same(a: Sum6KesSigning.SigningKey, b: Sum6KesSigning.SigningKey): Boolean =

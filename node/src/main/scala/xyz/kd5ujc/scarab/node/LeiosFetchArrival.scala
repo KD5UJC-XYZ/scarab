@@ -17,6 +17,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   EbFetchState,
   EbState,
+  ElId,
   LeiosAcquisition,
   LeiosFetchLogic,
   LeiosFetchRequest,
@@ -266,37 +267,35 @@ final class LeiosFetchArrival[F[_], P](
       )
     )
 
-  /** `acquireForgedEb` (`Client/Replies.hs:576-648` at d6856cd1): an endorser block the node's own
-    * forge produced, announced by `anc`, taken in as one that arrived with no peer. Its body goes
-    * into the transaction cache and is written together with its whole closure; once that landed,
-    * the closure's transactions are recorded as validated under the forge's version, the endorser
-    * block is held with no job left, and what was not yet reported at its point is. Its bytes are
-    * not checked: the forge built the body from these very transactions.
+  /** `submitForge` 's body and `submitForgedEb` (`Kernel.hs:660-681` and
+    * `Client/Replies.hs:805-837` at ee9649b0): an endorser block the node's own forge produced for
+    * the election `el`, taken in as one that arrived with no peer. Its body goes into the
+    * transaction cache and is written together with its whole closure; once that landed, the
+    * closure's transactions are recorded as validated under the forge's version, the endorser block
+    * is held with no job left, and what was not yet reported at its point is. Its bytes are not
+    * checked: the forge built the body from these very transactions.
     *
-    * The announcement first takes its election's focus, as a peer's would, unless the election is
-    * pruned or focused already, and before anything is written (`registerAnnouncement`, which
-    * `submitForge` of `withLeiosFetchWorkers` waits for, `Kernel.hs:569-591, 660-673` at ee9649b0):
-    * so the election is focused whatever the write then reports. One already pruned is neither
-    * cached nor written (`submitForge`). At a point the store has nothing at, promotion having
-    * passed it, nothing is recorded or reported, and nothing is fetched there. One pruned during
-    * the write is left alone, whatever the store says. A write confirmed in part at a point still
-    * current is the store's defect, which stops the node (`settleForgedEb`,
-    * `Client/Replies.hs:839-934` at ee9649b0).
+    * Its announcement is registered already, so the election is focused whatever the write reports,
+    * and its point is claimed from its admission until what this returns has ended
+    * ([[leiosfetch.WriteReceipts]]): until then nothing of it is asked of a peer, nor written for
+    * one that sends it. One already pruned is neither cached nor written. At a point the store has
+    * nothing at, promotion having passed it, nothing is recorded or reported, and nothing is
+    * fetched there. One pruned during the write is left alone, whatever the store says. A write
+    * confirmed in part at a point still current is the store's defect, which stops the node
+    * (`settleForgedEb`, `Client/Replies.hs:839-934` at ee9649b0).
     *
-    * This ends once the writer has accepted the write; a receipt task does the rest
-    * (`submitForgedEb`, `Client/Replies.hs:805-837` at ee9649b0). From the announcement's step
-    * until then nothing of the endorser block is asked of a peer (`claimLocalForge`), nor written
-    * for one that sends it.
+    * This ends once the writer has accepted the write, or at once where there is none; a receipt
+    * task does the rest. Its result waits for that task, and is whether the point holds the
+    * endorser block: false too where nothing was handed over. Where the receipt fails it never
+    * ends, and the scope's failure ends whoever waits.
     */
-  def forged(anc: LeiosAnnouncementToFocus, eb: ForgedLeiosEb): F[Unit] =
-    val el = anc.fields.election
+  def forged(el: ElId, eb: ForgedLeiosEb): F[F[Boolean]] =
     val point = EbPoint(el.slot, eb.point.hash)
     val refs = references(eb.body)
     val closure = SortedMap.from(eb.closure.toVector.zipWithIndex.map { case ((_, bytes), off) =>
       off -> bytes
     })
-    val released = shared.receipts.releaseForge(point) *> shared.wake
-    def settled(receipt: BodyWriteReceipt)(using Raise[F, LeiosStoreError]): F[Unit] =
+    def settled(receipt: BodyWriteReceipt)(using Raise[F, LeiosStoreError]): F[Boolean] =
       forgedWrite(point, refs.keySet, receipt).flatMap {
         case ForgedWrite.Held =>
           shared.txCache.insertLandedTxs(
@@ -304,36 +303,37 @@ final class LeiosFetchArrival[F[_], P](
             refs.view.mapValues(_._1),
             TxState.Validated(eb.txsProtVer)
           ) *>
-            shared.settle(
-              _.holdForgedEb(
-                el,
-                point.hash,
-                BytesSize.wrap(eb.body.encodedSize),
-                LeiosFetchArrival.closureBytes(eb.body)
+            shared
+              .settle(
+                _.holdForgedEb(
+                  el,
+                  point.hash,
+                  BytesSize.wrap(eb.body.encodedSize),
+                  LeiosFetchArrival.closureBytes(eb.body)
+                )
               )
-            )
+              .as(true)
         case ForgedWrite.Retired =>
-          shared.settle(o => (LeiosReceiptSettlement.retireForged(point, o), Vector.empty))
+          shared
+            .settle(o => (LeiosReceiptSettlement.retireForged(point, o), Vector.empty))
+            .as(false)
       }
-    def write(using Producer[F]): F[Unit] =
-      shared.txCache.insertBody(point, eb.body) *>
-        submitted(LeiosWrite.EbBody(point, eb.body, Vector.empty, closure), released)(written =>
-          shared.receipts.forked(written.await.flatMap(settled(_)).guarantee(released))
-        )
-    Masked
-      .run(
-        shared.outstanding
-          .evalModify { o =>
-            val (announced, focused) = o.announced(anc.fields, anc.onset)
-            val current = !announced.isPruned(point.slot)
-            shared.receipts.claimForge(point).whenA(current).as((announced, (focused, current)))
-          }
-          .flatMap((focused, current) =>
-            shared.wake.whenA(focused) *>
-              shared.receipts.submitting(write).flatMap(_.fold(released)(F.pure)).whenA(current)
+    F.deferred[Boolean].flatMap { completed =>
+      def ended(confirmed: Boolean): F[Unit] = completed.complete(confirmed).void
+      def write(using Producer[F]): F[Unit] =
+        shared.txCache.insertBody(point, eb.body) *>
+          submitted(LeiosWrite.EbBody(point, eb.body, Vector.empty, closure), ended(false))(
+            written => shared.receipts.forked(written.await.flatMap(settled(_)).flatMap(ended))
           )
-      )
-      .void
+      Masked
+        .run(
+          shared.outstanding.get
+            .map(!_.isPruned(point.slot))
+            .ifM(shared.receipts.submitting(write), F.pure(None))
+            .flatMap(_.fold(ended(false))(F.pure))
+        )
+        .map(_.fold(_ => F.pure(false), _ => completed.get))
+    }
 
   /** What the write of a forged endorser block listing `offsets` left at its point. */
   private def forgedWrite(

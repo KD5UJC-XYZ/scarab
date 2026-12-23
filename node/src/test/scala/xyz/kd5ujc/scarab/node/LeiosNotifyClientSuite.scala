@@ -210,8 +210,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
 
   /** The fetch logic's focuser, over every announcement queued for it. */
   private def focused(fetch: LeiosFetchNode[IO]): IO[Unit] =
-    fetch.shared.toFocus.size
-      .flatMap(LeiosFetchKernel.focusAnnounced(fetch.shared).replicateA_(_))
+    LeiosFetchRig.focused(fetch.shared).void
 
   // --- announcements ---
 
@@ -1095,7 +1094,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                       .use(connection =>
                         // the client's requests are held before the announcement and the vote
                         requests.waitUntil(_ >= 2) *>
-                          server.announcedCentrally(first, ShouldRelay.DoRelay, IO.unit) *>
+                          LeiosFetchRig.announced(server.central, ShouldRelay.DoRelay, first) *>
                           Handle
                             .allow[LeiosVotesDefect](serverVotes.add(vote(0)).void)
                             .rescue(e => IO.raiseError(new AssertionError(e.toString))) *>

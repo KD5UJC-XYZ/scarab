@@ -225,7 +225,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       )
 
     def forged(anc: LeiosAnnouncementToFocus, eb: ForgedLeiosEb): IO[Unit] =
-      arrival.forged(anc, eb) <* fatal
+      LeiosFetchKernel.registered(shared, anc) *> arrival.forged(anc.fields.election, eb) *>
+        fatal.void
 
     /** Once nothing is left to settle or the node's receipts failed, their failure. */
     def fatal: IO[Option[LeiosStoreError]] = shared.receipts.quiescent.flatMap(_.traverse {
@@ -1498,7 +1499,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         _ <- requests.traverse_(req => r.blockTxs(peer, req, txs))
         first <- r.acquired
         _ <- Vector(again, newest).traverse_(p =>
-          r.shared.toFocus.offer(announcedAt(p)) *> LeiosFetchKernel.focusAnnounced(r.shared)
+          LeiosFetchKernel.registered(r.shared, announcedAt(p))
         )
         onAnnouncement <- r.acquired
         tracked <- r.shared.outstanding.get

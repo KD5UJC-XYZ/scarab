@@ -17,6 +17,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 }
 import xyz.kd5ujc.scarab.consensus.state.ChainDepState
 import xyz.kd5ujc.scarab.ledger.{Header, LeiosHeader, PeerError}
+import xyz.kd5ujc.scarab.node.leiosfetch.Admission
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
 
 /** What a ChainSync client of the Leios build does with the headers it accepts, for one connection:
@@ -145,7 +146,9 @@ object LeiosChainSync:
       * than its `maxAnnouncementAgeRecv`, or of a slot before its immutable tip, as a catching-up
       * node's roll-forwards are ([[processCentrally]]).
       */
-    private def announced(header: LeiosHeader, anc: AnnouncingHeader): F[Unit] =
+    private def announced(header: LeiosHeader, anc: AnnouncingHeader)(using
+        Raise[F, PeerError]
+    ): F[Unit] =
       // its age read once the header is validated (`validHeaderAnnouncement`, ouroboros-consensus
       // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/
       // Validation.hs:355-377`): one clock reading gives the relay decision's age and the time it
@@ -165,29 +168,39 @@ object LeiosChainSync:
     * d6856cd1): counted once per election, at most twice, and relayed where `relay` says so to the
     * peers the node's LeiosNotify servers run for ([[LeiosCentral.announced]]). A new one is
     * accepted and, if it is its election's first, queued for the fetch logic's focuser with the
-    * onset `at` of its slot (`enqueueLeiosAnnouncement`, `MiniProtocol/LeiosFetch/Kernel.hs:
-    * 450-459`), all in the step that counts it.
+    * onset `at` of its slot (`enqueueLeiosAnnouncement`,
+    * `MiniProtocol/LeiosFetch/Kernel.hs:553-567` of ouroboros-consensus ee9649b0), all in the step
+    * that counts it, so this waits, with nothing accepted, while 128 are queued
+    * (`NodeToNode.hs:486-492` and `LeiosNotify/Client/State.hs:426-435` there). Where the node's
+    * fetch takes nothing more the client ends, as `WorkClosed` ends it there
+    * ([[PeerError.LeiosAnnouncementUnadmitted]]).
     */
   def processCentrally[F[_], P](
       shared: LeiosFetchShared[F, P],
       central: Central[F]
   )(relay: ShouldRelay, anc: AnnouncingHeader, at: Option[FiniteDuration], acceptedAt: BigInt)(using
-      F: Async[F]
+      F: Async[F],
+      raise: Raise[F, PeerError]
   ): F[Unit] =
-    val toFocus: ElState[AnnouncingHeader] => F[Unit] =
-      case ElState.OneAnnouncement(_) =>
-        shared.toFocus.offer(LeiosAnnouncementToFocus(anc.fields, at))
-      case ElState.TwoAnnouncements(_, _) => F.unit
+    val admit: Option[ElState[AnnouncingHeader]] => F[Admission[F]] =
+      case Some(ElState.OneAnnouncement(_)) =>
+        shared.receipts.admitAnnouncement(
+          anc.headerHash,
+          LeiosAnnouncementToFocus(anc.fields, at)
+        )
+      case Some(ElState.TwoAnnouncements(_, _)) | None => F.pure(Admission.Admitted())
     // accepted at `acceptedAt`, the time its age was read at (`announcementAge`, ouroboros-consensus
     // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:
     // 335-346, 355-377`): a LeiosNotify announcement's before its header is validated, one over
     // ChainSync once it is
-    LeiosCentral.announced(
-      central,
-      relay,
-      anc,
-      state => shared.accepted(anc, acceptedAt) *> toFocus(state)
-    )
+    LeiosCentral
+      .announced(central, relay, anc, admit, shared.accepted(anc, acceptedAt))
+      .flatMap(
+        _.fold(
+          _ => PeerError.LeiosAnnouncementUnadmitted(anc.header.point).raise[F, Unit],
+          F.pure
+        )
+      )
 
   /** `past` of `headersWithPredecessorStates` (`MiniProtocol/LeiosFetch/Kernel.hs:415-448` at
     * d6856cd1): the headers of a fragment from `anchor` after the point `jumpedThrough`. Successive

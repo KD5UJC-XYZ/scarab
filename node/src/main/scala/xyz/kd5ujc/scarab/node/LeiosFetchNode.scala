@@ -6,6 +6,7 @@ import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.effect.{Async, Clock, Deferred, Ref, Resource}
 import cats.effect.std.{AtomicCell, Queue}
 import cats.mtl.Raise
+import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.Stream
 import scala.concurrent.duration.FiniteDuration
@@ -17,6 +18,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosVotingHorizon,
   StdGen
 }
+import xyz.kd5ujc.scarab.consensus.leios.fetch.WorkCapacities
 import xyz.kd5ujc.scarab.network.{
   LeiosFetchInitiator,
   LeiosFetchPipelined,
@@ -29,7 +31,9 @@ import xyz.kd5ujc.scarab.network.{
 }
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosNotify, LeiosTxHash}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.node.forge.{AnnouncedEb, ForgedLeiosEb, OnForgedLeiosEb}
+import xyz.kd5ujc.scarab.node.forge.OnForgedLeiosEb
+import xyz.kd5ujc.scarab.node.leiosfetch.Admission
+import xyz.kd5ujc.scarab.ledger.ForgeError
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
@@ -43,12 +47,11 @@ final class LeiosFetchNode[F[_]] private (
     val shared: LeiosFetchShared[F, Long],
     arrival: LeiosFetchArrival[F, Long],
     store: LeiosStore[F],
-    central: LeiosChainSync.Central[F],
+    private[node] val central: LeiosChainSync.Central[F],
     onset: BigInt => F[Option[FiniteDuration]],
     slotOnset: BigInt => F[BigInt],
     voteDeadline: Word64 => F[Option[BigInt]],
     acquisitions: LeiosAcquisitions[F],
-    forgedEbs: Queue[F, AnnouncedEb],
     immutableTip: F[Option[Word64]],
     limits: LeiosAnnouncementAgeLimits,
     fatal: LeiosStoreError => F[Unit]
@@ -163,36 +166,53 @@ final class LeiosFetchNode[F[_]] private (
       limits
     )
 
-  /** `onForgedEb` (`NodeKernel.hs:638-677` at ouroboros-consensus d6856cd1): an endorser block the
-    * node forged, with the header announcing it. The announcement is accepted and the endorser
-    * block queued for the node's worker ([[kernel]]), in one step that no cancellation splits, and
-    * the forge goes on: neither the store nor the fetch logic can delay it adding its ranking
-    * block, and cancelling it cannot interrupt the worker. The announcement comes first, so that
-    * the LeiosNotify servers have sent it when the worker's acquisitions make them offer the
-    * endorser block.
+  /** `onForgedLeiosEb` (ouroboros-consensus ee9649b0 `MiniProtocol/LeiosFetch/Kernel.hs:612-636`):
+    * an endorser block the node forged, with the header announcing it. In one step that no
+    * cancellation splits, the announcement is queued for its election's focus, whether it is new or
+    * not, the endorser block queued for the node's worker ([[kernel]]) and its point claimed,
+    * unless it is pruned, and the announcement accepted as a peer's is, stamped before that step:
+    * counted once per election, and relayed to the peers with a credit where it is at most
+    * `maxAnnouncementAgeSend` old by the clock ([[ShouldRelay.ofAge]]).
     *
-    * An endorser block still queued when the node stops is never written, though its ranking block
-    * may be on the chain: that block stays valid, and nothing will certify it, as no peer is ever
-    * offered what it announces. Not mirrored (#54): no traces of the forged endorser block.
+    * The forge then goes on: neither the store nor the fetch logic delays it adding its ranking
+    * block, and cancelling it does not interrupt the worker. But the queue holds four endorser
+    * blocks, each until its write is settled, and while it is full, or the announcements' is, this
+    * waits, with nothing accepted, and the ranking block with it, as the reference's forge does
+    * (`Kernel.hs:603-609` there). Only that wait can be cancelled. The announcement is accepted
+    * before the worker takes the endorser block in, so that the LeiosNotify servers have sent it
+    * when the worker's acquisitions make them offer the endorser block.
+    *
+    * As the node ends of itself, what is queued is written before the store closes, and one forged
+    * after that is neither announced nor written, its ranking block handed on all the same. A node
+    * that is cancelled or fails drops what is queued. Not mirrored (#54): no traces of the forged
+    * endorser block.
     */
-  val onForged: OnForgedLeiosEb[F] = new OnForgedLeiosEb[F]:
-    def forged(announcing: AnnouncingHeader, eb: ForgedLeiosEb): F[Unit] =
-      F.uncancelable(_ =>
-        announcedLocally(announcing) *> forgedEbs.offer(AnnouncedEb(announcing, eb))
-      )
-
-  /** The announcement of an endorser block the node forged, accepted as a peer's is, stamped before
-    * the central state (`validHeaderAnnouncement` and `onValidAnnouncement` of `onForgedEb`,
-    * `NodeKernel.hs:672-676` at d6856cd1): counted once per election, and relayed to the peers with
-    * a credit where it is at most `maxAnnouncementAgeSend` old by the clock
-    * ([[ShouldRelay.ofAge]]). It is not queued for the fetch logic's focuser: the worker that takes
-    * in the endorser block focuses its election as the focuser would, before it writes
-    * ([[LeiosFetchArrival.forged]]).
-    */
-  private def announcedLocally(anc: AnnouncingHeader): F[Unit] =
-    shared.validatedNow.flatMap(at =>
-      relayedNow(anc).flatMap(relay => announcedCentrally(anc, relay, shared.accepted(anc, at)))
-    )
+  val onForged: OnForgedLeiosEb[F] = new OnForgedLeiosEb(eb =>
+    val anc = eb.announcing
+    (shared.validatedNow, onset(anc.header.slot), relayedNow(anc))
+      .flatMapN { (validatedAt, at, relay) =>
+        val focus = LeiosAnnouncementToFocus(anc.fields, at)
+        // under the fetch logic's state, as every claim is, so that no decision that read what the
+        // node writes before this asks a peer for it after
+        val admission: F[Admission[F]] =
+          shared.outstanding.evalModify(o =>
+            shared.receipts
+              .admitForged(focus, eb, pruned = o.isPruned(anc.fields.point.slot))
+              .tupleLeft(o)
+          )
+        LeiosCentral.announced(
+          central,
+          relay,
+          anc,
+          _ => admission,
+          shared.accepted(anc, validatedAt)
+        )
+      }
+      .flatMap {
+        case Right(()) | Left(Admission.Unadmitted.Closing) => F.unit
+        case Left(Admission.Unadmitted.Failed) => ForgeError.EndorserBlockUnadmitted.raise
+      }
+  )
 
   /** Whether `anc` is relayed, as old as the clock reads now from its slot's onset
     * ([[ShouldRelay.ofAge]]).
@@ -224,22 +244,11 @@ final class LeiosFetchNode[F[_]] private (
       limits
     )
 
-  /** `processAnnouncementCentrally` of an announcement that is not a peer's ChainSync roll-forward,
-    * such as one the node forged (`ForgedLocally`, `LeiosDemoLogic.hs` 1784-1853 and 2399-2425):
-    * counted once per election, relayed where `relay` says so, then `publishLocally`
-    * ([[LeiosCentral.announced]]).
-    */
-  def announcedCentrally(
-      anc: AnnouncingHeader,
-      relay: ShouldRelay,
-      publishLocally: F[Unit]
-  ): F[Unit] =
-    LeiosCentral.announced(central, relay, anc, _ => publishLocally)
-
   /** The fetch logic's threads for the life of the resource ([[LeiosFetchKernel.run]]), pruned as
     * `immutableTips`, the slot of the ledger's immutable tip, moves. The peers' clients run inside
-    * it and the store outlives it: its release waits for the accepted writes to be settled, unless
-    * what it runs in was cancelled or failed ([[leiosfetch.WriteReceipts.supervised]]).
+    * it and the store outlives it: its release waits for what is queued and the accepted writes to
+    * be settled, unless what it runs in was cancelled or failed
+    * ([[leiosfetch.WriteReceipts.supervised]]).
     */
   def kernel[E](
       currentSlot: F[Option[Word64]],
@@ -254,11 +263,7 @@ final class LeiosFetchNode[F[_]] private (
       currentSlot,
       forecasts,
       immutableTips,
-      forgedEbs,
-      eb =>
-        onset(eb.announcing.header.slot).flatMap(at =>
-          arrival.forged(LeiosAnnouncementToFocus(eb.announcing.fields, at), eb.forged)
-        ),
+      eb => arrival.forged(eb.announcing.fields.election, eb.forged),
       fatal,
       defect
     )
@@ -363,15 +368,15 @@ object LeiosFetchNode:
       mempool: LeiosMempoolTxs[F],
       txCache: LeiosTxCache[F],
       limits: LeiosAnnouncementAgeLimits,
-      prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => F[Unit]] = None
+      prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => F[Unit]] = None,
+      capacities: WorkCapacities = WorkCapacities.default
   )(using Raise[F, LeiosStoreError]): F[LeiosFetchNode[F]] =
     (
       LeiosFetchKernel
         .initialized[F, Long](store, prng, immutableTip)
-        .flatMap(LeiosFetchShared.create[F, Long](_, txCache, acquisitions)),
-      AtomicCell[F].of(LeiosCentral.empty[F]),
-      Queue.unbounded[F, AnnouncedEb]
-    ).mapN((shared, central, forgedEbs) =>
+        .flatMap(LeiosFetchShared.create[F, Long](_, txCache, acquisitions, capacities)),
+      AtomicCell[F].of(LeiosCentral.empty[F])
+    ).mapN((shared, central) =>
       new LeiosFetchNode(
         shared,
         LeiosFetchArrival(
@@ -387,7 +392,6 @@ object LeiosFetchNode:
         slotOnset,
         voteDeadline,
         acquisitions,
-        forgedEbs,
         immutableTipNow,
         limits,
         fatal

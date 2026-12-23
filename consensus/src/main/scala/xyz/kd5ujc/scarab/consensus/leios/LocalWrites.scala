@@ -57,6 +57,11 @@ final case class LocalWrites private (
   /** `releaseLocalForge` (`Runtime.hs:816-821` at ee9649b0). */
   def forgeReleased(point: EbPoint): LocalWrites = copy(forging = forging - point)
 
+  /** No endorser block of the node's forge is being written any more, as its workers end
+    * (`withLeiosFetchWorkers` 's last step, `Kernel.hs:656` at ee9649b0).
+    */
+  def forgesReleased: LocalWrites = copy(forging = SortedSet.empty)
+
 object LocalWrites:
   /** `works` as claims are given and given up. */
   def works(works: Iterable[Work[EbPoint]]): SortedSet[Work[EbPoint]] =

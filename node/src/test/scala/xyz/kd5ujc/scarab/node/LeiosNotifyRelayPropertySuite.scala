@@ -250,17 +250,17 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
             peerError(chainSync.rolledForwardLeios(header(a), predecessor))
           // rc-2026w47's rule, which relays the announcement of every roll-forward
           case RelayRule.Always =>
-            LeiosCentral.announced(central, ShouldRelay.DoRelay, announcing(a), _ => IO.unit)
+            LeiosFetchRig.announced(central, ShouldRelay.DoRelay, announcing(a))
       case Step.Forged(a) =>
         // the forge's rule, as `LeiosFetchNode` applies it to the header it built
-        relayedNow(a).flatMap(LeiosCentral.announced(central, _, announcing(a), _ => IO.unit))
+        relayedNow(a).flatMap(LeiosFetchRig.announced(central, _, announcing(a)))
       case Step.Notified(a) =>
         // the rule of an announcement a LeiosNotify peer sent: accepted up to
         // `maxAnnouncementAgeRecv`, relayed up to `maxAnnouncementAgeSend`
         (onset(a.slot), IO.realTimeInstant).flatMapN((at, now) =>
           LeiosNotifyHandling
             .ageVerdict(LeiosAnnouncementAgeLimits.Default)(LeiosNotifyHandling.age(at, now))
-            .traverse_(LeiosCentral.announced(central, _, announcing(a), _ => IO.unit))
+            .traverse_(LeiosFetchRig.announced(central, _, announcing(a)))
         )
       case Step.Acquired(point, size, sharing, part) =>
         // the fetch logic acquires at the point it fetched; a node keyed by hash would acquire at

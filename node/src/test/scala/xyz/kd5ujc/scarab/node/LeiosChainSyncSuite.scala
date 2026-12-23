@@ -125,7 +125,7 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
 
   /** The fetch logic's focuser, over every announcement queued for it. */
   private def focus(shared: LeiosFetchShared[IO, Int]): IO[Int] =
-    shared.toFocus.size.flatTap(LeiosFetchKernel.focusAnnounced(shared).replicateA_(_))
+    LeiosFetchRig.focused(shared)
 
   private def peer[A](run: cats.mtl.Raise[IO, PeerError] ?=> IO[A]): IO[Either[PeerError, A]] =
     Handle.allow[PeerError](run.map(_.asRight[PeerError])).rescue(e => IO.pure(e.asLeft[A]))

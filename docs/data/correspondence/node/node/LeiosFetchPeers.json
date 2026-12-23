@@ -125,18 +125,18 @@
   },
   "def node.LeiosFetchShared#prunedPeers": {
    "class": "Mirror",
-   "digest": "2b58282bd3890df7",
-   "note": "the peers' part, the pruned slot moved first (recordOffer)",
+   "digest": "f3af2df193aa9457",
+   "note": "the pruned slot, moved first (recordOffer), the completed forge work and the peers' part, in steps of their own where the reference has one transaction",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
      "lines": [
-      650,
-      670
+      804,
+      835
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "pruneLeiosFetchToImmTip"
     }
    ]
@@ -208,24 +208,6 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "AnnounceState"
-    }
-   ]
-  },
-  "val node.LeiosFetchShared#toFocus": {
-   "class": "Mirror",
-   "digest": "37127aa9f2bbda68",
-   "note": "the queue the announcement focuser takes from",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
-     "lines": [
-      454,
-      459
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "enqueueLeiosAnnouncement"
     }
    ]
   },

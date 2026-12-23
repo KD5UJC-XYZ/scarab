@@ -190,7 +190,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
         fetched <- node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use {
           downstream =>
             downstream.requested.replicateA_(3) *>
-              node.announcedCentrally(announcement, ShouldRelay.DoRelay, IO.unit) *>
+              LeiosFetchRig.announced(node.central, ShouldRelay.DoRelay, announcement) *>
               typed(
                 Served
                   .accept(

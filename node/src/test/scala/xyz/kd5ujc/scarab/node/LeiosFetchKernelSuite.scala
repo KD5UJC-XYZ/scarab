@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
 import cats.effect.{Deferred, IO, Outcome, Ref, Resource}
-import cats.effect.std.{AtomicCell, Queue}
+import cats.effect.std.AtomicCell
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.Stream
@@ -29,7 +29,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 }
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
-import xyz.kd5ujc.scarab.node.forge.AnnouncedEb
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
@@ -98,8 +97,8 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
       defect: Throwable => IO[Unit]
   ): Resource[IO, Unit] =
     Resource
-      .eval((AtomicCell[IO].of(LeiosCentral.empty[IO]), Queue.unbounded[IO, AnnouncedEb]).tupled)
-      .flatMap((central, forgedEbs) =>
+      .eval(AtomicCell[IO].of(LeiosCentral.empty[IO]))
+      .flatMap(central =>
         LeiosFetchKernel.run(
           shared,
           central,
@@ -107,8 +106,7 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
           currentSlot,
           forecasts,
           immutableTips,
-          forgedEbs,
-          _ => IO.unit,
+          _ => IO.pure(IO.pure(false)),
           e => IO.raiseError(new AssertionError(e.toString)),
           defect
         )
@@ -257,7 +255,9 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
       shared <- sharing(empty)
       result <- registered(shared, 1, Map(named -> offer))((_, vars) =>
         kernel(shared, env, IO.pure(Some(slot(11))), noForecast, Stream.empty, IO.raiseError)
-          .surround(shared.toFocus.offer(announced) *> vars.requestsToSend.take)
+          .surround(
+            shared.receipts.admitAnnouncement(hash(9).bytes, announced) *> vars.requestsToSend.take
+          )
       )
       after <- shared.outstanding.get
     yield

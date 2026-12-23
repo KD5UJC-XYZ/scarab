@@ -2005,9 +2005,11 @@ final class Forger[F[_]: Async, S](
     * chain selection, as the forge runs `onForgedLeiosEb` before `addBlockToChainDB`
     * (`NodeKernel/Forge.hs:257-297` at ouroboros-consensus d6856cd1). The block does not wait for
     * the endorser block's write: a node that stops in between keeps a valid block whose endorser
-    * block nothing will certify. The wait for chain selection's verdict has no deadline, as the
-    * reference's (`Forge.hs:657-659` at d6856cd1); a timer beside it reports a wait still pending
-    * at the onset of the next slot ([[AdoptionPending]]).
+    * block nothing will certify. It does wait, with no deadline, while the node holds four forged
+    * endorser blocks whose writes are not settled, as the reference's does ([[OnForgedLeiosEb]]).
+    * The wait for chain selection's verdict has no deadline, as the reference's (`Forge.hs:657-659`
+    * at d6856cd1); a timer beside it reports a wait still pending at the onset of the next slot
+    * ([[AdoptionPending]]).
     */
   private def adopted(slot: BigInt, prepared: Prepared[S], hold: Holding)(using
       Handle[F, NodeError]
