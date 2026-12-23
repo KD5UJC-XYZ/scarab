@@ -227,8 +227,8 @@ object LeiosFetchLogic:
     case OverBudget[P]() extends AssignedBody[P]
 
   /** `assignBody` (`Decision.hs:995-1045` at d6856cd1): request the body at the size the peer
-    * offered it at, once per peer and point, if that fits in its budget. An offer with no bounds of
-    * its own whose slot is beyond the forecast is left for a later pass.
+    * offered it at, unless a request of it from this peer is in flight, if that fits in its budget.
+    * An offer with no bounds of its own whose slot is beyond the forecast is left for a later pass.
     */
   private def assignBody[P: Order, E](
       forecast: Word64 => Either[E, EbBounds],

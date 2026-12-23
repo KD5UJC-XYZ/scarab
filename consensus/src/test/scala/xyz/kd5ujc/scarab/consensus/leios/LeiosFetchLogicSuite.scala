@@ -208,7 +208,7 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
   private val oneMiss: LeiosJobPool = LeiosJobPool
     .of(env.maxJobBytesSize, env.maxJobTxCount, SortedMap(0 -> (txHashOf(0), size(100))))
 
-  test("a peer offering both halves is asked for the body once, and for the closure once held") {
+  test("a peer offering both halves is asked for the body until it is held, and then the closure") {
     val p = point(1, 'a')
     val offers = offer(p, OfferedHalves.BodyAndClosure(size(1024)))
     val first = decide(scenario.withMissingBody(p, 1024).outstanding, offers)
