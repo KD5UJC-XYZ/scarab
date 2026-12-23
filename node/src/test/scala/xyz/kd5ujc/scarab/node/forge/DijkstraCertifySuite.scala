@@ -1153,7 +1153,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals((first, second), (1, 1))
   }
 
-  test("the tip changes while the closure applies: nothing is prepared") {
+  test("the credentials are replaced while the closure applies: nothing is prepared") {
     for
       c <- certifiable
       (after, tip, slot, _, _, real) = c
@@ -1163,7 +1163,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         tip,
         slot,
         applying(real, _ => begun.complete(()) *> IO.never),
-        changed = Some(begun.get.as(PreparedForging.Boundary.Tip))
+        changed = Some(begun.get.as(PreparedForging.Boundary.Replaced))
       )
     yield assertEquals(out, None)
   }
@@ -1216,14 +1216,16 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   /** The forger as the node runs it, with the selection worker and its received store, on the chain
     * whose tip is `tip` with the state `after`, from the slot before `slot`, which the pool does
     * not lead, until `slot` is settled. The pool's operational certificate has the number
-    * `counter`.
+    * `counter`; `at` runs at each of the forger's points, with the chain.
     */
   private def live(
       after: MirrorState,
       tip: BlockRef,
       slot: BigInt,
       certifying: LeiosCertifying[IO, MirrorState],
-      counter: Long = 0
+      counter: Long = 0,
+      at: (Forger.Point, SignallingRef[IO, VolatileChain[MirrorState]]) => IO[Unit] = (_, _) =>
+        IO.unit
   ): IO[Ran] =
     given xyz.kd5ujc.scarab.node.read.TxClock[MirrorState] = setup.txClock
     val signable =
@@ -1288,7 +1290,8 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               onForgedEb =
                 Some((announcing, eb) => handedOn.update(_ :+ AnnouncedEb(announcing, eb))),
               certifying = Some(certifying),
-              poolEnvironment = Some(IO.pure(envOf(after, slot)))
+              poolEnvironment = Some(IO.pure(envOf(after, slot))),
+              pause = Some(at(_, ref))
             )
             storing = new BlockSelection.Before[IO]:
               def prepare(header: Header, raw: Bytes, matched: BlockPool.Matched)(using
@@ -1336,6 +1339,43 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(block.leiosCertificate.isDefined, false)
       assertEquals(DijkstraEraTxs.ofBlock(ran.received.head).map(_.id), Vector(tx.id))
       assertEquals(ran.handedOn, Vector.empty)
+  }
+
+  // a block prepared on the tip it started on is used if that tip is the block's predecessor when
+  // the block is forged, whatever was selected meanwhile (ouroboros-consensus ee9649b0
+  // `NodeKernel/Forge.hs:281-289`)
+  test("a live forger uses the certifying block it prepared if the tip has come back by its slot") {
+    for
+      c <- certifiable
+      (after, tip, slot, point, _, real) = c
+      other = VolatileChain(
+        geometry.k.toInt,
+        Anchor(Some(tip.copy(hash = Bytes.fromArray(Array.fill(32)(7.toByte)))), after),
+        Vector.empty
+      )
+      seen <- Ref.of[IO, Vector[VolatileChain[MirrorState]]](Vector.empty)
+      ran <- live(
+        after,
+        tip,
+        slot,
+        applying(real, nes => IO.pure(Right(nes))),
+        at = {
+          case (Forger.Point.Preparing(`slot`, _), ref) =>
+            ref.getAndSet(other).flatMap(c => seen.update(_ :+ c))
+          case (Forger.Point.Prepared(`slot`), ref) => seen.get.flatMap(_.traverse_(ref.set))
+          case _                                    => IO.unit
+        }
+      )
+      moved <- seen.get
+    yield
+      assertEquals(moved.size, 1)
+      assertEquals(
+        ran.leios.collect { case t: LeiosForgeTrace.BlockCertified => t },
+        Vector(LeiosForgeTrace.BlockCertified(slot, point)),
+        ran.events.toString
+      )
+      assertEquals(ran.handedOn.map(_.forged.point.slot.toBigInt), Vector(slot))
+      assertEquals(ran.received.size, 1)
   }
 
   // `validateHeader` runs before `onForgedLeiosEb` and `addBlockAsync` (ouroboros-consensus
@@ -1677,6 +1717,33 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(forged, fresh)
   }
 
+  test("the memo asks its certifier for nothing of a closure it has applied") {
+    for
+      state <- state39
+      asked <- IO(new java.util.concurrent.atomic.AtomicInteger(0))
+      under = new LeiosCertifying[IO, MirrorState]:
+        def closure(point: EbPoint)(using Raise[IO, StorageError]) = IO.pure(Some(held(point)))
+        def certificate(rbHash: RbHash) = IO.pure(None)
+        def closed(
+            chain: MirrorState,
+            t: Option[BlockRef],
+            p: NewEpochState[Dijkstra],
+            held: LeiosCertifying.HeldClosure,
+            s: BigInt
+        )(using Raise[IO, StorageError]) =
+          // counted when the effect is made, not when it runs: what a certifier computes before
+          // its effect must not be computed on a hit either
+          val _ = asked.incrementAndGet()
+          IO.pure(Right(p))
+      memo <- LeiosCertifying.memoized(under)
+      cold <- applied(memo, state, Some(tip39), ebHash(1))
+      warm <- applied(memo, state, Some(tip39), ebHash(1))
+      times <- IO(asked.get)
+    yield
+      assertEquals(warm, cold)
+      assertEquals(times, 1)
+  }
+
   test(
     "the memo applies a closure once per tip and endorser block, and keeps only results (#1380)"
   ) {
@@ -1717,33 +1784,6 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
       )
       r1 <- Handle
-  test("the memo asks its certifier for nothing of a closure it has applied") {
-    for
-      state <- state39
-      asked <- IO(new java.util.concurrent.atomic.AtomicInteger(0))
-      under = new LeiosCertifying[IO, MirrorState]:
-        def closure(point: EbPoint)(using Raise[IO, StorageError]) = IO.pure(Some(held(point)))
-        def certificate(rbHash: RbHash) = IO.pure(None)
-        def closed(
-            chain: MirrorState,
-            t: Option[BlockRef],
-            p: NewEpochState[Dijkstra],
-            held: LeiosCertifying.HeldClosure,
-            s: BigInt
-        )(using Raise[IO, StorageError]) =
-          // counted when the effect is made, not when it runs: what a certifier computes before
-          // its effect must not be computed on a hit either
-          val _ = asked.incrementAndGet()
-          IO.pure(Right(p))
-      memo <- LeiosCertifying.memoized(under)
-      cold <- applied(memo, state, Some(tip39), ebHash(1))
-      warm <- applied(memo, state, Some(tip39), ebHash(1))
-      times <- IO(asked.get)
-    yield
-      assertEquals(warm, cold)
-      assertEquals(times, 1)
-  }
-
         .allow[StorageError](applied(raised, state, Some(tip39), ebHash(1)).map(Right(_)))
         .rescue(e => IO.pure(Left(e)))
       r2 <- applied(raised, state, Some(tip39), ebHash(1))

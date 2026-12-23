@@ -433,39 +433,42 @@ final class Forger[F[_]: Async, S](
     yield ()
   }
 
-  /** The look ahead from `currentSlot`, the latest slot the driver took and has settled
-    * (`lookAhead` and `prepareBlock`, ouroboros-consensus ee9649b0
-    * `NodeKernel/Forge.hs:156-173, 598-676`): whether the pool leads the slot the lead time
-    * reaches, and that slot's block prepared on the tip of the moment. It is prepared once: if the
-    * tip changes before the slot, the block is forged without preparation (`:281-305`, and the note
-    * at `:755-772`). A slot found led is forged even if it has passed when preparing ends
-    * ([[Forger.Claims.foundLed]]). Preparation never evolves or signs with the KES key. The
-    * ordinary signing path checks the key at slot onset.
+  /** The look ahead from `currentSlot`, the latest slot the driver took and has settled, with the
+    * credentials of `forging`, the generation in force at that settlement (`lookAhead` and
+    * `prepareBlock`, ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:156-173, 598-676`): whether
+    * the pool leads the slot the lead time reaches, and that slot's block prepared on the tip of
+    * the moment. It is prepared once: if the tip changes before the slot, the block is forged
+    * without preparation (`:281-305`, and the note at `:755-772`), and the block is used if that
+    * tip is the predecessor again by then. A slot found led is forged even if it has passed when
+    * preparing ends, by the same credentials ([[Forger.LedAhead]]); one that has passed when it is
+    * found led is not. Preparation never evolves or signs with the KES key. The ordinary signing
+    * path checks the key at slot onset.
     */
-  private def prepareAhead(
-      currentSlot: BigInt
-  )(using Handle[F, NodeError], Raise[F, Fatal]): F[Unit] =
+  private def prepareAhead(currentSlot: BigInt, forging: Long)(using
+      Handle[F, NodeError],
+      Raise[F, Fatal]
+  ): F[Unit] =
     import PreparedForging.{Boundary, Filled, Prepared, Selection}
     val slot = (currentSlot + preparedForging.slots) & ((BigInt(1) << 64) - 1)
 
     def prepareOn(
         base: VolatileChain[S],
-        generation: Long,
         inputs: EpochInputs,
         proof: VrfCert
     ): F[Option[Prepared]] =
       val tip = base.tip
       val geometry = placement(base.state)
-      def atBoundary(
-          nowSlot: Option[BigInt],
-          nowTip: ChainSync.Point,
-          installed: HotKeys.Installed
-      ): Option[Boundary] =
-        if nowSlot.exists(_ >= slot) then Some(Boundary.Slot)
-        else Option.when(nowTip != tip || installed.generation != generation)(Boundary.Tip)
-      val signals = (shared.clock, chains.map(_.tip), hot.inForce).tupled
-      val boundary = signals.get.map(atBoundary.tupled)
-      val changed = signals.discrete.map(atBoundary.tupled).unNone.take(1).compile.lastOrError
+      // the slot's onset, or other credentials, whose reload ends the reference's forging thread
+      val ends: Signal[F, Option[Boundary]] = (shared.clock, hot.inForce).mapN((at, installed) =>
+        if at.exists(_ >= slot) then Some(Boundary.Slot)
+        else Option.when(installed.generation != forging)(Boundary.Replaced)
+      )
+      // the selections of the eras before Conway end at another tip too
+      val endsOrMoves = (ends, chains.map(_.tip)).mapN((end, now) =>
+        end.orElse(Option.when(now != tip)(Boundary.Replaced))
+      )
+      def next(boundary: Signal[F, Option[Boundary]]): F[Boundary] =
+        boundary.discrete.unNone.take(1).compile.lastOrError
       for
         _ <- pause(Forger.Point.Preparing(slot, tip))
         crossed <- crossedTo(base, geometry.epochOf(slot), slot)
@@ -473,7 +476,13 @@ final class Forger[F[_]: Async, S](
         result <- ticked match
           case Forger.Ticked.InEarlier(ledger) =>
             earlierSnapshots
-              .prepare(ledger, slot, clock.at(base.state, ledger.era, slot), boundary, changed)
+              .prepare(
+                ledger,
+                slot,
+                clock.at(base.state, ledger.era, slot),
+                endsOrMoves.get,
+                next(endsOrMoves)
+              )
               .flatMap(_.flatTraverse { chosen =>
                 val (transactions, filled) = chosen match
                   case EarlierSnapshots.Selection.Prepared(txs, reasons, last, full) =>
@@ -485,7 +494,8 @@ final class Forger[F[_]: Async, S](
                   .map(_.map(assembly => (Selection(assembly, None), filled)))
               })
           case Forger.Ticked.InConway(l) =>
-            preparation.conway(slot, l, clock.at(base.state, Era.Conway, slot), boundary, changed)
+            preparation
+              .conway(slot, l, clock.at(base.state, Era.Conway, slot), ends.get, next(ends))
           case Forger.Ticked.InDijkstra(nes, unticked) =>
             val parent = DijkstraParent(
               base.state,
@@ -506,17 +516,17 @@ final class Forger[F[_]: Async, S](
                 tickDijkstra(_, slot, geometry),
                 Capacity.dijkstraBlockUnit(ticked.params),
                 eb,
-                boundary,
-                changed
+                ends.get,
+                next(ends)
               )
             yield result
       yield result.map((selection, filled) =>
-        Prepared(slot, tip, generation, inputs, proof, ticked, selection, filled)
+        Prepared(slot, tip, forging, inputs, proof, ticked, selection, filled)
       )
 
     // led, the slot is the driver's to settle whatever its preparation comes to
     def look: F[Option[PreparedForging.LookedAhead]] =
-      (chain.get, hot.inForce.get).flatMapN { (current, installed) =>
+      chain.get.flatMap { current =>
         if forecast(current, slot).isLeft then F.pure(None)
         else
           hot.keys
@@ -526,12 +536,16 @@ final class Forger[F[_]: Async, S](
             }
             .flatMap {
               case Some(Right((inputs, Right(proof)))) =>
-                shared.claims.update(_.foundLed(slot)) *>
-                  prepareOn(current, installed.generation, inputs, proof)
-                    .flatTap(_ => pause(Forger.Point.Prepared(slot)))
-                    .widen
+                shared.clock.get.map(_.exists(_ > slot)).flatMap { passed =>
+                  if passed then F.pure(None)
+                  else
+                    shared.claims.update(_.foundLed(Forger.LedAhead(slot, forging))) *>
+                      prepareOn(current, inputs, proof)
+                        .flatTap(_ => pause(Forger.Point.Prepared(slot)))
+                        .widen
+                }
               case Some(Right((inputs, Left(_: ForgeError.NotLeader)))) =>
-                F.pure(Some(PreparedForging.NotLeading(slot, installed.generation, inputs)))
+                F.pure(Some(PreparedForging.NotLeading(slot, forging, inputs)))
               case _ => F.pure(None)
             }
       }
@@ -916,15 +930,20 @@ final class Forger[F[_]: Async, S](
       Raise[F, Fatal]
   ): F[BigInt] =
     shared.claims.modify(_.take(latest)).flatMap {
-      case Next.Before(slot, claim) =>
-        settle(last, slot, claim, latest) *> upTo(Some(slot), latest)
+      case Next.Claimed(slot, claim) =>
+        settle(last, slot, Some(claim), latest) *> upTo(Some(slot), latest)
+      case Next.Passed(led) =>
+        settle(last, led.slot, None, latest.only(led.generation)) *> upTo(Some(led.slot), latest)
       case Next.Latest(claim) =>
-        (settle(last, latest.through, claim, latest) *> prepareAhead(latest.through))
+        settle(last, latest.through, claim, latest)
+          .flatMap(_.traverse_(prepareAhead(latest.through, _)))
           .as(latest.through)
     }
 
   /** One slot, to its end: the summary of the epoch that ended before it, the slot's outcome, its
-    * settlement (the mark moves to it) and the forged blocks replaced since. `admitted` admits it.
+    * settlement (the mark moves to it) and the forged blocks replaced since. `admitted` admits it:
+    * a slot whose credentials in force it does not let forge ends as one forging is disabled in
+    * ([[periodUpdate]]). The generation the slot was settled with, none if forging was disabled.
     */
   private def settle(
       last: Option[BigInt],
@@ -934,7 +953,7 @@ final class Forger[F[_]: Async, S](
   )(using
       Handle[F, NodeError],
       Raise[F, Fatal]
-  ): F[Unit] =
+  ): F[Option[Long]] =
     for
       current <- chain.get
       geometry = placement(current.state)
@@ -945,6 +964,9 @@ final class Forger[F[_]: Async, S](
           stats.epoch(ended).flatMap(s => events.emit(ForgeEvent.EpochSummary(ended, s)))
         else F.unit
       }
+      // the generation is read first: a reload between the reads leaves one no longer in force,
+      // which forges no slot that has passed
+      installed <- hot.inForce.get
       on <- hot.enabled
       _ <- pause(Forger.Point.Disabled(slot)).unlessA(on)
       // the KES key at the slot's period, before anything of the slot (§5.5)
@@ -961,7 +983,7 @@ final class Forger[F[_]: Async, S](
         case None => if on then own(slot, kes, admitted, context, byron) else unowned(slot)
       _ <- shared.claims.update(_.settled(slot))
       _ <- watch
-    yield ()
+    yield Option.when(on)(installed.generation)
 
   /** A slot the slot driver does not handle (forging is disabled): claimed by it, so that the
     * forging fiber cannot claim it any more, unless the forging fiber claimed it first, after a
@@ -1484,7 +1506,8 @@ final class Forger[F[_]: Async, S](
 
   /** The update of the KES key to the period of `slot`, a slot the slot driver handles and
     * `admitted` admits, with the credentials in force, under the reservation: the one recorded for
-    * them and the period, or made now and recorded. None while forging is disabled.
+    * them and the period, or made now and recorded. None while forging is disabled, or if
+    * `admitted` does not let them forge.
     */
   private def periodUpdate(slot: BigInt, admitted: Admitted)(using
       Raise[F, Fatal]
@@ -1492,7 +1515,10 @@ final class Forger[F[_]: Async, S](
     shared.reservation.lock
       .surround(recordedOrMade(slot, Some(admitted)))
       // the driver's admission admits every slot it handles: `NotAdmitted` is not reached
-      .map(_.flatMap((generation, made) => made.toOption.map(generation -> _)))
+      .map(
+        _.filter((generation, _) => admitted.lets(generation))
+          .flatMap((generation, made) => made.toOption.map(generation -> _))
+      )
 
   /** The update of the KES key to the period of `slot` recorded for the credentials in force, read
     * as it is; or, where there is none, made now by [[HotKeys.updateIn]] and recorded, which it
@@ -2221,8 +2247,8 @@ final class Forger[F[_]: Async, S](
     * block the steps before let through: the key's window, and the body size and the decoding of
     * the block just built, which only a bug of ours can fail ([[ForgeDefect]]; the body is checked
     * before the key evolves or signs). None: forging was disabled meanwhile, or a reload installed
-    * another VRF key than `vrf`, which proved `cert`; nothing was signed, as the reference's
-    * forging thread ends when its block forging is replaced.
+    * another VRF key than `vrf`, which proved `cert`, or credentials `admitted` does not let forge;
+    * nothing was signed, as the reference's forging thread ends when its block forging is replaced.
     */
   private def assemble(
       context: Forger.Context[S],
@@ -2284,7 +2310,7 @@ final class Forger[F[_]: Async, S](
         : F[Option[(Either[NotAdmitted, Either[ForgeError, (Bytes, Bytes, Int, BigInt)]], Long)]] =
       hot
         .lockedIn { (c, generation) =>
-          if c.vrf != vrf then F.pure(None)
+          if c.vrf != vrf || !admitted.forall(_.lets(generation)) then F.pure(None)
           else signedWith(c).map(signed => Some(signed -> generation))
         }
         .map(_.flatten)
@@ -2773,11 +2799,21 @@ object Forger:
     case Forging(result: Deferred[F, Final[F]])
     case Handed(result: Deferred[F, Final[F]], admitted: Admitted)
 
-  /** The next slot the driver handles on its way to `latest`: a slot before it that is claimed or
-    * was found led ahead of its onset, or `latest` itself.
+  /** A slot the driver, looking ahead, found the credentials of `generation` to lead. They alone
+    * may forge it once it has passed: a change of the credentials cancels the reference's forging
+    * thread, and the one it starts begins at the current slot (`blockForgingController`,
+    * ouroboros-consensus ee9649b0 `NodeKernel.hs:836-844`, and `runForge`,
+    * `NodeKernel/Forge.hs:150-161`), so that no slot is signed late that another node may have
+    * signed while forging was disabled here.
+    */
+  private[forge] final case class LedAhead(slot: BigInt, generation: Long)
+
+  /** The next slot the driver handles on its way to `latest`: a claimed slot before it, a slot
+    * before it that was found led ahead of its onset, or `latest` itself.
     */
   private[forge] enum Next[F[_]]:
-    case Before(slot: BigInt, claim: Option[Claim[F]])
+    case Claimed(slot: BigInt, claim: Claim[F])
+    case Passed(led: LedAhead)
     case Latest(claim: Option[Claim[F]])
 
   /** One claim per slot, set once, the slot driver's resolved-through `mark` (the highest slot
@@ -2790,7 +2826,7 @@ object Forger:
   private[forge] final case class Claims[F[_]](
       mark: BigInt,
       owned: SortedMap[BigInt, Claim[F]],
-      ahead: Option[BigInt],
+      ahead: Option[LedAhead],
       taken: Option[Admitted]
   ):
     /** The next slot on the way to `latest`, the publication the slot driver takes, which is kept
@@ -2799,10 +2835,12 @@ object Forger:
       */
     def take(latest: Admitted): (Claims[F], Next[F]) =
       val took = copy(taken = Some(latest))
-      val unsettled = owned.keysIteratorFrom(mark + 1).nextOption().toVector ++ ahead
-      unsettled.minOption.filter(_ < latest.through) match
-        case Some(slot) =>
-          (took.copy(mark = mark.max(slot - 1)), Next.Before(slot, owned.get(slot)))
+      val claimed = owned.iteratorFrom(mark + 1).nextOption().map { (slot, claim) =>
+        slot -> Next.Claimed(slot, claim)
+      }
+      val passed = ahead.map(led => led.slot -> Next.Passed[F](led))
+      Vector(claimed, passed).flatten.filter(_._1 < latest.through).minByOption(_._1) match
+        case Some((slot, next)) => (took.copy(mark = mark.max(slot - 1)), next)
         case None =>
           (took.copy(mark = mark.max(latest.through - 1)), Next.Latest(owned.get(latest.through)))
 
@@ -2814,15 +2852,15 @@ object Forger:
       copy(
         mark = mark.max(slot),
         owned = owned.rangeFrom(slot + 1),
-        ahead = ahead.filter(_ > slot)
+        ahead = ahead.filter(_.slot > slot)
       )
 
-    /** The driver, looking ahead, found `slot` led: it settles it before any later slot, also when
-      * the slot has passed by then, as the reference forges a slot it leads late when preparing its
+    /** The driver, looking ahead, found `led`: it settles it before any later slot, also when the
+      * slot has passed by then, as the reference forges a slot it leads late when preparing its
       * block ran past its onset (ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:125-127,
       * 165-173`).
       */
-    def foundLed(slot: BigInt): Claims[F] = copy(ahead = Some(slot).filter(_ > mark))
+    def foundLed(led: LedAhead): Claims[F] = copy(ahead = Some(led).filter(_.slot > mark))
 
     /** `claim` on `slot` unless one is there, and the one that is. */
     def claim(slot: BigInt, claim: Claim[F]): (Claims[F], Option[Claim[F]]) =

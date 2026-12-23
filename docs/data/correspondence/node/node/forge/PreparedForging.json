@@ -44,7 +44,7 @@
   },
   "def node.forge.PreparedForging#ahead": {
    "class": "Gap",
-   "digest": "513da171f116d74a",
+   "digest": "30bc36947c2795a8",
    "note": "The certificate, closure lookup, timed application and the four outcomes are prepareBlock's. Two things differ. The transactions are still collected until the slot by W49's preparation (dijkstra), not taken as one snapshot with a time limit. A closure whose references are not the ones announced makes an ordinary block, where the reference's application throws InvalidEndorserBlockReferences (cardano-ledger 8261c3ff eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block.hs:139-171), as does a defect of the node's own rules, which the reference's total application does not have.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1811",
    "structure": "differs",

@@ -123,7 +123,7 @@
   },
   "enum node.forge.PreparedTxs.Boundary": {
    "class": "Mirror",
-   "digest": "6215b6ae1fc7f4ad",
+   "digest": "d6aa2b1c9ffeb15a",
    "evidence": [
     "EarlierPreparedSuite"
    ],

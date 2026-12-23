@@ -69,7 +69,9 @@ at once, and a fatal outcome of any of them ends the others and is the run's res
   forging thread does after each slot: it checks whether the pool leads that slot on the current tip and, if it does,
   prepares the slot's selection until the slot begins
   ([prepared forging](../compatibility/relay-and-mempool.md#validation-time-limits)). A slot it found led is a
-  claim it settles before any later slot, even if the slot passed while it was prepared. At that slot, under the
+  claim it settles before any later slot, even if the slot passed while it was prepared; the slot is then forged only
+  by the credentials it was found led with, if they were in force throughout. It looks ahead only with credentials
+  in force when it settled the slot before, and claims no slot that has already passed. At that slot, under the
   credentials and inputs it looked ahead with, its decision reads what it found: not led, or, where the preparation
   was made on the block's predecessor, led with the proof found ahead; otherwise it decides as above.
 - **The forging fiber**, under every build, forges at once a slot the slot driver hands over, and holds every line

@@ -83,10 +83,20 @@ enum ReloadRefusal:
   * spell in which the slot was unknown, as the reference's can, `checkValidClockChange`). Made only
   * from the clock fiber's published slot, which the slot driver keeps as it takes it, and for the
   * per-slot decision of a slot, admitted at the slot it decides.
+  *
+  * @param under
+  *   The generation of the credentials it is for, or any that are in force. A slot that has passed
+  *   is forged only by the credentials it was found led with ([[Forger.LedAhead]]).
   */
-final class Admitted private (val through: BigInt):
+final class Admitted private (val through: BigInt, under: Option[Long]):
   /** Whether it admits a change for `slot`. */
   def admits(slot: BigInt): Boolean = slot <= through
+
+  /** Whether the credentials of `generation` may forge under it. */
+  def lets(generation: Long): Boolean = under.forall(_ == generation)
+
+  /** The same admission, for the credentials of `generation` only. */
+  private[forge] def only(generation: Long): Admitted = new Admitted(through, Some(generation))
 
 object Admitted:
   /** The admission of `slot` if the clock fiber has published it, or a later slot, now. */
@@ -94,14 +104,14 @@ object Admitted:
       slot: BigInt,
       shared: Forger.Shared[F]
   ): F[Option[Admitted]] =
-    shared.clock.get.map(_.filter(_ >= slot).map(new Admitted(_)))
+    shared.clock.get.map(_.filter(_ >= slot).map(new Admitted(_, None)))
 
   /** Each slot the clock fiber publishes, as the admission of it and of every slot before it. */
   private[forge] def published[F[_]](shared: Forger.Shared[F]): Stream[F, Admitted] =
-    shared.clock.discrete.collect { case Some(slot) => new Admitted(slot) }
+    shared.clock.discrete.collect { case Some(slot) => new Admitted(slot, None) }
 
   /** The per-slot decision of `slot` and the tests: admitted at the slot it decides. */
-  private[forge] def at(slot: BigInt): Admitted = new Admitted(slot)
+  private[forge] def at(slot: BigInt): Admitted = new Admitted(slot, None)
 
 /** A change of the KES state for `slot` not made: the attempt was not admitted at it. */
 final case class NotAdmitted(slot: BigInt)

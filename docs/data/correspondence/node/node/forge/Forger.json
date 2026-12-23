@@ -220,6 +220,12 @@
     "def node.forge.Forger.Claims#foundLed"
    ],
    "reason": "The slot runForge holds while it prepares its block (NodeKernel/Forge.hs:165-173, ouroboros-consensus ee9649b0), kept as a claim because the slot driver takes its slots from the clock's publications."
+  },
+  {
+   "definitions": [
+    "class node.forge.Forger.LedAhead"
+   ],
+   "reason": "The slot runForge holds while it prepares its block, with the credentials it runs for: the reference cancels that thread when they change (blockForgingController, ouroboros-consensus ee9649b0 NodeKernel.hs:836-844), where Scarab's slot driver outlives them."
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Forger.scala"

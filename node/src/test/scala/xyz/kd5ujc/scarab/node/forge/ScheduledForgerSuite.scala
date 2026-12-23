@@ -1099,6 +1099,110 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     }
   }
 
+  // A change of the credentials cancels the reference's forging thread, and the new one starts from
+  // the current slot (`blockForgingController`, ouroboros-consensus ee9649b0
+  // `NodeKernel.hs:836-844`, and `runForge`, `NodeKernel/Forge.hs:150-161`): a slot that passed
+  // before is never signed by the credentials that follow
+  List[(String, Vector[HotKeySource.Read[IO]], (Pool, Int) => HotKeySource.Read[IO])](
+    ("switched off and on again", Vector(absent), found(_, _)),
+    ("reloaded with another KES key", Vector.empty, (p, kes) => certifiedFor(p, kes + 1))
+  ).foreach { (how, off, on) =>
+    test(s"forging $how while a block is prepared past its slot signs nothing for that slot") {
+      val first = BigInt(5000)
+      val target = first + 1
+      val latest = target + 2
+      val seed = seedLeading(Vector(first, target, target + 1, latest))
+      val p = pool(kesStart = 50, seed = seed)
+      forgedAcross(p, first, latest, enabled = true) {
+        case (Forger.Point.Preparing(`target`, _), change) =>
+          off.traverse_(change.reload) *> change.clocked(latest) *> change.reload(on(p, seed))
+        case _ => IO.unit
+      }.map { (forged, checked) =>
+        assertEquals(forged, Vector(first, latest))
+        assert(!checked.contains(target), checked.toString)
+      }
+    }
+  }
+
+  test("forging switched on while a slot without it is settled forges no slot that has passed") {
+    val first = BigInt(5000)
+    val latest = first + 3
+    val seed = seedLeading(Vector(first, first + 1, first + 2, latest))
+    val p = pool(kesStart = 50, seed = seed)
+    forgedAcross(p, first, latest, enabled = false) {
+      case (Forger.Point.Disabled(`first`), change) =>
+        change.clocked(latest) *> change.reload(found(p, seed))
+      case _ => IO.unit
+    }.map((forged, _) => assertEquals(forged, Vector(latest)))
+  }
+
+  test("credentials replaced while a slot that has passed is forged do not sign it") {
+    val first = BigInt(5000)
+    val target = first + 1
+    val latest = target + 2
+    val seed = seedLeading(Vector(first, target, target + 1, latest))
+    val p = pool(kesStart = 50, seed = seed)
+    forgedAcross(p, first, latest, enabled = true) {
+      case (Forger.Point.Prepared(`target`), change) => change.clocked(latest)
+      // the slot is settled and handed over by then, under the credentials it was found led with
+      case (Forger.Point.Context(`target`), change) => change.reload(certifiedFor(p, seed + 1))
+      case _                                        => IO.unit
+    }.map((forged, _) => assertEquals(forged, Vector(first, latest)))
+  }
+
+  // the driver claims no slot that has passed when it is found led (a Gap of #1811: the reference
+  // looks from the slot after the one it forged, also when that one has passed by then)
+  test("a slot that has passed before the driver looks ahead to it is passed over") {
+    val first = BigInt(5000)
+    val latest = first + 3
+    val seed = seedLeading(Vector(first, first + 1, first + 2, latest))
+    val p = pool(kesStart = 50, seed = seed)
+    forgedAcross(p, first, latest, enabled = true) {
+      case (Forger.Point.Handing(`first`), change) => change.clocked(latest)
+      case _                                       => IO.unit
+    }.map((forged, _) => assertEquals(forged, Vector(first, latest)))
+  }
+
+  private def absent: HotKeySource.Read[IO] =
+    HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey"))
+
+  /** What a test does at a [[Forger.Point]]: a reload of the credentials, and a wait for the clock.
+    */
+  private final class During(h: Harness, reading: Ref[IO, HotKeySource.Read[IO]]):
+    def clocked(slot: BigInt): IO[Unit] = h.clocked(slot)
+    def reload(read: HotKeySource.Read[IO]): IO[Unit] =
+      reading.set(read) *> h.forger.reload.map(r => assertEquals(r, Right(())))
+
+  /** The slots the Leios build forges from `first` until `latest` is settled, and those it logs a
+    * leadership check of, `at` run at each of the forger's points.
+    */
+  private def forgedAcross(p: Pool, first: BigInt, latest: BigInt, enabled: Boolean)(
+      at: (Forger.Point, During) => IO[Unit]
+  ): IO[(Vector[BigInt], Vector[BigInt])] =
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      for
+        self <- Deferred[IO, During]
+        reading <- Ref.of[IO, HotKeySource.Read[IO]](absent)
+        h <- harness(
+          p,
+          alone(p),
+          live = true,
+          unbounded = true,
+          enabled = enabled,
+          source = Some(keysFrom(reading)),
+          build = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios,
+          pause = Some(point => self.get.flatMap(at(point, _)))
+        )
+        _ <- self.complete(During(h, reading))
+        worker <- h.forger.run.start
+        _ <- h.settled(latest).guarantee(worker.cancel)
+        events <- h.seen
+      yield (
+        events.collect { case f: ForgeEvent.Forged if f.slot >= first => f.slot },
+        traced[ForgeTrace.StartLeadershipCheck](events).map(_.slot)
+      )
+    })
+
   test("a block forged ahead of its slot keeps its time: forged before the onset, adopted after") {
     val p = pool(kesStart = 50, seed = 9)
     cats.effect.testkit.TestControl.executeEmbed(

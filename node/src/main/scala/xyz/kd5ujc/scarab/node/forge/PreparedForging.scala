@@ -109,9 +109,9 @@ private[forge] object PreparedForging:
       filled: Filled
   ) extends LookedAhead
 
-/** Fill a prepared selection in ticket order. The wait for new tickets is interruptible by a tip
-  * change or slot onset. A reapplication in flight finishes. `prepareForging.fill` in consensus
-  * d6856cd1 `NodeKernel/Forge.hs:447-475`.
+/** Fill a prepared selection in ticket order. The wait for new tickets ends at the slot's onset, or
+  * when what the selection is made for is replaced. A reapplication in flight finishes.
+  * `prepareForging.fill` in consensus d6856cd1 `NodeKernel/Forge.hs:447-475`.
   */
 private[forge] final class PreparedForging[F[_]: Async](
     mempool: Mempool[F],
@@ -165,8 +165,8 @@ private[forge] final class PreparedForging[F[_]: Async](
     * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:636-674`).
     * It certifies only an endorser block whose closure the node holds and applies in time. Without
     * a certificate, without the closure, or if the closure does not apply, it is an ordinary block.
-    * If the slot begins while the closure applies, it certifies with no transactions. None once the
-    * tip is another.
+    * If the slot begins while the closure applies, it certifies with no transactions. None if
+    * `changed` says that what it was prepared for was replaced.
     *
     * @param tick
     *   The parent's state after the closure, ticked to `slot`.
@@ -220,7 +220,7 @@ private[forge] final class PreparedForging[F[_]: Async](
               )
             case Closure.NotHeld              => ordinary(Certification.NotHeld(point))
             case Closure.NotApplicable(cause) => ordinary(Certification.NotApplicable(point, cause))
-            case Closure.Interrupted(Boundary.Tip) => Async[F].pure(None)
+            case Closure.Interrupted(Boundary.Replaced) => Async[F].pure(None)
             case Closure.Interrupted(Boundary.Slot) =>
               Async[F].pure(
                 Some(
@@ -233,10 +233,11 @@ private[forge] final class PreparedForging[F[_]: Async](
           }
     }
 
-  /** `application` of a held closure and the tick after it, one step that the slot's onset or a new
-    * tip cuts short (`timeout`, `NodeKernel/Forge.hs:656-664` at ee9649b0): a boundary already
-    * reached leaves it no time. An application cut short is cancelled and not waited for, since a
-    * blocking step ends only by itself; its fiber ends with a value (FIB-2).
+  /** `application` of a held closure and the tick after it, one step that the slot's onset cuts
+    * short, or that what it was prepared for was replaced (`timeout`, `NodeKernel/Forge.hs:656-664`
+    * at ee9649b0): a boundary already reached leaves it no time. An application cut short is
+    * cancelled and not waited for, since a blocking step ends only by itself; its fiber ends with a
+    * value (FIB-2).
     */
   private def inTime(
       application: Raise[F, StorageError] ?=> F[Either[NodeError, NewEpochState[Dijkstra]]],
