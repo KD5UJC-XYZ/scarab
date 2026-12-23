@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.network
 
 import cats.{Applicative, Monad}
+import cats.data.NonEmptyVector
 import xyz.kd5ujc.scarab.network.egress.NegotiatedEgress
 import cats.effect.{Async, Ref, Resource}
 import cats.effect.syntax.all.*
@@ -166,7 +167,7 @@ final class WarmConnection[F[_], P, A] private[network] (
       initiator: LeiosFetchInitiator[F],
       result: ProtocolResults.Run[F, A]
   )(using F: Async[F], raise: Raise[F, NetworkError]): Resource[F, F[F[Unit]]] =
-    leiosClient(Protocols.LeiosFetch, "leios-fetch", initiator, result)
+    leiosClient(LeiosClient.Fetch, initiator, result)
 
   /** The Leios build's LeiosNotify client of this activation, its result `result`, run and stopped
     * as the LeiosFetch client is ([[leiosFetchClient]]; `aLeiosNotifyClient`, `NodeToNode.hs`
@@ -176,32 +177,33 @@ final class WarmConnection[F[_], P, A] private[network] (
       initiator: LeiosNotifyInitiator[F],
       result: ProtocolResults.Run[F, A]
   )(using F: Async[F], raise: Raise[F, NetworkError]): Resource[F, F[F[Unit]]] =
-    leiosClient(Protocols.LeiosNotify, "leios-notify", initiator, result)
+    leiosClient(LeiosClient.Notify, initiator, result)
 
-  /** A Leios client over the channel of `protocol`, told to stop with the other hot protocols, its
-    * result `result` and its failure the connection's end; the resource is its stop, which returns
-    * the wait for its end. A failure ends the connection before what the client holds is released:
-    * the connection's other Leios clients share it, and one that ends for want of it ends with this
-    * failure, never in its place.
+  /** The Leios client `which` over the channel of its protocol, told to stop with the other hot
+    * protocols, its result `result` and its failure the connection's end; the resource is its stop,
+    * which returns the wait for its end. A failure ends the connection before what the client holds
+    * is released: the connection's other Leios clients share it, and one that ends for want of it
+    * ends with this failure, never in its place.
     */
   private def leiosClient(
-      protocol: Int,
-      site: String,
+      which: LeiosClient,
       initiator: LeiosInitiator[F],
       result: ProtocolResults.Run[F, A]
   )(using F: Async[F], raise: Raise[F, NetworkError]): Resource[F, F[F[Unit]]] =
     (
-      Resource.eval(mux.channel(protocol, role)),
+      Resource.eval(mux.channel(which.protocol, role)),
       Resource.eval(StopLatch.create[F])
     ).tupled.flatMap { (channel, latch) =>
       def scoped[X](action: Raise[F, NetworkError] ?=> F[X]): F[Either[NetworkError, X]] =
-        Fibers.scoped[F, NetworkError, X](NetworkError.fromThrowable(site, _))(action)
+        Fibers.scoped[F, NetworkError, X](NetworkError.fromThrowable(which.site, _))(action)
       def recorded(ended: Either[NetworkError, Unit]): F[Either[NetworkError, Unit]] =
-        ended.swap.traverse_(mux.miniProtocolFailed(protocol, Mux.Role.Initiator, _)).as(ended)
+        ended.swap
+          .traverse_(mux.miniProtocolFailed(which.protocol, Mux.Role.Initiator, _))
+          .as(ended)
       val client = scoped(
         initiator.client.use(made =>
           scoped(
-            (applications.onHotStop(made.stop) *> latch.register(made.stop))
+            (applications.onHotStop(which, made.stop) *> latch.register(made.stop))
               .surround(made.run(channel) *> channel.drain(F.unit))
           ).flatMap(recorded)
         )
@@ -246,12 +248,16 @@ final class WarmConnection[F[_], P, A] private[network] (
       _ <- Resource.eval(chainSyncResult.traverse_(_(results.chainSync)))
       leiosNotifyFinish <- (leiosNotify, results.leiosNotify).tupled
         .traverse(leiosNotifyClient.tupled)
-      leiosFetchOnly <- (leiosFetch, results.leiosFetch).tupled.traverse(leiosFetchClient.tupled)
-      // both told to stop at once, and waited for together
-      leiosFinish = (leiosNotifyFinish.toList ++ leiosFetchOnly.toList) match
-        case Nil => None
-        case finishes =>
-          Some(finishes.sequence.map(_.sequence_))
+      leiosFetchFinish <- (leiosFetch, results.leiosFetch).tupled.traverse(leiosFetchClient.tupled)
+      // both told to stop, and then waited for together
+      leiosFinish = NonEmptyVector
+        .fromVector(
+          LeiosClients(
+            leiosFetch = leiosFetchFinish,
+            leiosNotify = leiosNotifyFinish
+          ).inStopOrder.flatten
+        )
+        .map(_.sequence.map(_.sequence_))
       // the build's rule for a request past the window, at the negotiated version
       outbound = NtnVersion
         .known(version)

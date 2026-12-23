@@ -45,6 +45,7 @@ import xyz.kd5ujc.scarab.network.{
   MuxChannel,
   NetworkError,
   NodeToNode,
+  NodeToNodeConnection,
   NodeToNodeServer,
   Peers,
   Protocols,
@@ -576,6 +577,130 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
       assertEquals(closed, fault)
       assertEquals(results, Vector.fill(2)(ProtocolResults.Result.Errored[Unit](fault)))
   }
+
+  /** `initiator` , its client's stop returning when all that follows from it has happened: the
+    * client has ended, and the peer's registration it shares with the connection's other clients is
+    * released.
+    */
+  private def endingAtOnce(initiator: LeiosNotifyInitiator[IO], settle: IO[Unit]) =
+    new LeiosNotifyInitiator[IO]:
+      def client(using Raise[IO, NetworkError]) =
+        initiator.client.map(made => made.copy(stop = made.stop *> settle))
+
+  /** `initiator` , its client made once `turn` returns. */
+  private def startingAfter(initiator: LeiosFetchInitiator[IO], turn: IO[Unit]) =
+    new LeiosFetchInitiator[IO]:
+      def client(using Raise[IO, NetworkError]) = Resource.eval(turn) *> initiator.client
+
+  /** A hot demotion as `ending` makes it, given the applications and the session's own clean end,
+    * in which LeiosNotify's client ends as soon as it is told, and the next activation on the
+    * bearer: both clients end well, and the next activation fetches. The reference writes one
+    * `Terminate` for all the hot protocols (`PeerStateActions.hs:994-1005` at ouroboros-network
+    * b658ab88), which the idle LeiosFetch client takes before anything else
+    * (`MiniProtocol/LeiosFetch/Client.hs:97-103` at ouroboros-consensus ee9649b0).
+    */
+  private def demotedAndPromoted(
+      ending: (ProtocolResults[IO, Unit], IO[Unit]) => IO[Unit]
+  ): IO[Unit] =
+    val block = offered(10, 0)
+    Settled(settle =>
+      for
+        writer <- MemoryLeiosWriter.create()
+        node <- LeiosAcquisitions.create[IO].flatMap(LeiosFetchRig.node(writer, _))
+        votes <- LeiosVotes.create[IO](IO.pure(Right(None)), IO.pure(_ => true))
+        context = LeiosNotifyContext[IO](
+          votes,
+          LeiosAdmissionSuite.AtOrigin,
+          SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
+          _ => IO.unit,
+          AnnouncedHeaders(BigInt(21600))
+        )
+        _ <- LeiosFetchRig.tracked(node, block.announced)
+        (a, b) <- Bearer.inMemory[IO](64)
+        asked <- Deferred[IO, EbPoint]
+        turn <- Deferred[IO, Unit]
+        serving = new LeiosFetchRequestHandler[IO]:
+          def block(point: EbPoint)(using Raise[IO, NetworkError]) =
+            asked.complete(point) *> IO.never
+          def blockTxs(point: EbPoint, bitmaps: TxBitmaps)(using Raise[IO, NetworkError]) =
+            IO.raiseError(new AssertionError("no transactions are asked for"))
+        outcome <- typed(
+          Served
+            .accept(b, magic, handlers(Some(serving)), LeiosFetchRig.accepting)
+            .background
+            .surround(
+              NodeToNode
+                .warmOverWithResults[IO, Bytes, Unit](
+                  a,
+                  magic,
+                  ChainSyncFixtures.rawItem,
+                  (),
+                  LeiosFetchRig.dialling
+                )
+                .use { warm =>
+                  def activation[A](use: NodeToNodeConnection[IO, Bytes] => IO[A]): IO[A] =
+                    (warm.applications.activateHot *>
+                      warm.applications.startHot(false, leiosFetch = true, leiosNotify = true))
+                      .flatMap(results =>
+                        warm
+                          .startHotProtocols(
+                            results,
+                            None,
+                            None,
+                            ChainSyncTimeouts.PeerTrust.Untrustable,
+                            None,
+                            leiosFetch = Some(
+                              startingAfter(
+                                node.initiator(connection, warm.keepAliveRtt),
+                                turn.get
+                              )
+                            ),
+                            leiosNotify = Some(
+                              endingAtOnce(node.notifyInitiator(connection, context), settle)
+                            )
+                          )
+                          .use(use)
+                      )
+                  // LeiosNotify's client runs, then LeiosFetch's, and both are idle when the stop comes
+                  val demoted =
+                    activation(hot =>
+                      settle *> turn.complete(()) *> settle *>
+                        ending(warm.applications, hot.finishGracefully(false))
+                    ) *> warm.applications.awaitAll(Set(ProtocolResults.Temperature.Hot))
+                  val again = activation(_ =>
+                    LeiosFetchRig.offering(node, connection)(
+                      Vector(block.point -> block.offer)
+                    )(asked.get)
+                  )
+                  LeiosFetchRig.running(node, Some(slot(10))).surround((demoted, again).tupled)
+                }
+            )
+        )
+      yield assertEquals(
+        outcome,
+        Right(
+          (
+            ProtocolResults.LastToFinish.AllSucceeded(
+              Map(
+                Protocols.ChainSync -> (),
+                Protocols.BlockFetch -> (),
+                Protocols.LeiosFetch -> (),
+                Protocols.LeiosNotify -> ()
+              )
+            ),
+            block.point
+          )
+        )
+      )
+    )
+
+  test(
+    "the governor's demotion leaves the bearer usable, though LeiosNotify ends before LeiosFetch has moved on"
+  )(demotedAndPromoted((applications, finish) => applications.terminateHot *> finish))
+
+  test(
+    "a session's clean end leaves the bearer usable, though LeiosNotify ends before LeiosFetch has moved on"
+  )(demotedAndPromoted((applications, finish) => finish *> applications.terminateHot))
 
   /** The client's side of LeiosNotify on `channel`: messages sent, and replies read in `state`. */
   private final class NotifyClient(channel: MuxChannel[IO])(using Net):

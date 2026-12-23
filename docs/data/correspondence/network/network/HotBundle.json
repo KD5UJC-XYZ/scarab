@@ -102,6 +102,15 @@
   },
   {
    "definitions": [
+    "class network.LeiosClients",
+    "def network.LeiosClients#inStopOrder",
+    "def network.LeiosClients#updated",
+    "enum network.LeiosClient"
+   ],
+   "reason": "The stops of an activation's two Leios clients, LeiosFetch's before LeiosNotify's. The reference publishes one Terminate that every hot protocol reads, so it has no order to state."
+  },
+  {
+   "definitions": [
     "class network.LeiosInitiator.Client",
     "def network.LeiosInitiator#client",
     "object network.LeiosInitiator",

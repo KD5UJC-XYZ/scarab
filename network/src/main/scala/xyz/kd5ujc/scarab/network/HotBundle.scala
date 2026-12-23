@@ -65,3 +65,23 @@ trait LeiosFetchInitiator[F[_]] extends LeiosInitiator[F]
   * ends with the server's `MsgDone`.
   */
 trait LeiosNotifyInitiator[F[_]] extends LeiosInitiator[F]
+
+/** The Leios clients of a hot activation, each with its mini-protocol. */
+enum LeiosClient(val protocol: Int, val site: String) derives CanEqual:
+  case Fetch extends LeiosClient(Protocols.LeiosFetch, "leios-fetch")
+  case Notify extends LeiosClient(Protocols.LeiosNotify, "leios-notify")
+
+/** What is held of each Leios client of an activation. */
+final case class LeiosClients[+A](leiosFetch: A, leiosNotify: A):
+  def updated[B >: A](client: LeiosClient)(f: A => B): LeiosClients[B] = client match
+    case LeiosClient.Fetch  => copy(leiosFetch = f(leiosFetch))
+    case LeiosClient.Notify => copy(leiosNotify = f(leiosNotify))
+
+  /** In the order the clients are told to stop, one after the other. The reference tells all the
+    * hot protocols at once (`PeerStateActions.hs:994-1005` at ouroboros-network b658ab88), and an
+    * idle LeiosFetch client takes the stop before anything else
+    * (`MiniProtocol/LeiosFetch/Client.hs:97-103` at ouroboros-consensus ee9649b0). Here
+    * LeiosNotify, told first, could end and release the peer's registration the two share before
+    * LeiosFetch is told, which would end for want of it, and the bearer with it.
+    */
+  def inStopOrder: Vector[A] = Vector(leiosFetch, leiosNotify)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
+import cats.syntax.all.*
 import cats.effect.IO
 
 import ProtocolResults.{Control, Entry, Result, Snapshot, Temperature}
@@ -170,6 +171,24 @@ class ProtocolResultsSuite extends FailsOnUncaught:
     )
   }
 
+  test("LeiosFetch is told to stop before LeiosNotify, whichever registered first") {
+    def told(registered: Vector[LeiosClient]): IO[Vector[LeiosClient]] =
+      for
+        results <- ProtocolResults.create[IO, Unit]
+        seen <- cats.effect.Ref.of[IO, Vector[LeiosClient]](Vector.empty)
+        _ <- results.activateHot
+        _ <- registered
+          .traverse_(client => results.onHotStop(client, seen.update(_ :+ client)))
+          .surround(results.terminateHot)
+        order <- seen.get
+      yield order
+    val order = Vector(LeiosClient.Fetch, LeiosClient.Notify)
+    (told(order), told(order.reverse)).mapN { (one, other) =>
+      assertEquals(one, order)
+      assertEquals(other, order)
+    }
+  }
+
   test("a hot stop runs before the control message says Terminate, once, and at once if late") {
     for
       results <- ProtocolResults.create[IO, Unit]
@@ -177,15 +196,15 @@ class ProtocolResultsSuite extends FailsOnUncaught:
       record = results.control(Temperature.Hot).flatMap(c => seen.update(_ :+ c))
       _ <- results.activateHot
       outcome <- results
-        .onHotStop(record)
+        .onHotStop(LeiosClient.Fetch, record)
         .surround(
           results.terminateHot *> results.terminateAll *> seen.get
         )
       // registered once the hot protocols were told to stop: it runs at once
-      late <- results.onHotStop(record).use_ *> seen.get
+      late <- results.onHotStop(LeiosClient.Fetch, record).use_ *> seen.get
       // a new activation's stop waits for its own Terminate
       _ <- results.activateHot
-      fresh <- results.onHotStop(record).use_ *> seen.get
+      fresh <- results.onHotStop(LeiosClient.Fetch, record).use_ *> seen.get
     yield
       assertEquals(outcome, Vector(Control.Continue))
       assertEquals(late, Vector(Control.Continue, Control.Terminate))

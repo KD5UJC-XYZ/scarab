@@ -106,13 +106,15 @@ final class ProtocolResults[F[_]: Async, A] private (
         )
       )
 
-  /** Run `stop` when the hot protocols are told to terminate, before the control message says so
-    * ([[terminateHot]], [[terminateAll]]), for the life of the resource; at once if they are told
-    * already. A client whose own stop must come no later than the control message's registers it
-    * here: the Leios build's LeiosFetch client, whose stop and next request are one decision
-    * (`nextLeiosFetchClientCommand`, `LeiosDemoLogic.hs` 716-794 of ouroboros-consensus 2416493b).
+  /** Run `stop`, that of the activation's `client`, when the hot protocols are told to terminate,
+    * before the control message says so ([[terminateHot]], [[terminateAll]]), for the life of the
+    * resource; at once if they are told already. Whichever registered first, the stops run in the
+    * order of [[LeiosClients.inStopOrder]]. A client whose own stop must come no later than the
+    * control message's registers it here: the Leios build's LeiosFetch client, whose stop and next
+    * request are one decision (`nextLeiosFetchClientCommand`, `LeiosDemoLogic.hs` 716-794 of
+    * ouroboros-consensus 2416493b).
     */
-  def onHotStop(stop: F[Unit]): Resource[F, Unit] =
+  def onHotStop(client: LeiosClient, stop: F[Unit]): Resource[F, Unit] =
     Resource
       .make(
         F.uncancelable(_ =>
@@ -121,19 +123,29 @@ final class ProtocolResults[F[_]: Async, A] private (
               if s.terminated then (s, (None, stop))
               else
                 (
-                  s.copy(hooks = s.hooks.updated(s.next, stop), next = s.next + 1),
+                  s.copy(
+                    hooks = s.hooks.updated(client)(_.updated(s.next, stop)),
+                    next = s.next + 1
+                  ),
                   (Some(s.next), F.unit)
                 )
             )
             .flatMap((id, now) => now.as(id))
         )
-      )(id => id.traverse_(key => stops.update(s => s.copy(hooks = s.hooks - key))))
+      )(id =>
+        id.traverse_(key => stops.update(s => s.copy(hooks = s.hooks.updated(client)(_ - key))))
+      )
       .void
 
   /** The hot protocols' registered stops, once each, then the stop recorded for later ones. */
   private def stopHot: F[Unit] =
     stops
-      .modify(s => (s.copy(terminated = true, hooks = Map.empty), s.hooks.values.toVector))
+      .modify(s =>
+        (
+          s.copy(terminated = true, hooks = Stops.none),
+          s.hooks.inStopOrder.flatMap(_.values.toVector)
+        )
+      )
       .flatMap(_.sequence_)
 
   def activateHot: F[Unit] = stops.update(_.copy(terminated = false)) *> update(s =>
@@ -277,7 +289,14 @@ object ProtocolResults:
   /** The stops registered for the hot protocols ([[ProtocolResults.onHotStop]]), and whether they
     * were told to terminate since the last activation.
     */
-  private final case class Stops[F[_]](terminated: Boolean, hooks: Map[Long, F[Unit]], next: Long)
+  private final case class Stops[F[_]](
+      terminated: Boolean,
+      hooks: LeiosClients[Map[Long, F[Unit]]],
+      next: Long
+  )
+
+  private object Stops:
+    val none: LeiosClients[Map[Long, Nothing]] = LeiosClients(Map.empty, Map.empty)
 
   private final case class State[F[_], A](
       entries: Map[Int, Entry[A]],
@@ -305,7 +324,7 @@ object ProtocolResults:
         )
         .flatMap(state =>
           Ref
-            .of[F, Stops[F]](Stops(terminated = true, Map.empty, 0L))
+            .of[F, Stops[F]](Stops(terminated = true, Stops.none, 0L))
             .map(new ProtocolResults(state, _))
         )
     )
