@@ -85,7 +85,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
   private val magic = 42L
-  private val connection = 7L
+  private val connection = LeiosPeer(7L, None)
   private val issuer = Bytes(Vector.fill(28)(5.toByte))
 
   /** The public Leios testnet's announcing header 64849
@@ -836,7 +836,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
               .map(s => read(s.roundTrips))
               .pure[[X] =>> FetchRuntime.Transact[
                 FetchFacts.RoundTrips,
-                LeiosPeerLifetimeId[Long],
+                LeiosPeerLifetimeId[LeiosPeer],
                 X
               ]]
           )

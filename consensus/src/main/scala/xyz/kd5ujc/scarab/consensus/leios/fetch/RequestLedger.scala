@@ -16,7 +16,9 @@ opaque type Invocation = BigInt
 
 object Invocation:
   val first: Invocation = BigInt(0)
-  extension (i: Invocation) def next: Invocation = i + 1
+  extension (i: Invocation)
+    def next: Invocation = i + 1
+    def toBigInt: BigInt = i
   given Order[Invocation] = Order.fromOrdering(using Ordering.BigInt)
   given CanEqual[Invocation, Invocation] = CanEqual.derived
 
@@ -33,6 +35,7 @@ object Ordinal:
       * the number never wraps onto a live one.
       */
     def next: Option[Ordinal] = Option.when(o < Word64.Max)(o + 1)
+    def toBigInt: BigInt = o
   given Order[Ordinal] = Order.fromOrdering(using Ordering.BigInt)
   given CanEqual[Ordinal, Ordinal] = CanEqual.derived
 

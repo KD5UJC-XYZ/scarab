@@ -12,7 +12,12 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncingHeader,
   LeiosAnnounceState
 }
-import xyz.kd5ujc.scarab.consensus.leios.fetch.{FetchConfig, FetchOutstanding, WorkCapacities}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  FetchConfig,
+  FetchEvent,
+  FetchOutstanding,
+  WorkCapacities
+}
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.node.{
   LeiosAcquisitions,
@@ -115,6 +120,9 @@ object FetchShared:
     *   the time since the start of the chain
     * @param published
     *   ends once no acceptance of an announcement is under way ([[FetchKernel]])
+    * @param observe
+    *   where what the clients do is told; it must neither wait nor fail, since some of a reply's
+    *   handling that nothing cancels tells of it
     * @param prevalidate
     *   where a voting node offers a peer's transactions for pre-validation ([[Replies]])
     */
@@ -126,6 +134,7 @@ object FetchShared:
       acquisitions: LeiosAcquisitions[F],
       sinceStart: F[FiniteDuration],
       published: F[Unit],
+      observe: FetchEvent[Id[P]] => F[Unit],
       prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => F[Unit]] = None,
       capacities: WorkCapacities = WorkCapacities.default,
       config: FetchConfig = FetchConfig.default
@@ -149,7 +158,7 @@ object FetchShared:
         store,
         acquisitions.emit,
         sinceStart,
-        _ => F.unit,
+        observe,
         KernelFault.Storage(_),
         prevalidate
       )
@@ -157,7 +166,7 @@ object FetchShared:
         facts,
         held,
         FetchPeers(facts, held),
-        FetchKernel(facts, held, replies, txCache, KernelFault.faults, published),
+        FetchKernel(facts, held, replies, txCache, KernelFault.faults, published, observe),
         FetchClient(facts, held, replies),
         announcements
       )

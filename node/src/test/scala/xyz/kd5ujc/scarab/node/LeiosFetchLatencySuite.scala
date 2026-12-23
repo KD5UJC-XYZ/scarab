@@ -52,7 +52,7 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
   import LeiosStoreSuite.{allowing, slot, tx, word32}
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
-  private val connection = 1L
+  private val connection = LeiosPeer(1L, None)
   private val issuer = Bytes(Vector.fill(28)(5.toByte))
   private val txs = Vector.tabulate(40)(tx)
   private val eb: LeiosEb =

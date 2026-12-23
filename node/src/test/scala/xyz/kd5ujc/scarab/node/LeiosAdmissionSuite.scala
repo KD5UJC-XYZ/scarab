@@ -290,7 +290,6 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
         peerless(
           r.node
             .notifyHandling(
-              1L,
               id,
               LeiosNotifyContext[IO](
                 votes,
@@ -376,7 +375,8 @@ object LeiosAdmissionSuite:
   )
 
   /** The registration the announcing peer's handlers run under. */
-  private val id: LeiosPeerLifetimeId[Long] = LeiosPeerLifetimeId(1L, 0L)
+  private val id: LeiosPeerLifetimeId[LeiosPeer] =
+    LeiosPeerLifetimeId(LeiosPeer(1L, None), 0L)
 
   /** The announcement of the testnet's recorded header. */
   lazy val recorded: AnnouncingHeader =

@@ -57,5 +57,13 @@
   "val node.OutboundPeers.Session#result": null,
   "val node.OutboundPeers.Session#source": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.OutboundPeers.Link#leiosPeer"
+   ],
+   "reason": "a link's connection as the peer of the Leios fetch"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/OutboundPeers.scala"
 }

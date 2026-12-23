@@ -769,7 +769,7 @@ final class OutboundPeers[F[_]: Async, A] private (
                   .startHot(
                     hot.transactions.nonEmpty,
                     leiosFetch = hot.leios.isDefined,
-                    leiosNotify = hot.notifyInitiator(link.connection.id).isDefined
+                    leiosNotify = hot.notifyInitiator(link.leiosPeer).isDefined
                   )
                 _ <- session.result.complete(results.chainSync)
                 _ <- link.phase.set(Phase.Hot(session))
@@ -958,8 +958,8 @@ final class OutboundPeers[F[_]: Async, A] private (
                 trust,
                 Some(result => session.result.complete(result).void),
                 Some(served(peer, key.activationGeneration)),
-                hot.leios.map(_.initiator(link.connection.id, link.warm.keepAliveRtt)),
-                hot.notifyInitiator(link.connection.id)
+                hot.leios.map(_.initiator(link.leiosPeer, link.warm.keepAliveRtt)),
+                hot.notifyInitiator(link.leiosPeer)
               )
               .map(_ -> key)
           )
@@ -968,7 +968,7 @@ final class OutboundPeers[F[_]: Async, A] private (
             // with the connection's LeiosFetch and LeiosNotify clients (`withLeiosFetchPeerIfLeios`,
             // `Ouroboros/Consensus/Network/NodeToNode.hs:1115-1147` at ouroboros-consensus ee9649b0)
             def withLeios[R](use: Option[LeiosChainSync[F]] => F[R]): F[R] =
-              hot.leios.fold(use(None))(_.chainSyncOf(link.connection.id)(l => use(Some(l))))
+              hot.leios.fold(use(None))(_.chainSyncOf(link.leiosPeer)(l => use(Some(l))))
             withLeios { leios =>
               // Classify and publish terminal outcomes before `startHotProtocols` unwinds: its
               // Leios client finalizers complete their protocol handles on unwind and wake the
@@ -1536,7 +1536,7 @@ object OutboundPeers:
       muxCounters: Option[MuxCounters[F]] = None
   ):
     /** The LeiosNotify client of `connection` 's activation, where the build runs one. */
-    def notifyInitiator(connection: Long): Option[LeiosNotifyInitiator[F]] =
+    def notifyInitiator(connection: LeiosPeer): Option[LeiosNotifyInitiator[F]] =
       (leios, leiosNotify).mapN(_.notifyInitiator(connection, _))
 
   /** A connection of ours, and what its owner can do to it.
@@ -1563,6 +1563,10 @@ object OutboundPeers:
       val children: Supervisor[F],
       val demoted: Ref[F, Boolean]
   ):
+    /** The connection as a peer of the Leios fetch. */
+    def leiosPeer: LeiosPeer =
+      LeiosPeer(connection.id, warm.mux.connectionId.flatMap(_.toOption))
+
     def transition[B](body: F[B])(using F: Async[F]): F[B] =
       transitions.lock.surround(F.uncancelable(_ => body))
 

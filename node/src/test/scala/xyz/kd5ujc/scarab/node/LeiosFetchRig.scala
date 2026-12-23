@@ -13,6 +13,7 @@ import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   FetchConfig,
+  FetchEvent,
   FetchOutstanding,
   LeiosVotingHorizon,
   MonotonicTime,
@@ -102,7 +103,8 @@ object LeiosFetchRig:
       limits: LeiosAnnouncementAgeLimits = LeiosAnnouncementAgeLimits.Default,
       mempool: LeiosTxIndex = emptyMempool,
       capacities: WorkCapacities = WorkCapacities.default,
-      txCache: IO[LeiosTxCache[IO]] = LeiosTxCache.create[IO]
+      txCache: IO[LeiosTxCache[IO]] = LeiosTxCache.create[IO],
+      events: FetchEvent[LeiosPeerLifetimeId[LeiosPeer]] => IO[Unit] = _ => IO.unit
   ): IO[LeiosFetchNode[IO]] =
     LeiosStoreSuite.ok(
       txCache
@@ -120,6 +122,7 @@ object LeiosFetchRig:
             IO.pure(mempool),
             cache,
             limits,
+            events,
             capacities = capacities
           )
         )
@@ -135,7 +138,8 @@ object LeiosFetchRig:
         LocalReuse.of(LocalReuse.mempool(IO.pure(emptyMempool))),
         acquisitions,
         IO.monotonic,
-        IO.unit
+        IO.unit,
+        _ => IO.unit
       )
     )
 
@@ -176,7 +180,7 @@ object LeiosFetchRig:
       .flatMap(admission => IO(munit.Assertions.assertEquals(admission, Admission.Admitted())))
 
   /** `use` while `connection` , registered as a peer of `node` , offers `offers`. */
-  def offering[A](node: LeiosFetchNode[IO], connection: Long)(
+  def offering[A](node: LeiosFetchNode[IO], connection: LeiosPeer)(
       offers: Vector[(EbPoint, PeerOffer)]
   )(use: IO[A])(using Raise[IO, NetworkError]): IO[A] =
     node

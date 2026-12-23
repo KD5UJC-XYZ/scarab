@@ -52,8 +52,8 @@ enum TxArrivalPrior derives CanEqual:
 /** What the cache held of a body's transactions as it took the body in
   * (`LeiosTxCacheInsertBodySummary`, filled by `summarise`, `Leios/TxCache/Reference.hs:189-208` at
   * d6856cd1): the transactions it lists, how many of them are held and how many validated, and the
-  * transactions the cache holds. The capacity of the reference's hash table is left out: there is
-  * none here.
+  * transactions the cache holds. The capacity the reference reports beside them is one constant
+  * ([[LeiosTxCacheIndex.ReportedCapacity]]).
   */
 final case class InsertBodySummary(txsInEb: Int, acquired: Int, validated: Int, cacheTxCount: Int)
     derives CanEqual
@@ -218,6 +218,14 @@ final case class LeiosTxCacheIndex[A, V] private (
 object LeiosTxCacheIndex:
   /** `maxLeiosPointCount` (`Leios/TxCache/API.hs:49-64` at ouroboros-consensus d6856cd1). */
   val MaxPointCount: Int = 128
+
+  /** What the cache's load is read against (`2 ^ defaultLeiosTxCacheShift`,
+    * `Leios/TxCache/API.hs:72-83` at ouroboros-consensus ee9649b0): the buckets of the node's hash
+    * table there. The reference's index with no table, which this one mirrors, reports it too, so
+    * that the load means one thing (`newPureLeiosTxCache`, `Leios/TxCache.hs:67-73` there); it
+    * bounds nothing here.
+    */
+  val ReportedCapacity: Int = 1 << 22
 
   /** Whether `a` is evicted after `b`: a greater slot, then a greater hash. */
   private def younger(a: EbPoint, b: EbPoint): Boolean = Ordering[EbPoint].gt(a, b)

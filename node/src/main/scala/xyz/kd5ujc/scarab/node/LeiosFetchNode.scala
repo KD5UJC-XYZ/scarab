@@ -21,6 +21,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   StdGen
 }
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  FetchEvent,
   LeiosVotingHorizon,
   MonotonicTime,
   RttObservation,
@@ -58,12 +59,12 @@ import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 
 /** The Leios build's endorser-block fetch of a node: what its peers, its forge and its voter share
   * ([[leiosfetch.FetchShared]]), and its store, which the LeiosFetch server answers from. The peers
-  * are told apart by their connection's identity, as the reference tells them by `ConnectionId`,
-  * and each registration of one is keyed on its own ([[LeiosPeerLifetimeId]]). Every peer is taken
-  * for one that is not a big-ledger peer: the hot connection is not told (#54).
+  * are told apart by their connection ([[LeiosPeer]]), as the reference tells them by
+  * `ConnectionId`, and each registration of one is keyed on its own ([[LeiosPeerLifetimeId]]).
+  * Every peer is taken for one that is not a big-ledger peer: the hot connection is not told (#54).
   */
 final class LeiosFetchNode[F[_]] private (
-    val shared: FetchShared[F, Long],
+    val shared: FetchShared[F, LeiosPeer],
     store: LeiosStore[F],
     private[node] val central: LeiosChainSync.Central[F],
     onset: BigInt => F[Option[FiniteDuration]],
@@ -76,7 +77,7 @@ final class LeiosFetchNode[F[_]] private (
   /** The ChainSync client's Leios handling of the connection registered as `peer`
     * ([[LeiosChainSync]]).
     */
-  private[node] def chainSync(peer: LeiosPeerLifetimeId[Long]): LeiosChainSync[F] =
+  private[node] def chainSync(peer: LeiosPeerLifetimeId[LeiosPeer]): LeiosChainSync[F] =
     LeiosChainSync(shared, peer, central, onset, slotOnset, limits)
 
   /** `hasAnnouncement` (ouroboros-consensus a65b396b
@@ -92,16 +93,16 @@ final class LeiosFetchNode[F[_]] private (
     * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:1115-1147`
     * at ouroboros-consensus ee9649b0).
     */
-  def chainSyncOf[A](connection: Long)(use: LeiosChainSync[F] => F[A])(using
+  def chainSyncOf[A](connection: LeiosPeer)(use: LeiosChainSync[F] => F[A])(using
       Raise[F, NetworkError]
   ): F[A] = registered(connection).use(peer => use(chainSync(peer)))
 
   /** `connection` registered as a peer of the fetch by one of its mini-protocols
     * ([[leiosfetch.FetchPeers.registered]]).
     */
-  private[node] def registered(connection: Long)(using
+  private[node] def registered(connection: LeiosPeer)(using
       raise: Raise[F, NetworkError]
-  ): Resource[F, LeiosPeerLifetimeId[Long]] =
+  ): Resource[F, LeiosPeerLifetimeId[LeiosPeer]] =
     given Raise[F, RuntimeError] = raise.contramap(FetchClient.ended)
     shared.peers.registered(connection, IsBigLedgerPeer.NotBigLedgerPeer)
 
@@ -111,7 +112,7 @@ final class LeiosFetchNode[F[_]] private (
     * The deadlines of its requests follow the round trips `keepAlive` reads of the connection: what
     * it reads as the client is opened is there before the first request is.
     */
-  def initiator(connection: Long, keepAlive: KeepAliveRtt.Reader[F]): LeiosFetchInitiator[F] =
+  def initiator(connection: LeiosPeer, keepAlive: KeepAliveRtt.Reader[F]): LeiosFetchInitiator[F] =
     new LeiosFetchInitiator[F]:
       def client(using
           raise: Raise[F, NetworkError]
@@ -150,7 +151,7 @@ final class LeiosFetchNode[F[_]] private (
     * registration, which it shares with the connection's ChainSync and LeiosFetch clients.
     */
   def notifyInitiator(
-      connection: Long,
+      connection: LeiosPeer,
       context: LeiosNotifyContext[F]
   ): LeiosNotifyInitiator[F] =
     new LeiosNotifyInitiator[F]:
@@ -160,7 +161,7 @@ final class LeiosFetchNode[F[_]] private (
           stop <- Resource.eval(Deferred[F, Unit])
           state <- Resource.eval(Ref.of[F, LeiosNotifyPeerState](LeiosNotifyPeerState.empty))
         yield
-          val handling = notifyHandling(connection, peer, context, state)
+          val handling = notifyHandling(peer, context, state)
           given LeiosNotify.AnnouncementReader = context.reader
           // enough replies read ahead to keep the node's signature checks busy
           val settings = LeiosNotifyPipelined.Settings(lookahead = 2 * context.votes.checksAtOnce)
@@ -178,17 +179,16 @@ final class LeiosFetchNode[F[_]] private (
             stop.complete(()).void
           )
 
-  /** The handling of `connection` 's LeiosNotify replies ([[LeiosNotifyHandling]]) over the peer's
-    * registration `peer` and its client's state of it, `peerState`.
+  /** The handling of the LeiosNotify replies of the peer registered as `peer`
+    * ([[LeiosNotifyHandling]]), over its client's state of it, `peerState`.
     */
   private[node] def notifyHandling(
-      connection: Long,
-      peer: LeiosPeerLifetimeId[Long],
+      peer: LeiosPeerLifetimeId[LeiosPeer],
       client: LeiosNotifyContext[F],
       peerState: Ref[F, LeiosNotifyPeerState]
   ): LeiosNotifyHandling[F] =
     LeiosNotifyHandling(
-      connection,
+      peer.peer.connection,
       shared,
       peer,
       central,
@@ -417,7 +417,8 @@ object LeiosFetchNode:
     * the end of its election slot's vote window, `voteDeadline`, in picoseconds since the Unix
     * epoch. A body's transactions are taken from the node's mempool where it holds them, by its
     * index `mempool`, and the replies' handlers keep the node's transaction cache `txCache`
-    * ([[LeiosTxCache]]).
+    * ([[LeiosTxCache]]). What the LeiosFetch clients do is told to `events`, which must neither
+    * wait nor fail.
     */
   def create[F[_]: Async](
       store: LeiosStore[F],
@@ -432,15 +433,16 @@ object LeiosFetchNode:
       mempool: F[LeiosTxIndex],
       txCache: LeiosTxCache[F],
       limits: LeiosAnnouncementAgeLimits,
+      events: FetchEvent[LeiosPeerLifetimeId[LeiosPeer]] => F[Unit],
       prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => F[Unit]] = None,
       capacities: WorkCapacities = WorkCapacities.default
   )(using Raise[F, LeiosStoreError]): F[LeiosFetchNode[F]] =
     (
-      FetchKernel.initialized[F, LeiosPeerLifetimeId[Long]](store, prng, immutableTip),
+      FetchKernel.initialized[F, LeiosPeerLifetimeId[LeiosPeer]](store, prng, immutableTip),
       AtomicCell[F].of(LeiosCentral.empty[F])
     ).flatMapN((outstanding, central) =>
       FetchShared
-        .create[F, Long](
+        .create[F, LeiosPeer](
           outstanding,
           store,
           txCache,
@@ -448,6 +450,7 @@ object LeiosFetchNode:
           acquisitions,
           sinceStart,
           central.update(identity),
+          events,
           prevalidate,
           capacities
         )

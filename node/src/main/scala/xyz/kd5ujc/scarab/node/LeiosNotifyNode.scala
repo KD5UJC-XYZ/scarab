@@ -147,8 +147,8 @@ object LeiosNotifyArrival:
   */
 private[node] final class LeiosNotifyHandling[F[_]](
     connection: Long,
-    shared: FetchShared[F, Long],
-    peer: LeiosPeerLifetimeId[Long],
+    shared: FetchShared[F, LeiosPeer],
+    peer: LeiosPeerLifetimeId[LeiosPeer],
     central: LeiosChainSync.Central[F],
     votes: LeiosVotes[F],
     view: LeiosNotifyView[F],

@@ -19,5 +19,8 @@ object MonotonicTime:
 
     /** `diffTime`: negative where `a` is the earlier. */
     def -(earlier: MonotonicTime): TimeSpan = TimeSpan.picoseconds(a - earlier)
+
+    /** Since the clock's origin, for a reader of one run's instants. */
+    def toPicoseconds: BigInt = a
   given Order[MonotonicTime] = Order.fromOrdering(using Ordering.BigInt)
   given CanEqual[MonotonicTime, MonotonicTime] = CanEqual.derived

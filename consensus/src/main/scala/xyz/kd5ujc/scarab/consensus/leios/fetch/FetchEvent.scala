@@ -58,9 +58,29 @@ object ArrivalBytes:
   */
 final case class BlockTxSources(localFills: Int, mempool: Int, remaining: Int) derives CanEqual
 
+/** What the fetch policy did about a client's request, the part of `FetchRoutine`
+  * (`Trace.hs:213-220` at ee9649b0) the decision knows of as it returns: `FetchHedgeOpened` and
+  * `FetchPenaltyCharged`. Left out are a peer blocked or unblocked, a body's winner, and the end of
+  * a client or of a registration (#1809).
+  */
+enum FetchRoutine derives CanEqual:
+  /** The request is a further copy of its work, asked of another peer, and why. */
+  case HedgeOpened(request: RequestSummary, cause: HedgeCause)
+
+  /** The peer let the request's deadline pass and was charged for it at `at`: its score as the
+    * charge before left it, what was left of that then, and the score the charge left.
+    */
+  case PenaltyCharged(
+      request: RequestSummary,
+      at: MonotonicTime,
+      before: PenaltySnapshot,
+      effective: Score,
+      after: PenaltySnapshot
+  )
+
 /** What the node's LeiosFetch clients do, each event named after the reference's
   * (`TraceLeiosFetchClientEvent`, `Trace.hs:43-73` at ee9649b0). `P` is the peer that sent what
-  * arrived. The policy's own events (`TraceLeiosFetchClientPolicy`) are not among them (#1809).
+  * arrived, or whose request the policy judged.
   */
 enum FetchEvent[+P] derives CanEqual:
   /** A body arrived. One the node writes is told of once the write settles, and was needed only if
@@ -84,3 +104,31 @@ enum FetchEvent[+P] derives CanEqual:
     */
   case BlockTxsAcquired(point: EbPoint, age: Option[FiniteDuration])
   case ClosureCompleted(point: EbPoint, summary: ClosureSummary)
+
+  /** What the policy did about a request of the client `invocation` of `peer`. */
+  case Policy(peer: P, invocation: Invocation, routine: FetchRoutine)
+
+object FetchEvent:
+  /** `penaltyChanges` (`Trace/Policy.hs:81-88` at ee9649b0). */
+  def penalty[P](charge: PenaltyCharge[P]): FetchEvent[P] =
+    FetchEvent.Policy(
+      charge.attempt.peer,
+      charge.attempt.invocation,
+      FetchRoutine.PenaltyCharged(
+        RequestSummary(charge.attempt.ordinal, charge.work, charge.bytes),
+        charge.at,
+        charge.before,
+        charge.effective,
+        charge.after
+      )
+    )
+
+  /** The event of an observation of the decision, if it is one of the clients' and not of the
+    * separate detail (`TraceLeiosFetchDetailEvent`, `Trace.hs:170` at ee9649b0).
+    */
+  def of[P](observation: FetchObservation[P]): Option[FetchEvent[P]] = observation match
+    case FetchObservation.HedgeOpened(key, request, cause) =>
+      Some(
+        FetchEvent.Policy(key.peer, key.invocation, FetchRoutine.HedgeOpened(request, cause))
+      )
+    case _: FetchObservation.Admitted[P] | _: FetchObservation.PressureChanged[P] => None

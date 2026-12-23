@@ -58,7 +58,7 @@
   },
   "def node.LeiosFetchNode#registered": {
    "class": "Gap",
-   "digest": "6682f6a6ccc164ec",
+   "digest": "112cb27ab484a3a8",
    "note": "every peer is registered as not a big ledger peer: the connection does not carry the flag",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",

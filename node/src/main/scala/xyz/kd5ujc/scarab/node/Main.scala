@@ -3137,6 +3137,7 @@ object Main extends IOApp:
             chain.mempool.leiosTxIndex,
             run.txCache,
             setup.config.settings.leios.announcementAges,
+            _ => IO.unit,
             prevalidation.map(LeiosPrevalidation.offer[IO])
           )(using summon, LeiosStorage.lifted[IO])
         }

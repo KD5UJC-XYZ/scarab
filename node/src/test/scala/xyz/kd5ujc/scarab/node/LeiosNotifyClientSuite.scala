@@ -81,6 +81,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
   private val connection = 7L
+  private val upstream = LeiosPeer(connection, None)
   private val magic = 42L
 
   private val captured: Map[String, (Bytes, LeiosHeader)] = java.nio.file.Files
@@ -185,7 +186,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       votes: LeiosVotes[IO],
       events: Ref[IO, Vector[LeiosNotifyEvent]],
       initial: LeiosNotifyPeerState = LeiosNotifyPeerState.empty
-  )(use: (LeiosNotifyHandling[IO], LeiosPeerLifetimeId[Long]) => IO[A]): IO[A] =
+  )(use: (LeiosNotifyHandling[IO], LeiosPeerLifetimeId[LeiosPeer]) => IO[A]): IO[A] =
     registered(fetch) { id =>
       Ref.of[IO, LeiosNotifyPeerState](initial).flatMap { st =>
         val context = LeiosNotifyContext[IO](
@@ -195,15 +196,15 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           e => events.update(_ :+ e),
           AnnouncedHeaders(BigInt(21600))
         )
-        use(fetch.notifyHandling(connection, id, context, st), id)
+        use(fetch.notifyHandling(id, context, st), id)
       }
     }
 
-  /** `use` with `connection` registered as a peer of `fetch`. */
+  /** `use` with `upstream` registered as a peer of `fetch`. */
   private def registered[A](fetch: LeiosFetchNode[IO])(
-      use: LeiosPeerLifetimeId[Long] => IO[A]
+      use: LeiosPeerLifetimeId[LeiosPeer] => IO[A]
   ): IO[A] =
-    typed(fetch.registered(connection).use(use)).flatMap(
+    typed(fetch.registered(upstream).use(use)).flatMap(
       _.leftMap(e => new AssertionError(e.message)).liftTo[IO]
     )
 
@@ -513,7 +514,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                 e => events.update(_ :+ e),
                 AnnouncedHeaders(BigInt(21600))
               )
-              peer(fetch.notifyHandling(connection, id, context, st).handle(announcement(name)))
+              peer(fetch.notifyHandling(id, context, st).handle(announcement(name)))
             }
           }
           told <- events.get
@@ -546,7 +547,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
   /** The request the decision assigns the LeiosFetch client of `peer`. */
   private def assigned(
       fetch: LeiosFetchNode[IO],
-      peer: LeiosPeerLifetimeId[Long]
+      peer: LeiosPeerLifetimeId[LeiosPeer]
   ): IO[Option[FetchRequest]] =
     val facts = fetch.shared.facts
     needed(
@@ -1092,7 +1093,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                         None,
                         ChainSyncTimeouts.PeerTrust.Untrustable,
                         None,
-                        leiosNotify = Some(client.notifyInitiator(connection, context))
+                        leiosNotify = Some(client.notifyInitiator(upstream, context))
                       )
                       .use(connection =>
                         // the client's requests are held before the announcement and the vote
@@ -1203,7 +1204,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                         None,
                         ChainSyncTimeouts.PeerTrust.Untrustable,
                         None,
-                        leiosNotify = Some(client.notifyInitiator(connection, context))
+                        leiosNotify = Some(client.notifyInitiator(upstream, context))
                       )
                       .surround(notifyEnded)
                   }

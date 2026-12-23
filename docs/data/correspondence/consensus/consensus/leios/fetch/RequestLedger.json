@@ -353,8 +353,10 @@
   {
    "definitions": [
     "def consensus.leios.fetch.Invocation.next",
+    "def consensus.leios.fetch.Invocation.toBigInt",
     "def consensus.leios.fetch.Ordinal.apply",
     "def consensus.leios.fetch.Ordinal.next",
+    "def consensus.leios.fetch.Ordinal.toBigInt",
     "given consensus.leios.fetch.Invocation.given_CanEqual_Invocation_Invocation",
     "given consensus.leios.fetch.Invocation.given_Order_Invocation",
     "given consensus.leios.fetch.Ordinal.given_CanEqual_Ordinal_Ordinal",

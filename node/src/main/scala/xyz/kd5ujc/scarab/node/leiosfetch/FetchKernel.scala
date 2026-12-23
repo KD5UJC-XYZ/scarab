@@ -10,11 +10,13 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.leios.{AnnouncementFields, EbBounds, ElId, LeiosClaim, StdGen}
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   FetchDecision,
+  FetchEvent,
   FetchObservation,
   FetchOutstanding,
   FetchRuntime,
   LeiosVotingHorizon,
   MonotonicTime,
+  PenaltyCharge,
   RuntimeError,
   WorkClosed
 }
@@ -42,6 +44,8 @@ import FetchFacts.{ForgedWork, Held, RoundTrips}
   *   transaction; here an announcement is admitted just before it is published, so its worker
   *   passes here first, as does by waiting for it that of a forged endorser block, and nothing that
   *   comes of either is seen before the announcement
+  * @param observe
+  *   where the events of each decision are told, once it is made and with nothing held
   */
 final class FetchKernel[F[_], P: Order, E](
     facts: FetchFacts[F, P, LeiosAnnouncementToFocus, ForgedLeiosEb, E],
@@ -49,7 +53,8 @@ final class FetchKernel[F[_], P: Order, E](
     replies: Replies[F, P, LeiosAnnouncementToFocus, ForgedLeiosEb, E],
     cache: LeiosTxCache[F],
     faults: Faults[E],
-    published: F[Unit]
+    published: F[Unit],
+    observe: FetchEvent[P] => F[Unit]
 )(using F: Async[F]):
   private type State = Held[F, P, LeiosAnnouncementToFocus, ForgedLeiosEb, E]
   private type Step[X] = FetchRuntime.Step[RoundTrips, P, X]
@@ -177,15 +182,16 @@ final class FetchKernel[F[_], P: Order, E](
       }
 
   /** `leiosFetchDecisionLoop` (`Kernel.hs:693-761` at ee9649b0): one decision after each wake-up,
-    * at the coordinator's signal or at the earliest deadline of a request, for as long as it runs.
-    * It ends only by a failure, its owner's to treat as fatal.
+    * at the coordinator's signal or at the earliest deadline of a request, for as long as it runs;
+    * what it did is told after it, with nothing held (`:759` there). It ends only by a failure, its
+    * owner's to treat as fatal.
     */
   def decideForever[R](
       currentSlot: F[Option[Word64]],
       forecasts: F[FetchKernel.Forecasts[R]]
   )(using Raise[F, RuntimeError]): F[Nothing] =
     (facts.nextDeadline.flatMap(facts.readiness.waitForWakeup) *>
-      decide(currentSlot, forecasts)).foreverM
+      decide(currentSlot, forecasts).flatMap(_.events.traverse_(observe))).foreverM
 
   /** One decision (`Kernel.hs:696-760` at ee9649b0), at the time read before `outstanding` is
     * waited for: the requests whose deadline passed are expired, then the peers' offers are
@@ -196,7 +202,7 @@ final class FetchKernel[F[_], P: Order, E](
   def decide[R](
       currentSlot: F[Option[Word64]],
       forecasts: F[FetchKernel.Forecasts[R]]
-  )(using Raise[F, RuntimeError]): F[Vector[FetchObservation[P]]] =
+  )(using Raise[F, RuntimeError]): F[FetchKernel.Decided[P]] =
     Clock[F].monotonic
       .map(MonotonicTime.of)
       .flatMap(now =>
@@ -206,7 +212,7 @@ final class FetchKernel[F[_], P: Order, E](
               peers <- facts.peers
               slot <- currentSlot
               forecast <- forecasts
-              _ <- facts.expireHeads(now, o.stillNeeds)
+              charged <- facts.expireHeads(now, o.stillNeeds)
               decided <- FetchDecision[RoundTrips, P].assignRequests(
                 facts.transactions,
                 now,
@@ -216,7 +222,7 @@ final class FetchKernel[F[_], P: Order, E](
                 peers.offers,
                 o
               )
-            yield decided
+            yield decided.map(FetchKernel.Decided[P](charged, _))
           )
         )
       )
@@ -245,6 +251,16 @@ final class FetchKernel[F[_], P: Order, E](
       facts.pruneTo(immutableTip)
 
 object FetchKernel:
+  /** What one decision did: the peers it charged for a request overdue, and what it assigned. */
+  final case class Decided[P](
+      charged: List[PenaltyCharge[P]],
+      assigned: Vector[FetchObservation[P]]
+  ):
+    /** The events of the clients among them, the charges first (`Kernel.hs:742-757` at ee9649b0).
+      */
+    def events: Vector[FetchEvent[P]] =
+      charged.toVector.map(FetchEvent.penalty) ++ assigned.flatMap(FetchEvent.of)
+
   /** `focus` (`Kernel.hs:793-796` at ee9649b0): the election a verified claim's slot and its
     * announcement's electee name, moved to the endorser block it certifies.
     */

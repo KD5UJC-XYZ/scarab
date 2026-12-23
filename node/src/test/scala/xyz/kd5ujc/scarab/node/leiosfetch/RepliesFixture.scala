@@ -206,6 +206,9 @@ object RepliesFixture:
   ):
     private type Own[X] = ReplyOwnership.Step[P, X]
 
+    private def told(event: FetchEvent[P]): IO[Unit] =
+      tracing(event) *> events.update(_ :+ event)
+
     def replies: Replies[IO, P, LeiosAnnouncementToFocus, ForgedLeiosEb, Fault] =
       Replies(
         config,
@@ -216,7 +219,7 @@ object RepliesFixture:
         store,
         acquired => acquisitions.update(_ ++ acquired) *> emitting(acquired),
         IO.pure(now),
-        event => tracing(event) *> events.update(_ :+ event),
+        told,
         Fault.Storage(_),
         prevalidate
       )
@@ -225,7 +228,7 @@ object RepliesFixture:
     def kernel(
         published: IO[Unit] = IO.unit
     ): FetchKernel[IO, P, Fault] =
-      FetchKernel(facts, outstanding, replies, cache, faults, published)
+      FetchKernel(facts, outstanding, replies, cache, faults, published, told)
 
     /** The LeiosFetch client over these. */
     def fetching: FetchClient[IO, P, LeiosAnnouncementToFocus, ForgedLeiosEb, Fault] =

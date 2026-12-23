@@ -2,8 +2,8 @@
  "entries": {
   "class node.leiosfetch.FetchKernel": {
    "class": "Gap",
-   "digest": "bfa98e56ba96719a",
-   "note": "the admissions, workers, decision loop, focuser and pruning of the reference's kernel over the shared facts; the acceptance of an announcement and its admission are one transaction there and here a step taken under the announcement state's cell, which each worker passes before it acts; its policy events and detail traces are not told (#1809)",
+   "digest": "ebdcb9e774bcfe29",
+   "note": "the admissions, workers, decision loop, focuser and pruning of the reference's kernel over the shared facts; the acceptance of an announcement and its admission are one transaction there and here a step taken under the announcement state's cell, which each worker passes before it acts; of its policy events the hedges and penalties are told, and no detail trace (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -16,6 +16,28 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "LeiosFetchKernel"
+    }
+   ]
+  },
+  "class node.leiosfetch.FetchKernel.Decided": {
+   "class": "Gap",
+   "digest": "1280b8ee662d76a6",
+   "evidence": [
+    "FetchPeersSuite"
+   ],
+   "note": "the charges and what was admitted, without the expiries and the blocked peers (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      742,
+      757
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "transitions"
     }
    ]
   },
@@ -84,8 +106,8 @@
   },
   "def node.leiosfetch.FetchKernel#decide": {
    "class": "Gap",
-   "digest": "9ce9eaffc793f2ec",
-   "note": "one pass of the loop with the same reads in the same order under the outstanding lock; the penalty charges and the observations of the pass are returned or dropped, and told to no one yet (#1809)",
+   "digest": "eac49cad49613df4",
+   "note": "one pass of the loop with the same reads in the same order under the outstanding lock; the penalty charges and what was assigned are returned, and the expiries and blocked peers are not observed (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -103,11 +125,11 @@
   },
   "def node.leiosfetch.FetchKernel#decideForever": {
    "class": "Mirror",
-   "digest": "f3b7923cf9df683c",
+   "digest": "db01d8e0120d738b",
    "evidence": [
     "FetchKernelSuite"
    ],
-   "note": "the wait's reason is not told",
+   "note": "the wait's reason is not told; the events are told after the pass, with nothing held, as emitObservations is",
    "structure": "same",
    "upstream": [
     {
@@ -182,6 +204,28 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "withLeiosFetchWorkers"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchKernel.Decided#events": {
+   "class": "Gap",
+   "digest": "a49820ae6faff909",
+   "evidence": [
+    "FetchPeersSuite"
+   ],
+   "note": "the clients' events in the reference's order, without the detail tracer's (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      742,
+      759
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "emitObservations"
     }
    ]
   },

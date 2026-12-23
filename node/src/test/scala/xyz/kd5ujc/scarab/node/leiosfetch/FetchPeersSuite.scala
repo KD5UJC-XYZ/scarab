@@ -13,11 +13,26 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   ElId,
   IsBigLedgerPeer,
+  LeiosJobId,
   OfferedHalves,
   PeerOffer,
   TwoCertificationClaims
 }
-import xyz.kd5ujc.scarab.consensus.leios.fetch.{FetchOutstanding, MonotonicTime, OfferTimes}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  FetchEvent,
+  FetchOutstanding,
+  FetchRequest,
+  FetchRoutine,
+  HedgeCause,
+  Invocation,
+  MonotonicTime,
+  OfferTimes,
+  Ordinal,
+  PeerPenalty,
+  RequestSummary,
+  Score,
+  Work
+}
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, Settled}
 import xyz.kd5ujc.scarab.node.{LeiosAnnouncementToFocus, LeiosPeerLifetimeId}
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
@@ -274,6 +289,61 @@ class FetchPeersSuite extends FailsOnUncaught:
           assertEquals(known.certificationClaims.values.toVector, Vector(point.hash))
           assertEquals(jumps, Vector(ChainSync.Point.Origin, first))
       )
+  )
+
+  // `penalties ++ expiries ++ blocked` before what was admitted, told after the pass
+  // (`Kernel.hs:742-759` at ee9649b0)
+  simulated("a request overdue is told as its peer's penalty, then as the hedge of its work")(r =>
+    val whole = PeerOffer(Some(unbounded), OfferedHalves.BodyAndClosure(fixture.size))
+    r.bodyHeld *> r.registered(peer)(slow =>
+      r.registered(otherPeer)(quick =>
+        needed((r.ctx.client(slow), r.ctx.client(quick)).tupled.use { (first, _) =>
+          needed(r.ctx.kernel().decideForever(IO.none, everything)).background.surround(
+            for
+              _ <- r.peers.recordOffer(slow, point, whole)
+              job <- r.ctx.facts.next(first)((key, request) => Right((key, request))).flatMap {
+                case FetchFacts.Next.Job(asked) => IO.pure(asked)
+                case FetchFacts.Next.Stop()     => fail("told to stop")
+              }
+              (key, request) = job
+              _ <- r.ctx.facts.commitRequest(first, key)
+              _ <- IO.monotonic.flatMap(now => r.ctx.facts.observeSend(first, at(now)))
+              due <- r.ctx.facts.nextDeadline
+              before <- r.ctx.events.get
+              _ <- r.peers.recordOffer(quick, point, whole) *> advance(30.seconds)
+              told <- r.ctx.events.get
+            yield
+              val work = request match
+                case FetchRequest.Transactions(at, jobs) => Work.Job(at, LeiosJobId(jobs.head._1))
+                case FetchRequest.Body(at, _, _)         => Work.Body(at)
+              val late = due.getOrElse(fail("no deadline"))
+              val summary = RequestSummary(Ordinal.first, work, fixture.closure)
+              assertEquals(before, Vector.empty[FetchEvent[LeiosPeerLifetimeId[Int]]])
+              assertEquals(
+                told.take(2),
+                Vector[FetchEvent[LeiosPeerLifetimeId[Int]]](
+                  FetchEvent.Policy(
+                    slow,
+                    Invocation.first,
+                    FetchRoutine.PenaltyCharged(
+                      summary,
+                      late,
+                      PeerPenalty.Clear.snapshot,
+                      Score.zero,
+                      PeerPenalty.Clear.charge(late).snapshot
+                    )
+                  ),
+                  FetchEvent.Policy(
+                    quick,
+                    Invocation.first.next,
+                    FetchRoutine.HedgeOpened(summary, HedgeCause.OwnHeadExpiry)
+                  )
+                )
+              )
+          )
+        })
+      )
+    )
   )
 
 object FetchPeersSuite:
