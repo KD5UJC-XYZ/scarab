@@ -24,7 +24,14 @@ import xyz.kd5ujc.scarab.network.{
   Protocols,
   Settled
 }
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetch, LeiosFetchFault}
+import xyz.kd5ujc.scarab.protocol.{
+  EbHash,
+  EbPoint,
+  LeiosFetch,
+  LeiosFetchFault,
+  LeiosWireError,
+  ProtocolError
+}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.slot
 
@@ -78,7 +85,8 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
       settings: LeiosFetchPipelined.Settings = LeiosFetchPipelined.Settings(),
       onReply: Int => Net ?=> IO[Unit] = _ => IO.unit,
       actions: Int => LeiosFetchJobActions[IO] = _ => LeiosFetchJobActions.none,
-      channel: MuxChannel[IO] => MuxChannel[IO] = identity
+      channel: MuxChannel[IO] => MuxChannel[IO] = identity,
+      body: Bytes = Bytes(Vector(0xa0.toByte))
   )(test: Run => IO[A]): IO[A] =
     typed(
       linked(protocols = Set(Protocols.LeiosFetch)).use { (c, s) =>
@@ -110,7 +118,7 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
           ).flatMap(ended.complete).void
           run = Run(requests, received, outstanding, handled, answers.offer(()), ended, settle)
           result <- (
-            server(sc, received, outstanding, answers).background,
+            server(sc, received, outstanding, answers, body).background,
             client.background
           ).tupled
             .surround(test(run))
@@ -125,7 +133,8 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
       channel: MuxChannel[IO],
       received: Ref[IO, Vector[Option[Int]]],
       outstanding: Ref[IO, (Int, Int)],
-      answers: Queue[IO, Unit]
+      answers: Queue[IO, Unit],
+      body: Bytes
   ): IO[Either[NetworkError, Unit]] =
     Fibers.scoped[IO, NetworkError, Unit](NetworkError.Defect(_)) {
       Queue.unbounded[IO, Unit].flatMap { asked =>
@@ -140,17 +149,59 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
               case LeiosFetch.Message.Done => received.update(_ :+ None)
               case other => IO.raiseError(new AssertionError(s"not scripted: $other"))
             }
-        val body = LeiosFetch
-          .encode(LeiosFetch.Message.Block(Bytes(Vector(0xa0.toByte))))
+        val message = LeiosFetch
+          .encode(LeiosFetch.Message.Block(body))
           .fold(e => fail(e.toString), identity)
         val reply =
           (asked.take *> answers.take *> outstanding.update((now, most) => (now - 1, most)) *>
-            channel.send(body)).foreverM.void
+            channel.send(message)).foreverM.void
         read.race(reply).void
       }
     }
 
   private def sent(ns: Int*): Vector[Option[Int]] = ns.toVector.map(Some(_))
+
+  /** An endorser block body of `size` bytes, a map of distinct hashes to sizes: entries of 37
+    * bytes, and of 39 and 36 to make up the rest.
+    */
+  private def bodyOf(size: Int): Bytes =
+    val entries = (size - 3) / 37
+    val rest = (size - 3) % 37
+    val (longer, shorter) = ((rest + 1) / 2, rest % 2)
+    val txSizes = Vector.tabulate(entries)(i =>
+      if i < longer then Vector(0x1a, 0, 1, 0, 0)
+      else if i < longer + shorter then Vector(0x18, 200)
+      else Vector(0x19, 1, 0)
+    )
+    Bytes(
+      (Vector(0xb9, entries >> 8, entries & 0xff) ++ txSizes.zipWithIndex.flatMap((txSize, i) =>
+        Vector(0x58, 0x20) ++ Vector.fill(30)(7) ++ Vector(i >> 8, i & 0xff) ++ txSize
+      )).map(_.toByte)
+    )
+
+  // the limit of the state is ten bytes over the largest body, for the message's framing
+  // (`byteLimitsLeiosFetch`, `LeiosFetch/Type.hs:245-256` at ouroboros-consensus ee9649b0), and the
+  // codec refuses a larger body (`Leios/Types.hs:474-481`)
+  test("the client takes the largest body the codec allows, and no larger one") {
+    def outcome(size: Int): IO[(Vector[Int], Option[Either[NetworkError, Unit]])] =
+      Settled(settle =>
+        running(settle, body = bodyOf(size))(run =>
+          run.offer(1) *> run.answer *> run.observed.map((_, handled, ended) => (handled, ended))
+        )
+      )
+    val largest = LeiosFetch.MaxEbBytes
+    assertEquals(bodyOf(largest).size, largest)
+    (outcome(largest), outcome(largest + 1)).mapN { (taken, refused) =>
+      assertEquals(taken, (Vector(1), None))
+      refused match
+        case (Vector(), Some(Left(NetworkError.Decode(_, fault)))) =>
+          assertEquals(
+            fault,
+            ProtocolError.Leios(LeiosWireError.EndorserBlockTooLarge(largest + 1L, largest))
+          )
+        case other => fail(s"the client took the larger body: $other")
+    }
+  }
 
   test("the client sends a request as soon as it has one, even while a reply is outstanding") {
     Settled(settle =>
