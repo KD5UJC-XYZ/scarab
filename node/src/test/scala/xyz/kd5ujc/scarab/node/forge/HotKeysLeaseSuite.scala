@@ -176,51 +176,34 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
     )
   }
 
-  // the clock fiber finds a slot again while a reload that read none installs its credentials
-  List[
-    (String, Long => (HotKeys[IO] => IO[HotKeys.From], HotKeys[IO] => IO[HotKeys.From]), BigInt)
-  ](
-    (
-      "a slot the clock fiber published for the credentials before is read again",
-      old => (_.known(old, 100).as(HotKeys.From.NextKnown), _ => IO.pure(HotKeys.From.Slot(100))),
-      100
-    ),
-    (
-      "a slot the clock fiber published for them stays their first",
-      old =>
-        (
-          _ => IO.pure(HotKeys.From.NextKnown),
-          _.known(old + 1, 100).as(HotKeys.From.Slot(101))
-        ),
-      100
-    ),
-    (
-      "a clock reading from before them is not their first slot",
-      old =>
-        (
-          _ => IO.pure(HotKeys.From.NextKnown),
-          hot => hot.known(old, 99) *> hot.known(old + 1, 101).as(HotKeys.From.NextKnown)
-        ),
-      101
-    )
-  ).foreach { (how, read, first) =>
-    test(s"credentials installed while the slot is unknown: $how") {
-      val p = pool(kesStart = 50, seed = 49)
-      for
-        files <- filesOf(HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey")))
-        hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
-        _ <- ok(hot.reload(50, Some(0), IO.pure(HotKeys.From.NextKnown)))
-        old <- hot.inForce.get.map(_.generation)
-        _ <- files.hold(found(p, 49))
-        calls <- Ref.of[IO, Int](0)
-        (once, again) = read(old)
-        from = calls.getAndUpdate(_ + 1).flatMap(n => if n == 0 then once(hot) else again(hot))
-        _ <- ok(hot.reload(50, Some(0), from))
-        installed <- hot.inForce.get
-      yield
-        assertEquals(installed.generation, old + 1)
-        assertEquals(installed.from, HotKeys.From.Slot(first))
-    }
+  test(
+    "credentials installed while the slot is unknown start at the first slot the clock fiber reads " +
+      "after them, and the reload reads the slot once"
+  ) {
+    val p = pool(kesStart = 50, seed = 49)
+    for
+      files <- filesOf(HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey")))
+      hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
+      _ <- ok(hot.reload(50, Some(0), IO.pure(HotKeys.From.NextKnown)))
+      old <- hot.inForce.get.map(_.generation)
+      _ <- files.hold(found(p, 49))
+      calls <- Ref.of[IO, Int](0)
+      // the clock fiber gives a slot to the credentials before while the reload installs these
+      from = calls.update(_ + 1) *> hot.known(old, 99).as(HotKeys.From.NextKnown)
+      _ <- ok(hot.reload(50, Some(0), from))
+      reads <- calls.get
+      installed <- hot.inForce.get
+      _ <- hot.known(old, 100)
+      earlier <- hot.inForce.get
+      _ <- hot.known(old + 1, 101)
+      _ <- hot.known(old + 1, 102)
+      started <- hot.inForce.get
+    yield
+      assertEquals(reads, 1)
+      assertEquals(installed.generation, old + 1)
+      assertEquals(installed.from, HotKeys.From.NextKnown)
+      assertEquals(earlier.from, HotKeys.From.NextKnown, "a reading from before them")
+      assertEquals(started.from, HotKeys.From.Slot(101), "the first after them")
   }
 
   test(

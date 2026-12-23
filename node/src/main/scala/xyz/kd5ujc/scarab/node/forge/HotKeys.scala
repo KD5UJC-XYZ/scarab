@@ -638,15 +638,12 @@ final class HotKeys[F[_]: Async] private (
     * since the slot may have passed before they were.
     */
   def known(generation: Long, slot: BigInt): F[Unit] =
-    begin(generation, HotKeys.From.Slot(slot))
-
-  /** `from` for the credentials of `generation`, if they are in force and have no first slot yet.
-    */
-  private def begin(generation: Long, from: HotKeys.From): F[Unit] =
     def waits(i: HotKeys.Installed) =
       i.generation == generation && i.from == HotKeys.From.NextKnown
     installed.get.flatMap(i =>
-      installed.update(now => if waits(now) then now.copy(from = from) else now).whenA(waits(i))
+      installed
+        .update(now => if waits(now) then now.copy(from = HotKeys.From.Slot(slot)) else now)
+        .whenA(waits(i))
     )
 
   private def refuse(why: ReloadRefusal)(using Raise[F, Fatal]): F[Vector[ForgeEvent]] =
@@ -668,8 +665,9 @@ final class HotKeys[F[_]: Async] private (
     * `from` is read once they are in force, so that it is never too early. The key's lock is held
     * from before the switch until [[installed]] has it, and an end in between, by a failure or a
     * cancellation, leaves the keys failed ([[guardedThen]]): nothing signs without it. Where it is
-    * unknown, it is read once more after [[installed]] says so: the clock fiber may have published
-    * a slot in between, for the credentials before ([[known]]).
+    * unknown, only the clock fiber gives it ([[known]]), as the reference's new thread waits for
+    * the blockchain time: a slot worked out here could be one that passed before the clock moved
+    * back. A slot the fiber gave the credentials before in between is lost for these.
     */
   private def adopt(
       succession: HotKeys.Succession,
@@ -695,7 +693,6 @@ final class HotKeys[F[_]: Async] private (
       _ <- onDisk.set(filed)
       first <- from
       _ <- installed.set(HotKeys.Installed(generation, Some(found.vrf.publicKey), first))
-      _ <- from.flatMap(begin(generation, _)).whenA(first == HotKeys.From.NextKnown)
       _ <- found.adopt
       // a key installed at period 0 is brought to the wall clock's period at once, in memory; like
       // the key in use, further on than the file it was read again from, it is written there only
