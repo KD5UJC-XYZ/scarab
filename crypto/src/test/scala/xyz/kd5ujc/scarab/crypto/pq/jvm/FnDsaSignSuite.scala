@@ -70,6 +70,31 @@ class FnDsaSignSuite extends munit.FunSuite:
       Array(0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x08).map(_.toByte)
     )
 
+  /** Whether `signature` is valid for the message representative `mu` under `key`: `Verify` 's
+    * equation (`vrfy.go:89-120`) with the representative given, which the pre-hashed path of
+    * `TestFNDSA_KAT` needs and [[FnDsa512]], which verifies the KES leaf's unhashed messages, does
+    * not offer. h is read as [[FnDsa512]] reads it; s2, c and the transform are its own.
+    */
+  private def verifiesRepresentative(key: Bytes, mu: Bytes, signature: Bytes): Boolean =
+    val (n, q) = (512, 12289)
+    def byte(at: Int): Int = key.byteOr(at)(0)(_ & 0xff)
+    val h = IArray.tabulate(n) { i =>
+      val at = 1 + ((14 * i) >>> 3)
+      ((byte(at) | (byte(at + 1) << 8) | (byte(at + 2) << 16)) >>> ((14 * i) & 7)) & 0x3fff
+    }
+    def squared(p: IArray[Int]): Long = p.foldLeft(0L)((sum, x) => sum + x.toLong * x)
+    signature.size == FnDsa512.SignatureSize && signature.byteOr(0)(-1)(_ & 0xff) == 0x39 &&
+    FnDsa512.compressed(signature.drop(41)).exists { s2 =>
+      import FnDsa512.Ntt
+      val c = FnDsa512.hashToPoint(signature.slice(1, 41) ++ mu)
+      val s2h = Ntt.inverse(Ntt.pointwise(Ntt.forward(s2.map(Math.floorMod(_, q))), h))
+      val s1 = IArray.tabulate(n) { i =>
+        val x = Math.floorMod(c(i) - s2h(i), q)
+        if x > (q - 1) / 2 then x - q else x
+      }
+      squared(s2) != 0L && s1.forall(math.abs(_) <= 840) && squared(s1) + squared(s2) <= 34034726L
+    }
+
   test("TestFNDSA_KAT for n = 512: SHA3-256 of key pair and signature, raw and pre-hashed") {
     val loaded = FnDsaLibrary.load
     assume(loaded.nonEmpty, "the library of native/pqshim is not built")
@@ -80,20 +105,28 @@ class FnDsaSignSuite extends munit.FunSuite:
       val (sk, vk) =
         library.expandKey(stream.take(32)).fold(code => fail(s"KeyGen: $code"), identity)
       val random = entropy(stream.drop(32))
+      val raw = Shake256(64)(
+        sk.drop(sk.size - 64),
+        Bytes.wrap(Array[Byte](0x00, context.size.toByte)),
+        context,
+        ascii("message")
+      )
+      val hashed = Shake256(64)(
+        sk.drop(sk.size - 64),
+        Bytes.wrap(Array[Byte](0x01, context.size.toByte)),
+        context,
+        Sha3Oid,
+        sha3(ascii("message"))
+      )
       val signature =
         if j % 2 == 0 then FnDsaSign.sign(sk, context, ascii("message"), random)
-        else
-          val hashed = sha3(ascii("message"))
-          val mu = Shake256(64)(
-            sk.drop(sk.size - 64),
-            Bytes.wrap(Array[Byte](0x01, context.size.toByte)),
-            context,
-            Sha3Oid,
-            hashed
-          )
-          FnDsaSign.signRepresentative(sk, mu, random)
-      val verified = j % 2 != 0 ||
-        signature.exists(FnDsa512.verdict(vk, context, ascii("message"), _).isRight)
+        else FnDsaSign.signRepresentative(sk, hashed, random)
+      // each signature verifies for its own representative and not for the other's
+      val (own, other) = if j % 2 == 0 then (raw, hashed) else (hashed, raw)
+      val verified = signature.exists { s =>
+        verifiesRepresentative(vk, own, s) && !verifiesRepresentative(vk, other, s) &&
+        (j % 2 != 0 || FnDsa512.verdict(vk, context, ascii("message"), s).isRight)
+      }
       (j, signature.map(s => sha3(sk, vk, s).hex), verified)
     }
     assertEquals(

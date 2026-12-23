@@ -4,7 +4,14 @@ package xyz.kd5ujc.scarab.crypto.pq.jvm
 import munit.{CatsEffectSuite, ScalaCheckSuite}
 import org.scalacheck.{Gen, Prop}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.pq.{PqAlgorithm, PqKesScheme, PqShim, PqShimLibrary, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{
+  PqAlgorithm,
+  PqKesScheme,
+  PqShim,
+  PqShimLibrary,
+  ShimInputs,
+  VrfParamsSeed
+}
 
 /** [[Signatures]] against the library of `native/pqshim` (gouroboros 21e6ecb575 with go-fn-dsa
   * v0.3.0, circl v1.6.5 and Go's `crypto/mldsa`): on signatures the library makes, of every
@@ -153,9 +160,17 @@ class ShimDifferentialSuite extends CatsEffectSuite with ScalaCheckSuite:
     yield ()
   }
 
-  /** The verdicts of both on one input; the library's through its network verifier. */
+  /** The verdicts of both on one input, the library's raw, not through the network verifier that
+    * answers some inputs before it. An input the network verifier answers itself
+    * ([[ShimInputs.signatureRunsPastEnd]]) is not given to the library: there the JVM's verdict is
+    * compared with that answer, and the library's is pinned by the test of such inputs below.
+    */
   private def both(shim: PqShim.Network, key: Bytes, m: Bytes, signature: Bytes) =
-    (Signatures.verifyObject(key, m, signature), shim.verifyObject(key, m, signature))
+    val guarded = ShimInputs.signatureRunsPastEnd(key, signature)
+    (
+      Signatures.verifyObject(key, m, signature),
+      if guarded then Right(false) else shim.shim.verifyObject(key, m, signature)
+    )
 
   property("a signature the library makes, of any scheme, verifies in both") {
     val shim = library
@@ -242,7 +257,11 @@ class ShimDifferentialSuite extends CatsEffectSuite with ScalaCheckSuite:
       )
     Prop.forAllNoShrink(input) { case (scheme, signedAt, (r, p, m, g, unchanged)) =>
       val jvm = Signatures.kesVerifyObject(r, p, m, g)
-      assertEquals(jvm, shim.kesVerifyObject(r, p, m, g), s"$scheme signed at $signedAt, at $p")
+      // the library raw, as in `both`, except on the input its network verifier answers itself
+      val lib =
+        if ShimInputs.kesLeafRunsPastEnd(g) then Right(false)
+        else shim.shim.kesVerifyObject(r, p, m, g)
+      assertEquals(jvm, lib, s"$scheme signed at $signedAt, at $p")
       if unchanged then assertEquals(jvm, Right(true), s"$scheme at $p")
     }
   }

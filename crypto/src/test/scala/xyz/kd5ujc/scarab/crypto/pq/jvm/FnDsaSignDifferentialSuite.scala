@@ -65,10 +65,15 @@ class FnDsaSignDifferentialSuite extends CatsEffectSuite with ScalaCheckSuite:
         FnDsa512.verdict(vk, c.context, c.message, otherSignature).isLeft,
         s"JVM, bit $bit flipped"
       )
-      assert(
-        library.verify(vk, c.context, c.message, otherSignature) != Right(true),
-        s"library, bit $bit flipped"
-      )
+      // a false verdict; no verdict only on a signature whose compressed part runs past its end
+      // (`ShimInputs`), and on no other input: a code of the library anywhere else fails the case
+      library.verify(vk, c.context, c.message, otherSignature) match
+        case Right(verdict) => assert(!verdict, s"library, bit $bit flipped")
+        case Left(code) =>
+          assert(
+            code == FnDsaLibrary.Recovered && FnDsa512.compressedRunsPastEnd(otherSignature),
+            s"library, bit $bit flipped: code $code on a signature that runs to its end"
+          )
       if c.context.isEmpty then
         assert(FnDsa512.verify(vk, c.message, signature), "JVM verify, the KES leaf's call")
     }
@@ -166,9 +171,10 @@ class FnDsaSignDifferentialSuite extends CatsEffectSuite with ScalaCheckSuite:
     keys.foreach { (name, key, context, expected) =>
       val jvm = FnDsaSign.sign(key, context, Message, entropy)
       val reference = library.sign(key, context, Message, RandomInput)
+      // the library's refusal is its code -1; any other code is no refusal of the key, and fails
       assertEquals(
-        jvm.map(_.hex).left.map(_ => "refused"),
-        reference.map(_.hex).left.map(_ => "refused"),
+        jvm.map(_.hex).left.map(_ => FnDsaLibrary.Refused),
+        reference.map(_.hex),
         name
       )
       expected.fold(

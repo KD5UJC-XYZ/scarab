@@ -100,6 +100,9 @@ object FnDsaLibrary:
   /** A result, or the library's code: -1 refused, -2 too small a buffer, -3 a recovered panic. */
   type Result[A] = Either[Long, A]
 
+  val Refused: Long = -1L
+  val Recovered: Long = -3L
+
   private val A = ValueLayout.ADDRESS
   private val I = ValueLayout.JAVA_INT
   private val J = ValueLayout.JAVA_LONG
