@@ -64,6 +64,14 @@ class PqPoolKeysSuite extends CatsEffectSuite:
   private def get[A](e: Either[PqShim.Failure, A]): A = e.fold(f => fail(f.toString), identity)
   private def loaded[A](e: Either[ForgeError, A]): A = e.fold(f => fail(f.message), identity)
 
+  /** A key written back by either protocol: the atomic exchange, or the rename where the kernel or
+    * the file system has no exchange (as [[KesFiles.persist]] falls back to it).
+    */
+  private def assertWritten(persisted: Persisted, clue: String)(using munit.Location): Unit =
+    persisted match
+      case Persisted.Written(WriteProtocol.Exchanged | WriteProtocol.Renamed(_)) => ()
+      case other => fail(s"$clue: not written back: $other")
+
   private def head(major: Int, n: Int): Bytes =
     val m = major << 5
     if n < 24 then Bytes(Vector((m | n).toByte))
@@ -286,7 +294,7 @@ class PqPoolKeysSuite extends CatsEffectSuite:
         given PoolKeys = new PoolKeys.PostQuantum(network, gate(scheme))
         val key = loaded(summon[PoolKeys].kesSigningKey(files.kes))
         assertEquals(key.evolveTo(25), Right(()))
-        assertEquals(KesFiles.persist(files.kes, key), Persisted.Written(WriteProtocol.Exchanged))
+        assertWritten(KesFiles.persist(files.kes, key), s"$scheme")
         val (typ, raw) = loaded(KeyFiles.envelope("kes.skey", Files.readString(files.kes)))
         assertEquals(typ, PqKesKey.EnvelopeType)
         Cbor.decode(raw).map(_.value) match
@@ -387,18 +395,12 @@ class PqPoolKeysSuite extends CatsEffectSuite:
     )
     // what the JVM's key writes back, the library's reads, and the other way round
     assertEquals(c.kes.evolveTo(period + 3), Right(()))
-    assertEquals(
-      KesFiles.persist(files.kes, c.kes)(using ours),
-      Persisted.Written(WriteProtocol.Exchanged)
-    )
+    assertWritten(KesFiles.persist(files.kes, c.kes)(using ours), "the JVM's key")
     val read = loaded(library.kesSigningKey(files.kes))
     assertEquals(read.period, period + 3)
     assertEquals(read.toBytes, c.kes.toBytes)
     assertEquals(theirs.kes.evolveTo(period + 5), Right(()))
-    assertEquals(
-      KesFiles.persist(files.kes, theirs.kes)(using library),
-      Persisted.Written(WriteProtocol.Exchanged)
-    )
+    assertWritten(KesFiles.persist(files.kes, theirs.kes)(using library), "the library's key")
     val again = loaded(KesFiles.recover(files.kes)(using ours))
     assert(again.isInstanceOf[JvmKesKey], again.getClass.toString)
     assertEquals(again.period, period + 5)
