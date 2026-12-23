@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.storage
 
 import cats.effect.IO
+import cats.syntax.all.*
 import java.nio.file.Files as JFiles
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
@@ -84,16 +85,300 @@ class StateBackingSuite extends CatsEffectSuite:
         RocksUtxoStore.resource[IO](dir / "live").use { store =>
           val root = dir / "checkpoints"
           val backing = new UtxoBacking[IO, MirrorState](store, root)
+          val tmpDir = root / s"${StateBacking.stem(anchor)}.tmp"
           for
             _ <- backing.checkpoint(anchor)
             _ <- backing.checkpoint(other)
-            _ <- IO.blocking(JFiles.createDirectories((root / "operator-copy").toNioPath))
+            _ <- IO.blocking {
+              JFiles.createDirectories((root / "operator-copy").toNioPath)
+              JFiles.createDirectories(tmpDir.toNioPath)
+            }
             _ <- backing.retain(Set(StateBacking.stem(anchor)))
           yield
             assert(JFiles.isDirectory((root / StateBacking.stem(anchor)).toNioPath))
             assert(!JFiles.exists((root / StateBacking.stem(other)).toNioPath))
             assert(JFiles.isDirectory((root / "operator-copy").toNioPath))
+            assert(JFiles.isDirectory(tmpDir.toNioPath))
         }
+      }
+    }
+  }
+
+  test("isTmpStem matches only RocksDB temporary checkpoint directory names") {
+    val valid = StateBacking.stem(anchor)
+    assert(StateBacking.isTmpStem(s"$valid.tmp"))
+    assert(!StateBacking.isTmpStem(valid))
+    assert(!StateBacking.isTmpStem(s"$valid.tmp.tmp"))
+    assert(!StateBacking.isTmpStem("operator-copy.tmp"))
+    assert(!StateBacking.isTmpStem(".tmp"))
+    assert(!StateBacking.isTmpStem("snapshot-7-1.tmp"))
+  }
+
+  test(
+    "trim removes leftover <stem>.tmp directories while preserving retained checkpoints, unrelated entries and symlink targets"
+  ) {
+    tempDir.use { dir =>
+      ok {
+        RocksUtxoStore.resource[IO](dir / "live").use { store =>
+          val root = dir / "checkpoints"
+          val backing = new UtxoBacking[IO, MirrorState](store, root)
+          val retainedStem = StateBacking.stem(anchor)
+          val orphanStem = StateBacking.stem(other)
+          val retainedTmp = root / s"$retainedStem.tmp"
+          val orphanTmp = root / s"$orphanStem.tmp"
+          val unrelatedDir = root / "operator-copy"
+          val unrelatedTmp = root / "operator-copy.tmp"
+          val symlinkTmp = root / "snapshot-00000000000000000009-9.tmp"
+          val regularFileTmp = root / "snapshot-00000000000000000010-10.tmp"
+          val outsideTop = dir / "outside-top"
+          val outsideNested = dir / "outside-nested"
+          for
+            _ <- backing.checkpoint(anchor)
+            _ <- backing.checkpoint(other)
+            _ <- IO.blocking {
+              JFiles.createDirectories(outsideTop.toNioPath)
+              JFiles.writeString((outsideTop / "keep.txt").toNioPath, "top-safe")
+              JFiles.createDirectories(outsideNested.toNioPath)
+              JFiles.writeString((outsideNested / "keep.txt").toNioPath, "nested-safe")
+              JFiles.createDirectories(retainedTmp.toNioPath)
+              JFiles.writeString((retainedTmp / "000001.sst").toNioPath, "stale")
+              JFiles.createSymbolicLink(
+                (retainedTmp / "escape").toNioPath,
+                outsideNested.toNioPath
+              )
+              JFiles.createDirectories(orphanTmp.toNioPath)
+              JFiles.createDirectories(unrelatedDir.toNioPath)
+              JFiles.createDirectories(unrelatedTmp.toNioPath)
+              JFiles.createSymbolicLink(symlinkTmp.toNioPath, outsideTop.toNioPath)
+              JFiles.writeString(regularFileTmp.toNioPath, "not-a-dir")
+            }
+            failures <- backing.trim(Set(retainedStem))
+          yield
+            assertEquals(failures, Vector.empty)
+            assert(JFiles.isDirectory((root / retainedStem).toNioPath))
+            assert(!JFiles.exists((root / orphanStem).toNioPath))
+            assert(!JFiles.exists(retainedTmp.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            assert(!JFiles.exists(orphanTmp.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            assert(JFiles.isDirectory(unrelatedDir.toNioPath))
+            assert(JFiles.isDirectory(unrelatedTmp.toNioPath))
+            assert(JFiles.isSymbolicLink(symlinkTmp.toNioPath))
+            assertEquals(JFiles.readString((outsideTop / "keep.txt").toNioPath), "top-safe")
+            assertEquals(JFiles.readString((outsideNested / "keep.txt").toNioPath), "nested-safe")
+            assert(JFiles.isRegularFile(regularFileTmp.toNioPath))
+        }
+      }
+    }
+  }
+
+  test(
+    "StaleStageCleanup rejects overlapping database names and refuses deletion when a directory is replaced by a symlink or new directory"
+  ) {
+    assert(
+      StaleStageCleanup.matches(StaleStageCleanup.StageMatch.LedgerImport("db"), ".db.import-12345")
+    )
+    assert(
+      !StaleStageCleanup.matches(
+        StaleStageCleanup.StageMatch.LedgerImport("db"),
+        ".db.import-archive.import-12345"
+      )
+    )
+    assert(
+      !StaleStageCleanup.matches(
+        StaleStageCleanup.StageMatch.LedgerImport("db"),
+        ".db.import-backup"
+      )
+    )
+    assert(
+      StaleStageCleanup.matches(StaleStageCleanup.StageMatch.Mithril("db"), ".db.mithril-12345")
+    )
+    assert(
+      StaleStageCleanup.matches(
+        StaleStageCleanup.StageMatch.Mithril("db"),
+        "..db.mithril-12345.import-67890"
+      )
+    )
+    assert(
+      !StaleStageCleanup.matches(StaleStageCleanup.StageMatch.Mithril("db"), ".db.mithril-backup")
+    )
+    assert(
+      !StaleStageCleanup.matches(
+        StaleStageCleanup.StageMatch.Mithril("db"),
+        ".db.mithril-backup.mithril-12345"
+      )
+    )
+
+    tempDir.use { dir =>
+      val parent = dir.toNioPath
+      val outside = parent.resolve("outside")
+      val outsideFile = outside.resolve("keep.txt")
+      val swappedSym = parent.resolve("stage-swapped-symlink")
+      val swappedDir = parent.resolve("stage-swapped-dir")
+      for
+        keys <- IO.blocking {
+          JFiles.createDirectories(outside)
+          JFiles.writeString(outsideFile, "untouched")
+          JFiles.createDirectories(swappedSym)
+          JFiles.createDirectories(swappedDir)
+          val listed = StaleStageCleanup.listChildDirectories(parent).fold(throw _, identity).toMap
+          // Replace the first directory with a symlink pointing outside.
+          JFiles.delete(swappedSym)
+          JFiles.createSymbolicLink(swappedSym, outside)
+          // Replace the second directory with a newly created directory (keeping the old inode
+          // alive so tmpfs/ext4 cannot immediately recycle the freed inode number).
+          JFiles.move(swappedDir, parent.resolve("moved-away"))
+          JFiles.createDirectories(swappedDir)
+          JFiles.writeString(swappedDir.resolve("fresh.txt"), "new-owner")
+          (listed("stage-swapped-symlink"), listed("stage-swapped-dir"))
+        }
+        (symOldKey, dirOldKey) = keys
+        resSym <- IO.blocking(
+          StaleStageCleanup.deleteChildDirectory(parent, swappedSym.getFileName, Some(symOldKey))
+        )
+        resDir <- IO.blocking(
+          StaleStageCleanup.deleteChildDirectory(parent, swappedDir.getFileName, Some(dirOldKey))
+        )
+      yield
+        assertEquals(resSym, Right(false))
+        assertEquals(resDir, Right(false))
+        assert(JFiles.isSymbolicLink(swappedSym), "replaced symlink must not be unlinked")
+        assertEquals(JFiles.readString(outsideFile), "untouched")
+        assertEquals(JFiles.readString(swappedDir.resolve("fresh.txt")), "new-owner")
+    }
+  }
+
+  test(
+    "leasedStage finalizer preserves a replacement directory on both normal and failing exit, and interrupted draining keeps .scarab-stage-lock recoverable"
+  ) {
+    tempDir.use { dir =>
+      val parent = dir.toNioPath
+      DatabaseOwnership.Locks.resource[IO].use { locks =>
+        given DatabaseOwnership.Locks[IO] = locks
+        for
+          // 1. Replacement during normal release and during failing exit: neither deletes replacement.
+          _ <- Vector(false, true).traverse_ { shouldFail =>
+            for
+              captured <- IO.ref(Option.empty[java.nio.file.Path])
+              outcome <- ok {
+                StaleStageCleanup
+                  .leasedStage[IO](parent, ".db.import-")
+                  .use { stage =>
+                    val stagePath = stage.toNioPath
+                    val moved = parent.resolve(s"moved-$shouldFail")
+                    captured.set(Some(stagePath)) *>
+                      IO.blocking {
+                        JFiles.move(stagePath, moved)
+                        JFiles.createDirectories(stagePath)
+                        JFiles.writeString(stagePath.resolve("replacement.txt"), "keep-me")
+                      } *>
+                      (if shouldFail then IO.raiseError(new RuntimeException("boom")) else IO.unit)
+                  }
+              }.attempt
+              stagePath <- captured.get.map(_.getOrElse(fail("stage path not captured")))
+              kept <- IO.blocking(JFiles.readString(stagePath.resolve("replacement.txt")))
+            yield
+              assertEquals(outcome.isLeft, shouldFail)
+              assertEquals(kept, "keep-me")
+          }
+          // 2. Interrupted drain leaves .scarab-stage-lock intact so the next sweep recovers it.
+          blockedStage = parent.resolve(".db.import-99999")
+          lockedSub = blockedStage.resolve("000-locked")
+          lockedPerms = java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x")
+          openPerms = java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x")
+          _ <- IO.blocking {
+            JFiles.createDirectories(lockedSub)
+            JFiles.writeString(lockedSub.resolve("payload.sst"), "bulk")
+            JFiles.writeString(blockedStage.resolve(StaleStageCleanup.StageLockFile), "")
+            JFiles.setPosixFilePermissions(lockedSub, lockedPerms)
+          }
+          failedDrain <- IO.blocking(
+            StaleStageCleanup.deleteChildDirectory(
+              parent,
+              blockedStage.getFileName,
+              deferRootFile = Some(StaleStageCleanup.StageLockFile)
+            )
+          )
+          markerSurvived <- IO.blocking(
+            JFiles.isRegularFile(
+              blockedStage.resolve(StaleStageCleanup.StageLockFile),
+              java.nio.file.LinkOption.NOFOLLOW_LINKS
+            )
+          )
+          _ <- IO.blocking(JFiles.setPosixFilePermissions(lockedSub, openPerms))
+          _ <- ok(
+            StaleStageCleanup.sweepLeased[IO](
+              parent,
+              StaleStageCleanup.StageMatch.LedgerImport("db")
+            )
+          )
+          goneAfterRecovery <- IO.blocking(
+            !JFiles.exists(blockedStage, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+          )
+        yield
+          assert(
+            failedDrain.isLeft,
+            s"expected drain failure on unwritable child, got $failedDrain"
+          )
+          assert(markerSurvived, ".scarab-stage-lock must remain after interrupted drain")
+          assert(goneAfterRecovery, "subsequent sweep must collect recovered stage")
+      }
+    }
+  }
+
+  test(
+    "protectedPaths retains symlink and parent-traversal directories inside marked stages and sweep admission never truncates markers"
+  ) {
+    tempDir.use { dir =>
+      val parent = dir.toNioPath
+      DatabaseOwnership.Locks.resource[IO].use { locks =>
+        given DatabaseOwnership.Locks[IO] = locks
+        val outside = parent.resolve("outside-data")
+        val targetFile = outside.resolve("state.scls")
+        val symlinkStage = parent.resolve("scarab-scls-import-77777")
+        val linkInside = symlinkStage.resolve("link-out")
+        val dotdotStage = parent.resolve("scarab-scls-import-88888")
+        val contendedStage = parent.resolve("scarab-scls-import-99999")
+        val contendedMarker = contendedStage.resolve(StaleStageCleanup.StageLockFile)
+        val staleStage = parent.resolve("scarab-scls-import-10001")
+        for
+          _ <- IO.blocking {
+            JFiles.createDirectories(outside)
+            JFiles.writeString(targetFile, "payload")
+            JFiles.createDirectories(symlinkStage)
+            JFiles.writeString(symlinkStage.resolve(StaleStageCleanup.StageLockFile), "")
+            JFiles.createSymbolicLink(linkInside, outside)
+            JFiles.createDirectories(dotdotStage)
+            JFiles.writeString(dotdotStage.resolve(StaleStageCleanup.StageLockFile), "")
+            JFiles.createDirectories(contendedStage)
+            JFiles.writeString(contendedMarker, "preserve-bytes")
+            JFiles.createDirectories(staleStage)
+            JFiles.writeString(staleStage.resolve(StaleStageCleanup.StageLockFile), "")
+          }
+          selectedLink = linkInside.resolve("state.scls")
+          selectedDotDot = dotdotStage.resolve("..").resolve("outside-data").resolve("state.scls")
+          protectedSet <- IO.blocking(
+            (StaleStageCleanup.protectedPaths(selectedLink) ++
+              StaleStageCleanup.protectedPaths(selectedDotDot)).distinct
+          )
+          _ <- ok(
+            StaleStageCleanup.holdStageLease[IO](contendedStage).use { _ =>
+              StaleStageCleanup.sweepLeased[IO](
+                parent,
+                StaleStageCleanup.StageMatch.SclsImport,
+                exclude = protectedSet
+              )
+            }
+          )
+          readBackLink <- IO.blocking(JFiles.readString(selectedLink))
+          readBackDotDot <- IO.blocking(JFiles.readString(selectedDotDot))
+          markerBytes <- IO.blocking(JFiles.readString(contendedMarker))
+          staleGone <- IO.blocking(
+            !JFiles.exists(staleStage, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+          )
+        yield
+          assertEquals(readBackLink, "payload")
+          assertEquals(readBackDotDot, "payload")
+          assertEquals(markerBytes, "preserve-bytes")
+          assert(staleGone)
       }
     }
   }

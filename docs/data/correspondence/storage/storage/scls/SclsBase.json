@@ -14,5 +14,14 @@
   "val storage.scls.SclsBase.Source#snapshot": null,
   "val storage.scls.SclsBase.Source#utxo": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def storage.scls.SclsBase.resourceExcluding",
+    "val storage.scls.SclsBase.StagePrefix"
+   ],
+   "reason": "Scarab's scratch directory prefix and input-exclusion entry point for leased SCLS base log stages cleaned up on subsequent runs (#1157)"
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/scls/SclsBase.scala"
 }

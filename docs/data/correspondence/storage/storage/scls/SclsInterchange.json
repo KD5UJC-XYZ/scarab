@@ -8,5 +8,14 @@
   "enum storage.scls.SclsInterchange.Error": null,
   "object storage.scls.SclsInterchange": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "val storage.scls.SclsInterchange.ExportStagePrefix",
+    "val storage.scls.SclsInterchange.SortStagePrefix"
+   ],
+   "reason": "Scarab's staging directory prefixes for leased SCLS export output and scratch sorter stages cleaned up on subsequent runs (#1157)"
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/scls/SclsInterchange.scala"
 }

@@ -1031,3 +1031,394 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
       yield ()
     }
   }
+
+  test(
+    "stale leased import stages are removed while live, overlapping-name, unleased, symlink and non-directory entries stay intact"
+  ) {
+    tempDir.use { root =>
+      for
+        input <- source(root, Era.Conway)
+        (ledger, db, _, _) = input
+        stale = root / s"${LedgerSnapshotImport.stagePrefix("db")}10001"
+        overlappingDbStage = root / s"${LedgerSnapshotImport.stagePrefix("db.import-archive")}20002"
+        unleasedNumeric = root / s"${LedgerSnapshotImport.stagePrefix("db")}30003"
+        operatorBackup = root / s"${LedgerSnapshotImport.stagePrefix("db")}backup"
+        liveStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}40004"
+        symlinkStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}50005"
+        regularFile = root / s"${LedgerSnapshotImport.stagePrefix("db")}60006"
+        postPubStale = root / s"${LedgerSnapshotImport.stagePrefix("db")}70007"
+        outsideTop = root / "outside-top"
+        outsideNested = root / "outside-nested"
+        _ <- IO.blocking {
+          JFiles.createDirectories(outsideTop.toNioPath)
+          JFiles.writeString((outsideTop / "keep.txt").toNioPath, "top-safe")
+          JFiles.createDirectories(outsideNested.toNioPath)
+          JFiles.writeString((outsideNested / "keep.txt").toNioPath, "nested-safe")
+          JFiles.createDirectories(stale.toNioPath)
+          JFiles.writeString((stale / StaleStageCleanup.StageLockFile).toNioPath, "")
+          JFiles.writeString((stale / "partial").toNioPath, "dead-process")
+          JFiles.createSymbolicLink((stale / "escape").toNioPath, outsideNested.toNioPath)
+          JFiles.createDirectories(overlappingDbStage.toNioPath)
+          JFiles.writeString((overlappingDbStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+          JFiles.createDirectories(unleasedNumeric.toNioPath)
+          JFiles.writeString((unleasedNumeric / "operator").toNioPath, "unleased")
+          JFiles.createDirectories(operatorBackup.toNioPath)
+          JFiles.createDirectories(liveStage.toNioPath)
+          JFiles.createSymbolicLink(symlinkStage.toNioPath, outsideTop.toNioPath)
+          JFiles.writeString(regularFile.toNioPath, "not-a-dir")
+        }
+        // While a live owner holds DatabaseOwnership on db, import is refused and stale is NOT removed.
+        blocked <- ok(DatabaseOwnership.resource[IO](db).use { _ =>
+          attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+        })
+        stillThereWhileLocked <- IO.blocking(JFiles.isDirectory(stale.toNioPath))
+        // Once db is unlocked, a stage with an active stage lease still survives while stale is swept.
+        imported <- ok(StaleStageCleanup.holdStageLease[IO](liveStage.toNioPath).use { _ =>
+          attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+        })
+        liveSurvivedWhileLeased <- IO.blocking(JFiles.isDirectory(liveStage.toNioPath))
+        // Even on a post-publication retry that fails with Collision, stale leased stages are collected
+        // (including liveStage now that its lease has been released).
+        _ <- IO.blocking {
+          JFiles.createDirectories(postPubStale.toNioPath)
+          JFiles.writeString((postPubStale / StaleStageCleanup.StageLockFile).toNioPath, "")
+          JFiles.writeString((postPubStale / "source-copy").toNioPath, "abandoned-after-publish")
+        }
+        retryCollision <- attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+      yield
+        assertEquals(blocked, Left(Error.Storage(StorageError.DatabaseInUse(db.toString))))
+        assert(stillThereWhileLocked, "stage must not be removed while ownership lock is held")
+        assert(imported.isRight, imported.toString)
+        assert(liveSurvivedWhileLeased, "stage must not be removed while stage lease is held")
+        assertEquals(retryCollision, Left(Error.Collision("utxo")))
+        assert(!JFiles.exists(stale.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(!JFiles.exists(postPubStale.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(!JFiles.exists(liveStage.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(JFiles.isDirectory(overlappingDbStage.toNioPath))
+        assert(JFiles.isDirectory(unleasedNumeric.toNioPath))
+        assert(JFiles.isDirectory(operatorBackup.toNioPath))
+        assert(JFiles.isSymbolicLink(symlinkStage.toNioPath))
+        assertEquals(JFiles.readString((outsideTop / "keep.txt").toNioPath), "top-safe")
+        assertEquals(JFiles.readString((outsideNested / "keep.txt").toNioPath), "nested-safe")
+        assert(JFiles.isRegularFile(regularFile.toNioPath))
+    }
+  }
+
+  test(
+    "SCLS file import removes stale leased stages while preserving live-leased, unleased, symlink and non-directory entries"
+  ) {
+    val codec = SclsExport.Config(
+      SclsStreaming.Config.fromInts(1024 * 1024, 1000, 4096).fold(e => fail(e.toString), identity),
+      SclsEntrySorter.Config.fromInt(1024 * 1024).fold(e => fail(e.toString), identity)
+    )
+    def interchange[A](
+        body: Handle[IO, SclsInterchange.Error] ?=> IO[A]
+    ): IO[Either[SclsInterchange.Error, A]] =
+      Handle
+        .allow[SclsInterchange.Error](body.map(_.asRight[SclsInterchange.Error]))
+        .rescue(e => IO.pure(Left(e)))
+    tempDir.use { root =>
+      for
+        input <- source(root, Era.Conway)
+        (ledger, db, state, _) = input
+        pt = anchor(state)
+        _ <- attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+          .map(_.fold(e => fail(e.message), identity))
+        base = SclsBase.Config(db, root, pt, setup.identity)
+        artifact = root / "state.scls"
+        _ <- interchange(
+          SclsInterchange.exportFile[IO](
+            SclsInterchange.ExportConfig(
+              base,
+              artifact,
+              SclsRecord.Summary("stale cleanup test", "Scarab", None),
+              codec
+            )
+          )
+        ).map(_.fold(e => fail(e.toString), identity))
+        target = root / "target"
+        _ <- IO.blocking {
+          JFiles.createDirectories((target / "immutable").toNioPath)
+          val files = JFiles.list((db / "immutable").toNioPath)
+          try
+            files.iterator().asScala.foreach { p =>
+              JFiles.copy(p, (target / "immutable").toNioPath.resolve(p.getFileName))
+            }
+          finally files.close()
+        }
+        _ <- ok(NetworkIdentityFile.write[IO](target, setup.identity))
+        stale = root / s"${SclsImport.StagePrefix}10001"
+        liveLeased = root / s"${SclsImport.StagePrefix}20002"
+        unleased = root / s"${SclsImport.StagePrefix}30003"
+        symlinkStage = root / s"${SclsImport.StagePrefix}40004"
+        regularFile = root / s"${SclsImport.StagePrefix}50005"
+        postPubStale = root / s"${SclsImport.StagePrefix}60006"
+        outsideTop = root / "outside-top"
+        outsideNested = root / "outside-nested"
+        _ <- IO.blocking {
+          JFiles.createDirectories(outsideTop.toNioPath)
+          JFiles.writeString((outsideTop / "keep.txt").toNioPath, "top-safe")
+          JFiles.createDirectories(outsideNested.toNioPath)
+          JFiles.writeString((outsideNested / "keep.txt").toNioPath, "nested-safe")
+          JFiles.createDirectories(stale.toNioPath)
+          JFiles.writeString((stale / StaleStageCleanup.StageLockFile).toNioPath, "")
+          JFiles.writeString((stale / "partial").toNioPath, "dead-scls")
+          JFiles.createSymbolicLink((stale / "escape").toNioPath, outsideNested.toNioPath)
+          JFiles.createDirectories(liveLeased.toNioPath)
+          JFiles.createDirectories(unleased.toNioPath)
+          JFiles.createSymbolicLink(symlinkStage.toNioPath, outsideTop.toNioPath)
+          JFiles.writeString(regularFile.toNioPath, "not-a-dir")
+        }
+        importCfg = SclsInterchange.ImportConfig(
+          base,
+          artifact,
+          target,
+          setup.geometry.byron.epochSlots,
+          SclsImport.Config(codec)
+        )
+        blocked <- ok(DatabaseOwnership.resource[IO](target).use { _ =>
+          interchange(SclsInterchange.importFile[IO](importCfg))
+        })
+        stillThereWhileLocked <- IO.blocking(JFiles.isDirectory(stale.toNioPath))
+        imported <- ok(StaleStageCleanup.holdStageLease[IO](liveLeased.toNioPath).use { _ =>
+          interchange(SclsInterchange.importFile[IO](importCfg))
+        })
+        liveSurvivedWhileLeased <- IO.blocking(JFiles.isDirectory(liveLeased.toNioPath))
+        _ <- IO.blocking {
+          JFiles.createDirectories(postPubStale.toNioPath)
+          JFiles.writeString((postPubStale / StaleStageCleanup.StageLockFile).toNioPath, "")
+        }
+        retryCollision <- interchange(SclsInterchange.importFile[IO](importCfg))
+      yield
+        assertEquals(
+          blocked,
+          Left(SclsInterchange.Error.Storage(StorageError.DatabaseInUse(target.toString)))
+        )
+        assert(stillThereWhileLocked, "SCLS stage must not be removed while ownership lock is held")
+        assert(imported.isRight, imported.toString)
+        assert(liveSurvivedWhileLeased, "SCLS stage must not be removed while stage lease is held")
+        assertEquals(retryCollision, Left(SclsInterchange.Error.Collision(target / "utxo")))
+        assert(!JFiles.exists(stale.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(!JFiles.exists(postPubStale.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(!JFiles.exists(liveLeased.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        assert(JFiles.isDirectory(unleased.toNioPath))
+        assert(JFiles.isSymbolicLink(symlinkStage.toNioPath))
+        assertEquals(JFiles.readString((outsideTop / "keep.txt").toNioPath), "top-safe")
+        assertEquals(JFiles.readString((outsideNested / "keep.txt").toNioPath), "nested-safe")
+        assert(JFiles.isRegularFile(regularFile.toNioPath))
+    }
+  }
+
+  test(
+    "explicit ledger and SCLS inputs inside eligible marked stages survive sweep while stale siblings are collected"
+  ) {
+    val codec = SclsExport.Config(
+      SclsStreaming.Config.fromInts(1024 * 1024, 1000, 4096).fold(e => fail(e.toString), identity),
+      SclsEntrySorter.Config.fromInt(1024 * 1024).fold(e => fail(e.toString), identity)
+    )
+    def interchange[A](
+        body: Handle[IO, SclsInterchange.Error] ?=> IO[A]
+    ): IO[Either[SclsInterchange.Error, A]] =
+      Handle
+        .allow[SclsInterchange.Error](body.map(_.asRight[SclsInterchange.Error]))
+        .rescue(e => IO.pure(Left(e)))
+    tempDir.use { root =>
+      for
+        input <- source(root, Era.Conway)
+        (origLedger, db, state, _) = input
+        pt = anchor(state)
+        // Place the explicitly selected ledger input inside an otherwise eligible marked stage.
+        inputStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}88888"
+        selectedLedger = inputStage / "source"
+        staleLedgerStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}10001"
+        _ <- IO.blocking {
+          JFiles.createDirectories(selectedLedger.toNioPath)
+          JFiles.writeString((inputStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+          Vector("state", "tables", "meta").foreach { name =>
+            JFiles.copy((origLedger / name).toNioPath, (selectedLedger / name).toNioPath)
+          }
+          JFiles.createDirectories(staleLedgerStage.toNioPath)
+          JFiles.writeString((staleLedgerStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+        }
+        ledgerReport <- attempt(LedgerSnapshotImport.run[IO](config(selectedLedger, db)))
+        // Export SCLS artifact into an otherwise eligible marked SCLS stage.
+        base = SclsBase.Config(db, root, pt, setup.identity)
+        sclsInputStage = root / s"${SclsImport.StagePrefix}88888"
+        selectedArtifact = sclsInputStage / "state.scls"
+        staleSclsStage = root / s"${SclsImport.StagePrefix}10001"
+        _ <- IO.blocking {
+          JFiles.createDirectories(sclsInputStage.toNioPath)
+          JFiles.writeString((sclsInputStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+          JFiles.createDirectories(staleSclsStage.toNioPath)
+          JFiles.writeString((staleSclsStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+        }
+        _ <- interchange(
+          SclsInterchange.exportFile[IO](
+            SclsInterchange.ExportConfig(
+              base,
+              selectedArtifact,
+              SclsRecord.Summary("excluded input test", "Scarab", None),
+              codec
+            )
+          )
+        ).map(_.fold(e => fail(e.toString), identity))
+        target = root / "target"
+        _ <- IO.blocking {
+          JFiles.createDirectories((target / "immutable").toNioPath)
+          val files = JFiles.list((db / "immutable").toNioPath)
+          try
+            files.iterator().asScala.foreach { p =>
+              JFiles.copy(p, (target / "immutable").toNioPath.resolve(p.getFileName))
+            }
+          finally files.close()
+        }
+        _ <- ok(NetworkIdentityFile.write[IO](target, setup.identity))
+        sclsReport <- interchange(
+          SclsInterchange.importFile[IO](
+            SclsInterchange.ImportConfig(
+              base,
+              selectedArtifact,
+              target,
+              setup.geometry.byron.epochSlots,
+              SclsImport.Config(codec)
+            )
+          )
+        )
+      yield
+        assert(ledgerReport.isRight, ledgerReport.toString)
+        assert(JFiles.isRegularFile((selectedLedger / "state").toNioPath))
+        assert(
+          !JFiles.exists(staleLedgerStage.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        )
+        assert(sclsReport.isRight, sclsReport.toString)
+        assert(JFiles.isRegularFile(selectedArtifact.toNioPath))
+        assert(!JFiles.exists(staleSclsStage.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+    }
+  }
+
+  test(
+    "verified ledger manifest files and SCLS inputs inside marked base stages survive sweeps while unreferenced stale stages are collected"
+  ) {
+    val codec = SclsExport.Config(
+      SclsStreaming.Config.fromInts(1024 * 1024, 1000, 4096).fold(e => fail(e.toString), identity),
+      SclsEntrySorter.Config.fromInt(1024 * 1024).fold(e => fail(e.toString), identity)
+    )
+    def interchange[A](
+        body: Handle[IO, SclsInterchange.Error] ?=> IO[A]
+    ): IO[Either[SclsInterchange.Error, A]] =
+      Handle
+        .allow[SclsInterchange.Error](body.map(_.asRight[SclsInterchange.Error]))
+        .rescue(e => IO.pure(Left(e)))
+    tempDir.use { root =>
+      for
+        input <- source(root, Era.Conway)
+        (ledger, db, state, _) = input
+        pt = anchor(state)
+        // Put a manifest-referenced ancillary file inside an eligible marked sibling stage.
+        manifestAncillaryStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}77777"
+        extraFile = manifestAncillaryStage / "extra.bin"
+        staleLedgerStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}10002"
+        manifestAndKey <- IO.blocking {
+          JFiles.createDirectories(manifestAncillaryStage.toNioPath)
+          JFiles.writeString(
+            (manifestAncillaryStage / StaleStageCleanup.StageLockFile).toNioPath,
+            ""
+          )
+          JFiles.writeString(extraFile.toNioPath, "manifest-owned-ancillary")
+          JFiles.createDirectories(staleLedgerStage.toNioPath)
+          JFiles.writeString((staleLedgerStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+          val pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+          val key = PublicKey32
+            .fromArray(pair.getPublic.getEncoded.takeRight(32))
+            .fold(e => fail(e.toString), identity)
+          val relLedger = root.toNioPath.relativize(ledger.toNioPath).toString
+          val relExtra = root.toNioPath.relativize(extraFile.toNioPath).toString
+          def sha(p: Path): String =
+            Bytes
+              .wrap(
+                MessageDigest.getInstance("SHA-256").digest(JFiles.readAllBytes(p.toNioPath))
+              )
+              .hex
+          val entries =
+            Vector("state", "tables", "meta").map(n =>
+              s"$relLedger/$n" -> io.circe.Json.fromString(sha(ledger / n))
+            ) :+ (relExtra -> io.circe.Json.fromString(sha(extraFile)))
+          val unsigned = io.circe.Json.obj(
+            "data" -> io.circe.Json.obj(entries*),
+            "signature" -> io.circe.Json.fromString("00" * 64)
+          )
+          val parsed =
+            AncillaryManifest.parse(unsigned.noSpaces).fold(e => fail(e.toString), identity)
+          val signer = Signature.getInstance("Ed25519")
+          signer.initSign(pair.getPrivate)
+          signer.update(parsed.hash.toArray)
+          val signedJson = unsigned.mapObject(
+            _.add("signature", io.circe.Json.fromString(Bytes.wrap(signer.sign()).hex))
+          )
+          val manifestPath = root / "ancillary_manifest.json"
+          JFiles.writeString(manifestPath.toNioPath, signedJson.noSpaces)
+          (manifestPath, key)
+        }
+        (manifestPath, key) = manifestAndKey
+        verifiedReport <- attempt(
+          LedgerSnapshotImport.run[IO](config(ledger, db, Trust.Verify(manifestPath, key)))
+        )
+        // Put the SCLS import input inside an eligible marked SCLS *base* stage (scarab-scls-base-).
+        base = SclsBase.Config(db, root, pt, setup.identity)
+        baseInputStage = root / s"${SclsBase.StagePrefix}88888"
+        selectedBaseArtifact = baseInputStage / "state.scls"
+        staleBaseStage = root / s"${SclsBase.StagePrefix}10002"
+        _ <- IO.blocking {
+          JFiles.createDirectories(baseInputStage.toNioPath)
+          JFiles.writeString((baseInputStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+          JFiles.createDirectories(staleBaseStage.toNioPath)
+          JFiles.writeString((staleBaseStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+        }
+        _ <- interchange(
+          SclsInterchange.exportFile[IO](
+            SclsInterchange.ExportConfig(
+              base,
+              selectedBaseArtifact,
+              SclsRecord.Summary("base-stage input test", "Scarab", None),
+              codec
+            )
+          )
+        ).map(_.fold(e => fail(e.toString), identity))
+        // Recreate staleBaseStage since exportFile opened SclsBase and swept staleBaseStage above.
+        _ <- IO.blocking {
+          JFiles.createDirectories(staleBaseStage.toNioPath)
+          JFiles.writeString((staleBaseStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+        }
+        target = root / "target"
+        _ <- IO.blocking {
+          JFiles.createDirectories((target / "immutable").toNioPath)
+          val files = JFiles.list((db / "immutable").toNioPath)
+          try
+            files.iterator().asScala.foreach { p =>
+              JFiles.copy(p, (target / "immutable").toNioPath.resolve(p.getFileName))
+            }
+          finally files.close()
+        }
+        _ <- ok(NetworkIdentityFile.write[IO](target, setup.identity))
+        sclsReport <- interchange(
+          SclsInterchange.importFile[IO](
+            SclsInterchange.ImportConfig(
+              base,
+              selectedBaseArtifact,
+              target,
+              setup.geometry.byron.epochSlots,
+              SclsImport.Config(codec)
+            )
+          )
+        )
+      yield
+        assert(verifiedReport.isRight, verifiedReport.toString)
+        assert(JFiles.isRegularFile(extraFile.toNioPath))
+        assert(
+          !JFiles.exists(staleLedgerStage.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        )
+        assert(sclsReport.isRight, sclsReport.toString)
+        assert(JFiles.isRegularFile(selectedBaseArtifact.toNioPath))
+        assert(!JFiles.exists(staleBaseStage.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+    }
+  }

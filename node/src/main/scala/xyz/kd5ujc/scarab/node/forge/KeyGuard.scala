@@ -180,6 +180,13 @@ object KeyGuard:
           ForgeError
             .KeyFile(kes.toString, ForgeKeyProblem.InstanceLocked(path.toString))
             .raise[F, Option[Path]]
+        case Left(DatabaseOwnership.LeaseProblem.Missing(p)) =>
+          ForgeError
+            .KeyFile(
+              p.toString,
+              ForgeKeyProblem.Io(new java.nio.file.NoSuchFileException(p.toString))
+            )
+            .raise[F, Option[Path]]
         case Left(DatabaseOwnership.LeaseProblem.Io(p, cause)) =>
           ForgeError.KeyFile(p.toString, ForgeKeyProblem.Io(cause)).raise[F, Option[Path]]
       }
