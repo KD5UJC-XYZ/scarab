@@ -132,7 +132,7 @@ Gaps:
 
 - Every peer is registered as an ordinary one, also a big-ledger one: the connection does not know which it is. The
   two have the same credit in rc-2026w51's configuration, which Scarab runs with, so nothing differs on the wire
-  (#54). Peers that are equal otherwise are taken in the order they connected, not by their addresses (#1688).
+  (#1809). Peers that are equal otherwise are taken in the order they connected, not by their addresses (#1688).
 - The LeiosNotify server drops an offer to a peer that has no credit left when the offer reaches its queue, and a
   peer that connects after it was acquired is not offered it, where the reference relays a log each peer reads at its
   own pace (#1678).
