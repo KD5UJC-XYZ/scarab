@@ -1584,12 +1584,16 @@
     {
       "module": "node",
       "path": "node/leiosfetch",
-      "responsibility": "The LeiosFetch client of rc-2026w51, not used by the node yet: the signal its coordinator waits for, and the facts its clients and coordinator share, in one Ref",
+      "responsibility": "The receipt tasks that settle the fetch's accepted writes; and, not used by the node yet, the rest of rc-2026w51's LeiosFetch client: the signal its coordinator waits for, and the facts its clients and coordinator share, in one Ref",
       "entryPoints": [
+        "WriteReceipts",
+        "ReceiptTasks",
         "Readiness",
         "FetchFacts"
       ],
       "suites": [
+        "LeiosWriteReceiptsSuite",
+        "ReceiptTasksSuite",
         "ReadinessSuite",
         "FetchFactsSuite"
       ],
