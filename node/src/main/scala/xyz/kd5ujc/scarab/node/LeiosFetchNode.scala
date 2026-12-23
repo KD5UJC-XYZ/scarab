@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
-import cats.effect.{Async, Clock, Deferred, Ref, Resource}
+import cats.effect.{Async, Deferred, Ref, Resource}
 import cats.effect.std.{AtomicCell, Queue}
 import cats.effect.syntax.all.*
 import cats.mtl.{Handle, Raise}
@@ -208,8 +208,8 @@ final class LeiosFetchNode[F[_]] private (
     * not, the endorser block queued for the node's worker ([[kernel]]) and its point claimed,
     * unless it is pruned, and the announcement accepted as a peer's is, stamped before that step:
     * counted once per election, and relayed to the peers with a credit where it is at most
-    * `maxAnnouncementAgeSend` old by the clock then ([[ShouldRelay.asOf]]). One of an election
-    * pruned already is not accepted.
+    * `maxAnnouncementAgeSend` old at that stamp ([[ShouldRelay.until]]). One of an election pruned
+    * already is not accepted.
     *
     * The forge then goes on: neither the store nor the fetch logic delays it adding its ranking
     * block, and cancelling it does not interrupt the worker. But the queue holds four endorser
@@ -230,7 +230,7 @@ final class LeiosFetchNode[F[_]] private (
       .flatMapN { (validatedAt, at, slotAt) =>
         LeiosCentral.announced(
           central,
-          ShouldRelay.asOf(limits, slotAt)(Clock[F].realTimeInstant),
+          ShouldRelay.until(limits, slotAt, validatedAt),
           anc,
           _ => shared.admitForged(anc, at, eb.forged),
           shared.accepted(anc, validatedAt)
@@ -263,6 +263,12 @@ final class LeiosFetchNode[F[_]] private (
       voteDeadline,
       limits
     )
+
+  /** The pruning of what the node relays past its time, and before it of `votes`
+    * ([[LeiosNotifyRelay.deadlinePruner]]).
+    */
+  def deadlinePruner(votes: LeiosVotes[F]): F[Nothing] =
+    LeiosNotifyRelay.deadlinePruner(central, votes.pruneVotes)
 
   /** The fetch's threads for the life of the resource: its workers
     * ([[leiosfetch.FetchKernel.withWorkers]]) and, inside them, the decision, the focuser of the

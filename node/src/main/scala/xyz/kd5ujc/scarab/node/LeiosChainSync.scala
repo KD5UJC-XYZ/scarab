@@ -125,12 +125,12 @@ object LeiosChainSync:
       * (`LeiosDemoLogic.hs` 1777-1853 at 2416493b): counted once per election, at most twice, and
       * relayed to the peers the node's LeiosNotify servers run for (`onAnnouncementCentral`,
       * `Announcements.hs` 338-414; [[LeiosCentral.announced]]) where it is at most
-      * `maxAnnouncementAgeSend` old by the clock once the header is validated, as rc-2026w49
-      * accepts the announcement of a header ChainSync validated as one from a LeiosNotify peer
+      * `maxAnnouncementAgeSend` old once the header is validated, as rc-2026w49 accepts the
+      * announcement of a header ChainSync validated as one from a LeiosNotify peer
       * (`leiosMsgRollForwardCallback`'s `validHeaderAnnouncement` and `onValidAnnouncement`,
       * ouroboros-consensus a65b396b
       * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:479-490`;
-      * [[ShouldRelay.asOf]]): a downstream peer disconnects one that relays an announcement older
+      * [[ShouldRelay.until]]): a downstream peer disconnects one that relays an announcement older
       * than its `maxAnnouncementAgeRecv`, or of a slot before its immutable tip, as a catching-up
       * node's roll-forwards are ([[processCentrally]]).
       */
@@ -139,22 +139,22 @@ object LeiosChainSync:
     ): F[Unit] =
       // its age read once the header is validated (`validHeaderAnnouncement`, ouroboros-consensus
       // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/
-      // Validation.hs:355-377`), which is the time it is accepted at; whether it is relayed is
-      // judged as it is accepted
+      // Validation.hs:355-377`), which is the time it is accepted at, and which it is relayed by
       (onset(header.slot), slotOnset(header.slot), Clock[F].realTimeInstant).flatMapN(
         (at, slotAt, now) =>
+          val validatedAt = LeiosNotifyHandling.picos(now)
           processCentrally(shared, central)(
-            ShouldRelay.asOf(limits, slotAt)(Clock[F].realTimeInstant),
+            ShouldRelay.until(limits, slotAt, validatedAt),
             anc,
             at,
-            LeiosNotifyHandling.picos(now)
+            validatedAt
           )
       )
 
   /** An announcement a peer relayed, over ChainSync or LeiosNotify, once validated
     * (`onValidAnnouncement`, `Ouroboros/Consensus/Leios/AnnounceState.hs` of ouroboros-consensus
     * d6856cd1): counted once per election, at most twice, unless it is pruned already, and relayed
-    * where `relay` says so as it is counted to the peers the node's LeiosNotify servers run for
+    * until `relayUntil`, if it is at all, to the peers the node's LeiosNotify servers run for
     * ([[LeiosCentral.announced]]). A new one is accepted and, if it is its election's first, queued
     * for the fetch logic's focuser with the onset `at` of its slot (`enqueueLeiosAnnouncement`,
     * `MiniProtocol/LeiosFetch/Kernel.hs:553-567` of ouroboros-consensus ee9649b0), all in the step
@@ -167,7 +167,7 @@ object LeiosChainSync:
       shared: FetchShared[F, P],
       central: Central[F]
   )(
-      relay: F[ShouldRelay],
+      relayUntil: Option[BigInt],
       anc: AnnouncingHeader,
       at: Option[FiniteDuration],
       acceptedAt: BigInt
@@ -184,7 +184,7 @@ object LeiosChainSync:
     // 335-346, 355-377`): a LeiosNotify announcement's before its header is validated, one over
     // ChainSync once it is
     LeiosCentral
-      .announced(central, relay, anc, admit, shared.accepted(anc, acceptedAt))
+      .announced(central, relayUntil, anc, admit, shared.accepted(anc, acceptedAt))
       .flatMap(
         _.fold(
           _ => PeerError.LeiosAnnouncementUnadmitted(anc.header.point).raise[F, Unit],

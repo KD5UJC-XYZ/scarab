@@ -116,9 +116,13 @@ node against a simulated peer, are not ported.
   it keeps until its write is settled, and no request for it is decided from then on (`enqueueLeiosAnnouncement`,
   `onForgedLeiosEb` and `withLeiosFetchWorkers`, `ee9649b0` `MiniProtocol/LeiosFetch/Kernel.hs:553-681`). Where a queue is
   full nothing is accepted and the caller waits: a peer's client, or the forge, which has not yet submitted its ranking
-  block, as in the reference. Whether its election is pruned, and whether it is still young enough to relay, are judged
-  as it is accepted, after any wait (`onValidAnnouncement`, `Leios/AnnounceState.hs:111-137`). `LeiosAdmissionSuite` has
-  cases of admission over the node's own handlers.
+  block, as in the reference. Whether its election is pruned is judged as it is accepted, after any wait
+  (`onValidAnnouncement`, `Leios/AnnounceState.hs:111-137`). `LeiosAdmissionSuite` has cases of admission over the
+  node's own handlers.
+- An announcement is relayed if it was at most `Send` old when it was validated, or forged, whatever it waited since,
+  unless what is relayed was pruned past that age meanwhile. Once a second the node drops the votes and then the
+  announcements and offers whose time has passed, all as of one reading of the clock (`ee9649b0` `NodeKernel.hs:1082-1097`,
+  `NotifyLog.hs:129-138`). `LeiosNotifyRelaySuite` and `LeiosAdmissionSuite` have the cases.
 - What is acquired is reported once its write has landed, to chain selection, the voter, the LeiosNotify servers and
   the egress credit alike. The store's receipt says so, as rc-2026w51's does (ouroboros-consensus `ee9649b0`
   `MiniProtocol/LeiosFetch/Client/Replies.hs:725-803, 1118-1195`). A point that was promoted past without its endorser

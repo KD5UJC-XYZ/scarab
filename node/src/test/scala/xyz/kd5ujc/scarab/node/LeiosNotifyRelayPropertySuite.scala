@@ -181,9 +181,14 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
         LeiosAnnouncementAgeLimits.Default
       )
       servers <- Ref.of[IO, Map[Int, Server]](Map.empty)
-      _ <- (Peers.traverse_(open(central, immutable, servers, _)) *>
-        served(relayRule, offers, inbox, outbox, central, immutable, chainSync, servers))
-        .guarantee(servers.get.flatMap(_.values.toVector.traverse_(_.release)))
+      _ <- LeiosNotifyRelay
+        .deadlinePruner(central, _ => IO.unit)
+        .background
+        .surround(
+          (Peers.traverse_(open(central, immutable, servers, _)) *>
+            served(relayRule, offers, inbox, outbox, central, immutable, chainSync, servers))
+            .guarantee(servers.get.flatMap(_.values.toVector.traverse_(_.release)))
+        )
     yield ()
 
   /** One downstream peer's server: its replies, the queues of acquisitions and votes it is
@@ -247,14 +252,16 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
             LeiosFetchRig.announced(central, ShouldRelay.DoRelay, announcing(a))
       case Step.Forged(a) =>
         // the forge's rule, as `LeiosFetchNode` applies it to the header it built
-        relayedNow(a).flatMap(LeiosFetchRig.announced(central, _, announcing(a)))
+        validatedNow(a).flatMap((_, until) =>
+          LeiosFetchRig.announcedUntil(central, until, announcing(a))
+        )
       case Step.Notified(a) =>
         // the rule of an announcement a LeiosNotify peer sent: accepted up to
         // `maxAnnouncementAgeRecv`, relayed up to `maxAnnouncementAgeSend`
-        (onset(a.slot), IO.realTimeInstant).flatMapN((at, now) =>
-          LeiosNotifyHandling
-            .ageVerdict(LeiosAnnouncementAgeLimits.Default)(LeiosNotifyHandling.age(at, now))
-            .traverse_(LeiosFetchRig.announced(central, _, announcing(a)))
+        validatedNow(a).flatMap((age, until) =>
+          LeiosFetchRig
+            .announcedUntil(central, until, announcing(a))
+            .whenA(LeiosAnnouncementAgeLimits.Default.accepts(age))
         )
       case Step.Acquired(point, size, sharing, part) =>
         // the fetch logic acquires at the point it fetched; a node keyed by hash would acquire at
@@ -311,9 +318,13 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
       case Some(reply) => drained(s).map(reply +: _)
     }
 
-  private def relayedNow(a: Announced): IO[ShouldRelay] =
-    (onset(a.slot), IO.realTimeInstant).mapN((at, now) =>
-      ShouldRelay.ofAge(LeiosAnnouncementAgeLimits.Default)(LeiosNotifyHandling.age(at, now))
+  /** The age of `a` as it is validated now, and until when it is relayed, if at all. */
+  private def validatedNow(a: Announced): IO[(FiniteDuration, Option[BigInt])] =
+    (onset(a.slot), IO.realTimeInstant.map(LeiosNotifyHandling.picos)).mapN((at, now) =>
+      (
+        LeiosNotifyHandling.ageAt(at, now),
+        ShouldRelay.until(LeiosAnnouncementAgeLimits.Default, at, now)
+      )
     )
 
   private def peerError(run: Raise[IO, PeerError] ?=> IO[Unit]): IO[Unit] =

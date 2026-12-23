@@ -131,6 +131,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.LeiosFetchNode#deadlinePruner"
+   ],
+   "reason": "LeiosNotifyRelay.deadlinePruner over the node's own announcement state."
+  },
+  {
+   "definitions": [
     "val node.LeiosFetchNode#central"
    ],
    "reason": "the announcement state every path accepts into, handed to the clients and servers of the node's peers"

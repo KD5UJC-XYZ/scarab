@@ -192,6 +192,12 @@
   },
   {
    "definitions": [
+    "def node.LeiosNotifyHandling.ageAt"
+   ],
+   "reason": "LeiosNotifyHandling.age of a time in picoseconds."
+  },
+  {
+   "definitions": [
     "object node.LeiosImmutableTip"
    ],
    "reason": "Scala factory for the immutable-tip view used by the LeiosNotify handler."

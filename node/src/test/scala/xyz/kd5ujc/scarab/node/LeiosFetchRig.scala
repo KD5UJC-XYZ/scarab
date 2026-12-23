@@ -254,15 +254,30 @@ object LeiosFetchRig:
         LeiosFetchPipelined.run[IO, Unit](channel, next, nobody, _, settings)
       )
 
-  /** `anc` accepted and relayed by `central` , with nothing owed for it. */
+  /** `anc` accepted by `central` , with nothing owed for it, and relayed, for as long as the node
+    * runs, or not at all.
+    */
   def announced(
       central: LeiosChainSync.Central[IO],
       relay: ShouldRelay,
       anc: AnnouncingHeader,
       publishLocally: IO[Unit] = IO.unit
   ): IO[Unit] =
+    val until = relay match
+      case ShouldRelay.DoRelay    => LeiosNotifyRelaySuite.never
+      case ShouldRelay.DoNotRelay => None
+    announcedUntil(central, until, anc, publishLocally)
+
+  /** `anc` accepted by `central` , with nothing owed for it, and relayed until `until`, if at all.
+    */
+  def announcedUntil(
+      central: LeiosChainSync.Central[IO],
+      until: Option[BigInt],
+      anc: AnnouncingHeader,
+      publishLocally: IO[Unit] = IO.unit
+  ): IO[Unit] =
     LeiosCentral
-      .announced(central, IO.pure(relay), anc, _ => IO.pure(Admission.Admitted()), publishLocally)
+      .announced(central, until, anc, _ => IO.pure(Admission.Admitted()), publishLocally)
       .void
 
   /** `eb` 's body and the transactions `txs`, at their offsets, written at `point`. */

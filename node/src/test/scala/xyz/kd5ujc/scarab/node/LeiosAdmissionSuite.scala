@@ -85,7 +85,7 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
       .allow[PeerError](
         LeiosChainSync
           .processCentrally(r.node.shared, r.node.central)(
-            IO.pure(ShouldRelay.DoRelay),
+            LeiosNotifyRelaySuite.never,
             a.header,
             None,
             BigInt(0)
@@ -215,19 +215,23 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
 
   /** What came of the recorded header's announcement, which `announce` handed to the node while its
     * queue of announcements was full, once `meanwhile` had happened and the clock had moved on by
-    * `by`: the wait seen before that, then whether it was accepted, whether it was relayed, and
-    * whether the fetch tracks its endorser block.
+    * `by`, every slot having begun at `onset`: the wait seen before that, then whether it was
+    * accepted, whether it was relayed, and whether the fetch tracks its endorser block.
     */
-  private def delayed(announce: Rig => IO[Unit], by: FiniteDuration)(
+  private def delayed(
+      announce: (Rig, LeiosNotifyView[IO]) => IO[Unit],
+      by: FiniteDuration,
+      onset: BigInt = LeiosAdmissionSuite.began
+  )(
       meanwhile: Rig => IO[Unit]
   ): IO[Delayed] =
     Deferred[IO, Unit].flatMap { moved =>
       val program =
         for
-          // room for one announcement, and every slot begins as the clock starts
+          // room for one announcement
           r <- rig(
             capacities = WorkCapacities.default.copy(metadata = one),
-            slotOnset = _ => IO.pure(BigInt(0))
+            slotOnset = _ => IO.pure(onset)
           )
           after <- r.node
             .notifier(LeiosVotesSuite.noVotes)
@@ -236,7 +240,7 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
                 _ <- replies.requested
                 _ <- r.node.shared.kernel.admitAnnouncement(rb(0), at(0).toFocus)
                 ended <- IO.ref(false)
-                running <- (announce(r) *> ended.set(true)).start
+                running <- (announce(r, BegunAt(onset)) *> ended.set(true)).start
                 _ <- moved.get
                 waited <- ended.get.map(!_)
                 _ <- meanwhile(r)
@@ -252,6 +256,7 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
         yield after
       for
         control <- TestControl.execute(program)
+        _ <- control.advance(Start)
         // until the announcement waits for its place, and nothing else can run
         _ <- control.tick
         _ <- control.advanceAndTick(by)
@@ -267,15 +272,17 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
     Handle.allow[PeerError](run).rescue(e => IO.raiseError(new AssertionError(e.toString)))
 
   /** A way an announcement comes to the node, through the handler the node runs. */
-  private final case class Arrival(from: String)(val announce: Rig => IO[Unit])
+  private final case class Arrival(from: String)(
+      val announce: (Rig, LeiosNotifyView[IO]) => IO[Unit]
+  )
 
   private val arrivals: List[Arrival] = List(
-    Arrival("ChainSync")(r =>
+    Arrival("ChainSync")((r, _) =>
       peerless(
         r.node.chainSync(id).rolledForwardLeios(LeiosFetchRig.header, beforeLeios)
       )
     ),
-    Arrival("LeiosNotify")(r =>
+    Arrival("LeiosNotify")((r, view) =>
       (
         LeiosVotes.create[IO](IO.pure(Right(None)), IO.pure(_ => true)),
         IO.ref(LeiosNotifyPeerState.empty)
@@ -287,7 +294,7 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
               id,
               LeiosNotifyContext[IO](
                 votes,
-                AtOrigin,
+                view,
                 SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
                 _ => IO.unit,
                 AnnouncedHeaders(BigInt(21600))
@@ -304,7 +311,7 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
         )
       )
     ),
-    Arrival("the node's forge")(r => LeiosFetchRig.forge(r.node, recorded, forged))
+    Arrival("the node's forge")((r, _) => LeiosFetchRig.forge(r.node, recorded, forged))
   )
 
   arrivals.foreach { arrival =>
@@ -323,23 +330,43 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
       )
     }
 
-    // the log's expiry (`Leios/AnnounceState.hs:125-130`, `Leios/NotifyLog.hs:129-138` at ee9649b0)
-    test(s"an announcement from $from is relayed by its age once it has waited, not before") {
+    // `announcementAge` is validation's, and the log refuses what it was pruned past, not what is
+    // past its time (`Leios/AnnounceState.hs:126-130`, `Leios/NotifyLog.hs:129-138` at ee9649b0)
+    test(s"an announcement from $from is relayed by its age as it was validated, unless pruned") {
+      val until = LeiosAnnouncementAgeLimits.Default.relayedUntil(began)
+      def pruned(at: BigInt)(r: Rig): IO[Unit] = r.node.central.update(_.relayPruned(at))
       (
-        delayed(announce, 300.seconds)(_ => IO.unit),
-        // the simulated wall clock counts whole milliseconds
-        delayed(announce, 300.seconds + 1.milli)(_ => IO.unit)
+        delayed(announce, 300.seconds + 1.milli)(_ => IO.unit),
+        delayed(announce, 300.seconds + 1.milli)(pruned(until)),
+        delayed(announce, 300.seconds + 1.milli)(pruned(until + 1))
+      ).mapN { (waitedPast, prunedAt, prunedPast) =>
+        val relayed = Delayed(waited = true, accepted = true, relayed = true, tracked = true)
+        assertEquals(waitedPast, relayed)
+        assertEquals(prunedAt, relayed)
+        assertEquals(prunedPast, relayed.copy(relayed = false))
+      }
+    }
+
+    test(s"an announcement from $from too old as it was validated is accepted, not relayed") {
+      // nothing was pruned, so that its age alone decides
+      val oldest = began - LeiosAnnouncementAgeLimits.Default.relayedUntil(BigInt(0))
+      (
+        delayed(announce, 1.milli, oldest)(_ => IO.unit),
+        delayed(announce, 1.milli, oldest - 1000)(_ => IO.unit)
       ).mapN { (atBound, past) =>
-        assertEquals(
-          atBound,
-          Delayed(waited = true, accepted = true, relayed = true, tracked = true)
-        )
-        assertEquals(past, Delayed(waited = true, accepted = true, relayed = false, tracked = true))
+        val relayed = Delayed(waited = true, accepted = true, relayed = true, tracked = true)
+        assertEquals(atBound, relayed)
+        assertEquals(past, relayed.copy(relayed = false))
       }
     }
   }
 
 object LeiosAdmissionSuite:
+  /** When an announcement comes, on the simulated clock, and in picoseconds since the Unix epoch.
+    */
+  private val Start: FiniteDuration = 1000.seconds
+  private val began: BigInt = BigInt(Start.toNanos) * 1000
+
   /** What came of an announcement that waited for its place. */
   final case class Delayed(
       waited: Boolean,
@@ -373,13 +400,19 @@ object LeiosAdmissionSuite:
   /** An immutable tip at the origin, which finds every announcing header valid, its slot begun as
     * the clock starts.
     */
-  object AtOrigin extends LeiosNotifyView[IO]:
+  object AtOrigin extends BegunAt(BigInt(0))
+
+  /** An immutable tip that takes every header, every slot having begun at `onset`, in picoseconds
+    * since the Unix epoch.
+    */
+  sealed class BegunAt(onset: BigInt) extends LeiosNotifyView[IO]:
+    private val begun = HeaderRules.TimeForecast.Known(onset)
     def immutable: IO[LeiosImmutableTip] = IO.pure(new LeiosImmutableTip:
       val slot = None
-      def onset(header: LeiosHeader) = HeaderRules.TimeForecast.Known(BigInt(0))
+      def onset(header: LeiosHeader) = begun
       def validate(header: LeiosHeader) =
         AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh))
-      def slotOnset(at: Word64) = HeaderRules.TimeForecast.Known(BigInt(0))
+      def slotOnset(at: Word64) = begun
       def election(at: Word64) = Right(VoteElection.OutsideHorizon))
     def election(imm: LeiosImmutableTip, at: Word64): IO[LeiosVoteElections.Read] =
       IO.pure(imm.election(at).map(_ => VoteElection.OutsideHorizon))

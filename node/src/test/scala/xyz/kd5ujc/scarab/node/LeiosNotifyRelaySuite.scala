@@ -23,10 +23,11 @@ import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{LeiosHeader, PeerError}
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash, SlotNo, WithOrigin}
+import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.network.{
   Bearer,
-  DiffTime,
   ChainSyncServer,
+  DiffTime,
   FailsOnUncaught,
   LeiosFetchClient,
   LeiosNotifyClient,
@@ -38,6 +39,7 @@ import xyz.kd5ujc.scarab.network.{
   Protocols,
   Served,
   ServerHandlers,
+  Settled,
   TxSubmissionServer
 }
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.{Reply, Requested}
@@ -529,6 +531,9 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
               _ <- credited(b, 5)
               _ <- peer(a.rolledForward(announcing.dijkstraView, after(certifying)))
               _ <- peer(a.rolledForward(certifying.dijkstraView, after(announcing)))
+              // an offer is relayed until it is pruned
+              now <- IO.realTimeInstant.map(LeiosNotifyHandling.picos)
+              _ <- central.update(_.relayPruned(now))
               _ <- acquisitions.emit(Vector(acquiredBody(old, body(1))))
               _ <- acquisitions.emit(Vector(acquiredBody(fresh, body(2))))
               // the fresh offer is the last reply, whatever came before it
@@ -829,6 +834,82 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     }
   }
 
+  // `leiosDeadlinePruner` (`NodeKernel.hs:1072-1097`) and `appendNotifyLog`
+  // (`Leios/NotifyLog.hs:129-138`) at ouroboros-consensus ee9649b0
+  test("an offer and a vote are relayed until they are pruned at a time past theirs") {
+    val p = first.fields.point
+    val vote = xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
+      xyz.kd5ujc.scarab.crypto.bls.Vote.sign(
+        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.key(967)._1,
+        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
+          xyz.kd5ujc.scarab.crypto.bls.SeatId.fromInt(0)
+        ),
+        rbOf(first)
+      )
+    )
+    val until = LeiosAnnouncementAgeLimits.Default.relayedUntil(BigInt(0))
+    def relayed(prunedAt: BigInt): IO[Vector[Reply]] = Settled(settle =>
+      def queued(b: LeiosNotifyServer.Replies[IO]): IO[Vector[Reply]] =
+        b.poll.flatMap(_.fold(IO.pure(Vector.empty))(r => queued(b).map(r +: _)))
+      for
+        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+        notified <- cats.effect.std.Queue.unbounded[IO, LeiosAcquisition]
+        voted <- cats.effect.std.Queue.unbounded[IO, xyz.kd5ujc.scarab.crypto.bls.Vote]
+        replies <- LeiosNotifyRelay
+          .server(
+            central,
+            Resource.pure(notified),
+            Resource.pure(voted),
+            IO.pure(None),
+            _ => IO.pure(BigInt(0)),
+            _ => IO.pure(Some(until)),
+            LeiosAnnouncementAgeLimits.Default
+          )
+          .use(b =>
+            credited(b, 4) *>
+              LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first) *>
+              central.update(_.relayPruned(prunedAt)) *>
+              notified.offer(acquiredBody(p, body(1))) *> voted.offer(vote) *>
+              b.pump.background.surround(settle *> queued(b))
+          )
+      yield replies
+    )
+    (relayed(until), relayed(until + 1)).mapN { (at, past) =>
+      assertEquals(at, Vector(announcementOf(first), offerOf(p, body(1)), Reply.Vote(vote)))
+      assertEquals(past, Vector(announcementOf(first)))
+    }
+  }
+
+  test("the deadline pruner prunes votes first, then what is relayed, at one time every second") {
+    val seconds = (n: Int) => BigInt(10).pow(12) * n
+    Settled.advanced((_, advance) =>
+      for
+        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+        // each time votes are pruned at, with the time what is relayed was pruned at by then
+        seen <- IO.ref(Vector.empty[(BigInt, BigInt)])
+        votes = (now: BigInt) =>
+          central.get.flatMap(held => seen.update(_ :+ (now -> held.relayPrunedAt)))
+        _ <- LeiosNotifyRelay
+          .deadlinePruner(central, votes)
+          .background
+          .surround(advance(2500.millis))
+        pruned <- seen.get
+        last <- central.get.map(_.relayPrunedAt)
+        // a clock set back prunes nothing less
+        back <- central.updateAndGet(_.relayPruned(BigInt(1))).map(_.relayPrunedAt)
+      yield
+        assertEquals(
+          pruned,
+          Vector(
+            seconds(0) -> BigInt(0),
+            seconds(1) -> seconds(0),
+            seconds(2) -> seconds(1)
+          )
+        )
+        assertEquals((last, back), (seconds(2), seconds(2)))
+    )
+  }
+
   test("a server's run registers it with the central state for the run's life") {
     LeiosAcquisitions.create[IO].flatMap { acquisitions =>
       for
@@ -969,8 +1050,9 @@ object LeiosNotifyRelaySuite:
     */
   val justBegun: BigInt => IO[BigInt] = _ => IO.realTimeInstant.map(LeiosNotifyHandling.picos)
 
-  /** The deadline of every vote: none passes before the year 10,000, so every vote is relayed by
-    * its time.
-    */
+  /** Until when what is never pruned is relayed: past the year 10,000. */
+  val never: Option[BigInt] = Some(BigInt(10).pow(30))
+
+  /** The deadline of every vote: every vote is relayed by its time. */
   val neverDue: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64 => IO[Option[BigInt]] =
-    _ => IO.pure(Some(BigInt(10).pow(30)))
+    _ => IO.pure(never)

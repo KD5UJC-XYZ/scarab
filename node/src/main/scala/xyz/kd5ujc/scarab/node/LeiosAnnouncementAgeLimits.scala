@@ -20,6 +20,11 @@ final case class LeiosAnnouncementAgeLimits private (send: DiffTime, receive: Di
   /** Whether a peer may relay an announcement `age` old to the node. */
   def accepts(age: FiniteDuration): Boolean = LeiosAnnouncementAgeLimits.within(age, receive)
 
+  /** Until when what concerns an announcement is relayed, its slot having begun at `onsetPicos`,
+    * both in picoseconds since the Unix epoch.
+    */
+  def relayedUntil(onsetPicos: BigInt): BigInt = onsetPicos + send.toPicoseconds
+
 object LeiosAnnouncementAgeLimits:
   /** Why a pair of limits is refused (`InvalidLeiosAnnouncementAgeLimits`), its message the
     * reference's, the `show` of it (`parseLeiosAnnouncementAgeLimits`).

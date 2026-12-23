@@ -45,7 +45,7 @@ import xyz.kd5ujc.scarab.node.{
   LeiosCentral,
   LeiosClaims,
   LeiosFetchRig,
-  ShouldRelay
+  LeiosNotifyRelaySuite
 }
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.storage.LeiosStoreError
@@ -789,7 +789,7 @@ object FetchKernelSuite:
     private def accepted(a: Announced, publishing: IO[Unit])(
         admit: Option[ElState[AnnouncingHeader]] => IO[Admission[IO]]
     ): IO[Either[Admission.Unadmitted, Unit]] =
-      LeiosCentral.announced(central, IO.pure(ShouldRelay.DoRelay), a.header, admit, publishing)
+      LeiosCentral.announced(central, LeiosNotifyRelaySuite.never, a.header, admit, publishing)
 
     def seen(a: Announced): IO[Boolean] =
       central.get.map(_.selfPeer.hasAnnouncement(a.point.slot, rb(a.branch).bytes))

@@ -232,7 +232,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
           validity(imm, _),
           (a, v) =>
             LeiosChainSync.processCentrally(shared, central)(
-              ShouldRelay.asOf(limits, v.onsetPicos)(clock.now),
+              ShouldRelay.until(limits, v.onsetPicos, v.acceptedAt),
               a,
               v.onset,
               v.acceptedAt
@@ -425,9 +425,10 @@ private[node] final class LeiosNotifyHandling[F[_]](
 
 private[node] object LeiosNotifyHandling:
   /** What an announcement's validation found: whether its age then lets it be relayed, which is
-    * what is told of it, and is judged again as the node accepts it; its slot's onset in
-    * picoseconds since the Unix epoch, and since the system start, if known; its age; and the
-    * wall-clock time in picoseconds the age was read at, which the node's acceptance of it keeps.
+    * what is told of it, and what the node relays it by as it accepts it, unless what is relayed
+    * was pruned past it meanwhile ([[LeiosCentral.announced]]); its slot's onset in picoseconds
+    * since the Unix epoch, and since the system start, if known; its age; and the wall-clock time
+    * in picoseconds the age was read at, which the node's acceptance of it keeps.
     */
   final case class Validated(
       relay: ShouldRelay,
@@ -446,8 +447,11 @@ private[node] object LeiosNotifyHandling:
   /** `diffRelTime now onset`: the time from the onset, in picoseconds since the epoch, to `now`, to
     * the nanosecond; never below zero, as the in-future check has waited until the onset.
     */
-  def age(onsetPicos: BigInt, now: Instant): FiniteDuration =
-    ((picos(now) - onsetPicos) / 1000).max(0).toLong.nanos
+  def age(onsetPicos: BigInt, now: Instant): FiniteDuration = ageAt(onsetPicos, picos(now))
+
+  /** [[age]] at `at`, in picoseconds since the epoch too. */
+  def ageAt(onsetPicos: BigInt, at: BigInt): FiniteDuration =
+    ((at - onsetPicos) / 1000).max(0).toLong.nanos
 
   /** The wait of `addVote` for the window of a vote `checkLeiosVotes` accepted early
     * (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:231-237`): from

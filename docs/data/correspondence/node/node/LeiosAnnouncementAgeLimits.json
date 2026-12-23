@@ -40,6 +40,28 @@
     }
    ]
   },
+  "def node.LeiosAnnouncementAgeLimits#relayedUntil": {
+   "class": "Mirror",
+   "digest": "924b62b2d4ed8696",
+   "evidence": [
+    "LeiosAdmissionSuite",
+    "LeiosNotifyRelaySuite"
+   ],
+   "note": "The expiry an announcement is appended with, which an offer at its point has too (leiosOfferRelay).",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      111,
+      131
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "onValidAnnouncement"
+    }
+   ]
+  },
   "def node.LeiosAnnouncementAgeLimits#relays": {
    "class": "Mirror",
    "digest": "082bb6f6cf6debd2",
