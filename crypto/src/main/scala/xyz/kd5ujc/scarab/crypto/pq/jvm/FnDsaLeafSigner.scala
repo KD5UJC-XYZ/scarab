@@ -42,11 +42,17 @@ object FnDsaLeafSigner:
     case Keygen(cause: FnDsaKeygen.Refusal)
     case Sign(cause: FnDsaSign.Refusal)
 
+    /** The random source threw while it drew a signature's 40 bytes (`SecureRandom.nextBytes`):
+      * that signature is not made.
+      */
+    case Entropy(cause: Throwable)
+
   /** The JVM's leaf: the key of a seed from [[FnDsaKeygen]], go-fn-dsa's key pair byte for byte, of
     * which it keeps the 1,345-byte signing key while the leaf is active, and a signature from
     * [[FnDsaSign]] with the empty context and 40 bytes of entropy drawn from `random` for each
-    * signature, as the reference's leaf reads them from the OS's random source. The signing key is
-    * decoded again for each signature, as `fndsa.Sign` decodes it. Variable time, as both are.
+    * signature, as the reference's leaf reads them from the OS's random source; a draw that throws
+    * is [[Refusal.Entropy]] of that signature. The signing key is decoded again for each signature,
+    * as `fndsa.Sign` decodes it. Variable time, as both are.
     */
   final class Jvm private (random: SecureRandom) extends FnDsaLeafSigner:
     def publicKey(seed: Array[Byte]): Either[PqKesKey.Failure, Bytes] =
@@ -56,9 +62,15 @@ object FnDsaLeafSigner:
       pair(seed).map(made => new Expanded(made.signingKey.toArray, made.verifyingKey))
 
     def sign(key: Expanded, message: Bytes): Either[PqKesKey.Failure, Bytes] =
-      FnDsaSign
-        .sign(Bytes.fromArray(key.signing), Bytes.empty, message, FnDsaSign.Entropy.drawn(random))
-        .leftMap(refusal => PqKesKey.Failure.Jvm(Refusal.Sign(refusal)))
+      FnDsaSign.Entropy
+        .drawn(random)
+        .leftMap(Refusal.Entropy(_))
+        .flatMap(entropy =>
+          FnDsaSign
+            .sign(Bytes.fromArray(key.signing), Bytes.empty, message, entropy)
+            .leftMap(Refusal.Sign(_))
+        )
+        .leftMap(PqKesKey.Failure.Jvm(_))
 
     private def pair(
         seed: Array[Byte]
@@ -70,6 +82,9 @@ object FnDsaLeafSigner:
   object Jvm:
     /** A leaf with a `SecureRandom` of its own. */
     def make[F[_]: Sync]: F[Jvm] = Sync[F].delay(new Jvm(new SecureRandom))
+
+    /** A leaf that draws its signatures' entropy from `random`, for the suites. */
+    private[jvm] def drawingFrom(random: SecureRandom): Jvm = new Jvm(random)
 
   /** The library's leaf, through the functions of `native/pqshim` that the cold key's scheme has
     * (`pqcrypto.PublicKeyObject` and `pqcrypto.SignObject`, gouroboros 21e6ecb575

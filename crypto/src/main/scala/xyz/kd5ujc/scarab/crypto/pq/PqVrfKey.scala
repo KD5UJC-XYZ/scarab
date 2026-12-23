@@ -66,6 +66,11 @@ object PqVrfKey:
 
     /** The JVM's prover (`crypto.pq.jvm.JvmVrfKey`) failed where the library returns an error. */
     case Jvm(cause: PqShim.Failure)
+
+    /** The JVM's prover's random source threw while it drew a proof's 32 coins
+      * (`SecureRandom.nextBytes`): that proof is not made.
+      */
+    case Entropy(cause: Throwable)
     case SeedLength(actual: Int)
     case Forgotten
 

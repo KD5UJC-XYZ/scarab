@@ -268,6 +268,25 @@ class JvmKesKeySuite extends CatsEffectSuite:
       assertEquals(counted(JvmOperation.KesVerify), 0L)
   }
 
+  test("a leaf whose random source throws: the signature is refused, typed, and the key is kept") {
+    val thrown = new java.security.ProviderException("no entropy")
+    val failing = new java.security.SecureRandom:
+      override def nextBytes(out: Array[Byte]): Unit = throw thrown
+    val leaf = FnDsaLeafSigner.Jvm.drawingFrom(failing)
+    IO.blocking(schemes.foreach { scheme =>
+      val key = made(JvmKesKey.generated(new JvmCalls, leaf, scheme, seeds(3)))
+      val before = key.toBytes
+      assertEquals(
+        key.sign(message(0)),
+        Left(Failure.Jvm(FnDsaLeafSigner.Refusal.Entropy(thrown))),
+        s"$scheme"
+      )
+      assertEquals(key.toBytes, before, s"$scheme")
+      assert(!key.isForgotten, s"$scheme")
+      key.forget()
+    })
+  }
+
   /** The leaf's signature in a KES signature's body, and the leaf's verifying key: in the hashed
     * form after the leaf's signature, in the plain form the left or right one of the lowest level's
     * pair, as the period is even or odd (`signLeaf` and `sign`, `kes/sum_leaf.go:370-444`).

@@ -907,6 +907,29 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
     }
   }
 
+  test(
+    "a random source that threw under the JVM's KES leaf or VRF prover stops the node; a signature none of the leaf's attempts gave ends the slot"
+  ) {
+    import xyz.kd5ujc.scarab.crypto.pq.{PqKesKey, PqVrfKey}
+    import xyz.kd5ujc.scarab.crypto.pq.jvm.{FnDsaLeafSigner, FnDsaSign}
+    val thrown = new java.security.ProviderException("no entropy")
+    val drawn = PqKesKey.Failure.Jvm(FnDsaLeafSigner.Refusal.Entropy(thrown))
+    assertEquals(
+      HotKeys.infrastructureFailure(ForgeError.KesEvolution(drawn)),
+      Some(Fatal.Defect(thrown))
+    )
+    assertEquals(
+      HotKeys.infrastructureFailure(ForgeError.KesKey("kes", drawn)),
+      Some(Fatal.Defect(thrown))
+    )
+    assertEquals(
+      HotKeys.infrastructureFailure(ForgeError.VrfProof(PqVrfKey.Failure.Entropy(thrown))),
+      Some(Fatal.Defect(thrown))
+    )
+    val unsigned = PqKesKey.Failure.Jvm(FnDsaLeafSigner.Refusal.Sign(FnDsaSign.Refusal.NoSignature))
+    assertEquals(HotKeys.infrastructureFailure(ForgeError.KesEvolution(unsigned)), None)
+  }
+
   test("a JDK without SHA-512, and a read of the key files that threw, stop the node as defects") {
     val refusal = new java.security.NoSuchAlgorithmException("no SHA-512 here")
     val kesKey = ForgeError.KesKey("kes", Sum6KesSigning.Failure.Sha512Unavailable(refusal))

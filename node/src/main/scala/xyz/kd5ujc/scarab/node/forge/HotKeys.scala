@@ -854,14 +854,26 @@ object HotKeys:
       case PqShim.Failure.Malformed => None
 
   /** A refusal of the JVM's KES leaf: a signature that none of its attempts gave is a failure of
-    * this block, as the library's error is; anything else, for a key the leaf made itself from a
-    * 32-byte seed, is a defect.
+    * this block, as the library's error is; a random source that threw stops the node
+    * ([[entropyFailure]]); anything else, for a key the leaf made itself from a 32-byte seed, is a
+    * defect.
     */
   private def jvmLeafFailure(error: ForgeError, refusal: FnDsaLeafSigner.Refusal): Option[Fatal] =
     refusal match
       case FnDsaLeafSigner.Refusal.Sign(FnDsaSign.Refusal.NoSignature) => None
+      case FnDsaLeafSigner.Refusal.Entropy(cause) => Some(entropyFailure(cause))
       case FnDsaLeafSigner.Refusal.Sign(_) | FnDsaLeafSigner.Refusal.Keygen(_) =>
         Some(Fatal.Internal(error))
+
+  /** The JDK's random source threw while the JVM's KES leaf or VRF prover drew a signature's or a
+    * proof's randomness: the node stops, as the reference's does. gouroboros 21e6ecb575 draws both
+    * from Go's `crypto/rand.Reader` (`fndsa.Sign(nil, ...)`, `kes/leaf.go:125`, which reads
+    * `rand.Reader`, go-fn-dsa v0.3.0 `fndsa/sign.go:89-90`; `ProveWithRand(rand.Reader, ...)`,
+    * `internal/lav/lav.go:96-98`), whose read never returns an error: at Go 1.27.4, the version
+    * Dingo's `go.mod` names, a failure of the OS's source crashes the program
+    * (`crypto/internal/sysrand/rand.go:37-54`).
+    */
+  private def entropyFailure(cause: Throwable): Fatal = Fatal.Defect(cause)
 
   /** Typed nested crypto defects have the same terminal policy as raw exceptions. */
   private[forge] def infrastructureFailure(error: ForgeError): Option[Fatal] = error match
@@ -875,6 +887,7 @@ object HotKeys:
       Some(Fatal.Defect(cause))
     case ForgeError.KeyFilesDefect(cause)                       => Some(Fatal.Defect(cause))
     case ForgeError.VrfProof(PqVrfKey.Failure.Library(failure)) => libraryFailure(error, failure)
+    case ForgeError.VrfProof(PqVrfKey.Failure.Entropy(cause))   => Some(entropyFailure(cause))
     case ForgeError.KesEvolution(PqKesKey.Failure.Library(failure)) =>
       libraryFailure(error, failure)
     case ForgeError.KesKey(_, PqKesKey.Failure.Library(failure)) => libraryFailure(error, failure)

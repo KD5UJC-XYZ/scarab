@@ -19,7 +19,8 @@ import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, VrfSigningKey}
   *
   * A proof draws its 32 coins from a `SecureRandom` of the key's, as the library's draws them from
   * `crypto/rand` (`ProveWithRand`, `internal/lav/lav.go:101-110`): randomised, so [[prove]] is no
-  * function, and the forger asks for it inside its effect as it asks the library's key.
+  * function, and the forger asks for it inside its effect as it asks the library's key. A draw that
+  * throws is [[PqVrfKey.Failure.Entropy]] of that proof.
   *
   * Variable time and not audited, as [[LavProver]] is: a prototype, not for production use. The
   * proving key's secret polynomials, and the copy of the seed they are derived from, are held in
@@ -30,14 +31,14 @@ final class JvmVrfKey private (
     jvm: JvmVerifier,
     seed: Array[Byte],
     made: LavProver.ProvingKey,
-    val publicKey: Bytes
+    val publicKey: Bytes,
+    random: SecureRandom
 ) extends VrfSigningKey:
   import PqVrfKey.Failure
 
   // FUN-2 (d): forget zeroes the seed and drops the proving key; the array and the reference are
   // read and written under this monitor
   private var key: Option[LavProver.ProvingKey] = Some(made)
-  private val random = new SecureRandom
 
   private def held: Either[Failure, LavProver.ProvingKey] =
     synchronized(key.toRight(Failure.Forgotten))
@@ -53,12 +54,22 @@ final class JvmVrfKey private (
   def prove(alpha: Bytes): Either[Failure, Draft03Prover.Proved] =
     held.flatMap { k =>
       jvm.calls.record(JvmOperation.VrfProve)
-      val coins = new Array[Byte](LavProver.SeedSize)
-      random.nextBytes(coins)
-      LavProver
-        .vrfProveKey(jvm.params, k, alpha, Bytes.fromArray(coins))
-        .bimap(Failure.Jvm(_), (output, proof) => Draft03Prover.Proved(proof, output))
+      coins.flatMap(
+        LavProver
+          .vrfProveKey(jvm.params, k, alpha, _)
+          .bimap(Failure.Jvm(_), (output, proof) => Draft03Prover.Proved(proof, output))
+      )
     }
+
+  /** A proof's 32 coins from the key's `SecureRandom`, or [[Failure.Entropy]] where it throws. */
+  private def coins: Either[Failure, Bytes] =
+    Either
+      .catchNonFatal {
+        val drawn = new Array[Byte](LavProver.SeedSize)
+        random.nextBytes(drawn)
+        Bytes.wrap(drawn)
+      }
+      .leftMap(Failure.Entropy(_))
 
   def sameKey(other: VrfSigningKey): Boolean = other match
     case that: JvmVrfKey =>
@@ -79,6 +90,14 @@ object JvmVrfKey:
     * key object [[LavProver.publicKeyObject]] makes. `seed` is copied; its caller erases its own.
     */
   def fromSeed(jvm: JvmVerifier, seed: Array[Byte]): Either[PqVrfKey.Failure, JvmVrfKey] =
+    drawingFrom(jvm, seed, new SecureRandom)
+
+  /** [[fromSeed]], the key drawing its proofs' coins from `random`: for the suites. */
+  private[jvm] def drawingFrom(
+      jvm: JvmVerifier,
+      seed: Array[Byte],
+      random: SecureRandom
+  ): Either[PqVrfKey.Failure, JvmVrfKey] =
     val copy = Bytes.fromArray(seed)
     for
       _ <- Either.cond(
@@ -91,4 +110,4 @@ object JvmVrfKey:
         .toRight(PqVrfKey.Failure.SeedLength(seed.length))
       key <- LavProver.keyObject(made).leftMap(PqVrfKey.Failure.Jvm(_))
       _ = jvm.calls.record(JvmOperation.VrfPublicKey)
-    yield new JvmVrfKey(jvm, seed.clone(), made, key)
+    yield new JvmVrfKey(jvm, seed.clone(), made, key, random)

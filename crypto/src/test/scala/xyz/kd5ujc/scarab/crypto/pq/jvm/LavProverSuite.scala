@@ -151,6 +151,18 @@ class LavProverSuite extends CatsEffectSuite with ScalaCheckSuite:
     }
   }
 
+  test("a JVM VRF key whose random source throws: that proof is refused, typed, and no other") {
+    val thrown = new java.security.ProviderException("no entropy")
+    val failing = new java.security.SecureRandom:
+      override def nextBytes(out: Array[Byte]): Unit = throw thrown
+    val seed = Array.fill[Byte](32)(7)
+    val key = get(JvmVrfKey.drawingFrom(jvm, seed, failing))
+    val m = Bytes.wrap(Array.fill[Byte](32)(1))
+    assertEquals(key.prove(m), Left(PqVrfKey.Failure.Entropy(thrown)))
+    // the output needs no coins
+    assertEquals(key.output(m), get(JvmVrfKey.fromSeed(jvm, seed)).output(m))
+  }
+
   private def bytes(n: Int): Gen[Bytes] =
     Gen.listOfN(n, Gen.choose(Byte.MinValue, Byte.MaxValue)).map(l => Bytes.wrap(l.toArray))
   private val message: Gen[Bytes] =

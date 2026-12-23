@@ -3,6 +3,8 @@ package xyz.kd5ujc.scarab.crypto.pq.jvm
 
 import java.security.SecureRandom
 import cats.effect.kernel.Sync
+import cats.syntax.either.*
+import cats.syntax.monadError.*
 import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.codec.Bytes
 
@@ -57,15 +59,18 @@ object FnDsaSign:
     def fromBytes(bytes: Bytes): Option[Entropy] = Option.when(bytes.size == Size)(bytes)
 
     /** [[Size]] bytes of `random`. */
-    def draw[F[_]: Sync](random: SecureRandom): F[Entropy] = Sync[F].delay(drawn(random))
+    def draw[F[_]: Sync](random: SecureRandom): F[Entropy] = Sync[F].delay(drawn(random)).rethrow
 
-    /** [[Size]] bytes of `random`, drawn where it is called: for a signer whose caller asks for its
-      * randomised signature outside an effect, as the KES leaf's does ([[FnDsaLeafSigner]]).
+    /** [[Size]] bytes of `random`, drawn where it is called, or what `random` threw: for a signer
+      * whose caller asks for its randomised signature outside an effect, as the KES leaf's does
+      * ([[FnDsaLeafSigner]]).
       */
-    private[jvm] def drawn(random: SecureRandom): Entropy =
-      val out = new Array[Byte](Size)
-      random.nextBytes(out)
-      Bytes.wrap(out)
+    private[jvm] def drawn(random: SecureRandom): Either[Throwable, Entropy] =
+      Either.catchNonFatal {
+        val out = new Array[Byte](Size)
+        random.nextBytes(out)
+        Bytes.wrap(out)
+      }
 
     extension (entropy: Entropy) def bytes: Bytes = entropy
 
