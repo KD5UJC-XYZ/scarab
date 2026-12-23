@@ -4,8 +4,7 @@
    "class": "Mirror",
    "digest": "a9285e73f3578a87",
    "evidence": [
-    "LeiosFetchArrivalSuite",
-    "LeiosReceiptArrivalSuite"
+    "RepliesSuite"
    ],
    "note": "The reference's refusals of an answer, one case each; a job's mismatch is two cases here and one constructor with a JobMismatch there.",
    "structure": "same",

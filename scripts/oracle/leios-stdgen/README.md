@@ -4,8 +4,8 @@
 The Leios fetch decision draws the job it gives a peer from the reference's `StdGen`
 (`pickLeastRequestedJobExcept`, `LeiosDemoTypes/LeiosJobs.hs` of ouroboros-consensus
 `2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b`). Scarab's `consensus.leios.StdGen` mirrors that
-generator. These programs print the values that `StdGenSuite` and `LeiosFetchLogicSuite`
-compare it with:
+generator. These programs print the values that `StdGenSuite`, `LeiosJobsSuite` and
+`LeiosFetchTypesSuite` compare it with:
 
 - [Vec.hs](Vec.hs) prints the seed and gamma of `mkStdGen`, the first 64-bit words, the draws of
   `uniformR` on an `Int`, the state after one draw and both halves of `splitGen`.
@@ -36,4 +36,4 @@ docker run --rm -v "$PWD/scripts/oracle/leios-stdgen":/w:ro --entrypoint sh scar
   ghc -package-db $db -package-id $id -package bytestring Order.hs -o order && ./order'
 ```
 
-The two suites hold the printed values as literals. The output itself is not committed.
+The three suites hold the printed values as literals. The output itself is not committed.

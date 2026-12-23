@@ -120,19 +120,11 @@ object LeiosFetchPipelined:
 
   type Instruction[F[_], A] = Either[A, LeiosFetchJob[F]]
 
-  /** The client over plain receives. */
-  def run[F[_]: Async, A](
-      channel: MuxChannel[F],
-      next: Raise[F, NetworkError] ?=> F[Instruction[F, A]],
-      settings: Settings = Settings()
-  )(using Raise[F, NetworkError]): F[A] =
-    drive(channel, next, settings.depth, Driver.plain(channel, settings.busyTimeout))
-
-  /** The client over observed receives (`progressDriverWithLimits`, called in
+  /** The client over `channel` (`progressDriverWithLimits`, called in
     * `Network/NodeToNode/LeiosFetch.hs:214-225` of ouroboros-consensus ee9649b0): `observer` is
     * told of every reply and of every request's send, and no read holds more than `bound`.
     */
-  def observed[F[_]: Async, A](
+  def run[F[_]: Async, A](
       channel: MuxChannel[F],
       next: Raise[F, NetworkError] ?=> F[Instruction[F, A]],
       observer: LeiosFetchObserver[F],
@@ -145,59 +137,35 @@ object LeiosFetchPipelined:
         drive(
           channel,
           next,
-          settings.depth,
-          Driver.observed(channel, settings.busyTimeout, progress, observer)
+          settings,
+          progress,
+          observer
         )
       )
-
-  /** How the client reads a reply of `state`, and what it does once a request's send returned. */
-  private trait Driver[F[_]]:
-    def receive(state: LeiosFetch.State, limit: Int)(using
-        Handle[F, NetworkError]
-    ): F[LeiosFetch.Message]
-    def sent: F[Unit]
-
-  private object Driver:
-    def plain[F[_]: Async](channel: MuxChannel[F], busy: FiniteDuration): Driver[F] =
-      new Driver[F]:
-        def receive(state: LeiosFetch.State, limit: Int)(using
-            Handle[F, NetworkError]
-        ): F[LeiosFetch.Message] =
-          Timed.within(busy, Protocols.LeiosFetch, state.toString)(
-            channel.recv(limit)(LeiosFetch.incremental(state))
-          )
-        def sent: F[Unit] = Applicative[F].unit
-
-    def observed[F[_]: Async](
-        channel: MuxChannel[F],
-        busy: FiniteDuration,
-        progress: Progress.Observer[F],
-        observer: LeiosFetchObserver[F]
-    ): Driver[F] =
-      new Driver[F]:
-        def receive(state: LeiosFetch.State, limit: Int)(using
-            Handle[F, NetworkError]
-        ): F[LeiosFetch.Message] =
-          channel.recvObserved(
-            Progress.MessageLimit.of(Word64.fromUnsigned(limit.toLong)),
-            progress,
-            observer.receiving,
-            ProtocolDeadline.After(busy),
-            state.toString
-          )(LeiosFetch.incremental(state))
-        def sent: F[Unit] = Clock[F].monotonic.flatMap(observer.sent)
 
   private def drive[F[_], A](
       channel: MuxChannel[F],
       next: Raise[F, NetworkError] ?=> F[Instruction[F, A]],
-      depth: Int,
-      driver: Driver[F]
+      settings: Settings,
+      progress: Progress.Observer[F],
+      observer: LeiosFetchObserver[F]
   )(using F: Async[F], raise: Raise[F, NetworkError]): F[A] =
     val id = Protocols.LeiosFetch
     def illegal[B](cause: NetworkError.Violation)(using Raise[F, NetworkError]): F[B] =
       NetworkError.IllegalTransition(id, cause).raise[F, B]
     def send(message: LeiosFetch.Message)(using Raise[F, NetworkError]): F[Unit] =
       LeiosFetch.encode(message).fold(e => illegal(ProtocolError.Leios(e)), channel.send)
+    def sent: F[Unit] = Clock[F].monotonic.flatMap(observer.sent)
+    def receive(state: LeiosFetch.State, limit: Int)(using
+        Handle[F, NetworkError]
+    ): F[LeiosFetch.Message] =
+      channel.recvObserved(
+        Progress.MessageLimit.of(Word64.fromUnsigned(limit.toLong)),
+        progress,
+        observer.receiving,
+        ProtocolDeadline.After(settings.busyTimeout),
+        state.toString
+      )(LeiosFetch.incremental(state))
     for
       pending <- Queue.unbounded[F, Option[LeiosFetchJob[F]]]
       arrived <- Queue.unbounded[F, Unit]
@@ -213,7 +181,7 @@ object LeiosFetchPipelined:
               pending.offer(None) *> result.complete(a).void
           case Right(job) =>
             if n == 0 then dispatch(n, job)
-            else if n >= depth then arrived.take *> dispatch(n - 1, job)
+            else if n >= settings.depth then arrived.take *> dispatch(n - 1, job)
             else arrived.tryTake.flatMap(_.fold(dispatch(n, job))(_ => dispatch(n - 1, job)))
         def dispatch(n: Int, job: LeiosFetchJob[F]): F[Unit] =
           val (actions, request) = job match
@@ -223,7 +191,7 @@ object LeiosFetchPipelined:
               (actions, LeiosFetch.Message.BlockTxsRequest(point, b))
           // the receiver has the request before the peer can: as the object says
           actions.beforeDispatch.ifM(
-            pending.offer(Some(job)) *> send(request) *> driver.sent *> go1(n + 1),
+            pending.offer(Some(job)) *> send(request) *> sent *> go1(n + 1),
             go1(n)
           )
         go1(0)
@@ -237,13 +205,13 @@ object LeiosFetchPipelined:
             case None => F.unit
             case Some(LeiosFetchJob.Block(_, actions, onReply)) =>
               actions.beforeReceive *>
-                driver.receive(LeiosFetch.State.Block, LeiosFetch.BlockByteLimit).flatMap {
+                receive(LeiosFetch.State.Block, LeiosFetch.BlockByteLimit).flatMap {
                   case LeiosFetch.Message.Block(eb) => handed(actions)(onReply(eb))
                   case other                        => unexpected(other)
                 } *> loop
             case Some(LeiosFetchJob.BlockTxs(_, _, actions, onReply)) =>
               actions.beforeReceive *>
-                driver.receive(LeiosFetch.State.BlockTxs, LeiosFetch.BlockTxsByteLimit).flatMap {
+                receive(LeiosFetch.State.BlockTxs, LeiosFetch.BlockTxsByteLimit).flatMap {
                   case LeiosFetch.Message.BlockTxs(txs) => handed(actions)(onReply(txs))
                   case other                            => unexpected(other)
                 } *> loop

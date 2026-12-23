@@ -20,7 +20,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosClaim,
   LeiosJobId,
   OfferedHalves,
-  PeerOffer
+  PeerOffer,
+  StdGen
 }
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   AlreadyEmitted,
@@ -28,12 +29,14 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   AttemptKey,
   ClientRef,
   EbProgress,
+  FetchOutstanding,
   FetchRequest,
   MonotonicTime,
   Work,
   WorkCapacities,
   WorkCapacity
 }
+import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.rbHash
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, Settled}
 import xyz.kd5ujc.scarab.node.{
@@ -61,7 +64,10 @@ class FetchKernelSuite extends FailsOnUncaught:
   import FetchKernelSuite.*
 
   private def simulated(name: String)(scenario: IO[Unit] ?=> IO[Unit])(using munit.Location): Unit =
-    test(name)(Settled(settle => scenario(using settle)))
+    test(name)(settling(scenario))
+
+  private def settling(scenario: IO[Unit] ?=> IO[Unit]): IO[Unit] =
+    Settled(settle => scenario(using settle))
 
   private def settled(using settle: IO[Unit]): IO[Unit] = settle
 
@@ -76,6 +82,26 @@ class FetchKernelSuite extends FailsOnUncaught:
         )
       )
     )
+
+  // `ElectionId (leiosClaimSlot claim) (announcementElectee announcement)` (`Kernel.hs:793-796` at
+  // ouroboros-consensus ee9649b0), whatever slot the announcement's own election names
+  test("a claim's slot and its announcement's electee name the election focused") {
+    val pool = Bytes(Vector.fill(28)(5.toByte))
+    val announcement =
+      AnnouncementFields(ElId(slot(99), pool), fixture.point.hash, fixture.size)
+    assertEquals(
+      FetchKernel
+        .focused(
+          FetchOutstanding.empty[Long](StdGen.mk(0), slot(0)),
+          LeiosClaim(slot(10), rbHash(1)),
+          announcement
+        )
+        .elFocus
+        .keySet
+        .toVector,
+      Vector(ElId(slot(10), pool))
+    )
+  }
 
   // `announcementRetention` (`Ownership.hs:1313-1327` at ee9649b0)
   simulated("announcement processing does not evict a retained body")(
@@ -125,38 +151,40 @@ class FetchKernelSuite extends FailsOnUncaught:
   )
 
   // `fullForgedAdmission` (`Ownership.hs:461-517` at ee9649b0)
-  simulated("full forged admission rolls back acceptance, metadata and forge claims")(
-    for
-      gate <- hold
-      r <- rig(landing = {
-        case Write.Body(_)   => gate.pass
-        case Write.Txs(_, _) => IO.unit
-      })
-      firstFour = (0 to 3).toVector.map(at)
-      fifth = at(4)
-      _ <- r.live(
-        for
-          _ <- firstFour.traverse_(r.forge(_))
-          _ <- settled
-          waiting <- r.forge(fifth).start
-          _ <- settled
-          accepted <- r.seen(fifth)
-          claims <- r.claimed
-          focus <- r.focused
-          _ <- waiting.cancel
-          _ <- gate.release
-          _ <- r.forge(fifth) *> r.ctx.awaitNotes(10)
-          acceptedThen <- r.seen(fifth)
-          writes <- r.writer.writes
-        yield
-          assertEquals(accepted, false)
-          assertEquals(claims, firstFour.map(_.point).toSet)
-          assertEquals(focus, firstFour.map(_.point).toSet)
-          assertEquals(acceptedThen, true)
-          assertEquals(writes, (firstFour :+ fifth).map(a => Write.Body(a.point)))
-      )
-      claims <- r.claimed
-    yield assertEquals(claims, Set.empty[EbPoint])
+  test("full forged admission rolls back acceptance, metadata and forge claims")(
+    settling(
+      for
+        gate <- hold
+        r <- rig(landing = {
+          case Write.Body(_)   => gate.pass
+          case Write.Txs(_, _) => IO.unit
+        })
+        firstFour = (0 to 3).toVector.map(at)
+        fifth = at(4)
+        _ <- r.live(
+          for
+            _ <- firstFour.traverse_(r.forge(_))
+            _ <- settled
+            waiting <- r.forge(fifth).start
+            _ <- settled
+            accepted <- r.seen(fifth)
+            claims <- r.claimed
+            focus <- r.focused
+            _ <- waiting.cancel
+            _ <- gate.release
+            _ <- r.forge(fifth) *> r.ctx.awaitNotes(10)
+            acceptedThen <- r.seen(fifth)
+            writes <- r.writer.writes
+          yield
+            assertEquals(accepted, false)
+            assertEquals(claims, firstFour.map(_.point).toSet)
+            assertEquals(focus, firstFour.map(_.point).toSet)
+            assertEquals(acceptedThen, true)
+            assertEquals(writes, (firstFour :+ fifth).map(a => Write.Body(a.point)))
+        )
+        claims <- r.claimed
+      yield assertEquals(claims, Set.empty[EbPoint])
+    )
   )
 
   // `forgeJoin` (`Ownership.hs:519-574` at ee9649b0)

@@ -4,7 +4,7 @@
    "class": "Mirror",
    "digest": "b718a1882cb583cb",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "note": "the offsets a NonEmptySet, since every job covers at least one transaction (mkJobPool)",
    "structure": "same",
@@ -25,7 +25,7 @@
    "class": "Mirror",
    "digest": "6cc8bea165a9d58f",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "note": "IntMap and IntSet as SortedMap and NonEmptySet, in the same ascending order",
    "structure": "same",
@@ -46,7 +46,7 @@
    "class": "Mirror",
    "digest": "3ff21f1aba0a7abd",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "note": "the multiplicity an Int, as LeiosJobMultiplicity's",
    "structure": "same",
@@ -67,7 +67,7 @@
    "class": "Mirror",
    "digest": "dc5ff8b1d6d959e8",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -87,7 +87,7 @@
    "class": "Mirror",
    "digest": "f370a4a7e9e01aac",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -107,7 +107,7 @@
    "class": "Mirror",
    "digest": "ff6f841cbbea2c2a",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -127,7 +127,7 @@
    "class": "Mirror",
    "digest": "08481076db2df08b",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -147,7 +147,7 @@
    "class": "Mirror",
    "digest": "5f6fd54e174c3ebd",
    "evidence": [
-    "LeiosFetchLogicSuite",
+    "LeiosJobsSuite",
     "StdGenSuite"
    ],
    "note": "the lowest bucket with an id not excluded, the index drawn by the reference's StdGen into its ids ascending",
@@ -169,7 +169,7 @@
    "class": "Mirror",
    "digest": "bdba68401100505a",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -189,7 +189,7 @@
    "class": "Mirror",
    "digest": "f7030e541d99c21a",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -209,7 +209,7 @@
    "class": "Mirror",
    "digest": "85373366657727eb",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "note": "the byte sum modulo 2^32 as the reference's Word32",
    "structure": "same",
@@ -230,7 +230,7 @@
    "class": "Mirror",
    "digest": "00f467ef9c15dda4",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -250,7 +250,7 @@
    "class": "Mirror",
    "digest": "fbbd00f7d4c4503f",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -270,7 +270,7 @@
    "class": "Mirror",
    "digest": "86f1980b3d0193c8",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosJobsSuite"
    ],
    "structure": "same",
    "upstream": [

@@ -81,7 +81,7 @@ final class FetchClient[F[_], P, A, G, E](
               .from(FetchConfig.MaxIngressBytes.toBigInt.toLong)
               .fold(
                 NetworkError.Unjudged(Protocols.LeiosFetch, _).raise[F, Unit],
-                LeiosFetchPipelined.observed(
+                LeiosFetchPipelined.run(
                   channel,
                   next(client, late.complete(_).void),
                   observer(client),

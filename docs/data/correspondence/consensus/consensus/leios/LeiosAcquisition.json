@@ -4,8 +4,7 @@
    "class": "Mirror",
    "digest": "d0a27fd68c19757d",
    "evidence": [
-    "LeiosFetchArrivalSuite",
-    "LeiosFetchLogicSuite"
+    "RepliesSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -25,8 +24,7 @@
    "class": "Mirror",
    "digest": "7b657404f2c064f2",
    "evidence": [
-    "LeiosFetchArrivalSuite",
-    "LeiosFetchLogicSuite"
+    "RepliesSuite"
    ],
    "note": "the closure's size unbounded, as a BigInt, where the reference has an Int",
    "structure": "same",

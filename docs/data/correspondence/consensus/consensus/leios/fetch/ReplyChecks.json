@@ -4,7 +4,7 @@
    "class": "Mirror",
    "digest": "da0e7af954cc68fa",
    "evidence": [
-    "LeiosFetchLogicSuite",
+    "LeiosJobsSuite",
     "RepliesSuite"
    ],
    "note": "the count check and the alignment of the answer with the offsets asked for, as a pure function",
@@ -26,7 +26,7 @@
    "class": "Mirror",
    "digest": "6bc28f18a372fc50",
    "evidence": [
-    "LeiosFetchLogicSuite",
+    "LeiosJobsSuite",
     "RepliesSuite"
    ],
    "structure": "same",
@@ -47,7 +47,7 @@
    "class": "Mirror",
    "digest": "ba86dca8c102481c",
    "evidence": [
-    "LeiosFetchLogicSuite",
+    "LeiosJobsSuite",
     "RepliesSuite"
    ],
    "note": "the byte sum into a Word32 as the reference's fromIntegral",
@@ -69,7 +69,6 @@
    "class": "Mirror",
    "digest": "be892ee09afeff6f",
    "evidence": [
-    "LeiosFetchLogicSuite",
     "RepliesSuite"
    ],
    "note": "the refusals of a transactions answer the pure checks give; LeiosFetchFault is the whole type",

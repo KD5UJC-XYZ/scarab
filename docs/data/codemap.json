@@ -1208,15 +1208,14 @@
     {
       "module": "consensus",
       "path": "consensus/leios",
-      "responsibility": "The Leios build's endorser-block fetch decision: the fetch state, the decision over the peers' offers, the closure's jobs and the reference's StdGen it draws them with",
+      "responsibility": "What the Leios build's fetch shares with its voting and its notifications: points, offers and sizes, the closure's jobs and the reference's StdGen they are drawn with",
       "entryPoints": [
-        "LeiosOutstanding",
-        "LeiosFetchLogic",
         "LeiosJobPool",
         "StdGen"
       ],
       "suites": [
-        "LeiosFetchLogicSuite",
+        "LeiosJobsSuite",
+        "LeiosFetchTypesSuite",
         "StdGenSuite"
       ],
       "docs": [
@@ -1226,7 +1225,7 @@
     {
       "module": "consensus",
       "path": "consensus/leios/fetch",
-      "responsibility": "The pure parts of the LeiosFetch client of rc-2026w51, not used by the node yet: its checked configuration, a request, the ledger of live requests, a request's deadline, a peer's stall score, the origins of a closure, the request runtime's state and its transitions, what is wanted, and the decision of what is asked of which peer",
+      "responsibility": "The pure parts of the LeiosFetch client of rc-2026w51: its checked configuration, a request, the ledger of live requests, a request's deadline, a peer's stall score, the origins of a closure, the request runtime's state and its transitions, what is wanted, and the decision of what is asked of which peer",
       "entryPoints": [
         "FetchConfig",
         "FetchRequest",
@@ -1584,17 +1583,25 @@
     {
       "module": "node",
       "path": "node/leiosfetch",
-      "responsibility": "The bounded queues of announcements and forged endorser blocks, and the receipt tasks that settle the fetch's accepted writes; and, not used by the node yet, the rest of rc-2026w51's LeiosFetch client: the signal its coordinator waits for, and the facts its clients and coordinator share, in one Ref",
+      "responsibility": "The Leios build's fetch as rc-2026w51 runs it: the facts its peers, clients, workers and coordinator share, in one Ref, the coordinator with the signal it waits for, the bounded queues of announcements, forged endorser blocks and received bodies, and the receipt tasks that settle its accepted writes",
       "entryPoints": [
-        "WriteReceipts",
+        "FetchShared",
+        "FetchKernel",
+        "FetchPeers",
+        "FetchClient",
+        "Replies",
+        "FetchFacts",
         "OwnedWorkers",
         "ReceiptTasks",
-        "Readiness",
-        "FetchFacts"
+        "Readiness"
       ],
       "suites": [
         "LeiosAdmissionSuite",
-        "LeiosWriteReceiptsSuite",
+        "FetchKernelSuite",
+        "FetchPeersSuite",
+        "FetchClientSuite",
+        "RepliesSuite",
+        "RepliesOwnershipSuite",
         "ReceiptTasksSuite",
         "ReadinessSuite",
         "FetchFactsSuite"

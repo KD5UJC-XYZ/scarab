@@ -231,10 +231,7 @@ final class FetchKernel[F[_], P: Order, E](
     (consume.flatMap(batch =>
       outstanding.update(o =>
         batch.foldLeft(o) { case (acc, (claim, announcement)) =>
-          acc.focusCertifiedEb(
-            ElId(claim.slot, announcement.election.pool),
-            announcement.ebHash
-          )
+          FetchKernel.focused(acc, claim, announcement)
         }
       )
     ) *> facts.readiness.signal).foreverM
@@ -248,6 +245,19 @@ final class FetchKernel[F[_], P: Order, E](
       facts.pruneTo(immutableTip)
 
 object FetchKernel:
+  /** `focus` (`Kernel.hs:793-796` at ee9649b0): the election a verified claim's slot and its
+    * announcement's electee name, moved to the endorser block it certifies.
+    */
+  def focused[P](
+      outstanding: FetchOutstanding[P],
+      claim: LeiosClaim,
+      announcement: AnnouncementFields
+  ): FetchOutstanding[P] =
+    outstanding.focusCertifiedEb(
+      ElId(claim.slot, announcement.election.pool),
+      announcement.ebHash
+    )
+
   /** What one pass of the decision forecasts from the immutable tip, all from one reading of it
     * (`forecastEbBounds` and `mbHorizon`, `Kernel.hs:549-580` at d6856cd1): the ledger's bounds on
     * an endorser block of a slot, `E` why they cannot be forecast; and, for the current slot, how

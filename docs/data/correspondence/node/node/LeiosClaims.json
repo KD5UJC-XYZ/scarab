@@ -4,7 +4,8 @@
    "class": "Mirror",
    "digest": "02ca5a98b76b7cd9",
    "evidence": [
-    "LeiosFocusSuite"
+    "LeiosClaimsSuite",
+    "FetchKernelSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -24,7 +25,8 @@
    "class": "Mirror",
    "digest": "f869389b7f176cda",
    "evidence": [
-    "LeiosFocusSuite",
+    "LeiosClaimsSuite",
+    "FetchKernelSuite",
     "LeiosClaimCheckSuite"
    ],
    "structure": "same",
@@ -46,7 +48,8 @@
    "digest": "efe5ea92bd1de674",
    "evidence": [
     "LeiosClaimsPruningSuite",
-    "LeiosFocusSuite"
+    "LeiosClaimsSuite",
+    "FetchKernelSuite"
    ],
    "structure": "same",
    "upstream": [

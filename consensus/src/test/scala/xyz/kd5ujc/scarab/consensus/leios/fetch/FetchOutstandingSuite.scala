@@ -19,7 +19,7 @@ import xyz.kd5ujc.scarab.protocol.EbPoint
 import FetchDecisionFixture.*
 
 /** `Test/Consensus/Leios/LeiosFetch/Decision.hs` of ouroboros-consensus ee9649b0, on
-  * [[FetchOutstanding]]. Its four cases of the priority tiers are in [[LeiosFetchLogicSuite]], with
+  * [[FetchOutstanding]]. Its four cases of the priority tiers are in [[PriorityTiersSuite]], with
   * the function they test, and its `Bookkeeping` is [[FetchBookkeepingSuite]]. After them, cases of
   * Scarab's own for the forge's states and the start-up seeding, which the reference tests through
   * its reply handlers.

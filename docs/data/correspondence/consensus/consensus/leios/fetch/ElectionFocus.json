@@ -4,8 +4,7 @@
    "class": "Mirror",
    "digest": "347a0d64a15881b9",
    "evidence": [
-    "FetchOutstandingSuite",
-    "LeiosFetchLogicSuite"
+    "FetchOutstandingSuite"
    ],
    "structure": "same",
    "upstream": [

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.data.NonEmptyVector
 import cats.effect.{Deferred, IO, Ref}
 import cats.effect.std.Queue
 import cats.mtl.Raise
@@ -12,7 +11,6 @@ import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds, LeiosFetchRequest}
 import xyz.kd5ujc.scarab.network.{
   FailsOnUncaught,
   Fibers,
@@ -40,13 +38,14 @@ import Peers.*
   * before its request's send has returned. A request is told by the slot of its point.
   */
 class LeiosFetchPipelinedSuite extends FailsOnUncaught:
-  private def request(n: Int): LeiosFetchRequest.Block =
-    val one = BytesSize.wrap(1)
-    LeiosFetchRequest.Block(
-      EbPoint(slot(n.toLong), EbHash.fromBytes(Bytes(Vector.fill(32)(1)))),
-      one,
-      EbBounds(one, one, Word64.fromUnsigned(1L))
-    )
+  private def point(n: Int): EbPoint =
+    EbPoint(slot(n.toLong), EbHash.fromBytes(Bytes(Vector.fill(32)(1))))
+
+  /** What the client is given, in order: requests, and then its stop. */
+  private final case class Requests(queue: Queue[IO, Option[Int]]):
+    def offer(n: Int, more: Int*): IO[Unit] =
+      (n +: more.toVector).traverse_(m => queue.offer(Some(m)))
+    def terminate: IO[Unit] = queue.offer(None)
 
   /** What the test sees and moves of a run. `received` are the messages that reached the server,
     * `None` for `MsgDone`; `outstanding` how many of them the server had yet to answer, now and at
@@ -54,7 +53,7 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
     * oldest request not answered yet.
     */
   private final case class Run(
-      requests: LeiosRequestsToSend[IO],
+      requests: Requests,
       received: Ref[IO, Vector[Option[Int]]],
       outstanding: Ref[IO, (Int, Int)],
       handled: Ref[IO, Vector[Int]],
@@ -63,7 +62,7 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
       settle: IO[Unit]
   ):
     def offer(n: Int, more: Int*): IO[Unit] =
-      requests.offer(NonEmptyVector.of(n, more*).map(request))
+      requests.offer(n, more*)
 
     /** What has reached the server, what was handled and how the client ended, once every fiber has
       * done all it can.
@@ -71,14 +70,12 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
     def observed: IO[(Vector[Option[Int]], Vector[Int], Option[Either[NetworkError, Unit]])] =
       settle *> (received.get, handled.get, ended.tryGet).tupled
 
-  /** `test` beside the client, run over the requests `test` offers from the state `before` leaves.
-    * `onReply` is called with each reply handed on, and what it gives is run once the reply is
-    * recorded.
+  /** `test` beside the client, run over the requests `test` offers. `onReply` is called with each
+    * reply handed on, and what it gives is run once the reply is recorded.
     */
   private def running[A](
       settle: IO[Unit],
       settings: LeiosFetchPipelined.Settings = LeiosFetchPipelined.Settings(),
-      before: LeiosRequestsToSend[IO] => IO[Unit] = _ => IO.unit,
       onReply: Int => Net ?=> IO[Unit] = _ => IO.unit,
       actions: Int => LeiosFetchJobActions[IO] = _ => LeiosFetchJobActions.none,
       channel: MuxChannel[IO] => MuxChannel[IO] = identity
@@ -88,34 +85,26 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
         for
           cc <- c.channel(Protocols.LeiosFetch)
           sc <- s.channel(Protocols.LeiosFetch)
-          requests <- LeiosRequestsToSend.create[IO]
-          _ <- before(requests)
+          requests <- Queue.unbounded[IO, Option[Int]].map(Requests(_))
           received <- Ref.of[IO, Vector[Option[Int]]](Vector.empty)
           outstanding <- Ref.of[IO, (Int, Int)]((0, 0))
           handled <- Ref.of[IO, Vector[Int]](Vector.empty)
           answers <- Queue.unbounded[IO, Unit]
           ended <- Deferred[IO, Either[NetworkError, Unit]]
           client = typed(
-            LeiosFetchPipelined.run[IO, Unit](
+            LeiosFetchRig.unobserved(
               channel(cc),
-              LeiosFetchJobs
-                .next(
-                  requests,
-                  LeiosFetchJobs.of[IO](
-                    _,
-                    (asked, _) =>
-                      val n = asked.point.slot.toBigInt.toInt
+              requests.queue.take.map(
+                _.toRight(()).map(n =>
+                  LeiosFetchJob.Block(
+                    point(n),
+                    actions(n),
+                    _ =>
                       val handling = onReply(n)
                       handled.update(_ :+ n) *> handling
-                    ,
-                    (_, _) => IO.unit
                   )
                 )
-                .map(_.map {
-                  case LeiosFetchJob.Block(point, _, onReply) =>
-                    LeiosFetchJob.Block(point, actions(point.slot.toBigInt.toInt), onReply)
-                  case other => other
-                }),
+              ),
               settings
             )
           ).flatMap(ended.complete).void
@@ -277,7 +266,7 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
 
   test("the clean-up of a reply's handler runs when the reply is refused") {
     val fault = NetworkError.LeiosFetchInvalidReply(
-      LeiosFetchFault.TxsCountMismatch(request(1).point, received = 0, requested = 1)
+      LeiosFetchFault.TxsCountMismatch(point(1), received = 0, requested = 1)
     )
     Settled(settle =>
       Ref.of[IO, Vector[Hook]](Vector.empty).flatMap { seen =>
@@ -400,7 +389,7 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
 
   test("a reply drained after the stop is not given to its request at all") {
     // counted as the callback is called, not as what it gives is run: the node's hashes the body
-    // before it gives anything (`LeiosFetchArrival.block`)
+    // before it gives anything ([[leiosfetch.Replies.block]])
     val calls = new AtomicInteger(0)
     Settled(settle =>
       running(
@@ -446,19 +435,6 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
     )
   }
 
-  test("stop wins over an available job in the same transaction") {
-    Settled(settle =>
-      running(
-        settle,
-        before = r => r.offer(NonEmptyVector.one(request(1))) *> r.terminate
-      )(
-        _.observed.map(seen =>
-          assertEquals(seen, (Vector(None), Vector.empty[Int], Some(Right(()))))
-        )
-      )
-    )
-  }
-
   test("a stop before a request queued after it puts MsgDone next on the wire") {
     Settled(settle =>
       running(settle) { run =>
@@ -474,7 +450,7 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
   test("a client waiting for work ends with the failure of a reply it left outstanding") {
     val fault =
       NetworkError.LeiosFetchInvalidReply(
-        LeiosFetchFault.TxsCountMismatch(request(1).point, received = 0, requested = 1)
+        LeiosFetchFault.TxsCountMismatch(point(1), received = 0, requested = 1)
       )
     Settled(settle =>
       running(settle, onReply = _ => fault.raise[IO, Unit]) { run =>

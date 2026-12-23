@@ -8,7 +8,7 @@ import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import fs2.Stream
 import scala.collection.immutable.SortedMap
-import scala.concurrent.duration.Duration
+import scala.concurrent.duration.{Duration, FiniteDuration}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
@@ -32,10 +32,14 @@ import xyz.kd5ujc.scarab.network.{
   HotBundle,
   IngressLimits,
   KeepAliveRtt,
+  LeiosFetchObserver,
+  LeiosFetchPipelined,
   Mux,
+  MuxChannel,
   NetworkError,
   NodeToNode,
-  NodeToNodeServer
+  NodeToNodeServer,
+  Progress
 }
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.node.leiosfetch.{
@@ -48,7 +52,7 @@ import xyz.kd5ujc.scarab.node.leiosfetch.{
   Readiness
 }
 import xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex
-import xyz.kd5ujc.scarab.protocol.{EbPoint, NtnVersion, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetch, NtnVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
   LeiosEb,
@@ -182,7 +186,7 @@ object LeiosFetchRig:
   val unmeasured: IO[KeepAliveRtt.Reader[IO]] =
     KeepAliveRtt.Registration.resource[IO].use(registration => IO.pure(registration.reader))
 
-  private def failing[E]: Raise[IO, E] = new Raise[IO, E]:
+  def failing[E]: Raise[IO, E] = new Raise[IO, E]:
     def functor: Functor[IO] = summon
     def raise[E2 <: E, A](e: E2): IO[A] = IO.raiseError(new AssertionError(e.toString))
 
@@ -233,11 +237,22 @@ object LeiosFetchRig:
       .allow[ForgeError](node.onForged.forged(anc, eb))
       .rescue(e => IO.raiseError(new AssertionError(e.toString)))
 
-  /** Every announcement queued for its election's focus registered, as the node's worker does. */
-  def focused[P](shared: LeiosFetchShared[IO, P]): IO[Int] =
-    shared.receipts.takenAnnouncements
-      .flatTap(_.traverse_(LeiosFetchKernel.registered(shared, _)))
-      .map(_.size)
+  /** The LeiosFetch client over `next` , with nobody told of what arrives and what is sent. */
+  def unobserved(
+      channel: MuxChannel[IO],
+      next: Raise[IO, NetworkError] ?=> IO[LeiosFetchPipelined.Instruction[IO, Unit]],
+      settings: LeiosFetchPipelined.Settings = LeiosFetchPipelined.Settings()
+  )(using Raise[IO, NetworkError]): IO[Unit] =
+    val nobody = new LeiosFetchObserver[IO]:
+      def receiving(using Raise[IO, NetworkError]): IO[Progress.ReceiveScope[IO]] =
+        IO.pure(Progress.ReceiveScope(IO.unit, IO.unit, (_, _) => IO.unit, _ => IO.unit))
+      def sent(at: FiniteDuration): IO[Unit] = IO.unit
+    Progress.ChunkBound
+      .from(LeiosFetch.BlockTxsByteLimit.toLong)
+      .fold(
+        e => IO.raiseError(new AssertionError(e.toString)),
+        LeiosFetchPipelined.run[IO, Unit](channel, next, nobody, _, settings)
+      )
 
   /** `anc` accepted and relayed by `central` , with nothing owed for it. */
   def announced(

@@ -3,7 +3,7 @@
   "class node.leiosfetch.FetchKernel": {
    "class": "Gap",
    "digest": "bfa98e56ba96719a",
-   "note": "the admissions, workers, decision loop, focuser and pruning of the reference's kernel over the shared facts; the acceptance of an announcement and its admission are one transaction there and here a step taken under the announcement state's cell, which each worker passes before it acts; its policy events and detail traces are not told, and no part of the node uses it yet (#1809)",
+   "note": "the admissions, workers, decision loop, focuser and pruning of the reference's kernel over the shared facts; the acceptance of an announcement and its admission are one transaction there and here a step taken under the announcement state's cell, which each worker passes before it acts; its policy events and detail traces are not told (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -124,7 +124,7 @@
   },
   "def node.leiosfetch.FetchKernel#focusForever": {
    "class": "Mirror",
-   "digest": "57ddb241ca64a9bf",
+   "digest": "8e5bf1cddaec24ec",
    "evidence": [
     "FetchKernelSuite"
    ],
@@ -185,11 +185,32 @@
     }
    ]
   },
+  "def node.leiosfetch.FetchKernel.focused": {
+   "class": "Mirror",
+   "digest": "86cd58a295ac5816",
+   "evidence": [
+    "FetchKernelSuite"
+   ],
+   "note": "the focus of one verified claim",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      793,
+      796
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosFetchCertificateFocuser"
+    }
+   ]
+  },
   "def node.leiosfetch.FetchKernel.initialized": {
    "class": "Mirror",
    "digest": "ae6e74811201240e",
    "evidence": [
-    "LeiosFetchKernelSuite"
+    "FetchOutstandingSuite"
    ],
    "note": "the state only: the facts are created beside it",
    "structure": "same",

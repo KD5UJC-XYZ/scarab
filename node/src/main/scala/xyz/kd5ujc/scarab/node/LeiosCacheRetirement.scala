@@ -17,7 +17,7 @@ import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
   * store is called, and it deletes nothing the store holds.
   *
   * The chain database is given this store and not the one it wraps, as it alone promotes. The fetch
-  * state's pruning evicts too, as the ledger's immutable tip moves ([[LeiosFetchKernel]]).
+  * state's pruning evicts too, as the ledger's immutable tip moves ([[leiosfetch.FetchKernel]]).
   */
 final class LeiosCacheRetirement[F[_]: FlatMap](cache: LeiosTxCache[F], store: LeiosStore[F])
     extends LeiosStore[F]:

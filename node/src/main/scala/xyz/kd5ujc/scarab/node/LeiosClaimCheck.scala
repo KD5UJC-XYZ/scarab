@@ -35,8 +35,8 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
   * matched against ([[BlockPool.Matched]]), which keeps it however the session's header history
   * moves after; a block forged here from the block it extends on the selection ([[forged]]), as the
   * forge does. A claim not held is verified, inserted and, if new, queued with that announcement in
-  * one step ([[LeiosClaims.established]]), which the Recovery Path ([[LeiosFocus]]) turns into an
-  * endorser block to fetch.
+  * one step ([[LeiosClaims.established]]), which the Recovery Path ([[leiosfetch.FetchKernel]])
+  * turns into an endorser block to fetch.
   *
   * A rejected claim makes the block invalid: its refusal ([[refusal]]) is recorded and its sender
   * blamed by the selection worker, which runs no chain selection for it. A certificate whose claim

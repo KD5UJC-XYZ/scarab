@@ -19,6 +19,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   FetchRequest
 }
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
+import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.protocol.{LeiosFetchFault, TxLocation}
 import xyz.kd5ujc.scarab.storage.{
@@ -96,6 +97,111 @@ class RepliesSuite extends FailsOnUncaught:
       )
     )
   }
+
+  // `checkedEb`'s `deserialiseEndorserBlock` refuses it (`decodeListLikeEnforceNoDuplicates`,
+  // `Client/Replies.hs:296-301, 353-354` at ouroboros-consensus e22007791)
+  test("a body that lists a transaction twice does not decode") {
+    val (x, y) = (fixture.txs(0), fixture.txs(1))
+    val raw =
+      LeiosEb.encode(Vector(x, y, x).map(t => LeiosEb.hashTx(t) -> word32(sized(t))))
+    val twice = point.copy(hash = hashOf(raw))
+    Replies.validated(fixture.request().copy(point = twice), raw) match
+      case Left(LeiosFetchFault.BlockUndecodable(p, LeiosEb.Error.Undecodable(_))) =>
+        assertEquals(p, twice)
+      case other => fail(s"not refused as undecodable: $other")
+  }
+
+  // `decodeSerialisedEndorserBlock` keeps an indefinite map indefinite, the client hashes those
+  // bytes and the store holds them (`Leios/Types.hs:438-479`, `Client/Replies.hs:280-287` at
+  // ouroboros-consensus e22007791); block application resolves the endorser block from them
+  over("a body sent as an indefinite map is taken: its hash the bytes', stored as they came")(
+    store =>
+      val canonical = forgedBlock.eb
+      val sent =
+        Bytes(Vector(0xbf.toByte)) ++ canonical.encoded.drop(1) ++ Bytes(Vector(0xff.toByte))
+      val block = blockOf(
+        5,
+        LeiosEb.decode(sent).fold(e => fail(e.toString), identity),
+        forgedBlock.txs
+      )
+      for
+        ctx <- context(store, block)
+        _ <- ctx.live(
+          for
+            _ <- acquireBody(ctx, block)
+            request <- ctx.closureRequest(block.point)
+            _ <- ctx.receiveTxs(peer, request, block.txs)
+          yield ()
+        )
+        references <- ok(store.lookupEbBody(block.point))
+        held <- ok(store.lookupEbClosure(block.point))
+      yield
+        assertNotEquals(block.point.hash, hashOf(canonical.encoded))
+        assertEquals(references, Some(sent))
+        DijkstraClosure.resolveEndorserBlock(block.point.hash, references, held) match
+          case Right(resolved) =>
+            assertEquals(resolved.references.original, sent)
+            assertEquals(resolved.references.hash, block.point.hash)
+            assertEquals(resolved.transactions.size, block.txs.size)
+          case Left(defect) => fail(s"not resolved: $defect")
+  )
+
+  over("a transaction whose recorded place holds nothing is fetched, and the closure completed")(
+    store =>
+      // the cache names a place the store has collected since
+      val older = blockOf(4, fixture.txs(1), ascii("another tx"))
+      for
+        ctx <- context(store)
+        _ <- ctx.cache.insertBody(older.point, older.eb)
+        _ <- ctx.cache.insertLandedTxs(
+          older.point,
+          Vector(0 -> LeiosEb.hashTx(fixture.txs(1))),
+          TxState.Inserted(())
+        )
+        _ <- ctx.live(
+          for
+            _ <- acquireBody(ctx)
+            request <- ctx.closureRequest(point)
+            _ = assertEquals(
+              request.jobs.toSortedMap.values.toVector.flatMap(_.offsets.toSortedSet.toVector),
+              Vector(0, 1)
+            )
+            _ <- ctx.receiveTxs(peer, request, fixture.txs)
+          yield ()
+        )
+        notes <- ctx.notes
+        whole <- ok(store.lookupEbClosure(point))
+      yield
+        assertEquals(notes, full(fixture))
+        assertEquals(whole.map(_.map(_._2)), Some(fixture.txs))
+  )
+
+  // the jobs of the two points have the same numbers: a settled reply is told by its point
+  over("a reply for a pruned point retires none of the jobs of the same hash's newer point")(
+    store =>
+      val newer = fixture.at(8)
+      for
+        ctx <- context(store)
+        _ <- ctx.live(
+          for
+            _ <- acquireBody(ctx)
+            stale <- ctx.closureRequest(point)
+            _ <- ctx.outstanding.update(o => announced(o.prunedToImmTip(slot(6)), newer.point))
+            _ <- ctx.receive(peer, newer) *> ctx.awaitNotes(2)
+            before <- ctx.progress(newer.point)
+            _ <- ctx.receiveTxs(peer, stale, fixture.txs)
+            after <- ctx.progress(newer.point)
+            _ = assertEquals(after, before)
+            fresh <- ctx.closureRequest(newer.point)
+            _ <- ctx.receiveTxs(peer, fresh, fixture.txs)
+          yield ()
+        )
+        notes <- ctx.notes
+      yield assertEquals(
+        notes,
+        Vector(Note.Body(point), Note.Body(newer.point), Note.Closure(newer.point))
+      )
+  )
 
   private val one = BytesSize.wrap(1L)
 

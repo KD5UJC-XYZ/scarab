@@ -42,7 +42,7 @@
   },
   "def node.leiosfetch.FetchClient#run": {
    "class": "Mirror",
-   "digest": "b4b157ade6477743",
+   "digest": "ab14dc178b7ff72f",
    "evidence": [
     "FetchClientSuite"
    ],

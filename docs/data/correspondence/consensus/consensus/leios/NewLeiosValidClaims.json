@@ -4,7 +4,8 @@
    "class": "Mirror",
    "digest": "7e3a084676b2cd3e",
    "evidence": [
-    "LeiosFocusSuite"
+    "LeiosClaimsSuite",
+    "FetchKernelSuite"
    ],
    "note": "The queue as a value, held with the claims in one cell (LeiosClaims), in place of the TQueue: a claim is queued in the step that inserts it, as the reference writes the queue in the transaction that inserts it.",
    "structure": "same",
@@ -25,7 +26,8 @@
    "class": "Mirror",
    "digest": "897356c6d51bed5f",
    "evidence": [
-    "LeiosFocusSuite"
+    "LeiosClaimsSuite",
+    "FetchKernelSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -45,7 +47,8 @@
    "class": "Mirror",
    "digest": "a67e6a596279dcd5",
    "evidence": [
-    "LeiosFocusSuite"
+    "LeiosClaimsSuite",
+    "FetchKernelSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -65,7 +68,8 @@
    "class": "Mirror",
    "digest": "fc7c3a05dbeb15f3",
    "evidence": [
-    "LeiosFocusSuite"
+    "LeiosClaimsSuite",
+    "FetchKernelSuite"
    ],
    "structure": "same",
    "upstream": [

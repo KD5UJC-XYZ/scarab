@@ -3541,6 +3541,11 @@ object Main extends IOApp:
             problem => fatalSink(Fatal.Internal(problem)),
             cause => fatalSink(Fatal.Defect(cause))
           )
+          // The kernel takes the claims for the Recovery Path (`leiosFetchCertificateFocuser`,
+          // `LeiosFetch/Kernel.hs` 764-796 at ouroboros-consensus ee9649b0): each claim the check
+          // newly establishes focuses its election on the endorser block it certifies, which is how
+          // one whose announcement was missed is fetched (issue 1566). The pool prunes the claims,
+          // with the acquired set.
           .flatMap(time =>
             node.kernel[LeiosFetchNode.Unforecast](
               time.currentSlot.map(_.map(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped)),
@@ -3552,10 +3557,6 @@ object Main extends IOApp:
                 )
               ),
               immutableTips(chain),
-              // the Recovery Path (`leiosFetchCertificateFocuser`, `LeiosFetch/Kernel.hs` 764-796
-              // at ee9649b0): each claim the check newly establishes focuses its election on the
-              // endorser block it certifies, which is how one whose announcement was missed is
-              // fetched (issue 1566); the claims are pruned by the pool, with the acquired set
               supply.leiosClaims.consume,
               fault =>
                 fatalSink(fault match

@@ -18,11 +18,22 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosNotifyPeerState,
   VoteElection
 }
-import xyz.kd5ujc.scarab.consensus.leios.fetch.{WorkCapacities, WorkCapacity}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  ArrivalBytes,
+  WorkAdmission,
+  WorkCapacities,
+  WorkCapacity,
+  WorkClosed
+}
 import xyz.kd5ujc.scarab.ledger.{LeiosHeader, PeerError}
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotification, Settled}
-import xyz.kd5ujc.scarab.node.leiosfetch.{FetchKernelSuite, KernelFault, MemoryLeiosWriter}
-import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.{forged, hold}
+import xyz.kd5ujc.scarab.node.leiosfetch.{
+  FetchFacts,
+  FetchKernelSuite,
+  KernelFault,
+  MemoryLeiosWriter
+}
+import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.{forged, forgedBlock, hold}
 import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.LeiosStoreError
@@ -44,14 +55,21 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
       landing: Write => IO[Unit] = _ => IO.unit,
       confirming: SortedSet[Int] => SortedSet[Int] = identity,
       capacities: WorkCapacities = WorkCapacities.default,
-      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun
+      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun,
+      txCache: Option[LeiosTxCache[IO]] = None
   ): IO[Rig] =
     for
       writer <- MemoryLeiosWriter.create(landing = landing, confirming = confirming)
       acquisitions <- LeiosAcquisitions.create[IO]
       acquired <- acquisitions.subscribed
       node <- LeiosFetchRig
-        .node(writer, acquisitions, slotOnset = slotOnset, capacities = capacities)
+        .node(
+          writer,
+          acquisitions,
+          slotOnset = slotOnset,
+          capacities = capacities,
+          txCache = txCache.fold(LeiosTxCache.create[IO])(IO.pure)
+        )
     yield Rig(node, writer, acquired)
 
   private val one: WorkCapacity = WorkCapacity.from(1).getOrElse(fail("not a capacity"))
@@ -130,6 +148,42 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
               assertEquals(acquired.size, 2)
           )
       )
+    )
+  )
+
+  /** Whether a forged endorser block given again is new work, the first no longer remembered. */
+  private def forgedAgain(r: Rig, a: Announced): IO[Boolean] =
+    given Raise[IO, WorkClosed.type] = LeiosFetchRig.failing
+    r.node.shared.facts.forged
+      .submit(a.point, FetchFacts.ForgedWork(forged, WorkAdmission.Completed()))
+      .map(_.newlyOwned)
+
+  // `sharedPruner` (`Ownership.hs:1331-1365` at ee9649b0)
+  test("the node's pruning retires announcements, body references and completed forge work")(
+    Settled(settle =>
+      for
+        cache <- LeiosTxCache.create[IO]
+        r <- rig(txCache = Some(cache))
+        refs = forgedBlock.refs
+        held = (
+          seen(r, first),
+          cache.classifyTxs(first.point, refs),
+          r.node.shared.outstanding.read.map(_.ebState.contains(first.point)),
+          forgedAgain(r, first)
+        ).tupled
+        both <- LeiosFetchRig
+          .running(r.node, None)
+          .surround(
+            (forge(r, first) *> settle *> held)
+              .product(r.node.prunedToImmTip(Word64.clamped(first.point.slot.toBigInt + 1)) *> held)
+          )
+        (before, after) = both
+      yield
+        assertEquals(
+          before,
+          (true, ArrivalBytes.extra(forgedBlock.closure), true, false)
+        )
+        assertEquals(after, (false, ArrivalBytes.evicted(forgedBlock.closure), false, true))
     )
   )
 
