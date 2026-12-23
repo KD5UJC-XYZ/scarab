@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.crypto.pq.jvm
+
+import cats.syntax.either.*
+import java.util.Arrays
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.pq.{PqAlgorithm, PqKesKey, PqKind, PqObject, PqShim}
+
+/** The signing side of the FN-DSA-512 leaf of the network's KES schemes, gouroboros 21e6ecb575's
+  * `fndsaLeaf` (`kes/leaf.go:70-126`): the leaf key of a 32-byte seed (`PublicKey`, `:91-95`), the
+  * key the active leaf holds, derived once when the leaf becomes active (`ExpandKey`, `:118-121`,
+  * the `keyExpander` of `kes/sum_leaf.go:49-59`), and a signature with it (`SignExpanded`,
+  * `:123-126`: `fndsa.Sign` with a fresh random source, the empty context and the raw message), of
+  * 666 bytes. Its verifying side is [[KesLeaf.FnDsa512]]; [[SumKesSigning]] builds the tree on it.
+  *
+  * Which implementation signs is the type of the value: a block producer's log says the library
+  * signs while its leaf is [[FnDsaLeafSigner.Library]], whatever computes the tree above it.
+  */
+sealed trait FnDsaLeafSigner:
+  /** The 897-byte verifying key of the leaf of `seed`; `seed` is the caller's, which it erases. */
+  def publicKey(seed: Array[Byte]): Either[PqKesKey.Failure, Bytes]
+
+  /** The key of the leaf of `seed`, for the period it is active in; `seed` is the caller's. */
+  def expand(seed: Array[Byte]): Either[PqKesKey.Failure, FnDsaLeafSigner.Expanded]
+
+  /** `message` signed with the leaf key `key`: randomised, 666 bytes. */
+  def sign(key: FnDsaLeafSigner.Expanded, message: Bytes): Either[PqKesKey.Failure, Bytes]
+
+object FnDsaLeafSigner:
+  /** A leaf's key, made by [[FnDsaLeafSigner.expand]]: what its signer signs with, a copy this
+    * value owns and [[erase]] zeroes, and the leaf's verifying key.
+    */
+  final class Expanded private[jvm] (private[jvm] val signing: Array[Byte], val verifying: Bytes):
+    private[jvm] def copied: Expanded = new Expanded(signing.clone(), verifying)
+    private[jvm] def erase(): Unit = Arrays.fill(signing, 0.toByte)
+
+  /** The library's leaf, through the functions of `native/pqshim` that the cold key's scheme has
+    * (`pqcrypto.PublicKeyObject` and `pqcrypto.SignObject`, gouroboros 21e6ecb575
+    * `pqcrypto/sign.go:64-88`), which are the KES leaf's (`fndsaScheme`, `:199-219`). Those take
+    * the seed, not the expanded key, so the key this leaf holds is the seed itself and the library
+    * derives the key again for every signature, as `fndsaLeaf.Sign` does (`kes/leaf.go:97-104`).
+    */
+  final case class Library(shim: PqShim) extends FnDsaLeafSigner:
+    def publicKey(seed: Array[Byte]): Either[PqKesKey.Failure, Bytes] =
+      body(shim.publicKeyObject(PqAlgorithm.FnDsa512, Bytes.fromArray(seed)), PqKind.PublicKey)
+
+    def expand(seed: Array[Byte]): Either[PqKesKey.Failure, Expanded] =
+      publicKey(seed).map(new Expanded(seed.clone(), _))
+
+    def sign(key: Expanded, message: Bytes): Either[PqKesKey.Failure, Bytes] =
+      body(
+        shim.signObject(PqAlgorithm.FnDsa512, Bytes.fromArray(key.signing), message),
+        PqKind.Signature
+      )
+
+    /** The body of the FN-DSA-512 object of `kind` the library returned; an object of another
+      * scheme, kind or size is outside the function's contract.
+      */
+    private def body(
+        made: Either[PqShim.Failure, Bytes],
+        kind: PqKind
+    ): Either[PqKesKey.Failure, Bytes] =
+      made
+        .flatMap(bytes =>
+          PqObject
+            .parseAs(bytes, kind)
+            .toOption
+            .filter(_.algorithm == PqAlgorithm.FnDsa512)
+            .map(_.body)
+            .toRight(PqShim.Failure.UnexpectedResult(bytes.size.toLong))
+        )
+        .leftMap(PqKesKey.Failure.Library(_))

@@ -1115,6 +1115,7 @@ enum CertRbWithoutEbTxs extends NodeError:
 private def kesFailureMessage(failure: KesSigningFailure): String = failure match
   case classical: Sum6KesSigning.Failure => classical.message
   case PqKesKey.Failure.Library(cause)   => s"the post-quantum library gave no result ($cause)"
+  case PqKesKey.Failure.Jvm(cause)       => s"the JVM's KES leaf gave no result ($cause)"
   case PqKesKey.Failure.KeyLength(actual, expected) =>
     s"the post-quantum KES signing key must be $expected bytes in the network's scheme, not $actual"
   case PqKesKey.Failure.PeriodOutOfRange(period) =>

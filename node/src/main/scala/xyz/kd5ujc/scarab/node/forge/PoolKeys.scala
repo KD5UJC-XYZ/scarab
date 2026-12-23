@@ -7,9 +7,9 @@ import java.util.Arrays
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.crypto.kes.KesSigningKey
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
-import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesKey, PqObject, PqShim, PqVrfKey}
-import xyz.kd5ujc.scarab.crypto.pq.jvm.{JvmVerifier, JvmVrfKey}
-import xyz.kd5ujc.scarab.crypto.secret.KeyText
+import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesKey, PqObject, PqShim, PqVerifier, PqVrfKey}
+import xyz.kd5ujc.scarab.crypto.pq.jvm.{FnDsaLeafSigner, JvmKesKey, JvmVerifier, JvmVrfKey}
+import xyz.kd5ujc.scarab.crypto.secret.{KeyText, Public}
 import xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem, Header, KeyShape, OCertRules}
 
@@ -96,32 +96,52 @@ object PoolKeys:
     */
   val PostQuantumOpCertType = "NodeOperationalCertificatePQ_EXPERIMENTAL"
 
-  /** Which implementation a post-quantum pool's VRF key evaluates and proves with. Its KES key
-    * signs with the library either way.
-    */
+  /** Which implementation a post-quantum pool's VRF key evaluates and proves with. */
   enum VrfProver:
-    /** The library's ([[PqVrfKey]]), which has no output without its proof. */
-    case Library
+    /** The library's ([[PqVrfKey]]) of `network`, which has no output without its proof. */
+    case Library(network: PqShim.Network)
 
     /** The JVM's ([[JvmVrfKey]]), with the setup and the counters of `jvm`: an output alone for a
       * slot it does not lead.
       */
     case Jvm(jvm: JvmVerifier)
 
+  /** Which implementation a post-quantum pool's KES key signs and evolves with: either reads the
+    * same key file, holds the same data at every period and writes the same file back.
+    */
+  enum KesSigner:
+    /** The library's ([[PqKesKey]]) of `network`: the key's tree and its leaf. */
+    case Library(network: PqShim.Network)
+
+    /** The JVM's tree ([[JvmKesKey]]) over the FN-DSA-512 leaf `leaf`, counted with the calls of
+      * `jvm`.
+      */
+    case Jvm(jvm: JvmVerifier, leaf: FnDsaLeafSigner)
+
   /** The keys Dingo's prototype writes (bursa 8421712 `pq.go`), of a network whose post-quantum
     * setting is `setting`, read as `loadPQCredentialsFromFiles` reads them (dingo 6153434
     * `ledger/forging/pq_keys.go:137-214`): the VRF key is a seed whose key object the network's
-    * setup derives, evaluated and proved by `prover`, and the KES key is a key of the network's
-    * scheme at the period its file says.
+    * setup derives, evaluated and proved by `prover`, the KES key is a key of the network's scheme
+    * at the period its file says, signing with `signer`, and the operational certificate is checked
+    * by `verifier`.
     *
     * The KES key file's CBOR is an array, which the reader of [[KeyText]] does not take, so its
     * text and its decoded bytes pass through values that nothing erases, unlike a classical key's.
     */
   final class PostQuantum(
-      network: PqShim.Network,
       setting: PqCrypto.Enabled,
-      prover: VrfProver = VrfProver.Library
+      verifier: PqVerifier,
+      prover: VrfProver,
+      signer: KesSigner
   ) extends PoolKeys:
+    /** The keys of the library of `network`, which checks the certificate, proves and signs. */
+    def this(network: PqShim.Network, setting: PqCrypto.Enabled) =
+      this(setting, network, VrfProver.Library(network), KesSigner.Library(network))
+
+    /** The keys of the library of `network` but the VRF key, which `prover` proves with. */
+    def this(network: PqShim.Network, setting: PqCrypto.Enabled, prover: VrfProver) =
+      this(setting, network, prover, KesSigner.Library(network))
+
     def admitted(file: Path): Either[ForgeError, Unit] = KeyFilePermissions.ownerOnly(file)
 
     /** A LaV evaluation is a proof: every processor but one decides chunks, as Dingo's schedule
@@ -133,10 +153,10 @@ object PoolKeys:
 
     def vrfSigningKey(file: Path): Either[ForgeError, VrfSigningKey] =
       prover match
-        case VrfProver.Library  => vrfKeyRead(file, PqVrfKey.fromSeed(network, _))
-        case VrfProver.Jvm(jvm) => vrfKeyRead(file, JvmVrfKey.fromSeed(jvm, _))
+        case VrfProver.Library(network) => vrfKeyRead(file, PqVrfKey.fromSeed(network, _))
+        case VrfProver.Jvm(jvm)         => vrfKeyRead(file, JvmVrfKey.fromSeed(jvm, _))
 
-    private def vrfKeyRead[K <: VrfSigningKey: xyz.kd5ujc.scarab.crypto.secret.Public](
+    private def vrfKeyRead[K <: VrfSigningKey: Public](
         file: Path,
         fromSeed: Array[Byte] => Either[PqVrfKey.Failure, K]
     ): Either[ForgeError, VrfSigningKey] =
@@ -160,8 +180,19 @@ object PoolKeys:
         file: String,
         source: KeyText.Source
     ): Either[Throwable, Either[ForgeError, KesSigningKey]] =
+      signer match
+        case KesSigner.Library(network) =>
+          kesKeyRead(file, source, PqKesKey.stored(network, setting.kes, _, _))
+        case KesSigner.Jvm(jvm, leaf) =>
+          kesKeyRead(file, source, JvmKesKey.stored(jvm.calls, leaf, setting.kes, _, _))
+
+    private def kesKeyRead[K <: KesSigningKey: Public](
+        file: String,
+        source: KeyText.Source,
+        made: (BigInt, Array[Byte]) => Either[PqKesKey.Failure, K]
+    ): Either[Throwable, Either[ForgeError, KesSigningKey]] =
       def bad(reason: ForgeKeyProblem) = ForgeError.KeyFile(file, reason)
-      def stored(text: String): Either[ForgeError, PqKesKey] =
+      def stored(text: String): Either[ForgeError, K] =
         for
           raw <- KeyFiles.expect(file, text, PqKesKey.EnvelopeType)
           root <- Cbor.decode(raw).leftMap(e => bad(ForgeKeyProblem.Cbor(e)))
@@ -172,12 +203,12 @@ object PoolKeys:
                 case _ => Left(bad(ForgeKeyProblem.KesKeyFields(KeyShape.of(root.value))))
             case _ => Left(bad(ForgeKeyProblem.KesKeyFields(KeyShape.of(root.value))))
           data = fields._2.toArray
-          made = PqKesKey.stored(network, setting.kes, fields._1, data)
+          key = made(fields._1, data)
           _ = Arrays.fill(data, 0.toByte)
-          key <- made.leftMap(ForgeError.KesKey(file, _))
-        yield key
+          read <- key.leftMap(ForgeError.KesKey(file, _))
+        yield read
       // an envelope whose CBOR is a byte string, the classical layout, holds no `[period, data]`
-      KeyFiles.keyRead[Int, PqKesKey](file, source, PqKesKey.EnvelopeType)(
+      KeyFiles.keyRead[Int, K](file, source, PqKesKey.EnvelopeType)(
         payload => Left(payload.length),
         _ => bad(ForgeKeyProblem.KesKeyFields(KeyShape.of(Value.ByteString(Bytes.empty)))),
         stored
@@ -215,7 +246,7 @@ object PoolKeys:
       opCert.signature
         .toRight(ForgeError.CertificateSignatureRejected)
         .flatMap(sigma =>
-          network
+          verifier
             .verifyObject(coldVkey, OCertRules.postQuantumSignable(opCert), sigma)
             .leftMap(ForgeError.CertificateLibraryFailure(_))
         )

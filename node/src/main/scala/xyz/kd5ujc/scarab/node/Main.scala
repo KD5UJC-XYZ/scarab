@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.consensus.{
 import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.crypto.bls.{Blst, BlstProblem, BlstReport}
 import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqShim}
-import xyz.kd5ujc.scarab.crypto.pq.jvm.{JvmCalls, JvmVerifier}
+import xyz.kd5ujc.scarab.crypto.pq.jvm.{FnDsaLeafSigner, JvmCalls, JvmVerifier}
 import xyz.kd5ujc.scarab.ledger.Verdicts
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
 import xyz.kd5ujc.scarab.ledger.{
@@ -1501,8 +1501,9 @@ object Main extends IOApp:
     * verifier `backend` names ([[PqBackend]]), and, where it verifies or `forge` makes the node a
     * block producer, which signs and proves with it, the library `SCARAB_PQSHIM` names, loaded and
     * checked ([[PqShim.load]]) and bound to the network's VRF setup, which it holds until the node
-    * ends ([[PqShim.network]]); the node refuses to start without it ([[NativeLibraryError]]).
-    * Which verifies and which signs is logged once they are ready.
+    * ends ([[PqShim.network]]); the node refuses to start without it ([[NativeLibraryError]]). A
+    * block producer on the JVM loads it for its KES key's leaf alone, where that is the library's
+    * (`jvmLeaf`). Which verifies, which proves and which signs is logged once they are ready.
     */
   private def cryptography(
       setting: PqCrypto,
@@ -1537,53 +1538,71 @@ object Main extends IOApp:
             IO.pure
           )
         )
+    // The FN-DSA-512 leaf a JVM block producer's KES key signs with, and the library loaded for
+    // it: the library's leaf, until the JVM has its own
+    def jvmLeaf(on: PqCrypto.Enabled): Resource[IO, (FnDsaLeafSigner, Option[PqShim])] =
+      library(on).map(network => (FnDsaLeafSigner.Library(network.shim), Some(network.shim)))
     setting match
       case PqCrypto.Disabled =>
         Resource.pure(
           Cryptography(Verdicts.Direct, forge.map(Signing(_, PoolKeys.Classical)), None)
         )
       case on: PqCrypto.Enabled =>
-        val made = backend match
+        val made: Resource[IO, (Cryptography, Option[PoolKeys.KesSigner])] = backend match
           case PqBackend.Shim =>
             library(on).map(network =>
-              Cryptography(
-                new Verdicts.PostQuantum(network, on),
-                forge.map(Signing(_, new PoolKeys.PostQuantum(network, on))),
-                Some(network.shim)
+              (
+                Cryptography(
+                  new Verdicts.PostQuantum(network, on),
+                  forge.map(Signing(_, new PoolKeys.PostQuantum(network, on))),
+                  Some(network.shim)
+                ),
+                forge.as(PoolKeys.KesSigner.Library(network))
               )
             )
           case PqBackend.Jvm =>
             // a node that does not forge loads no library and has no signing; one that forges
-            // proves its VRF certificates on the JVM and signs with the library
+            // checks its certificate, proves its VRF certificates and computes its KES key on the
+            // JVM, and loads the library only for the KES key's leaf, where that is the library's
             Resource
               .eval(IO(JvmVerifier(on.vrfParamsSeed)))
               .flatMap { jvm =>
                 val verdicts = new Verdicts.PostQuantum(jvm, on)
                 forge.fold(
-                  Resource.pure[IO, Cryptography](
-                    Cryptography(verdicts, None, None, Some(jvm.calls))
+                  Resource.pure[IO, (Cryptography, Option[PoolKeys.KesSigner])](
+                    (Cryptography(verdicts, None, None, Some(jvm.calls)), None)
                   )
                 )(files =>
-                  library(on).map(network =>
-                    Cryptography(
-                      verdicts,
-                      Some(
-                        Signing(
-                          files,
-                          new PoolKeys.PostQuantum(network, on, PoolKeys.VrfProver.Jvm(jvm))
-                        )
+                  jvmLeaf(on).map { (leaf, shim) =>
+                    val signer = PoolKeys.KesSigner.Jvm(jvm, leaf)
+                    (
+                      Cryptography(
+                        verdicts,
+                        Some(
+                          Signing(
+                            files,
+                            new PoolKeys.PostQuantum(on, jvm, PoolKeys.VrfProver.Jvm(jvm), signer)
+                          )
+                        ),
+                        shim,
+                        Some(jvm.calls)
                       ),
-                      Some(network.shim),
-                      Some(jvm.calls)
+                      Some(signer)
                     )
-                  )
+                  }
                 )
               }
-        made.evalTap(_ =>
-          Log[IO].emit[NodeEvent](
-            NodeEvent.PostQuantumCryptography(backend, forge.as(backend), forge.as(PqBackend.Shim))
+        made
+          .evalTap((_, signer) =>
+            Log[IO].emit[NodeEvent](
+              NodeEvent.PostQuantumCryptography(
+                backend,
+                forge.as(backend),
+                signer.map(PqBackend.signing)
+              )
+            )
           )
-        )
+          .map(_._1)
 
   /** A start that fails says why on standard error as well as in the log, as the reference's
     * top-level handler does before it exits with 1 (cardano-node 11.1.3,

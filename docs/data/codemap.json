@@ -244,11 +244,13 @@
     {
       "module": "crypto",
       "path": "crypto/pq/jvm",
-      "responsibility": "The prototype's verifications on the JVM, an implementation independent of the Go library's, variable time and not for production: FN-DSA-512 as go-fn-dsa decides it, Sum6KES in both forms over an FN-DSA-512 or ML-DSA-44 leaf, the signature objects (ML-DSA and SLH-DSA through Bouncy Castle) and the LaV-128-FS VRF, gathered for one network's setup behind PqVerifier, their calls counted by operation; LaV-128-FS key derivation, evaluation and proving, deterministic given the proof's coins; and a pool's VRF signing key over that prover, its output without a proof and its proofs' coins drawn at random; and Sum6KES signing keys over the ML-DSA-44 leaf of CIP-0213 for vectors and timings, on no network's path",
+      "responsibility": "The prototype's verifications on the JVM, an implementation independent of the Go library's, variable time and not for production: FN-DSA-512 as go-fn-dsa decides it, Sum6KES in both forms over an FN-DSA-512 or ML-DSA-44 leaf, the signature objects (ML-DSA and SLH-DSA through Bouncy Castle) and the LaV-128-FS VRF, gathered for one network's setup behind PqVerifier, their calls counted by operation; LaV-128-FS key derivation, evaluation and proving, deterministic given the proof's coins; and a pool's VRF signing key over that prover, its output without a proof and its proofs' coins drawn at random; and Sum6KES signing keys over the ML-DSA-44 leaf of CIP-0213 for vectors and timings, on no network's path; and a pool's Sum6KES signing key of the network's scheme, either form, on the data the library stores, over an FN-DSA-512 leaf (the library's for now)",
       "entryPoints": [
         "JvmVerifier",
         "JvmCalls",
         "JvmVrfKey",
+        "JvmKesKey",
+        "FnDsaLeafSigner",
         "FnDsa512",
         "SumKes",
         "KesLeaf",
@@ -264,7 +266,8 @@
         "LavSuite",
         "LavProverSuite",
         "PqJvmVerdictsSuite",
-        "MlDsa44KesSuite"
+        "MlDsa44KesSuite",
+        "JvmKesKeySuite"
       ],
       "docs": []
     },

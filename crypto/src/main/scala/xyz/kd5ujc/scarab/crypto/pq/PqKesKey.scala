@@ -88,19 +88,7 @@ final class PqKesKey private (
     * `[period, data]`.
     */
   private[scarab] def envelope[A](use: ByteBuffer => A): A = synchronized {
-    val lead =
-      if current < 24 then Array(0x82.toByte, current.toByte)
-      else Array(0x82.toByte, 0x18.toByte, current.toByte)
-    KeyText.writtenAfter(
-      PqKesKey.EnvelopeType,
-      PqKesKey.EnvelopeDescription,
-      lead,
-      material.length,
-      s =>
-        val payload = s.buffer(material.length)
-        System.arraycopy(material, 0, s.array(payload), 0, material.length)
-        payload
-    )(use)
+    PqKesKey.envelope(current, material)(use)
   }
 
 object PqKesKey:
@@ -115,6 +103,10 @@ object PqKesKey:
     case PeriodOutOfRange(period: BigInt)
     case Forgotten
 
+    /** The JVM's leaf (`crypto.pq.jvm.FnDsaLeafSigner`) failed where the library returns an error.
+      */
+    case Jvm(cause: PqShim.Failure)
+
   /** `SumScheme.MaxPeriod` of depth 6 (`kes/sum_leaf.go:215-217`). */
   val Periods: Int = 64
 
@@ -123,6 +115,25 @@ object PqKesKey:
     */
   val EnvelopeType = "KesSigningKeyPQ_sum6kes_fndsa512_EXPERIMENTAL"
   private val EnvelopeDescription = "KES Signing Key (post-quantum, experimental)"
+
+  /** The text of the key file of the data `material` at `period`, of either scheme, in the envelope
+    * bursa 8421712 writes (`PQKESSigningKeyFile`, `pq.go:550-572`): the CBOR array
+    * `[period, data]`.
+    */
+  private[pq] def envelope[A](period: Int, material: Array[Byte])(use: ByteBuffer => A): A =
+    val lead =
+      if period < 24 then Array(0x82.toByte, period.toByte)
+      else Array(0x82.toByte, 0x18.toByte, period.toByte)
+    KeyText.writtenAfter(
+      EnvelopeType,
+      EnvelopeDescription,
+      lead,
+      material.length,
+      s =>
+        val payload = s.buffer(material.length)
+        System.arraycopy(material, 0, s.array(payload), 0, material.length)
+        payload
+    )(use)
 
   /** `SumScheme.SecretKeySize` (`kes/sum_leaf.go:196-212`): a 32-byte seed, and per level a seed
     * and two child keys, which are the 897-byte FN-DSA keys at the lowest level of the plain scheme
