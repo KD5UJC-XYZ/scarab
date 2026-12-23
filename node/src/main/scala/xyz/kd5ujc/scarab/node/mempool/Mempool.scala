@@ -70,13 +70,14 @@ enum MempoolEvent:
     */
   case Invalidated(ids: NonEmptyVector[Bytes], count: Int, bytes: Long)
 
-  /** `TraceGetSnapshotFor` (ouroboros-consensus d6856cd1): an exact cache hit has no steps. */
+  /** `TraceGetSnapshotFor` (ouroboros-consensus ee9649b0 `Mempool/Impl/Common.hs:720`). */
   case GetSnapshotFor(
       limit: FiniteDuration,
       slot: BigInt,
       tip: Option[Bytes],
       duration: FiniteDuration,
-      computed: Option[(Int, TimeBoundedLoop.Done)]
+      steps: Int,
+      done: TimeBoundedLoop.Done
   )
 
 /** A refused submission, with the era of the pool's ledger it met (none when the pool had none): a
@@ -257,6 +258,10 @@ object Mempool:
   final case class Ticket private (id: Bytes, number: Long)
   object Ticket:
     def of(entry: Entry): Ticket = Ticket(entry.id, entry.ticket)
+
+    /** Why each of `entries` leaves the pool, by its ticket. */
+    private[node] def reasons(entries: Vector[(Entry, Rejection)]): Map[Ticket, Rejection] =
+      entries.iterator.map((entry, reason) => of(entry) -> reason).toMap
 
   /** What the assertion of a drop reports: the transaction, why it left and for what cause. */
   private final case class Drop(id: Bytes, reason: Rejection, cause: DropCause)

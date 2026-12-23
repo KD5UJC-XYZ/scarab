@@ -864,6 +864,19 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         s: BigInt
     )(using Raise[IO, StorageError]) = application(p)
 
+  /** Room and time for the whole pool. */
+  private val unhurried: SnapshotFor.Limits =
+    SnapshotFor.Limits(
+      xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure(
+        Long.MaxValue,
+        0,
+        0,
+        Long.MaxValue
+      ),
+      xyz.kd5ujc.scarab.node.mempool.EbMeasure.zero,
+      1.hour
+    )
+
   /** The block of `slot` prepared on `tip`, whose state is `state`, with the pool holding the
     * devnet's transaction. The boundary is `reached` from the start, or `changed`; unless `changed`
     * says otherwise the slot begins once the pool is being read, so that the closure is applied in
@@ -875,25 +888,31 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       slot: BigInt,
       certifying: LeiosCertifying[IO, MirrorState],
       reached: Option[PreparedForging.Boundary] = None,
-      changed: Option[IO[PreparedForging.Boundary]] = None
+      changed: Option[IO[PreparedForging.Boundary]] = None,
+      left: FiniteDuration = 1.hour
   )(using
       Raise[IO, StorageError]
   ): IO[Option[(PreparedForging.Selection, PreparedForging.Filled)]] =
     (pool(state, tip), Deferred[IO, Unit]).flatMapN { (mempool, reading) =>
       val parent = parentOf(state, tip, slot)
       val params = MirrorEra.params(parent.ticked)
-      new PreparedForging[IO](mempool, None, reading.complete(()).as(envOf(state, slot))).ahead(
-        slot,
-        BigInt(geometry.slotLengthMillis),
-        parent,
-        setup.txClock.at(state, Era.Dijkstra, slot),
-        certifying,
-        nes => Right(ticked(nes, slot)),
-        Capacity.dijkstraBlockUnit(params),
-        Capacity.endorserBlockCapacity(params),
-        IO.pure(reached),
-        changed.getOrElse(reading.get.as(PreparedForging.Boundary.Slot))
-      )
+      DijkstraSnapshots
+        .ofPool[IO](mempool, None, reading.complete(()).as(envOf(state, slot)))
+        .flatMap(snapshots =>
+          new PreparedForging[IO](ConwaySnapshots.unadmitted[IO], snapshots).ahead(
+            slot,
+            BigInt(geometry.slotLengthMillis),
+            parent,
+            setup.txClock.at(state, Era.Dijkstra, slot),
+            certifying,
+            nes => Right(ticked(nes, slot)),
+            Capacity.dijkstraBlockUnit(params),
+            _ => IO.pure(Capacity.endorserBlockCapacity(params)),
+            IO.pure(left),
+            IO.pure(reached),
+            changed.getOrElse(reading.get.as(PreparedForging.Boundary.Slot))
+          )
+        )
     }
 
   /** What a prepared block carries: its certificate, its transactions and those of the endorser
@@ -2009,9 +2028,10 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       fresh = (nes: NewEpochState[Dijkstra], at: BigInt) =>
         snapshots.forSlot(
           ticked(nes, at),
+          Some(tip.hash),
           at,
           setup.txClock.at(after, Era.Dijkstra, at),
-          SnapshotCachePolicy.AlwaysRevalidate(Some(tip.hash))
+          unhurried
         )
       onClosure <- fresh(applied, judged)
       onClosureLater <- fresh(applied, slot)
@@ -2073,7 +2093,10 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val reason = Rejection.WrongEra(Era.Dijkstra.index, Era.Dijkstra)
       val withheld =
         closure.copy(revalidation = closure.revalidation.copy(withheld = Vector(first -> reason)))
-      assertEquals(read(withheld, held, judged).map(_.withheld), Some(Map(tx.id -> reason)))
+      assertEquals(
+        read(withheld, held, judged).map(_.withheld),
+        Some(Map(Mempool.Ticket.of(held.entries.head) -> reason))
+      )
       assertEquals(read(withheld, again, judged).map(_.withheld), Some(Map.empty))
   }
 
@@ -2148,17 +2171,19 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       snapshots <- DijkstraSnapshots.ofPool[IO](mempool, None, IO.pure(envOf(after, slot)))
       held <- snapshots.forSlot(
         ticked(parent.unticked, slot),
+        Some(tip.hash),
         slot,
         setup.txClock.at(after, Era.Dijkstra, slot),
-        SnapshotCachePolicy.AlwaysRevalidate(Some(tip.hash))
+        unhurried
       )
       runs <- Ref.of[IO, Int](0)
       viewing = new DijkstraSnapshots[IO]:
         def forSlot(
             ticked: NewEpochState[Dijkstra],
+            tip: Option[Bytes],
             at: BigInt,
             clock: xyz.kd5ujc.scarab.ledger.PosixClock,
-            policy: SnapshotCachePolicy
+            limits: SnapshotFor.Limits
         )(using Raise[IO, StorageError]) = IO(fail("revalidated"))
         def certifying(eb: EbHash, t: Option[Bytes], base: NewEpochState[Dijkstra])(using
             Raise[IO, StorageError]

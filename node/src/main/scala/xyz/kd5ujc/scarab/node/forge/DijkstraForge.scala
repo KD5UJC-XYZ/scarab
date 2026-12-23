@@ -28,7 +28,7 @@ import xyz.kd5ujc.scarab.ledger.rules.EraLedger
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.Fatal
-import xyz.kd5ujc.scarab.node.mempool.{EbMeasure, Rejection}
+import xyz.kd5ujc.scarab.node.mempool.{EbMeasure, Mempool, Rejection}
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
@@ -61,7 +61,7 @@ final case class DijkstraParent[S](
   */
 final case class DijkstraPartition(
     body: BlockBuilder.Assembly,
-    withheld: Map[Bytes, Rejection],
+    withheld: Map[Mempool.Ticket, Rejection],
     decision: CertifyDecision
 )
 
@@ -122,7 +122,8 @@ object DijkstraForge:
     * holds (`forge`, ouroboros-consensus ee9649b0
     * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:288-357`:
     * `preparedCert = Nothing`, and a capacity of zero for the endorser block). Its body, and the
-    * pool's held transactions the rules had no verdict on.
+    * pool's held transactions the rules had no verdict on. Its transactions are those that still
+    * apply within a short time ([[SnapshotFor.Limits.unprepared]]).
     */
   def unprepared[F[_]: Monad, S](
       slot: BigInt,
@@ -130,9 +131,15 @@ object DijkstraForge:
       blockLimit: TxMeasure,
       snapshots: DijkstraSnapshots[F],
       clock: PosixClock
-  )(using Raise[F, StorageError]): F[(BlockBuilder.Assembly, Map[Bytes, Rejection])] =
+  )(using Raise[F, StorageError]): F[(BlockBuilder.Assembly, Map[Mempool.Ticket, Rejection])] =
     snapshots
-      .forSlot(parent.ticked, slot, clock, SnapshotCachePolicy.UseCache(parent.tip.map(_.hash)))
+      .forSlot(
+        parent.ticked,
+        parent.tip.map(_.hash),
+        slot,
+        clock,
+        SnapshotFor.Limits.unprepared(blockLimit)
+      )
       .map(snapshot =>
         (
           BlockBuilder.Assembly
@@ -144,22 +151,20 @@ object DijkstraForge:
   /** `partitionMempool` (`NodeKernel/Forge.hs:760-869`, ouroboros-consensus 2416493b) of the block
     * forged in `slot` on `parent`, by `decision`:
     *   - without a certificate, the pool's snapshot of the slot on the parent ticked to it
-    *     (`getSnapshotFor`, `:792-797`), the pool's own transactions when the pool is at the parent
-    *     and the slot is the one they were judged at ([[SnapshotCachePolicy.UseCache]]), its
-    *     longest prefix that fits the ranking block's `blockLimit` for the block and the run after
-    *     it that fits `ebLimit` for its endorser block (`snapshotPartition snap rbCap ebCap`,
-    *     `:799-803`);
+    *     (`getSnapshotFor`, `:792-797`), its longest prefix that fits the ranking block's
+    *     `blockLimit` for the block and the run after it that fits `ebLimit` for its endorser block
+    *     (`snapshotPartition snap rbCap ebCap`, `:799-803`);
     *   - with one, the certified closure applied to the unticked parent
     *     ([[LeiosCertifying.closed]], `:826-841`), that state ticked to the slot by `tickAfter`
     *     (`:847-856`), the pool's snapshot of the slot on it, always revalidated
-    *     (`getSnapshotForNoCache`, `:858-860`; [[SnapshotCachePolicy.AlwaysRevalidate]]), and the
-    *     run of it that fits `ebLimit` for the endorser block, the block itself taking none
-    *     (`snapshotPartition snap Data.Measure.zero ebCap`, `:862-867`). Before that, as the
-    *     reference does, the pool's certifying view, kept up to date off the forging path and
-    *     revalidated on the same closure (`getCertifyingSnapshotFor`, `:805-821` at d91b3557;
-    *     [[DijkstraSnapshots.certifyingFor]], kept by `Forger.warming`, #1380); the closure is
-    *     applied and the pool revalidated here only when the view does not hold for the slot, the
-    *     application then taken from the warm's ([[LeiosCertifying.memoized]]).
+    *     (`getSnapshotForNoCache`, `:858-860`), and the run of it that fits `ebLimit` for the
+    *     endorser block, the block itself taking none (`snapshotPartition snap Data.Measure.zero
+    *     ebCap`, `:862-867`). Before that, as the reference does, the pool's certifying view, kept
+    *     up to date off the forging path and revalidated on the same closure
+    *     (`getCertifyingSnapshotFor`, `:805-821` at d91b3557; [[DijkstraSnapshots.certifyingFor]],
+    *     kept by `Forger.warming`, #1380); the closure is applied and the pool revalidated here
+    *     only when the view does not hold for the slot, the application then taken from the warm's
+    *     ([[LeiosCertifying.memoized]]).
     *
     * The body carries the certificate and no transaction when it certifies (`mkBody`,
     * `Shelley/Ledger/Forge.hs:152-160`; [[BlockBuilder.Assembly.dijkstra]]), and announces the
@@ -196,9 +201,10 @@ object DijkstraForge:
               .fold(e => fatal.raise[Fatal, NewEpochState[Dijkstra]](Fatal.of(e)), Monad[F].pure)
             snapshot <- snapshots.forSlot(
               after,
+              parent.tip.map(_.hash),
               slot,
               clock,
-              SnapshotCachePolicy.AlwaysRevalidate(parent.tip.map(_.hash))
+              SnapshotFor.Limits(TxMeasure.zero, ebLimit, SnapshotFor.UnpreparedTimeLimit)
             )
           yield snapshot
         for
@@ -215,7 +221,13 @@ object DijkstraForge:
       case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
           CertifyDecision.NoCertificate(_, _) =>
         snapshots
-          .forSlot(parent.ticked, slot, clock, SnapshotCachePolicy.UseCache(parent.tip.map(_.hash)))
+          .forSlot(
+            parent.ticked,
+            parent.tip.map(_.hash),
+            slot,
+            clock,
+            SnapshotFor.Limits(blockLimit, ebLimit, SnapshotFor.UnpreparedTimeLimit)
+          )
           .map { snapshot =>
             val split = BlockBuilder.partition(snapshot, blockLimit, ebLimit)
             DijkstraPartition(

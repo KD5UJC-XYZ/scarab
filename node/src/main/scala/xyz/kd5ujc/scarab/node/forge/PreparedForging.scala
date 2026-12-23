@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node.forge
 import cats.effect.Async
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
+import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.CertifyDecision
 import xyz.kd5ujc.scarab.ledger.{NodeError, PosixClock, StorageError, VrfCert}
@@ -13,10 +14,13 @@ import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.Fatal
 import xyz.kd5ujc.scarab.node.mempool.*
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
-import xyz.kd5ujc.scarab.storage.UtxoReadView
 
 private[forge] object PreparedForging:
-  export PreparedTxs.Boundary
+  /** What ends the application of a closure: the onset of the block's slot, or that what the block
+    * was made for was replaced.
+    */
+  enum Boundary:
+    case Slot, Replaced
 
   final case class Selection(body: BlockBuilder.Assembly, certification: Option[Certification])
 
@@ -39,44 +43,30 @@ private[forge] object PreparedForging:
       case ById(reasons)     => pool.withdraw(reasons)
       case ByTicket(reasons) => pool.withdrawTickets(reasons)
 
-  /** How the selection was filled, which the trace at signing reports (`ForgePrepared`,
-    * `ForgePreparedPartial` and `ForgeUnprepared`), with the transactions it had no verdict on,
-    * named as that filling knows them ([[withdrawal]]).
+  object Withheld:
+    /** `reasons` by the bodies of their admissions, as a block without a prepared one names them.
+      */
+    def byId(reasons: Map[Mempool.Ticket, Rejection]): Withheld =
+      ById(reasons.map((ticket, reason) => ticket.id -> reason))
+
+  /** How the selection was filled ahead of the slot, which the trace at signing reports
+    * (`ForgePrepared` and `ForgePreparedPartial`), with the transactions it had no verdict on.
     */
   enum Filled:
-    /** Ahead of the slot, to ticket `last`, keeping `count` transactions; the admissions it had no
-      * verdict on are `withheld` by their tickets.
+    /** From the pool's snapshot of the slot, `count` transactions in the block and its endorser
+      * block; `partial` where the slot's onset cut the snapshot short.
       */
-    case Ahead(last: Long, full: Boolean, count: Int, withheld: Map[Mempool.Ticket, Rejection])
+    case Ahead(partial: Boolean, count: Int, withheld: Map[Mempool.Ticket, Rejection])
 
     /** Not at all: a block whose closure's application was cut short carries no transaction
       * ([[Certification.CutShort]]).
       */
     case Empty
 
-    /** At slot onset, the selection ahead of it abandoned ([[EarlierSnapshots.Selection.AtOnset]]):
-      * signed as an unprepared slot is, and what it withholds named by body identifier, as that
-      * slot's selection names it.
-      */
-    case AtOnset(withheld: Map[Bytes, Rejection])
-
     /** How what the selection withheld leaves the pool. */
     def withdrawal: Withheld = this match
-      case Ahead(_, _, _, withheld) => Withheld.ByTicket(withheld)
-      case Empty                    => Withheld.ById(Map.empty)
-      case AtOnset(withheld)        => Withheld.ById(withheld)
-
-  object Filled:
-    /** `prepared` filled ahead of the slot, keeping `count` transactions and withholding the
-      * admissions `withheld`.
-      */
-    def ahead(prepared: PreparedTxs[?], count: Int, withheld: Vector[(Entry, Rejection)]): Filled =
-      Ahead(
-        prepared.lastTicket,
-        prepared.full,
-        count,
-        withheld.iterator.map((entry, reason) => Mempool.Ticket.of(entry) -> reason).toMap
-      )
+      case Ahead(_, _, withheld) => Withheld.ByTicket(withheld)
+      case Empty                 => Withheld.ById(Map.empty)
 
   /** What became of the closure of a certified endorser block by the time the block is needed. */
   private enum Closure:
@@ -109,14 +99,20 @@ private[forge] object PreparedForging:
       filled: Filled
   ) extends LookedAhead
 
-/** Fill a prepared selection in ticket order. The wait for new tickets ends at the slot's onset, or
-  * when what the selection is made for is replaced. A reapplication in flight finishes.
-  * `prepareForging.fill` in consensus d6856cd1 `NodeKernel/Forge.hs:447-475`.
+/** The transactions of a block prepared ahead of its slot: the pool's snapshot of the slot, taken
+  * once, within the time left to the slot's onset (`snapshotMempoolTxs` of `prepareBlock`,
+  * ouroboros-consensus ee9649b0
+  * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:722-750`).
+  * A transaction that arrives later waits for the next block.
+  *
+  * @param left
+  *   The time left to the onset of a slot, by the wall clock, not positive once it has passed. The
+  *   snapshot counts it down on the monotonic clock, so that a step of the wall clock changes no
+  *   snapshot in progress, as in the reference (`:739`, and `Util/TimeBoundedLoop.hs`).
   */
 private[forge] final class PreparedForging[F[_]: Async](
-    mempool: Mempool[F],
-    store: Option[UtxoReadView[F]],
-    environment: F[MempoolEnv]
+    conwaySnapshots: ConwaySnapshots[F],
+    dijkstraSnapshots: DijkstraSnapshots[F]
 ):
   import PreparedForging.*
 
@@ -124,40 +120,18 @@ private[forge] final class PreparedForging[F[_]: Async](
 
   def conway(
       slot: BigInt,
+      tip: ChainSync.Point,
       ledger: ConwayPoolLedger,
       clock: PosixClock,
-      boundary: F[Option[Boundary]],
-      changed: F[Boundary]
-  )(using Raise[F, StorageError]): F[Option[Result]] =
-    environment.flatMap { env =>
-      val poolEnv = ConwayPoolEnv.of(env, slot, clock)
-      fill(
-        PreparedTxs(
-          ConwayRevalidation(ledger),
-          BlockBuilder.Limits.of(ledger.params).capacity,
-          EbMeasure.zero
-        ),
-        boundary,
-        changed
-      )((done, chunk) =>
-        val reads = chunk.map(_.held.in)
-        ForgingSnapshot
-          .complete(store, done.ledger.utxo, reads, None)
-          .flatMap { u =>
-            Async[F].blocking(
-              MempoolState
-                .conwayRevalidated(chunk, done.copy(ledger = done.ledger.withUtxo(u)), poolEnv)
-            )
-          }
-          .map(next => next -> next.kept.drop(done.kept.size).map(_._1))
-      ) { pt =>
-        val done = pt.state
-        val body = BlockBuilder.Assembly.InPraos(
-          Era.Conway,
-          BlockBuilder.body(done.kept.map((_, a) => BlockBuilder.piece(a)))
-        )
-        (Selection(body, None), Filled.ahead(pt, done.kept.size, done.withheld))
-      }
+      left: F[FiniteDuration]
+  )(using Raise[F, StorageError]): F[Result] =
+    left.flatMap(conwaySnapshots.forSlot(ledger, tip, slot, clock, _)).map { snapshot =>
+      val taken = BlockBuilder.take(snapshot, BlockBuilder.Limits.of(ledger.params).capacity)
+      val body = BlockBuilder.Assembly.InPraos(
+        Era.Conway,
+        BlockBuilder.body(taken.map(h => BlockBuilder.piece(h.admitted)))
+      )
+      (Selection(body, None), Filled.Ahead(snapshot.partial, taken.size, snapshot.withheld))
     }
 
   /** The Dijkstra block of `slot` prepared on `parent` until `changed` (`prepareBlock`,
@@ -170,6 +144,9 @@ private[forge] final class PreparedForging[F[_]: Async](
     *
     * @param tick
     *   The parent's state after the closure, ticked to `slot`.
+    * @param eb
+    *   The endorser block's room on the state the transactions are taken on, asked just before they
+    *   are.
     */
   def ahead[S](
       slot: BigInt,
@@ -179,12 +156,18 @@ private[forge] final class PreparedForging[F[_]: Async](
       certifying: LeiosCertifying[F, S],
       tick: NewEpochState[Dijkstra] => Either[NodeError, NewEpochState[Dijkstra]],
       block: TxMeasure,
-      eb: EbMeasure,
+      eb: NewEpochState[Dijkstra] => F[EbMeasure],
+      left: F[FiniteDuration],
       boundary: F[Option[Boundary]],
       changed: F[Boundary]
   )(using Raise[F, StorageError], Raise[F, Fatal]): F[Option[Result]] =
-    def ordinary(certification: Certification) =
-      dijkstra(slot, parent, parent.ticked, clock, certification, block, eb, boundary, changed)
+    def selected(
+        ledger: NewEpochState[Dijkstra],
+        certification: Certification,
+        room: TxMeasure
+    ): F[Option[Result]] =
+      dijkstra(slot, parent, ledger, clock, certification, room, eb, left).map(Some(_))
+    def ordinary(certification: Certification) = selected(parent.ticked, certification, block)
     DijkstraForge.decide(slot, slotMillis, parent, certifying).flatMap {
       case why @ (CertifyDecision.NothingAnnounced | _: CertifyDecision.TooEarly |
           _: CertifyDecision.NoCertificate) =>
@@ -207,17 +190,7 @@ private[forge] final class PreparedForging[F[_]: Async](
           )
           .flatMap {
             case Closure.Applied(after) =>
-              dijkstra(
-                slot,
-                parent,
-                after,
-                clock,
-                Certification.Certifying(cert, point),
-                TxMeasure.zero,
-                eb,
-                boundary,
-                changed
-              )
+              selected(after, Certification.Certifying(cert, point), TxMeasure.zero)
             case Closure.NotHeld              => ordinary(Certification.NotHeld(point))
             case Closure.NotApplicable(cause) => ordinary(Certification.NotApplicable(point, cause))
             case Closure.Interrupted(Boundary.Replaced) => Async[F].pure(None)
@@ -273,43 +246,28 @@ private[forge] final class PreparedForging[F[_]: Async](
       clock: PosixClock,
       certification: Certification,
       block: TxMeasure,
-      eb: EbMeasure,
-      boundary: F[Option[Boundary]],
-      changed: F[Boundary]
-  )(using Raise[F, StorageError]): F[Option[Result]] =
-    environment.flatMap { env =>
-      val poolEnv = DijkstraPoolEnv.of(env, slot).copy(clock = clock)
-      fill(
-        PreparedTxs(DijkstraRevalidation.from(DijkstraState.of(ledger)), block, eb),
-        boundary,
-        changed
-      )((done, chunk) =>
-        val reads = chunk.collect { case e @ Entry(Held.InDijkstra(_), _, _, _) => e.held.in }
-        ForgingSnapshot
-          .complete(store, done.state.utxo, reads, None)
-          .flatMap { u =>
-            Async[F].blocking(
-              MempoolState
-                .dijkstraRevalidated(chunk, done.copy(state = done.state.withUtxo(u)), poolEnv)
-            )
-          }
-          .map(next => next -> next.kept.drop(done.kept.size).map(_._1))
-      ) { pt =>
-        val snapshot = DijkstraSnapshots.snapshotOf(pt.state.kept, Vector.empty)
-        val split = BlockBuilder.partition(snapshot, block, eb)
-        val body = BlockBuilder.Assembly.dijkstra(
-          split.ranking.transactions,
-          certification.certificate,
-          split.endorsing(slot, parent.protVer)
-        )
-        (
-          Selection(body, Some(certification)),
-          Filled.ahead(pt, pt.state.kept.size, pt.state.withheld)
-        )
-      }
-    }
-
-  private def fill[S](initial: PreparedTxs[S], boundary: F[Option[Boundary]], changed: F[Boundary])(
-      extend: (S, Vector[Entry]) => F[(S, Vector[Entry])]
-  )(finish: PreparedTxs[S] => Result): F[Option[Result]] =
-    PreparedTxs.collect(initial, mempool, boundary, changed)(extend).map(_.map(finish))
+      eb: NewEpochState[Dijkstra] => F[EbMeasure],
+      left: F[FiniteDuration]
+  )(using Raise[F, StorageError]): F[Result] =
+    for
+      ebRoom <- eb(ledger)
+      time <- left
+      snapshot <- dijkstraSnapshots.forSlot(
+        ledger,
+        parent.tip.map(_.hash),
+        slot,
+        clock,
+        SnapshotFor.Limits(block, ebRoom, time)
+      )
+    yield
+      val split = BlockBuilder.partition(snapshot, block, ebRoom)
+      val body = BlockBuilder.Assembly.dijkstra(
+        split.ranking.transactions,
+        certification.certificate,
+        split.endorsing(slot, parent.protVer)
+      )
+      val count = split.ranking.chosen.size + split.endorsed.size
+      (
+        Selection(body, Some(certification)),
+        Filled.Ahead(snapshot.partial, count, snapshot.withheld)
+      )

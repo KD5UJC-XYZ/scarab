@@ -465,17 +465,15 @@ object Traced:
         "dropped" -> dropped.asJson
       )
     case MempoolEvent.Invalidated(ids, count, bytes) => MempoolLines.removed(ids, count, bytes)
-    case MempoolEvent.GetSnapshotFor(limit, slot, tip, duration, computed) =>
-      val fields = List(
+    case MempoolEvent.GetSnapshotFor(limit, slot, tip, duration, steps, done) =>
+      EventKind.GetSnapshotFor.line(
         "timeLimit" -> seconds(DiffTime.of(limit)).asJson,
         "slot" -> slot.asJson,
         "ledgerState" -> chainHash(tip),
         "duration" -> seconds(DiffTime.of(duration)).asJson,
-        "cached" -> computed.isEmpty.asJson
-      ) ++ computed.toList.flatMap((steps, done) =>
-        List("steps" -> steps.asJson, "done" -> done.productPrefix.asJson)
+        "steps" -> steps.asJson,
+        "done" -> done.productPrefix.asJson
       )
-      EventKind.GetSnapshotFor.line(fields*)
 
   /** A `ChainHash` as the reference renders it: the full hash, or `GenesisHash` (cardano-node
     * 11.1.3 `Cardano/Node/Tracing/Render.hs` 176-178).

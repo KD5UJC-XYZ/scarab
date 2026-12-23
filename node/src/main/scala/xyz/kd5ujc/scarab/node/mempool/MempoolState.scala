@@ -459,12 +459,6 @@ final case class MempoolState private (
 
   def contains(id: Bytes): Boolean = ids.contains(id)
 
-  /** W49's exact cache key (`Mempool/Query.hs:69-76`, ouroboros-consensus d6856cd1). The pool
-    * judged its transactions at the successor of its tip.
-    */
-  def snapshotAt(tip: Option[Bytes], slot: BigInt): Boolean =
-    tipHash == tip && tipSlot + 1 == slot
-
   /** `entry` held after the others: the entries, their bytes, their measures' sum, their ids and
     * the Leios index in one step (`validateNewTransaction`'s `isTxs`, `isTxIds` and
     * `isLeiosTxIndex`, `Mempool/Impl/Common.hs:490-501` at ouroboros-consensus 2416493b).
@@ -734,8 +728,8 @@ final case class MempoolState private (
       .copy(base = Right(ledger), current = Right(ledger))
       .reapplyTickets(entries, ledger, judgedAt, env)
 
-  /** Reapply the next tickets on top of what the preceding tickets left. A prepared selection
-    * retains that ledger between chunks (consensus d6856cd1, Mempool/PreparedTxs.hs:111-144).
+  /** Reapply the next tickets on top of what the preceding tickets left. A forging snapshot keeps
+    * that ledger between its steps ([[xyz.kd5ujc.scarab.node.forge.SnapshotFor]]).
     */
   private[node] def reapplyTickets(
       tickets: Vector[Entry],
@@ -1173,8 +1167,7 @@ object MempoolState:
     * `computeSnapshot`, `Mempool/Query.hs:138-155`, with `reapplyTx`), and those the rules have no
     * verdict on, which the forger withdraws from the pool, as it withdraws a Conway one (issue
     * 584). A refused transaction is left out of the snapshot and stays in the pool, which its next
-    * revalidation drops. The forger takes the pool's own transactions instead when they are the
-    * snapshot already ([[snapshotAt]]).
+    * revalidation drops.
     */
   def dijkstraSnapshot(
       entries: Vector[Entry],
@@ -1221,8 +1214,8 @@ object MempoolState:
     * pool (issue 584). Which is which is the type of the run's outcome: a defect of Conway's rules
     * or an exception of the rules ([[Rejection.RulesDefect]]) is no verdict, a refusal leaves the
     * transaction out of the snapshot and in the pool, which its next revalidation drops. The
-    * reference keeps the pool's own snapshot when the slot and the tip are the pool's
-    * (`Query.hs:29-36`); the Leios build uses the pool's matching snapshot in both eras.
+    * releases keep the pool's own snapshot when the slot and the tip are the pool's
+    * (`Query.hs:29-36`).
     */
   def conwaySnapshot(
       entries: Vector[Entry],
@@ -1232,7 +1225,7 @@ object MempoolState:
     val done = conwayRevalidated(entries, ConwayRevalidation(ledger), env)
     (done.kept, done.withheld)
 
-  /** Continue the same ledger and result across the transaction chunks of a W49 snapshot. */
+  /** Continue the same ledger and result across the steps of a forging snapshot. */
   def conwayRevalidated(
       entries: Vector[Entry],
       from: ConwayRevalidation,

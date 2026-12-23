@@ -3,6 +3,8 @@ package xyz.kd5ujc.scarab.node.forge
 
 import cats.effect.{IO, Ref}
 import cats.mtl.Raise
+import cats.syntax.all.*
+import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Cbor
 import xyz.kd5ujc.scarab.ledger.{Block, PosixClock, StorageError, TestLedger, TxEnvelope, TxIn}
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
@@ -13,7 +15,7 @@ import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.mempool.*
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
-class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
+class EarlierPreparedSuite extends FailsOnUncaught:
   import TxKit.{ada, alice, bob}
 
   private given Assertions[IO] = Assertions.noop[IO]
@@ -28,12 +30,18 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
     )
   private val clock = PosixClock.total(env.globals.systemStart, env.geometry)
 
-  private def ahead(
-      selection: Option[EarlierSnapshots.Selection]
-  ): EarlierSnapshots.Selection.Prepared =
-    selection match
-      case Some(prepared: EarlierSnapshots.Selection.Prepared) => prepared
-      case other => fail(s"expected the selection prepared ahead of the slot, got $other")
+  /** The snapshot of `slot` on `at`, taken with all the time it needs, `perStep` tickets a step. */
+  private def within(
+      snapshots: EarlierSnapshots[IO],
+      at: EarlierPoolLedger[?],
+      slot: BigInt,
+      perStep: Int = SnapshotFor.TxsPerStep,
+      time: FiniteDuration = 1.hour
+  ): IO[EarlierSnapshots.Selection] =
+    snapshots
+      .within(at, None, slot, clock, time, perStep)
+      .map(_.getOrElse(fail("no snapshot of the slot")))
+
   private val input = TestLedger.txIn(1)
   private val other = TestLedger.txIn(2)
 
@@ -64,6 +72,8 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
       .add(EraInjection.envelope(tx, Era.Shelley), Source.Local)
       .map(r => assertEquals(r, Right(tx.id)))
 
+  private val past = Duration.Zero - 1.second
+
   private val shelley = ledger(LedgerMempoolEra.SShelley, 2, Vector(input, other))
   private val targets: Vector[EarlierPoolLedger[?]] = Vector(
     ledger(LedgerMempoolEra.SShelley, 2, Vector(input)),
@@ -75,135 +85,50 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
 
   targets.foreach { target =>
     test(
-      s"${target.era}: prepare on the selected predecessor, advance past a rejection and preserve a later ticket's dependency"
+      s"${target.era}: the snapshot on the selected predecessor passes a refusal and keeps a later step's dependency"
     ) {
       for
         pool <- Mempool.create[IO](Right(shelley), 1000, env, None, MempoolEvents.none)
-        _ <- offer(pool, parent) *> offer(pool, missing)
-        turns <- Ref.of[IO, Int](0)
+        _ <- offer(pool, parent) *> offer(pool, missing) *> offer(pool, child)
         snapshots = new EarlierSnapshots(pool, None, IO.pure(env))
-        selected <- snapshots.prepare(
-          target,
-          1002,
-          clock,
-          turns.getAndUpdate(_ + 1).flatMap {
-            case 0 => IO.pure(None)
-            case 1 => offer(pool, child).as(None)
-            case 2 => IO.pure(None)
-            case _ => IO.pure(Some(PreparedTxs.Boundary.Slot))
-          },
-          IO.never
-        )
-        atSlot <- snapshots.forSlot(target, 1002, clock)
+        together <- within(snapshots, target, 1002)
+        each <- within(snapshots, target, 1002, perStep = 1)
+        whole <- snapshots.forSlot(target, 1002, clock)
       yield
-        val done = ahead(selected)
-        assertEquals(done.transactions.map(_.id), Vector(parent.id, child.id))
-        assertEquals(done.transactions, atSlot._1)
-        assertEquals(done.withheld, Map.empty[Mempool.Ticket, Rejection])
-        assertEquals(done.withheld.map((t, r) => t.id -> r), atSlot._2)
-        assertEquals(done.lastTicket, 3L)
-        assertEquals(done.full, false)
+        assertEquals(together.transactions.map(_.id), Vector(parent.id, child.id))
+        assertEquals(together.withheld, Map.empty[Mempool.Ticket, Rejection])
+        assertEquals(together, whole)
+        assertEquals(each, whole)
     }
   }
 
-  test("a changed predecessor drops every previously prepared ticket") {
+  test("a snapshot without time for a step is partial and holds nothing, and its line says so") {
     for
+      lines <- Ref.of[IO, Vector[MempoolEvent]](Vector.empty)
       pool <- Mempool.create[IO](Right(shelley), 1000, env, None, MempoolEvents.none)
       _ <- offer(pool, parent)
-      turns <- Ref.of[IO, Int](0)
-      snapshots = new EarlierSnapshots(pool, None, IO.pure(env))
-      prepared <- snapshots.prepare(
-        shelley,
-        1002,
-        clock,
-        turns.getAndUpdate(_ + 1).map(n => Option.when(n > 0)(PreparedTxs.Boundary.Replaced)),
-        IO.never
-      )
-    yield assertEquals(prepared, None)
-  }
-
-  test("a ticket admitted after the sampled open boundary cannot enter a new chunk at slot onset") {
-    for
-      pool <- Mempool.create[IO](Right(shelley), 1000, env, None, MempoolEvents.none)
-      onset <- Ref.of[IO, Boolean](false)
-      snapshots = new EarlierSnapshots(pool, None, IO.pure(env))
-      ready <- snapshots.prepare(
-        shelley,
-        1002,
-        clock,
-        onset.get.flatMap {
-          case true  => IO.pure(Some(PreparedTxs.Boundary.Slot))
-          case false => onset.set(true) *> offer(pool, parent).as(None)
-        },
-        IO.pure(PreparedTxs.Boundary.Slot)
-      )
-      live <- pool.snapshot
-    yield
-      assertEquals(live.entries.map(_.id), Vector(parent.id))
-      assertEquals(ahead(ready).transactions, Vector.empty)
-      assertEquals(ahead(ready).lastTicket, 0L)
-  }
-
-  test(
-    "a chunk acquired before onset finishes, and its trailing refused ticket advances the cursor"
-  ) {
-    for
-      pool <- Mempool.create[IO](Right(shelley), 1000, env, None, MempoolEvents.none)
-      _ <- offer(pool, parent) *> offer(pool, missing)
-      source <- pool.snapshot
-      onset <- Ref.of[IO, Boolean](false)
-      result <- PreparedTxs.collect(
-        PreparedTxs(Vector.empty[Long], source.used, EbMeasure.zero),
+      snapshots = new EarlierSnapshots(
         pool,
-        onset.get.map(on => Option.when(on)(PreparedTxs.Boundary.Slot)),
-        IO.never
-      ) { (done, chunk) =>
-        val kept = chunk.take(1)
-        onset.set(true).as((done ++ kept.map(_.ticket)) -> kept)
-      }
+        None,
+        IO.pure(env),
+        Some(e => lines.update(_ :+ e))
+      )
+      passed <- List(Duration.Zero, past).traverse(t => within(snapshots, shelley, 1002, time = t))
+      ended <- lines.get
     yield
-      assertEquals(result.get.state, Vector(1L))
-      assertEquals(result.get.lastTicket, 2L)
-  }
-
-  property(
-    "chunk boundaries and gaps in the ticket sequence preserve a capacity-limited prefix after refusals"
-  ) {
-    org.scalacheck.Prop.forAll {
-      (admitted: List[Boolean], accepted: List[Boolean], width: Byte, size: Byte) =>
-        val source = MempoolState
-          .empty(Right(shelley), 1000, None)
-          .add(EraInjection.envelope(parent, Era.Shelley), env, Source.Local)
-          .toOption
-          .get
-          ._2
-        val count = math.abs(size.toInt) % 12
-        val capacity = Vector
-          .fill(count)(source.measure)
-          .foldLeft(xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure.zero)(_ + _)
-        val entries = admitted
-          .zip(accepted)
-          .zipWithIndex
-          .collect { case ((true, kept), i) =>
-            source.copy(ticket = i.toLong + 1L) -> kept
-          }
-          .toVector
-        val raw = entries.map(_._1)
-        val eligible = entries.collect { case (e, true) => e.ticket }.toSet
-        val initial = PreparedTxs(Vector.empty[Long], capacity, EbMeasure.zero)
-        val chunkSize = 1 + math.abs(width.toInt) % 8
-        val result = Iterator
-          .iterate(initial) { pt =>
-            pt.extend[cats.Id](raw.dropWhile(_.ticket <= pt.lastTicket).take(chunkSize)) {
-              (done, batch) =>
-                val kept = batch.filter(e => eligible(e.ticket))
-                (done ++ kept.map(_.ticket)) -> kept
-            }
-          }
-          .dropWhile(p => !p.full && raw.lastOption.exists(_.ticket > p.lastTicket))
-          .next()
-        assertEquals(result.state, raw.filter(e => eligible(e.ticket)).take(count).map(_.ticket))
-    }
+      assertEquals(
+        passed.distinct,
+        List(EarlierSnapshots.Selection(Vector.empty, Map.empty, partial = true))
+      )
+      assertEquals(
+        ended.collect { case MempoolEvent.GetSnapshotFor(limit, slot, _, _, steps, done) =>
+          (limit, slot, steps, done)
+        },
+        Vector[(FiniteDuration, BigInt, Int, TimeBoundedLoop.Done)](
+          (Duration.Zero, 1002, 0, TimeBoundedLoop.Done.TimeoutReached),
+          (past, 1002, 0, TimeBoundedLoop.Done.TimeoutReached)
+        )
+      )
   }
 
   test(
@@ -232,44 +157,6 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
   }
 
   test(
-    "a target-era reapplication with a different measure still consumes its admission ticket's budget"
-  ) {
-    val pool = MempoolState.empty(Right(shelley), 1000, None)
-    val tx = pool.add(EraInjection.envelope(parent, Era.Shelley), env, Source.Local).toOption.get._2
-    val entries = Vector(tx.copy(ticket = 1L), tx.copy(ticket = 2L), tx.copy(ticket = 3L))
-    val initial = PreparedTxs(Vector.empty[Long], tx.measure + tx.measure, EbMeasure.zero)
-    def rematched(done: Vector[Long], batch: Vector[Entry]) =
-      (done ++ batch.map(_.ticket)) -> batch.map(_.copy(refScriptBytes = 1L))
-    val first = initial.extend[cats.Id](entries.take(1))(rematched)
-    val second = first.extend[cats.Id](entries)(rematched)
-    val full = second.extend[cats.Id](entries)(rematched)
-    assertEquals(full.state, Vector(1L, 2L))
-    assertEquals(full.lastTicket, 2L)
-    assert(full.full)
-  }
-
-  test("a pool replacement during the boundary observation retries acquisition before reapplying") {
-    for
-      pool <- Mempool.create[IO](Right(shelley), 1000, env, None, MempoolEvents.none)
-      _ <- offer(pool, parent)
-      polls <- Ref.of[IO, Int](0)
-      snapshots = new EarlierSnapshots(pool, None, IO.pure(env))
-      ready <- snapshots.prepare(
-        shelley,
-        1002,
-        clock,
-        polls.getAndUpdate(_ + 1).flatMap {
-          case 0 => pool.removeTxsEvenIfValid(Set(parent.id)).as(None)
-          case _ => IO.pure(Some(PreparedTxs.Boundary.Slot))
-        },
-        IO.never
-      )
-    yield
-      assertEquals(ahead(ready).transactions, Vector.empty)
-      assertEquals(ahead(ready).lastTicket, 0L)
-  }
-
-  test(
     "preparation reapplies the admission at the forging slot under its target era's expiry rule"
   ) {
     val expiry = BigInt(1002)
@@ -279,19 +166,7 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
       _ <- offer(pool, payment)
       snapshots = new EarlierSnapshots(pool, None, IO.pure(env))
       prepareAt = (at: EarlierPoolLedger[?], slot: BigInt) =>
-        Ref
-          .of[IO, Boolean](false)
-          .flatMap(polls =>
-            snapshots
-              .prepare(
-                at,
-                slot,
-                clock,
-                polls.getAndSet(true).map(ended => Option.when(ended)(PreparedTxs.Boundary.Slot)),
-                IO.never
-              )
-              .map(ahead(_).transactions.map(_.id))
-          )
+        within(snapshots, at, slot).map(_.transactions.map(_.id))
       lastShelley <- prepareAt(shelley, expiry)
       pastShelley <- prepareAt(shelley, expiry + 1)
       allegra = ledger(LedgerMempoolEra.SAllegra, 3, Vector(input))

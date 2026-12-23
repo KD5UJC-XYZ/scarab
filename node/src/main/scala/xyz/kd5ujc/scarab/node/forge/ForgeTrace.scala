@@ -164,7 +164,10 @@ enum ForgeTrace:
     */
   case ForgeTickedLedgerState(slot: BigInt, prev: ChainSync.Point)
 
-  /** W49's selection at signing (ouroboros-consensus d6856cd1 `NodeKernel/Forge.hs:161-172,215`).
+  /** How the block signed was filled, W49's lines (ouroboros-consensus d6856cd1
+    * `NodeKernel/Forge.hs:161-172,215`): with the `txs` transactions of the block prepared for the
+    * slot and of its endorser block, with those the slot's onset left time for (`Partial`), or at
+    * the slot.
     */
   case ForgePrepared(slot: BigInt, txs: Int)
   case ForgePreparedPartial(slot: BigInt, txs: Int)

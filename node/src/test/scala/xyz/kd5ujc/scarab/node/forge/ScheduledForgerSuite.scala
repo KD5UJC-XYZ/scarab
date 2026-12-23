@@ -799,29 +799,6 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     }
   }
 
-  // The cursor and fill invariants of ouroboros-consensus d6856cd1 Mempool/PreparedTxs.hs:94-168.
-  test(
-    "W49 considers tickets once; rejected transactions leave room and the first ticket that fits neither block stops selection"
-  ) {
-    import xyz.kd5ujc.scarab.node.mempool.{ConwayEntries, EbMeasure, Entry, TxKit}
-    val tx = ConwayEntries.held(TxKit.pay(1)._1)
-    val entries = (1L to 5L).map(ticket => tx.copy(ticket = ticket)).toVector
-    val initial = PreparedTxs(Vector.empty[Long], tx.measure, EbMeasure.of(tx.measure))
-    def consider(kept: Vector[Long], batch: Vector[Entry]) =
-      val accepted = batch.filterNot(_.ticket == 1)
-      kept ++ accepted.map(_.ticket) -> accepted
-    val first = initial.extend[cats.Id](entries)(consider)
-    assertEquals(first.state, Vector(2L))
-    assertEquals(first.lastTicket, 2L)
-    assert(!first.full)
-    val next = first.extend[cats.Id](entries)(consider)
-    assertEquals(next.state, Vector(2L, 3L))
-    assertEquals(next.lastTicket, 3L)
-    val full = next.extend[cats.Id](entries)(consider)
-    assert(full.full)
-    assertEquals(full.state, next.state)
-  }
-
   test(
     "a led slot is prepared after the prior slot, and without preparation always at the slot itself"
   ) {
@@ -853,6 +830,76 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
         assertEquals(traced[ForgeTrace.ForgePrepared](on).map(_.slot), Vector(first + 1))
         assertEquals(traced[ForgeTrace.ForgeUnprepared](off).map(_.slot), Vector(first, first + 1))
         assertEquals(traced[ForgeTrace.ForgePrepared](off), Vector.empty)
+    }
+  }
+
+  // `snapshotMempoolTxs` and `unpreparedTimeLimit`, ouroboros-consensus ee9649b0
+  // `NodeKernel/Forge.hs:722-753`: once the slot has begun, the prepared block takes nothing
+  List(false, true).foreach { late =>
+    test(
+      "a prepared block takes its transactions once, " +
+        (if late then "and none if its slot has begun" else "in the time left to its slot")
+    ) {
+      import xyz.kd5ujc.scarab.node.mempool.{ConwayPoolLedger, Source, TxKit}
+      import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
+      val first = BigInt(5000)
+      val target = first + 1
+      val seed = seedLeading(Vector(first, target))
+      val (payment, id) = TxKit.pay(1)
+      cats.effect.testkit.TestControl.executeEmbed(withHandle {
+        val p = pool(kesStart = 50, seed = seed)
+        for
+          self <- Deferred[IO, Harness]
+          asked <- Ref.of[IO, Vector[(BigInt, FiniteDuration)]](Vector.empty)
+          recording = (pooled: ConwaySnapshots[IO]) =>
+            new ConwaySnapshots[IO]:
+              def forSlot(
+                  ticked: ConwayPoolLedger,
+                  tip: ChainSync.Point,
+                  slot: BigInt,
+                  clock: xyz.kd5ujc.scarab.ledger.PosixClock,
+                  time: FiniteDuration
+              )(using cats.mtl.Raise[IO, xyz.kd5ujc.scarab.ledger.StorageError]) =
+                asked.update(_ :+ (slot -> time)) *>
+                  pooled.forSlot(ticked, tip, slot, clock, time)
+          h <- harness(
+            p,
+            alone(p),
+            live = true,
+            unbounded = true,
+            build = ReferenceBuild.Leios,
+            conwaySnapshots = Some(recording),
+            pause = Some {
+              case Forger.Point.Preparing(`target`, _) =>
+                self.get.flatMap { h =>
+                  // the pool gains its transaction after the first slot's block took what there was
+                  h.mempool.add(payment, Source.Local).map(r => assertEquals(r, Right(id))) *>
+                    h.clocked(target + 1).whenA(late)
+                }
+              case _ => IO.unit
+            }
+          )
+          _ <- self.complete(h)
+          fiber <- h.forger.run.start
+          _ <- h.settled(target).guarantee(fiber.cancel)
+          events <- h.events.get
+          times <- asked.get.map(_.filter(_._1 <= target))
+        yield
+          val slotLength = geometry.slotLengthMillis.millis
+          assertEquals(times.map(_._1), Vector(first, target))
+          assertEquals(times.head._2, 100.millis)
+          val left = times.last._2
+          if late then assert(left <= Duration.Zero - slotLength, left.toString)
+          else assert(left > 100.millis && left <= slotLength, left.toString)
+          assertEquals(
+            traced[ForgeTrace.ForgePrepared](events).map(t => t.slot -> t.txs),
+            Vector(target -> 1).filterNot(_ => late)
+          )
+          assertEquals(
+            traced[ForgeTrace.ForgePreparedPartial](events).map(t => t.slot -> t.txs),
+            Vector(target -> 0).filter(_ => late)
+          )
+      })
     }
   }
 
@@ -1470,9 +1517,10 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
             ticked: xyz.kd5ujc.scarab.node.mempool.ConwayPoolLedger,
             tip: xyz.kd5ujc.scarab.protocol.ChainSync.Point,
             slot: BigInt,
-            clock: xyz.kd5ujc.scarab.ledger.PosixClock
+            clock: xyz.kd5ujc.scarab.ledger.PosixClock,
+            time: FiniteDuration
         )(using cats.mtl.Raise[IO, xyz.kd5ujc.scarab.ledger.StorageError]) =
-          pooled.forSlot(ticked, tip, slot, clock).map { snapshot =>
+          pooled.forSlot(ticked, tip, slot, clock, time).map { snapshot =>
             tip match
               case xyz.kd5ujc.scarab.protocol.ChainSync.Point.Block(at, _) if at.value == s - 1 =>
                 snapshot
@@ -1480,7 +1528,9 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
                 ConwaySnapshot(
                   snapshot.held.filterNot(_.admitted.read.id == id),
                   snapshot.withheld.updated(
-                    id,
+                    xyz.kd5ujc.scarab.node.mempool.Mempool.Ticket.of(
+                      xyz.kd5ujc.scarab.node.mempool.ConwayEntries.held(registration)
+                    ),
                     xyz.kd5ujc.scarab.node.mempool.Rejection.Ledger(
                       xyz.kd5ujc.scarab.ledger.LedgerFailure.StateOutOfRange(id, outOfRange)
                     )
