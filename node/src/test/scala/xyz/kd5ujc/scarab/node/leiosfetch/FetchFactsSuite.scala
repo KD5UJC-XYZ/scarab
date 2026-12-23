@@ -732,9 +732,9 @@ object FetchFactsSuite:
     xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.Step[FetchFacts.RoundTrips, Int, A]
 
   /** A runtime whose fibers yield every other step, the most often there is. */
-  private val EveryStep: IORuntimeConfig = IORuntimeConfig(1, 2)
+  val EveryStep: IORuntimeConfig = IORuntimeConfig(1, 2)
 
-  private def seedOf(n: Long): String =
+  def seedOf(n: Long): String =
     Base64.getEncoder.encodeToString(n.toString.getBytes(StandardCharsets.UTF_8))
 
   /** How `failedReceiptTransfer` 's transfer fails (`TransferFailure`, `Wire.hs:379` at ee9649b0).

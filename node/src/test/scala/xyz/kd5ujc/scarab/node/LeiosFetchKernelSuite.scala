@@ -28,7 +28,9 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   StdGen
 }
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
+import xyz.kd5ujc.scarab.consensus.leios.fetch.EbProgress
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
+import xyz.kd5ujc.scarab.node.leiosfetch.FetchKernel
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
@@ -381,7 +383,13 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
               LeiosFetchRig.write(store, p, eb, txs.zipWithIndex.map((t, i) => i -> t))
             })
             o <- ok(LeiosFetchKernel.initialized[IO, Int](store, StdGen.mk(4), slot(10)))
+            next <- ok(FetchKernel.initialized[IO, Int](store, StdGen.mk(4), slot(10)))
           yield
+            assertEquals(next.prunedSlot, slot(10))
+            assertEquals(
+              next.ebState.toMap.view.mapValues(_.progress).toMap,
+              Map(EbPoint(slot(12), h) -> EbProgress.BodyAcquired(LeiosJobPool.empty))
+            )
             assertEquals(o.outstandingPrunedSlot, slot(10))
             // each point on its own: the older is not held, so that it would be fetched again
             assertEquals(

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.leiosfetch
 
+import cats.Order
 import cats.data.{NonEmptyMap, NonEmptyVector}
 import cats.effect.{Deferred, IO, Resource}
 import cats.mtl.{Handle, Raise}
@@ -20,6 +21,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   IsBigLedgerPeer,
   LeiosAcquisition,
   LeiosJobPool,
+  OfferedHalves,
+  PeerOffer,
   StdGen,
   VersionWord16
 }
@@ -28,6 +31,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   ClosureSummary,
   EbProgress,
   FetchConfig,
+  FetchDecision,
   FetchEvent,
   FetchOutstanding,
   FetchRequest,
@@ -42,7 +46,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
-import xyz.kd5ujc.scarab.node.LeiosTxCache
+import xyz.kd5ujc.scarab.node.{LeiosAnnouncementToFocus, LeiosTxCache}
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetchFault, LeiosTxHash}
@@ -71,7 +75,9 @@ object RepliesFixture:
     case Cancelled
     case Ownerless
 
-  type Facts = FetchFacts[IO, Int, Unit, Unit, Fault]
+  /** The facts as the node holds them, its peers told apart by a `P`. */
+  type FactsOf[P] = FetchFacts[IO, P, LeiosAnnouncementToFocus, ForgedLeiosEb, Fault]
+  type Facts = FactsOf[Int]
   type Step[A] = ReplyOwnership.Step[Int, A]
 
   val peer: Int = 0
@@ -182,21 +188,25 @@ object RepliesFixture:
   val noSource: LocalReuse[IO] = LocalReuse.of(sourceOf(Vector.empty))
 
   /** `LeiosFetchClientContext`: what the handlers run over, and what they told. */
-  final case class Context(
-      facts: Facts,
-      outstanding: MVar[IO, FetchOutstanding[Int]],
+  final case class ContextOf[P: Order](
+      facts: FactsOf[P],
+      outstanding: MVar[IO, FetchOutstanding[P]],
       cache: LeiosTxCache[IO],
       store: LeiosStore[IO],
       acquisitions: SignallingRef[IO, Vector[LeiosAcquisition]],
-      events: SignallingRef[IO, Vector[FetchEvent[Int]]],
+      events: SignallingRef[IO, Vector[FetchEvent[P]]],
       sessions: cats.effect.Ref[IO, Int],
+      anonymous: Int => P,
+      config: FetchConfig,
       reuse: LocalReuse[IO] = noSource,
       now: FiniteDuration = 0.seconds,
-      tracing: FetchEvent[Int] => IO[Unit] = _ => IO.unit,
+      tracing: FetchEvent[P] => IO[Unit] = (_: FetchEvent[P]) => IO.unit,
       prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => IO[Unit]] = None,
       emitting: Vector[LeiosAcquisition] => IO[Unit] = _ => IO.unit
   ):
-    def replies: Replies[IO, Int, Unit, Unit, Fault] =
+    private type Own[X] = ReplyOwnership.Step[P, X]
+
+    def replies: Replies[IO, P, LeiosAnnouncementToFocus, ForgedLeiosEb, Fault] =
       Replies(
         config,
         outstanding,
@@ -211,6 +221,16 @@ object RepliesFixture:
         prevalidate
       )
 
+    /** The node's part of the fetch over these. */
+    def kernel(
+        published: IO[Unit] = IO.unit
+    ): FetchKernel[IO, P, Fault] =
+      FetchKernel(facts, outstanding, replies, cache, faults, published)
+
+    /** The LeiosFetch client over these. */
+    def fetching: FetchClient[IO, P, LeiosAnnouncementToFocus, ForgedLeiosEb, Fault] =
+      FetchClient(facts, outstanding, replies)
+
     /** The node's receipts and body workers while `action` runs, then their drain. */
     def running[A](action: IO[A]): IO[Either[Fault, A]] =
       Handle
@@ -221,17 +241,23 @@ object RepliesFixture:
         )
         .rescue(fault => IO.pure(fault.asLeft[A]))
 
+    /** The node's receipts alone while `action` runs, as [[live]]. */
+    def receiving[A](action: IO[A]): IO[A] =
+      Handle
+        .allow[Fault](facts.receipts.withReceiptTasks(action))
+        .rescue(fault => IO.raiseError(new AssertionError(s"the node failed: $fault")))
+
     /** [[running]] of a case in which the node does not fail. */
     def live[A](action: IO[A]): IO[A] = running(action).soon.flatMap(
       _.fold(fault => IO.raiseError(new AssertionError(s"the node failed: $fault")), IO.pure)
     )
 
     /** `unitOwnership`: what the claims come to is checked apart ([[RepliesOwnershipSuite]]). */
-    private val unit: ReplyOwnership[Int] =
-      val nothing = ().pure[Step]
+    private val unit: ReplyOwnership[P] =
+      val nothing = ().pure[Own]
       ReplyOwnership(
-        true.pure[Step],
-        none[LocalToken].pure[Step],
+        true.pure[Own],
+        none[LocalToken].pure[Own],
         nothing,
         nothing,
         nothing,
@@ -242,23 +268,25 @@ object RepliesFixture:
       * peer of its own.
       */
     def body(
-        from: Int,
+        from: P,
         request: FetchRequest.Body,
         bytes: Bytes
     ): IO[Either[LeiosFetchFault, Unit]] =
-      def sent(claim: Step[Option[LocalToken]]): IO[Either[LeiosFetchFault, Unit]] =
-        caught(replies.block(unit.copy(claimBody = claim), from, request, bytes))
+      def sent(
+          claim: ReplyOwnership.Step[P, Option[LocalToken]]
+      ): IO[Either[LeiosFetchFault, Unit]] =
+        caught(replies.block(unit.copy(claimBody = claim), from, request, bytes).void)
       val asked = FetchRequest.Body(request.point, BytesSize.zero, unbounded)
       sessions
         .updateAndGet(_ - 1)
         .flatMap(id =>
           needed(
-            client(id).use(source =>
+            client(anonymous(id)).use(source =>
               facts
                 .enqueue(source, MonotonicTime.of(Duration.Zero), asked)
                 .flatMap(
                   _.fold(
-                    _ => sent(none[LocalToken].pure[Step]),
+                    _ => sent(none[LocalToken].pure[Own]),
                     key => sent(ReplyOwnership.of(facts.runtime, key, asked).claimBody)
                   )
                 )
@@ -266,29 +294,29 @@ object RepliesFixture:
           )
         )
 
-    def body(from: Int, block: Block): IO[Either[LeiosFetchFault, Unit]] =
+    def body(from: P, block: Block): IO[Either[LeiosFetchFault, Unit]] =
       body(from, block.request(), block.eb.encoded)
 
     /** A body sent that nobody is blamed for. */
-    def receive(from: Int, block: Block)(using Location): IO[Unit] =
+    def receive(from: P, block: Block)(using Location): IO[Unit] =
       body(from, block).map(assertEquals(_, Right(())))
 
-    def client(id: Int)(using
+    def client(id: P)(using
         Raise[IO, RuntimeError]
-    ): Resource[IO, xyz.kd5ujc.scarab.consensus.leios.fetch.ClientRef[Int]] =
+    ): Resource[IO, xyz.kd5ujc.scarab.consensus.leios.fetch.ClientRef[P]] =
       facts.connection.flatMap(facts.client(id, IsBigLedgerPeer.NotBigLedgerPeer, _))
 
     def transactions(
-        from: Int,
+        from: P,
         request: FetchRequest.Transactions,
         txs: Vector[Bytes],
-        ownership: ReplyOwnership[Int] = unit,
+        ownership: ReplyOwnership[P] = unit,
         late: LeiosFetchFault => IO[Unit] = fault =>
           IO.raiseError(new AssertionError(s"a late fault: $fault"))
     ): IO[Either[LeiosFetchFault, Unit]] =
-      caught(replies.transactions(ownership, from, request, txs, late))
+      caught(replies.transactions(ownership, from, request, txs, late).void)
 
-    def receiveTxs(from: Int, request: FetchRequest.Transactions, txs: Vector[Bytes])(using
+    def receiveTxs(from: P, request: FetchRequest.Transactions, txs: Vector[Bytes])(using
         Location
     ): IO[Unit] = transactions(from, request, txs).map(assertEquals(_, Right(())))
 
@@ -313,6 +341,24 @@ object RepliesFixture:
       outstanding.update(_.markReceivingFromForge(eb.point)) *>
         forge(eb).map(_.getOrElse(fail("fixture forge admission rejected")))
 
+    /** One pass of the decision at `at`, `from` offering `halves` of the endorser block at `point`,
+      * within bounds that refuse nothing.
+      */
+    def assign(from: P, point: EbPoint, halves: OfferedHalves, at: MonotonicTime): IO[Unit] =
+      outstanding.evalUpdate(o =>
+        needed(
+          FetchDecision[FetchFacts.RoundTrips, P].assignRequests[IO, Unit](
+            facts.transactions,
+            at,
+            _ => Right(unbounded),
+            None,
+            Map.empty,
+            Map(from -> Map(point -> PeerOffer(Some(unbounded), halves))),
+            o
+          )
+        ).map(_._1)
+      )
+
     def awaitNotes(n: Int): IO[Vector[Note]] =
       (acquisitions.waitUntil(_.sizeIs >= n) *> notes).soon
     def notes: IO[Vector[Note]] = acquisitions.get.map(_.map {
@@ -320,11 +366,11 @@ object RepliesFixture:
       case LeiosAcquisition.EbTxs(point)       => Note.Closure(point)
     })
 
-    def awaitEvent(p: FetchEvent[Int] => Boolean): IO[Unit] = events.waitUntil(_.exists(p)).soon
-    def blockArrivals: IO[Vector[(Int, EbPoint, ArrivalBytes)]] = events.get.map(_.collect {
+    def awaitEvent(p: FetchEvent[P] => Boolean): IO[Unit] = events.waitUntil(_.exists(p)).soon
+    def blockArrivals: IO[Vector[(P, EbPoint, ArrivalBytes)]] = events.get.map(_.collect {
       case FetchEvent.BlockArrived(from, point, bytes) => (from, point, bytes)
     })
-    def txsArrivals: IO[Vector[(Int, EbPoint, ArrivalBytes)]] = events.get.map(_.collect {
+    def txsArrivals: IO[Vector[(P, EbPoint, ArrivalBytes)]] = events.get.map(_.collect {
       case FetchEvent.TxsArrived(from, point, bytes) => (from, point, bytes)
     })
     def summaries: IO[Vector[(EbPoint, ClosureSummary)]] = events.get.map(_.collect {
@@ -351,38 +397,64 @@ object RepliesFixture:
         assertEquals(claims, Set.empty[Work[EbPoint]])
         assertEquals(located._2.keySet.toSet, Set.empty[Int])
 
+  type Context = ContextOf[Int]
+
   /** What an acquisition says, comparably (`Acquired`). */
   enum Note derives CanEqual:
     case Body(point: EbPoint)
     case Closure(point: EbPoint)
 
-  lazy val config: FetchConfig = FetchConfig
-    .from(FetchConfig.MaxIngressBytes, FetchSettings.default)
+  def configOf(settings: FetchSettings): FetchConfig = FetchConfig
+    .from(FetchConfig.MaxIngressBytes, settings)
     .fold(e => fail(s"settings refused: $e"), identity)
+
+  lazy val config: FetchConfig = configOf(FetchSettings.default)
 
   /** `newContextOver`: fresh facts and state over `store`, fetching the endorser block at `block`.
     */
   def context(store: LeiosStore[IO], block: Block = fixture): IO[Context] =
+    contextOf(store, Vector(block.point), identity)
+
+  /** [[context]] with peers told apart by a `P`, fetching the endorser blocks at `points`; the
+    * short-lived peers that send bodies are those `anonymous` gives.
+    */
+  def contextOf[P: Order](
+      store: LeiosStore[IO],
+      points: Vector[EbPoint],
+      anonymous: Int => P,
+      capacities: WorkCapacities = WorkCapacities.default,
+      settings: FetchSettings = FetchSettings.default
+  ): IO[ContextOf[P]] =
     for
       facts <- Handle
         .allow[InvalidFetchSettings](
-          FetchFacts.create[IO, Int, Unit, Unit, Fault](
-            FetchSettings.default,
-            WorkCapacities.default,
+          FetchFacts.create[IO, P, LeiosAnnouncementToFocus, ForgedLeiosEb, Fault](
+            settings,
+            capacities,
             faults
           )
         )
         .rescue(e => IO.raiseError(new AssertionError(s"settings refused: $e")))
-      outstanding <- MVar.of[IO, FetchOutstanding[Int]](
-        announced(FetchOutstanding.empty[Int](StdGen.mk(0), slot(0)), block.point)
+      outstanding <- MVar.of[IO, FetchOutstanding[P]](
+        points.foldLeft(FetchOutstanding.empty[P](StdGen.mk(0), slot(0)))(announced(_, _))
       )
       cache <- LeiosTxCache.create[IO]
       acquisitions <- SignallingRef[IO].of(Vector.empty[LeiosAcquisition])
-      events <- SignallingRef[IO].of(Vector.empty[FetchEvent[Int]])
+      events <- SignallingRef[IO].of(Vector.empty[FetchEvent[P]])
       sessions <- IO.ref(0)
-    yield Context(facts, outstanding, cache, store, acquisitions, events, sessions)
+    yield ContextOf(
+      facts,
+      outstanding,
+      cache,
+      store,
+      acquisitions,
+      events,
+      sessions,
+      anonymous,
+      configOf(settings)
+    )
 
-  def announced(o: FetchOutstanding[Int], point: EbPoint): FetchOutstanding[Int] =
+  def announced[P](o: FetchOutstanding[P], point: EbPoint): FetchOutstanding[P] =
     o.recordReferencedPoint(point, None)
       .focusElectionIfUnfocused(ElId(point.slot, electee), point.hash)
 
