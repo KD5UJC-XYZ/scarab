@@ -940,6 +940,9 @@ class MempoolStoreSuite extends CatsEffectSuite:
     val hash = Bytes.wrap(Array(1.toByte))
     val tip = ChainSync.Point.Block(ChainSync.UInt64.saturating(1000), hash)
     val clock = PosixClock.total(env.globals.systemStart, env.geometry)
+    // the default capacity of time, and an admission no pause of the runtime can refuse
+    val unhurried =
+      MempoolTimeouts.default.copy(soft = DiffTime.of(1.day), hard = DiffTime.of(1.day))
     def exercise(build: ReferenceBuild) =
       val config = env.copy(globals = env.globals.copy(referenceBuild = build))
       for
@@ -954,10 +957,7 @@ class MempoolStoreSuite extends CatsEffectSuite:
             None,
             MempoolEvents.none[IO],
             tipHash = Some(hash),
-            // the default capacity of time, and an admission no pause of the runtime can refuse
-            timeouts = Some(
-              MempoolTimeouts.default.copy(soft = DiffTime.of(1.day), hard = DiffTime.of(1.day))
-            )
+            timeouts = Some(unhurried)
           )
         accepted <- pool.add(payment, Source.Local)
         source = ConwaySnapshots.ofPool(pool, None, IO.pure(config), Some(events), Duration.Zero)
