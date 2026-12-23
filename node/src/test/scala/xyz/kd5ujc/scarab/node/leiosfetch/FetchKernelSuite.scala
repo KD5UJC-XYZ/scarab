@@ -29,6 +29,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   AttemptKey,
   ClientRef,
   EbProgress,
+  ElectionFocus,
   FetchOutstanding,
   FetchRequest,
   MonotonicTime,
@@ -572,6 +573,28 @@ class FetchKernelSuite extends FailsOnUncaught:
     yield ()
   )
 
+  // the announcement is focused before the write is submitted (`registerAnnouncement`, `Kernel.hs:569-592`,
+  // and `submitForge`, 661-673, at ee9649b0), whatever the write then reports
+  simulated("an unavailable local forge focuses its election as its announcement does")(
+    for
+      heard <- rig()
+      _ <- heard.live(heard.heard(first) *> settled)
+      announced <- heard.ctx.outstanding.read
+      r <- rig(passed = _ == first.point)
+      _ <- r.live(r.forge(first) *> settled)
+      out <- r.ctx.outstanding.read
+      writes <- r.writer.writes
+      notes <- r.ctx.notes
+    yield
+      assertEquals(writes, Vector(Write.Body(first.point)))
+      assertEquals(notes, Vector.empty[Note])
+      assertEquals(
+        out.pointFocus(first.point),
+        Some(ElectionFocus.Announced(first.point.hash))
+      )
+      assertEquals(out.elFocus, announced.elFocus)
+  )
+
   // `registerAnnouncement` (`Kernel.hs:569-592` at ee9649b0)
   simulated("the second announcement of an election is not tracked")(
     for
@@ -731,10 +754,12 @@ object FetchKernelSuite:
   def rig(
       capacities: WorkCapacities = WorkCapacities.default,
       landing: Write => IO[Unit] = _ => IO.unit,
-      confirming: SortedSet[Int] => SortedSet[Int] = identity
+      confirming: SortedSet[Int] => SortedSet[Int] = identity,
+      passed: EbPoint => Boolean = _ => false
   ): IO[Rig] =
     for
-      writer <- MemoryLeiosWriter.create(landing = landing, confirming = confirming)
+      writer <- MemoryLeiosWriter
+        .create(landing = landing, confirming = confirming, passed = passed)
       ctx <- contextOf[Int](writer, Vector.empty, identity, capacities)
       central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
     yield Rig(ctx, ctx.kernel(central.update(identity)), central, writer)

@@ -20,14 +20,16 @@ import xyz.kd5ujc.scarab.storage.{
 /** A writer that keeps which offsets each point holds and nothing else, for the cases run in
   * simulated time: every write is accepted at once, `accepting` told of it first, and lands once
   * `landing` lets it. Nothing is held at the start. Of the offsets a point holds, a body's receipt
-  * confirms those `confirming` leaves.
+  * confirms those `confirming` leaves. At a point promotion `passed` over there is no body: nothing
+  * lands there.
   */
 final class MemoryLeiosWriter private (
     held: Ref[IO, Map[EbPoint, SortedSet[Int]]],
     written: Ref[IO, Vector[MemoryLeiosWriter.Write]],
     accepting: MemoryLeiosWriter.Write => IO[Unit],
     landing: MemoryLeiosWriter.Write => IO[Unit],
-    confirming: SortedSet[Int] => SortedSet[Int]
+    confirming: SortedSet[Int] => SortedSet[Int],
+    passed: EbPoint => Boolean
 ) extends UnexpectedLeiosStore("not a write"):
   import MemoryLeiosWriter.Write
 
@@ -46,12 +48,14 @@ final class MemoryLeiosWriter private (
       case LeiosWrite.EbBody(point, _, _, txs) =>
         told(
           Write.Body(point),
-          add(point, txs.keySet).map(held => BodyWriteReceipt.BodyPresent(confirming(held)))
+          if passed(point) then IO.pure(BodyWriteReceipt.BodyUnavailable)
+          else add(point, txs.keySet).map(held => BodyWriteReceipt.BodyPresent(confirming(held)))
         )
       case LeiosWrite.Txs(point, txs) =>
         told(
           Write.Txs(point, txs.keySet),
-          add(point, txs.keySet).as(TxWriteReceipt.BodyPresent(txs.keySet, SortedSet.empty))
+          if passed(point) then IO.pure(TxWriteReceipt.BodyUnavailable)
+          else add(point, txs.keySet).as(TxWriteReceipt.BodyPresent(txs.keySet, SortedSet.empty))
         )
 
   override def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using
@@ -74,7 +78,8 @@ object MemoryLeiosWriter:
   def create(
       accepting: Write => IO[Unit] = _ => IO.unit,
       landing: Write => IO[Unit] = _ => IO.unit,
-      confirming: SortedSet[Int] => SortedSet[Int] = identity
+      confirming: SortedSet[Int] => SortedSet[Int] = identity,
+      passed: EbPoint => Boolean = _ => false
   ): IO[MemoryLeiosWriter] =
     (IO.ref(Map.empty[EbPoint, SortedSet[Int]]), IO.ref(Vector.empty[Write]))
-      .mapN(new MemoryLeiosWriter(_, _, accepting, landing, confirming))
+      .mapN(new MemoryLeiosWriter(_, _, accepting, landing, confirming, passed))

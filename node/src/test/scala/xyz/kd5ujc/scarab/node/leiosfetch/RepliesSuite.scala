@@ -1016,6 +1016,39 @@ class RepliesSuite extends FailsOnUncaught:
     yield assertEquals(arrivals, Vector((peer, point, ArrivalBytes.extra(fixture.closure))))
   )
 
+  // a point `ReceivingFromForge` has no pending job (`Client/Replies.hs:1012-1048` at ouroboros-consensus
+  // ee9649b0): the reply's count is checked, and none of it is hashed
+  over(
+    "transactions of other contents are redundant while the node's own forge writes them, and a wrong count is still the peer's fault"
+  )(store =>
+    val altered = Vector(fixture.txs(0), ascii("tx onf"))
+    for
+      ctx <- context(store)
+      (refused, extra, short) <- ctx.live(
+        for
+          _ <- acquireBody(ctx)
+          asked <- ctx.closureRequest(point)
+          refused <- ctx.transactions(peer, asked, altered)
+          _ <- ctx.outstanding.update(_.markReceivingFromForge(point))
+          extra <- ctx.transactions(otherPeer, asked, altered)
+          short <- ctx.transactions(otherPeer, asked, Vector(fixture.txs(0)))
+        yield (refused, extra, short)
+      )
+      arrivals <- ctx.txsArrivals
+    yield
+      assertEquals(refused, Left(LeiosFetchFault.JobCommitmentMismatch(point, 0)))
+      assertEquals(extra, Right(()))
+      assertEquals(short, Left(LeiosFetchFault.TxsCountMismatch(point, 1, 2)))
+      assertEquals(
+        arrivals,
+        Vector(
+          (peer, point, ArrivalBytes.invalid(fixture.closure)),
+          (otherPeer, point, ArrivalBytes.extra(fixture.closure)),
+          (otherPeer, point, ArrivalBytes.invalid(sized(fixture.txs(0))))
+        )
+      )
+  )
+
   over(
     "the client counts transactions a peer sends after the node's own forge acquired them as redundant, and acquires nothing more"
   )(store =>
