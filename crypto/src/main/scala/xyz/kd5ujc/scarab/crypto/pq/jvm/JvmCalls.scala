@@ -8,12 +8,13 @@ import xyz.kd5ujc.scarab.crypto.pq.PqAlgorithm
 
 /** What the JVM's post-quantum cryptography counts its calls by: the operations of the library of
   * `native/pqshim` that it implements, a verification of a signature object by the scheme its key
-  * object names as the library's `verifyOp` names it, and the output of a LaV key computed without
-  * its proof, which the library has not.
+  * object names as the library's `verifyOp` names it, a KES key read from its file, signing and
+  * evolved one period ([[JvmKesKey]]), and the output of a LaV key computed without its proof,
+  * which the library has not.
   */
 enum JvmOperation:
-  case VerifyMlDsa44, VerifyFnDsa512, VerifyOther, KesVerify, VrfPublicKey, VrfOutput, VrfProve,
-    VrfVerify
+  case VerifyMlDsa44, VerifyFnDsa512, VerifyOther, KesVerify, KesKeyRoot, KesKeySign,
+    KesKeyUpdate, VrfPublicKey, VrfOutput, VrfProve, VrfVerify
 
 object JvmOperation:
   /** The operation of a verification under the key object `key`: by the scheme of its second and

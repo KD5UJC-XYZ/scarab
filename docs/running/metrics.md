@@ -127,7 +127,7 @@ Meanings and units worth knowing before building a dashboard:
 - `scarab_pq_shim_calls_total{operation}` and `scarab_pq_jvm_calls_total{operation}` count the same work under
   the same `operation` values, one family for each implementation (`--pq-crypto`), so a dashboard shows them side
   by side by `operation`; only the JVM has `vrf_output`, and only the library has the operations the JVM does not
-  implement (`public_key`, `sign`, `kes_sign_at`, the `kes_key_*` operations and `vrf_setup`). The library times its own calls
+  implement (`public_key`, `sign`, `kes_sign_at`, `kes_key_generate` and `vrf_setup`). The library times its own calls
   (`scarab_pq_shim_seconds_total`); the JVM's are counted only, since most are made by the block rules, which
   read no clock. The time of the same work under either is `scarab_header_verify_seconds` for a header's
   verifications and `scarab_forge_block_seconds` for a block producer's leadership check and signature.
@@ -249,7 +249,7 @@ section and the catalogue differ.
 | `scarab_block_process_seconds` | histogram |  | Time from a block reaching validation to the block being committed: the block rules, the write of the block to the store and the publication of the new chain. Blocks committed together share the commit, so an earlier block of the batch waits for the rules of the later ones. | none |
 | `scarab_pq_shim_calls_total` | counter | `operation` | Calls of the post-quantum library since the start, by operation, as the library counts them (only on a network whose genesis enables pqCrypto). | none |
 | `scarab_pq_shim_seconds_total` | counter | `operation` | Time spent inside the post-quantum library since the start, by operation, as the library measures it, without the copying of arguments on the JVM's side of a call. | none |
-| `scarab_pq_jvm_calls_total` | counter | `operation` | Calls of the JVM's post-quantum cryptography since the start, by operation, named as the library's operation of the same work (only on a network whose genesis enables pqCrypto, with `--pq-crypto jvm`): the verifications, and a JVM block producer's VRF key, whose `vrf_output` is an output computed without its proof, which the library has not. They are not timed (see the meanings above). | none |
+| `scarab_pq_jvm_calls_total` | counter | `operation` | Calls of the JVM's post-quantum cryptography since the start, by operation, named as the library's operation of the same work (only on a network whose genesis enables pqCrypto, with `--pq-crypto jvm`): the verifications, and a JVM block producer's VRF key, whose `vrf_output` is an output computed without its proof, which the library has not, and its KES key (`kes_key_root` for a key read from its file, `kes_key_sign`, `kes_key_update` for each period it evolves). They are not timed (see the meanings above). | none |
 | `scarab_validation_errors_total` | counter | `rule` | Blocks the rules refused, by rule family. | none |
 | `scarab_peer_tip_slot` | gauge |  | Slot of the tip of the peer's chain, as the peer last announced it. | none |
 | `scarab_peer_tip_block` | gauge |  | Block number of the tip of the peer's chain, as the peer last announced it. | none |
