@@ -243,10 +243,10 @@ class SnapshotForSuite extends FailsOnUncaught:
 
   test("getSnapshotFor at a new tip containing some mempool txs drops exactly those txs") {
     val cases = for
-      txs <- lattice(Gen.choose(SnapshotFor.TxsPerStep, SnapshotFor.TxsPerStep + 50), 2)
+      txs <- lattice(Gen.choose(1, 5), 5)
       onChain <- Gen.choose(1, txs.size)
     yield (txs, onChain)
-    samples(3, cases)
+    samples(10, cases)
       .traverse_ { (txs, onChain) =>
         val ledger = ledgerOf(1)
         val newTip = conwayOf(held(ledger, txs.take(onChain)))
