@@ -61,8 +61,8 @@ final class LeiosTxCache[F[_]: Sync] private (index: Ref[F, LeiosTxCache.Index])
       acc.insertLandedTx(point, off, h, state)._1
     })
 
-  /** `classifyTxs` (ouroboros-consensus ee9649b0 `Leios/TxCache/API.hs:125`): the bytes of
-    * these transactions by what the cache holds of them now.
+  /** `classifyTxs` (ouroboros-consensus ee9649b0 `Leios/TxCache/API.hs:125`): the bytes of these
+    * transactions by what the cache holds of them now.
     */
   def classifyTxs(point: EbPoint, txs: Vector[(LeiosTxHash, BytesSize)]): F[ArrivalBytes] =
     index.get.map(_.classifyTxs(point, txs))
