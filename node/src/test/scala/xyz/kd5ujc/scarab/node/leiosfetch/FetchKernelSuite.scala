@@ -273,8 +273,8 @@ class FetchKernelSuite extends FailsOnUncaught:
       r <- rig()
       _ <- r.forge(first)
       _ <- r.kernel.prunedToImmTip(slot(6))
+      // A new callback at an already retired point cannot recreate payload work.
       _ <- r.live(
-        // A new callback at an already retired point cannot recreate payload work.
         settled *> r.forge(first) *> r.claimed.map(assertEquals(_, Set.empty[EbPoint]))
       )
       out <- r.ctx.outstanding.read

@@ -221,8 +221,8 @@ object LeiosFetchPipelined:
               (actions, LeiosFetch.Message.BlockRequest(point))
             case LeiosFetchJob.BlockTxs(point, b, actions, _) =>
               (actions, LeiosFetch.Message.BlockTxsRequest(point, b))
+          // the receiver has the request before the peer can: as the object says
           actions.beforeDispatch.ifM(
-            // the receiver has the request before the peer can: as the object says
             pending.offer(Some(job)) *> send(request) *> driver.sent *> go1(n + 1),
             go1(n)
           )
