@@ -271,59 +271,81 @@ final class TornUtxoLiveStartupSuite extends munit.CatsEffectSuite with FailsOnU
     }
   }
 
-  test("utxoBacking clears torn utxo/live across Release11_1, Release11_2 and Leios builds") {
+  private def leiosConfigFile(dir: Path): IO[Path] =
+    IO.blocking {
+      val genesis = Path.of("fixtures", "dijkstra-devnet-w49", "genesis").toAbsolutePath
+      val source = Files.readString(genesis.resolve("config.json"))
+      val config = io.circe.parser
+        .parse(source)
+        .flatMap(_.asObject.toRight(new IllegalArgumentException("not an object")))
+        .fold(e => fail(e.toString), identity)
+      val rewritten = io.circe.Json
+        .fromJsonObject(
+          config.toList.foldLeft(config) { case (obj, (key, value)) =>
+            if key.endsWith("GenesisFile") then
+              value.asString.fold(obj)(file =>
+                obj.add(key, io.circe.Json.fromString(genesis.resolve(file).toString))
+              )
+            else obj
+          }
+        )
+        .noSpaces
+      val file = dir.resolve("leios-config.json")
+      Files.writeString(file, rewritten)
+      file
+    }
+
+  test("Main.run follow recovers from torn utxo/live across 11.1, 11.2 and Leios builds") {
     StorageTestKit.tempDir.use { dir =>
-      val nio = dir.toNioPath
-      val live = nio.resolve("utxo").resolve("live")
-      val checkpoints = nio.resolve("utxo").resolve("checkpoints")
-      val sentinel = checkpoints.resolve("sentinel.txt")
-      val builds =
-        List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2, ReferenceBuild.Leios)
+      val root = dir.toNioPath
       for
-        _ <- IO.blocking {
-          Files.createDirectories(checkpoints)
-          Files.writeString(sentinel, "keep-me")
-        }
-        _ <- builds.traverse_ { build =>
+        leiosConfig <- leiosConfigFile(root)
+        builds = List(
+          ("11.1", List("--genesis-dir", "fixtures/eras/genesis")),
+          ("11.2", List("--genesis-dir", "fixtures/eras/genesis")),
+          ("leios-rc-2026w51", List("--config", leiosConfig.toString))
+        )
+        _ <- builds.traverse_ { case (build, setupFlags) =>
+          val db = root.resolve(s"db-$build")
+          val current = db.resolve("utxo").resolve("live").resolve("CURRENT")
+          val checkpoints = db.resolve("utxo").resolve("checkpoints")
+          val sentinel = checkpoints.resolve("sentinel.txt")
+          val args = List("follow") ++ setupFlags ++ List(
+            "--db",
+            db.toString,
+            "--peer",
+            "127.0.0.1:1",
+            "--query-listen",
+            "off",
+            "--seconds",
+            "1",
+            "--reference-build",
+            build
+          )
           for
+            initial <- Main.run(args)
+            _ = assertEquals(initial, ExitCode.Success, s"$build initial start")
             _ <- IO.blocking {
-              Files.createDirectories(live)
-              Files.write(live.resolve("CURRENT"), Array.emptyByteArray)
+              Files.createDirectories(checkpoints)
+              Files.writeString(sentinel, "keep-me")
+              Files.write(current, Array.emptyByteArray)
             }
-            opened <- runAllow(Main.utxoBacking(optionsFor(nio, build = build)).use_)
-            _ = assertEquals(opened, Right(()), s"build ${build.name}")
-            sentinelStillThere <- IO.blocking(Files.readString(sentinel))
-            _ = assertEquals(sentinelStillThere, "keep-me", s"build ${build.name}")
+            afterZero <- Main.run(args)
+            _ = assertEquals(afterZero, ExitCode.Success, s"$build after zero-length CURRENT")
+            keptAfterZero <- IO.blocking(Files.readString(sentinel))
+            _ = assertEquals(keptAfterZero, "keep-me", s"$build sentinel after zero-length CURRENT")
+            _ <- IO.blocking(Files.writeString(current, "MANIFEST-999999\n"))
+            afterMissing <- Main.run(args)
+            _ = assertEquals(afterMissing, ExitCode.Success, s"$build after missing manifest")
+            keptAfterMissing <- IO.blocking(Files.readString(sentinel))
+            _ = assertEquals(
+              keptAfterMissing,
+              "keep-me",
+              s"$build sentinel after missing manifest"
+            )
           yield ()
         }
       yield ()
-    }
-  }
-
-  test("Main.run follow recovers when db/utxo/live has a torn CURRENT") {
-    StorageTestKit.tempDir.use { dir =>
-      val db = dir.toNioPath.resolve("db")
-      val current = db.resolve("utxo").resolve("live").resolve("CURRENT")
-      val args = List(
-        "follow",
-        "--genesis-dir",
-        "fixtures/eras/genesis",
-        "--db",
-        db.toString,
-        "--peer",
-        "127.0.0.1:1",
-        "--seconds",
-        "1"
-      )
-      for
-        initial <- Main.run(args)
-        _ = assertEquals(initial, ExitCode.Success)
-        _ <- IO.blocking(Files.write(current, Array.emptyByteArray))
-        afterZero <- Main.run(args)
-        _ = assertEquals(afterZero, ExitCode.Success)
-        _ <- IO.blocking(Files.writeString(current, "MANIFEST-999999\n"))
-        afterMissing <- Main.run(args)
-      yield assertEquals(afterMissing, ExitCode.Success)
     }
   }
 
