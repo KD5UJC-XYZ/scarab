@@ -41,6 +41,12 @@
     "object node.forge.CannotForge"
    ],
    "reason": "Namespace of the node’s post-election refusal checks."
+  },
+  {
+   "definitions": [
+    "enum node.forge.ForgedInvalid"
+   ],
+   "reason": "What ForgedInvalidBlock carries: ExtValidationErrorHeader for the header check before anything is sent (ouroboros-consensus ee9649b0 NodeKernel/Forge.hs:399-412), and chain selection's refusal of the block."
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/ForgeTrace.scala"

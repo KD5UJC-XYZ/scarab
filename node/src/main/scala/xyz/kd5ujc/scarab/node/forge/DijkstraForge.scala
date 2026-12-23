@@ -13,9 +13,17 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VersionWord16
 }
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
-import xyz.kd5ujc.scarab.ledger.{ForgeCertifyProblem, ForgeError, NodeError, PosixClock}
+import xyz.kd5ujc.scarab.ledger.{
+  ChainError,
+  DijkstraBlockDefect,
+  ForgeCertifyProblem,
+  ForgeError,
+  NodeError,
+  PosixClock
+}
 import xyz.kd5ujc.scarab.ledger.StorageError
 import xyz.kd5ujc.scarab.ledger.era.EraPParams
+import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
@@ -65,43 +73,25 @@ final case class DijkstraPartition(
   */
 object DijkstraForge:
 
-  /** `decideLeiosCertify` (`NodeKernel/Forge.hs:324-396`, ouroboros-consensus 2416493b) of the
-    * block forged in `slot` on `parent`: what the parent announced, the certification gap of its
-    * unticked state's parameters at the era's slot length `slotMillis` (`getMinCertificationGap`,
-    * `Shelley/Ledger/Ledger.hs: 969-973`), the store's closure and the vote state's certificate for
-    * the parent ([[LeiosVoting.decideLeiosCertify]]). A gap that cannot be computed, a parent hash
-    * of another width and a certificate on genesis stop the node, as the reference's `error` s do.
+  /** Whether the vote state has a certificate for the block forged in `slot` on `parent`
+    * (`prepareBlock`, `NodeKernel/Forge.hs:637-646`, ouroboros-consensus ee9649b0): what the parent
+    * announced, the certification gap of the parameters of its state ticked to `slot`, which header
+    * validation reads too (`certifiablePolyPraos`,
+    * `ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs:901-932`),
+    * at the era's slot length `slotMillis`, and the vote state's certificate for the parent
+    * ([[LeiosVoting.decideLeiosCertify]]). Whether the block then certifies is the closure's to say
+    * ([[PreparedForging.ahead]]). A gap that cannot be computed, a parent hash of another width and
+    * a certificate on genesis stop the node, as the reference's `error` s do.
     */
   def decide[F[_]: Monad, S](
       slot: BigInt,
       slotMillis: BigInt,
       parent: DijkstraParent[S],
       certifying: LeiosCertifying[F, S]
-  )(using storage: Raise[F, StorageError], fatal: Raise[F, Fatal]): F[CertifyDecision] =
-    decision(slot, slotMillis, parent, certifying, certifying.closureHeld(_))
-
-  /** The decision a block prepared ahead of its slot starts from, which needs the certificate only:
-    * the preparation then looks for the closure itself (ouroboros-consensus d6856cd1
-    * `NodeKernel/Forge.hs:220-239`).
-    */
-  def decideAhead[F[_]: Monad, S](
-      slot: BigInt,
-      slotMillis: BigInt,
-      parent: DijkstraParent[S],
-      certifying: LeiosCertifying[F, S]
-  )(using Raise[F, Fatal]): F[CertifyDecision] =
-    decision(slot, slotMillis, parent, certifying, _ => Monad[F].pure(false))
-
-  private def decision[F[_]: Monad, S](
-      slot: BigInt,
-      slotMillis: BigInt,
-      parent: DijkstraParent[S],
-      certifying: LeiosCertifying[F, S],
-      closure: xyz.kd5ujc.scarab.protocol.EbPoint => F[Boolean]
   )(using fatal: Raise[F, Fatal]): F[CertifyDecision] =
     def stop[A](problem: ForgeCertifyProblem): F[A] =
       fatal.raise[Fatal, A](Fatal.Internal(ForgeError.Certify(problem)))
-    val pp = EraLedger.curPParams(parent.unticked.es.ls.utxo.gov)
+    val pp = EraLedger.curPParams(parent.ticked.es.ls.utxo.gov)
     val gap = LeiosVoting.minCertificationGap(
       slotMillis,
       pp.leiosAnnouncementPeriodLength,
@@ -123,7 +113,6 @@ object DijkstraForge:
           parent.announced,
           Some(minGap),
           tipHash,
-          closure,
           certifying.certificate
         )
 
@@ -171,10 +160,6 @@ object DijkstraForge:
     *     [[DijkstraSnapshots.certifyingFor]], kept by `Forger.warming`, #1380); the closure is
     *     applied and the pool revalidated here only when the view does not hold for the slot, the
     *     application then taken from the warm's ([[LeiosCertifying.memoized]]).
-    *   - with one whose closure the node does not hold, no transaction and no endorser block: the
-    *     pool is not read (`certifying` 's `Nothing`, ouroboros-consensus a65b396b
-    *     `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:420-431,
-    *     484-485`, whose prepared transactions are then none, `:160-161`).
     *
     * The body carries the certificate and no transaction when it certifies (`mkBody`,
     * `Shelley/Ledger/Forge.hs:152-160`; [[BlockBuilder.Assembly.dijkstra]]), and announces the
@@ -197,7 +182,15 @@ object DijkstraForge:
         // revalidated on the closure; without it, the closure applied and the pool revalidated here
         val revalidated =
           for
-            closed <- certifying.closed(parent.chain, parent.tip, parent.unticked, announced, slot)
+            held <- certifying.closure(announced)
+            closed <- held.fold(
+              Monad[F].pure(
+                (ChainError.DijkstraBlock(
+                  slot,
+                  DijkstraBlockDefect.Closure(LeiosClosureDefect.ReferencesMissing(announced.hash))
+                ): NodeError).asLeft[NewEpochState[Dijkstra]]
+              )
+            )(certifying.closed(parent.chain, parent.tip, parent.unticked, _, slot))
             after <- closed
               .flatMap(tickAfter)
               .fold(e => fatal.raise[Fatal, NewEpochState[Dijkstra]](Fatal.of(e)), Monad[F].pure)
@@ -219,14 +212,6 @@ object DijkstraForge:
             snapshot.withheld,
             decision
           )
-      case CertifyDecision.CertifyWithoutClosure(certificate, _) =>
-        Monad[F].pure(
-          DijkstraPartition(
-            BlockBuilder.Assembly.dijkstra(Vector.empty, Some(certificate)),
-            Map.empty,
-            decision
-          )
-        )
       case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
           CertifyDecision.NoCertificate(_, _) =>
         snapshots
@@ -241,18 +226,36 @@ object DijkstraForge:
             )
           }
 
-  /** The lines the forge traces of `decision` for the block of `slot`: no certificate
-    * (`TraceForgeNoLeiosCert`, ouroboros-consensus a65b396b `NodeKernel.hs:1081`), and a block that
-    * certifies, with its closure or without (`TraceLeiosBlockCertified`, `NodeKernel/Forge.hs:383`
-    * at 2416493b).
+  /** The line the forge traces of what preparing a block came to about certifying: why it certifies
+    * nothing, `TraceNoLeiosCert`, `TraceNoEndorserBlock` or `TraceEndorserBlockNotApplicable`, or
+    * that its closure's application was cut short, `TraceEndorserBlockCutShort`
+    * (`NodeKernel/Forge.hs:644-670`, ouroboros-consensus ee9649b0).
     */
-  def decided(slot: BigInt, decision: CertifyDecision): Vector[LeiosForgeTrace] = decision match
-    case CertifyDecision.NoCertificate(point, announcing) =>
-      Vector(LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, announcing.bytes))
-    case CertifyDecision.Certify(_, point) => Vector(LeiosForgeTrace.BlockCertified(slot, point))
-    case CertifyDecision.CertifyWithoutClosure(_, point) =>
-      Vector(LeiosForgeTrace.BlockCertified(slot, point))
-    case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) => Vector.empty
+  def decided(certification: Certification): Option[LeiosForgeTrace] =
+    certification match
+      case Certification.Declined(CertifyDecision.NoCertificate(point, announcing)) =>
+        Some(LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, announcing.bytes))
+      case Certification.NotHeld(point) => Some(LeiosForgeTrace.NoEndorserBlock(point))
+      case Certification.NotApplicable(point, cause) =>
+        Some(LeiosForgeTrace.EndorserBlockNotApplicable(point, cause))
+      case Certification.CutShort(_, point) => Some(LeiosForgeTrace.EndorserBlockCutShort(point))
+      case Certification.Declined(
+            CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _)
+          ) | Certification.Certifying(_, _) =>
+        None
+
+  /** The line of a forged block that certifies, once its header passed the check
+    * (`TraceForgedBlock`'s certified announcement, `NodeKernel/Forge.hs:433-439`,
+    * ouroboros-consensus ee9649b0), as `TraceLeiosBlockCertified` of rc-2026w47
+    * (`NodeKernel/Forge.hs:383` at 2416493b).
+    */
+  def certified(slot: BigInt, certification: Certification): Option[LeiosForgeTrace] =
+    certification match
+      case Certification.CutShort(_, point)   => Some(LeiosForgeTrace.BlockCertified(slot, point))
+      case Certification.Certifying(_, point) => Some(LeiosForgeTrace.BlockCertified(slot, point))
+      case Certification.Declined(_) | Certification.NotHeld(_) |
+          Certification.NotApplicable(_, _) =>
+        None
 
   /** The lines `forgeShelleyBlock` traces of the block `rbHash` forged in `slot` with `body`
     * (`Shelley/Ledger/Forge.hs:124-138, 202-208`, ouroboros-consensus 2416493b): for an endorser

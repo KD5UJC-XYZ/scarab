@@ -39,6 +39,7 @@ import xyz.kd5ujc.scarab.storage.{
   SnapshotCheck,
   SnapshotSidecar,
   SnapshotV10,
+  StaleStageCleanup,
   StateAdmission,
   StateBacking,
   StateSnapshot,
@@ -90,12 +91,28 @@ object SclsImport:
   private final case class Batch(utxo: Utxo, pending: Vector[(TxIn, TxOut)])
   private val BatchSize = 1024
 
+  private[storage] val StagePrefix = "scarab-scls-import-"
+
   def resource[F[_]: Async](
       base: SclsBase.Source[F],
       expected: SclsAdmission.Context,
       input: Stream[F, Byte],
       scratch: Path,
       config: Config
+  )(using
+      outer: Raise[F, Error],
+      env: Ask[F, ConsensusMirrorEnv],
+      dbLocks: xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[F]
+  ): Resource[F, Prepared] =
+    resourceExcluding(base, expected, input, scratch, config, Vector.empty)
+
+  private[scls] def resourceExcluding[F[_]: Async](
+      base: SclsBase.Source[F],
+      expected: SclsAdmission.Context,
+      input: Stream[F, Byte],
+      scratch: Path,
+      config: Config,
+      exclude: Vector[java.nio.file.Path]
   )(using
       outer: Raise[F, Error],
       env: Ask[F, ConsensusMirrorEnv],
@@ -159,10 +176,12 @@ object SclsImport:
         case _ => Left(Error.UnsupportedBase)
 
     def prepare(stage: Path): F[Prepared] =
+      val work = stage / "work"
       for
+        _ <- guard(work)(Files.createDirectories(work.toNioPath))
         baseProjection <- SclsExport.write[F](
           base,
-          scratch,
+          work,
           SclsRecord.Summary("base projection", "Scarab", None),
           config.projection
         )(_ => F.unit)
@@ -299,7 +318,7 @@ object SclsImport:
           .resource[F](
             SclsBase.Config(
               stage / "artifacts",
-              scratch,
+              work,
               base.context.anchor,
               base.context.identity
             )
@@ -307,7 +326,7 @@ object SclsImport:
           .use { rebuilt =>
             SclsExport.write[F](
               rebuilt,
-              scratch,
+              work,
               SclsRecord.Summary("reconstructed projection", "Scarab", None),
               config.projection
             )(_ => F.unit)
@@ -319,10 +338,22 @@ object SclsImport:
         )
       yield new Prepared(stage, snapshot, utxo, admitted)
 
-    Resource.eval(SclsBase.externalScratch[F](base.database, scratch)).flatMap { external =>
-      Resource
-        .make(guard(external) {
-          Path.fromNioPath(Files.createTempDirectory(external.toNioPath, "scarab-scls-import-"))
-        })(path => guard(path)(RocksUtxoStore.deleteTree(path.toNioPath)))
+    for
+      external <- Resource.eval(SclsBase.externalScratch[F](base.database, scratch))
+      protectedPaths <- Resource.eval(
+        guard(base.database)(
+          (exclude ++ StaleStageCleanup.protectedPaths(base.database.toNioPath)).distinct
+        )
+      )
+      _ <- Resource.eval(
+        StaleStageCleanup
+          .sweepLeased[F](
+            external.toNioPath,
+            StaleStageCleanup.StageMatch.SclsImport,
+            protectedPaths
+          )
+      )
+      prepared <- StaleStageCleanup
+        .leasedStage[F](external.toNioPath, StagePrefix)
         .evalMap(prepare)
-    }
+    yield prepared

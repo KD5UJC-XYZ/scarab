@@ -20,8 +20,8 @@ import xyz.kd5ujc.scarab.storage.{
   DatabaseOwnership,
   LedgerSnapshotImport,
   PlutusVmDatabase,
-  RocksUtxoStore,
-  SnapshotPoint
+  SnapshotPoint,
+  StaleStageCleanup
 }
 
 /** Offline file boundary. Output stays unpublished until its closed bytes have been read back;
@@ -89,13 +89,13 @@ object SclsInterchange:
     def fresh(path: Path): F[Unit] =
       guard(path)(Files.exists(path.toNioPath, LinkOption.NOFOLLOW_LINKS))
         .flatMap(found => F.whenA(found)(outer.raise[Error, Unit](Error.Collision(path))))
-    def stage(parent: Path): Resource[F, Path] = Resource.make(guard(parent) {
-      Path.fromNioPath(Files.createTempDirectory(parent.toNioPath, ".scarab-scls-"))
-    })(path => guard(path)(RocksUtxoStore.deleteTree(path.toNioPath)))
     def ioErrors[A](path: Path)(body: F[A]): F[A] = body.handleErrorWith {
       case error: IOException => outer.raise(Error.Storage(StorageError.Io(path.toString, error)))
       case other              => F.raiseError(other)
     }
+
+  private[storage] val ExportStagePrefix = ".scarab-scls-"
+  private[storage] val SortStagePrefix = "scarab-scls-sort-"
 
   def exportFile[F[_]: Async](config: ExportConfig)(using
       outer: Handle[F, Error],
@@ -108,56 +108,77 @@ object SclsInterchange:
     val files = FsFiles.forAsync[F]
     val parent = Path.fromNioPath(config.out.toNioPath.toAbsolutePath.normalize().getParent)
     ioErrors(config.out) {
-      SclsBase.resource[F](config.base).use { base =>
-        for
-          external <- SclsBase.externalScratch[F](config.base.db, parent)
-          _ <- fresh(config.out)
-          report <- stage(external).use { stage =>
-            val output = stage / "state.scls"
-            for
-              generated <- Resource
-                .make(guard(output) {
-                  val raw = new FileOutputStream(output.toNioPath.toFile)
-                  (raw, new BufferedOutputStream(raw, 1024 * 1024))
-                }) { (_, buffered) => guard(output)(buffered.close()) }
-                .use { (raw, buffered) =>
-                  SclsExport
-                    .write[F](base, config.base.scratch, config.summary, config.codec) { bytes =>
-                      guard(output)(
-                        buffered.write(bytes.unsafeArray, bytes.unsafeOffset, bytes.size)
-                      )
-                    }
-                    .flatTap(_ =>
-                      guard(output) {
-                        buffered.flush()
-                        raw.getChannel.force(true)
-                      }
-                    )
-                }
-              readback <- SclsStreaming.read[F](files.readAll(output), config.codec.streaming)(
-                (_, _) => F.unit
-              )
-              _ <- lift(Either.cond(generated == readback, (), Error.ReadbackMismatch))
-              _ <- F.uncancelable { _ =>
-                fresh(config.out) *> guard(config.out) {
-                  Files.createLink(config.out.toNioPath, output.toNioPath)
-                  ()
-                } *> outer.handleWith(sync(parent)) { error =>
-                  outer.handleWith(guard(config.out)(Files.delete(config.out.toNioPath)))(_ =>
-                    F.unit
-                  ) *>
-                    outer.raise[Error, Unit](error)
-                }
-              }
-            yield Report(
-              base.context.anchor,
-              base.utxo.count,
-              base.utxo.coin,
-              config.out,
-              readback.manifest
+      guard(config.out)(
+        (StaleStageCleanup.protectedPaths(config.out.toNioPath) ++
+          StaleStageCleanup.protectedPaths(config.base.db.toNioPath)).distinct
+      ).flatMap { protectedOut =>
+        SclsBase.resourceExcluding[F](config.base, protectedOut).use { base =>
+          for
+            external <- SclsBase.externalScratch[F](base.database, parent)
+            scratch <- SclsBase.externalScratch[F](base.database, config.base.scratch)
+            _ <- StaleStageCleanup.sweepLeased[F](
+              external.toNioPath,
+              StaleStageCleanup.StageMatch.SclsExport,
+              exclude = protectedOut
             )
-          }
-        yield report
+            _ <- StaleStageCleanup.sweepLeased[F](
+              scratch.toNioPath,
+              StaleStageCleanup.StageMatch.SclsSort,
+              exclude = protectedOut
+            )
+            _ <- fresh(config.out)
+            report <- StaleStageCleanup
+              .leasedStage[F](external.toNioPath, ExportStagePrefix)
+              .use { stage =>
+                val output = stage / "state.scls"
+                for
+                  generated <- StaleStageCleanup
+                    .leasedStage[F](scratch.toNioPath, SortStagePrefix)
+                    .use { sortStage =>
+                      Resource
+                        .make(guard(output) {
+                          val raw = new FileOutputStream(output.toNioPath.toFile)
+                          (raw, new BufferedOutputStream(raw, 1024 * 1024))
+                        }) { (_, buffered) => guard(output)(buffered.close()) }
+                        .use { (raw, buffered) =>
+                          SclsExport
+                            .write[F](base, sortStage, config.summary, config.codec) { bytes =>
+                              guard(output)(
+                                buffered.write(bytes.unsafeArray, bytes.unsafeOffset, bytes.size)
+                              )
+                            }
+                            .flatTap(_ =>
+                              guard(output) {
+                                buffered.flush()
+                                raw.getChannel.force(true)
+                              }
+                            )
+                        }
+                    }
+                  readback <- SclsStreaming
+                    .read[F](files.readAll(output), config.codec.streaming)((_, _) => F.unit)
+                  _ <- lift(Either.cond(generated == readback, (), Error.ReadbackMismatch))
+                  _ <- F.uncancelable { _ =>
+                    fresh(config.out) *> guard(config.out) {
+                      Files.createLink(config.out.toNioPath, output.toNioPath)
+                      ()
+                    } *> outer.handleWith(sync(parent)) { error =>
+                      outer.handleWith(guard(config.out)(Files.delete(config.out.toNioPath)))(_ =>
+                        F.unit
+                      ) *>
+                        outer.raise[Error, Unit](error)
+                    }
+                  }
+                yield Report(
+                  base.context.anchor,
+                  base.utxo.count,
+                  base.utxo.coin,
+                  config.out,
+                  readback.manifest
+                )
+              }
+          yield report
+        }
       }
     }
 
@@ -189,42 +210,89 @@ object SclsInterchange:
           Files.isRegularFile(config.input.toNioPath, LinkOption.NOFOLLOW_LINKS)
         )
         _ <- lift(Either.cond(inputRegular, (), Error.SourceNotRegular(config.input)))
-        report <- DatabaseOwnership.resource[F](config.db).use { _ =>
+        protectedInputs <- guard(config.input)(
+          (StaleStageCleanup.protectedPaths(config.input.toNioPath) ++
+            StaleStageCleanup.protectedPaths(config.base.db.toNioPath) ++
+            StaleStageCleanup.protectedPaths(config.db.toNioPath)).distinct
+        )
+        report <- DatabaseOwnership.resourceResolved[F](config.db).use { ownedTarget =>
           for
-            targetMarked <- PlutusVmDatabase.isScalusMarked[F](config.db.toNioPath)
+            targetParent <- Option(ownedTarget.toNioPath.getParent) match
+              case Some(p) => F.pure(p)
+              case None =>
+                outer.raise[Error, java.nio.file.Path](
+                  Error.Storage(
+                    StorageError.Io(
+                      config.db.toString,
+                      new IOException(s"database path has no parent: $ownedTarget")
+                    )
+                  )
+                )
+            allProtected <- guard(ownedTarget)(
+              (protectedInputs ++ StaleStageCleanup.protectedPaths(ownedTarget.toNioPath)).distinct
+            )
+            _ <- StaleStageCleanup.sweepLeased[F](
+              targetParent,
+              StaleStageCleanup.StageMatch.SclsImport,
+              exclude = allProtected
+            )
+            targetMarked <- PlutusVmDatabase.isScalusMarked[F](ownedTarget.toNioPath)
             _ <- lift(
               Either
                 .cond(!targetMarked, (), Error.Base(SclsBase.Error.EvaluationDatabase(config.db)))
             )
-            _ <- Vector("utxo", "snapshots", "volatile", "received", "ledger")
-              .traverse_(name => fresh(config.db / name))
+            _ <- Vector("utxo", "snapshots", "volatile", "received", "ledger").traverse_ { name =>
+              guard(ownedTarget / name)(
+                Files.exists((ownedTarget / name).toNioPath, LinkOption.NOFOLLOW_LINKS)
+              ).flatMap(found =>
+                F.whenA(found)(outer.raise[Error, Unit](Error.Collision(config.db / name)))
+              )
+            }
             _ <- SnapshotPoint.check[F](
-              config.db,
+              ownedTarget,
               config.base.identity,
               config.base.anchor,
               Era.Conway,
               config.byronEpochSlots
             )
-            report <- SclsBase.resource[F](config.base).use { base =>
-              val scratch = Path.fromNioPath(target.getParent)
-              SclsImport
-                .resource[F](base, base.context, files.readAll(config.input), scratch, config.codec)
-                .use { prepared =>
-                  LedgerSnapshotImport.publish[F](
-                    prepared.directory,
-                    config.db,
-                    LedgerSnapshotImport.Move.native[F]
-                  ) *>
-                    F.pure(
-                      Report(
-                        base.context.anchor,
-                        prepared.utxo.count,
-                        prepared.utxo.coin,
-                        config.db,
-                        prepared.admitted.incoming.manifest
+            report <- SclsBase.resourceExcluding[F](config.base, allProtected).use { base =>
+              val basePath = base.database.toNioPath
+              val targetPath = ownedTarget.toNioPath
+              for
+                _ <- lift(
+                  Either.cond(
+                    !basePath.startsWith(targetPath) && !targetPath.startsWith(basePath),
+                    (),
+                    Error.DatabasesOverlap(config.base.db, config.db)
+                  )
+                )
+                scratch = Path.fromNioPath(targetParent)
+                published <- SclsImport
+                  .resourceExcluding[F](
+                    base,
+                    base.context,
+                    files.readAll(config.input),
+                    scratch,
+                    config.codec,
+                    allProtected
+                  )
+                  .use { prepared =>
+                    LedgerSnapshotImport.publish[F](
+                      prepared.directory,
+                      ownedTarget,
+                      LedgerSnapshotImport.Move.native[F]
+                    ) *>
+                      F.pure(
+                        Report(
+                          base.context.anchor,
+                          prepared.utxo.count,
+                          prepared.utxo.coin,
+                          config.db,
+                          prepared.admitted.incoming.manifest
+                        )
                       )
-                    )
-                }
+                  }
+              yield published
             }
           yield report
         }

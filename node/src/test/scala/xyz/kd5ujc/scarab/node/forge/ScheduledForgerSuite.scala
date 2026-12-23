@@ -2,9 +2,11 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import cats.effect.{Deferred, IO, Ref}
+import java.time.Instant
 import scala.concurrent.duration.*
 import cats.mtl.Handle
 import cats.syntax.all.*
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{NodeError, Nonce}
@@ -1002,7 +1004,10 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     })
   }
 
-  test("W49 starts preparation again on a replacement tip and signs on that predecessor") {
+  // Preparing works on the tip it starts on and never starts again: a block prepared on a tip that
+  // changes before its slot is not forged, and the slot's block is made without preparation
+  // (ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:281-305` and the note at `:755-772`)
+  test("a tip that changes while the block is prepared leaves the slot to an unprepared block") {
     import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
     val first = BigInt(5000)
     val target = first + 1
@@ -1032,13 +1037,383 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
         preparedOn <- tips.get
         chain <- h.chain
       yield
-        assertEquals(preparedOn.size, 2)
+        assertEquals(preparedOn.size, 1)
         assert(preparedOn.head != ChainSync.Point.Origin)
-        assertEquals(preparedOn.last, ChainSync.Point.Origin)
-        assertEquals(traced[ForgeTrace.ForgePrepared](seen).map(_.slot), Vector(target))
+        assertEquals(traced[ForgeTrace.ForgePrepared](seen).map(_.slot), Vector.empty)
+        assertEquals(traced[ForgeTrace.ForgeUnprepared](seen).map(_.slot), Vector(first, target))
         assertEquals(chain.blocks.map(_._1.slot), Vector(target))
     })
   }
+
+  // "When preparing runs past the slot's onset, the block is forged for its slot all the same,
+  // late. Only looking ahead again tells which slot it is by then." (`runForge`,
+  // ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:125-127, 156-173`)
+  List(false, true).foreach { abandoned =>
+    test(
+      "a led slot that passes while its block is prepared is forged late, once, " +
+        (if abandoned then "also if preparing gives no block" else "from the prepared block")
+    ) {
+      import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+      val first = BigInt(5000)
+      val target = first + 1
+      val latest = target + 2
+      // the pool leads the slot between too, which passes unseen, as it does in the reference
+      val seed = seedLeading(Vector(first, target, target + 1, latest))
+      cats.effect.testkit.TestControl.executeEmbed(withHandle {
+        val p = pool(kesStart = 50, seed = seed)
+        for
+          self <- Deferred[IO, Harness]
+          looked <- Ref.of[IO, Vector[BigInt]](Vector.empty)
+          h <- harness(
+            p,
+            alone(p),
+            live = true,
+            unbounded = true,
+            build = ReferenceBuild.Leios,
+            pause = Some {
+              case Forger.Point.Preparing(slot, _) =>
+                // the tip replaced before the slot: preparing gives no block
+                looked.update(_ :+ slot) *> self.get
+                  .flatMap(_.ref.update(c => c.copy(blocks = Vector.empty)))
+                  .whenA(abandoned && slot == target)
+              case Forger.Point.Prepared(`target`) => self.get.flatMap(_.clocked(latest))
+              case _                               => IO.unit
+            }
+          )
+          _ <- self.complete(h)
+          worker <- h.forger.run.start
+          _ <- h.settled(latest).guarantee(worker.cancel)
+          events <- h.seen
+          asked <- looked.get
+          chain <- h.chain
+        yield
+          val forged = events.collect { case f: ForgeEvent.Forged => f.slot }
+          assertEquals(forged, Vector(first, target, latest))
+          assertEquals(endedIn(events), Vector(first, target, latest))
+          assertEquals(
+            traced[ForgeTrace.ForgePrepared](events).map(_.slot),
+            Vector(target).filterNot(_ => abandoned)
+          )
+          assertEquals(chain.blocks.map(_._1.slot).lastOption, Some(latest))
+          // nothing is prepared for the slot that passed
+          assertEquals(asked.filter(_ <= latest), Vector(target))
+      })
+    }
+  }
+
+  // A change of the credentials cancels the reference's forging thread, and the new one starts from
+  // the current slot (`blockForgingController`, ouroboros-consensus ee9649b0
+  // `NodeKernel.hs:836-844`, and `runForge`, `NodeKernel/Forge.hs:150-161`): a slot that passed
+  // before is never signed by the credentials that follow
+  List[(String, Vector[HotKeySource.Read[IO]], (Pool, Int) => HotKeySource.Read[IO])](
+    ("switched off and on again", Vector(absent), found(_, _)),
+    ("reloaded with another KES key", Vector.empty, (p, kes) => certifiedFor(p, kes + 1))
+  ).foreach { (how, off, on) =>
+    test(s"forging $how while a block is prepared past its slot signs nothing for that slot") {
+      val first = BigInt(5000)
+      val target = first + 1
+      val latest = target + 2
+      val seed = seedLeading(Vector(first, target, target + 1, latest))
+      val p = pool(kesStart = 50, seed = seed)
+      forgedAcross(p, first, latest, enabled = true) {
+        case (Forger.Point.Preparing(`target`, _), change) =>
+          off.traverse_(change.reload) *> change.clocked(latest) *> change.reload(on(p, seed))
+        case _ => IO.unit
+      }.map(forged => assertEquals(forged, Vector(first, latest)))
+    }
+  }
+
+  test("forging switched on while a slot without it is settled forges no slot that has passed") {
+    val first = BigInt(5000)
+    val latest = first + 3
+    val seed = seedLeading(Vector(first, first + 1, first + 2, latest))
+    val p = pool(kesStart = 50, seed = seed)
+    forgedAcross(p, first, latest, enabled = false) {
+      case (Forger.Point.Disabled(`first`), change) =>
+        change.clocked(latest) *> change.reload(found(p, seed))
+      case _ => IO.unit
+    }.map(forged => assertEquals(forged, Vector(latest)))
+  }
+
+  test("credentials replaced while a slot that has passed is forged do not sign it") {
+    val first = BigInt(5000)
+    val target = first + 1
+    val latest = target + 2
+    val seed = seedLeading(Vector(first, target, target + 1, latest))
+    val p = pool(kesStart = 50, seed = seed)
+    forgedAcross(p, first, latest, enabled = true) {
+      case (Forger.Point.Prepared(`target`), change) => change.clocked(latest)
+      // the slot is settled and handed over by then, under the credentials it was found led with
+      case (Forger.Point.Context(`target`), change) => change.reload(certifiedFor(p, seed + 1))
+      case _                                        => IO.unit
+    }.map(forged => assertEquals(forged, Vector(first, latest)))
+  }
+
+  // the reference looks from the slot after the one it forged, also when that one has passed by then
+  // (`firstLeadingSlot`, ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:156-173, 504-551`)
+  test("a slot that has passed before the driver looks ahead to it is forged late") {
+    val first = BigInt(5000)
+    val latest = first + 3
+    val seed = seedLeading(Vector(first, first + 1, first + 2, latest))
+    val p = pool(kesStart = 50, seed = seed)
+    forgedAcross(p, first, latest, enabled = true) {
+      case (Forger.Point.Handing(`first`), change) => change.clocked(latest)
+      case _                                       => IO.unit
+    }.map(forged => assertEquals(forged, Vector(first, first + 1, latest)))
+  }
+
+  test("credentials replaced before the driver looks ahead forge the slot it finds, also late") {
+    val first = BigInt(5000)
+    val target = first + 1
+    val latest = target + 2
+    val seed = seedLeading(Vector(target, latest), idle = Vector(first))
+    val p = pool(kesStart = 50, seed = seed)
+    forgedAcross(p, first, latest, enabled = true) {
+      case (Forger.Point.Updating(`first`), change)  => change.reload(certifiedFor(p, seed + 1))
+      case (Forger.Point.Prepared(`target`), change) => change.clocked(latest)
+      case _                                         => IO.unit
+    }.map(forged => assertEquals(forged, Vector(target, latest)))
+  }
+
+  test("another VRF key installed before a block is signed ends its slot, nothing signed") {
+    val slot = BigInt(5000)
+    val seed = seedLeading(Vector(slot))
+    val p = pool(kesStart = 50, seed = seed)
+    seenAcross(p, slot, enabled = true, ReferenceBuild.Leios) {
+      case (Forger.Point.Signing(`slot`), change) =>
+        change.reload(
+          HotKeySource.Read.Found(
+            HotCredentials(kesOf(seed), p.creds.opCert, p.creds.coldVkey),
+            vrfOf(seed + 100),
+            IO.unit
+          )
+        )
+      case _ => IO.unit
+    }.map { events =>
+      assertEquals(traced[ForgeTrace.NodeIsLeader](events).map(_.slot), Vector(slot))
+      assertEquals(traced[ForgeTrace.ForgedBlock](events), Vector.empty)
+      assertEquals(traced[ForgeTrace.ForgedInvalidBlock](events), Vector.empty)
+    }
+  }
+
+  test("a release build signs no slot that passed before forging was switched on again") {
+    val first = BigInt(5000)
+    val target = first + 1
+    val latest = target + 2
+    val seed = seedLeading(Vector(first, target, latest), idle = Vector(target + 1))
+    val p = pool(kesStart = 50, seed = seed)
+    seenAcross(p, latest, enabled = true, ReferenceBuild.Release11_1) {
+      case (Forger.Point.Signing(`target`), change) =>
+        change.reload(absent) *> change.clocked(target + 1) *> change.reload(found(p, seed))
+      case _ => IO.unit
+    }.map(events => assertEquals(slotsForged(events, first), Vector(first, latest)))
+  }
+
+  test("forging switched on while the slot is unknown begins at the next slot the clock knows") {
+    val first = BigInt(5000)
+    val target = first + 1
+    val latest = target + 2
+    val seed = seedLeading(Vector(first, target, target + 1, latest))
+    val p = pool(kesStart = 50, seed = seed)
+    seenAcross(p, latest, enabled = true, ReferenceBuild.Leios, known = Some(_ < 5050)) {
+      case (Forger.Point.Signing(`target`), change) =>
+        // the wall clock reads far ahead when forging is switched on, and is right again after
+        change.reload(absent) *> change.clocked(target + 1) *> change.movedBy(60.seconds) *>
+          change.reload(found(p, seed)) *> change.movedBy(Duration.Zero)
+      case _ => IO.unit
+    }.map(events => assertEquals(slotsForged(events, first), Vector(first, latest)))
+  }
+
+  // the slot's onset is read while forging is off, and forging is on again, once the slot is
+  // unknown, before the clock fiber publishes it: during the reading, or after it
+  List("during", "after").foreach { when =>
+    test(
+      s"credentials installed $when a clock reading made while forging was off do not start by it"
+    ) {
+      val first = BigInt(5000)
+      val target = first + 1
+      val latest = target + 2
+      val seed = seedLeading(Vector(first, target, latest), idle = Vector(target + 1))
+      val p = pool(kesStart = 50, seed = seed)
+      def on(change: During) =
+        change.movedBy(60.seconds) *> change.reload(found(p, seed)) *>
+          change.movedBy(Duration.Zero)
+      seenAcross(p, latest, enabled = true, ReferenceBuild.Leios, known = Some(_ < 5050)) {
+        case (Forger.Point.Preparing(`target`, _), change) =>
+          change.reload(absent) *> change.whileReading(target)(on(change)).whenA(when == "during")
+        case (Forger.Point.Publishing(`target`), change) => on(change).whenA(when == "after")
+        case _                                           => IO.unit
+      }.map(events => assertEquals(slotsForged(events, first), Vector(first, latest)))
+    }
+  }
+
+  test("a slot published while a reload reads the clock does not cost the slot it read") {
+    val first = BigInt(5000)
+    val target = first + 1
+    val latest = target + 2
+    val seed = seedLeading(Vector(first, target, latest), idle = Vector(target + 1))
+    val p = pool(kesStart = 50, seed = seed)
+    forgedAcross(p, first, latest, enabled = true) {
+      case (Forger.Point.Signing(`target`), change) =>
+        change.reload(absent) *>
+          change.readingUntil(target + 1)(change.reload(found(p, seed)))
+      case _ => IO.unit
+    }.map(forged => assertEquals(forged, Vector(first, target, latest)))
+  }
+
+  test("a slot that passes while the slot is unknown is not signed by credentials installed then") {
+    val first = BigInt(5000)
+    val target = first + 1
+    // the clock fiber finds the slot unknown at the onset of `target`, and asks again a minute on
+    val latest = target + 60
+    val seed = seedLeading(Vector(first, target))
+    val p = pool(kesStart = 50, seed = seed)
+    seenAcross(p, latest, enabled = true, ReferenceBuild.Leios, known = Some(_ < 5080)) {
+      case (Forger.Point.Preparing(`target`, _), change) =>
+        change.reload(absent) *> change.movedBy(90.seconds) *> change.lost *>
+          change.reload(found(p, seed)) *> change.movedBy(Duration.Zero) *> change.clocked(latest)
+      case _ => IO.unit
+    }.map(events => assertEquals(slotsForged(events, first).filter(_ < latest), Vector(first)))
+  }
+
+  // the credentials a reload installs sign the slot they came into force in, late too, and none
+  // before it
+  List[(String, Boolean, (During, BigInt, IO[Unit]) => IO[Unit])](
+    ("in the same slot forges it once", true, (_, _, on) => on),
+    (
+      "in the same slot forges it, late too",
+      true,
+      (change, latest, on) => on *> change.clocked(latest)
+    ),
+    (
+      "in a later slot does not forge it",
+      false,
+      (change, latest, on) => change.clocked(latest) *> on
+    ),
+    (
+      "in a later slot that the clock fiber has not published yet does not forge it",
+      false,
+      (change, _, on) => change.movedBy(1.second) *> on
+    ),
+    (
+      "in a later slot, the wall clock moved back before it, does not forge it",
+      false,
+      (change, latest, on) => change.clocked(latest) *> change.movedBy(-(2.seconds)) *> on
+    )
+  ).foreach { (how, signs, on) =>
+    test(s"forging switched off while a slot's block is made, and on again $how") {
+      val first = BigInt(5000)
+      val target = first + 1
+      val latest = target + 2
+      val seed = seedLeading(Vector(first, target, target + 1, latest))
+      val p = pool(kesStart = 50, seed = seed)
+      forgedAcross(p, first, latest, enabled = true) {
+        case (Forger.Point.Signing(`target`), change) =>
+          change.reload(absent) *> on(change, latest, change.reload(found(p, seed)))
+        case _ => IO.unit
+      }.map(forged =>
+        assertEquals(
+          forged.filterNot(_ == target + 1),
+          Vector(first, target, latest).filter(s => signs || s != target)
+        )
+      )
+    }
+  }
+
+  private def absent: HotKeySource.Read[IO] =
+    HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey"))
+
+  /** What a test does at a [[Forger.Point]]: a reload of the credentials, a wait for the clock, and
+    * a wall clock moved by `by`, which the clock fiber reads only when it next wakes. `slow` is
+    * what the next readings of the wall clock do before they return the time they took, each until
+    * it says it is done.
+    */
+  private final class During(
+      h: Harness,
+      reading: Ref[IO, HotKeySource.Read[IO]],
+      moved: Ref[IO, FiniteDuration],
+      slow: Ref[IO, Vector[Instant => IO[Boolean]]]
+  ):
+
+    /** `reload`, whose second reading of the wall clock, the one its first slot comes from, ends
+      * only once the clock fiber has published `slot`. The clock fiber sleeps until then, and
+      * nothing else reads the clock.
+      */
+    def readingUntil(slot: BigInt)(reload: IO[Unit]): IO[Unit] =
+      slow.set(Vector(_ => IO.pure(true), _ => clocked(slot).as(true))) *> reload
+
+    /** `change` made within the first reading of the wall clock in `slot`, the time taken. */
+    def whileReading(slot: BigInt)(change: IO[Unit]): IO[Unit] =
+      slow.set(Vector(at => if geometry.slotAt(at) < slot then IO.pure(false) else change.as(true)))
+
+    /** Until the clock fiber has found the current slot unknown. */
+    def lost: IO[Unit] =
+      h.events.discrete
+        .find(_.exists {
+          case ForgeEvent.Clock(_: ClockTrace.CurrentSlotUnknown) => true
+          case _                                                  => false
+        })
+        .compile
+        .drain
+
+    def movedBy(by: FiniteDuration): IO[Unit] = moved.set(by)
+    def clocked(slot: BigInt): IO[Unit] = h.clocked(slot)
+    def reload(read: HotKeySource.Read[IO]): IO[Unit] =
+      reading.set(read) *> h.forger.reload.map(r => assertEquals(r, Right(())))
+
+  /** The slots the Leios build forges from `first` until `latest` is settled, `at` run at each of
+    * the forger's points.
+    */
+  private def forgedAcross(p: Pool, first: BigInt, latest: BigInt, enabled: Boolean)(
+      at: (Forger.Point, During) => IO[Unit]
+  ): IO[Vector[BigInt]] =
+    seenAcross(p, latest, enabled, ReferenceBuild.Leios)(at).map(slotsForged(_, first))
+
+  private def slotsForged(events: Vector[ForgeEvent], first: BigInt): Vector[BigInt] =
+    events.collect { case f: ForgeEvent.Forged if f.slot >= first => f.slot }
+
+  /** What `build` reports until `latest` is settled, `at` run at each of its points. */
+  private def seenAcross(
+      p: Pool,
+      latest: BigInt,
+      enabled: Boolean,
+      build: ReferenceBuild,
+      known: Option[BigInt => Boolean] = None
+  )(
+      at: (Forger.Point, During) => IO[Unit]
+  ): IO[Vector[ForgeEvent]] =
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      for
+        self <- Deferred[IO, During]
+        reading <- Ref.of[IO, HotKeySource.Read[IO]](absent)
+        moved <- Ref.of[IO, FiniteDuration](Duration.Zero)
+        slow <- Ref.of[IO, Vector[Instant => IO[Boolean]]](Vector.empty)
+        h <- harness(
+          p,
+          alone(p),
+          live = true,
+          clock = Some(
+            (IO.realTimeInstant, moved.get)
+              .mapN((at, by) => at.plusSeconds(5000).plusMillis(by.toMillis))
+              .flatTap(at =>
+                slow.getAndUpdate(_.drop(1)).flatMap { steps =>
+                  steps.headOption.traverse_(_(at).flatMap(done => slow.set(steps).unlessA(done)))
+                }
+              )
+          ),
+          unbounded = true,
+          known = known,
+          enabled = enabled,
+          source = Some(keysFrom(reading)),
+          build = build,
+          pause = Some(point => self.get.flatMap(at(point, _)))
+        )
+        _ <- self.complete(During(h, reading, moved, slow))
+        worker <- h.forger.run.start
+        _ <- h.settled(latest).guarantee(worker.cancel)
+        events <- h.seen
+      yield events
+    })
 
   test("a block forged ahead of its slot keeps its time: forged before the onset, adopted after") {
     val p = pool(kesStart = 50, seed = 9)

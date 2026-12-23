@@ -68,7 +68,8 @@ at once, and a fatal outcome of any of them ends the others and is the run's res
   once a slot is settled, the slot driver looks one slot ahead, unless `PreparedForging` is false, as the reference's
   forging thread does after each slot: it checks whether the pool leads that slot on the current tip and, if it does,
   prepares the slot's selection until the slot begins
-  ([prepared forging](../compatibility/relay-and-mempool.md#validation-time-limits)). At that slot, under the
+  ([prepared forging](../compatibility/relay-and-mempool.md#validation-time-limits)). A slot it found led is a
+  claim it settles before any later slot, even if the slot passed while it was prepared. At that slot, under the
   credentials and inputs it looked ahead with, its decision reads what it found: not led, or, where the preparation
   was made on the block's predecessor, led with the proof found ahead; otherwise it decides as above.
 - **The forging fiber**, under every build, forges at once a slot the slot driver hands over, and holds every line
@@ -157,8 +158,7 @@ step by step and trace by trace, with the reference's trace names, severities an
    made ahead instead, and is logged by how the preparation filled it: `forgePrepared`, or `forgePreparedPartial`
    where tickets were left and it had room, for a selection filled ahead; `forgeUnprepared` for a Shelley through
    Babbage slot whose preparation a table carry abandoned, which takes the ordinary selection made at its onset;
-   and neither for a certifying block whose preparation found no closure to apply, or whose slot began before the
-   closure was applied. A slot with no matching preparation is logged `forgeUnprepared`, makes its
+   and neither for a certifying block whose slot began before the closure was applied (`endorserBlockCutShort`). A slot with no matching preparation is logged `forgeUnprepared`, makes its
    selection at the slot and certifies nothing. What a certifying block carries is in
    [prepared forging on the Leios build](../compatibility/relay-and-mempool.md#validation-time-limits).
 7. The body is encoded from the held transactions' parts as they were received, with each verdict's flag

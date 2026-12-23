@@ -94,7 +94,6 @@ class LeiosVotingSuite extends ScalaCheckSuite:
       announced: Option[EbPoint] = Some(point),
       gap: Option[BigInt] = Some(14),
       tipHash: Option[RbHash] = Some(announcing),
-      held: Boolean = true,
       certs: Map[RbHash, Certificate] = Map(announcing -> cert)
   ): G[CertifyDecision] =
     LeiosVoting.decideLeiosCertify[G](
@@ -102,7 +101,6 @@ class LeiosVotingSuite extends ScalaCheckSuite:
       announced,
       gap,
       tipHash,
-      _ => Right(held),
       h => Right(certs.get(h))
     )
 
@@ -120,13 +118,9 @@ class LeiosVotingSuite extends ScalaCheckSuite:
     assertEquals(decide(slot + 20, gap = None), Right(CertifyDecision.NothingAnnounced))
   }
 
-  test("decideLeiosCertify: no certificate for the parent certifies nothing, closure or not") {
+  test("decideLeiosCertify: no certificate for the parent certifies nothing") {
     assertEquals(
       decide(slot + 20, certs = Map.empty),
-      Right(CertifyDecision.NoCertificate(point, announcing))
-    )
-    assertEquals(
-      decide(slot + 20, certs = Map.empty, held = false),
       Right(CertifyDecision.NoCertificate(point, announcing))
     )
     assertEquals(
@@ -134,19 +128,6 @@ class LeiosVotingSuite extends ScalaCheckSuite:
       Right(CertifyDecision.NoCertificate(point, announcing))
     )
     assertEquals(decide(slot + 20, tipHash = None), Left(CertifyDefect.OnGenesis))
-  }
-
-  test("decideLeiosCertify: a certificate without the closure certifies, as rc-2026w49's forge") {
-    // `getLeiosCertToForge` asks the vote state alone (ouroboros-consensus a65b396b
-    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1061-1084`)
-    assertEquals(
-      decide(slot + 20, held = false),
-      Right(CertifyDecision.CertifyWithoutClosure(cert, point))
-    )
-    assertEquals(
-      decide(slot + 13, held = false),
-      Right(CertifyDecision.TooEarly(point, Word64.fromUnsigned(slot + 14)))
-    )
   }
 
   test("decideLeiosCertify: the earliest slot is the announcement's and the gap, as SlotNo s add") {

@@ -30,7 +30,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   StakePool
 }
 import xyz.kd5ujc.scarab.node.Follower
-import xyz.kd5ujc.scarab.node.MirrorRules
+import xyz.kd5ujc.scarab.consensus.HeaderRules
+import xyz.kd5ujc.scarab.node.{MirrorRules, NodeHeaderRules, NodeHeaderState}
 import xyz.kd5ujc.scarab.node.RefStateful
 import xyz.kd5ujc.scarab.node.mempool.ConwayPools
 import xyz.kd5ujc.scarab.node.read.ConwayView
@@ -205,11 +206,19 @@ trait ForgeFixture:
       txClock: TxClock[MirrorState] = summon[TxClock[MirrorState]],
       rulesPause: Header => IO[Unit] = _ => IO.unit,
       build: xyz.kd5ujc.scarab.protocol.ReferenceBuild = globals.referenceBuild,
-      preparedForging: PreparationLeadSlots = PreparationLeadSlots.OneSlotBefore
+      preparedForging: PreparationLeadSlots = PreparationLeadSlots.OneSlotBefore,
+      headerRules: Option[HeaderRules[MirrorState, NodeHeaderState]] = None
   )(using Handle[IO, NodeError]): IO[Harness] =
     given TxClock[MirrorState] = txClock
     given Assertions[IO] = assertions
     val rulesGlobals = globals.copy(network = network, referenceBuild = build)
+    // the forger's bound on the forecast and the header rules' are one in the node, the stability
+    // window; lifted here for the forger, it is lifted for the header rules by as large a `k`
+    val reaching = praos.copy(geometry =
+      praos.geometry.copy(securityParam =
+        TestGeometry.k(((forecastWindow / 3).toInt).max(praos.geometry.k.toInt))
+      )
+    )
     for
       start <- IO.pure(mirrorState(ledger))
       ref <- SignallingRef.of[IO, VolatileChain[MirrorState]](
@@ -351,6 +360,7 @@ trait ForgeFixture:
         p.creds,
         follower,
         mempool,
+        headerRules.getOrElse(NodeHeaderRules[MirrorState](reaching, rulesGlobals)),
         sink,
         forecastWindow = Some(forecastWindow),
         now = clock.orElse(

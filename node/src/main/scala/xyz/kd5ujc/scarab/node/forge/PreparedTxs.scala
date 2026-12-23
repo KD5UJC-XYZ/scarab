@@ -74,11 +74,12 @@ private[forge] object PreparedTxs:
   def apply[S](state: S, blockCapacity: TxMeasure, ebCapacity: EbMeasure): PreparedTxs[S] =
     new PreparedTxs(state, blockCapacity, ebCapacity, Fill.InBlock(TxMeasure.zero), 0L)
 
+  /** What ends a preparation: the onset of its slot, or that what it was made for was replaced. */
   enum Boundary:
-    case Slot, Tip
+    case Slot, Replaced
 
-  /** Follow new tickets while the predecessor stays selected. Finish the chunk in progress at slot
-    * onset. Discard the whole selection on a predecessor change (consensus d6856cd1
+  /** Follow new tickets until the slot's onset, which finishes the chunk in progress; discard the
+    * whole selection if what it was made for is replaced (consensus d6856cd1
     * NodeKernel/Forge.hs:449-480).
     */
   def collect[F[_]: Async, S](

@@ -159,6 +159,7 @@ final class ReadAheadStore[F[_]: Async] private (
     invalidate *> store.restore(dir).guarantee(invalidate)
   def reset(using Raise[F, StorageError]): F[Unit] =
     invalidate *> store.reset.guarantee(invalidate)
+  override def backend: Option[UtxoStore.Backend] = store.backend
   def memory(using Raise[F, StorageError]): F[Map[String, Long]] = store.memory
 
 object ReadAheadStore:

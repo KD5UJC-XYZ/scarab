@@ -58,5 +58,13 @@
   "val node.WarmUtxoStore.Budget.Default": null,
   "val node.WarmUtxoStore.EntryBytes": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.WarmUtxoStore#backend"
+   ],
+   "reason": "Forwards the wrapped `UtxoStore`'s backend tag so `UtxoBacking` recognizes RocksDB vs memory checkpoints through the warm tier (#1154)."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/WarmUtxoStore.scala"
 }

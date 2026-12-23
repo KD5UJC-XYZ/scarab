@@ -1,0 +1,20 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def storage.StaleStageCleanup.deleteChildDirectory",
+    "def storage.StaleStageCleanup.holdStageLease",
+    "def storage.StaleStageCleanup.leasedStage",
+    "def storage.StaleStageCleanup.listChildDirectories",
+    "def storage.StaleStageCleanup.matches",
+    "def storage.StaleStageCleanup.protectedPaths",
+    "def storage.StaleStageCleanup.sweepLeased",
+    "enum storage.StaleStageCleanup.StageMatch",
+    "object storage.StaleStageCleanup",
+    "val storage.StaleStageCleanup.StageLockFile"
+   ],
+   "reason": "Scarab-specific descriptor-relative (SecureDirectoryStream) cleanup and per-stage POSIX lease lifecycle for temporary staging and checkpoint directories left by a killed process (#1157)"
+  }
+ ],
+ "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/StaleStageCleanup.scala"
+}

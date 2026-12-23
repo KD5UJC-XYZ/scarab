@@ -10,7 +10,7 @@ import cats.syntax.all.*
 import fs2.io.file.Path
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
-import xyz.kd5ujc.scarab.ledger.{StorageError, Utxo, UtxoKeyLayout}
+import xyz.kd5ujc.scarab.ledger.{CheckpointProblem, StorageError, Utxo, UtxoKeyLayout}
 
 /** The part of the node state that lives outside the snapshot file: the UTxO set. It follows the
   * immutable tip, and each ledger snapshot has a checkpoint of it taken at the same block, so a
@@ -48,12 +48,13 @@ trait StateBacking[F[_], S]:
     */
   def retain(stems: Set[String])(using Raise[F, StorageError]): F[Unit]
 
-  /** [[retain]] at a start, best effort: each checkpoint that no listed snapshot refers to is
-    * deleted on its own, and one that cannot be is returned with why, never raised, as the
-    * reference's deletion of a temporary snapshot directory, its tables included, catches every
-    * failure (`defaultDeleteSnapshotIfTemporary`, ouroboros-consensus 82ecba32
+  /** [[retain]] at a start, best effort: each checkpoint that no listed snapshot refers to, and
+    * each leftover RocksDB temporary checkpoint directory ([[StateBacking.isTmpStem]]), is deleted
+    * on its own, and one that cannot be is returned with why, never raised, as the reference's
+    * deletion of a temporary snapshot directory, its tables included, catches every failure
+    * (`defaultDeleteSnapshotIfTemporary`, ouroboros-consensus 82ecba32
     * `Storage/LedgerDB/Snapshots.hs:316-330`). The checkpoints are those of snapshots the restore
-    * deleted and any a stopped earlier start left behind.
+    * deleted and any a stopped or killed earlier run left behind.
     */
   def trim(stems: Set[String])(using Raise[F, StorageError]): F[Vector[(String, StorageError)]]
 
@@ -81,6 +82,14 @@ object StateBacking:
 
   /** Whether `name` is a name [[stem]] gives. */
   def isStem(name: String): Boolean = Stem.matches(name)
+
+  private val TmpSuffix = ".tmp"
+
+  /** Whether `name` is the temporary directory RocksDB builds a checkpoint in (`<stem>.tmp`) before
+    * renaming it to `<stem>` ([[isStem]]).
+    */
+  def isTmpStem(name: String): Boolean =
+    name.endsWith(TmpSuffix) && isStem(name.stripSuffix(TmpSuffix))
 
 /** How a chain state holds the handle on its UTxO set. */
 trait UtxoHandle[S]:
@@ -137,6 +146,18 @@ final class UtxoBacking[F[_]: Sync, S](store: UtxoStore[F], root: Path)(using
       guard(dir.toString)(CheckpointDigest.of(dir.toNioPath))
         .map(CheckpointBinding.Bound(UtxoKeyLayout.current, _))
 
+  /** Recognizable checkpoint backend on disk in an existing directory `nio`: `Memory` when it holds
+    * `utxo.bin` without RocksDB's `CURRENT`, `RocksDb` when it holds `CURRENT` without `utxo.bin`,
+    * `None` when it is empty or holds neither unambiguously.
+    */
+  private def checkpointBackend(nio: java.nio.file.Path): Option[UtxoStore.Backend] =
+    val hasMemory = java.nio.file.Files.isRegularFile(nio.resolve("utxo.bin"))
+    val hasRocks = java.nio.file.Files.exists(nio.resolve("CURRENT"))
+    (hasMemory, hasRocks) match
+      case (true, false) => Some(UtxoStore.Backend.Memory)
+      case (false, true) => Some(UtxoStore.Backend.RocksDb)
+      case _             => None
+
   def admit(anchor: Option[BlockRef], binding: CheckpointBinding)(using
       Raise[F, StorageError]
   ): F[Either[StorageError, Unit]] =
@@ -144,12 +165,51 @@ final class UtxoBacking[F[_]: Sync, S](store: UtxoStore[F], root: Path)(using
       case None => F.pure(Left(StorageError.Missing("snapshot anchor")))
       case Some(a) =>
         val dir = dirOf(a)
-        guard(dir.toString)(CheckpointDigest.admit(dir.toNioPath, binding))
+        guard(dir.toString) {
+          val nio = dir.toNioPath
+          // Check for a recognizable foreign backend before digest admission, so a damaged foreign
+          // checkpoint is kept as `BackendMismatch` rather than deleted as `DigestMismatch`, as
+          // the reference checks `MetadataBackendMismatch` before `snapshotChecksum`
+          // (ouroboros-consensus 82ecba32 `Storage/LedgerDB/V2/InMemory.hs:247-273`).
+          val foreign =
+            binding != CheckpointBinding.Unbacked &&
+              java.nio.file.Files.isDirectory(nio) &&
+              (store.backend, checkpointBackend(nio)).tupled.exists((ours, found) => ours != found)
+          if foreign then
+            Left(StorageError.UtxoCheckpoint(dir.toString, CheckpointProblem.BackendMismatch))
+          else CheckpointDigest.admit(nio, binding)
+        }
 
   def restore(anchor: Option[BlockRef])(using cats.mtl.Raise[F, StorageError]): F[Boolean] =
     anchor match
-      case None    => F.pure(false)
-      case Some(a) => store.restore(dirOf(a))
+      case None => F.pure(false)
+      case Some(a) =>
+        val dir = dirOf(a)
+        guard(dir.toString) {
+          val nio = dir.toNioPath
+          if !java.nio.file.Files.isDirectory(nio) then Left(CheckpointProblem.Absent)
+          else
+            (store.backend, checkpointBackend(nio)) match
+              case (_, None) =>
+                if java.nio.file.Files.exists(nio.resolve("CURRENT")) ||
+                  java.nio.file.Files.isRegularFile(nio.resolve("utxo.bin"))
+                then Right(())
+                else Left(CheckpointProblem.Absent)
+              case (Some(ours), Some(found)) if ours != found =>
+                Left(CheckpointProblem.BackendMismatch)
+              case _ => Right(())
+        }.flatMap {
+          case Left(problem) =>
+            StorageError.UtxoCheckpoint(dir.toString, problem).raise[F, Boolean]
+          case Right(()) =>
+            store.restore(dir).flatMap {
+              case true => F.pure(true)
+              case false =>
+                StorageError
+                  .UtxoCheckpoint(dir.toString, CheckpointProblem.BackendMismatch)
+                  .raise[F, Boolean]
+            }
+        }
 
   def reset(using cats.mtl.Raise[F, StorageError]): F[Unit] = store.reset
 
@@ -168,22 +228,23 @@ final class UtxoBacking[F[_]: Sync, S](store: UtxoStore[F], root: Path)(using
       Raise[F, StorageError]
   ): F[Vector[(String, StorageError)]] =
     val nio = root.toNioPath
-    guard(root.toString) {
-      if !java.nio.file.Files.isDirectory(nio) then Vector.empty
-      else
-        Using.resource(java.nio.file.Files.list(nio)) { dirs =>
-          import scala.jdk.CollectionConverters.*
-          dirs.iterator.asScala
-            .filter(d =>
-              StateBacking.isStem(d.getFileName.toString) &&
-                !stems.contains(d.getFileName.toString)
-            )
-            .toVector
-        }
-    }.flatMap(
-      _.traverseFilter(d =>
-        F.blocking(RocksUtxoStore.deleteTree(d))
-          .attempt
-          .map(_.left.toOption.map(e => d.getFileName.toString -> StorageError.Io(d.toString, e)))
-      )
-    )
+    guard(root.toString)(StaleStageCleanup.listChildDirectories(nio)).flatMap {
+      case Left(err) =>
+        StorageError.Io(root.toString, err).raise[F, Vector[(String, StorageError)]]
+      case Right(dirs) =>
+        dirs
+          .filter { case (name, _) =>
+            StateBacking.isTmpStem(name) ||
+            (StateBacking.isStem(name) && !stems.contains(name))
+          }
+          .traverseFilter { case (name, key) =>
+            F.blocking(
+              StaleStageCleanup.deleteChildDirectory(nio, java.nio.file.Path.of(name), Some(key))
+            ).attempt
+              .map {
+                case Right(Right(_)) => None
+                case Right(Left(e))  => Some(name -> StorageError.Io((root / name).toString, e))
+                case Left(e)         => Some(name -> StorageError.Io((root / name).toString, e))
+              }
+          }
+    }

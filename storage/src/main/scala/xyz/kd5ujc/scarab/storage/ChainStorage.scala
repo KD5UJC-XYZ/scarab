@@ -29,6 +29,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Block,
   BlockFailure,
   ChainError,
+  CheckpointProblem,
   EvaluationUnavailable,
   Header,
   LeiosHeader,
@@ -254,19 +255,33 @@ object ChainStorage:
           events.emit(StorageEvent.SnapshotNotDeleted(skipped.name, error))
         case LedgerSnapshots.Unused.Kept => cats.Monad[F].unit)
 
-  /** The store made equal to the checkpoint of `anchor`, or the refusal of a checkpoint whose keys
-    * no layout has, which the fallback deletes as the reference deletes a snapshot whose tables do
-    * not decode ([[LedgerSnapshots.Fallback]]). Any other failure, a file system error among them,
-    * is raised, as the reference raises it.
+  /** The store made equal to the checkpoint of `anchor`, or the refusal of a checkpoint that
+    * [[LedgerSnapshots.Fallback]] skips (deleting one whose keys no layout has, keeping one of
+    * another backend as the reference keeps `MetadataBackendMismatch`, ouroboros-consensus 82ecba32
+    * `Storage/LedgerDB/API.hs:614-618`). A `false` return from `backing.restore` (a store that
+    * could not read the checkpoint) is refused with [[CheckpointProblem.BackendMismatch]] rather
+    * than ignored, so startup never restores a snapshot over an empty UTxO set. Any other failure,
+    * a file system error or an absent checkpoint among them, is raised, as the reference raises it.
     */
   private def restoredInto[F[_]: Async, S](backing: StateBacking[F, S], anchor: Option[BlockRef])(
       using Raise[F, StorageError]
   ): F[Either[StorageError, Unit]] =
     Handle
-      .allow[StorageError](backing.restore(anchor).as(().asRight[StorageError]))
+      .allow[StorageError](
+        backing.restore(anchor).map {
+          case true => Right(())
+          case false =>
+            Left(
+              StorageError.UtxoCheckpoint(
+                anchor.fold("snapshot anchor")(StateBacking.stem),
+                CheckpointProblem.BackendMismatch
+              )
+            )
+        }
+      )
       .rescue {
         case e: StorageError.UtxoCheckpoint
-            if LedgerSnapshots.Fallback.of(e) == LedgerSnapshots.Fallback.Delete =>
+            if LedgerSnapshots.Fallback.of(e) != LedgerSnapshots.Fallback.Stop =>
           Async[F].pure(Left(e))
         case e => e.raise[F, Either[StorageError, Unit]]
       }
@@ -614,7 +629,8 @@ object ChainStorage:
       )
       supervisor <- Supervisor[F](await = false)
       // a snapshot is used once its anchor is stored and its checkpoint is admitted and restored
-      // into the store: a checkpoint whose keys do not decode is refused there, inside the fallback
+      // into the store: a checkpoint whose keys do not decode or whose backend does not match is
+      // refused there, inside the fallback
       restored <- Resource.eval(
         snapshots.restore(snapshot =>
           snapshot.anchor
@@ -1432,16 +1448,25 @@ object ChainStorage:
             (for
               _ <- lastSlot.set(ref.slot)
               _ <- Clock[F].monotonic.flatMap(now => lastTaken.set(Some(now)))
-              settled <- backing.settled(state)
-              binding <- backing.checkpoint(ref)
-              _ <- supervisor.supervise(
-                SnapshotFailure
-                  .capture {
-                    snapshotLock.lock.surround(snapshot(ref, settled, binding))
-                  }
-                  .guarantee(busy.set(false))
-                  .flatMap(reportSnapshot)
-              )
+              // Do not overwrite an existing snapshot at this anchor (e.g. a kept snapshot from
+              // another UTxO backend), as the reference skips writing when that snapshot already
+              // exists on disk (ouroboros-consensus 82ecba32 `Storage/LedgerDB/V2/InMemory.hs:208-214`).
+              exists <- snapshots.list.map(_.contains(FileLedgerSnapshots.nameOf(ref)))
+              _ <-
+                if exists then busy.set(false)
+                else
+                  for
+                    settled <- backing.settled(state)
+                    binding <- backing.checkpoint(ref)
+                    _ <- supervisor.supervise(
+                      SnapshotFailure
+                        .capture {
+                          snapshotLock.lock.surround(snapshot(ref, settled, binding))
+                        }
+                        .guarantee(busy.set(false))
+                        .flatMap(reportSnapshot)
+                    )
+                  yield ()
             yield ()).onError(_ => busy.set(false))
         }
       }
@@ -1501,13 +1526,17 @@ object ChainStorage:
           val body = snapshotLock.lock.surround {
             (latest.get, written.get).flatMapN {
               case (Some((ref, state)), done) if !done.contains(ref) =>
-                for
-                  _ <- backing.advance(state)
-                  settled <- backing.settled(state)
-                  binding <- backing.checkpoint(ref)
-                  ok <- snapshot(ref, settled, binding)
-                  _ <- events.emit(StorageEvent.ShutdownSnapshot(Some(ref), ok))
-                yield ()
+                snapshots.list.map(_.contains(FileLedgerSnapshots.nameOf(ref))).flatMap {
+                  case true => events.emit(StorageEvent.ShutdownSnapshot(Some(ref), false))
+                  case false =>
+                    for
+                      _ <- backing.advance(state)
+                      settled <- backing.settled(state)
+                      binding <- backing.checkpoint(ref)
+                      ok <- snapshot(ref, settled, binding)
+                      _ <- events.emit(StorageEvent.ShutdownSnapshot(Some(ref), ok))
+                    yield ()
+                }
               case (_, done) => events.emit(StorageEvent.ShutdownSnapshot(done, false))
             }
           }

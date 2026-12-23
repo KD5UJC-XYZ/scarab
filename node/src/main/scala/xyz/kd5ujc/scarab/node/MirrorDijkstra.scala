@@ -379,9 +379,9 @@ private[node] object MirrorDijkstra:
     * `NodeKernel/Forge.hs:826-841`, ouroboros-consensus 2416493b): the endorser block at `point`,
     * as the store held it and decoded (`resolved`), applied to `parent`, the unticked state of the
     * block forged in `env` 's slot, whose tip is at `tipSlot`, as block application applies it
-    * ([[closure]]). Whatever keeps it from applying is the node's stop, the reference's `error`
-    * (`:837-841`): a defect of the rules as block application meets it, and a refusal there a
-    * [[ForgeCertifyProblem.ClosureRefused]].
+    * ([[closure]]). Whatever keeps it from applying leaves the forged block without the certificate
+    * (`NodeKernel/Forge.hs:669-671`, ouroboros-consensus ee9649b0): a defect of the rules as block
+    * application meets it, and a refusal there a [[ForgeCertifyProblem.ClosureRefused]].
     */
   private[node] def closedForForging(
       env: Env,

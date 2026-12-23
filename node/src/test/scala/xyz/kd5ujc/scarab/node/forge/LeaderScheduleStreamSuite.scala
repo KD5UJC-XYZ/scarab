@@ -275,7 +275,9 @@ class LeaderScheduleStreamSuite extends FailsOnUncaught:
         refused <- Deferred[IO, Unit]
         keys = new Leadership.Keys[IO]:
           def lent[A](f: (Bytes, Leadership.Evaluator) => A) =
-            inForce.get.flatMap(k => IO.blocking(Some(f(k.publicKey, Leadership.Evaluator.of(k)))))
+            inForce.get.flatMap(k =>
+              IO.blocking(Some(0L -> f(k.publicKey, Leadership.Evaluator.of(k))))
+            )
           def evaluating[A](vrf: Bytes)(f: Leadership.Evaluator => A) =
             inForce.get.flatMap(k =>
               if k.publicKey == vrf then IO.blocking(Some(f(Leadership.Evaluator.of(k))))

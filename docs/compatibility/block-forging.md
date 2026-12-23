@@ -98,10 +98,21 @@ How a block's snapshot is made at its slot under each build, and the suites that
 [forging snapshots on the Leios build](relay-and-mempool.md#validation-time-limits).
 
 Under the Leios build, a block prepared ahead of its slot and at or past the certification gap after the endorser block its parent announced
-certifies it when the vote state holds a certificate for it at the time it is read, the closure held or not, as
-rc-2026w49's forge decides it from the certificate alone (`certifiableTip` and `getLeiosCertToForge`,
-ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:219-226, 412-418` and `NodeKernel.hs:1068-1084`). When the vote
-state is read, and what a certifying block carries, are in
+certifies it when the vote state holds a certificate for it at the time it is read and the node holds its closure and
+can apply it, as rc-2026w51's `prepareBlock` decides it (ouroboros-consensus `ee9649b0`
+`ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:636-674`).
+Otherwise the block is an ordinary one, and the log says why (`forgeNoLeiosCert`, `noEndorserBlock`,
+`endorserBlockNotApplicable`). A block whose slot begins while the closure applies certifies with no transactions
+(`endorserBlockCutShort`). `DijkstraCertifySuite` holds the reference's property of when a block certifies.
+
+Under the Leios build, the forger validates the header of each forged block as a peer would, on the block it extends,
+before the endorser block is announced or the block handed over (`NodeKernel/Forge.hs:399-412` at `ee9649b0`). An
+invalid one is logged `forgedInvalidBlock` and dropped, and its transactions stay in the mempool. A header the rules
+reach no verdict on, or throw on, is dropped too, logged `forgeFailed`. Only a block whose header passed is logged as
+certifying (`leiosBlockCertified`). The builds of the 11.1 and
+11.2 releases have no such check, as those releases have none.
+
+When the vote state is read, and what a certifying block carries, are in
 [prepared forging](relay-and-mempool.md#validation-time-limits), with the suite that checks what a block
 forged without a preparation carries.
 

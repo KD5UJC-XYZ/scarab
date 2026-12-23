@@ -11,7 +11,9 @@
     "def storage.DatabaseOwnership.Locks.make",
     "def storage.DatabaseOwnership.Locks.resource",
     "def storage.DatabaseOwnership.leaseFile",
+    "def storage.DatabaseOwnership.leaseUnderDir",
     "def storage.DatabaseOwnership.resolve",
+    "def storage.DatabaseOwnership.resourceResolved",
     "enum storage.DatabaseOwnership.LeaseProblem",
     "object storage.DatabaseOwnership.Locks"
    ],

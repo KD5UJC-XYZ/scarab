@@ -5,10 +5,11 @@ import cats.{Id, Monad}
 import cats.data.Chain
 import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.Node
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
 import xyz.kd5ujc.scarab.ledger.{
   CborRead,
   DecodeField,
+  DetachedRecords,
   LedgerDecodeError,
   LedgerDefect,
   TranslationError,
@@ -83,7 +84,7 @@ object DijkstraLedgerPredFailure:
       n: Node
   )(dec: Node => Result[A]): Result[Mismatch[R, A]] =
     CborRead
-      .enforceSize(n, 2, DecodeField.DijkstraLedgerPredFailure)
+      .record(n, 2, DecodeField.DijkstraLedgerPredFailure)
       .flatMap(xs => (dec(xs(0)), dec(xs(1))).mapN(Mismatch[R, A]))
 
   /** `EncCBOR (DijkstraLedgerPredFailure era)` (`Dijkstra/Rules/Ledger.hs:252-265`, cardano-ledger
@@ -136,6 +137,22 @@ object DijkstraLedgerPredFailure:
       case t if t == 6 => Some(decSubLedgers(_).map(DijkstraSubLedgersFailure(_)))
       case _           => None
     }
+
+  /** Decodes raw CBOR bytes of `DijkstraLedgerPredFailure` (tags 1 to 6), supporting detached
+    * `RecD` `Mismatch` records (`9f ff <supplied> <expected>`) through [[DetachedRecords]].
+    */
+  def decodeBytesWith[E <: EraTag](
+      raw: Bytes,
+      shape: DetachedRecords.Shape = DetachedRecords.Shapes.dijkstraLedgerPredFailure()
+  )(
+      decUtxow: Node => Result[UtxowPredFailure[E]],
+      decEntities: Node => Result[EntitiesRuleFailure[E]],
+      decGov: Node => Result[GovPredFailure[E]],
+      decSubLedgers: Node => Result[SubLedgersPredFailure[E]]
+  )(using at: DecodeAt): Result[DijkstraLedgerPredFailure[E]] =
+    DetachedRecords.read(raw, Cbor.Limits.Unbounded, shape)(LedgerDecodeError.Syntax(_))(
+      decodeWith(_)(decUtxow, decEntities, decGov, decSubLedgers)
+    )
 
   given encCBOR[E <: EraTag](using
       encUtxow: EncCBOR[UtxowPredFailure[E]],

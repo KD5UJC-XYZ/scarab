@@ -5,12 +5,13 @@ import cats.{Applicative, Functor, Id, Monad}
 import cats.data.{Chain, NonEmptyChain}
 import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Node}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
 import xyz.kd5ujc.scarab.ledger.{
   ByteStrings,
   CborRead,
   DecodeField,
   DecodeSite,
+  DetachedRecords,
   LedgerDecodeError,
   LedgerDefect,
   TranslationError,
@@ -119,14 +120,15 @@ object EbLedgersPredFailure:
     encodeListLen(2) |+| enc(m.supplied) |+| enc(m.expected)
 
   /** `DecCBOR (Mismatch r a)` (`BaseTypes.hs:868-873`, `Decoding/Coders.hs:478-502`, cardano-ledger
-    * 8261c3ff): `RecD Mismatch <! From <! From` checks the definite 2-item array header before
-    * reading its two fields and refuses indefinite arrays.
+    * 8261c3ff): `RecD Mismatch <! From <! From` accepts a definite 2-item array or a detached empty
+    * indefinite list (`9f ff <supplied> <expected>` via [[DetachedRecords]]), and refuses non-empty
+    * indefinite arrays.
     */
   private def decodeMismatch[R <: Relation, A](n: Node, site: DecodeSite)(
       dec: Node => Result[A]
   ): Result[Mismatch[R, A]] =
     CborRead
-      .enforceSize(n, 2, site)
+      .record(n, 2, site)
       .flatMap(xs => (dec(xs(0)), dec(xs(1))).mapN(Mismatch[R, A]))
 
   private def encodeExUnits(u: ExUnits): Encoding =
@@ -305,6 +307,31 @@ object EbLedgersPredFailure:
       case t           => nonLedger(t)
     }
 
+  /** Decodes raw CBOR bytes of `EbLedgersPredFailure` (tags 0 to 6), supporting detached `RecD`
+    * `Mismatch` records (`9f ff <supplied> <expected>`) through [[DetachedRecords]].
+    */
+  def decodeBytesWith[E <: EraTag](
+      raw: Bytes,
+      ledgerShape: DetachedRecords.Shape = DetachedRecords.Shapes.dijkstraLedgerPredFailure()
+  )(
+      decLedger: Node => Result[LedgerPredFailure[E]]
+  )(using at: DecodeAt): Result[EbLedgersPredFailure[E]] =
+    DetachedRecords.read(
+      raw,
+      Cbor.Limits.Unbounded,
+      DetachedRecords.Shapes.ebLedgersPredFailure(ledgerShape)
+    )(LedgerDecodeError.Syntax(_))(decodeWith(_)(decLedger))
+
+  /** Decodes raw CBOR bytes of EBLEDGERS-owned failures (tags 1 to 6), supporting detached `RecD`
+    * `Mismatch` records through [[DetachedRecords]].
+    */
+  def decodeNonLedgerBytes[E <: EraTag](raw: Bytes)(using at: DecodeAt): Result[NonLedger[E]] =
+    DetachedRecords.read(
+      raw,
+      Cbor.Limits.Unbounded,
+      DetachedRecords.Shapes.ebLedgersPredFailure()
+    )(LedgerDecodeError.Syntax(_))(nonLedgerDecCBOR[E].decCBOR)
+
   /** `EncCBOR (EbLedgersPredFailure era)` (`Dijkstra/Rules/EbLedgers.hs:181-193`, cardano-ledger
     * 8261c3ff): `[tag, payload]` for tags 0 to 6.
     */
@@ -335,7 +362,7 @@ object EbPredFailure:
       dec: Node => Result[A]
   ): Result[Mismatch[R, A]] =
     CborRead
-      .enforceSize(n, 2, site)
+      .record(n, 2, site)
       .flatMap(xs => (dec(xs(0)), dec(xs(1))).mapN(Mismatch[R, A]))
 
   /** `DecCBOR (SafeHash EraIndependentEbReferences)` (`Decoding/DecCBOR.hs:556-562`,
@@ -435,6 +462,31 @@ object EbPredFailure:
       case t if t == 0 => Some(x => decEbLedgers(x).map(EbLedgersFailure(_)))
       case t           => nonLedgers(t)
     }
+
+  /** Decodes raw CBOR bytes of `EbPredFailure` (tags 0 to 6), supporting detached `RecD` `Mismatch`
+    * records (`9f ff <supplied> <expected>`) through [[DetachedRecords]].
+    */
+  def decodeBytesWith[E <: EraTag](
+      raw: Bytes,
+      ebLedgersShape: DetachedRecords.Shape = DetachedRecords.Shapes.ebLedgersPredFailure()
+  )(
+      decEbLedgers: Node => Result[EbLedgersPredFailure[E]]
+  )(using at: DecodeAt): Result[EbPredFailure[E]] =
+    DetachedRecords.read(
+      raw,
+      Cbor.Limits.Unbounded,
+      DetachedRecords.Shapes.ebPredFailure(ebLedgersShape)
+    )(LedgerDecodeError.Syntax(_))(decodeWith(_)(decEbLedgers))
+
+  /** Decodes raw CBOR bytes of EB-owned failures (tags 1 to 6), supporting detached `RecD`
+    * `Mismatch` records through [[DetachedRecords]].
+    */
+  def decodeNonLedgersBytes[E <: EraTag](raw: Bytes)(using at: DecodeAt): Result[NonLedgers[E]] =
+    DetachedRecords.read(
+      raw,
+      Cbor.Limits.Unbounded,
+      DetachedRecords.Shapes.ebPredFailure()
+    )(LedgerDecodeError.Syntax(_))(nonLedgersDecCBOR[E].decCBOR)
 
   /** `EncCBOR (EbPredFailure era)` (`Dijkstra/Rules/Eb.hs:138-150`, cardano-ledger 8261c3ff):
     * `[tag, payload]` for tags 0 to 6.

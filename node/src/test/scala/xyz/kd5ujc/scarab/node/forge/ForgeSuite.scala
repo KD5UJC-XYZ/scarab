@@ -12,13 +12,13 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.ledger.ForgeError
-import xyz.kd5ujc.scarab.consensus.{BlockRef, VolatileChain}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, HeaderRules, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.ledger.VrfCert
-import xyz.kd5ujc.scarab.node.{ConfigSettings, Fatal, Follower}
+import xyz.kd5ujc.scarab.node.{ConfigSettings, Fatal, Follower, NodeHeaderRules, NodeHeaderState}
 import xyz.kd5ujc.scarab.consensus.{ChainSelection, SelectView}
 import xyz.kd5ujc.scarab.ledger.state.{Network, NewEpochState, PoolDistr}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.node.mempool.{Source, TxKit, conwayAdmitted, selected}
 import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, PraosLeaderThreshold as Leader}
@@ -459,6 +459,140 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
     }
   }
 
+  // `validateHeader` before anything goes out (ouroboros-consensus ee9649b0
+  // `NodeKernel/Forge.hs:399-412`): neither the block's lines nor the block follow, and only chain
+  // selection's refusal takes the block's transactions from the mempool (`:469-481`)
+  test("the Leios build drops a block whose header a peer would refuse, and keeps its txs") {
+    val p = pool(kesStart = 50, seed = 4)
+    val otherVrf =
+      Draft03Prover.SigningKey.fromSeed(hex(Array.fill(32)(77.toByte))).toOption.get
+    val wrong =
+      p.copy(creds = PoolCredentials(otherVrf, p.creds.kes, p.creds.opCert, p.creds.coldVkey))
+    val (t1, _) = TxKit.pay(1)
+    withHandle {
+      for
+        h <- harness(wrong, ledgerWith(p, 2), build = ReferenceBuild.Leios)
+        _ <- h.mempool.add(t1, Source.Local)
+        _ <- (5000 until 5040).toList.traverse_(s => h.forger.step(s))
+        traces <- tracesIn(h)
+        held <- h.mempool.snapshot
+        chain <- h.chain
+        raws <- h.raws.get
+        events <- h.seen
+        total <- h.forger.stats.total
+      yield
+        val led = traces.collect { case ForgeTrace.NodeIsLeader(s) => s }
+        val refused = traces.collect {
+          case ForgeTrace.ForgedInvalidBlock(
+                s,
+                _,
+                ForgedInvalid.Header(HeaderError.Praos(_: PraosError.VrfKeyMismatch))
+              ) =>
+            s
+        }
+        assert(led.nonEmpty, traces.toString)
+        assertEquals(refused, led)
+        assertEquals(traces.collect { case t: ForgeTrace.ForgedBlock => t }, Vector.empty)
+        assertEquals(events.collect { case f: ForgeEvent.Forged => f }, Vector.empty)
+        assertEquals(events.collect { case f: ForgeEvent.Failed => f }, Vector.empty)
+        assertEquals((chain.blocks.size, raws.size), (0, 0))
+        assertEquals(held.entries.size, 1)
+        assertEquals(total.forgedInvalid, refused.size.toLong)
+    }
+  }
+
+  test(
+    "a forged header without a verdict ends the slot in the Leios build: the block is not sent"
+  ) {
+    val p = pool(kesStart = 50, seed = 4)
+    val defect = HeaderDefect.Praos2(Praos2Defect.NonPositiveSlotLength(0))
+    val undecided = new HeaderRules[MirrorState, NodeHeaderState]:
+      private val real = NodeHeaderRules[MirrorState](config, globals)
+      def at(state: MirrorState) = real.at(state)
+      def validate(
+          anchor: MirrorState,
+          tip: Option[BlockRef],
+          prev: NodeHeaderState,
+          header: Header
+      ) = HeaderRules.Outcome.Undecided(defect)
+    withHandle {
+      List(ReferenceBuild.Leios, ReferenceBuild.Release11_1)
+        .traverse { build =>
+          for
+            h <- harness(p, ledgerWith(p, 1), build = build, headerRules = Some(undecided))
+            _ <- (5000 until 5010).toList.traverse_(s => h.forger.step(s))
+            events <- h.seen
+            chain <- h.chain
+          yield (events, chain)
+        }
+        .map {
+          case List((leios, none), (_, released)) =>
+            val failed = leios.collect { case ForgeEvent.Failed(_, e) => e }
+            assert(failed.nonEmpty, leios.toString)
+            assertEquals(
+              failed.distinct,
+              Vector(ForgeError.HeaderUnjudged(ForgeHeaderProblem.Undecided(defect)))
+            )
+            assertEquals(leios.collect { case f: ForgeEvent.Forged => f }, Vector.empty)
+            assertEquals(none.blocks.size, 0)
+            // releases 11.1 and 11.2 do not check it
+            assert(released.blocks.nonEmpty)
+          case other => fail(other.toString)
+        }
+    }
+  }
+
+  // no verdict on our own block ends its slot, not the node (ADR 0017, the amendment on our own
+  // block and the forger's tick)
+  test("header rules that throw on a forged header end its slot, and the next led slot forges") {
+    val p = pool(kesStart = 50, seed = 4)
+    val thrown = new ArithmeticException("the rules of a header")
+    val real = NodeHeaderRules[MirrorState](
+      config.copy(geometry = geometry.copy(securityParam = TestGeometry.k(1000000))),
+      globals.copy(referenceBuild = ReferenceBuild.Leios)
+    )
+    def throwing(inView: Boolean, slot: BigInt) = new HeaderRules[MirrorState, NodeHeaderState]:
+      private val views = new java.util.concurrent.atomic.AtomicInteger(0)
+      def at(state: MirrorState) =
+        if inView && views.getAndIncrement() == 0 then throw thrown else real.at(state)
+      def validate(
+          anchor: MirrorState,
+          tip: Option[BlockRef],
+          prev: NodeHeaderState,
+          header: Header
+      ) =
+        if !inView && header.slot == slot then throw thrown
+        else real.validate(anchor, tip, prev, header)
+    val led = (5000 until 5040)
+      .map(BigInt(_))
+      .filter(s =>
+        Leadership
+          .check(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
+          .isRight
+      )
+      .toVector
+    withHandle {
+      List(true, false).traverse_ { inView =>
+        for
+          h <- harness(
+            p,
+            ledgerWith(p, 1),
+            build = ReferenceBuild.Leios,
+            headerRules = Some(throwing(inView, led.head))
+          )
+          ends <- led.traverse(h.forger.step(_))
+          events <- h.seen
+        yield
+          assertEquals(ends, led.as(Right(())))
+          assertEquals(
+            events.collect { case ForgeEvent.Failed(s, e) => s -> e },
+            Vector(led.head -> ForgeError.HeaderUnjudged(ForgeHeaderProblem.Defect(thrown)))
+          )
+          assertEquals(events.collect { case f: ForgeEvent.Forged => f.slot }, led.tail)
+      }
+    }
+  }
+
   test("a block whose VRF key is not the registered one is forged, refused and its txs removed") {
     val p = pool(kesStart = 50, seed = 4)
     val otherVrf =
@@ -477,7 +611,10 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
         events <- h.seen
         total <- h.forger.stats.total
       yield
-        val refused = traces.collect { case ForgeTrace.ForgedInvalidBlock(s, _, e) => (s, e) }
+        val refused = traces.collect {
+          case ForgeTrace.ForgedInvalidBlock(s, _, ForgedInvalid.Block(e)) =>
+            (s, e)
+        }
         assert(refused.nonEmpty, traces.toString)
         // the leader check is on the stake alone; the block's validation finds the key wrong
         // (the reference's `VRFKeyWrongVRFKey`)

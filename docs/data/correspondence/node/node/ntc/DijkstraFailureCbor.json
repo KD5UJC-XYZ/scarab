@@ -253,13 +253,12 @@
    ]
   },
   "def node.ntc.DijkstraFailureCbor.subUtxow": {
-   "class": "Gap",
-   "digest": "1a5478456bb57f69",
+   "class": "Mirror",
+   "digest": "9cf891b716155c26",
    "evidence": [
     "DijkstraRejectionSuite"
    ],
-   "note": "SUBUTXOW's failures, tags 0 to 17 with UTXOW's payloads; SubMissingRedeemers' purposes are not written, so that refusal has no reply",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1597",
+   "note": "SUBUTXOW's failures, tags 0 to 17 with UTXOW's payloads, including SubMissingRedeemers' Dijkstra purposes and certificates",
    "structure": "same",
    "upstream": [
     {
@@ -297,13 +296,13 @@
    ]
   },
   "def node.ntc.DijkstraFailureCbor.utxos": {
-   "class": "Gap",
-   "digest": "5dedd3e29357f11c",
+   "class": "Mirror",
+   "digest": "50bdf8a5c57461bb",
    "evidence": [
-    "DijkstraRulesOracleSuite"
+    "DijkstraRulesOracleSuite",
+    "DijkstraRejectionSuite"
    ],
-   "note": "UTXOS is Conway's: the tag mismatch by Conway's encoder; CollectErrors, whose contexts' errors are Dijkstra's, are not written, so that refusal has no reply",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1597",
+   "note": "UTXOS is Conway's: the tag mismatch by Conway's encoder and CollectErrors at Dijkstra's version 12 (CollectError, DijkstraContextError, ConwayContextError, BabbageContextError wrapping AlonzoContextError under tag 8, and AlonzoContextError)",
    "structure": "same",
    "upstream": [
     {
@@ -315,17 +314,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "EncCBOR (ConwayUtxosPredFailure era)"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      266,
+      286
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraContextError era)"
     }
    ]
   },
   "def node.ntc.DijkstraFailureCbor.utxow": {
-   "class": "Gap",
-   "digest": "fedc72f996711cb3",
+   "class": "Mirror",
+   "digest": "8b68de77752ae4cf",
    "evidence": [
-    "DijkstraRulesOracleSuite"
+    "DijkstraRulesOracleSuite",
+    "DijkstraRejectionSuite"
    ],
-   "note": "UTXOW's failures, tags 0 to 20; MissingRedeemers' purposes with their items (a Dijkstra certificate among them) are not written, so that refusal has no reply",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1597",
+   "note": "UTXOW's failures, tags 0 to 20, including MissingRedeemers' Dijkstra purposes (tags 0 to 6) and DijkstraTxCert (including v12 10/11-field RegPool with optional BlsKey)",
    "structure": "same",
    "upstream": [
     {
@@ -337,6 +346,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "EncCBOR (DijkstraUtxowPredFailure era)"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Scripts.hs",
+     "lines": [
+      190,
+      200
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBORGroup (DijkstraPlutusPurpose f era)"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxCert.hs",
+     "lines": [
+      255,
+      260
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (DijkstraTxCert era)"
     }
    ]
   }
@@ -344,13 +373,15 @@
  "glue": [
   {
    "definitions": [
-    "def node.ntc.DijkstraFailureCbor.NotEncoded#message",
-    "enum node.ntc.DijkstraFailureCbor.NotEncoded",
+    "def node.ntc.DijkstraFailureCbor.NoReferenceEncoding#message",
+    "def node.ntc.DijkstraFailureCbor.PoolParametersCause#message",
+    "enum node.ntc.DijkstraFailureCbor.NoReferenceEncoding",
+    "enum node.ntc.DijkstraFailureCbor.PoolParametersCause",
     "object node.ntc.DijkstraFailureCbor",
     "type node.ntc.DijkstraFailureCbor.Result",
     "type node.ntc.DijkstraFailureCbor.Unencodable"
    ],
-   "reason": "the node's container of Dijkstra's failure encoders and its typed reasons for a failure it has no writer of; the reference writes every failure"
+   "reason": "the node's container of Dijkstra's failure encoders and its typed reasons for Scarab-internal values the reference has no constructor for (undecodable inline datum, missing era history, unreadable pool relays or metadata)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/DijkstraFailureCbor.scala"

@@ -1,0 +1,12 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.Certification#certificate",
+    "enum node.forge.Certification"
+   ],
+   "reason": "The typed outcome of prepareBlock's certifying decision, which the reference traces and keeps only as preparedCert."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Certification.scala"
+}

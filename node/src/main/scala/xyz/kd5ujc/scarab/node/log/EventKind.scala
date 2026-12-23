@@ -351,6 +351,14 @@ enum EventKind(val area: Area, val severity: Severity):
     */
   case ForgeNoLeiosCert extends EventKind(Area.Forge, Severity.Info)
 
+  /** Why the forger certifies nothing, or nothing more, although it has a certificate
+    * (`TraceNoEndorserBlock`, `TraceEndorserBlockNotApplicable` and `TraceEndorserBlockCutShort`,
+    * ouroboros-consensus ee9649b0 `tracing/Ouroboros/Consensus/Tracing/Consensus.hs:1947-1949`).
+    */
+  case NoEndorserBlock extends EventKind(Area.Forge, Severity.Warning)
+  case EndorserBlockNotApplicable extends EventKind(Area.Forge, Severity.Error)
+  case EndorserBlockCutShort extends EventKind(Area.Forge, Severity.Warning)
+
   /** The blockchain time's traces (cardano-node 11.1.3 `BlockchainTime.*`, `Tracers/Consensus.hs`
     * 1841-1846).
     */

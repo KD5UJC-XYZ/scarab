@@ -69,9 +69,9 @@ enum ForgeDefect:
   /** The block just built does not decode. */
   case BlockDecode(cause: ChainError)
 
-/** Why the forger cannot carry out the certification it decided on: each is the reference's
-  * `error`, a defect of the node's own that stops it, never a verdict on a block
-  * (ouroboros-consensus 2416493b `NodeKernel/Forge.hs`).
+/** Why the forger cannot carry out the certification it decided on: a defect of the node's own,
+  * never a verdict on a block. All but [[ClosureRefused]] stop the node, as the reference's `error`
+  * does (ouroboros-consensus 2416493b `NodeKernel/Forge.hs`).
   */
 enum ForgeCertifyProblem:
   /** A block that certifies would extend genesis (`decideLeiosCertify` 's `error`,
@@ -91,12 +91,32 @@ enum ForgeCertifyProblem:
     */
   case Gap(cause: Praos2Defect)
 
-  /** The certified endorser block's closure does not apply to the parent
-    * (`resolveAndApplyLeiosClosure`, `NodeKernel/Forge.hs:827-835`, ouroboros-consensus 2416493b):
-    * the reference's `error` "applyLeiosClosure failed" (`:837-841`), since a quorum of the
-    * committee applied it before it voted.
+  /** The certified endorser block's closure does not apply to the parent (`applyEndorserBlock`,
+    * `NodeKernel/Forge.hs:661`, ouroboros-consensus ee9649b0): the forger makes an ordinary block,
+    * which certifies nothing. The reference's application gives no such refusal: it validates no
+    * transaction, and throws `InvalidEndorserBlockReferences` where the references are not the ones
+    * announced (cardano-ledger 8261c3ff
+    * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block.hs:139-171`).
     */
   case ClosureRefused(eb: xyz.kd5ujc.scarab.protocol.EbHash, failure: BlockFailure)
+
+/** Why validating the header of a block just forged came to no verdict on it. The slot ends without
+  * the block: a peer that meets a header it cannot accept disconnects. In the reference the
+  * validation gives a verdict or throws (`validateHeader`, `NodeKernel/Forge.hs:405-412`,
+  * ouroboros-consensus ee9649b0), on a view it has in hand.
+  */
+enum ForgeHeaderProblem:
+  /** A crypto provider failed while it verified the header. */
+  case Unverifiable(cause: ProviderDefect)
+
+  /** The ledger view of the block's slot cannot be forecast from its predecessor. */
+  case Unforecast(slot: BigInt)
+
+  /** A defect of the node's own state or configuration. */
+  case Undecided(cause: HeaderDefect)
+
+  /** The rules threw: a defect of theirs. */
+  case Defect(cause: Throwable)
 
 enum ForgeLedgerProblem:
   case Vocabulary(cause: VocabError)

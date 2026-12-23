@@ -215,6 +215,9 @@
 {"event":"leiosBlockForged","at":"2026-10-16T12:00:00Z","slot":4214,"hash":"abababababababababababababababababababababababababababababababab","numTxs":3,"ebSize":120,"closureSize":42000,"mempoolRestSize":0}
 {"event":"leiosBlockAnnounced","at":"2026-10-16T12:00:00Z","rbHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"ebHash":"abababababababababababababababababababababababababababababababab"}
 {"event":"leiosCertifiedAndAnnounced","at":"2026-10-16T12:00:00Z","slotNo":4214,"rbHash":"abababababababababababababababababababababababababababababababab"}
+{"event":"noEndorserBlock","at":"2026-10-16T12:00:00Z","slot":4200,"endorserBlock":"abababababababababababababababababababababababababababababababab"}
+{"event":"endorserBlockNotApplicable","at":"2026-10-16T12:00:00Z","slot":4200,"endorserBlock":"abababababababababababababababababababababababababababababababab","error":"cannot certify: OnGenesis"}
+{"event":"endorserBlockCutShort","at":"2026-10-16T12:00:00Z","slot":4200,"endorserBlock":"abababababababababababababababababababababababababababababababab"}
 {"event":"connected","at":"2026-10-16T12:00:00Z","intersection":{"origin":true}}
 {"event":"connected","at":"2026-10-16T12:00:00Z","intersection":{"slot":4200,"hash":"abababababababababababababababababababababababababababababababab"}}
 {"event":"extended","at":"2026-10-16T12:00:00Z","block":{"slot":4200,"blockNo":17,"hash":"abababababababababababababababababababababababababababababababab"},"epoch":3,"era":"Conway","peerTip":{"slot":4200,"hash":"abababababababababababababababababababababababababababababababab"}}

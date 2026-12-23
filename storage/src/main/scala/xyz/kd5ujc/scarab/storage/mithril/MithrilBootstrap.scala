@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.storage.mithril
 
 import cats.Functor
 import scala.util.Using
-import cats.effect.{Async, Resource}
+import cats.effect.{Async, Ref}
 import cats.mtl.{Ask, Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -54,6 +54,12 @@ object MithrilBootstrap:
       ledger: LedgerSnapshotImport.Report,
       artifact: MithrilClient.Artifact
   )
+
+  private[storage] def stagePrefix(destinationName: String): String =
+    s".$destinationName.mithril-"
+
+  private[storage] def isStaleStageName(destinationName: String, name: String): Boolean =
+    StaleStageCleanup.matches(StaleStageCleanup.StageMatch.Mithril(destinationName), name)
 
   /** `leiosLocks` is the instance of the Leios stores' permits the process makes once and gives
     * every open of a Leios store ([[LeiosStoreLocks]]); the import of the blocks opens one.
@@ -227,25 +233,54 @@ object MithrilBootstrap:
         case MithrilClient.Source.Download => F.unit
         case MithrilClient.Source.Cached(original) =>
           separate(original)(destination.toNioPath)
-      report <- DatabaseOwnership.resource[F](destination).use { _ =>
-        val stage = Resource.make(
-          guard(destination.toString) {
-            val resolved = destination.toNioPath
-            val parent = resolved.getParent.toRealPath()
-            Path.fromNioPath(
-              JFiles.createTempDirectory(parent, s".${resolved.getFileName}.mithril-")
-            )
-          }
-        )(path => guard(path.toString)(RocksUtxoStore.deleteTree(path.toNioPath)))
+      report <- DatabaseOwnership.resourceResolved[F](destination).use { ownedDestination =>
         for
-          _ <- fresh(destination)
-          _ <- config.request.source match
-            case MithrilClient.Source.Download => F.unit
+          _ <- fresh(ownedDestination)
+          cachedProtected <- config.request.source match
+            case MithrilClient.Source.Download => F.pure(Vector.empty[JPath])
             case MithrilClient.Source.Cached(original) =>
-              separate(original)(destination.toNioPath)
-          result <- stage.use(path =>
-            prepare(path).flatTap(_ => publish(path, destination, DirectorySync.native[F]))
+              separate(original)(ownedDestination.toNioPath) *>
+                guard(original.toString)(StaleStageCleanup.protectedPaths(original.toNioPath))
+          parentAndName <- (
+            Option(ownedDestination.toNioPath.getParent),
+            Option(ownedDestination.toNioPath.getFileName)
+          ) match
+            case (Some(parent), Some(fileName)) => F.pure((parent, fileName.toString))
+            case _ =>
+              StorageError
+                .Io(
+                  destination.toString,
+                  new java.io.IOException(s"database path has no parent: $ownedDestination")
+                )
+                .raise[F, (JPath, String)]
+          (parent, destName) = parentAndName
+          destProtected <- guard(destination.toString)(
+            (StaleStageCleanup.protectedPaths(config.destination.toNioPath) ++
+              StaleStageCleanup.protectedPaths(ownedDestination.toNioPath)).distinct
           )
+          _ <- StaleStageCleanup.sweepLeased[F](
+            parent,
+            StaleStageCleanup.StageMatch.Mithril(destName),
+            exclude = (cachedProtected ++ destProtected).distinct
+          )
+          publishedRef <- Ref.of[F, Boolean](false)
+          result <- StaleStageCleanup
+            .leasedStage[F](
+              parent,
+              stagePrefix(destName),
+              suppressReleaseError = Some(publishedRef.get)
+            )
+            .use { outerStage =>
+              val payload = outerStage / "db"
+              for
+                _ <- guard(payload.toString)(JFiles.createDirectory(payload.toNioPath))
+                prepared <- prepare(payload)
+                _ <- F.uncancelable(_ =>
+                  publish(payload, ownedDestination, DirectorySync.native[F]) *>
+                    publishedRef.set(true)
+                )
+              yield prepared
+            }
         yield result
       }
     yield report

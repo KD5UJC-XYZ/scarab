@@ -1,20 +1,45 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
+import scala.annotation.tailrec
 import cats.data.{NonEmptyChain, NonEmptyList, NonEmptyMap, NonEmptySet}
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
-import xyz.kd5ujc.scarab.ledger.{Address, TxIn}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Value as CborValue}
+import xyz.kd5ujc.scarab.ledger.{
+  Address,
+  PoolRelayError,
+  PoolRelays,
+  TranslationError,
+  TxIn,
+  TxOutSource
+}
 import xyz.kd5ujc.scarab.ledger.era.{
+  AlonzoContextError,
+  AsItem,
+  BabbageContextError,
+  CollectError,
+  ConwayGovCert,
+  Delegatee,
+  EncCBOR,
   GovAction,
+  ImpossibleContext,
   Mismatch,
   PParamsUpdate,
+  PoolCert,
   ProposalProcedure,
   Relation,
   StoredTxOut,
-  ValidityInterval
+  ValidityInterval,
+  VotingProcedures
 }
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.AccountBalanceInterval
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayContextError
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{
+  AccountBalanceInterval,
+  DijkstraContextError,
+  DijkstraDelegCert,
+  DijkstraPlutusPurpose,
+  DijkstraTxCert
+}
 import xyz.kd5ujc.scarab.ledger.era.rules.*
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.{
@@ -22,14 +47,18 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Coin,
   Conway,
   Credential,
+  DRep,
   DeltaCoin,
   Dijkstra,
   EpochNo,
   Guard,
   KeyRole,
   Network,
+  PoolMetadata,
+  PoolParamsBlsKey,
   ProtVer,
-  ShelleyBasedEra
+  ShelleyBasedEra,
+  StakePoolParams
 }
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, NodeOrders, Versions}
@@ -58,9 +87,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, NodeOrders, 
   * f649f975, the pin [[ConwayFailureCbor]] cites, at 8261c3ff but for DELEG's tag 2, renamed and
   * written the same).
   *
-  * A failure has no bytes ([[Unencodable]]) where the node has no writer of a value it holds
-  * ([[NotEncoded]]: a Dijkstra purpose with its item, a Dijkstra script context's error), or where
-  * a script's failure cannot be described ([[RefusalPresentationError]]).
+  * A failure has no bytes ([[Unencodable]]) where the reference has no constructor for what the
+  * node holds ([[NoReferenceEncoding]]: an internal context error of the node's own, or a pool
+  * registration whose relays or metadata do not read as the reference's types), or where a script's
+  * failure cannot be described ([[RefusalPresentationError]]).
   */
 object DijkstraFailureCbor:
   import FailureCbor.{
@@ -73,7 +103,8 @@ object DijkstraFailureCbor:
     rewardAccount,
     set,
     txIn,
-    txOut
+    txOut,
+    voter
   }
   import NodeOrders.given
 
@@ -82,27 +113,39 @@ object DijkstraFailureCbor:
   /** Sets and maps are written at Dijkstra's version. */
   private given ProtVer = Versions.eraLow(ShelleyBasedEra.SDijkstra)
 
-  /** What the node has no writer of yet: values of Dijkstra's that Conway's writers do not take. */
-  enum NotEncoded extends DomainError:
-    /** UTXOW's `MissingRedeemers`: each purpose with its item (`EncCBORGroup (DijkstraPlutusPurpose
-      * AsItem era)`, `Dijkstra/Scripts.hs:190-200`, cardano-ledger 8261c3ff), a certificate among
-      * them.
-      */
-    case Purposes(failure: DijkstraUtxowPredFailure[Dijkstra])
-
-    /** SUBUTXOW's `SubMissingRedeemers`, as UTXOW's. */
-    case SubPurposes(failure: DijkstraSubUtxowPredFailure[Dijkstra])
-
-    /** UTXOS's `CollectErrors`, whose contexts' errors are Dijkstra's (`DijkstraContextError`). */
-    case Collection(failure: ConwayUtxosPredFailure[Dijkstra])
+  /** Why a held pool registration's relays or metadata cannot be written in the reference's format.
+    */
+  enum PoolParametersCause extends DomainError:
+    case Relays(cause: PoolRelayError)
+    case MetadataDecode(cause: Cbor.Error)
+    case MetadataShape(metadata: PoolMetadata)
 
     def message: String = this match
-      case Purposes(f)    => s"no Dijkstra encoding of the purposes of $f"
-      case SubPurposes(f) => s"no Dijkstra encoding of the purposes of $f"
-      case Collection(f)  => s"no Dijkstra encoding of the collection errors of $f"
+      case Relays(cause)         => s"unreadable pool relays: $cause"
+      case MetadataDecode(cause) => s"unreadable pool metadata CBOR: ${cause.message}"
+      case MetadataShape(m)      => s"unexpected pool metadata shape: ${m.bytes.hex}"
+
+  /** What the reference has no constructor for: a context error of the node's own, and a pool
+    * registration's relays or metadata that do not read as the reference's types.
+    */
+  enum NoReferenceEncoding extends DomainError:
+    /** `Undecodable` (the node's own), or a time past the horizon whose cause is not the clock's
+      * `PastHorizon` (a missing era history or clock sample, the node's own).
+      */
+    case ContextError(error: AlonzoContextError[Dijkstra])
+
+    /** A pool registration whose relays or metadata do not read as the reference's
+      * `StrictSeq StakePoolRelay` and `PoolMetadata`, which its `EncCBOR` writes from their values.
+      */
+    case PoolParameters(params: StakePoolParams, cause: PoolParametersCause)
+
+    def message: String = this match
+      case ContextError(error) => s"no reference encoding of the context error $error"
+      case PoolParameters(params, cause) =>
+        s"no reference encoding of the pool registration of ${params.id.bytes.hex}: ${cause.message}"
 
   /** Why a failure has no bytes. */
-  type Unencodable = NotEncoded | ConwayFailureCbor.Unencodable
+  type Unencodable = NoReferenceEncoding | ConwayFailureCbor.Unencodable
 
   type Result[A] = Either[Unencodable, A]
 
@@ -161,6 +204,15 @@ object DijkstraFailureCbor:
 
   private def credential[R <: KeyRole](w: W, c: Credential[R]): Unit =
     FailureCbor.put(w, c)(using HaskellStateCodecs.credential[R]); ()
+
+  private def drep(w: W, d: DRep): Unit =
+    FailureCbor.put(w, d)(using HaskellStateCodecs.drep); ()
+
+  private def anchor(w: W, a: xyz.kd5ujc.scarab.ledger.Anchor): Unit =
+    FailureCbor.put(w, a)(using HaskellStateCodecs.anchor); ()
+
+  private def nullAnchor(w: W, a: Option[xyz.kd5ujc.scarab.ledger.Anchor]): Unit =
+    a.fold({ w.nul; () })(anchor(w, _))
 
   private def accounts(w: W, as: Iterable[AccountAddress]): Unit =
     set(w, as.map(Convert.rewardAccountBack).toSet)(rewardAccount); ()
@@ -256,6 +308,15 @@ object DijkstraFailureCbor:
   private def guards(cs: NonEmptySet[Credential[Guard]]): Fields =
     Fields.one(w => { set(w, cs.toSortedSet)(credential); () })
 
+  private def missingRedeemers(
+      ps: NonEmptyList[(DijkstraPlutusPurpose[AsItem], Bytes)]
+  ): Result[Fields] =
+    ps.traverse((p, h) => purpose(p).map(_ -> h)).map { entries =>
+      Fields.one(w => {
+        list(w, entries.toList) { case (k, (p, h)) => k.array(2).raw(p).bytes(h); () }; ()
+      })
+    }
+
   /** `EncCBOR (DijkstraUtxowPredFailure era)` (`Dijkstra/Rules/Utxow.hs:387-414`, cardano-ledger
     * 8261c3ff): tags 0 to 20; each hash set a set, the metadata hashes' and the view hashes'
     * mismatches `To mm`, the integrity hash's `To mm` before the bytes it is over.
@@ -273,7 +334,7 @@ object DijkstraFailureCbor:
       case ConflictingMetadataHash(m)               => Right(sum(7, metadataHashes(m)))
       case InvalidMetadata()                        => Right(sum(8, Fields.none))
       case ExtraneousScriptWitnessesUTXOW(hs)       => Right(sum(9, hashes(hs)))
-      case MissingRedeemers(_)                      => Left(NotEncoded.Purposes(f))
+      case MissingRedeemers(ps)                     => missingRedeemers(ps).map(sum(10, _))
       case MissingRequiredDatums(missing, received) => Right(sum(11, datums(missing, received)))
       case NotAllowedSupplementalDatums(unallowed, acceptable) =>
         Right(sum(12, datums(unallowed, acceptable)))
@@ -300,7 +361,7 @@ object DijkstraFailureCbor:
       case SubMissingTxMetadata(h)                => Right(sum(5, bytes(h)))
       case SubConflictingMetadataHash(m)          => Right(sum(6, metadataHashes(m)))
       case SubInvalidMetadata()                   => Right(sum(7, Fields.none))
-      case SubMissingRedeemers(_)                 => Left(NotEncoded.SubPurposes(f))
+      case SubMissingRedeemers(ps)                => missingRedeemers(ps).map(sum(8, _))
       case SubMissingRequiredDatums(missing, received) =>
         Right(sum(9, datums(missing, received)))
       case SubNotAllowedSupplementalDatums(unallowed, acceptable) =>
@@ -417,13 +478,257 @@ object DijkstraFailureCbor:
       case SubBabbageOutputTooSmallUTxO(os)      => sum(10, tooSmall(os)))
 
   /** Dijkstra's UTXOS failure is Conway's (`Dijkstra/Rules/Utxos.hs:18`, `EncCBOR
-    * (ConwayUtxosPredFailure era)`, `Conway/Rules/Utxos.hs:110-120`, cardano-ledger 8261c3ff), its
-    * tag mismatch written by Conway's encoder; its collection errors are not encoded.
+    * (ConwayUtxosPredFailure era)`, `Conway/Rules/Utxos.hs:110-120`, cardano-ledger 8261c3ff): its
+    * tag mismatch written by Conway's encoder, and its collection errors written at Dijkstra's
+    * version 12 (`CollectError DijkstraEra`, `DijkstraContextError DijkstraEra`).
     */
   def utxos(f: ConwayUtxosPredFailure[Dijkstra]): Result[Bytes] = f match
     case ConwayUtxosPredFailure.ValidationTagMismatch(valid, description) =>
       ConwayFailureCbor.utxos(ConwayUtxosPredFailure.ValidationTagMismatch(valid, description))
-    case ConwayUtxosPredFailure.CollectErrors(_) => Left(NotEncoded.Collection(f))
+    case ConwayUtxosPredFailure.CollectErrors(errors) =>
+      errors.traverse(collect).map { encoded =>
+        sum(1, Fields.one(w => { list(w, encoded.toList)(raw); () }))
+      }
+
+  /** `EncCBOR (CollectError era)` (`Alonzo/Plutus/Context.hs:396-400`, cardano-ledger 8261c3ff):
+    * tags 0 to 3.
+    */
+  private def collect(e: CollectError[Dijkstra]): Result[Bytes] = e match
+    case CollectError.NoRedeemer(p)     => purpose(p).map(wrap(0))
+    case CollectError.NoWitness(h)      => Right(sum(1, bytes(h)))
+    case CollectError.NoCostModel(lang) => Right(sum(2, Fields.one(w => { w.uint(lang.id); () })))
+    case CollectError.BadTranslation(c) => context(c).map(wrap(3))
+
+  /** `EncCBOR (DijkstraContextError era)` (`Dijkstra/TxInfo.hs:266-286`, cardano-ledger 8261c3ff):
+    * tags 16 to 24. Unwinds nested `SubTxContextError` frames iteratively and writes all enclosing
+    * headers into one buffer in O(n) bytes so arbitrary nesting stays stack-safe.
+    */
+  private def context(e: DijkstraContextError[Dijkstra]): Result[Bytes] =
+    def wrapSub(revTxIds: List[Bytes], base: Result[Bytes]): Result[Bytes] =
+      if revTxIds.isEmpty then base
+      else
+        base.map { inner =>
+          build { w =>
+            revTxIds.reverse.foreach(txId => { w.array(3).uint(17).bytes(txId); () })
+            w.raw(inner)
+          }
+        }
+    @tailrec
+    def go(cur: DijkstraContextError[Dijkstra], txIds: List[Bytes]): Result[Bytes] = cur match
+      case DijkstraContextError.SubTxContextError(txId, inner) => go(inner, txId :: txIds)
+      case DijkstraContextError.ConwayContextError(c) =>
+        wrapSub(txIds, conwayContext(c).map(wrap(16)))
+      case DijkstraContextError.PointerPresentInOutput(s) =>
+        wrapSub(txIds, Right(wrap(18)(source(s))))
+      case DijkstraContextError.UnsupportedScriptInSubTx(lang, txId) =>
+        wrapSub(
+          txIds,
+          Right(sum(19, Fields.two(w => { w.uint(lang.id); () }, w => { w.bytes(txId); () })))
+        )
+      case DijkstraContextError.DirectDepositsNotSupported(dd) =>
+        wrapSub(txIds, Right(sum(20, Fields.one(w => { map(w, dd)(rewardAccount, coin); () }))))
+      case DijkstraContextError.AccountBalanceIntervalsNotSupported(abi) =>
+        wrapSub(
+          txIds,
+          Right(sum(21, Fields.one(w => { map(w, abi)(rewardAccount, interval); () })))
+        )
+      case DijkstraContextError.GuardScriptHashesNotSupported(hs) =>
+        wrapSub(
+          txIds,
+          Right(
+            sum(
+              22,
+              Fields.one(w => { list(w, hs.toList)((k, h) => { k.bytes(h.bytes); () }); () })
+            )
+          )
+        )
+      case DijkstraContextError.RequiredTopLevelGuardsNotSupported(cs) =>
+        wrapSub(txIds, Right(sum(23, guards(cs))))
+      case DijkstraContextError.ScriptHashNotFoundForPurpose(p) =>
+        wrapSub(
+          txIds,
+          Right(sum(24, Fields.one(w => { w.array(2).uint(p.tag).uint(p.ix.value); () })))
+        )
+    go(e, Nil)
+
+  /** `EncCBOR (ConwayContextError era)` (`Conway/TxInfo.hs:246-267`, cardano-ledger 8261c3ff):
+    * Babbage's error at 8, Conway's own from 9 to 15; proposals as `OSet` (tag 258 around the
+    * list).
+    */
+  private def conwayContext(e: ConwayContextError[Dijkstra]): Result[Bytes] = e match
+    case ConwayContextError.BabbageContextError(b)       => babbageContext(b).map(wrap(8))
+    case ConwayContextError.CertificateNotSupported(c)   => certificate(c).map(wrap(9))
+    case ConwayContextError.PlutusPurposeNotSupported(p) => purpose(p).map(wrap(10))
+    case ConwayContextError.CurrentTreasuryFieldNotSupported(c) =>
+      Right(sum(11, Fields.one(coin(_, c))))
+    case ConwayContextError.VotingProceduresFieldNotSupported(vs) =>
+      Right(wrap(12)(votingProcedures(vs)))
+    case ConwayContextError.ProposalProceduresFieldNotSupported(ps) =>
+      Right(sum(13, Fields.one(w => { w.tag(258); list(w, ps.toVector)(proposal); () })))
+    case ConwayContextError.TreasuryDonationFieldNotSupported(c) =>
+      Right(sum(14, Fields.one(coin(_, c))))
+    case ConwayContextError.ReferenceInputsNotDisjointFromInputs(common) =>
+      Right(sum(15, Fields.one(w => { list(w, common.toVector)(txIn(_, _)); () })))
+
+  /** `EncCBOR (BabbageContextError era)` (`Babbage/TxInfo.hs:292-316`, cardano-ledger 8261c3ff): at
+    * Dijkstra's version 12 (`isPreDijkstraEra = currentVersion < 12` is false), every
+    * `AlonzoContextError` is wrapped under tag 8 (`[8, alonzoError]`), not written inline at tags 1
+    * or 7 as below version 12.
+    */
+  private def babbageContext(e: BabbageContextError[Dijkstra]): Result[Bytes] = e match
+    case BabbageContextError.ByronTxOutInContext(s) => Right(wrap(0)(source(s)))
+    case BabbageContextError.RedeemerPointerPointsToNothing(p) =>
+      Right(sum(2, Fields.one(w => { w.array(2).uint(p.tag).uint(p.ix.value); () })))
+    case BabbageContextError.InlineDatumsNotSupported(s)     => Right(wrap(4)(source(s)))
+    case BabbageContextError.ReferenceScriptsNotSupported(s) => Right(wrap(5)(source(s)))
+    case BabbageContextError.ReferenceInputsNotSupported(ins) =>
+      Right(sum(6, Fields.one(w => { set(w, ins)(txIn); () })))
+    case BabbageContextError.AlonzoContextError(a) => alonzoContext(a).map(wrap(8))
+
+  /** `EncCBOR (AlonzoContextError era)` (`Alonzo/Plutus/TxInfo.hs:256-269`, cardano-ledger
+    * 8261c3ff): tags 1, 7, 9, 10 and 11; internal Scarab-only errors have no reference encoding
+    * ([[NoReferenceEncoding.ContextError]]).
+    */
+  private def alonzoContext(e: AlonzoContextError[Dijkstra]): Result[Bytes] = e match
+    case AlonzoContextError.TranslationLogicMissingInput(in) =>
+      Right(sum(1, Fields.one(w => { txIn(w, in); () })))
+    case AlonzoContextError.TimeTranslationPastHorizon(TranslationError.PastHorizon(slot, h)) =>
+      Right(sum(7, Fields.one(w => { w.text(h.pastHorizonText(slot)); () })))
+    case AlonzoContextError.CertificateNotSupported(c)   => certificate(c).map(wrap(9))
+    case AlonzoContextError.PlutusPurposeNotSupported(p) => purpose(p).map(wrap(10))
+    case AlonzoContextError.ImpossibleContextError(ImpossibleContext.MissingTxInfoResult(txId)) =>
+      Right(sum(11, Fields.one(w => { w.text(s"Missing TxInfoResult for ${txId.hex}"); () })))
+    case other @ (AlonzoContextError.TimeTranslationPastHorizon(_) |
+        AlonzoContextError.Undecodable(_, _)) =>
+      Left(NoReferenceEncoding.ContextError(other))
+
+  /** `EncCBOR TxOutSource` (`libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/TxInfo.hs:99-102`,
+    * cardano-ledger 8261c3ff): `[0, input]` or `[1, index]`.
+    */
+  private def source(s: TxOutSource): Bytes = s match
+    case TxOutSource.TxOutFromInput(in)     => sum(0, Fields.one(w => { txIn(w, in); () }))
+    case TxOutSource.TxOutFromOutput(index) => sum(1, Fields.one(w => { w.uint(index); () }))
+
+  /** `EncCBOR (VotingProcedures era)` (`Procedures.hs:400-404`, cardano-ledger 8261c3ff). */
+  private def votingProcedures(vs: VotingProcedures[Dijkstra]): Bytes =
+    FailureCbor.votingProcedures(
+      vs.unVotingProcedures.toVector.map((v, votes) => v -> votes.toVector)
+    )
+
+  // ---- purposes and certificates
+
+  /** `EncCBORGroup (DijkstraPlutusPurpose AsItem era)` in its list of two (`CBORGroup`,
+    * `Dijkstra/Scripts.hs:190-200`, cardano-ledger 8261c3ff): tags 0 to 6, including guarding (6).
+    */
+  private def purpose(p: DijkstraPlutusPurpose[AsItem]): Result[Bytes] = p match
+    case DijkstraPlutusPurpose.DijkstraSpending(AsItem(in)) =>
+      Right(sum(0, Fields.one(w => { txIn(w, in); () })))
+    case DijkstraPlutusPurpose.DijkstraMinting(AsItem(policy)) => Right(sum(1, bytes(policy)))
+    case DijkstraPlutusPurpose.DijkstraCertifying(AsItem(c))   => certificate(c).map(wrap(2))
+    case DijkstraPlutusPurpose.DijkstraWithdrawing(AsItem(a)) =>
+      Right(sum(3, Fields.one(w => { rewardAccount(w, Convert.rewardAccountBack(a)); () })))
+    case DijkstraPlutusPurpose.DijkstraVoting(AsItem(v)) =>
+      Right(sum(4, Fields.one(w => { voter(w, v); () })))
+    case DijkstraPlutusPurpose.DijkstraProposing(AsItem(pp)) =>
+      Right(sum(5, Fields.one(proposal(_, pp))))
+    case DijkstraPlutusPurpose.DijkstraGuarding(AsItem(h)) => Right(sum(6, bytes(h.bytes)))
+
+  /** `EncCBOR (DijkstraTxCert era)` (`Dijkstra/TxCert.hs:255-260`, cardano-ledger 8261c3ff): a
+    * Dijkstra delegation certificate (`:98-137`), a pool certificate (`encodePoolCert`,
+    * `Shelley/TxCert.hs:446-457`) or a Conway governance certificate (`Conway/TxCert.hs:639-665`).
+    */
+  private def certificate(c: DijkstraTxCert): Result[Bytes] = c match
+    case DijkstraTxCert.DijkstraTxCertDeleg(d) => Right(delegation(d))
+    case DijkstraTxCert.DijkstraTxCertPool(PoolCert.RegPool(params)) =>
+      registration(params).leftMap(NoReferenceEncoding.PoolParameters(params, _))
+    case DijkstraTxCert.DijkstraTxCertPool(PoolCert.RetirePool(pool, epochNo)) =>
+      Right(build { w =>
+        w.array(3).uint(4).bytes(pool.bytes); epoch(w, epochNo)
+      })
+    case DijkstraTxCert.DijkstraTxCertGov(g) => Right(governance(g))
+
+  /** `EncCBOR DijkstraDelegCert` (`Dijkstra/TxCert.hs:98-137`, cardano-ledger 8261c3ff): tags 2
+    * (`encodeShelleyDelegCert`) and 7 to 13.
+    */
+  private def delegation(d: DijkstraDelegCert): Bytes = build { w =>
+    import DijkstraDelegCert as D
+    d match
+      case D.DijkstraRegCert(c, dep)   => w.array(3).uint(7); credential(w, c); coin(w, dep)
+      case D.DijkstraUnRegCert(c, ref) => w.array(3).uint(8); credential(w, c); coin(w, ref)
+      case D.DijkstraDelegCert(c, Delegatee.DelegStake(p)) =>
+        w.array(3).uint(2); credential(w, c); w.bytes(p.bytes)
+      case D.DijkstraDelegCert(c, Delegatee.DelegVote(r)) =>
+        w.array(3).uint(9); credential(w, c); drep(w, r)
+      case D.DijkstraDelegCert(c, Delegatee.DelegStakeVote(p, r)) =>
+        w.array(4).uint(10); credential(w, c); w.bytes(p.bytes); drep(w, r)
+      case D.DijkstraRegDelegCert(c, Delegatee.DelegStake(p), dep) =>
+        w.array(4).uint(11); credential(w, c); w.bytes(p.bytes); coin(w, dep)
+      case D.DijkstraRegDelegCert(c, Delegatee.DelegVote(r), dep) =>
+        w.array(4).uint(12); credential(w, c); drep(w, r); coin(w, dep)
+      case D.DijkstraRegDelegCert(c, Delegatee.DelegStakeVote(p, r), dep) =>
+        w.array(5).uint(13); credential(w, c); w.bytes(p.bytes); drep(w, r); coin(w, dep)
+    ()
+  }
+
+  /** `EncCBOR ConwayGovCert` (`Conway/TxCert.hs:639-665`, cardano-ledger 8261c3ff): tags 14 to 18.
+    */
+  private def governance(g: ConwayGovCert): Bytes = build { w =>
+    import ConwayGovCert.*
+    g match
+      case ConwayAuthCommitteeHotKey(cold, hot) =>
+        w.array(3).uint(14); credential(w, cold); credential(w, hot)
+      case ConwayResignCommitteeColdKey(cold, a) =>
+        w.array(3).uint(15); credential(w, cold); nullAnchor(w, a)
+      case ConwayRegDRep(c, deposit, a) =>
+        w.array(4).uint(16); credential(w, c); coin(w, deposit); nullAnchor(w, a)
+      case ConwayUnRegDRep(c, refund) => w.array(3).uint(17); credential(w, c); coin(w, refund)
+      case ConwayUpdateDRep(c, a)     => w.array(3).uint(18); credential(w, c); nullAnchor(w, a)
+    ()
+  }
+
+  /** A Dijkstra pool registration (`encodePoolCert`, `Shelley/TxCert.hs:446-452`, and
+    * `withStakePoolParamsFlatEncoding`, `State/StakePool.hs:785-805`, cardano-ledger 8261c3ff): at
+    * version 12 an array of 10 fields when `sppBlsKey` is absent, or 11 fields with `[key, proof]`
+    * inserted after `sppVrf` when present. In transactions `DnsName` reads definite text
+    * (`BaseTypes.hs:692-698`, `Decoder.hs:1551-1556`, cardano-ledger 8261c3ff);
+    * [[PoolRelays.decodeState]] also accepts held registrations with chunked DNS text and
+    * [[PoolRelays.encode]] writes canonical `StrictSeq StakePoolRelay` CBOR.
+    */
+  private def registration(p: StakePoolParams): Either[PoolParametersCause, Bytes] =
+    val bls = p.blsKey match
+      case PoolParamsBlsKey.Leios(key)                           => key
+      case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 => None
+    for
+      relays <- PoolRelays
+        .decodeState(p.relays)
+        .leftMap(PoolParametersCause.Relays(_))
+        .map(PoolRelays.encode)
+      metadata <- p.metadata.traverse(poolMetadata)
+    yield build { w =>
+      w.array(if bls.isDefined then 11 else 10).uint(3).bytes(p.id.bytes).bytes(p.vrf.bytes)
+      bls.foreach(k => { w.array(2).bytes(k.key).bytes(k.proofOfPossession); () })
+      coin(w, p.pledge); coin(w, p.cost)
+      raw(w, EncCBOR.unitInterval.encCBOR(p.margin).bytes)
+      rewardAccount(w, Convert.rewardAccountBack(p.accountAddress))
+      hashSet(w, p.owners.iterator.map(_.bytes).toSet)
+      w.raw(relays)
+      metadata.fold({ w.nul; () })(raw(w, _))
+    }
+
+  /** `EncCBOR PoolMetadata` (`State/StakePool.hs:728-732`, cardano-ledger 8261c3ff): `[url, hash]`.
+    */
+  private def poolMetadata(m: PoolMetadata): Either[PoolParametersCause, Bytes] =
+    Cbor
+      .decode(m.bytes, Cbor.Limits.Unbounded)
+      .leftMap(PoolParametersCause.MetadataDecode(_))
+      .flatMap { node =>
+        node.value match
+          case CborValue.Arr(Vector(url, _)) =>
+            url.value match
+              case CborValue.Text(u) => Right(build(_.array(2).text(u).bytes(m.hash)))
+              case _                 => Left(PoolParametersCause.MetadataShape(m))
+          case _ => Left(PoolParametersCause.MetadataShape(m))
+      }
 
   // ---- ENTITIES and SUBENTITIES
 

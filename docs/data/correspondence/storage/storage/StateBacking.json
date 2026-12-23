@@ -28,5 +28,13 @@
   "trait storage.StateBacking": null,
   "trait storage.UtxoHandle": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def storage.StateBacking.isTmpStem"
+   ],
+   "reason": "Scarab's RocksDB checkpoint temporary directory predicate (<stem>.tmp) used at startup trim to collect checkpoints abandoned by a killed process (#1157); the Haskell reference manages ledger tables inside LedgerDB"
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/StateBacking.scala"
 }
