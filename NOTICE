@@ -389,6 +389,11 @@ cardano-foundation/CIPs#1341 at quantova-inc/CIPs commit 9da6d5b81ddedb556f5096c
 licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/), copied unmodified. Its keys come from a
 fixed public seed.
 
+fixtures/pq/gouroboros-mldsa-kes/vectors.json is the output of the original Apache-2.0 program
+fixtures/pq/gouroboros-mldsa-kes/generator over blinklabs-io/gouroboros and blinklabs-io/bursa
+(both Apache-2.0, Blink Labs Software) at the versions its go.sum pins. Its keys come from
+fixed public seeds; it holds digests of key data, never the data.
+
 native/pqshim builds a shared library from blinklabs-io/gouroboros (Apache-2.0, Copyright 2026 Blink Labs
 Software) and its dependencies at the versions native/pqshim/go.sum pins; the library is not distributed
 with the source.
