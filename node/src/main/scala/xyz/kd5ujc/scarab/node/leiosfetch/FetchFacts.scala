@@ -327,12 +327,13 @@ final class FetchFacts[F[_], P, A, G, E] private (
       )
     )(opened => shared.write(held => (held.copy(samples = held.samples - opened), ())))
 
-  /** The connection's latest round trip, as its KeepAlive writes it; nothing reads it but an
-    * admission, so it wakes no one. A connection no longer in use has no sample to replace.
+  /** The connection's latest round trip, as its KeepAlive has it, none once that ended; nothing
+    * reads it but an admission, so it wakes no one. A connection no longer in use has no sample to
+    * replace.
     */
-  def observeRoundTrip(connection: Connection, sample: RttObservation): F[Unit] =
+  def observeRoundTrip(connection: Connection, sample: Option[RttObservation]): F[Unit] =
     shared.write(held =>
-      (held.copy(samples = held.samples.updatedWith(connection)(_.as(sample.some))), ())
+      (held.copy(samples = held.samples.updatedWith(connection)(_.as(sample))), ())
     )
 
   /** What the facts are now. */
@@ -668,10 +669,8 @@ object FetchFacts:
     case Running, Stopping
 
   /** Empty facts and their signal, for settings checked against what the mux admits unread, or
-    * their refusal (`newRuntime`, `Runtime.hs:209-213` at ee9649b0, which throws `InvalidConfig`),
-    * with empty queues of the capacities given (`Kernel.hs:284-286`) and no receipt; `faults` gives
-    * a receipt's unexpected exception and cancellation their type, and `prunedSlot` is the slot the
-    * outstanding work given with them is pruned to (`Kernel.hs:289`).
+    * their refusal (`newRuntime`, `Runtime.hs:209-213` at ee9649b0, which throws `InvalidConfig`);
+    * as [[of]] makes them.
     */
   def create[F[_], P: Order, A, G, E](
       settings: FetchSettings,
@@ -684,28 +683,37 @@ object FetchFacts:
   ): F[FetchFacts[F, P, A, G, E]] =
     FetchConfig
       .from(FetchConfig.MaxIngressBytes, settings)
-      .fold(
-        refused.raise,
-        config =>
-          Readiness
-            .create[F]
-            .flatMap(readiness =>
-              Shared.create(
-                Held[F, P, A, G, E](
-                  RuntimeState.empty,
-                  Admission.Open,
-                  Map.empty,
-                  Map.empty,
-                  BigInt(0),
-                  OwnedWork.empty(capacities.metadata),
-                  OwnedWork.empty(capacities.bodies),
-                  OwnedWork.empty(capacities.forged),
-                  ReceiptState.empty,
-                  prunedSlot,
-                  FetchPeerTable.empty
-                ),
-                readiness
-              )
-            )
-            .map(new FetchFacts(_, config, faults))
+      .fold(refused.raise, of(_, capacities, faults, prunedSlot))
+
+  /** Empty facts and their signal, with empty queues of the capacities given (`Kernel.hs:284-286`
+    * at ee9649b0) and no receipt; `faults` gives a receipt's unexpected exception and cancellation
+    * their type, and `prunedSlot` is the slot the outstanding work given with them is pruned to
+    * (`Kernel.hs:289`).
+    */
+  def of[F[_]: Temporal, P: Order, A, G, E](
+      config: FetchConfig,
+      capacities: WorkCapacities,
+      faults: Faults[E],
+      prunedSlot: Word64
+  ): F[FetchFacts[F, P, A, G, E]] =
+    Readiness
+      .create[F]
+      .flatMap(readiness =>
+        Shared.create(
+          Held[F, P, A, G, E](
+            RuntimeState.empty,
+            Admission.Open,
+            Map.empty,
+            Map.empty,
+            BigInt(0),
+            OwnedWork.empty(capacities.metadata),
+            OwnedWork.empty(capacities.bodies),
+            OwnedWork.empty(capacities.forged),
+            ReceiptState.empty,
+            prunedSlot,
+            FetchPeerTable.empty
+          ),
+          readiness
+        )
       )
+      .map(new FetchFacts(_, config, faults))

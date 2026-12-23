@@ -607,11 +607,11 @@ class FetchFactsSuite extends FailsOnUncaught:
     def raced(facts: Facts) =
       for
         connection <- facts.connection.allocated.map(_._1)
-        _ <- facts.observeRoundTrip(connection, old)
+        _ <- facts.observeRoundTrip(connection, Some(old))
         allocated <- need(facts.client(0, IsBigLedgerPeer.NotBigLedgerPeer, connection).allocated)
         client = allocated._1
         held <- (0L to 3L).toList.traverse(admit(facts, client, _))
-        publisher <- (facts.observeRoundTrip(connection, fresh) >> facts.releaseAttempt(
+        publisher <- (facts.observeRoundTrip(connection, Some(fresh)) >> facts.releaseAttempt(
           held.head
         )).start
         admitted <- need(facts.enqueue(client, MonotonicTime.of(Duration.Zero), body(4)))
@@ -645,8 +645,8 @@ class FetchFactsSuite extends FailsOnUncaught:
     val sample = RttObservation(TimeSpan.of(100.millis), MonotonicTime.of(Duration.Zero))
     for
       facts <- created
-      gone <- facts.connection.use(c => facts.observeRoundTrip(c, sample).as(c))
-      _ <- facts.observeRoundTrip(gone, sample)
+      gone <- facts.connection.use(c => facts.observeRoundTrip(c, Some(sample)).as(c))
+      _ <- facts.observeRoundTrip(gone, Some(sample))
       source <- need(
         facts
           .client(0, IsBigLedgerPeer.NotBigLedgerPeer, gone)
@@ -957,7 +957,7 @@ object FetchFactsSuite:
       Raise[IO, RuntimeError]
   ): cats.effect.Resource[IO, ClientRef[Int]] =
     facts.connection.flatMap(connection =>
-      cats.effect.Resource.eval(measured.traverse_(facts.observeRoundTrip(connection, _))) >>
+      cats.effect.Resource.eval(facts.observeRoundTrip(connection, measured)) >>
         facts.client(peer, IsBigLedgerPeer.NotBigLedgerPeer, connection)
     )
 

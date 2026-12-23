@@ -30,8 +30,7 @@ import FetchFacts.{ForgedWork, Held, RoundTrips}
 /** The node's part of the Leios fetch (`MiniProtocol/LeiosFetch/Kernel.hs` of ouroboros-consensus
   * ee9649b0): the admission of accepted announcements and of the node's own endorser blocks, the
   * workers that take them in, the decision of what is asked of which peer, the focuser of verified
-  * certificates and the pruning at the immutable tip. Nothing in the node uses it until the fetch
-  * is switched (#1809).
+  * certificates and the pruning at the immutable tip.
   *
   * Admission is a step of the announcement's acceptance: it is asked for while the node's
   * announcement state is held ([[xyz.kd5ujc.scarab.node.LeiosCentral.announced]]), before

@@ -56,8 +56,7 @@ import Replies.{Handled, References, Submission}
 
 /** What the node does with a LeiosFetch answer, and with an endorser block it forged
   * (`MiniProtocol/LeiosFetch/Client/Replies.hs:462-1198` of ouroboros-consensus ee9649b0; its
-  * `LeiosFetchClientContext`, `256-291`, is this class's parameters). Nothing in the node uses it
-  * yet: `LeiosFetchArrival` does this until the fetch is switched (#1809).
+  * `LeiosFetchClientContext`, `256-291`, is this class's parameters).
   *
   * An answer is checked first, by itself. A body that passes goes to the node's two body workers
   * ([[FetchFacts.bodies]]), which prepare, write and settle it, so the peer's handler neither waits

@@ -166,7 +166,7 @@ final class WarmConnection[F[_], P, A] private[network] (
       initiator: LeiosFetchInitiator[F],
       result: ProtocolResults.Run[F, A]
   )(using F: Async[F], raise: Raise[F, NetworkError]): Resource[F, F[F[Unit]]] =
-    leiosClient(Protocols.LeiosFetch, "leios-fetch", result)(initiator.run(_, _))
+    leiosClient(Protocols.LeiosFetch, "leios-fetch", initiator, result)
 
   /** The Leios build's LeiosNotify client of this activation, its result `result`, run and stopped
     * as the LeiosFetch client is ([[leiosFetchClient]]; `aLeiosNotifyClient`, `NodeToNode.hs`
@@ -176,30 +176,41 @@ final class WarmConnection[F[_], P, A] private[network] (
       initiator: LeiosNotifyInitiator[F],
       result: ProtocolResults.Run[F, A]
   )(using F: Async[F], raise: Raise[F, NetworkError]): Resource[F, F[F[Unit]]] =
-    leiosClient(Protocols.LeiosNotify, "leios-notify", result)(initiator.run(_, _))
+    leiosClient(Protocols.LeiosNotify, "leios-notify", initiator, result)
 
   /** A Leios client over the channel of `protocol`, told to stop with the other hot protocols, its
     * result `result` and its failure the connection's end; the resource is its stop, which returns
-    * the wait for its end.
+    * the wait for its end. A failure ends the connection before what the client holds is released:
+    * the connection's other Leios clients share it, and one that ends for want of it ends with this
+    * failure, never in its place.
     */
-  private def leiosClient(protocol: Int, site: String, result: ProtocolResults.Run[F, A])(
-      run: (MuxChannel[F], F[Unit] => Resource[F, Unit]) => Raise[F, NetworkError] ?=> F[Unit]
+  private def leiosClient(
+      protocol: Int,
+      site: String,
+      initiator: LeiosInitiator[F],
+      result: ProtocolResults.Run[F, A]
   )(using F: Async[F], raise: Raise[F, NetworkError]): Resource[F, F[F[Unit]]] =
     (
       Resource.eval(mux.channel(protocol, role)),
       Resource.eval(StopLatch.create[F])
     ).tupled.flatMap { (channel, latch) =>
-      val client = Fibers
-        .scoped[F, NetworkError, Unit](NetworkError.fromThrowable(site, _))(
-          run(channel, stop => applications.onHotStop(stop) *> latch.register(stop)) *> channel
-            .drain(F.unit)
+      def scoped[X](action: Raise[F, NetworkError] ?=> F[X]): F[Either[NetworkError, X]] =
+        Fibers.scoped[F, NetworkError, X](NetworkError.fromThrowable(site, _))(action)
+      def recorded(ended: Either[NetworkError, Unit]): F[Either[NetworkError, Unit]] =
+        ended.swap.traverse_(mux.miniProtocolFailed(protocol, Mux.Role.Initiator, _)).as(ended)
+      val client = scoped(
+        initiator.client.use(made =>
+          scoped(
+            (applications.onHotStop(made.stop) *> latch.register(made.stop))
+              .surround(made.run(channel) *> channel.drain(F.unit))
+          ).flatMap(recorded)
         )
+      )
+        .flatMap(_.fold(error => recorded(Left(error)), F.pure))
         .flatMap {
           case Right(_) => result.complete(Right(noInitiatorResult))
           case Left(error) =>
-            mux.miniProtocolFailed(protocol, Mux.Role.Initiator, error) *> NodeToNode
-              .protocolEnd(mux, error)
-              .flatMap(cause => result.complete(Left(cause)))
+            NodeToNode.protocolEnd(mux, error).flatMap(cause => result.complete(Left(cause)))
         }
       // told to stop, the client is let finish: it collects its answers and sends `MsgDone`, so its
       // result is in before the activation is gone; otherwise it ends with the activation
@@ -291,10 +302,9 @@ final class WarmConnection[F[_], P, A] private[network] (
       leiosFinish
     )
 
-/** The stop of an activation's LeiosFetch client, as its clean end gives it: the stop the client
-  * registers ([[LeiosFetchInitiator.run]] 's `onStop`) is run once when [[fire]] d, at once if it
-  * is registered after, as [[ProtocolResults.onHotStop]] runs a stop registered after the
-  * governor's.
+/** The stop of an activation's Leios client, as its clean end gives it: the client's stop
+  * ([[LeiosInitiator.Client]]) is run once when [[fire]] d, at once if it is registered after, as
+  * [[ProtocolResults.onHotStop]] runs a stop registered after the governor's.
   */
 private final class StopLatch[F[_]] private (cell: Ref[F, StopLatch.State[F]])(using F: Async[F]):
   import StopLatch.State

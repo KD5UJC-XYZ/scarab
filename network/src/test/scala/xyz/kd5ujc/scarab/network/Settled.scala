@@ -104,6 +104,12 @@ object Settled:
   def seeded[A](seed: String)(body: IO[Unit] => IO[A]): IO[A] =
     run(Some(seed), timed = false, StepLimit)((settle, _) => body(settle))
 
+  /** As [[seeded]], with every fiber giving way every other step, the most often there is, so that
+    * the orders `seed` draws from hold what two fibers do in every interleaving of their steps.
+    */
+  def everyStep[A](seed: String)(body: IO[Unit] => IO[A]): IO[A] =
+    run(Some(seed), timed = false, StepLimit, IORuntimeConfig(1, 2))((settle, _) => body(settle))
+
   /** As [[apply]], and the simulated clock moves to the next timer whenever every fiber is blocked
     * and none waits in `settle`.
     */
@@ -135,6 +141,7 @@ object Settled:
     */
   private def simulated[A](
       seed: Option[String],
+      config: IORuntimeConfig,
       program: IO[A]
   ): IO[(TestContext, IORuntime, AtomicReference[Option[Outcome[Id, Throwable, A]]])] =
     IO {
@@ -145,7 +152,7 @@ object Settled:
           () => cancel()
         def nowMillis(): Long = ctx.now().toMillis
         def monotonicNanos(): Long = ctx.now().toNanos
-      val runtime = IORuntime(ctx, ctx.deriveBlocking(), scheduler, () => (), IORuntimeConfig())
+      val runtime = IORuntime(ctx, ctx.deriveBlocking(), scheduler, () => (), config)
       val results = new AtomicReference[Option[Outcome[Id, Throwable, A]]](None)
       program.unsafeRunAsyncOutcome(outcome => results.set(Some(outcome)))(using runtime)
       (ctx, runtime, results)
@@ -182,7 +189,12 @@ object Settled:
   /** A step of the body that waits, answered once every fiber is blocked and `after` has passed. */
   final private case class Checkpoint(ack: Deferred[IO, Unit], after: FiniteDuration)
 
-  private def run[A](seed: Option[String], timed: Boolean, steps: Long)(
+  private def run[A](
+      seed: Option[String],
+      timed: Boolean,
+      steps: Long,
+      config: IORuntimeConfig = IORuntimeConfig()
+  )(
       body: (IO[Unit], FiniteDuration => IO[Unit]) => IO[A]
   ): IO[A] =
     for
@@ -190,7 +202,11 @@ object Settled:
       stop <- Deferred[IO, Unit]
       reached = (after: FiniteDuration) =>
         Deferred[IO, Unit].flatMap(ack => checkpoints.offer(Checkpoint(ack, after)) *> ack.get)
-      simulation <- simulated(seed, IO.race(body(reached(Duration.Zero), reached), stop.get))
+      simulation <- simulated(
+        seed,
+        config,
+        IO.race(body(reached(Duration.Zero), reached), stop.get)
+      )
       (ctx, runtime, results) = simulation
       result <- Resource
         .makeCase(IO.unit) { (_, exit) =>

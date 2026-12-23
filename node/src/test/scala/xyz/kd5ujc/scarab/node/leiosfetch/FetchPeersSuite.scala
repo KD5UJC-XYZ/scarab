@@ -277,6 +277,18 @@ class FetchPeersSuite extends FailsOnUncaught:
   )
 
 object FetchPeersSuite:
+  /** The peer's offers forgotten, its claims and jump kept. */
+  def forgottenOffers[P](shared: FetchShared[IO, P], id: LeiosPeerLifetimeId[P]): IO[Unit] =
+    shared.facts
+      .changePeer(id)((peer, _) =>
+        (
+          peer.copy(offerings = peer.offerings.empty, offerTimes = peer.offerTimes.empty),
+          (),
+          Readiness.Notice.Quiet
+        )
+      )
+      .void
+
   private type Id = LeiosPeerLifetimeId[Int]
 
   val point: EbPoint = fixture.point
@@ -302,7 +314,7 @@ object FetchPeersSuite:
       peers: FetchPeers[IO, Int, LeiosAnnouncementToFocus, ForgedLeiosEb, Fault]
   ):
     def registered[A](q: Int)(use: Id => IO[A]): IO[A] =
-      needed(peers.registered(q, IsBigLedgerPeer.NotBigLedgerPeer)(use))
+      needed(peers.registered(q, IsBigLedgerPeer.NotBigLedgerPeer).use(use))
 
     def peer(id: Id): IO[FetchPeer] =
       ctx.facts.peers.map(_.get(id).getOrElse(munit.Assertions.fail("no such peer")))

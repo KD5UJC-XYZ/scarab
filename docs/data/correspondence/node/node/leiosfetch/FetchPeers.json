@@ -188,7 +188,7 @@
   },
   "def node.leiosfetch.FetchPeers#registered": {
    "class": "Mirror",
-   "digest": "1cf226303c31bcc1",
+   "digest": "c19a6077d0118be1",
    "evidence": [
     "FetchPeersSuite"
    ],

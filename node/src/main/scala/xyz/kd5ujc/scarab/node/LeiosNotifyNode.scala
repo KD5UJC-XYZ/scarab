@@ -38,6 +38,7 @@ import xyz.kd5ujc.scarab.ledger.{
   VerificationDefect
 }
 import xyz.kd5ujc.scarab.network.{LeiosNotification, LeiosNotifyPipelined, NetworkError}
+import xyz.kd5ujc.scarab.node.leiosfetch.FetchShared
 import xyz.kd5ujc.scarab.protocol.{EbPoint, HfcHeader}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -140,13 +141,14 @@ object LeiosNotifyArrival:
 
 /** The handling of one connection's LeiosNotify replies (`hLeiosNotifyClient`,
   * `Ouroboros/Consensus/Network/NodeToNode.hs` 615-768 at ouroboros-consensus 2416493b), over the
-  * fetch logic's `shared` state, the peer's `vars`, the node's `central` announcements, its vote
-  * state, and `peerState`, what the client remembers of the peer ([[LeiosNotifyPeerState]]).
+  * fetch logic's `shared` state, the peer's registration `peer`, the node's `central`
+  * announcements, its vote state, and `peerState`, what the client remembers of the peer
+  * ([[LeiosNotifyPeerState]]).
   */
 private[node] final class LeiosNotifyHandling[F[_]](
     connection: Long,
-    shared: LeiosFetchShared[F, Long],
-    vars: LeiosPeerVars[F],
+    shared: FetchShared[F, Long],
+    peer: LeiosPeerLifetimeId[Long],
     central: LeiosChainSync.Central[F],
     votes: LeiosVotes[F],
     view: LeiosNotifyView[F],
@@ -207,11 +209,11 @@ private[node] final class LeiosNotifyHandling[F[_]](
             imm.bodySizeLimit(point.slot).leftMap(PeerError.LeiosOfferUndecided(point, _))
           )
         } *>
-          shared.recordOffer(vars, point, PeerOffer(None, OfferedHalves.Body(claimed))) *>
+          shared.peers.recordOffer(peer, point, PeerOffer(None, OfferedHalves.Body(claimed))) *>
           events(LeiosNotifyEvent.BlockOffered(connection, point, claimed))
       case LeiosNotification.BlockTxsOffer(point) =>
         checkOffer((_, st) => st.closureOffer(point)) *>
-          shared.recordOffer(vars, point, PeerOffer(None, OfferedHalves.Closure)) *>
+          shared.peers.recordOffer(peer, point, PeerOffer(None, OfferedHalves.Closure)) *>
           events(LeiosNotifyEvent.BlockTxsOffered(connection, point))
       case LeiosNotification.Canceled => refused(LeiosNotifyFault.UnexpectedCancel)
 

@@ -48,8 +48,7 @@ import Replies.Handled
   * `Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs:112-228` of ouroboros-consensus ee9649b0,
   * and `nextLeiosFetchJob`, `MiniProtocol/LeiosFetch/Client/Replies.hs:397-466`): the pipelined
   * client over the requests the coordinator queued for its session, whose progress on the wire and
-  * whose sends it writes to the facts, for the requests' deadlines. Nothing in the node uses it
-  * until the fetch is switched (#1809).
+  * whose sends it writes to the facts, for the requests' deadlines.
   */
 final class FetchClient[F[_], P, A, G, E](
     facts: FetchFacts[F, P, A, G, E],
@@ -216,6 +215,11 @@ final class FetchClient[F[_], P, A, G, E](
 
   private def now: F[MonotonicTime] = Clock[F].monotonic.map(MonotonicTime.of)
 
+  private def ours[X](action: Raise[F, RuntimeError] ?=> F[X])(using
+      raise: Raise[F, NetworkError]
+  ): F[X] = action(using raise.contramap(FetchClient.ended))
+
+object FetchClient:
   /** A fault of the runtime as the connection's. The peer's registration, or the fetch, ended while
     * the client ran: the client is only cut short, as another of the connection's clients ended for
     * a reason of its own or the node stops, so it ends as one that was cancelled does, with the
@@ -223,19 +227,12 @@ final class FetchClient[F[_], P, A, G, E](
     * `protocolEnd`), and never in its place. The others are defects of the node's own, and blame no
     * one.
     */
-  private def ours[X](action: Raise[F, RuntimeError] ?=> F[X])(using
-      raise: Raise[F, NetworkError]
-  ): F[X] =
-    action(using
-      raise.contramap {
-        case RuntimeError.ClientClosed => NetworkError.BearerClosed(NetworkError.Closure.Aborted)
-        case fault @ (RuntimeError.SessionExists | RuntimeError.OrdinalExhausted |
-            RuntimeError.InvalidRequestGeometry) =>
-          NetworkError.Unjudged(Protocols.LeiosFetch, fault)
-      }
-    )
+  def ended(fault: RuntimeError): NetworkError = fault match
+    case RuntimeError.ClientClosed => NetworkError.BearerClosed(NetworkError.Closure.Aborted)
+    case RuntimeError.SessionExists | RuntimeError.OrdinalExhausted |
+        RuntimeError.InvalidRequestGeometry =>
+      NetworkError.Unjudged(Protocols.LeiosFetch, fault)
 
-object FetchClient:
   /** Whether a request taken from the queue is still to be sent (`wanted`,
     * `Client/Replies.hs:412,459-464` at ee9649b0): its point is focused, and its body not held, or
     * one of its jobs still pending.

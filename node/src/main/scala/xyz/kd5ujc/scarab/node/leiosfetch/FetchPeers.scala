@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node.leiosfetch
 
 import cats.Order
-import cats.effect.kernel.{Clock, Temporal}
+import cats.effect.kernel.{Clock, Resource, Temporal}
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -165,7 +165,7 @@ object FetchPeerTable:
 
 /** The upstream peers as their mini-protocols see them: registration, offers and certification
   * claims (`Kernel.hs:320-505` at ee9649b0), each one step of the facts, published with the
-  * coordinator's signal. Nothing in the node uses it until the fetch is switched (#1809).
+  * coordinator's signal.
   */
 final class FetchPeers[F[_], Q, A, G, E](
     facts: FetchFacts[F, LeiosPeerLifetimeId[Q], A, G, E],
@@ -173,18 +173,18 @@ final class FetchPeers[F[_], Q, A, G, E](
 )(using F: Temporal[F], order: Order[Q]):
   private type Id = LeiosPeerLifetimeId[Q]
 
-  /** `withLeiosFetchPeer` (`Kernel.hs:320-373` at ee9649b0): `use` with the key of the peer's
-    * registration, which the first of its mini-protocols makes and the others share. The first to
-    * end unregisters the peer and gives back what it had in flight, so that other peers are asked;
-    * the decision assigns those still running nothing more.
+  /** `withLeiosFetchPeer` (`Kernel.hs:320-373` at ee9649b0): the key of the peer's registration,
+    * which the first of its mini-protocols makes and the others share. The first to end unregisters
+    * the peer and gives back what it had in flight, so that other peers are asked; the decision
+    * assigns those still running nothing more.
     *
     * The peer goes, with its session, under `outstanding`, where the decision reads the peers: a
     * request is never assigned to a peer whose requests were given back already.
     */
-  def registered[X](peer: Q, isBig: IsBigLedgerPeer)(use: Id => F[X])(using
+  def registered(peer: Q, isBig: IsBigLedgerPeer)(using
       Raise[F, RuntimeError]
-  ): F[X] =
-    F.bracket(facts.register(existing(peer), LeiosPeerLifetimeId(peer, _), isBig))(use)(id =>
+  ): Resource[F, Id] =
+    Resource.make(facts.register(existing(peer), LeiosPeerLifetimeId(peer, _), isBig))(id =>
       outstanding.evalUpdate(o => facts.unregister(id).as(o.removePeer(id)))
     )
 

@@ -188,7 +188,7 @@
   },
   "def node.leiosfetch.FetchFacts#observeRoundTrip": {
    "class": "Mirror",
-   "digest": "0f438b968dc228a0",
+   "digest": "b7961dbc27c64ec6",
    "evidence": [
     "FetchFactsSuite"
    ],
@@ -292,7 +292,7 @@
   },
   "def node.leiosfetch.FetchFacts.create": {
    "class": "Mirror",
-   "digest": "fe4854ee1727849a",
+   "digest": "1a9af78d5d1c6434",
    "evidence": [
     "FetchFactsSuite"
    ],
@@ -353,6 +353,12 @@
     "def node.leiosfetch.FetchFacts#watcher"
    ],
    "reason": "a test's read of what the waiting clients wait on"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts.of"
+   ],
+   "reason": "create with the bounds of the node's configuration"
   },
   {
    "definitions": [

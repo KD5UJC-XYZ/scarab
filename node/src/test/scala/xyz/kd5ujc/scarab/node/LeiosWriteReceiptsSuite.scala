@@ -32,17 +32,10 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 }
 import xyz.kd5ujc.scarab.ledger.era.Version
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
-import xyz.kd5ujc.scarab.network.{
-  FailsOnUncaught,
-  LeiosFetchRequestHandler,
-  LeiosFetchServer,
-  NetworkError,
-  Protocols,
-  Settled
-}
-import xyz.kd5ujc.scarab.network.Peers.{linked, typed}
+import xyz.kd5ujc.scarab.network.{FailsOnUncaught, NetworkError, Settled}
+import xyz.kd5ujc.scarab.network.Peers.typed
 import xyz.kd5ujc.scarab.node.forge.{AnnouncedEb, ForgedLeiosEb}
-import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetchFault, TxBitmaps}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetchFault}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
   BodyWriteReceipt,
@@ -681,29 +674,6 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
     )
   )
 
-  test("the node's kernel tells it of a write that fails, while it runs")(
-    Settled(settle =>
-      for
-        store <- Scripted.create
-        acquired <- LeiosAcquired.create[IO]
-        told <- Ref.of[IO, Vector[LeiosStoreError]](Vector.empty)
-        node <- LeiosFetchRig.node(
-          store,
-          acquired.acquisitions,
-          fatal = e => told.update(_ :+ e)
-        )
-        before <- LeiosFetchRig
-          .running(node, None)
-          .surround(
-            settle *> told.get <* node.shared.receipts.refused(LeiosStoreError.Closed) <* settle
-          )
-        after <- told.get
-      yield
-        assertEquals(before, Vector.empty)
-        assertEquals(after, Vector(LeiosStoreError.Closed))
-    )
-  )
-
   test("a write the store refuses stops the node, and its answer is not the peer's fault")(
     Settled(settle =>
       rig().flatMap(r =>
@@ -999,117 +969,6 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
             assertEquals(failed, Vector(LeiosStoreError.ForgedWriteIncomplete(point, 2, 1)))
             assertEquals(acquired, Vector.empty)
             assertEquals(owned, LocalWrites.none)
-        )
-      )
-    )
-  )
-
-  test("a client stopped while its answer waits for room ends stopped, and gives the body back")(
-    Settled(settle =>
-      for
-        store <- Scripted.create
-        acquired <- LeiosAcquired.create[IO]
-        node <- LeiosFetchRig.node(store, acquired.acquisitions)
-        _ <- node.shared.outstanding.update(_.announced(announcement, None)._1)
-        serving = new LeiosFetchRequestHandler[IO]:
-          def block(at: EbPoint)(using Raise[IO, NetworkError]) = IO.pure(eb.encoded)
-          def blockTxs(at: EbPoint, bitmaps: TxBitmaps)(using Raise[IO, NetworkError]) =
-            IO.pure(txs)
-        _ <- store.full
-        result <- typed(
-          linked(protocols = Set(Protocols.LeiosFetch)).use((c, s) =>
-            for
-              cc <- c.channel(Protocols.LeiosFetch)
-              sc <- s.channel(Protocols.LeiosFetch)
-              ended <- LeiosFetchServer
-                .run(sc, serving)
-                .background
-                .surround(
-                  node.shared.bracketPeer(1L, IsBigLedgerPeer.NotBigLedgerPeer)((_, vars) =>
-                    for
-                      _ <- vars.offerings.set(SortedMap(point -> offer))
-                      client <- typed(
-                        node.initiator(1L).run(cc, _ => Resource.unit[IO])
-                      ).start
-                      _ <- LeiosFetchKernel.step(
-                        node.shared,
-                        LeiosFetchStaticEnv.demo,
-                        slotNow,
-                        forecasts
-                      ) *> settle
-                      waiting <- node.shared.receipts.writes
-                      _ <- client.cancel
-                      outcome <- client.join
-                      owned <- node.shared.receipts.writes
-                      failed <- node.shared.receipts.quiescent
-                    yield (waiting.pending.size, outcome.isCanceled, owned, failed)
-                  )
-                )
-            yield ended
-          )
-        )
-        written <- store.written.get
-      yield
-        assertEquals(result, Right((1, true, LocalWrites.none, None)))
-        assertEquals(written, 0)
-    )
-  )
-
-  test("a connection whose transactions the store refuses for their size ends once that is known")(
-    Settled(settle =>
-      for
-        store <- Scripted.create
-        acquired <- LeiosAcquired.create[IO]
-        node <- LeiosFetchRig.node(store, acquired.acquisitions)
-        _ <- node.shared.outstanding.update(_.announced(announcement, None)._1)
-        serving = new LeiosFetchRequestHandler[IO]:
-          def block(at: EbPoint)(using Raise[IO, NetworkError]) = IO.pure(eb.encoded)
-          def blockTxs(at: EbPoint, bitmaps: TxBitmaps)(using Raise[IO, NetworkError]) =
-            IO.pure(txs)
-        decide = node.shared.receipts.quiescent *>
-          LeiosFetchKernel.step(node.shared, LeiosFetchStaticEnv.demo, slotNow, forecasts)
-        result <- typed(
-          linked(protocols = Set(Protocols.LeiosFetch)).use((c, s) =>
-            for
-              cc <- c.channel(Protocols.LeiosFetch)
-              sc <- s.channel(Protocols.LeiosFetch)
-              ended <- LeiosFetchServer
-                .run(sc, serving)
-                .background
-                .surround(
-                  node.shared.bracketPeer(1L, IsBigLedgerPeer.NotBigLedgerPeer)((_, vars) =>
-                    for
-                      _ <- vars.offerings.set(SortedMap(point -> offer))
-                      client <- begun(settle)(
-                        typed(node.initiator(1L).run(cc, _ => Resource.unit[IO]))
-                      )
-                      _ <- decide *> settle *> store.land *> settle
-                      _ <- store.wrongSize.set(Set(1))
-                      _ <- decide *> settle
-                      before <- client.result
-                      writes <- store.written.get
-                      _ <- store.land *> settle
-                      after <- client.result
-                    yield (before, writes, after)
-                  )
-                )
-            yield ended
-          )
-        )
-      yield assertEquals(
-        result,
-        Right(
-          (
-            None,
-            2,
-            Some(
-              Left(
-                NetworkError.LeiosFetchInvalidReply(
-                  LeiosFetchFault.TxsWrongSize(point, NonEmptyVector.one(1))
-                )
-              )
-            )
-          )
         )
       )
     )

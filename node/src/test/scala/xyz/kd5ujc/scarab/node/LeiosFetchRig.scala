@@ -1,20 +1,53 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.Functor
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Resource}
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import fs2.Stream
 import scala.collection.immutable.SortedMap
+import scala.concurrent.duration.Duration
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.fetch.LeiosVotingHorizon
-import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, EbBounds, StdGen}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  FetchOutstanding,
+  LeiosVotingHorizon,
+  MonotonicTime,
+  RuntimeError,
+  WorkCapacities
+}
+import xyz.kd5ujc.scarab.consensus.leios.{
+  AnnouncementFields,
+  AnnouncingHeader,
+  EbBounds,
+  IsBigLedgerPeer,
+  PeerOffer,
+  StdGen
+}
+import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.ledger.{ForgeError, LeiosBlock, LeiosHeader}
-import xyz.kd5ujc.scarab.network.{HotBundle, IngressLimits, Mux, NodeToNode, NodeToNodeServer}
+import xyz.kd5ujc.scarab.network.{
+  HotBundle,
+  IngressLimits,
+  KeepAliveRtt,
+  Mux,
+  NetworkError,
+  NodeToNode,
+  NodeToNodeServer
+}
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
-import xyz.kd5ujc.scarab.node.leiosfetch.{Admission, FetchKernel}
+import xyz.kd5ujc.scarab.node.leiosfetch.{
+  Admission,
+  FetchKernel,
+  FetchPeer,
+  FetchShared,
+  KernelFault,
+  LocalReuse,
+  Readiness
+}
+import xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex
 import xyz.kd5ujc.scarab.protocol.{EbPoint, NtnVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
@@ -22,6 +55,7 @@ import xyz.kd5ujc.scarab.storage.{
   LeiosStore,
   LeiosStoreError,
   LeiosStoreSuite,
+  UnexpectedLeiosStore,
   writeEbBody
 }
 
@@ -53,36 +87,104 @@ object LeiosFetchRig:
     maxVersion = version
   )
 
-  /** The node's fetch over `store`, from its complete closures, acquiring on `acquisitions`, the
-    * store's failure told to `fatal`.
+  /** The node's fetch over `store`, from its complete closures, acquiring on `acquisitions`, with
+    * the mempool's transactions `mempool` and the transaction cache `txCache` gives.
     */
   def node(
       store: LeiosStore[IO],
       acquisitions: LeiosAcquisitions[IO],
       slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun,
       limits: LeiosAnnouncementAgeLimits = LeiosAnnouncementAgeLimits.Default,
-      fatal: LeiosStoreError => IO[Unit] = e => IO.raiseError(new AssertionError(e.toString))
+      mempool: LeiosTxIndex = emptyMempool,
+      capacities: WorkCapacities = WorkCapacities.default,
+      txCache: IO[LeiosTxCache[IO]] = LeiosTxCache.create[IO]
   ): IO[LeiosFetchNode[IO]] =
     LeiosStoreSuite.ok(
-      LeiosTxCache
-        .create[IO]
-        .flatMap(txCache =>
+      txCache
+        .flatMap(cache =>
           LeiosFetchNode.create[IO](
             store,
             StdGen.mk(4),
             LeiosStoreSuite.slot(0),
-            fatal,
+            IO.monotonic,
             _ => IO.pure(None),
             slotOnset,
             LeiosNotifyRelaySuite.neverDue,
             acquisitions,
             IO.pure(None),
-            LeiosMempoolTxs.none[IO],
-            txCache,
-            limits
+            IO.pure(mempool),
+            cache,
+            limits,
+            capacities = capacities
           )
         )
     )
+
+  /** What the peers of a node's fetch and its forge share, over a store that is not to be used. */
+  def shared: IO[FetchShared[IO, Int]] =
+    (LeiosTxCache.create[IO], LeiosAcquisitions.create[IO]).flatMapN((txCache, acquisitions) =>
+      FetchShared.create[IO, Int](
+        FetchOutstanding.empty(StdGen.mk(4), LeiosStoreSuite.slot(0)),
+        new UnexpectedLeiosStore("nothing is stored here"),
+        txCache,
+        LocalReuse.of(LocalReuse.mempool(IO.pure(emptyMempool))),
+        acquisitions,
+        IO.monotonic,
+        IO.unit
+      )
+    )
+
+  private def emptyMempool: LeiosTxIndex = LeiosTxIndex(Map.empty, None)
+
+  /** `peer` registered with `shared` as one of its mini-protocols registers it. */
+  def registered(shared: FetchShared[IO, Int], peer: Int): Resource[IO, LeiosPeerLifetimeId[Int]] =
+    given Raise[IO, RuntimeError] = failing
+    shared.peers.registered(peer, IsBigLedgerPeer.NotBigLedgerPeer)
+
+  /** What `shared` holds of the registered peer. */
+  def held[P](shared: FetchShared[IO, P], peer: LeiosPeerLifetimeId[P]): IO[FetchPeer] =
+    shared.facts.peers.flatMap(
+      _.get(peer).liftTo[IO](new AssertionError(s"$peer is not registered"))
+    )
+
+  /** The coordinator's signal taken if it is given, with no timer. */
+  def woken[P](shared: FetchShared[IO, P]): IO[Boolean] =
+    shared.facts.readiness
+      .waitForWakeup(Some(MonotonicTime.of(Duration.Zero)))
+      .map(_ == Readiness.WakeReason.Signalled)
+
+  /** What was admitted before settled, and nothing admitted after: the workers run until their
+    * queues are drained, and the fetch is closed.
+    */
+  def drained[P](shared: FetchShared[IO, P]): IO[Unit] =
+    given Raise[IO, KernelFault] = failing
+    shared.kernel.withWorkers(IO.unit)
+
+  /** The endorser block of `fields` announced to `node`, whose workers give it its election's
+    * focus.
+    */
+  def tracked(node: LeiosFetchNode[IO], fields: AnnouncementFields): IO[Unit] =
+    RbHash
+      .fromBytes(fields.ebHash.bytes)
+      .liftTo[IO](new AssertionError("not a hash of 32 bytes"))
+      .flatMap(node.shared.kernel.admitAnnouncement(_, LeiosAnnouncementToFocus(fields, None)))
+      .flatMap(admission => IO(munit.Assertions.assertEquals(admission, Admission.Admitted())))
+
+  /** `use` while `connection` , registered as a peer of `node` , offers `offers`. */
+  def offering[A](node: LeiosFetchNode[IO], connection: Long)(
+      offers: Vector[(EbPoint, PeerOffer)]
+  )(use: IO[A])(using Raise[IO, NetworkError]): IO[A] =
+    node
+      .registered(connection)
+      .use(peer => offers.traverse_(node.shared.peers.recordOffer(peer, _, _)) *> use)
+
+  /** A connection whose KeepAlive has measured nothing. */
+  val unmeasured: IO[KeepAliveRtt.Reader[IO]] =
+    KeepAliveRtt.Registration.resource[IO].use(registration => IO.pure(registration.reader))
+
+  private def failing[E]: Raise[IO, E] = new Raise[IO, E]:
+    def functor: Functor[IO] = summon
+    def raise[E2 <: E, A](e: E2): IO[A] = IO.raiseError(new AssertionError(e.toString))
 
   /** Forecasts of no bounds, every slot within ten of the current one worth voting on. */
   val unbounded: FetchKernel.Forecasts[Unit] =
@@ -95,9 +197,21 @@ object LeiosFetchRig:
   private def horizon(current: Word64): Option[LeiosVotingHorizon] =
     Some(LeiosVotingHorizon(current, LeiosStoreSuite.slot(10)))
 
-  /** The fetch's threads at `slot`, its immutable tip staying where it is. */
-  def running(node: LeiosFetchNode[IO], slot: Option[Word64]): Resource[IO, Unit] =
-    node.kernel[Unit](IO.pure(slot), IO.pure(unbounded), Stream.empty, IO.raiseError)
+  /** The fetch's threads at `slot`, with `forecasts` , its immutable tip staying where it is and no
+    * claim verified.
+    */
+  def running(
+      node: LeiosFetchNode[IO],
+      slot: Option[Word64],
+      forecasts: FetchKernel.Forecasts[Unit] = unbounded
+  ): Resource[IO, Unit] =
+    node.kernel[Unit](
+      IO.pure(slot),
+      IO.pure(forecasts),
+      Stream.empty,
+      IO.never,
+      fault => IO.raiseError(new AssertionError(fault.toString))
+    )
 
   /** The testnet's block 64,853, which announces an endorser block. */
   lazy val block: LeiosBlock =

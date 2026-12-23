@@ -10,14 +10,15 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.consensus.leios.{
-  AnnouncementFields,
   AnnouncingHeader,
   ElState,
-  LeiosRollForward
+  LeiosRollForward,
+  TwoCertificationClaims
 }
 import xyz.kd5ujc.scarab.consensus.state.ChainDepState
 import xyz.kd5ujc.scarab.ledger.{Header, LeiosHeader, PeerError}
-import xyz.kd5ujc.scarab.node.leiosfetch.Admission
+import xyz.kd5ujc.scarab.ledger.rules.contramap
+import xyz.kd5ujc.scarab.node.leiosfetch.{Admission, FetchShared}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
 
 /** What a ChainSync client of the Leios build does with the headers it accepts, for one connection:
@@ -56,14 +57,15 @@ object LeiosChainSync:
     */
   type Central[F[_]] = AtomicCell[F, LeiosCentral[F]]
 
-  /** The handling of `vars` ' connection, over the fetch logic's `shared` state, the node's
-    * `central` announcements; `onset` places a slot on the wall clock since the system start, for
-    * the age of the endorser blocks it announces, and `slotOnset` in picoseconds since the Unix
-    * epoch, for the age of an announcement, which decides under `limits` whether it is relayed.
+  /** The handling of the connection whose peer is registered as `id`, over the node's `shared`
+    * fetch, the node's `central` announcements; `onset` places a slot on the wall clock since the
+    * system start, for the age of the endorser blocks it announces, and `slotOnset` in picoseconds
+    * since the Unix epoch, for the age of an announcement, which decides under `limits` whether it
+    * is relayed.
     */
   def apply[F[_], P](
-      shared: LeiosFetchShared[F, P],
-      vars: LeiosPeerVars[F],
+      shared: FetchShared[F, P],
+      id: LeiosPeerLifetimeId[P],
       central: Central[F],
       onset: BigInt => F[Option[FiniteDuration]],
       slotOnset: BigInt => F[BigInt],
@@ -77,17 +79,17 @@ object LeiosChainSync:
     def jumped(anchor: ChainSync.Point, headers: Vector[(Header, Option[NodeHeaderState])])(using
         Raise[F, PeerError]
     ): F[Unit] =
-      vars.jumpedThrough.get.flatMap { jumpedThrough =>
-        pastJumped(jumpedThrough, anchor, headers)
+      // the newest header is `AF.headPoint (jTheirFragment jumpInfo)`
+      shared.peers.recordJump(id, headers.lastOption.fold(anchor)((h, _) => h.point))(
+        pastJumped(_, anchor, headers)
           .collect { case (h, Some(predecessor)) => h -> predecessor }
-          .traverse_((h, predecessor) => leiosHeader(h).traverse_(offers(_, predecessor))) *>
-          // `AF.headPoint (jTheirFragment jumpInfo)`
-          vars.jumpedThrough.set(headers.lastOption.fold(anchor)((h, _) => h.point))
-      }
+          .traverse_((h, predecessor) => leiosHeader(h).traverse_(offers(_, predecessor)))
+      )
 
-    /** `recordLeiosCertOffer` (`MiniProtocol/LeiosFetch/Kernel.hs:313-357` of ouroboros-consensus
-      * d6856cd1): a certifying header's claim is counted, then the endorser block its predecessor
+    /** `recordLeiosCertOffer` (`MiniProtocol/LeiosFetch/Kernel.hs:414-449` of ouroboros-consensus
+      * ee9649b0): a certifying header's claim is counted, then the endorser block its predecessor
       * announced is recorded as offered, body and closure, at the bound of the predecessor's view.
+      * A second endorser block claimed certified for one election ends the connection.
       */
     private def offers(header: LeiosHeader, predecessor: NodeHeaderState)(using
         Raise[F, PeerError]
@@ -106,32 +108,18 @@ object LeiosChainSync:
       state.flatMap(LeiosRollForward.certifiedAnnouncement(header, _)).traverse_ { fields =>
         // without the predecessor's view neither is recorded (`SJust llv`, `Kernel.hs:337-354` at
         // d6856cd1)
-        bound.traverse_(b =>
-          claim(fields) *>
-            shared.recordOffer(vars, fields.point, LeiosRollForward.certRbOffer(fields, b))
-        )
+        bound.traverse_(shared.peers.recordCertOffer(id, fields, _))
       }
 
-    /** `noteCertificationClaim` ([[LeiosFetchShared.noteClaim]]): a second endorser block claimed
-      * certified for one election ends the connection.
-      */
-    private def claim(fields: AnnouncementFields)(using Raise[F, PeerError]): F[Unit] =
-      shared
-        .noteClaim(vars, fields.election, fields.ebHash)
-        .flatMap(
-          _.fold(
-            two =>
-              PeerError
-                .LeiosTwoCertificationClaims(
-                  two.election.slot,
-                  two.election.pool,
-                  two.alreadyClaimed,
-                  two.claimed
-                )
-                .raise,
-            F.pure
-          )
+    private given (using raise: Raise[F, PeerError]): Raise[F, TwoCertificationClaims] =
+      raise.contramap(two =>
+        PeerError.LeiosTwoCertificationClaims(
+          two.election.slot,
+          two.election.pool,
+          two.alreadyClaimed,
+          two.claimed
         )
+      )
 
     /** `processAnnouncementCentrally` for an announcement received over ChainSync
       * (`LeiosDemoLogic.hs` 1777-1853 at 2416493b): counted once per election, at most twice, and
@@ -176,7 +164,7 @@ object LeiosChainSync:
     * ([[PeerError.LeiosAnnouncementUnadmitted]]).
     */
   def processCentrally[F[_], P](
-      shared: LeiosFetchShared[F, P],
+      shared: FetchShared[F, P],
       central: Central[F]
   )(
       relay: F[ShouldRelay],
@@ -189,10 +177,7 @@ object LeiosChainSync:
   ): F[Unit] =
     val admit: Option[ElState[AnnouncingHeader]] => F[Admission[F]] =
       case Some(ElState.OneAnnouncement(_)) =>
-        shared.receipts.admitAnnouncement(
-          anc.headerHash,
-          LeiosAnnouncementToFocus(anc.fields, at)
-        )
+        shared.admitAnnouncement(anc, at)
       case Some(ElState.TwoAnnouncements(_, _)) | None => F.pure(Admission.Admitted())
     // accepted at `acceptedAt`, the time its age was read at (`announcementAge`, ouroboros-consensus
     // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:

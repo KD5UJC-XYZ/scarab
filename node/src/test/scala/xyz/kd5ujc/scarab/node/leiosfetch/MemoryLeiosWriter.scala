@@ -6,6 +6,7 @@ import cats.mtl.Raise
 import cats.syntax.all.*
 import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.protocol.EbPoint
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
   BodyWriteReceipt,
   LeiosPromise,
@@ -18,8 +19,8 @@ import xyz.kd5ujc.scarab.storage.{
 
 /** A writer that keeps which offsets each point holds and nothing else, for the cases run in
   * simulated time: every write is accepted at once, `accepting` told of it first, and lands once
-  * `landing` lets it. Of the offsets a point holds, a body's receipt confirms those `confirming`
-  * leaves.
+  * `landing` lets it. Nothing is held at the start. Of the offsets a point holds, a body's receipt
+  * confirms those `confirming` leaves.
   */
 final class MemoryLeiosWriter private (
     held: Ref[IO, Map[EbPoint, SortedSet[Int]]],
@@ -52,6 +53,10 @@ final class MemoryLeiosWriter private (
           Write.Txs(point, txs.keySet),
           add(point, txs.keySet).as(TxWriteReceipt.BodyPresent(txs.keySet, SortedSet.empty))
         )
+
+  override def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using
+      Raise[IO, LeiosStoreError]
+  ): IO[Vector[EbPoint]] = IO.pure(Vector.empty)
 
   override def submit[R](write: LeiosWrite[R], poll: Poll[IO])(using
       Raise[IO, LeiosStoreError]

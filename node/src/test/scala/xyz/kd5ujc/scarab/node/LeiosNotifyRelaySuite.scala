@@ -16,11 +16,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AcquiredFrom,
   AnnouncingHeader,
   BytesSize,
-  LeiosAcquisition,
-  LeiosOutstanding,
-  StdGen
+  LeiosAcquisition
 }
-import xyz.kd5ujc.scarab.consensus.leios.IsBigLedgerPeer
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.Blake2b
@@ -399,15 +396,10 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun,
       limits: LeiosAnnouncementAgeLimits = LeiosAnnouncementAgeLimits.Default
   ): IO[LeiosChainSync[IO]] =
-    (
-      LeiosFetchShared.create[IO, Int](
-        LeiosOutstanding.empty[LeiosPeerLifetimeId[Int]](StdGen.mk(4), Word64.clamped(0))
-      ),
-      LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
-    ).mapN((shared, vars) =>
+    LeiosFetchRig.shared.map(
       LeiosChainSync(
-        shared,
-        vars,
+        _,
+        LeiosPeerLifetimeId(1, 0),
         central,
         _ => IO.pure(None),
         slotOnset,

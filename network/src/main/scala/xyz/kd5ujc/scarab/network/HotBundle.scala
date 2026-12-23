@@ -31,22 +31,37 @@ enum HotBundle derives CanEqual:
     case Release => Handshake.Suite.NodeToNode
     case Leios   => Handshake.Suite.LeiosNodeToNode
 
-/** The LeiosFetch client of one hot activation (`aLeiosFetchClient`, `NodeToNode.hs` 1911-1935 at
-  * 2416493b): it runs over its channel until the governor tells the hot protocols to stop, which it
-  * learns through the stop it registers with `onStop` ([[ProtocolResults.onHotStop]]), run before
-  * the control message says so; it ends with `MsgDone` once its answers are in.
+/** A Leios client of the connections' hot activations, the peer's side of whose state it holds
+  * while it runs: made for one activation, run in it, and released once how it ended is recorded.
   */
-trait LeiosFetchInitiator[F[_]]:
-  def run(channel: MuxChannel[F], onStop: F[Unit] => Resource[F, Unit])(using
-      Raise[F, NetworkError]
-  ): F[Unit]
+trait LeiosInitiator[F[_]]:
+  /** The client of one activation, with what the node keeps for it. The release may end the
+    * connection's other Leios clients, which share that; so where this client failed, the
+    * connection is told of the failure before the release.
+    */
+  def client(using Raise[F, NetworkError]): Resource[F, LeiosInitiator.Client[F]]
 
-/** The LeiosNotify client of one hot activation (`aLeiosNotifyClient`, `NodeToNode.hs` 1866-1889 at
-  * 2416493b): it runs over its channel until the governor tells the hot protocols to stop, which it
-  * learns through the stop it registers with `onStop`, as [[LeiosFetchInitiator]] does; it then
-  * quits, collects the replies outstanding and ends with the server's `MsgDone`.
+object LeiosInitiator:
+  /** @param run
+    *   runs the client over its channel until it is told to stop, and its answers are in
+    * @param stop
+    *   tells it to stop; run before the governor's control message says so anywhere else
+    *   ([[ProtocolResults.onHotStop]])
+    */
+  final case class Client[F[_]](
+      run: MuxChannel[F] => Raise[F, NetworkError] ?=> F[Unit],
+      stop: F[Unit]
+  )
+
+/** The LeiosFetch client of one hot activation (`aLeiosFetchClient`,
+  * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:1508-1548`
+  * of ouroboros-consensus ee9649b0): told to stop, it ends with `MsgDone` once its answers are in.
   */
-trait LeiosNotifyInitiator[F[_]]:
-  def run(channel: MuxChannel[F], onStop: F[Unit] => Resource[F, Unit])(using
-      Raise[F, NetworkError]
-  ): F[Unit]
+trait LeiosFetchInitiator[F[_]] extends LeiosInitiator[F]
+
+/** The LeiosNotify client of one hot activation (`aLeiosNotifyClient`,
+  * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:1463-1488`
+  * of ouroboros-consensus ee9649b0): told to stop, it quits, collects the replies outstanding and
+  * ends with the server's `MsgDone`.
+  */
+trait LeiosNotifyInitiator[F[_]] extends LeiosInitiator[F]

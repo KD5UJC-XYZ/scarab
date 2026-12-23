@@ -15,10 +15,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AcquiredFrom,
   AnnouncingHeader,
   BytesSize,
-  IsBigLedgerPeer,
-  LeiosAcquisition,
-  LeiosOutstanding,
-  StdGen
+  LeiosAcquisition
 }
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsFixtures, RbHash, SeatId, Vote}
@@ -174,13 +171,10 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
     for
       central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
       immutable <- Ref.of[IO, Option[Word64]](None)
-      shared <- LeiosFetchShared.create[IO, Int](
-        LeiosOutstanding.empty[LeiosPeerLifetimeId[Int]](StdGen.mk(4), Word64.clamped(0))
-      )
-      vars <- LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
+      shared <- LeiosFetchRig.shared
       chainSync = LeiosChainSync(
         shared,
-        vars,
+        LeiosPeerLifetimeId(1, 0),
         central,
         _ => IO.pure(None),
         onset,

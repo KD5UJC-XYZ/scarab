@@ -210,8 +210,10 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
           for
             ca <- ma.channel(Protocols.LeiosFetch)
             cb <- mb.channel(Protocols.LeiosFetch)
+            unmeasured <- LeiosFetchRig.unmeasured
             served = LeiosFetchServer.run(cb, Asked(LeiosFetchStoreHandler(b), asked))
-            client = node.initiator(connection).run(ca, _ => Resource.unit)
+            // the peer's registration ends with its ChainSync client, and this client with it
+            client = typed(node.initiator(connection, unmeasured).client.use(_.run(ca)))
             kernel = LeiosFetchRig.running(node, Some(slot(120)))
             completed <- (served.background, client.background, kernel).tupled.surround(
               node.chainSyncOf(connection) { chainSync =>

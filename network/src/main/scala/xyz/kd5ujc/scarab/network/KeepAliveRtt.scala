@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import cats.effect.{Async, Ref, Resource}
+import cats.effect.{Async, Concurrent, Resource}
 import cats.syntax.all.*
+import fs2.Stream
+import fs2.concurrent.{Signal, SignallingRef}
 import xyz.kd5ujc.scarab.network.selection.FetchGsv
 import scala.concurrent.duration.FiniteDuration
 
@@ -51,18 +53,27 @@ object KeepAliveRtt:
     * reference's look it up by connection in its registry (`lookupKeepAliveRtt`,
     * `KeepAlive/Registry.hs` 34-42 at b658ab88).
     */
-  final class Reader[F[_]] private[network] (state: F[State]):
-    def read(using cats.Functor[F]): F[Option[KeepAliveRtt]] = state.map(_.sample)
+  final class Reader[F[_]] private[network] (measured: Signal[F, Measurements]):
+    def read(using cats.Functor[F]): F[Option[KeepAliveRtt]] = measured.get.map(_.rtt.sample)
+
+    /** What is read now, and what is read after each change from then on, none missed at the end:
+      * for a consumer that keeps the sample with state of its own, where the reference's reads the
+      * cell in its own transaction.
+      */
+    def follow(using
+        Concurrent[F]
+    ): Resource[F, (Option[KeepAliveRtt], Stream[F, Option[KeepAliveRtt]])] =
+      measured.getAndDiscreteUpdates.map((now, later) => (now.rtt.sample, later.map(_.rtt.sample)))
 
   /** One connection's KeepAlive registration: its measurements, made for the client, and retired
     * when it is released (`bracketKeepAliveClientWithRtt`, `KeepAlive/Registry.hs` 89-143 at
     * b658ab88).
     */
-  final class Registration[F[_]] private (cell: Ref[F, Measurements]):
+  final class Registration[F[_]] private (cell: SignallingRef[F, Measurements]):
     /** The smoothed GSV estimate, as the client has updated it. */
     def gsv(using cats.Functor[F]): F[FetchGsv.PeerGsv] = cell.get.map(_.gsv)
 
-    def reader(using cats.Functor[F]): Reader[F] = Reader(cell.get.map(_.rtt))
+    def reader: Reader[F] = Reader(cell)
 
     /** A completed exchange: the GSV updated as `gsv` gives, and the raw sample published, in one
       * step.
@@ -77,6 +88,8 @@ object KeepAliveRtt:
 
   object Registration:
     def resource[F[_]: Async]: Resource[F, Registration[F]] =
-      Resource.make(Ref.of[F, Measurements](Measurements.initial).map(new Registration(_)))(
+      Resource.make(
+        SignallingRef.of[F, Measurements](Measurements.initial).map(new Registration(_))
+      )(
         _.retire
       )

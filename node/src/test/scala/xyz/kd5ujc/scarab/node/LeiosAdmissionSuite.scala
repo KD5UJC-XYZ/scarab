@@ -1,95 +1,74 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{Deferred, IO, Outcome, Resource}
+import cats.effect.{Deferred, IO, Outcome}
 import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
+import fs2.Stream
 import fs2.concurrent.Signal
+import scala.collection.immutable.SortedSet
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{HeaderRules, Praos2}
 import xyz.kd5ujc.scarab.consensus.state.{PBftState, ProtocolState}
 import xyz.kd5ujc.scarab.consensus.leios.{
-  AnnouncementFields,
   AnnouncingHeader,
-  BytesSize,
-  ElId,
-  IsBigLedgerPeer,
   LeiosAcquisition,
   LeiosNotifyPeerState,
-  LocalWrites,
-  VersionWord16,
   VoteElection
 }
-import xyz.kd5ujc.scarab.crypto.bls.RbHash
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{WorkCapacities, WorkCapacity}
 import xyz.kd5ujc.scarab.ledger.{LeiosHeader, PeerError}
-import xyz.kd5ujc.scarab.ledger.era.Version
-import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotification, LeiosNotifyServer, Settled}
-import xyz.kd5ujc.scarab.node.forge.{AnnouncedEb, ForgedLeiosEb}
-import xyz.kd5ujc.scarab.node.leiosfetch.Admission
+import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotification, Settled}
+import xyz.kd5ujc.scarab.node.leiosfetch.{FetchKernelSuite, KernelFault, MemoryLeiosWriter}
+import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.{forged, hold}
 import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
-import xyz.kd5ujc.scarab.storage.LeiosStoreSuite
+import xyz.kd5ujc.scarab.storage.LeiosStoreError
 
 /** What the node takes in of an accepted announcement, and of an endorser block it forged, before
-  * anything else learns of either: a place in a queue of the node's, of 128 announcements and of
-  * four forged endorser blocks, each kept until its work is settled (`submitWork`,
-  * `onForgedLeiosEb`, `withLeiosFetchWorkers`, ouroboros-consensus ee9649b0
-  * `MiniProtocol/LeiosFetch/Kernel.hs:553-681`). The cases are those of `Ownership.hs` of its
-  * `consensus-test` that need no part of the new fetch policy, over the node's own fetch and a
-  * store whose writes land when told to.
+  * anything else learns of either, over the node's own handlers and threads: an announcement is
+  * accepted, and relayed, once its place in the fetch's queue is taken and not before
+  * (`submitWork`, `onForgedLeiosEb`, `withLeiosFetchWorkers`, ouroboros-consensus ee9649b0
+  * `MiniProtocol/LeiosFetch/Kernel.hs:553-681`). The cases of `Ownership.hs` of its
+  * `consensus-test`, over the fetch alone, are [[leiosfetch.FetchKernelSuite]]'s.
   */
 class LeiosAdmissionSuite extends FailsOnUncaught:
+  import FetchKernelSuite.{Announced, at, first, rb}
   import LeiosAdmissionSuite.*
-  import LeiosStoreSuite.slot
-  import LeiosWriteReceiptsSuite.Scripted
+  import MemoryLeiosWriter.Write
 
-  private lazy val eb: ForgedLeiosEb =
-    ForgedLeiosEb.forge(
-      BigInt(5),
-      VersionWord16.toVersionWord16(Version.lit(12)),
-      LeiosFetchRig.block.transactions.take(2).toNev.getOrElse(fail("no transactions"))
-    )
-
-  private def hash(n: Int): Bytes =
-    Bytes.fromArray(BigInt(n).toByteArray.reverse.padTo(32, 0.toByte))
-
-  /** The endorser block announced in slot `5 + n` by the header of hash `n`. */
-  private def announcing(n: Int): AnnouncingHeader =
-    AnnouncingHeader(
-      LeiosFetchRig.header.copy(hash = hash(n)),
-      AnnouncementFields(
-        ElId(slot(5L + n), Bytes(Vector.fill(28)(5.toByte))),
-        eb.point.hash,
-        BytesSize.wrap(eb.body.encodedSize)
-      )
-    )
-
-  private def rig: IO[Rig] =
+  /** A node whose writes land once `landing` lets them, and confirm what `confirming` leaves. */
+  private def rig(
+      landing: Write => IO[Unit] = _ => IO.unit,
+      confirming: SortedSet[Int] => SortedSet[Int] = identity,
+      capacities: WorkCapacities = WorkCapacities.default,
+      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun
+  ): IO[Rig] =
     for
-      store <- Scripted.create
+      writer <- MemoryLeiosWriter.create(landing = landing, confirming = confirming)
       acquisitions <- LeiosAcquisitions.create[IO]
       acquired <- acquisitions.subscribed
-      node <- LeiosFetchRig.node(store, acquisitions)
-    yield Rig(node, store, acquired)
+      node <- LeiosFetchRig
+        .node(writer, acquisitions, slotOnset = slotOnset, capacities = capacities)
+    yield Rig(node, writer, acquired)
 
-  private def forge(r: Rig, n: Int): IO[Unit] = LeiosFetchRig.forge(r.node, announcing(n), eb)
+  private val one: WorkCapacity = WorkCapacity.from(1).getOrElse(fail("not a capacity"))
 
-  private def rbHash(n: Int): RbHash =
-    RbHash.fromBytes(hash(n)).getOrElse(fail("not a hash of 32 bytes"))
+  private def forge(r: Rig, a: Announced): IO[Unit] = LeiosFetchRig.forge(r.node, a.header, forged)
 
-  private def seen(r: Rig, n: Int): IO[Boolean] = r.node.hasAnnouncement(slot(5L + n), rbHash(n))
+  private def seen(r: Rig, a: Announced): IO[Boolean] =
+    r.node.hasAnnouncement(a.point.slot, rb(a.branch))
 
-  /** The announcement of `n` from a peer, processed as its client does. */
-  private def heard(r: Rig, n: Int): IO[Either[PeerError, Unit]] =
+  /** The announcement from a peer, processed as its client does. */
+  private def heard(r: Rig, a: Announced): IO[Either[PeerError, Unit]] =
     Handle
       .allow[PeerError](
         LeiosChainSync
           .processCentrally(r.node.shared, r.node.central)(
             IO.pure(ShouldRelay.DoRelay),
-            announcing(n),
+            a.header,
             None,
             BigInt(0)
           )
@@ -97,329 +76,93 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
       )
       .rescue(e => IO.pure(e.asLeft))
 
-  /** A peer the node announces to, with room for every announcement. */
-  private def downstream(r: Rig): Resource[IO, LeiosNotifyServer.Replies[IO]] =
-    r.node.notifier(LeiosVotesSuite.noVotes).evalTap(_.requested.replicateA_(8))
-
-  // `fullForgedAdmission` (`Ownership.hs:461-517` at ee9649b0)
-  test("full forged admission rolls back acceptance, metadata and forge claims")(
-    Settled(settle =>
-      rig.flatMap(r =>
-        (LeiosFetchRig.running(r.node, None) *> downstream(r)).use(replies =>
-          for
-            _ <- (0 to 3).toVector.traverse_(forge(r, _))
-            _ <- settle
-            told <- replies.poll.replicateA(4)
-            fifth <- begun(settle)(forge(r, 4))
-            waiting <- fifth.result
-            accepted <- seen(r, 4)
-            recorded <- r.node.shared.announcements.get
-            claims <- r.node.shared.receipts.writes
-            fetching <- r.node.shared.outstanding.get
-            relayed <- replies.poll
-            // what waits holds neither cell: the node goes on with another announcement
-            other <- heard(r, 9)
-            _ <- r.store.land *> settle
-            ended <- fifth.result
-            acceptedThen <- seen(r, 4)
-            _ <- (r.store.land *> settle).replicateA_(5)
-            acquired <- r.acquired.tryTakeN(None)
-            written <- r.store.written.get
-          yield
-            assertEquals(told.count(_.isDefined), 4)
-            assertEquals(waiting, None, "the forge goes on with four endorser blocks unsettled")
-            assertEquals(accepted, false)
-            assertEquals(recorded.isAccepted(rbHash(4)), false)
-            assert(!claims.forging.contains(point(4)), clue(claims))
-            // the other four took their elections' focus, so their worker has done all it could
-            assertEquals(
-              (0 to 4).toVector
-                .map(n => fetching.elFocus.contains(announcing(n).fields.election)),
-              Vector(true, true, true, true, false)
-            )
-            assertEquals(relayed, None)
-            assertEquals(other, Right(()))
-            assertEquals(ended, Some(()))
-            assertEquals(acceptedThen, true)
-            assertEquals(written, 5)
-            assertEquals(acquired.size, 10, "each body and closure, once")
-        )
-      )
-    )
-  )
-
-  // `fullAdmission` (`Ownership.hs:435-459` at ee9649b0), at the queue's own capacity
-  test("full metadata admission rolls back global acceptance")(
-    Settled(settle =>
-      rig.flatMap(r =>
-        downstream(r).use(replies =>
-          for
-            _ <- (0 until 128).toVector.traverse_(heard(r, _))
-            _ <- replies.poll.replicateA_(8) *> replies.requested
-            next <- begun(settle)(heard(r, 128))
-            waiting <- next.result
-            before <- seen(r, 128)
-            relayed <- replies.poll
-            after <- LeiosFetchRig
-              .running(r.node, None)
-              .surround(settle *> (next.result, seen(r, 128)).tupled)
-          yield
-            assertEquals(waiting, None)
-            assertEquals(before, false)
-            assertEquals(relayed, None)
-            assertEquals(after, (Some(Right(())), true))
-        )
-      )
-    )
-  )
-
-  test("a forge stopped while it waits for room leaves nothing behind")(
-    Settled(settle =>
-      rig.flatMap(r =>
-        LeiosFetchRig
-          .running(r.node, None)
-          .surround(
-            for
-              _ <- (0 to 3).toVector.traverse_(forge(r, _))
-              fifth <- begun(settle)(forge(r, 4))
-              _ <- fifth.fiber.cancel
-              _ <- (r.store.land *> settle).replicateA_(4)
-              accepted <- seen(r, 4)
-              written <- r.store.written.get
-              writes <- r.node.shared.receipts.writes
-              // the same endorser block is then taken in as any other
-              _ <- forge(r, 4) *> settle
-              later <- r.store.written.get
-              _ <- r.store.land
-            yield
-              assertEquals(accepted, false)
-              assertEquals(written, 4)
-              assertEquals(writes, LocalWrites.none)
-              assertEquals(later, 5)
-          )
-      )
-    )
-  )
-
   test("a node that stops while the forge waits for room lets it go on, and writes what it queued")(
     Settled(settle =>
       for
-        r <- rig
-        node <- LeiosFetchRig.running(r.node, None).allocated
-        (_, release) = node
-        _ <- (0 to 3).toVector.traverse_(forge(r, _))
-        fifth <- begun(settle)(forge(r, 4))
+        gate <- hold
+        r <- rig(landing = _ => gate.pass)
+        started <- LeiosFetchRig.running(r.node, None).allocated
+        (_, release) = started
+        queued = (0 to 3).toVector.map(at)
+        _ <- queued.traverse_(forge(r, _))
+        // a forge stopped while it waits leaves nothing behind
+        stopped <- begun(settle)(forge(r, at(4)))
+        _ <- stopped.fiber.cancel
+        fifth <- begun(settle)(forge(r, at(4)))
         waiting <- fifth.result
         stopping <- begun(settle)(release)
         ended <- fifth.result
-        accepted <- seen(r, 4)
+        accepted <- seen(r, at(4))
         // what a peer announces now ends its client, and is not accepted
-        late <- heard(r, 9)
-        lateAccepted <- seen(r, 9)
+        late <- heard(r, at(9))
+        lateAccepted <- seen(r, at(9))
         before <- stopping.result
-        _ <- (r.store.land *> settle).replicateA_(4)
+        _ <- gate.release *> settle
         after <- stopping.result
-        written <- r.store.written.get
-        writes <- r.node.shared.receipts.writes
+        writes <- r.writer.writes
+        claims <- r.node.shared.facts.facts.map(_.localForges)
       yield
-        assertEquals(waiting, None)
+        assertEquals(waiting, None, "the forge goes on with four endorser blocks unsettled")
         assertEquals(ended, Some(()))
         assertEquals(accepted, false)
-        assertEquals(
-          late,
-          Left(PeerError.LeiosAnnouncementUnadmitted(announcing(9).header.point))
-        )
+        assertEquals(late, Left(PeerError.LeiosAnnouncementUnadmitted(at(9).header.header.point)))
         assertEquals(lateAccepted, false)
         assertEquals(before, None)
         assertEquals(after, Some(()))
-        assertEquals(written, 4)
-        assertEquals(writes, LocalWrites.none)
-    )
-  )
-
-  // `forgeJoin` and `sharedPruner` (`Ownership.hs` there)
-  test("forges of one endorser block share its write, and both announcements are accepted")(
-    Settled(settle =>
-      rig.flatMap(r =>
-        LeiosFetchRig
-          .running(r.node, None)
-          .surround(
-            for
-              _ <- forge(r, 1) *> LeiosFetchRig.forge(r.node, rival(1), eb) *> settle
-              accepted <- (seen(r, 1), rivalSeen(r, 1)).tupled
-              once <- r.store.written.get
-              _ <- r.store.land *> settle
-              // written already: neither claimed nor written again
-              _ <- forge(r, 1) *> settle
-              again <- r.store.written.get
-              writes <- r.node.shared.receipts.writes
-              acquired <- r.acquired.tryTakeN(None)
-              // until the immutable tip passes it
-              _ <- LeiosFetchKernel.pruned(r.node.shared, r.node.central, slot(7))
-              admitted <- r.node.shared.receipts.admitForged(
-                LeiosAnnouncementToFocus(announcing(1).fields, None),
-                AnnouncedEb(announcing(1), eb),
-                pruned = false
-              )
-              claimed <- r.node.shared.receipts.writes
-              _ <- settle *> r.store.land
-            yield
-              assertEquals(accepted, (true, true))
-              assertEquals(once, 1)
-              assertEquals(again, 1)
-              assertEquals(writes, LocalWrites.none)
-              assertEquals(acquired.size, 2)
-              assertEquals(admitted, Admission.Admitted())
-              assert(claimed.forging.contains(point(1)), clue(claimed))
-          )
-      )
-    )
-  )
-
-  // `earlyDrain` and `peerDeath` (`Ownership.hs` there)
-  test("what is admitted before the workers run is theirs once they do, and drains at a stop")(
-    Settled(settle =>
-      for
-        r <- rig
-        _ <- begun(settle)(forge(r, 0) *> forge(r, 1))
-        peer <- begun(settle)(heard(r, 2) *> IO.never[Unit])
-        _ <- peer.fiber.cancel
-        claims <- r.node.shared.receipts.writes
-        before <- r.store.written.get
-        stopped <- begun(settle)(LeiosFetchRig.running(r.node, None).use_)
-        _ <- (r.store.land *> settle).replicateA_(2)
-        ended <- stopped.result
-        acquired <- r.acquired.tryTakeN(None)
-        state <- r.node.shared.outstanding.get
-      yield
-        assertEquals(claims.forging.toVector, Vector(point(0), point(1)))
-        assertEquals(before, 0)
-        assertEquals(ended, Some(()))
-        assertEquals(acquired.size, 4)
-        assert(state.ebState.contains(point(2)), "the announcement of the peer that left")
-    )
-  )
-
-  // `failedStartup` (`Ownership.hs` there)
-  test("a node that fails as it starts gives up the claims of its forge")(
-    Settled(settle =>
-      for
-        r <- rig
-        _ <- forge(r, 0)
-        ended <- LeiosFetchRig
-          .running(r.node, None)
-          .surround(IO.raiseError[Unit](Startup))
-          .attempt
-        _ <- settle
-        writes <- r.node.shared.receipts.writes
-      yield
-        assertEquals(ended, Left(Startup))
-        assertEquals(writes, LocalWrites.none)
-    )
-  )
-
-  // `retiredBeforeActivation` (`Ownership.hs` there)
-  test("an endorser block the immutable tip passed before its turn is not written")(
-    Settled(settle =>
-      for
-        r <- rig
-        _ <- forge(r, 0)
-        _ <- LeiosFetchKernel.pruned(r.node.shared, r.node.central, slot(7))
-        // one forged that late is not queued, though its announcement is taken in
-        _ <- forge(r, 1)
-        late <- seen(r, 1)
-        claims <- r.node.shared.receipts.writes
-        _ <- LeiosFetchRig.running(r.node, None).surround(settle)
-        written <- r.store.written.get
-        state <- r.node.shared.outstanding.get
-        writes <- r.node.shared.receipts.writes
-      yield
-        assertEquals(late, false, "an announcement of an election already pruned is not new")
-        assertEquals(claims.forging.toVector, Vector(point(0)))
-        assertEquals(written, 0)
-        assert(!state.ebState.contains(point(0)), clue(state.ebState))
-        assertEquals(writes, LocalWrites.none)
-    )
-  )
-
-  test("what is admitted is acted on only once its announcement is accepted and relayed")(
-    Settled(settle =>
-      rig.flatMap(r =>
-        LeiosFetchRig
-          .running(r.node, None)
-          .surround(
-            for
-              held <- r.node.central.evalModify(st =>
-                r.node.shared.receipts.admitForged(
-                  LeiosAnnouncementToFocus(announcing(0).fields, None),
-                  AnnouncedEb(announcing(0), eb),
-                  pruned = false
-                ) *> settle *> (
-                  r.store.written.get,
-                  r.node.shared.outstanding.get.map(_.ebState.contains(point(0)))
-                ).tupled.tupleLeft(st)
-              )
-              _ <- settle
-              after <- r.store.written.get
-              _ <- r.store.land
-            yield
-              assertEquals(held, (0, false))
-              assertEquals(after, 1)
-          )
-      )
-    )
-  )
-
-  test("an endorser block is written once its announcement is registered, not before")(
-    Settled(settle =>
-      rig.flatMap(r =>
-        LeiosFetchRig
-          .running(r.node, None)
-          .surround(
-            for
-              // registering it needs the fetch logic's state
-              held <- r.node.shared.outstanding.evalModify(o =>
-                r.node.shared.receipts.admitForged(
-                  LeiosAnnouncementToFocus(announcing(0).fields, None),
-                  AnnouncedEb(announcing(0), eb),
-                  pruned = false
-                ) *> settle *> r.store.written.get.tupleLeft(o)
-              )
-              _ <- settle
-              after <- r.store.written.get
-              _ <- r.store.land
-            yield
-              assertEquals(held, 0)
-              assertEquals(after, 1)
-          )
-      )
+        assertEquals(writes, queued.map(a => Write.Body(a.point)))
+        assert(claims.isEmpty, clue(claims))
     )
   )
 
   // "Announcement novelty does not gate the payload" (`Kernel.hs:601` at ee9649b0)
   test("an endorser block whose announcement a peer relayed first is written all the same")(
     Settled(settle =>
-      rig.flatMap(r =>
+      rig().flatMap(r =>
         LeiosFetchRig
           .running(r.node, None)
           .surround(
             for
-              _ <- heard(r, 0) *> settle *> forge(r, 0) *> settle
-              written <- r.store.written.get
-              _ <- r.store.land *> settle
+              _ <- heard(r, first) *> settle *> forge(r, first) *> settle
+              writes <- r.writer.writes
               acquired <- r.acquired.tryTakeN(None)
             yield
-              assertEquals(written, 1)
+              assertEquals(writes, Vector(Write.Body(first.point)))
               assertEquals(acquired.size, 2)
           )
       )
     )
   )
 
+  test("a write of the node's own that fails its fetch stops the node, with its cause")(
+    Settled(settle =>
+      for
+        r <- rig(confirming = _ => SortedSet(0))
+        told <- IO.ref(Vector.empty[KernelFault])
+        before <- r.node
+          .kernel[Unit](
+            IO.none,
+            IO.pure(LeiosFetchRig.unbounded),
+            Stream.empty,
+            IO.never,
+            fault => told.update(_ :+ fault)
+          )
+          .surround(settle *> told.get <* forge(r, first) <* settle)
+        after <- told.get
+      yield
+        assertEquals(before, Vector.empty)
+        assertEquals(
+          after,
+          Vector(
+            KernelFault.Storage(LeiosStoreError.ForgedWriteIncomplete(first.point, 2, 1))
+          )
+        )
+    )
+  )
+
   /** What came of the recorded header's announcement, which `announce` handed to the node while its
     * queue of announcements was full, once `meanwhile` had happened and the clock had moved on by
-    * `by`: the wait seen before that, then whether it was accepted, whether it was relayed, and how
-    * many announcements it left queued.
+    * `by`: the wait seen before that, then whether it was accepted, whether it was relayed, and
+    * whether the fetch tracks its endorser block.
     */
   private def delayed(announce: Rig => IO[Unit], by: FiniteDuration)(
       meanwhile: Rig => IO[Unit]
@@ -427,36 +170,30 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
     Deferred[IO, Unit].flatMap { moved =>
       val program =
         for
-          store <- Scripted.create
-          acquisitions <- LeiosAcquisitions.create[IO]
-          acquired <- acquisitions.subscribed
-          // every slot begins as the clock starts
-          node <- LeiosFetchRig.node(store, acquisitions, slotOnset = _ => IO.pure(BigInt(0)))
-          r = Rig(node, store, acquired)
+          // room for one announcement, and every slot begins as the clock starts
+          r <- rig(
+            capacities = WorkCapacities.default.copy(metadata = one),
+            slotOnset = _ => IO.pure(BigInt(0))
+          )
           after <- r.node
             .notifier(LeiosVotesSuite.noVotes)
             .use(replies =>
               for
                 _ <- replies.requested
-                _ <- (0 until 128).toVector.traverse_(n =>
-                  r.node.shared.receipts.admitAnnouncement(
-                    hash(n),
-                    LeiosAnnouncementToFocus(announcing(n).fields, None)
-                  )
-                )
+                _ <- r.node.shared.kernel.admitAnnouncement(rb(0), at(0).toFocus)
                 ended <- IO.ref(false)
                 running <- (announce(r) *> ended.set(true)).start
                 _ <- moved.get
                 waited <- ended.get.map(!_)
                 _ <- meanwhile(r)
-                _ <- LeiosFetchRig.focused(r.node.shared)
-                _ <- running.joinWithNever
+                _ <- LeiosFetchRig.running(r.node, None).surround(running.joinWithNever)
                 accepted <- r.node.central.get.map(
                   _.selfPeer.live.contains(recorded.fields.election)
                 )
                 relayed <- replies.poll.map(_.isDefined)
-                left <- r.node.shared.receipts.takenAnnouncements
-              yield Delayed(waited, accepted, relayed, left.size)
+                tracked <- r.node.shared.outstanding.read
+                  .map(_.ebState.contains(recorded.fields.point))
+              yield Delayed(waited, accepted, relayed, tracked)
             )
         yield after
       for
@@ -475,33 +212,25 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
   private def peerless(run: Raise[IO, PeerError] ?=> IO[Unit]): IO[Unit] =
     Handle.allow[PeerError](run).rescue(e => IO.raiseError(new AssertionError(e.toString)))
 
-  /** A way an announcement comes to the node, through the handler the node runs, and how many of an
-    * election pruned already it queues: the forge's is queued whether it is new or not
-    * (`Kernel.hs:621-627` at ee9649b0).
-    */
-  private final case class Arrival(from: String, queuedOncePruned: Int)(
-      val announce: Rig => IO[Unit]
-  )
+  /** A way an announcement comes to the node, through the handler the node runs. */
+  private final case class Arrival(from: String)(val announce: Rig => IO[Unit])
 
   private val arrivals: List[Arrival] = List(
-    Arrival("ChainSync", 0)(r =>
-      LeiosPeerVars
-        .create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
-        .flatMap(vars =>
-          peerless(r.node.chainSync(vars).rolledForwardLeios(LeiosFetchRig.header, beforeLeios))
-        )
+    Arrival("ChainSync")(r =>
+      peerless(
+        r.node.chainSync(id).rolledForwardLeios(LeiosFetchRig.header, beforeLeios)
+      )
     ),
-    Arrival("LeiosNotify", 0)(r =>
+    Arrival("LeiosNotify")(r =>
       (
         LeiosVotes.create[IO](IO.pure(Right(None)), IO.pure(_ => true)),
-        LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer),
         IO.ref(LeiosNotifyPeerState.empty)
-      ).flatMapN((votes, vars, state) =>
+      ).flatMapN((votes, state) =>
         peerless(
           r.node
             .notifyHandling(
               1L,
-              vars,
+              id,
               LeiosNotifyContext[IO](
                 votes,
                 AtOrigin,
@@ -521,7 +250,7 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
         )
       )
     ),
-    Arrival("the node's forge", 1)(r => LeiosFetchRig.forge(r.node, recorded, eb))
+    Arrival("the node's forge")(r => LeiosFetchRig.forge(r.node, recorded, forged))
   )
 
   arrivals.foreach { arrival =>
@@ -531,15 +260,11 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
     // (`Leios/AnnounceState.hs:116-119` at ee9649b0)
     test(s"an announcement from $from whose election is pruned as it waits is not accepted") {
       delayed(announce, 1.second)(r =>
-        LeiosFetchKernel.pruned(
-          r.node.shared,
-          r.node.central,
-          Word64.clamped(recorded.header.slot + 1)
-        )
+        r.node.prunedToImmTip(Word64.clamped(recorded.header.slot + 1))
       ).map(
         assertEquals(
           _,
-          Delayed(waited = true, accepted = false, relayed = false, arrival.queuedOncePruned)
+          Delayed(waited = true, accepted = false, relayed = false, tracked = false)
         )
       )
     }
@@ -551,26 +276,26 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
         // the simulated wall clock counts whole milliseconds
         delayed(announce, 300.seconds + 1.milli)(_ => IO.unit)
       ).mapN { (atBound, past) =>
-        assertEquals(atBound, Delayed(waited = true, accepted = true, relayed = true, 1))
-        assertEquals(past, Delayed(waited = true, accepted = true, relayed = false, 1))
+        assertEquals(
+          atBound,
+          Delayed(waited = true, accepted = true, relayed = true, tracked = true)
+        )
+        assertEquals(past, Delayed(waited = true, accepted = true, relayed = false, tracked = true))
       }
     }
   }
 
-  private def point(n: Int) = announcing(n).fields.point
-
-  /** Another header of the election of `announcing(n)` , of the same endorser block. */
-  private def rival(n: Int): AnnouncingHeader =
-    announcing(n).copy(header = LeiosFetchRig.header.copy(hash = hash(100 + n)))
-
-  private def rivalSeen(r: Rig, n: Int): IO[Boolean] =
-    r.node.hasAnnouncement(slot(5L + n), rbHash(100 + n))
-
 object LeiosAdmissionSuite:
-  export LeiosWriteReceiptsSuite.Begun
-
   /** What came of an announcement that waited for its place. */
-  final case class Delayed(waited: Boolean, accepted: Boolean, relayed: Boolean, queued: Int)
+  final case class Delayed(
+      waited: Boolean,
+      accepted: Boolean,
+      relayed: Boolean,
+      tracked: Boolean
+  )
+
+  /** The registration the announcing peer's handlers run under. */
+  private val id: LeiosPeerLifetimeId[Long] = LeiosPeerLifetimeId(1L, 0L)
 
   /** The announcement of the testnet's recorded header. */
   lazy val recorded: AnnouncingHeader =
@@ -606,13 +331,14 @@ object LeiosAdmissionSuite:
       IO.pure(imm.election(at).map(_ => VoteElection.OutsideHorizon))
     def gate: Signal[IO, Boolean] = Signal.constant[IO, Boolean](true)
 
-  case object Startup extends RuntimeException("the node fails as it starts")
-
   final case class Rig(
       node: LeiosFetchNode[IO],
-      store: LeiosWriteReceiptsSuite.Scripted,
+      writer: MemoryLeiosWriter,
       acquired: Queue[IO, LeiosAcquisition]
   )
+
+  /** A fiber begun, and its result if it has one. */
+  final case class Begun[A](fiber: cats.effect.FiberIO[Unit], result: IO[Option[A]])
 
   /** `action` on a fiber of its own, run as far as it gets: how it ended, if it did. */
   def begun[A](settle: IO[Unit])(action: IO[A]): IO[Begun[A]] =

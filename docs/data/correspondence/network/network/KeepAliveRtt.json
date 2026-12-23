@@ -38,7 +38,7 @@
   },
   "class network.KeepAliveRtt.Reader": {
    "class": "Mirror",
-   "digest": "0e193eab44b6a4d3",
+   "digest": "cf342bb4c22fa6f5",
    "structure": "same",
    "upstream": [
     {
@@ -55,7 +55,7 @@
   },
   "class network.KeepAliveRtt.Registration": {
    "class": "Gap",
-   "digest": "19cb90ce87c16994",
+   "digest": "caa0059e744e4447",
    "note": "the producer side of one connection's KeepAlive registration, made by the warm connection, with no registry keyed by ConnectionId",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -82,9 +82,28 @@
     }
    ]
   },
+  "def network.KeepAliveRtt.Reader#follow": {
+   "class": "Gap",
+   "digest": "3abe0f23f6f46328",
+   "note": "each change of the cell is told, so that the fetch holds the sample with its facts; the reference reads the cell in the transaction that needs it",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "lines": [
+      1525,
+      1531
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "originalRtt"
+    }
+   ]
+  },
   "def network.KeepAliveRtt.Reader#read": {
    "class": "Mirror",
-   "digest": "d0278c6ef5f8be99",
+   "digest": "d144cead51b37814",
    "structure": "same",
    "upstream": [
     {
@@ -120,7 +139,7 @@
   },
   "def network.KeepAliveRtt.Registration#reader": {
    "class": "Gap",
-   "digest": "45454bd32baae7d7",
+   "digest": "7c738405d58a265d",
    "note": "the reader is handed to the connection's consumers by the warm connection, not looked up in a registry by ConnectionId; a registry's Nothing for an unregistered peer has no counterpart",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -175,7 +194,7 @@
   },
   "def network.KeepAliveRtt.Registration.resource": {
    "class": "Gap",
-   "digest": "2a0c9ee0f82b43ba",
+   "digest": "49af556c355715c2",
    "note": "a fresh cell with the default GSV and no sample, retired when released; no registry, so no wait for the previous client of the peer and no fetch client to cancel",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
