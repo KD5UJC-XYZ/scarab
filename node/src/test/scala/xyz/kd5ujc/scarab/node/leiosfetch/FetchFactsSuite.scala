@@ -48,7 +48,6 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRuntime.given
 
 import FetchFacts.{BodyWork, Next}
 import Readiness.WakeReason
-import OwnershipSuite.submitWork
 import ReceiptTasksSuite.{submitting, submittingResult}
 
 /** [[FetchFacts]]: the two cases of `Test/Consensus/Leios/LeiosFetch/Wait.hs` (ouroboros-consensus
@@ -270,7 +269,7 @@ class FetchFactsSuite extends FailsOnUncaught:
       facts <- created
       _ <- facts.claimLocalForge(point(0))
       _ <- closedOrNot(
-        facts.bodies.submitWork(
+        facts.bodies.submit(
           point(0),
           BodyWork(
             Raise[IO, Throwable].raise[Throwable, Unit](boom),
@@ -302,14 +301,14 @@ class FetchFactsSuite extends FailsOnUncaught:
       _ <- takeReady(facts)
       _ <- closedOrNot(
         facts.bodies
-          .submitWork(
+          .submit(
             point(0),
             BodyWork(IO.never, facts.runtime.releaseLocalForge[Total](point(0)))
           )
       )
       _ <- closedOrNot(
         facts.bodies
-          .submitWork(
+          .submit(
             point(1),
             BodyWork(IO.never, facts.runtime.releaseLocalForge[Total](point(1)))
           )
@@ -759,10 +758,10 @@ object FetchFactsSuite:
     )
 
   /** A producer's wait that only an interruption ends. */
-  def parked[S <: AnyRef](using
-      producer: ReceiptTasks.Producer[IO, S],
-      stop: Raise[IO, ReceiptTasks.Stopped.type]
-  ): IO[Unit] = producer.interruptible(IO.never[Unit])
+  def parked(using
+      producer: ReceiptTasks.Producer[IO],
+      stop: Raise[IO, Masked.Stopped]
+  ): IO[Unit] = producer.blocking(IO.none[Unit])(IO.never[Unit])
 
   /** `failedReceiptTransfer` (`Wire.hs:385-442` at ee9649b0): whether the scope ended with the
     * original cause, the producer was joined, the accepted claim was released after admission
@@ -814,6 +813,8 @@ object FetchFactsSuite:
             _ <- facts.closeClient(b)
             start <- IO.deferred[Unit]
             entered <- IO.deferred[Unit]
+            // What the transfer gave the producer, which its cancelled caller cannot tell.
+            handed <- IO.deferred[Option[Unit]]
             // `abandonAccepted` is `settleReceipt` (`Client/Replies.hs:230` at ee9649b0); the
             // replacement is tried in the same step (`Wire.hs:409-418`), on the facts it leaves.
             // The step keeps them only if the reference's `cleaned` holds of it: admission
@@ -851,7 +852,7 @@ object FetchFactsSuite:
                   )
                 )(held)
               else (held, Readiness.Notice.Quiet)
-            producer <- (start.get >> OwnershipSuite.caught[ReceiptTasks.Stopped.type, Unit](
+            producer <- (start.get >> OwnershipSuite.caught[Masked.Stopped, Unit](
               facts.receipts.submitting(
                 facts.completeWire(a, key, now) >> facts
                   .claimUseful(key)
@@ -865,15 +866,8 @@ object FetchFactsSuite:
                           Raise[IO, Throwable].raise[Throwable, Unit](TransferFault)
                         case _ => parked)
                     )
-                    .flatMap(transferred =>
-                      IO(
-                        munit.Assertions.assertEquals(
-                          transferred,
-                          None,
-                          "failed transfer acquired a receipt owner"
-                        )
-                      )
-                    )
+                    .flatMap(handed.complete)
+                    .void
               )
             )).start
             outcome <- OwnershipSuite
@@ -892,6 +886,7 @@ object FetchFactsSuite:
               case (Transfer.PeerCancelled, ended) => ended.map(_.isCanceled)
               case (_, ended) =>
                 ended.flatMap(_.fold(IO.pure(false), _ => IO.pure(false), _.map(_ == Right(()))))
+            transferred <- handed.tryGet
             pending <- facts.facts.map(_.pending.get(work))
           yield
             val original = (failure, outcome) match
@@ -899,7 +894,7 @@ object FetchFactsSuite:
               case (Transfer.PeerCancelled, Right(Left(cause))) => cause eq workFaults.cancelled
               case (Transfer.ScopeAborted, Left(cause))         => cause eq TransferFault
               case _                                            => false
-            (original, joined, pending.isEmpty)
+            (original, joined && transferred == Some(None), pending.isEmpty)
         )
       )
     )
@@ -925,9 +920,9 @@ object FetchFactsSuite:
     )
 
   /** A producer's program, which no abort stops. */
-  def unstopped[A](body: Raise[IO, ReceiptTasks.Stopped.type] ?=> IO[A]): IO[A] =
+  def unstopped[A](body: Raise[IO, Masked.Stopped] ?=> IO[A]): IO[A] =
     Handle
-      .allow[ReceiptTasks.Stopped.type](body)
+      .allow[Masked.Stopped](body)
       .rescue(_ => IO.raiseError(new AssertionError("the producer was stopped")))
 
   /** A program on owned work, or its refusal. */

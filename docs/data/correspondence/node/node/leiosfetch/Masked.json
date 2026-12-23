@@ -1,0 +1,18 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.leiosfetch.Masked",
+    "def node.leiosfetch.Masked#abortedBy",
+    "def node.leiosfetch.Masked#atomically",
+    "def node.leiosfetch.Masked#blocking",
+    "def node.leiosfetch.Masked#pending",
+    "def node.leiosfetch.Masked.run",
+    "enum node.leiosfetch.Masked.Stopped",
+    "object node.leiosfetch.Masked"
+   ],
+   "reason": "mask_ of the reference's runtime: a region on a fiber that nothing cancels, whose blocking waits, a transaction that retries or a call, are the only points a stop reaches, as a throwTo lands on a thread under mask_ only where it blocks; the caller's cancellation, delivered once, and the abort of the scope the region is registered with; and the stop they raise there"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/Masked.scala"
+}

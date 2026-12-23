@@ -2,8 +2,8 @@
  "entries": {
   "class node.leiosfetch.ReceiptTasks.ReceiptState": {
    "class": "Gap",
-   "digest": "aa866ef66c964176",
-   "note": "closing and aborting as one phase; each running producer as an identity and whether it was told to stop, in place of its ThreadId, the target of a throwTo; each receipt's fiber in place of its Async",
+   "digest": "60afa9d15549de08",
+   "note": "closing and aborting as one phase; each running producer as its identity alone, in place of its ThreadId, since the abort reaches a producer through the phase and not by a throwTo; each receipt's fiber in place of its Async",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -105,7 +105,7 @@
   },
   "def node.leiosfetch.ReceiptTasks#withReceiptSubmission": {
    "class": "Mirror",
-   "digest": "4b7e63af2987bc19",
+   "digest": "35aefa31efb7ca2f",
    "evidence": [
     "ReceiptTasksSuite",
     "OwnershipSuite"
@@ -126,8 +126,8 @@
   },
   "def node.leiosfetch.ReceiptTasks#withReceiptSubmissionResult": {
    "class": "Gap",
-   "digest": "9dabd76295f251f1",
-   "note": "the caller is masked and gives its poll, where the reference's caller runs it under mask_; the action runs on a fiber of its own that nothing cancels, and the caller waits for it under that poll; the caller's cancellation, heard there, and the abort each mark the producer stopped, a stop the producer meets at its next blocking wait as Stopped, where the reference throws ThreadKilled to the producer's thread; a stop is met once, as a throwTo is delivered once, and a producer that handles it goes on; a call that has returned keeps its result, the stop pending, as under mask_; the caller whose cancellation was heard ends cancelled once the producer ends",
+   "digest": "3634e4512181e8b3",
+   "note": "the action runs in its caller's Masked region, as the reference's runs in its caller's thread under mask_, and its result is the region's; the scope's abort is the aborting phase, which stops every blocking wait of the action while it is registered, where the reference throws ThreadKilled to the producer's thread once: a producer that catches it and blocks again is stopped again, where the reference's abort waits for it, and a region that has unregistered is not stopped, where a throwTo to a thread read just before may still land",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -164,8 +164,8 @@
   },
   "def node.leiosfetch.ReceiptTasks#withReceiptTransfer": {
    "class": "Gap",
-   "digest": "04d5f2dfb0b29518",
-   "note": "a fault of the transfer, typed or a defect, or a stop met at a blocking wait, is recorded with the accepted claim's release in one transaction, a stop as Faults.cancelled, which an aborting scope drops; the producer's action then goes on with None, as the reference's returns Nothing; a caller whose cancellation was that stop still ends cancelled once the producer ends, where the reference's thread, having caught ThreadKilled, returns (failedReceiptTransfer, Wire.hs:374-450, run in ReceiptTasksSuite and FetchFactsSuite)",
+   "digest": "8af39c16ed5db83d",
+   "note": "a fault of the transfer, typed or a defect, or a stop met at a blocking wait, is recorded with the accepted claim's release in one transaction, a stop as Faults.cancelled, which an aborting scope drops; the region then goes on with None, as the reference's thread does with Nothing; the caller of a region stopped by its cancellation still ends cancelled once the region ends, where the reference's thread, having caught ThreadKilled, returns (failedReceiptTransfer, Wire.hs:374-450, run in ReceiptTasksSuite and FetchFactsSuite)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -183,7 +183,7 @@
   },
   "def node.leiosfetch.ReceiptTasks.ReceiptState.empty": {
    "class": "Mirror",
-   "digest": "403aa2c9d729af0a",
+   "digest": "4b9512736168b415",
    "evidence": [
     "ReceiptTasksSuite",
     "OwnershipSuite"
@@ -228,13 +228,9 @@
  "glue": [
   {
    "definitions": [
-    "class node.leiosfetch.ReceiptTasks.Producer",
-    "def node.leiosfetch.ReceiptTasks.Producer#await",
-    "def node.leiosfetch.ReceiptTasks.Producer#interruptible",
-    "enum node.leiosfetch.ReceiptTasks.Producing",
-    "object node.leiosfetch.ReceiptTasks.Stopped"
+    "type node.leiosfetch.ReceiptTasks.Producer"
    ],
-   "reason": "a producer's blocking waits, the only points of its action that a stop reaches, as a throwTo lands only at a blocking STM transaction or call of a thread under mask_; whether a producer was told to stop, the state a throwTo of ThreadKilled leaves for that wait, by its caller's cancellation or by withReceiptTasks' abort (ReceiptTasks.hs:160-168), until it is met once; and the stop they raise there"
+   "reason": "a Masked region registered with the scope, whose blocking waits the scope's abort stops too: the threads that withReceiptTasks' abort throws to (ReceiptTasks.hs:160-168)"
   },
   {
    "definitions": [

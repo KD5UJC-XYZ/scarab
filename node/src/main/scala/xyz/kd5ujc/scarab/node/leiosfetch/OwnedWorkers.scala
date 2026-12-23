@@ -2,11 +2,12 @@
 package xyz.kd5ujc.scarab.node.leiosfetch
 
 import cats.Defer
-import cats.effect.kernel.{Outcome, Poll, Temporal}
+import cats.effect.kernel.{Outcome, Temporal}
 import cats.effect.syntax.all.*
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import monocle.Lens
+import scala.util.NotGiven
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   OwnedWork,
   QueuedWithoutOwner,
@@ -24,11 +25,10 @@ import xyz.kd5ujc.scarab.network.Fibers
   * facts in one `atomically`. The `…In` forms are those parts of a transaction; the others run one
   * each. `closing` is whether the node closes (`externallyClosing`), read from the same state.
   *
-  * A wait a caller can block in takes the caller's `poll`: the caller is masked, as the reference's
-  * callers wait under `mask_`, and its cancellation lands only at the wait, where a `throwTo` lands
-  * at a blocking transaction. A caller that is not masked takes one with `uncancelable`; a `poll`
-  * that lets nothing in, of a caller inside a further `uncancelable`, is the reference's
-  * `uninterruptibleMask`. An answer committed is given to the caller in its mask.
+  * The transactions a caller can block in are values, [[submission]], [[capacity]] and
+  * [[admitted]], as the reference's are `STM`: a caller that is not masked waits with [[submit]],
+  * [[awaitCapacity]] and [[awaitAdmission]], and a [[Masked]] region runs the same transaction with
+  * [[Masked.atomically]], where a stop reaches it.
   */
 final class OwnedWorkers[F[_], S <: AnyRef, K, V](
     shared: Shared[F, S],
@@ -63,17 +63,24 @@ final class OwnedWorkers[F[_], S <: AnyRef, K, V](
   /** `pruneCompleted` as part of a transaction. */
   def pruneIn(state: S, keep: K => Boolean): S = put(state, work.get(state).pruneCompleted(keep))
 
-  /** `atomically (submitWork …)`: the admission, waiting while the queue is full. */
-  def submit(poll: Poll[F])(key: K, payload: V)(using
-      Raise[F, WorkClosed.type]
-  ): F[WorkAdmission[K]] =
-    shared.awaitWithin[Either[WorkClosed.type, WorkAdmission[K]], WorkAdmission[K]](poll)(state =>
+  /** `submitWork`: the admission, waiting while the queue is full. */
+  def submission(
+      key: K,
+      payload: V
+  ): Shared.Transaction[S, Either[WorkClosed.type, WorkAdmission[K]]] =
+    state =>
       submitIn(state, key, payload) match
         case Left(closed) => Some((state, closed.asLeft, Readiness.Notice.Quiet))
         case Right(None)  => None
         case Right(Some((after, admission))) =>
           Some((after, admission.asRight, Readiness.Notice.Quiet))
-    )(_.fold(Raise[F, WorkClosed.type].raise, F.pure))
+
+  /** `atomically (submitWork …)`. */
+  def submit(key: K, payload: V)(using
+      Raise[F, WorkClosed.type],
+      NotGiven[Masked[F]]
+  ): F[WorkAdmission[K]] =
+    shared.await(submission(key, payload))(Fibers.land(_))
 
   /** `atomically (canSubmitWork …)`. */
   def canSubmit(key: K)(using Raise[F, WorkClosed.type]): F[Boolean] =
@@ -81,29 +88,36 @@ final class OwnedWorkers[F[_], S <: AnyRef, K, V](
       canSubmitIn(state, key).fold(Raise[F, WorkClosed.type].raise, F.pure)
     )
 
-  /** `atomically (canSubmitWork … >>= check)`: waits until a new entry for the key would be
-    * admitted.
-    */
-  def awaitCapacity(poll: Poll[F])(key: K)(using Raise[F, WorkClosed.type]): F[Unit] =
-    shared.awaitWithin[Either[WorkClosed.type, Unit], Unit](poll)(state =>
-      canSubmitIn(state, key) match
-        case Left(closed) => Some((state, closed.asLeft, Readiness.Notice.Quiet))
-        case Right(true)  => Some((state, ().asRight, Readiness.Notice.Quiet))
-        case Right(false) => None
-    )(_.fold(Raise[F, WorkClosed.type].raise, F.pure))
+  /** `canSubmitWork … >>= check`: waits until a new entry for the key would be admitted. */
+  def capacity(key: K): Shared.Transaction[S, Either[WorkClosed.type, Unit]] =
+    state => ready(state, canSubmitIn(state, key))
 
-  /** `atomically (awaitAdmission …)`: waits until the admitted entry's first phase has ended, and
-    * is refused if the queue fails first.
+  /** `atomically (canSubmitWork … >>= check)`. */
+  def awaitCapacity(key: K)(using Raise[F, WorkClosed.type], NotGiven[Masked[F]]): F[Unit] =
+    shared.await(capacity(key))(Fibers.land(_))
+
+  /** `awaitAdmission`: waits until the admitted entry's first phase has ended, and is refused if
+    * the queue fails first.
     */
-  def awaitAdmission(poll: Poll[F])(admission: WorkAdmission[K])(using
-      Raise[F, WorkClosed.type]
-  ): F[Unit] =
-    shared.awaitWithin[Either[WorkClosed.type, Unit], Unit](poll)(state =>
-      work.get(state).answered(admission) match
-        case Left(closed) => Some((state, closed.asLeft, Readiness.Notice.Quiet))
-        case Right(true)  => Some((state, ().asRight, Readiness.Notice.Quiet))
-        case Right(false) => None
-    )(_.fold(Raise[F, WorkClosed.type].raise, F.pure))
+  def admitted(
+      admission: WorkAdmission[K]
+  ): Shared.Transaction[S, Either[WorkClosed.type, Unit]] =
+    state => ready(state, work.get(state).answered(admission))
+
+  /** `atomically (awaitAdmission …)`. */
+  def awaitAdmission(
+      admission: WorkAdmission[K]
+  )(using Raise[F, WorkClosed.type], NotGiven[Masked[F]]): F[Unit] =
+    shared.await(admitted(admission))(Fibers.land(_))
+
+  /** `check` of what was read of the state, which it leaves. */
+  private def ready(
+      state: S,
+      read: Either[WorkClosed.type, Boolean]
+  ): Option[(S, Either[WorkClosed.type, Unit], Readiness.Notice)] =
+    read
+      .traverse(Option.when(_)(()))
+      .map(result => (state, result, Readiness.Notice.Quiet))
 
   /** `atomically (pruneCompleted …)`. */
   def pruneCompleted(keep: K => Boolean): F[Unit] =

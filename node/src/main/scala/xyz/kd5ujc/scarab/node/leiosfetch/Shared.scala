@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.leiosfetch
 
-import cats.effect.kernel.{Deferred, Poll, Ref, Temporal}
+import cats.effect.kernel.{Deferred, Ref, Temporal}
 import cats.syntax.all.*
+import scala.util.NotGiven
 
-import Shared.{Cell, Waited}
+import Shared.{Cell, Transaction, Waited}
 
 /** One state that the fetch's parts share, changed only by whole transactions, as the reference's
   * STM changes its `TVar` s (ouroboros-consensus ee9649b0 `MiniProtocol/LeiosFetch/Runtime.hs`,
@@ -49,19 +50,20 @@ final class Shared[F[_], S <: AnyRef] private (
 
   /** Runs `attempt` until it answers, as STM retries a transaction: a run with no answer changes
     * nothing and waits for the next change. Only that wait can be cancelled: an answer is committed
-    * and given to `answer`, which runs before anything else can cancel.
+    * and given to `answer`, which runs before anything else can cancel. A [[Masked]] region waits
+    * with [[Masked.atomically]] instead, where a stop reaches it.
     */
-  def await[A, B](attempt: S => Option[(S, A, Readiness.Notice)])(answer: A => F[B]): F[B] =
-    F.uncancelable(poll => awaitWithin(poll)(attempt)(answer))
-
-  /** [[await]] for a caller already masked, whose `poll` is of its innermost `uncancelable`: only
-    * the wait is run under it. An answer committed is given to `answer` in the caller's mask, so a
-    * cancellation that comes once the answer is committed is seen only after it, where the caller
-    * lets it; [[await]]'s own mask would let it in as its region ends, the answer lost.
-    */
-  def awaitWithin[A, B](poll: Poll[F])(attempt: S => Option[(S, A, Readiness.Notice)])(
-      answer: A => F[B]
+  def await[A, B](attempt: Transaction[S, A])(answer: A => F[B])(using
+      unmasked: NotGiven[Masked[F]]
   ): F[B] =
+    F.uncancelable(poll => awaitWithin(poll(_))(attempt)(answer))
+
+  /** [[await]] for a caller already masked, each wait for a change run by `waiting`. The waiter is
+    * registered in the step of the run that had no answer, so no change between them is missed.
+    */
+  private[leiosfetch] def awaitWithin[A, B](waiting: F[Unit] => F[Unit])(
+      attempt: Transaction[S, A]
+  )(answer: A => F[B]): F[B] =
     F.untilDefinedM(
       F.deferred[Unit]
         .flatMap(fresh =>
@@ -81,7 +83,7 @@ final class Shared[F[_], S <: AnyRef] private (
         .flatMap {
           case Waited.Done(value, woken) =>
             woken.traverse_(_.complete(())) >> answer(value).map(Some(_))
-          case Waited.Retry(watcher) => poll(watcher.get).as(None)
+          case Waited.Retry(watcher) => waiting(watcher.get).as(None)
         }
     )
 
@@ -89,6 +91,11 @@ final class Shared[F[_], S <: AnyRef] private (
   private[leiosfetch] def watcher: F[Option[Deferred[F, Unit]]] = cell.get.map(_.watching)
 
 object Shared:
+  /** A transaction that may have to wait: the state it leaves, its answer and its signal, or `None`
+    * where STM retries.
+    */
+  type Transaction[S, A] = S => Option[(S, A, Readiness.Notice)]
+
   /** The state and the waiters to wake at its next change. */
   final case class Cell[F[_], S](state: S, watching: Option[Deferred[F, Unit]])
 

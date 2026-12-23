@@ -1,12 +1,33 @@
 {
  "entries": {
-  "def node.leiosfetch.OwnedWorkers#awaitAdmission": {
+  "def node.leiosfetch.OwnedWorkers#admitted": {
    "class": "Mirror",
-   "digest": "bb19792d54312172",
+   "digest": "c22aac3849cdded4",
    "evidence": [
     "OwnershipSuite"
    ],
-   "note": "atomically (awaitAdmission ...); the wait runs under the caller's poll, where its cancellation lands, as a blocking atomically is interruptible under mask_",
+   "note": "awaitAdmission as a transaction, the STM value of the reference's Admission",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      111,
+      118
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "awaitResult"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#awaitAdmission": {
+   "class": "Mirror",
+   "digest": "2ec4eb5da98b8a65",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "note": "atomically (awaitAdmission ...); for a caller that is not masked",
    "structure": "same",
    "upstream": [
     {
@@ -23,11 +44,11 @@
   },
   "def node.leiosfetch.OwnedWorkers#awaitCapacity": {
    "class": "Mirror",
-   "digest": "366f8730b22d76c7",
+   "digest": "dea9d66f88170cd7",
    "evidence": [
     "OwnershipSuite"
    ],
-   "note": "atomically (canSubmitWork ... >>= check), as the reference's tests and waitForBodyCapacity wait; the wait runs under the caller's poll, where its cancellation lands, as a blocking atomically is interruptible under mask_",
+   "note": "atomically (canSubmitWork ... >>= check), as the reference's tests wait; for a caller that is not masked",
    "structure": "same",
    "upstream": [
     {
@@ -84,6 +105,27 @@
     }
    ]
   },
+  "def node.leiosfetch.OwnedWorkers#capacity": {
+   "class": "Mirror",
+   "digest": "82f5b12784a70e32",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "note": "canSubmitWork ... >>= check as a transaction, as the reference's tests and waitForBodyCapacity wait",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      93,
+      109
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "canSubmitWork"
+    }
+   ]
+  },
   "def node.leiosfetch.OwnedWorkers#pruneCompleted": {
    "class": "Mirror",
    "digest": "591feea9a16b6735",
@@ -124,13 +166,34 @@
     }
    ]
   },
-  "def node.leiosfetch.OwnedWorkers#submit": {
+  "def node.leiosfetch.OwnedWorkers#submission": {
    "class": "Mirror",
-   "digest": "47cf128f89107ee1",
+   "digest": "dbd9aba9e4a92167",
    "evidence": [
     "OwnershipSuite"
    ],
-   "note": "atomically (submitWork ...), waiting while the queue is full; the wait runs under the caller's poll, where its cancellation lands, as a blocking atomically is interruptible under mask_",
+   "note": "submitWork as a transaction, which waits while the queue is full",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      71,
+      91
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitWork"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#submit": {
+   "class": "Mirror",
+   "digest": "e83485303c336e35",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "note": "atomically (submitWork ...), waiting while the queue is full; for a caller that is not masked",
    "structure": "same",
    "upstream": [
     {

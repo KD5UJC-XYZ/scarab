@@ -7,7 +7,7 @@
     "def node.leiosfetch.Shared#commit",
     "def node.leiosfetch.Shared#write"
    ],
-   "reason": "atomically, a transaction that retries until it answers (STM retry, woken by any write), and a write that no transaction waits on; the same for a caller already masked, whose poll it is given"
+   "reason": "atomically, a transaction that retries until it answers (STM retry, woken by any write), and a write that no transaction waits on; the same with each wait for a change run as its caller says, which a Masked region uses"
   },
   {
    "definitions": [
@@ -17,6 +17,7 @@
     "def node.leiosfetch.Shared#watcher",
     "def node.leiosfetch.Shared.create",
     "object node.leiosfetch.Shared",
+    "type node.leiosfetch.Shared.Transaction",
     "val node.leiosfetch.Shared#readiness"
    ],
    "reason": "the STM of the reference for the fetch: one Ref of all the state its transactions read together, the waiters to wake at its next write, and the readiness its writes publish to"

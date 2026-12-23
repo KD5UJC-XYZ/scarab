@@ -14,6 +14,7 @@ import monocle.Lens
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{OwnedWork, WorkAdmission, WorkCapacity, WorkClosed}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 
+import Masked.Stopped
 import ReceiptTasks.ReceiptState
 import ReceiptTasksSuite.submitting
 
@@ -33,13 +34,13 @@ class OwnershipSuite extends FailsOnUncaught:
       queue <- single
       entered <- Deferred[IO, Unit]
       joined <- Ref[IO].of(false)
-      admission <- open(queue.workers.submitWork(0, ()))
+      admission <- open(queue.workers.submit(0, ()))
       result <- caught[Fault, Unit](
         queue.workers.withOwnedWork(faults)((_, _) =>
           (entered.complete(()) >> IO.never[IO[Boolean]]).guarantee(joined.set(true))
         )(entered.get >> IO.raiseError(Startup))
       ).attempt
-      rejected <- caught[WorkClosed.type, Unit](queue.workers.awaitWorkAdmission(admission))
+      rejected <- caught[WorkClosed.type, Unit](queue.workers.awaitAdmission(admission))
       finished <- joined.get
     yield
       assertEquals(result, Left(Startup))
@@ -54,7 +55,7 @@ class OwnershipSuite extends FailsOnUncaught:
       queue <- single
       entered <- Deferred[IO, Unit]
       joined <- Ref[IO].of(false)
-      _ <- open(queue.workers.submitWork(0, ()))
+      _ <- open(queue.workers.submit(0, ()))
       result <- IO
         .uncancelable(_ =>
           caught[Fault, Unit](
@@ -75,23 +76,23 @@ class OwnershipSuite extends FailsOnUncaught:
     for
       queue <- single
       release <- Deferred[IO, Unit]
-      _ <- open(queue.workers.submitWork(0, ()))
+      _ <- open(queue.workers.submit(0, ()))
       checked <- caught[Fault, Boolean](
         queue.workers.withOwnedWork(faults)((key, _) =>
           IO.pure((if key == 0 then release.get else IO.unit).as(true))
         )(
           for
-            joined <- open(queue.workers.submitWork(0, ()))
-            _ <- open(queue.workers.awaitWorkAdmission(joined))
+            joined <- open(queue.workers.submit(0, ()))
+            _ <- open(queue.workers.awaitAdmission(joined))
             _ <- queue.workers.pruneCompleted(_ >= 1) >> release.complete(())
-            _ <- open(queue.workers.awaitWorkCapacity(1))
-            old <- open(queue.workers.submitWork(0, ()))
+            _ <- open(queue.workers.awaitCapacity(1))
+            old <- open(queue.workers.submit(0, ()))
             _ = assert(old.newlyOwned, "late completion recreated retired evidence")
-            _ <- open(queue.workers.awaitWorkCapacity(1))
-            _ <- open(queue.workers.submitWork(1, ()))
-            _ <- open(queue.workers.awaitWorkCapacity(2))
-            _ <- open(queue.workers.submitWork(2, ()))
-            _ <- open(queue.workers.awaitWorkCapacity(3))
+            _ <- open(queue.workers.awaitCapacity(1))
+            _ <- open(queue.workers.submit(1, ()))
+            _ <- open(queue.workers.awaitCapacity(2))
+            _ <- open(queue.workers.submit(2, ()))
+            _ <- open(queue.workers.awaitCapacity(3))
             // Two positive completion keys coexist with a one-payload hard bound.
             recent <- queue.both(1, 2)
             _ = assert(!(recent._1.newlyOwned || recent._2.newlyOwned), "recent completion lost")
@@ -111,13 +112,13 @@ class OwnershipSuite extends FailsOnUncaught:
       count <- Ref[IO].of(0)
       entered <- Deferred[IO, Unit]
       gate <- Deferred[IO, Unit]
-      _ <- open(queue.workers.submitWork(0, ()))
+      _ <- open(queue.workers.submit(0, ()))
       scope <- caught[Fault, Unit](
         queue.workers.withOwnedWork(faults)((_, _) =>
           count.update(_ + 1) >> entered.complete(()) >> gate.get.as(IO.pure(true))
         )(
           open(
-            queue.workers.submitWork(0, ()).flatMap(a => queue.workers.awaitWorkAdmission(a))
+            queue.workers.submit(0, ()).flatMap(a => queue.workers.awaitAdmission(a))
           ).start
             .flatMap(joiner => entered.get >> joiner.cancel) >> gate.complete(()).void
         )
@@ -132,7 +133,7 @@ class OwnershipSuite extends FailsOnUncaught:
   test("worker failure interrupts drain instead of stranding it") {
     for
       queue <- single
-      _ <- open(queue.workers.submitWork(0, ()))
+      _ <- open(queue.workers.submit(0, ()))
       result <- caught[Fault, Unit](
         queue.workers.withOwnedWork(faults)((_, _) => Raise[IO, Fault].raise(Fault.Worker))(
           IO.unit
@@ -152,7 +153,7 @@ class OwnershipSuite extends FailsOnUncaught:
       observed <- Deferred[IO, Unit]
       releaseOwner <- Deferred[IO, Unit]
       joined <- Ref[IO].of(false)
-      admission <- open(queue.workers.submitWork(0, ()))
+      admission <- open(queue.workers.submit(0, ()))
       owner <- TestControl.execute(
         caught[Fault, Unit](
           queue.workers.withOwnedWork(faults)((_, _) =>
@@ -164,9 +165,9 @@ class OwnershipSuite extends FailsOnUncaught:
       )
       _ <- owner.tick
       _ <- entered.get
-      submit = caught[WorkClosed.type, Unit](queue.workers.submitWork(1, ()).void)
-      capacity = caught[WorkClosed.type, Unit](queue.workers.awaitWorkCapacity(1))
-      join = caught[WorkClosed.type, Unit](queue.workers.awaitWorkAdmission(admission))
+      submit = caught[WorkClosed.type, Unit](queue.workers.submit(1, ()).void)
+      capacity = caught[WorkClosed.type, Unit](queue.workers.awaitCapacity(1))
+      join = caught[WorkClosed.type, Unit](queue.workers.awaitAdmission(admission))
       check = caught[WorkClosed.type, Boolean](queue.workers.canSubmit(1)).map(_.void)
       dependents <- List(submit, capacity, join).traverse(TestControl.execute(_))
       _ <- dependents.traverse_(_.tick)
@@ -196,36 +197,43 @@ class OwnershipSuite extends FailsOnUncaught:
       assert(finished, "the failed worker was not joined")
   }
 
-  // `withOwnedWorkN` (`OwnedWork.hs:156-170` at ee9649b0): a waiter of the action's, masked as
-  // under `mask_`, gives its `poll`, so the owner's cancellation lands at its blocking wait and the
-  // abort follows the action's handlers. A worker's failure refuses it first, in the step that
-  // fails the queue (`OwnedWork.hs:187-192`); the scope's cancellation reaches it at its wait. Not
-  // a case of the reference's suites.
+  // `withOwnedWorkN` (`OwnedWork.hs:156-170` at ee9649b0): a waiter of the action's in a masked
+  // region runs the queue's transaction there, so the owner's cancellation lands at its wait and the
+  // abort follows the action's handlers. A worker's failure refuses it, in the step that fails the
+  // queue (`OwnedWork.hs:187-192`), and cancels the action, whichever reaches the wait first, as
+  // for a thread woken in STM. Not a case of the reference's suites.
   for
     wait <- List(Waits.Submit, Waits.Capacity, Waits.Admission)
     cancelled <- List(false, true)
   do
     val end = if cancelled then "the scope is cancelled" else "a worker fails"
-    test(s"a masked waiter in $wait inside the action that gives its poll ends when $end") {
+    test(s"a masked waiter in $wait inside the action ends when $end") {
       val program =
         for
           queue <- single
           entered <- Deferred[IO, Unit]
           waiting <- Deferred[IO, Unit]
-          refused <- Deferred[IO, Either[WorkClosed.type, Unit]]
-          admission <- open(queue.workers.submitWork(0, ()))
+          refused <- Deferred[IO, Either[Stopped, Either[WorkClosed.type, Unit]]]
+          admission <- open(queue.workers.submit(0, ()))
           scope <- caught[Fault, Unit](
             queue.workers.withOwnedWork(faults)((_, _) =>
               entered.complete(()) >> waiting.get >>
                 (if cancelled then IO.never[IO[Boolean]]
                  else Raise[IO, Fault].raise[Fault, IO[Boolean]](Fault.Worker))
             )(
-              entered.get >> IO
-                .uncancelable(poll =>
-                  waiting.complete(()) >> caught[WorkClosed.type, Unit](wait match
-                    case Waits.Submit    => queue.workers.submit(poll)(1, ()).void
-                    case Waits.Capacity  => queue.workers.awaitCapacity(poll)(1)
-                    case Waits.Admission => queue.workers.awaitAdmission(poll)(admission))
+              entered.get >> Masked
+                .run(
+                  waiting.complete(()) >> ReceiptTasksSuite
+                    .stoppable(wait match
+                      case Waits.Submit =>
+                        summon[Masked[IO]]
+                          .atomically(queue.shared)(queue.workers.submission(1, ()))
+                          .map(_.void)
+                      case Waits.Capacity =>
+                        summon[Masked[IO]].atomically(queue.shared)(queue.workers.capacity(1))
+                      case Waits.Admission =>
+                        summon[Masked[IO]]
+                          .atomically(queue.shared)(queue.workers.admitted(admission)))
                     .flatMap(refused.complete)
                 )
                 .void >> IO.never[Unit]
@@ -240,14 +248,17 @@ class OwnershipSuite extends FailsOnUncaught:
       (1L to 30L).toList.traverse_(seed =>
         TestControl
           .executeEmbed(program, EveryStep, Some(seedOf(seed)))
-          .map(outcome =>
+          .map((result, seen) =>
             assertEquals(
-              outcome,
-              (
-                Option.unless(cancelled)(Fault.Worker.asLeft[Unit]),
-                Option.unless(cancelled)(WorkClosed.asLeft[Unit])
-              ),
+              result,
+              Option.unless(cancelled)(Fault.Worker.asLeft[Unit]),
               s"seed $seed"
+            )
+            val stopped = Stopped.Cancelled.asLeft[Either[WorkClosed.type, Unit]]
+            val refused = WorkClosed.asLeft[Unit].asRight[Stopped]
+            assert(
+              seen.exists(end => end == stopped || (!cancelled && end == refused)),
+              s"seed $seed: the wait ended with $seen"
             )
           )
       )
@@ -259,7 +270,7 @@ class OwnershipSuite extends FailsOnUncaught:
       queue <- single
       entered <- Deferred[IO, Unit]
       release <- Deferred[IO, Unit]
-      admission <- open(queue.workers.submitWork(0, ()))
+      admission <- open(queue.workers.submit(0, ()))
       owner <- TestControl.execute(
         caught[Fault, Unit](
           queue.workers.withOwnedWork(faults)((_, _) =>
@@ -271,14 +282,14 @@ class OwnershipSuite extends FailsOnUncaught:
       // Admission closes while the accepted operation still runs.
       closed <- caught[WorkClosed.type, Boolean](queue.workers.canSubmit(1))
       _ <- queue.close
-      joiner <- TestControl.execute(open(queue.workers.awaitWorkAdmission(admission)))
+      joiner <- TestControl.execute(open(queue.workers.awaitAdmission(admission)))
       _ <- joiner.tick
       pending <- joiner.results
       _ <- release.complete(())
       _ <- owner.tick >> joiner.tick
       joined <- joiner.results
       ended <- owner.results
-      again <- caught[WorkClosed.type, Unit](queue.workers.awaitWorkAdmission(admission))
+      again <- caught[WorkClosed.type, Unit](queue.workers.awaitAdmission(admission))
     yield
       assertEquals(closed, Left(WorkClosed))
       assertEquals(pending, None, "normal drain rejected or completed a pending join")
@@ -295,7 +306,7 @@ class OwnershipSuite extends FailsOnUncaught:
         queue <- single
         entered <- Deferred[IO, Unit]
         release <- Deferred[IO, Unit]
-        admission <- open(queue.workers.submitWork(0, ()))
+        admission <- open(queue.workers.submit(0, ()))
         owner <- caught[Fault, Unit](
           queue.workers.withOwnedWork(faults)((_, _) =>
             entered.complete(()) >> release.get.as(IO.pure(false))
@@ -309,11 +320,11 @@ class OwnershipSuite extends FailsOnUncaught:
             .as((state, (), Readiness.Notice.Quiet))
         )(IO.pure)
         _ <- queue.close
-        joiner <- open(queue.workers.awaitWorkAdmission(admission)).start
+        joiner <- open(queue.workers.awaitAdmission(admission)).start
         _ <- release.complete(())
         _ <- joiner.joinWithNever
         owned <- owner.joinWithNever
-        last <- caught[WorkClosed.type, Unit](queue.workers.awaitWorkAdmission(admission))
+        last <- caught[WorkClosed.type, Unit](queue.workers.awaitAdmission(admission))
       yield (owned, last)
     (1L to 100L).toList.traverse_(seed =>
       TestControl
@@ -335,8 +346,8 @@ class OwnershipSuite extends FailsOnUncaught:
         workers = OwnedWorkers(shared, Single.queue, _.closing)
         entered <- CountDownLatch[IO](2)
         sibling <- Deferred[IO, Unit]
-        _ <- open(workers.submitWork(0, ()))
-        _ <- open(workers.submitWork(1, ()))
+        _ <- open(workers.submit(0, ()))
+        _ <- open(workers.submit(1, ()))
         result <- caught[Fault, Unit](
           workers.withOwnedWorkN(
             OwnedWorkers.Workers.Bodies,
@@ -371,11 +382,11 @@ class OwnershipSuite extends FailsOnUncaught:
     val program =
       for
         queue <- single
-        admission <- open(queue.workers.submitWork(0, ()))
+        admission <- open(queue.workers.submit(0, ()))
         result <- caught[Fault, Unit](
           queue.workers.withOwnedWork(faults)((_, _) => IO.canceled >> IO.never)(IO.never)
         )
-        refused <- caught[WorkClosed.type, Unit](queue.workers.awaitWorkAdmission(admission))
+        refused <- caught[WorkClosed.type, Unit](queue.workers.awaitAdmission(admission))
       yield (result, refused)
     TestControl
       .executeEmbed(program)
@@ -401,8 +412,8 @@ class OwnershipSuite extends FailsOnUncaught:
         held <- Ref[IO].of(true)
         heldAtTeardown <- Deferred[IO, Boolean]
         writes <- Ref[IO].of(0)
-        admission <- open(parent.submitWork(0, ()))
-        _ <- open(dependent.submitWork(0, ()))
+        admission <- open(parent.submit(0, ()))
+        _ <- open(dependent.submit(0, ()))
         result <- caught[Fault, Unit](
           parent.withOwnedWork(faults)((_, _) =>
             parentReady.complete(()) >> gate.get >> Raise[IO, Fault].raise[Fault, IO[Boolean]](
@@ -411,13 +422,13 @@ class OwnershipSuite extends FailsOnUncaught:
           )(
             dependent.withOwnedWork(faults)((_, _) =>
               caught[WorkClosed.type, IO[Boolean]](
-                childReady.complete(()) >> parent.awaitWorkAdmission(admission) >> writes
+                childReady.complete(()) >> parent.awaitAdmission(admission) >> writes
                   .update(_ + 1)
                   .as(IO.pure(false))
               ).map(_.getOrElse(IO.pure(false))).guarantee(held.set(false))
             )(
               (parentReady.get >> childReady.get >> gate.complete(()) >> IO.never[Unit]).onCancel(
-                open(dependent.awaitWorkCapacity(0)) >> held.get
+                open(dependent.awaitCapacity(0)) >> held.get
                   .flatMap(heldAtTeardown.complete)
                   .void
               )
@@ -466,8 +477,8 @@ class OwnershipSuite extends FailsOnUncaught:
       gate <- Deferred[IO, Unit]
       entered <- CountDownLatch[IO](count)
       joined <- Ref[IO].of(0)
-      _ <- open(left.submitWork(0, ()))
-      _ <- open(right.submitWork(0, ()))
+      _ <- open(left.submit(0, ()))
+      _ <- open(right.submit(0, ()))
       failAfterGate = (r: Raise[IO, Fault]) =>
         (entered.release >> gate.get >> r.raise[Fault, Unit](Fault.Worker)).guarantee(
           joined.update(_ + 1)
@@ -494,21 +505,6 @@ class OwnershipSuite extends FailsOnUncaught:
     yield (result, stopped, count)
 
 object OwnershipSuite:
-  extension [S <: AnyRef, K, V](workers: OwnedWorkers[IO, S, K, V])
-    /** `atomically (submitWork …)` by a caller that is not masked. */
-    def submitWork(key: K, payload: V)(using Raise[IO, WorkClosed.type]): IO[WorkAdmission[K]] =
-      IO.uncancelable(poll => workers.submit(poll)(key, payload))
-
-    /** `awaitCapacity` by a caller that is not masked. */
-    def awaitWorkCapacity(key: K)(using Raise[IO, WorkClosed.type]): IO[Unit] =
-      IO.uncancelable(poll => workers.awaitCapacity(poll)(key))
-
-    /** `awaitAdmission` by a caller that is not masked. */
-    def awaitWorkAdmission(admission: WorkAdmission[K])(using
-        Raise[IO, WorkClosed.type]
-    ): IO[Unit] =
-      IO.uncancelable(poll => workers.awaitAdmission(poll)(admission))
-
   /** A wait of [[OwnedWorkers]] a caller can block in. */
   enum Waits derives CanEqual:
     case Submit, Capacity, Admission
