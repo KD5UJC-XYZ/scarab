@@ -108,8 +108,8 @@ Otherwise the block is an ordinary one, and the log says why (`forgeNoLeiosCert`
 Under the Leios build, the forger validates the header of each forged block as a peer would, on the block it extends,
 before the endorser block is announced or the block handed over (`NodeKernel/Forge.hs:399-412` at `ee9649b0`). An
 invalid one is logged `forgedInvalidBlock` and dropped, and its transactions stay in the mempool. A header the rules
-reach no verdict on is dropped too, logged `forgeFailed`. The release builds have no such check, as cardano-node 11.1
-and 11.2 have none.
+reach no verdict on is dropped too, logged `forgeFailed`. The builds of the 11.1 and
+11.2 releases have no such check, as those releases have none.
 
 When the vote state is read, and what a certifying block carries, are in
 [prepared forging](relay-and-mempool.md#validation-time-limits), with the suite that checks what a block
