@@ -61,7 +61,9 @@ object LeiosFetchKernel:
   /** One decision, once woken (the body of `leiosFetchDecisionLoop`, `Kernel.hs:540-603` at
     * d6856cd1). The registered peers, their offers, what the node is writing, the current slot and
     * the immutable tip are read while the state is held, so that nothing is assigned to a peer
-    * whose unregistering already released its requests ([[LeiosFetchShared.bracketPeer]]).
+    * whose unregistering already released its requests ([[LeiosFetchShared.bracketPeer]]). Once the
+    * receipts' scope is closing, as the node stops, no peer is asked for anything more: its answer
+    * would be dropped (`enqueueRequest`, `Runtime.hs:320-326` at ee9649b0).
     *
     * The prunes and requests are published after the state is released, on the vars of exactly the
     * peers read. A peer that unregistered meanwhile still gets them, harmlessly: its LeiosFetch
@@ -79,7 +81,9 @@ object LeiosFetchKernel:
         for
           peers <- shared.peers
           writes <- shared.receipts.writes
-          offerings <- peers.toVector.traverse((id, vars) => vars.offerings.get.tupleLeft(id))
+          closing <- shared.receipts.closing
+          offerings <- (if closing then Vector.empty else peers.toVector)
+            .traverse((id, vars) => vars.offerings.get.tupleLeft(id))
           slot <- currentSlot
           forecast <- forecasts
           decided = LeiosFetchLogic.iteration(

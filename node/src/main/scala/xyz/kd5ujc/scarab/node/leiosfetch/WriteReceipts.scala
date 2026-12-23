@@ -39,6 +39,9 @@ final class WriteReceipts[F[_]] private (shared: Shared[F, Held[F]])(using F: Te
   /** What the node is writing now. */
   def writes: F[LocalWrites] = shared.get.map(_.writes)
 
+  /** Whether the scope takes no write in any more ([[ReceiptTasks.closing]]). */
+  def closing: F[Boolean] = tasks.closing
+
   /** Of `works`, those nobody was writing, which are the caller's now (`claimUseful`,
     * `Runtime.hs:550-561` at ee9649b0).
     */

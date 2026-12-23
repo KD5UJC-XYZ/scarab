@@ -177,6 +177,7 @@
    "definitions": [
     "class node.leiosfetch.WriteReceipts",
     "class node.leiosfetch.WriteReceipts.Held",
+    "def node.leiosfetch.WriteReceipts#closing",
     "def node.leiosfetch.WriteReceipts#quiescent",
     "def node.leiosfetch.WriteReceipts#refused",
     "def node.leiosfetch.WriteReceipts#writes",

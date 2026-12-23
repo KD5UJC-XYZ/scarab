@@ -722,11 +722,14 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
             written <- r.store.written.get
             inFlight <- r.shared.outstanding.get.map(_.requestedEbPeers)
             owned <- r.shared.receipts.writes
+            // `enqueueRequest` refuses every request then (`Runtime.hs:320-326` at ee9649b0)
+            again <- r.decide *> p.asked
           yield
             assertEquals(answered, Vector(Right(())))
             assertEquals(written, 0)
             assert(inFlight.isEmpty, clue(inFlight))
             assertEquals(owned, LocalWrites.none)
+            assertEquals(again, Vector.empty, "nothing is asked for any more")
         )
       yield ()
     )
