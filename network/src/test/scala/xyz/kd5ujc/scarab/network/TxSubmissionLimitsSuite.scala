@@ -7,7 +7,7 @@ import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{RelayOffer, TxSubmission2, TxSubmission2Engine}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, RelayOffer, TxSubmission2, TxSubmission2Engine}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Role
 import xyz.kd5ujc.scarab.protocol.TxSubmission2.{Message, State}
 import munit.ScalaCheckSuite
@@ -591,14 +591,17 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
   private def converse(
       offering: TxSubmissionClient.Source[IO],
       requests: List[Message],
-      rule: TxSubmissionPolicy.BodiesRule = TxSubmissionPolicy.BodiesRule.Advertisement
+      rule: TxSubmissionPolicy.BodiesRule = TxSubmissionPolicy.BodiesRule.Advertisement,
+      outbound: TxSubmissionPolicy.OutboundVersion = TxSubmissionPolicy.OutboundVersion.V1
   ): IO[Either[NetworkError, (Vector[Message], Option[Either[NetworkError, Unit]])]] =
     TestControl.executeEmbed(typed {
       linked(protocols = Set(4)).use { (client, server) =>
         for
           c <- client.channel(4)
           s <- server.channel(4)
-          running <- typed(TxSubmissionClient.run(c, offering, bodiesRule = rule)).start
+          running <- typed(
+            TxSubmissionClient.run(c, offering, outbound = outbound, bodiesRule = rule)
+          ).start
           _ <- receive(s, State.Init, Role.Client)
           result <- requests.foldLeftM(
             (Vector.empty[Message], Option.empty[Either[NetworkError, Unit]])
@@ -709,36 +712,44 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         )
       )
 
-  /** A mempool whose transactions left it and were added again under fresh tickets, as the
-    * reference's test re-adds each announced one (`reAddAnnounced`, ouroboros-network f4bf3dd0
-    * `tests/lib/Test/Ouroboros/Network/TxSubmission/Outbound.hs` 351-401): it offers `id(n)` of
-    * `ids` in order, at tickets 1, 2, ..., and serves a body only for a ticket in `kept`, as the
-    * node's mempool and the reference's `mempoolLookupTx` do: the body of `id(n)` is `body(n)`. The
-    * tickets it was asked for are recorded in `asked`.
+  /** The offering side's mempool in the reference's cases, of the transactions `numbered(k)` for
+    * `k` below `count`, at tickets 1, 2, ...: a body is the one held at the ticket asked for,
+    * whatever the id, as `mempoolLookupTx` finds it by its index alone
+    * (`TxSubmission/Mempool/Simple.hs` 121-122, ouroboros-network b658ab88), and none where no
+    * transaction is held there any more. With `readding`, each transaction leaves the mempool and
+    * is added again under a fresh ticket once, right after it was first offered (`reAddAnnounced`,
+    * ouroboros-network f4bf3dd0 `tests/lib/Test/Ouroboros/Network/TxSubmission/Outbound.hs`
+    * 351-401; 399-449 at b658ab88). The tickets it was asked for are recorded in `asked`.
     */
-  private def expiring(
-      ids: Vector[Int],
-      kept: Set[Long],
-      asked: Vector[(Bytes, Long)] => IO[Unit] = _ => IO.unit,
-      body: Int => Bytes = _ => transaction
-  ): TxSubmissionClient.Source[IO] = new TxSubmissionClient.Source[IO]:
-    private val held = ids.zipWithIndex.map { (n, at) =>
-      TxSubmissionClient.Held(
-        id(n),
-        transaction.size,
-        at + 1L,
-        xyz.kd5ujc.scarab.protocol.Era.Conway
-      )
+  private def mempool(
+      count: Int,
+      readding: Boolean,
+      asked: Vector[(Bytes, Long)] => IO[Unit] = _ => IO.unit
+  ): IO[TxSubmissionClient.Source[IO]] =
+    import xyz.kd5ujc.scarab.protocol.Era.Conway
+    // each transaction at its ticket, in order; one above `count` was added again
+    IO.ref(Vector.tabulate(count)(k => (k + 1L, k))).map { held =>
+      new TxSubmissionClient.Source[IO]:
+        def reader = TxSubmission2Fixtures.structural
+        def after(ticket: Long, max: Int) =
+          held.modify { now =>
+            val offered = now.filter(_._1 > ticket).take(max)
+            val (moved, kept) =
+              now.partition(tx => readding && tx._1 <= count && offered.contains(tx))
+            val next = now.map(_._1).max + 1
+            val added = moved.zipWithIndex.map { case ((_, k), at) => (next + at, k) }
+            (kept ++ added, offered.map((at, k) => TxSubmissionClient.Held(id(k), 5, at, Conway)))
+          }
+        def awaitAfter(ticket: Long) = IO.unit
+        def bodies(requests: Vector[(Bytes, Long)]) =
+          asked(requests) *> held.get.map(now =>
+            requests.flatMap((_, ticket) =>
+              now.collectFirst { case (`ticket`, k) =>
+                xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx(Conway, numbered(k))
+              }
+            )
+          )
     }
-    def reader = TxSubmission2Fixtures.structural
-    def after(ticket: Long, max: Int) = IO.pure(held.filter(_.ticket > ticket).take(max))
-    def awaitAfter(ticket: Long) = IO.unit
-    def bodies(requests: Vector[(Bytes, Long)]) =
-      asked(requests).as(requests.collect {
-        case (tid, ticket) if kept(ticket) =>
-          xyz.kd5ujc.scarab.protocol.TxSubmission2
-            .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, body(ids(ids.indexWhere(id(_) == tid))))
-      })
 
   /** A transaction the structural reader frames, `[{0: k}, {}, true, null]`, one for each `k` of 0
     * to 23.
@@ -746,120 +757,212 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
   private def numbered(k: Int): Bytes =
     Bytes(Vector(0x84, 0xa1, 0x00, k, 0xa0, 0xf5, 0xf6).map(_.toByte))
 
-  private val entries = TxSubmissionPolicy.BodiesRule.Entries
   private def duplicate(n: Int) =
     Some(Left(NetworkError.TxSubmission(TxSubmissionPolicy.Violation.DuplicateTxIds(id(n)))))
 
-  test("under 11.2 a re-announced batch is served from its newer entries, as f4bf3dd0"):
-    // `prop_reAnnouncedTxServed`, for every batch whose two announcements fit the window of 10: each
-    // transaction of the batch left the mempool and was added again, so the window holds each id
-    // twice; asked for the whole batch twice, the side serves nothing from the older entries, then
-    // every transaction from the newer ones
-    (1 to 5).toList.traverse_ { n =>
-      val batch = Vector.range(0, n)
-      val offers = Message.ReplyIds(batch.map(k => RelayOffer(id(k), 10)))
-      for
-        recorded <- IO.ref(Vector.empty[Vector[(Bytes, Long)]])
-        result <- converse(
-          expiring(
-            batch ++ batch,
-            Set.range(n + 1L, 2L * n + 1),
-            r => recorded.update(_ :+ r),
-            numbered
-          ),
-          List(
-            Message.RequestIds(true, 0, n),
-            Message.RequestIds(false, 0, n),
-            Message.RequestTxs(batch.map(id)),
-            Message.RequestTxs(batch.map(id))
-          ),
-          entries
-        )
-        tickets <- recorded.get
-      yield
-        assertEquals(
-          tickets.map(_.sortBy(_._2)),
-          Vector(
-            batch.map(k => (id(k), k + 1L)),
-            batch.map(k => (id(k), n + k + 1L))
-          ),
-          s"batch of $n"
-        )
-        // each transaction of the batch is received, as the reference compares the ids received
-        // with the batch's
-        assertEquals(
-          result.map((replies, ended) =>
-            (
-              replies.map {
-                case Message.ReplyTxs(txs) => Message.ReplyTxs(txs.sortBy(_.toString))
-                case other                 => other
-              },
-              ended
-            )
-          ),
-          Right(
-            (
-              Vector(
-                offers,
-                offers,
-                Message.ReplyTxs(Vector.empty),
-                Message.ReplyTxs(batch.map(numbered).sortBy(_.toString))
-              ),
-              None
-            )
-          ),
-          s"batch of $n"
-        )
-    }
+  /** The requests for ids, `count` at a time, that take the side offering `n` transactions, each
+    * offered again once, through all `2 * n` offers, with the ids each is answered with, as the
+    * reference's `scriptedInbound` asks (291-298, 366-383 at b658ab88): the first blocking and
+    * answered with at most the `n` held until then, the others for what is still to come, none
+    * acknowledging.
+    */
+  private def announcing(n: Int, count: Int): Vector[(Message, Vector[Int])] =
+    val (first, rest) = (Vector.range(0, n) ++ Vector.range(0, n)).splitAt(count.min(n))
+    (Message.RequestIds(true, 0, count), first) +:
+      rest.grouped(count).map(ids => (Message.RequestIds(false, 0, ids.size), ids)).toVector
 
-  test("under 11.2 a body asked for again is the reference's duplicate, as f4bf3dd0"):
-    // `prop_duplicateRequestRejected`
-    converse(
-      holding,
-      List(
-        Message.RequestIds(true, 0, 1),
-        Message.RequestTxs(Vector(id(0))),
-        Message.RequestTxs(Vector(id(0)))
-      ),
-      entries
-    ).map(result =>
-      assertEquals(
-        result,
-        Right((Vector(Message.ReplyIds(Vector(RelayOffer(id(0), 10))), served), duplicate(0)))
-      )
-    )
+  private def offered(ids: Vector[Int]): Message =
+    Message.ReplyIds(ids.map(k => RelayOffer(id(k), 10)))
 
-  test("under 11.2 acknowledging the older entry keeps the newer one asked for, as f4bf3dd0"):
-    // `prop_ackOlderEntry`: asked for before and after it was offered again, the id has two entries
-    // asked for; acknowledging the older leaves the newer, so a third request is refused
-    converse(
-      expiring(Vector(0, 1, 0), Set(2L, 3L)),
-      List(
-        Message.RequestIds(true, 0, 1),
-        Message.RequestTxs(Vector(id(0))),
-        Message.RequestIds(false, 0, 2),
-        Message.RequestTxs(Vector(id(0))),
-        Message.RequestIds(false, 1, 0),
-        Message.RequestTxs(Vector(id(0)))
-      ),
-      entries
-    ).map(result =>
-      assertEquals(
-        result,
-        Right(
-          (
+  /** The reference's cases for a transaction offered again, `Outbound.hs` of its tests at
+    * ouroboros-network f4bf3dd0, which cardano-node 11.2.4 links and which has one outbound side,
+    * and at b658ab88, rc-2026w51's, which runs each under both `TxOutboundVersion` s
+    * (`ArbTxOutboundVersion`, 516-576): for every number of transactions and of ids a request that
+    * the window of 10 holds, with the rule the node takes for the build.
+    */
+  private val byEntry = List(
+    ReferenceBuild.Release11_2 -> TxSubmissionPolicy.OutboundVersion.V1,
+    ReferenceBuild.Leios -> TxSubmissionPolicy.OutboundVersion.V1,
+    ReferenceBuild.Leios -> TxSubmissionPolicy.OutboundVersion.V2
+  )
+
+  for (build, outbound) <- byEntry do
+    val rule = NodeToNode.Settings().offering(build).txBodies
+    val under = s"under $build, outbound $outbound,"
+    // the transactions offered, and the ids a request asks for: up to both offers of each, so also
+    // more than the first reply can hold
+    def batches(most: Int) =
+      (1 to most).toList.flatMap(n => (1 to (2 * n).min(10)).toList.map((n, _)))
+
+    test(s"$under a re-announced batch is served from its newer entries"):
+      // `prop_reAnnouncedTxServed`: each transaction left the mempool and was added again, so the
+      // window holds each id twice; asked for the whole batch twice, the side serves nothing from
+      // the older entries, then every transaction from the newer ones
+      batches(5).traverse_ { (n, count) =>
+        val batch = Vector.range(0, n)
+        val (asks, replies) = announcing(n, count).unzip
+        for
+          recorded <- IO.ref(Vector.empty[Vector[(Bytes, Long)]])
+          source <- mempool(n, readding = true, r => recorded.update(_ :+ r))
+          result <- converse(
+            source,
+            asks.toList ++ List.fill(2)(Message.RequestTxs(batch.map(id))),
+            rule,
+            outbound
+          )
+          tickets <- recorded.get
+        yield
+          assertEquals(
+            tickets,
             Vector(
-              Message.ReplyIds(Vector(RelayOffer(id(0), 10))),
-              Message.ReplyTxs(Vector.empty),
-              Message.ReplyIds(Vector(RelayOffer(id(1), 10), RelayOffer(id(0), 10))),
-              served,
-              Message.ReplyIds(Vector.empty)
+              batch.map(k => (id(k), k + 1L)),
+              batch.map(k => (id(k), n + k + 1L))
             ),
-            duplicate(0)
+            s"$n, $count a request"
+          )
+          assertEquals(
+            result,
+            Right(
+              (
+                replies.map(offered) ++
+                  Vector(Message.ReplyTxs(Vector.empty), Message.ReplyTxs(batch.map(numbered))),
+                None
+              )
+            ),
+            s"$n, $count a request"
+          )
+      }
+
+    test(s"$under a body asked for again is the reference's duplicate"):
+      // `prop_duplicateRequestRejected`: the ids of the first reply are asked for and served, then
+      // the first of them again
+      batches(10).traverse_ { (n, count) =>
+        val first = Vector.range(0, count.min(n))
+        mempool(n, readding = false)
+          .flatMap(
+            converse(
+              _,
+              List(
+                Message.RequestIds(true, 0, count),
+                Message.RequestTxs(first.map(id)),
+                Message.RequestTxs(Vector(id(0)))
+              ),
+              rule,
+              outbound
+            )
+          )
+          .map(result =>
+            assertEquals(
+              result,
+              Right(
+                (Vector(offered(first), Message.ReplyTxs(first.map(numbered))), duplicate(0))
+              ),
+              s"$n, $count a request"
+            )
+          )
+      }
+
+    test(s"$under acknowledging the older entry keeps the newer one asked for"):
+      // `prop_ackOlderEntry`: asked for before and after it was offered again, the id has two
+      // entries asked for; acknowledging the older leaves the newer, so a third request is refused
+      batches(5).traverse_ { (n, count) =>
+        val all = announcing(n, count)
+        // as far as the reply that offers the first id for the second time
+        val again = all.tail.indexWhere(_._2.contains(0))
+        val (asks, replies) = all.take(again + 2).unzip
+        mempool(n, readding = true)
+          .flatMap(
+            converse(
+              _,
+              asks.take(1).toList ++ List(Message.RequestTxs(Vector(id(0)))) ++ asks.drop(1) ++
+                List(
+                  Message.RequestTxs(Vector(id(0))),
+                  Message.RequestIds(false, 1, 0),
+                  Message.RequestTxs(Vector(id(0)))
+                ),
+              rule,
+              outbound
+            )
+          )
+          .map(result =>
+            assertEquals(
+              result,
+              Right(
+                (
+                  replies.take(1).map(offered) ++ Vector(Message.ReplyTxs(Vector.empty)) ++
+                    replies.drop(1).map(offered) ++
+                    Vector(Message.ReplyTxs(Vector(numbered(0))), offered(Vector.empty)),
+                  duplicate(0)
+                )
+              ),
+              s"$n, $count a request"
+            )
+          )
+      }
+
+    test(
+      s"$under the node's collecting side is served a transaction offered again, and refused none"
+    ):
+      // what Scarab asks a peer with this rule for: each offer once, before it acknowledges it, so
+      // the third offer, the first transaction's second, is asked for by its own entry
+      import xyz.kd5ujc.scarab.protocol.Era
+      import xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx
+      val offers = Vector(0, 1, 0).zipWithIndex.map { (k, at) =>
+        val tx = numbered(k)
+        // its body, `{0: k}`
+        val body = Bytes(Vector(0xa1, 0x00, k).map(_.toByte))
+        TxSubmissionClient.Held(
+          xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(body),
+          tx.size,
+          at + 1L,
+          Era.Conway
+        ) -> tx
+      }
+      TestControl
+        .executeEmbed(for
+          asked <- IO.ref(Vector.empty[Long])
+          taken <- IO.ref(Vector.empty[Bytes])
+          over <- IO.deferred[Unit]
+          source = new TxSubmissionClient.Source[IO]:
+            def reader = TxSubmission2Fixtures.structural
+            def after(ticket: Long, max: Int) =
+              IO.pure(offers.map(_._1).filter(_.ticket > ticket).take(max))
+            def awaitAfter(ticket: Long) =
+              IO.whenA(ticket >= offers.size)(over.complete(()) *> IO.never)
+            def bodies(requests: Vector[(Bytes, Long)]) =
+              asked
+                .update(_ ++ requests.map(_._2))
+                .as(offers.collect {
+                  case (held, tx) if requests.contains((held.id, held.ticket)) =>
+                    EraTx(held.era, tx)
+                })
+          sink = new TxSubmissionServer.Sink[IO]:
+            def reader = TxSubmission2Fixtures.structural
+            def known(txId: Bytes) = IO.pure(false)
+            def submit(originals: Vector[EraTx])(using cats.mtl.Raise[IO, NetworkError]) =
+              taken.update(_ ++ originals.map(_.original)).as(0)
+          ended <- typed(linked(protocols = Set(4)).use { (client, server) =>
+            for
+              c <- client.channel(4)
+              s <- server.channel(4)
+              both <- (
+                typed(
+                  TxSubmissionClient
+                    .run(c, source, Some(over.get), outbound = outbound, bodiesRule = rule)
+                ),
+                typed(TxSubmissionServer.run(s, sink, TxSubmissionServer.Settings(2)))
+              ).parTupled
+            yield both
+          })
+          tickets <- asked.get
+          bodies <- taken.get
+        yield (ended, tickets, bodies))
+        .map(
+          assertEquals(
+            _,
+            (Right((Right(()), Right(()))), Vector(1L, 2L, 3L), offers.map(_._2))
           )
         )
-      )
-    )
 
   for unexpected <- List(false, true) do
     test(s"uncaught local source ${if unexpected then "bug" else "IOException"} remains a defect"):

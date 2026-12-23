@@ -468,3 +468,12 @@ The inbound-governor traces `f4bf3dd0` emits that `c45735a5` does not (`TrStaleM
 743-760, where `c45735a5` clears them silently, 683-695) belong to the gap of
 [#1353](https://github.com/KD5UJC-XYZ/scarab/issues/1353): Scarab writes no `Net.InboundGovernor` messages under
 any build.
+
+## Amendment (2026-12-22): requests for transaction bodies under the Leios build
+
+The Leios build's network reference is ouroboros-network `b658ab88`, which rc-2026w51 links. Its side that serves
+transaction bodies bounds a `MsgRequestTxs` by the entries of the unacknowledged window, as `f4bf3dd0` does
+(`ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs` 267-294 at `b658ab88`). Scarab now does the same
+under the Leios build (`TxSubmissionPolicy.BodiesRule.Entries`), so the approved form of
+[the amendment on requests for transaction bodies](#amendment-2026-11-14-requests-for-transaction-bodies) holds under
+the 11.1 build alone, where the amendment of 2026-12-17 names the 11.1 and Leios builds.
