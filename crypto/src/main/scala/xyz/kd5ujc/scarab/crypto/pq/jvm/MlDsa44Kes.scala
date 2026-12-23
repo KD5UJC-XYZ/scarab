@@ -109,6 +109,9 @@ object MlDsa44Kes:
     case InLeft(child: Node, rightSeed: Bytes, leftKey: Bytes, rightKey: Bytes)
     case InRight(child: Node, leftKey: Bytes, rightKey: Bytes)
 
+    /** Nothing of the seeds a subtree holds. */
+    override def toString: String = "MlDsa44Kes.Node(<secret>)"
+
   /** A Sum6KES signing key at `period`, under the root key `root`. */
   final class SigningKey private[MlDsa44Kes] (
       val construction: Construction,

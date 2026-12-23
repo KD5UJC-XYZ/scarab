@@ -59,7 +59,7 @@ object FnDsaLeafSigner:
       pair(seed).map(_.verifyingKey)
 
     def expand(seed: Array[Byte]): Either[PqKesKey.Failure, Expanded] =
-      pair(seed).map(made => new Expanded(made.signingKey.toArray, made.verifyingKey))
+      pair(seed).map(made => new Expanded(made.signing, made.verifyingKey))
 
     def sign(key: Expanded, message: Bytes): Either[PqKesKey.Failure, Bytes] =
       FnDsaSign.Entropy
@@ -72,9 +72,7 @@ object FnDsaLeafSigner:
         )
         .leftMap(PqKesKey.Failure.Jvm(_))
 
-    private def pair(
-        seed: Array[Byte]
-    ): Either[PqKesKey.Failure, (signingKey: Bytes, verifyingKey: Bytes)] =
+    private def pair(seed: Array[Byte]): Either[PqKesKey.Failure, FnDsaKeygen.KeyPair] =
       FnDsaKeygen
         .fromSeed(Bytes.fromArray(seed))
         .leftMap(refusal => PqKesKey.Failure.Jvm(Refusal.Keygen(refusal)))

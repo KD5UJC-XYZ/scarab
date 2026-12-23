@@ -24,6 +24,9 @@ private[jvm] object FnDsaSampler:
     * a read would pass its end (SHAKE's longer output begins with its shorter one).
     */
   final case class Prng private (seed: Bytes, output: Bytes, position: Int):
+    /** The position alone: the seed and the stream are secret. */
+    override def toString: String = s"FnDsaSampler.Prng(<secret>, $position)"
+
     @tailrec private def holding(count: Int): Prng =
       if position + count <= output.size then this
       else new Prng(seed, Shake256(2 * output.size)(seed), position).holding(count)

@@ -19,6 +19,9 @@ private[jvm] object LavSampling:
     * little-endian in its first 8 bytes and a big-endian count in its last 8, from 0.
     */
   final case class Prg(seed: Bytes, nonce: Long, blocks: Long):
+    /** The nonce and the count alone: the seed may be secret (the proving key's, a proof's). */
+    override def toString: String = s"LavSampling.Prg(<secret>, $nonce, $blocks)"
+
     /** The 64 bytes of the stream from block `index` on, four AES blocks (`fill`,
       * `random.go:26-31`).
       */

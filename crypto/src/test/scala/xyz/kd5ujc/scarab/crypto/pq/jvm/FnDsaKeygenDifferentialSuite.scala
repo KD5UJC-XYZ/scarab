@@ -103,7 +103,8 @@ class FnDsaKeygenDifferentialSuite extends CatsEffectSuite with ScalaCheckSuite:
       assertEquals(code, FnDsaKeygen.SigningKeySize.toLong, "the library's signing key size")
       FnDsaKeygen.fromSeed(seed) match
         case Left(why) => fail(s"refused: $why")
-        case Right((jvmSigning, jvmVerifying)) =>
+        case Right(pair) =>
+          val (jvmSigning, jvmVerifying) = (pair.signingKey, pair.verifyingKey)
           assertEquals(jvmSigning.hex, signing.hex, s"signing key of ${seed.hex}")
           assertEquals(jvmVerifying.hex, verifying.hex, s"verifying key of ${seed.hex}")
           assertEquals(

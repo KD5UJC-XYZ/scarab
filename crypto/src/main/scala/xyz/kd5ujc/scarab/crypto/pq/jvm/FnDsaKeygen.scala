@@ -42,10 +42,23 @@ object FnDsaKeygen:
     /** The seed is not of 32 bytes, which gouroboros's leaf refuses (`kes/leaf.go:85-87`). */
     case SeedSize(actual: Int)
 
+  /** A key pair of [[fromSeed]]: the 897-byte verifying key, and the 1,345-byte signing key in an
+    * array of the pair's own. It renders as its verifying key alone, so that a pair written to a
+    * log shows nothing of the signing key.
+    */
+  final class KeyPair private[FnDsaKeygen] (
+      private[jvm] val signing: Array[Byte],
+      val verifyingKey: Bytes
+  ):
+    /** A copy of the signing key, the caller's. */
+    def signingKey: Bytes = Bytes.fromArray(signing)
+
+    override def toString: String = s"FnDsaKeygen.KeyPair(<secret>, $verifyingKey)"
+
   /** The signing and verifying keys of `seed`, encoded as go-fn-dsa encodes them: 1345 and 897
     * bytes.
     */
-  def fromSeed(seed: Bytes): Either[Refusal, (signingKey: Bytes, verifyingKey: Bytes)] =
+  def fromSeed(seed: Bytes): Either[Refusal, KeyPair] =
     Either.cond(seed.size == SeedSize, encoded(keygen(LogN, seed)), Refusal.SeedSize(seed.size))
 
   /** The secret basis (f, g, F, G); G is not encoded but is recomputed by a signer. */
@@ -175,7 +188,7 @@ object FnDsaKeygen:
     * (`HashedVrfyKeyFromVrfyKey`, `util.go:131-137`); the verifying key's header 0x09 and h = g / f
     * in the NTT representation, 14 bits a coefficient (`modq_encode`, `codec.go:81-97`).
     */
-  private[jvm] def encoded(basis: Basis): (signingKey: Bytes, verifyingKey: Bytes) =
+  private[jvm] def encoded(basis: Basis): KeyPair =
     val n = 1 << LogN
     def ntt(p: IArray[Byte]): IArray[Int] =
       FnDsa512.Ntt.forward(IArray.tabulate(n)(i => Math.floorMod(p(i).toInt, Q)))
@@ -183,10 +196,15 @@ object FnDsaKeygen:
     val ng = ntt(basis.g)
     val h = IArray.tabulate(n)(i => ((ng(i).toLong * inverse(nf(i))) % Q).toInt)
     val verifying = Bytes.wrap(Array((0x00 + LogN).toByte)) ++ modqEncoded(h)
-    val signing = Bytes.wrap(Array((0x50 + LogN).toByte)) ++
-      trimmed(basis.f, 6) ++ trimmed(basis.g, 6) ++ trimmed(basis.bigF, 8) ++
-      Shake256(64)(verifying)
-    (signingKey = signing, verifyingKey = verifying)
+    // FUN-2 (d): the signing key is written into the one array the pair owns
+    val signing = new Array[Byte](SigningKeySize)
+    signing(0) = (0x50 + LogN).toByte
+    List(trimmed(basis.f, 6), trimmed(basis.g, 6), trimmed(basis.bigF, 8), Shake256(64)(verifying))
+      .foldLeft(1) { (at, part) =>
+        part.copyTo(signing, at)
+        at + part.size
+      }
+    new KeyPair(signing, verifying)
 
   /** 1/x mod q for x in [1, q), as x^(q - 2) (the reference's `mq_div`, `mq.go:56-83`). */
   private def inverse(x: Int): Long = powMod(x.toLong, Q - 2)

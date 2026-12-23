@@ -112,9 +112,28 @@ class FnDsaKeygenSuite extends munit.ScalaCheckSuite:
     )
 
   test("encode_keypair on the library's own key pair: its signing key and its verifying key") {
-    val (signing, verifying) = FnDsaKeygen.encoded(decoded(FnDsaKeygenKat.SigningKey))
-    assertEquals(signing.hex, FnDsaKeygenKat.SigningKey.hex)
-    assertEquals(verifying.hex, FnDsaKeygenKat.VerifyingKey.hex)
+    val pair = FnDsaKeygen.encoded(decoded(FnDsaKeygenKat.SigningKey))
+    assertEquals(pair.signingKey.hex, FnDsaKeygenKat.SigningKey.hex)
+    assertEquals(pair.verifyingKey.hex, FnDsaKeygenKat.VerifyingKey.hex)
+  }
+
+  test("a key pair, the entropy and the samplers' streams render nothing of their secret bytes") {
+    val pair =
+      FnDsaKeygen.fromSeed(Bytes.wrap(new Array[Byte](32))).fold(f => fail(f.toString), identity)
+    // the bytes of f after the header, and every other secret below, would show as their hex
+    val secret = pair.signingKey.slice(1, 17).hex
+    val rendered = FnDsaKeygen.fromSeed(Bytes.wrap(new Array[Byte](32))).toString
+    assert(!rendered.contains(secret), rendered)
+    assert(rendered.contains(pair.verifyingKey.hex), "the verifying key is public")
+    val drawn = Bytes.wrap(Array.fill[Byte](40)(0x5c))
+    val entropy = FnDsaSign.Entropy.fromBytes(drawn).getOrElse(fail("40 bytes"))
+    assert(!entropy.toString.contains("5c5c"), entropy.toString)
+    val seed = Bytes.wrap(Array.fill[Byte](56)(0x3d))
+    val prng = FnDsaSampler.Prng(seed)
+    assert(!prng.toString.contains("3d3d"), prng.toString)
+    assert(!prng.toString.contains(Shake256(16)(seed).hex), prng.toString)
+    val prg = LavSampling.Prg(Bytes.wrap(Array.fill[Byte](32)(0x4e)), 0L)
+    assert(!prg.toString.contains("4e4e"), prg.toString)
   }
 
   test("a seed of another size than 32 bytes is refused, as gouroboros's leaf refuses it") {
@@ -130,7 +149,8 @@ class FnDsaKeygenSuite extends munit.ScalaCheckSuite:
     Prop.forAll(seeds) { seed =>
       FnDsaKeygen.fromSeed(seed) match
         case Left(why) => fail(s"refused a seed of 32 bytes: $why")
-        case Right((signing, verifying)) =>
+        case Right(pair) =>
+          val (signing, verifying) = (pair.signingKey, pair.verifyingKey)
           assertEquals(signing.size, FnDsaKeygen.SigningKeySize)
           assertEquals(verifying.size, FnDsaKeygen.VerifyingKeySize)
           assertEquals(signing.byteOr(0)(-1)(_ & 0xff), 0x59)

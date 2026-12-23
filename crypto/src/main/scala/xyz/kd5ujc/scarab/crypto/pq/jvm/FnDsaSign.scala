@@ -49,14 +49,17 @@ object FnDsaSign:
 
   /** The 40 bytes `sign_inner` reads from its random source (`sign.go:104`), the hedge mixed with
     * the key and the message representative into the signing seed. In production they come from a
-    * `SecureRandom` ([[Entropy.draw]]), as the reference's come from the OS.
+    * `SecureRandom` ([[Entropy.draw]]), as the reference's come from the OS. It renders as nothing
+    * of its bytes.
     */
-  opaque type Entropy = Bytes
+  final class Entropy private (private[FnDsaSign] val bytes: Bytes):
+    override def toString: String = "FnDsaSign.Entropy(<secret>)"
 
   object Entropy:
     val Size: Int = 40
 
-    def fromBytes(bytes: Bytes): Option[Entropy] = Option.when(bytes.size == Size)(bytes)
+    def fromBytes(bytes: Bytes): Option[Entropy] =
+      Option.when(bytes.size == Size)(new Entropy(bytes))
 
     /** [[Size]] bytes of `random`. */
     def draw[F[_]: Sync](random: SecureRandom): F[Entropy] = Sync[F].delay(drawn(random)).rethrow
@@ -69,10 +72,8 @@ object FnDsaSign:
       Either.catchNonFatal {
         val out = new Array[Byte](Size)
         random.nextBytes(out)
-        Bytes.wrap(out)
+        new Entropy(Bytes.wrap(out))
       }
-
-    extension (entropy: Entropy) def bytes: Bytes = entropy
 
   /** The secret polynomials a key holds, in the order it holds them. */
   enum Part derives CanEqual:
@@ -167,7 +168,7 @@ object FnDsaSign:
     */
   private def signed(key: Bytes, mu: Bytes, entropy: Entropy): Either[Refusal, Bytes] =
     val seed =
-      Shake256(NonceSize)(Shake256(NonceSize)(key.slice(1, 1 + 2 * SmallSize)), mu, entropy)
+      Shake256(NonceSize)(Shake256(NonceSize)(key.slice(1, 1 + 2 * SmallSize)), mu, entropy.bytes)
     for
       f <- small(key, 1, SmallBits, Part.LowerF)
       g <- small(key, 1 + SmallSize, SmallBits, Part.LowerG)
