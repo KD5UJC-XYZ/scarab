@@ -234,6 +234,12 @@
   },
   {
    "definitions": [
+    "def node.leiosfetch.ReceiptTasks#recordFailure"
+   ],
+   "reason": "recordFailureIn, which is mapped, as a transaction of its own"
+  },
+  {
+   "definitions": [
     "class node.leiosfetch.ReceiptTasks",
     "object node.leiosfetch.ReceiptTasks",
     "object node.leiosfetch.ReceiptTasks.ReceiptState"

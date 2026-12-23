@@ -30,12 +30,14 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   RuntimeState,
   Work,
   WorkAdmission,
-  WorkCapacities
+  WorkCapacities,
+  WorkClosed
 }
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.protocol.EbPoint
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
-import FetchFacts.{BodyWork, Connection, Control, ForgedWork, Held, Next, RoundTrips}
+import FetchFacts.{BodyAdmission, BodyWork, Connection, Control, ForgedWork, Held, Next, RoundTrips}
 import ReceiptTasks.ReceiptState
 import FetchRuntime.given
 
@@ -123,8 +125,91 @@ final class FetchFacts[F[_], P, A, G, E] private (
     * (`abandonBodyWork`, `Client/Replies.hs:621-633` at ee9649b0).
     */
   def abandonBody(work: BodyWork[F, P, E])(held: State): (State, Readiness.Notice) =
-    val (after, (), notice) = run(held, work.abandon)
+    abandoning(work.abandon)(held)
+
+  /** A transition that gives a claim up, as part of a transaction of the owned work or of the
+    * receipts.
+    */
+  def abandoning(release: Step[Unit])(held: State): (State, Readiness.Notice) =
+    val (after, (), notice) = run(held, release)
     (after, notice)
+
+  /** `withBodyWorkers` (`Client/Replies.hs:627-633` at ee9649b0): the two workers that prepare and
+    * write the bodies admitted, while `action` runs.
+    */
+  def withBodyWorkers[X](action: F[X])(using Raise[F, E]): F[X] =
+    bodies.withOwnedWorkN(
+      OwnedWorkers.Workers.Bodies,
+      faults,
+      (_, work) => abandonBody(work)
+    )((_, work) => work.run.as(F.pure(false)))(action)
+
+  /** The admission of a received body, where the fetch still wants it (`processDecodedLeiosBlock`,
+    * `Client/Replies.hs:553-593` at ee9649b0), as one step: whether it is still wanted, room in the
+    * queue, the claim made local by `claim` and the work queued stand or fall together.
+    */
+  def admitBody(
+      point: EbPoint,
+      claim: Step[Option[LocalToken]],
+      work: LocalToken => BodyWork[F, P, E]
+  ): F[BodyAdmission] =
+    shared.commit(held =>
+      def left(admission: BodyAdmission) = (held, admission, Readiness.Notice.Quiet)
+      if held.closing || held.retired(point) then left(BodyAdmission.Retired)
+      else if held.owned(point) then left(BodyAdmission.Owned)
+      else
+        bodies.canSubmitIn(held, point) match
+          case Left(WorkClosed) => left(BodyAdmission.Closed)
+          case Right(false)     => left(BodyAdmission.Full)
+          case Right(true) =>
+            val (claimed, token, told) = run(held, claim)
+            token match
+              case None => (claimed, BodyAdmission.Owned, told)
+              case Some(local) =>
+                bodies.submitIn(claimed, point, work(local)) match
+                  case Right(Some((after, _))) => (after, BodyAdmission.Queued, told)
+                  case Right(None)             => left(BodyAdmission.Full)
+                  case Left(WorkClosed)        => left(BodyAdmission.Closed)
+    )
+
+  /** `waitForBodyCapacity` (`Client/Replies.hs:603-615` at ee9649b0), for a body [[admitBody]]
+    * found no room for: ends once there is room, or once there is nothing to wait for, the point
+    * retired or its body another's. The caller holds no lock and asks for its admission again.
+    */
+  def awaitBodyCapacity(point: EbPoint)(using
+      region: Masked[F]
+  ): F[Either[WorkClosed.type, Unit]] =
+    region.atomically(shared)(held =>
+      bodies
+        .canSubmitIn(held, point)
+        .traverse(room => Option.when(room || held.retired(point) || held.owned(point))(()))
+        .map((held, _, Readiness.Notice.Quiet))
+    )
+
+  /** The transaction of `pruneLeiosFetchToImmTip` over the facts (`Kernel.hs:814-816,824-826` at
+    * ee9649b0): the slot the fetch is pruned to, which a body waiting for room looks at, and the
+    * completed forged work before it forgotten.
+    */
+  def pruneTo(slot: Word64): F[Unit] =
+    shared.commit(held =>
+      (
+        forged.pruneIn(
+          held.copy(prunedSlot = slot),
+          point => point.slot.toBigInt >= slot.toBigInt
+        ),
+        (),
+        Readiness.Notice.Notify
+      )
+    )
+
+  /** `runtimeClosing` (`Kernel.hs:281-283` at ee9649b0). */
+  def closing: F[Boolean] = shared.get.map(_.closing)
+
+  /** Waits until the fetch closes. */
+  def awaitClosing: F[Unit] =
+    shared.await[Unit, Unit](held => Option.when(held.closing)((held, (), Readiness.Notice.Quiet)))(
+      F.pure
+    )
 
   /** The transitions, for a composed transaction; all but `openClient`, which takes what only
     * [[client]] makes.
@@ -463,6 +548,25 @@ object FetchFacts:
     */
   final case class ForgedWork[G](block: G, metadata: WorkAdmission[RbHash])
 
+  /** What came of asking for a received body's admission (`BodyDelivery`,
+    * `Client/Replies.hs:617-620` at ee9649b0, with why a body is discarded).
+    */
+  enum BodyAdmission derives CanEqual:
+    /** Its preparation and write are the node's. */
+    case Queued
+
+    /** The two entries are taken; nothing changed. */
+    case Full
+
+    /** Not wanted any more: the point is pruned, or the fetch closes. */
+    case Retired
+
+    /** The body is another answer's, or the node's own forge's. */
+    case Owned
+
+    /** The queue admits nothing (`WorkClosed`): a failure of the node's, not of the peer's. */
+    case Closed
+
   /** The state, what is read with it in the same transactions, and the node's owned work. */
   final case class Held[F[_], P, A, G, E](
       state: RuntimeState[RoundTrips, P],
@@ -473,8 +577,18 @@ object FetchFacts:
       metadata: OwnedWork[RbHash, A],
       bodies: OwnedWork[EbPoint, BodyWork[F, P, E]],
       forged: OwnedWork[EbPoint, ForgedWork[G]],
-      receipts: ReceiptState[F, E]
+      receipts: ReceiptState[F, E],
+      prunedSlot: Word64
   ):
+    /** `lfcBodyRetired` (`Kernel.hs:298` at ee9649b0). */
+    def retired(point: EbPoint): Boolean = point.slot.toBigInt < prunedSlot.toBigInt
+
+    /** Whether the body at this point is being submitted or written already, or is the node's own
+      * forge's (`Client/Replies.hs:561,613-614` at ee9649b0).
+      */
+    def owned(point: EbPoint): Boolean =
+      state.pending.contains(Work.Body(point)) || state.localForges.contains(point)
+
     /** `workClosing` (`Kernel.hs:281-283` at ee9649b0): the kernel closes the work, or the receipts
       * close.
       */
@@ -488,12 +602,14 @@ object FetchFacts:
   /** Empty facts and their signal, for settings checked against what the mux admits unread, or
     * their refusal (`newRuntime`, `Runtime.hs:209-213` at ee9649b0, which throws `InvalidConfig`),
     * with empty queues of the capacities given (`Kernel.hs:284-286`) and no receipt; `faults` gives
-    * a receipt's unexpected exception and cancellation their type.
+    * a receipt's unexpected exception and cancellation their type, and `prunedSlot` is the slot the
+    * outstanding work given with them is pruned to (`Kernel.hs:289`).
     */
   def create[F[_], P: Order, A, G, E](
       settings: FetchSettings,
       capacities: WorkCapacities,
-      faults: Faults[E]
+      faults: Faults[E],
+      prunedSlot: Word64 = Word64.fromUnsigned(0L)
   )(using
       F: Temporal[F],
       refused: Raise[F, InvalidFetchSettings]
@@ -516,7 +632,8 @@ object FetchFacts:
                   OwnedWork.empty(capacities.metadata),
                   OwnedWork.empty(capacities.bodies),
                   OwnedWork.empty(capacities.forged),
-                  ReceiptState.empty
+                  ReceiptState.empty,
+                  prunedSlot
                 ),
                 readiness
               )

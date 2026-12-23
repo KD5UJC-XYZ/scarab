@@ -1,0 +1,136 @@
+{
+ "entries": {
+  "class node.leiosfetch.LocalReuse.LocalSource": {
+   "class": "Mirror",
+   "digest": "fcc8e5348a16c53a",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "note": "the lookup an effect that reads one state, where the reference's is an STM transaction",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/LocalReuse.hs",
+     "lines": [
+      29,
+      32
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LocalSource"
+    }
+   ]
+  },
+  "class node.leiosfetch.LocalReuse.PreparedTxs": {
+   "class": "Mirror",
+   "digest": "9398750b386cfb4b",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/LocalReuse.hs",
+     "lines": [
+      56,
+      59
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "PreparedTxs"
+    }
+   ]
+  },
+  "def node.leiosfetch.LocalReuse#prepare": {
+   "class": "Mirror",
+   "digest": "6efc1e54d6e0d47d",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "note": "prepareBodyTxs; nothing in the node uses it until the fetch client is switched (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/LocalReuse.hs",
+     "lines": [
+      61,
+      63
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LocalReuse"
+    }
+   ]
+  },
+  "def node.leiosfetch.LocalReuse.mempool": {
+   "class": "Mirror",
+   "digest": "e1420efa7bfc03e8",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "note": "over the mempool's index of transactions by Leios hash; nothing in the node uses it until the fetch client is switched (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/LocalReuse.hs",
+     "lines": [
+      43,
+      52
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "mempoolLocalSource"
+    }
+   ]
+  },
+  "def node.leiosfetch.LocalReuse.of": {
+   "class": "Gap",
+   "digest": "8edfd82246bc155a",
+   "note": "the wait for the source raced against the fetch's closing, where the reference reads both in one transaction: the selection is still one state of the source, and closing first still means no reuse",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/LocalReuse.hs",
+     "lines": [
+      68,
+      86
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newLocalReuse"
+    }
+   ]
+  },
+  "trait node.leiosfetch.LocalReuse": {
+   "class": "Mirror",
+   "digest": "7727df866a8f32b9",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/LocalReuse.hs",
+     "lines": [
+      61,
+      63
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LocalReuse"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.leiosfetch.LocalReuse.Closing",
+    "object node.leiosfetch.LocalReuse"
+   ],
+   "reason": "the companion, and the closing predicate as a read and a wait, which STM has as one transaction"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/LocalReuse.scala"
+}

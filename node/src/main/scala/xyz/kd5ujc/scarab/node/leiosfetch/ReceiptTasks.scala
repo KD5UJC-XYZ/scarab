@@ -61,6 +61,10 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
     if part.phase == Phase.Aborting || part.failure.isDefined then state
     else put(state, part.copy(phase = Phase.Closing, failure = Some(fault)))
 
+  /** [[recordFailureIn]] as a transaction of its own. */
+  def recordFailure(fault: E): F[Unit] =
+    shared.commit(state => quiet(recordFailureIn(state, fault), ()))
+
   /** `withReceiptSubmission` (`ReceiptTasks.hs:59-63` at ee9649b0). */
   def withReceiptSubmission(action: Producer[F] ?=> F[Unit])(using Masked[F]): F[Unit] =
     withReceiptSubmissionResult(action).void

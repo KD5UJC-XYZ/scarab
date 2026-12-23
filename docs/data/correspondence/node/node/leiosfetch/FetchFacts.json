@@ -42,7 +42,7 @@
   },
   "def node.leiosfetch.FetchFacts#abandonBody": {
    "class": "Mirror",
-   "digest": "aa2aed23a5bffddb",
+   "digest": "e195037f63d3afdf",
    "evidence": [
     "FetchFactsSuite"
    ],
@@ -58,6 +58,48 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "withBodyWorkers"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#admitBody": {
+   "class": "Mirror",
+   "digest": "c7e50a62483c8669",
+   "evidence": [
+    "PreparationSuite",
+    "RepliesOwnershipSuite"
+   ],
+   "note": "the transaction of its enqueue, given the point is announced only; closed, retired and owned told apart, which the caller counts as the reference does",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      533,
+      597
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "processDecodedLeiosBlock"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#awaitBodyCapacity": {
+   "class": "Mirror",
+   "digest": "b23b206d68043862",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      603,
+      615
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "waitForBodyCapacity"
     }
    ]
   },
@@ -165,6 +207,47 @@
     }
    ]
   },
+  "def node.leiosfetch.FetchFacts#pruneTo": {
+   "class": "Mirror",
+   "digest": "adcb766a8dc823e2",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "note": "its transaction over the facts; the outstanding state's pruning is the kernel's; nothing in the node uses it until the fetch client is switched (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      804,
+      829
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneLeiosFetchToImmTip"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#withBodyWorkers": {
+   "class": "Mirror",
+   "digest": "1432599911457f0d",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      627,
+      633
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withBodyWorkers"
+    }
+   ]
+  },
   "def node.leiosfetch.FetchFacts.Held#closing": {
    "class": "Mirror",
    "digest": "711ef8b43d46090e",
@@ -186,9 +269,30 @@
     }
    ]
   },
+  "def node.leiosfetch.FetchFacts.Held#retired": {
+   "class": "Mirror",
+   "digest": "058e73ae9659c90c",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "note": "its lfcBodyRetired",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      265,
+      305
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newLeiosFetchKernelFromState"
+    }
+   ]
+  },
   "def node.leiosfetch.FetchFacts.create": {
    "class": "Mirror",
-   "digest": "a09dc58c809b2888",
+   "digest": "348583dd6e13cf51",
    "evidence": [
     "FetchFactsSuite"
    ],
@@ -203,6 +307,28 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "newRuntime"
+    }
+   ]
+  },
+  "enum node.leiosfetch.FetchFacts.BodyAdmission": {
+   "class": "Mirror",
+   "digest": "3e682c11df0fefc3",
+   "evidence": [
+    "PreparationSuite",
+    "RepliesOwnershipSuite"
+   ],
+   "note": "with why a body is discarded, and WorkClosed as a value",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      617,
+      620
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "BodyDelivery"
     }
    ]
   }
@@ -232,11 +358,25 @@
   },
   {
    "definitions": [
+    "def node.leiosfetch.FetchFacts#awaitClosing",
+    "def node.leiosfetch.FetchFacts#closing",
+    "def node.leiosfetch.FetchFacts.Held#owned"
+   ],
+   "reason": "reads of the state: runtimeClosing now and as a wait, and the pending and localForges tests of the admission"
+  },
+  {
+   "definitions": [
     "def node.leiosfetch.FetchFacts#atomically",
     "def node.leiosfetch.FetchFacts#attempt",
     "def node.leiosfetch.FetchFacts#awaitAnswer"
    ],
    "reason": "run a transaction the caller composes from FetchRuntime transitions as one step, as atomically runs several STM actions (awaitAnswer retries on None, as retry)"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#abandoning"
+   ],
+   "reason": "runs a runtime step inside a transaction of the owned work or the receipts, as an STM action composes"
   },
   {
    "definitions": [
