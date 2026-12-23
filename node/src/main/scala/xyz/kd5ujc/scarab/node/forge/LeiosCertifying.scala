@@ -153,7 +153,8 @@ object LeiosCertifying:
             slot: BigInt
         )(using Raise[F, StorageError]): F[Result] =
           val key = Applied(tip.map(_.hash), held.point.hash)
-          val applied = underlying.closed(chain, tip, parent, held, slot)
+          // made only by the call that applies the closure: a hit computes nothing of it
+          def applied = underlying.closed(chain, tip, parent, held, slot)
           // the entry of this application, dropped only if it is still the one this call made
           def forget(mine: AnyRef): F[Unit] =
             memo.update(_.filterNot(e => e.key == key && (e.state eq mine)))

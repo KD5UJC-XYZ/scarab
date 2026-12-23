@@ -1717,6 +1717,33 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
       )
       r1 <- Handle
+  test("the memo asks its certifier for nothing of a closure it has applied") {
+    for
+      state <- state39
+      asked <- IO(new java.util.concurrent.atomic.AtomicInteger(0))
+      under = new LeiosCertifying[IO, MirrorState]:
+        def closure(point: EbPoint)(using Raise[IO, StorageError]) = IO.pure(Some(held(point)))
+        def certificate(rbHash: RbHash) = IO.pure(None)
+        def closed(
+            chain: MirrorState,
+            t: Option[BlockRef],
+            p: NewEpochState[Dijkstra],
+            held: LeiosCertifying.HeldClosure,
+            s: BigInt
+        )(using Raise[IO, StorageError]) =
+          // counted when the effect is made, not when it runs: what a certifier computes before
+          // its effect must not be computed on a hit either
+          val _ = asked.incrementAndGet()
+          IO.pure(Right(p))
+      memo <- LeiosCertifying.memoized(under)
+      cold <- applied(memo, state, Some(tip39), ebHash(1))
+      warm <- applied(memo, state, Some(tip39), ebHash(1))
+      times <- IO(asked.get)
+    yield
+      assertEquals(warm, cold)
+      assertEquals(times, 1)
+  }
+
         .allow[StorageError](applied(raised, state, Some(tip39), ebHash(1)).map(Right(_)))
         .rescue(e => IO.pure(Left(e)))
       r2 <- applied(raised, state, Some(tip39), ebHash(1))

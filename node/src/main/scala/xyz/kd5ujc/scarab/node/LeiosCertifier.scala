@@ -45,28 +45,32 @@ object LeiosCertifier:
         held: LeiosCertifying.HeldClosure,
         slot: BigInt
     )(using Raise[F, StorageError]): F[Either[NodeError, NewEpochState[Dijkstra]]] =
-      val resolved = DijkstraClosure.resolveEndorserBlock(
-        held.point.hash,
-        Some(held.references),
-        Some(held.transactions)
-      )
-      val reads = resolved.fold(_ => Set.empty, eb => MirrorDijkstra.inputs(eb.transactions))
-      val ls = parent.es.ls
-      UtxoStore.complete(utxoStore, ls.utxo.utxo.utxo, reads).flatMap { utxo =>
-        val read = parent.copy[Dijkstra](es =
-          parent.es
-            .copy[Dijkstra](ls = ls.copy[Dijkstra](utxo = ls.utxo.copy(utxo = UtxoTables(utxo))))
+      val resolving = Sync[F].delay(
+        DijkstraClosure.resolveEndorserBlock(
+          held.point.hash,
+          Some(held.references),
+          Some(held.transactions)
         )
-        tip
-          .traverse(t =>
-            SlotNo.fromBigInt(t.slot).leftMap(e => ChainError.StateOutOfRange(slot, e))
+      )
+      val ls = parent.es.ls
+      resolving.flatMap { resolved =>
+        val reads = resolved.fold(_ => Set.empty, eb => MirrorDijkstra.inputs(eb.transactions))
+        UtxoStore.complete(utxoStore, ls.utxo.utxo.utxo, reads).flatMap { utxo =>
+          val read = parent.copy[Dijkstra](es =
+            parent.es
+              .copy[Dijkstra](ls = ls.copy[Dijkstra](utxo = ls.utxo.copy(utxo = UtxoTables(utxo))))
           )
-          .fold(
-            e => Sync[F].pure(Left(e)),
-            tipSlot =>
-              Sync[F].blocking(
-                MirrorDijkstra
-                  .closedForForging(env(chain, slot), held.point, resolved, read, tipSlot)
-              )
-          )
+          tip
+            .traverse(t =>
+              SlotNo.fromBigInt(t.slot).leftMap(e => ChainError.StateOutOfRange(slot, e))
+            )
+            .fold(
+              e => Sync[F].pure(Left(e)),
+              tipSlot =>
+                Sync[F].blocking(
+                  MirrorDijkstra
+                    .closedForForging(env(chain, slot), held.point, resolved, read, tipSlot)
+                )
+            )
+        }
       }
