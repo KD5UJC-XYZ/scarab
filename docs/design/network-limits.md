@@ -107,8 +107,8 @@ offers. The runtime raises `NetworkError.TxSubmission(violation)` in the calling
 in the unacknowledged window, and a request takes its oldest advertisement not yet asked for; asking for
 an ID none of whose advertisements is left is refused, a rule stricter than upstream's serving side
 ([ADR 0008 amendment](../adr/0008-networking-mirrors-ouroboros-network.md#amendment-2026-11-14-requests-for-transaction-bodies)).
-That holds under the 11.1 build, and under the Leios build, whose network still mirrors rc-2026w49 though its reference, rc-2026w50, bounds requests by entry ([#1813](https://github.com/KD5UJC-XYZ/scarab/issues/1813)). Under the 11.2 build each body request is checked as ouroboros-network
-`f4bf3dd0` does (`TxSubmission/Outbound.hs:214-241`), which bounds it by the same entries: an id whose entries have
+That holds under the 11.1 build. Under the 11.2 and Leios builds each body request is checked as ouroboros-network
+`f4bf3dd0` (`TxSubmission/Outbound.hs:214-241`) and `b658ab88` (`:267-294`) do, which bounds it by the same entries: an id whose entries have
 all been asked for is `DuplicateTxIds`, and one with no entry `RequestedUnavailableTx`
 (`TxSubmissionPolicy.BodiesRule`).
 A reply carries its bodies only while it stays within `largeByteLimit` (`TxSubmissionPolicy.replyWithin`).
