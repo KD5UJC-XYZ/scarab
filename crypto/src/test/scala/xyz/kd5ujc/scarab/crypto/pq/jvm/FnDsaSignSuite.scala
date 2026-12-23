@@ -219,14 +219,15 @@ class FnDsaSignSuite extends munit.FunSuite:
   test("a key of another header or size, and a context of 256 bytes, are refused in that order") {
     import FnDsaSignKat.*
     val e = entropy(RandomInput)
-    assertEquals(FnDsaSign.sign(Bytes.empty, Context, Message, e), Left(Refusal.KeyHeader(-1)))
+    assertEquals(FnDsaSign.sign(Bytes.empty, Context, Message, e), Left(Refusal.KeyHeader))
     assertEquals(
       FnDsaSign.sign(withByte(SigningKey, 0, 0x5a), Context, Message, e),
-      Left(Refusal.KeyHeader(0x5a))
+      Left(Refusal.KeyHeader)
     )
+    // without its header the key's first byte is of f: the refusal does not name it
     assertEquals(
       FnDsaSign.sign(SigningKey.drop(1), Bytes.wrap(new Array[Byte](256)), Message, e),
-      Left(Refusal.KeyHeader(SigningKey.drop(1).byteOr(0)(-1)(_ & 0xff)))
+      Left(Refusal.KeyHeader)
     )
     assertEquals(
       FnDsaSign.sign(SigningKey.take(1000), Bytes.wrap(new Array[Byte](256)), Message, e),
@@ -251,23 +252,35 @@ class FnDsaSignSuite extends munit.FunSuite:
     // f's coefficient 0 is the low 6 bits of byte 1; g's coefficient 0 those of byte 385; F's
     // coefficient 0 is byte 769
     val f = withByte(SigningKey, 1, (SigningKey.byteOr(1)(0)(_ & 0xc0)) | 0x20)
-    assertEquals(
-      FnDsaSign.sign(f, Context, Message, e),
-      Left(Refusal.KeyCoefficient(Part.LowerF, 0))
-    )
+    assertEquals(FnDsaSign.sign(f, Context, Message, e), Left(Refusal.KeyCoefficient(Part.LowerF)))
     val g = withByte(SigningKey, 385, (SigningKey.byteOr(385)(0)(_ & 0xc0)) | 0x20)
-    assertEquals(
-      FnDsaSign.sign(g, Context, Message, e),
-      Left(Refusal.KeyCoefficient(Part.LowerG, 0))
-    )
+    assertEquals(FnDsaSign.sign(g, Context, Message, e), Left(Refusal.KeyCoefficient(Part.LowerG)))
     assertEquals(
       FnDsaSign.sign(withByte(SigningKey, 769 + 7, 0x80), Context, Message, e),
-      Left(Refusal.KeyCoefficient(Part.UpperF, 7))
+      Left(Refusal.KeyCoefficient(Part.UpperF))
     )
     val zeroF = Bytes.wrap(
       SigningKey.toArray.zipWithIndex.map((b, i) => if i >= 1 && i < 385 then 0.toByte else b)
     )
     assertEquals(FnDsaSign.sign(zeroF, Context, Message, e), Left(Refusal.NotInvertible))
+  }
+
+  test("a refusal of a malformed key renders no byte, value or position of the key") {
+    import FnDsaSignKat.*
+    val e = entropy(RandomInput)
+    val malformed = Vector(
+      SigningKey.drop(1),
+      withByte(SigningKey, 0, 0x5a),
+      withByte(SigningKey, 1, (SigningKey.byteOr(1)(0)(_ & 0xc0)) | 0x20),
+      withByte(SigningKey, 769 + 7, 0x80),
+      withByte(SigningKey, 900, SigningKey.byteOr(900)(0)(_ ^ 0x55))
+    )
+    malformed.zipWithIndex.foreach { (key, i) =>
+      val refusal = FnDsaSign.sign(key, Context, Message, e)
+      assert(refusal.isLeft, s"case $i")
+      val rendered = refusal.fold(_.toString, _ => "")
+      assert(!rendered.exists(_.isDigit), s"case $i renders $rendered")
+    }
   }
 
   test("a key whose basis is singular is refused before it samples: g zero, F zero, F = f") {

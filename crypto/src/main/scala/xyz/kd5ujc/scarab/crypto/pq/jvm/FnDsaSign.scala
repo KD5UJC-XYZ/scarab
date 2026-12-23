@@ -78,10 +78,13 @@ object FnDsaSign:
   enum Part derives CanEqual:
     case LowerF, LowerG, UpperF
 
-  /** Why there is no signature, in the order `sign_inner` and `sign_core` find out. */
+  /** Why there is no signature, in the order `sign_inner` and `sign_core` find out. A refusal of
+    * the key's content names no byte, value or position of it, which may be of the secret: as the
+    * reference's `Invalid private key` names none (`sign.go:55-68`).
+    */
   enum Refusal derives CanEqual:
-    /** The first byte is not 0x59, FN-DSA-512's (`sign.go:58-65`); -1 for an empty key. */
-    case KeyHeader(actual: Int)
+    /** The key is empty, or its first byte is not 0x59, FN-DSA-512's (`sign.go:58-65`). */
+    case KeyHeader
 
     /** The key is not of [[SigningKeySize]] bytes (`sign.go:66-68`). */
     case KeySize(actual: Int)
@@ -93,13 +96,13 @@ object FnDsaSign:
     case RepresentativeSize(actual: Int)
 
     /** A coefficient of `part` decodes as -2^(bits - 1) (`trim_i8_decode`, `codec.go:45-75`). */
-    case KeyCoefficient(part: Part, index: Int)
+    case KeyCoefficient(part: Part)
 
     /** f is not invertible modulo q (`sign.go:145-148`). */
     case NotInvertible
 
     /** A coefficient of G = F g / f is outside [-127, 127] (`sign.go:154-157`). */
-    case LargeG(index: Int)
+    case LargeG
 
     /** f G = g F: the basis [[g, -f], [G, -F]] is singular, as where g or F is zero, and no
       * signature can be sampled with it. Scarab refuses such a key before it samples; a key that
@@ -147,7 +150,7 @@ object FnDsaSign:
   private def keyShape(key: Bytes): Either[Refusal, Unit] =
     val header = key.byteOr(0)(-1)(_ & 0xff)
     for
-      _ <- Either.cond(header == KeyHeader, (), Refusal.KeyHeader(header))
+      _ <- Either.cond(header == KeyHeader, (), Refusal.KeyHeader)
       _ <- Either.cond(key.size == SigningKeySize, (), Refusal.KeySize(key.size))
     yield ()
 
@@ -186,9 +189,7 @@ object FnDsaSign:
       val raw = ((byte(at) | (byte(at + 1) << 8)) >>> (bit & 7)) & ((1 << bits) - 1)
       if raw >= (1 << (bits - 1)) then raw - (1 << bits) else raw
     }
-    values.indexWhere(_ == -(1 << (bits - 1))) match
-      case -1    => Right(values)
-      case index => Left(Refusal.KeyCoefficient(part, index))
+    Either.cond(!values.contains(-(1 << (bits - 1))), values, Refusal.KeyCoefficient(part))
 
   /** x^-1 modulo q, for x not zero modulo q (x^(q - 2), as `mq_div`, `mq.go:56-83`). */
   private def inverse(x: Int): Int =
@@ -220,9 +221,7 @@ object FnDsaSign:
       )
       val bigG = ntt.inverse(ntt.pointwise(ntt.forward(modQ(bigF)), h))
       val centred = IArray.tabulate(N)(i => if bigG(i) > (Q - 1) / 2 then bigG(i) - Q else bigG(i))
-      centred.indexWhere(c => c < -127 || c > 127) match
-        case -1    => Right(centred)
-        case index => Left(Refusal.LargeG(index))
+      Either.cond(centred.forall(c => c >= -127 && c <= 127), centred, Refusal.LargeG)
 
   /** Whether f G - g F is zero modulo X^512 + 1, over the integers: then the Gram matrix of the
     * basis has a zero determinant at every point of the FFT, and the sampler's variances at the

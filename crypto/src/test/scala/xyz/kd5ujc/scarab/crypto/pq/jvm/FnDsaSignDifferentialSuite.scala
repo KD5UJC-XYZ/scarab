@@ -127,8 +127,8 @@ class FnDsaSignDifferentialSuite extends CatsEffectSuite with ScalaCheckSuite:
         SigningKey.toArray.zipWithIndex.map((b, i) => if i >= from && i < until then 0 else b)
       )
     val keys: Vector[(String, Bytes, Bytes, Either[Refusal => Boolean, Unit])] = Vector(
-      ("empty", Bytes.empty, Context, Left(_ == Refusal.KeyHeader(-1))),
-      ("header of n = 1024", changed(0, _ => 0x5a), Context, Left(_ == Refusal.KeyHeader(0x5a))),
+      ("empty", Bytes.empty, Context, Left(_ == Refusal.KeyHeader)),
+      ("header of n = 1024", changed(0, _ => 0x5a), Context, Left(_ == Refusal.KeyHeader)),
       ("short", SigningKey.take(1344), Context, Left(_ == Refusal.KeySize(1344))),
       (
         "context of 256 bytes",
@@ -140,29 +140,26 @@ class FnDsaSignDifferentialSuite extends CatsEffectSuite with ScalaCheckSuite:
         "f's coefficient -32",
         changed(1, b => (b & 0xc0) | 0x20),
         Context,
-        Left(_ == Refusal.KeyCoefficient(Part.LowerF, 0))
+        Left(_ == Refusal.KeyCoefficient(Part.LowerF))
       ),
       (
         "g's coefficient -32",
         changed(385, b => (b & 0xc0) | 0x20),
         Context,
-        Left(_ == Refusal.KeyCoefficient(Part.LowerG, 0))
+        Left(_ == Refusal.KeyCoefficient(Part.LowerG))
       ),
       (
         "F's coefficient -128",
         changed(800, _ => 0x80),
         Context,
-        Left(_ == Refusal.KeyCoefficient(Part.UpperF, 31))
+        Left(_ == Refusal.KeyCoefficient(Part.UpperF))
       ),
       ("f zero", zeroed(1, 385), Context, Left(_ == Refusal.NotInvertible)),
       (
         "F changed, G out of range",
         changed(900, b => b ^ 0x55),
         Context,
-        Left {
-          case Refusal.LargeG(_) => true
-          case _                 => false
-        }
+        Left(_ == Refusal.LargeG)
       ),
       ("hashed key zero", zeroed(1281, 1345), Context, Right(()))
     )
