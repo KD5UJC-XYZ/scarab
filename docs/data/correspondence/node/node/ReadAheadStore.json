@@ -45,15 +45,15 @@
  "glue": [
   {
    "definitions": [
-    "def node.ReadAheadStore#backend"
-   ],
-   "reason": "Forwards the wrapped `UtxoStore`'s backend tag so `UtxoBacking` recognizes RocksDB vs memory checkpoints through the read-ahead tier (#1154)."
-  },
-  {
-   "definitions": [
     "def node.ReadAheadStore#verifyCheckpoint"
    ],
    "reason": "Delegates UtxoStore#verifyCheckpoint through the read-ahead wrapper to the underlying store (#1155); ReadAheadStore is Scarab's own prefetch layer with no counterpart in the reference."
+  },
+  {
+   "definitions": [
+    "def node.ReadAheadStore#backend"
+   ],
+   "reason": "Forwards the wrapped `UtxoStore`'s backend tag so `UtxoBacking` recognizes RocksDB vs memory checkpoints through the read-ahead tier (#1154)."
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ReadAheadStore.scala"

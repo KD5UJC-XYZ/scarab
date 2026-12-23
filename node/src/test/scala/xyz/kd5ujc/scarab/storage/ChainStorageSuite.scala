@@ -2707,6 +2707,72 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test(
+    "an open-time checkpoint failure stops startup with StorageError.Io and preserves snapshot and checkpoint (#1155)"
+  ) {
+    tempDir.use { dir =>
+      for
+        left <- checkpointDatabase(dir, CheckpointLayout.Current, 600, 60, 4, 1, previous = true)
+        _ <- IO(assert(left.size >= 2, s"snapshots left: ${left.size}"))
+        newest = FileLedgerSnapshots.nameOf(left.head)
+        cpDir = checkpointOf(dir, newest).toNioPath
+        // Removing an SST from a Legacy checkpoint must fail with StorageError.Io (not
+        // ChecksumFailed), so startup stops and keeps both the snapshot and checkpoint untouched.
+        _ <- IO.blocking {
+          val listing = JFiles.list(cpDir)
+          val ssts =
+            try
+              listing.iterator.asScala
+                .filter(_.getFileName.toString.endsWith(".sst"))
+                .toVector
+            finally listing.close()
+          assert(ssts.nonEmpty, s"expected at least one SST file in $cpDir")
+          JFiles.delete(ssts.head)
+        }
+        log <- events(dir)
+        opened <- Handle
+          .allow[NodeError] {
+            RocksUtxoStore
+              .resource[IO](dir / "utxo" / "live", 8L * 1024 * 1024)
+              .use { store =>
+                ChainStorage
+                  .open[IO, MirrorState](
+                    dir,
+                    config(120, 4),
+                    MirrorRules[IO](
+                      setup.praos,
+                      setup.globals,
+                      setup.byronRules,
+                      setup.handOver,
+                      setup.byronHistory,
+                      xyz.kd5ujc.scarab.plutus.PlutusBackend.default,
+                      utxoStore = Some(store)
+                    ),
+                    setup.mirrorStart,
+                    storageEvents(log),
+                    new UtxoBacking[IO, MirrorState](store, dir / "utxo" / "checkpoints"),
+                    _ => IO.unit,
+                    snapshotMigration = Some(SnapshotMigration.toCurrent[IO])
+                  )(ReceivedBlockRecovery.startUp(geometry.byron.epochSlots))
+                  .use_
+              }
+              .map(_.asRight[NodeError])
+          }
+          .rescue(e => IO.pure(e.asLeft))
+        seen <- log.get
+        snapshotLeft <- IO.blocking(JFiles.exists((dir / "snapshots" / newest).toNioPath))
+        checkpointLeft <- IO.blocking(JFiles.exists(cpDir))
+      yield
+        assert(
+          opened.left.exists(_.isInstanceOf[StorageError.Io]),
+          s"expected StorageError.Io on open-time failure, got $opened"
+        )
+        assertEquals(seen.collect { case StorageEvent.SnapshotDeleted(name) => name }, Vector.empty)
+        assert(snapshotLeft, s"snapshot $newest should be preserved on open-time Io failure")
+        assert(checkpointLeft, s"checkpoint of $newest should be preserved on open-time Io failure")
+    }
+  }
+
+  test(
     "a current snapshot database with many blocks, many checkpoints and a rollback restores and replays"
   ) {
     val layout = CheckpointLayout.Current

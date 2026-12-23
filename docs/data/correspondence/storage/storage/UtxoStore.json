@@ -75,7 +75,7 @@
     "def storage.MemoryUtxoStore#verifyCheckpoint",
     "def storage.UtxoStore#verifyCheckpoint"
    ],
-   "reason": "Scarab's per-backend checkpoint integrity hook at admission (#1155): RocksDB checkpoints verify table block checksums because CheckpointDigest skips SST/blob contents, while MemoryUtxoStore's single utxo.bin file is already hashed whole by CheckpointDigest; the reference verifies its ledger tables inside each backend's loadSnapshot (ouroboros-consensus 82ecba32 Storage/LedgerDB/V2/InMemory.hs:269-273)."
+   "reason": "Scarab's per-backend checkpoint integrity hook at admission (#1155): RocksDB checkpoints verify SST table block checksums because CheckpointDigest skips table file contents (BlobDB is disabled), while MemoryUtxoStore's single utxo.bin file is already hashed whole by CheckpointDigest; the reference verifies its ledger tables inside each backend's loadSnapshot (ouroboros-consensus 82ecba32 Storage/LedgerDB/V2/InMemory.hs:269-273)."
   },
   {
    "definitions": [

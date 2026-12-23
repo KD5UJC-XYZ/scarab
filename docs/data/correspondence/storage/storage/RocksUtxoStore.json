@@ -35,7 +35,7 @@
    "definitions": [
     "def storage.RocksUtxoStore#verifyCheckpoint"
    ],
-   "reason": "Scarab's RocksDB checkpoint table verification at admission (#1155): opens the checkpoint read-only and runs RocksDB.verifyChecksum() so a damaged SST/blob block is rejected into the snapshot fallback instead of hard-linked into utxo/live; the Haskell reference does not use RocksDB checkpoints."
+   "reason": "Scarab's RocksDB checkpoint SST table verification at admission (#1155): opens the checkpoint read-only and runs RocksDB.verifyChecksum() so a damaged SST block is rejected into the snapshot fallback instead of hard-linked into utxo/live (BlobDB is disabled); the Haskell reference does not use RocksDB checkpoints."
   },
   {
    "definitions": [

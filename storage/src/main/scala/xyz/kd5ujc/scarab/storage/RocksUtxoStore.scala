@@ -515,11 +515,23 @@ final class RocksUtxoStore[F[_]: Sync] private (
     )
   }
 
-  /** Verify every table file's block checksums in the checkpoint `source` by opening it read-only
-    * and running `RocksDB.verifyChecksum()`, so a damaged SST or blob block is refused at admission
-    * rather than hard-linked into the live store to fail on a later read (#1155, mirroring the
-    * reference's `ReadSnapshotDataCorruption` check in `loadSnapshot`, ouroboros-consensus 82ecba32
-    * `Storage/LedgerDB/V2/InMemory.hs:269-273`).
+  /** Verify every SST table file's block checksums in the checkpoint `source` by opening it
+    * read-only and running `RocksDB.verifyChecksum()`, so a damaged SST block is refused at
+    * admission rather than hard-linked into the live store to fail on a later read (#1155,
+    * mirroring the reference's `ReadSnapshotDataCorruption` check in `loadSnapshot`,
+    * ouroboros-consensus 82ecba32 `Storage/LedgerDB/V2/InMemory.hs:269-273`). Scarab's RocksDB
+    * writer leaves BlobDB disabled, so checkpoints contain only SST table files.
+    *
+    * Opening disables paranoid open-time checks, SST stats loading, and open-time file-size checks
+    * (`paranoidChecks = false`, `skipStatsUpdateOnDbOpen = true`,
+    * `skipCheckingSstFileSizesOnDbOpen = true`), so `openReadOnly` reads only `CURRENT` /
+    * `MANIFEST` and never converts a failed SST open or file-size lookup into `Status::Corruption`
+    * via `DBImpl::CheckConsistency`, while deferring all SST reads (footer, index, properties, and
+    * data blocks) to `verifyChecksum()`. Open-time failures and non-`Corruption` scan failures
+    * (such as `IOError` on a missing or unreadable SST file) stay `StorageError.Io` so startup
+    * stops without deleting a snapshot on a transient filesystem error; only
+    * `Status.Code.Corruption` from `verifyChecksum()` itself becomes
+    * [[CheckpointProblem.ChecksumFailed]].
     */
   def verifyCheckpoint(source: Path)(using
       Raise[F, StorageError]
@@ -527,28 +539,39 @@ final class RocksUtxoStore[F[_]: Sync] private (
     val from = source.toNioPath
     val openedCheckpoint =
       for
-        options <- Resource.make(F.blocking(new Options().setMaxOpenFiles(64)))(o =>
-          F.blocking(o.close())
-        )
+        options <- Resource.make(
+          F.blocking(
+            new Options()
+              .setMaxOpenFiles(64)
+              .setParanoidChecks(false)
+              .setSkipStatsUpdateOnDbOpen(true)
+              .setSkipCheckingSstFileSizesOnDbOpen(true)
+          )
+        )(o => F.blocking(o.close()))
         checkpointDb <- Resource.make(F.blocking(RocksDB.openReadOnly(options, from.toString)))(d =>
           F.blocking(d.close())
         )
       yield checkpointDb
-    openedCheckpoint.use(d => F.blocking(d.verifyChecksum())).attempt.flatMap {
-      case Right(()) => F.pure(Right(()))
-      case Left(e: RocksDBException)
-          if e.getStatus != null && e.getStatus.getCode == Status.Code.Corruption =>
-        F.pure(
-          Left(
-            StorageError.UtxoCheckpoint(
-              source.toString,
-              CheckpointProblem.ChecksumFailed(StorageStructureError.RocksFailure(e))
+    openedCheckpoint
+      .use(d => F.blocking(d.verifyChecksum()).attempt)
+      .attempt
+      .flatMap {
+        case Right(Right(())) => F.pure(Right(()))
+        case Right(Left(e: RocksDBException))
+            if e.getStatus != null && e.getStatus.getCode == Status.Code.Corruption =>
+          F.pure(
+            Left(
+              StorageError.UtxoCheckpoint(
+                source.toString,
+                CheckpointProblem.ChecksumFailed(StorageStructureError.RocksFailure(e))
+              )
             )
           )
-        )
-      case Left(e) =>
-        StorageError.Io(source.toString, e).raise[F, Either[StorageError, Unit]]
-    }
+        case Right(Left(e)) =>
+          StorageError.Io(source.toString, e).raise[F, Either[StorageError, Unit]]
+        case Left(e) =>
+          StorageError.Io(source.toString, e).raise[F, Either[StorageError, Unit]]
+      }
 
   def restore(source: Path)(using cats.mtl.Raise[F, StorageError]): F[Boolean] =
     val from = source.toNioPath

@@ -629,7 +629,7 @@ enum CheckpointProblem:
     */
   case DigestMismatch(found: Bytes, recorded: Bytes)
 
-  /** One or more table files of the checkpoint failed RocksDB's checksum verification. */
+  /** One or more SST table files of the checkpoint failed RocksDB's checksum verification. */
   case ChecksumFailed(cause: StorageStructureError.RocksFailure)
 
   def render: String = this match

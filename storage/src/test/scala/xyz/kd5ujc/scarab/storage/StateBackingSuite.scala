@@ -598,6 +598,124 @@ class StateBackingSuite extends CatsEffectSuite:
     }
   }
 
+  test("an open-time RocksDB failure raises StorageError.Io rather than ChecksumFailed (#1155)") {
+    tempDir.use { dir =>
+      val entries = sampleEntries(50)
+      attempt {
+        RocksUtxoStore.resource[IO](dir / "live", 8L * 1024 * 1024).use { store =>
+          val checkpoints = dir / "checkpoints"
+          val backing = new UtxoBacking[IO, MirrorState](store, checkpoints)
+          val cpDir = (checkpoints / StateBacking.stem(anchor)).toNioPath
+          for
+            _ <- store.write(entries.toVector.map((k, v) => k -> Some(v)), 42L)
+            _ <- backing.checkpoint(anchor)
+            // Removing an SST referenced by MANIFEST must fail with StorageError.Io (not
+            // ChecksumFailed) so a missing/unreadable file does not delete a snapshot.
+            _ <- IO.blocking {
+              val found = sstFiles(cpDir)
+              assert(found.nonEmpty, s"expected at least one SST file in $cpDir")
+              JFiles.delete(found.head)
+            }
+            res <- backing.admit(Some(anchor), CheckpointBinding.Legacy)
+          yield res
+        }
+      }.map { result =>
+        assert(
+          result.left.exists(_.isInstanceOf[StorageError.Io]),
+          s"expected StorageError.Io on missing SST, got $result"
+        )
+      }
+    }
+  }
+
+  test("a corrupt CURRENT file during openReadOnly raises StorageError.Io (#1155)") {
+    tempDir.use { dir =>
+      val entries = sampleEntries(20)
+      attempt {
+        RocksUtxoStore.resource[IO](dir / "live", 8L * 1024 * 1024).use { store =>
+          val checkpoints = dir / "checkpoints"
+          val backing = new UtxoBacking[IO, MirrorState](store, checkpoints)
+          val cpDir = (checkpoints / StateBacking.stem(anchor)).toNioPath
+          for
+            _ <- store.write(entries.toVector.map((k, v) => k -> Some(v)), 42L)
+            _ <- backing.checkpoint(anchor)
+            _ <- IO.blocking(JFiles.write(cpDir.resolve("CURRENT"), "MANIFEST-999999\n".getBytes))
+            res <- backing.admit(Some(anchor), CheckpointBinding.Legacy)
+          yield res
+        }
+      }.map { result =>
+        assert(
+          result.left.exists(_.isInstanceOf[StorageError.Io]),
+          s"expected StorageError.Io on open-time CURRENT failure, got $result"
+        )
+      }
+    }
+  }
+
+  test("flipping the SST footer byte is also caught as ChecksumFailed (#1155)") {
+    tempDir.use { dir =>
+      val entries = sampleEntries(200)
+      ok {
+        RocksUtxoStore.resource[IO](dir / "live", 8L * 1024 * 1024).use { store =>
+          val checkpoints = dir / "checkpoints"
+          val backing = new UtxoBacking[IO, MirrorState](store, checkpoints)
+          val cpDir = (checkpoints / StateBacking.stem(anchor)).toNioPath
+          for
+            _ <- store.write(entries.toVector.map((k, v) => k -> Some(v)), 42L)
+            binding <- backing.checkpoint(anchor)
+            _ <- IO.blocking {
+              val sst = sstFiles(cpDir).head
+              val bytes = JFiles.readAllBytes(sst)
+              bytes(bytes.length - 1) = (bytes(bytes.length - 1) ^ 1).toByte
+              JFiles.delete(sst)
+              JFiles.write(sst, bytes)
+            }
+            damaged <- backing.admit(Some(anchor), binding)
+          yield assert(
+            damaged.left.exists {
+              case StorageError.UtxoCheckpoint(_, CheckpointProblem.ChecksumFailed(_)) => true
+              case _                                                                   => false
+            },
+            s"expected ChecksumFailed for damaged SST footer, got $damaged"
+          )
+        }
+      }
+    }
+  }
+
+  test("an unreadable SST file raises StorageError.Io rather than ChecksumFailed (#1155)") {
+    tempDir.use { dir =>
+      val entries = sampleEntries(50)
+      val noRead = java.nio.file.attribute.PosixFilePermissions.fromString("---------")
+      val ownerReadWrite = java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")
+      attempt {
+        RocksUtxoStore.resource[IO](dir / "live", 8L * 1024 * 1024).use { store =>
+          val checkpoints = dir / "checkpoints"
+          val backing = new UtxoBacking[IO, MirrorState](store, checkpoints)
+          val cpDir = (checkpoints / StateBacking.stem(anchor)).toNioPath
+          for
+            _ <- store.write(entries.toVector.map((k, v) => k -> Some(v)), 42L)
+            binding <- backing.checkpoint(anchor)
+            sst <- IO.blocking {
+              val found = sstFiles(cpDir)
+              assert(found.nonEmpty, s"expected at least one SST file in $cpDir")
+              found.head
+            }
+            _ <- IO.blocking(JFiles.setPosixFilePermissions(sst, noRead))
+            res <- backing
+              .admit(Some(anchor), binding)
+              .guarantee(IO.blocking(JFiles.setPosixFilePermissions(sst, ownerReadWrite)).void)
+          yield res
+        }
+      }.map { result =>
+        assert(
+          result.left.exists(_.isInstanceOf[StorageError.Io]),
+          s"expected StorageError.Io on unreadable SST, got $result"
+        )
+      }
+    }
+  }
+
   test("a memory store checkpoint is admitted without invoking RocksDB (#1155)") {
     tempDir.use { dir =>
       val entries = sampleEntries(20)
