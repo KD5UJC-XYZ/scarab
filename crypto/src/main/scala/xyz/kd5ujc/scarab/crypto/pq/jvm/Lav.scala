@@ -112,8 +112,10 @@ object Lav:
       decoded <- LavProof.decode(p.body)
     yield verify(params, verifyingKey, message, value, decoded)).toRight(PqShim.Failure.Malformed)
 
-  /** `Verify` (`core/lav.go:199-213`). */
-  def verify(
+  /** `Verify` (`core/lav.go:199-213`), of an output [[vrfVerify]] parsed: its 32 coefficients, as
+    * `ParseOutput` gives them (`core/lav.go:279-285`); [[vrfVerify]] is the only way in.
+    */
+  private def verify(
       params: Params,
       key: VerifyingKey,
       message: Bytes,

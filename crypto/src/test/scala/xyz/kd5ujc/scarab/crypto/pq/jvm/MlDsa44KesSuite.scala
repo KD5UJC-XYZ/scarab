@@ -208,6 +208,20 @@ class MlDsa44KesSuite extends munit.FunSuite:
     )
   }
 
+  test(
+    "a leaf seed of another size than 32 bytes is malformed in both derivations, as Go refuses it"
+  ) {
+    val message = Bytes.wrap(Array.fill[Byte](10)(1))
+    for
+      derivation <- List(Derivation.Direct, Derivation.ChaCha20)
+      size <- List(0, 16, 31, 33, 64, 2560)
+    do
+      val leaf = Leaf(derivation, Randomness.Deterministic)
+      val seed = Bytes.wrap(Array.fill[Byte](size)(3))
+      assertEquals(leaf.publicKey(seed), Left(Failure.Malformed), s"$derivation, $size bytes")
+      assertEquals(leaf.sign(seed, message), Left(Failure.Malformed), s"$derivation, $size bytes")
+  }
+
   test("the network's FN-DSA-512 constructions keep their sizes") {
     assertEquals(Construction(KesLeaf.FnDsa512, Form.Plain).signatureSize, 2780)
     assertEquals(Construction(KesLeaf.FnDsa512, Form.HashedCompact).signatureSize, 1755)

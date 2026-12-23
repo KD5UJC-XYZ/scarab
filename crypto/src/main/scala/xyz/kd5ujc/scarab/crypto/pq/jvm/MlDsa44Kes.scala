@@ -58,12 +58,20 @@ object MlDsa44Kes:
     /** `rnd` drawn from `random` for every signature: FIPS 204's hedged variant. */
     case Hedged(random: SecureRandom)
 
-  /** A leaf scheme: how its keys come from seeds and how it signs. */
+  /** A leaf scheme: how its keys come from seeds and how it signs. A seed of another size than 32
+    * bytes is `Malformed`, as gouroboros's `checkSeed` refuses one for ML-DSA
+    * (`pqcrypto/sign.go:111-130`): Bouncy Castle would read 2,560 bytes as an encoded private key,
+    * and ChaCha20 would take 16 bytes as its key.
+    */
   final case class Leaf(derivation: Derivation, randomness: Randomness):
     private def privateKey(seed: Bytes): Either[Failure, MLDSAPrivateKeyParameters] =
-      Either
-        .catchNonFatal(new MLDSAPrivateKeyParameters(MLDSAParameters.ml_dsa_44, xi(seed).toArray))
-        .leftMap(Failure.Defect(_))
+      Either.cond(seed.size == SeedSize, seed, Failure.Malformed).flatMap { checked =>
+        Either
+          .catchNonFatal(
+            new MLDSAPrivateKeyParameters(MLDSAParameters.ml_dsa_44, xi(checked).toArray)
+          )
+          .leftMap(Failure.Defect(_))
+      }
 
     private def xi(seed: Bytes): Bytes = derivation match
       case Derivation.Direct   => seed
