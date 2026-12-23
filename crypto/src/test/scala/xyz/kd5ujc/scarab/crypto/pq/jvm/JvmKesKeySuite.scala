@@ -155,7 +155,7 @@ class JvmKesKeySuite extends CatsEffectSuite:
     assertEquals(theirs.evolveTo(64), Left(Failure.PeriodOutOfRange(64)), clue)
     val exhausted = made(SumKesSigning.stored(scheme, leaf, 63, last))
     assertEquals(
-      SumKesSigning.evolved(scheme, leaf, exhausted).left.toOption,
+      SumKesSigning.evolved(leaf, exhausted).left.toOption,
       Some(Failure.PeriodOutOfRange(64)),
       clue
     )
@@ -266,6 +266,22 @@ class JvmKesKeySuite extends CatsEffectSuite:
       assertEquals(counted(JvmOperation.KesKeySign), 2L)
       assertEquals(counted(JvmOperation.KesKeyUpdate), 5L)
       assertEquals(counted(JvmOperation.KesVerify), 0L)
+  }
+
+  test("a made key carries its scheme: it signs, and evolves to a key, of that scheme only") {
+    val m = message(1)
+    for
+      leaf <- FnDsaLeafSigner.Jvm.make[IO]
+      _ <- IO.blocking(schemes.foreach { scheme =>
+        val key = made(SumKesSigning.generate(scheme, leaf, seeds(4)))
+        val next = made(SumKesSigning.evolved(leaf, key))
+        assertEquals((key.scheme, next.scheme, next.period), (scheme, scheme, 1), s"$scheme")
+        val signature = made(SumKesSigning.sign(leaf, next, m))
+        assertEquals(signature.size, SumKes.signatureSize(scheme), s"$scheme")
+        assertEquals(SumKes.verify(scheme, key.root, 1L, m, signature), Right(true), s"$scheme")
+        List(key, next).foreach(_.erase())
+      })
+    yield ()
   }
 
   test("a leaf whose random source throws: the signature is refused, typed, and the key is kept") {

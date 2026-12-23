@@ -24,7 +24,6 @@ import xyz.kd5ujc.scarab.crypto.pq.{PqKesKey, PqKesScheme, PqKind, PqObject}
 final class JvmKesKey private (
     calls: JvmCalls,
     val signer: FnDsaLeafSigner,
-    val scheme: PqKesScheme,
     made: SumKesSigning.Made
 ) extends KesSigningKey:
   import PqKesKey.Failure
@@ -38,6 +37,9 @@ final class JvmKesKey private (
 
   def periods: Int = PqKesKey.Periods
 
+  /** The scheme of the key's data, which every period's key keeps. */
+  val scheme: PqKesScheme = made.scheme
+
   val verificationKey: Bytes = made.root
 
   def toBytes: Bytes = synchronized(Bytes.fromArray(key.data))
@@ -46,7 +48,7 @@ final class JvmKesKey private (
     if forgotten then Left(Failure.Forgotten)
     else
       calls.record(JvmOperation.KesKeySign)
-      SumKesSigning.sign(scheme, signer, key, message).map(JvmKesKey.header(scheme) ++ _)
+      SumKesSigning.sign(signer, key, message).map(JvmKesKey.header(scheme) ++ _)
   }
 
   def evolveTo(target: BigInt): Either[Failure, Unit] = synchronized {
@@ -54,7 +56,7 @@ final class JvmKesKey private (
       if target <= key.period then Right(())
       else
         calls.record(JvmOperation.KesKeyUpdate)
-        SumKesSigning.evolved(scheme, signer, key) match
+        SumKesSigning.evolved(signer, key) match
           case Left(failure) => Left(failure)
           case Right(next) =>
             key.erase()
@@ -66,7 +68,7 @@ final class JvmKesKey private (
   }
 
   def copy: JvmKesKey = synchronized {
-    val other = new JvmKesKey(calls, signer, scheme, key.copied)
+    val other = new JvmKesKey(calls, signer, key.copied)
     if forgotten then other.forget()
     other
   }
@@ -105,7 +107,7 @@ object JvmKesKey:
       data: Array[Byte]
   ): Either[PqKesKey.Failure, JvmKesKey] =
     calls.record(JvmOperation.KesKeyRoot)
-    SumKesSigning.stored(scheme, signer, period, data).map(new JvmKesKey(calls, signer, scheme, _))
+    SumKesSigning.stored(scheme, signer, period, data).map(new JvmKesKey(calls, signer, _))
 
   /** The period-0 key of a 32-byte seed, for the suites. */
   private[scarab] def generated(
@@ -114,7 +116,7 @@ object JvmKesKey:
       scheme: PqKesScheme,
       seed: Bytes
   ): Either[PqKesKey.Failure, JvmKesKey] =
-    SumKesSigning.generate(scheme, signer, seed).map(new JvmKesKey(calls, signer, scheme, _))
+    SumKesSigning.generate(scheme, signer, seed).map(new JvmKesKey(calls, signer, _))
 
   /** The header of a signature object of `scheme` 's algorithm (`Encode`, gouroboros 21e6ecb575
     * `pqcrypto/object.go:171-181`): the version, the identifier big-endian and the kind.

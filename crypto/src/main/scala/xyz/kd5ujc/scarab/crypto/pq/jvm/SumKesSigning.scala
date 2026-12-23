@@ -25,16 +25,20 @@ import xyz.kd5ujc.scarab.crypto.pq.jvm.SumKes.{Construction, Form}
 object SumKesSigning:
   private val SeedSize = 32
 
-  /** A key at `period`: its data, its 32-byte root key and the active leaf's key, of which the
-    * caller owns the array of `data` and the leaf key, and erases both.
+  /** A key of `scheme` at `period`: its data, its 32-byte root key and the active leaf's key, of
+    * which the caller owns the array of `data` and the leaf key, and erases both. The key carries
+    * its scheme, which lays out its data, so that it is signed and evolved in no other.
     */
   final class Made private[jvm] (
+      val scheme: PqKesScheme,
       val period: Int,
       private[jvm] val data: Array[Byte],
       val root: Bytes,
       private[jvm] val leaf: FnDsaLeafSigner.Expanded
   ):
-    private[jvm] def copied: Made = new Made(period, data.clone(), root, leaf.copied)
+    private[jvm] def construction: Construction = Construction.of(scheme)
+
+    private[jvm] def copied: Made = new Made(scheme, period, data.clone(), root, leaf.copied)
 
     private[jvm] def erase(): Unit =
       Arrays.fill(data, 0.toByte)
@@ -63,7 +67,7 @@ object SumKesSigning:
         val data = new Array[Byte](keySize(construction))
         val made = keyGen(construction, signer, SumKes.Depth, owned, data, 0)
         Arrays.fill(owned, 0.toByte)
-        erasedOnFailure(data)(made.map((root, leaf) => new Made(0, data, root, leaf)))
+        erasedOnFailure(data)(made.map((root, leaf) => new Made(scheme, 0, data, root, leaf)))
       }
 
   /** The key a file holds as `[period, data]` (`SecretKeyFromBytes`, `sum_leaf.go:602-635`): the
@@ -91,7 +95,7 @@ object SumKesSigning:
       )
       owned = data.clone()
       leaf <- erasedOnFailure(owned)(activeLeaf(signer, owned))
-    yield new Made(at, owned, rootKey(construction, owned), leaf)
+    yield new Made(scheme, at, owned, rootKey(construction, owned), leaf)
 
   /** The root key of the data of a key of depth 6 (`rootKey`): the top level's two stored keys,
     * combined.
@@ -114,29 +118,23 @@ object SumKesSigning:
   /** `message` signed by `key` at its period (`Sign`, `sum_leaf.go:347-368`): the raw signature,
     * [[SumKes.Construction.signatureSize]] bytes.
     */
-  def sign(
-      scheme: PqKesScheme,
-      signer: FnDsaLeafSigner,
-      key: Made,
-      message: Bytes
-  ): Either[Failure, Bytes] =
-    signed(Construction.of(scheme), signer, SumKes.Depth, key.period, key.data, key.leaf, message)
+  def sign(signer: FnDsaLeafSigner, key: Made, message: Bytes): Either[Failure, Bytes] =
+    signed(key.construction, signer, SumKes.Depth, key.period, key.data, key.leaf, message)
 
   /** The key of the period after `key` 's (`Update`, `sum_leaf.go:446-477`), in data of its own:
     * `key` is left as it is, for its caller to erase. The last period's key has no next
     * (`PeriodOutOfRange` of the period after it), as the reference's is exhausted.
     */
-  def evolved(scheme: PqKesScheme, signer: FnDsaLeafSigner, key: Made): Either[Failure, Made] =
-    val construction = Construction.of(scheme)
+  def evolved(signer: FnDsaLeafSigner, key: Made): Either[Failure, Made] =
     if key.period + 1 >= SumKes.Periods then Left(Failure.PeriodOutOfRange(key.period + 1))
     else
       val data = key.data.clone()
       erasedOnFailure(data)(
-        update(construction, signer, SumKes.Depth, key.period, data, 0)
+        update(key.construction, signer, SumKes.Depth, key.period, data, 0)
           // a period's first leaf is always made by the update; were it not, the seed leading the
           // data is that leaf's
           .flatMap(_.fold(activeLeaf(signer, data))(Right(_)))
-          .map(new Made(key.period + 1, data, key.root, _))
+          .map(new Made(key.scheme, key.period + 1, data, key.root, _))
       )
 
   /** `made`, with `data` erased where it failed. */
