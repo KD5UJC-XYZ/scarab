@@ -11,12 +11,12 @@ import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.crypto.bls.{Certificate, RbHash}
 import xyz.kd5ujc.scarab.ledger.{NodeError, StorageError}
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
 
 /** What the Dijkstra forger reads of the node to certify an endorser block, `partitionMempool` 's
   * arguments beyond the mempool (ouroboros-consensus 2416493b
   * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:734-869`):
-  * whether the store holds an endorser block's closure (`lookupEbClosure`, `:354`), the certificate
+  * an endorser block's closure, if the store holds it (`lookupEbClosure`, `:354`), the certificate
   * the vote state assembled for an announcing block (`queryCert`, `:371`), and the state the parent
   * comes to once the certified closure is applied to it (`resolveAndApplyLeiosClosure`,
   * `:827-835`), which the forger then ticks to the slot, as `tick-ledger-state-after-eb` does
@@ -26,19 +26,21 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
   *   the node's chain state, which the closure's rules read their clock and horizon from
   */
 trait LeiosCertifying[F[_], S]:
-  /** Whether the node holds the endorser block at `point`, its body and its whole closure
+  /** The endorser block at `point`, its body and its whole closure, if the node holds them
     * (`lookupClosure`, `NodeKernel/Forge.hs:716-720`, ouroboros-consensus ee9649b0).
     */
-  def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean]
+  def closure(point: EbPoint)(using
+      Raise[F, StorageError]
+  ): F[Option[LeiosCertifying.HeldClosure]]
 
   /** `queryCert` (`LeiosVoteState.hs:241-243` at 2416493b): the certificate assembled for the
     * announcing block `rbHash`, if its tally reached the quorum.
     */
   def certificate(rbHash: RbHash): F[Option[Certificate]]
 
-  /** `resolveAndApplyLeiosClosure` of the endorser block at `point` on `parent`, the unticked
-    * ledger state of the chain `chain` at its tip `tip`, the parent of the block forged in `slot`:
-    * the closure read from the store and applied to `parent` with the environment of its tip's slot
+  /** `resolveAndApplyLeiosClosure` of the endorser block `held` on `parent`, the unticked ledger
+    * state of the chain `chain` at its tip `tip`, the parent of the block forged in `slot`: the
+    * closure as [[closure]] read it applied to `parent` with the environment of its tip's slot
     * (`Shelley/Ledger/Leios.hs:210-252` at 2416493b). A closure that does not apply is a failure,
     * on which the forger certifies nothing (`NodeKernel/Forge.hs:669-671`, ouroboros-consensus
     * ee9649b0).
@@ -47,24 +49,33 @@ trait LeiosCertifying[F[_], S]:
       chain: S,
       tip: Option[BlockRef],
       parent: NewEpochState[Dijkstra],
-      point: EbPoint,
+      held: LeiosCertifying.HeldClosure,
       slot: BigInt
   )(using Raise[F, StorageError]): F[Either[NodeError, NewEpochState[Dijkstra]]]
 
 object LeiosCertifying:
+  /** An endorser block as the store holds it: its body, the references to its transactions, and its
+    * closure, the transactions, neither decoded yet.
+    */
+  final case class HeldClosure(
+      point: EbPoint,
+      references: Bytes,
+      transactions: Vector[(LeiosTxHash, Bytes)]
+  )
+
   /** A node that holds no closure and assembles no certificate: its forger never certifies, as the
     * reference's does not with an empty LeiosDB, for forgers of tests and nodes without an
     * endorser-block store.
     */
   def none[F[_]: Applicative, S]: LeiosCertifying[F, S] = new LeiosCertifying[F, S]:
-    def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean] =
-      Applicative[F].pure(false)
+    def closure(point: EbPoint)(using Raise[F, StorageError]): F[Option[HeldClosure]] =
+      Applicative[F].pure(None)
     def certificate(rbHash: RbHash): F[Option[Certificate]] = Applicative[F].pure(None)
     def closed(
         chain: S,
         tip: Option[BlockRef],
         parent: NewEpochState[Dijkstra],
-        point: EbPoint,
+        held: HeldClosure,
         slot: BigInt
     )(using Raise[F, StorageError]): F[Either[NodeError, NewEpochState[Dijkstra]]] =
       // no closure is held, so the forger never decides to certify and never asks
@@ -129,8 +140,8 @@ object LeiosCertifying:
     type Result = Either[NodeError, NewEpochState[Dijkstra]]
     Ref.of[F, Vector[Entry[F]]](Vector.empty).map { memo =>
       new LeiosCertifying[F, S]:
-        def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean] =
-          underlying.closureHeld(point)
+        def closure(point: EbPoint)(using Raise[F, StorageError]): F[Option[HeldClosure]] =
+          underlying.closure(point)
 
         def certificate(rbHash: RbHash): F[Option[Certificate]] = underlying.certificate(rbHash)
 
@@ -138,11 +149,11 @@ object LeiosCertifying:
             chain: S,
             tip: Option[BlockRef],
             parent: NewEpochState[Dijkstra],
-            point: EbPoint,
+            held: HeldClosure,
             slot: BigInt
         )(using Raise[F, StorageError]): F[Result] =
-          val key = Applied(tip.map(_.hash), point.hash)
-          val applied = underlying.closed(chain, tip, parent, point, slot)
+          val key = Applied(tip.map(_.hash), held.point.hash)
+          val applied = underlying.closed(chain, tip, parent, held, slot)
           // the entry of this application, dropped only if it is still the one this call made
           def forget(mine: AnyRef): F[Unit] =
             memo.update(_.filterNot(e => e.key == key && (e.state eq mine)))

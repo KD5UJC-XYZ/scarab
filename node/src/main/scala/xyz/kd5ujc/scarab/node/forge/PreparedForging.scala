@@ -6,15 +6,7 @@ import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.CertifyDecision
-import xyz.kd5ujc.scarab.ledger.{
-  ChainError,
-  DijkstraBlockDefect,
-  NodeError,
-  PosixClock,
-  StorageError,
-  VrfCert
-}
-import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
+import xyz.kd5ujc.scarab.ledger.{NodeError, PosixClock, StorageError, VrfCert}
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
 import xyz.kd5ujc.scarab.network.Fibers
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
@@ -94,17 +86,9 @@ private[forge] object PreparedForging:
     case Applied(after: NewEpochState[Dijkstra])
 
   private object Closure:
-    /** The outcome of an application that ended. A closure gone from the store since it was looked
-      * up is not held.
-      */
-    def of(applied: Either[NodeError, NewEpochState[Dijkstra]]): Closure = applied match
-      case Right(after) => Applied(after)
-      case Left(
-            ChainError
-              .DijkstraBlock(_, DijkstraBlockDefect.Closure(_: LeiosClosureDefect.Missing))
-          ) =>
-        NotHeld
-      case Left(cause) => NotApplicable(cause)
+    /** The outcome of an application that ended. */
+    def of(applied: Either[NodeError, NewEpochState[Dijkstra]]): Closure =
+      applied.fold(NotApplicable(_), Applied(_))
 
   sealed trait LookedAhead:
     def slot: BigInt
@@ -206,17 +190,20 @@ private[forge] final class PreparedForging[F[_]: Async](
           _: CertifyDecision.NoCertificate) =>
         ordinary(Certification.Declined(why))
       case CertifyDecision.Certify(cert, point) =>
+        // looked up once, before the slot's time applies, and applied as it was read
+        // (`lookupClosure`, then `applyClosure` in the `timeout`, `:651-664`)
         certifying
-          .closureHeld(point)
-          .ifM(
-            inTime(
-              certifying
-                .closed(parent.chain, parent.tip, parent.unticked, point, slot)
-                .flatMap(closed => Async[F].delay(closed.flatMap(tick))),
-              boundary,
-              changed
-            ),
-            Async[F].pure(Closure.NotHeld)
+          .closure(point)
+          .flatMap(
+            _.fold(Async[F].pure(Closure.NotHeld))(held =>
+              inTime(
+                certifying
+                  .closed(parent.chain, parent.tip, parent.unticked, held, slot)
+                  .flatMap(closed => Async[F].delay(closed.flatMap(tick))),
+                boundary,
+                changed
+              )
+            )
           )
           .flatMap {
             case Closure.Applied(after) =>

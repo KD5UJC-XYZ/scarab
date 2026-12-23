@@ -597,24 +597,25 @@ final class Forger[F[_]: Async, S](
                   Handle
                     .allow[StorageError](
                       certifying
-                        .closureHeld(point)
-                        .ifM(
-                          certifying
-                            .closed(current.state, current.tipRef, unticked, point, slot)
-                            .flatMap {
-                              // the pool's certifying view of the closure, kept until the tip
-                              // changes, on its state ticked to the slot after the tip
-                              case Right(closed) =>
-                                tickDijkstra(closed, slot, geometry).fold(
-                                  _ => F.unit,
-                                  base =>
-                                    dijkstraSnapshots
-                                      .certifying(point.hash, current.tipRef.map(_.hash), base)
-                                )
-                              case Left(_) => F.unit
-                            }
-                            .as(false),
-                          F.pure(true)
+                        .closure(point)
+                        .flatMap(
+                          _.fold(F.pure(true))(held =>
+                            certifying
+                              .closed(current.state, current.tipRef, unticked, held, slot)
+                              .flatMap {
+                                // the pool's certifying view of the closure, kept until the tip
+                                // changes, on its state ticked to the slot after the tip
+                                case Right(closed) =>
+                                  tickDijkstra(closed, slot, geometry).fold(
+                                    _ => F.unit,
+                                    base =>
+                                      dijkstraSnapshots
+                                        .certifying(point.hash, current.tipRef.map(_.hash), base)
+                                  )
+                                case Left(_) => F.unit
+                              }
+                              .as(false)
+                          )
                         )
                     )
                     .rescue(_ => F.pure(false))
@@ -1382,7 +1383,7 @@ final class Forger[F[_]: Async, S](
     prepared.certify match
       case Some(Certification.Declined(CertifyDecision.NoCertificate(_, announcing))) =>
         certifying.certificate(announcing).map(_.isDefined)
-      case Some(Certification.NotHeld(point)) => certifying.closureHeld(point)
+      case Some(Certification.NotHeld(point)) => certifying.closure(point).map(_.isDefined)
       case Some(
             Certification.Declined(
               CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _)
@@ -1794,7 +1795,7 @@ final class Forger[F[_]: Async, S](
       selected <- looked match
         case Some(p) =>
           p.selection.certification.toVector
-            .flatMap(d => DijkstraForge.decided(slot, d))
+            .flatMap(DijkstraForge.decided(_))
             .traverse_(t => perform(hold.line(ForgeEvent.Leios(t))))
             .as((p.selection.body, p.filled.withdrawal, p.selection.certification))
         case None =>
@@ -1875,6 +1876,10 @@ final class Forger[F[_]: Async, S](
         .flatMap(_.fold(d => hold.defect(slot, epoch, d, ids), proceed))
       (block, signedWith) = signed
       _ <- headerHolds(slot, context, block.header, hold)
+      // that the block certifies, reported of a block that passed the check (`:433-439`)
+      _ <- certification
+        .flatMap(DijkstraForge.certified(slot, _))
+        .traverse_(t => perform(hold.line(ForgeEvent.Leios(t))))
       // the endorser block's lines `forgeShelleyBlock` traces once the header is made
       // (`Shelley/Ledger/Forge.hs:124-138, 202-208` at ouroboros-consensus 2416493b)
       _ <- DijkstraForge
@@ -1944,12 +1949,12 @@ final class Forger[F[_]: Async, S](
           case Right(HeaderRules.Outcome.Later(_)) => unjudged(ForgeHeaderProblem.Unforecast(slot))
           case Right(HeaderRules.Outcome.Undecided(defect)) =>
             unjudged(ForgeHeaderProblem.Undecided(defect))
+          case Left(cause) => unjudged(ForgeHeaderProblem.Defect(cause))
         }
 
   /** The block handed to chain selection (`Follower.adoptForged`) and what came of it, its lines
     * held.
     */
-          case Left(cause) => unjudged(ForgeHeaderProblem.Defect(cause))
   private def handover(slot: BigInt, built: Attempted.Built[F, S])(using
       handle: Handle[F, NodeError],
       terminal: Raise[F, Fatal]
@@ -2567,14 +2572,14 @@ object Forger:
     /** W49 has acquired the predecessor for a target slot's prepared transactions. */
     case Preparing(slot: BigInt, tip: ChainSync.Point)
 
+    /** Preparing the block of a slot found led has ended, with a block or without. */
+    case Prepared(slot: BigInt)
+
     /** The scheduler has derived the inputs in force and is about to compute from them. */
     case Inputs(epochs: Vector[BigInt])
 
     /** The forging fiber's wake for a slot has come, and it is about to claim the slot. */
     case Waking(slot: BigInt)
-    /** Preparing the block of a slot found led has ended, with a block or without. */
-    case Prepared(slot: BigInt)
-
 
     /** The forging fiber has claimed a slot and is about to make its early attempt. */
     case Woke(slot: BigInt)
@@ -2785,12 +2790,12 @@ object Forger:
   private[forge] final case class Claims[F[_]](
       mark: BigInt,
       owned: SortedMap[BigInt, Claim[F]],
+      ahead: Option[BigInt],
       taken: Option[Admitted]
   ):
     /** The next slot on the way to `latest`, the publication the slot driver takes, which is kept
       * as `taken`; the mark just before that slot: the slots passed over on the way are settled
       * with no outcome.
-      ahead: Option[BigInt],
       */
     def take(latest: Admitted): (Claims[F], Next[F]) =
       val took = copy(taken = Some(latest))

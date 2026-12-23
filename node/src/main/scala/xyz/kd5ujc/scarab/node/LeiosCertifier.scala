@@ -17,10 +17,9 @@ import xyz.kd5ujc.scarab.storage.{LeiosStore, UtxoReadView, UtxoStore}
 /** The node's [[LeiosCertifying]]: its endorser-block store, its vote state (`queryCert`), and the
   * certified closure applied as block application applies it ([[MirrorDijkstra.closedForForging]]),
   * the stored outputs it reads fetched from `utxoStore` first (`readTables` of the forker at the
-  * parent, ouroboros-consensus 2416493b `NodeKernel/Forge.hs:761, 833`). Whether a closure is held
-  * is the store's read of the body and of the closure, the reads the reference's forge takes
-  * (`lookupClosure`, `NodeKernel/Forge.hs:716-720`, ouroboros-consensus ee9649b0), and the closure
-  * applied is the one block application reads.
+  * parent, ouroboros-consensus 2416493b `NodeKernel/Forge.hs:761, 833`). A closure is held if the
+  * store holds the body and the closure, the reads the reference's forge takes (`lookupClosure`,
+  * `NodeKernel/Forge.hs:716-720`, ouroboros-consensus ee9649b0).
   */
 object LeiosCertifier:
   def apply[F[_]: Sync](
@@ -29,11 +28,13 @@ object LeiosCertifier:
       utxoStore: Option[UtxoReadView[F]],
       env: (MirrorState, BigInt) => MirrorDijkstra.Env
   ): LeiosCertifying[F, MirrorState] = new LeiosCertifying[F, MirrorState]:
-    def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean] =
+    def closure(point: EbPoint)(using
+        Raise[F, StorageError]
+    ): F[Option[LeiosCertifying.HeldClosure]] =
       (
         store.lookupEbBody(point)(using LeiosStorage.lifted[F]),
         store.lookupEbClosure(point)(using LeiosStorage.lifted[F])
-      ).mapN((body, closure) => body.isDefined && closure.isDefined)
+      ).mapN((_, _).mapN(LeiosCertifying.HeldClosure(point, _, _)))
 
     def certificate(rbHash: RbHash): F[Option[Certificate]] = certificates(rbHash)
 
@@ -41,31 +42,31 @@ object LeiosCertifier:
         chain: MirrorState,
         tip: Option[BlockRef],
         parent: NewEpochState[Dijkstra],
-        point: EbPoint,
+        held: LeiosCertifying.HeldClosure,
         slot: BigInt
     )(using Raise[F, StorageError]): F[Either[NodeError, NewEpochState[Dijkstra]]] =
-      (
-        store.lookupEbBody(point)(using LeiosStorage.lifted[F]),
-        store.lookupEbClosure(point)(using LeiosStorage.lifted[F])
-      ).tupled.flatMap { (references, stored) =>
-        val resolved = DijkstraClosure.resolveEndorserBlock(point.hash, references, stored)
-        val reads = resolved.fold(_ => Set.empty, eb => MirrorDijkstra.inputs(eb.transactions))
-        val ls = parent.es.ls
-        UtxoStore.complete(utxoStore, ls.utxo.utxo.utxo, reads).flatMap { utxo =>
-          val read = parent.copy[Dijkstra](es =
-            parent.es
-              .copy[Dijkstra](ls = ls.copy[Dijkstra](utxo = ls.utxo.copy(utxo = UtxoTables(utxo))))
+      val resolved = DijkstraClosure.resolveEndorserBlock(
+        held.point.hash,
+        Some(held.references),
+        Some(held.transactions)
+      )
+      val reads = resolved.fold(_ => Set.empty, eb => MirrorDijkstra.inputs(eb.transactions))
+      val ls = parent.es.ls
+      UtxoStore.complete(utxoStore, ls.utxo.utxo.utxo, reads).flatMap { utxo =>
+        val read = parent.copy[Dijkstra](es =
+          parent.es
+            .copy[Dijkstra](ls = ls.copy[Dijkstra](utxo = ls.utxo.copy(utxo = UtxoTables(utxo))))
+        )
+        tip
+          .traverse(t =>
+            SlotNo.fromBigInt(t.slot).leftMap(e => ChainError.StateOutOfRange(slot, e))
           )
-          tip
-            .traverse(t =>
-              SlotNo.fromBigInt(t.slot).leftMap(e => ChainError.StateOutOfRange(slot, e))
-            )
-            .fold(
-              e => Sync[F].pure(Left(e)),
-              tipSlot =>
-                Sync[F].blocking(
-                  MirrorDijkstra.closedForForging(env(chain, slot), point, resolved, read, tipSlot)
-                )
-            )
-        }
+          .fold(
+            e => Sync[F].pure(Left(e)),
+            tipSlot =>
+              Sync[F].blocking(
+                MirrorDijkstra
+                  .closedForForging(env(chain, slot), held.point, resolved, read, tipSlot)
+              )
+          )
       }

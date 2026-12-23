@@ -556,14 +556,17 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
       case other => fail(s"no Shelley-based ledger: $other")
     // the vote state holds the recorded certificate for the parent, the store the closure
     val certifyingSource = new LeiosCertifying[F, MirrorState]:
-      def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean] = Right(true)
+      def closure(point: EbPoint)(using
+          Raise[F, StorageError]
+      ): F[Option[LeiosCertifying.HeldClosure]] =
+        Right(Some(LeiosCertifying.HeldClosure(point, Bytes.empty, Vector.empty)))
       def certificate(rb: RbHash): F[Option[Certificate]] =
         Right(Option.when(Some(rb.bytes) == header.prevHash)(cert))
       def closed(
           chain: MirrorState,
           t: Option[BlockRef],
           p: NewEpochState[Dijkstra],
-          point: EbPoint,
+          held: LeiosCertifying.HeldClosure,
           slot: BigInt
       )(using Raise[F, StorageError]): F[Either[NodeError, NewEpochState[Dijkstra]]] =
         Right(Right(p))

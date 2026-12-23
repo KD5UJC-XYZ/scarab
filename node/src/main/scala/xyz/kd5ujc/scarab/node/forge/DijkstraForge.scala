@@ -13,9 +13,17 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VersionWord16
 }
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
-import xyz.kd5ujc.scarab.ledger.{ForgeCertifyProblem, ForgeError, NodeError, PosixClock}
+import xyz.kd5ujc.scarab.ledger.{
+  ChainError,
+  DijkstraBlockDefect,
+  ForgeCertifyProblem,
+  ForgeError,
+  NodeError,
+  PosixClock
+}
 import xyz.kd5ujc.scarab.ledger.StorageError
 import xyz.kd5ujc.scarab.ledger.era.EraPParams
+import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
@@ -174,7 +182,15 @@ object DijkstraForge:
         // revalidated on the closure; without it, the closure applied and the pool revalidated here
         val revalidated =
           for
-            closed <- certifying.closed(parent.chain, parent.tip, parent.unticked, announced, slot)
+            held <- certifying.closure(announced)
+            closed <- held.fold(
+              Monad[F].pure(
+                (ChainError.DijkstraBlock(
+                  slot,
+                  DijkstraBlockDefect.Closure(LeiosClosureDefect.ReferencesMissing(announced.hash))
+                ): NodeError).asLeft[NewEpochState[Dijkstra]]
+              )
+            )(certifying.closed(parent.chain, parent.tip, parent.unticked, _, slot))
             after <- closed
               .flatMap(tickAfter)
               .fold(e => fatal.raise[Fatal, NewEpochState[Dijkstra]](Fatal.of(e)), Monad[F].pure)
@@ -210,30 +226,36 @@ object DijkstraForge:
             )
           }
 
-  /** The lines the forge traces of what preparing the block of `slot` came to about certifying: why
-    * it certifies nothing, `TraceNoLeiosCert`, `TraceNoEndorserBlock` or
-    * `TraceEndorserBlockNotApplicable`, or that its closure's application was cut short,
-    * `TraceEndorserBlockCutShort` (`NodeKernel/Forge.hs:644-670`, ouroboros-consensus ee9649b0),
-    * and, for a block that certifies, `TraceLeiosBlockCertified` of rc-2026w47
-    * (`NodeKernel/Forge.hs:383` at 2416493b).
+  /** The line the forge traces of what preparing a block came to about certifying: why it certifies
+    * nothing, `TraceNoLeiosCert`, `TraceNoEndorserBlock` or `TraceEndorserBlockNotApplicable`, or
+    * that its closure's application was cut short, `TraceEndorserBlockCutShort`
+    * (`NodeKernel/Forge.hs:644-670`, ouroboros-consensus ee9649b0).
     */
-  def decided(slot: BigInt, certification: Certification): Vector[LeiosForgeTrace] =
+  def decided(certification: Certification): Option[LeiosForgeTrace] =
     certification match
       case Certification.Declined(CertifyDecision.NoCertificate(point, announcing)) =>
-        Vector(LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, announcing.bytes))
-      case Certification.Declined(CertifyDecision.NothingAnnounced) |
-          Certification.Declined(CertifyDecision.TooEarly(_, _)) =>
-        Vector.empty
-      case Certification.NotHeld(point) => Vector(LeiosForgeTrace.NoEndorserBlock(point))
+        Some(LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, announcing.bytes))
+      case Certification.NotHeld(point) => Some(LeiosForgeTrace.NoEndorserBlock(point))
       case Certification.NotApplicable(point, cause) =>
-        Vector(LeiosForgeTrace.EndorserBlockNotApplicable(point, cause))
-      case Certification.CutShort(_, point) =>
-        Vector(
-          LeiosForgeTrace.EndorserBlockCutShort(point),
-          LeiosForgeTrace.BlockCertified(slot, point)
-        )
-      case Certification.Certifying(_, point) =>
-        Vector(LeiosForgeTrace.BlockCertified(slot, point))
+        Some(LeiosForgeTrace.EndorserBlockNotApplicable(point, cause))
+      case Certification.CutShort(_, point) => Some(LeiosForgeTrace.EndorserBlockCutShort(point))
+      case Certification.Declined(
+            CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _)
+          ) | Certification.Certifying(_, _) =>
+        None
+
+  /** The line of a forged block that certifies, once its header passed the check
+    * (`TraceForgedBlock`'s certified announcement, `NodeKernel/Forge.hs:433-439`,
+    * ouroboros-consensus ee9649b0), as `TraceLeiosBlockCertified` of rc-2026w47
+    * (`NodeKernel/Forge.hs:383` at 2416493b).
+    */
+  def certified(slot: BigInt, certification: Certification): Option[LeiosForgeTrace] =
+    certification match
+      case Certification.CutShort(_, point)   => Some(LeiosForgeTrace.BlockCertified(slot, point))
+      case Certification.Certifying(_, point) => Some(LeiosForgeTrace.BlockCertified(slot, point))
+      case Certification.Declined(_) | Certification.NotHeld(_) |
+          Certification.NotApplicable(_, _) =>
+        None
 
   /** The lines `forgeShelleyBlock` traces of the block `rbHash` forged in `slot` with `body`
     * (`Shelley/Ledger/Forge.hs:124-138, 202-208`, ouroboros-consensus 2416493b): for an endorser

@@ -5,14 +5,15 @@ import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
 import xyz.kd5ujc.scarab.ledger.era.Version
 import cats.data.NonEmptyVector
 import cats.effect.{Deferred, IO, Ref}
-import cats.mtl.{Handle, Raise}
+import cats.mtl.{Handle, Raise, Stateful}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
+import fs2.concurrent.SignallingRef
 import io.circe.parser
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.consensus.BlockRef
+import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
 import xyz.kd5ujc.scarab.consensus.leios.{CertifyDecision, LeiosCertification, TipCommittee}
 import xyz.kd5ujc.scarab.consensus.state.{EraLedgerState, MirrorState, MirrorStep}
@@ -27,9 +28,11 @@ import xyz.kd5ujc.scarab.ledger.{
   ForgeError,
   ForgeProtocolProblem,
   Header,
+  HeaderError,
   LeiosBlock,
   LeiosHeader,
   NodeError,
+  Praos2Error,
   StorageError,
   TestLedger,
   VrfCert
@@ -50,7 +53,10 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64
 }
 import xyz.kd5ujc.scarab.node.{
+  BlockPool,
+  BlockSelection,
   Fatal,
+  Follower,
   LeiosCertifier,
   LeiosFetchRig,
   LeiosVotes,
@@ -60,7 +66,9 @@ import xyz.kd5ujc.scarab.node.{
   MirrorRules,
   NodeHeaderRules,
   NodeHeaderState,
-  NodeSetup
+  NodeSetup,
+  RefStateful,
+  WorkerTesting
 }
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.mempool.{
@@ -463,6 +471,21 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
     )
 
+  /** The endorser block at `point`, which `certifying` holds, applied as the forger applies it. */
+  private def closedAt(
+      certifying: LeiosCertifying[IO, MirrorState],
+      parent: DijkstraParent[MirrorState],
+      point: EbPoint,
+      slot: BigInt
+  ): IO[Either[NodeError, NewEpochState[Dijkstra]]] =
+    certifying
+      .closure(point)
+      .flatMap(
+        _.fold(IO(fail(s"$point is not held")))(
+          certifying.closed(parent.chain, parent.tip, parent.unticked, _, slot)
+        )
+      )
+
   private def closureOf(e: BlockBuilder.Endorsing) = Map(
     e.forged.point -> e.forged.closure.toVector
   )
@@ -562,11 +585,11 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(at, CertifyDecision.Certify(certificate, point))
       assertEquals(later, CertifyDecision.Certify(certificate, point))
       assertEquals(
-        DijkstraForge.decided(
+        DijkstraForge.certified(
           forged.slot + gap,
           Certification.Certifying(certificate, point)
         ),
-        Vector(LeiosForgeTrace.BlockCertified(forged.slot + gap, point))
+        Some(LeiosForgeTrace.BlockCertified(forged.slot + gap, point))
       )
   }
 
@@ -682,12 +705,11 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(nothing, CertifyDecision.NothingAnnounced)
       assertEquals(
         DijkstraForge.decided(
-          slot,
           Certification.Declined(
             CertifyDecision.NoCertificate(point, RbHash.fromBytes(forged.header.hash).get)
           )
         ),
-        Vector(LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, forged.header.hash))
+        Some(LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, forged.header.hash))
       )
       split.body match
         case BlockBuilder.Assembly.InDijkstra(body, endorsing) =>
@@ -732,9 +754,8 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               )
             ) *> LeiosStoreSuite.promotedAlone(store, point)
             evicted <- decide(parent, slot, certifying)
-            applied <- certifying.closed(parent.chain, parent.tip, parent.unticked, point, slot)
-            held <- certifier(closureOf(endorsing), all)
-              .closed(parent.chain, parent.tip, parent.unticked, point, slot)
+            applied <- closedAt(certifying, parent, point, slot)
+            held <- closedAt(certifier(closureOf(endorsing), all), parent, point, slot)
           yield
             val certificate = cert.getOrElse(fail("no certificate of four votes"))
             assertEquals(
@@ -814,16 +835,16 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       requests: Ref[IO, Vector[RbHash]],
       certifying: LeiosCertifying[IO, MirrorState]
   ): LeiosCertifying[IO, MirrorState] = new LeiosCertifying[IO, MirrorState]:
-    def closureHeld(point: EbPoint)(using Raise[IO, StorageError]) = certifying.closureHeld(point)
+    def closure(point: EbPoint)(using Raise[IO, StorageError]) = certifying.closure(point)
     def certificate(rbHash: RbHash) =
       requests.update(_ :+ rbHash) *> certifying.certificate(rbHash)
     def closed(
         chain: MirrorState,
         t: Option[BlockRef],
         p: NewEpochState[Dijkstra],
-        point: EbPoint,
+        held: LeiosCertifying.HeldClosure,
         s: BigInt
-    )(using Raise[IO, StorageError]) = certifying.closed(chain, t, p, point, s)
+    )(using Raise[IO, StorageError]) = certifying.closed(chain, t, p, held, s)
 
   /** `certifying` with the closure's application replaced by `application`. */
   private def applying(
@@ -832,13 +853,13 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         Either[NodeError, NewEpochState[Dijkstra]]
       ]
   ): LeiosCertifying[IO, MirrorState] = new LeiosCertifying[IO, MirrorState]:
-    def closureHeld(point: EbPoint)(using Raise[IO, StorageError]) = certifying.closureHeld(point)
+    def closure(point: EbPoint)(using Raise[IO, StorageError]) = certifying.closure(point)
     def certificate(rbHash: RbHash) = certifying.certificate(rbHash)
     def closed(
         chain: MirrorState,
         t: Option[BlockRef],
         p: NewEpochState[Dijkstra],
-        point: EbPoint,
+        held: LeiosCertifying.HeldClosure,
         s: BigInt
     )(using Raise[IO, StorageError]) = application(p)
 
@@ -889,7 +910,9 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     case other => fail(s"not a Dijkstra body: $other")
 
   private def linesOf(slot: BigInt, selection: PreparedForging.Selection): Vector[LeiosForgeTrace] =
-    selection.certification.toVector.flatMap(DijkstraForge.decided(slot, _))
+    selection.certification.toVector.flatMap(c =>
+      DijkstraForge.decided(c).toVector ++ DijkstraForge.certified(slot, c)
+    )
 
   /** A scenario's chain after block 39: its last block and the state after it, with the endorser
     * block each block announces, newest first.
@@ -1045,21 +1068,6 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       )
   }
 
-  test("a closure gone from the store when it is applied is not held: an ordinary block") {
-    val missing = xyz.kd5ujc.scarab.ledger.DijkstraBlockDefect.Closure(
-      xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect.Missing(ebHash(1))
-    )
-    for
-      c <- certifiable
-      (after, tip, slot, point, _, real) = c
-      gone = xyz.kd5ujc.scarab.ledger.ChainError.DijkstraBlock(slot, missing)
-      out <- prepared(after, tip, slot, applying(real, _ => IO.pure(Left(gone))))
-    yield
-      val (selection, _) = out.getOrElse(fail("nothing prepared"))
-      assertEquals(carried(selection), (None, Vector(tx.id), Vector.empty))
-      assertEquals(linesOf(slot, selection), Vector(LeiosForgeTrace.NoEndorserBlock(point)))
-  }
-
   test(
     "the slot begins while the closure applies: the block certifies with no transactions, and does " +
       "not wait for the application"
@@ -1111,6 +1119,40 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(lacking.flatMap(_._1.certification), Some(Certification.NotHeld(point)))
   }
 
+  // one `lookupClosure`, whose closure is the one applied (`NodeKernel/Forge.hs:651-664` at ee9649b0)
+  test("the closure is read once to prepare a block, applied before or not") {
+    def counting(closures: Map[EbPoint, Vector[(LeiosTxHash, Bytes)]], reads: Ref[IO, Int]) =
+      val held = MirrorDijkstraSuite.Holding(closures)
+      new xyz.kd5ujc.scarab.storage.UnexpectedLeiosStore("not read by the certifier"):
+        override def lookupEbBody(point: EbPoint)(using
+            Raise[IO, xyz.kd5ujc.scarab.storage.LeiosStoreError]
+        ) = held.lookupEbBody(point)
+        override def lookupEbClosure(point: EbPoint)(using
+            Raise[IO, xyz.kd5ujc.scarab.storage.LeiosStoreError]
+        ) = reads.update(_ + 1) *> held.lookupEbClosure(point)
+    for
+      a <- announcing
+      (forged, endorsing, after) = a
+      tip = refOf(forged.header)
+      slot = forged.slot + gap
+      vs <- votes(after, tip.hash, Vector(0, 1, 2, 3))
+      reads <- Ref.of[IO, Int](0)
+      memo <- LeiosCertifying.memoized(storeCertifier(counting(closureOf(endorsing), reads), vs))
+      cold <- prepared(after, tip, slot, memo)
+      first <- reads.getAndSet(0)
+      warm <- prepared(after, tip, slot, memo)
+      second <- reads.get
+    yield
+      val point = endorsing.forged.point
+      List(cold, warm).foreach(out =>
+        assertEquals(
+          linesOf(slot, out.getOrElse(fail("nothing prepared"))._1),
+          Vector(LeiosForgeTrace.BlockCertified(slot, point))
+        )
+      )
+      assertEquals((first, second), (1, 1))
+  }
+
   test("the tip changes while the closure applies: nothing is prepared") {
     for
       c <- certifiable
@@ -1156,6 +1198,182 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         tipHash = Some(tip.hash)
       )
       .flatTap(_.add(submitted, Source.Local).map(added => assert(added.isRight, added)))
+
+  // --- the live forger (`runForge` and `forge`, ouroboros-consensus ee9649b0) -------------------
+
+  /** What a live forger did: its events, the endorser blocks it handed on, the blocks written to
+    * the received store, and the pool it left.
+    */
+  private final case class Ran(
+      events: Vector[ForgeEvent],
+      handedOn: Vector[AnnouncedEb],
+      received: Vector[Bytes],
+      pool: MempoolState
+  ):
+    def leios: Vector[LeiosForgeTrace] = events.collect { case ForgeEvent.Leios(t) => t }
+    def loop: Vector[ForgeTrace] = events.collect { case ForgeEvent.Loop(t) => t }
+
+  /** The forger as the node runs it, with the selection worker and its received store, on the chain
+    * whose tip is `tip` with the state `after`, from the slot before `slot`, which the pool does
+    * not lead, until `slot` is settled. The pool's operational certificate has the number
+    * `counter`.
+    */
+  private def live(
+      after: MirrorState,
+      tip: BlockRef,
+      slot: BigInt,
+      certifying: LeiosCertifying[IO, MirrorState],
+      counter: Long = 0
+  ): IO[Ran] =
+    given xyz.kd5ujc.scarab.node.read.TxClock[MirrorState] = setup.txClock
+    val signable =
+      Bytes.fromArray(
+        kes.verificationKey.toArray ++ java.nio.ByteBuffer
+          .allocate(16)
+          .putLong(counter)
+          .putLong(0)
+          .array
+      )
+    val start = geometry.slotStart(slot - 1)
+    assertEquals(led(inputsOf(after, tip), slot - 1), None)
+    cats.effect.testkit.TestControl.executeEmbed(
+      Handle
+        .allow[NodeError] {
+          for
+            ref <- SignallingRef.of[IO, VolatileChain[MirrorState]](
+              VolatileChain(geometry.k.toInt, Anchor(Some(tip), after), Vector.empty)
+            )
+            given Stateful[IO, VolatileChain[MirrorState]] = RefStateful(ref)
+            follower <- Follower.create[IO, MirrorState](
+              new MirrorRules[IO](
+                setup.praos,
+                setup.globals,
+                setup.byronRules,
+                setup.handOver,
+                setup.byronHistory,
+                PlutusBackend.default
+              ),
+              _ => IO.unit,
+              geometry
+            )
+            blocks <- WorkerTesting.pool(follower)
+            mempool <- poolAt(after, tip)
+            snapshots <- DijkstraSnapshots.ofPool[IO](mempool, None, IO.pure(envOf(after, slot)))
+            events <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
+            handedOn <- Ref.of[IO, Vector[AnnouncedEb]](Vector.empty)
+            received <- Ref.of[IO, Vector[Bytes]](Vector.empty)
+            // the forger owns and erases its keys
+            credentials <- IO(
+              PoolCredentials(
+                Draft03Prover.SigningKey.fromBytes(vrf.toBytes).toOption.get,
+                kes.copy,
+                Header.OpCert(kes.verificationKey, counter, 0, cold.sign(signable)),
+                cold.vkey
+              )
+            )
+            forger <- Forger.create[IO, MirrorState](
+              setup.praos,
+              setup.globals.copy(referenceBuild = build),
+              PlutusBackend.default,
+              protocolVersion,
+              credentials,
+              follower,
+              mempool,
+              rules,
+              e => events.update(_ :+ e),
+              PreparationLeadSlots.OneSlotBefore,
+              now = Some(IO.realTimeInstant.map(t => start.plusMillis(t.toEpochMilli))),
+              chains = Some(ref),
+              dijkstraSnapshots = Some(snapshots),
+              onForgedEb =
+                Some((announcing, eb) => handedOn.update(_ :+ AnnouncedEb(announcing, eb))),
+              certifying = Some(certifying),
+              poolEnvironment = Some(IO.pure(envOf(after, slot)))
+            )
+            storing = new BlockSelection.Before[IO]:
+              def prepare(header: Header, raw: Bytes, matched: BlockPool.Matched)(using
+                  Raise[IO, NodeError]
+              ) = IO.pure(None)
+              def store(header: Header, raw: Bytes, matched: BlockPool.Matched)(using
+                  Raise[IO, NodeError]
+              ) = received.update(_ :+ raw)
+              def ahead(header: Header, raw: Bytes) = IO.unit
+              def passed(header: Header) = IO.unit
+            _ <- WorkerTesting
+              .selection(follower, blocks, before = storing)
+              .surround(
+                forger.run.start.flatMap(worker =>
+                  forger.settledThrough.discrete
+                    .find(_ >= slot)
+                    .compile
+                    .drain
+                    .guarantee(worker.cancel)
+                )
+              )
+            ran <- (events.get, handedOn.get, received.get, mempool.snapshot).mapN(Ran(_, _, _, _))
+          yield ran
+        }
+        .rescue(e => IO(fail(e.message)))
+    )
+
+  private def leiosBlock(raw: Bytes): LeiosBlock =
+    LeiosBlock.decode(raw).fold(e => fail(e.message), identity)
+
+  test(
+    "a live forger without the closure of the certified endorser block forges an ordinary block"
+  ) {
+    for
+      c <- certifiable
+      (after, tip, slot, point, _, _) = c
+      vs <- votes(after, tip.hash, Vector(0, 1, 2, 3))
+      ran <- live(after, tip, slot, certifier(Map.empty, vs))
+    yield
+      assertEquals(ran.leios, Vector(LeiosForgeTrace.NoEndorserBlock(point)))
+      assertEquals(ran.received.size, 1, ran.events.toString)
+      val block = leiosBlock(ran.received.head)
+      assertEquals(block.header.slot, slot)
+      assert(!block.header.leios.blockBodyContainsLeiosCert)
+      assertEquals(block.leiosCertificate.isDefined, false)
+      assertEquals(DijkstraEraTxs.ofBlock(ran.received.head).map(_.id), Vector(tx.id))
+      assertEquals(ran.handedOn, Vector.empty)
+  }
+
+  // `validateHeader` runs before `onForgedLeiosEb` and `addBlockAsync` (ouroboros-consensus
+  // ee9649b0 `NodeKernel/Forge.hs:399-455`), and only a block that passed it is reported as
+  // certifying (`:433-439`)
+  test("a live forger sends neither the endorser block nor the block whose header is invalid") {
+    for
+      c <- certifiable
+      (after, tip, slot, point, _, real) = c
+      // a closure that leaves the pool's transaction to the endorser block
+      certifying = applying(real, nes => IO.pure(Right(nes)))
+      valid <- live(after, tip, slot, certifying)
+      refused <- live(after, tip, slot, certifying, counter = 7)
+    yield
+      assertEquals(valid.handedOn.map(_.forged.point.slot.toBigInt), Vector(slot))
+      assertEquals(valid.received.size, 1, valid.events.toString)
+      assert(leiosBlock(valid.received.head).header.leios.blockBodyContainsLeiosCert)
+      assert(leiosBlock(valid.received.head).leiosCertificate.isDefined)
+      assertEquals(
+        valid.leios.collect { case t: LeiosForgeTrace.BlockCertified => t },
+        Vector(LeiosForgeTrace.BlockCertified(slot, point))
+      )
+      assertEquals(refused.handedOn, Vector.empty)
+      assertEquals(refused.received, Vector.empty)
+      assertEquals(refused.leios, Vector.empty)
+      assertEquals(
+        refused.loop.collect { case ForgeTrace.ForgedInvalidBlock(s, _, why) => s -> why },
+        Vector(
+          slot -> ForgedInvalid.Header(
+            HeaderError.Praos2(
+              Praos2Error.CounterOverIncremented(Word64.fromUnsigned(0), Word64.fromUnsigned(7))
+            )
+          )
+        )
+      )
+      assertEquals(refused.loop.collect { case t: ForgeTrace.ForgedBlock => t }, Vector.empty)
+      assertEquals(refused.pool.entries.size, 1)
+  }
 
   test(
     "a certifying block from the committee's votes passes the Leios checks, Praos2's header rules, BlockFetch's and block application"
@@ -1345,13 +1563,13 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       real = certifier(closureOf(endorsing), vs)
       // the same decision with a closure that changes nothing: the pool's transaction applies then
       unchanged = new LeiosCertifying[IO, MirrorState]:
-        def closureHeld(point: EbPoint)(using Raise[IO, StorageError]) = real.closureHeld(point)
+        def closure(point: EbPoint)(using Raise[IO, StorageError]) = real.closure(point)
         def certificate(rbHash: RbHash) = real.certificate(rbHash)
         def closed(
             chain: MirrorState,
             t: Option[BlockRef],
             p: NewEpochState[Dijkstra],
-            point: EbPoint,
+            held: LeiosCertifying.HeldClosure,
             s: BigInt
         )(using Raise[IO, StorageError]) =
           IO.pure(Right(p))
@@ -1397,16 +1615,21 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       runs: Ref[IO, Int],
       result: Int => Raise[IO, StorageError] ?=> IO[Either[NodeError, NewEpochState[Dijkstra]]]
   ): LeiosCertifying[IO, MirrorState] = new LeiosCertifying[IO, MirrorState]:
-    def closureHeld(point: EbPoint)(using Raise[IO, StorageError]) = IO.pure(true)
+    def closure(point: EbPoint)(using Raise[IO, StorageError]) =
+      IO.pure(Some(held(point)))
     def certificate(rbHash: RbHash) = IO.pure(None)
     def closed(
         chain: MirrorState,
         t: Option[BlockRef],
         p: NewEpochState[Dijkstra],
-        point: EbPoint,
+        held: LeiosCertifying.HeldClosure,
         s: BigInt
     )(using Raise[IO, StorageError]) =
       runs.updateAndGet(_ + 1).flatMap(n => result(n))
+
+  /** The endorser block at `point` with nothing in it, for a certifier that does not read it. */
+  private def held(point: EbPoint) =
+    LeiosCertifying.HeldClosure(point, Bytes.empty, Vector.empty)
 
   private def ebHash(b: Int): EbHash =
     EbHash.fromBytes(Bytes.fromArray(Array.fill[Byte](32)(b.toByte)))
@@ -1421,7 +1644,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       state,
       tip,
       nesOf(state),
-      EbPoint(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(BigInt(1)), eb),
+      held(EbPoint(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(BigInt(1)), eb)),
       BigInt(1)
     )
 
@@ -1442,11 +1665,11 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       vs <- votes(after, announcingBlock.header.hash, Vector(0, 1, 2, 3))
       real = certifier(closureOf(endorsing), vs)
       memo <- LeiosCertifying.memoized(real)
-      fresh <- real.closed(parent.chain, parent.tip, parent.unticked, point, slot)
-      later <- real.closed(parent.chain, parent.tip, parent.unticked, point, slot + 3)
+      fresh <- closedAt(real, parent, point, slot)
+      later <- closedAt(real, parent, point, slot + 3)
       // warmed in the slot after the tip, as the forger warms it, then asked for when it forges
-      warmed <- memo.closed(parent.chain, parent.tip, parent.unticked, point, tip.slot + 1)
-      forged <- memo.closed(parent.chain, parent.tip, parent.unticked, point, slot)
+      warmed <- closedAt(memo, parent, point, tip.slot + 1)
+      forged <- closedAt(memo, parent, point, slot)
     yield
       assert(fresh.isRight, fresh.toString)
       assertEquals(later, fresh)
@@ -1649,8 +1872,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         case CertifyDecision.Certify(_, p) => p
         case other                         => fail(s"not certified: $other")
       vs <- votes(after, announcingBlock.header.hash, Vector(0, 1, 2, 3))
-      closed <- certifier(closureOf(endorsing), vs)
-        .closed(parent.chain, parent.tip, parent.unticked, point, judged)
+      closed <- closedAt(certifier(closureOf(endorsing), vs), parent, point, judged)
       applied = closed.fold(e => fail(e.toString), identity)
       mempool <- poolAt(after, tip)
       held <- mempool.snapshot
@@ -1739,8 +1961,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         case CertifyDecision.Certify(_, p) => p
         case other                         => fail(s"not certified: $other")
       vs <- votes(after, announcingBlock.header.hash, Vector(0, 1, 2, 3))
-      closed <- certifier(closureOf(endorsing), vs)
-        .closed(parent.chain, parent.tip, parent.unticked, point, judged)
+      closed <- closedAt(certifier(closureOf(endorsing), vs), parent, point, judged)
       base = ticked(closed.fold(e => fail(e.toString), identity), judged)
       mempool <- poolAt(after, tip)
       // the view is built on an empty pool, and the transaction is held after it
