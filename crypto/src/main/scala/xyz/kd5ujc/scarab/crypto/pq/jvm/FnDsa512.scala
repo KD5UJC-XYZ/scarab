@@ -214,7 +214,7 @@ object FnDsa512:
     * `util.go:183-201`). SHAKE's output of a longer length begins with that of a shorter one, so
     * where `length` bytes hold too few values the same stream is read again at twice the length.
     */
-  @tailrec private def hashToPoint(seed: Bytes, length: Int = 3 * N): IArray[Int] =
+  @tailrec private[jvm] def hashToPoint(seed: Bytes, length: Int = 3 * N): IArray[Int] =
     val stream = Shake256(length)(seed)
     def byte(at: Int): Int = stream.byteOr(at)(0)(_ & 0xff)
     val out = new Array[Int](N)
