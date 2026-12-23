@@ -1050,6 +1050,29 @@ class FetchRuntimeSuite extends munit.FunSuite:
     )
   }
 
+  test("only an admitted request reads its session's round trip") {
+    withClient(client =>
+      def unread(client: ClientRef[Int], request: FetchRequest) =
+        rt.enqueueRequest[Tx](client, at(0), _ => fail("a refusal read a round trip"), request)
+      val full = AdmissionRejection.ReservationRejected(AdmissionError.BodyCountLimit)
+      for
+        admissions <- (1 to 4).toList.traverse(admit(client, _))
+        exhausted <- need(unread(client, bodyRequest(5)))
+        _ <- facts.flatMap(st => put(st.copy(localForges = st.localForges + bodyWork(6).point)))
+        ineligible <- need(unread(client, bodyRequest(6)))
+        _ <- commit(client, admissions.head) >> need(rt.observeSend[Tx](client, at(0)))
+        _ <- facts.map(expireHeads(at(10000), _ => true)).flatMap(put)
+        blocked <- need(unread(client, bodyRequest(5)))
+        _ <- need(rt.closeClient[Tx](client))
+        closed <- need(unread(client, bodyRequest(5)))
+      yield
+        assertEquals(exhausted, Left(full))
+        assertEquals(ineligible, Left(AdmissionRejection.WorkIneligible))
+        assertEquals(blocked, Left(AdmissionRejection.SourceBlocked))
+        assertEquals(closed, Left(AdmissionRejection.SourceClosed))
+    )
+  }
+
   test("a fault of the caller leaves the facts as they were") {
     withClient(client =>
       for
@@ -1059,7 +1082,7 @@ class FetchRuntimeSuite extends munit.FunSuite:
           rt.enqueueRequest[Tx](
             client,
             at(0),
-            None,
+            _ => None,
             FetchRequest.Transactions(
               bodyWork(0).point,
               NonEmptyMap.of(0 -> job(0, 1), 1 -> job(1, 1))
@@ -1142,13 +1165,11 @@ object FetchRuntimeSuite:
       now: MonotonicTime,
       request: FetchRequest
   ): Script[Either[AdmissionRejection, Key]] =
-    sampleOf(client).flatMap(rtt => need(rt.enqueueRequest[Tx](client, now, rtt, request)))
+    sampled.flatMap(read => need(rt.enqueueRequest[Tx](client, now, read, request)))
 
-  /** The sample the client's live session reads (`connectionRtt`). */
-  def sampleOf(client: ClientRef[Int]): Script[Option[RttObservation]] =
-    State.inspect(world =>
-      world.state.liveSession(client).flatMap(s => world.samples.get(s.roundTrips)).flatten
-    )
+  /** What each session's reader gives now (`connectionRtt`). */
+  val sampled: Script[Reader => Option[RttObservation]] =
+    State.inspect(world => world.samples.get(_).flatten)
 
   def admitted(result: Either[AdmissionRejection, Key]): Key =
     result.fold(reason => munit.Assertions.fail(s"admission rejected: $reason"), identity)

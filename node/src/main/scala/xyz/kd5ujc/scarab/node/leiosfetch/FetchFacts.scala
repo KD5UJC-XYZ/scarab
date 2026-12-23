@@ -149,14 +149,14 @@ final class FetchFacts[F[_], P, A, G, E] private (
       Raise[F, RuntimeError]
   ): F[X] = await[Nothing, X](_ => transaction.map(_.map(_.asRight[Nothing])), absurd => absurd)
 
-  /** Runs a composed transaction that may fail, given the round trip the client's live session
-    * reads now (`connectionRtt`), as one step: to admit a request as the reference admits it, with
-    * the sample read in the same transaction.
+  /** Runs a composed transaction that may fail, given what a session's connection last measured
+    * (`connectionRtt`), as one step: to admit a request as the reference admits it, with the sample
+    * read in the same transaction.
     */
-  def withRoundTrip[X](client: ClientRef[P])(
-      transaction: Option[RttObservation] => FetchRuntime.Transact[RoundTrips, P, X]
+  def withRoundTrips[X](
+      transaction: (RoundTrips => Option[RttObservation]) => FetchRuntime.Transact[RoundTrips, P, X]
   )(using Raise[F, RuntimeError]): F[X] =
-    commitOrRaise(held => tryRun(held, transaction(sampleOf(held, client))))
+    commitOrRaise(held => tryRun(held, transaction(sampleOf(held))))
 
   /** A connection whose round trip the facts hold while the resource is in use: what its KeepAlive
     * measures, published with [[observeRoundTrip]], none until its first sample.
@@ -234,7 +234,7 @@ final class FetchFacts[F[_], P, A, G, E] private (
   def enqueue(client: ClientRef[P], now: MonotonicTime, request: FetchRequest)(using
       Raise[F, RuntimeError]
   ): F[Either[AdmissionRejection, AttemptKey[P]]] =
-    withRoundTrip(client)(runtime.enqueueRequest[Tx](client, now, _, request))
+    withRoundTrips(runtime.enqueueRequest[Tx](client, now, _, request))
 
   /** `takeRequest` (`Runtime.hs:372-386` at ee9649b0). */
   def takeRequest(client: ClientRef[P])(using
@@ -364,11 +364,8 @@ final class FetchFacts[F[_], P, A, G, E] private (
   private def env(held: State): RuntimeEnv =
     RuntimeEnv(config, if held.closing then Admission.Closing else Admission.Open)
 
-  private def sampleOf(held: State, client: ClientRef[P]): Option[RttObservation] =
-    held.state
-      .liveSession(client)
-      .flatMap(session => held.samples.get(session.roundTrips.connection))
-      .flatten
+  private def sampleOf(held: State)(roundTrips: RoundTrips): Option[RttObservation] =
+    held.samples.get(roundTrips.connection).flatten
 
   private def notice(told: RuntimeNotice): Readiness.Notice = told match
     case RuntimeNotice.Notify => Readiness.Notice.Notify

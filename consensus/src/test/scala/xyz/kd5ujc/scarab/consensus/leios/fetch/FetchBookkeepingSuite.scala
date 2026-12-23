@@ -315,11 +315,15 @@ class FetchBookkeepingSuite extends ScalaCheckSuite:
   }
 
   test("the scripts settle bodies, transactions and late receipts as often as the reference asks") {
-    // `cover 95`, `cover 80` and `cover 50`, over scripts of fixed seeds
+    // `cover 95`, `cover 80` and `cover 50`, over scripts of fixed seeds that must also account
     val outcomes = (0 until 200).toVector.map { seed =>
       val (setup, steps) = genScript.pureApply(Gen.Parameters.default, Seed(seed.toLong))
       run(setup, steps)
     }
+    assertEquals(
+      outcomes.zipWithIndex.flatMap((o, seed) => o.failure.tupleLeft(seed)),
+      Vector.empty
+    )
     def percent(settled: Outcome => Int): Int = outcomes.count(settled(_) > 0) * 100 / outcomes.size
     val (withBodies, withJobs, withLate) =
       (percent(_.bodies), percent(_.transactions), percent(_.late))

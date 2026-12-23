@@ -30,11 +30,11 @@ trait FetchTransactions[F[_], R, P]:
   /** Runs a transaction that cannot fail. */
   def atomically[A](transaction: FetchRuntime.Step[R, P, A]): F[A]
 
-  /** Runs a transaction given the round trip the client's live session reads in it
-    * (`connectionRtt`).
+  /** Runs a transaction given what a session's reader gives in it (`connectionRtt`), for it to read
+    * where it needs a round trip.
     */
-  def withRoundTrip[A](client: ClientRef[P])(
-      transaction: Option[RttObservation] => FetchRuntime.Transact[R, P, A]
+  def withRoundTrips[A](
+      transaction: (R => Option[RttObservation]) => FetchRuntime.Transact[R, P, A]
   ): F[A]
 
 /** The decision of what is asked of which peer, for all of them at once (`assignRequestsObserved`,
@@ -65,6 +65,9 @@ final class FetchDecision[R, P: Order]:
     *   waits for a later pass
     * @param horizon
     *   unknown while the node syncs
+    * @param offers
+    *   what each peer offers, read once with `times` for the whole pass (`Kernel.hs:702-706` at
+    *   ee9649b0)
     */
   def assignRequests[F[_]: Monad, E](
       transactions: FetchTransactions[F, R, P],
@@ -72,7 +75,7 @@ final class FetchDecision[R, P: Order]:
       forecast: Word64 => Either[E, EbBounds],
       horizon: Option[LeiosVotingHorizon],
       times: ClosureOfferTimes[P],
-      offers: collection.Map[P, collection.Map[EbPoint, PeerOffer]],
+      offers: Map[P, Map[EbPoint, PeerOffer]],
       outstanding: FetchOutstanding[P]
   ): F[(FetchOutstanding[P], Vector[FetchObservation[P]])] =
     def offered(peer: P, point: EbPoint): Option[PeerOffer] = offers.get(peer).flatMap(_.get(point))
@@ -187,12 +190,12 @@ final class FetchDecision[R, P: Order]:
       selected: Option[FetchSelection],
       request: FetchRequest
   ): F[Either[AdmissionRejection, Vector[FetchObservation[P]]]] =
-    transactions.withRoundTrip(client)(admitObserved[Transact](client, now, _, selected, request))
+    transactions.withRoundTrips(admitObserved[Transact](client, now, _, selected, request))
 
   private def admitObserved[G[_]: Monad: Facts](
       client: ClientRef[P],
       now: MonotonicTime,
-      sample: Option[RttObservation],
+      sampled: R => Option[RttObservation],
       selected: Option[FetchSelection],
       request: FetchRequest
   )(using
@@ -202,7 +205,7 @@ final class FetchDecision[R, P: Order]:
     for
       env <- Ask[G, RuntimeEnv].ask
       before <- Stateful[G, RuntimeState[R, P]].get
-      result <- runtime.enqueueRequest[G](client, now, sample, request)
+      result <- runtime.enqueueRequest[G](client, now, sampled, request)
       after <- Stateful[G, RuntimeState[R, P]].get
     yield result.map(key =>
       val summary = RequestSummary.of(key, request)
@@ -291,7 +294,7 @@ object FetchDecision:
   /** When each registered peer first offered each closure (`ClosureOfferTimes`,
     * `Decision.hs:1011-1013` at ee9649b0). A source without a time stays eligible.
     */
-  type ClosureOfferTimes[P] = collection.Map[P, collection.Map[EbPoint, MonotonicTime]]
+  type ClosureOfferTimes[P] = Map[P, Map[EbPoint, MonotonicTime]]
 
   /** `orderedClosureSources` (`Decision.hs:1015-1035` at ee9649b0): the scored peers that offer the
     * closure, those that stalled least first, then the earliest to offer it, those with no time
@@ -299,9 +302,9 @@ object FetchDecision:
     */
   def closureSources[P: Order](
       point: EbPoint,
-      scores: collection.Map[P, Score],
+      scores: Map[P, Score],
       times: ClosureOfferTimes[P],
-      offers: collection.Map[P, collection.Map[EbPoint, PeerOffer]]
+      offers: Map[P, Map[EbPoint, PeerOffer]]
   ): Vector[(P, Score)] =
     scores.toVector
       .filter((peer, _) => offers.get(peer).flatMap(_.get(point)).exists(_.offered.offersClosure))

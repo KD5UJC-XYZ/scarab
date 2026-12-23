@@ -2,7 +2,7 @@
  "entries": {
   "class consensus.leios.fetch.FetchRuntime": {
    "class": "Gap",
-   "digest": "bfb702d0870ecea6",
+   "digest": "bd422354872154f2",
    "note": "the transitions as programs over cats-mtl capabilities: the facts are the Stateful state, runtimeConfig and runtimeClosing the RuntimeEnv asked for, and notifyReadiness a told RuntimeNotice; FetchFacts holds them in one Ref; FetchRuntimeSuite runs the reference's cases, and no suite compares the two (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -245,8 +245,8 @@
   },
   "def consensus.leios.fetch.FetchRuntime#enqueueRequest": {
    "class": "Gap",
-   "digest": "392e691b04795d99",
-   "note": "the session's connectionRtt sample is an argument, which FetchFacts reads from the facts it holds in the same step; the decisions are the reference's in its order, and FetchRuntimeSuite runs its cases (#1809)",
+   "digest": "2c5f7e9deb845465",
+   "note": "what the session's connectionRtt reads is an argument, a function applied once the lease is reserved, as the reference reads it there; FetchFacts gives it from the facts it holds in the same step; the decisions are the reference's in its order, and FetchRuntimeSuite runs its cases (#1809)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
