@@ -324,6 +324,48 @@ class StateBackingSuite extends CatsEffectSuite:
     }
   }
 
+  test(
+    "protectedPaths retains symlink traversal directories inside a marked stage so sweeps preserve inputs reached through symlinks"
+  ) {
+    tempDir.use { dir =>
+      val parent = dir.toNioPath
+      DatabaseOwnership.Locks.resource[IO].use { locks =>
+        given DatabaseOwnership.Locks[IO] = locks
+        val outside = parent.resolve("outside-data")
+        val targetFile = outside.resolve("state.scls")
+        val symlinkStage = parent.resolve("scarab-scls-import-77777")
+        val linkInside = symlinkStage.resolve("link-out")
+        val staleStage = parent.resolve("scarab-scls-import-10001")
+        for
+          _ <- IO.blocking {
+            JFiles.createDirectories(outside)
+            JFiles.writeString(targetFile, "payload")
+            JFiles.createDirectories(symlinkStage)
+            JFiles.writeString(symlinkStage.resolve(StaleStageCleanup.StageLockFile), "")
+            JFiles.createSymbolicLink(linkInside, outside)
+            JFiles.createDirectories(staleStage)
+            JFiles.writeString(staleStage.resolve(StaleStageCleanup.StageLockFile), "")
+          }
+          selected = linkInside.resolve("state.scls")
+          protectedSet <- IO.blocking(StaleStageCleanup.protectedPaths(selected))
+          _ <- ok(
+            StaleStageCleanup.sweepLeased[IO](
+              parent,
+              StaleStageCleanup.StageMatch.SclsImport,
+              exclude = protectedSet
+            )
+          )
+          readBack <- IO.blocking(JFiles.readString(selected))
+          staleGone <- IO.blocking(
+            !JFiles.exists(staleStage, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+          )
+        yield
+          assertEquals(readBack, "payload")
+          assert(staleGone)
+      }
+    }
+  }
+
   test("the digest ignores RocksDB diagnostics and covers every data file") {
     tempDir.use { dir =>
       IO.blocking {

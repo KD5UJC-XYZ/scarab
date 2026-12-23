@@ -161,38 +161,48 @@ object LedgerSnapshotImport:
           .lastOrError
           .map(hash => Bytes.wrap(hash.bytes.toArray))
 
-    def materialize(stage: Path): F[(Path, Evidence)] = config.trust match
-      case Trust.Unverified =>
+    def verifyManifest(
+        manifestFile: Path,
+        key: PublicKey32
+    ): F[(AncillaryManifest, Path, java.nio.file.Path, String)] =
+      for
+        text <- files.readUtf8(manifestFile).compile.string
+        manifest <- lift(AncillaryManifest.parse(text).leftMap(Error.Ancillary(_)))
+        _ <- lift(manifest.verify(key).leftMap(Error.Ancillary(_)))
+        base = manifestFile.parent.getOrElse(Path("."))
+        root <- guard(base.toString)(base.toNioPath.toRealPath())
+        ledger <- guard(config.ledger.toString)(config.ledger.toNioPath.toRealPath())
+        relative <- lift(
+          Either.cond(
+            ledger.startsWith(root),
+            root.relativize(ledger).toString,
+            Error.Ancillary(AncillaryManifest.Error.UnsafePath(config.ledger.toString))
+          )
+        )
+        _ <- Vector("state", "tables", "meta").traverse_ { name =>
+          val path = s"$relative/$name"
+          lift(
+            Either.cond(
+              manifest.files.exists(_.path == path),
+              (),
+              Error.Ancillary(AncillaryManifest.Error.Unlisted(path))
+            )
+          )
+        }
+      yield (manifest, base, root, relative)
+
+    def materialize(
+        stage: Path,
+        verified: Option[(AncillaryManifest, Path, java.nio.file.Path, String, PublicKey32)]
+    ): F[(Path, Evidence)] = verified match
+      case None =>
         val target = stage / "source"
         Vector("state", "tables", "meta")
           .traverse_(name => copy(config.ledger / name, target / name))
           .as(target -> Evidence.Unverified)
-      case Trust.Verify(manifestFile, key) =>
-        for
-          text <- files.readUtf8(manifestFile).compile.string
-          manifest <- lift(AncillaryManifest.parse(text).leftMap(Error.Ancillary(_)))
-          _ <- lift(manifest.verify(key).leftMap(Error.Ancillary(_)))
-          base = manifestFile.parent.getOrElse(Path("."))
-          root <- guard(base.toString)(base.toNioPath.toRealPath())
-          ledger <- guard(config.ledger.toString)(config.ledger.toNioPath.toRealPath())
-          relative <- lift(
-            Either.cond(
-              ledger.startsWith(root),
-              root.relativize(ledger).toString,
-              Error.Ancillary(AncillaryManifest.Error.UnsafePath(config.ledger.toString))
-            )
-          )
-          _ <- Vector("state", "tables", "meta").traverse_ { name =>
-            val path = s"$relative/$name"
-            lift(
-              Either.cond(
-                manifest.files.exists(_.path == path),
-                (),
-                Error.Ancillary(AncillaryManifest.Error.Unlisted(path))
-              )
-            )
-          }
-          _ <- manifest.files.traverse_ { file =>
+      case Some((manifest, base, root, relative, key)) =>
+        manifest.files
+          .traverse_ { file =>
             val source = base / file.path
             for
               safe <- guard(source.toString) {
@@ -219,7 +229,7 @@ object LedgerSnapshotImport:
               )
             yield ()
           }
-        yield (stage / "source" / relative, Evidence.Verified(manifest.hash, key.bytes))
+          .as((stage / "source" / relative, Evidence.Verified(manifest.hash, key.bytes)))
 
     def prepare(stage: Path, ownedDb: Path, source: Path, evidence: Evidence): F[Report] =
       for
@@ -354,12 +364,29 @@ object LedgerSnapshotImport:
                 )
                 .raise[F, (java.nio.file.Path, String)]
           (parent, dbName) = parentAndName
+          verified <- config.trust match
+            case Trust.Unverified =>
+              F.pure(
+                Option.empty[(AncillaryManifest, Path, java.nio.file.Path, String, PublicKey32)]
+              )
+            case Trust.Verify(manifestFile, key) =>
+              verifyManifest(manifestFile, key).map { case (manifest, base, root, relative) =>
+                Some((manifest, base, root, relative, key))
+              }
           protectedPaths <- guard(config.ledger.toString) {
-            val ledgerPath = StaleStageCleanup.realOrNormalized(config.ledger.toNioPath)
-            config.trust match
+            val ledgerPaths = StaleStageCleanup.protectedPaths(config.ledger.toNioPath)
+            val trustPaths = config.trust match
+              case Trust.Unverified => Vector.empty
               case Trust.Verify(manifestFile, _) =>
-                Vector(ledgerPath, StaleStageCleanup.realOrNormalized(manifestFile.toNioPath))
-              case Trust.Unverified => Vector(ledgerPath)
+                val manifestPaths = StaleStageCleanup.protectedPaths(manifestFile.toNioPath)
+                val listedPaths = verified.fold(Vector.empty[java.nio.file.Path]) {
+                  case (manifest, base, _, _, _) =>
+                    manifest.files.flatMap(file =>
+                      StaleStageCleanup.protectedPaths((base / file.path).toNioPath)
+                    )
+                }
+                manifestPaths ++ listedPaths
+            (ledgerPaths ++ trustPaths).distinct
           }
           _ <- StaleStageCleanup.sweepLeased[F](
             parent,
@@ -369,7 +396,7 @@ object LedgerSnapshotImport:
           _ <- collision(ownedDb)
           report <- StaleStageCleanup.leasedStage[F](parent, stagePrefix(dbName)).use { stage =>
             for
-              materialized <- materialize(stage)
+              materialized <- materialize(stage, verified)
               (source, evidence) = materialized
               report <- prepare(stage, ownedDb, source, evidence)
               _ <- publish[F](stage, ownedDb, Move.native[F])

@@ -1295,3 +1295,130 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
         assert(!JFiles.exists(staleSclsStage.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
     }
   }
+
+  test(
+    "verified ledger manifest files and SCLS inputs inside marked base stages survive sweeps while unreferenced stale stages are collected"
+  ) {
+    val codec = SclsExport.Config(
+      SclsStreaming.Config.fromInts(1024 * 1024, 1000, 4096).fold(e => fail(e.toString), identity),
+      SclsEntrySorter.Config.fromInt(1024 * 1024).fold(e => fail(e.toString), identity)
+    )
+    def interchange[A](
+        body: Handle[IO, SclsInterchange.Error] ?=> IO[A]
+    ): IO[Either[SclsInterchange.Error, A]] =
+      Handle
+        .allow[SclsInterchange.Error](body.map(_.asRight[SclsInterchange.Error]))
+        .rescue(e => IO.pure(Left(e)))
+    tempDir.use { root =>
+      for
+        input <- source(root, Era.Conway)
+        (ledger, db, state, _) = input
+        pt = anchor(state)
+        // Put a manifest-referenced ancillary file inside an eligible marked sibling stage.
+        manifestAncillaryStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}77777"
+        extraFile = manifestAncillaryStage / "extra.bin"
+        staleLedgerStage = root / s"${LedgerSnapshotImport.stagePrefix("db")}10002"
+        manifestAndKey <- IO.blocking {
+          JFiles.createDirectories(manifestAncillaryStage.toNioPath)
+          JFiles.writeString(
+            (manifestAncillaryStage / StaleStageCleanup.StageLockFile).toNioPath,
+            ""
+          )
+          JFiles.writeString(extraFile.toNioPath, "manifest-owned-ancillary")
+          JFiles.createDirectories(staleLedgerStage.toNioPath)
+          JFiles.writeString((staleLedgerStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+          val pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+          val key = PublicKey32
+            .fromArray(pair.getPublic.getEncoded.takeRight(32))
+            .fold(e => fail(e.toString), identity)
+          val relLedger = root.toNioPath.relativize(ledger.toNioPath).toString
+          val relExtra = root.toNioPath.relativize(extraFile.toNioPath).toString
+          def sha(p: Path): String =
+            Bytes
+              .wrap(
+                MessageDigest.getInstance("SHA-256").digest(JFiles.readAllBytes(p.toNioPath))
+              )
+              .hex
+          val entries =
+            Vector("state", "tables", "meta").map(n =>
+              s"$relLedger/$n" -> io.circe.Json.fromString(sha(ledger / n))
+            ) :+ (relExtra -> io.circe.Json.fromString(sha(extraFile)))
+          val unsigned = io.circe.Json.obj(
+            "data" -> io.circe.Json.obj(entries*),
+            "signature" -> io.circe.Json.fromString("00" * 64)
+          )
+          val parsed =
+            AncillaryManifest.parse(unsigned.noSpaces).fold(e => fail(e.toString), identity)
+          val signer = Signature.getInstance("Ed25519")
+          signer.initSign(pair.getPrivate)
+          signer.update(parsed.hash.toArray)
+          val signedJson = unsigned.mapObject(
+            _.add("signature", io.circe.Json.fromString(Bytes.wrap(signer.sign()).hex))
+          )
+          val manifestPath = root / "ancillary_manifest.json"
+          JFiles.writeString(manifestPath.toNioPath, signedJson.noSpaces)
+          (manifestPath, key)
+        }
+        (manifestPath, key) = manifestAndKey
+        verifiedReport <- attempt(
+          LedgerSnapshotImport.run[IO](config(ledger, db, Trust.Verify(manifestPath, key)))
+        )
+        // Put the SCLS import input inside an eligible marked SCLS *base* stage (scarab-scls-base-).
+        base = SclsBase.Config(db, root, pt, setup.identity)
+        baseInputStage = root / s"${SclsBase.StagePrefix}88888"
+        selectedBaseArtifact = baseInputStage / "state.scls"
+        staleBaseStage = root / s"${SclsBase.StagePrefix}10002"
+        _ <- IO.blocking {
+          JFiles.createDirectories(baseInputStage.toNioPath)
+          JFiles.writeString((baseInputStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+          JFiles.createDirectories(staleBaseStage.toNioPath)
+          JFiles.writeString((staleBaseStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+        }
+        _ <- interchange(
+          SclsInterchange.exportFile[IO](
+            SclsInterchange.ExportConfig(
+              base,
+              selectedBaseArtifact,
+              SclsRecord.Summary("base-stage input test", "Scarab", None),
+              codec
+            )
+          )
+        ).map(_.fold(e => fail(e.toString), identity))
+        // Recreate staleBaseStage since exportFile opened SclsBase and swept staleBaseStage above.
+        _ <- IO.blocking {
+          JFiles.createDirectories(staleBaseStage.toNioPath)
+          JFiles.writeString((staleBaseStage / StaleStageCleanup.StageLockFile).toNioPath, "")
+        }
+        target = root / "target"
+        _ <- IO.blocking {
+          JFiles.createDirectories((target / "immutable").toNioPath)
+          val files = JFiles.list((db / "immutable").toNioPath)
+          try
+            files.iterator().asScala.foreach { p =>
+              JFiles.copy(p, (target / "immutable").toNioPath.resolve(p.getFileName))
+            }
+          finally files.close()
+        }
+        _ <- ok(NetworkIdentityFile.write[IO](target, setup.identity))
+        sclsReport <- interchange(
+          SclsInterchange.importFile[IO](
+            SclsInterchange.ImportConfig(
+              base,
+              selectedBaseArtifact,
+              target,
+              setup.geometry.byron.epochSlots,
+              SclsImport.Config(codec)
+            )
+          )
+        )
+      yield
+        assert(verifiedReport.isRight, verifiedReport.toString)
+        assert(JFiles.isRegularFile(extraFile.toNioPath))
+        assert(
+          !JFiles.exists(staleLedgerStage.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        )
+        assert(sclsReport.isRight, sclsReport.toString)
+        assert(JFiles.isRegularFile(selectedBaseArtifact.toNioPath))
+        assert(!JFiles.exists(staleBaseStage.toNioPath, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+    }
+  }

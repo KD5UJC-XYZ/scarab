@@ -8,6 +8,7 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.io.file.Path
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.channels.{FileChannel, FileLock, OverlappingFileLockException}
 import java.nio.file.{Files, LinkOption, NoSuchFileException, Path as JPath, StandardOpenOption}
 import java.nio.file.attribute.BasicFileAttributes
@@ -138,13 +139,15 @@ object DatabaseOwnership:
   )(using locks: Locks[F]): Resource[F, Either[LeaseProblem, JPath]] =
     leaseFileWithKey[F](lockFile, createParent, createFile).map(_.map(_._1))
 
-  /** As [[leaseFile]], also returning the locked file's inode `fileKey` so callers can verify
-    * descriptor identity against the held lease.
+  /** As [[leaseFile]], also returning the locked file's inode `fileKey` and optionally writing a
+    * verification token through the locked `FileChannel` while holding the exclusive POSIX lock so
+    * callers can prove an open descriptor refers to the exact locked inode.
     */
   private[storage] def leaseFileWithKey[F[_]: Async](
       lockFile: JPath,
       createParent: Boolean,
-      createFile: Boolean = true
+      createFile: Boolean = true,
+      stampToken: Option[Array[Byte]] = None
   )(using locks: Locks[F]): Resource[F, Either[LeaseProblem, (JPath, Object)]] =
     val F = Async[F]
     @tailrec
@@ -428,7 +431,26 @@ object DatabaseOwnership:
                                     val _ = Either.catchNonFatal(lease.release())
                                     val _ = Either.catchNonFatal(channel.close())
                                     StepResult.Failed(LeaseProblem.Contended(lockFile))
-                                  else StepResult.Acquired(lock, channel, lease, postKey)
+                                  else
+                                    val stamped = stampToken.traverse_ { bytes =>
+                                      Either.catchNonFatal {
+                                        val _ = channel.truncate(0L)
+                                        val buf = ByteBuffer.wrap(bytes)
+                                        @tailrec
+                                        def writeAll(pos: Long): Unit =
+                                          if buf.hasRemaining then
+                                            val n = channel.write(buf, pos)
+                                            writeAll(pos + n.toLong)
+                                        writeAll(0L)
+                                      }
+                                    }
+                                    stamped match
+                                      case Right(()) =>
+                                        StepResult.Acquired(lock, channel, lease, postKey)
+                                      case Left(e) =>
+                                        val _ = Either.catchNonFatal(lease.release())
+                                        val _ = Either.catchNonFatal(channel.close())
+                                        StepResult.Failed(LeaseProblem.Io(lock, e))
                         }
                         .fold(
                           {

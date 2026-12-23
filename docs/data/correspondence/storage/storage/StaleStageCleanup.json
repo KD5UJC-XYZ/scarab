@@ -7,7 +7,7 @@
     "def storage.StaleStageCleanup.leasedStage",
     "def storage.StaleStageCleanup.listChildDirectories",
     "def storage.StaleStageCleanup.matches",
-    "def storage.StaleStageCleanup.realOrNormalized",
+    "def storage.StaleStageCleanup.protectedPaths",
     "def storage.StaleStageCleanup.sweepLeased",
     "enum storage.StaleStageCleanup.StageMatch",
     "object storage.StaleStageCleanup",

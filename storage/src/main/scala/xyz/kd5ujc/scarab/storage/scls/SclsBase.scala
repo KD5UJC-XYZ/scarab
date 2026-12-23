@@ -104,6 +104,16 @@ object SclsBase:
       env: Ask[F, ConsensusMirrorEnv],
       dbLocks: DatabaseOwnership.Locks[F]
   ): Resource[F, Source[F]] =
+    resourceExcluding(config, Vector.empty)
+
+  private[scls] def resourceExcluding[F[_]: Async](
+      config: Config,
+      exclude: Vector[java.nio.file.Path]
+  )(using
+      outer: Raise[F, Error],
+      env: Ask[F, ConsensusMirrorEnv],
+      dbLocks: DatabaseOwnership.Locks[F]
+  ): Resource[F, Source[F]] =
     val F = Async[F]
     given Raise[F, StorageError] = new Raise[F, StorageError]:
       def functor: Functor[F] = F
@@ -184,7 +194,11 @@ object SclsBase:
       )
       _ <- Resource.eval(lift(admitted.leftMap(Error.Storage(_))))
       _ <- Resource.eval(
-        StaleStageCleanup.sweepLeased[F](scratch.toNioPath, StaleStageCleanup.StageMatch.SclsBase)
+        StaleStageCleanup.sweepLeased[F](
+          scratch.toNioPath,
+          StaleStageCleanup.StageMatch.SclsBase,
+          exclude = exclude
+        )
       )
       logs <- StaleStageCleanup.leasedStage[F](scratch.toNioPath, StagePrefix)
       checkpoint <- RocksUtxoCheckpoint.resource[F](checkpointDir, logs)

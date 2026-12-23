@@ -7,6 +7,7 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.io.file.Path
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.file.{
   FileAlreadyExistsException,
   Files,
@@ -15,10 +16,11 @@ import java.nio.file.{
   NotDirectoryException,
   Path as JPath,
   SecureDirectoryStream,
-  StandardCopyOption
+  StandardOpenOption
 }
-import java.nio.file.attribute.{BasicFileAttributeView, BasicFileAttributes}
+import java.nio.file.attribute.BasicFileAttributeView
 import java.security.SecureRandom
+import java.util.{Arrays, Set as JSet}
 import scala.annotation.tailrec
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
@@ -27,20 +29,24 @@ import xyz.kd5ujc.scarab.ledger.StorageError
 /** Safe lifecycle and cleanup of Scarab-owned temporary staging and checkpoint directories.
   *
   * Every staging directory created through [[leasedStage]] is born under a non-sweepable name,
-  * acquires an exclusive POSIX lease ([[DatabaseOwnership.leaseFileWithKey]]) on its regular
-  * `.scarab-stage-lock` file, and is then atomically published under its `<prefix><digits>` name,
-  * so no concurrent sweeper can ever observe an unleased stage during creation. On release, the
-  * stage is removed once under its captured inode `fileKey` while the lease is still held, with
-  * `.scarab-stage-lock` unlinked last so an interrupted teardown leaves the stage eligible for
-  * recovery on the next run.
+  * retains an open `SecureDirectoryStream` on the stage directory so its directory inode cannot be
+  * recycled while alive, acquires an exclusive POSIX lease ([[DatabaseOwnership.leaseFileWithKey]])
+  * stamped with a random 128-bit token on `.scarab-stage-lock`, and is then published under its
+  * `<prefix><digits>` name with no-replace `Files.move`. On release, the stage is drained once
+  * through its retained `SecureDirectoryStream` after verifying `.scarab-stage-lock` carries the
+  * held lease's token and inode key, unlinking `.scarab-stage-lock` last so an interrupted teardown
+  * stays recoverable.
   *
-  * Traversal and deletion use descriptor-relative `SecureDirectoryStream` operations
-  * (`openat`/`fstatat`/`unlinkat` with `LinkOption.NOFOLLOW_LINKS`) and non-null inode `fileKey`
-  * identity checks (failing closed if `SecureDirectoryStream` or inode keys are unavailable or if a
-  * directory or lock inode changes).
+  * Sweeps verify a freshly stamped 128-bit token through `SecureDirectoryStream.newByteChannel`
+  * (`openat(dirfd, ".scarab-stage-lock", O_RDONLY | O_NOFOLLOW)`) so the locked `FileChannel` and
+  * the opened stage directory are provably bound to the same inode, failing closed if
+  * `SecureDirectoryStream` or inode keys are unavailable or if any directory or lock inode changes.
   */
 private[storage] object StaleStageCleanup:
   val StageLockFile = ".scarab-stage-lock"
+  private val TokenBytes = 16
+  private val BirthPrefix = ".scarab-init-"
+  private val MaxSymlinkHops = 40
 
   /** Closed set of staging-directory name shapes swept by Scarab. */
   enum StageMatch:
@@ -54,7 +60,7 @@ private[storage] object StaleStageCleanup:
   private final class OpenDir(
       val stream: SecureDirectoryStream[JPath],
       val iter: java.util.Iterator[JPath],
-      val parent: Option[(SecureDirectoryStream[JPath], JPath)]
+      val parent: Option[(SecureDirectoryStream[JPath], JPath, Object)]
   )
 
   private final case class Candidate(
@@ -63,10 +69,18 @@ private[storage] object StaleStageCleanup:
       lockKey: Object
   )
 
-  private val BirthPrefix = ".scarab-init-"
+  private enum ChildOpen:
+    case Opened(stream: SecureDirectoryStream[JPath], key: Object)
+    case Missing
+    case Refused
 
   private def allDigits(s: String): Boolean =
     s.nonEmpty && s.forall(c => c >= '0' && c <= '9')
+
+  private def randomToken(): Array[Byte] =
+    val bytes = new Array[Byte](TokenBytes)
+    new SecureRandom().nextBytes(bytes)
+    bytes
 
   /** Parse a directory entry name read from the OS filesystem against a closed [[StageMatch]] shape
     * at the filesystem boundary (STR-2). Only numeric suffixes match, preventing collisions with
@@ -108,29 +122,31 @@ private[storage] object StaleStageCleanup:
   /** Open `dir` as a `SecureDirectoryStream`, refusing symbolic links and filesystems that do not
     * support descriptor-relative no-follow operations.
     */
-  private def withSecureDir[A](
-      dir: JPath
-  )(use: SecureDirectoryStream[JPath] => A): Either[Throwable, A] =
+  private def openSecureDir(dir: JPath): Either[Throwable, SecureDirectoryStream[JPath]] =
     if !Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS) then
       Left(new NotDirectoryException(dir.toString))
     else
       Either.catchNonFatal(Files.newDirectoryStream(dir)).flatMap {
-        case secure: SecureDirectoryStream[JPath] =>
-          Either.catchNonFatal(Using.resource(secure)(use))
+        case secure: SecureDirectoryStream[JPath] => Right(secure)
         case other =>
           val _ = Either.catchNonFatal(other.close())
           Left(new IOException(s"filesystem does not support SecureDirectoryStream: $dir"))
       }
 
+  private def withSecureDir[A](
+      dir: JPath
+  )(use: SecureDirectoryStream[JPath] => A): Either[Throwable, A] =
+    openSecureDir(dir).flatMap(secure => Either.catchNonFatal(Using.resource(secure)(use)))
+
   /** Open `childName` under `parentStream` with `O_NOFOLLOW`, verifying a non-null open-fd
-    * `fileKey` (and matching `expectedKey` when given). Returns `Right(None)` if absent, not a real
-    * directory, or identity changed.
+    * `fileKey` (and matching `expectedKey` when given). Distinguishes absence
+    * ([[ChildOpen.Missing]]) from non-directory or identity mismatch ([[ChildOpen.Refused]]).
     */
   private def openChildDir(
       parentStream: SecureDirectoryStream[JPath],
       childName: JPath,
       expectedKey: Option[Object]
-  ): Either[Throwable, Option[(SecureDirectoryStream[JPath], Object)]] =
+  ): Either[Throwable, ChildOpen] =
     expectedKey.traverse_(requireKey(_, childName.toString)).flatMap { _ =>
       Either
         .catchNonFatal(
@@ -144,14 +160,14 @@ private[storage] object StaleStageCleanup:
         )
         .fold(
           {
-            case _: NoSuchFileException => Right(None)
+            case _: NoSuchFileException => Right(ChildOpen.Missing)
             case err                    => Left(err)
           },
           preAttrs =>
-            if !preAttrs.isDirectory then Right(None)
+            if !preAttrs.isDirectory then Right(ChildOpen.Refused)
             else
               requireKey(preAttrs.fileKey(), childName.toString).flatMap { preKey =>
-                if expectedKey.exists(_ != preKey) then Right(None)
+                if expectedKey.exists(_ != preKey) then Right(ChildOpen.Refused)
                 else
                   Either
                     .catchNonFatal(
@@ -159,8 +175,9 @@ private[storage] object StaleStageCleanup:
                     )
                     .fold(
                       {
-                        case _: NoSuchFileException | _: NotDirectoryException => Right(None)
-                        case err                                               => Left(err)
+                        case _: NoSuchFileException   => Right(ChildOpen.Missing)
+                        case _: NotDirectoryException => Right(ChildOpen.Refused)
+                        case err                      => Left(err)
                       },
                       sub =>
                         Either
@@ -180,13 +197,70 @@ private[storage] object StaleStageCleanup:
                               val wanted = expectedKey.getOrElse(preKey)
                               if actualKey != wanted then
                                 val _ = Either.catchNonFatal(sub.close())
-                                Right(None)
-                              else Right(Some((sub, actualKey)))
+                                Right(ChildOpen.Refused)
+                              else Right(ChildOpen.Opened(sub, actualKey))
                           )
                     )
               }
         )
     }
+
+  /** Verify `childStream/.scarab-stage-lock` is a regular file matching `expectedLockKey` and
+    * carrying `expectedToken`, opened descriptor-relatively via
+    * `SecureDirectoryStream.newByteChannel` (`openat` with `O_NOFOLLOW`).
+    */
+  private def verifyStageMarker(
+      childStream: SecureDirectoryStream[JPath],
+      expectedLockKey: Object,
+      expectedToken: Array[Byte],
+      label: String
+  ): Either[Throwable, Boolean] =
+    val lockName = JPath.of(StageLockFile)
+    Either
+      .catchNonFatal(
+        childStream
+          .getFileAttributeView(
+            lockName,
+            classOf[BasicFileAttributeView],
+            LinkOption.NOFOLLOW_LINKS
+          )
+          .readAttributes()
+      )
+      .fold(
+        {
+          case _: NoSuchFileException => Right(false)
+          case err                    => Left(err)
+        },
+        attrs =>
+          if !attrs.isRegularFile then Right(false)
+          else
+            requireKey(attrs.fileKey(), label).flatMap { key =>
+              if key != expectedLockKey then Right(false)
+              else
+                val readOptions =
+                  JSet.of[java.nio.file.OpenOption](
+                    StandardOpenOption.READ,
+                    LinkOption.NOFOLLOW_LINKS
+                  )
+                Either
+                  .catchNonFatal(
+                    Using.resource(childStream.newByteChannel(lockName, readOptions)) { ch =>
+                      val buf = ByteBuffer.allocate(expectedToken.length + 1)
+                      @tailrec
+                      def readAll(): Unit =
+                        if buf.hasRemaining && ch.read(buf) >= 0 then readAll()
+                      readAll()
+                      buf.flip()
+                      if buf.remaining() != expectedToken.length then false
+                      else
+                        val actual = new Array[Byte](expectedToken.length)
+                        buf.get(actual)
+                        Arrays.equals(actual, expectedToken)
+                    }
+                  )
+                  .recover { case _: NoSuchFileException => false }
+            }
+      )
 
   /** Verify `childName` under `parentStream` still refers to the exact directory inode
     * `expectedKey` before unlinking it with `deleteDirectory` (`AT_REMOVEDIR`).
@@ -230,9 +304,11 @@ private[storage] object StaleStageCleanup:
       )
 
   /** Iteratively drain all entries inside `rootStream` using only descriptor-relative
-    * `SecureDirectoryStream` operations, verifying nested directory `fileKey` s, closing every
-    * opened stream on iterator or I/O failure, and deferring any `deferRootFile` (such as
-    * `.scarab-stage-lock`) until all other entries in `rootStream` have been deleted.
+    * `SecureDirectoryStream` operations, verifying nested directory `fileKey` s before descending
+    * and before nested `deleteDirectory`, aborting with the root marker intact if a nested child's
+    * identity changes, closing every opened stream on iterator or I/O failure, and deferring any
+    * `deferRootFile` (such as `.scarab-stage-lock`) until all other entries in `rootStream` have
+    * been deleted.
     *
     * Ownership of `rootStream` is transferred to this method (it always closes `rootStream`).
     */
@@ -263,10 +339,16 @@ private[storage] object StaleStageCleanup:
                 else Right(())
               val closed = finishRoot.flatMap(_ => Either.catchNonFatal(top.stream.close()))
               val removed = closed.flatMap { _ =>
-                top.parent.traverse_ { case (parentStream, name) =>
-                  Either
-                    .catchNonFatal(parentStream.deleteDirectory(name))
-                    .recover { case _: NoSuchFileException => () }
+                top.parent.traverse_ { case (parentStream, name, nestedKey) =>
+                  removeVerifiedEmptyDir(parentStream, name, nestedKey).flatMap {
+                    case true => Right(())
+                    case false =>
+                      Left(
+                        new IOException(
+                          s"nested directory identity changed before removal: $name"
+                        )
+                      )
+                  }
                 }
               }
               removed match
@@ -302,11 +384,27 @@ private[storage] object StaleStageCleanup:
                         },
                         attrs =>
                           if attrs.isDirectory then
-                            openChildDir(top.stream, entryName, Option(attrs.fileKey())).map {
-                              case None => stack
-                              case Some((sub, _)) =>
-                                new OpenDir(sub, sub.iterator(), Some((top.stream, entryName))) ::
-                                  stack
+                            openChildDir(top.stream, entryName, Option(attrs.fileKey())).flatMap {
+                              case ChildOpen.Missing => Right(stack)
+                              case ChildOpen.Refused =>
+                                Left(
+                                  new IOException(
+                                    s"nested directory replaced during cleanup: $entryName"
+                                  )
+                                )
+                              case ChildOpen.Opened(sub, nestedKey) =>
+                                Either.catchNonFatal(sub.iterator()) match
+                                  case Right(subIter) =>
+                                    Right(
+                                      new OpenDir(
+                                        sub,
+                                        subIter,
+                                        Some((top.stream, entryName, nestedKey))
+                                      ) :: stack
+                                    )
+                                  case Left(err) =>
+                                    val _ = Either.catchNonFatal(sub.close())
+                                    Left(err)
                             }
                           else
                             Either
@@ -373,8 +471,8 @@ private[storage] object StaleStageCleanup:
     else
       withSecureDir(parent) { parentStream =>
         openChildDir(parentStream, childName, expectedKey).flatMap {
-          case None => Right(false)
-          case Some((childStream, dirKey)) =>
+          case ChildOpen.Missing | ChildOpen.Refused => Right(false)
+          case ChildOpen.Opened(childStream, dirKey) =>
             drainSecureDirectory(childStream, deferRootFile).flatMap(_ =>
               removeVerifiedEmptyDir(parentStream, childName, dirKey)
             )
@@ -382,36 +480,43 @@ private[storage] object StaleStageCleanup:
       }.flatten
 
   /** Hold an exclusive stage lease on `stage/.scarab-stage-lock` for the resource's lifetime,
-    * returning the locked path and its inode `fileKey`.
+    * stamping a fresh 128-bit verification token through the locked channel and returning the
+    * locked path, its inode `fileKey`, and the token.
     */
   def holdStageLease[F[_]: Async](stage: JPath)(using
       locks: DatabaseOwnership.Locks[F],
       raise: Raise[F, StorageError]
-  ): Resource[F, (JPath, Object)] =
+  ): Resource[F, (JPath, Object, Array[Byte])] =
     val lockPath = stage.resolve(StageLockFile)
+    val token = randomToken()
     DatabaseOwnership
-      .leaseFileWithKey[F](lockPath, createParent = false, createFile = true)
+      .leaseFileWithKey[F](
+        lockPath,
+        createParent = false,
+        createFile = true,
+        stampToken = Some(token)
+      )
       .evalMap {
-        case Right(locked @ (_, key)) =>
+        case Right((locked, key)) =>
           Option(key) match
-            case Some(_) => Async[F].pure(locked)
+            case Some(validKey) => Async[F].pure((locked, validKey, token))
             case None =>
               StorageError
                 .Io(
                   lockPath.toString,
                   new IOException(s"no inode fileKey for stage lock: $lockPath")
                 )
-                .raise[F, (JPath, Object)]
+                .raise[F, (JPath, Object, Array[Byte])]
         case Left(DatabaseOwnership.LeaseProblem.Contended(_)) =>
           StorageError
             .Io(lockPath.toString, new IOException(s"stage lock contended: $lockPath"))
-            .raise[F, (JPath, Object)]
+            .raise[F, (JPath, Object, Array[Byte])]
         case Left(DatabaseOwnership.LeaseProblem.Missing(_)) =>
           StorageError
             .Io(lockPath.toString, new NoSuchFileException(lockPath.toString))
-            .raise[F, (JPath, Object)]
+            .raise[F, (JPath, Object, Array[Byte])]
         case Left(DatabaseOwnership.LeaseProblem.Io(_, cause)) =>
-          StorageError.Io(lockPath.toString, cause).raise[F, (JPath, Object)]
+          StorageError.Io(lockPath.toString, cause).raise[F, (JPath, Object, Array[Byte])]
       }
 
   private def publishStageName(
@@ -424,42 +529,77 @@ private[storage] object StaleStageCleanup:
     def attempt(remaining: Int): Either[Throwable, JPath] =
       val suffix = java.lang.Long.toUnsignedString(rng.nextLong())
       val target = parent.resolve(s"$prefix$suffix")
-      Either.catchOnly[FileAlreadyExistsException](
-        Files.move(birthDir, target, StandardCopyOption.ATOMIC_MOVE)
-      ) match
+      // No REPLACE_EXISTING and no ATOMIC_MOVE: Java's Files.move contract guarantees
+      // FileAlreadyExistsException rather than replacing an existing empty directory.
+      Either.catchOnly[FileAlreadyExistsException](Files.move(birthDir, target)) match
         case Right(moved)             => Right(moved)
         case Left(_) if remaining > 0 => attempt(remaining - 1)
         case Left(err)                => Left(err)
     attempt(32)
 
   /** Create a temporary stage directory under `parent` with `prefix`:
-    *   1. creates it under a non-sweepable birth prefix and captures its inode `fileKey`;
-    *   2. acquires its exclusive `.scarab-stage-lock` lease;
-    *   3. atomically renames it to `<prefix><digits>` so concurrent sweepers never observe an
-    *      unleased stage;
-    *   4. on release, removes it once under its captured `fileKey` (unlinking `.scarab-stage-lock`
-    *      last) while the lease is still held.
+    *   1. creates it under a non-sweepable birth prefix and retains an open `SecureDirectoryStream`
+    *      on it so its directory inode `fileKey` cannot be recycled while alive;
+    *   2. acquires its exclusive `.scarab-stage-lock` lease stamped with a 128-bit token;
+    *   3. publishes it under `<prefix><digits>` with no-replace `Files.move`;
+    *   4. on release, verifies `.scarab-stage-lock` against the held token and key, drains the
+    *      retained directory descriptor (unlinking `.scarab-stage-lock` last), and removes the
+    *      verified empty directory once while the lease is still held.
+    *
+    * When `suppressReleaseError` evaluates to `true` (e.g. after a Mithril payload directory has
+    * already been published to the destination), residual outer-stage cleanup errors are absorbed
+    * as recoverable housekeeping so a committed publication is never reported as failed.
     */
-  def leasedStage[F[_]: Async](parent: JPath, prefix: String)(using
+  def leasedStage[F[_]: Async](
+      parent: JPath,
+      prefix: String,
+      suppressReleaseError: Option[F[Boolean]] = None
+  )(using
       locks: DatabaseOwnership.Locks[F],
       raise: Raise[F, StorageError]
   ): Resource[F, Path] =
     val F = Async[F]
-    def removeOnce(cleaned: Ref[F, Boolean], dirRef: Ref[F, JPath], dirKey: Object): F[Unit] =
+    def removeOnce(
+        cleaned: Ref[F, Boolean],
+        dirRef: Ref[F, JPath],
+        dirKey: Object,
+        stageStream: SecureDirectoryStream[JPath],
+        leaseProof: Option[(Object, Array[Byte])]
+    ): F[Unit] =
       cleaned.getAndSet(true).flatMap { already =>
         F.unlessA(already) {
-          dirRef.get.flatMap { dir =>
-            Option(dir.getFileName).traverse_ { name =>
-              AtomicFile
-                .guard[F, Either[Throwable, Boolean]](dir.toString)(
-                  deleteChildDirectory(parent, name, Some(dirKey), Some(StageLockFile))
-                )
-                .flatMap {
-                  case Right(_)  => F.unit
-                  case Left(err) => StorageError.Io(dir.toString, err).raise[F, Unit]
+          val doRemove = dirRef.get.flatMap { dir =>
+            val result: F[Either[Throwable, Unit]] = F.blocking {
+              val checked = leaseProof match
+                case None => Right(true)
+                case Some((lockKey, token)) =>
+                  verifyStageMarker(stageStream, lockKey, token, dir.toString)
+              checked match
+                case Left(err) =>
+                  val _ = Either.catchNonFatal(stageStream.close())
+                  Left(err)
+                case Right(false) =>
+                  val _ = Either.catchNonFatal(stageStream.close())
+                  Right(())
+                case Right(true) =>
+                  drainSecureDirectory(stageStream, Some(StageLockFile)).flatMap { _ =>
+                    Option(dir.getFileName).traverse_ { name =>
+                      withSecureDir(parent)(parentStream =>
+                        removeVerifiedEmptyDir(parentStream, name, dirKey).void
+                      ).flatten
+                    }
+                  }
+            }
+            result.flatMap {
+              case Right(()) => F.unit
+              case Left(err) =>
+                suppressReleaseError.getOrElse(F.pure(false)).flatMap {
+                  case true  => F.unit
+                  case false => StorageError.Io(dir.toString, err).raise[F, Unit]
                 }
             }
           }
+          doRemove
         }
       }
 
@@ -467,27 +607,48 @@ private[storage] object StaleStageCleanup:
       cleaned <- Resource.eval(Ref.of[F, Boolean](false))
       created <- Resource.make(
         AtomicFile
-          .guard[F, Either[Throwable, (JPath, Object)]](parent.toString) {
+          .guard[F, Either[Throwable, (JPath, Object, SecureDirectoryStream[JPath])]](
+            parent.toString
+          ) {
             val dir = Files.createTempDirectory(parent, BirthPrefix)
-            val key = Files
-              .readAttributes(dir, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS)
-              .fileKey()
-            Option(key) match
-              case Some(validKey) => Right((dir, validKey))
-              case None =>
+            val opened = openSecureDir(dir).flatMap { stream =>
+              Either
+                .catchNonFatal(
+                  stream
+                    .getFileAttributeView(classOf[BasicFileAttributeView])
+                    .readAttributes()
+                    .fileKey()
+                )
+                .flatMap(requireKey(_, dir.toString))
+                .fold(
+                  err =>
+                    val _ = Either.catchNonFatal(stream.close())
+                    val _ = Option(dir.getFileName).map(deleteChildDirectory(parent, _))
+                    Left(err)
+                  ,
+                  key => Right((dir, key, stream))
+                )
+            }
+            opened match
+              case Left(err) =>
                 val _ = Option(dir.getFileName).map(deleteChildDirectory(parent, _))
-                Left(new IOException(s"filesystem does not provide inode fileKey: $dir"))
+                Left(err)
+              case right => right
           }
           .flatMap {
-            case Right((dir, key)) => Ref.of[F, JPath](dir).map(ref => (dir, ref, key))
+            case Right((dir, key, stream)) =>
+              Ref.of[F, JPath](dir).map(ref => (dir, ref, key, stream))
             case Left(err) =>
-              StorageError.Io(parent.toString, err).raise[F, (JPath, Ref[F, JPath], Object)]
+              StorageError
+                .Io(parent.toString, err)
+                .raise[F, (JPath, Ref[F, JPath], Object, SecureDirectoryStream[JPath])]
           }
-      ) { case (_, dirRef, dirKey) =>
-        removeOnce(cleaned, dirRef, dirKey)
+      ) { case (_, dirRef, dirKey, stageStream) =>
+        removeOnce(cleaned, dirRef, dirKey, stageStream, None)
       }
-      (birthDir, dirRef, dirKey) = created
-      _ <- holdStageLease[F](birthDir)
+      (birthDir, dirRef, dirKey, stageStream) = created
+      lease <- holdStageLease[F](birthDir)
+      (_, lockKey, token) = lease
       finalDir <- Resource.eval(
         AtomicFile
           .guard[F, Either[Throwable, JPath]](parent.toString)(
@@ -498,7 +659,9 @@ private[storage] object StaleStageCleanup:
             case Left(err)    => StorageError.Io(parent.toString, err).raise[F, JPath]
           }
       )
-      _ <- Resource.onFinalize(removeOnce(cleaned, dirRef, dirKey))
+      _ <- Resource.onFinalize(
+        removeOnce(cleaned, dirRef, dirKey, stageStream, Some((lockKey, token)))
+      )
     yield Path.fromNioPath(finalDir)
 
   private def overlaps(candidate: JPath, excluded: JPath): Boolean =
@@ -506,23 +669,68 @@ private[storage] object StaleStageCleanup:
     val normExcl = excluded.toAbsolutePath.normalize()
     normCand.startsWith(normExcl) || normExcl.startsWith(normCand)
 
-  /** Resolve `path` to its canonical real path if it exists, or its normalized absolute path. */
-  def realOrNormalized(path: JPath): JPath =
-    Either.catchNonFatal(path.toRealPath()).getOrElse(path.toAbsolutePath.normalize())
+  /** Collect every normalized path traversed while resolving `path` (including symlink entries
+    * themselves as well as their resolved targets), so sweeps protect every directory needed to
+    * reach an explicitly selected input as well as the input's canonical location.
+    */
+  def protectedPaths(path: JPath): Vector[JPath] =
+    val abs = path.toAbsolutePath
+    val norm = abs.normalize()
+    def segmentsOf(p: JPath): List[String] =
+      (0 until p.getNameCount).map(i => p.getName(i).toString).toList
+
+    @tailrec
+    def trace(
+        current: JPath,
+        remaining: List[String],
+        depth: Int,
+        missing: Boolean,
+        acc: Vector[JPath]
+    ): Vector[JPath] =
+      remaining match
+        case Nil => acc :+ current.toAbsolutePath.normalize()
+        case "." :: tail =>
+          trace(current, tail, depth, missing, acc)
+        case ".." :: tail =>
+          val up = Option(current.getParent).getOrElse(current)
+          trace(up, tail, depth, missing, acc)
+        case seg :: tail =>
+          val cand = current.resolve(seg)
+          if missing then trace(cand, tail, depth, missing = true, acc)
+          else if Files.isSymbolicLink(cand) && depth < MaxSymlinkHops then
+            val nextAcc = acc :+ cand.toAbsolutePath.normalize()
+            Either.catchNonFatal(Files.readSymbolicLink(cand)) match
+              case Left(_) => nextAcc :+ norm
+              case Right(target) =>
+                val targetSegs = segmentsOf(target)
+                val nextBase =
+                  if target.isAbsolute then Option(target.getRoot).getOrElse(current.getRoot)
+                  else current
+                trace(nextBase, targetSegs ::: tail, depth + 1, missing = false, nextAcc)
+          else if Files.exists(cand, LinkOption.NOFOLLOW_LINKS) then
+            val real =
+              Either.catchNonFatal(cand.toRealPath(LinkOption.NOFOLLOW_LINKS)).getOrElse(cand)
+            trace(real, tail, depth, missing = false, acc)
+          else trace(cand, tail, depth, missing = true, acc)
+
+    val traced = Option(abs.getRoot).fold(Vector(norm))(root =>
+      trace(root, segmentsOf(abs), 0, missing = false, Vector(norm))
+    )
+    val real = Either.catchNonFatal(abs.toRealPath()).toOption
+    (traced ++ real.toVector).distinct
 
   /** Sweep stale Scarab-leased staging directories under `parent` matching `shape`.
     *
     * A candidate is deleted only if:
-    *   1. its name strictly matches `shape` (numeric temp-directory suffix);
-    *   2. it does not overlap any path in `exclude` (such as explicit import inputs or cached
-    *      Mithril inputs);
+    *   1. its name strictly matches `shape` (numeric suffix);
+    *   2. it does not overlap any path in `exclude`;
     *   3. it is a real directory containing a regular `.scarab-stage-lock` file with non-null inode
     *      keys;
-    *   4. acquiring an exclusive non-creating lease (`leaseFileWithKey`) on `.scarab-stage-lock`
-    *      succeeds (confirming no live owner holds it across this JVM, other processes, or other
-    *      containers sharing the filesystem);
-    *   5. both the directory inode and the lock-file inode match the held lease key and inspected
-    *      `fileKey` when opened descriptor-relatively via `SecureDirectoryStream`;
+    *   4. acquiring an exclusive non-creating lease (`leaseFileWithKey`) stamped with a fresh
+    *      128-bit token on `.scarab-stage-lock` succeeds;
+    *   5. reopening the candidate descriptor-relatively via `SecureDirectoryStream` verifies its
+    *      directory `fileKey` and verifies `.scarab-stage-lock` carries the freshly stamped 128-bit
+    *      token and lock `fileKey` (proving the held `FileLock` covers this exact inode);
     *   6. `.scarab-stage-lock` is unlinked last so an interrupted sweep stays recoverable.
     */
   def sweepLeased[F[_]: Async](
@@ -551,8 +759,8 @@ private[storage] object StaleStageCleanup:
                     if !matches(shape, text) then None
                     else if exclude.exists(overlaps(parent.resolve(entryName), _)) then None
                     else
-                      openChildDir(parentStream, entryName, None).toOption.flatten.flatMap {
-                        case (childStream, dirKey) =>
+                      openChildDir(parentStream, entryName, None) match
+                        case Right(ChildOpen.Opened(childStream, dirKey)) =>
                           Using.resource(childStream) { sub =>
                             Either
                               .catchNonFatal(
@@ -569,7 +777,7 @@ private[storage] object StaleStageCleanup:
                               .flatMap(attrs => Option(attrs.fileKey()))
                               .map(lockKey => Candidate(text, dirKey, lockKey))
                           }
-                      }
+                        case _ => None
                   }
                 }
                 .toVector
@@ -583,8 +791,14 @@ private[storage] object StaleStageCleanup:
     def deleteVerified(candidate: Candidate): F[Unit] =
       val childPath = parent.resolve(candidate.name)
       val lockPath = childPath.resolve(StageLockFile)
+      val token = randomToken()
       DatabaseOwnership
-        .leaseFileWithKey[F](lockPath, createParent = false, createFile = false)
+        .leaseFileWithKey[F](
+          lockPath,
+          createParent = false,
+          createFile = false,
+          stampToken = Some(token)
+        )
         .use {
           case Left(DatabaseOwnership.LeaseProblem.Contended(_)) => F.unit
           case Left(DatabaseOwnership.LeaseProblem.Missing(_))   => F.unit
@@ -599,30 +813,14 @@ private[storage] object StaleStageCleanup:
                     withSecureDir(parent) { parentStream =>
                       val childName = JPath.of(candidate.name)
                       openChildDir(parentStream, childName, Some(candidate.dirKey)).flatMap {
-                        case None => Right(())
-                        case Some((childStream, dirKey)) =>
-                          val lockMatches = Either
-                            .catchNonFatal(
-                              childStream
-                                .getFileAttributeView(
-                                  lockName,
-                                  classOf[BasicFileAttributeView],
-                                  LinkOption.NOFOLLOW_LINKS
-                                )
-                                .readAttributes()
-                            )
-                            .fold(
-                              {
-                                case _: NoSuchFileException => Right(false)
-                                case err                    => Left(err)
-                              },
-                              attrs =>
-                                if !attrs.isRegularFile then Right(false)
-                                else
-                                  requireKey(attrs.fileKey(), lockPath.toString)
-                                    .map(_ == verifiedLockKey)
-                            )
-                          lockMatches match
+                        case ChildOpen.Missing | ChildOpen.Refused => Right(())
+                        case ChildOpen.Opened(childStream, dirKey) =>
+                          verifyStageMarker(
+                            childStream,
+                            verifiedLockKey,
+                            token,
+                            lockPath.toString
+                          ) match
                             case Left(err) =>
                               val _ = Either.catchNonFatal(childStream.close())
                               Left(err)

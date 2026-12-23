@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.storage.mithril
 
 import cats.Functor
 import scala.util.Using
-import cats.effect.Async
+import cats.effect.{Async, Ref}
 import cats.mtl.{Ask, Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -236,11 +236,11 @@ object MithrilBootstrap:
       report <- DatabaseOwnership.resourceResolved[F](destination).use { ownedDestination =>
         for
           _ <- fresh(ownedDestination)
-          cachedReal <- config.request.source match
-            case MithrilClient.Source.Download => F.pure(Option.empty[JPath])
+          cachedProtected <- config.request.source match
+            case MithrilClient.Source.Download => F.pure(Vector.empty[JPath])
             case MithrilClient.Source.Cached(original) =>
               separate(original)(ownedDestination.toNioPath) *>
-                guard(original.toString)(original.toNioPath.toRealPath()).map(Some(_))
+                guard(original.toString)(StaleStageCleanup.protectedPaths(original.toNioPath))
           parentAndName <- (
             Option(ownedDestination.toNioPath.getParent),
             Option(ownedDestination.toNioPath.getFileName)
@@ -257,17 +257,24 @@ object MithrilBootstrap:
           _ <- StaleStageCleanup.sweepLeased[F](
             parent,
             StaleStageCleanup.StageMatch.Mithril(destName),
-            exclude = cachedReal.toVector
+            exclude = cachedProtected
           )
-          result <- StaleStageCleanup.leasedStage[F](parent, stagePrefix(destName)).use {
-            outerStage =>
+          publishedRef <- Ref.of[F, Boolean](false)
+          result <- StaleStageCleanup
+            .leasedStage[F](
+              parent,
+              stagePrefix(destName),
+              suppressReleaseError = Some(publishedRef.get)
+            )
+            .use { outerStage =>
               val payload = outerStage / "db"
               for
                 _ <- guard(payload.toString)(JFiles.createDirectory(payload.toNioPath))
                 prepared <- prepare(payload)
                 _ <- publish(payload, ownedDestination, DirectorySync.native[F])
+                _ <- publishedRef.set(true)
               yield prepared
-          }
+            }
         yield result
       }
     yield report
