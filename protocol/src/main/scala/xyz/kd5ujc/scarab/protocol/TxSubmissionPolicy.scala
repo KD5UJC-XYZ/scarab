@@ -117,24 +117,24 @@ object TxSubmissionPolicy:
     case Advertisement
 
     /** Each id in one right fold, as ouroboros-network f4bf3dd0 does (`lookupTxIds`,
-      * `TxSubmission/Outbound.hs:214-241`): one named twice in the request is
-      * [[Violation.DuplicateTxIds]]; otherwise its oldest entry of the window not yet asked for is
-      * taken, and an id whose entries have all been asked for is [[Violation.DuplicateTxIds]] too;
-      * an id with no entry is [[Violation.RequestedUnavailableTx]].
+      * `TxSubmission/Outbound.hs:214-241`; the same at b658ab88, 267-294): one named twice in the
+      * request is [[Violation.DuplicateTxIds]]; otherwise its oldest entry of the window not yet
+      * asked for is taken, and an id whose entries have all been asked for is
+      * [[Violation.DuplicateTxIds]] too; an id with no entry is
+      * [[Violation.RequestedUnavailableTx]].
       */
     case Entries
 
   object BodiesRule:
     /** The rule of `build` 's network: 11.2.4's ouroboros-network f4bf3dd0 bounds the requests by
       * entry (`requestedIdxs`); 11.1.3's c45735a5 does not, and Scarab keeps its approved rule
-      * there. The Leios build's reference, rc-2026w50, bounds them as f4bf3dd0 does (610b560d), but
-      * Scarab's Leios network still mirrors rc-2026w49 (7732e7ec), which does not: it keeps the
-      * approved rule until it catches up with its reference (#1813).
+      * there. The Leios build's b658ab88 (rc-2026w51) bounds them as f4bf3dd0 does
+      * (`TxSubmission/Outbound.hs:267-294`; #1813).
       */
     def of(build: ReferenceBuild): BodiesRule = build match
       case ReferenceBuild.Release11_1 => Advertisement
       case ReferenceBuild.Release11_2 => Entries
-      case ReferenceBuild.Leios       => Advertisement
+      case ReferenceBuild.Leios       => Entries
 
   /** One advertisement of the unacknowledged window, oldest first: the id offered and whether a
     * `MsgRequestTxs` has asked for it.

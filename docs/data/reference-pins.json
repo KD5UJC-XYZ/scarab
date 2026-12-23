@@ -1143,7 +1143,7 @@
    "repository": "IntersectMBO/ouroboros-network",
    "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
    "urlPattern": "https://github.com/IntersectMBO/ouroboros-network/commit/{revision}",
-   "role": "Leios testnet reference: the network layer of release rc-2026w51 (cardano-node 644be620), the build `leios-rc-2026w51` (#1865). Scarab's ingress limits mirror it (by side, counted with the SDU headers, and the idle initiator's rule); the rest of its network stack still mirrors rc-2026w49's 7732e7ec, and what else 3.0 changes is #1813.",
+   "role": "Leios testnet reference: the network layer of release rc-2026w51 (cardano-node 644be620), the build `leios-rc-2026w51` (#1865). Scarab's ingress limits mirror it (by side, counted with the SDU headers, and the idle initiator's rule), and its check of requests for transaction bodies; the rest of its network stack still mirrors rc-2026w49's 7732e7ec, and what else 3.0 changes is #1813.",
    "dependents": [
     "docs/architecture/relay.md",
     "docs/leios.md",
