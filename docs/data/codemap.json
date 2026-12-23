@@ -244,12 +244,13 @@
     {
       "module": "crypto",
       "path": "crypto/pq/jvm",
-      "responsibility": "The prototype's verifications on the JVM, an implementation independent of the Go library's, variable time and not for production: FN-DSA-512 as go-fn-dsa decides it, Sum6KES in both forms over an FN-DSA-512 or ML-DSA-44 leaf, the signature objects (ML-DSA and SLH-DSA through Bouncy Castle) and the LaV-128-FS VRF, gathered for one network's setup behind PqVerifier, their calls counted by operation; LaV-128-FS key derivation, evaluation and proving, deterministic given the proof's coins; and a pool's VRF signing key over that prover, its output without a proof and its proofs' coins drawn at random; and Sum6KES signing keys over the ML-DSA-44 leaf of CIP-0213 for vectors and timings, on no network's path; FN-DSA-512 key generation from a seed and signing, as go-fn-dsa v0.3.0 computes them; and a pool's Sum6KES signing key of the network's scheme, either form, on the data the library stores, over that FN-DSA-512 leaf (or the library's, to compare the two)",
+      "responsibility": "The prototype's verifications on the JVM, an implementation independent of the Go library's, variable time and not for production: FN-DSA-512 as go-fn-dsa decides it, Sum6KES in both forms over an FN-DSA-512 or ML-DSA-44 leaf, the signature objects (ML-DSA and SLH-DSA through Bouncy Castle) and the LaV-128-FS VRF, gathered for one network's setup behind PqVerifier, their calls counted by operation; LaV-128-FS key derivation, evaluation and proving, deterministic given the proof's coins; and a pool's VRF signing key over that prover, its output without a proof and its proofs' coins drawn at random; and Sum6KES signing keys over the ML-DSA-44 leaf of CIP-0213 for vectors and timings, on no network's path; FN-DSA-512 key generation from a seed and signing, as go-fn-dsa v0.3.0 computes them; and a pool's Sum6KES signing key of the network's scheme, either form, on the data the library stores, over that FN-DSA-512 leaf (or the library's, to compare the two) or over the ML-DSA-44 leaf of gouroboros v0.227.4, which the library does not compute",
       "entryPoints": [
         "JvmVerifier",
         "JvmCalls",
         "JvmVrfKey",
         "JvmKesKey",
+        "KesLeafSigner",
         "FnDsaLeafSigner",
         "FnDsaKeygen",
         "FnDsaSign",
@@ -269,6 +270,7 @@
         "LavProverSuite",
         "PqJvmVerdictsSuite",
         "MlDsa44KesSuite",
+        "MlDsa44KesVectorsSuite",
         "JvmKesKeySuite",
         "FnDsaKeygenSuite",
         "FnDsaKeygenDifferentialSuite",
@@ -1751,12 +1753,13 @@
     {
       "module": "tools",
       "path": "crypto/pq/jvm",
-      "responsibility": "Hand-run replay of recorded post-quantum verification inputs through the JVM's verifications and the Go library, their agreement counted, of the library's LaV proofs through the JVM's prover, byte for byte, and indicative timings of each verification in both, and of the Sum6KES over an ML-DSA-44 leaf on the JVM",
+      "responsibility": "Hand-run replay of recorded post-quantum verification inputs through the JVM's verifications and the Go library, their agreement counted, of the library's LaV proofs through the JVM's prover, byte for byte, and indicative timings of each verification in both, and of the Sum6KES over an ML-DSA-44 leaf on the JVM; and the JVM's signatures and key files of the KES schemes over ML-DSA-44, written for gouroboros to verify",
       "entryPoints": [
         "PqVectorReplay",
         "PqProveReplay",
         "PqTiming",
-        "KesLeafTiming"
+        "KesLeafTiming",
+        "MlDsaKesCrossCheck"
       ],
       "suites": [],
       "docs": []

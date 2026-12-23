@@ -893,6 +893,8 @@ object HotKeys:
     case ForgeError.KesKey(_, PqKesKey.Failure.Library(failure)) => libraryFailure(error, failure)
     case ForgeError.KesEvolution(PqKesKey.Failure.Jvm(refusal))  => jvmLeafFailure(error, refusal)
     case ForgeError.KesKey(_, PqKesKey.Failure.Jvm(refusal))     => jvmLeafFailure(error, refusal)
+    case ForgeError.KesEvolution(PqKesKey.Failure.MlDsaLeaf(cause)) => Some(Fatal.Defect(cause))
+    case ForgeError.KesKey(_, PqKesKey.Failure.MlDsaLeaf(cause))    => Some(Fatal.Defect(cause))
     case ForgeError.KeyFile(_, ForgeKeyProblem.Vrf(PqVrfKey.Failure.Library(failure))) =>
       libraryFailure(error, failure)
     case ForgeError.CertificateLibraryFailure(failure) => libraryFailure(error, failure)

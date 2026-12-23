@@ -769,7 +769,7 @@ object KesFiles:
             PqKesKey.Failure.Forgotten | PqKesKey.Failure.Library(
               PqShim.Failure.Defect(_) | PqShim.Failure.Panicked |
               PqShim.Failure.UnexpectedResult(_)
-            ) | PqKesKey.Failure.Jvm(_) =>
+            ) | PqKesKey.Failure.Jvm(_) | PqKesKey.Failure.MlDsaLeaf(_) =>
           Read.Unjudged(error)
     case ForgeError.KesFileFailure(_, _, _) | ForgeError.KeyFilesDefect(_) |
         ForgeError.KesKeyNotCertified(_, _) | ForgeError.CertificateFailure(_) |

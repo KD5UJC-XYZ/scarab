@@ -21,10 +21,19 @@ private[pq] object ShimInputs:
     yield k.algorithm == PqAlgorithm.FnDsa512 && s.algorithm == PqAlgorithm.FnDsa512 &&
       FnDsa512.compressedRunsPastEnd(s.body)).contains(true)
 
-  /** A KES signature object whose leaf signature, its first bytes in both forms
-    * (`sum_leaf.go:520-561`), runs past the buffer.
+  /** A KES signature object over the FN-DSA-512 leaf whose leaf signature, its first bytes in both
+    * forms (`sum_leaf.go:520-561`), runs past the buffer.
     */
   def kesLeafRunsPastEnd(signature: Bytes): Boolean =
     PqObject
       .kesSignature(signature)
+      .filter(s => fnDsaLeaf(s.algorithm))
       .exists(s => FnDsa512.compressedRunsPastEnd(s.body.take(FnDsa512.SignatureSize)))
+
+  private def fnDsaLeaf(algorithm: PqAlgorithm): Boolean = algorithm match
+    case PqAlgorithm.Sum6KesFnDsa512 | PqAlgorithm.HashedCompactSum6KesFnDsa512 => true
+    case PqAlgorithm.Sum6KesMlDsa44 | PqAlgorithm.HashedCompactSum6KesMlDsa44 |
+        PqAlgorithm.MlDsa44 | PqAlgorithm.MlDsa65 | PqAlgorithm.MlDsa87 |
+        PqAlgorithm.SlhDsaSha2128s | PqAlgorithm.FnDsa512 | PqAlgorithm.LaV128Fs |
+        PqAlgorithm.FnDsa512VoteList =>
+      false

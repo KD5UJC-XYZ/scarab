@@ -16,8 +16,8 @@ enum KesLeaf(val keySize: Int, val signatureSize: Int):
 
   /** ML-DSA-44 (FIPS 204), the leaf CIP-0213 proposes (its "Leaf and key generation"): a key of
     * 1312 bytes, a signature of 2420, verified as pure ML-DSA with the empty context, as Go's
-    * `crypto/mldsa.Verify` with no options does and as the proposal's vectors verify. gouroboros
-    * 21e6ecb575 has no such leaf.
+    * `crypto/mldsa.Verify` with no options does and as the proposal's vectors verify: gouroboros
+    * 30d54e0c51e9's `MLDSA44Leaf` (`kes/leaf.go:146-192`), which 21e6ecb575 does not have.
     */
   case MlDsa44 extends KesLeaf(MlDsa44Kes.KeySize, MlDsa44Kes.SignatureSize)
 

@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.crypto.pq.jvm
 import cats.effect.kernel.Sync
 import cats.syntax.either.*
 import java.security.SecureRandom
-import java.util.Arrays
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.pq.{PqAlgorithm, PqKesKey, PqKind, PqObject, PqShim}
 
@@ -14,28 +13,16 @@ import xyz.kd5ujc.scarab.crypto.pq.{PqAlgorithm, PqKesKey, PqKind, PqObject, PqS
   * the `keyExpander` of `kes/sum_leaf.go:49-59`), and a signature with it (`SignExpanded`,
   * `:123-126`: `fndsa.Sign` with a fresh random source, the empty context and the raw message), of
   * 666 bytes. Its verifying side is [[KesLeaf.FnDsa512]]; [[SumKesSigning]] builds the tree on it.
+  * Its verifying keys are 897 bytes, and its signatures are randomised.
   *
   * Which implementation signs is the type of the value, [[FnDsaLeafSigner.Jvm]] or
   * [[FnDsaLeafSigner.Library]]: a block producer's log says which, whatever computes the tree above
   * it.
   */
-sealed trait FnDsaLeafSigner:
-  /** The 897-byte verifying key of the leaf of `seed`; `seed` is the caller's, which it erases. */
-  def publicKey(seed: Array[Byte]): Either[PqKesKey.Failure, Bytes]
-
-  /** The key of the leaf of `seed`, for the period it is active in; `seed` is the caller's. */
-  def expand(seed: Array[Byte]): Either[PqKesKey.Failure, FnDsaLeafSigner.Expanded]
-
-  /** `message` signed with the leaf key `key`: randomised, 666 bytes. */
-  def sign(key: FnDsaLeafSigner.Expanded, message: Bytes): Either[PqKesKey.Failure, Bytes]
+sealed trait FnDsaLeafSigner extends KesLeafSigner
 
 object FnDsaLeafSigner:
-  /** A leaf's key, made by [[FnDsaLeafSigner.expand]]: what its signer signs with, a copy this
-    * value owns and [[erase]] zeroes, and the leaf's verifying key.
-    */
-  final class Expanded private[jvm] (private[jvm] val signing: Array[Byte], val verifying: Bytes):
-    private[jvm] def copied: Expanded = new Expanded(signing.clone(), verifying)
-    private[jvm] def erase(): Unit = Arrays.fill(signing, 0.toByte)
+  import KesLeafSigner.Expanded
 
   /** Why the JVM's leaf has no key or no signature. */
   enum Refusal derives CanEqual:

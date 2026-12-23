@@ -113,8 +113,8 @@ object PoolKeys:
     /** The library's ([[PqKesKey]]) of `network`: the key's tree and its leaf. */
     case Library(network: PqShim.Network)
 
-    /** The JVM's tree ([[JvmKesKey]]) over the FN-DSA-512 leaf `leaf`, counted with the calls of
-      * `jvm`.
+    /** The JVM's tree ([[JvmKesKey]]) over the leaf of the network's scheme, which is `leaf` for
+      * FN-DSA-512 and the JVM's for ML-DSA-44, counted with the calls of `jvm`.
       */
     case Jvm(jvm: JvmVerifier, leaf: FnDsaLeafSigner)
 

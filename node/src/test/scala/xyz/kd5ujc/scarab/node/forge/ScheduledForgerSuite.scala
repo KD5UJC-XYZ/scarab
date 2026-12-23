@@ -80,6 +80,89 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     }
   }
 
+  // ---- a schedule said before its nonce was settled
+
+  /** A pool with a quarter of the stake; the rest is a pool's that forges nothing. */
+  private val stranger = pool(kesStart = 50, seed = 77)
+  private def quarter(p: Pool) =
+    ledgerIn(5, Vector(p -> BigInt(250000), stranger -> BigInt(750000)))
+
+  /** The slots of epoch 5 from its freeze slot for epoch 6 (5960) that `seed` leads with a quarter
+    * of the stake: each is a block of the run.
+    */
+  private def ledAfterFreeze(seed: Int): Vector[BigInt] =
+    (BigInt(5960) until BigInt(6000)).toVector.filter(slot =>
+      Leadership.check(slot, epochNonce, vrfOf(seed), 1, 4, config.activeSlotsCoeff).isRight
+    )
+
+  /** The scheduled forger's events from 5950 to `until`, with a quarter of the stake. */
+  private def quartered(seed: Int, until: BigInt): IO[Vector[ForgeEvent]] =
+    cats.effect.testkit.TestControl.executeEmbed(
+      withHandle {
+        val p = pool(kesStart = 50, seed = seed)
+        for
+          h <- harness(p, quarter(p), live = true, offsetMillis = 950000L, unbounded = true)
+          fiber <- h.forger.run.start
+          _ <- h
+            .settled(until)
+            .timeout(((until - 5950).toLong + 120).seconds)
+            .guarantee(fiber.cancel)
+          events <- h.seen
+        yield events
+      }
+    )
+
+  private def epoch6(events: Vector[ForgeEvent]): Vector[(Int, ForgeEvent.Scheduled)] =
+    events.zipWithIndex.collect { case (s: ForgeEvent.Scheduled, i) if s.epoch == 6 => (i, s) }
+
+  private def started(events: Vector[ForgeEvent], slot: BigInt): Int =
+    events.indexOf(ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)))
+
+  test(
+    "a schedule said before its nonce settled is said again, settled, once, at the epoch's first slot"
+  ) {
+    // epoch 6's nonce settles once k + 1 = 6 blocks at or after 5960 are on the chain: here the sixth
+    // is forged in 5998 or 5999, after the schedule is complete (a tenth of the 40 slots before
+    // 6000, §5.2) and before the epoch begins
+    val seed = (1 to 400)
+      .find { s =>
+        val led = ledAfterFreeze(s)
+        led.sizeIs >= 6 && led.head <= 5964 && led(5) >= 5998
+      }
+      .getOrElse(fail("no seed's sixth block after the freeze is in 5998 or 5999"))
+    quartered(seed, 6003).map { events =>
+      val lines = epoch6(events)
+      assertEquals(lines.map(_._2.settled), Vector(false, true), lines.toString)
+      val (first, second) = (lines(0)._2, lines(1)._2)
+      assertEquals[ForgeEvent, ForgeEvent](second, first.copy(settled = true), "settled")
+      val said = lines(1)._1
+      assert(started(events, 5999) >= 0 && started(events, 5999) < said, "said after 5999 began")
+      assert(said < started(events, 6001), "said before 6001 begins")
+    }
+  }
+
+  test(
+    "a schedule whose nonce is not settled when the epoch begins is said again, settled, once, when the chain settles it"
+  ) {
+    // fewer than k + 1 = 6 blocks from 5960 before 6000: the nonce settles in epoch 6
+    val seed = (1 to 400)
+      .find { s =>
+        val led = ledAfterFreeze(s)
+        led.nonEmpty && led.head <= 5964 && led.sizeIs <= 4
+      }
+      .getOrElse(fail("no seed leads fewer than five slots from the freeze"))
+    quartered(seed, 6100).map { events =>
+      val lines = epoch6(events)
+      assertEquals(lines.map(_._2.settled), Vector(false, true), lines.toString)
+      assertEquals[ForgeEvent, ForgeEvent](
+        lines(1)._2,
+        lines(0)._2.copy(settled = true),
+        "the same schedule, settled"
+      )
+      assert(started(events, 6000) < lines(1)._1, "said in epoch 6")
+    }
+  }
+
   test("a fork that replaces the blocks past the next epoch's freeze, its schedule under way") {
     // the next epoch's inputs are known once the tip is at or past 5960 (4k/f = 40 slots before
     // 6000); the fork takes the chain back before 5958, and the slots after it forge anew

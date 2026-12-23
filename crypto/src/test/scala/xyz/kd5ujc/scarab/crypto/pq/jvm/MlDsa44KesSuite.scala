@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.crypto.pq.jvm
 import java.security.{MessageDigest, SecureRandom}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.{Sum6Kes, Sum6KesSigning}
-import xyz.kd5ujc.scarab.crypto.pq.Cip0213Vectors
+import xyz.kd5ujc.scarab.crypto.pq.{Cip0213Vectors, PqKesScheme}
 import xyz.kd5ujc.scarab.crypto.pq.PqShim.Failure
 import xyz.kd5ujc.scarab.crypto.pq.jvm.MlDsa44Kes.{Derivation, Leaf, Randomness, SigningKey}
 import xyz.kd5ujc.scarab.crypto.pq.jvm.SumKes.{Construction, Form}
@@ -16,8 +16,8 @@ import xyz.kd5ujc.scarab.crypto.pq.jvm.SumKes.{Construction, Form}
   * are written here); and the sweep of every period in both forms.
   */
 class MlDsa44KesSuite extends munit.FunSuite:
-  private val sum6 = Construction.Sum6MlDsa44
-  private val hashed = Construction.HashedCompactSum6MlDsa44
+  private val sum6 = Construction.of(PqKesScheme.Sum6MlDsa44)
+  private val hashed = Construction.of(PqKesScheme.HashedCompactSum6MlDsa44)
   private val mlDsa = Cip0213Vectors.cases.filter(_.leaf == Cip0213Vectors.Leaf.MlDsa44)
   private val ed25519 = Cip0213Vectors.cases.filter(_.leaf == Cip0213Vectors.Leaf.Ed25519)
   private val periods = Vector(0, 1, 31, 32, 63)

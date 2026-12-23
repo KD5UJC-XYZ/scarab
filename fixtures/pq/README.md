@@ -28,6 +28,31 @@ it holds only root keys, messages and signatures, no secret.
 Read by `MlDsa44KesSuite` (crypto): the fifteen ML-DSA-44 cases against `SumKes` in the plain form, the fifteen
 Ed25519 cases against the node's `Sum6Kes`, and the master seed against both signers.
 
+## Sum6KES over ML-DSA-44, as gouroboros v0.227.4 computes it
+
+`gouroboros-mldsa-kes/vectors.json` (201,370 bytes, SHA-256
+`988a92255b497400f099bde6a02b7d928506440eec9790d32483eaef92a662d3`) is the output of
+`gouroboros-mldsa-kes/generator`, an original Apache-2.0 Go program of this repository, run as `generator gen`
+with Go 1.27.4 (`golang:1.27.4-bookworm`) over blinklabs-io/gouroboros
+`v0.227.4-0.20261222175140-30d54e0c51e9` and blinklabs-io/bursa `v0.31.1-0.20261220182946-83c39ea122db`, the
+versions blinklabs-io/dingo at `8fcc6221c0dd888074d7cc16a136da18a0ded39a` builds with (both Apache-2.0); the
+generator's `go.sum` pins them and their dependencies. The output is a function of the program: two runs give the
+same bytes.
+
+For the two KES schemes a Shelley genesis selects with `pqCrypto.kes` `sum6-ml-dsa-44` and
+`hashed-compact-sum6-ml-dsa-44` (`kes.Sum6MLDSA44` and `kes.HashedCompactSum6MLDSA44`), and for two public seeds
+(the bytes 0 to 31, and 32 bytes of `0x2a`), it holds each key's root and, at all 64 periods, the SHA-256 of the
+key's data, of its signature object over a fixed message (`KESSignObject`) and of the CBOR of the key file bursa
+writes for it (`PQKESSigningKeyFile`); the first key's signature objects at periods 0, 1, 31, 32 and 63 in full;
+and nineteen edits of them per scheme with the verdict of `KESVerifyObject` on each. It holds no key data and no
+key file, only digests of them, of keys made from public seeds.
+
+Read by `MlDsa44KesVectorsSuite` (crypto) against the JVM's keys and verifier, and by `PqPoolKeysSuite` (node)
+for the key files of a pool. The other direction is `generator verify FILE`, which reads signatures and key files
+another implementation made (`MlDsaKesCrossCheck` in `tools` writes Scarab's) and checks them with gouroboros and
+bursa. To run it, from `gouroboros-mldsa-kes/generator`: `go build -trimpath -o generator . && ./generator gen >
+../vectors.json`.
+
 ## A block and a transaction of Dingo's post-quantum devnet
 
 `dingo/block-slot-75.cbor` and `dingo/tx.cbor` were produced by a local devnet of blinklabs-io/dingo at

@@ -116,6 +116,8 @@ object PqPrimitiveTiming extends IOApp:
     val name = scheme match
       case PqKesScheme.Sum6FnDsa512              => "Sum6KES FN-DSA-512"
       case PqKesScheme.HashedCompactSum6FnDsa512 => "hashed compact Sum6KES FN-DSA-512"
+      case PqKesScheme.Sum6MlDsa44               => "Sum6KES ML-DSA-44"
+      case PqKesScheme.HashedCompactSum6MlDsa44  => "hashed compact Sum6KES ML-DSA-44"
     for
       profile <- evolutions(network, scheme, rounds.min(5))
       worst = profile.indexOf(profile.max)

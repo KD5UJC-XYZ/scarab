@@ -72,15 +72,22 @@ class PqObjectSuite extends FunSuite:
     (PqAlgorithm.Sum6KesFnDsa512, PqKind.Signature, 2780, 2780),
     (PqAlgorithm.HashedCompactSum6KesFnDsa512, PqKind.PublicKey, 32, 32),
     (PqAlgorithm.HashedCompactSum6KesFnDsa512, PqKind.Signature, 1755, 1755),
+    // gouroboros 30d54e0c51e9 `pqcrypto/object.go:137-143`
+    (PqAlgorithm.Sum6KesMlDsa44, PqKind.PublicKey, 32, 32),
+    (PqAlgorithm.Sum6KesMlDsa44, PqKind.Signature, 5364, 5364),
+    (PqAlgorithm.HashedCompactSum6KesMlDsa44, PqKind.PublicKey, 32, 32),
+    (PqAlgorithm.HashedCompactSum6KesMlDsa44, PqKind.Signature, 3924, 3924),
     (PqAlgorithm.LaV128Fs, PqKind.PublicKey, 6144, 6144),
     (PqAlgorithm.LaV128Fs, PqKind.VrfProof, 1, 24576),
     (PqAlgorithm.FnDsa512VoteList, PqKind.Signature, 1, 2097152)
   )
 
+  // 0xf103 and 0xf104 are gouroboros 30d54e0c51e9's (`pqcrypto/object.go:63-69`), the version Dingo
+  // 8fcc6221c builds with
   test("the identifiers are Dingo's") {
     assertEquals(
       PqAlgorithm.values.toVector.map(_.id),
-      Vector(0x0001, 0x0002, 0x0003, 0x0004, 0xf001, 0xf101, 0xf102, 0xf202, 0xf301)
+      Vector(0x0001, 0x0002, 0x0003, 0x0004, 0xf001, 0xf101, 0xf102, 0xf103, 0xf104, 0xf202, 0xf301)
     )
     assertEquals(PqAlgorithm.fromId(0xf201), None)
   }
@@ -141,6 +148,12 @@ class PqObjectSuite extends FunSuite:
     assert(PqObject.kesSignature(kesSig).isDefined)
     assert(PqObject.kesSignature(compactSig).isDefined)
     assert(PqObject.kesSignature(fnSig).isEmpty)
+    val mlDsaKes = made(PqAlgorithm.Sum6KesMlDsa44.id, 2, 5364)
+    val mlDsaCompact = made(PqAlgorithm.HashedCompactSum6KesMlDsa44.id, 2, 3924)
+    assert(PqObject.kesSignature(mlDsaKes).isDefined)
+    assert(PqObject.kesSignature(mlDsaCompact).isDefined)
+    assert(PqObject.signature(mlDsaKes).isEmpty)
+    assert(PqObject.signature(mlDsaCompact).isEmpty)
 
     assert(PqObject.vrfPublicKey(vrfKey).isDefined)
     assert(PqObject.vrfPublicKey(fnKey).isEmpty)

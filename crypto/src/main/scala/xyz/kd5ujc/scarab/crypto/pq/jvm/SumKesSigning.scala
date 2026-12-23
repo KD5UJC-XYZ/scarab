@@ -9,13 +9,18 @@ import xyz.kd5ujc.scarab.crypto.pq.PqKesScheme
 import xyz.kd5ujc.scarab.crypto.pq.PqKesKey.Failure
 import xyz.kd5ujc.scarab.crypto.pq.jvm.SumKes.{Construction, Form}
 
-/** Sum6KES signing keys over the FN-DSA-512 leaf of [[FnDsaLeafSigner]], in either form, kept as
-  * gouroboros 21e6ecb575 keeps them (`SumSecretKey`, `kes/sum_leaf.go:95-110`): the secret key data
-  * a key file holds, laid out by `keyGen` (`:250-296`) as, at each level, the child's data, the
-  * right child's seed and the two children's keys, so that the active leaf's seed leads it; and the
-  * active leaf's key, derived once when the leaf becomes active, as a leaf that is a `keyExpander`
-  * is kept (`:49-59`). The data are the library's byte for byte at every period, so a key file
-  * evolved here reads there and the other way round. Its signatures verify with [[SumKes.verify]].
+/** Sum6KES signing keys of a network's scheme, in either form, kept as gouroboros 21e6ecb575 keeps
+  * them (`SumSecretKey`, `kes/sum_leaf.go:95-110`): the secret key data a key file holds, laid out
+  * by `keyGen` (`:250-296`) as, at each level, the child's data, the right child's seed and the two
+  * children's keys, so that the active leaf's seed leads it; and the active leaf's key, derived
+  * once when the leaf becomes active, as a leaf that is a `keyExpander` is kept (`:49-59`). The
+  * data are the library's byte for byte at every period, so a key file evolved here reads there and
+  * the other way round. Its signatures verify with [[SumKes.verify]].
+  *
+  * The leaf is the scheme's ([[KesLeafSigner.of]]): the FN-DSA-512 signer the caller gives, or the
+  * JVM's ML-DSA-44 leaf, whose tree, data and key file gouroboros 30d54e0c51e9 lays out as the
+  * FN-DSA-512 ones (`sum_leaf.go` is unchanged there), with keys of 1312 bytes at the lowest level
+  * of the plain form, and whose active leaf holds its seed ([[KesLeafSigner.MlDsa44]]).
   *
   * The data of a key are erased in place where the reference erases them: the seed of a leaf once
   * it is spent, the seed of a right subtree once the subtree is made from it, the expanded seeds of
@@ -39,7 +44,7 @@ object SumKesSigning:
       val period: Int,
       private[jvm] val data: Array[Byte],
       val root: Bytes,
-      private[jvm] val leaf: FnDsaLeafSigner.Expanded
+      private[jvm] val leaf: KesLeafSigner.Expanded
   ):
     private[jvm] def construction: Construction = Construction.of(scheme)
 
@@ -50,7 +55,9 @@ object SumKesSigning:
       Arrays.fill(data, 0.toByte)
       leaf.erase()
 
-  /** `SecretKeySize` (`sum_leaf.go:196-212`): 2338 bytes for the plain form, 608 for the hashed. */
+  /** `SecretKeySize` (`sum_leaf.go:196-212`): 2338 bytes for the plain form over FN-DSA-512, 3168
+    * over ML-DSA-44, 608 for the hashed form over either.
+    */
   def keySize(construction: Construction): Int = keySize(construction, SumKes.Depth)
 
   /** `skSize`: a seed, and per level a seed and two children's keys. */
@@ -63,10 +70,11 @@ object SumKesSigning:
     */
   private[scarab] def generate(
       scheme: PqKesScheme,
-      signer: FnDsaLeafSigner,
+      fnDsa: FnDsaLeafSigner,
       seed: Bytes
   ): Either[Failure, Made] =
     val construction = Construction.of(scheme)
+    val signer = KesLeafSigner.of(construction.leaf, fnDsa)
     Either
       .cond(seed.size == SeedSize, seed.toArray, Failure.KeyLength(seed.size, SeedSize))
       .flatMap { owned =>
@@ -83,11 +91,12 @@ object SumKesSigning:
     */
   def stored(
       scheme: PqKesScheme,
-      signer: FnDsaLeafSigner,
+      fnDsa: FnDsaLeafSigner,
       period: BigInt,
       data: Array[Byte]
   ): Either[Failure, Made] =
     val construction = Construction.of(scheme)
+    val signer = KesLeafSigner.of(construction.leaf, fnDsa)
     for
       at <- Either.cond(
         period >= 0 && period < SumKes.Periods,
@@ -113,9 +122,9 @@ object SumKesSigning:
 
   /** The key of the leaf whose seed leads `data`. */
   private def activeLeaf(
-      signer: FnDsaLeafSigner,
+      signer: KesLeafSigner,
       data: Array[Byte]
-  ): Either[Failure, FnDsaLeafSigner.Expanded] =
+  ): Either[Failure, KesLeafSigner.Expanded] =
     val seed = Arrays.copyOfRange(data, 0, SeedSize)
     val leaf = signer.expand(seed)
     Arrays.fill(seed, 0.toByte)
@@ -124,14 +133,17 @@ object SumKesSigning:
   /** `message` signed by `key` at its period (`Sign`, `sum_leaf.go:347-368`): the raw signature,
     * [[SumKes.Construction.signatureSize]] bytes.
     */
-  def sign(signer: FnDsaLeafSigner, key: Made, message: Bytes): Either[Failure, Bytes] =
-    signed(key.construction, signer, SumKes.Depth, key.period, key.data, key.leaf, message)
+  def sign(fnDsa: FnDsaLeafSigner, key: Made, message: Bytes): Either[Failure, Bytes] =
+    val construction = key.construction
+    val signer = KesLeafSigner.of(construction.leaf, fnDsa)
+    signed(construction, signer, SumKes.Depth, key.period, key.data, key.leaf, message)
 
   /** The key of the period after `key` 's (`Update`, `sum_leaf.go:446-477`), in data of its own:
     * `key` is left as it is, for its caller to erase. The last period's key has no next
     * (`PeriodOutOfRange` of the period after it), as the reference's is exhausted.
     */
-  def evolved(signer: FnDsaLeafSigner, key: Made): Either[Failure, Made] =
+  def evolved(fnDsa: FnDsaLeafSigner, key: Made): Either[Failure, Made] =
+    val signer = KesLeafSigner.of(key.construction.leaf, fnDsa)
     if key.period + 1 >= SumKes.Periods then Left(Failure.PeriodOutOfRange(key.period + 1))
     else
       val data = key.data.clone()
@@ -175,12 +187,12 @@ object SumKesSigning:
     */
   private def keyGen(
       construction: Construction,
-      signer: FnDsaLeafSigner,
+      signer: KesLeafSigner,
       depth: Int,
       seed: Array[Byte],
       data: Array[Byte],
       at: Int
-  ): Either[Failure, (Bytes, FnDsaLeafSigner.Expanded)] =
+  ): Either[Failure, (Bytes, KesLeafSigner.Expanded)] =
     if depth == 0 then
       System.arraycopy(seed, 0, data, at, SeedSize)
       signer.expand(seed).map(leaf => (construction.leafNode(leaf.verifying), leaf))
@@ -212,7 +224,7 @@ object SumKesSigning:
     */
   private def nodeKey(
       construction: Construction,
-      signer: FnDsaLeafSigner,
+      signer: KesLeafSigner,
       depth: Int,
       seed: Array[Byte]
   ): Either[Failure, Bytes] =
@@ -236,11 +248,11 @@ object SumKesSigning:
     */
   private def signed(
       construction: Construction,
-      signer: FnDsaLeafSigner,
+      signer: KesLeafSigner,
       depth: Int,
       period: Int,
       data: Array[Byte],
-      leaf: FnDsaLeafSigner.Expanded,
+      leaf: KesLeafSigner.Expanded,
       message: Bytes
   ): Either[Failure, Bytes] =
     if depth == 0 then
@@ -278,12 +290,12 @@ object SumKesSigning:
     */
   private def update(
       construction: Construction,
-      signer: FnDsaLeafSigner,
+      signer: KesLeafSigner,
       depth: Int,
       period: Int,
       data: Array[Byte],
       at: Int
-  ): Either[Failure, Option[FnDsaLeafSigner.Expanded]] =
+  ): Either[Failure, Option[KesLeafSigner.Expanded]] =
     if depth == 0 then
       Arrays.fill(data, at, at + SeedSize, 0.toByte)
       Right(None)
