@@ -98,11 +98,11 @@
   },
   "def node.forge.DijkstraForge.unprepared": {
    "class": "Mirror",
-   "digest": "9b7221b395937ea5",
+   "digest": "8e6ed753d433f587",
    "evidence": [
     "DijkstraCertifySuite"
    ],
-   "note": "A block forged without a block prepared for its slot neither certifies nor announces an endorser block.",
+   "note": "A block forged without a block prepared for its slot neither certifies nor announces an endorser block, and takes the transactions that reapply within unpreparedTimeLimit, an endorser block having no room.",
    "structure": "same",
    "upstream": [
     {

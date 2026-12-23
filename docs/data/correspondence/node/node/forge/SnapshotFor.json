@@ -1,0 +1,191 @@
+{
+ "entries": {
+  "class node.forge.SnapshotFor.Limits": {
+   "class": "Mirror",
+   "digest": "d6f493d863e4e692",
+   "evidence": [
+    "SnapshotForSuite"
+   ],
+   "note": "The two capacities and the time limit, together.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs",
+     "lines": [
+      52,
+      56
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "implGetSnapshotFor"
+    }
+   ]
+  },
+  "def node.forge.SnapshotFor.Limits.unprepared": {
+   "class": "Mirror",
+   "digest": "5659341a81369eb2",
+   "evidence": [
+    "SnapshotForSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      336,
+      345
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "unpreparedTimeLimit"
+    }
+   ]
+  },
+  "def node.forge.SnapshotFor.Revalidated#partial": {
+   "class": "Mirror",
+   "digest": "63a34c2f4e89820a",
+   "evidence": [
+    "SnapshotForSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs",
+     "lines": [
+      81,
+      81
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "transactionsPartial"
+    }
+   ]
+  },
+  "def node.forge.SnapshotFor.resolved": {
+   "class": "Mirror",
+   "digest": "b1dd8825d1c75188",
+   "evidence": [
+    "SnapshotForSuite"
+   ],
+   "note": "At the pool's own tip the values are those its ledger read at admission. An input the pool does not hold, which no held transaction has, would be read from the store instead of missing. The outputs of the pool's own transactions are not asked of the store.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs",
+     "lines": [
+      87,
+      96
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "resolveValues"
+    }
+   ]
+  },
+  "def node.forge.SnapshotFor.revalidateUntilTimeout": {
+   "class": "Mirror",
+   "digest": "b1caf91bff50d3e3",
+   "evidence": [
+    "SnapshotForSuite"
+   ],
+   "note": "The loop, its end condition and its step are the reference's. The room taken is added up as transactions survive, where filled splits all of them again at each step. A transaction that applies keeps the measure of its admission ticket.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs",
+     "lines": [
+      142,
+      188
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "revalidateUntilTimeout"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs",
+     "lines": [
+      487,
+      551
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "revalidateTxsFor'"
+    }
+   ]
+  },
+  "def node.forge.SnapshotFor.traced": {
+   "class": "Mirror",
+   "digest": "c24fecf25e395422",
+   "evidence": [
+    "SnapshotForSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs",
+     "lines": [
+      58,
+      69
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "implGetSnapshotFor"
+    }
+   ]
+  },
+  "val node.forge.SnapshotFor.TxsPerStep": {
+   "class": "Mirror",
+   "digest": "589694258294fb5b",
+   "evidence": [
+    "SnapshotForSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs",
+     "lines": [
+      133,
+      134
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "snapshotTxsPerStep"
+    }
+   ]
+  },
+  "val node.forge.SnapshotFor.UnpreparedTimeLimit": {
+   "class": "Mirror",
+   "digest": "03ce73a9c9e22329",
+   "evidence": [
+    "ScheduledForgerSuite",
+    "SnapshotForSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      752,
+      753
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "unpreparedTimeLimit"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.forge.SnapshotFor.Revalidated",
+    "class node.forge.SnapshotFor.Survivor",
+    "def node.forge.SnapshotFor.own",
+    "object node.forge.SnapshotFor",
+    "object node.forge.SnapshotFor.Limits"
+   ],
+   "reason": "Scala's containers for the loop's result, a transaction with its ticket's measure, the test that the pool is at the state's tip, and the namespaces."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/SnapshotFor.scala"
+}
