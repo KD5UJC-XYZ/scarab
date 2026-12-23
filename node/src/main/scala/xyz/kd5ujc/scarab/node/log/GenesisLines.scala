@@ -24,7 +24,7 @@ private[log] object GenesisLines:
     case v4: Ipv4Address => s"$v4:${address.port}"
     case v6: Ipv6Address => s"[$v6]:${address.port}"
 
-  private def socket(endpoint: ConnectionId.Endpoint): Option[SocketAddress[IpAddress]] =
+  private[log] def socket(endpoint: ConnectionId.Endpoint): Option[SocketAddress[IpAddress]] =
     PeerSharingAddress.socket(endpoint match
       case ConnectionId.Endpoint.Inet4(port, address)          => Address.V4(address, port)
       case ConnectionId.Endpoint.Inet6(port, _, a, b, c, d, _) => Address.V6(a, b, c, d, port))

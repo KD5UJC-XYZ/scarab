@@ -20,7 +20,7 @@ import xyz.kd5ujc.scarab.node.forge.{
   KesInfo,
   LeiosForgeTrace
 }
-import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection}
+import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection, TxOrigin}
 import xyz.kd5ujc.scarab.node.{LeiosKernelEvent, LeiosVoter}
 import xyz.kd5ujc.scarab.consensus.leios.{AddVoteResult, LeiosNotVotedReason, VoteInvalid}
 import xyz.kd5ujc.scarab.crypto.bls.Weight
@@ -424,18 +424,31 @@ object Traced:
         "connections" -> connections.asJson
       )
 
-  given Traced[MempoolEvent] =
-    case MempoolEvent.Added(id, size, count, bytes) =>
-      EventKind.MempoolAdded.line(
-        "tx" -> id.hex.asJson,
-        "size" -> size.asJson,
-        "count" -> count.asJson,
-        "bytes" -> bytes.asJson
+  /** Who offered a transaction the pool judged: `origin`, `local` or `peer`, and for a peer its
+    * `remote` address as the `connection` lines write it, null where its bearer has none.
+    */
+  private def offered(origin: TxOrigin): List[(String, Json)] = origin match
+    case TxOrigin.LocalClient => List("origin" -> "local".asJson)
+    case TxOrigin.Peer(remote) =>
+      List(
+        "origin" -> "peer".asJson,
+        "remote" -> GenesisLines.socket(remote).fold(Json.Null)(_.toString.asJson)
       )
-    case MempoolEvent.Rejected(id, reason, _, _) =>
+    case TxOrigin.UnaddressedPeer => List("origin" -> "peer".asJson, "remote" -> Json.Null)
+
+  given Traced[MempoolEvent] =
+    case MempoolEvent.Added(id, size, count, bytes, origin) =>
+      EventKind.MempoolAdded.line(
+        List(
+          "tx" -> id.hex.asJson,
+          "size" -> size.asJson,
+          "count" -> count.asJson,
+          "bytes" -> bytes.asJson
+        ) ++ offered(origin)*
+      )
+    case MempoolEvent.Rejected(id, reason, _, _, origin) =>
       EventKind.MempoolRejected.line(
-        "tx" -> id.map(_.hex).asJson,
-        "reason" -> reason.message.asJson
+        List("tx" -> id.map(_.hex).asJson, "reason" -> reason.message.asJson) ++ offered(origin)*
       )
     case MempoolEvent.Waiting(id, needed, free) =>
       EventKind.MempoolWaiting.line(

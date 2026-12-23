@@ -11,7 +11,7 @@ import xyz.kd5ujc.scarab.crypto.witness.VerificationError
 import xyz.kd5ujc.scarab.ledger.{LedgerFailure, ProviderDefect}
 import xyz.kd5ujc.scarab.ledger.state.VocabError
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
-import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection}
+import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection, TxOrigin}
 import xyz.kd5ujc.scarab.node.read.ConwayView
 
 /** The reference's mempool lines beside the pool's own: built only where a sink wants their kind,
@@ -30,7 +30,7 @@ class MempoolLinesSuite extends FunSuite:
     def tell(line: Line): Logged[Unit] = Writer.tell(Vector(line))
 
   private def rejected(reason: Rejection): MempoolEvent =
-    MempoolEvent.Rejected(Some(id), reason, 2, 600L)
+    MempoolEvent.Rejected(Some(id), reason, 2, 600L, TxOrigin.LocalClient)
 
   test(
     "a refusal by the soft time limit or of a transaction already held has the reference's line"
@@ -93,9 +93,49 @@ class MempoolLinesSuite extends FunSuite:
     assertEquals(kinds(every, written), Vector(EventKind.SnapshotWritten, EventKind.TookSnapshot))
   }
 
+  test(
+    "the pool's own lines name who offered: a local client, or a peer by its address as the " +
+      "connection lines write it"
+  ) {
+    import com.comcast.ip4s.{SocketAddress, ip, port}
+    import xyz.kd5ujc.scarab.network.ConnectionId
+    def offered(origin: TxOrigin) =
+      List(
+        MempoolEvent.Added(id, 300, 2, 600L, origin),
+        MempoolEvent.Rejected(Some(id), Rejection.AlreadyHeld(id), 2, 600L, origin)
+      ).map(e =>
+        Traced[MempoolEvent].line(e).fields.filter((k, _) => k == "origin" || k == "remote")
+      )
+    def peer(remote: Json) = List("origin" -> Json.fromString("peer"), "remote" -> remote)
+    // the connection manager writes a peer's `remote` as its socket address shows itself
+    // (`ConnectionManager.include`)
+    List(SocketAddress(ip"172.18.0.5", port"41234"), SocketAddress(ip"fd00::5", port"3001"))
+      .foreach { remote =>
+        val endpoint =
+          ConnectionId.Endpoint.fromSocketAddress(remote).fold(e => fail(e.toString), identity)
+        assertEquals(
+          offered(TxOrigin.Peer(endpoint)),
+          List.fill(2)(peer(Json.fromString(remote.toString)))
+        )
+      }
+    assertEquals(
+      SocketAddress(ip"fd00::5", port"3001").toString,
+      "[fd00::5]:3001",
+      "an IPv6 address in brackets"
+    )
+    assertEquals(offered(TxOrigin.UnaddressedPeer), List.fill(2)(peer(Json.Null)))
+    assertEquals(
+      offered(TxOrigin.LocalClient),
+      List.fill(2)(List("origin" -> Json.fromString("local")))
+    )
+  }
+
   test("a line no sink wants is not built, and neither is the removals' line") {
     val nothing: EventKind => Boolean = _ => false
-    assertEquals(MempoolLines.beside(MempoolEvent.Added(id, 300, 2, 600L), nothing), None)
+    assertEquals(
+      MempoolLines.beside(MempoolEvent.Added(id, 300, 2, 600L, TxOrigin.LocalClient), nothing),
+      None
+    )
     assertEquals(MempoolLines.beside(rejected(Rejection.AlreadyHeld(id)), nothing), None)
     val invalidated = MempoolEvent.Invalidated(NonEmptyVector.one(id), 1, 300L)
     val (lines, _) = Log.mempool[Logged](_ != EventKind.RemoveTxs).emit(invalidated).run

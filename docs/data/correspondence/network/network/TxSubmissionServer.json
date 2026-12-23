@@ -8,5 +8,13 @@
   "object network.TxSubmissionServer": null,
   "trait network.TxSubmissionServer.Sink": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def network.TxSubmissionServer.Sink#on"
+   ],
+   "reason": "the sink of one connection, so that the node's mempool lines name the peer that offered each transaction; the reference's inbound side names none"
+  }
+ ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/TxSubmissionServer.scala"
 }

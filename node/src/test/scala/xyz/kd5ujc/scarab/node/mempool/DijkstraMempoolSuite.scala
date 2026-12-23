@@ -879,6 +879,70 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assert(endorsing.endorsing(slot, VersionWord16.toVersionWord16(Version.lit(12))).isDefined)
   }
 
+  test(
+    "the forger's snapshot on the block that holds the transaction takes none of it, wherever the " +
+      "pool is: behind at the parent, at the block, or back at the parent with it offered again"
+  ) {
+    // block 40 holds the transaction; the block forged in the slot after it is on block 40
+    val before = tipOf(39)
+    val holding = tipOf(40)
+    val slot = holding.slot + 1
+    def snapshotOn(mempool: Mempool[IO], s: Vector[MirrorState]) =
+      DijkstraSnapshots
+        .ofPool[IO](mempool, None, IO.pure(envOf(s(41), holding)))
+        .flatMap(
+          _.forSlot(
+            tickedAt(s(41), slot),
+            slot,
+            setup.txClock.at(s(41), Era.Dijkstra, slot),
+            SnapshotCachePolicy.UseCache(Some(holding.hash))
+          )
+        )
+    def spent(r: Either[Refused, Bytes]) = r match
+      case Left(Refused(Rejection.DijkstraRefused(_, failures), _)) => failures.toChain.toVector
+      case other => fail(s"not Dijkstra's refusal: $other")
+    for
+      s <- states
+      mempool <- Mempool.create[IO](
+        Right(ledgerOf(s(40), before)),
+        before.slot,
+        envOf(s(40), before),
+        None,
+        MempoolEvents.none[IO],
+        tipHash = Some(before.hash)
+      )
+      admitted <- mempool.submit(dijkstra(submitted), Source.Remote)
+      // behind: the pool is still at the parent and holds the transaction
+      behind <- snapshotOn(mempool, s)
+      held <- mempool.snapshot
+      // at the block: it leaves as adopted, the snapshot is the pool's own (`snapshotAt`), and a
+      // peer that offers it again is refused for its spent inputs
+      _ <- mempool.sync(
+        Right(ledgerOf(s(41), holding)),
+        holding.slot,
+        Set(inBlock.id),
+        Some(holding.hash)
+      )
+      synced <- mempool.snapshot
+      atBlock <- snapshotOn(mempool, s)
+      again <- mempool.submit(dijkstra(submitted), Source.Remote)
+      // back at the parent, as a pool that saw a rollback before the block that follows it, and
+      // offered again there, where it applies
+      _ <- mempool.sync(Right(ledgerOf(s(40), before)), before.slot, Set.empty, Some(before.hash))
+      readmitted <- mempool.submit(dijkstra(submitted), Source.Remote)
+      rolledBack <- snapshotOn(mempool, s)
+    yield
+      assertEquals(admitted, Right(inBlock.id))
+      assertEquals(held.entries.map(_.id), Vector(inBlock.id))
+      assertEquals(behind.held.map(_.tx.id), Vector.empty, "behind at the parent")
+      assertEquals(synced.entries, Vector.empty)
+      assert(synced.snapshotAt(Some(holding.hash), slot), "the pool's own snapshot is the forger's")
+      assertEquals(atBlock.held.map(_.tx.id), Vector.empty, "at the block")
+      assertEquals(spent(again), Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]()))
+      assertEquals(readmitted, Right(inBlock.id))
+      assertEquals(rolledBack.held.map(_.tx.id), Vector.empty, "back at the parent, offered again")
+  }
+
   /** The state of the chain at block 39 ticked to `slot`, Dijkstra's. */
   private def tickedAt(state: MirrorState, slot: BigInt): NewEpochState[Dijkstra] =
     Hfc

@@ -38,6 +38,11 @@ object TxSubmissionServer:
       */
     def reader: TxSubmission2.TransactionReader
 
+    /** This sink for the transactions offered on the connection `connection` names, none for a
+      * bearer that is not a TCP socket: the same sink, unless it tells who offered what.
+      */
+    def on(connection: Option[ConnectionId]): Sink[F] = this
+
   /** @param idsPerRequest
     *   Ids asked for per request.
     */

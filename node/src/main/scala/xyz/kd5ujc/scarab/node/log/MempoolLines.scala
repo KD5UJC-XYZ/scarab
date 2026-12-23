@@ -18,12 +18,12 @@ private[log] object MempoolLines:
     * has no other line.
     */
   def beside(event: MempoolEvent, wanted: EventKind => Boolean): Option[Line] = event match
-    case MempoolEvent.Added(id, _, count, bytes) if wanted(EventKind.AddedTx) =>
+    case MempoolEvent.Added(id, _, count, bytes, _) if wanted(EventKind.AddedTx) =>
       Some(EventKind.AddedTx.line("tx" -> tx(id), "mempoolSize" -> size(count, bytes)))
-    case MempoolEvent.Rejected(Some(id), reason, count, bytes)
+    case MempoolEvent.Rejected(Some(id), reason, count, bytes, _)
         if judged(reason) && wanted(EventKind.RejectedTx) =>
       Some(EventKind.RejectedTx.line("tx" -> tx(id), "mempoolSize" -> size(count, bytes)))
-    case MempoolEvent.Added(_, _, _, _) | MempoolEvent.Rejected(_, _, _, _) |
+    case MempoolEvent.Added(_, _, _, _, _) | MempoolEvent.Rejected(_, _, _, _, _) |
         MempoolEvent.Waiting(_, _, _) | MempoolEvent.WaitingForTime(_, _, _) |
         MempoolEvent.Dropped(_, _, _) | MempoolEvent.Adopted(_) | MempoolEvent.Removed(_) |
         MempoolEvent.Synced(_, _, _) | MempoolEvent.Invalidated(_, _, _) |

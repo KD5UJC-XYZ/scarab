@@ -269,7 +269,7 @@ class MempoolSyncSuite extends FailsOnUncaught with ScalaCheckSuite:
           )
       assert(!seen.contains(b.tip), s"the pool never revalidated at b, which the chain left: $seen")
       assertEquals(
-        events.collect { case MempoolEvent.Added(added, _, _, _) => added },
+        events.collect { case MempoolEvent.Added(added, _, _, _, _) => added },
         Vector(id),
         "added once"
       )

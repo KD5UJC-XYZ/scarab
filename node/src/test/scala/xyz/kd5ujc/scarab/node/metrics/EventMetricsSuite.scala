@@ -17,7 +17,7 @@ import xyz.kd5ujc.scarab.node.forge.{
   KesEvolutionError,
   KesInfo
 }
-import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, MempoolEvents, Rejection}
+import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, MempoolEvents, Rejection, TxOrigin}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Era}
 import xyz.kd5ujc.scarab.storage.{ImmutableStore, StorageEvent}
 
@@ -133,7 +133,7 @@ class EventMetricsSuite extends CatsEffectSuite:
   test("a transaction added to the mempool is observed with its size") {
     fixture.flatMap { (metrics, em) =>
       for
-        _ <- em.mempool.emit(MempoolEvent.Added(hash, 3849, 1, 3849L))
+        _ <- em.mempool.emit(MempoolEvent.Added(hash, 3849, 1, 3849L, TxOrigin.LocalClient))
         s <- metrics.snapshot
       yield assertEquals(observations(s, Catalogue.mempoolTxBytes, ()), Some(1L))
     }
@@ -219,7 +219,7 @@ class EventMetricsSuite extends CatsEffectSuite:
   test("mempool rejections are counted by reason, additions as processed transactions") {
     fixture.flatMap { (metrics, em) =>
       for
-        _ <- em.mempool.emit(MempoolEvent.Added(hash, 100, 1, 100L))
+        _ <- em.mempool.emit(MempoolEvent.Added(hash, 100, 1, 100L, TxOrigin.LocalClient))
         _ <- em.mempool.emit(
           MempoolEvent.Rejected(
             None,
@@ -228,7 +228,8 @@ class EventMetricsSuite extends CatsEffectSuite:
                 .Syntax(xyz.kd5ujc.scarab.codec.Cbor.Error.UnexpectedEnd)
             ),
             1,
-            100L
+            100L,
+            TxOrigin.UnaddressedPeer
           )
         )
         _ <- em.mempool.emit(
@@ -236,7 +237,8 @@ class EventMetricsSuite extends CatsEffectSuite:
             Some(hash),
             Rejection.Full(TxMeasure(10, 0, 0, 0), TxMeasure(5, 0, 0, 0)),
             1,
-            100L
+            100L,
+            TxOrigin.UnaddressedPeer
           )
         )
         _ <- em.mempool.emit(
@@ -244,7 +246,8 @@ class EventMetricsSuite extends CatsEffectSuite:
             Some(hash),
             Rejection.Full(TxMeasure(10, 0, 0, 0), TxMeasure(5, 0, 0, 0)),
             1,
-            100L
+            100L,
+            TxOrigin.UnaddressedPeer
           )
         )
         s <- metrics.snapshot
