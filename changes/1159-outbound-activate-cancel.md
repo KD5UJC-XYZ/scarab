@@ -1,7 +1,9 @@
 ### Fixed (networking, #1159)
 
-- `OutboundPeers.activate` now watches the supervised hot-session fiber alongside `started.get` and handles a
-  children supervisor that was already shut down, completing any still-running hot protocol handles for that
-  activation before closing the link. Previously, releasing a connection between `link.children.supervise` and
-  `hotSession`'s first step cancelled the fiber before its `onCancel` finalizer could run, leaving `activate`
-  blocked on `started.get` until shutdown.
+- `OutboundPeers.activate` now watches the supervised hot-session fiber alongside `started.get` (including when the
+  activation waiter itself is cancelled), handles a children supervisor that was already shut down, settles all hot
+  protocol handles for that activation using the connection's recorded failure (`mux.failure` before generic
+  `Aborted`), and publishes terminal session outcomes before waking application readers so pre-start node-fatal
+  defects reach the fatal sink. `OutboundPeers.establishAt` and `outboundUse` also race readiness against
+  supervised producer termination so a child cancelled before its first step returns a typed error instead of
+  hanging.
