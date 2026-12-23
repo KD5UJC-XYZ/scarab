@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import cats.effect.{Deferred, IO, Ref}
+import java.time.Instant
 import scala.concurrent.duration.*
 import cats.mtl.Handle
 import cats.syntax.all.*
@@ -1223,6 +1224,43 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     }.map(events => assertEquals(slotsForged(events, first), Vector(first, latest)))
   }
 
+  // the slot's onset is read while forging is off, and forging is on again, once the slot is
+  // unknown, before the clock fiber publishes it: during the reading, or after it
+  List("during", "after").foreach { when =>
+    test(
+      s"credentials installed $when a clock reading made while forging was off do not start by it"
+    ) {
+      val first = BigInt(5000)
+      val target = first + 1
+      val latest = target + 2
+      val seed = seedLeading(Vector(first, target, latest), idle = Vector(target + 1))
+      val p = pool(kesStart = 50, seed = seed)
+      def on(change: During) =
+        change.movedBy(60.seconds) *> change.reload(found(p, seed)) *>
+          change.movedBy(Duration.Zero)
+      seenAcross(p, latest, enabled = true, ReferenceBuild.Leios, known = Some(_ < 5050)) {
+        case (Forger.Point.Preparing(`target`, _), change) =>
+          change.reload(absent) *> change.whileReading(target)(on(change)).whenA(when == "during")
+        case (Forger.Point.Publishing(`target`), change) => on(change).whenA(when == "after")
+        case _                                           => IO.unit
+      }.map(events => assertEquals(slotsForged(events, first), Vector(first, latest)))
+    }
+  }
+
+  test("a slot published while a reload reads the clock does not cost the slot it read") {
+    val first = BigInt(5000)
+    val target = first + 1
+    val latest = target + 2
+    val seed = seedLeading(Vector(first, target, latest), idle = Vector(target + 1))
+    val p = pool(kesStart = 50, seed = seed)
+    forgedAcross(p, first, latest, enabled = true) {
+      case (Forger.Point.Signing(`target`), change) =>
+        change.reload(absent) *>
+          change.readingUntil(target + 1)(change.reload(found(p, seed)))
+      case _ => IO.unit
+    }.map(forged => assertEquals(forged, Vector(first, target, latest)))
+  }
+
   test("a slot that passes while the slot is unknown is not signed by credentials installed then") {
     val first = BigInt(5000)
     val target = first + 1
@@ -1286,13 +1324,27 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey"))
 
   /** What a test does at a [[Forger.Point]]: a reload of the credentials, a wait for the clock, and
-    * a wall clock moved by `by`, which the clock fiber reads only when it next wakes.
+    * a wall clock moved by `by`, which the clock fiber reads only when it next wakes. `slow` is
+    * what the next readings of the wall clock do before they return the time they took, each until
+    * it says it is done.
     */
   private final class During(
       h: Harness,
       reading: Ref[IO, HotKeySource.Read[IO]],
-      moved: Ref[IO, FiniteDuration]
+      moved: Ref[IO, FiniteDuration],
+      slow: Ref[IO, Vector[Instant => IO[Boolean]]]
   ):
+
+    /** `reload`, whose second reading of the wall clock, the one its first slot comes from, ends
+      * only once the clock fiber has published `slot`. The clock fiber sleeps until then, and
+      * nothing else reads the clock.
+      */
+    def readingUntil(slot: BigInt)(reload: IO[Unit]): IO[Unit] =
+      slow.set(Vector(_ => IO.pure(true), _ => clocked(slot).as(true))) *> reload
+
+    /** `change` made within the first reading of the wall clock in `slot`, the time taken. */
+    def whileReading(slot: BigInt)(change: IO[Unit]): IO[Unit] =
+      slow.set(Vector(at => if geometry.slotAt(at) < slot then IO.pure(false) else change.as(true)))
 
     /** Until the clock fiber has found the current slot unknown. */
     def lost: IO[Unit] =
@@ -1335,14 +1387,19 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
         self <- Deferred[IO, During]
         reading <- Ref.of[IO, HotKeySource.Read[IO]](absent)
         moved <- Ref.of[IO, FiniteDuration](Duration.Zero)
+        slow <- Ref.of[IO, Vector[Instant => IO[Boolean]]](Vector.empty)
         h <- harness(
           p,
           alone(p),
           live = true,
           clock = Some(
-            (IO.realTimeInstant, moved.get).mapN((at, by) =>
-              at.plusSeconds(5000).plusMillis(by.toMillis)
-            )
+            (IO.realTimeInstant, moved.get)
+              .mapN((at, by) => at.plusSeconds(5000).plusMillis(by.toMillis))
+              .flatTap(at =>
+                slow.getAndUpdate(_.drop(1)).flatMap { steps =>
+                  steps.headOption.traverse_(_(at).flatMap(done => slow.set(steps).unlessA(done)))
+                }
+              )
           ),
           unbounded = true,
           known = known,
@@ -1351,7 +1408,7 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
           build = build,
           pause = Some(point => self.get.flatMap(at(point, _)))
         )
-        _ <- self.complete(During(h, reading, moved))
+        _ <- self.complete(During(h, reading, moved, slow))
         worker <- h.forger.run.start
         _ <- h.settled(latest).guarantee(worker.cancel)
         events <- h.seen

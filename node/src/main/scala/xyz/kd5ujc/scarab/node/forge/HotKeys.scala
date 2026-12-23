@@ -632,17 +632,21 @@ final class HotKeys[F[_]: Async] private (
       }
       .as(Vector(ForgeEvent.BlockForgingUpdate(BlockForgingState.DisabledBlockForging)))
 
-  /** The clock fiber is about to publish `slot`: the first one of credentials that came into force
-    * while the current slot was unknown.
+  /** The clock fiber, about to publish `slot`, read the clock in it while the credentials of
+    * `generation` were in force: it is their first slot if they still are, and came into force
+    * while the slot was unknown. Credentials installed after that reading wait for the next one,
+    * since the slot may have passed before they were.
     */
-  def known(slot: BigInt): F[Unit] =
+  def known(generation: Long, slot: BigInt): F[Unit] =
+    begin(generation, HotKeys.From.Slot(slot))
+
+  /** `from` for the credentials of `generation`, if they are in force and have no first slot yet.
+    */
+  private def begin(generation: Long, from: HotKeys.From): F[Unit] =
+    def waits(i: HotKeys.Installed) =
+      i.generation == generation && i.from == HotKeys.From.NextKnown
     installed.get.flatMap(i =>
-      installed
-        .update(now =>
-          if now.from == HotKeys.From.NextKnown then now.copy(from = HotKeys.From.Slot(slot))
-          else now
-        )
-        .whenA(i.from == HotKeys.From.NextKnown)
+      installed.update(now => if waits(now) then now.copy(from = from) else now).whenA(waits(i))
     )
 
   private def refuse(why: ReloadRefusal)(using Raise[F, Fatal]): F[Vector[ForgeEvent]] =
@@ -663,7 +667,9 @@ final class HotKeys[F[_]: Async] private (
     *
     * `from` is read once they are in force, so that it is never too early. The key's lock is held
     * from before the switch until [[installed]] has it, and an end in between, by a failure or a
-    * cancellation, leaves the keys failed ([[guardedThen]]): nothing signs without it.
+    * cancellation, leaves the keys failed ([[guardedThen]]): nothing signs without it. Where it is
+    * unknown, it is read once more after [[installed]] says so: the clock fiber may have published
+    * a slot in between, for the credentials before ([[known]]).
     */
   private def adopt(
       succession: HotKeys.Succession,
@@ -689,6 +695,7 @@ final class HotKeys[F[_]: Async] private (
       _ <- onDisk.set(filed)
       first <- from
       _ <- installed.set(HotKeys.Installed(generation, Some(found.vrf.publicKey), first))
+      _ <- from.flatMap(begin(generation, _)).whenA(first == HotKeys.From.NextKnown)
       _ <- found.adopt
       // a key installed at period 0 is brought to the wall clock's period at once, in memory; like
       // the key in use, further on than the file it was read again from, it is written there only
@@ -746,9 +753,9 @@ object HotKeys:
       */
     case Start
 
-    /** The current slot was unknown as they came into force: they sign nothing until the clock
-      * fiber publishes a slot, which is their first ([[HotKeys.known]]), as the reference's new
-      * thread waits for a slot its clock can know.
+    /** The current slot was unknown as they came into force: they sign nothing until the clock,
+      * read after that, knows its slot, which is their first ([[HotKeys.known]]), as the
+      * reference's new thread waits for a slot its clock can know.
       */
     case NextKnown
 

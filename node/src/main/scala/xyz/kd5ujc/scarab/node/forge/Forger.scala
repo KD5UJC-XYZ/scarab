@@ -695,19 +695,19 @@ final class Forger[F[_]: Async, S](
   }
 
   /** The first slot that credentials coming into force now may sign, the current one: the later of
-    * the wall clock's slot and the published one, which can lag behind it, and which a wall clock
-    * moved back can lag behind. Where the wall clock's slot is unknown, past the era history's
-    * horizon or before the system start, it is the slot the clock fiber publishes next: a slot
-    * worked out from that reading could be far ahead, and the one after the published slot may have
-    * passed.
+    * the published slot and the wall clock's, which can be ahead of it, or behind it if the wall
+    * clock moved back. The published slot is read first: one published after that is not before the
+    * wall clock's, and would refuse a slot that was the current one here. Where the wall clock's
+    * slot is unknown, past the era history's horizon or before the system start, it is the next
+    * slot the clock fiber finds: a slot worked out from that reading could be far ahead, and the
+    * one after the published slot may have passed. It waits for nothing.
     */
   private def from: F[HotKeys.From] =
-    now.flatMap(read).flatMap { (_, reading) =>
+    (shared.clock.get, now.flatMap(read)).mapN { case (published, (_, reading)) =>
       reading match
         case Forger.Reading.Known(slot) =>
-          shared.clock.get.map(published => HotKeys.From.Slot(published.foldLeft(slot)(_.max(_))))
-        case Forger.Reading.Unknown | Forger.Reading.BeforeStart(_) =>
-          F.pure(HotKeys.From.NextKnown)
+          HotKeys.From.Slot(published.foldLeft(slot)(_.max(_)))
+        case Forger.Reading.Unknown | Forger.Reading.BeforeStart(_) => HotKeys.From.NextKnown
     }
 
   /** The slot the clock fiber published last, none before the first. */
@@ -880,7 +880,8 @@ final class Forger[F[_]: Async, S](
   private def clocked(
       previous: Option[(Option[BigInt], Instant)]
   )(using Raise[F, Fatal]): F[Unit] =
-    now.flatMap { instant =>
+    // the credentials in force first: a slot starts none that were installed after its reading
+    (hot.inForce.get.map(_.generation), now).flatMapN { (generation, instant) =>
       read(instant).flatMap {
         case (geometry, Forger.Reading.BeforeStart(wait)) =>
           clockTrace(ClockTrace.StartTimeInTheFuture(geometry.systemStart, wait)) *>
@@ -909,7 +910,8 @@ final class Forger[F[_]: Async, S](
             case Some(_) | None =>
               for
                 started <- F.monotonic
-                _ <- hot.known(slot)
+                _ <- pause(Forger.Point.Publishing(slot))
+                _ <- hot.known(generation, slot)
                 _ <- shared.clock.set(Some(slot))
                 finished <- F.monotonic
                 _ <- untilNext(geometry, slot, instant, finished - started)
@@ -1493,10 +1495,11 @@ final class Forger[F[_]: Async, S](
   /** The per-slot decision of one slot, as the reference's forging thread makes it at the slot: the
     * attempt with [[Leadership.check]], its block handed over at once, and its lines published as
     * they are. It is the oracle of the differential test (#1101, §7); while forging is disabled the
-    * slot is not attempted.
+    * slot is not attempted. There is no clock fiber then: `slot` is the current one, of which the
+    * credentials in force are told.
     */
   private[forge] def step(slot: BigInt): F[Either[Fatal, Unit]] =
-    hot.known(slot) *> Forger.scoped(perSlot(slot))
+    hot.inForce.get.flatMap(i => hot.known(i.generation, slot)) *> Forger.scoped(perSlot(slot))
 
   private def perSlot(slot: BigInt)(using Handle[F, NodeError], Raise[F, Fatal]): F[Unit] =
     hot.enabled.flatMap { on =>
@@ -2601,6 +2604,9 @@ object Forger:
 
   /** Where a test suspends a fiber, to drive an interleaving (#1101, §7). */
   enum Point:
+    /** The clock fiber has read the clock in a slot it has not published, and is about to. */
+    case Publishing(slot: BigInt)
+
     /** W49 has acquired the predecessor for a target slot's prepared transactions. */
     case Preparing(slot: BigInt, tip: ChainSync.Point)
 
