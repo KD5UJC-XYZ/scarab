@@ -1761,7 +1761,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         def persist(key: Sum6KesSigning.SigningKey) = IO.pure(Persisted.Unchanged)
       keys <- HotKeys.create[IO](p.creds, Some(src), config, e => seen.update(_ :+ e))
       _ <- Forger
-        .scoped(keys.reload(50, Some(0), IO.pure(BigInt(0))))
+        .scoped(keys.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0))))
         .map(result => assertEquals(result, Right(())))
       current <- currentHot(keys)
       events <- seen.get
@@ -1823,7 +1823,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
       for
         seen <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
         keys <- HotKeys.create[IO](p.creds, Some(src), wideWindow, e => seen.update(_ :+ e))
-        result <- Forger.scoped(keys.reload(target, Some(BigInt(0)), IO.pure(BigInt(0))))
+        result <- Forger.scoped(keys.reload(target, Some(BigInt(0)), IO.pure(HotKeys.From.Slot(0))))
         later <- Forger.scoped(keys.locked(_ => IO.unit))
         events <- seen.get
       yield
@@ -1892,7 +1892,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     for
       seen <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
       keys <- HotKeys.create[IO](p.creds, Some(src), wideWindow, e => seen.update(_ :+ e))
-      result <- Forger.scoped(keys.reload(target, Some(BigInt(0)), IO.pure(BigInt(0))))
+      result <- Forger.scoped(keys.reload(target, Some(BigInt(0)), IO.pure(HotKeys.From.Slot(0))))
       later <- Forger.scoped(keys.locked(_ => IO.unit))
       events <- seen.get
     yield

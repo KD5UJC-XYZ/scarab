@@ -689,22 +689,25 @@ final class Forger[F[_]: Async, S](
       _ <- hot.reload(
         kesPeriodOf(placement(current.state).slotAt(instant)),
         counter,
-        firstSlot
+        from
       )
     yield ()
   }
 
   /** The first slot that credentials coming into force now may sign, the current one: the later of
     * the wall clock's slot and the published one, which can lag behind it, and which a wall clock
-    * moved back can lag behind. Past the horizon of the era history the clock fiber publishes no
-    * slot, and this is the slot the geometry in force puts the wall clock in, as for the KES period
-    * above. Every era since Shelley has the slot length of that geometry, so it is the right slot;
-    * it would be too early only if an era to come had shorter slots, and never before the published
-    * one.
+    * moved back can lag behind. Where the wall clock's slot is unknown, past the era history's
+    * horizon or before the system start, it is the slot the clock fiber publishes next: a slot
+    * worked out from that reading could be far ahead, and the one after the published slot may have
+    * passed.
     */
-  private def firstSlot: F[BigInt] =
-    (now, liveGeometry, shared.clock.get).mapN { (at, geometry, published) =>
-      published.foldLeft(geometry.slotAt(at))(_.max(_))
+  private def from: F[HotKeys.From] =
+    now.flatMap(read).flatMap { (_, reading) =>
+      reading match
+        case Forger.Reading.Known(slot) =>
+          shared.clock.get.map(published => HotKeys.From.Slot(published.foldLeft(slot)(_.max(_))))
+        case Forger.Reading.Unknown | Forger.Reading.BeforeStart(_) =>
+          F.pure(HotKeys.From.NextKnown)
     }
 
   /** The slot the clock fiber published last, none before the first. */
@@ -906,6 +909,7 @@ final class Forger[F[_]: Async, S](
             case Some(_) | None =>
               for
                 started <- F.monotonic
+                _ <- hot.known(slot)
                 _ <- shared.clock.set(Some(slot))
                 finished <- F.monotonic
                 _ <- untilNext(geometry, slot, instant, finished - started)
@@ -1492,7 +1496,7 @@ final class Forger[F[_]: Async, S](
     * slot is not attempted.
     */
   private[forge] def step(slot: BigInt): F[Either[Fatal, Unit]] =
-    Forger.scoped(perSlot(slot))
+    hot.known(slot) *> Forger.scoped(perSlot(slot))
 
   private def perSlot(slot: BigInt)(using Handle[F, NodeError], Raise[F, Fatal]): F[Unit] =
     hot.enabled.flatMap { on =>

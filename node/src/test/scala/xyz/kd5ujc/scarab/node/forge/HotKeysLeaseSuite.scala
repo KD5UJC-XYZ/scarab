@@ -110,7 +110,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       files <- filesOf(withVrf(p, 41, 141))
       hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
       ran <- whileEvaluating(hot, start.publicKey)(
-        ok(hot.reload(50, Some(0), IO.pure(BigInt(0)))) *> (
+        ok(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0)))) *> (
           IO(erased(start)),
           hot.inForce.get
         ).tupled
@@ -151,7 +151,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
               .timeoutTo(1.second, IO.pure(false))
             first = (hot.keys.lent((vrf, _) => vrf).map(_.map(_._2)), signs).tupled
               .flatMap(seen => read.set(Some(seen)))
-              .as(BigInt(slot))
+              .as(HotKeys.From.Slot(slot))
             _ <- ok(hot.reload(50, Some(0), first))
             seen <- read.get
             installed <- hot.inForce.get
@@ -167,12 +167,12 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
         on <- reloaded(certifiedFor(p, 45), 11)
       yield
         val unsigned = Some((Some(p.creds.vrf.publicKey), false))
-        assertEquals(start.from, None, "credentials present at the start")
-        assertEquals(same, (unsigned, Some(BigInt(7))))
-        assertEquals(other, (unsigned, Some(BigInt(8))))
-        assertEquals(refused, (None, Some(BigInt(8))))
-        assertEquals(off, (None, None))
-        assertEquals(on, (unsigned, Some(BigInt(11))))
+        assertEquals(start.from, HotKeys.From.Start, "credentials present at the start")
+        assertEquals(same, (unsigned, HotKeys.From.Slot(7)))
+        assertEquals(other, (unsigned, HotKeys.From.Slot(8)))
+        assertEquals(refused, (None, HotKeys.From.Slot(8)))
+        assertEquals(off, (None, HotKeys.From.NextKnown))
+        assertEquals(on, (unsigned, HotKeys.From.Slot(11)))
     )
   }
 
@@ -185,7 +185,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
       reading <- Deferred[IO, Unit]
       reload <- Forger
-        .scoped(hot.reload(50, Some(0), reading.complete(()) *> IO.never[BigInt]))
+        .scoped(hot.reload(50, Some(0), reading.complete(()) *> IO.never[HotKeys.From]))
         .start
       _ <- reading.get
       _ <- reload.cancel
@@ -204,7 +204,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       files <- filesOf(withVrf(p, 42, 142))
       hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
       before <- hot.keys.evaluating(start.publicKey)(_.output(alpha))
-      _ <- ok(hot.reload(50, Some(0), IO.pure(BigInt(0))))
+      _ <- ok(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0))))
       next <- hot.keys.evaluating(other.publicKey)(_.output(alpha))
       superseded <- hot.keys.evaluating(start.publicKey)(_.output(alpha))
       read <- files.keys
@@ -226,7 +226,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
     for
       files <- filesOf(found(p, 43))
       hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
-      _ <- ok(hot.reload(50, Some(0), IO.pure(BigInt(0))))
+      _ <- ok(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0))))
       again <- hot.keys.evaluating(start.publicKey)(_.output(alpha))
       read <- files.keys
       kes <- currentHot(hot).map(_.kes)
@@ -250,7 +250,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       // another pool's credentials
       files <- filesOf(found(stranger, 45))
       hot <- HotKeys.create[IO](p.creds, Some(files), config, e => seen.update(_ :+ e))
-      _ <- ok(hot.reload(50, Some(0), IO.pure(BigInt(0))))
+      _ <- ok(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0))))
       events <- seen.get
       read <- files.keys
       still <- hot.keys.evaluating(p.creds.vrf.publicKey)(_.prove(alpha))
@@ -273,7 +273,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       files <- filesOf(HotKeySource.Read.Absent(Path.of("kes.skey")))
       hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
       ran <- whileEvaluating(hot, p.creds.vrf.publicKey)(
-        ok(hot.reload(50, Some(0), IO.pure(BigInt(0)))) *> IO(
+        ok(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0)))) *> IO(
           (erased(p.creds.vrf), p.creds.kes.isForgotten)
         )
       )
@@ -299,7 +299,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit, enabled = false)
       before <- (hot.enabled, hot.keys.evaluating(p.creds.vrf.publicKey)(_.output(alpha))).tupled
       startUp <- IO((erased(p.creds.vrf), p.creds.kes.isForgotten))
-      _ <- ok(hot.reload(50, Some(0), IO.pure(BigInt(0))))
+      _ <- ok(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0))))
       after <- hot.keys.evaluating(p.creds.vrf.publicKey)(_.output(alpha))
       read <- files.keys
     yield
@@ -348,7 +348,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
             // the files alternate between the pool's VRF key and another, the KES key the same
             reloads = (1 to 4).toList.traverse(i =>
               files.hold(if i % 2 == 0 then found(p, 49) else withVrf(p, 49, 149)) *>
-                Forger.scoped(hot.reload(50, Some(0), IO.pure(BigInt(0))))
+                Forger.scoped(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0))))
             )
             ran <- (evaluations, reloads).parTupled
             (results, reloaded) = ran
@@ -393,7 +393,9 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
             hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
             began <- files.nextRead
             cancelled <- Resource
-              .make(Forger.scoped(hot.reload(50, Some(0), IO.pure(BigInt(0)))).start)(_.cancel)
+              .make(Forger.scoped(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0)))).start)(
+                _.cancel
+              )
               .use(reloading =>
                 // the cancel comes `seed` steps of the canceller later: the runtime may run the
                 // reload at every second one, so that across the seeds the cancel lands anywhere
@@ -404,7 +406,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
               )
             // a reload after it: refused at once if the cancel left the keys failed
             _ <- files.hold(found(p, 50))
-            after <- Forger.scoped(hot.reload(50, Some(0), IO.pure(BigInt(0))))
+            after <- Forger.scoped(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0))))
             read <- files.keys
             inForce <- hot.keys.lent((vrf, _) => vrf).map(_.map(_._2))
           yield
@@ -452,6 +454,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
         h <- harness(
           p,
           ledgerWith(p, 1),
+          unbounded = true,
           source = Some(files),
           clock = Some(IO.pure(java.time.Instant.EPOCH.plusSeconds(5000))),
           pause = Some(point =>
@@ -524,7 +527,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
           e => (writing.complete(()) *> release.get).whenA(last(e))
         )
         seen <- Resource
-          .make(ok(hot.reload(50, Some(0), IO.pure(BigInt(0)))).start)(f =>
+          .make(ok(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0)))).start)(f =>
             release.complete(()) *> f.cancel
           )
           .use(reloading =>

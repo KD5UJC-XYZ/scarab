@@ -395,6 +395,7 @@ trait ScheduleFixture extends ForgeFixture:
       h <- harness(
         p,
         sc.ledger(p),
+        unbounded = true,
         source = Some(keysFrom(reading)),
         clock = Some(at.get),
         praos = sc.praos,

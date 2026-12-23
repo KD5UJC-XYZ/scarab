@@ -1208,6 +1208,36 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     }.map(events => assertEquals(slotsForged(events, first), Vector(first, latest)))
   }
 
+  test("forging switched on while the slot is unknown begins at the next slot the clock knows") {
+    val first = BigInt(5000)
+    val target = first + 1
+    val latest = target + 2
+    val seed = seedLeading(Vector(first, target, target + 1, latest))
+    val p = pool(kesStart = 50, seed = seed)
+    seenAcross(p, latest, enabled = true, ReferenceBuild.Leios, known = Some(_ < 5050)) {
+      case (Forger.Point.Signing(`target`), change) =>
+        // the wall clock reads far ahead when forging is switched on, and is right again after
+        change.reload(absent) *> change.clocked(target + 1) *> change.movedBy(60.seconds) *>
+          change.reload(found(p, seed)) *> change.movedBy(Duration.Zero)
+      case _ => IO.unit
+    }.map(events => assertEquals(slotsForged(events, first), Vector(first, latest)))
+  }
+
+  test("a slot that passes while the slot is unknown is not signed by credentials installed then") {
+    val first = BigInt(5000)
+    val target = first + 1
+    // the clock fiber finds the slot unknown at the onset of `target`, and asks again a minute on
+    val latest = target + 60
+    val seed = seedLeading(Vector(first, target))
+    val p = pool(kesStart = 50, seed = seed)
+    seenAcross(p, latest, enabled = true, ReferenceBuild.Leios, known = Some(_ < 5080)) {
+      case (Forger.Point.Preparing(`target`, _), change) =>
+        change.reload(absent) *> change.movedBy(90.seconds) *> change.lost *>
+          change.reload(found(p, seed)) *> change.movedBy(Duration.Zero) *> change.clocked(latest)
+      case _ => IO.unit
+    }.map(events => assertEquals(slotsForged(events, first).filter(_ < latest), Vector(first)))
+  }
+
   // the credentials a reload installs sign the slot they came into force in, late too, and none
   // before it
   List[(String, Boolean, (During, BigInt, IO[Unit]) => IO[Unit])](
@@ -1263,6 +1293,17 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
       reading: Ref[IO, HotKeySource.Read[IO]],
       moved: Ref[IO, FiniteDuration]
   ):
+
+    /** Until the clock fiber has found the current slot unknown. */
+    def lost: IO[Unit] =
+      h.events.discrete
+        .find(_.exists {
+          case ForgeEvent.Clock(_: ClockTrace.CurrentSlotUnknown) => true
+          case _                                                  => false
+        })
+        .compile
+        .drain
+
     def movedBy(by: FiniteDuration): IO[Unit] = moved.set(by)
     def clocked(slot: BigInt): IO[Unit] = h.clocked(slot)
     def reload(read: HotKeySource.Read[IO]): IO[Unit] =
@@ -1280,7 +1321,13 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     events.collect { case f: ForgeEvent.Forged if f.slot >= first => f.slot }
 
   /** What `build` reports until `latest` is settled, `at` run at each of its points. */
-  private def seenAcross(p: Pool, latest: BigInt, enabled: Boolean, build: ReferenceBuild)(
+  private def seenAcross(
+      p: Pool,
+      latest: BigInt,
+      enabled: Boolean,
+      build: ReferenceBuild,
+      known: Option[BigInt => Boolean] = None
+  )(
       at: (Forger.Point, During) => IO[Unit]
   ): IO[Vector[ForgeEvent]] =
     cats.effect.testkit.TestControl.executeEmbed(withHandle {
@@ -1298,6 +1345,7 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
             )
           ),
           unbounded = true,
+          known = known,
           enabled = enabled,
           source = Some(keysFrom(reading)),
           build = build,
