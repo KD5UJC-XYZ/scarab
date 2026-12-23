@@ -1,0 +1,3 @@
+### Fixed (node, #1158)
+
+- A failing `--dump-state` write (such as an unwritable dump directory or full disk) or dumper defect no longer escapes through `MirrorRules` into `Follower.judge` as `BlockNoVerdict.Defect`, which previously withheld valid peer blocks and retried them indefinitely (and withheld locally forged blocks with `NoVerdictRetry.Never`). `StateDump.Dumper` now isolates diagnostic dump failures into `StateDump.Failure`, publishes both `.json` and optional `.full` files atomically via unique sibling temporary files, logs `Node.StateDumpNotWritten` (`Warning`), and lets valid blocks be adopted with no `NoVerdict` recorded, while keeping `StorageError` from the backing `UtxoStore` raised through `Raise[F, StorageError]`.

@@ -297,6 +297,18 @@ class LogGoldenSuite extends CatsEffectSuite:
           NodeEvent.StateDumpRefused(BigInt(4200), hash, BigInt(3), "Vocab(CoinOutOfRange)")
         )
         _ <- node(
+          NodeEvent.StateDumpNotWritten(
+            BigInt(4200),
+            hash,
+            BigInt(3),
+            xyz.kd5ujc.scarab.node.StateDump.Failure.Write(
+              Path.of("dump/000000004200-abab.json"),
+              java.nio.file
+                .FileSystemException("dump/000000004200-abab.json", null, "No space left on device")
+            )
+          )
+        )
+        _ <- node(
           NodeEvent.PlutusCaseNotWritten(
             xyz.kd5ujc.scarab.node.tools.PlutusCases.Failure.Write(
               Path.of("cases/slot7-ab-valid.json"),
@@ -674,4 +686,37 @@ class LogGoldenSuite extends CatsEffectSuite:
       """{"event":"slowFetch","at":"2026-10-16T12:00:00Z","millis":300}"""
     )
     assertEquals(line.kind.namespace, "Chain.SlowFetch")
+  }
+
+  test("stateDumpNotWritten renders both Write and Dumper failures") {
+    val hash = Bytes.wrap(Array.fill(32)(0xab.toByte))
+    val writeLine = summon[Traced[NodeEvent]].line(
+      NodeEvent.StateDumpNotWritten(
+        BigInt(4200),
+        hash,
+        BigInt(3),
+        xyz.kd5ujc.scarab.node.StateDump.Failure.Write(
+          Path.of("dump/000000004200-abab.json"),
+          java.nio.file
+            .FileSystemException("dump/000000004200-abab.json", null, "No space left on device")
+        )
+      )
+    )
+    val writeJson = Render.json(writeLine, at)
+    assert(writeJson.contains("\"event\":\"stateDumpNotWritten\""), writeJson)
+    assert(writeJson.contains("\"file\":\"dump/000000004200-abab.json\""), writeJson)
+    assert(writeJson.contains("No space left on device"), writeJson)
+
+    val dumperLine = summon[Traced[NodeEvent]].line(
+      NodeEvent.StateDumpNotWritten(
+        BigInt(4200),
+        hash,
+        BigInt(3),
+        xyz.kd5ujc.scarab.node.StateDump.Failure.Dumper(new IllegalStateException("dumper bug"))
+      )
+    )
+    val dumperJson = Render.json(dumperLine, at)
+    assert(dumperJson.contains("\"event\":\"stateDumpNotWritten\""), dumperJson)
+    assert(!dumperJson.contains("\"file\""), dumperJson)
+    assert(dumperJson.contains("IllegalStateException: dumper bug"), dumperJson)
   }

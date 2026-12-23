@@ -83,13 +83,13 @@ object ReferenceName:
         EventKind.ListeningLocalSocket | EventKind.LocalSocketUp | EventKind.RunLocalServer |
         EventKind.DiffusionErrored | EventKind.Memory | EventKind.CpuStarvation |
         EventKind.LogLinesDropped | EventKind.StateDump | EventKind.StateDumpRefused |
-        EventKind.PlutusCaseNotWritten | EventKind.VerificationCache | EventKind.Error |
-        EventKind.SocketConfigError | EventKind.NetworkConfigUpdateInfo |
-        EventKind.NetworkConfigUpdateWarning | EventKind.Fatal | EventKind.Finished |
-        EventKind.Connected | EventKind.Extended | EventKind.RolledBack | EventKind.Epoch |
-        EventKind.EraTransition | EventKind.EpochValidated | EventKind.Reconnecting |
-        EventKind.BlockNoVerdict | EventKind.BlockNoVerdictRetry | EventKind.Stalled |
-        EventKind.StallState | EventKind.StallDump | EventKind.StallExit |
+        EventKind.StateDumpNotWritten | EventKind.PlutusCaseNotWritten |
+        EventKind.VerificationCache | EventKind.Error | EventKind.SocketConfigError |
+        EventKind.NetworkConfigUpdateInfo | EventKind.NetworkConfigUpdateWarning | EventKind.Fatal |
+        EventKind.Finished | EventKind.Connected | EventKind.Extended | EventKind.RolledBack |
+        EventKind.Epoch | EventKind.EraTransition | EventKind.EpochValidated |
+        EventKind.Reconnecting | EventKind.BlockNoVerdict | EventKind.BlockNoVerdictRetry |
+        EventKind.Stalled | EventKind.StallState | EventKind.StallDump | EventKind.StallExit |
         EventKind.HeadersChecked | EventKind.ChainSyncRounds | EventKind.SlowFetch |
         EventKind.LeiosNotifyAnnouncement | EventKind.LeiosNotifyOffer |
         EventKind.LeiosVoteAcquired | EventKind.LeiosCertified | EventKind.TraceGDDEvent |
