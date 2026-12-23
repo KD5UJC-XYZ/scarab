@@ -454,8 +454,10 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
             _ <- r.decide
             during <- p.asked
             before <- r.acquired
+            _ <- r.woken
             _ <- r.store.land *> settle
             after <- r.acquired
+            woken <- r.woken
             _ <- r.decide
             later <- p.asked
           yield
@@ -464,6 +466,7 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
             assertEquals(before, Vector.empty)
             assertEquals(after, Vector(acquiredBody(AcquiredFrom.Forged), acquiredClosure))
             assertEquals(later, Vector.empty)
+            assert(woken, "the claim given up wakes the decision")
         )
       yield ()
     )
@@ -590,6 +593,32 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
     )
   )
 
+  test("an answer that comes once the node is stopping is refunded, and nothing is written")(
+    Settled(settle =>
+      for
+        r <- rig()
+        scope <- supervised(r).allocated
+        (_, release) = scope
+        _ <- r.peer(1)(p =>
+          for
+            _ <- r.decide
+            requests <- p.asked
+            _ <- release
+            answered <- requests.traverse(p.answer)
+            _ <- settle
+            written <- r.store.written.get
+            inFlight <- r.shared.outstanding.get.map(_.requestedEbPeers)
+            owned <- r.shared.receipts.writes
+          yield
+            assertEquals(answered, Vector(Right(())))
+            assertEquals(written, 0)
+            assert(inFlight.isEmpty, clue(inFlight))
+            assertEquals(owned, LocalWrites.none)
+        )
+      yield ()
+    )
+  )
+
   test("a normal stop waits for the accepted writes to be settled")(
     Settled(settle =>
       for
@@ -631,8 +660,84 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
     )
   )
 
-  // `test_bodyWhileForging` (`Replies.hs:929-945` at ee9649b0), but for the bytes it counts, which
-  // are not traced yet (#1690): the forge's write is the only one
+  // `test_bodyWhileForging` (`Replies.hs:929-945` at ee9649b0), both of its answers, but for the
+  // bytes it counts, which are not traced yet (#1573): this one is being written as the forge
+  // takes the endorser block for its own
+  test("a body whose write lands while the node's own forge writes it is the forge's to report")(
+    Settled(settle =>
+      for
+        r <- rig()
+        _ <- r.peer(1)(p =>
+          for
+            _ <- begun(settle)(p.answers)
+            _ <- begun(settle)(r.forge)
+            _ <- r.store.landFirst *> settle
+            during <- (r.acquired, r.jobsLeft).tupled
+            _ <- r.store.landFirst *> settle
+            after <- (r.acquired, r.jobsLeft).tupled
+          yield
+            assertEquals(during, (Vector.empty, None))
+            assertEquals(
+              after,
+              (Vector(acquiredBody(AcquiredFrom.Forged), acquiredClosure), Some(0))
+            )
+        )
+      yield ()
+    )
+  )
+
+  // the jobs of `settleTxs` and `settleTxRequest` under `ReceivingFromForge`
+  // (`Client/Replies.hs:1118-1190`, `Decision.hs:629-665` at ee9649b0)
+  List(
+    "land" -> Set.empty[Int],
+    "are refused for their size" -> Set(0)
+  ).foreach((how, refused) =>
+    test(s"transactions that $how while the node's own forge writes them complete no closure")(
+      Settled(settle =>
+        for
+          r <- rig()
+          _ <- r.peer(1)(p =>
+            for
+              _ <- begun(settle)(p.answers) *> r.store.land *> settle *> r.acquired
+              _ <- begun(settle)(p.answers)
+              _ <- begun(settle)(r.forge)
+              jobs <- r.store.written.get.map(_ - 2)
+              _ <- r.store.wrongSize.set(refused)
+              _ <- r.store.landFirst.replicateA_(jobs) *> settle
+              during <- (r.acquired, r.jobsLeft).tupled
+              inFlight <- r.shared.outstanding.get.map(_.requestedJobsPerPeer)
+              _ <- r.store.landFirst *> settle
+              after <- (r.acquired, r.jobsLeft).tupled
+            yield
+              assertEquals(during, (Vector.empty, Some(2)))
+              assert(inFlight.isEmpty, clue(inFlight))
+              assertEquals(after, (Vector(acquiredClosure), Some(0)))
+          )
+        yield ()
+      )
+    )
+  )
+
+  test("what an answer brought is nobody else's until it is settled")(
+    Settled(settle =>
+      for
+        r <- rig()
+        _ <- r.peer(1)(p =>
+          begun(settle)(p.answers) *> r.store.land *> settle *> begun(settle)(p.answers)
+        )
+        // the write lands while something else holds the fetch logic's state, which settling needs
+        during <- r.shared.outstanding.evalModify(o =>
+          (r.store.land *> settle *> r.shared.receipts.writes).tupleLeft(o)
+        )
+        _ <- settle
+        after <- (r.shared.receipts.writes, r.jobsLeft).tupled
+      yield
+        assertEquals(during.jobsAt(point), SortedSet(0, 1))
+        assertEquals(after, (LocalWrites.none, Some(0)))
+    )
+  )
+
+  // the second answer of `test_bodyWhileForging`
   test("a body sent by a peer while the node's own forge writes it is dropped")(
     Settled(settle =>
       for
@@ -709,6 +814,57 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
             assertEquals(owned, LocalWrites.none)
         )
       )
+    )
+  )
+
+  test("a client stopped while its answer waits for room ends stopped, and gives the body back")(
+    Settled(settle =>
+      for
+        store <- Scripted.create
+        acquired <- LeiosAcquired.create[IO]
+        node <- LeiosFetchRig.node(store, acquired.acquisitions)
+        _ <- node.shared.outstanding.update(_.announced(announcement, None)._1)
+        serving = new LeiosFetchRequestHandler[IO]:
+          def block(at: EbPoint)(using Raise[IO, NetworkError]) = IO.pure(eb.encoded)
+          def blockTxs(at: EbPoint, bitmaps: TxBitmaps)(using Raise[IO, NetworkError]) =
+            IO.pure(txs)
+        _ <- store.full
+        result <- typed(
+          linked(protocols = Set(Protocols.LeiosFetch)).use((c, s) =>
+            for
+              cc <- c.channel(Protocols.LeiosFetch)
+              sc <- s.channel(Protocols.LeiosFetch)
+              ended <- LeiosFetchServer
+                .run(sc, serving)
+                .background
+                .surround(
+                  node.shared.bracketPeer(1L, IsBigLedgerPeer.NotBigLedgerPeer)((_, vars) =>
+                    for
+                      _ <- vars.offerings.set(SortedMap(point -> offer))
+                      client <- typed(
+                        node.initiator(1L).run(cc, _ => Resource.unit[IO])
+                      ).start
+                      _ <- LeiosFetchKernel.step(
+                        node.shared,
+                        LeiosFetchStaticEnv.demo,
+                        slotNow,
+                        forecasts
+                      ) *> settle
+                      waiting <- node.shared.receipts.writes
+                      _ <- client.cancel
+                      outcome <- client.join
+                      owned <- node.shared.receipts.writes
+                      failed <- node.shared.receipts.quiescent
+                    yield (waiting.pending.size, outcome.isCanceled, owned, failed)
+                  )
+                )
+            yield ended
+          )
+        )
+        written <- store.written.get
+      yield
+        assertEquals(result, Right((1, true, LocalWrites.none, None)))
+        assertEquals(written, 0)
     )
   )
 
@@ -795,6 +951,12 @@ object LeiosWriteReceiptsSuite:
   ) extends UnexpectedLeiosStore("not a write"):
     /** Every write accepted so far lands. */
     def land: IO[Unit] = accepted.getAndSet(Vector.empty).flatMap(_.traverse_(_.complete(())))
+
+    /** The write accepted first lands, as the writer takes them in order. */
+    def landFirst: IO[Unit] =
+      accepted
+        .modify(waiting => (waiting.drop(1), waiting.headOption))
+        .flatMap(_.traverse_(_.complete(())))
 
     /** The writer's queue is full from now on. */
     def full: IO[Unit] = Deferred[IO, Unit].flatMap(d => noRoom.set(Some(d)))

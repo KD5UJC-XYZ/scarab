@@ -268,9 +268,10 @@
   },
   {
    "definitions": [
+    "def node.LeiosFetchShared#settleBeside",
     "val node.LeiosFetchShared#receipts"
    ],
-   "reason": "the accepted writes and their receipts (WriteReceipts), beside the state they settle"
+   "reason": "the accepted writes and their receipts (WriteReceipts), beside the state they settle, and settle with what is being written read in the same step"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetchPeers.scala"

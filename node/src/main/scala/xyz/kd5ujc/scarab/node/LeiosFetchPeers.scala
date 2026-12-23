@@ -24,6 +24,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosFetchRequest,
   LeiosOrders,
   LeiosOutstanding,
+  LocalWrites,
   LeiosRollForward,
   PeerOffer,
   TwoCertificationClaims
@@ -229,12 +230,22 @@ final class LeiosFetchShared[F[_], P: Order] private (
           LeiosOutstanding[LeiosPeerLifetimeId[P]],
           Vector[LeiosAcquisition]
       )
+  ): F[Unit] = settleBeside((_, o) => f(o))
+
+  /** [[settle]], with what the node is writing in the same step. */
+  def settleBeside(
+      f: (LocalWrites, LeiosOutstanding[LeiosPeerLifetimeId[P]]) => (
+          LeiosOutstanding[LeiosPeerLifetimeId[P]],
+          Vector[LeiosAcquisition]
+      )
   ): F[Unit] =
     F.uncancelable(_ =>
-      outstanding.evalUpdate { o =>
-        val (next, acquired) = f(o)
-        acquisitions.emit(acquired).as(next)
-      }
+      outstanding.evalUpdate(o =>
+        receipts.writes.flatMap { writes =>
+          val (next, acquired) = f(writes, o)
+          acquisitions.emit(acquired).as(next)
+        }
+      )
     )
 
   /** The announcement `anc`, new to the node, accepted as validated at `validatedAt`, in

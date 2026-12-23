@@ -138,9 +138,12 @@ final class LeiosFetchArrival[F[_], P](
         case Right(eb) =>
           Masked
             .run(
-              shared.receipts.submitting(
-                claimed(eb).flatMap(_.traverse_(writeBody(point, eb, _, released(body))))
-              )
+              shared.receipts
+                .submitting(
+                  claimed(eb).flatMap(_.traverse_(writeBody(point, eb, _, released(body))))
+                )
+                // the node is stopping, and took nothing in
+                .flatMap(_.fold(shared.outstanding.update(refunded) *> shared.wake)(F.pure))
             )
             .void
       _ <- fault(
@@ -384,7 +387,9 @@ final class LeiosFetchArrival[F[_], P](
 
   /** `settleBody` (`Client/Replies.hs:398-478` at d6856cd1): the body is held at its point, with
     * jobs for the transactions the point does not hold yet, and what is acquired is reported.
-    * Nothing where the point was pruned meanwhile, or another answer with the body settled first.
+    * Nothing where the point was pruned meanwhile, or another answer with the body settled first,
+    * or the node's own forge now writes it, whose write alone settles it (`ReceivingFromForge`,
+    * `Client/Replies.hs:750-751` at ee9649b0).
     *
     * The store confirmed the body as its write committed, which keeps nothing there: a promotion
     * and a collection since can have taken it before this report is read, as [[LeiosAcquisition]]
@@ -393,9 +398,9 @@ final class LeiosFetchArrival[F[_], P](
   private def settleBody(point: EbPoint, eb: LeiosEb, held: SortedSet[Int]): F[Unit] =
     val refs = references(eb)
     val jobs = LeiosJobPool.of(env.maxJobBytesSize, env.maxJobTxCount, refs -- held)
-    shared.settle(o =>
+    shared.settleBeside((writes, o) =>
       o.ebState.get(point) match
-        case Some(EbState(onset, EbFetchState.NoBody)) =>
+        case Some(EbState(onset, EbFetchState.NoBody)) if !writes.forging.contains(point) =>
           val body = LeiosAcquisition.Eb(
             point,
             BytesSize.wrap(eb.encodedSize),
@@ -406,7 +411,8 @@ final class LeiosFetchArrival[F[_], P](
             o.acquireEbBody(point, jobs),
             body +: Option.when(jobs.isEmpty)(LeiosAcquisition.EbTxs(point)).toVector
           )
-        case Some(EbState(_, EbFetchState.BodyAcquired(_))) | None => (o, Vector.empty)
+        case Some(EbState(_, EbFetchState.NoBody | EbFetchState.BodyAcquired(_))) | None =>
+          (o, Vector.empty)
     ) *> shared.txCache.insertLandedTxs(
       point,
       landedAt(refs, held),
@@ -416,7 +422,9 @@ final class LeiosFetchArrival[F[_], P](
   /** `settleTxs` (`Client/Replies.hs:1108-1181` at ee9649b0): the request's jobs whose every
     * transaction the store confirmed are retired, the others fetched again, and the closure
     * reported if this left the point no job. Where the store has no body at the point, or refused
-    * transactions for their size, nothing more is fetched there and nothing is reported.
+    * transactions for their size, nothing more is fetched there and nothing is reported. Where the
+    * node's own forge now writes the endorser block, the request's jobs are only no longer in
+    * flight: the forge's write alone settles them (`ReceivingFromForge`, `Decision.hs:629-665`).
     */
   private def settleTxs(
       peer: LeiosPeerLifetimeId[P],
@@ -429,13 +437,15 @@ final class LeiosFetchArrival[F[_], P](
         case EbFetchState.BodyAcquired(jobs) => Some(jobs)
         case EbFetchState.NoBody             => None
       }
-    shared.settle { o =>
+    shared.settleBeside { (writes, o) =>
       def settled(confirmed: SortedSet[Int]) =
         LeiosReceiptSettlement.settleTxRequest(peer, request, confirmed, o)
       receipt match
         case TxWriteReceipt.BodyUnavailable =>
           val next = LeiosReceiptSettlement.retireUnavailable(point, settled(SortedSet.empty))
           (next, Vector.empty)
+        case TxWriteReceipt.BodyPresent(_, _) if writes.forging.contains(point) =>
+          (settled(SortedSet.empty), Vector.empty)
         case TxWriteReceipt.BodyPresent(confirmed, wrongSize) if wrongSize.nonEmpty =>
           (LeiosReceiptSettlement.abandonClosure(point, settled(confirmed)), Vector.empty)
         case TxWriteReceipt.BodyPresent(confirmed, _) =>

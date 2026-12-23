@@ -7,7 +7,7 @@
  "entries": {
   "def node.LeiosFetchArrival#block": {
    "class": "Gap",
-   "digest": "3c75eaa064c96394",
+   "digest": "6f235f2ffa6a9019",
    "note": "The hash, the bounds and the decoding before the state is taken, the disposition and the claim under it, and the write with the mempool's transactions and the fills the LeiosTxCache locates; a receipt task then holds the body and reports it at its point. The handler waits for the writer to accept the write, where the reference hands the body to two workers that prepare and write it. What arrived is not traced (#1573).",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
