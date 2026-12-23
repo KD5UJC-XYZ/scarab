@@ -621,6 +621,7 @@ class OutboundLinkIdentitySuite extends FailsOnUncaught:
               assertEquals(result, Left(EstablishmentError.Defect(defect)))
               assertEquals(stopped, None)
               assertEquals(status.status, PeerStatus.Cold)
+              assertEquals(status.failure, Some(PeerError.ConnectionDefect(defect)))
               assert(live.forall(!_.state.isLive))
               assertEquals(closed.getOrElse(peer, 0), 1)
             }

@@ -19,5 +19,13 @@
   "val node.StateDump.Format": null,
   "val node.StateDump.Threshold": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "enum node.StateDump.Failure"
+   ],
+   "reason": "Scarab's diagnostic --dump-state write and dumper failure payload (#1158); the Haskell reference has no --dump-state flag and no counterpart"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/StateDump.scala"
 }

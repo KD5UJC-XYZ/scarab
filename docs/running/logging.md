@@ -58,15 +58,22 @@ thread):
 
 A string value is written as it is, and any other value as compact JSON. A field name with white space in it
 (`current slot`) is written quoted, as Haskell's `show` writes a string. So is a field name or a string value with a
-control character in it: C0 (a newline, a carriage return, a tab, the escape that starts a terminal sequence), DEL or
-C1. `show` escapes each of them (`\n`, `\ESC`, `\DEL`, `\155`), and every other character above DEL, so no line holds a
-control character raw. A control character in a peer's text, such as a handshake refusal's, can therefore neither
-start a line of its own nor reach the terminal that shows the log (#1153). A text with no control character is written
-as it is, Unicode line separators and bidirectional controls included (#1825):
+control character (`Cc`: C0 such as a newline, a carriage return, a tab, or the escape that starts a terminal sequence;
+DEL; or C1), a Unicode format character (`Cf`, such as bidirectional overrides and isolates U+202A–U+202E,
+U+2066–U+2069, or supplementary-plane format controls), or a Unicode line or paragraph separator (`Zl` U+2028, `Zp`
+U+2029). `show` escapes each of them (`\n`, `\ESC`, `\DEL`, `\155`, `\8238`, `\8232`), and every other character above
+DEL, so no top-level field name or string value holds a control, format or separator character raw. A control, bidirectional or separator character
+in a peer's text, such as a handshake refusal's, can therefore neither start a line of its own, reorder what a viewer
+shows, nor reach the terminal that shows the log (#1153, #1825). A top-level string value with none of those characters
+is written as it is:
 
 ```
 [2026-12-16T12:00:00Z][Chain.Reconnecting](Warning) reconnecting reason="handshake: handshake refused: Refused(14,a\nb\ESC[2J)" attempt=1
 ```
+
+Before the log is open or after it closes, unrouted SLF4J warnings/errors and runtime warnings written to stderr by
+`LibraryLogs` pass their text through the same escaping function so control, format and separator characters do not
+reach stderr raw either (#1825).
 
 The escapes are base's `showLitString`, so `read` gives the text back: base 4.18.3.0 `GHC/Show.hs` 375-401 and
 425-437, of GHC 9.6.7, the compiler cardano-node 11.2.4 names (`nix/haskell.nix` 26); GHC 9.10.3 has the same
@@ -288,6 +295,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `logLinesDropped` | `Node.LogLinesDropped` | Warning | `sink` (`stdout`, `stderr` or `file`), `dropped` (the lines that sink's full queue dropped since the line before this one it took, with those of an earlier `logLinesDropped` line of that sink whose write failed): written by that sink alone, just before the next line its queue took, with that line's `at` (and `thread`), whatever the sink's `--log-severity` and `--log-every` (see [logging never waits](#logging-never-waits)) |
 | `stateDump` | `Node.StateDump` | Info | `slot`, `hash`, `epoch`, `millis` |
 | `stateDumpRefused` | `Node.StateDumpRefused` | Warning | `slot`, `hash`, `epoch`, `error` |
+| `stateDumpNotWritten` | `Node.StateDumpNotWritten` | Warning | `slot`, `hash`, `epoch`, `file` (absent where the dumper itself failed), `error`; a digest or optional full projection of `--dump-state` was not written, and the node goes on, adopting the block as without the dumper |
 | `plutusCaseNotWritten` | `Node.PlutusCaseNotWritten` | Warning | `file` (absent where the recorder itself failed), `error`; a case of `--plutus-cases` was not written, said after the next block the node applies, and the node goes on, every block judged as without the recorder |
 | `verificationCache` | `Node.VerificationCache` | Debug | `summary` |
 | `error` | `Node.Error` | Error | `kind`, `message`; the run stops on the error, except for `kind` `Unwritable`: the file of `--assertions-file` could not be opened or written, which is said once, and the node goes on without its assertions |

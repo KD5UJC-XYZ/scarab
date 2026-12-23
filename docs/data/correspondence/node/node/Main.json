@@ -137,6 +137,13 @@
   },
   {
    "definitions": [
+    "def node.Main.clearLiveUtxo",
+    "def node.Main.utxoBacking"
+   ],
+   "reason": "Scarab's RocksDB UTxO backing store setup: clears any stale or torn utxo/live directory before RocksUtxoStore.resource opens it (since every start rebuilds it via restore or reset, #1156) and wraps it with the warm and read-ahead tiers (#1484); the Haskell reference manages its own ledger-table backing inside LedgerDB"
+  },
+  {
+   "definitions": [
     "def node.Main.exitCode",
     "def node.Main.finishedLine",
     "enum node.Main.RunEnd"

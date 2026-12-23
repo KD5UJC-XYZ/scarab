@@ -297,6 +297,18 @@ class LogGoldenSuite extends CatsEffectSuite:
           NodeEvent.StateDumpRefused(BigInt(4200), hash, BigInt(3), "Vocab(CoinOutOfRange)")
         )
         _ <- node(
+          NodeEvent.StateDumpNotWritten(
+            BigInt(4200),
+            hash,
+            BigInt(3),
+            xyz.kd5ujc.scarab.node.StateDump.Failure.Write(
+              Path.of("dump/000000004200-abab.json"),
+              java.nio.file
+                .FileSystemException("dump/000000004200-abab.json", null, "No space left on device")
+            )
+          )
+        )
+        _ <- node(
           NodeEvent.PlutusCaseNotWritten(
             xyz.kd5ujc.scarab.node.tools.PlutusCases.Failure.Write(
               Path.of("cases/slot7-ab-valid.json"),
@@ -377,9 +389,17 @@ class LogGoldenSuite extends CatsEffectSuite:
   }
 
   test(
-    "every sample without a control character renders in the human format as it did before #1153"
+    "every sample without a control, format or separator character renders in the human format as it did before #1153"
   ) {
-    def control(json: io.circe.Json): Boolean = json.asString.exists(_.exists(_.isControl))
+    def escaped(s: String): Boolean =
+      s.codePoints().anyMatch { cp =>
+        Character.getType(cp) match
+          case Character.CONTROL | Character.FORMAT | Character.LINE_SEPARATOR |
+              Character.PARAGRAPH_SEPARATOR =>
+            true
+          case _ => false
+      }
+    def hasEscaped(json: io.circe.Json): Boolean = json.asString.exists(escaped)
     def before(line: Line): String =
       val fields = line.fields.map { (key, value) =>
         val name =
@@ -389,7 +409,7 @@ class LogGoldenSuite extends CatsEffectSuite:
       (s"[$at][${line.kind.namespace}](${line.severity}) ${line.kind.name}" :: fields).mkString(" ")
     logged.map { lines =>
       val plain =
-        lines.filterNot(_.fields.exists((key, value) => key.exists(_.isControl) || control(value)))
+        lines.filterNot(_.fields.exists((key, value) => escaped(key) || hasEscaped(value)))
       assert(plain.sizeIs > 100, plain.size)
       plain.foreach(line => assertEquals(Render.human(line, at), before(line)))
     }
@@ -674,4 +694,37 @@ class LogGoldenSuite extends CatsEffectSuite:
       """{"event":"slowFetch","at":"2026-10-16T12:00:00Z","millis":300}"""
     )
     assertEquals(line.kind.namespace, "Chain.SlowFetch")
+  }
+
+  test("stateDumpNotWritten renders both Write and Dumper failures") {
+    val hash = Bytes.wrap(Array.fill(32)(0xab.toByte))
+    val writeLine = summon[Traced[NodeEvent]].line(
+      NodeEvent.StateDumpNotWritten(
+        BigInt(4200),
+        hash,
+        BigInt(3),
+        xyz.kd5ujc.scarab.node.StateDump.Failure.Write(
+          Path.of("dump/000000004200-abab.json"),
+          java.nio.file
+            .FileSystemException("dump/000000004200-abab.json", null, "No space left on device")
+        )
+      )
+    )
+    val writeJson = Render.json(writeLine, at)
+    assert(writeJson.contains("\"event\":\"stateDumpNotWritten\""), writeJson)
+    assert(writeJson.contains("\"file\":\"dump/000000004200-abab.json\""), writeJson)
+    assert(writeJson.contains("No space left on device"), writeJson)
+
+    val dumperLine = summon[Traced[NodeEvent]].line(
+      NodeEvent.StateDumpNotWritten(
+        BigInt(4200),
+        hash,
+        BigInt(3),
+        xyz.kd5ujc.scarab.node.StateDump.Failure.Dumper(new IllegalStateException("dumper bug"))
+      )
+    )
+    val dumperJson = Render.json(dumperLine, at)
+    assert(dumperJson.contains("\"event\":\"stateDumpNotWritten\""), dumperJson)
+    assert(!dumperJson.contains("\"file\""), dumperJson)
+    assert(dumperJson.contains("IllegalStateException: dumper bug"), dumperJson)
   }

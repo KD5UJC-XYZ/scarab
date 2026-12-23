@@ -131,6 +131,7 @@ enum EventKind(val area: Area, val severity: Severity):
   case LogLinesDropped extends EventKind(Area.Node, Severity.Warning)
   case StateDump extends EventKind(Area.Node, Severity.Info)
   case StateDumpRefused extends EventKind(Area.Node, Severity.Warning)
+  case StateDumpNotWritten extends EventKind(Area.Node, Severity.Warning)
   case PlutusCaseNotWritten extends EventKind(Area.Node, Severity.Warning)
   case VerificationCache extends EventKind(Area.Node, Severity.Debug)
   case Error extends EventKind(Area.Node, Severity.Error)
