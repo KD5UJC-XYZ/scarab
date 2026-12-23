@@ -336,6 +336,14 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
       override def send(message: Bytes)(using Raise[IO, NetworkError]): IO[Unit] =
         super.send(message) *> held.get
 
+  /** The client's channel, whose sends reach no peer and are refused once `held` is given. */
+  private def refusing(held: Deferred[IO, Unit], error: NetworkError)(
+      channel: MuxChannel[IO]
+  ): MuxChannel[IO] =
+    new ForwardingChannel(channel):
+      override def send(message: Bytes)(using Raise[IO, NetworkError]): IO[Unit] =
+        held.get *> error.raise[IO, Unit]
+
   test("a reply is handled before the send of its request has returned") {
     Settled(settle =>
       Deferred[IO, Unit].flatMap { held =>
@@ -343,8 +351,29 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
           for
             _ <- run.offer(1) *> run.answer
             early <- run.observed
+            _ <- held.complete(()) *> settle *> run.requests.terminate
+            ended <- run.observed
+          yield
+            assertEquals(early, (sent(1), Vector(1), None))
+            assertEquals(ended, (sent(1) :+ None, Vector(1), Some(Right(()))))
+        }
+      }
+    )
+  }
+
+  test("a send that is refused ends the client with its error, though the reply is awaited") {
+    val refused: NetworkError = NetworkError.Timeout(Protocols.LeiosFetch, "send")
+    Settled(settle =>
+      Deferred[IO, Unit].flatMap { held =>
+        running(settle, channel = refusing(held, refused)) { run =>
+          for
+            _ <- run.offer(1)
+            waiting <- run.observed
             _ <- held.complete(())
-          yield assertEquals(early, (sent(1), Vector(1), None))
+            ended <- run.observed
+          yield
+            assertEquals(waiting, (Vector.empty, Vector.empty, None))
+            assertEquals(ended, (Vector.empty, Vector.empty, Some(Left(refused))))
         }
       }
     )
