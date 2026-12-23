@@ -10,7 +10,7 @@ import cats.syntax.all.*
 import fs2.io.file.Path
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
-import xyz.kd5ujc.scarab.ledger.{StorageError, Utxo, UtxoKeyLayout}
+import xyz.kd5ujc.scarab.ledger.{CheckpointProblem, StorageError, Utxo, UtxoKeyLayout}
 
 /** The part of the node state that lives outside the snapshot file: the UTxO set. It follows the
   * immutable tip, and each ledger snapshot has a checkpoint of it taken at the same block, so a
@@ -148,8 +148,28 @@ final class UtxoBacking[F[_]: Sync, S](store: UtxoStore[F], root: Path)(using
 
   def restore(anchor: Option[BlockRef])(using cats.mtl.Raise[F, StorageError]): F[Boolean] =
     anchor match
-      case None    => F.pure(false)
-      case Some(a) => store.restore(dirOf(a))
+      case None => F.pure(false)
+      case Some(a) =>
+        val dir = dirOf(a)
+        store.restore(dir).flatMap {
+          case true => F.pure(true)
+          case false =>
+            guard(dir.toString) {
+              val nio = dir.toNioPath
+              java.nio.file.Files.isDirectory(nio) &&
+              (java.nio.file.Files.exists(nio.resolve("CURRENT")) ||
+                java.nio.file.Files.isRegularFile(nio.resolve("utxo.bin")))
+            }.flatMap {
+              case true =>
+                StorageError
+                  .UtxoCheckpoint(dir.toString, CheckpointProblem.BackendMismatch)
+                  .raise[F, Boolean]
+              case false =>
+                StorageError
+                  .UtxoCheckpoint(dir.toString, CheckpointProblem.Absent)
+                  .raise[F, Boolean]
+            }
+        }
 
   def reset(using cats.mtl.Raise[F, StorageError]): F[Unit] = store.reset
 

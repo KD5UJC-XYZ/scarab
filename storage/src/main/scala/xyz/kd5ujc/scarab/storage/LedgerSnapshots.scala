@@ -96,7 +96,7 @@ object LedgerSnapshots:
       *     `ReadSnapshotFailed`: deleted (`:625-631`).
       *   - A checkpoint whose digest is not the recorded one, or that holds keys no layout has, is
       *     a tables file that fails its check or does not decode: deleted. A checkpoint of another
-      *     key layout, or none where this node keeps a store, is the reference's
+      *     backend, another key layout, or none where this node keeps a store, is the reference's
       *     `MetadataBackendMismatch`: kept (`:613-617`).
       *   - An absent checkpoint is the reference's missing tables file, which `readIncremental`
       *     raises (`Util/CBOR.hs:206`): it stops the start, and so does a file that cannot be read
@@ -119,7 +119,8 @@ object LedgerSnapshots:
       case _: StorageError.VersionMismatch => Keep
       case StorageError.UtxoCheckpoint(
             _,
-            CheckpointProblem.LayoutMismatch(_, _) | CheckpointProblem.Unbound
+            CheckpointProblem.LayoutMismatch(_, _) | CheckpointProblem.Unbound |
+            CheckpointProblem.BackendMismatch
           ) =>
         Keep
       case _ => Stop

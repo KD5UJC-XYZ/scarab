@@ -491,6 +491,130 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       }
     }
 
+  for (fromKind, toKind) <- List("rocksdb" -> "memory", "memory" -> "rocksdb") do
+    test(
+      s"switching UTxO store from $fromKind to $toKind skips mismatched snapshots (kept) and replays with full UTxO (#1154)"
+    ) {
+      tempDir.use { dir =>
+        for
+          log1 <- events(dir)
+          first <- runWith(dir, 500, 120, log1, Some(fromKind))
+          _ <- IO(sameLedger(first._2.state, states(500)))
+          _ <- IO(assertEquals(first._3, states(500).utxo.toMap))
+          snapsBefore <- snapshotsIn(dir)
+          _ <- IO(assert(snapsBefore.nonEmpty, "snapshots were written by the first backend"))
+          stemsBefore = snapsBefore.map(_.fileName.toString.stripSuffix(".bin"))
+          // Inspect the database right after ChainStorage.open completes, before any new snapshot
+          // is written on shutdown: every mismatched snapshot and its checkpoint must still exist.
+          snapsAtOpen <- Ref.of[IO, List[Path]](Nil)
+          checkpointsAtOpen <- Ref.of[IO, List[Boolean]](Nil)
+          log2 <- events(dir)
+          second <- runWith(
+            dir,
+            731,
+            1000000,
+            log2,
+            Some(toKind),
+            keep = 10,
+            opened = _ =>
+              for
+                s <- snapshotsIn(dir)
+                _ <- snapsAtOpen.set(s)
+                c <- stemsBefore.traverse(stem =>
+                  IO.blocking(JFiles.isDirectory((dir / "utxo" / "checkpoints" / stem).toNioPath))
+                )
+                _ <- checkpointsAtOpen.set(c)
+              yield ()
+          )
+          e2 <- log2.get
+          keptSnaps <- snapsAtOpen.get
+          keptCheckpoints <- checkpointsAtOpen.get
+        yield
+          val skipped = e2.collect { case StorageEvent.SnapshotSkipped(name, error) =>
+            name -> error
+          }
+          assertEquals(
+            skipped.map(_._1).toList,
+            snapsBefore.map(_.fileName.toString),
+            e2.toString
+          )
+          skipped.foreach { (_, err) =>
+            err match
+              case StorageError.UtxoCheckpoint(_, CheckpointProblem.BackendMismatch) => ()
+              case other => fail(s"expected BackendMismatch, got $other")
+          }
+          assert(!e2.exists(_.isInstanceOf[StorageEvent.SnapshotDeleted]), e2.toString)
+          assert(!e2.exists(_.isInstanceOf[StorageEvent.SnapshotRestored]), e2.toString)
+          assert(
+            e2.exists {
+              case StorageEvent.ReplayStarted(None, Some(_)) => true
+              case _                                         => false
+            },
+            e2.toString
+          )
+          assertEquals(keptSnaps, snapsBefore, "mismatched snapshots must be kept on disk")
+          assert(keptCheckpoints.forall(identity), "mismatched checkpoints must be kept on disk")
+          sameLedger(second._2.state, states(731))
+          assertEquals(second._3, states(731).utxo.toMap)
+      }
+    }
+
+  for (olderKind, newerKind) <- List("rocksdb" -> "memory", "memory" -> "rocksdb") do
+    test(
+      s"mixed backends: $olderKind start skips newer $newerKind snapshot (kept) and restores older $olderKind snapshot (#1154)"
+    ) {
+      tempDir.use { dir =>
+        for
+          log1 <- events(dir)
+          _ <- runWith(dir, 500, 120, log1, Some(olderKind), keep = 10)
+          olderSnaps <- snapshotsIn(dir)
+          _ <- IO(assert(olderSnaps.nonEmpty, "older backend wrote at least one snapshot"))
+          // Advance with the other backend, writing only its shutdown snapshot at the newer tip
+          // so the older backend's snapshots stay untouched on disk.
+          log2 <- events(dir)
+          _ <- runWith(dir, 620, 1000000, log2, Some(newerKind), keep = 10)
+          mixedSnaps <- snapshotsIn(dir)
+          newerOnly = mixedSnaps.filterNot(olderSnaps.toSet)
+          _ <- IO(assert(newerOnly.nonEmpty, "newer backend wrote at least one newer snapshot"))
+          snapsAtOpen <- Ref.of[IO, List[Path]](Nil)
+          log3 <- events(dir)
+          third <- runWith(
+            dir,
+            731,
+            1000000,
+            log3,
+            Some(olderKind),
+            keep = 10,
+            opened = _ => snapshotsIn(dir).flatMap(snapsAtOpen.set)
+          )
+          e3 <- log3.get
+          keptAtOpen <- snapsAtOpen.get
+        yield
+          val skipped = e3.collect { case StorageEvent.SnapshotSkipped(name, error) =>
+            name -> error
+          }
+          assertEquals(
+            skipped.map(_._1).toList,
+            newerOnly.map(_.fileName.toString),
+            e3.toString
+          )
+          skipped.foreach { (_, err) =>
+            err match
+              case StorageError.UtxoCheckpoint(_, CheckpointProblem.BackendMismatch) => ()
+              case other => fail(s"expected BackendMismatch, got $other")
+          }
+          assert(!e3.exists(_.isInstanceOf[StorageEvent.SnapshotDeleted]), e3.toString)
+          assertEquals(
+            e3.collect { case StorageEvent.SnapshotRestored(name, _) => name }.toList,
+            List(olderSnaps.head.fileName.toString),
+            e3.toString
+          )
+          assertEquals(keptAtOpen, mixedSnaps, "newer mismatched snapshots must be kept")
+          sameLedger(third._2.state, states(731))
+          assertEquals(third._3, states(731).utxo.toMap)
+      }
+    }
+
   test(
     "the copy runner's pace changes nothing: the same chain, ledger, UTxO set, immutable blocks " +
       "and follower events whether it keeps up or copies only once the follower is done (#1499)"

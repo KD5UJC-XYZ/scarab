@@ -517,20 +517,30 @@ final class RocksUtxoStore[F[_]: Sync] private (
     val from = source.toNioPath
     guard(source.toString)(Files.isDirectory(from)).flatMap {
       case false => F.pure(false)
-      case true =>
-        rebuild(source.toString) {
-          val rebuilt =
-            if RocksUtxoStore.hasCurrentKeys(from) then Right(RocksUtxoStore.cloneInto(from, dir))
-            else RocksUtxoStore.rekeyInto(from, dir, shared)
-          // A refused checkpoint leaves the store empty, not half written.
-          if rebuilt.isLeft then
-            RocksUtxoStore.deleteTree(dir)
-            Files.createDirectories(dir)
-          rebuilt
-        }.flatMap {
-          case Right(_) => F.pure(true)
-          case Left(problem) =>
-            StorageError.UtxoCheckpoint(source.toString, problem).raise[F, Boolean]
+      case true  =>
+        // A checkpoint written by the memory store holds `utxo.bin` and no RocksDB `CURRENT`
+        // file: refuse it before rebuilding so the live database stays intact and callers see a
+        // backend mismatch rather than a RocksDB I/O error.
+        guard(source.toString)(
+          Files.isRegularFile(from.resolve("utxo.bin")) && !Files.exists(from.resolve("CURRENT"))
+        ).flatMap {
+          case true => F.pure(false)
+          case false =>
+            rebuild(source.toString) {
+              val rebuilt =
+                if RocksUtxoStore.hasCurrentKeys(from) then
+                  Right(RocksUtxoStore.cloneInto(from, dir))
+                else RocksUtxoStore.rekeyInto(from, dir, shared)
+              // A refused checkpoint leaves the store empty, not half written.
+              if rebuilt.isLeft then
+                RocksUtxoStore.deleteTree(dir)
+                Files.createDirectories(dir)
+              rebuilt
+            }.flatMap {
+              case Right(_) => F.pure(true)
+              case Left(problem) =>
+                StorageError.UtxoCheckpoint(source.toString, problem).raise[F, Boolean]
+            }
         }
     }
 

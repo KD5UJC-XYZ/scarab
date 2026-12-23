@@ -117,3 +117,66 @@ class StateBackingSuite extends CatsEffectSuite:
       }
     }
   }
+
+  test("restoring a rocksdb checkpoint into a memory store fails with BackendMismatch") {
+    tempDir.use { dir =>
+      val root = dir / "checkpoints"
+      for
+        binding <- ok(
+          RocksUtxoStore.resource[IO](dir / "live").use { rocks =>
+            val rocksBacking = new UtxoBacking[IO, MirrorState](rocks, root)
+            rocks.write(Vector.empty, 1L) *> rocksBacking.checkpoint(anchor)
+          }
+        )
+        memory <- MemoryUtxoStore[IO]
+        memBacking = new UtxoBacking[IO, MirrorState](memory, root)
+        admitted <- ok(memBacking.admit(Some(anchor), binding))
+        restored <- attempt(memBacking.restore(Some(anchor)))
+      yield
+        assertEquals(admitted, Right(()))
+        assert(restored.left.exists(refused(CheckpointProblem.BackendMismatch)), restored.toString)
+    }
+  }
+
+  test(
+    "restoring a memory checkpoint into a rocksdb store fails with BackendMismatch and keeps the live store open"
+  ) {
+    tempDir.use { dir =>
+      val root = dir / "checkpoints"
+      for
+        memory <- MemoryUtxoStore[IO]
+        memBacking = new UtxoBacking[IO, MirrorState](memory, root)
+        binding <- ok(memory.write(Vector.empty, 1L) *> memBacking.checkpoint(anchor))
+        outcome <- ok(
+          RocksUtxoStore.resource[IO](dir / "live").use { rocks =>
+            val rocksBacking = new UtxoBacking[IO, MirrorState](rocks, root)
+            for
+              _ <- rocks.write(Vector.empty, 5L)
+              admitted <- rocksBacking.admit(Some(anchor), binding)
+              restored <- attempt(rocksBacking.restore(Some(anchor)))
+              flushedAfter <- rocks.flushed
+            yield (admitted, restored, flushedAfter)
+          }
+        )
+      yield
+        val (admitted, restored, flushedAfter) = outcome
+        assertEquals(admitted, Right(()))
+        assert(restored.left.exists(refused(CheckpointProblem.BackendMismatch)), restored.toString)
+        assertEquals(flushedAfter, 5L)
+    }
+  }
+
+  test("restoring an empty or missing directory into a memory backing fails with Absent") {
+    tempDir.use { dir =>
+      val root = dir / "checkpoints"
+      for
+        _ <- IO.blocking(JFiles.createDirectories((root / StateBacking.stem(anchor)).toNioPath))
+        memory <- MemoryUtxoStore[IO]
+        memBacking = new UtxoBacking[IO, MirrorState](memory, root)
+        emptyDir <- attempt(memBacking.restore(Some(anchor)))
+        missingDir <- attempt(memBacking.restore(Some(other)))
+      yield
+        assert(emptyDir.left.exists(refused(CheckpointProblem.Absent)), emptyDir.toString)
+        assert(missingDir.left.exists(refused(CheckpointProblem.Absent)), missingDir.toString)
+    }
+  }

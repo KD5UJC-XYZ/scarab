@@ -591,7 +591,7 @@ enum UtxoStoreClosure derives CanEqual:
     case Released   => "the store was released"
     case Replaced   => "the database this view or enumeration read was replaced by a restore"
 
-/** Why a UTxO checkpoint of the RocksDB store cannot be restored by this build. */
+/** Why a UTxO checkpoint cannot be restored by this build. */
 enum CheckpointProblem:
   /** The keys are in two layouts (an older build, then this one, wrote to the same store): the
     * entries of the old layout may have been spent since, so none can be trusted.
@@ -617,6 +617,13 @@ enum CheckpointProblem:
   /** The snapshot was written for checkpoints of another key layout. */
   case LayoutMismatch(found: UtxoKeyLayout, expected: UtxoKeyLayout)
 
+  /** The checkpoint directory was written by another UTxO store backend (for example `rocksdb`
+    * opened with `--utxo-store memory` or vice versa), as the reference's `MetadataBackendMismatch`
+    * (ouroboros-consensus 82ecba32 `Storage/LedgerDB/Snapshots.hs:270`,
+    * `Storage/LedgerDB/API.hs:614-618`).
+    */
+  case BackendMismatch
+
   /** The checkpoint directory is not the one the snapshot was written with: its digest differs from
     * the one the snapshot recorded.
     */
@@ -631,6 +638,8 @@ enum CheckpointProblem:
     case Unbound => "the snapshot records no checkpoint, but the UTxO entries live in one"
     case LayoutMismatch(found, expected) =>
       s"the snapshot was written for the $found key layout, this build uses $expected"
+    case BackendMismatch =>
+      "it was written by another UTxO store backend"
     case DigestMismatch(found, recorded) =>
       s"its digest is ${found.hex}, the snapshot recorded ${recorded.hex}"
 
