@@ -7,6 +7,7 @@ import cats.effect.syntax.all.*
 import cats.mtl.Handle
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.DomainError
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import scala.concurrent.duration.FiniteDuration
 
 /** Observations of each reply a channel receives ([[MuxChannel.recvObserved]]), as the reference's
@@ -65,6 +66,10 @@ object Progress:
   object MessageLimit:
     def from(bytes: Long): Either[InvalidMessageLimit, MessageLimit] =
       Either.cond(0 <= bytes, bytes.min(ReceiveBuffer.MaxArray).toInt, InvalidMessageLimit(bytes))
+
+    /** The limit of an unsigned size, as the reference's `Word` is. */
+    def of(bytes: Word64): MessageLimit =
+      bytes.toBigInt.min(BigInt(ReceiveBuffer.MaxArray)).toInt
 
     extension (limit: MessageLimit) def bytes: Int = limit
 

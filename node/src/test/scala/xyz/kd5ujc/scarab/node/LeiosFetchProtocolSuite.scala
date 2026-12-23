@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.network.{
   Fibers,
   IngressLimits,
   LeiosFetchJob,
+  LeiosFetchJobActions,
   LeiosFetchPipelined,
   LeiosFetchServer,
   LeiosNotifyPipelined,
@@ -105,6 +106,8 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
       ).flatMap(r => served.tryGet.map(r -> _.flatten))
     }
 
+  private val unhooked = LeiosFetchJobActions.none[IO]
+
   /** The client run over `jobs` in turn, then stopped once the last answer has been handled: the
     * stop is queued by its handler. A stop given while answers are outstanding would leave them
     * unhandled, as the reference's drain does.
@@ -114,10 +117,10 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
   ): IO[Unit] =
     Queue.unbounded[IO, LeiosFetchPipelined.Instruction[IO, Unit]].flatMap { q =>
       val stopping = jobs.last match
-        case LeiosFetchJob.Block(p, onReply) =>
-          LeiosFetchJob.Block[IO](p, eb => onReply(eb) *> q.offer(Left(())))
-        case LeiosFetchJob.BlockTxs(p, bits, onReply) =>
-          LeiosFetchJob.BlockTxs[IO](p, bits, txs => onReply(txs) *> q.offer(Left(())))
+        case LeiosFetchJob.Block(p, actions, onReply) =>
+          LeiosFetchJob.Block[IO](p, actions, eb => onReply(eb) *> q.offer(Left(())))
+        case LeiosFetchJob.BlockTxs(p, bits, actions, onReply) =>
+          LeiosFetchJob.BlockTxs[IO](p, bits, actions, txs => onReply(txs) *> q.offer(Left(())))
       (jobs.init :+ stopping).traverse_(job => q.offer(Right(job))) *>
         LeiosFetchPipelined.run[IO, Unit](channel, q.take)
     }
@@ -149,9 +152,11 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
           fetch(
             ch,
             NonEmptyVector.of(
-              LeiosFetchJob.Block[IO](p, bytes => listed.update(_ :+ bytes)),
-              LeiosFetchJob.BlockTxs[IO](p, bitmaps((0 until 70)*), txs => got.update(_ :+ txs)),
-              LeiosFetchJob.BlockTxs[IO](p, bitmaps(1, 63, 64, 69), txs => got.update(_ :+ txs))
+              LeiosFetchJob.Block[IO](p, unhooked, bytes => listed.update(_ :+ bytes)),
+              LeiosFetchJob
+                .BlockTxs[IO](p, bitmaps((0 until 70)*), unhooked, txs => got.update(_ :+ txs)),
+              LeiosFetchJob
+                .BlockTxs[IO](p, bitmaps(1, 63, 64, 69), unhooked, txs => got.update(_ :+ txs))
             )
           )
         )
@@ -179,6 +184,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
                 LeiosFetchJob.BlockTxs[IO](
                   p,
                   bitmaps(i % 3),
+                  unhooked,
                   txs => order.update(_ :+ i) *> IO(assertEquals(txs, Vector(tx(i % 3))))
                 )
               )
@@ -206,9 +212,11 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
             case _                                                  => None
           }
         for
-          block <- refusal(LeiosFetchJob.Block[IO](unknown, _ => IO.unit))
-          beyond <- refusal(LeiosFetchJob.BlockTxs[IO](held, bitmaps(0, 3), _ => IO.unit))
-          unwritten <- refusal(LeiosFetchJob.BlockTxs[IO](partial, bitmaps(0, 1), _ => IO.unit))
+          block <- refusal(LeiosFetchJob.Block[IO](unknown, unhooked, _ => IO.unit))
+          beyond <- refusal(LeiosFetchJob.BlockTxs[IO](held, bitmaps(0, 3), unhooked, _ => IO.unit))
+          unwritten <- refusal(
+            LeiosFetchJob.BlockTxs[IO](partial, bitmaps(0, 1), unhooked, _ => IO.unit)
+          )
         yield
           assertEquals(block, Some(LeiosFetchRefusal.UnknownBlockRequested(unknown)))
           assertEquals(beyond, Some(LeiosFetchRefusal.UnknownTxsRequested(held, Vector(3))))
@@ -238,7 +246,10 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
           )
           // the pipelined client keeps the limit of BlockTxs, 550,000 bytes, and refuses it
           pipelined <- connected(store)(ch =>
-            fetch(ch, NonEmptyVector.one(LeiosFetchJob.BlockTxs[IO](p, all, _ => IO.unit)))
+            fetch(
+              ch,
+              NonEmptyVector.one(LeiosFetchJob.BlockTxs[IO](p, all, unhooked, _ => IO.unit))
+            )
           )
         yield
           assertEquals(
@@ -267,7 +278,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
       )
     assertEquals(LeiosFetchJobs.bitmaps(request), Right(bitmaps(0, 63, 64, 130)))
     LeiosFetchJobs.of[IO](request, (_, _) => IO.unit, (_, _) => IO.unit) match
-      case Right(LeiosFetchJob.BlockTxs(point, b, _)) =>
+      case Right(LeiosFetchJob.BlockTxs(point, b, _, _)) =>
         assertEquals((point, b), (p, bitmaps(0, 63, 64, 130)))
       case other => fail(s"not a transactions job: $other")
   }
@@ -304,7 +315,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
         assertEquals(readyAfter.left.toOption, Some(()))
         assertEquals(readyBefore.left.toOption, Some(()))
         sent match
-          case Right(LeiosFetchJob.Block(point, _)) =>
+          case Right(LeiosFetchJob.Block(point, _, _)) =>
             assertEquals(point, EbPoint(slot(3), EbHash.fromBytes(Bytes(Vector.fill(32)(5)))))
           case other => fail(s"not the request's job: $other")
     }.map(r => assert(r.isRight, r.toString))

@@ -38,6 +38,7 @@ import xyz.kd5ujc.scarab.network.{
   FailsOnUncaught,
   Fibers,
   LeiosFetchJob,
+  LeiosFetchJobActions,
   LeiosFetchPipelined,
   LeiosFetchRequestHandler,
   LeiosFetchServer,
@@ -1728,7 +1729,11 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
                 cc <- c.channel(Protocols.LeiosFetch)
                 sc <- s.channel(Protocols.LeiosFetch)
                 job = LeiosFetchJob
-                  .Block[IO](request.point, txs => r.arrival.block(peer, request, txs))
+                  .Block[IO](
+                    request.point,
+                    LeiosFetchJobActions.none,
+                    txs => r.arrival.block(peer, request, txs)
+                  )
                 jobs <- Queue.unbounded[IO, LeiosFetchJob[IO]]
                 _ <- jobs.offer(job)
                 result <- Fibers

@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.data.NonEmptyVector
 import cats.effect.{Deferred, IO, Ref}
 import cats.effect.std.Queue
+import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import java.nio.charset.StandardCharsets.US_ASCII
@@ -15,6 +16,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds, LeiosFetchRequest
 import xyz.kd5ujc.scarab.network.{
   FailsOnUncaught,
   Fibers,
+  LeiosFetchJob,
+  LeiosFetchJobActions,
   LeiosFetchPipelined,
   LeiosFetchServer,
   MuxChannel,
@@ -33,8 +36,8 @@ import Peers.*
   * answers when the test says so, in simulated time: the cases of
   * `Test/Consensus/Leios/LeiosFetch/Client.hs` of ouroboros-consensus ee9649b0, which tell the
   * server's delays from the client's by the time; and cases of Scarab's own for how the client ends
-  * while it waits for work. A request is told by the slot of its point. The reference's handler
-  * clean-up is not here: the client has no such hook yet (#1809).
+  * while it waits for work, for the operations attached to a request, and for a reply that comes
+  * before its request's send has returned. A request is told by the slot of its point.
   */
 class LeiosFetchPipelinedSuite extends FailsOnUncaught:
   private def request(n: Int): LeiosFetchRequest.Block =
@@ -76,7 +79,9 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
       settle: IO[Unit],
       settings: LeiosFetchPipelined.Settings = LeiosFetchPipelined.Settings(),
       before: LeiosRequestsToSend[IO] => IO[Unit] = _ => IO.unit,
-      onReply: Int => Net ?=> IO[Unit] = _ => IO.unit
+      onReply: Int => Net ?=> IO[Unit] = _ => IO.unit,
+      actions: Int => LeiosFetchJobActions[IO] = _ => LeiosFetchJobActions.none,
+      channel: MuxChannel[IO] => MuxChannel[IO] = identity
   )(test: Run => IO[A]): IO[A] =
     typed(
       linked(protocols = Set(Protocols.LeiosFetch)).use { (c, s) =>
@@ -92,19 +97,25 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
           ended <- Deferred[IO, Either[NetworkError, Unit]]
           client = typed(
             LeiosFetchPipelined.run[IO, Unit](
-              cc,
-              LeiosFetchJobs.next(
-                requests,
-                LeiosFetchJobs.of[IO](
-                  _,
-                  (asked, _) =>
-                    val n = asked.point.slot.toBigInt.toInt
-                    val handling = onReply(n)
-                    handled.update(_ :+ n) *> handling
-                  ,
-                  (_, _) => IO.unit
+              channel(cc),
+              LeiosFetchJobs
+                .next(
+                  requests,
+                  LeiosFetchJobs.of[IO](
+                    _,
+                    (asked, _) =>
+                      val n = asked.point.slot.toBigInt.toInt
+                      val handling = onReply(n)
+                      handled.update(_ :+ n) *> handling
+                    ,
+                    (_, _) => IO.unit
+                  )
                 )
-              ),
+                .map(_.map {
+                  case LeiosFetchJob.Block(point, _, onReply) =>
+                    LeiosFetchJob.Block(point, actions(point.slot.toBigInt.toInt), onReply)
+                  case other => other
+                }),
               settings
             )
           ).flatMap(ended.complete).void
@@ -223,6 +234,137 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
           assertEquals(stopped, (sent(1, 2), Vector.empty[Int], None))
           assertEquals(draining, (sent(1, 2), Vector.empty[Int], None))
           assertEquals(drained, (sent(1, 2) :+ None, Vector.empty[Int], Some(Right(()))))
+      }
+    )
+  }
+
+  /** The operations of a request that note each as it is run: the request sent only if `wanted`. */
+  private def noted(seen: Ref[IO, Vector[Hook]], wanted: Int => IO[Boolean])(
+      n: Int
+  ): LeiosFetchJobActions[IO] = new LeiosFetchJobActions[IO]:
+    def beforeDispatch(using Raise[IO, NetworkError]): IO[Boolean] =
+      seen.update(_ :+ Hook.Dispatch(n)) *> wanted(n)
+    def beforeReceive(using Raise[IO, NetworkError]): IO[Unit] = seen.update(_ :+ Hook.Receive(n))
+    def withReplyHandler(handling: IO[Unit])(using Raise[IO, NetworkError]): IO[Unit] =
+      handling.guarantee(seen.update(_ :+ Hook.Cleaned(n)))
+
+  private enum Hook:
+    case Dispatch(n: Int)
+    case Receive(n: Int)
+    case Cleaned(n: Int)
+
+  // `cleaned` of the reference's case: the handler's clean-up runs also for an ignored reply
+  test("the clean-up of a reply's handler runs for each reply ignored after the stop") {
+    Settled(settle =>
+      Ref.of[IO, Vector[Hook]](Vector.empty).flatMap { seen =>
+        running(settle, actions = noted(seen, _ => true.pure[IO])) { run =>
+          for
+            _ <- run.offer(1, 2)
+            _ <- settle *> run.requests.terminate *> run.answer *> run.answer
+            ended <- run.observed
+            hooks <- seen.get
+          yield
+            assertEquals(ended, (sent(1, 2) :+ None, Vector.empty[Int], Some(Right(()))))
+            // the receiver's, in its order; the dispatches are the sender's, beside them
+            assertEquals(
+              hooks.filter { case Hook.Dispatch(_) => false; case _ => true },
+              Vector(Hook.Receive(1), Hook.Cleaned(1), Hook.Receive(2), Hook.Cleaned(2))
+            )
+        }
+      }
+    )
+  }
+
+  test("the clean-up of a reply's handler runs when the reply is refused") {
+    val fault = NetworkError.LeiosFetchInvalidReply(
+      LeiosFetchFault.TxsCountMismatch(request(1).point, received = 0, requested = 1)
+    )
+    Settled(settle =>
+      Ref.of[IO, Vector[Hook]](Vector.empty).flatMap { seen =>
+        running(
+          settle,
+          onReply = _ => fault.raise[IO, Unit],
+          actions = noted(seen, _ => true.pure[IO])
+        ) { run =>
+          for
+            _ <- run.offer(1) *> run.answer
+            ended <- run.observed
+            hooks <- seen.get
+          yield
+            assertEquals(ended._3, Some(Left(fault)))
+            assertEquals(hooks, Vector(Hook.Dispatch(1), Hook.Receive(1), Hook.Cleaned(1)))
+        }
+      }
+    )
+  }
+
+  test("a request is asked whether it is still wanted only once it has a place, and then skipped") {
+    Settled(settle =>
+      (Ref.of[IO, Vector[Hook]](Vector.empty), Ref.of[IO, Boolean](true)).flatMapN {
+        (seen, wanted) =>
+          running(
+            settle,
+            LeiosFetchPipelined.Settings(depth = 1),
+            actions = noted(seen, n => if n == 2 then wanted.get else true.pure[IO])
+          ) { run =>
+            for
+              _ <- run.offer(1, 2, 3)
+              full <- run.observed
+              waiting <- seen.get
+              _ <- wanted.set(false) *> run.answer
+              freed <- run.observed
+              hooks <- seen.get
+            yield
+              assertEquals(full._1, sent(1))
+              assertEquals(waiting, Vector(Hook.Dispatch(1), Hook.Receive(1)))
+              // the third takes the place the second did not
+              assertEquals(freed, (sent(1, 3), Vector(1), None))
+              assertEquals(
+                hooks.collect { case Hook.Dispatch(n) => n },
+                Vector(1, 2, 3)
+              )
+          }
+      }
+    )
+  }
+
+  /** The client's channel, whose first send reaches the peer and then does not return before `held`
+    * is given.
+    */
+  private def slowToReturn(held: Deferred[IO, Unit])(channel: MuxChannel[IO]): MuxChannel[IO] =
+    new ForwardingChannel(channel):
+      override def send(message: Bytes)(using Raise[IO, NetworkError]): IO[Unit] =
+        super.send(message) *> held.get
+
+  test("a reply is handled before the send of its request has returned") {
+    Settled(settle =>
+      Deferred[IO, Unit].flatMap { held =>
+        running(settle, channel = slowToReturn(held)) { run =>
+          for
+            _ <- run.offer(1) *> run.answer
+            early <- run.observed
+            _ <- held.complete(())
+          yield assertEquals(early, (sent(1), Vector(1), None))
+        }
+      }
+    )
+  }
+
+  test("a reply's time limit runs from its request's dispatch, not from the send's return") {
+    Settled.timed(_ =>
+      Deferred[IO, Unit].flatMap { held =>
+        running(IO.unit, channel = slowToReturn(held)) { run =>
+          for
+            start <- IO.monotonic
+            _ <- run.offer(1)
+            result <- run.ended.get
+            end <- IO.monotonic
+          yield
+            result match
+              case Left(NetworkError.Timeout(Protocols.LeiosFetch, _)) => ()
+              case other => fail(s"the client did not time out: $other")
+            assertEquals(end - start, 60.seconds)
+        }
       }
     )
   }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.Order
+import cats.{Applicative, Order}
 import cats.data.NonEmptyVector
 import cats.effect.{Async, Clock, Deferred, Ref, Resource}
 import cats.effect.std.{AtomicCell, Queue}
@@ -33,6 +33,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.WorkCapacities
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.network.{
   LeiosFetchJob,
+  LeiosFetchJobActions,
   LeiosFetchPipelined,
   LeiosFetchRequestHandler,
   NetworkError,
@@ -394,15 +395,22 @@ object LeiosFetchShared:
   * commitments stay with the answer's continuation.
   */
 object LeiosFetchJobs:
-  def of[F[_]](
+  def of[F[_]: Applicative](
       request: LeiosFetchRequest,
       onBlock: (LeiosFetchRequest.Block, Bytes) => Raise[F, NetworkError] ?=> F[Unit],
       onTxs: (LeiosFetchRequest.BlockTxs, Vector[Bytes]) => Raise[F, NetworkError] ?=> F[Unit]
   ): Either[LeiosWireError, LeiosFetchJob[F]] = request match
     case block: LeiosFetchRequest.Block =>
-      Right(LeiosFetchJob.Block(block.point, eb => onBlock(block, eb)))
+      Right(LeiosFetchJob.Block(block.point, LeiosFetchJobActions.none, eb => onBlock(block, eb)))
     case txs: LeiosFetchRequest.BlockTxs =>
-      bitmaps(txs).map(b => LeiosFetchJob.BlockTxs(txs.point, b, answer => onTxs(txs, answer)))
+      bitmaps(txs).map(b =>
+        LeiosFetchJob.BlockTxs(
+          txs.point,
+          b,
+          LeiosFetchJobActions.none,
+          answer => onTxs(txs, answer)
+        )
+      )
 
   /** The wire bitmaps of a transactions request's jobs. */
   def bitmaps(request: LeiosFetchRequest.BlockTxs): Either[LeiosWireError, TxBitmaps] =
