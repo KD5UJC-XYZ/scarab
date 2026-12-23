@@ -71,7 +71,8 @@ private[storage] final class LeiosWriter[F[_]] private (
   def failure: F[LeiosStoreError] = failed.get
 
   /** Stop the writer once it has served every job accepted before, and wait for its end; nothing to
-    * do if a failure stopped it (`close`, `Impl/SQLite.hs:161-173`).
+    * do if a failure stopped it (`close`, `Impl/SQLite.hs:161-173` at ouroboros-consensus
+    * ee9649b0).
     */
   def shutdown: F[Unit] =
     F.uncancelable(poll => accepted(Job.Stop(), poll)) *> ended.get
@@ -205,8 +206,8 @@ object LeiosWriter:
       F.uncancelable(_ => writer.serve *> ended.complete(()).void).start.as(writer)
     }
 
-  /** What the writer is asked (`WriteJob`, `Impl/SQLite/WriteQueue.hs:58-92`). A flush is a write
-    * of nothing, and a batch of a collection a write as any other.
+  /** What the writer is asked (`WriteJob`, `Impl/SQLite/WriteQueue.hs:58-92` at ouroboros-consensus
+    * ee9649b0). A flush is a write of nothing, and a batch of a collection a write as any other.
     */
   private enum Job[F[_]]:
     /** Run `work` and answer what it gave. */
