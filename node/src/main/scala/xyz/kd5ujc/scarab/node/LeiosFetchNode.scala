@@ -238,7 +238,8 @@ final class LeiosFetchNode[F[_]] private (
 
   /** The fetch logic's threads for the life of the resource ([[LeiosFetchKernel.run]]), pruned as
     * `immutableTips`, the slot of the ledger's immutable tip, moves. The peers' clients run inside
-    * it and the store outlives it: its release waits for the accepted writes to be settled.
+    * it and the store outlives it: its release waits for the accepted writes to be settled, unless
+    * what it runs in was cancelled or failed ([[leiosfetch.WriteReceipts.supervised]]).
     */
   def kernel[E](
       currentSlot: F[Option[Word64]],

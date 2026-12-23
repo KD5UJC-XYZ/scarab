@@ -414,6 +414,96 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
     )
   )
 
+  // `visitSource` reads each source's standing offer at each pass (`Decision.hs:816-854` at
+  // ee9649b0): an offer is not spent by a request
+  test("a body whose copy was dropped is asked again of its peer once the answer taken is stopped")(
+    Settled(settle =>
+      for
+        r <- rig()
+        _ <- r.store.full
+        asked <- Deferred[IO, Unit]
+        answering <- Deferred[IO, Unit]
+        leaving <- r
+          .peer(1)(first =>
+            for
+              _ <- answering.get
+              requests <- first.asked
+              _ <- asked.complete(())
+              _ <- requests.traverse(first.answer)
+            yield ()
+          )
+          .start
+        _ <- settle
+        _ <- r.peer(2)(second =>
+          for
+            _ <- r.decide
+            both <- second.asked
+            _ <- answering.complete(()) *> asked.get *> settle
+            inFlight <- r.decide *> second.asked
+            dropped <- both.traverse(second.answer)
+            waiting <- r.decide *> second.asked
+            _ <- leaving.cancel
+            again <- r.decide *> second.asked
+            twice <- r.decide *> second.asked
+            writes <- r.store.written.get
+          yield
+            assertEquals(both.size, 1)
+            assertEquals(inFlight, Vector.empty, "its request is in flight")
+            assertEquals(dropped, Vector(Right(())))
+            assertEquals(waiting, Vector.empty, "the first peer's copy waits for the writer")
+            assertEquals(again, both)
+            assertEquals(twice, Vector.empty)
+            assertEquals(writes, 0)
+        )
+      yield ()
+    )
+  )
+
+  test("a peer that sent a body is not asked for it again once it is held, refused or pruned")(
+    Settled(settle =>
+      List[(String, (Rig, Peer) => IO[Unit])](
+        "held" -> ((r, _) => r.store.land *> settle),
+        "pruned" -> ((r, _) =>
+          r.shared.outstanding.update(_.prunedToImmTip(slot(point.slot.toBigInt.toLong + 1))) *>
+            r.store.land *> settle
+        )
+      ).traverse_((how, ends) =>
+        rig().flatMap(r =>
+          r.peer(1)(p =>
+            for
+              _ <- begun(settle)(p.answers)
+              _ <- ends(r, p)
+              again <- r.decide *> p.asked
+            yield assert(again.forall(isTxs), clue((how, again)))
+          )
+        )
+      ) *> rig().flatMap(r =>
+        r.peer(1)(p =>
+          for
+            _ <- r.decide
+            requests <- p.asked
+            refused <- requests.traverse {
+              case LeiosFetchRequest.Block(at, offered, _) =>
+                val none = BytesSize.wrap(0L)
+                typed(
+                  r.arrival.block(
+                    p.id,
+                    LeiosFetchRequest
+                      .Block(at, offered, EbBounds(none, none, Word64.fromUnsigned(0L))),
+                    eb.encoded
+                  )
+                )
+              case other => IO(fail(s"$other"))
+            }
+            again <- r.decide *> p.asked
+          yield
+            assert(refused.forall(_.isLeft) && refused.nonEmpty, clue(refused))
+            assertEquals(again, Vector.empty)
+        )
+      )
+    )
+  )
+
   test("jobs stopped while they wait for room are asked for again")(
     Settled(settle =>
       for
@@ -819,6 +909,49 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
     )
   )
 
+  // a point `ReceivingFromForge` has no pending job (`Client/Replies.hs:1012-1048` at ee9649b0):
+  // the reply's count and sizes are checked, and none of it is hashed
+  test("transactions of other contents are the peer's fault, but not while the forge writes them")(
+    Settled(settle =>
+      List(false, true).traverse_(forging =>
+        rig().flatMap(r =>
+          r.peer(1)(p =>
+            for
+              _ <- begun(settle)(p.answers) *> r.store.land *> settle
+              _ <- r.decide
+              requests <- p.asked.map(_.collect { case b: LeiosFetchRequest.BlockTxs => b })
+              _ <- begun(settle)(r.forge).whenA(forging)
+              replies <- requests.traverse(b =>
+                typed(
+                  r.arrival.blockTxs(p.id, b, offsetsOf(b).map(i => altered(txs(i))), r.late.offer)
+                )
+              )
+              short <- requests.traverse(b =>
+                typed(r.arrival.blockTxs(p.id, b, Vector.empty, r.late.offer))
+              )
+              late <- r.late.tryTake
+            yield
+              assert(requests.nonEmpty)
+              assertEquals(
+                replies,
+                requests.map(b =>
+                  Either.cond(
+                    forging,
+                    (),
+                    NetworkError.LeiosFetchInvalidReply(
+                      LeiosFetchFault.JobCommitmentMismatch(point, b.jobs.head._1)
+                    )
+                  )
+                )
+              )
+              assert(short.forall(_.isLeft), clue(short))
+              assertEquals(late, None)
+          )
+        )
+      )
+    )
+  )
+
   // `incompleteForgedReceipt` (`Ownership.hs` at ee9649b0), from the worker's submission on: its
   // bounded queue comes with #1809's next stage
   test("incomplete forged receipt preserves its supervised cause and releases owners")(
@@ -950,6 +1083,11 @@ class LeiosWriteReceiptsSuite extends FailsOnUncaught:
       )
     )
   )
+
+  /** Other bytes of the same size. */
+  private def altered(tx: Bytes): Bytes =
+    val bytes = tx.toArray
+    Bytes.fromArray(bytes.updated(bytes.length - 1, (bytes.last ^ 1).toByte))
 
   private def isTxs(request: LeiosFetchRequest): Boolean = request match
     case _: LeiosFetchRequest.BlockTxs => true

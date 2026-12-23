@@ -6,6 +6,7 @@ import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.leios.fetch.Work
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -47,7 +48,8 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
       o: LeiosOutstanding[Pid],
       offers: SortedMap[EbPoint, PeerOffer],
       current: Long = 0,
-      forecast: Word64 => Either[Unit, EbBounds] = anyBounds
+      forecast: Word64 => Either[Unit, EbBounds] = anyBounds,
+      writes: LocalWrites = LocalWrites.none
   ): LeiosFetchDecision[Pid] =
     LeiosFetchLogic
       .iteration(
@@ -57,7 +59,7 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
         SortedMap(peerA -> offers),
         Map.empty,
         o,
-        LocalWrites.none
+        writes
       )
 
   private def offer(p: EbPoint, halves: OfferedHalves): SortedMap[EbPoint, PeerOffer] =
@@ -212,10 +214,15 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     val first = decide(scenario.withMissingBody(p, 1024).outstanding, offers)
     assertEquals(bodiesOf(first.requests, peerA), Vector(p -> size(1024)))
     val offers1 = left(first, offers)
-    // the reply arrived, but its write has not settled, so the body is not held yet
+    // the offer is kept, and not asked for while the request is in flight, nor once the reply
+    // arrived and its write has not settled; a body nobody took in is asked for again
+    assertEquals(offers1, offers)
+    val none = SortedMap.empty[Pid, NonEmptyVector[LeiosFetchRequest]]
+    assertEquals(decide(first.outstanding, offers1).requests, none)
     val arrived = LeiosFetchLogic.refundEbRequest(peerA, p, size(1024), first.outstanding)
-    val second = decide(arrived, offers1)
-    assertEquals(second.requests, SortedMap.empty[Pid, NonEmptyVector[LeiosFetchRequest]])
+    val writing = LocalWrites.none.claimed(LocalWrites.works(Vector(Work.Body(p))))._1
+    assertEquals(decide(arrived, offers1, writes = writing).requests, none)
+    assertEquals(decide(arrived, offers1).requests, first.requests)
     val third = decide(arrived.acquireEbBody(p, oneMiss), offers1)
     assertEquals(requestedOffsets(third.requests), SortedSet(0))
   }
@@ -312,7 +319,7 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     assertEquals(bodiesOf(d.requests, peerA), Vector(late -> size(50)))
     // the point held leaves the other's state alone
     assertEquals(o.ebState.get(late).map(_.fetch), Some(EbFetchState.NoBody))
-    assertEquals(left(d, offers), offer(late, OfferedHalves.Closure))
+    assertEquals(left(d, offers), offer(late, OfferedHalves.BodyAndClosure(size(50))))
   }
 
   test("an offer of a point no election focuses is skipped, not pruned") {
@@ -668,11 +675,11 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     assertEquals(listed.elFocus.get(election(10)), Some(ElectionFocus.Announced(eb('a'))))
     assertEquals(certified.elFocus.get(election(10)), Some(ElectionFocus.Certified(eb('b'))))
     assertEquals(certified.ebState.get(pB), Some(EbState(None, EbFetchState.NoBody)))
-    // a peer offering both is asked for the certified one only, and its other offer is kept
+    // a peer offering both is asked for the certified one only, and both offers are kept
     val body = OfferedHalves.Body(size(1024))
     val d = decide(certified, offer(pA, body) ++ offer(pB, body), current = 11)
     assertEquals(bodiesOf(d.requests, peerA).map(_._1), Vector(pB))
-    assertEquals(d.prunes.get(peerA).map(_.keys.toSortedSet), Some(SortedSet(pB)))
+    assert(!d.prunes.contains(peerA))
     // older than what has been pruned: nothing changes
     val pruned = LeiosOutstanding.empty[Pid](StdGen.mk(0), slot(20))
     assertEquals(pruned.focusCertifiedEb(election(10), eb('a')), pruned)

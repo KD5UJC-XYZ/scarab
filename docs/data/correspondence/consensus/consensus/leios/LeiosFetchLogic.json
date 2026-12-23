@@ -151,7 +151,7 @@
     "LeiosFetchLogicSuite",
     "LeiosWriteReceiptsSuite"
    ],
-   "note": "the decision of d6856cd1, peer by peer, over the three tiers of ee9649b0: a peer's offers of focused points ranked as orderedOffers ranks the tracked points; a peer's offer of a closure is kept while jobs of its point remain, as ee9649b0's assignRequestsObserved reads every source's offer at each pass, so a job a write did not confirm is asked of it again; what the node is writing itself is assigned to no peer, as workEligible refuses it",
+   "note": "the decision of d6856cd1, peer by peer, over the three tiers of ee9649b0: a peer's offers of focused points ranked as orderedOffers ranks the tracked points; a peer's offer is kept until the body is held, and that of a closure while jobs of its point remain, as ee9649b0's assignRequestsObserved reads every source's offer at each pass, so a body nobody took in and a job a write did not confirm are asked of it again; what the node is writing itself is assigned to no peer, as workEligible refuses it",
    "structure": "same",
    "upstream": [
     {

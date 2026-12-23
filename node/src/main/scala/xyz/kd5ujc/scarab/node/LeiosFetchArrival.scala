@@ -21,6 +21,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosFetchLogic,
   LeiosFetchRequest,
   LeiosFetchStaticEnv,
+  LeiosJob,
   LeiosJobId,
   LeiosJobPool,
   LeiosOutstanding,
@@ -154,9 +155,10 @@ final class LeiosFetchArrival[F[_], P](
   /** `processLeiosBlockTxs` (`Client/Replies.hs:650-735` at d6856cd1) of the transactions `peer`
     * sent for `request`. The number of them and the size of every job are checked first, without
     * hashing, so that a peer that sends too much is punished even for a job completed since. Only
-    * jobs still pending are hashed and written. The state is not held through either, so it may be
-    * stale by then, harmlessly: a completed job never becomes pending again, and a transaction
-    * written again is the same bytes.
+    * jobs still pending are hashed and written, and none is where the node's own forge has taken
+    * the point (`ReceivingFromForge`, `Client/Replies.hs:1012-1048` at ee9649b0). The state is not
+    * held through either, so it may be stale by then, harmlessly: a completed job never becomes
+    * pending again, and a transaction written again is the same bytes.
     *
     * The request is refunded as soon as it is read, as a body's is; its jobs stay this peer's until
     * the write lands. A job another answer is writing, or whose endorser block the node's own forge
@@ -188,13 +190,18 @@ final class LeiosFetchArrival[F[_], P](
       _ <- request.jobs.toSortedMap.toVector.traverse_((i, job) =>
         checked(LeiosFetchLogic.checkJobSize(aligned, LeiosJobId(i), job))
       )
-      refunded <- shared.outstanding.updateAndGet(
-        LeiosFetchLogic.refundTxRequest(peer, batchBytes, _)
+      jobs <- shared.outstanding.evalModify(o =>
+        val refunded = LeiosFetchLogic.refundTxRequest(peer, batchBytes, o)
+        shared.receipts.writes.map(writes =>
+          (
+            refunded,
+            if writes.forging.contains(point) then SortedMap.empty[Int, LeiosJob]
+            else LeiosFetchLogic.pendingJobs(request, refunded)
+          )
+        )
       )
       _ <- shared.wake
-      pending <- LeiosFetchLogic
-        .pendingJobs(request, refunded)
-        .toVector
+      pending <- jobs.toVector
         .traverse((i, job) =>
           checked(LeiosFetchLogic.checkJobCommitment(aligned, LeiosJobId(i), job))
             .tupleLeft(Work.Job(point, LeiosJobId(i)): Work[EbPoint])

@@ -183,13 +183,11 @@ object LeiosFetchLogic:
       assignBody(forecast, env, isBig, peer, point, offer.ebBounds, size, walk.outstanding) match
         case AssignedBody.NotRequested() => Step.Continue(walk)
         case AssignedBody.OverBudget()   => Step.Saturated(walk)
-        // only the body half goes: the closure is asked of this peer once the body is held
+        // the offer is kept until the body is held, as rc-2026w51 reads every source's offer at each
+        // pass (`Decision.hs:816-854` at ee9649b0): while the request is in flight it is not asked
+        // of this peer again, and a body nobody took in is
         case AssignedBody.Requested(next, request) =>
-          Step.Continue(
-            walk
-              .copy(outstanding = next, requests = walk.requests :+ request)
-              .pruning(point, OfferPrune.OfferedBody)
-          )
+          Step.Continue(walk.copy(outstanding = next, requests = walk.requests :+ request))
     def closure(st: EbState, jobs: LeiosJobPool): Step[P] =
       if jobs.isEmpty then Step.Continue(walk.pruning(point, OfferPrune.Offer))
       else if writes.forging.contains(point) then Step.Continue(walk)
