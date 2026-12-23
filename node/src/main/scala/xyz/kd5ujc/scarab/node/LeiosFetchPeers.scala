@@ -414,14 +414,7 @@ object LeiosFetchJobs:
 
   /** The wire bitmaps of a transactions request's jobs. */
   def bitmaps(request: LeiosFetchRequest.BlockTxs): Either[LeiosWireError, TxBitmaps] =
-    val offsets =
-      request.jobs.foldLeft(SortedSet.empty[Int])((all, job) => all ++ job.offsets.toSortedSet)
-    LeiosFetchLogic
-      .offsetsToBitmap(offsets)
-      .traverse((window, mask) =>
-        (Word16.from(BigInt(window)), Word64.from(BigInt(mask) & Word64.Max)).tupled
-      )
-      .map(TxBitmaps(_))
+    leiosfetch.FetchClient.bitmaps(request.jobs)
 
   /** The client's next instruction, waiting until there is one (`next`,
     * `MiniProtocol/LeiosFetch/Client.hs:102-103` of ouroboros-consensus ee9649b0): its result once

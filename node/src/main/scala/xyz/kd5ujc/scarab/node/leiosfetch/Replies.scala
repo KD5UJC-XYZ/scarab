@@ -52,7 +52,7 @@ import xyz.kd5ujc.scarab.storage.{
 
 import FetchFacts.{BodyAdmission, BodyWork}
 import ReceiptTasks.Producer
-import Replies.{References, Submission}
+import Replies.{Handled, References, Submission}
 
 /** What the node does with a LeiosFetch answer, and with an endorser block it forged
   * (`MiniProtocol/LeiosFetch/Client/Replies.hs:462-1198` of ouroboros-consensus ee9649b0; its
@@ -104,7 +104,7 @@ final class Replies[F[_], P, A, G, E](
     */
   def block(ownership: ReplyOwnership[P], peer: P, request: FetchRequest.Body, bytes: Bytes)(using
       Raise[F, LeiosFetchFault]
-  ): F[Unit] =
+  ): F[Handled] =
     val point = request.point
     val sent = BytesSize.wrap(bytes.size.toLong)
     F.delay(Replies.validated(request, bytes))
@@ -114,7 +114,7 @@ final class Replies[F[_], P, A, G, E](
             case LeiosFetchFault.BodyHashMismatch(_, _) => F.unit
             case _ => outstanding.update(_.acquireEbBody(point, LeiosJobPool.empty))
           held *> observe(FetchEvent.BlockArrived(peer, point, ArrivalBytes.invalid(sent))) *>
-            fault.raise[F, Unit]
+            fault.raise[F, Handled]
         case Right(eb) =>
           Masked
             .run(
@@ -126,12 +126,15 @@ final class Replies[F[_], P, A, G, E](
               // the node's own queue failed, which its supervisor tells; the peer did nothing wrong
               case Right(Some(BodyAdmission.Closed)) =>
                 observe(FetchEvent.BlockArrived(peer, point, ArrivalBytes.evicted(sent)))
+                  .as(Handled.Done)
               case Right(Some(_)) =>
                 LeiosFetchFault
                   .BlockWrongSize(point, word32(request.offeredSize), word32(sent))
                   .raise[F, Unit]
                   .whenA(sent != request.offeredSize)
-              case Right(None) | Left(_) => F.unit
+                  .as(Handled.Done)
+              case Right(None) => F.pure(Handled.Done)
+              case Left(_)     => F.pure(Handled.Stopped)
             }
       }
       .guarantee(facts.atomically(ownership.abandonUnsubmitted))
@@ -426,7 +429,7 @@ final class Replies[F[_], P, A, G, E](
       request: FetchRequest.Transactions,
       txs: Vector[Bytes],
       late: LeiosFetchFault => F[Unit]
-  )(using Raise[F, LeiosFetchFault]): F[Unit] =
+  )(using Raise[F, LeiosFetchFault]): F[Handled] =
     val unsubmitted = facts.atomically(ownership.abandonUnsubmitted)
     val released =
       outstanding.update(_.settleTxRequest(peer, request, SortedSet.empty)) *> unsubmitted *>
@@ -458,8 +461,9 @@ final class Replies[F[_], P, A, G, E](
           .guarantee(unsubmitted)
       )
       .flatMap {
-        case Right(Some(Submission.Invalid(fault))) => fault.raise[F, Unit]
-        case Right(_) | Left(_)                     => F.unit
+        case Right(Some(Submission.Invalid(fault))) => fault.raise[F, Handled]
+        case Right(_)                               => F.pure(Handled.Done)
+        case Left(_)                                => F.pure(Handled.Stopped)
       }
 
   /** `submit` (`Client/Replies.hs:1010-1089` at ee9649b0). The number of transactions and every
@@ -672,6 +676,16 @@ final class Replies[F[_], P, A, G, E](
   private def word32(size: BytesSize): Word32 = Word32.wrap(size.toLong)
 
 object Replies:
+  /** What became of the handling of an answer that is no fault of its peer. */
+  enum Handled derives CanEqual:
+    /** It ended, whether or not the answer was of use. */
+    case Done
+
+    /** The receipts' scope stopped it as the node fails, which ends the client too: the reference
+      * throws to the client's own thread (`ReceiptTasks.hs:160-168` at ee9649b0).
+      */
+    case Stopped
+
   /** A body's transactions by offset (`refs`, `Client/Replies.hs:797` at ee9649b0). */
   type References = SortedMap[Int, (LeiosTxHash, BytesSize)]
 
