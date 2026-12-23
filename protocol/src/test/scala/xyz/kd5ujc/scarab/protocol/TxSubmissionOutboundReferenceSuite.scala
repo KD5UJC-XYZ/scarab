@@ -89,9 +89,10 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
         .toOption
 
     /** `recvMsgRequestTxs` at f4bf3dd0, which cardano-node 11.2.4 links (`Outbound.hs:196-250`,
-      * `requestedIdxs`): the window's entries `(txid, idx)`, the indices of those asked for
-      * (`requestedIdxs`), and `foldr lookupTxIds` taking each id's first entry not yet asked for;
-      * the indices asked for after the request.
+      * `requestedIdxs`), and the same at b658ab88, the rc-2026w51 build's (`:249-308`): the
+      * window's entries `(txid, idx)`, the indices of those asked for (`requestedIdxs`), and
+      * `foldr lookupTxIds` taking each id's first entry not yet asked for; the indices asked for
+      * after the request.
       */
     def requestTxsEntries(
         unackedSeq: Vector[(Bytes, Int)],
@@ -388,6 +389,31 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
       Prop(failures.isEmpty) :| failures.mkString("\n")
     }
 
+  test("under the Leios build each request is taken as the reference's outbound of b658ab88"):
+    // `txSubmissionOutbound` of rc-2026w51 (`Outbound.hs:108-308`, ouroboros-network b658ab88) under
+    // both its versions. Most sequences end at an early refusal, so few hold an id twice with an
+    // entry asked for: over the 3000 below some do, where a property's hundred seldom has one
+    val parameters = Gen.Parameters.default
+    val failures = (0 until 3000).toVector
+      .flatMap(n => runEntries(sequences.pureApply(parameters, Seed(n.toLong))))
+    assert(failures.isEmpty, failures.take(5).mkString("\n"))
+
+  property("a peer sees no request accepted or refused by one rule and not by the other"):
+    // the two rules differ in the refusal reported, never in whether a request is served or which
+    // advertisements it takes, so a build that changes from one to the other refuses no peer it served
+    val window = Gen
+      .choose(0, 10)
+      .flatMap(
+        Gen.listOfN(_, Gen.zip(Gen.choose(0, 4).map(id), Gen.oneOf(true, false)))
+      )
+      .map(_.toVector.map((t, asked) => Advertised(t, asked)))
+    val request = Gen.choose(0, 5).flatMap(Gen.listOfN(_, Gen.choose(0, 5).map(id))).map(_.toVector)
+    forAll(window, request) { (unacked, txids) =>
+      val byRule = TxSubmissionPolicy.BodiesRule.values.toList
+        .map(rule => TxSubmissionPolicy.bodies(rule)(unacked, txids).toOption)
+      Prop(byRule.distinct.sizeIs == 1) :| byRule.mkString("\n")
+    }
+
   test("under 11.2 an id whose entries have all been asked for is the reference's duplicate"):
     val a = Bytes(Vector.fill(32)(1.toByte))
     val b = Bytes(Vector.fill(32)(2.toByte))
@@ -414,13 +440,15 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
       Right(Vector(true, false, true))
     )
 
-  test("only the 11.2 build checks requests for bodies by entry, as its ouroboros-network does"):
+  test(
+    "the 11.2 and Leios builds check requests for bodies by entry, as their ouroboros-network does"
+  ):
     assertEquals(
       ReferenceBuild.values.toList.map(b => b -> TxSubmissionPolicy.BodiesRule.of(b)),
       List(
         ReferenceBuild.Release11_1 -> TxSubmissionPolicy.BodiesRule.Advertisement,
         ReferenceBuild.Release11_2 -> TxSubmissionPolicy.BodiesRule.Entries,
-        ReferenceBuild.Leios -> TxSubmissionPolicy.BodiesRule.Advertisement
+        ReferenceBuild.Leios -> TxSubmissionPolicy.BodiesRule.Entries
       )
     )
 
