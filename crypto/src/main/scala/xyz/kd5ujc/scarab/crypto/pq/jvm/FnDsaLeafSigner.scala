@@ -53,10 +53,22 @@ object FnDsaLeafSigner:
     * signature, as the reference's leaf reads them from the OS's random source; a draw that throws
     * is [[Refusal.Entropy]] of that signature. The signing key is decoded again for each signature,
     * as `fndsa.Sign` decodes it. Variable time, as both are.
+    *
+    * What is erased: the signing key the leaf keeps, in the one array key generation wrote it into
+    * ([[Expanded.erase]]), and the signing key of a pair made only for its verifying key
+    * ([[publicKey]]), as the reference's `PublicKey` wipes it (`kes/leaf.go:91-95`). The seed is
+    * read in place, not copied. What is not: key generation's own arrays
+    * ([[FnDsaKeygen.fromSeed]]), and, for each signature, the 40 bytes of entropy, the key's
+    * decoded polynomials and the sampler's seed and stream, which [[FnDsaSign]] keeps in values
+    * nothing erases; nor any copy the JVM makes on its own (a moving collector leaves the space it
+    * evacuates as it was).
     */
   final class Jvm private (random: SecureRandom) extends FnDsaLeafSigner:
     def publicKey(seed: Array[Byte]): Either[PqKesKey.Failure, Bytes] =
-      pair(seed).map(_.verifyingKey)
+      pair(seed).map { made =>
+        made.erase()
+        made.verifyingKey
+      }
 
     def expand(seed: Array[Byte]): Either[PqKesKey.Failure, Expanded] =
       pair(seed).map(made => new Expanded(made.signing, made.verifyingKey))
@@ -66,15 +78,17 @@ object FnDsaLeafSigner:
         .drawn(random)
         .leftMap(Refusal.Entropy(_))
         .flatMap(entropy =>
+          // the wrapper is read by the signer and not kept, so the key is erased after it
           FnDsaSign
-            .sign(Bytes.fromArray(key.signing), Bytes.empty, message, entropy)
+            .sign(Bytes.wrap(key.signing), Bytes.empty, message, entropy)
             .leftMap(Refusal.Sign(_))
         )
         .leftMap(PqKesKey.Failure.Jvm(_))
 
     private def pair(seed: Array[Byte]): Either[PqKesKey.Failure, FnDsaKeygen.KeyPair] =
+      // the wrapper is read by key generation and not kept: the seed is its caller's to erase
       FnDsaKeygen
-        .fromSeed(Bytes.fromArray(seed))
+        .fromSeed(Bytes.wrap(seed))
         .leftMap(refusal => PqKesKey.Failure.Jvm(Refusal.Keygen(refusal)))
 
   object Jvm:

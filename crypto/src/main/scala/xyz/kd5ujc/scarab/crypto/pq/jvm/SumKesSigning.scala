@@ -3,8 +3,8 @@ package xyz.kd5ujc.scarab.crypto.pq.jvm
 
 import cats.syntax.either.*
 import java.util.Arrays
+import org.bouncycastle.crypto.digests.Blake2bDigest
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.pq.PqKesScheme
 import xyz.kd5ujc.scarab.crypto.pq.PqKesKey.Failure
 import xyz.kd5ujc.scarab.crypto.pq.jvm.SumKes.{Construction, Form}
@@ -19,15 +19,20 @@ import xyz.kd5ujc.scarab.crypto.pq.jvm.SumKes.{Construction, Form}
   *
   * The data of a key are erased in place where the reference erases them: the seed of a leaf once
   * it is spent, the seed of a right subtree once the subtree is made from it, the expanded seeds of
-  * a level once its children are made; the seeds handed to the leaf are copied into immutable
-  * values that nothing erases. A prototype, variable time, not for production use.
+  * a level once its children are made, each in the one array its hash was written into, and the
+  * hash's input; the copy of the active leaf's seed handed to the leaf once its key is made. What
+  * the leaf keeps and erases, and what it does not, [[FnDsaLeafSigner.Jvm]] says. Not erased: the
+  * message words Bouncy Castle's Blake2b reads each block into (an array local to its `compress`,
+  * which does not clear it), the immutable node keys and signatures, which are public, and any copy
+  * the JVM makes on its own. A prototype, variable time, not for production use.
   */
 object SumKesSigning:
   private val SeedSize = 32
 
   /** A key of `scheme` at `period`: its data, its 32-byte root key and the active leaf's key, of
-    * which the caller owns the array of `data` and the leaf key, and erases both. The key carries
-    * its scheme, which lays out its data, so that it is signed and evolved in no other.
+    * which the caller owns the array of `data` and the leaf key, and erases both with [[erase]].
+    * The key carries its scheme, which lays out its data, so that it is signed and evolved in no
+    * other.
     */
   final class Made private[jvm] (
       val scheme: PqKesScheme,
@@ -40,7 +45,8 @@ object SumKesSigning:
 
     private[jvm] def copied: Made = new Made(scheme, period, data.clone(), root, leaf.copied)
 
-    private[jvm] def erase(): Unit =
+    /** Zeroes the key's data and its leaf key. */
+    def erase(): Unit =
       Arrays.fill(data, 0.toByte)
       leaf.erase()
 
@@ -144,13 +150,20 @@ object SumKesSigning:
       failure
     }
 
-  /** `expandSeed` (`kes/sign.go:209-219`): Blake2b-256 of the separator and the seed. */
+  /** `expandSeed` (`kes/sign.go:209-219`): Blake2b-256 of the separator and the seed, written into
+    * the array returned, which is the only one this code makes of it: its caller erases it. The
+    * input is erased after the hash; a digest of its own is made for it, so that the hash's output
+    * is written into that array and nowhere else (`doFinal` resets the digest, zeroing its buffer
+    * and state).
+    */
   private def expand(seed: Array[Byte], separator: Byte): Array[Byte] =
     val input = new Array[Byte](1 + SeedSize)
     input(0) = separator
     System.arraycopy(seed, 0, input, 1, SeedSize)
-    // the wrapper is read by the hash and not kept, so the input is erased after it
-    val expanded = Blake2b.hash256.hash(Bytes.wrap(input)).toArray
+    val digest = new Blake2bDigest(256)
+    digest.update(input, 0, input.length)
+    val expanded = new Array[Byte](SeedSize)
+    digest.doFinal(expanded, 0)
     Arrays.fill(input, 0.toByte)
     expanded
 

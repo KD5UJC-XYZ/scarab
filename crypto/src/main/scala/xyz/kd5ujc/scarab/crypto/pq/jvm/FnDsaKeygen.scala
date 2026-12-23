@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.crypto.pq.jvm
 
+import java.util.Arrays
 import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.pq.jvm.FnDsaKeygenWords.*
@@ -43,20 +44,26 @@ object FnDsaKeygen:
     case SeedSize(actual: Int)
 
   /** A key pair of [[fromSeed]]: the 897-byte verifying key, and the 1,345-byte signing key in an
-    * array of the pair's own. It renders as its verifying key alone, so that a pair written to a
-    * log shows nothing of the signing key.
+    * array of the pair's own, which [[erase]] zeroes. It renders as its verifying key alone, so
+    * that a pair written to a log shows nothing of the signing key.
     */
   final class KeyPair private[FnDsaKeygen] (
       private[jvm] val signing: Array[Byte],
       val verifyingKey: Bytes
   ):
-    /** A copy of the signing key, the caller's. */
+    /** A copy of the signing key, the caller's, which [[erase]] does not reach. */
     def signingKey: Bytes = Bytes.fromArray(signing)
+
+    /** Zeroes the pair's signing key. */
+    def erase(): Unit = Arrays.fill(signing, 0.toByte)
 
     override def toString: String = s"FnDsaKeygen.KeyPair(<secret>, $verifyingKey)"
 
   /** The signing and verifying keys of `seed`, encoded as go-fn-dsa encodes them: 1345 and 897
-    * bytes.
+    * bytes. `seed` is read and not kept. What key generation computes on the way (the basis f, g, F
+    * and G, the SHAKE256 stream of the seed, the solver's buffers, the encoded parts the signing
+    * key is assembled from) is in arrays nothing erases; only the pair's signing key is erased, by
+    * [[KeyPair.erase]].
     */
   def fromSeed(seed: Bytes): Either[Refusal, KeyPair] =
     Either.cond(seed.size == SeedSize, encoded(keygen(LogN, seed)), Refusal.SeedSize(seed.size))

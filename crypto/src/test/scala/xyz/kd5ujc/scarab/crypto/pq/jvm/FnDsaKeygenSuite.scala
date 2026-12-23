@@ -136,6 +136,22 @@ class FnDsaKeygenSuite extends munit.ScalaCheckSuite:
     assert(!prg.toString.contains("4e4e"), prg.toString)
   }
 
+  test(
+    "a key pair's erase zeroes its signing key, and not the copy it gave nor its verifying key"
+  ) {
+    val seed = Bytes.wrap(Array.fill[Byte](32)(0x21))
+    val pair = FnDsaKeygen.fromSeed(seed).fold(f => fail(f.toString), identity)
+    val handed = pair.signingKey
+    val verifying = pair.verifyingKey
+    pair.erase()
+    assertEquals(pair.signingKey, Bytes.wrap(new Array[Byte](FnDsaKeygen.SigningKeySize)))
+    assertEquals(handed.byteOr(0)(-1)(_ & 0xff), 0x59)
+    assertEquals(pair.verifyingKey, verifying)
+    // the seed is read, not kept: the same seed gives the same pair again
+    val again = FnDsaKeygen.fromSeed(seed).fold(f => fail(f.toString), identity)
+    assertEquals(again.signingKey, handed)
+  }
+
   test("a seed of another size than 32 bytes is refused, as gouroboros's leaf refuses it") {
     assertEquals(FnDsaKeygen.fromSeed(Bytes.empty), Left(Refusal.SeedSize(0)))
     assertEquals(FnDsaKeygen.fromSeed(Bytes.wrap(new Array[Byte](31))), Left(Refusal.SeedSize(31)))
