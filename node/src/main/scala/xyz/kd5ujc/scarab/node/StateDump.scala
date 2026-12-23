@@ -3,19 +3,21 @@ package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.node.log.NodeEvent
 import xyz.kd5ujc.scarab.node.read.ChainRead
-import xyz.kd5ujc.scarab.ledger.Header
+import xyz.kd5ujc.scarab.ledger.{Header, StorageError}
 import xyz.kd5ujc.scarab.protocol.Era
 import cats.effect.{Clock, Sync}
+import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import io.circe.Json
 import io.circe.syntax.*
+import java.io.IOException
 import java.math.BigInteger
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, StandardCopyOption}
 import java.security.MessageDigest
 import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.ledger.{Utxo, TxIn, TxOut}
-import xyz.kd5ujc.scarab.ledger.state.WithOrigin
+import xyz.kd5ujc.scarab.ledger.state.{MirrorError, WithOrigin}
 import xyz.kd5ujc.scarab.storage.{FileNumber, UtxoStore}
 
 /** Ledger-state digests for the db-analyser comparison (`follow --dump-state <dir>`, roadmap K1).
@@ -154,6 +156,20 @@ object StateDump:
         val slots = parts.flatMap(p => scala.util.Try(BigInt(p)).toOption)
         if parts.nonEmpty && slots.sizeIs == parts.size then Some(Slots(slots.sorted)) else None
 
+  /** Why a ledger-state digest was not written (`--dump-state`): its file could not be written
+    * (`Write`), or the dumper failed otherwise (`Dumper`, a defect of this diagnostic). None
+    * changes a block's verdict or adoption.
+    */
+  enum Failure:
+    case Write(file: Path, cause: IOException)
+    case Dumper(cause: Throwable)
+
+  private enum Outcome:
+    case Exists
+    case Refused(error: MirrorError)
+    case Written(millis: Long)
+    case Failed(failure: Failure)
+
   /** The hook the follower runs after each block. */
   final class Dumper[F[_]: Sync, S] private (
       dir: Path,
@@ -167,68 +183,124 @@ object StateDump:
       * due as well, and the first block after a restart is due only for what it crosses.
       */
     def afterBlock(header: Header, before: S, s: S)(using
-        cats.mtl.Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]
+        Raise[F, StorageError]
     ): F[Unit] = header match
       case h: Header.Shelley =>
         val epoch = s.ledgerEpoch
         val due = targets match
           case Targets.EpochBoundaries(every) =>
-            before.era != Era.Byron && before.ledgerEpoch < epoch && epoch % every == 0
+            every > 0 && before.era != Era.Byron && before.ledgerEpoch < epoch &&
+            epoch % every == 0
           case Targets.Slots(slots) =>
             val after: BigInt => Boolean = before.tipSlot match
               case WithOrigin.Origin  => _ => true
               case WithOrigin.At(tip) => _ > tip.toBigInt
             slots.exists(t => after(t) && t <= h.slot)
-        write(h, s).whenA(due)
+        write(h, epoch, s).whenA(due)
       case _ => Sync[F].unit
 
-    private def write(h: Header.Shelley, s: S)(using
-        cats.mtl.Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]
+    private def write(h: Header.Shelley, epoch: BigInt, s: S)(using
+        storage: Raise[F, StorageError]
     ): F[Unit] =
-      val file = dir.resolve(s"${FileNumber.padded(h.slot.toLong, 12)}-${h.hash.hex}.json")
+      // Keep `StorageError` from reading the backing UTxO store distinct from diagnostic dump
+      // failures: a backing-store error is raised to stop the node, while a write or dumper
+      // failure is logged and dropped so `--dump-state` never stalls block adoption (#1158).
+      Sync[F]
+        .defer(
+          Handle
+            .allow[StorageError]((scope: Handle[F, StorageError]) ?=>
+              perform(h, s)(using scope).map(Right(_): Either[StorageError, Outcome])
+            )
+            .rescue(error => Sync[F].pure(Left(error): Either[StorageError, Outcome]))
+        )
+        .attempt
+        .flatMap {
+          case Right(Left(error))           => storage.raise(error)
+          case Right(Right(Outcome.Exists)) => Sync[F].unit
+          case Right(Right(Outcome.Refused(refused))) =>
+            emit(NodeEvent.StateDumpRefused(h.slot, h.hash, epoch, refused.show))
+          case Right(Right(Outcome.Written(millis))) =>
+            emit(NodeEvent.StateDumped(h.slot, h.hash, epoch, millis))
+          case Right(Right(Outcome.Failed(failure))) =>
+            emit(NodeEvent.StateDumpNotWritten(h.slot, h.hash, epoch, failure))
+          case Left(cause) =>
+            emit(NodeEvent.StateDumpNotWritten(h.slot, h.hash, epoch, Failure.Dumper(cause)))
+        }
+
+    private def perform(h: Header.Shelley, s: S)(using
+        Raise[F, StorageError]
+    ): F[Outcome] =
+      val base = s"${FileNumber.padded(h.slot.toLong, 12)}-${h.hash.hex}"
+      val file = dir.resolve(s"$base.json")
+      val tmp = dir.resolve(s"$base.json.tmp")
+      val fullFile = dir.resolve(s"$base.full")
       Sync[F].blocking(Files.exists(file)).flatMap {
-        case true => Sync[F].unit
+        case true => Sync[F].pure(Outcome.Exists)
         case false =>
           for
             started <- Clock[F].monotonic
             utxo <- utxoDigest(store, s.utxo)
             projected <- Sync[F].delay(Projection.node(h.point, s, Utxo.empty))
-            _ <- projected match
-              case Left(refused) =>
-                emit(NodeEvent.StateDumpRefused(h.slot, h.hash, s.ledgerEpoch, refused.show))
+            outcome <- projected match
+              case Left(refused) => Sync[F].pure(Outcome.Refused(refused))
               case Right(projection) =>
                 for
                   body <- Sync[F].delay(
                     reduce(projection)
                       .deepMerge(Json.obj("utxo" -> utxo, "format" -> Format.asJson))
                   )
-                  _ <- Sync[F].blocking {
-                    Files.createDirectories(dir)
-                    val tmp = dir.resolve(file.getFileName.toString + ".tmp")
-                    Files.writeString(tmp, body.noSpaces)
-                    Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE)
-                  }
-                  // drill-down: the whole projection, UTxO included (small states only)
-                  _ <-
-                    if !full then Sync[F].unit
-                    else
-                      for
-                        all <- store.fold(Sync[F].pure(s.utxo))(st =>
-                          UtxoStore.materialize(st, s.utxo).map(Utxo.fromMap)
-                        )
-                        _ <- Projection.node(h.point, s, all).traverse_ { whole =>
-                          Sync[F].blocking {
-                            val name = file.getFileName.toString.stripSuffix(".json") + ".full"
-                            Files.writeString(dir.resolve(name), whole.noSpaces)
-                          }.void
-                        }
-                      yield ()
-                  ended <- Clock[F].monotonic
-                  took = (ended - started).toMillis
-                  _ <- emit(NodeEvent.StateDumped(h.slot, h.hash, s.ledgerEpoch, took))
-                yield ()
-          yield ()
+                  written <- writeAtomic(file, tmp, body.noSpaces)
+                  result <- written match
+                    case Left(failure) => Sync[F].pure(Outcome.Failed(failure))
+                    case Right(()) =>
+                      writeFull(h, s, fullFile).flatMap {
+                        case Left(failure) => Sync[F].pure(Outcome.Failed(failure))
+                        case Right(()) =>
+                          Clock[F].monotonic
+                            .map(ended => Outcome.Written((ended - started).toMillis))
+                      }
+                yield result
+          yield outcome
       }
+
+    private def writeAtomic(
+        target: Path,
+        tmp: Path,
+        text: String
+    ): F[Either[Failure, Unit]] =
+      Sync[F].blocking {
+        Either.catchOnly[IOException] {
+          Files.createDirectories(dir)
+          Files.writeString(tmp, text)
+          Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE)
+        } match
+          case Right(_) => Right(())
+          case Left(cause) =>
+            Either.catchNonFatal(Files.deleteIfExists(tmp)).fold(_ => (), _ => ())
+            Left(Failure.Write(target, cause))
+      }
+
+    // drill-down: the whole projection, UTxO included (small states only)
+    private def writeFull(h: Header.Shelley, s: S, fullFile: Path)(using
+        Raise[F, StorageError]
+    ): F[Either[Failure, Unit]] =
+      if !full then Sync[F].pure(Right(()))
+      else
+        for
+          all <- store.fold(Sync[F].pure(s.utxo))(st =>
+            UtxoStore.materialize(st, s.utxo).map(Utxo.fromMap)
+          )
+          projected <- Sync[F].delay(Projection.node(h.point, s, all))
+          result <- projected match
+            case Left(_) => Sync[F].pure(Right(()))
+            case Right(whole) =>
+              Sync[F].blocking {
+                Either
+                  .catchOnly[IOException](Files.writeString(fullFile, whole.noSpaces))
+                  .void
+                  .leftMap(Failure.Write(fullFile, _))
+              }
+        yield result
 
   object Dumper:
     def create[F[_]: Sync, S: ChainRead](

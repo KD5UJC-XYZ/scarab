@@ -162,6 +162,17 @@ enum NodeEvent:
     */
   case StateDumpRefused(slot: BigInt, hash: Bytes, epoch: BigInt, error: String)
 
+  /** A ledger-state digest was not written (`--dump-state`, [[xyz.kd5ujc.scarab.node.StateDump]]):
+    * its file could not be written, or the dumper failed; the block is adopted as without the
+    * dumper, and the node goes on.
+    */
+  case StateDumpNotWritten(
+      slot: BigInt,
+      hash: Bytes,
+      epoch: BigInt,
+      failure: xyz.kd5ujc.scarab.node.StateDump.Failure
+  )
+
   /** A case of `--plutus-cases` was not written ([[xyz.kd5ujc.scarab.node.tools.PlutusCases]]): its
     * file could not be written, or the recorder failed; the block it observes is judged as without
     * the recorder, and the node goes on.
@@ -645,6 +656,23 @@ object NodeEvent:
         "epoch" -> epoch.asJson,
         "error" -> error.asJson
       )
+    case StateDumpNotWritten(slot, hash, epoch, failure) =>
+      failure match
+        case xyz.kd5ujc.scarab.node.StateDump.Failure.Write(file, cause) =>
+          EventKind.StateDumpNotWritten.line(
+            "slot" -> slot.asJson,
+            "hash" -> hash.hex.asJson,
+            "epoch" -> epoch.asJson,
+            "file" -> file.toString.asJson,
+            "error" -> cause.toString.asJson
+          )
+        case xyz.kd5ujc.scarab.node.StateDump.Failure.Dumper(cause) =>
+          EventKind.StateDumpNotWritten.line(
+            "slot" -> slot.asJson,
+            "hash" -> hash.hex.asJson,
+            "epoch" -> epoch.asJson,
+            "error" -> cause.toString.asJson
+          )
     case PlutusCaseNotWritten(failure) =>
       failure match
         case xyz.kd5ujc.scarab.node.tools.PlutusCases.Failure.Write(file, cause) =>
