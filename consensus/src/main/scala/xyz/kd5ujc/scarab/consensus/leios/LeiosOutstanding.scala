@@ -29,6 +29,22 @@ enum ElectionFocus derives CanEqual:
     case Announced(hash) => hash
     case Certified(hash) => hash
 
+object ElectionFocus:
+  /** `pointFocus` (`Decision.hs:556-568` at ee9649b0): the focus on the point's endorser block
+    * among the elections of its slot, a certified one if any is. Elections order by slot first, so
+    * a slot's are a range.
+    */
+  def of(foci: SortedMap[ElId, ElectionFocus], point: EbPoint): Option[ElectionFocus] =
+    foci
+      .iteratorFrom(ElId(point.slot, Bytes.empty))
+      .takeWhile((el, _) => el.slot == point.slot)
+      .map((_, focus) => focus)
+      .filter(_.ebHash == point.hash)
+      .foldLeft(Option.empty[ElectionFocus]) {
+        case (None | Some(Announced(_)), focus)  => Some(focus)
+        case (certified @ Some(Certified(_)), _) => certified
+      }
+
 /** The state of the Leios fetch logic (`LeiosOutstanding`,
   * `MiniProtocol/LeiosFetch/Decision.hs:238-291` of ouroboros-consensus d6856cd1), over the peers'
   * identifiers `P`:
@@ -64,20 +80,8 @@ final case class LeiosOutstanding[P] private[leios] (
     */
   def isFocused(point: EbPoint): Boolean = pointFocus(point).isDefined
 
-  /** `pointFocus` (`Decision.hs:556-568` at ee9649b0): the focus on the point's endorser block
-    * among the elections of its slot, a certified one if any is. Elections order by slot first, so
-    * a slot's are a range.
-    */
-  def pointFocus(point: EbPoint): Option[ElectionFocus] =
-    elFocus
-      .iteratorFrom(ElId(point.slot, Bytes.empty))
-      .takeWhile((el, _) => el.slot == point.slot)
-      .map((_, focus) => focus)
-      .filter(_.ebHash == point.hash)
-      .foldLeft(Option.empty[ElectionFocus]) {
-        case (None | Some(ElectionFocus.Announced(_)), focus)  => Some(focus)
-        case (certified @ Some(ElectionFocus.Certified(_)), _) => certified
-      }
+  /** `pointFocus` (`Decision.hs:556-568` at ee9649b0), [[ElectionFocus.of]] this state's. */
+  def pointFocus(point: EbPoint): Option[ElectionFocus] = ElectionFocus.of(elFocus, point)
 
   /** `acquireEbBody` (`Decision.hs:366-380` at d6856cd1): the body's write is durable, so it is
     * held at this point, with the jobs the write still leaves to fetch. A point pruned meanwhile is
