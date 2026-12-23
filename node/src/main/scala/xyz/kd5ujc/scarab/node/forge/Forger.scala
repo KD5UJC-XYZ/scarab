@@ -696,10 +696,11 @@ final class Forger[F[_]: Async, S](
 
   /** The first slot that credentials coming into force now may sign, the current one: the later of
     * the wall clock's slot and the published one, which can lag behind it, and which a wall clock
-    * moved back can lag behind. Past the horizon of the era history, where the clock fiber
-    * publishes no slot, it is the slot the geometry in force puts the wall clock in, as for the KES
-    * period above: too early only if a later era had longer slots than that geometry knows, and
-    * never before the published one.
+    * moved back can lag behind. Past the horizon of the era history the clock fiber publishes no
+    * slot, and this is the slot the geometry in force puts the wall clock in, as for the KES period
+    * above. Every era since Shelley has the slot length of that geometry, so it is the right slot;
+    * it would be too early only if an era to come had shorter slots, and never before the published
+    * one.
     */
   private def firstSlot: F[BigInt] =
     (now, liveGeometry, shared.clock.get).mapN { (at, geometry, published) =>

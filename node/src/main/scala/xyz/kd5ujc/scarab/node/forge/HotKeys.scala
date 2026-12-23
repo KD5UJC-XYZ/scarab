@@ -713,8 +713,10 @@ object HotKeys:
     * that has passed may have been signed by another node while forging was disabled here.
     *
     * Credentials present at the start have no `from`. The forger begins at the current slot then
-    * too, and as in the reference nothing remembers what a node signed before it was restarted: one
-    * restarted within a slot it has forged may forge that slot again.
+    * too, and as in the reference nothing remembers what a node signed before it was restarted. A
+    * node restarted within a slot it has forged finds its block at the tip and forges an
+    * alternative to it on the same predecessor, as on any block of the slot (`Forger`'s
+    * `blockContext`); only a slot that is immutable by then is refused.
     */
   final case class Installed(generation: Long, vrf: Option[Bytes], from: Option[BigInt]):
     def signs(slot: BigInt): Boolean = from.forall(_ <= slot)

@@ -177,6 +177,23 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
   }
 
   test(
+    "a reload cancelled before its credentials have their first slot leaves nothing that signs"
+  ) {
+    val p = pool(kesStart = 50, seed = 47)
+    for
+      files <- filesOf(certifiedFor(p, 48))
+      hot <- HotKeys.create[IO](p.creds, Some(files), config, _ => IO.unit)
+      reading <- Deferred[IO, Unit]
+      reload <- Forger
+        .scoped(hot.reload(50, Some(0), reading.complete(()) *> IO.never[BigInt]))
+        .start
+      _ <- reading.get
+      _ <- reload.cancel
+      signed <- Forger.scoped(hot.lockedIn((_, _) => IO.unit))
+    yield assertEquals(signed, Left(Fatal.Internal(ForgeError.KesUpdateInterrupted)))
+  }
+
+  test(
     "an evaluation after a reload uses the key it installed, and inputs that name the superseded " +
       "key are not evaluated"
   ) {

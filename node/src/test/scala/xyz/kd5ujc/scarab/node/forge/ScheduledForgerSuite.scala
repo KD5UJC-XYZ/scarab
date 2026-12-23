@@ -5,6 +5,7 @@ import cats.effect.{Deferred, IO, Ref}
 import scala.concurrent.duration.*
 import cats.mtl.Handle
 import cats.syntax.all.*
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{NodeError, Nonce}
@@ -1177,7 +1178,7 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     val slot = BigInt(5000)
     val seed = seedLeading(Vector(slot))
     val p = pool(kesStart = 50, seed = seed)
-    seenAcross(p, slot, enabled = true) {
+    seenAcross(p, slot, enabled = true, ReferenceBuild.Leios) {
       case (Forger.Point.Signing(`slot`), change) =>
         change.reload(
           HotKeySource.Read.Found(
@@ -1192,6 +1193,19 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
       assertEquals(traced[ForgeTrace.ForgedBlock](events), Vector.empty)
       assertEquals(traced[ForgeTrace.ForgedInvalidBlock](events), Vector.empty)
     }
+  }
+
+  test("a release build signs no slot that passed before forging was switched on again") {
+    val first = BigInt(5000)
+    val target = first + 1
+    val latest = target + 2
+    val seed = seedLeading(Vector(first, target, latest), idle = Vector(target + 1))
+    val p = pool(kesStart = 50, seed = seed)
+    seenAcross(p, latest, enabled = true, ReferenceBuild.Release11_1) {
+      case (Forger.Point.Signing(`target`), change) =>
+        change.reload(absent) *> change.clocked(target + 1) *> change.reload(found(p, seed))
+      case _ => IO.unit
+    }.map(events => assertEquals(slotsForged(events, first), Vector(first, latest)))
   }
 
   // the credentials a reload installs sign the slot they came into force in, late too, and none
@@ -1260,11 +1274,13 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
   private def forgedAcross(p: Pool, first: BigInt, latest: BigInt, enabled: Boolean)(
       at: (Forger.Point, During) => IO[Unit]
   ): IO[Vector[BigInt]] =
-    seenAcross(p, latest, enabled)(at)
-      .map(_.collect { case f: ForgeEvent.Forged if f.slot >= first => f.slot })
+    seenAcross(p, latest, enabled, ReferenceBuild.Leios)(at).map(slotsForged(_, first))
 
-  /** What the Leios build reports until `latest` is settled, `at` run at each of its points. */
-  private def seenAcross(p: Pool, latest: BigInt, enabled: Boolean)(
+  private def slotsForged(events: Vector[ForgeEvent], first: BigInt): Vector[BigInt] =
+    events.collect { case f: ForgeEvent.Forged if f.slot >= first => f.slot }
+
+  /** What `build` reports until `latest` is settled, `at` run at each of its points. */
+  private def seenAcross(p: Pool, latest: BigInt, enabled: Boolean, build: ReferenceBuild)(
       at: (Forger.Point, During) => IO[Unit]
   ): IO[Vector[ForgeEvent]] =
     cats.effect.testkit.TestControl.executeEmbed(withHandle {
@@ -1284,7 +1300,7 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
           unbounded = true,
           enabled = enabled,
           source = Some(keysFrom(reading)),
-          build = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios,
+          build = build,
           pause = Some(point => self.get.flatMap(at(point, _)))
         )
         _ <- self.complete(During(h, reading, moved))
