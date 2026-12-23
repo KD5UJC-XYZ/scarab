@@ -1,0 +1,3 @@
+### Fixed (storage, #1156)
+
+- **Node start-up now recovers from a torn `db/utxo/live` RocksDB directory.** Every start rebuilds `db/utxo/live` from a checkpoint (`restore`) or empties it (`reset`), so its prior content is never used, yet `Main.utxoBacking` previously opened the existing directory with `RocksDB.open` first; a zero-length `CURRENT` or a `CURRENT` naming a missing manifest left by a crash during a prior rebuild stopped every subsequent start before recovery could run. `Main.utxoBacking` now clears `db/utxo/live` (refusing symlinked `utxo` or `utxo/live` paths and never following nested symlinks) before opening the RocksDB store. No persisted format changes.
