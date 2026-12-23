@@ -501,3 +501,60 @@ class LogRouterSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         }
     }
   }
+
+  test("unrouted LibraryLogs.logged escapes control, format and separator characters on stderr") {
+    val buf = scala.collection.mutable.ListBuffer.empty[String]
+    val write: String => Unit = buf += _
+    val tag = String(Character.toChars(0xe0001))
+    LibraryLogs.logged(NodeEvent.Library("org.http4s.test", Severity.Info, "dropped", None), write)
+    LibraryLogs.logged(
+      NodeEvent.Library("org.http4s.test", Severity.Warning, "plain warning é", None),
+      write
+    )
+    LibraryLogs.logged(
+      NodeEvent.Library(
+        "org.http4s.test",
+        Severity.Warning,
+        s"a\nb\u001b[2J\u202ec\u2066d\u2028e\u2029f$tag",
+        None
+      ),
+      write
+    )
+    LibraryLogs.logged(
+      NodeEvent.Library("bad\u202elogger", Severity.Error, null, None),
+      write
+    )
+    assertEquals(
+      buf.toList,
+      List(
+        "[org.http4s.test](Warning) plain warning é",
+        """[org.http4s.test](Warning) "a\nb\ESC[2J\8238c\8294d\8232e\8233f\917505"""",
+        """["bad\8238logger"](Error) null"""
+      )
+    )
+  }
+
+  test("unrouted LibraryLogs.reported escapes control, format and separator characters on stderr") {
+    val event = NodeEvent.CpuStarvation(250.millis, 0.1, 1.second)
+    val tag = String(Character.toChars(0xe0001))
+    for
+      written <- IO.ref(Vector.empty[String])
+      capture = (line: String) => written.update(_ :+ line)
+      _ <- LibraryLogs.reported[IO](event, Severity.Warning, "plain text", capture)
+      _ <- LibraryLogs.reported[IO](
+        event,
+        Severity.Warning,
+        s"drift\u202e\u2066\u2028\u2029$tag",
+        capture
+      )
+      _ <- LibraryLogs.reported[IO](event, Severity.Warning, null, capture)
+      out <- written.get
+    yield assertEquals(
+      out,
+      Vector(
+        "plain text",
+        """"drift\8238\8294\8232\8233\917505"""",
+        "null"
+      )
+    )
+  }

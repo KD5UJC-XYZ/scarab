@@ -36,5 +36,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.Render.humanValue"
+   ],
+   "reason": "shared human-log escaping helper quoting control, Unicode format and separator code points through HaskellShow.text for Render.human and LibraryLogs stderr fallback (#1153, #1825)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Render.scala"
 }

@@ -58,14 +58,21 @@ object LibraryLogs:
     route.get.fold(fallback(severity))(_.enabled(severity))
 
   /** A library's line, on the library's own thread: to the log while it is open, otherwise, at
-    * Warning and above, its text to stderr.
+    * Warning and above, its text to stderr (with control, Unicode format and separator characters
+    * escaped through [[Render.humanValue]]).
     */
   private[log] def log(event: NodeEvent.Library): Unit =
+    logged(event, System.err.println)
+
+  /** [[log]], with `stderr` for the text when no log is open. */
+  private[log] def logged(event: NodeEvent.Library, stderr: String => Unit): Unit =
     route.get match
       case Some(r) => r.emit(event)
       case None =>
         if fallback(event.severity) then
-          System.err.println(s"[${event.logger}](${event.severity}) ${event.message}")
+          val logger = Option(event.logger).fold("null")(Render.humanValue)
+          val message = Option(event.message).fold("null")(Render.humanValue)
+          stderr(s"[$logger](${event.severity}) $message")
 
   /** How long a line with no log waits for stderr: the bound of the log's summary at its closing.
     */
@@ -73,10 +80,10 @@ object LibraryLogs:
 
   /** An event from the node's runtime, which has no `Log` of its own (the cats-effect runtime's
     * starvation check, through `IOApp.onCpuStarvationWarn`): to the log while it is open,
-    * otherwise, at Warning and above, `text` to stderr, waited for at most a second and then
-    * abandoned, never cancelled or joined, as the log's own summary is (ADR 0028). The runtime
-    * waits for the fiber that reports it before the process can exit, so it never waits for a
-    * stderr nobody reads.
+    * otherwise, at Warning and above, `text` to stderr (escaped through [[Render.humanValue]]),
+    * waited for at most a second and then abandoned, never cancelled or joined, as the log's own
+    * summary is (ADR 0028). The runtime waits for the fiber that reports it before the process can
+    * exit, so it never waits for a stderr nobody reads.
     */
   def report[F[_]: Async](event: NodeEvent, severity: Severity, text: String): F[Unit] =
     reported(event, severity, text, t => Sync[F].blocking(System.err.println(t)))
@@ -90,7 +97,12 @@ object LibraryLogs:
   ): F[Unit] =
     Sync[F].delay(route.get).flatMap {
       case Some(r) => Sync[F].delay(r.emit(event))
-      case None    => StallDiagnostics.bounded(Unrouted)(stderr(text)).whenA(fallback(severity))
+      case None =>
+        StallDiagnostics
+          .bounded(Unrouted)(
+            Sync[F].delay(Option(text).fold("null")(Render.humanValue)).flatMap(stderr)
+          )
+          .whenA(fallback(severity))
     }
 
   def severity(level: Level): Severity = level match

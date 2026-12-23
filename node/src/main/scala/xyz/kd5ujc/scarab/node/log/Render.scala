@@ -26,29 +26,51 @@ object Render:
     * it (`current slot`, a field of the reference's `BlockFromFuture`) is written as Haskell's
     * `show` writes a string, quoted, so that it is not read as two fields.
     *
-    * A key or a string value with a control character in it (C0, DEL or C1: a newline, a carriage
-    * return, the escape that starts a terminal sequence) is written through `show` too, so that a
-    * control character in a text a peer chose (a handshake refusal's) can neither start a line of
-    * its own nor reach the reader's terminal (#1153); a text with none is written as it is, Unicode
-    * line separators included (#1825). `show` escapes every control character, so the line holds
-    * none of them raw. The reference writes such a text through `show` as well: its human format
-    * writes an event's `forHuman` (`Formatter.hs` 204-208), and the handshake's is the message
-    * through `show` (ouroboros-network f4bf3dd0
-    * `ouroboros-network/tracing/Ouroboros/Network/Tracing.hs` 69-70).
+    * A key or a string value with a control character (`Cc`: C0, DEL or C1, such as a newline,
+    * carriage return or escape), a Unicode format character (`Cf`, such as bidirectional overrides
+    * and isolates U+202A–U+202E, U+2066–U+2069, or supplementary-plane tags), or a Unicode line or
+    * paragraph separator (`Zl` U+2028, `Zp` U+2029) is written through `show` too, so that a text a
+    * peer chose (a handshake refusal's) can neither start a line of its own, reorder what a viewer
+    * shows, nor reach the reader's terminal (#1153, #1825). `show` escapes every control character
+    * and every character above DEL, so no top-level field name or string value holds a control,
+    * format or separator character raw; a string inside a non-string JSON value (an object or list)
+    * uses compact JSON's own escaping. The reference writes such a text through `show` as well: its
+    * human format writes an event's `forHuman` (`Formatter.hs` 204-208), and the handshake's is the
+    * message through `show` (ouroboros-network f4bf3dd0
+    * `ouroboros-network/tracing/Ouroboros/Network/Tracing.hs` 69-70, base 4.18.3.0 `GHC/Show.hs`
+    * 375-376).
     */
   def human(line: Line, at: Instant): String =
     val fields =
       line.fields.map { (key, value) =>
-        val name = written(key, c => c.isWhitespace || c.isControl)
-        s"$name=${value.asString.fold(value.noSpaces)(written(_, _.isControl))}"
+        val name = written(key, cp => Character.isWhitespace(cp) || needsEscaping(cp))
+        s"$name=${value.asString.fold(value.noSpaces)(humanValue)}"
       }
     (s"[$at][${line.kind.namespace}](${line.severity}) ${line.kind.name}" :: fields).mkString(" ")
 
-  /** `text` as it is, or, when it holds a character `splits` says would break the line into words
-    * or lines, as base's `show` of a `String` writes it ([[HaskellShow.text]]).
+  /** Whether a Unicode code point is a control (`Cc`), format (`Cf`, including bidirectional
+    * overrides and isolates), line separator (`Zl`, U+2028) or paragraph separator (`Zp`, U+2029).
     */
-  private def written(text: String, splits: Char => Boolean): String =
-    if text.exists(splits) then HaskellShow.text(text) else text
+  private def needsEscaping(cp: Int): Boolean =
+    Character.getType(cp) match
+      case Character.CONTROL | Character.FORMAT | Character.LINE_SEPARATOR |
+          Character.PARAGRAPH_SEPARATOR =>
+        true
+      case _ => false
+
+  /** `text` as it is, or, when it holds a code point `splits` says would break or reorder the line,
+    * as base's `show` of a `String` writes it ([[HaskellShow.text]]). Operates on Unicode code
+    * points so supplementary-plane format characters (`Cf`) are matched whole rather than as UTF-16
+    * surrogates.
+    */
+  private def written(text: String, splits: Int => Boolean): String =
+    if text.codePoints().anyMatch(splits(_)) then HaskellShow.text(text) else text
+
+  /** A human-readable string value: `text` as it is, or quoted through [[HaskellShow.text]] when it
+    * holds a control (`Cc`), format (`Cf`), line-separator (`Zl`) or paragraph-separator (`Zp`)
+    * code point. Used by [[human]] and by [[LibraryLogs]]'s unrouted stderr fallback.
+    */
+  private[log] def humanValue(text: String): String = written(text, needsEscaping)
 
   /** The reference's machine format, trace-dispatcher's `MachineFormat` line: `at`, `ns`, `data`,
     * `sev`, `thread` and `host` (hermod-tracing trace-dispatcher-2.13.0, which cardano-node
