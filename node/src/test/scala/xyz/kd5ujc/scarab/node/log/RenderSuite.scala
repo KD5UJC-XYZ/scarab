@@ -181,6 +181,12 @@ class RenderSuite extends ScalaCheckSuite:
       human("reason" -> Json.obj("text" -> "a\nb\u001b\u0085".asJson)),
       s"""$prefix reason={"text":"a\\nb\\u001b\\u0085"}"""
     )
+    // Compact JSON leaves non-ASCII Unicode format/separator code points as UTF-8, unlike
+    // top-level string values which go through HaskellShow.text.
+    assertEquals(
+      human("reason" -> Json.obj("text" -> "a\u202eb\u2028c".asJson)),
+      s"""$prefix reason={"text":"a\u202eb\u2028c"}"""
+    )
   }
 
   /** base's definitions, transcribed as they are written: `showLitString` folds from the right, and

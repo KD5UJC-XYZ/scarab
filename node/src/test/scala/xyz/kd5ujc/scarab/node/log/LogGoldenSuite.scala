@@ -377,9 +377,17 @@ class LogGoldenSuite extends CatsEffectSuite:
   }
 
   test(
-    "every sample without a control character renders in the human format as it did before #1153"
+    "every sample without a control, format or separator character renders in the human format as it did before #1153"
   ) {
-    def control(json: io.circe.Json): Boolean = json.asString.exists(_.exists(_.isControl))
+    def escaped(s: String): Boolean =
+      s.codePoints().anyMatch { cp =>
+        Character.getType(cp) match
+          case Character.CONTROL | Character.FORMAT | Character.LINE_SEPARATOR |
+              Character.PARAGRAPH_SEPARATOR =>
+            true
+          case _ => false
+      }
+    def hasEscaped(json: io.circe.Json): Boolean = json.asString.exists(escaped)
     def before(line: Line): String =
       val fields = line.fields.map { (key, value) =>
         val name =
@@ -389,7 +397,7 @@ class LogGoldenSuite extends CatsEffectSuite:
       (s"[$at][${line.kind.namespace}](${line.severity}) ${line.kind.name}" :: fields).mkString(" ")
     logged.map { lines =>
       val plain =
-        lines.filterNot(_.fields.exists((key, value) => key.exists(_.isControl) || control(value)))
+        lines.filterNot(_.fields.exists((key, value) => escaped(key) || hasEscaped(value)))
       assert(plain.sizeIs > 100, plain.size)
       plain.foreach(line => assertEquals(Render.human(line, at), before(line)))
     }

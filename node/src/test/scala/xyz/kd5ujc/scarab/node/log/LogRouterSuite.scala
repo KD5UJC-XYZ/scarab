@@ -547,12 +547,14 @@ class LogRouterSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         s"drift\u202e\u2066\u2028\u2029$tag",
         capture
       )
+      _ <- LibraryLogs.reported[IO](event, Severity.Warning, null, capture)
       out <- written.get
     yield assertEquals(
       out,
       Vector(
         "plain text",
-        """"drift\8238\8294\8232\8233\917505""""
+        """"drift\8238\8294\8232\8233\917505"""",
+        "null"
       )
     )
   }

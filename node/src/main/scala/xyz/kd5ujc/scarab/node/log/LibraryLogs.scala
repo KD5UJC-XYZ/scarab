@@ -99,7 +99,9 @@ object LibraryLogs:
       case Some(r) => Sync[F].delay(r.emit(event))
       case None =>
         StallDiagnostics
-          .bounded(Unrouted)(stderr(Render.humanValue(text)))
+          .bounded(Unrouted)(
+            Sync[F].delay(Option(text).fold("null")(Render.humanValue)).flatMap(stderr)
+          )
           .whenA(fallback(severity))
     }
 
