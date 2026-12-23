@@ -156,6 +156,9 @@ final class WarmUtxoStore[F[_]: Async] private (
   def reset(using Raise[F, StorageError]): F[Unit] =
     moving(Touched.Everything, store.reset)
 
+  def verifyCheckpoint(dir: Path)(using Raise[F, StorageError]): F[Either[StorageError, Unit]] =
+    store.verifyCheckpoint(dir)
+
   def restore(dir: Path)(using Raise[F, StorageError]): F[Boolean] =
     moving(Touched.Everything, store.restore(dir))
 

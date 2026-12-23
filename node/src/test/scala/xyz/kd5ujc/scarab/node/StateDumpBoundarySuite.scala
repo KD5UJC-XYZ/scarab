@@ -240,6 +240,8 @@ class StateDumpBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         def entries(using Raise[IO, StorageError]): Stream[IO, (TxIn, TxOut)] = base.entries
         def size(using Raise[IO, StorageError]) = base.size
         def checkpoint(dir: fs2.io.file.Path)(using Raise[IO, StorageError]) = base.checkpoint(dir)
+        def verifyCheckpoint(dir: fs2.io.file.Path)(using Raise[IO, StorageError]) =
+          base.verifyCheckpoint(dir)
         def restore(dir: fs2.io.file.Path)(using Raise[IO, StorageError]) = base.restore(dir)
         def reset(using Raise[IO, StorageError]) = base.reset
         def memory(using Raise[IO, StorageError]) = base.memory
@@ -505,6 +507,8 @@ class StateDumpBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         def entries(using Raise[IO, StorageError]): Stream[IO, (TxIn, TxOut)] = base.entries
         def size(using Raise[IO, StorageError]) = base.size
         def checkpoint(dir: fs2.io.file.Path)(using Raise[IO, StorageError]) = base.checkpoint(dir)
+        def verifyCheckpoint(dir: fs2.io.file.Path)(using Raise[IO, StorageError]) =
+          base.verifyCheckpoint(dir)
         def restore(dir: fs2.io.file.Path)(using Raise[IO, StorageError]) = base.restore(dir)
         def reset(using Raise[IO, StorageError]) = base.reset
         def memory(using Raise[IO, StorageError]) = base.memory

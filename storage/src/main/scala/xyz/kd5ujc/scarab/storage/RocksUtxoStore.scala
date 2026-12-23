@@ -515,6 +515,41 @@ final class RocksUtxoStore[F[_]: Sync] private (
     )
   }
 
+  /** Verify every table file's block checksums in the checkpoint `source` by opening it read-only
+    * and running `RocksDB.verifyChecksum()`, so a damaged SST or blob block is refused at admission
+    * rather than hard-linked into the live store to fail on a later read (#1155, mirroring the
+    * reference's `ReadSnapshotDataCorruption` check in `loadSnapshot`, ouroboros-consensus 82ecba32
+    * `Storage/LedgerDB/V2/InMemory.hs:269-273`).
+    */
+  def verifyCheckpoint(source: Path)(using
+      Raise[F, StorageError]
+  ): F[Either[StorageError, Unit]] =
+    val from = source.toNioPath
+    val openedCheckpoint =
+      for
+        options <- Resource.make(F.blocking(new Options().setMaxOpenFiles(64)))(o =>
+          F.blocking(o.close())
+        )
+        checkpointDb <- Resource.make(F.blocking(RocksDB.openReadOnly(options, from.toString)))(d =>
+          F.blocking(d.close())
+        )
+      yield checkpointDb
+    openedCheckpoint.use(d => F.blocking(d.verifyChecksum())).attempt.flatMap {
+      case Right(()) => F.pure(Right(()))
+      case Left(e: RocksDBException)
+          if e.getStatus != null && e.getStatus.getCode == Status.Code.Corruption =>
+        F.pure(
+          Left(
+            StorageError.UtxoCheckpoint(
+              source.toString,
+              CheckpointProblem.ChecksumFailed(StorageStructureError.RocksFailure(e))
+            )
+          )
+        )
+      case Left(e) =>
+        StorageError.Io(source.toString, e).raise[F, Either[StorageError, Unit]]
+    }
+
   def restore(source: Path)(using cats.mtl.Raise[F, StorageError]): F[Boolean] =
     val from = source.toNioPath
     guard(source.toString)(Files.isDirectory(from)).flatMap {

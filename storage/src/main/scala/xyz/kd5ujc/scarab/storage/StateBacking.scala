@@ -29,9 +29,10 @@ trait StateBacking[F[_], S]:
     */
   def checkpoint(anchor: BlockRef)(using Raise[F, StorageError]): F[CheckpointBinding]
 
-  /** Whether the checkpoint of `anchor` is the one a snapshot recorded as `binding`: the reason it
-    * is not, as a [[StorageError.UtxoCheckpoint]], otherwise. A [[CheckpointBinding.Legacy]]
-    * snapshot is admitted when its checkpoint directory exists, as the V5 build admitted it.
+  /** Whether the checkpoint of `anchor` is the one a snapshot recorded as `binding` and its table
+    * files pass integrity verification: the reason it is not, as a [[StorageError.UtxoCheckpoint]],
+    * otherwise. A [[CheckpointBinding.Legacy]] snapshot is admitted when its checkpoint directory
+    * exists and its table files pass integrity verification, as the V5 build admitted it.
     */
   def admit(anchor: Option[BlockRef], binding: CheckpointBinding)(using
       Raise[F, StorageError]
@@ -178,6 +179,9 @@ final class UtxoBacking[F[_]: Sync, S](store: UtxoStore[F], root: Path)(using
           if foreign then
             Left(StorageError.UtxoCheckpoint(dir.toString, CheckpointProblem.BackendMismatch))
           else CheckpointDigest.admit(nio, binding)
+        }.flatMap {
+          case left @ Left(_) => F.pure(left)
+          case Right(())      => store.verifyCheckpoint(dir)
         }
 
   def restore(anchor: Option[BlockRef])(using cats.mtl.Raise[F, StorageError]): F[Boolean] =

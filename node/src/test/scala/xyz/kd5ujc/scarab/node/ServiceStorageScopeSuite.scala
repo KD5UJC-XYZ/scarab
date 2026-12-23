@@ -49,6 +49,7 @@ class ServiceStorageScopeSuite extends FailsOnUncaught:
         entries,
         size,
         checkpoint,
+        verifyCheckpoint,
         restore,
         reset,
         memory

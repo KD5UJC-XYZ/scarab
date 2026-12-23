@@ -94,10 +94,11 @@ object LedgerSnapshots:
       *   - A checksum, a framing, a sidecar or a state that does not decode, and a state recorded
       *     under a build of another layout or an unknown one, are `ReadSnapshotDataCorruption` and
       *     `ReadSnapshotFailed`: deleted (`:625-631`).
-      *   - A checkpoint whose digest is not the recorded one, or that holds keys no layout has, is
-      *     a tables file that fails its check or does not decode: deleted. A checkpoint of another
-      *     backend, another key layout, or none where this node keeps a store, is the reference's
-      *     `MetadataBackendMismatch`: kept (`:613-617`).
+      *   - A checkpoint whose digest is not the recorded one, whose table files fail checksum
+      *     verification, or that holds keys no layout has, is a tables file that fails its check or
+      *     does not decode: deleted. A checkpoint of another backend, another key layout, or none
+      *     where this node keeps a store, is the reference's `MetadataBackendMismatch`: kept
+      *     (`:613-617`).
       *   - An absent checkpoint is the reference's missing tables file, which `readIncremental`
       *     raises (`Util/CBOR.hs:206`): it stops the start, and so does a file that cannot be read
       *     (`Io`), a decoder defect, and any other error.
@@ -112,8 +113,9 @@ object LedgerSnapshots:
         Delete
       case StorageError.UtxoCheckpoint(_, problem) =>
         problem match
-          case CheckpointProblem.DigestMismatch(_, _) | CheckpointProblem.MixedKeyLayouts |
-              CheckpointProblem.IndexTooLarge(_) | CheckpointProblem.UnknownKeyLength(_) =>
+          case CheckpointProblem.DigestMismatch(_, _) | CheckpointProblem.ChecksumFailed(_) |
+              CheckpointProblem.MixedKeyLayouts | CheckpointProblem.IndexTooLarge(_) |
+              CheckpointProblem.UnknownKeyLength(_) =>
             Delete
           case CheckpointProblem.LayoutMismatch(_, _) | CheckpointProblem.Unbound |
               CheckpointProblem.BackendMismatch =>
