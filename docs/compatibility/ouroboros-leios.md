@@ -96,14 +96,18 @@ which run a whole node against a simulated peer, are not ported.
   The cases of the reference's `LeiosFetch/Client.hs` run against it (`LeiosFetchPipelinedSuite`), but for what they
   check of a job's hooks, which it does not have (#1809).
 - The endorser block a node forges is held once it is written, so its closure is not fetched back from a peer.
+- The handler of an answer, and of an endorser block the node forged, returns once the store's writer has accepted its
+  write; a receipt task of the node waits for the write to land, settles it and reports what it acquired (`ee9649b0`
+  `MiniProtocol/LeiosFetch/ReceiptTasks.hs:85-128`). Until then no peer is asked for what is being written, also where
+  the peer that sent it is gone, and the same answer from another peer is dropped. A write that fails stops the node.
 - What is acquired is reported once its write has landed, to chain selection, the voter, the LeiosNotify servers and
   the egress credit alike. The store's receipt says so, as rc-2026w51's does (ouroboros-consensus `ee9649b0`
   `MiniProtocol/LeiosFetch/Client/Replies.hs:725-803, 1118-1195`). A point that was promoted past without its endorser
   block is reported to nobody and fetched no further, a job is done only when each of its transactions is confirmed,
   and one that is not is asked for again. Transactions the store refuses for their size end the
   fetching of that closure and the connection of the peer that sent them. A forged endorser block that the store confirms in part stops
-  the node (`ExnLeiosForgedWriteIncomplete`). `LeiosReceiptArrivalSuite` and `LeiosReceiptSettlementSuite` have the
-  reference's cases.
+  the node (`ExnLeiosForgedWriteIncomplete`). `LeiosReceiptArrivalSuite`,
+  `LeiosReceiptSettlementSuite` and `LeiosWriteReceiptsSuite` have the reference's cases.
 
 Gaps:
 
@@ -115,12 +119,12 @@ Gaps:
 - An announcement whose election is pruned while it is validated is still relayed, where the reference checks the pruned
   slot before it relays (#1678). The fetch refuses its point.
 - What the client receives is not traced as the reference traces it (#1573).
-- The handler of an answer hands its write to the store's writer queue, as rc-2026w51 does, and then waits for the
-  receipt and settles it, where rc-2026w51 returns once the write is accepted and settles its receipt in a task of its
-  own (#1809).
+- The handler of a body waits for the store's writer to take its write in, where rc-2026w51's hands the body to two
+  workers of the node, which prepare and write it (`withBodyWorkers`, `Client/Replies.hs:605-628`) (#1809).
 - The writer's queue is not traced: neither a full queue, nor a write abandoned, nor a job done (#1690).
-- The fetch state does not say that the node's own forge is about to hold an endorser block
-  (`ReceivingFromForge`), so one may still be asked of a peer while it is written (#1809).
+- An endorser block the node forged counts as its own from when its announcement is registered, where rc-2026w51's
+  does from when the forge queues it (`claimLocalForge` in `onForgedLeiosEb`), so in between it may still be asked of a
+  peer (#1809).
 
 ## Copying to the immutable store
 
