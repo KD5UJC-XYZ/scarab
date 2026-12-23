@@ -26,10 +26,11 @@ import xyz.kd5ujc.scarab.crypto.pq.jvm.SumKes.{Construction, Form}
   * it is spent, the seed of a right subtree once the subtree is made from it, the expanded seeds of
   * a level once its children are made, each in the one array its hash was written into, and the
   * hash's input; the copy of the active leaf's seed handed to the leaf once its key is made. What
-  * the leaf keeps and erases, and what it does not, [[FnDsaLeafSigner.Jvm]] says. Not erased: the
-  * message words Bouncy Castle's Blake2b reads each block into (an array local to its `compress`,
-  * which does not clear it), the immutable node keys and signatures, which are public, and any copy
-  * the JVM makes on its own. A prototype, variable time, not for production use.
+  * the leaf keeps and erases, and what it does not, [[FnDsaLeafSigner.Jvm]] and
+  * [[KesLeafSigner.MlDsa44]] say. Not erased: the message words Bouncy Castle's Blake2b reads each
+  * block into (an array local to its `compress`, which does not clear it), the immutable node keys
+  * and signatures, which are public, and any copy the JVM makes on its own. A prototype, variable
+  * time, not for production use.
   */
 object SumKesSigning:
   private val SeedSize = 32

@@ -45,18 +45,33 @@ object KesLeafSigner:
     * 2420 bytes, a function of the seed and the message. Bouncy Castle's ML-DSA computes both. The
     * leaf expands no key (it is no `keyExpander`, `sum_leaf.go:49-59`), so the key it holds is the
     * seed and each signature derives the key again, as `SumScheme.signLeaf` does for it
-    * (`sum_leaf.go:410-428`). Bouncy Castle's key objects are not erased. Variable time.
+    * (`sum_leaf.go:410-428`). A seed of another size than 32 bytes is refused as data of another
+    * size, as the leaf's `privateKey` refuses one (`kes/leaf.go:161-166`), before Bouncy Castle
+    * reads it: it would take 2,560 bytes as an encoded private key. The leaf draws no randomness,
+    * so it has no refusal of entropy.
+    *
+    * What is erased: the seed the active leaf keeps ([[Expanded.erase]]). The seed is handed to
+    * Bouncy Castle in place, not copied. What is not: the key Bouncy Castle derives from it for
+    * each public key and each signature, and the signer's state, which it keeps in values nothing
+    * erases; nor any copy the JVM makes on its own. Variable time.
     */
   object MlDsa44 extends KesLeafSigner:
+    private val SeedSize = 32
+
     private def privateKey(seed: Array[Byte]): Either[PqKesKey.Failure, MLDSAPrivateKeyParameters] =
       Either
-        .catchNonFatal(new MLDSAPrivateKeyParameters(MLDSAParameters.ml_dsa_44, seed.clone()))
-        .leftMap(PqKesKey.Failure.MlDsaLeaf(_))
+        .cond(seed.length == SeedSize, seed, PqKesKey.Failure.KeyLength(seed.length, SeedSize))
+        .flatMap(checked =>
+          Either
+            .catchNonFatal(new MLDSAPrivateKeyParameters(MLDSAParameters.ml_dsa_44, checked))
+            .leftMap(PqKesKey.Failure.MlDsaLeaf(_))
+        )
 
     def publicKey(seed: Array[Byte]): Either[PqKesKey.Failure, Bytes] =
       privateKey(seed).map(key => Bytes.wrap(key.getPublicKeyParameters.getEncoded))
 
     def expand(seed: Array[Byte]): Either[PqKesKey.Failure, Expanded] =
+      // the seed is its caller's to erase, so the leaf keeps a copy of its own
       publicKey(seed).map(new Expanded(seed.clone(), _))
 
     def sign(key: Expanded, message: Bytes): Either[PqKesKey.Failure, Bytes] =

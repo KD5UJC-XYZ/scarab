@@ -184,6 +184,21 @@ class MlDsa44KesVectorsSuite extends CatsEffectSuite:
     assertEquals(ours.map(_.size), Some(1312))
   }
 
+  test("the JVM's ML-DSA-44 leaf refuses a seed of another size than 32 bytes, as gouroboros's") {
+    val message = Bytes.wrap(Array.fill[Byte](10)(1))
+    List(0, 16, 31, 33, 64, 2560).foreach { size =>
+      val refused = Left(PqKesKey.Failure.KeyLength(size, 32))
+      val seed = Array.fill[Byte](size)(3)
+      assertEquals(KesLeafSigner.MlDsa44.publicKey(seed), refused, s"publicKey, $size bytes")
+      assertEquals(KesLeafSigner.MlDsa44.expand(seed).map(_.verifying), refused, s"expand, $size")
+      assertEquals(
+        KesLeafSigner.MlDsa44.sign(new KesLeafSigner.Expanded(seed, Bytes.empty), message),
+        refused,
+        s"sign, $size bytes"
+      )
+    }
+  }
+
   private def verdict(s: Scheme, t: GouroborosMlDsaKesVectors.Tampered): Verdict =
     val signature = s.keys.head.signatures(t.signaturePeriod)
     val message = if t.otherMessage then vectors.otherMessage else vectors.message
