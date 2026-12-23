@@ -12,6 +12,7 @@ import scala.concurrent.duration.{Duration, FiniteDuration}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  FetchConfig,
   FetchOutstanding,
   LeiosVotingHorizon,
   MonotonicTime,
@@ -52,7 +53,7 @@ import xyz.kd5ujc.scarab.node.leiosfetch.{
   Readiness
 }
 import xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex
-import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetch, NtnVersion, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, NtnVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
   LeiosEb,
@@ -256,8 +257,9 @@ object LeiosFetchRig:
       def receiving(using Raise[IO, NetworkError]): IO[Progress.ReceiveScope[IO]] =
         IO.pure(Progress.ReceiveScope(IO.unit, IO.unit, (_, _) => IO.unit, _ => IO.unit))
       def sent(at: FiniteDuration): IO[Unit] = told(at)
+    // the node's own bound ([[leiosfetch.FetchClient.run]]): one read may hold a whole reply
     Progress.ChunkBound
-      .from(LeiosFetch.BlockTxsByteLimit.toLong)
+      .from(FetchConfig.MaxIngressBytes.toBigInt.toLong)
       .fold(
         e => IO.raiseError(new AssertionError(e.toString)),
         LeiosFetchPipelined.run[IO, Unit](channel, next, observer, _, settings)
