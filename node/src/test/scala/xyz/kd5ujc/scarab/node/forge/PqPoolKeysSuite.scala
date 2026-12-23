@@ -4,17 +4,21 @@ package xyz.kd5ujc.scarab.node.forge
 import cats.Applicative
 import cats.effect.{IO, Ref}
 import cats.mtl.{Handle, Tell}
+import cats.syntax.all.*
 import java.nio.file.{Files, Path}
 import java.nio.file.attribute.PosixFilePermissions
 import munit.CatsEffectSuite
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.crypto.pq.{
+  GouroborosMlDsaKesVectors,
   PqOpCerts,
   PqAlgorithm,
   PqCrypto,
   PqKesKey,
   PqKesScheme,
+  PqKind,
+  PqObject,
   PqRefused,
   PqShim,
   PqShimLibrary,
@@ -33,6 +37,8 @@ import xyz.kd5ujc.scarab.ledger.{
   ForgeError,
   ForgeKeyProblem,
   Header,
+  NativeLibraryError,
+  NativeLibraryProblem,
   NodeError,
   Nonce,
   OCertError,
@@ -47,7 +53,9 @@ import xyz.kd5ujc.scarab.node.log.{Line, Log, NodeEvent, Traced}
   * and written back by [[PoolKeys.PostQuantum]], and what they sign checked by the verdicts of the
   * same network ([[Verdicts.PostQuantum]]), the VRF key proved by the library or by the JVM. The
   * keys are made here from fixed seeds through the library; skipped where the library of
-  * `native/pqshim` is not built.
+  * `native/pqshim` is not built. The keys of the KES schemes over ML-DSA-44, which the library does
+  * not compute, are made on the JVM and checked against gouroboros v0.227.4's vectors
+  * ([[GouroborosMlDsaKesVectors]]), with no library.
   */
 class PqPoolKeysSuite extends CatsEffectSuite:
   // The JVM-prover test below runs both provers over sixty slots, and the JVM's VRF proving is slow
@@ -415,15 +423,29 @@ class PqPoolKeysSuite extends CatsEffectSuite:
         leaf <- FnDsaLeafSigner.Jvm.make[IO]
       yield
         val network = found.fold(why => fail(why.toString), identity)
+        val fnDsa = PqKesScheme.Sum6FnDsa512
         assertEquals(
-          PqBackend.signing(PoolKeys.KesSigner.Library(network)),
+          PqBackend.signing(fnDsa, PoolKeys.KesSigner.Library(network)),
           PqBackend.Shim
         )
         assertEquals(
-          PqBackend.signing(PoolKeys.KesSigner.Jvm(jvm, FnDsaLeafSigner.Library(network.shim))),
+          PqBackend.signing(
+            fnDsa,
+            PoolKeys.KesSigner.Jvm(jvm, FnDsaLeafSigner.Library(network.shim))
+          ),
           PqBackend.Shim
         )
-        assertEquals(PqBackend.signing(PoolKeys.KesSigner.Jvm(jvm, leaf)), PqBackend.Jvm)
+        assertEquals(PqBackend.signing(fnDsa, PoolKeys.KesSigner.Jvm(jvm, leaf)), PqBackend.Jvm)
+        // over ML-DSA-44 the JVM's own leaf signs, whatever the FN-DSA leaf given
+        mlDsaSchemes.foreach(scheme =>
+          assertEquals(
+            PqBackend.signing(
+              scheme,
+              PoolKeys.KesSigner.Jvm(jvm, FnDsaLeafSigner.Library(network.shim))
+            ),
+            PqBackend.Jvm
+          )
+        )
     }
   }
 
@@ -679,5 +701,154 @@ class PqPoolKeysSuite extends CatsEffectSuite:
           )
         )
       )
+    }
+  }
+
+  // ---- the KES schemes over ML-DSA-44 (dingo 8fcc6221c `config/cardano/pq.go:40-57`), which the
+  // library does not compute: on the JVM alone
+
+  private val mlDsaSchemes =
+    List(PqKesScheme.Sum6MlDsa44, PqKesScheme.HashedCompactSum6MlDsa44)
+
+  private def sha256(b: Bytes): Bytes =
+    Bytes.wrap(java.security.MessageDigest.getInstance("SHA-256").digest(b.toArray))
+
+  /** The object `0x01 || algId || kind || body` (gouroboros 21e6ecb575 `pqcrypto/object.go`). */
+  private def pqObject(algorithm: PqAlgorithm, kind: PqKind, body: Bytes): Bytes =
+    val id = algorithm.id
+    Bytes(Vector(PqObject.Version.toByte, (id >>> 8).toByte, id.toByte, kind.tag.toByte)) ++ body
+
+  /** The `cborHex` of the key file at `file`. */
+  private def cborOf(file: Path): Bytes =
+    val hex = io.circe.parser
+      .parse(Files.readString(file))
+      .flatMap(_.hcursor.get[String]("cborHex"))
+      .fold(e => fail(e.toString), identity)
+    Bytes.fromHex(hex).fold(e => fail(e.toString), identity)
+
+  /** The three files of a pool of a network over `scheme`, made on the JVM: the KES key of the
+    * first seed of gouroboros v0.227.4's vectors, in the file bursa writes for it, the FN-DSA-512
+    * cold key that signs the certificate (the cold key's scheme is the KES leaf's,
+    * `pqcrypto/sign.go:199-221`), and a VRF seed.
+    */
+  private def writtenOnJvm(
+      jvm: JvmVerifier,
+      leaf: FnDsaLeafSigner,
+      scheme: PqKesScheme,
+      dir: Path
+  ): (Files3, GouroborosMlDsaKesVectors.Key) =
+    def made[A](e: Either[PqKesKey.Failure, A]): A = e.fold(f => fail(f.toString), identity)
+    val vectors = GouroborosMlDsaKesVectors.schemes.find(_.scheme == scheme).getOrElse(fail("none"))
+    val theirs = vectors.keys.head
+    val key = made(JvmKesKey.generated(jvm.calls, leaf, scheme, theirs.seed))
+    val kesCbor = head(4, 2) ++ head(0, 0) ++ bstr(key.toBytes)
+    assertEquals(sha256(kesCbor), theirs.periods.head.keyFile, s"$scheme: bursa's file")
+    val coldSeed = bytes(32, 1).toArray
+    val cold = pqObject(PqAlgorithm.FnDsa512, PqKind.PublicKey, made(leaf.publicKey(coldSeed)))
+    val cert = Header.OpCert(key.verificationKey, 0, 0, Bytes.empty)
+    val sigma = pqObject(
+      PqAlgorithm.FnDsa512,
+      PqKind.Signature,
+      made(leaf.expand(coldSeed).flatMap(leaf.sign(_, OCertRules.postQuantumSignable(cert))))
+    )
+    val files = Files3(
+      dir.resolve("vrf.skey"),
+      dir.resolve("kes.skey"),
+      dir.resolve("opcert.cert"),
+      cold,
+      key.verificationKey
+    )
+    key.forget()
+    Files.writeString(files.vrf, envelope(PqVrfKey.EnvelopeType, bstr(bytes(32, 3))))
+    mode(files.vrf, "rw-------")
+    Files.writeString(files.kes, envelope(PqKesKey.EnvelopeType, kesCbor))
+    mode(files.kes, "rw-------")
+    Files.writeString(
+      files.opCert,
+      envelope(
+        PoolKeys.PostQuantumOpCertType,
+        head(4, 2) ++ head(4, 4) ++ bstr(key.verificationKey) ++ head(0, 0) ++ head(0, 0) ++
+          bstr(sigma) ++ bstr(cold)
+      )
+    )
+    (files, theirs)
+
+  test(
+    "a pool's files over ML-DSA-44 KES load, sign a header the verdicts accept, evolve and are written back as bursa writes them, with no library"
+  ) {
+    for
+      jvm <- IO(JvmVerifier(setup))
+      leaf <- FnDsaLeafSigner.Jvm.make[IO]
+      _ <- IO.blocking(mlDsaSchemes.foreach { scheme =>
+        val (files, theirs) =
+          writtenOnJvm(jvm, leaf, scheme, Files.createTempDirectory("pq-pool-keys-ml-dsa"))
+        given PoolKeys = jvmProducer(jvm, leaf, scheme)
+        val c = loaded(KeyFiles.load(files.vrf, files.kes, files.opCert))
+        assert(c.kes.isInstanceOf[JvmKesKey], c.kes.getClass.toString)
+        assertEquals(c.kes.verificationKey, theirs.root, s"$scheme: gouroboros's root")
+        assertEquals(c.kes.period, 0)
+        assertEquals(c.opCert.hotVkey, theirs.root)
+        assertEquals(c.coldVkey, files.cold)
+        val fixture: Header.Shelley =
+          PqFixtures.header.map(_.dijkstraView).getOrElse(fail("fixture"))
+        val period = (fixture.slot / PqFixtures.slotsPerKesPeriod).toInt
+        assert(period + 3 < PqKesKey.Periods, s"the fixture's period $period leaves three more")
+        assertEquals(c.kes.evolveTo(period), Right(()))
+        assertEquals(sha256(c.kes.toBytes), theirs.periods(period).data, s"$scheme, $period")
+        val signature = c.kes.sign(fixture.signable).fold(f => fail(f.toString), identity)
+        assertEquals(
+          PqObject.kesSignature(signature).map(_.algorithm),
+          Some(scheme.algorithm),
+          s"$scheme"
+        )
+        val forged = fixture.copy(
+          issuerVkey = c.coldVkey,
+          vrfVkey = c.vrf.publicKey,
+          opCert = c.opCert,
+          kesSignature = signature
+        )
+        def verdict(on: PqKesScheme) =
+          new Verdicts.PostQuantum(jvm, gate(on))
+            .opCert(forged, PqFixtures.slotsPerKesPeriod, PqFixtures.maxKesEvolutions)
+        assertEquals(verdict(scheme), Right(()), s"$scheme")
+        // a network of another scheme refuses it
+        (mlDsaSchemes ++ schemes).filterNot(_ == scheme).foreach { other =>
+          assert(verdict(other).isLeft, s"$scheme under $other: ${verdict(other)}")
+        }
+        // written back three periods on: bursa's file of that period, read back as the same key
+        assertEquals(c.kes.evolveTo(period + 3), Right(()))
+        assertEquals(KesFiles.persist(files.kes, c.kes), Persisted.Written(WriteProtocol.Exchanged))
+        assertEquals(sha256(cborOf(files.kes)), theirs.periods(period + 3).keyFile, s"$scheme")
+        val again = loaded(KesFiles.recover(files.kes))
+        assert(again.isInstanceOf[JvmKesKey], again.getClass.toString)
+        assertEquals(again.period, period + 3)
+        assertEquals(again.toBytes, c.kes.toBytes)
+        assertEquals(again.verificationKey, theirs.root)
+        assertEquals(KesFiles.persist(files.kes, again), Persisted.Unchanged)
+        List(again, c.kes).foreach(_.forget())
+      })
+    yield ()
+  }
+
+  test("with the library, a network over ML-DSA-44 KES is refused at the start, before it loads") {
+    mlDsaSchemes.traverse_ { scheme =>
+      for
+        lines <- Ref[IO].of(Vector.empty[Line])
+        refusal <- Handle
+          .allow[NodeError] {
+            given Log[IO] = collecting(lines)
+            Main
+              .cryptography(gate(scheme), PqBackend.Shim, None)
+              .use(_ => IO.pure(Option.empty[NodeError]))
+          }
+          .rescue(e => IO.pure(Some(e)))
+        logged <- lines.get
+      yield
+        assertEquals(
+          refusal,
+          Some(NativeLibraryError(NativeLibraryProblem.PostQuantumKesScheme(scheme))),
+          s"$scheme"
+        )
+        assertEquals(logged, Vector.empty, s"$scheme")
     }
   }

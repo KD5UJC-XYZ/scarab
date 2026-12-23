@@ -476,6 +476,15 @@ object PqShim:
     ): Either[Failure, (Bytes, Bytes)] =
       shim.vrfProve(setup, seed, message)
 
+  /** Whether the library computes `scheme`: it is built from gouroboros 21e6ecb575
+    * (`native/pqshim/go.mod`), whose `KESSchemeOf` names the FN-DSA-512 schemes only
+    * (`pqcrypto/kes.go:24-35`), so it refuses every object, key and signature of the ML-DSA-44 ones
+    * as malformed.
+    */
+  def computes(scheme: PqKesScheme): Boolean = scheme match
+    case PqKesScheme.Sum6FnDsa512 | PqKesScheme.HashedCompactSum6FnDsa512 => true
+    case PqKesScheme.Sum6MlDsa44 | PqKesScheme.HashedCompactSum6MlDsa44   => false
+
   /** The version `scarab_pq_abi_version` must return (`AbiVersion`, `native/pqshim/shim.go`). */
   val AbiVersion: Long = 5L
 

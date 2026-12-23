@@ -107,11 +107,17 @@ object PqKesKey:
     /** The JVM's leaf ([[FnDsaLeafSigner.Jvm]]) made no key or no signature. */
     case Jvm(cause: FnDsaLeafSigner.Refusal)
 
+    /** Bouncy Castle's ML-DSA-44, the JVM's ML-DSA-44 leaf (`KesLeafSigner.MlDsa44`), threw: a
+      * defect, for a leaf that makes a key of any 32-byte seed and signs every message.
+      */
+    case MlDsaLeaf(cause: Throwable)
+
   /** `SumScheme.MaxPeriod` of depth 6 (`kes/sum_leaf.go:215-217`). */
   val Periods: Int = 64
 
-  /** `pqKESSigningType` (bursa 8421712 `pq.go:441`): one type for both schemes, which the size of
-    * the data tells apart (`pq.go:590-600`).
+  /** `pqKESSigningType` (bursa 8421712 `pq.go:441`): one type for every scheme, also in bursa
+    * 83c39ea122db, which reads the data of any of the four schemes' sizes (`pq.go:541-545,
+    * 598-611`) and leaves the scheme to the network's setting.
     */
   val EnvelopeType = "KesSigningKeyPQ_sum6kes_fndsa512_EXPERIMENTAL"
   private val EnvelopeDescription = "KES Signing Key (post-quantum, experimental)"
@@ -136,12 +142,14 @@ object PqKesKey:
     )(use)
 
   /** `SumScheme.SecretKeySize` (`kes/sum_leaf.go:196-212`): a 32-byte seed, and per level a seed
-    * and two child keys, which are the 897-byte FN-DSA keys at the lowest level of the plain scheme
-    * and 32-byte hashes everywhere else.
+    * and two child keys, which are the leaf keys at the lowest level of the plain scheme (897 bytes
+    * for FN-DSA-512, 1312 for ML-DSA-44) and 32-byte hashes everywhere else, so that the data of
+    * the two hashed schemes are of one size.
     */
   def keyBytes(scheme: PqKesScheme): Int = scheme match
-    case PqKesScheme.Sum6FnDsa512              => 2338
-    case PqKesScheme.HashedCompactSum6FnDsa512 => 608
+    case PqKesScheme.Sum6FnDsa512                                                     => 2338
+    case PqKesScheme.Sum6MlDsa44                                                      => 3168
+    case PqKesScheme.HashedCompactSum6FnDsa512 | PqKesScheme.HashedCompactSum6MlDsa44 => 608
 
   /** The key a file holds as `[period, data]`, if `data` is a key of the network's scheme: the
     * library recomputes its root key from it. `data` is copied; its caller erases its own.

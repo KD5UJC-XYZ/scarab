@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger
 
 import cats.syntax.show.*
 import xyz.kd5ujc.scarab.crypto.bls.BlstProblem
-import xyz.kd5ujc.scarab.crypto.pq.PqShim
+import xyz.kd5ujc.scarab.crypto.pq.{PqKesScheme, PqShim}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.crypto.kes.{KesSigningFailure, Sum6KesSigning}
@@ -1044,6 +1044,11 @@ enum NativeLibraryProblem:
   /** As [[PostQuantum]], and no library was named (`SCARAB_PQSHIM`). */
   case PostQuantumNotNamed
 
+  /** The network's KES scheme is one the library does not compute ([[PqShim.computes]]): the JVM's
+    * (`--pq-crypto jvm`) does.
+    */
+  case PostQuantumKesScheme(scheme: PqKesScheme)
+
   def message: String = this match
     case Bls(problem)         => problem.message
     case PostQuantum(problem) => problem.message
@@ -1051,6 +1056,14 @@ enum NativeLibraryProblem:
       s"the post-quantum library derived no VRF setup: $failure"
     case PostQuantumNotNamed =>
       "the genesis enables pqCrypto and SCARAB_PQSHIM names no post-quantum library"
+    case PostQuantumKesScheme(scheme) =>
+      val named = scheme match
+        case PqKesScheme.Sum6FnDsa512              => "sum6-fn-dsa-512"
+        case PqKesScheme.HashedCompactSum6FnDsa512 => "hashed-compact-sum6-fn-dsa-512"
+        case PqKesScheme.Sum6MlDsa44               => "sum6-ml-dsa-44"
+        case PqKesScheme.HashedCompactSum6MlDsa44  => "hashed-compact-sum6-ml-dsa-44"
+      s"the post-quantum library does not compute the genesis's pqCrypto kes \"$named\"; " +
+        "--pq-crypto jvm does"
 
 /** A native library failed its start-up check. */
 final case class NativeLibraryError(problem: NativeLibraryProblem) extends NodeError:
@@ -1116,6 +1129,7 @@ private def kesFailureMessage(failure: KesSigningFailure): String = failure matc
   case classical: Sum6KesSigning.Failure => classical.message
   case PqKesKey.Failure.Library(cause)   => s"the post-quantum library gave no result ($cause)"
   case PqKesKey.Failure.Jvm(cause)       => s"the JVM's FN-DSA-512 leaf refused ($cause)"
+  case PqKesKey.Failure.MlDsaLeaf(cause) => s"the JVM's ML-DSA-44 leaf failed ($cause)"
   case PqKesKey.Failure.KeyLength(actual, expected) =>
     s"the post-quantum KES signing key must be $expected bytes in the network's scheme, not $actual"
   case PqKesKey.Failure.PeriodOutOfRange(period) =>

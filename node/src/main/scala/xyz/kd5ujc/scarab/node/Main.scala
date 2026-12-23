@@ -1546,7 +1546,11 @@ object Main extends IOApp:
       case on: PqCrypto.Enabled =>
         val made: Resource[IO, (Cryptography, Option[PoolKeys.KesSigner])] = backend match
           case PqBackend.Shim =>
-            library(on).map(network =>
+            // a scheme the library does not compute would refuse every header of the network
+            Resource.eval(
+              refuse[Unit](NativeLibraryProblem.PostQuantumKesScheme(on.kes))
+                .unlessA(PqShim.computes(on.kes))
+            ) >> library(on).map(network =>
               (
                 Cryptography(
                   new Verdicts.PostQuantum(network, on),
@@ -1559,7 +1563,7 @@ object Main extends IOApp:
           case PqBackend.Jvm =>
             // no library: a node that does not forge has no signing; one that forges checks its
             // certificate, proves its VRF certificates and computes and signs with its KES key,
-            // over the JVM's FN-DSA-512 leaf, on the JVM
+            // over the JVM's leaf of the network's scheme, on the JVM
             Resource.eval(
               for
                 jvm <- IO(JvmVerifier(on.vrfParamsSeed))
@@ -1587,7 +1591,7 @@ object Main extends IOApp:
               NodeEvent.PostQuantumCryptography(
                 backend,
                 forge.as(backend),
-                signer.map(PqBackend.signing)
+                signer.map(PqBackend.signing(on.kes, _))
               )
             )
           )

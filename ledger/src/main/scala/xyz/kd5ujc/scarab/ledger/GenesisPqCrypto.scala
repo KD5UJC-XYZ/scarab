@@ -26,7 +26,9 @@ object GenesisPqCrypto:
     /** `vrfParamsSeed` is not the hex of 32 bytes (`pq.go:104-110`). */
     case VrfParamsSeed(value: String)
 
-    /** `kes` names no scheme Dingo knows (`parsePQKES`, `pq.go:45-61`). */
+    /** `kes` names no scheme Dingo knows (`parsePQKES`, `pq.go:45-61`; dingo 8fcc6221c
+      * `pq.go:48-67`).
+      */
     case UnknownKes(value: String)
 
     /** `leiosVotes` names no scheme Dingo knows (`pq.go:78-90`). */
@@ -124,9 +126,12 @@ object GenesisPqCrypto:
         .toOption
         .flatMap(VrfParamsSeed.fromBytes)
         .toRight(failure(Error.VrfParamsSeed(seed)))
+      // the ML-DSA-44 schemes are dingo 8fcc6221c's (`pq.go:40-67`)
       scheme <- kes match
         case "" | "sum6-fn-dsa-512"           => Right(PqKesScheme.Sum6FnDsa512)
         case "hashed-compact-sum6-fn-dsa-512" => Right(PqKesScheme.HashedCompactSum6FnDsa512)
+        case "sum6-ml-dsa-44"                 => Right(PqKesScheme.Sum6MlDsa44)
+        case "hashed-compact-sum6-ml-dsa-44"  => Right(PqKesScheme.HashedCompactSum6MlDsa44)
         case other                            => Left(failure(Error.UnknownKes(other)))
       _ <- votes match
         case ""           => Right(())

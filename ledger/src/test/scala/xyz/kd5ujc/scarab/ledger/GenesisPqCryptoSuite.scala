@@ -93,16 +93,42 @@ class GenesisPqCryptoSuite extends FunSuite:
   test("kes names the scheme of the gate, Sum6KES over FN-DSA-512 where it is empty") {
     def gate(kes: String): Either[ConfigProblem, PqCrypto] =
       refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex", "kes": "$kes"}""")
-    val compact = enabled match
-      case on: PqCrypto.Enabled => on.copy(kes = PqKesScheme.HashedCompactSum6FnDsa512)
+    def of(scheme: PqKesScheme) = enabled match
+      case on: PqCrypto.Enabled => on.copy(kes = scheme)
       case PqCrypto.Disabled    => fail("the gate is on")
     assertEquals(gate(""), Right(enabled))
     assertEquals(gate("sum6-fn-dsa-512"), Right(enabled))
-    assertEquals(gate("hashed-compact-sum6-fn-dsa-512"), Right(compact))
+    assertEquals(
+      gate("hashed-compact-sum6-fn-dsa-512"),
+      Right(of(PqKesScheme.HashedCompactSum6FnDsa512))
+    )
     assertEquals(
       gate("Hashed-Compact-Sum6-FN-DSA-512"),
       Left(ConfigProblem.GenesisPqCrypto(Error.UnknownKes("Hashed-Compact-Sum6-FN-DSA-512")))
     )
+  }
+
+  // dingo 8fcc6221c `config/cardano/pq.go:48-57`: the names its switch takes, exactly
+  test("kes names the schemes over ML-DSA-44 that Dingo names, in its spelling only") {
+    def gate(kes: String): Either[ConfigProblem, PqCrypto] =
+      refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex", "kes": "$kes"}""")
+    def scheme(kes: String): Option[PqKesScheme] = gate(kes).toOption.collect {
+      case PqCrypto.Enabled(_, scheme, _) => scheme
+    }
+    assertEquals(scheme("sum6-ml-dsa-44"), Some(PqKesScheme.Sum6MlDsa44))
+    assertEquals(
+      scheme("hashed-compact-sum6-ml-dsa-44"),
+      Some(PqKesScheme.HashedCompactSum6MlDsa44)
+    )
+    Vector(
+      "sum6-ml-dsa-65",
+      "Sum6-ML-DSA-44",
+      "sum6-mldsa-44",
+      "hashed-sum6-ml-dsa-44",
+      "sum6-ml-dsa-44 "
+    ).foreach { kes =>
+      assertEquals(gate(kes), Left(ConfigProblem.GenesisPqCrypto(Error.UnknownKes(kes))), kes)
+    }
   }
 
   test("the settings of Dingo's that this node does not follow are refused as unsupported") {

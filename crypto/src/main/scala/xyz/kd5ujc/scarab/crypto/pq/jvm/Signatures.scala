@@ -60,13 +60,16 @@ object Signatures:
       case PqAlgorithm.SlhDsaSha2128s => Some(slhDsaSha2128s)
       case PqAlgorithm.FnDsa512       => Some((k, m, s) => Right(FnDsa512.verify(k, m, s)))
       case PqAlgorithm.Sum6KesFnDsa512 | PqAlgorithm.HashedCompactSum6KesFnDsa512 |
+          PqAlgorithm.Sum6KesMlDsa44 | PqAlgorithm.HashedCompactSum6KesMlDsa44 |
           PqAlgorithm.LaV128Fs | PqAlgorithm.FnDsa512VoteList =>
         None
 
-  /** `KESSchemeOf` (`kes.go:24-35`). */
+  /** `KESSchemeOf` (`kes.go:24-35`; gouroboros 30d54e0c51e9 `pqcrypto/kes.go:26-39`). */
   private def kesScheme(algorithm: PqAlgorithm): Option[PqKesScheme] = algorithm match
     case PqAlgorithm.Sum6KesFnDsa512              => Some(PqKesScheme.Sum6FnDsa512)
     case PqAlgorithm.HashedCompactSum6KesFnDsa512 => Some(PqKesScheme.HashedCompactSum6FnDsa512)
+    case PqAlgorithm.Sum6KesMlDsa44               => Some(PqKesScheme.Sum6MlDsa44)
+    case PqAlgorithm.HashedCompactSum6KesMlDsa44  => Some(PqKesScheme.HashedCompactSum6MlDsa44)
     case PqAlgorithm.MlDsa44 | PqAlgorithm.MlDsa65 | PqAlgorithm.MlDsa87 |
         PqAlgorithm.SlhDsaSha2128s | PqAlgorithm.FnDsa512 | PqAlgorithm.LaV128Fs |
         PqAlgorithm.FnDsa512VoteList =>

@@ -20,7 +20,9 @@ final case class PqBodySize(min: Int, max: Int):
 
 /** A scheme and parameter set (`AlgID`, gouroboros 21e6ecb575 `pqcrypto/object.go:41-75`):
   * identifiers 0x0001 to 0x0004 are CIP-0206's, those from 0xF000 are the prototype's own. Each has
-  * the kinds of object it has and the size of their bodies (`algSpecs`, `object.go:108-141`).
+  * the kinds of object it has and the size of their bodies (`algSpecs`, `object.go:108-141`). The
+  * two KES schemes over an ML-DSA-44 leaf, 0xF103 and 0xF104, are gouroboros 30d54e0c51e9's
+  * (v0.227.4, `pqcrypto/object.go:63-69, 137-143`).
   */
 enum PqAlgorithm(val id: Int):
   case MlDsa44 extends PqAlgorithm(0x0001)
@@ -30,6 +32,8 @@ enum PqAlgorithm(val id: Int):
   case FnDsa512 extends PqAlgorithm(0xf001)
   case Sum6KesFnDsa512 extends PqAlgorithm(0xf101)
   case HashedCompactSum6KesFnDsa512 extends PqAlgorithm(0xf102)
+  case Sum6KesMlDsa44 extends PqAlgorithm(0xf103)
+  case HashedCompactSum6KesMlDsa44 extends PqAlgorithm(0xf104)
   case LaV128Fs extends PqAlgorithm(0xf202)
   case FnDsa512VoteList extends PqAlgorithm(0xf301)
 
@@ -72,6 +76,16 @@ enum PqAlgorithm(val id: Int):
           case PqKind.PublicKey => exact(32)
           case PqKind.Signature => exact(1755)
           case PqKind.VrfProof  => None
+      case Sum6KesMlDsa44 =>
+        kind match
+          case PqKind.PublicKey => exact(32)
+          case PqKind.Signature => exact(5364)
+          case PqKind.VrfProof  => None
+      case HashedCompactSum6KesMlDsa44 =>
+        kind match
+          case PqKind.PublicKey => exact(32)
+          case PqKind.Signature => exact(3924)
+          case PqKind.VrfProof  => None
       case LaV128Fs =>
         kind match
           case PqKind.PublicKey => exact(6144)
@@ -83,9 +97,13 @@ enum PqAlgorithm(val id: Int):
           case PqKind.Signature => Some(PqBodySize(1, 2 << 20))
           case PqKind.VrfProof  => None
 
-  /** Whether the scheme is a KES scheme (`KESSchemeOf`, `pqcrypto/kes.go:27-36`). */
+  /** Whether the scheme is a KES scheme (`KESSchemeOf`, `pqcrypto/kes.go:27-36`; gouroboros
+    * 30d54e0c51e9 `pqcrypto/kes.go:26-39`).
+    */
   def isKes: Boolean = this match
-    case Sum6KesFnDsa512 | HashedCompactSum6KesFnDsa512 => true
+    case Sum6KesFnDsa512 | HashedCompactSum6KesFnDsa512 | Sum6KesMlDsa44 |
+        HashedCompactSum6KesMlDsa44 =>
+      true
     case MlDsa44 | MlDsa65 | MlDsa87 | SlhDsaSha2128s | FnDsa512 | LaV128Fs | FnDsa512VoteList =>
       false
 
@@ -93,7 +111,8 @@ enum PqAlgorithm(val id: Int):
   def isVrf: Boolean = this match
     case LaV128Fs => true
     case MlDsa44 | MlDsa65 | MlDsa87 | SlhDsaSha2128s | FnDsa512 | Sum6KesFnDsa512 |
-        HashedCompactSum6KesFnDsa512 | FnDsa512VoteList =>
+        HashedCompactSum6KesFnDsa512 | Sum6KesMlDsa44 | HashedCompactSum6KesMlDsa44 |
+        FnDsa512VoteList =>
       false
 
 object PqAlgorithm:

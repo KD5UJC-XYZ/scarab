@@ -45,8 +45,10 @@ enum PqOpCerts:
 
 /** The KES scheme of a post-quantum network's headers: the algorithm its KES signature objects name
   * (`Config.KES`, gouroboros 21e6ecb575 `pqcrypto/config.go:48-51`; `KESSchemeOf`,
-  * `pqcrypto/kes.go:26-35`). A header signed with the other scheme is refused
-  * (`verifyKesComponentsPQ`, `ledger/verify_kes.go:191-198`).
+  * `pqcrypto/kes.go:26-35`). A header signed with another scheme is refused
+  * (`verifyKesComponentsPQ`, `ledger/verify_kes.go:191-198`). The two over an ML-DSA-44 leaf are
+  * gouroboros 30d54e0c51e9's (v0.227.4, `kes/leaf.go:38-59`), which Dingo 8fcc6221c's genesis
+  * selects (`config/cardano/pq.go:40-67`).
   */
 enum PqKesScheme(val algorithm: PqAlgorithm):
   /** Sum6KES over FN-DSA-512, a signature of 2780 bytes. */
@@ -54,3 +56,9 @@ enum PqKesScheme(val algorithm: PqAlgorithm):
 
   /** The hashed compact Sum6KES over FN-DSA-512, a signature of 1755 bytes. */
   case HashedCompactSum6FnDsa512 extends PqKesScheme(PqAlgorithm.HashedCompactSum6KesFnDsa512)
+
+  /** Sum6KES over ML-DSA-44, a signature of 5364 bytes. */
+  case Sum6MlDsa44 extends PqKesScheme(PqAlgorithm.Sum6KesMlDsa44)
+
+  /** The hashed compact Sum6KES over ML-DSA-44, a signature of 3924 bytes. */
+  case HashedCompactSum6MlDsa44 extends PqKesScheme(PqAlgorithm.HashedCompactSum6KesMlDsa44)

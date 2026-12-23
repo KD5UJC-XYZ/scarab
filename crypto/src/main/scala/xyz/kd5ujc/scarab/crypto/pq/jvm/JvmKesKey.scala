@@ -9,16 +9,17 @@ import xyz.kd5ujc.scarab.crypto.kes.KesSigningKey
 import xyz.kd5ujc.scarab.crypto.pq.{PqKesKey, PqKesScheme, PqKind, PqObject}
 
 /** The KES signing key of a pool on a post-quantum network computed on the JVM ([[SumKesSigning]])
-  * over the leaf of `signer`: from the same key file, the key [[PqKesKey]] is with the library,
-  * with the same root key and the same data at every period, the file it writes back the same, and
-  * signature objects of the network's scheme (`KESSignObject`, gouroboros 21e6ecb575
-  * `pqcrypto/kes.go:63-75`) that either verifies. Its calls are counted with `calls` under the
-  * names of the library's operations of the same work.
+  * over the leaf of the network's scheme: `signer` for FN-DSA-512, the JVM's ML-DSA-44 leaf
+  * ([[KesLeafSigner.MlDsa44]]) for ML-DSA-44. From the same key file it is the key [[PqKesKey]] is
+  * with the library, with the same root key and the same data at every period, the file it writes
+  * back the same, and signature objects of the network's scheme (`KESSignObject`, gouroboros
+  * 21e6ecb575 `pqcrypto/kes.go:63-75`) that either verifies. Its calls are counted with `calls`
+  * under the names of the library's operations of the same work.
   *
   * The key evolves in place, erasing the data and the leaf key of the period it leaves, and
   * `forget` erases both; what [[SumKesSigning]] copies into immutable values is not erased. A
-  * signature is randomised (FN-DSA), so [[sign]] is no function. A prototype, variable time, not
-  * for production use.
+  * signature over FN-DSA-512 is randomised, so [[sign]] is no function; over ML-DSA-44 it is
+  * deterministic. A prototype, variable time, not for production use.
   */
 @SuppressWarnings(Array("org.wartremover.warts.Var"))
 final class JvmKesKey private (
