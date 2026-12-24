@@ -78,7 +78,7 @@ pinned reference image. JVM hash values are consistent with equality but are not
 values, an owner decision recorded in [#474](https://github.com/KD5UJC-XYZ/scarab/issues/474#issuecomment-6452723958)
 (2026-10-27).
 
-The JSON files the reference reads with aeson's `eitherDecodeStrict` or `eitherDecode`, all but the forging key files (below), are read from
+The JSON files the reference reads with aeson's `eitherDecodeStrict` or `eitherDecode` are read from
 their bytes through `AesonFile` (ledger): `NativeJson`'s value, handed to the typed readers as a circe `Json`, then the
 check for input after the value once the file's typed readers have read it, as the reference checks after
 `ifromJSON` (for the genesis files, after the injections' entries and extra cost models too). Those files are the Shelley, Alonzo, Conway and Dijkstra genesis (`readGenesisAny`,
@@ -94,6 +94,17 @@ and exponent (`AesonFile.numberText` writes a text that reads back to both), and
 `KeyMap`'s key order, so a reader that walks an object meets its keys in the reference's order. Such a value may nest
 without a limit, so a diagnostic that shows one shows its first 80 characters, written with an explicit stack
 (`JsonPreview`), never with circe's printers, which recurse once per level.
+
+The forging key files are read the same way (#1830): the VRF and KES keys and the operational certificate as text
+envelopes (`decodeTextEnvelopeJSON`, `cardano-keys/src/Cardano/Keys/Serialise/TextEnvelope.hs:268-270` at cardano-keys
+112953f2 and 0250d360, and the same reader in cardano-api 11.6.0.0, which cardano-node 11.1.3 links), and the BLS key
+file as a JSON value first (`readBlsSigningKeys`, `Cardano/Node/Protocol/Shelley.hs:324-338` at cardano-node 644be620).
+A VRF or KES key file as the tools write it, flat and without a repeated member, is still read in place, so no `String`
+or `Json` holds its key (`KeyText`); any other goes through `AesonFile`. A refusal is `ForgeKeyProblem.Json`, without
+the text of the file that aeson's message quotes, since that can be a part of a key. Two differences remain
+([#1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233)): the reference requires an envelope's `description`, which
+Scarab does not read, so an envelope without one starts Scarab only; and a VRF, KES or certificate file with bytes that
+are not UTF-8 is refused as `NotUtf8` before it is parsed, where the reference gives aeson's error.
 
 circe's parser is not used for those files because it reads them otherwise. Its differences, each shown on
 circe's parser by `AesonFileSuite` and found by running both over the [native JSON corpus](../../fixtures/reference/native-json/README.md):
@@ -112,8 +123,7 @@ circe's parser by `AesonFileSuite` and found by running both over the [native JS
 `scripts/check_json_readers.py` fails on a use of circe's text parser in a main source outside its allowlist
 `docs/data/json-readers.json`, and on an allowlisted count that changed ([REF-10](../design-rules.md#ref-10)). What
 remains on the list: the node configuration, which the reference reads with the `yaml` package, not aeson's parser
-(whether the two read it alike is [#1833](https://github.com/KD5UJC-XYZ/scarab/issues/1833)); the forging key files
-([#1830](https://github.com/KD5UJC-XYZ/scarab/issues/1830)), which the reference reads with aeson; and Mithril's
+(whether the two read it alike is [#1833](https://github.com/KD5UJC-XYZ/scarab/issues/1833)); and Mithril's
 documents, which no reference node reads. The Byron genesis is canonical JSON, read by its own parser
 (`CanonicalJson`). The separate permissive json-stream mechanism for injection files must not reuse this strict
 grammar.

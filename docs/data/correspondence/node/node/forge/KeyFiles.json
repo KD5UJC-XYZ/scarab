@@ -15,7 +15,6 @@
    }
   ],
   "def node.forge.KeyFiles.blsVotingKeys": null,
-  "def node.forge.KeyFiles.envelope": null,
   "def node.forge.KeyFiles.erasedUnless": null,
   "def node.forge.KeyFiles.kesEnvelope": null,
   "def node.forge.KeyFiles.kesSigningKey": null,

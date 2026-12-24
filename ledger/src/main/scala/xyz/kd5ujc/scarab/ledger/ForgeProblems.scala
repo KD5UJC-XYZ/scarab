@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
-import io.circe.{ParsingFailure, DecodingFailure}
+import io.circe.DecodingFailure
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor as BinaryCbor, Value}
 import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
+import xyz.kd5ujc.scarab.ledger.json.NativeJson
 import xyz.kd5ujc.scarab.ledger.state.{MirrorError, VocabError}
 import xyz.kd5ujc.scarab.ledger.rules.TickFailure
 import xyz.kd5ujc.scarab.protocol.Era
 
 enum ForgeKeyProblem:
-  case Json(cause: ParsingFailure)
+  /** The file is not JSON, or something follows its value. A key file's reader leaves out of
+    * `cause` the text it quotes, which can be a key's.
+    */
+  case Json(cause: NativeJson.DecodeError)
   case Field(name: String, cause: DecodingFailure)
   case Hex(cause: Bytes.HexError)
   case EnvelopeType(expected: String, actual: String)
@@ -40,6 +44,8 @@ enum ForgeKeyProblem:
   case InstanceLocked(lock: String)
 
   def message: String = this match
+    case Json(cause)        => s"not JSON: ${cause.message}"
+    case Field(name, cause) => s"$name: ${cause.message}"
     case OtherPermissions(mode) =>
       s"has \"other\" file permissions (mode ${ForgeKeyProblem.octal(mode)}); remove all \"other\" file permissions"
     case InstanceLocked(lock) =>

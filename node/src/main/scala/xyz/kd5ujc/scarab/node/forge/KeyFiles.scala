@@ -2,9 +2,9 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import cats.syntax.all.*
-import io.circe.parser
+import io.circe.{DecodingFailure, HCursor, Json}
 import java.nio.ByteBuffer
-import java.nio.charset.MalformedInputException
+import java.nio.charset.{MalformedInputException, StandardCharsets}
 import java.nio.file.{Files, Path}
 import scala.util.control.Exception.allCatch
 import xyz.kd5ujc.scarab.crypto.Blake2b
@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.crypto.bls.SecretKey
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem, Header, KeyShape}
+import xyz.kd5ujc.scarab.ledger.json.{AesonFile, JsonKind, NativeJson}
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
 import xyz.kd5ujc.scarab.crypto.secret.{KeyText, Public}
 import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
@@ -91,19 +92,53 @@ object KeyFiles:
     */
   val BlsSigningKeyType = "BlsSigningKey_bls12-381-BLS-Signature-Minimal-Signature-Size"
 
-  /** The type and the decoded CBOR of an envelope's text. */
-  def envelope(file: String, text: String): Either[ForgeError, (String, Bytes)] =
-    def bad(reason: ForgeKeyProblem) = ForgeError.KeyFile(file, reason)
+  /** The type and the decoded CBOR of an envelope's bytes, read as `decodeTextEnvelopeJSON` reads
+    * them, with aeson's `eitherDecodeStrict'` at `TextEnvelope`: the value, its fields, the hex of
+    * `cborHex` among them, then the check for input after the value (cardano-keys 112953f2 and
+    * 0250d360 `cardano-keys/src/Cardano/Keys/Serialise/TextEnvelope.hs:107-115, 268-270`, and
+    * cardano-api 11.6.0.0, cardano-node 11.1.3's). The type and the CBOR are checked after that.
+    */
+  private def envelope(file: String, bytes: Bytes): Either[ForgeError, (String, Bytes)] =
+    AesonFile
+      .decodeStrict(bytes)(fields)(syntax)
+      .leftMap(ForgeError.KeyFile(file, _))
+
+  // `FromJSON TextEnvelope`, but for the `description` that instance requires
+  private def fields(json: Json): Either[ForgeKeyProblem, (String, Bytes)] =
     for
-      json <- parser.parse(text).leftMap(e => bad(ForgeKeyProblem.Json(e)))
-      cursor = json.hcursor
-      typ <- cursor.get[String]("type").leftMap(e => bad(ForgeKeyProblem.Field("type", e)))
-      hex <- cursor.get[String]("cborHex").leftMap(e => bad(ForgeKeyProblem.Field("cborHex", e)))
-      raw <- Bytes.fromHex(hex).leftMap(e => bad(ForgeKeyProblem.Hex(e)))
+      typ <- string(json.hcursor, "type")
+      hex <- string(json.hcursor, "cborHex")
+      raw <- Bytes.fromHex(hex).leftMap(ForgeKeyProblem.Hex(_))
     yield (typ, raw)
 
+  /** The string member `name`. A refusal says what the value is, not the value, as circe's own
+    * would: it can be a key's, and can nest as deep as the file does.
+    */
+  private def string(cursor: HCursor, name: String): Either[ForgeKeyProblem, String] =
+    val at = cursor.downField(name)
+    at.focus match
+      case None => cursor.get[String](name).leftMap(ForgeKeyProblem.Field(name, _))
+      case Some(value) =>
+        value.asString.toRight(
+          ForgeKeyProblem.Field(
+            name,
+            DecodingFailure(s"expected a string, found ${JsonKind.of(value)}", at.history)
+          )
+        )
+
+  /** The failure of a file that is not JSON, without the text of the file that aeson's message
+    * quotes from where the fault is, which can be a key's.
+    */
+  private def syntax(e: NativeJson.DecodeError): ForgeKeyProblem =
+    ForgeKeyProblem.Json(e match
+      case NativeJson.DecodeError.Syntax(NativeJson.Error.Unexpected(_, expected)) =>
+        NativeJson.DecodeError.Syntax(NativeJson.Error.Unexpected(Bytes.empty, expected))
+      case other => other)
+
+  private def utf8(text: String): Bytes = Bytes.wrap(text.getBytes(StandardCharsets.UTF_8))
+
   private def expect(file: String, text: String, typ: String): Either[ForgeError, Bytes] =
-    envelope(file, text).flatMap { (found, raw) =>
+    envelope(file, utf8(text)).flatMap { (found, raw) =>
       Either.cond(
         found == typ,
         raw,
@@ -149,16 +184,23 @@ object KeyFiles:
 
   /** The voting keys of `--shelley-bls-key` (`readBlsSigningKeys`, cardano-node b004fe0c
     * `Cardano/Node/Protocol/Shelley.hs:324-339`): a JSON array of text envelopes, or else one text
-    * envelope, each a BLS signing key. When the text is not an array of envelopes the failure is
-    * the single envelope's, as there. An empty array is no key, so the node does not vote.
+    * envelope, each a BLS signing key. When the value is not an array of envelopes the failure is
+    * the single envelope's, as there. An empty array is no key, so the node does not vote. The file
+    * is JSON to its end before an envelope is read, as `eitherDecodeStrict'` at `Value` finds it
+    * (cardano-node 644be620 `Cardano/Node/Protocol/Shelley.hs:330-338`).
     */
-  def blsSigningKeys(file: String, text: String): Either[ForgeError, Vector[SecretKey]] =
-    val asArray = parser.parse(text).toOption.flatMap(_.asArray).flatMap { items =>
-      items.traverse(item => envelope(file, item.noSpaces).toOption)
-    }
-    asArray
-      .fold(envelope(file, text).map(Vector(_)))(Right(_))
-      .flatMap(_.traverse((typ, raw) => blsSigningKey(file, typ, raw)))
+  def blsSigningKeys(file: String, bytes: Bytes): Either[ForgeError, Vector[SecretKey]] =
+    def bad(reason: ForgeKeyProblem) = ForgeError.KeyFile(file, reason)
+    for
+      json <- AesonFile
+        .decodeStrict(bytes)(_.asRight[ForgeKeyProblem])(syntax)
+        .leftMap(bad)
+      envelopes <- json.asArray
+        .flatMap(_.traverse(fields(_).toOption))
+        .fold(fields(json).map(Vector(_)))(Right(_))
+        .leftMap(bad)
+      keys <- envelopes.traverse((typ, raw) => blsSigningKey(file, typ, raw))
+    yield keys
 
   private def blsSigningKey(file: String, typ: String, raw: Bytes): Either[ForgeError, SecretKey] =
     for
@@ -183,22 +225,11 @@ object KeyFiles:
       .leftMap(e => ForgeError.KeyFile(file.toString, ForgeKeyProblem.Io(e)))
 
   /** The voting keys of the bytes of a `--shelley-bls-key` file, each with its verification key.
-    * Bytes that are not UTF-8 are no JSON, as `eitherDecodeStrict'` finds them.
     */
   def blsVotingKeys(file: Path, bytes: Array[Byte]): Either[ForgeError, Vector[VotingKey]] =
     val name = file.toString
     for
-      text <- Either
-        .catchNonFatal(
-          java.nio.charset.StandardCharsets.UTF_8
-            .newDecoder()
-            .decode(java.nio.ByteBuffer.wrap(bytes))
-            .toString
-        )
-        .leftMap(e =>
-          ForgeError.KeyFile(name, ForgeKeyProblem.Json(io.circe.ParsingFailure("not UTF-8", e)))
-        )
-      secrets <- blsSigningKeys(name, text)
+      secrets <- blsSigningKeys(name, Bytes.fromArray(bytes))
       keys <- secrets.traverse(k =>
         VotingKey.of(k).leftMap(e => ForgeError.KeyFile(name, ForgeKeyProblem.Bls(e)))
       )

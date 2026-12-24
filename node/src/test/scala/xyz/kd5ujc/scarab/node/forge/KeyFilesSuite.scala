@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import cats.syntax.all.*
+import java.nio.file.Files
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.secret.KeyText
+import xyz.kd5ujc.scarab.ledger.json.NativeJson
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
@@ -162,8 +166,9 @@ class KeyFilesSuite extends munit.FunSuite:
         .generate(xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.seed(n))
     )
   private def blsEnvelope(n: Int) = envelope(KeyFiles.BlsSigningKeyType, bstr(blsKey(n).toBytes))
+  private def utf8(text: String) = Bytes.fromArray(text.getBytes("UTF-8"))
   private def scalars(text: String) =
-    KeyFiles.blsSigningKeys("bls.skey", text).map(_.map(_.toBytes))
+    KeyFiles.blsSigningKeys("bls.skey", utf8(text)).map(_.map(_.toBytes))
 
   test("a BLS key file holds one text envelope, or a JSON array of them, or an empty array") {
     assert(bstr(blsKey(1).toBytes).startsWith("5820"))
@@ -173,6 +178,126 @@ class KeyFilesSuite extends munit.FunSuite:
       Right(Vector(blsKey(1).toBytes, blsKey(2).toBytes))
     )
     assertEquals(scalars("[]"), Right(Vector.empty))
+  }
+
+  // aeson's reading (#1830): the first value of a repeated key, no invalid UTF-8, any nesting. The
+  // keys are throwaway ones made here, and still no clue or message shows an envelope's text
+
+  /** An envelope with a second `type` and a second `cborHex` after the first ones. */
+  private def repeated(typ: String, first: String, second: String): String =
+    s"""{"type": "$typ", "type": "other", "cborHex": "$first", "cborHex": "$second"}"""
+
+  test("of a repeated key in a key file the first value is read") {
+    val vrf = Vector("01", "02")
+      .map(b =>
+        Draft03Prover.SigningKey.fromSeed(hex(b * 32)).fold(e => fail(e.toString), identity)
+      )
+    assertEquals(
+      KeyFiles
+        .vrfSigningKey(
+          "vrf.skey",
+          repeated(KeyFiles.VrfSigningKeyType, bstr(vrf(0).toBytes), bstr(vrf(1).toBytes))
+        )
+        .map(_.publicKey),
+      Right(vrf(0).publicKey)
+    )
+    val kes = Vector("03", "04")
+      .map(b => Sum6KesSigning.generate(hex(b * 32)).fold(e => fail(e.message), identity))
+    val kesText =
+      repeated(KeyFiles.KesSigningKeyType, bstr(kes(0).toBytes), bstr(kes(1).toBytes))
+    // by the file's reader too, whose in-place read does not take a repeated member
+    val source: KeyText.Source = _.adopt(kesText.getBytes("UTF-8"))
+    assertEquals(
+      KeyFiles.kesSigningKeyRead("kes.skey", source).map(_.map(_.verificationKey)),
+      Right(Right(kes(0).verificationKey))
+    )
+    assertEquals(
+      KeyFiles.opCert("opcert.cert", repeated(KeyFiles.OpCertType, realOpCert, "80")),
+      KeyFiles.opCert("opcert.cert", envelope(KeyFiles.OpCertType, realOpCert))
+    )
+    val bls =
+      repeated(KeyFiles.BlsSigningKeyType, bstr(blsKey(1).toBytes), bstr(blsKey(2).toBytes))
+    assert(scalars(bls) == Right(Vector(blsKey(1).toBytes)), "one envelope")
+    assert(scalars(s"[$bls]") == Right(Vector(blsKey(1).toBytes)), "an array")
+  }
+
+  test("a key file with invalid UTF-8 is refused, in a member that is not read too") {
+    val text = s"""{"description": "\u00e9", ${blsEnvelope(1).trim.drop(1)}"""
+    assert(scalars(text).isRight, "the envelope in UTF-8")
+    val latin1 = Bytes.fromArray(text.getBytes("ISO-8859-1"))
+    KeyFiles.blsSigningKeys("bls.skey", latin1) match
+      case Left(ForgeError.KeyFile(_, ForgeKeyProblem.Json(cause))) =>
+        assertEquals(
+          cause,
+          NativeJson.DecodeError.Syntax(NativeJson.Error.InvalidUtf8Stream)
+        )
+      case Left(_)  => fail("refused for another reason")
+      case Right(_) => fail("invalid UTF-8 was read")
+    // the VRF and KES keys and the certificate are found not to be UTF-8 before they are parsed
+    val file = Files.createTempFile("key-files", ".skey")
+    try
+      Files.write(file, latin1.toArray)
+      List(
+        KeyFiles.vrfSigningKey(file).void,
+        KeyFiles.kesSigningKey(file).void,
+        KeyFiles.read(file).flatMap(KeyFiles.opCert(file.toString, _)).void
+      ).foreach {
+        case Left(ForgeError.KeyFile(_, ForgeKeyProblem.NotUtf8(_))) => ()
+        case _ => fail("expected bytes that are not UTF-8")
+      }
+    finally Files.delete(file)
+  }
+
+  test("input after an envelope is refused once its fields are read, before its type") {
+    val trailing =
+      Left(ForgeError.KeyFile("f", ForgeKeyProblem.Json(NativeJson.DecodeError.TrailingGarbage)))
+    assertEquals(
+      KeyFiles.opCert("f", envelope(KeyFiles.VrfSigningKeyType, "80") + " x"),
+      trailing
+    )
+    assert(
+      KeyFiles.opCert("f", "{} x") match
+        case Left(ForgeError.KeyFile(_, ForgeKeyProblem.Field("type", _))) => true
+        case _                                                             => false
+    )
+    // a BLS key file is JSON to its end before an envelope of it is read
+    assertEquals(KeyFiles.blsSigningKeys("f", utf8("[{}] x")).void, trailing)
+  }
+
+  test("a key file's refusal shows none of its key, and none of a deep value, on a small stack") {
+    val secret = bstr(blsKey(1).toBytes)
+    val typ = s""""type": "${KeyFiles.BlsSigningKeyType}""""
+    val texts = Vector(
+      s"""{$typ, "cborHex": ["$secret"]}""",
+      s"""{$typ, "cborHex": $secret}""",
+      s"""{$typ, "cborHex": x$secret}""",
+      s"""{$typ, "cborHex": "$secret" "$secret"}""",
+      s"""{$typ, "cborHex": "$secret"} $secret""",
+      s"""{$typ, "cborHex": ${"[" * 200000}"$secret"${"]" * 200000}}"""
+    )
+    var shown = Vector.empty[String]
+    val thread = new Thread(
+      null,
+      () =>
+        shown = texts.flatMap(text =>
+          List(
+            KeyFiles.blsSigningKeys("f", utf8(text)).void,
+            KeyFiles.kesSigningKey("f", text).void
+          ).flatMap(_.fold(e => List(e.message, e.toString), _ => List("accepted")))
+        ),
+      "small-stack",
+      256L * 1024
+    )
+    thread.start()
+    thread.join()
+    assertEquals(shown.size, texts.size * 4)
+    // any 8 characters of the key's hex after the CBOR head
+    val pieces = secret.drop(4).sliding(8).toVector
+    shown.zipWithIndex.foreach { (text, i) =>
+      assert(text != "accepted", s"case $i was accepted")
+      assert(!pieces.exists(text.contains), s"case $i shows a part of the key")
+      assert(text.length < 400, s"case $i is ${text.length} characters long")
+    }
   }
 
   test("a BLS key file of another envelope type, not a scalar, or not envelopes is refused") {
