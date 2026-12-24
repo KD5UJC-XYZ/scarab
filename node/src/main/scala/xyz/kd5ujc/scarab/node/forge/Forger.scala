@@ -1475,8 +1475,10 @@ final class Forger[F[_]: Async, S](
 
   /** The leader check of a slot the forging fiber forges, or the slot driver looks ahead to
     * (decision 5), with the evaluations `key` of the key `inputs` name: under inputs equal to those
-    * of the schedules `schedules`, the slot's output evaluated again and the schedule's
-    * certificate; otherwise [[Leadership.check]] afresh.
+    * of the schedules `schedules`, a slot the schedule leads has its output evaluated again and
+    * takes the schedule's certificate, and a slot the schedule covers and does not lead is not the
+    * leader's, the key not evaluated; a slot the schedule does not cover under those inputs is
+    * [[Leadership.check]] afresh.
     */
   private def scheduled(
       slot: BigInt,
