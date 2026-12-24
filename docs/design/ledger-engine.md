@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Ledger engine: Scarab's transaction rules outside the node
 
-**Status**: Proposal 2026-12-24; not implemented. It goes to independent review before any code. **No persisted format
+**Status**: Proposal 2026-12-24; not implemented. Revised after two rounds of independent review. **No persisted format
 changes** ([FMT-1](../design-rules.md#fmt-1)).
 
 Pins: cardano-ledger f649f975 and ouroboros-consensus 82ecba32, as the code it wraps cites them.
@@ -57,8 +57,13 @@ cannot come from different points. `at` refuses a slot whose epoch is not the st
 cover the slot. The epoch is the session's: a caller cannot pass another. A verdict at a later slot needs a state ticked
 to it, which this stage does not do.
 
+`at` also refuses an epoch geometry whose doubled stability window does not fit in 64 bits. The reference wraps there and
+Scarab computes exactly, so PPUP's `PPUpdateWrongEpoch` could be a refusal the reference does not give.
+
 **What `at` cannot check** is that the outputs are the whole set, or that no account was left out: an omitted account
-looks like an unregistered one. This is the caller's obligation, stated on the constructor. The type is
+looks like an unregistered one. Nor can it tell a history cut short from the reference's own forecast horizon at the
+session's point, and a script transaction with a later bound is refused at either. Both are the caller's obligations,
+stated on the constructor: a whole state, and the reference's forecast at that point. The type is
 `NewEpochState` and not `LedgerState` because the first is what a snapshot gives.
 
 **Two entry points, not a flag**, since they need different input. A block's transaction needs its index, which a
@@ -71,7 +76,8 @@ transaction may correct the validity flag.
 mapped by typed cause, in one total match: a missing era history or clock sample that Alonzo's UTXOS records inside
 `CollectErrors` is `Incomplete`; a decoder that ran out of stack is `Unreadable`, not `Malformed`; an evaluator that is
 unavailable is `Defect`; and `LedgerFailure.Undecodable`, which arrives as a defect but is the transaction's fault, is
-placed by whose bytes did not decode.
+placed by whose bytes did not decode. The same holds inside `CollectErrors`: a stored datum that does not read, which
+Babbage's script context reports as `AlonzoContextError.Undecodable`, is this build's defect and no verdict.
 
 `Accepted` with an invalid phase 2 is a transaction flagged `isValid = false` whose script fails: it pays its
 collateral. Input is the transaction's own CBOR, not the node-to-client wrapper; its body's original bytes are hashed
@@ -114,11 +120,12 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
 | Check | Expected |
 |---|---|
 | Dugite Conway LEDGER vectors through `inBlock`, from the original transaction bytes | What the existing suite expects: 932 cases, 930 decoded, 839 accepted with the recorded state after, 91 refused |
-| Amaru ledger-rules corpus, all 368 cases, both entry points | `submit` gives `LedgerRulesRun`'s MEMPOOL outcome; where it re-judges by LEDGER, `inBlock` gives that outcome, an acceptance as `Accepted` |
+| Amaru ledger-rules corpus, all 368 cases, `inBlock` on the case's own epoch and index | `LedgerRulesRun`'s verdict; where it re-judges by LEDGER, an acceptance is `Accepted` |
+| `submit` on the same cases | What `ConwayMempoolRun.applyTx` gives under `mkMempoolEnv`, with every failure |
 | Reader, through the node's and the engine's entry | The same result on detached records, trailing bytes, a projection failure and the three-field envelope |
 | A Shelley registration at an index above 0 | The pointer holds that index |
-| `isValid = false`, accepted | Spending and reference inputs remain, collateral is spent, Babbage's collateral return exists |
-| A slot in another epoch, a short era history, an unavailable evaluator, exhausted stack | No session or no verdict, never a refusal |
+| `isValid = false`, accepted | With collateral disjoint from the other inputs and a declared return: spending and reference inputs remain, collateral is spent, the return exists |
+| A slot in another epoch or outside the history, a doubled window past 64 bits, an unreadable stored datum, an unavailable evaluator, exhausted stack | No session or no verdict, never a refusal |
 | Class path | No `node`, `storage`, `consensus` or `network` class on the compile and runtime class paths, by a check shown to fail on a planted dependency |
 
 - **What these do not show.** Every Dugite environment has index 0, and its refusals record no failure names. The Amaru
