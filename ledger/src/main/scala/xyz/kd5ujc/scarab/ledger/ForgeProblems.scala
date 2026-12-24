@@ -73,10 +73,10 @@ enum EnvelopeField(val key: String):
   case Type extends EnvelopeField("type")
   case CborHex extends EnvelopeField("cborHex")
 
-/** The envelope types a pool's operator meets, as the tools write them (cardano-keys 112953f2 and
-  * 0250d360 `cardano-keys/test/Test/Cardano/Keys/Serialisation.hs:114-163`): the four the node
-  * reads, and those most easily given in their place, which a refusal can name because it matched
-  * the whole name.
+/** The envelope types a pool's operator meets, as the tools write them (cardano-keys 112953f2
+  * `cardano-keys/test/Test/Cardano/Keys/Serialisation.hs:114-163`): the four the node reads, and
+  * those most easily given in their place, which a refusal can name because it matched the whole
+  * name.
   */
 enum KeyEnvelopeType(val text: String):
   case VrfSigningKey extends KeyEnvelopeType("VrfSigningKey_PraosVRF")
