@@ -76,9 +76,11 @@ class PreprodSnapshotExportSuite extends CatsEffectSuite:
               ),
               -1L
             )
-            val originalMeta = SnapshotMeta.parse(Files.readString((original / "meta").toNioPath))
+            val originalMeta = SnapshotMeta.parse(
+              Bytes.fromArray(Files.readAllBytes((original / "meta").toNioPath))
+            )
             val writtenMeta = SnapshotMeta.parse(
-              Files.readString((report.directory / "meta").toNioPath)
+              Bytes.fromArray(Files.readAllBytes((report.directory / "meta").toNioPath))
             )
             assertEquals(writtenMeta, originalMeta)
             assertEquals(fingerprint(db), before)

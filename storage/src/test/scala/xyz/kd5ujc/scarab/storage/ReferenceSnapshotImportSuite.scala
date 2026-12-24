@@ -45,7 +45,9 @@ class ReferenceSnapshotImportSuite extends CatsEffectSuite:
                               Right(())
                             )
                             val meta = SnapshotMeta
-                              .parse(Files.readString((source / "meta").toNioPath))
+                              .parse(
+                                Bytes.fromArray(Files.readAllBytes((source / "meta").toNioPath))
+                              )
                               .fold(e => fail(e.toString), identity)
                             assertEquals(
                               SnapshotMeta.verify(meta, SnapshotCrc.of(state), summary.crc),

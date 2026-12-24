@@ -3483,10 +3483,13 @@ object Targets:
             .map(_.getBytes(UTF_8)) ++ Corpus.tricky
         ,
         probe("snapshot-meta") { bytes =>
-          SnapshotMeta.parse(new String(bytes.toArray, UTF_8)).foreach { meta =>
+          SnapshotMeta.parse(bytes).foreach { meta =>
             hit("snapshot-meta")
             req(
-              SnapshotMeta.encode(meta).flatMap(SnapshotMeta.parse) == Right(meta),
+              SnapshotMeta
+                .encode(meta)
+                .flatMap(text => SnapshotMeta.parse(Bytes.fromArray(text.getBytes(UTF_8)))) ==
+                Right(meta),
               "snapshot metadata round trip changes its fields"
             )
           }

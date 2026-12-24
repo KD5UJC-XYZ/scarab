@@ -693,6 +693,45 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
     }
   }
 
+  test("import reads the meta file as aeson does: a repeated key's first value, no invalid UTF-8") {
+    tempDir.use { root =>
+      for
+        input <- source(root, Era.Conway)
+        (ledger, db, _, _) = input
+        before <- IO(fingerprint(db))
+        meta = (ledger / "meta").toNioPath
+        run = attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+        written <- IO.blocking(JFiles.readString(meta))
+        // the snapshot's own metadata after a checksum of 0
+        _ <- IO.blocking(JFiles.writeString(meta, written.replaceFirst("\\{", "{\"checksum\":0,")))
+        repeated <- run
+        _ <- IO.blocking(
+          JFiles.write(
+            meta,
+            written.replaceFirst("\\{", "{\"x\":\"\u00e9\",").getBytes("ISO-8859-1")
+          )
+        )
+        invalid <- run
+        after <- IO(fingerprint(db))
+      yield
+        assert(
+          repeated.left.exists {
+            case Error.Metadata(MetaError.ChecksumMismatch(expected, _)) => expected == 0
+            case _                                                       => false
+          },
+          s"$repeated"
+        )
+        assert(
+          invalid.left.exists {
+            case Error.Metadata(MetaError.JsonSyntax(_)) => true
+            case _                                       => false
+          },
+          s"$invalid"
+        )
+        assertEquals(after, before)
+    }
+  }
+
   test(
     "SCLS file import publishes only at the exact immutable point and preserves source artifacts"
   ) {

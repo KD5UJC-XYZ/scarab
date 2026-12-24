@@ -4,7 +4,9 @@ package xyz.kd5ujc.scarab.storage.haskell.state
 import cats.{Eq, Show}
 import cats.derived.*
 import cats.syntax.all.*
-import io.circe.{Json, ParsingFailure}
+import io.circe.Json
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.json.{AesonFile, JsonPreview, NativeJson}
 
 /** Where the UTxO of a snapshot is kept (`SnapshotBackend`, `LedgerDB/Snapshots.hs:245-262`,
   * ouroboros-consensus 82ecba32); its name is in the `meta` file.
@@ -25,7 +27,7 @@ enum MetaField(val name: String) derives Eq, Show:
 
 /** Why a `meta` file is not read. */
 enum MetaError derives Eq, Show:
-  case JsonSyntax(cause: ParsingFailure)
+  case JsonSyntax(cause: NativeJson.DecodeError)
   case ExpectedObject(actual: Json)
   case MissingField(field: MetaField)
   case FieldTypeMismatch(field: MetaField, actual: Json)
@@ -45,8 +47,13 @@ enum MetaError derives Eq, Show:
   case ChecksumMismatch(expected: Long, actual: Long)
 
 object MetaError:
-  private given Eq[ParsingFailure] = Eq.fromUniversalEquals
-  private given Show[ParsingFailure] = Show.fromToString
+  private given Eq[NativeJson.DecodeError] = Eq.fromUniversalEquals
+  private given Show[NativeJson.DecodeError] = Show.show(_.message)
+
+  /** A value of the file is shown by its first characters: it nests as deep as the file does, and
+    * circe's own printer recurses.
+    */
+  private given Show[Json] = Show.show(JsonPreview.of(_))
 
 /** The `meta` file of a ledger snapshot (`SnapshotMetadata`, `LedgerDB/Snapshots.hs:223-243`): a
   * JSON object `{"backend": ..., "checksum": <word32>, "tablesCodecVersion": 1}`. The checksum is
@@ -106,10 +113,16 @@ object SnapshotMeta:
       )
     yield ()
 
-  /** The fields of the file, or what is wrong with it. */
-  def parse(text: String): Either[MetaError, SnapshotMeta] =
+  /** The fields of the file, or what is wrong with it: aeson's `eitherDecode` at `SnapshotMetadata`
+    * (`Snapshots.hs:361`, ouroboros-consensus 82ecba32; `:367` at 88ae3dbc, `:365` at ee9649b0), so
+    * the value is read first, then its fields, then the check for input after it.
+    */
+  def parse(file: Bytes): Either[MetaError, SnapshotMeta] =
+    AesonFile.decodeStrict(file)(fields)(MetaError.JsonSyntax(_))
+
+  // `FromJSON SnapshotMetadata` (`Snapshots.hs:238-243`, ouroboros-consensus 82ecba32)
+  private def fields(json: Json): Either[MetaError, SnapshotMeta] =
     for
-      json <- io.circe.parser.parse(text).left.map(e => MetaError.JsonSyntax(e))
       obj <- json.asObject.toRight(MetaError.ExpectedObject(json))
       name <- field(obj.apply(MetaField.Backend.name), MetaField.Backend)(_.asString)
       backend <- SnapshotBackend.named(name).toRight(MetaError.UnknownBackend(name))
