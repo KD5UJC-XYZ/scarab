@@ -1,9 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Preflight covers what CI runs on a pull request: every job and command step of a workflow that a pull request starts
-is either run by `scripts/preflight` too, or named here with the reason it is not. A step that CI gains fails this test
-until one of the two is decided, and so does an entry that no longer names a step."""
+"""Preflight runs the command steps CI runs on a pull request, or says why not: each `run` step of a workflow that a
+pull request starts is run by `scripts/preflight` too, or named in `NOT_RUN` with the reason it is not. A command step
+or job that CI gains fails this test until one of the two is decided, and so does an entry that no longer names one.
+Two things are not checked: a step that runs an action (`uses`), and the steps of a job that `NOT_RUN` names as a
+whole."""
+from collections import Counter
 from pathlib import Path
+import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -66,7 +71,7 @@ NOT_RUN = {
     ('.github/workflows/devnet-compose.yml', 'devnets'): f'{SEPARATE}; builds an image and runs devnets',
     ('.github/workflows/fuzz-gate.yml', 'detect'): 'decides which jobs run and checks nothing itself',
     ('.github/workflows/fuzz-gate.yml', 'seeds'): f'{SEPARATE}; a fuzz run',
-    ('.github/workflows/fuzz-gate.yml', 'gate'): 'the verdict of the job before it',
+    ('.github/workflows/fuzz-gate.yml', 'gate'): 'judges the logs of the seed jobs, which preflight does not run',
     ('.github/workflows/pr-policy.yml', 'metadata'): "reads the pull request's description, comments and reviews",
 }
 
@@ -83,6 +88,12 @@ def pull_request_steps(files):
             commands = [(path, name, step.get('name'), step['run']) for step in job.get('steps', []) if 'run' in step]
             found += commands or [(path, name, None, None)]
     return found
+
+
+def ambiguous(steps):
+    """The command steps whose name another command step of the same job has: an entry could mean either."""
+    names = Counter((path, job, step) for path, job, step, _ in steps)
+    return sorted(key for key, times in names.items() if times > 1)
 
 
 def undecided(steps):
@@ -104,6 +115,7 @@ class ParityTest(unittest.TestCase):
 
     def test_every_step_of_a_pull_request_is_run_by_preflight_or_explained(self):
         self.assertEqual(undecided(self.steps), ([], []))
+        self.assertEqual(ambiguous(self.steps), [])
 
     def test_a_new_step_or_job_fails_until_it_is_decided(self):
         ci = (ROOT / CI).read_text(encoding='utf-8')
@@ -114,6 +126,15 @@ class ParityTest(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertNotEqual(text, ci)
                 self.assertEqual(undecided(pull_request_steps([(CI, text)]))[0], [expected])
+
+    def test_a_second_step_of_one_name_is_refused(self):
+        name = 'Python guards (scripts/guards.json)'
+        ci = (ROOT / CI).read_text(encoding='utf-8')
+        step = f'      - name: {name}\n'
+        twice = ci.replace(step, f'{step}        run: make check\n{step}')
+        steps = pull_request_steps([(CI, twice)])
+        self.assertEqual(undecided(steps)[0], [], 'its name alone does not tell it from the decided one')
+        self.assertEqual(ambiguous(steps), [(CI, 'scripts', name)])
 
     def test_preflight_runs_the_command_of_each_shared_step(self):
         for key, command in SHARED.items():
@@ -166,6 +187,54 @@ class ScriptTestsTest(unittest.TestCase):
         for codes in ((1,), (0, 1)):
             status, ran = self.statuses(*codes)
             self.assertEqual((status, len(ran)), (3, len(codes)), 'no test ran')
+
+
+    def test_an_environment_that_cannot_be_started_is_incomplete_with_its_cause(self):
+        def unstartable(command, **_):
+            raise OSError('no such interpreter')
+
+        for name, patched, run in (
+                ('temporary directory', {'side_effect': OSError('no space left')}, subprocess.run),
+                ('launch', {'wraps': tempfile.TemporaryDirectory}, unstartable)):
+            with self.subTest(name), mock.patch.object(script_tests.tempfile, 'TemporaryDirectory', **patched), \
+                    mock.patch('sys.stderr', new=io.StringIO()) as said:
+                self.assertEqual(script_tests.main([], run), 3)
+                self.assertRegex(said.getvalue(), 'INCOMPLETE: .*(no space left|no such interpreter)')
+
+    def test_the_repository_that_git_s_variables_name_is_not_touched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clean = script_tests.test_environment(os.environ)
+            identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com']
+
+            def git(where, *args, env=clean):
+                return subprocess.run(['git', '-C', str(where), *identity, *args], env=env, check=True, text=True,
+                                      capture_output=True).stdout
+
+            outer, fixture = Path(tmp) / 'outer', Path(tmp) / 'fixture'
+            for repository in (outer, fixture):
+                git(tmp, 'init', '-q', str(repository))
+                git(repository, 'commit', '--allow-empty', '-qm', 'first')
+                (repository / 'file').write_text(repository.name)
+            git(outer, 'add', 'file')
+            index = (outer / '.git/index').read_bytes()
+            head = git(outer, 'rev-parse', 'HEAD')
+            calls = []
+
+            def run(command, *, env, **_):
+                calls.append(command)
+                if 'unittest' in command:  # what a fixture of the tests does
+                    git(fixture, 'add', 'file', env=env)
+                    git(fixture, 'commit', '-qm', 'second', env=env)
+                return subprocess.CompletedProcess(command, 0)
+
+            hook = {'GIT_DIR': str(outer / '.git'), 'GIT_INDEX_FILE': str(outer / '.git/index'),
+                    'GIT_WORK_TREE': str(outer)}
+            with mock.patch.dict(os.environ, hook):
+                self.assertEqual(script_tests.main([], run), 0)
+            self.assertEqual(len(calls), 3)
+            self.assertEqual((outer / '.git/index').read_bytes(), index)
+            self.assertEqual(git(outer, 'rev-parse', 'HEAD'), head)
+            self.assertEqual(git(fixture, 'log', '--format=%s').split(), ['second', 'first'])
 
 
 class PreflightStepsTest(unittest.TestCase):

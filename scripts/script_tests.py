@@ -8,6 +8,10 @@ It makes a virtual environment in a temporary directory, installs the pinned cha
 (`scripts/release/requirements.txt`, by hash; the changelog tests render the fragments of `changes/` with it), runs
 `unittest discover -s scripts/tests` with the options given, and removes the environment. The tests need no Docker.
 
+The tests make Git repositories of their own, so the variables that name a repository, its index or its configuration
+to Git (`git rev-parse --local-env-vars`; a Git hook has them set) are not passed on: they would turn a fixture's
+`git -C <fixture>` to the caller's repository.
+
 Exit status: 0 when every test passed, 1 when one failed, 3 (INCOMPLETE) when the environment could not be made, as
 without a network, and no test ran.
 
@@ -15,6 +19,7 @@ Pure standard library.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 import os
 import subprocess
@@ -33,14 +38,33 @@ def environment(directory: Path) -> list[list[str]]:
              '-r', REQUIREMENTS]]
 
 
+def test_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    """`environ` without Git's repository-local variables, and with no byte code written into the checkout."""
+    # `rev-parse` answers from its own list, whatever these variables say
+    local = subprocess.run(['git', 'rev-parse', '--local-env-vars'], check=True, capture_output=True, text=True).stdout
+    return {**{k: v for k, v in environ.items() if k not in local.split()}, 'PYTHONDONTWRITEBYTECODE': '1'}
+
+
+def incomplete(why: object) -> int:
+    print(f'INCOMPLETE: the test environment was not made ({why}), no test ran', file=sys.stderr)
+    return INCOMPLETE
+
+
 def main(argv: list[str], run=subprocess.run) -> int:
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
-    with tempfile.TemporaryDirectory(prefix='scarab-script-tests-') as scratch:
-        directory = Path(scratch) / 'venv'
+    try:
+        env = test_environment(os.environ)
+        scratch = tempfile.TemporaryDirectory(prefix='scarab-script-tests-', ignore_cleanup_errors=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        return incomplete(error)
+    with scratch:
+        directory = Path(scratch.name) / 'venv'
         for command in environment(directory):
-            if run(command, cwd=ROOT, env=env, check=False).returncode != 0:
-                print(f'INCOMPLETE: the test environment was not made ({REQUIREMENTS}), no test ran', file=sys.stderr)
-                return INCOMPLETE
+            try:
+                status = run(command, cwd=ROOT, env=env, check=False).returncode
+            except OSError as error:
+                return incomplete(error)
+            if status != 0:
+                return incomplete(f'{Path(command[0]).name} exited {status}, {REQUIREMENTS}')
         tests = [str(directory / 'bin/python'), '-m', 'unittest', 'discover', '-s', 'scripts/tests', *argv]
         return 0 if run(tests, cwd=ROOT, env=env, check=False).returncode == 0 else 1
 

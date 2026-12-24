@@ -48,13 +48,16 @@ Usage: python3 scripts/check_crypto_guard.py [repo-root]
 Exit 0 when every reference is contained; 1 with the offending files listed.
 """
 
+import os
 import re
 import sys
 from pathlib import Path
 
 NEEDLES = ("Draft03Math", "Ed25519Point")
 PACKAGE = "xyz.kd5ujc.scarab.crypto.vrf"
-EXCLUDE_DIRS = {"target", ".git", ".cache", "fixtures"}
+# Directories not descended into, by their name below the root: `.workspace` is ignored by Git and holds other work,
+# nested worktrees among it.
+EXCLUDE_DIRS = {"target", ".git", ".cache", ".workspace", "fixtures"}
 ROOTS = ("main", "test")
 LANGS = ("scala", "java")
 # The package path relative to the language directory.
@@ -120,11 +123,13 @@ def verify_allowed(path: Path, root: Path) -> bool:
 
 
 def sources(root: Path):
-    for path in root.rglob("*"):
-        if any(part in EXCLUDE_DIRS for part in path.parts):
-            continue
-        if path.is_file() and path.suffix in (".scala", ".java"):
-            yield path
+    # names below the root only: the root itself may lie in a directory of an excluded name, as a worktree does
+    for directory, below, files in os.walk(root):
+        below[:] = sorted(name for name in below if name not in EXCLUDE_DIRS)
+        for name in sorted(files):
+            path = Path(directory, name)
+            if path.suffix in (".scala", ".java") and path.is_file():
+                yield path
 
 
 def violations(root: Path):
