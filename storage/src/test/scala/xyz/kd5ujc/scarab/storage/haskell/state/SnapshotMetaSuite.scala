@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell.state
 
-import cats.syntax.all.*
 import io.circe.Json
 import java.nio.charset.StandardCharsets.{ISO_8859_1, UTF_8}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.json.NativeJson
+import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NativeJson, NumberError, Scientific}
 
 class SnapshotMetaSuite extends FunSuite:
   private def parsed(text: String): Either[MetaError, SnapshotMeta] =
@@ -40,47 +39,52 @@ class SnapshotMetaSuite extends FunSuite:
     }
   }
 
-  test("mistyped fields retain their field and original JSON value") {
-    val cases = Vector(
-      MetaField.Backend -> Vector(Json.Null, Json.True, Json.fromInt(1), Json.arr()),
-      MetaField.Checksum -> Vector(
-        Json.Null,
-        Json.True,
-        Json.fromString("1"),
-        Json.fromBigDecimal(BigDecimal("1.5")),
-        Json.arr()
-      ),
-      MetaField.TablesCodecVersion -> Vector(
-        Json.Null,
-        Json.False,
-        Json.fromString("1"),
-        Json.fromBigDecimal(BigDecimal("1.5")),
-        Json.obj()
+  test("a backend that is not a string retains its JSON value") {
+    Vector(Json.Null, Json.True, Json.fromInt(1), Json.arr()).foreach { json =>
+      assertEquals(
+        parsed(changed(MetaField.Backend, json)),
+        Left(MetaError.FieldTypeMismatch(MetaField.Backend, json))
       )
-    )
-    cases.foreach { (field, values) =>
-      values.foreach { json =>
-        assertEquals(
-          parsed(changed(field, json)),
-          Left(MetaError.FieldTypeMismatch(field, json))
-        )
-      }
     }
   }
 
-  test("range, backend and version failures remain distinct from field type failures") {
-    for crc <- Vector(BigInt(-1), BigInt(1) << 32) do
-      assertEquals(
-        parsed(changed(MetaField.Checksum, Json.fromBigInt(crc))),
-        Left(MetaError.BadChecksum(crc))
+  // `parseBoundedIntegral` at `Word32` and `Word8`: the number fails before the version is looked at
+  test("a checksum that is no Word32 and a version that is no Word8 fail as numbers") {
+    def refused(field: MetaField, number: String): Either[MetaError, SnapshotMeta] =
+      val values = Map(MetaField.Checksum -> "7", MetaField.TablesCodecVersion -> "1")
+        .updated(field, number)
+      parsed(
+        s"""{"backend":"utxohd-mem","checksum":${values(
+            MetaField.Checksum
+          )},"tablesCodecVersion":${values(MetaField.TablesCodecVersion)}}"""
       )
+    val words = Vector(
+      (MetaField.Checksum, 32, Scientific(BigInt(1) << 32, 0)),
+      (MetaField.TablesCodecVersion, 8, Scientific(256, 0))
+    )
+    words.foreach { (field, bits, above) =>
+      val cases = Vector(
+        above.coefficient.toString -> NumberError.NotWord(bits, above),
+        "-1" -> NumberError.NotWord(bits, Scientific(-1, 0)),
+        "1.5" -> NumberError.NotWord(bits, Scientific(15, -1)),
+        "1e300000" -> NumberError.NotWord(bits, Scientific(1, 300000)),
+        "\"1\"" -> NumberError.TypeMismatch(JsonKind.String),
+        "null" -> NumberError.TypeMismatch(JsonKind.Null)
+      )
+      cases.foreach((text, cause) =>
+        assertEquals(refused(field, text), Left(MetaError.Number(field, cause)), text)
+      )
+    }
+  }
+
+  test("an unknown backend and a Word8 other than 1 have refusals of their own") {
     assertEquals(
       parsed(changed(MetaField.Backend, Json.fromString("rocks"))),
       Left(MetaError.UnknownBackend("rocks"))
     )
-    for version <- Vector(BigInt(-1), BigInt(0), BigInt(2), BigInt(1) << 80) do
+    for version <- Vector(0, 2, 255) do
       assertEquals(
-        parsed(changed(MetaField.TablesCodecVersion, Json.fromBigInt(version))),
+        parsed(changed(MetaField.TablesCodecVersion, Json.fromInt(version))),
         Left(MetaError.UnknownTablesCodecVersion(version))
       )
   }
@@ -100,7 +104,7 @@ class SnapshotMetaSuite extends FunSuite:
     )
     assertEquals(
       parsed("""{"backend":"utxohd-mem","checksum":-1}"""),
-      Left(MetaError.BadChecksum(-1))
+      Left(MetaError.Number(MetaField.Checksum, NumberError.NotWord(32, Scientific(-1, 0))))
     )
   }
 
@@ -155,7 +159,7 @@ class SnapshotMetaSuite extends FunSuite:
       null,
       () =>
         shown = Vector(deep, s"""{"backend":$deep}""").map(
-          parsed(_).fold(_.show, meta => fail(s"accepted: $meta"))
+          parsed(_).fold(_.message, meta => fail(s"accepted: $meta"))
         ),
       "small-stack",
       256L * 1024

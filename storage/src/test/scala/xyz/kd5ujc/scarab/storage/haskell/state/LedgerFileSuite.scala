@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.state.{StateGen as _, *}
 import xyz.kd5ujc.scarab.consensus.state.StateGen as ConsensusGen
 import xyz.kd5ujc.scarab.consensus.state.StateGen.given
+import xyz.kd5ujc.scarab.ledger.json.{NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.given
@@ -413,7 +414,9 @@ class LedgerFileSuite extends ScalaCheckSuite:
       parsed(
         """{"backend":"utxohd-mem","checksum":4294967296,"tablesCodecVersion":1}"""
       ),
-      Left(MetaError.BadChecksum(BigInt(4294967296L)))
+      Left(
+        MetaError.Number(MetaField.Checksum, NumberError.NotWord(32, Scientific(4294967296L, 0)))
+      )
     )
     assertEquals(
       parsed("""{"backend":"utxohd-mem","checksum":1,"tablesCodecVersion":2}"""),

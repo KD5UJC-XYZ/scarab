@@ -32,5 +32,14 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def storage.haskell.state.MetaError#message",
+    "given storage.haskell.state.MetaError.given_Show_MetaError"
+   ],
+   "reason": "the typed refusals of a meta file as text for a log; the reference carries aeson's text"
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/SnapshotMeta.scala"
 }

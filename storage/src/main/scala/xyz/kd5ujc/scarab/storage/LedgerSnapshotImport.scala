@@ -79,7 +79,7 @@ object LedgerSnapshotImport:
     case NotYet(part: xyz.kd5ujc.scarab.protocol.DijkstraNotYet)
     def message: String = this match
       case Storage(e)  => e.message
-      case Metadata(e) => s"Metadata(${e.show})"
+      case Metadata(e) => s"the snapshot's meta file is refused: ${e.message}"
       case State(build, e) =>
         s"the ledger state does not decode completely in the layout of the reference build ${build.describe}: ${e.render}"
       case other => other.toString
@@ -274,7 +274,7 @@ object LedgerSnapshotImport:
         _ <- SnapshotPoint
           .check[F](ownedDb, config.identity, anchor, file.era, config.byronEpochSlots)
         metaFile <- files.readAll(source / "meta").compile.to(Array)
-        meta <- lift(SnapshotMeta.parse(Bytes.fromArray(metaFile)).leftMap(Error.Metadata(_)))
+        meta <- lift(SnapshotMeta.parse(Bytes.wrap(metaFile)).leftMap(Error.Metadata(_)))
         _ <- lift(
           Either.cond(
             meta.backend == SnapshotBackend.InMemory,
