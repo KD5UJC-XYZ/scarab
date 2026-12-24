@@ -33,6 +33,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   StoredGovError
 }
 import xyz.kd5ujc.scarab.ledger.state.*
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, ReferenceBuild}
 
 /** The translation of a Conway new-epoch state into Dijkstra (`TranslateEra DijkstraEra`,
@@ -416,7 +417,8 @@ class DijkstraTranslationSuite extends FunSuite:
       (a.es.ls.utxo.deposited, a.es.ls.utxo.fees, a.es.ls.utxo.donation),
       (b.es.ls.utxo.deposited, b.es.ls.utxo.fees, b.es.ls.utxo.donation)
     )
-    assertEquals((a.epoch, a.bprev, a.bcur, a.ru, a.pd), (b.epoch, b.bprev, b.bcur, b.ru, b.pd))
+    assertEquals((a.epoch, a.bprev, a.bcur, a.pd), (b.epoch, b.bprev, b.bcur, b.pd))
+    assertSame(a.ru, b.ru)
     // pool 0 re-registers with its own key, which is counted once
     assertEquals(
       a.es.ls.cert.pState.vrfKeyHashes,

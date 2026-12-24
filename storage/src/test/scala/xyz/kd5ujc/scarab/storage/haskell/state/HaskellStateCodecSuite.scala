@@ -12,6 +12,7 @@ import xyz.kd5ujc.scarab.ledger.era.ProposalsReadError
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.LedgerStateGen.given
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.given
 import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation, DecodeError, Writer}
 
@@ -514,7 +515,7 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
   test("a typed mid-pulse reward update round trips and refuses invalid pulse sizes") {
     val state = StateGen.rewardUpdate.sample.getOrElse(fail("no update"))
     val written = pulsingRewUpdate.encodeUnchecked(state)
-    assertEquals(readOk(pulsingRewUpdate, written), state)
+    assertSame(readOk(pulsingRewUpdate, written), state)
     assert(rewardPulseSize.decodeBytes(hex("00")) match {
       case Left(DecodeError(DecodeError.Kind.Domain(VocabError.OutOfRange(_, _)), _, _, _)) => true
       case _                                                                                => false
