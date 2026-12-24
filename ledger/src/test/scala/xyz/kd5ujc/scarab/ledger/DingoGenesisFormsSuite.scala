@@ -8,8 +8,10 @@ import xyz.kd5ujc.scarab.ledger.state.{BlsKey, PoolParamsBlsKey}
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 /** The genesis forms of Dingo's post-quantum prototype that the Leios build reads on this branch:
-  * the pool's `leiosKey` in base64 (gouroboros 21e6ecb575 `ledger/common/certs.go:640-644`) and
-  * cost-model lists longer than the initial count (`ledger/alonzo/pparams.go:252-293`). The key is
+  * the pool's `leiosKey` in base64 (gouroboros 21e6ecb575 `ledger/common/certs.go:640-644`),
+  * cost-model lists longer than the initial count (`ledger/alonzo/pparams.go:252-293`) and, on a
+  * network whose Shelley genesis enables the post-quantum gate, the PlutusV2 model of the Alonzo
+  * genesis's top-level `costModels` ([[GenesisCostModels.dingoPlutusV2]], a Deviation). The key is
   * a devnet pool's public voting key, written by dingo 615343434b's `pqnet` generator.
   */
 class DingoGenesisFormsSuite extends FunSuite:
@@ -125,4 +127,129 @@ class DingoGenesisFormsSuite extends FunSuite:
         Left(CostModelProblem.ParameterCount(CostModelLanguage.PlutusV3, 350, 251))
       )
     }
+  }
+
+  private def descending(n: Int): Vector[Long] = Vector.tabulate(n)(i => (1000 + n - i).toLong)
+
+  private def values(v: Vector[Long]): Json = Json.fromValues(v.map(Json.fromLong))
+
+  private val v1 = Vector.tabulate(332)(_.toLong)
+  private val v2 = descending(332)
+
+  /** The Alonzo genesis of the quantum-dingo network's form: PlutusV1 and PlutusV2 lists of 332 at
+    * the top level, no `extraConfig`.
+    */
+  private def quantumDingo(plutusV2: Vector[Long], extra: Option[Json] = None): Json =
+    Json.fromJsonObject(
+      io.circe.JsonObject
+        .fromIterable(
+          Vector(
+            "costModels" -> Json.obj("PlutusV1" -> values(v1), "PlutusV2" -> values(plutusV2))
+          ) ++ extra.map("extraConfig" -> _)
+        )
+    )
+
+  /** A Shelley genesis with a `pqCrypto` object, or none; the quantum-dingo network's object is
+    * below.
+    */
+  private def shelley(gate: Option[Json]): Json =
+    Json.fromFields(gate.map("pqCrypto" -> _))
+
+  private val quantumDingoGate = Json.obj(
+    "enabled" -> Json.True,
+    "kes" -> Json.fromString("hashed-compact-sum6-fn-dsa-512"),
+    "opcertReuse" -> Json.True,
+    "vrfParamsSeed" -> Json.fromString(
+      "d7fef62e08b9884d9a205e1586d5a1e72653e324ed7b2ab55dbefbd8c87796ed"
+    )
+  )
+
+  private def injected(
+      build: ReferenceBuild,
+      alonzo: Json,
+      gate: Option[Json]
+  ): Either[ConfigError, Map[Int, Vector[BigInt]]] =
+    given ReferenceBuild = build
+    GenesisPqCrypto.of(shelley(gate)).flatMap(ProtocolParams.injectedCostModels(alonzo, _))
+
+  test("a post-quantum network's start injects the top-level PlutusV2 model as the file lists it") {
+    val models = injected(ReferenceBuild.Leios, quantumDingo(v2), Some(quantumDingoGate))
+    assertEquals(models.map(_.keySet), Right(Set(CostModelLanguage.PlutusV2.tag)))
+    assertEquals(
+      models.map(_.get(CostModelLanguage.PlutusV2.tag)),
+      Right(Some(v2.map(BigInt(_)))),
+      "the PlutusV2 model is the file's 332 values in order"
+    )
+  }
+
+  test("the Leios build without the gate, or with it disabled, reads no top-level PlutusV2") {
+    val disabled = Json.obj("enabled" -> Json.False)
+    Vector(None, Some(Json.Null), Some(disabled)).foreach { gate =>
+      assertEquals(
+        injected(ReferenceBuild.Leios, quantumDingo(v2), gate),
+        Right(Map.empty[Int, Vector[BigInt]]),
+        s"gate $gate"
+      )
+    }
+  }
+
+  test("the 11.1 and 11.2 builds read no top-level PlutusV2, whatever the Shelley genesis holds") {
+    val reference = Json.obj(
+      "costModels" -> Json
+        .obj("PlutusV1" -> values(descending(166)), "PlutusV2" -> values(descending(175)))
+    )
+    for
+      build <- Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2)
+      gate <- Vector(None, Some(quantumDingoGate))
+    do
+      assertEquals(
+        injected(build, reference, gate),
+        Right(Map.empty[Int, Vector[BigInt]]),
+        s"$build, gate $gate"
+      )
+  }
+
+  test("the extraConfig models replace the top-level PlutusV2 model, as Dingo's overlay does") {
+    val extraV2 = descending(175)
+    val extraV3 = descending(251)
+    val extra = Json.obj(
+      "costModels" -> Json.obj("PlutusV2" -> values(extraV2), "PlutusV3" -> values(extraV3))
+    )
+    val models =
+      injected(ReferenceBuild.Leios, quantumDingo(v2, Some(extra)), Some(quantumDingoGate))
+    assertEquals(
+      models.map(_.get(CostModelLanguage.PlutusV2.tag)),
+      Right(Some(extraV2.map(BigInt(_)))),
+      "extraConfig's PlutusV2"
+    )
+    assertEquals(
+      models.map(_.get(CostModelLanguage.PlutusV3.tag)),
+      Right(Some(extraV3.map(BigInt(_)))),
+      "extraConfig's PlutusV3"
+    )
+    assertEquals(
+      injected(ReferenceBuild.Leios, quantumDingo(v2, Some(extra)), None),
+      models,
+      "without the gate the extraConfig models are the same"
+    )
+  }
+
+  test("a post-quantum network's top-level PlutusV2 list shorter than its count is refused") {
+    assertEquals(
+      injected(ReferenceBuild.Leios, quantumDingo(descending(174)), Some(quantumDingoGate)).left
+        .map(_.problem),
+      Left(
+        ConfigProblem.GenesisCostModel(
+          CostModelProblem.ParameterCount(CostModelLanguage.PlutusV2, 174, 175)
+        )
+      )
+    )
+  }
+
+  test("a post-quantum network's genesis without a top-level PlutusV2 injects none") {
+    val noV2 = Json.obj("costModels" -> Json.obj("PlutusV1" -> values(v1)))
+    assertEquals(
+      injected(ReferenceBuild.Leios, noV2, Some(quantumDingoGate)),
+      Right(Map.empty[Int, Vector[BigInt]])
+    )
   }

@@ -6,6 +6,7 @@ import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.pq.PqCrypto
 import xyz.kd5ujc.scarab.consensus.state.{EraLedgerState, MirrorExtras, MirrorProvenance}
 import xyz.kd5ujc.scarab.ledger.{ConfigProblem, CostModelProblem, GenesisState, ProtocolParams, Ptr}
 import xyz.kd5ujc.scarab.ledger.rules.{
@@ -835,12 +836,79 @@ class GenesisStartSuite extends FunSuite:
 
   test("the injected cost models override the current parameters' only") {
     val injected = ProtocolParams
-      .injectedCostModels(json("alonzo-genesis.json"))
+      .injectedCostModels(json("alonzo-genesis.json"), PqCrypto.Disabled)
       .fold(e => fail(e.message), identity)
     assert(injected.contains(1))
     assertEquals(nes.es.ls.utxo.gov.curPParams.costModels.get(1), injected.get(1))
     assertEquals(nes.es.ls.utxo.gov.prevPParams.costModels.get(1), None)
     assertEquals(nes.es.ls.utxo.gov.drepPulsing.ratify.enact.params.costModels.get(1), None)
+  }
+
+  /** The Dijkstra devnet's genesis in the quantum-dingo network's form: its `extraConfig` PlutusV1
+    * and PlutusV2 models at the top level of `costModels`, no `extraConfig`, and, with `gate`, the
+    * network's `pqCrypto` object in the Shelley genesis; the configuration's hashes are dropped.
+    */
+  private def quantumDingoForm(gate: Boolean): String => Option[Array[Byte]] =
+    val dir = Path.of("fixtures", "dijkstra-devnet-w49", "genesis")
+    val pqCrypto = Json.obj(
+      "enabled" -> Json.True,
+      "kes" -> Json.fromString("hashed-compact-sum6-fn-dsa-512"),
+      "opcertReuse" -> Json.True,
+      "vrfParamsSeed" -> Json.fromString(
+        "d7fef62e08b9884d9a205e1586d5a1e72653e324ed7b2ab55dbefbd8c87796ed"
+      )
+    )
+    def edit(name: String, j: Json): Json = name match
+      case "config.json" => j.mapObject(_.filterKeys(k => !k.endsWith("Hash")))
+      case "alonzo-genesis.json" =>
+        val extra = j.hcursor.downField("extraConfig").downField("costModels")
+        j.mapObject(
+          _.remove("extraConfig").add(
+            "costModels",
+            Json.obj(
+              "PlutusV1" -> extra.downField("PlutusV1").focus.getOrElse(fail("no PlutusV1")),
+              "PlutusV2" -> extra.downField("PlutusV2").focus.getOrElse(fail("no PlutusV2"))
+            )
+          )
+        )
+      case "shelley-genesis.json" if gate => j.mapObject(_.add("pqCrypto", pqCrypto))
+      case _                              => j
+    name =>
+      Option.when(Files.exists(dir.resolve(name))) {
+        val bytes = Files.readAllBytes(dir.resolve(name))
+        parser
+          .parse(new String(bytes, "UTF-8"))
+          .toOption
+          .fold(bytes)(j => edit(name, j).noSpaces.getBytes("UTF-8"))
+      }
+
+  test("a post-quantum network's start holds the Alonzo genesis's top-level PlutusV2 model") {
+    val alonzo = quantumDingoForm(gate = true)("alonzo-genesis.json")
+      .flatMap(b => parser.parse(new String(b, "UTF-8")).toOption)
+      .getOrElse(fail("no Alonzo genesis"))
+    def model(language: String) =
+      alonzo.hcursor
+        .downField("costModels")
+        .downField(language)
+        .as[Vector[BigInt]]
+        .fold(e => fail(e.message), identity)
+    def start(gate: Boolean) = conwayOf(
+      NodeSetup
+        .fromFiles(ReferenceBuild.Leios)(quantumDingoForm(gate))
+        .fold(e => fail(e.message), identity)
+    )
+    val pq = start(gate = true).es.ls.utxo.gov
+    assertEquals(model("PlutusV2").size, 332)
+    assertEquals(pq.curPParams.costModels.get(1), Some(model("PlutusV2")), "the file's PlutusV2")
+    assertEquals(pq.curPParams.costModels.get(0), Some(model("PlutusV1")), "the file's PlutusV1")
+    assertEquals(pq.prevPParams.costModels.get(1), None, "the previous parameters' PlutusV2")
+    val plain = start(gate = false).es.ls.utxo.gov
+    assertEquals(plain.curPParams.costModels.get(1), None, "without the gate, no PlutusV2")
+    assertEquals(
+      plain.curPParams.costModels - 1,
+      pq.curPParams.costModels - 1,
+      "the other languages are the same with and without the gate"
+    )
   }
 
   /** A chain that starts in Conway is carried from Shelley through every era to Conway at its first

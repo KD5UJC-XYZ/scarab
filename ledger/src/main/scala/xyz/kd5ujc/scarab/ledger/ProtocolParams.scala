@@ -7,6 +7,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.ledger.json.BoundedRatio
 import io.circe.{ACursor, Decoder, Json}
 import xyz.kd5ujc.scarab.codec.Node
+import xyz.kd5ujc.scarab.crypto.pq.PqCrypto
 import xyz.kd5ujc.scarab.ledger.ConfigError
 import xyz.kd5ujc.scarab.ledger.Nonce
 import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
@@ -257,14 +258,19 @@ object ProtocolParams:
 
   /** The cost models the Alonzo genesis injects (`aecCostModels` of its `extraConfig`, which
     * `alonzoInjectCostModels` lays over the current parameters' models, cardano-ledger f649f975
-    * `Alonzo/Transition.hs:47-66`), by language index.
+    * `Alonzo/Transition.hs:47-66`), by language index. On a network of Dingo's post-quantum
+    * prototype they are laid over the top-level PlutusV2 model
+    * ([[GenesisCostModels.dingoPlutusV2]], a Deviation read on this branch only), which the start
+    * then injects with them; elsewhere they are the reference's alone.
     */
-  def injectedCostModels(alonzo: Json)(using
+  def injectedCostModels(alonzo: Json, network: PqCrypto)(using
       ReferenceBuild
   ): Either[ConfigError, Map[Int, Vector[BigInt]]] =
-    GenesisCostModels
-      .alonzo(alonzo)
-      .bimap(genesisCostModel, _.extra.getOrElse(GenesisCostModels.Models.empty).flatten)
+    (for
+      models <- GenesisCostModels.alonzo(alonzo)
+      dingo <- GenesisCostModels.dingoPlutusV2(alonzo, network)
+    yield dingo.updated(models.extra.getOrElse(GenesisCostModels.Models.empty)).flatten)
+      .leftMap(genesisCostModel)
 
   private def genesis(
       shelley: Json,

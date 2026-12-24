@@ -9,6 +9,7 @@ import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.crypto.pq.PqCrypto
 import xyz.kd5ujc.scarab.ledger.{
   CommitteeAuth,
   ConwayGenesis,
@@ -331,7 +332,7 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
       )(using xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
     )
     val injected = right("the injected cost models")(
-      ProtocolParams.injectedCostModels(alonzo)(using
+      ProtocolParams.injectedCostModels(alonzo, PqCrypto.Disabled)(using
         xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
       )
     )

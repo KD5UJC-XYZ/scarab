@@ -96,7 +96,8 @@ object GenesisStartError:
   * @param delegs
   *   the Conway genesis `delegs`
   * @param costModels
-  *   the Alonzo genesis `extraConfig.costModels`, by language index
+  *   the Alonzo genesis `extraConfig.costModels`, by language index, over the top-level PlutusV2
+  *   model on a network whose Shelley genesis enables Dingo's post-quantum gate
   *   ([[node.ProtocolParams.injectedCostModels]])
   */
 /** A stake pool of the genesis: its parameters as the 11.1 `StakePoolParams` holds them, and the
@@ -294,7 +295,8 @@ object GenesisInjections:
         drepKey,
         drepValue(Vector("extraConfig", "initialDReps", "data"))
       )
-      costModels <- node.ProtocolParams.injectedCostModels(files.alonzo)
+      network <- node.GenesisPqCrypto.of(files.shelley)
+      costModels <- node.ProtocolParams.injectedCostModels(files.alonzo, network)
     yield GenesisInjections(
       mainnet,
       InjectionSource(funds, fundsExtra),

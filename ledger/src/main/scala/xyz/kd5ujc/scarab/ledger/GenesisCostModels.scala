@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import io.circe.{Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.DomainError
+import xyz.kd5ujc.scarab.crypto.pq.PqCrypto
 import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKey, JsonPreview, Scientific}
 import xyz.kd5ujc.scarab.plutus.ParamNames
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -196,6 +197,37 @@ object GenesisCostModels:
         yield models
       }
       .map(_.flatten)
+
+  /** The PlutusV2 model of the Alonzo genesis's top-level `costModels` on a network of Dingo's
+    * post-quantum prototype (`network` enabled), and no model on any other network.
+    *
+    * A Deviation from the reference, read on this branch only; it must not reach main as it is. The
+    * reference parses that object for PlutusV1 alone, so a PlutusV2 model there is not read
+    * (`parseCostModels False [PlutusV1]`, cardano-ledger df9c5805
+    * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Genesis.hs:225`, the same line at f649f975; only
+    * the listed languages are parsed, `libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/
+    * CostModels.hs:152-157`), as [[alonzoBase]] mirrors. Dingo's library reads every language the
+    * object names (gouroboros 30c41160dd48, the version dingo 14accd2 builds with,
+    * `ledger/alonzo/genesis.go:58-106`), puts each in the Alonzo parameters, refusing only a model
+    * shorter than its language's count (`ledger/alonzo/pparams.go:39-43, 255-303`), and the later
+    * eras carry them (`ledger/babbage/pparams.go:401`, `ledger/conway/pparams.go:1354`, dingo
+    * `ledger/eras/dijkstra.go:118-121`). The model is read here as [[parse]] reads the PlutusV1
+    * one, a list of at least the initial count taken whole under the Leios build
+    * ([[longerListTaken]]); the list is the form of the network's file, and the object form was not
+    * compared with Dingo's reader. The chain's start takes it beneath the `extraConfig` models
+    * ([[ProtocolParams.injectedCostModels]]), which replace it as Dingo's overlay does
+    * (`ApplyExtraConfigCostModels`, `ledger/alonzo/pparams.go:314-350`).
+    */
+  def dingoPlutusV2(genesis: Json, network: PqCrypto)(using
+      ReferenceBuild
+  ): Either[CostModelProblem, Models] = network match
+    case PqCrypto.Disabled => Right(Models.empty)
+    case _: PqCrypto.Enabled =>
+      for
+        o <- genesis.asObject.toRight(CostModelProblem.NotObject(genesis))
+        raw <- o("costModels").toRight(CostModelProblem.MissingField("costModels"))
+        models <- parse(lenient = false, Vector(CostModelLanguage.PlutusV2), raw)
+      yield models
 
   /** `.:?`: a key that is absent or null has no value. */
   private def present(o: JsonObject, key: String): Option[Json] = o(key).filterNot(_.isNull)

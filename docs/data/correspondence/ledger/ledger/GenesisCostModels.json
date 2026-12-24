@@ -94,6 +94,35 @@
     }
    ]
   },
+  "def ledger.GenesisCostModels.dingoPlutusV2": {
+   "class": "Deviation",
+   "digest": "f453a1ad238f8358",
+   "note": "read on the pq-prototype branch only, on a network whose Shelley genesis enables the post-quantum gate: the Alonzo genesis's top-level PlutusV2 model, parsed as parseCostModels parses PlutusV1, which the reference does not read there (it parses that object for PlutusV1 alone); Dingo's prototype reads it (gouroboros 30c41160dd48 ledger/alonzo/genesis.go:58-106, pparams.go:255-303). Not to be carried to main as it is",
+   "record": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisCostModels.scala",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Genesis.hs",
+     "lines": [
+      225,
+      225
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
+     "symbol": "parseCostModels"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/CostModels.hs",
+     "lines": [
+      152,
+      157
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
+     "symbol": "parseCostModels"
+    }
+   ]
+  },
   "def ledger.GenesisCostModels.initialCount": {
    "class": "Mirror",
    "digest": "da8b51db8c716123",
