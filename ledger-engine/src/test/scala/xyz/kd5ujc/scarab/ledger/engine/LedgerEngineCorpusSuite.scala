@@ -140,11 +140,12 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
 
   test("three fixtures of the corpus: accepted, refused by MEMPOOL alone, refused in both") {
     val (state, vote) = LedgerRulesSuite.UnelectedVote
+    // it claims that its scripts fail, and it has none
+    val flagged = vote.stripSuffix("f5f6") + "f4f6"
     val cases = Vector(
       "00036-pass-simple-transfer.json" -> LedgerRulesSuite.SimpleTransfer,
       "00154-unelected.json" -> LedgerRulesSuite.fixture(state, vote),
-      // it claims that its scripts fail, and it has none
-      "00154-invalid.json" -> LedgerRulesSuite.fixture(state, vote.stripSuffix("f5f6") + "f4f6")
+      "00154-invalid.json" -> LedgerRulesSuite.fixture(state, flagged)
     )
     assertEquals(
       cases.map((file, json) => compare(file, json.noSpaces, LedgerRulesSuite.Documents.get)),

@@ -74,10 +74,10 @@ class OutcomeMappingSuite extends FunSuite:
       )
     )
 
+  /** With a failure of the reference's beside it, which does not make the list a refusal. */
   private def conway(e: AlonzoContextError[Conway]): Either[NoVerdict, TxVerdict] =
     Refusal.conway(
       NonEmptyChain.of(
-        // the reference's failure beside it does not make the list a refusal
         ConwayLedgerPredFailure.ConwayMempoolFailure[Conway](MempoolProblem.AllInputsSpent),
         ConwayLedgerPredFailure.ConwayUtxowFailure[Conway](
           ConwayUtxowPredFailure.UtxoFailure(
