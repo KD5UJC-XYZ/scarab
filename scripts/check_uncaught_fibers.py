@@ -8,8 +8,8 @@ turns the report into a failed test. This guard reads every Scala source under a
 places that start a fiber and refuses a suite that has one, in its class, its companion object or a test trait or
 class it extends, without `FailsOnUncaught` among the types it extends, directly or not.
 
-A fiber start is `x.start` with no argument list, `.startOn(`, `.background`, `.backgroundOn(`, `.supervise(` and
-`F.start(` or `Concurrent[F].start(` and the like. `start` is also a field (`era.start`), and the text does not tell
+A fiber start is `x.start` with no argument list, `.startOn(`, `.background`, `.backgroundOn(`, `.supervise(`,
+`F.start(` or `Concurrent[F].start(` and the like, and an `IO`'s `.unsafeRunAndForget()`. `start` is also a field (`era.start`), and the text does not tell
 them apart by type, so `.start` counts where the code around it is that of an effect:
 
   * what follows is an effect's method or operator (`.start.flatMap`, `.start *>`); or
@@ -23,6 +23,7 @@ Comments and the text of string literals are removed first (`check_imperative.co
     inherits is followed;
   * a start on any other name outside a `<-` binding or a `make` (`val f = reload.start`), and one hidden behind
     another method;
+  * an effect given to a `Dispatcher` (`dispatcher.unsafeRunAndForget(io)`);
   * whether the suite's fibers run on its own runtime. One started with `cats.effect.unsafe.implicits.global`, or in
     `TestControl`, is not seen by the trait either.
 
@@ -70,8 +71,9 @@ FOLLOWED = re.compile(r'\s*(?:\.\s*(?:' + '|'.join(EFFECT_METHODS) + r')\b|\*>|<
 # the expression ends: a closing bracket, a comma, a semicolon or the end of the line with no operator after it
 ENDS = re.compile(r'[ \t]*(?:[)\]},;]|\n|$)')
 CONTINUED = re.compile(r'\s*\.')
-START = re.compile(r'\.\s*start\b(?!\s*[(\[])')
-NAMED = re.compile(r'\.\s*(?:background\b|(?:backgroundOn|startOn|supervise)\s*\()'
+# an argument list stands on the line of the name: a bracket that begins the next line is the next statement's
+START = re.compile(r'\.\s*start\b(?![ \t]*[(\[])')
+NAMED = re.compile(r'\.\s*(?:background\b|(?:backgroundOn|startOn|supervise)\s*\(|unsafeRunAndForget\s*\(\s*\))'
                    r'|\b(?:F|(?:Async|Concurrent|GenConcurrent|GenSpawn|GenTemporal|Spawn|Temporal)\s*'
                    r'\[[^\[\]\n]*\])\s*\.\s*start\s*\(')
 BINDING = re.compile(r'<-[^\n]*$')

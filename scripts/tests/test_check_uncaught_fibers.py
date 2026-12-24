@@ -31,6 +31,9 @@ class StartsTest(unittest.TestCase):
                      'IO.never[A].start.flatTap(_.cancel)', 'io.start.void', 'Resource.make(reload.start)(_.cancel)',
                      'xs.traverse(answer(_).start)', '.flatTap(_.forger.run.start)', 'io.background.use(f)',
                      'io.background\n', 'io.backgroundOn(ec)', 'io.startOn(ec)', 'supervisor.supervise(io)',
+                     # a statement that begins with a bracket is not the argument list of the line before
+                     'fiber <- run.start\n      (a, b) = pair\n', 'fiber <- run.start\n      (a, b) <- both\n',
+                     'done.complete(()).unsafeRunAndForget()(using munitIORuntime)',
                      'F.start(io)', 'Concurrent[F].start(io)', 'GenSpawn[F, Throwable].start(io)'):
             with self.subTest(text=text):
                 self.assert_starts(text)
@@ -39,6 +42,7 @@ class StartsTest(unittest.TestCase):
         for text in ('thread.start()', 'builder.start()', 'gate <- check.start(point)', 'Rewards.start(es, blocks)',
                      'assertEquals(next.current.start, bound(4))', 'eras.map(_.start.layout)', 'xs(0).start.slot + 1',
                      'val at = dep.current.start\n', 'copyOfRange(b.start, b.start + n)', 'if a.start == b then 1',
+                     'builder.start (1)', 'dispatcher.unsafeRunAndForget(IO.unit)',
                      'val start = 1', 'def start: Int = 1', 'val background = 1',
                      '// fiber <- run.start\n', '/* io.background */', 'val s = "io.background"'):
             with self.subTest(text=text):
@@ -70,15 +74,26 @@ class SuitesTest(unittest.TestCase):
         guarded = 'trait Rig extends FailsOnUncaught:\n  def go = run.start.void\n'
         self.assertEqual(found(r=guarded, m='trait More extends Rig:\n  val b = 1\n',
                                a='class ASuite extends More:\n  val a = 1\n'), {})
+        # three types away, both the start and what makes the class a suite
+        between = 'trait More extends Rig:\n  val b = 1\n\ntrait Most extends More:\n  val c = 1\n'
+        far = 'class ASuite extends Most:\n  val a = 1\n'
+        self.assertEqual(found(r=rig, m=between, a=far), {'a': [1]})
+        self.assertEqual(found(r=guarded, m=between, a=far), {})
 
     def test_a_companion_object_counts_and_a_helper_object_does_not(self):
         self.assertEqual(found(a='class ASuite extends FunSuite:\n  val a = 1\n\n'
                                  'object ASuite:\n  def go = run.start.void\n'), {'a': [1]})
-        self.assertEqual(found(a='object Peers:\n  def go = run.start.void\n'), {})
+        self.assertEqual(found(a='class ASuite extends FunSuite:\n  val a = 1\n\n'
+                                 'object Peers:\n  def go = run.start.void\n'), {})
 
     def test_a_header_over_several_lines(self):
         self.assertEqual(found(a='abstract class ASuite(\n    name: String,\n    size: Int\n) extends CatsEffectSuite\n'
                                  '    with ScalaCheckSuite:\n' + STARTS), {'a': [1]})
+        # the type on the line below decides: what makes the class a suite, and what guards it
+        self.assertEqual(found(a='class ASuite\n    extends Base(1, "x")\n    with CatsEffectSuite:\n' + STARTS),
+                         {'a': [1]})
+        self.assertEqual(found(a='class ASuite\n    extends CatsEffectSuite\n    with FailsOnUncaught:\n' + STARTS),
+                         {})
 
 
 class CheckTest(unittest.TestCase):

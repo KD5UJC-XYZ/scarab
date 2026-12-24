@@ -98,8 +98,11 @@ class StallWatchdogSuite extends FailsOnUncaught:
         fiber <- dog.run(30.seconds).start
         _ <- IO.sleep(threshold + 1.minute)
         _ <- fiber.cancel
+        ended <- fiber.join
         reports <- seen
-      yield assertEquals(reports.size, 1)
+      yield
+        assert(ended.isCanceled, s"the watchdog ended by itself: $ended")
+        assertEquals(reports.size, 1)
     )
   }
 
