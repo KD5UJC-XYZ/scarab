@@ -13,6 +13,10 @@
 # before any step runs. SCARAB_PREFLIGHT_DOCKER replaces the `docker` command.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# A Git hook has the variables set that name a repository, its index and its configuration to Git. No step may get
+# them: the controls and the unit tests make repositories of their own, and would write to the caller's instead.
+mapfile -t git_local < <(git rev-parse --local-env-vars)
+unset "${git_local[@]}"
 root=$PWD
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 gitleaks=ghcr.io/gitleaks/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055

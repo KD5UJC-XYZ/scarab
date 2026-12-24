@@ -2,8 +2,8 @@
 """Preflight runs the command steps CI runs on a pull request, or says why not: each `run` step of a workflow that a
 pull request starts is run by `scripts/preflight` too, or named in `NOT_RUN` with the reason it is not. A command step
 or job that CI gains fails this test until one of the two is decided, and so does an entry that no longer names one.
-Two things are not checked: a step that runs an action (`uses`), and the steps of a job that `NOT_RUN` names as a
-whole."""
+Not checked: a step that runs an action (`uses`), the steps of a job that `NOT_RUN` names as a whole, and a command's
+arguments: what a step of CI and one of preflight have in common is the script, or the pinned image, they name."""
 from collections import Counter
 from pathlib import Path
 import io
@@ -91,8 +91,9 @@ def pull_request_steps(files):
 
 
 def ambiguous(steps):
-    """The command steps whose name another command step of the same job has: an entry could mean either."""
-    names = Counter((path, job, step) for path, job, step, _ in steps)
+    """The command steps whose name another command step of the same job has: an entry could mean either. The steps of
+    a job that `NOT_RUN` names as a whole have no entries of their own."""
+    names = Counter((path, job, step) for path, job, step, _ in steps if (path, job) not in NOT_RUN)
     return sorted(key for key, times in names.items() if times > 1)
 
 
@@ -135,6 +136,8 @@ class ParityTest(unittest.TestCase):
         steps = pull_request_steps([(CI, twice)])
         self.assertEqual(undecided(steps)[0], [], 'its name alone does not tell it from the decided one')
         self.assertEqual(ambiguous(steps), [(CI, 'scripts', name)])
+        exempt = [(CI, 'scala-build', 'Compile', 'one'), (CI, 'scala-build', 'Compile', 'two')]
+        self.assertEqual(ambiguous(exempt), [], 'no entry names a step of a job exempted as a whole')
 
     def test_preflight_runs_the_command_of_each_shared_step(self):
         for key, command in SHARED.items():
@@ -160,6 +163,37 @@ class StepsRunHereTest(unittest.TestCase):
                 done = subprocess.run(['bash', '-eo', 'pipefail', '-c', scripts[key]], cwd=ROOT, text=True,
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
                 self.assertEqual(done.returncode, 0, done.stdout[-2000:])
+
+
+class Repositories:
+    """A disposable repository `outer`, which stands for the caller's, with a staged file and the variables a Git hook
+    sets for it, and a `fixture` with a file to commit."""
+
+    def __init__(self, directory):
+        self.clean = script_tests.test_environment(os.environ)
+        self.outer, self.fixture = Path(directory) / 'outer', Path(directory) / 'fixture'
+        for repository in (self.outer, self.fixture):
+            self.git(directory, 'init', '-q', str(repository))
+            self.git(repository, 'commit', '--allow-empty', '-qm', 'first')
+            (repository / 'file').write_text(repository.name)
+        self.git(self.outer, 'add', 'file')
+        self.hook = {'GIT_DIR': str(self.outer / '.git'), 'GIT_INDEX_FILE': str(self.outer / '.git/index'),
+                     'GIT_WORK_TREE': str(self.outer)}
+        self.before = self.state()
+
+    def git(self, where, *args, env=None):
+        options = ['user.name=Test', 'user.email=test@example.com', 'commit.gpgSign=false', 'core.hooksPath=/dev/null']
+        return subprocess.run(['git', '-C', str(where), *(word for o in options for word in ('-c', o)), *args],
+                              env=self.clean if env is None else env, check=True, text=True, capture_output=True).stdout
+
+    def state(self):
+        """What a write to `outer` would change: its configuration, index and HEAD."""
+        return [*((self.outer / '.git' / name).read_bytes() for name in ('config', 'index')),
+                self.git(self.outer, 'rev-parse', 'HEAD')]
+
+    def committed(self):
+        """The subjects and the file of `fixture`'s history."""
+        return self.git(self.fixture, 'log', '--format=%s').split(), self.git(self.fixture, 'show', 'HEAD:file')
 
 
 class ScriptTestsTest(unittest.TestCase):
@@ -188,14 +222,17 @@ class ScriptTestsTest(unittest.TestCase):
             status, ran = self.statuses(*codes)
             self.assertEqual((status, len(ran)), (3, len(codes)), 'no test ran')
 
-
     def test_an_environment_that_cannot_be_started_is_incomplete_with_its_cause(self):
         def unstartable(command, **_):
             raise OSError('no such interpreter')
 
+        def untested(command, **_):
+            return unstartable(command) if 'unittest' in command else subprocess.CompletedProcess(command, 0)
+
         for name, patched, run in (
                 ('temporary directory', {'side_effect': OSError('no space left')}, subprocess.run),
-                ('launch', {'wraps': tempfile.TemporaryDirectory}, unstartable)):
+                ('launch', {'wraps': tempfile.TemporaryDirectory}, unstartable),
+                ('launch of the tests', {'wraps': tempfile.TemporaryDirectory}, untested)):
             with self.subTest(name), mock.patch.object(script_tests.tempfile, 'TemporaryDirectory', **patched), \
                     mock.patch('sys.stderr', new=io.StringIO()) as said:
                 self.assertEqual(script_tests.main([], run), 3)
@@ -203,44 +240,28 @@ class ScriptTestsTest(unittest.TestCase):
 
     def test_the_repository_that_git_s_variables_name_is_not_touched(self):
         with tempfile.TemporaryDirectory() as tmp:
-            clean = script_tests.test_environment(os.environ)
-            identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com']
-
-            def git(where, *args, env=clean):
-                return subprocess.run(['git', '-C', str(where), *identity, *args], env=env, check=True, text=True,
-                                      capture_output=True).stdout
-
-            outer, fixture = Path(tmp) / 'outer', Path(tmp) / 'fixture'
-            for repository in (outer, fixture):
-                git(tmp, 'init', '-q', str(repository))
-                git(repository, 'commit', '--allow-empty', '-qm', 'first')
-                (repository / 'file').write_text(repository.name)
-            git(outer, 'add', 'file')
-            index = (outer / '.git/index').read_bytes()
-            head = git(outer, 'rev-parse', 'HEAD')
+            repositories = Repositories(tmp)
             calls = []
 
             def run(command, *, env, **_):
                 calls.append(command)
                 if 'unittest' in command:  # what a fixture of the tests does
-                    git(fixture, 'add', 'file', env=env)
-                    git(fixture, 'commit', '-qm', 'second', env=env)
+                    repositories.git(repositories.fixture, 'add', 'file', env=env)
+                    repositories.git(repositories.fixture, 'commit', '-qm', 'second', env=env)
                 return subprocess.CompletedProcess(command, 0)
 
-            hook = {'GIT_DIR': str(outer / '.git'), 'GIT_INDEX_FILE': str(outer / '.git/index'),
-                    'GIT_WORK_TREE': str(outer)}
-            with mock.patch.dict(os.environ, hook):
+            with mock.patch.dict(os.environ, repositories.hook):
                 self.assertEqual(script_tests.main([], run), 0)
             self.assertEqual(len(calls), 3)
-            self.assertEqual((outer / '.git/index').read_bytes(), index)
-            self.assertEqual(git(outer, 'rev-parse', 'HEAD'), head)
-            self.assertEqual(git(fixture, 'log', '--format=%s').split(), ['second', 'first'])
+            self.assertEqual(repositories.state(), repositories.before)
+            self.assertEqual(repositories.committed(), (['second', 'first'], 'fixture'))
 
 
 class PreflightStepsTest(unittest.TestCase):
-    """`scripts/preflight` with every program it starts replaced: `python3` answers by the script it is given."""
+    """`scripts/preflight` with every program it starts replaced: `python3` answers by the script it is given, after it
+    has run the shell commands `does` has for it."""
 
-    def preflight(self, answers):
+    def preflight(self, answers, does=None, variables=None):
         with tempfile.TemporaryDirectory() as tmp:
             root, binaries = Path(tmp) / 'repo', Path(tmp) / 'bin'
             (root / 'scripts').mkdir(parents=True)
@@ -249,8 +270,10 @@ class PreflightStepsTest(unittest.TestCase):
             (root / 'scripts/preflight').write_text(PREFLIGHT)
             registry = 'crypto-containment\tvariable-time crypto'
             (binaries / 'python3').write_text(
-                f'#!{sys.executable}\nimport json, sys\n'
+                f'#!{sys.executable}\nimport json, subprocess, sys\n'
                 f"if sys.argv[1:] == ['scripts/guards.py', '--list']: print({registry!r})\n"
+                f"does = json.loads({json.dumps(json.dumps(does or {}))}).get(' '.join(sys.argv[1:]))\n"
+                "if does: subprocess.run(['sh', '-ec', does], check=True)\n"
                 f"sys.exit(json.loads({json.dumps(json.dumps(answers))}).get(' '.join(sys.argv[1:]), 0))\n")
             for name, code in (('docker', 0), ('gh', 1)):
                 (binaries / name).write_text(f'#!/bin/sh\nexit {code}\n')
@@ -258,7 +281,8 @@ class PreflightStepsTest(unittest.TestCase):
                 program.chmod(0o755)
             return subprocess.run(['bash', str(root / 'scripts/preflight')], text=True, capture_output=True,
                                   timeout=30, check=False, env={'PATH': f'{binaries}:/usr/bin:/bin', 'HOME': tmp,
-                                                                'SCARAB_PREFLIGHT_DOCKER': str(binaries / 'docker')})
+                                                                'SCARAB_PREFLIGHT_DOCKER': str(binaries / 'docker'),
+                                                                **(variables or {})})
 
     def test_both_steps_run_and_pass(self):
         done = self.preflight({})
@@ -273,6 +297,18 @@ class PreflightStepsTest(unittest.TestCase):
                 done = self.preflight({command: 1})
                 self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
                 self.assertIn(f'preflight FAILED: {title}', done.stdout)
+
+    def test_a_step_started_from_a_git_hook_does_not_touch_the_caller_s_repository(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repositories = Repositories(tmp)
+            git = f'git -C {repositories.fixture}'
+            control = '; '.join(f'{git} {command}' for command in (  # what the secret-scan controls do
+                'config user.name Control', 'config user.email control@example.com', 'config core.hooksPath /dev/null',
+                'config commit.gpgSign false', 'add file', 'commit -qm second'))
+            done = self.preflight({}, {'scripts/check_secret_scan.py': control}, repositories.hook)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(repositories.state(), repositories.before)
+            self.assertEqual(repositories.committed(), (['second', 'first'], 'fixture'))
 
     def test_tests_that_could_not_run_leave_preflight_incomplete(self):
         done = self.preflight({'scripts/script_tests.py': 3})

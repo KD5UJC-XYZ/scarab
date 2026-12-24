@@ -66,7 +66,10 @@ def main(argv: list[str], run=subprocess.run) -> int:
             if status != 0:
                 return incomplete(f'{Path(command[0]).name} exited {status}, {REQUIREMENTS}')
         tests = [str(directory / 'bin/python'), '-m', 'unittest', 'discover', '-s', 'scripts/tests', *argv]
-        return 0 if run(tests, cwd=ROOT, env=env, check=False).returncode == 0 else 1
+        try:
+            return 0 if run(tests, cwd=ROOT, env=env, check=False).returncode == 0 else 1
+        except OSError as error:
+            return incomplete(error)
 
 
 if __name__ == '__main__':

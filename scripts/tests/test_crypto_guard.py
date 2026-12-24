@@ -59,10 +59,11 @@ class CryptoGuardTests(unittest.TestCase):
         self.assertEqual(list(violations(root)), [])
 
     def test_ignored_work_beside_the_tree_is_not_scanned_and_the_tree_is(self):
-        root, tmp = self.tree({".workspace/worktrees/other/node/src/main/scala/A.scala": "class A(m: Draft03Math)",
-                               "node/src/main/scala/B.scala": "class B(m: Draft03Math)"})
-        self.assertEqual([path.relative_to(root).as_posix() for path in violations(root)],
-                         ["node/src/main/scala/B.scala"])
+        # Git ignores the `.workspace` of the root only: one inside a module can be tracked, and is scanned
+        scanned = ["node/src/main/scala/.workspace/C.scala", "node/src/main/scala/B.scala"]
+        root, tmp = self.tree({path: "class A(m: Draft03Math)" for path in
+                               (".workspace/worktrees/other/node/src/main/scala/A.scala", *scanned)})
+        self.assertEqual(sorted(path.relative_to(root).as_posix() for path in violations(root)), scanned)
         tmp.cleanup()
 
     def test_a_worktree_inside_an_excluded_directory_is_scanned(self):
