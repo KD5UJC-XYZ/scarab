@@ -30,8 +30,8 @@ new output key and the same encoded output: `paymentOutputs` records the Alonzo 
 and `paymentRowBytesEqual` that the Babbage row is identical.
 `PreparedPaymentRematchSuite` compares Scarab's Babbage admission row and its Alonzo
 reapplication output with those bytes. It also checks that Scarab carries the Babbage row
-into Babbage but not back into Alonzo. Scarab abandons such a prepared selection and selects
-at slot onset instead, an approved Deviation recorded in the
+into Babbage but not back into Alonzo. Scarab gives up a snapshot with such a row and makes
+the ordinary selection instead, an approved Deviation recorded in the
 [decisions register](../../../docs/decisions/reference-fidelity.md).
 
 W49's transaction rematcher tries the earlier era's decoder when the ledger tip retracts.

@@ -3880,7 +3880,8 @@ object Main extends IOApp:
                   new EarlierSnapshots(
                     mempool,
                     Some(store),
-                    chain.mempoolEnvironment.ask[MempoolEnv]
+                    chain.mempoolEnvironment.ask[MempoolEnv],
+                    snapshotEvents
                   )
                 ),
                 conwaySnapshots = Some(

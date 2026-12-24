@@ -3,10 +3,15 @@ package xyz.kd5ujc.scarab.node.forge
 
 import cats.Id
 import cats.effect.{Deferred, IO, Ref, Resource}
+import cats.effect.std.Queue
+import cats.effect.testkit.TestControl
+import cats.effect.unsafe.IORuntimeConfig
 import cats.mtl.{Handle, Raise}
+import cats.syntax.all.*
 import io.circe.Decoder
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
+import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Rational}
 import xyz.kd5ujc.scarab.ledger.*
@@ -40,12 +45,18 @@ class PreparedTablesSuite extends FailsOnUncaught:
   private val native = parse(Files.readString(reference.resolve("result.json"))).toOption.get
   private def verdict[A: Decoder](field: String): A = native.hcursor.get[A](field).toOption.get
 
-  private def ahead(
-      selection: Option[EarlierSnapshots.Selection]
-  ): EarlierSnapshots.Selection.Prepared =
-    selection match
-      case Some(prepared: EarlierSnapshots.Selection.Prepared) => prepared
-      case other => fail(s"expected the selection prepared ahead of the slot, got $other")
+  /** The snapshot of slot 1002 on `at` with all the time it needs, `perStep` tickets a step; none
+    * where the slot is left to the ordinary selection.
+    */
+  private def within(
+      snapshots: EarlierSnapshots[IO],
+      at: EarlierPoolLedger[?],
+      perStep: Int = 1
+  )(using Raise[IO, StorageError]): IO[Option[EarlierSnapshots.Selection]] =
+    snapshots.within(at, None, 1002, clock, 1.hour, perStep)
+
+  private def taken(selection: Option[EarlierSnapshots.Selection]): Vector[Block.Transaction] =
+    selection.fold(fail("no snapshot of the slot"))(_.transactions)
 
   private lazy val recorded = parse(
     Files.readString(Path.of("fixtures/reference/script-results/aggregation.json"))
@@ -96,7 +107,7 @@ class PreparedTablesSuite extends FailsOnUncaught:
     EvalResult.Success(ExUnits(0, 0), Vector.empty)
 
   test(
-    "each chunk reads its pinned predecessor and carries the admission-time collateral spend across an Alonzo to Babbage rematch"
+    "each step reads its pinned predecessor and carries the admission-time collateral spend across an Alonzo to Babbage rematch"
   ) {
     val target = babbage.withUtxo(babbage.utxo.settled(0, force = true))
     assertEquals(
@@ -135,54 +146,32 @@ class PreparedTablesSuite extends FailsOnUncaught:
         rematched._1.current.toOption.get.utxo.contains(normal),
         verdict[Boolean]("childWithRematch")
       )
-      turns <- Ref.of[IO, Int](0)
-      selected <- new EarlierSnapshots(
-        pool,
-        Some(backing),
-        IO.pure(env.copy(evaluator = passScripts))
-      ).prepare(
-        target,
-        1002,
-        clock,
-        turns.getAndUpdate(_ + 1).flatMap {
-          case 0 => IO.pure(None)
-          case 1 =>
-            backing.write(Vector(normal -> None), 1) *>
-              pool.add(EraInjection.envelope(child, Era.Alonzo), Source.Remote).map { result =>
-                assertEquals(result, Right(child.id), result.toString)
-                None
-              }
-          case 2 => IO.pure(None)
-          case _ => IO.pure(Some(PreparedTxs.Boundary.Slot))
-        },
-        IO.never
+      added <- pool.add(EraInjection.envelope(child, Era.Alonzo), Source.Remote)
+      _ = assertEquals(added, Right(child.id), added.toString)
+      reads <- Ref.of[IO, Vector[Set[TxIn]]](Vector.empty)
+      released <- Ref.of[IO, Int](0)
+      // the store moves on once the first step has read
+      moving = trackReads(
+        backing,
+        reads,
+        released,
+        after =
+          reads.get.flatMap(r => IO.whenA(r.size == 1)(backing.write(Vector(normal -> None), 1)))
       )
-      onset <- Ref.of[IO, Boolean](false)
-      together <- new EarlierSnapshots(pool, None, IO.pure(env.copy(evaluator = passScripts)))
-        .prepare(
-          babbage,
-          1002,
-          clock,
-          onset.getAndSet(true).map(done => Option.when(done)(PreparedTxs.Boundary.Slot)),
-          IO.never
-        )
+      passing = IO.pure(env.copy(evaluator = passScripts))
+      selected <- within(new EarlierSnapshots(pool, Some(moving), passing), target)
+      together <- within(new EarlierSnapshots(pool, None, passing), babbage, perStep = 2)
+      requests <- reads.get
     yield
-      assertEquals(ahead(together).transactions.map(_.id), Vector(parent.id))
-      assertEquals(ahead(together).lastTicket, 2L)
-      assertEquals(
-        ahead(together).transactions.exists(_.id == child.id),
-        verdict[Boolean]("childWithRematch")
-      )
+      assertEquals(taken(together).map(_.id), Vector(parent.id))
+      assertEquals(taken(together).exists(_.id == child.id), verdict[Boolean]("childWithRematch"))
       assert(target.utxo.diff.isEmpty && target.utxo.resident.isEmpty)
+      assertEquals(requests.size, 2, "the second step reads through the view of the first")
       assertEquals(
-        ahead(selected).transactions.map(t => t.id -> t.isValid),
+        taken(selected).map(t => t.id -> t.isValid),
         Vector(parent.id -> true, child.id -> true)
       )
-      assertEquals(
-        ahead(selected).transactions.exists(_.id == child.id),
-        verdict[Boolean]("childWithAdmission")
-      )
-      assertEquals(ahead(selected).lastTicket, 2L)
+      assertEquals(taken(selected).exists(_.id == child.id), verdict[Boolean]("childWithAdmission"))
   }
 
   test("a rejected chunk releases its fetched rows and preserves the predecessor's resident rows") {
@@ -215,7 +204,8 @@ class PreparedTablesSuite extends FailsOnUncaught:
       store: UtxoStore[IO],
       reads: Ref[IO, Vector[Set[TxIn]]],
       released: Ref[IO, Int],
-      failure: Option[StorageError] = None
+      failure: Option[StorageError] = None,
+      after: IO[Unit] = IO.unit
   ): UtxoStore[IO] = new UtxoStore[IO]:
     export store.{
       write,
@@ -241,7 +231,9 @@ class PreparedTablesSuite extends FailsOnUncaught:
             export pinned.{stamp, all, select, selectAddresses}
             def read(keys: Iterable[TxIn]): IO[Either[StorageError, Map[TxIn, TxOut]]] =
               reads
-                .update(_ :+ keys.toSet) *> failure.fold(pinned.read(keys))(e => IO.pure(Left(e)))
+                .update(_ :+ keys.toSet) *> failure
+                .fold(pinned.read(keys))(e => IO.pure(Left(e)))
+                .flatTap(_ => after)
         })
         .onFinalize(released.update(_ + 1))
 
@@ -253,9 +245,53 @@ class PreparedTablesSuite extends FailsOnUncaught:
   )
   private val target = source.withUtxo(source.utxo.settled(0, force = true))
 
-  private def payment(expiry: BigInt): Bytes =
+  // `revalidateUntilTimeout` reads the clock after each step, ouroboros-consensus ee9649b0
+  // `Mempool/Query.hs:133-186`
+  test("an unprepared block takes what the 0.1 s allowed, not the whole pool") {
+    val inputs = Vector.range(1, SnapshotFor.TxsPerStep + 2).map(TestLedger.txIn)
+    val funded = EarlierPools.ledger(
+      LedgerMempoolEra.SShelley,
+      xyz.kd5ujc.scarab.ledger.rules.NativeRules
+        .stateIn[Shelley](2, inputs.map(_ -> funding))
+    )
+    val bare = funded.withUtxo(funded.utxo.settled(0, force = true))
+    val taken = for
+      slow <- Queue.unbounded[IO, Unit]
+      control <- TestControl.execute(
+        for
+          backing <- MemoryUtxoStore[IO]
+          _ <- backing.write(inputs.map(_ -> Some(funding)), 0)
+          reads <- Ref.of[IO, Vector[Set[TxIn]]](Vector.empty)
+          released <- Ref.of[IO, Int](0)
+          pool <- Mempool.create[IO](Right(funded), 1000, env, None, MempoolEvents.none)
+          _ <- inputs.traverse_(in => pool.add(payment(100000, in), Source.Local))
+          held <- pool.snapshot
+          block <- new EarlierSnapshots(
+            pool,
+            Some(trackReads(backing, reads, released, after = slow.take)),
+            IO.pure(env)
+          ).unprepared(ReferenceBuild.Leios, bare, None, 1002, clock)
+        yield held.entries.map(_.id) -> block,
+        IORuntimeConfig(),
+        None
+      )
+      // the first step's read takes longer than the block has
+      _ <- control.tick *> control.advance(120.millis) *> slow.offer(())
+      _ <- control.tick
+      result <- control.results
+    yield result
+    taken.map {
+      case Some(cats.effect.Outcome.Succeeded((held, block))) =>
+        assertEquals(held.size, inputs.size)
+        assertEquals(block.transactions.map(_.id), held.take(SnapshotFor.TxsPerStep))
+        assert(block.partial)
+      case other => fail(s"no block: $other")
+    }
+  }
+
+  private def payment(expiry: BigInt, from: TxIn = spendKey): Bytes =
     val (raw, _) = TxKit.tx(
-      Vector(spendKey),
+      Vector(from),
       Vector(TxKit.bob.address() -> (9 * TxKit.ada)),
       TxKit.ada,
       Vector(TxKit.alice),
@@ -264,49 +300,36 @@ class PreparedTablesSuite extends FailsOnUncaught:
     val tx = TxEnvelope.parts(Cbor.decode(raw).toOption.get, Era.Conway).toOption.get
     EraInjection.envelope(tx, Era.Shelley)
 
-  test(
-    "an entirely refused chunk releases the fetched row and the next ticket reads it again through the same pinned view"
-  ) {
+  test("each step reads its own inputs, past an entirely refused step, through one pinned view") {
+    val second = TestLedger.txIn(2)
+    val both = EarlierPools.ledger(
+      LedgerMempoolEra.SShelley,
+      xyz.kd5ujc.scarab.ledger.rules.NativeRules
+        .stateIn[Shelley](2, Vector(spendKey -> funding, second -> funding))
+    )
     for
       backing <- MemoryUtxoStore[IO]
-      _ <- backing.write(Vector(spendKey -> Some(funding)), 0)
+      _ <- backing.write(Vector(spendKey -> Some(funding), second -> Some(funding)), 0)
       reads <- Ref.of[IO, Vector[Set[TxIn]]](Vector.empty)
       released <- Ref.of[IO, Int](0)
-      pool <- Mempool.create[IO](Right(source), 1000, env, None, MempoolEvents.none)
-      old <- pool.add(payment(1001), Source.Local).map(_.fold(e => fail(e.message), identity))
-      turns <- Ref.of[IO, Int](0)
-      selected <- new EarlierSnapshots(
-        pool,
-        Some(trackReads(backing, reads, released)),
-        IO.pure(env)
-      ).prepare(
-        target,
-        1002,
-        clock,
-        turns.getAndUpdate(_ + 1).flatMap {
-          case 0 => IO.pure(None)
-          case 1 =>
-            pool.removeTxsEvenIfValid(Set(old)) *> pool
-              .add(payment(1005), Source.Local)
-              .map(r => { assert(r.isRight, r.toString); None })
-          case 2 => IO.pure(None)
-          case _ => IO.pure(Some(PreparedTxs.Boundary.Slot))
-        },
-        IO.never
+      pool <- Mempool.create[IO](Right(both), 1000, env, None, MempoolEvents.none)
+      _ <- pool.add(payment(1001), Source.Local).map(_.fold(e => fail(e.message), identity))
+      lasting <- pool
+        .add(payment(1005, second), Source.Local)
+        .map(_.fold(e => fail(e.message), identity))
+      selected <- within(
+        new EarlierSnapshots(pool, Some(trackReads(backing, reads, released)), IO.pure(env)),
+        both.withUtxo(both.utxo.settled(0, force = true))
       )
       requests <- reads.get
       closed <- released.get
     yield
-      assertEquals(ahead(selected).transactions.size, 1)
-      assertNotEquals(ahead(selected).transactions.head.id, old)
-      assertEquals(ahead(selected).lastTicket, 2L)
-      assertEquals(requests, Vector(Set(spendKey), Set(spendKey)))
+      assertEquals(taken(selected).map(_.id), Vector(lasting))
+      assertEquals(requests, Vector(Set(spendKey), Set(second)))
       assertEquals(closed, 1)
   }
 
-  test(
-    "a typed read error and cancellation of an empty preparation each release the acquired backing view"
-  ) {
+  test("a typed read error and a cancellation each release the acquired backing view") {
     val error = StorageError.Io("UTxO read", new java.io.IOException("test read failure"))
     for
       backing <- MemoryUtxoStore[IO]
@@ -314,26 +337,29 @@ class PreparedTablesSuite extends FailsOnUncaught:
       reads <- Ref.of[IO, Vector[Set[TxIn]]](Vector.empty)
       releases <- Ref.of[IO, Int](0)
       pool <- Mempool.create[IO](Right(source), 1000, env, None, MempoolEvents.none)
-      tx <- pool.add(payment(1005), Source.Local).map(_.fold(e => fail(e.message), identity))
-      snapshots = new EarlierSnapshots(
-        pool,
-        Some(trackReads(backing, reads, releases, Some(error))),
-        IO.pure(env)
-      )
+      _ <- pool.add(payment(1005), Source.Local).map(_.fold(e => fail(e.message), identity))
       result <- Handle
         .allow[StorageError] {
-          snapshots
-            .prepare(target, 1002, clock, IO.pure(None), IO.never)
-            .map(_ => Option.empty[StorageError])
+          within(
+            new EarlierSnapshots(
+              pool,
+              Some(trackReads(backing, reads, releases, Some(error))),
+              IO.pure(env)
+            ),
+            target
+          ).map(_ => Option.empty[StorageError])
         }
         .rescue(e => IO.pure(Some(e)))
       closedAfterError <- releases.get
-      _ <- pool.removeTxsEvenIfValid(Set(tx))
-      waiting <- Deferred[IO, Unit]
-      worker <- snapshots
-        .prepare(target, 1002, clock, IO.pure(None), waiting.complete(()) *> IO.never)
-        .start
-      _ <- waiting.get.guarantee(worker.cancel)
+      reading <- Deferred[IO, Unit]
+      waiting = trackReads(
+        backing,
+        reads,
+        releases,
+        after = reading.complete(()) *> IO.never
+      )
+      worker <- within(new EarlierSnapshots(pool, Some(waiting), IO.pure(env)), target).start
+      _ <- reading.get.guarantee(worker.cancel)
       closedAfterCancel <- releases.get
     yield
       assertEquals(result, Some(error))
@@ -344,7 +370,6 @@ class PreparedTablesSuite extends FailsOnUncaught:
   test(
     "release profiles select ordinary snapshots while W49 records admission tables in its own pool"
   ) {
-    import cats.syntax.all.*
     val ordinary = TxKit.env
     val release11_1 =
       env.copy(globals = env.globals.copy(referenceBuild = ReferenceBuild.Release11_1))
@@ -374,8 +399,8 @@ class PreparedTablesSuite extends FailsOnUncaught:
             recordsTables,
             profile.globals.referenceBuild.toString
           )
-          assertEquals(selected._1.map(_.id), Vector(id))
-          assertEquals(selected._2, Map.empty[Bytes, Rejection])
+          assertEquals(selected.transactions.map(_.id), Vector(id))
+          assertEquals(selected.withheld, Map.empty[Mempool.Ticket, Rejection])
       })
   }
 
@@ -384,13 +409,8 @@ class PreparedTablesSuite extends FailsOnUncaught:
   // (scripts/oracle/prepared-table-diffs/direction.json).
   private val payment = EraInjection.envelope(child, Era.Alonzo)
 
-  private def onceThenSlot: IO[IO[Option[PreparedTxs.Boundary]]] =
-    Ref
-      .of[IO, Boolean](false)
-      .map(_.getAndSet(true).map(polled => Option.when(polled)(PreparedTxs.Boundary.Slot)))
-
   test(
-    "a Babbage admission's output abandons an Alonzo preparation, releases the pinned view first and keeps the ticket for the slot's ordinary selection at onset"
+    "a Babbage admission's output leaves an Alonzo slot no snapshot, releases the pinned view and keeps the ticket for the slot's ordinary selection"
   ) {
     val target = alonzo.withUtxo(alonzo.utxo.settled(0, force = true))
     for
@@ -401,90 +421,48 @@ class PreparedTablesSuite extends FailsOnUncaught:
       pool <- Mempool.create[IO](Right(babbage), 1000, env, None, MempoolEvents.none)
       offered <- pool.add(payment, Source.Local)
       admitted <- pool.snapshot
-      polls <- Ref.of[IO, Vector[Int]](Vector.empty)
       snapshots = new EarlierSnapshots(
         pool,
         Some(trackReads(backing, reads, released)),
         IO.pure(env)
       )
-      selected <- snapshots.prepare(
-        target,
-        1002,
-        clock,
-        released.get
-          .flatMap(closed => polls.getAndUpdate(_ :+ closed))
-          .map(earlier => Option.when(earlier.nonEmpty)(PreparedTxs.Boundary.Slot)),
-        IO.never
-      )
-      closedAtPolls <- polls.get
+      selected <- within(snapshots, target)
+      closed <- released.get
       requests <- reads.get
       live <- pool.snapshot
       ordinary <- snapshots.forSlot(target, 1002, clock)
+      unprepared <- snapshots.unprepared(ReferenceBuild.Leios, target, None, 1002, clock)
     yield
       val ticket = Mempool.Ticket.of(admitted.entries.head)
+      assertEquals(unprepared, ordinary)
       assertEquals(offered, Right(child.id))
       assertEquals(admitted.entries.map(_.era), Vector(Era.Babbage))
       assert(!admitted.entries.head.held.canProjectTablesTo(Era.Alonzo))
-      assertEquals(
-        selected,
-        Some(
-          EarlierSnapshots.Selection.AtOnset(
-            EarlierSnapshots.Anachrony(ticket),
-            ordinary._1,
-            ordinary._2
-          )
-        )
-      )
-      assertEquals(ordinary._1.map(_.id), Vector(child.id))
-      assertEquals(ordinary._2, Map.empty[Bytes, Rejection])
+      assertEquals(selected, None)
+      assertEquals(ordinary.transactions.map(_.id), Vector(child.id))
+      assertEquals(ordinary.withheld, Map.empty[Mempool.Ticket, Rejection])
       assertEquals(live.entries.map(Mempool.Ticket.of), Vector(ticket))
       assertEquals(requests, Vector(Set(normal)))
-      assertEquals(closedAtPolls, Vector(0, 1), "the pinned view closes before onset is awaited")
+      assertEquals(closed, 1)
   }
 
-  test(
-    "the Babbage admission era survives the pool's rematch into Alonzo, and a tip change before onset discards the abandoned preparation"
-  ) {
+  test("the Babbage admission era survives the pool's rematch into Alonzo") {
     for
       pool <- Mempool.create[IO](Right(babbage), 1000, env, None, MempoolEvents.none)
       offered <- pool.add(payment, Source.Local)
       dropped <- pool.sync(Right(alonzo), 1001)
       synced <- pool.snapshot
       snapshots = new EarlierSnapshots(pool, None, IO.pure(env))
-      discarded <- snapshots.prepare(
-        alonzo,
-        1002,
-        clock,
-        IO.pure(None),
-        IO.pure(PreparedTxs.Boundary.Replaced)
-      )
-      atOnset <- snapshots.prepare(
-        alonzo,
-        1002,
-        clock,
-        IO.pure(None),
-        IO.pure(PreparedTxs.Boundary.Slot)
-      )
+      selected <- within(snapshots, alonzo)
       ordinary <- snapshots.forSlot(alonzo, 1002, clock)
       live <- pool.snapshot
     yield
-      val ticket = Mempool.Ticket.of(synced.entries.head)
       assertEquals(offered, Right(child.id))
       assertEquals(dropped, Vector.empty)
       assertEquals(synced.entries.map(_.era), Vector(Era.Alonzo))
-      assertEquals(discarded, None)
-      assertEquals(
-        atOnset,
-        Some(
-          EarlierSnapshots.Selection.AtOnset(
-            EarlierSnapshots.Anachrony(ticket),
-            ordinary._1,
-            ordinary._2
-          )
-        )
-      )
-      assertEquals(ordinary._1.map(_.id), Vector(child.id))
-      assertEquals(live.entries.map(Mempool.Ticket.of), Vector(ticket))
+      assertEquals(selected, None)
+      assertEquals(ordinary.transactions.map(_.id), Vector(child.id))
+      assertEquals(live.entries.map(Mempool.Ticket.of), synced.entries.map(Mempool.Ticket.of))
   }
 
   test(
@@ -494,15 +472,11 @@ class PreparedTablesSuite extends FailsOnUncaught:
       same <- Mempool.create[IO](Right(babbage), 1000, env, None, MempoolEvents.none)
       _ <- same.add(payment, Source.Local).map(r => assertEquals(r, Right(child.id)))
       sameRows <- same.snapshot.map(_.entries.head.held.tableDiff)
-      sameBoundary <- onceThenSlot
-      sameEra <- new EarlierSnapshots(same, None, IO.pure(env))
-        .prepare(babbage, 1002, clock, sameBoundary, IO.never)
+      sameEra <- within(new EarlierSnapshots(same, None, IO.pure(env)), babbage)
       older <- Mempool.create[IO](Right(alonzo), 1000, env, None, MempoolEvents.none)
       _ <- older.add(payment, Source.Local).map(r => assertEquals(r, Right(child.id)))
       olderRows <- older.snapshot.map(_.entries.head.held.tableDiff)
-      forwardBoundary <- onceThenSlot
-      forward <- new EarlierSnapshots(older, None, IO.pure(env))
-        .prepare(babbage, 1002, clock, forwardBoundary, IO.never)
+      forward <- within(new EarlierSnapshots(older, None, IO.pure(env)), babbage)
       deleting <- Mempool.create[IO](
         Right(babbage),
         1000,
@@ -514,17 +488,18 @@ class PreparedTablesSuite extends FailsOnUncaught:
         .add(EraInjection.envelope(parent, Era.Babbage), Source.Remote)
         .map(r => assertEquals(r, Right(parent.id)))
       deletions <- deleting.snapshot.map(_.entries.head.held.tableDiff)
-      backwardBoundary <- onceThenSlot
-      backward <- new EarlierSnapshots(deleting, None, IO.pure(env.copy(evaluator = passScripts)))
-        .prepare(alonzo, 1002, clock, backwardBoundary, IO.never)
+      backward <- within(
+        new EarlierSnapshots(deleting, None, IO.pure(env.copy(evaluator = passScripts))),
+        alonzo
+      )
     yield
       assertEquals(sameRows.values.count(_.isDefined), 1)
-      assertEquals(ahead(sameEra).transactions.map(_.id), Vector(child.id))
+      assertEquals(taken(sameEra).map(_.id), Vector(child.id))
       assertEquals(olderRows.values.count(_.isDefined), 1)
-      assertEquals(ahead(forward).transactions.map(_.id), Vector(child.id))
+      assertEquals(taken(forward).map(_.id), Vector(child.id))
       assertEquals(deletions, Map(collateral -> Option.empty[TxOut]))
       assertEquals(
-        ahead(backward).transactions.map(t => t.id -> t.isValid),
+        taken(backward).map(t => t.id -> t.isValid),
         Vector(parent.id -> true)
       )
   }
@@ -559,7 +534,7 @@ class PreparedTablesSuite extends FailsOnUncaught:
   }
 
   test(
-    "a later chunk's backward output abandons a preparation whose first chunk carried a deletion, and a refused later-era ticket does not"
+    "a later step's backward output leaves no snapshot though the first step carried a deletion, and a refused later-era ticket does not"
   ) {
     val orphanInput = TestLedger.txIn(7)
     val orphanFunds = funds + (orphanInput -> TestLedger.out(payer.address(), 10 * TxKit.ada))
@@ -579,9 +554,7 @@ class PreparedTablesSuite extends FailsOnUncaught:
       _ <- refusedOnly
         .add(EraInjection.envelope(orphan, Era.Alonzo), Source.Local)
         .map(r => assertEquals(r, Right(orphan.id)))
-      refusedBoundary <- onceThenSlot
-      kept <- new EarlierSnapshots(refusedOnly, None, IO.pure(env))
-        .prepare(alonzo, 1002, clock, refusedBoundary, IO.never)
+      kept <- within(new EarlierSnapshots(refusedOnly, None, IO.pure(env)), alonzo)
       pool <- Mempool.create[IO](
         Right(babbage),
         1000,
@@ -592,40 +565,17 @@ class PreparedTablesSuite extends FailsOnUncaught:
       _ <- pool
         .add(EraInjection.envelope(parent, Era.Babbage), Source.Remote)
         .map(r => assertEquals(r, Right(parent.id)))
-      polls <- Ref.of[IO, Int](0)
+      before <- within(
+        new EarlierSnapshots(pool, None, IO.pure(env.copy(evaluator = passScripts))),
+        alonzo
+      )
+      _ <- pool.add(payment, Source.Local).map(r => assertEquals(r, Right(child.id)))
       snapshots = new EarlierSnapshots(pool, None, IO.pure(env.copy(evaluator = passScripts)))
-      selected <- snapshots.prepare(
-        alonzo,
-        1002,
-        clock,
-        polls.getAndUpdate(_ + 1).flatMap {
-          case 0 => IO.pure(None)
-          case 1 =>
-            pool.add(payment, Source.Local).map { r =>
-              assertEquals(r, Right(child.id))
-              None
-            }
-          case 2 => IO.pure(None)
-          case _ => IO.pure(Some(PreparedTxs.Boundary.Slot))
-        },
-        IO.never
-      )
-      polled <- polls.get
+      selected <- within(snapshots, alonzo)
       live <- pool.snapshot
-      ordinary <- snapshots.forSlot(alonzo, 1002, clock)
     yield
-      assertEquals(ahead(kept).transactions, Vector.empty)
-      assertEquals(ahead(kept).lastTicket, 1L)
-      assertEquals(polled, 4, "two chunks ran before the abandonment, then onset was polled")
-      assertEquals(
-        selected,
-        Some(
-          EarlierSnapshots.Selection.AtOnset(
-            EarlierSnapshots.Anachrony(Mempool.Ticket.of(live.entries(1))),
-            ordinary._1,
-            ordinary._2
-          )
-        )
-      )
+      assertEquals(taken(kept), Vector.empty)
+      assertEquals(taken(before).map(_.id), Vector(parent.id))
+      assertEquals(selected, None)
       assertEquals(live.entries.map(_.id), Vector(parent.id, child.id))
   }

@@ -217,6 +217,12 @@
   },
   {
    "definitions": [
+    "def node.forge.Forger.until"
+   ],
+   "reason": "The signed time between two instants, which the reference takes with diffRelTime."
+  },
+  {
+   "definitions": [
     "def node.forge.Forger.Claims#foundLed"
    ],
    "reason": "The slot runForge holds while it prepares its block (NodeKernel/Forge.hs:165-173, ouroboros-consensus ee9649b0), kept as a claim because the slot driver takes its slots from the clock's publications."

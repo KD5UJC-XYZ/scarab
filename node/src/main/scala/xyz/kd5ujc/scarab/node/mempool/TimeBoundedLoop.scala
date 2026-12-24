@@ -44,24 +44,6 @@ object TimeBoundedLoop:
       }
     }
 
-  /** `revalidateUntilTimeout` 's loop (`Mempool/Query.hs:137-177`, ouroboros-consensus d6856cd1):
-    * `step` folds `items` from `initial`, `perStep` of them a step, until all are folded or the
-    * budget is exhausted: the accumulator of the prefix reached, the items left, and why it
-    * stopped.
-    */
-  def foldChunksOrTimeout[F[_]: Monad: Clock, S, E](
-      ttl: FiniteDuration,
-      perStep: Int,
-      step: (S, Vector[E]) => F[S]
-  )(initial: S, items: Vector[E]): F[Result[(S, Vector[E])]] =
-    iterateUntilOrTimeout[F, (S, Vector[E])](
-      ttl,
-      _._2.isEmpty,
-      (acc, remaining) =>
-        val (now, later) = remaining.splitAt(perStep.max(1))
-        step(acc, now).map(_ -> later)
-    )(initial -> items)
-
   /** `foldOrTimeout`: fold `action` over `elements` from `initial`, one element a step, until they
     * are all consumed or the budget is exhausted: the accumulator, the elements left, the steps and
     * why it stopped.

@@ -93,57 +93,58 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   as too slow, Scarab refuses it with the era mismatch, or ends a local client's connection when the hard limit cuts it
   off. This shows when the era check of such a submission takes longer than the soft limit: rare, but possible at the
   default limits, as when a pause of the runtime falls in it.
-- **Forging snapshots on the Leios build.** An ordinary Conway or Dijkstra snapshot reuses the pool's
-  transactions at the same parent hash and judged slot. Otherwise the node reapplies tickets in order,
-  checking elapsed time between chunks of 100. Input reads are included in each chunk. The limit is
-  100 ms, whatever the configured mempool time capacity (`unpreparedTimeLimit`, ouroboros-consensus `ee9649b0`
-  `NodeKernel/Forge.hs:752-753`; rc-2026w49 allowed a tenth of that capacity where longer). It holds for a block
-  forged without preparation: a prepared one takes transactions in until its slot. A chunk
-  already in progress completes. The forger receives the prefix reached and leaves remaining tickets in
-  the pool. The debug event `Mempool.GetSnapshotFor` gives the elapsed duration, tip, slot and outcome.
-  The release builds, and a Shelley through Babbage selection made at its slot under any build, apply
-  every held transaction again with no time limit.
-  `MempoolStoreSuite` checks cache hits, deadline and end outcomes through the Conway source and the
-  existing unbounded release-build behavior. `DijkstraMempoolSuite` checks that at the slot after the
-  pool's tip the pool's own transactions are the snapshot a revalidation makes, that at later slots a
-  snapshot asked for with the cache allowed, which revalidates there, equals one that always
-  revalidates, and that only the slot after the pool's tip, on that tip, reads the pool's own. The algorithm and log fields were checked against ouroboros-consensus
-  `d6856cd1`, `Mempool/Query.hs:38-177` and `Tracing/Consensus.hs:1254-1269`. W49 also derives two gauges
-  (last duration and step count) and three counters (cache hit, end, timeout) from the event
-  (`Tracing/Consensus.hs:1303-1315`). Scarab currently emits these observations in the debug log only.
+- **Forging snapshots on the Leios build.** The forger takes the pool's transactions once for each
+  block, as ouroboros-consensus `ee9649b0` does (`Mempool/Query.hs:38-188`): it applies them again in ticket
+  order on the ledger of the slot, also when the pool is already at that tip and slot, in steps of 100. The
+  snapshot ends when no transaction is left, when the ranking block and its endorser block are full, or
+  when the time limit is reached. The clock is read before each step, so a step in progress completes, and the
+  forger then has the prefix reached. A transaction that no longer applies takes no room and stays in the pool. At
+  the pool's own tip the inputs are the values the pool has read already; at another tip each step reads its
+  own from the store.
+  The limit is the time left until the slot for a block prepared ahead of it, none if the slot has begun, and
+  100 ms for a block forged without preparation, which announces no endorser block and so ends once the
+  ranking block is full (`NodeKernel/Forge.hs:336-345, 728-753`). `MempoolTimeoutCapacity` no longer enters it. The debug event
+  `Mempool.GetSnapshotFor` gives the limit, slot, tip, duration, steps and outcome (`Tracing/Consensus.hs:1258-1267`).
+  A Shelley through Babbage snapshot reads its inputs from the store at every tip. Where it would hold an
+  output of a later era than the slot's, the block takes the release builds' selection instead, an approved
+  Deviation in the [decisions register](../decisions/reference-fidelity.md).
+  It takes that selection too if the store has moved past the block's predecessor, which needs the chain to gain more
+  than `k` blocks between choosing the predecessor and reading the store. The reference cannot meet this: its forker
+  holds the predecessor's state from the start (`NodeKernel/Forge.hs:303-310`).
+  The release builds apply every held transaction again with no time limit, as their consensus does.
+  `SnapshotForSuite` runs the five cases of the reference's `Test/Consensus/Mempool/Query.hs` and its
+  `unit_preparingFillsBlockThenEb`, and the edges of the capacities and the limit; `MempoolStoreSuite` checks the
+  three builds and the event. The reference also derives gauges and counters from the event. Scarab writes it
+  in the debug log only.
 - **Prepared forging on the Leios build.** After processing a known slot, the node looks one slot
   ahead, or not at all where `PreparedForging` is false (true by default; cardano-node `644be620`
   `Configuration/POM.hs:451, 877-878`, `Run.hs:439-442`; ouroboros-consensus `ee9649b0`
   `NodeKernel/Forge.hs:109-114, 175-177`). For a led slot it prepares
   once, on the tip of that moment: if another tip is the block's predecessor at the slot, the block is forged
-  without the preparation (`NodeKernel/Forge.hs:281-305, 755-772` at `ee9649b0`; rc-2026w49 started over). The
-  selections of the eras before Conway are given up as soon as the tip changes. If preparing
+  without the preparation (`NodeKernel/Forge.hs:281-305, 755-772` at `ee9649b0`; rc-2026w49 started over). If preparing
   runs past the slot, the block is still forged for it, late, before any later slot is looked at
   (`NodeKernel/Forge.hs:125-127, 165-173`). Under every build, credentials that a reload installs sign no slot
   before the one they came into force in: a reload ends the reference's forging thread, and the one it starts begins
   at the current slot (`NodeKernel.hs:836-844`, `NodeKernel/Forge.hs:150-161` at `ee9649b0`), or at the next slot
   its clock can know. The reference may then forge that current slot again where Scarab has given it up, because the
   VRF key changed or the reload came between signing and handing over
-  ([#1811](https://github.com/KD5UJC-XYZ/scarab/issues/1811)). Each chunk revalidates at most 256 tickets in ticket
-  order against the evolving ledger state. Rejected tickets advance the cursor and leave space for later
-  transactions. Slot onset ends the wait for tickets or closure application and lets an in-flight transaction chunk
-  finish. Preparation is used when the target slot, predecessor and
+  ([#1811](https://github.com/KD5UJC-XYZ/scarab/issues/1811)). The preparation takes one forging
+  snapshot: a transaction that arrives later waits for another block, where rc-2026w49 kept taking them in until the
+  slot. Slot onset ends the application of a closure. Preparation is used when the target slot, predecessor and
   installed credentials still match. A transaction that a selection prepared ahead of the slot has no
   verdict on leaves the pool once the attempt counts, under the approved withdrawal of
   [ADR 0017](../adr/0017-fibers-end-with-values.md#amendment-2026-10-28-no-verdict-on-our-own-block-or-the-forgers-tick-and-a-provider-failing-on-a-header),
   by its admission ticket in every era, so that one removed and admitted again since keeps its place.
   The earlier eras' selection at the slot's onset and the unprepared selections still withdraw by id
   ([issue #1689](https://github.com/KD5UJC-XYZ/scarab/issues/1689#issuecomment-7607623688)).
-  W49's preparation removes nothing from the pool (`Mempool/PreparedTxs.hs:12-15`; its invalid
-  transactions are discarded at line 112). `PreparedWithdrawalSuite` checks the withdrawals of the
+  The reference's snapshot removes nothing from the pool. `PreparedWithdrawalSuite` checks the withdrawals of the
   Conway and the Dijkstra preparations. The forger's use of a prepared selection's withdrawal has no
   test of its own yet
   ([issue #1573](https://github.com/KD5UJC-XYZ/scarab/issues/1573#issuecomment-7605889224)). A
   Dijkstra preparation reads the vote state's certificate once, on the tip it prepares on, before it
   takes in transactions. A certificate assembled after that read
   does not start the preparation over, so a block forged from a preparation that found none certifies
-  nothing: W49's preparation keeps the certificate it read and its forge uses it with no second lookup
-  (ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:149-184, 412-418, 442`). A prepared certifying block can announce
+  nothing: the reference's preparation keeps the certificate it read and its forge uses it with no second lookup. A prepared certifying block can announce
   another EB with transactions validated after applying its certified closure. Where the closure is
   not held or does not apply, the block is an ordinary one, which certifies nothing. Where the slot
   begins before the closure is applied, the block carries the certificate with zero transactions and
@@ -152,9 +153,8 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   certificate, certifies nothing and announces no EB, whatever certificate and closure the node holds
   (ouroboros-consensus `ee9649b0` `NodeKernel/Forge.hs:288-357`; rc-2026w49's still certified). Release builds keep
   their existing forging path. See
-  ouroboros-consensus `d6856cd1`, `NodeKernel.hs:1011-1046`, `NodeKernel/Forge.hs:127-240,351-498`, and
-  `Mempool/PreparedTxs.hs:49-169`. `ScheduledForgerSuite` exercises lookahead, tip replacement, a
-  preparation that runs past its slot, changes of the credentials meanwhile and ticket selection. `DijkstraCertifySuite` checks that a block forged at its slot without a preparation
+  ouroboros-consensus `ee9649b0`, `NodeKernel/Forge.hs:222-357, 636-753`. `ScheduledForgerSuite` exercises lookahead, tip replacement, a
+  preparation that runs past its slot, changes of the credentials meanwhile and the time each snapshot gets. `DijkstraCertifySuite` checks that a block forged at its slot without a preparation
   carries the pool's transaction, no certificate and no EB, where the node holds a certificate for its
   parent and the closure.
 - **Loaded W49 comparison, 2026-12-08 (#1689).** The default `leios-regimes` run used one Scarab

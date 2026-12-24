@@ -324,7 +324,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
     val (kept, withheld) = MempoolState.conwaySnapshot(Vector(spending, paying), ledger, throwing)
     val snapshot = ConwaySnapshot(
       kept.map((e, a) => ConwayHeld(a, xyz.kd5ujc.scarab.node.mempool.Capacity.measure(e))),
-      withheld.map((e, r) => e.id -> r).toMap
+      xyz.kd5ujc.scarab.node.mempool.Mempool.Ticket.reasons(withheld)
     )
     withheld match
       case Vector((entry, Rejection.RulesDefect(_))) => assertEquals(entry.id, spending.id)

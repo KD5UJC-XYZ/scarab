@@ -33,6 +33,7 @@ import xyz.kd5ujc.scarab.ledger.{
   LeiosBlock,
   LeiosHeader,
   NodeError,
+  PosixClock,
   Praos2Error,
   StorageError,
   TestLedger,
@@ -72,7 +73,9 @@ import xyz.kd5ujc.scarab.node.{
   WorkerTesting
 }
 import xyz.kd5ujc.scarab.node.assertions.Assertions
+import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.mempool.{
+  EbMeasure,
   Capacity,
   CertifyingView,
   DijkstraLedger,
@@ -864,6 +867,19 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         s: BigInt
     )(using Raise[IO, StorageError]) = application(p)
 
+  /** Room and time for the whole pool. */
+  private val unhurried: SnapshotFor.Limits =
+    SnapshotFor.Limits(
+      xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure(
+        Long.MaxValue,
+        0,
+        0,
+        Long.MaxValue
+      ),
+      xyz.kd5ujc.scarab.node.mempool.EbMeasure.zero,
+      1.hour
+    )
+
   /** The block of `slot` prepared on `tip`, whose state is `state`, with the pool holding the
     * devnet's transaction. The boundary is `reached` from the start, or `changed`; unless `changed`
     * says otherwise the slot begins once the pool is being read, so that the closure is applied in
@@ -875,25 +891,32 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       slot: BigInt,
       certifying: LeiosCertifying[IO, MirrorState],
       reached: Option[PreparedForging.Boundary] = None,
-      changed: Option[IO[PreparedForging.Boundary]] = None
+      changed: Option[IO[PreparedForging.Boundary]] = None,
+      left: FiniteDuration = 1.hour,
+      observed: DijkstraSnapshots[IO] => DijkstraSnapshots[IO] = identity
   )(using
       Raise[IO, StorageError]
   ): IO[Option[(PreparedForging.Selection, PreparedForging.Filled)]] =
     (pool(state, tip), Deferred[IO, Unit]).flatMapN { (mempool, reading) =>
       val parent = parentOf(state, tip, slot)
       val params = MirrorEra.params(parent.ticked)
-      new PreparedForging[IO](mempool, None, reading.complete(()).as(envOf(state, slot))).ahead(
-        slot,
-        BigInt(geometry.slotLengthMillis),
-        parent,
-        setup.txClock.at(state, Era.Dijkstra, slot),
-        certifying,
-        nes => Right(ticked(nes, slot)),
-        Capacity.dijkstraBlockUnit(params),
-        Capacity.endorserBlockCapacity(params),
-        IO.pure(reached),
-        changed.getOrElse(reading.get.as(PreparedForging.Boundary.Slot))
-      )
+      DijkstraSnapshots
+        .ofPool[IO](mempool, None, reading.complete(()).as(envOf(state, slot)))
+        .flatMap(snapshots =>
+          new PreparedForging[IO](ConwaySnapshots.unadmitted[IO], observed(snapshots)).ahead(
+            slot,
+            BigInt(geometry.slotLengthMillis),
+            parent,
+            setup.txClock.at(state, Era.Dijkstra, slot),
+            certifying,
+            nes => Right(ticked(nes, slot)),
+            Capacity.dijkstraBlockUnit(params),
+            _ => IO.pure(Capacity.endorserBlockCapacity(params)),
+            IO.pure(left),
+            IO.pure(reached),
+            changed.getOrElse(reading.get.as(PreparedForging.Boundary.Slot))
+          )
+        )
     }
 
   /** What a prepared block carries: its certificate, its transactions and those of the endorser
@@ -1052,6 +1075,69 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val (selection, _) = out.getOrElse(fail("nothing prepared"))
       assertEquals(carried(selection), (Some(cert), Vector.empty, Vector(tx.id)))
       assertEquals(linesOf(slot, selection), Vector(LeiosForgeTrace.BlockCertified(slot, point)))
+  }
+
+  // `prepareBlock` gives the snapshot the block's and the endorser block's capacities and the time
+  // left to the slot (`NodeKernel/Forge.hs:598-674` at ee9649b0)
+  test("a preparation's snapshot has the room of both blocks and the time left to the slot") {
+    for
+      c <- certifiable
+      (after, tip, slot, _, _, real) = c
+      limits <- Ref.of[IO, Vector[SnapshotFor.Limits]](Vector.empty)
+      observed = (inner: DijkstraSnapshots[IO]) =>
+        new DijkstraSnapshots[IO]:
+          export inner.{certifying, certifyingFor}
+          def forSlot(
+              ticked: NewEpochState[Dijkstra],
+              tip: Option[Bytes],
+              slot: BigInt,
+              clock: PosixClock,
+              asked: SnapshotFor.Limits
+          )(using Raise[IO, StorageError]) =
+            limits.update(_ :+ asked) *> inner.forSlot(ticked, tip, slot, clock, asked)
+      vs <- votes(after, tip.hash, Vector.empty)
+      _ <- prepared(
+        after,
+        tip,
+        slot,
+        certifier(Map.empty, vs),
+        left = 7.seconds,
+        observed = observed
+      )
+      _ <- prepared(
+        after,
+        tip,
+        slot,
+        applying(real, nes => IO.pure(Right(nes))),
+        left = 7.seconds,
+        observed = observed
+      )
+      seen <- limits.get
+    yield
+      val params = MirrorEra.params(ticked(nesOf(after), slot))
+      val eb = Capacity.endorserBlockCapacity(params)
+      assert(EbMeasure.zero.within(eb) && !eb.within(EbMeasure.zero), eb)
+      assertEquals(
+        seen,
+        Vector(Capacity.dijkstraBlockUnit(params), TxMeasure.zero)
+          .map(SnapshotFor.Limits(_, eb, 7.seconds))
+      )
+  }
+
+  test("a preparation without time for the pool's transactions is partial and takes none") {
+    for
+      c <- certifiable
+      (after, tip, slot, _, _, _) = c
+      vs <- votes(after, tip.hash, Vector.empty)
+      out <- List(1.hour, Duration.Zero).traverse(left =>
+        prepared(after, tip, slot, certifier(Map.empty, vs), left = left)
+      )
+    yield assertEquals(
+      out.map(_.map(_._2)),
+      List(false -> 1, true -> 0).map((partial, count) =>
+        Some(PreparedForging.Filled.Ahead(partial, count, Map.empty))
+      )
+    )
   }
 
   test("a closure that is held and does not apply: an ordinary block, which certifies nothing") {
@@ -2009,9 +2095,10 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       fresh = (nes: NewEpochState[Dijkstra], at: BigInt) =>
         snapshots.forSlot(
           ticked(nes, at),
+          Some(tip.hash),
           at,
           setup.txClock.at(after, Era.Dijkstra, at),
-          SnapshotCachePolicy.AlwaysRevalidate(Some(tip.hash))
+          unhurried
         )
       onClosure <- fresh(applied, judged)
       onClosureLater <- fresh(applied, slot)
@@ -2073,7 +2160,10 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val reason = Rejection.WrongEra(Era.Dijkstra.index, Era.Dijkstra)
       val withheld =
         closure.copy(revalidation = closure.revalidation.copy(withheld = Vector(first -> reason)))
-      assertEquals(read(withheld, held, judged).map(_.withheld), Some(Map(tx.id -> reason)))
+      assertEquals(
+        read(withheld, held, judged).map(_.withheld),
+        Some(Map(Mempool.Ticket.of(held.entries.head) -> reason))
+      )
       assertEquals(read(withheld, again, judged).map(_.withheld), Some(Map.empty))
   }
 
@@ -2148,17 +2238,19 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       snapshots <- DijkstraSnapshots.ofPool[IO](mempool, None, IO.pure(envOf(after, slot)))
       held <- snapshots.forSlot(
         ticked(parent.unticked, slot),
+        Some(tip.hash),
         slot,
         setup.txClock.at(after, Era.Dijkstra, slot),
-        SnapshotCachePolicy.AlwaysRevalidate(Some(tip.hash))
+        unhurried
       )
       runs <- Ref.of[IO, Int](0)
       viewing = new DijkstraSnapshots[IO]:
         def forSlot(
             ticked: NewEpochState[Dijkstra],
+            tip: Option[Bytes],
             at: BigInt,
             clock: xyz.kd5ujc.scarab.ledger.PosixClock,
-            policy: SnapshotCachePolicy
+            limits: SnapshotFor.Limits
         )(using Raise[IO, StorageError]) = IO(fail("revalidated"))
         def certifying(eb: EbHash, t: Option[Bytes], base: NewEpochState[Dijkstra])(using
             Raise[IO, StorageError]

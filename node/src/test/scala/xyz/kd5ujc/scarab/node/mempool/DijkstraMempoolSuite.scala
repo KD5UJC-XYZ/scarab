@@ -11,6 +11,7 @@ import io.circe.parser
 import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import java.nio.file.{Files, Path}
+import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational, Value}
 import xyz.kd5ujc.scarab.consensus.BlockRef
@@ -69,12 +70,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{LeiosStateCodecs, Versions}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.network.LocalTxSubmissionServer
 import xyz.kd5ujc.scarab.node.assertions.Assertions
-import xyz.kd5ujc.scarab.node.forge.{
-  BlockBuilder,
-  DijkstraSnapshots,
-  ForgedLeiosEb,
-  SnapshotCachePolicy
-}
+import xyz.kd5ujc.scarab.node.forge.{BlockBuilder, DijkstraSnapshots, ForgedLeiosEb, SnapshotFor}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.ConwayView
 import xyz.kd5ujc.scarab.node.{MirrorDijkstra, MirrorRules, NodeSetup}
@@ -947,9 +943,10 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       snapshot <- snapshots
         .forSlot(
           ticked,
+          Some(tip.hash),
           slot,
           setup.txClock.at(s(40), Era.Dijkstra, slot),
-          SnapshotCachePolicy.AlwaysRevalidate(Some(tip.hash))
+          unhurried
         )
     yield
       assertEquals(snapshot.withheld, Map.empty)
@@ -980,6 +977,10 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assert(endorsing.endorsing(slot, VersionWord16.toVersionWord16(Version.lit(12))).isDefined)
   }
 
+  /** Room and time for the whole pool. */
+  private val unhurried: SnapshotFor.Limits =
+    SnapshotFor.Limits(TxMeasure(Long.MaxValue, 0, 0, Long.MaxValue), EbMeasure.zero, 1.hour)
+
   /** The state of the chain at block 39 ticked to `slot`, Dijkstra's. */
   private def tickedAt(state: MirrorState, slot: BigInt): NewEpochState[Dijkstra] =
     Hfc
@@ -1001,7 +1002,7 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test(
-    "the forger's snapshot is the pool's own at its tip and slot: the same one revalidation makes"
+    "the forger's snapshot at the pool's tip is reapplied at its slot: the one its own reads would make"
   ) {
     for
       s <- states
@@ -1025,13 +1026,8 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         val ticked = tickedAt(s(40), slot)
         val clock = setup.txClock.at(s(40), Era.Dijkstra, slot)
         (
-          snapshots.forSlot(ticked, slot, clock, SnapshotCachePolicy.UseCache(Some(tip.hash))),
-          snapshots.forSlot(
-            ticked,
-            slot,
-            clock,
-            SnapshotCachePolicy.AlwaysRevalidate(Some(tip.hash))
-          )
+          snapshots.forSlot(ticked, Some(tip.hash), slot, clock, unhurried),
+          snapshots.forSlot(ticked, None, slot, clock, unhurried)
         ).mapN((cached, fresh) => (slot, cached, fresh))
       }
     yield
@@ -1049,13 +1045,8 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       compared.foreach { (slot, cached, fresh) =>
         assertEquals(cached, fresh, s"slot $slot")
         assertEquals(cached.held.map(_.tx.id), Vector(inBlock.id))
-        assertEquals(pool.snapshotAt(Some(tip.hash), slot), slot == tip.slot + 1)
       }
-      // W49 revalidates even inside the old cheap-tick interval unless the slot matches exactly.
       assert((range |+| epochSlots).contains(tip.slot + 2))
-      assert(!pool.snapshotAt(Some(tip.hash), tip.slot + 2))
-      assert(!pool.snapshotAt(Some(chain(38)._1.hash), tip.slot + 1))
-      assert(!pool.snapshotAt(None, tip.slot + 1))
   }
 
   test(

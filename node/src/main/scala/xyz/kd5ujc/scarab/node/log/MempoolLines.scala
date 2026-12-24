@@ -27,7 +27,7 @@ private[log] object MempoolLines:
         MempoolEvent.Waiting(_, _, _) | MempoolEvent.WaitingForTime(_, _, _) |
         MempoolEvent.Dropped(_, _, _) | MempoolEvent.Adopted(_) | MempoolEvent.Removed(_) |
         MempoolEvent.Synced(_, _, _) | MempoolEvent.Invalidated(_, _, _) |
-        MempoolEvent.GetSnapshotFor(_, _, _, _, _) =>
+        MempoolEvent.GetSnapshotFor(_, _, _, _, _, _) =>
       None
 
   /** `TraceMempoolRemoveTxs` of the held transactions `ids`, in the pool's order: the reference

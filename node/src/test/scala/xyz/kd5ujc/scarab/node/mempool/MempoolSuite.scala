@@ -5,7 +5,7 @@ import cats.data.NonEmptyVector
 import xyz.kd5ujc.scarab.ledger.state.Network
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.node.assertions.{Assertions, Collecting, Property}
-import xyz.kd5ujc.scarab.network.{DiffTime, Settled}
+import xyz.kd5ujc.scarab.network.Settled
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission.message
 import xyz.kd5ujc.scarab.ledger.TestGeometry
 import cats.effect.{IO, Ref}
@@ -927,9 +927,9 @@ class MempoolStoreSuite extends CatsEffectSuite:
     def functor = cats.Functor[IO]
     def raise[E2 <: StorageError, A](e: E2): IO[A] = IO(fail(e.message))
 
-  // The ordinary forging query in ouroboros-consensus d6856cd1 Mempool/Query.hs:38-177.
+  // `implGetSnapshotFor`, ouroboros-consensus ee9649b0 Mempool/Query.hs:38-128.
   test(
-    "Leios Conway snapshots distinguish an exact hit, an expired budget, and a finished chunk; releases keep reapplying"
+    "a Leios Conway snapshot is reapplied within its time, also at the pool's own tip and slot; a release's takes the whole pool"
   ) {
     import scala.concurrent.duration.*
     import xyz.kd5ujc.scarab.node.forge.ConwaySnapshots
@@ -940,9 +940,13 @@ class MempoolStoreSuite extends CatsEffectSuite:
     val hash = Bytes.wrap(Array(1.toByte))
     val tip = ChainSync.Point.Block(ChainSync.UInt64.saturating(1000), hash)
     val clock = PosixClock.total(env.globals.systemStart, env.geometry)
-    // the default capacity of time, and an admission no pause of the runtime can refuse
-    val unhurried =
-      MempoolTimeouts.default.copy(soft = DiffTime.of(1.day), hard = DiffTime.of(1.day))
+    val calls = Vector[(ChainSync.Point, BigInt, FiniteDuration)](
+      (tip, 1001, 1.day),
+      (tip, 1001, Duration.Zero),
+      (tip, 1002, Duration.Zero - 1.second),
+      (ChainSync.Point.Origin, 1001, Duration.Zero),
+      (tip, 1002, 1.day)
+    )
     def exercise(build: ReferenceBuild) =
       val config = env.copy(globals = env.globals.copy(referenceBuild = build))
       for
@@ -950,59 +954,37 @@ class MempoolStoreSuite extends CatsEffectSuite:
         events = new MempoolEvents[IO]:
           def emit(event: MempoolEvent) = log.update(_ :+ event)
         pool <- Mempool
-          .create[IO](
-            Right(base),
-            1000,
-            config,
-            None,
-            MempoolEvents.none[IO],
-            tipHash = Some(hash),
-            timeouts = Some(unhurried)
-          )
+          .create[IO](Right(base), 1000, config, None, MempoolEvents.none[IO], tipHash = Some(hash))
         accepted <- pool.add(payment, Source.Local)
-        source = ConwaySnapshots.ofPool(pool, None, IO.pure(config), Some(events), Duration.Zero)
-        exact <- source.forSlot(base, tip, 1001, clock)
-        later <- source.forSlot(base, tip, 1002, clock)
-        fork <- source.forSlot(base, ChainSync.Point.Origin, 1001, clock)
-        finished <- ConwaySnapshots
-          .ofPool(pool, None, IO.pure(config), Some(events), 1.day)
-          .forSlot(base, tip, 1002, clock)
-        // the node's, whatever the pool's capacity of time: `unpreparedTimeLimit`,
-        // ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:752-753`
-        _ <- ConwaySnapshots
-          .ofPool(pool, None, IO.pure(config), Some(events))
-          .forSlot(base, tip, 1002, clock)
+        source = ConwaySnapshots.ofPool(pool, None, IO.pure(config), Some(events))
+        taken <- calls.traverse((at, slot, time) => source.forSlot(base, at, slot, clock, time))
         heard <- log.get
       yield
         assertEquals(accepted, Right(id))
-        assertEquals(exact.held.map(_.admitted.read.id), Vector(id))
-        assertEquals(finished, exact)
-        assertEquals(later, fork)
+        val seen = taken.map(s => (s.held.map(_.admitted.read.id), s.partial))
         build match
           case ReferenceBuild.Leios =>
-            assertEquals(later.held, Vector.empty)
-            val trace = heard.collect { case e: MempoolEvent.GetSnapshotFor => e }
-            assertEquals(trace.map(_.slot), Vector[BigInt](1001, 1002, 1001, 1002, 1002))
             assertEquals(
-              trace.map(_.tip),
-              Vector(Some(hash), Some(hash), None, Some(hash), Some(hash))
+              seen,
+              calls.map((_, _, time) =>
+                if time > Duration.Zero then (Vector(id), false) else (Vector.empty, true)
+              )
             )
+            val trace = heard.collect { case e: MempoolEvent.GetSnapshotFor => e }
             assertEquals(
-              trace.map(_.limit),
-              Vector(Duration.Zero, Duration.Zero, Duration.Zero, 1.day, 100.millis)
+              trace.map(e => (e.tip, e.slot, e.limit)),
+              calls.map((at, slot, time) => (Option.when(at == tip)(hash), slot, time))
             )
             assert(trace.forall(_.duration >= Duration.Zero))
             assertEquals(
-              trace.take(4).map(_.computed),
-              Vector(
-                None,
-                Some(0 -> TimeBoundedLoop.Done.TimeoutReached),
-                Some(0 -> TimeBoundedLoop.Done.TimeoutReached),
-                Some(1 -> TimeBoundedLoop.Done.EndReached)
+              trace.map(e => (e.steps, e.done)),
+              calls.map((_, _, time) =>
+                if time > Duration.Zero then (1, TimeBoundedLoop.Done.EndReached)
+                else (0, TimeBoundedLoop.Done.TimeoutReached)
               )
             )
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
-            assertEquals(later, exact)
+            assertEquals(seen, calls.map(_ => (Vector(id), false)))
             assertEquals(heard, Vector.empty)
     ReferenceBuild.values.toList.traverse_(exercise)
   }

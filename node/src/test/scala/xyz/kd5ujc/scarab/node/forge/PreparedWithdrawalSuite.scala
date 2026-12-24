@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
-import cats.effect.{IO, Ref}
+import cats.effect.IO
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import io.circe.parser
 import java.nio.file.{Files, Path}
+import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
@@ -32,7 +33,7 @@ import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.mempool.*
 import xyz.kd5ujc.scarab.node.mempool.TxKit.withProtocol
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, ReferenceBuild}
 
 /** What a selection prepared ahead of a Conway or a Dijkstra slot withholds, the transactions the
   * rules have no verdict on, leaves the pool by admission ticket once the attempt counts
@@ -62,6 +63,13 @@ class PreparedWithdrawalSuite extends FailsOnUncaught:
         )
       )
 
+  /** Preparation from `pool` with the verifier that has no verdict. */
+  private def preparing(pool: Mempool[IO], env: MempoolEnv): IO[PreparedForging[IO]] =
+    val judging = IO.pure(env.copy(verdicts = defective))
+    DijkstraSnapshots
+      .ofPool[IO](pool, None, judging)
+      .map(new PreparedForging[IO](ConwaySnapshots.ofPool[IO](pool, None, judging), _))
+
   private def offer(pool: Mempool[IO], raw: Bytes, id: Bytes): IO[Unit] =
     pool.add(raw, Source.Local).map(added => assertEquals(added, Right(id)))
 
@@ -75,29 +83,28 @@ class PreparedWithdrawalSuite extends FailsOnUncaught:
       pool <- Mempool.create[IO](Right(ledger), 1000, env, None, MempoolEvents.none)
       _ <- offer(pool, first, firstId) *> offer(pool, second, secondId)
       judged <- pool.snapshot
-      turns <- Ref.of[IO, Int](0)
       // the slot's ledger is of another protocol version than the admissions': the Leios build
       // validates each transaction in full again, and the verifier has no verdict on a witness
-      prepared <- new PreparedForging[IO](pool, None, IO.pure(env.copy(verdicts = defective)))
-        .conway(
-          1001,
-          ledger.withProtocol(11),
-          clock,
-          turns.getAndUpdate(_ + 1).map(n => Option.when(n > 0)(PreparedTxs.Boundary.Slot)),
-          IO.never
-        )
+      preparation <- preparing(pool, env)
+      prepared <- preparation.conway(
+        1001,
+        ChainSync.Point.Origin,
+        ledger.withProtocol(11),
+        clock,
+        IO.pure(1.hour)
+      )
       // before the attempt counts, the first leaves the pool and is admitted again
       _ <- pool.removeTxsEvenIfValid(Set(firstId))
       _ <- offer(pool, first, firstId)
       again <- pool.snapshot
-      filled = prepared.fold(fail("no selection at the slot's onset"))(_._2)
+      filled = prepared._2
       _ <- filled.withdrawal.withdrawFrom(pool)
       after <- pool.snapshot
     yield
       val admitted = judged.entries.map(Mempool.Ticket.of)
       val readmitted = again.entries.filter(_.id == firstId).map(Mempool.Ticket.of)
       filled match
-        case PreparedForging.Filled.Ahead(_, _, count, withheld) =>
+        case PreparedForging.Filled.Ahead(_, count, withheld) =>
           assertEquals(count, 0, "no transaction kept")
           assertEquals(withheld.keySet, admitted.toSet, "both admissions withheld by ticket")
           withheld.toVector.foreach {
@@ -207,7 +214,7 @@ class PreparedWithdrawalSuite extends FailsOnUncaught:
     )
 
   /** What a selection prepared ahead of `slot` on `ticked` from `pool` fills, with the verifier
-    * that has no verdict: the fill takes the pool's tickets once and ends at the slot.
+    * that has no verdict.
     */
   private def preparedDijkstra(
       pool: Mempool[IO],
@@ -219,8 +226,8 @@ class PreparedWithdrawalSuite extends FailsOnUncaught:
       slot: BigInt
   ): IO[PreparedForging.Filled] =
     for
-      turns <- Ref.of[IO, Int](0)
-      prepared <- new PreparedForging[IO](pool, None, IO.pure(env.copy(verdicts = defective)))
+      preparation <- preparing(pool, env)
+      prepared <- preparation
         .dijkstra(
           slot,
           DijkstraParent((), Some(tip), ticked, ticked, None),
@@ -228,17 +235,16 @@ class PreparedWithdrawalSuite extends FailsOnUncaught:
           setup.txClock.at(state, Era.Dijkstra, slot),
           Certification.Declined(CertifyDecision.NothingAnnounced),
           Capacity.dijkstraBlockUnit(ledger.params),
-          Capacity.endorserBlockCapacity(ledger.params),
-          turns.getAndUpdate(_ + 1).map(n => Option.when(n > 0)(PreparedTxs.Boundary.Slot)),
-          IO.never
+          _ => IO.pure(Capacity.endorserBlockCapacity(ledger.params)),
+          IO.pure(1.hour)
         )
-    yield prepared.fold(fail("no selection at the slot's onset"))(_._2)
+    yield prepared._2
 
   /** The tickets a selection prepared ahead of the slot withholds, each for the verifier's defect.
     */
   private def withheldTickets(filled: PreparedForging.Filled): Set[Mempool.Ticket] =
     filled match
-      case PreparedForging.Filled.Ahead(_, _, count, withheld) =>
+      case PreparedForging.Filled.Ahead(_, count, withheld) =>
         assertEquals(count, 0, "no transaction kept")
         withheld.toVector.foreach {
           case (

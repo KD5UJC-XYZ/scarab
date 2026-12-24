@@ -145,8 +145,7 @@ step by step and trace by trace, with the reference's trace names, severities an
    (`ConwaySnapshots`, `BlockBuilder.take`): the pool's snapshot of the slot (`getSnapshotFor`), its held
    transactions applied again in order by the era rules on the ticked ledger, with the clock of the chain the block
    is forged on, as the selected build's consensus applies them (11.1's `reapplyTx`, 11.2's and the Leios build's
-   `reapplyValidatedTx`): every one of them, with no time limit, under the release builds and for a Shelley through
-   Babbage block that makes its selection at its slot, and for a Conway or Dijkstra block under the Leios build as
+   `reapplyValidatedTx`): every one of them, with no time limit, under the release builds, and under the Leios build as
    its [forging snapshot](../compatibility/relay-and-mempool.md#validation-time-limits) says. Those that no longer
    apply are dropped without counting, and of the rest the longest prefix whose measures fit the block's capacity
    in every component is taken (`snapshotTake`): the body size less 1024 bytes, each transaction counting its size

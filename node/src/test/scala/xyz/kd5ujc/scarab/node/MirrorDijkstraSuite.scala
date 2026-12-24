@@ -802,9 +802,10 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
         new DijkstraSnapshots[IO]:
           def forSlot(
               ticked: NewEpochState[Dijkstra],
+              tip: Option[xyz.kd5ujc.scarab.codec.Bytes],
               at: BigInt,
               clock: xyz.kd5ujc.scarab.ledger.PosixClock,
-              policy: xyz.kd5ujc.scarab.node.forge.SnapshotCachePolicy
+              limits: xyz.kd5ujc.scarab.node.forge.SnapshotFor.Limits
           )(using cats.mtl.Raise[IO, StorageError]) =
             seen.set(Some(ticked)).as(DijkstraSnapshot.empty)
           def certifying(
