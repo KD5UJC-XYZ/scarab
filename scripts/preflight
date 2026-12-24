@@ -107,21 +107,28 @@ if [ "${1:-}" = "--check" ]; then
   if [ "$run_sbt" -eq 1 ]; then
     [ -n "${SCARAB_RELEASE_BUILD+x}" ] && sbt_env+=(-e SCARAB_RELEASE_BUILD)
     [ -n "${GITHUB_REF+x}" ] && sbt_env+=(-e GITHUB_REF)
-    cache=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from devnet.util import cache_dir; print(cache_dir())')
     printf '== %s\n' "sbt check (JDK image)"
-    sbt_rc=0
-    "$docker" run --rm -v "$root":/work -v "$common":"$common":ro -v "$cache":/work/.cache -w /work \
-      --user "$(id -u):$(id -g)" -e HOME=/work/.cache/home -e SBT_GLOBAL_BASE=/tmp/sbt-global \
-      "${sbt_env[@]}" \
-      scarab-jdk:local bash scripts/sbtw check || sbt_rc=$?
-    if [ "$sbt_rc" -eq 0 ]; then
-      printf '   ok\n'
-    elif [ "$sbt_rc" -eq "$incomplete" ]; then
-      printf '   INCOMPLETE: sbt check (JDK image)\n'
+    # an unusable dependency cache is refused with its reason on stderr (`cache_dir`): sbt is not started. The directory
+    # is made here, since one that Docker creates for the mount would be root's.
+    if ! cache=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from devnet.util import cache_dir; print(cache_dir())') \
+        || ! mkdir -p "$cache"; then
+      printf '   INCOMPLETE: sbt check (JDK image): no usable dependency cache\n'
       incomplete_steps+=("sbt check (JDK image)")
     else
-      printf '   FAILED: sbt check (JDK image)\n'
-      failed+=("sbt check (JDK image)")
+      sbt_rc=0
+      "$docker" run --rm -v "$root":/work -v "$common":"$common":ro -v "$cache":/work/.cache -w /work \
+        --user "$(id -u):$(id -g)" -e HOME=/work/.cache/home -e SBT_GLOBAL_BASE=/tmp/sbt-global \
+        "${sbt_env[@]}" \
+        scarab-jdk:local bash scripts/sbtw check || sbt_rc=$?
+      if [ "$sbt_rc" -eq 0 ]; then
+        printf '   ok\n'
+      elif [ "$sbt_rc" -eq "$incomplete" ]; then
+        printf '   INCOMPLETE: sbt check (JDK image)\n'
+        incomplete_steps+=("sbt check (JDK image)")
+      else
+        printf '   FAILED: sbt check (JDK image)\n'
+        failed+=("sbt check (JDK image)")
+      fi
     fi
   fi
 fi

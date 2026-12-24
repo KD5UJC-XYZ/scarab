@@ -232,6 +232,34 @@ class DoctorTest(unittest.TestCase):
         self.assertIn("names no eclipse-temurin tag", unread.text)
 
 
+class DoctorCacheTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.cache = pathlib.Path(scratch.name) / ".cache"
+        (self.cache / "scarab").mkdir(parents=True)
+
+    def test_a_populated_writable_cache_is_ok(self):
+        self.assertTrue(doctor.cache_line(doctor.DependencyCache(self.cache), {}).good)
+
+    def test_an_empty_an_unwritable_and_a_refused_cache_are_warnings_that_name_the_fix(self):
+        def denied(path, mode):
+            return False
+
+        absent = doctor.DependencyCache(self.cache / "none")
+        for name, line in (
+                ("empty", doctor.cache_line(absent, {})),
+                ("unwritable", doctor.cache_line(doctor.DependencyCache(self.cache), {}, denied)),
+                ("unwritable, by the variable",
+                 doctor.cache_line(doctor.DependencyCache(self.cache), {"SCARAB_CACHE_DIR": str(self.cache)}, denied)),
+                ("refused",
+                 doctor.cache_line(doctor.DependencyCache(self.cache, "no cache; set SCARAB_CACHE_DIR"), {}))):
+            with self.subTest(name):
+                self.assertIs(line.good, False)
+                self.assertIn("SCARAB_CACHE_DIR", line.text)
+                self.assertIn(str(self.cache), line.text)
+
+
 class ScalusSnapshotForwardingTest(unittest.TestCase):
     def _setup_stub_worktree(self, tmp: str, snapshot_stub: str, docker_exit_rules: str = ""):
         root = pathlib.Path(tmp) / "repo"
@@ -334,6 +362,21 @@ class ScalusSnapshotForwardingTest(unittest.TestCase):
                                     env=env, text=True, capture_output=True, timeout=30)
             self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
             self.assertIn("preflight INCOMPLETE: sbt check (JDK image)", result.stdout)
+
+    def test_a_refused_dependency_cache_is_incomplete_and_starts_no_sbt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binaries, docker, log = self._setup_stub_worktree(tmp, "raise SystemExit(0)\n")
+            python = binaries / "python3"
+            python.write_text("#!/bin/sh\n[ \"$1\" = -c ] && { echo 'no dependency cache' >&2; exit 1; }\nexit 0\n")
+            env = dict(os.environ, PATH=str(binaries) + os.pathsep + os.environ["PATH"],
+                       SCARAB_PREFLIGHT_DOCKER=str(docker), SCARAB_SCALUS_SNAPSHOT="0")
+            result = subprocess.run(["bash", str(root / "scripts" / "preflight"), "--check"],
+                                    env=env, text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+            self.assertIn("no dependency cache", result.stderr)
+            self.assertIn("preflight INCOMPLETE: sbt check (JDK image)", result.stdout)
+            calls = [json.loads(line) for line in log.read_text().splitlines()]
+            self.assertFalse(any("scarab-jdk:local" in args for args in calls), "sbt must not run without a cache")
 
     def test_earlier_gate_failure_takes_precedence_over_incomplete_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:

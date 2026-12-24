@@ -6,6 +6,7 @@ Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 import contextlib
 import io
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -2308,9 +2309,65 @@ class CacheDirTest(unittest.TestCase):
         (self.tree / ".cache" / "scarab").mkdir()
         self.assertEqual(util.cache_dir(self.tree, {}, self.common), self.main / ".cache")
 
-    def test_no_shared_cache_falls_back_to_own(self):
+    def refusal(self, repo, common, **options):
+        with self.assertRaises(SystemExit) as refused:
+            util.cache_dir(repo, {}, common, **options)
+        return str(refused.exception)
+
+    def test_a_worktree_with_no_populated_cache_is_refused(self):
         shutil.rmtree(self.main / ".cache" / "tools")
-        self.assertEqual(util.cache_dir(self.tree, {}, self.common), self.tree / ".cache")
+        message = self.refusal(self.tree, self.common)
+        for part in ("SCARAB_CACHE_DIR", str(self.tree / ".cache"), str(self.main / ".cache")):
+            self.assertIn(part, message)
+        # the main checkout's cache absent, as before its first build, is the same case
+        (self.main / ".cache").rmdir()
+        self.assertIn("SCARAB_CACHE_DIR", self.refusal(self.tree, self.common))
+        self.assertEqual(util.cache_dir(self.tree, {"SCARAB_CACHE_DIR": str(self.tmp / "new")}, self.common),
+                         (self.tmp / "new").resolve())
+
+    def test_a_main_checkout_before_its_first_build_uses_its_own_cache_and_says_so(self):
+        shutil.rmtree(self.main / ".cache" / "tools")
+        for present in (True, False):  # a CI runner's `mkdir -p .cache`, then a fresh clone
+            with self.subTest(present=present):
+                if not present:
+                    (self.main / ".cache").rmdir()
+                said = []
+                self.assertEqual(util.cache_dir(self.main, {}, ".git", notice=said.append), self.main / ".cache")
+                self.assertEqual(len(said), 1)
+                self.assertIn(str(self.main / ".cache"), said[0])
+                self.assertIn("SCARAB_CACHE_DIR", said[0])
+
+    def test_a_populated_writable_cache_is_used_silently(self):
+        said = []
+        util.cache_dir(self.main, {}, ".git", notice=said.append)
+        util.cache_dir(self.tree, {}, self.common, notice=said.append)
+        self.assertEqual(said, [])
+
+    def test_a_cache_this_user_cannot_write_is_refused(self):
+        coursier = self.main / ".cache" / "scarab" / "coursier"
+        coursier.mkdir(parents=True)
+        for blocked in (self.main / ".cache", self.main / ".cache" / "scarab", coursier):
+            def access(path, mode, blocked=blocked):
+                return path.resolve() != blocked.resolve()
+
+            for repo, common in ((self.main, ".git"), (self.tree, self.common)):
+                with self.subTest(blocked=blocked, repo=repo):
+                    message = self.refusal(repo, common, access=access)
+                    self.assertIn("SCARAB_CACHE_DIR", message)
+                    self.assertIn(f"cannot write {blocked}", message)
+
+    @unittest.skipIf(os.geteuid() == 0, "root may write any directory")
+    def test_a_read_only_directory_is_refused_by_the_real_check(self):
+        cache = self.main / ".cache"
+        cache.chmod(0o555)
+        self.addCleanup(cache.chmod, 0o755)
+        self.assertIn("SCARAB_CACHE_DIR", self.refusal(self.main, ".git"))
+
+    def test_an_unwritable_mount_point_of_a_worktree_does_not_matter_when_the_main_cache_is_used(self):
+        def access(path, mode):
+            return self.tree not in path.parents
+
+        self.assertEqual(util.cache_dir(self.tree, {}, self.common, access=access), self.main / ".cache")
 
     def test_both_cache_layouts_resolve_to_the_parent(self):
         # `.cache/scarab` (new), or `.cache/cardano-scala-lab` (old, or the symlink to the new): either way
@@ -2318,7 +2375,7 @@ class CacheDirTest(unittest.TestCase):
         shutil.rmtree(self.main / ".cache" / "tools")
         for name in ("cardano-scala-lab", "scarab"):
             (self.main / ".cache" / name).mkdir()
-            self.assertEqual(util.cache_dir(self.main, {}, ".git"), self.main / ".cache")
+            self.assertEqual(util.cache_dir(self.main, {}, ".git", notice=lambda text: None), self.main / ".cache")
             (self.main / ".cache" / name).rmdir()
 
     def test_main_checkout_from_relative_absolute_and_absent_common_dir(self):
