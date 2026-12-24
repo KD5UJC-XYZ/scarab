@@ -24,7 +24,10 @@ object LegacyKeyFiles:
   def kesEnvelope(file: String, payload: Bytes): Either[ForgeError, String] =
     Cbor
       .encode(Value.ByteString(payload))
-      .leftMap(e => ForgeError.KeyFile(file, ForgeKeyProblem.Cbor(e)))
+      .leftMap(e =>
+        ForgeError
+          .KeyFile(file, ForgeKeyProblem.Cbor(xyz.kd5ujc.scarab.ledger.KeyCborProblem.of(e)))
+      )
       .map(cbor =>
         Json
           .obj(

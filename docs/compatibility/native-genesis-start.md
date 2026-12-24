@@ -97,14 +97,19 @@ without a limit, so a diagnostic that shows one shows its first 80 characters, w
 
 The forging key files are read the same way (#1830): the VRF and KES keys and the operational certificate as text
 envelopes (`decodeTextEnvelopeJSON`, `cardano-keys/src/Cardano/Keys/Serialise/TextEnvelope.hs:268-270` at cardano-keys
-112953f2 and 0250d360, and the same reader in cardano-api 11.6.0.0, which cardano-node 11.1.3 links), and the BLS key
-file as a JSON value first (`readBlsSigningKeys`, `Cardano/Node/Protocol/Shelley.hs:324-338` at cardano-node 644be620).
-A VRF or KES key file as the tools write it, flat and without a repeated member, is still read in place, so no `String`
-or `Json` holds its key (`KeyText`); any other goes through `AesonFile`. A refusal is `ForgeKeyProblem.Json`, without
-the text of the file that aeson's message quotes, since that can be a part of a key. Two differences remain
-([#1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233)): the reference requires an envelope's `description`, which
-Scarab does not read, so an envelope without one starts Scarab only; and a VRF, KES or certificate file with bytes that
-are not UTF-8 is refused as `NotUtf8` before it is parsed, where the reference gives aeson's error.
+112953f2 and 0250d360, and the same reader in cardano-api 11.6.0.0, which cardano-node 11.1.3 links), where input after
+the envelope is refused once its fields are read and before its type is checked; and the BLS key file as a JSON value to
+the end of the file first, and then as an envelope or an array of them, the first bad element refused for its own fault
+(`readBlsSigningKeys` and `parseBlsJson`, `Cardano/Node/Protocol/Shelley.hs:326-338` at cardano-node 644be620). A VRF or
+KES key file whose envelope is flat and has one `type` and one `cborHex` is still read in place, so no `String` or
+`Json` holds its key (`KeyText`); any other goes through `AesonFile`. A refusal (`ForgeKeyProblem`) holds none of the
+file, since any of it can be a part of a key: it names the fault, its field or offset, a length, the envelope type
+expected and, when it is one the tools write, the type found. aeson's own message quotes the file.
+
+These differences remain ([#1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233)): the reference requires an envelope's
+`description` and that it is a string, which Scarab does not read, so an envelope with none, or with one of another
+type, starts Scarab only; and a VRF, KES or certificate file with bytes that are not UTF-8 is refused as `NotUtf8` before
+it is parsed, where the reference gives aeson's error.
 
 circe's parser is not used for those files because it reads them otherwise. Its differences, each shown on
 circe's parser by `AesonFileSuite` and found by running both over the [native JSON corpus](../../fixtures/reference/native-json/README.md):

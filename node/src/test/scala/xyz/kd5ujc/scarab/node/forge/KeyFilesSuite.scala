@@ -5,9 +5,20 @@ import cats.syntax.all.*
 import java.nio.file.Files
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.secret.KeyText
-import xyz.kd5ujc.scarab.ledger.json.NativeJson
+import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NativeJson}
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
-import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
+import xyz.kd5ujc.scarab.ledger.{
+  EnvelopeField,
+  ForgeError,
+  ForgeKeyProblem,
+  KeyCborProblem,
+  KeyEnvelopeType,
+  KeyFieldProblem,
+  KeyHexProblem,
+  KeyJsonFault,
+  KeyJsonProblem,
+  KeyShape
+}
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
 import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
 
@@ -185,7 +196,7 @@ class KeyFilesSuite extends munit.FunSuite:
 
   /** An envelope with a second `type` and a second `cborHex` after the first ones. */
   private def repeated(typ: String, first: String, second: String): String =
-    s"""{"type": "$typ", "type": "other", "cborHex": "$first", "cborHex": "$second"}"""
+    s"""{"type": "$typ", "type": "other", "description": "", "cborHex": "$first", "cborHex": "$second"}"""
 
   test("of a repeated key in a key file the first value is read") {
     val vrf = Vector("01", "02")
@@ -227,10 +238,8 @@ class KeyFilesSuite extends munit.FunSuite:
     val latin1 = Bytes.fromArray(text.getBytes("ISO-8859-1"))
     KeyFiles.blsSigningKeys("bls.skey", latin1) match
       case Left(ForgeError.KeyFile(_, ForgeKeyProblem.Json(cause))) =>
-        assertEquals(
-          cause,
-          NativeJson.DecodeError.Syntax(NativeJson.Error.InvalidUtf8Stream)
-        )
+        // at the opening quote of the string
+        assertEquals(cause, KeyJsonProblem.Syntax(KeyJsonFault.InvalidUtf8, 16))
       case Left(_)  => fail("refused for another reason")
       case Right(_) => fail("invalid UTF-8 was read")
     // the VRF and KES keys and the certificate are found not to be UTF-8 before they are parsed
@@ -250,54 +259,238 @@ class KeyFilesSuite extends munit.FunSuite:
 
   test("input after an envelope is refused once its fields are read, before its type") {
     val trailing =
-      Left(ForgeError.KeyFile("f", ForgeKeyProblem.Json(NativeJson.DecodeError.TrailingGarbage)))
+      Left(ForgeError.KeyFile("f", ForgeKeyProblem.Json(KeyJsonProblem.TrailingInput)))
     assertEquals(
       KeyFiles.opCert("f", envelope(KeyFiles.VrfSigningKeyType, "80") + " x"),
       trailing
     )
-    assert(
-      KeyFiles.opCert("f", "{} x") match
-        case Left(ForgeError.KeyFile(_, ForgeKeyProblem.Field("type", _))) => true
-        case _                                                             => false
+    assertEquals(
+      KeyFiles.opCert("f", "{} x"),
+      Left(
+        ForgeError.KeyFile("f", ForgeKeyProblem.Field(EnvelopeField.Type, KeyFieldProblem.Missing))
+      )
     )
     // a BLS key file is JSON to its end before an envelope of it is read
     assertEquals(KeyFiles.blsSigningKeys("f", utf8("[{}] x")).void, trailing)
   }
 
-  test("a key file's refusal shows none of its key, and none of a deep value, on a small stack") {
-    val secret = bstr(blsKey(1).toBytes)
-    val typ = s""""type": "${KeyFiles.BlsSigningKeyType}""""
-    val texts = Vector(
-      s"""{$typ, "cborHex": ["$secret"]}""",
-      s"""{$typ, "cborHex": $secret}""",
-      s"""{$typ, "cborHex": x$secret}""",
-      s"""{$typ, "cborHex": "$secret" "$secret"}""",
-      s"""{$typ, "cborHex": "$secret"} $secret""",
-      s"""{$typ, "cborHex": ${"[" * 200000}"$secret"${"]" * 200000}}"""
-    )
-    var shown = Vector.empty[String]
+  /** `body` on a thread with a stack of 256 KiB. */
+  private def onSmallStack[A](body: => A): A =
+    var result = Option.empty[Either[Throwable, A]]
     val thread = new Thread(
       null,
-      () =>
-        shown = texts.flatMap(text =>
-          List(
-            KeyFiles.blsSigningKeys("f", utf8(text)).void,
-            KeyFiles.kesSigningKey("f", text).void
-          ).flatMap(_.fold(e => List(e.message, e.toString), _ => List("accepted")))
-        ),
+      () => result = Some(scala.util.control.Exception.allCatch.either(body)),
       "small-stack",
       256L * 1024
     )
     thread.start()
     thread.join()
-    assertEquals(shown.size, texts.size * 4)
-    // any 8 characters of the key's hex after the CBOR head
-    val pieces = secret.drop(4).sliding(8).toVector
-    shown.zipWithIndex.foreach { (text, i) =>
-      assert(text != "accepted", s"case $i was accepted")
-      assert(!pieces.exists(text.contains), s"case $i shows a part of the key")
-      assert(text.length < 400, s"case $i is ${text.length} characters long")
+    result.getOrElse(fail("the thread gave no result")).fold(throw _, identity)
+
+  /** What each reader of a key gives on `text` of its own `type`: the in-place reader of a VRF and
+    * a KES key file, and the BLS reader on one envelope and on an array whose second element it is.
+    */
+  private def refusals(
+      text: String => String
+  ): List[(String, KeyEnvelopeType, Either[ForgeError, Unit])] =
+    def source(typ: String): KeyText.Source = _.adopt(text(typ).getBytes("UTF-8"))
+    def read[A](got: Either[Throwable, Either[ForgeError, A]]): Either[ForgeError, Unit] =
+      got.fold(e => fail(e.getClass.getName), _.void)
+    List(
+      (
+        "vrf",
+        KeyEnvelopeType.VrfSigningKey,
+        read(KeyFiles.vrfSigningKeyRead("f", source(KeyFiles.VrfSigningKeyType)))
+      ),
+      (
+        "kes",
+        KeyEnvelopeType.KesSigningKey,
+        read(KeyFiles.kesSigningKeyRead("f", source(KeyFiles.KesSigningKeyType)))
+      ),
+      (
+        "bls",
+        KeyEnvelopeType.BlsSigningKey,
+        KeyFiles.blsSigningKeys("f", utf8(text(KeyFiles.BlsSigningKeyType))).void
+      ),
+      (
+        "bls array",
+        KeyEnvelopeType.BlsSigningKey,
+        KeyFiles
+          .blsSigningKeys("f", utf8(s"[${blsEnvelope(1)}, ${text(KeyFiles.BlsSigningKeyType)}]"))
+          .void
+      )
+    )
+
+  test("a refusal of a key file's fields, hex, type or CBOR is a value with none of the file") {
+    val secret = bstr(blsKey(1).toBytes)
+    val key = blsKey(1).toBytes.hex
+    val cases: List[(String, String => String, KeyEnvelopeType => ForgeKeyProblem)] = List(
+      (
+        "a key as the type",
+        _ => envelope(key, secret),
+        typ => ForgeKeyProblem.EnvelopeType(typ, None)
+      ),
+      (
+        "a key in the type",
+        typ => envelope(s"$typ $key", secret),
+        typ => ForgeKeyProblem.EnvelopeType(typ, None)
+      ),
+      (
+        "a character that is not hex",
+        typ => envelope(typ, "5820" + "zq" + key.drop(2)),
+        _ => ForgeKeyProblem.Hex(KeyHexProblem.InvalidCharacter(4))
+      ),
+      (
+        "an odd length",
+        typ => envelope(typ, secret.drop(1)),
+        _ => ForgeKeyProblem.Hex(KeyHexProblem.OddLength(67))
+      ),
+      (
+        "a tag whose number is key bytes",
+        typ => envelope(typ, "db" + key.take(16) + "00"),
+        _ => ForgeKeyProblem.ExpectedByteString(KeyShape.Tag)
+      ),
+      (
+        "a simple value",
+        typ => envelope(typ, "f8ea"),
+        _ => ForgeKeyProblem.Cbor(KeyCborProblem.SimpleValue)
+      ),
+      (
+        "a reserved head",
+        typ => envelope(typ, "5c" + key),
+        _ => ForgeKeyProblem.Cbor(KeyCborProblem.ReservedInformation)
+      ),
+      (
+        "a key in an array",
+        typ => s"""{"type": "$typ", "description": "", "cborHex": ["$secret"]}""",
+        _ => ForgeKeyProblem.Field(EnvelopeField.CborHex, KeyFieldProblem.NotString(JsonKind.Array))
+      ),
+      (
+        "a key as a number",
+        typ => s"""{"type": "$typ", "description": "", "cborHex": 5820}""",
+        _ =>
+          ForgeKeyProblem.Field(EnvelopeField.CborHex, KeyFieldProblem.NotString(JsonKind.Number))
+      ),
+      (
+        "a key under another name",
+        typ => s"""{"type": "$typ", "description": "", "$key": "$secret"}""",
+        _ => ForgeKeyProblem.Field(EnvelopeField.CborHex, KeyFieldProblem.Missing)
+      )
+    )
+    for
+      (name, text, expected) <- cases
+      (reader, typ, got) <- refusals(text)
+    do
+      // not `assertEquals`: its failure would show what the refusal holds
+      assert(got == Left(ForgeError.KeyFile("f", expected(typ))), s"$name, $reader")
+  }
+
+  test("a refusal of a key file's JSON names the fault and its place, and shows none of the file") {
+    val secret = bstr(blsKey(1).toBytes)
+    val head = """{"type": "t", "cborHex": """
+    val deep = "[" * 200000 + "\"" + secret + "\"" + "]" * 200000
+    def syntax(fault: KeyJsonFault, at: Int) =
+      ForgeKeyProblem.Json(KeyJsonProblem.Syntax(fault, at))
+    val expecting = KeyJsonFault.Unexpected(NativeJson.Expected.ObjectSeparator)
+    // the first case: an exponent takes no `a`, a character aeson's message shows
+    val cases: List[(String, String, ForgeKeyProblem)] = List(
+      ("unquoted hex", head + "5820ea" + secret + "}", syntax(KeyJsonFault.NumberCharacter, 25)),
+      ("a sign without a number", head + "-ea}", syntax(KeyJsonFault.NumberCharacter, 25)),
+      ("a leading zero", head + "05820}", syntax(KeyJsonFault.LeadingZero, 25)),
+      (
+        "bare text",
+        head + "x" + secret + "}",
+        syntax(KeyJsonFault.Unexpected(NativeJson.Expected.Value), 25)
+      ),
+      (
+        "two values",
+        s"""$head"$secret"  "$secret"}""",
+        syntax(expecting, 25 + secret.length + 4)
+      ),
+      ("no end quote", s"""$head"$secret""", syntax(KeyJsonFault.StringEnd, 25)),
+      (
+        "no end",
+        s"""$head"$secret"""" + "\n",
+        syntax(
+          KeyJsonFault.EndOfInput(NativeJson.Expected.ObjectSeparator),
+          25 + secret.length + 3
+        )
+      ),
+      (
+        "input after it",
+        s"""$head"$secret"} $secret""",
+        ForgeKeyProblem.Json(KeyJsonProblem.TrailingInput)
+      ),
+      (
+        "a deep value",
+        head + deep + "}",
+        ForgeKeyProblem.Field(EnvelopeField.CborHex, KeyFieldProblem.NotString(JsonKind.Array))
+      ),
+      (
+        "a string for the envelope",
+        s""""$secret"""",
+        ForgeKeyProblem.Json(KeyJsonProblem.NotAnEnvelope(JsonKind.String))
+      )
+    )
+    val got = onSmallStack(
+      cases.map((name, text, expected) =>
+        (
+          name,
+          expected,
+          List(
+            KeyFiles.vrfSigningKeyRead("f", _.adopt(text.getBytes("UTF-8"))).map(_.void),
+            KeyFiles.kesSigningKeyRead("f", _.adopt(text.getBytes("UTF-8"))).map(_.void),
+            Right(KeyFiles.blsSigningKeys("f", utf8(text)).void)
+          )
+        )
+      )
+    )
+    got.foreach { (name, expected, results) =>
+      assert(results.forall(_ == Right(Left(ForgeError.KeyFile("f", expected)))), name)
     }
+  }
+
+  test("a refusal's text says what is wrong, where, and which type was expected") {
+    val shown = List(
+      ForgeKeyProblem.Json(KeyJsonProblem.Syntax(KeyJsonFault.NumberCharacter, 25)) ->
+        "not JSON: an unexpected character in a number, at byte 25",
+      ForgeKeyProblem.Json(KeyJsonProblem.NotAnEnvelope(JsonKind.Array)) ->
+        "expected a text envelope, a JSON object, found Array",
+      ForgeKeyProblem.Field(EnvelopeField.CborHex, KeyFieldProblem.Missing) -> "cborHex: missing",
+      ForgeKeyProblem.Hex(KeyHexProblem.InvalidCharacter(4)) ->
+        "cborHex: not hex at character 4",
+      ForgeKeyProblem.EnvelopeType(KeyEnvelopeType.KesSigningKey, None) ->
+        "expected an envelope of type KesSigningKey_ed25519_kes_2^6, found another type",
+      ForgeKeyProblem.EnvelopeType(
+        KeyEnvelopeType.VrfSigningKey,
+        Some(KeyEnvelopeType.VrfVerificationKey)
+      ) ->
+        "expected an envelope of type VrfSigningKey_PraosVRF, found VrfVerificationKey_PraosVRF",
+      ForgeKeyProblem.Cbor(KeyCborProblem.TrailingBytes) ->
+        "cborHex is not one CBOR item: trailing bytes after the item"
+    )
+    shown.foreach { (problem, text) =>
+      assertEquals(ForgeError.KeyFile("f", problem).message, s"key file f: $text")
+    }
+  }
+
+  test("an envelope with a deeply nested member that is not read loads, on a small stack") {
+    val vrf =
+      Draft03Prover.SigningKey.fromSeed(hex("01" * 32)).fold(e => fail(e.toString), identity)
+    def deep(typ: String, cbor: String) =
+      s"""{"x": ${"[" * 200000}${"]" * 200000}, ${envelope(typ, cbor).drop(1)}"""
+    val read = onSmallStack(
+      (
+        KeyFiles
+          .vrfSigningKeyRead(
+            "f",
+            _.adopt(deep(KeyFiles.VrfSigningKeyType, bstr(vrf.toBytes)).getBytes("UTF-8"))
+          )
+          .map(_.map(_.publicKey)),
+        scalars(deep(KeyFiles.BlsSigningKeyType, bstr(blsKey(1).toBytes)))
+      )
+    )
+    assert(read == (Right(Right(vrf.publicKey)), Right(Vector(blsKey(1).toBytes))))
   }
 
   test("a BLS key file of another envelope type, not a scalar, or not envelopes is refused") {
@@ -306,7 +499,10 @@ class KeyFilesSuite extends munit.FunSuite:
       Left(
         ForgeError.KeyFile(
           "bls.skey",
-          ForgeKeyProblem.EnvelopeType(KeyFiles.BlsSigningKeyType, KeyFiles.VrfSigningKeyType)
+          ForgeKeyProblem.EnvelopeType(
+            KeyEnvelopeType.BlsSigningKey,
+            Some(KeyEnvelopeType.VrfSigningKey)
+          )
         )
       )
     )
@@ -316,12 +512,42 @@ class KeyFilesSuite extends munit.FunSuite:
         case _                                             => false
       }
     )
-    // an array with an element that is no envelope is read as one envelope, which it is not
-    assert(
-      scalars(s"[${blsEnvelope(1)}, 5]").left.exists {
-        case ForgeError.KeyFile(_, ForgeKeyProblem.Field("type", _)) => true
-        case _                                                       => false
-      }
+    // the stable releases' spelling is named and not read
+    assertEquals(
+      scalars(blsEnvelope(1).replace("Minimal", "Mininimal")),
+      Left(
+        ForgeError.KeyFile(
+          "bls.skey",
+          ForgeKeyProblem.EnvelopeType(
+            KeyEnvelopeType.BlsSigningKey,
+            Some(KeyEnvelopeType.BlsSigningKeyMisspelt)
+          )
+        )
+      )
+    )
+  }
+
+  test("the first element of a BLS key array that is no envelope is refused for its own fault") {
+    def refused(problem: ForgeKeyProblem) = Left(ForgeError.KeyFile("bls.skey", problem))
+    val good = blsEnvelope(1)
+    assertEquals(
+      scalars(s"[$good, 5, {}]"),
+      refused(ForgeKeyProblem.Json(KeyJsonProblem.NotAnEnvelope(JsonKind.Number)))
+    )
+    assertEquals(
+      scalars(s"[$good, {}, 5]"),
+      refused(ForgeKeyProblem.Field(EnvelopeField.Type, KeyFieldProblem.Missing))
+    )
+    // every envelope is read before the type of one is checked
+    assertEquals(
+      scalars(
+        s"""[${envelope("other", "80")}, {"type": "x", "description": "", "cborHex": "8"}]"""
+      ),
+      refused(ForgeKeyProblem.Hex(KeyHexProblem.OddLength(1)))
+    )
+    assertEquals(
+      scalars("5"),
+      refused(ForgeKeyProblem.Json(KeyJsonProblem.NotAnEnvelope(JsonKind.Number)))
     )
   }
 

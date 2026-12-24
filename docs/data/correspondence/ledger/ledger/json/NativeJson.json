@@ -12,5 +12,13 @@
   "enum ledger.json.NativeJson.Expected": null,
   "object ledger.json.NativeJson": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.json.NativeJson.faultAt"
+   ],
+   "reason": "where the parse stopped, for a refusal that may not quote the input (#1830); aeson's failures carry no offset"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/json/NativeJson.scala"
 }

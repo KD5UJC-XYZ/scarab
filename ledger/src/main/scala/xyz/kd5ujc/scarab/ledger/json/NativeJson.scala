@@ -214,9 +214,16 @@ object NativeJson:
         else refuse(input, s.at, Expected.Colon)
 
   /** One value from the start of `input`, and where it ends; what follows is not examined. */
-  def parse(input: Bytes): Either[Error, Parsed] =
-    @tailrec def loop(s: State): Either[Error, Parsed] = advance(input, s) match
-      case Left(error)                => Left(error)
+  def parse(input: Bytes): Either[Error, Parsed] = located(input).left.map((error, _) => error)
+
+  /** Where the fault [[parse]] refuses `input` for is: the offset of the value, key or separator it
+    * is in, or of the end of the input. A refusal that may not quote the input names this instead.
+    */
+  def faultAt(input: Bytes): Option[Int] = located(input).left.toOption.map((_, at) => at)
+
+  private def located(input: Bytes): Either[(Error, Int), Parsed] =
+    @tailrec def loop(s: State): Either[(Error, Int), Parsed] = advance(input, s) match
+      case Left(error)                => Left((error, space(input, s.at)))
       case Right(Step.Done(parsed))   => Right(parsed)
       case Right(Step.Continue(next)) => loop(next)
     loop(State(0, Mode.Value, Nil))

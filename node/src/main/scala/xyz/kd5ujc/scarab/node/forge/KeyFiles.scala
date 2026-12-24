@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import cats.syntax.all.*
-import io.circe.{DecodingFailure, HCursor, Json}
+import io.circe.{Json, JsonObject}
 import java.nio.ByteBuffer
 import java.nio.charset.{MalformedInputException, StandardCharsets}
 import java.nio.file.{Files, Path}
@@ -12,7 +12,19 @@ import xyz.kd5ujc.scarab.consensus.leios.VotingKey
 import xyz.kd5ujc.scarab.crypto.bls.SecretKey
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
-import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem, Header, KeyShape}
+import xyz.kd5ujc.scarab.ledger.{
+  EnvelopeField,
+  ForgeError,
+  ForgeKeyProblem,
+  Header,
+  KeyCborProblem,
+  KeyEnvelopeType,
+  KeyFieldProblem,
+  KeyHexProblem,
+  KeyJsonFault,
+  KeyJsonProblem,
+  KeyShape
+}
 import xyz.kd5ujc.scarab.ledger.json.{AesonFile, JsonKind, NativeJson}
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
 import xyz.kd5ujc.scarab.crypto.secret.{KeyText, Public}
@@ -83,75 +95,85 @@ object PoolCredentials:
   * results and failures they always had.
   */
 object KeyFiles:
-  val VrfSigningKeyType = "VrfSigningKey_PraosVRF"
-  val KesSigningKeyType = "KesSigningKey_ed25519_kes_2^6"
-  val OpCertType = "NodeOperationalCertificate"
+  val VrfSigningKeyType: String = KeyEnvelopeType.VrfSigningKey.text
+  val KesSigningKeyType: String = KeyEnvelopeType.KesSigningKey.text
+  val OpCertType: String = KeyEnvelopeType.OperationalCertificate.text
 
   /** The envelope type `cardano-cli dijkstra node key-gen-BLS` writes for a BLS signing key
     * (cardano-cli 11.3.1.0 of cardano-node b004fe0c, the Leios testnet's release).
     */
-  val BlsSigningKeyType = "BlsSigningKey_bls12-381-BLS-Signature-Minimal-Signature-Size"
+  val BlsSigningKeyType: String = KeyEnvelopeType.BlsSigningKey.text
 
   /** The type and the decoded CBOR of an envelope's bytes, read as `decodeTextEnvelopeJSON` reads
     * them, with aeson's `eitherDecodeStrict'` at `TextEnvelope`: the value, its fields, the hex of
     * `cborHex` among them, then the check for input after the value (cardano-keys 112953f2 and
     * 0250d360 `cardano-keys/src/Cardano/Keys/Serialise/TextEnvelope.hs:107-115, 268-270`, and
     * cardano-api 11.6.0.0, cardano-node 11.1.3's). The type and the CBOR are checked after that.
+    * What a refusal holds is [[ForgeKeyProblem]]'s to say: none of the file.
     */
   private def envelope(file: String, bytes: Bytes): Either[ForgeError, (String, Bytes)] =
     AesonFile
-      .decodeStrict(bytes)(fields)(syntax)
+      .decodeStrict(bytes)(fields)(syntax(bytes))
       .leftMap(ForgeError.KeyFile(file, _))
 
   // `FromJSON TextEnvelope`, but for the `description` that instance requires
   private def fields(json: Json): Either[ForgeKeyProblem, (String, Bytes)] =
     for
-      typ <- string(json.hcursor, "type")
-      hex <- string(json.hcursor, "cborHex")
-      raw <- Bytes.fromHex(hex).leftMap(ForgeKeyProblem.Hex(_))
+      members <- json.asObject.toRight(
+        ForgeKeyProblem.Json(KeyJsonProblem.NotAnEnvelope(JsonKind.of(json)))
+      )
+      typ <- string(members, EnvelopeField.Type)
+      hex <- string(members, EnvelopeField.CborHex)
+      raw <- Bytes.fromHex(hex).leftMap(e => ForgeKeyProblem.Hex(KeyHexProblem.of(e)))
     yield (typ, raw)
 
-  /** The string member `name`. A refusal says what the value is, not the value, as circe's own
-    * would: it can be a key's, and can nest as deep as the file does.
-    */
-  private def string(cursor: HCursor, name: String): Either[ForgeKeyProblem, String] =
-    val at = cursor.downField(name)
-    at.focus match
-      case None => cursor.get[String](name).leftMap(ForgeKeyProblem.Field(name, _))
-      case Some(value) =>
-        value.asString.toRight(
-          ForgeKeyProblem.Field(
-            name,
-            DecodingFailure(s"expected a string, found ${JsonKind.of(value)}", at.history)
-          )
-        )
+  private def string(members: JsonObject, field: EnvelopeField): Either[ForgeKeyProblem, String] =
+    members(field.key)
+      .toRight(KeyFieldProblem.Missing)
+      .flatMap(value => value.asString.toRight(KeyFieldProblem.NotString(JsonKind.of(value))))
+      .leftMap(ForgeKeyProblem.Field(field, _))
 
-  /** The failure of a file that is not JSON, without the text of the file that aeson's message
-    * quotes from where the fault is, which can be a key's.
-    */
-  private def syntax(e: NativeJson.DecodeError): ForgeKeyProblem =
+  private def syntax(bytes: Bytes)(e: NativeJson.DecodeError): ForgeKeyProblem =
     ForgeKeyProblem.Json(e match
-      case NativeJson.DecodeError.Syntax(NativeJson.Error.Unexpected(_, expected)) =>
-        NativeJson.DecodeError.Syntax(NativeJson.Error.Unexpected(Bytes.empty, expected))
-      case other => other)
+      case NativeJson.DecodeError.Syntax(error) =>
+        KeyJsonProblem.Syntax(
+          KeyJsonFault.of(error),
+          NativeJson.faultAt(bytes).getOrElse(bytes.size)
+        )
+      case NativeJson.DecodeError.TrailingGarbage => KeyJsonProblem.TrailingInput)
 
   private def utf8(text: String): Bytes = Bytes.wrap(text.getBytes(StandardCharsets.UTF_8))
 
-  private def expect(file: String, text: String, typ: String): Either[ForgeError, Bytes] =
-    envelope(file, utf8(text)).flatMap { (found, raw) =>
-      Either.cond(
-        found == typ,
-        raw,
-        ForgeError.KeyFile(file, ForgeKeyProblem.EnvelopeType(typ, found))
-      )
-    }
+  private def expect(
+      file: String,
+      text: String,
+      typ: KeyEnvelopeType
+  ): Either[ForgeError, Bytes] =
+    envelope(file, utf8(text)).flatMap((found, raw) => ofType(file, typ, found).as(raw))
+
+  private def ofType(
+      file: String,
+      typ: KeyEnvelopeType,
+      found: String
+  ): Either[ForgeError, Unit] =
+    Either.cond(found == typ.text, (), wrongType(file, typ, found))
+
+  private def wrongType(file: String, typ: KeyEnvelopeType, found: String): ForgeError =
+    ForgeError.KeyFile(
+      file,
+      ForgeKeyProblem.EnvelopeType(typ, KeyEnvelopeType.values.find(_.text == found))
+    )
+
+  private def cbor(file: String, raw: Bytes): Either[ForgeError, Value] =
+    Cbor
+      .decode(raw)
+      .bimap(e => ForgeError.KeyFile(file, ForgeKeyProblem.Cbor(KeyCborProblem.of(e))), _.value)
 
   private def byteString(file: String, raw: Bytes): Either[ForgeError, Bytes] =
-    Cbor.decode(raw).leftMap(e => ForgeError.KeyFile(file, ForgeKeyProblem.Cbor(e))).flatMap { n =>
-      n.value match
-        case Value.ByteString(b) => Right(b)
-        case _ =>
-          Left(ForgeError.KeyFile(file, ForgeKeyProblem.ExpectedByteString(KeyShape.of(n.value))))
+    cbor(file, raw).flatMap {
+      case Value.ByteString(b) => Right(b)
+      case other =>
+        Left(ForgeError.KeyFile(file, ForgeKeyProblem.ExpectedByteString(KeyShape.of(other))))
     }
 
   /** The VRF key of the file `file`, read as bytes. */
@@ -163,7 +185,7 @@ object KeyFiles:
       file: String,
       source: KeyText.Source
   ): Either[Throwable, Either[ForgeError, Draft03Prover.SigningKey]] =
-    keyRead(file, source, VrfSigningKeyType)(
+    keyRead(file, source, KeyEnvelopeType.VrfSigningKey)(
       Draft03Prover.SigningKey.fromPayload,
       e => ForgeError.KeyFile(file, ForgeKeyProblem.Vrf(e)),
       vrfSigningKey(file, _)
@@ -175,40 +197,31 @@ object KeyFiles:
       text: String
   ): Either[ForgeError, Draft03Prover.SigningKey] =
     for
-      raw <- expect(file, text, VrfSigningKeyType)
+      raw <- expect(file, text, KeyEnvelopeType.VrfSigningKey)
       payload <- byteString(file, raw)
       key <- Draft03Prover.SigningKey
         .fromBytes(payload)
         .leftMap(e => ForgeError.KeyFile(file, ForgeKeyProblem.Vrf(e)))
     yield key
 
-  /** The voting keys of `--shelley-bls-key` (`readBlsSigningKeys`, cardano-node b004fe0c
-    * `Cardano/Node/Protocol/Shelley.hs:324-339`): a JSON array of text envelopes, or else one text
-    * envelope, each a BLS signing key. When the value is not an array of envelopes the failure is
-    * the single envelope's, as there. An empty array is no key, so the node does not vote. The file
-    * is JSON to its end before an envelope is read, as `eitherDecodeStrict'` at `Value` finds it
-    * (cardano-node 644be620 `Cardano/Node/Protocol/Shelley.hs:330-338`).
+  /** The voting keys of `--shelley-bls-key` (`readBlsSigningKeys` and `parseBlsJson`, cardano-node
+    * 644be620 `Cardano/Node/Protocol/Shelley.hs:326-338`): a JSON array of text envelopes, or one
+    * text envelope, each a BLS signing key. The file is JSON to its end before an envelope is read,
+    * every envelope is read before the type of one is checked, and the first element that is no
+    * envelope is refused for its own fault. An empty array is no key, so the node does not vote.
     */
   def blsSigningKeys(file: String, bytes: Bytes): Either[ForgeError, Vector[SecretKey]] =
-    def bad(reason: ForgeKeyProblem) = ForgeError.KeyFile(file, reason)
     for
-      json <- AesonFile
-        .decodeStrict(bytes)(_.asRight[ForgeKeyProblem])(syntax)
-        .leftMap(bad)
-      envelopes <- json.asArray
-        .flatMap(_.traverse(fields(_).toOption))
-        .fold(fields(json).map(Vector(_)))(Right(_))
-        .leftMap(bad)
+      envelopes <- AesonFile
+        .decodeStrict(bytes)(_.asRight[ForgeKeyProblem])(syntax(bytes))
+        .flatMap(json => json.asArray.getOrElse(Vector(json)).traverse(fields))
+        .leftMap(ForgeError.KeyFile(file, _))
       keys <- envelopes.traverse((typ, raw) => blsSigningKey(file, typ, raw))
     yield keys
 
   private def blsSigningKey(file: String, typ: String, raw: Bytes): Either[ForgeError, SecretKey] =
     for
-      _ <- Either.cond(
-        typ == BlsSigningKeyType,
-        (),
-        ForgeError.KeyFile(file, ForgeKeyProblem.EnvelopeType(BlsSigningKeyType, typ))
-      )
+      _ <- ofType(file, KeyEnvelopeType.BlsSigningKey, typ)
       payload <- byteString(file, raw)
       key <- SecretKey
         .fromBytes(payload)
@@ -225,11 +238,12 @@ object KeyFiles:
       .leftMap(e => ForgeError.KeyFile(file.toString, ForgeKeyProblem.Io(e)))
 
   /** The voting keys of the bytes of a `--shelley-bls-key` file, each with its verification key.
+    * The bytes are read in place, not copied: the caller does not write to them.
     */
   def blsVotingKeys(file: Path, bytes: Array[Byte]): Either[ForgeError, Vector[VotingKey]] =
     val name = file.toString
     for
-      secrets <- blsSigningKeys(name, Bytes.fromArray(bytes))
+      secrets <- blsSigningKeys(name, Bytes.wrap(bytes))
       keys <- secrets.traverse(k =>
         VotingKey.of(k).leftMap(e => ForgeError.KeyFile(name, ForgeKeyProblem.Bls(e)))
       )
@@ -251,7 +265,7 @@ object KeyFiles:
       file: String,
       source: KeyText.Source
   ): Either[Throwable, Either[ForgeError, Sum6KesSigning.SigningKey]] =
-    keyRead(file, source, KesSigningKeyType)(
+    keyRead(file, source, KeyEnvelopeType.KesSigningKey)(
       Sum6KesSigning.fromEvolvedPayload,
       ForgeError.KesKey(file, _),
       kesSigningKey(file, _)
@@ -263,7 +277,7 @@ object KeyFiles:
       text: String
   ): Either[ForgeError, Sum6KesSigning.SigningKey] =
     for
-      raw <- expect(file, text, KesSigningKeyType)
+      raw <- expect(file, text, KeyEnvelopeType.KesSigningKey)
       payload <- byteString(file, raw)
       key <- Sum6KesSigning
         .fromEvolved(payload)
@@ -289,20 +303,19 @@ object KeyFiles:
   private def keyRead[F: Public, K: Public](
       file: String,
       source: KeyText.Source,
-      typ: String
+      typ: KeyEnvelopeType
   )(
       make: Array[Byte] => Either[F, K],
       failure: F => ForgeError,
       text: String => Either[ForgeError, K]
   ): Either[Throwable, Either[ForgeError, K]] =
-    KeyText.read(source, typ)(make) match
+    KeyText.read(source, typ.text)(make) match
       case KeyText.Read.Unreadable(cause) => Left(cause)
       case KeyText.Read.NotUtf8(cause) =>
         Right(Left(ForgeError.KeyFile(file, ForgeKeyProblem.NotUtf8(cause))))
-      case KeyText.Read.Payload(made) => Right(made.leftMap(failure))
-      case KeyText.Read.WrongType(found) =>
-        Right(Left(ForgeError.KeyFile(file, ForgeKeyProblem.EnvelopeType(typ, found))))
-      case KeyText.Read.Other(envelope) => Right(text(envelope))
+      case KeyText.Read.Payload(made)    => Right(made.leftMap(failure))
+      case KeyText.Read.WrongType(found) => Right(Left(wrongType(file, typ, found)))
+      case KeyText.Read.Other(envelope)  => Right(text(envelope))
 
   private def unreadable(file: String)(cause: Throwable): ForgeError =
     ForgeError.KeyFile(file, ForgeKeyProblem.Io(cause))
@@ -311,11 +324,11 @@ object KeyFiles:
   def opCert(file: String, text: String): Either[ForgeError, (Header.OpCert, Bytes)] =
     def bad(reason: ForgeKeyProblem) = ForgeError.KeyFile(file, reason)
     for
-      raw <- expect(file, text, OpCertType)
-      root <- Cbor.decode(raw).leftMap(e => bad(ForgeKeyProblem.Cbor(e)))
-      outer <- root.value match
+      raw <- expect(file, text, KeyEnvelopeType.OperationalCertificate)
+      root <- cbor(file, raw)
+      outer <- root match
         case Value.Arr(xs) if xs.sizeIs == 2 => Right(xs)
-        case _ => Left(bad(ForgeKeyProblem.CertificateEnvelope(KeyShape.of(root.value))))
+        case _ => Left(bad(ForgeKeyProblem.CertificateEnvelope(KeyShape.of(root))))
       parts <- outer(0).value match
         case Value.Arr(xs) if xs.sizeIs == 4 => Right(xs)
         case _ => Left(bad(ForgeKeyProblem.CertificateFields(KeyShape.of(outer(0).value))))
