@@ -104,8 +104,9 @@ class StallWatchdogSuite extends FailsOnUncaught:
         assert(ended.isCanceled, s"the watchdog ended by itself: $ended")
         // two reports, from two checks: the stall's beginning at the threshold, its exit later
         reports match
-          case Vector(Change.Began(_, _, _), Change.ExitDue(_, _, _)) => ()
-          case other                                                  => fail(s"unexpected $other")
+          case Vector(Change.Began(began, _, _), Change.ExitDue(due, _, _)) =>
+            assertEquals((began, due), (threshold, 30.minutes))
+          case other => fail(s"unexpected $other")
     )
   }
 
