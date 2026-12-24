@@ -1,5 +1,23 @@
 {
  "entries": {
+  "def node.StartFile#decoded": {
+   "class": "Mirror",
+   "digest": "376caad1f4bacf31",
+   "note": "eitherDecodeStrict' of the content whose hash was checked: the value, its FromJSON instance, then the check for trailing input",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Shelley.hs",
+     "lines": [
+      118,
+      138
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "readGenesisAny"
+    }
+   ]
+  },
   "def node.StartFile.byron": {
    "class": "Mirror",
    "digest": "280c97c3f8d3625a",
@@ -35,6 +53,24 @@
      "symbol": "checkExpectedGenesisHash"
     }
    ]
+  },
+  "def node.StartFiles.read": {
+   "class": "Mirror",
+   "digest": "226ac84c0201ca43",
+   "note": "the Byron, Shelley, Alonzo, Conway and Dijkstra genesis files and the checkpoints file, each read, checked and decoded before the next is opened",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Cardano.hs",
+     "lines": [
+      111,
+      152
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "files"
+    }
+   ]
   }
  },
  "glue": [
@@ -49,11 +85,13 @@
   },
   {
    "definitions": [
+    "class node.StartFile.Decoded",
     "class node.StartFiles",
-    "def node.StartFiles.read",
+    "class node.StartFiles.Shelley",
+    "def node.StartFiles#injections",
     "object node.StartFiles"
    ],
-   "reason": "the start files read together, each once, before any is decoded"
+   "reason": "the start files' decoded values and hashes, held together for the start; the reference binds each to a name"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/StartFile.scala"

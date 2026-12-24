@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import xyz.kd5ujc.scarab.consensus.{ByronState, ConsensusExtras, FollowState, HeaderCheckpoints}
+import xyz.kd5ujc.scarab.consensus.{ByronState, ConsensusExtras, FollowState}
 import xyz.kd5ujc.scarab.consensus.state.{
   ByronMirror,
   ConsensusMirrorEnv,
@@ -32,7 +32,7 @@ import cats.mtl.Ask
 import cats.syntax.all.*
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.json.{AesonFile, NativeJson}
+import xyz.kd5ujc.scarab.ledger.json.NativeJson
 import xyz.kd5ujc.scarab.consensus.{
   ByronRules,
   ByronRulesConfig,
@@ -40,15 +40,8 @@ import xyz.kd5ujc.scarab.consensus.{
   HardForkConfig,
   PraosConfig
 }
-import xyz.kd5ujc.scarab.ledger.{
-  GenesisSchema,
-  GenesisState,
-  LedgerDecodeError,
-  LedgerGlobals,
-  ProviderDefect
-}
+import xyz.kd5ujc.scarab.ledger.{GenesisState, LedgerDecodeError, LedgerGlobals, ProviderDefect}
 import xyz.kd5ujc.scarab.ledger.byron.ByronLedger
-import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGenesis
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold
 import xyz.kd5ujc.scarab.storage.SnapshotPolicy
 import xyz.kd5ujc.scarab.storage.haskell.ChunkSlots
@@ -369,17 +362,6 @@ object NodeSetup:
       .flatMap(assemble(build)(_, read))
       .map(_.mirroring(build))
 
-  /** Check every hash the configuration lists against the file it names ([[StartFiles.read]]): the
-    * Byron one is the hash of the canonical JSON, the Shelley, Alonzo, Conway, Dijkstra and
-    * checkpoints ones the blake2b-256 of the file's bytes. A mismatch is a `GenesisHashMismatch`,
-    * and a file that is not there a `FileMissing`.
-    */
-  def verifyHashes(
-      config: NodeConfig,
-      read: String => Option[Array[Byte]]
-  ): Either[ConfigError, Unit] =
-    StartFiles.read(config, read).void
-
   /** The setup from a configuration and the genesis files it names (read by name), its genesis read
     * and its ledger started as `build` reads and starts them.
     */
@@ -389,25 +371,10 @@ object NodeSetup:
   ): Either[ConfigError, NodeSetup] =
     // the genesis files' numbers are read as `build`'s aeson reads them (`ExponentBounds`)
     given ReferenceBuild = build
-    // A genesis file is read as `readGenesisAny` reads it, with aeson's `eitherDecodeStrict'`
-    // (cardano-node 11.1.3 `Cardano/Node/Protocol/Shelley.hs:141`, 11.2.4 `:137`, 2d43d1c5
-    // `:139`), from its bytes: its value first, the check for input after it once the file's
-    // typed readers have read it (`finished`), as the reference checks after `ifromJSON`.
-    def syntax(file: StartFile)(e: NativeJson.DecodeError) = ConfigError(
-      ConfigProblem.AesonSyntax(file.name, e)
-    )
-    def json(file: StartFile): Either[ConfigError, AesonFile.Read] =
-      AesonFile.read(file.bytes).leftMap(syntax(file))
-    def finished(file: StartFile, read: AesonFile.Read): Either[ConfigError, Unit] =
-      read.finish(()).leftMap(syntax(file))
     for
-      // each file is read once here, and what follows decodes the bytes whose hash was checked
-      start <- StartFiles.read(config, read)
-      checkpoints <- start.checkpoints
-        .traverse(CheckpointsFile.read)
-        .map(_.getOrElse(HeaderCheckpoints.empty))
-      shelleyRead <- json(start.shelley)
-      shelleyBase <- Genesis.shelley(shelleyRead.json)
+      // every file is read and decoded here, in the reference's order; what follows opens none
+      start <- StartFiles.read(build)(config, read)
+      shelleyBase <- start.shelley.value.fields.genesis
       firstShelley = config.firstShelleyEpoch
       // The reference reads the whole Byron genesis whichever era the chain starts in
       // (cardano-node 11.1.3, `Cardano/Node/Protocol/Cardano.hs:113-124`).
@@ -431,34 +398,18 @@ object NodeSetup:
       addressMagic = Option.when(requiresMagic)(
         byron.map(_.protocolMagic).getOrElse(genesis.networkMagic)
       )
-      alonzoRead <- json(start.alonzo)
-      conwayRead <- json(start.conway)
       files = GenesisState.Files(
-        shelleyRead.json,
-        alonzoRead.json,
-        conwayRead.json,
+        start.shelley.json,
+        start.alonzo.json,
+        start.conway.json,
         start.byron.canonical,
         addressMagic
-      )
-      // each file as the reference node reads it at start-up, before any reader of ours
-      _ <- GenesisSchema.shelley(files.shelley)
-      _ <- GenesisSchema.alonzo(files.alonzo)
-      _ <- GenesisSchema.conway(files.conway)
-      // the Dijkstra genesis, read after the others as the reference reads it (cardano-node
-      // b004fe0c `Protocol/Cardano.hs:137-144`); its hash was checked with theirs
-      dijkstra <- start.dijkstra.traverse(file =>
-        AesonFile.decodeStrict(file.bytes)(DijkstraGenesis.read)(syntax(file))
       )
       // the genesis state is built in the build's layout, 11.2's with its seeding of a chain that
       // starts after Byron ([[InitialStakeSnapshots]])
       layout = StateLayout.of(build)
-      injections <- GenesisInjections.read(layout)(files)
-      // the injections' entries and the extra cost models are read by the files' `FromJSON`
-      // instances too (`extraConfig`, Shelley's `staking`, Conway's `delegs` and `initialDReps`),
-      // so the check for input after each value follows them
-      _ <- finished(start.shelley, shelleyRead)
-      _ <- finished(start.alonzo, alonzoRead)
-      _ <- finished(start.conway, conwayRead)
+      injections = start.injections
+      dijkstra = start.dijkstra.map(_.value)
       globals <- GenesisState
         .globals(files, genesis)
         .map(_.copy(dijkstra = dijkstra, referenceBuild = build))
@@ -502,7 +453,7 @@ object NodeSetup:
         genesis.maxKesEvolutions,
         active,
         forks,
-        checkpoints = checkpoints
+        checkpoints = start.checkpoints
       )
       byronRules <- byron.traverse { b =>
         val ledgerConfig = ByronLedger.Config(b, requiresMagic)

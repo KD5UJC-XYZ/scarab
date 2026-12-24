@@ -2,10 +2,24 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
+import io.circe.Json
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.HeaderCheckpoints
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{ByronGenesis, ByronGenesisFile, ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.ledger.json.CanonicalJson
+import xyz.kd5ujc.scarab.ledger.{
+  ByronGenesis,
+  ByronGenesisFile,
+  ConfigError,
+  ConfigProblem,
+  Genesis,
+  GenesisSchema,
+  ProtocolParams,
+  ShelleyGenesisFields
+}
+import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGenesis
+import xyz.kd5ujc.scarab.ledger.json.{AesonFile, CanonicalJson}
+import xyz.kd5ujc.scarab.ledger.rules.GenesisInjections
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 /** A file the configuration names, read once: its bytes, whose blake2b-256 is `hash` and is the
   * hash the configuration lists for it, if it lists one. Only [[StartFile.read]] makes one, so a
@@ -13,7 +27,18 @@ import xyz.kd5ujc.scarab.ledger.json.CanonicalJson
   * `readCheckpointsMap` hash and decode one `content` (cardano-node 11.2.4
   * `cardano-node/src/Cardano/Node/Protocol/Shelley.hs:122-138`, `Checkpoints.hs:59-76`).
   */
-final class StartFile private (val name: String, val bytes: Bytes, val hash: Bytes)
+final class StartFile private (val name: String, val bytes: Bytes, val hash: Bytes):
+  /** The file's JSON value and what `decode`, its `FromJSON` instance, reads of it, as
+    * `readGenesisAny` reads a genesis with aeson's `eitherDecodeStrict'` (cardano-node 11.1.3
+    * `cardano-node/src/Cardano/Node/Protocol/Shelley.hs:141`, 11.2.4 `:137`, 644be620 `:139`): the
+    * value first, then the instance, then the check for input after the value.
+    */
+  def decoded[A](
+      decode: Json => Either[ConfigError, A]
+  ): Either[ConfigError, StartFile.Decoded[A]] =
+    AesonFile.decodeStrict(bytes)(json => decode(json).map(StartFile.Decoded(hash, json, _)))(e =>
+      ConfigError(ConfigProblem.AesonSyntax(name, e))
+    )
 
 object StartFile:
   /** The bytes of the file of a name, none if there is no such file. */
@@ -28,6 +53,9 @@ object StartFile:
       hash = Blake2b.hash256.hash(bytes)
       _ <- checked(role, name, expected, hash)
     yield StartFile(name, bytes, hash)
+
+  /** A file's decoded value, the JSON it was read from and the hash of the file. */
+  final case class Decoded[A](hash: Bytes, json: Json, value: A)
 
   /** The Byron genesis of the file `name`, read once: its canonical JSON and the genesis it holds,
     * whose hash is the one the configuration lists, if it lists one.
@@ -67,29 +95,72 @@ object StartFile:
       )
     )
 
-/** The files a node starts from, each read once and its hash checked ([[StartFile]]). */
+/** The files a node starts from, each read once, its hash checked, and decoded. */
 final case class StartFiles(
     byron: StartFile.Byron,
-    shelley: StartFile,
-    alonzo: StartFile,
-    conway: StartFile,
-    dijkstra: Option[StartFile],
-    checkpoints: Option[StartFile]
-)
+    shelley: StartFile.Decoded[StartFiles.Shelley],
+    alonzo: StartFile.Decoded[Map[Int, Vector[BigInt]]],
+    conway: StartFile.Decoded[GenesisInjections.OfConway],
+    dijkstra: Option[StartFile.Decoded[DijkstraGenesis]],
+    checkpoints: HeaderCheckpoints
+):
+  def injections: GenesisInjections =
+    GenesisInjections.of(shelley.value.injections, alonzo.value, conway.value)
 
 object StartFiles:
-  /** The files `config` names: the four genesis files must exist, and so must the Dijkstra genesis
-    * and the checkpoints file when it names them.
+  /** What the Shelley genesis file is read as. */
+  final case class Shelley(fields: ShelleyGenesisFields, injections: GenesisInjections.OfShelley)
+
+  /** The files `config` names, as `build` reads them: the four genesis files must exist, and so
+    * must the Dijkstra genesis and the checkpoints file when it names them.
+    *
+    * Each file is read, its hash checked, and decoded whole before the next is opened, in the
+    * reference's order (`mkSomeConsensusProtocolCardano`, cardano-node 11.1.3, 11.2.4, 2d43d1c5 and
+    * 644be620 `cardano-node/src/Cardano/Node/Protocol/Cardano.hs:112-152`), so of two files with a
+    * fault the one the reference names is refused (#1832). The refusals that are this node's own,
+    * of a value the reference reads, are not made here but once every file is read
+    * ([[NodeSetup.assemble]]).
     */
-  def read(config: NodeConfig, source: StartFile.Source): Either[ConfigError, StartFiles] =
+  def read(build: ReferenceBuild)(
+      config: NodeConfig,
+      source: StartFile.Source
+  ): Either[ConfigError, StartFiles] =
+    // the genesis files' numbers are read as `build`'s aeson reads them (`ExponentBounds`)
+    given ReferenceBuild = build
     val files = config.files
     val hashes = config.hashes
     val file = StartFile.read(source)
+    // the injections' entries and the extra cost models are read by the files' `FromJSON`
+    // instances too (`extraConfig`, Shelley's `staking`, Conway's `delegs` and `initialDReps`)
     for
       byron <- StartFile.byron(source)(files.byron, hashes.byron)
-      shelley <- file("Shelley", files.shelley, hashes.shelley)
-      alonzo <- file("Alonzo", files.alonzo, hashes.alonzo)
-      conway <- file("Conway", files.conway, hashes.conway)
-      dijkstra <- files.dijkstra.traverse(file("Dijkstra", _, hashes.dijkstra))
-      checkpoints <- files.checkpoints.traverse(file("Checkpoints", _, hashes.checkpoints))
-    yield StartFiles(byron, shelley, alonzo, conway, dijkstra, checkpoints)
+      shelley <- file("Shelley", files.shelley, hashes.shelley).flatMap(_.decoded(shelleyGenesis))
+      alonzo <- file("Alonzo", files.alonzo, hashes.alonzo).flatMap(
+        _.decoded(json => GenesisSchema.alonzo(json) *> ProtocolParams.injectedCostModels(json))
+      )
+      conway <- file("Conway", files.conway, hashes.conway).flatMap(
+        _.decoded(json => GenesisSchema.conway(json) *> GenesisInjections.conway(json))
+      )
+      dijkstra <- files.dijkstra.traverse(
+        file("Dijkstra", _, hashes.dijkstra).flatMap(_.decoded(DijkstraGenesis.read))
+      )
+      checkpoints <- files.checkpoints.traverse(
+        file("Checkpoints", _, hashes.checkpoints).flatMap(CheckpointsFile.read)
+      )
+    yield StartFiles(
+      byron,
+      shelley,
+      alonzo,
+      conway,
+      dijkstra,
+      checkpoints.getOrElse(HeaderCheckpoints.empty)
+    )
+
+  private def shelleyGenesis(json: Json)(using
+      build: ReferenceBuild
+  ): Either[ConfigError, Shelley] =
+    for
+      fields <- Genesis.shelleyFields(json)
+      _ <- GenesisSchema.shelley(json)
+      injections <- GenesisInjections.shelley(StateLayout.of(build))(json)
+    yield Shelley(fields, injections)

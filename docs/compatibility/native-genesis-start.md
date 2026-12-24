@@ -43,7 +43,7 @@ Native Value comparisons include ordered object traversal and unnormalized Scien
 
 ## Explicitly unchecked or unconfirmed
 
-Genesis stake pools follow the reference `StakePoolParams` reader in every field ([#283](https://github.com/KD5UJC-XYZ/scarab/issues/283), [#763](https://github.com/KD5UJC-XYZ/scarab/issues/763); the native corpus `fixtures/reference/genesis-pool-fields` and `GenesisPoolFieldsSuite`, which compare every decision and accepted field); malformed UTF-8 in the raw file is refused before them, as the reference refuses it ([below](#json-files-read-as-aeson-reads-them-497-1572)). Hash-checked `InjectionFromFile` support remains [#499](https://github.com/KD5UJC-XYZ/scarab/issues/499), approved for a separate reference-alignment change. The genesis entries of staking, delegs, initialDReps and the injections are not yet compared with the reference's parsers ([#563](https://github.com/KD5UJC-XYZ/scarab/issues/563)), and when several start files are faulty the one reported first can differ from the reference's ([#1832](https://github.com/KD5UJC-XYZ/scarab/issues/1832)). Preserving validation of the tested malformed extra cost model does not establish complete genesis-parser conformance. #496 is a required predecessor of the legacy deletion. Signed reserve arithmetic depends on [#492](https://github.com/KD5UJC-XYZ/scarab/issues/492). Focused boundary tests pass on the integrated arithmetic implementation; final predecessor integration, independent review and complete stage gates remain required. The twelve-case native API corpus covers Addr/Coin serialization and compaction; source-selection ordering is checked against the cited source with Scala regressions, not a claimed whole-transition native oracle. File loading is still unimplemented.
+Genesis stake pools follow the reference `StakePoolParams` reader in every field ([#283](https://github.com/KD5UJC-XYZ/scarab/issues/283), [#763](https://github.com/KD5UJC-XYZ/scarab/issues/763); the native corpus `fixtures/reference/genesis-pool-fields` and `GenesisPoolFieldsSuite`, which compare every decision and accepted field); malformed UTF-8 in the raw file is refused before them, as the reference refuses it ([below](#json-files-read-as-aeson-reads-them-497-1572)). Hash-checked `InjectionFromFile` support remains [#499](https://github.com/KD5UJC-XYZ/scarab/issues/499), approved for a separate reference-alignment change. The genesis entries of staking, delegs, initialDReps and the injections are not yet compared with the reference's parsers ([#563](https://github.com/KD5UJC-XYZ/scarab/issues/563)), and of several faults in the one Shelley, Alonzo or Conway file the one reported can differ from the reference's ([#1832](https://github.com/KD5UJC-XYZ/scarab/issues/1832); [below](#order-of-the-start-files-1832-1845)). Preserving validation of the tested malformed extra cost model does not establish complete genesis-parser conformance. #496 is a required predecessor of the legacy deletion. Signed reserve arithmetic depends on [#492](https://github.com/KD5UJC-XYZ/scarab/issues/492). Focused boundary tests pass on the integrated arithmetic implementation; final predecessor integration, independent review and complete stage gates remain required. The twelve-case native API corpus covers Addr/Coin serialization and compaction; source-selection ordering is checked against the cited source with Scala regressions, not a claimed whole-transition native oracle. File loading is still unimplemented.
 
 ## JSON files read as aeson reads them (#497, #1572)
 
@@ -81,9 +81,7 @@ values, an owner decision recorded in [#474](https://github.com/KD5UJC-XYZ/scara
 Seven of the JSON files the reference reads with aeson's `eitherDecodeStrict` or `eitherDecode` are read from
 their bytes through `AesonFile` (ledger): `NativeJson`'s value, handed to the typed readers as a circe `Json`, then the
 check for input after the value once the file's typed readers have read it, as the reference checks after
-`ifromJSON` (for the genesis files, after the injections' entries and extra cost models too; Scarab's own refusals
-of a value the reference reads, such as a slot length that is not whole milliseconds, still come before it,
-[#1832](https://github.com/KD5UJC-XYZ/scarab/issues/1832)). Those files are the Shelley, Alonzo, Conway and Dijkstra genesis (`readGenesisAny`,
+`ifromJSON` (for the genesis files, after the injections' entries and extra cost models too). Those files are the Shelley, Alonzo, Conway and Dijkstra genesis (`readGenesisAny`,
 `Cardano/Node/Protocol/Shelley.hs:141` at cardano-node 11.1.3, `:137` at 11.2.4, `:139` at 2d43d1c5), the
 checkpoints file (`Checkpoints.hs:73-75`), the topology (`TopologyP2P.hs:58-61`, `eitherDecode`, the same grammar
 over a lazy `ByteString`) and the peer snapshot (`TopologyP2P.hs:153-156`), the last three at the same lines in the
@@ -122,6 +120,26 @@ An `Unknown` cost-model key of the Alonzo genesis is read as aeson's `FromJSONKe
 (`parseBoundedIntegralText`: `scanScientific`, whose grammar allows a sign and leading zeros and wraps the exponent
 as a machine `Int`, then `toBoundedInteger`), so `0e-3000000000` is the key 0; of two keys that read as one
 `Word8`, the first in key order is kept, as the map instance's `M.insert` into the map of the later keys does.
+
+## Order of the start files (#1832, #1845)
+
+`StartFiles.read` opens the file of each role once and hashes and decodes that one content (`StartFile`), as
+`readGenesisAny` and `readCheckpointsMap` do. It takes the files in the reference's order, Byron, Shelley, Alonzo,
+Conway, Dijkstra and then the checkpoints, each finished before the next is opened: `mkSomeConsensusProtocolCardano`,
+`Cardano/Node/Protocol/Cardano.hs:112-152` at cardano-node 11.1.3, 11.2.4, 2d43d1c5 and 644be620. A file is finished
+when it exists, has the listed hash, is JSON, is read by its `FromJSON` instance (the injections' entries and extra cost
+models included) and has no input after its value; the Byron genesis is decoded before its hash is compared. The
+refusals that are Scarab's own, of a value the reference reads (the slot length and epoch length of
+`ShelleyGenesisFields.genesis`, the Byron k of `ChainStoreK`), are made after every file is read.
+`StartFilesOrderSuite` checks each fault of a file against each of every later one; `StartFileSuite` replaces each
+file after its first read.
+
+Not aligned ([#1832](https://github.com/KD5UJC-XYZ/scarab/issues/1832)): the reference reads the Byron leader
+credentials after the Byron genesis and the Shelley ones between the Dijkstra genesis and the checkpoints
+(`Cardano.hs:118-120, 146-148`), where Scarab reads a pool's keys after all of these files; and within one file
+`GenesisSchema` checks every field before the entries of `staking`, `delegs`, `initialDReps`, the injections and the
+cost models are read, and `updateQuorum` after `maxLovelaceSupply`, so of two faults in one file the later field's can be
+the one reported.
 
 ## Shelley genesis numbers and validation (#399)
 

@@ -154,7 +154,21 @@ class LeiosTestnetConfigSuite extends FunSuite:
   }
 
   test("every genesis hash the configuration lists is the hash of the published file") {
-    assertEquals(NodeSetup.verifyHashes(config, read), Right(()))
+    // each file as a start reads it, without decoding the Dijkstra genesis of an earlier build
+    assert(StartFile.byron(read)(config.files.byron, config.hashes.byron).isRight)
+    List(
+      ("Shelley", Some(config.files.shelley), config.hashes.shelley),
+      ("Alonzo", Some(config.files.alonzo), config.hashes.alonzo),
+      ("Conway", Some(config.files.conway), config.hashes.conway),
+      ("Dijkstra", config.files.dijkstra, config.hashes.dijkstra)
+    ).foreach { (role, file, listed) =>
+      assert(listed.isDefined, role)
+      assertEquals(
+        file.map(StartFile.read(read)(role, _, listed).map(_.hash)),
+        listed.map(Right(_)),
+        role
+      )
+    }
     // the Dijkstra hash is listed and checked too
     val dijkstra = Blake2b.hash256.hash(Bytes.fromArray(read("dijkstra-genesis.json").get))
     assertEquals(

@@ -14,5 +14,53 @@
   "object ledger.rules.GenesisStart": null,
   "object ledger.rules.GenesisStartError": null
  },
+ "entries": {
+  "def ledger.rules.GenesisInjections.conway": {
+   "class": "Mirror",
+   "digest": "93243b40c2fadcc3",
+   "note": "delegs, initialDReps and extraConfig of FromJSON ConwayGenesis",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Genesis.hs",
+     "lines": [
+      156,
+      165
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ConwayGenesis"
+    }
+   ]
+  },
+  "def ledger.rules.GenesisInjections.shelley": {
+   "class": "Mirror",
+   "digest": "fbdbf2df83708142",
+   "note": "initialFunds, staking and extraConfig of FromJSON ShelleyGenesis",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Genesis.hs",
+     "lines": [
+      494,
+      531
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyGenesisStaking"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class ledger.rules.GenesisInjections.OfConway",
+    "class ledger.rules.GenesisInjections.OfShelley",
+    "def ledger.rules.GenesisInjections.of"
+   ],
+   "reason": "the injections of one genesis file, and those of the files joined; the reference keeps them in each file's genesis"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/GenesisStart.scala"
 }
