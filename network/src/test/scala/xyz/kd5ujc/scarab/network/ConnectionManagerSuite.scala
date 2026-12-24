@@ -1018,6 +1018,20 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
       case (other, _) => IO.raiseError(new AssertionError(s"not reserved: $other"))
     }
 
+  /** The accepting side of a unidirectional self-connection whose dialling side ended its handshake
+    * and lets go of it; the accepting side's own handshake has not ended.
+    */
+  private def letGo(cm: ConnectionManager[IO], n: Int, settle: IO[Unit])(using
+      Raise[IO, ConnectionError]
+  ): Resource[IO, Connection[IO]] =
+    for
+      (ours, theirs) <- Resource.eval(selfConnection(cm, n))
+      hOut <- Resource.eval(handle(DataFlow.Unidirectional))
+      _ <- Resource.eval(ours.negotiated(hOut))
+      _ <- ours.releaseOutbound.background
+      _ <- Resource.eval(settle)
+    yield theirs
+
   /** The handle a reuse of `peer(1)` gets, after our side let go of the connection. */
   private def handleAfterRelease(cm: ConnectionManager[IO], ours: Connection[IO])(using
       Raise[IO, ConnectionError]
@@ -1204,16 +1218,7 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
     Settled(settle =>
       managed(ConnectionManager.Limits(hard(1)), runtimeMoves) { m =>
         val inbound = m.cm.snapshot.map(_.counters.inbound)
-        // our side's handshake ended and it lets go; the accepting side's has not ended
-        def released(n: Int): Resource[IO, Connection[IO]] =
-          for
-            (ours, theirs) <- Resource.eval(selfConnection(m.cm, n))
-            hOut <- Resource.eval(handle(DataFlow.Unidirectional))
-            _ <- Resource.eval(ours.negotiated(hOut))
-            _ <- ours.releaseOutbound.background
-            _ <- Resource.eval(settle)
-          yield theirs
-        (released(1), released(2)).tupled.use { (first, second) =>
+        (letGo(m.cm, 1, settle), letGo(m.cm, 2, settle)).tupled.use { (first, second) =>
           for
             idle <- (first.state, second.state).tupled
             _ <- accepted(m.cm, 3, DataFlow.Duplex)
@@ -1234,6 +1239,39 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
       assertEquals(idle, (outboundIdle, outboundIdle))
       assertEquals(refused, Left(ConnectionError.InboundLimit(peer(4).toString, 1)))
       assertEquals((full, one, two), (1, 2, 3))
+    }
+  }
+
+  // `numberOfConns + 1 - hardLimit` connections go (`Core.hs` 2122-2139), those this node did not dial
+  // first (`Diffusion/Policies.hs` 234-243, both ouroboros-network c45735a5): with four inbound under a
+  // limit of three, two of the four, and the promoted one stays and makes three
+  test("a promotion with the hard limit already passed prunes down to it") {
+    Settled(settle =>
+      managed(ConnectionManager.Limits(hard(3)), runtimeMoves) { m =>
+        letGo(m.cm, 1, settle).use { late =>
+          for
+            others <- Vector(2, 3, 4).traverse(accepted(m.cm, _, DataFlow.Duplex).map(_._1))
+            hLate <- handle(DataFlow.Unidirectional)
+            _ <- late.negotiated(hLate)
+            (ours, _, _) <- dialled(m.cm, 5, DataFlow.Duplex)
+            before <- m.cm.snapshot.map(_.counters.inbound)
+            _ <- ours.promotedToWarmRemote
+            after <- m.cm.snapshot.map(_.counters.inbound)
+            promoted <- ours.state
+            states <- (late +: others).traverse(_.state)
+            events <- m.events
+          yield (before, after, promoted, states, events)
+        }
+      }
+    ).map { r =>
+      val (before, after, promoted, states, events) = result(r)
+      assertEquals((before, after), (4, 3))
+      assertEquals(promoted, ConnectionState.Duplex)
+      assertEquals(states.count(_ == ConnectionState.Terminated), 2)
+      assertEquals(
+        events.collect { case ConnectionEvent.Pruned(p, n, c) => (p.size, n, c) },
+        Vector((2, 2, 5))
+      )
     }
   }
 
