@@ -556,7 +556,10 @@ included, stays under the slot length less the margin: 50 ms on the trial devnet
 on a slow host or after a led slot whose adoption is slow, the early forge of t starts later, when the mark arrives,
 which is still correct. If t's slot passes before then, t is passed over with no line of the loop and none of the
 reference's counts, as the reference skips a slot that passes during its forging action (C1); Scarab says it in a line
-of its own, `ledSlotPassed`, and counts it (`scarab_forge_led_slots_passed_total`).
+of its own, `ledSlotPassed`, and counts it (`scarab_forge_led_slots_passed_total`). With prepared forging (the Leios
+build) a slot the look-ahead found led is not passed over: the slot driver decides it, late, before the clock's slot,
+as the build's forging loop forges a slot its look-ahead found led after the slot's onset (consensus e77b540d
+`NodeKernel/Forge.hs` 126-127 and 165-173), and looks ahead again only from the clock's slot.
 
 For each slot it handles, while forging is enabled, the slot driver:
 

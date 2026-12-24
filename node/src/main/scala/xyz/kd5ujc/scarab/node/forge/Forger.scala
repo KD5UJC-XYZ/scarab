@@ -974,9 +974,10 @@ final class Forger[F[_]: Async, S](
 
   /** The slot driver: each slot the clock fiber publishes, as `knownSlotWatcher` takes them (C1): a
     * slot to its end, then the latest slot the clock has reached, the slots the forging fiber has
-    * claimed in between first, in order. Any other slot that passes meanwhile gets no line of the
-    * loop and no count, as the reference passes over a slot that passes during its forging action;
-    * one the schedule leads is said ([[ForgeEvent.LedSlotPassed]]).
+    * claimed in between first, in order, and with prepared forging a slot the look-ahead found led.
+    * Any other slot that passes meanwhile gets no line of the loop and no count, as the reference
+    * passes over a slot that passes during its forging action; one the schedule leads is said
+    * ([[ForgeEvent.LedSlotPassed]]).
     */
   private def driving(
       last: Option[BigInt]
@@ -991,18 +992,24 @@ final class Forger[F[_]: Async, S](
 
   /** The slots up to `latest`, the slot the clock fiber had published when the driver took it,
     * which admits every one of them (§5.5) and which the claims keep from the take on: a forge of
-    * one of them begins then, and is admitted. The slots passed over on the way are said where the
-    * schedule leads them ([[passed]]) while forging is enabled; none is before the driver's first
-    * slot.
+    * one of them begins then, and is admitted.
+    *
+    * A slot the look-ahead found led ([[prepareAhead]]) is one of them even when its time has
+    * passed: it is forged late, as W50's forging loop forges a slot it found led once its
+    * preparation ends, after the slot's onset or not (consensus e77b540d `NodeKernel/Forge.hs`
+    * 126-127 and 165-173, `waitForSlot` returning at once, `BlockchainTime/API.hs` 84-88). The
+    * slots passed over on the way are said where the schedule leads them ([[passed]]) while forging
+    * is enabled; none is before the driver's first slot.
     */
   private def upTo(last: Option[BigInt], latest: Admitted)(using
       Handle[F, NodeError],
       Raise[F, Fatal]
   ): F[BigInt] =
-    schedule.schedules.get.flatMap { schedules =>
+    (lookedAhead.get, schedule.schedules.get).flatMapN { (found, schedules) =>
+      val led = found.collect { case (slot, _: PreparedForging.Prepared) => slot }.minOption
       shared.claims
         .modify { claims =>
-          val (next, step) = claims.take(latest)
+          val (next, step) = claims.take(latest, led)
           (next, (claims.mark, next.mark, step))
         }
         .flatMap { (before, through, step) =>
@@ -1010,6 +1017,7 @@ final class Forger[F[_]: Async, S](
             (step match
               case Next.Claimed(slot, claim) =>
                 settle(last, slot, Some(claim), latest) *> upTo(Some(slot), latest)
+              case Next.Led(slot) => settle(last, slot, None, latest) *> upTo(Some(slot), latest)
               case Next.Latest(claim) =>
                 settle(last, latest.through, claim, latest).as(latest.through))
         }
@@ -1065,7 +1073,10 @@ final class Forger[F[_]: Async, S](
         case None => if on then own(slot, kes, admitted, context, byron) else unowned(slot)
       _ <- shared.claims.update(_.settled(slot))
       _ <- watch
-      _ <- prepareAhead(slot).whenA(on)
+      // only from the slot the driver took last: past a slot forged late, the look-ahead starts
+      // again from the clock's slot, as W50's looks from the slot it is in by then (`lookAhead`,
+      // `NodeKernel/Forge.hs` 173)
+      _ <- prepareAhead(slot).whenA(on && slot == admitted.through)
     yield ()
 
   /** A slot the slot driver does not handle (forging is disabled): claimed by it, so that the
@@ -2928,6 +2939,11 @@ object Forger:
   /** The next slot the driver handles on its way to `latest`: a claimed slot before it, or it. */
   private[forge] enum Next[F[_]]:
     case Claimed(slot: BigInt, claim: Claim[F])
+
+    /** A slot no one has claimed that the look-ahead found led: the driver decides it as it decides
+      * the latest, late.
+      */
+    case Led(slot: BigInt)
     case Latest(claim: Option[Claim[F]])
 
   /** One claim per slot, set once, the slot driver's resolved-through `mark` (the highest slot
@@ -2942,15 +2958,19 @@ object Forger:
       taken: Option[Admitted]
   ):
     /** The next slot on the way to `latest`, the publication the slot driver takes, which is kept
-      * as `taken`; the mark just before that slot: the slots passed over on the way are settled
-      * with no outcome.
+      * as `taken`: a claimed slot before it, or `led`, a slot the look-ahead found led, before it
+      * and after the mark, whichever comes first; the mark just before that slot: the slots passed
+      * over on the way are settled with no outcome.
       */
-    def take(latest: Admitted): (Claims[F], Next[F]) =
+    def take(latest: Admitted, led: Option[BigInt]): (Claims[F], Next[F]) =
       val took = copy(taken = Some(latest))
-      owned.iteratorFrom(mark + 1).nextOption().filter(_._1 < latest.through) match
-        case Some((slot, claim)) =>
+      val claimed = owned.iteratorFrom(mark + 1).nextOption().filter(_._1 < latest.through)
+      val ahead = led.filter(slot => slot > mark && slot < latest.through)
+      (claimed, ahead) match
+        case (Some((slot, claim)), found) if found.forall(slot <= _) =>
           (took.copy(mark = mark.max(slot - 1)), Next.Claimed(slot, claim))
-        case None =>
+        case (_, Some(slot)) => (took.copy(mark = slot - 1), Next.Led(slot))
+        case (_, None) =>
           (took.copy(mark = mark.max(latest.through - 1)), Next.Latest(owned.get(latest.through)))
 
     /** The slot driver's admission of `slot`, if it has taken it or a later slot. */

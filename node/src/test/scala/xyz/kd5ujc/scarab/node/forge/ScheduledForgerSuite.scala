@@ -1217,6 +1217,49 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     })
   }
 
+  // W50's forging loop forges a slot its look-ahead found led even when the preparation ends after
+  // the slot's onset (consensus e77b540d `NodeKernel/Forge.hs` 126-127 and 165-173): a slot driver
+  // held there past the onset of the slot after it forges the slot late, then goes on from the
+  // clock's slot
+  test("W50 forges late a slot the look-ahead found led, the driver held past the slot after it") {
+    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+    val target = BigInt(5002)
+    val p = pool(kesStart = 50, seed = seedLeading(Vector(target), Vector(target + 1)))
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      for
+        self <- Deferred[IO, Harness]
+        // the look-ahead of the slot, made from the slot before it, held until the clock has
+        // published the slot after it, as a slow proof held it
+        h <- harness(
+          p,
+          alone(p),
+          live = true,
+          unbounded = true,
+          build = ReferenceBuild.Leios,
+          pause = Some {
+            case Forger.Point.Preparing(`target`, _) => self.get.flatMap(_.clocked(target + 1))
+            case _                                   => IO.unit
+          }
+        )
+        _ <- self.complete(h)
+        fiber <- h.forger.run.start
+        _ <- h.settled(target + 1).guarantee(fiber.cancel)
+        seen <- h.events.get
+        chain <- h.chain
+      yield
+        assertEquals(
+          traced[ForgeTrace.ForgedBlock](seen).map(_.slot).filter(_ >= target),
+          Vector(target)
+        )
+        assertEquals(chain.blocks.map(_._1.slot).filter(_ >= target), Vector(target))
+        assertEquals(
+          endedIn(seen).filter(s => s >= target && s <= target + 1),
+          Vector(target, target + 1),
+          "the slot ended late, then the slot after it"
+        )
+    })
+  }
+
   // a slot driver held from before the look-ahead of a led slot until the slot after it has begun
   // passes the slot over, as W50's loop passes over a slot it has not looked at (`lookAhead`,
   // `NodeKernel/Forge.hs` 160-164); Scarab says so and counts it
