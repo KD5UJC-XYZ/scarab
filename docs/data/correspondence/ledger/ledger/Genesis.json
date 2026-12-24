@@ -32,10 +32,11 @@
  },
  "entries": {
   "def ledger.Genesis.shelleyFields": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "ae215517de3b107e",
-   "note": "the fields of FromJSON ShelleyGenesis this node keeps, in the instance's order but for updateQuorum",
-   "structure": "same",
+   "note": "the fields of FromJSON ShelleyGenesis this node keeps; updateQuorum, the parameters and the rest are GenesisSchema's, read after maxLovelaceSupply; systemStart as Instant.parse reads it",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1233",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Genesis.hs",

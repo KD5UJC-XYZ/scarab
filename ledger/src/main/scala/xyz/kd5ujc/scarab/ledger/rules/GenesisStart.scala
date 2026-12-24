@@ -5,7 +5,7 @@ import cats.Show
 import cats.derived.*
 import scala.annotation.tailrec
 import cats.syntax.all.*
-import io.circe.{Decoder, Json}
+import io.circe.Json
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.{
@@ -188,6 +188,8 @@ object GenesisInjections:
           GenesisState
             .get[String](a.hcursor, "dataHash")
             .flatMap(h => Bytes.fromHex(h).leftMap(e => ConfigError(ConfigProblem.Hex(e))))
+            // a `SafeHash AnchorData`, of 32 bytes (`BaseTypes.hs:1013-1017`, cardano-ledger f649f975)
+            .flatMap(h => vocab(Hash32.fromBytes(h)).map(_.bytes))
         ).mapN(node.Anchor(_, _))
       }
       deposit <- word(c, "deposit")

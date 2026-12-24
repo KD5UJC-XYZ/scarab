@@ -54,8 +54,10 @@ object StartFile:
       _ <- checked(role, name, expected, hash)
     yield StartFile(name, bytes, hash)
 
-  /** A file's decoded value, the JSON it was read from and the hash of the file. */
-  final case class Decoded[A](hash: Bytes, json: Json, value: A)
+  /** A file's decoded value, the JSON it was read from and the hash of the file. Only
+    * [[StartFile.decoded]] makes one, so the three are of one checked content.
+    */
+  final class Decoded[A] private[StartFile] (val hash: Bytes, val json: Json, val value: A)
 
   /** The Byron genesis of the file `name`, read once: its canonical JSON and the genesis it holds,
     * whose hash is the one the configuration lists, if it lists one.

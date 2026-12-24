@@ -3,13 +3,13 @@
   "def node.StartFile#decoded": {
    "class": "Mirror",
    "digest": "376caad1f4bacf31",
-   "note": "eitherDecodeStrict' of the content whose hash was checked: the value, its FromJSON instance, then the check for trailing input",
+   "note": "the decoding half of readGenesisAny, eitherDecodeStrict' of the content whose hash was checked: the value, its FromJSON instance, then the check for trailing input",
    "structure": "same",
    "upstream": [
     {
      "file": "cardano-node/src/Cardano/Node/Protocol/Shelley.hs",
      "lines": [
-      118,
+      136,
       138
      ],
      "repository": "IntersectMBO/cardano-node",
@@ -55,10 +55,11 @@
    ]
   },
   "def node.StartFiles.read": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "226ac84c0201ca43",
-   "note": "the Byron, Shelley, Alonzo, Conway and Dijkstra genesis files and the checkpoints file, each read, checked and decoded before the next is opened",
-   "structure": "same",
+   "note": "the reading of the files only: the five genesis files and the checkpoints file in the same order, each read, checked and decoded before the next; the leader credentials, which the reference reads between them, are read elsewhere and later",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1233",
+   "structure": "differs",
    "upstream": [
     {
      "file": "cardano-node/src/Cardano/Node/Protocol/Cardano.hs",
@@ -68,7 +69,7 @@
      ],
      "repository": "IntersectMBO/cardano-node",
      "revision": "206291115de9cc2c6661827e60748468062f421b",
-     "symbol": "files"
+     "symbol": "mkSomeConsensusProtocolCardano"
     }
    ]
   }

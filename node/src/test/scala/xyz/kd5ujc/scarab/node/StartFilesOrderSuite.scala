@@ -8,6 +8,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.ConfigProblem
 import xyz.kd5ujc.scarab.ledger.json.NativeJson
+import xyz.kd5ujc.scarab.ledger.rules.GenesisStartError
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** With faults in two start files, the one refused is the one the reference refuses (#1832): it
@@ -138,6 +139,26 @@ class StartFilesOrderSuite extends FunSuite:
         refusal(conway(fault.in(StartedFrom.Alonzo)(sound))),
         single((StartedFrom.Alonzo, fault))
       )
+    }
+  }
+
+  test("a DRep anchor's data hash that is not 32 bytes is refused with the Conway genesis") {
+    def anchored(hash: String) = member(
+      StartedFrom.Conway,
+      s""""initialDReps": {"keyHash-${"22" * 28}": {"expiry": 7, "deposit": 9, "anchor": {"url": "https://drep.example", "dataHash": "$hash"}}}"""
+    )(sound)
+    val refused = refusal(anchored("00"))
+    assert(
+      refused match
+        case ConfigProblem.GenesisStart(GenesisStartError.Vocab(_)) => true
+        case _                                                      => false,
+      s"$refused"
+    )
+    faults(StartedFrom.Checkpoints).foreach { fault =>
+      def reached(hash: String) = refusal(fault.in(StartedFrom.Checkpoints)(anchored(hash)))
+      assertEquals(reached("00"), refused)
+      // a hash of 32 bytes is read, so the later file's fault is reached
+      assertEquals(reached("33" * 32), single((StartedFrom.Checkpoints, fault)))
     }
   }
 
