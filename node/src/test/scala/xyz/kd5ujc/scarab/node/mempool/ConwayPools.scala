@@ -155,7 +155,7 @@ extension (l: ConwayPoolLedger)
     val (kept, withheld) = MempoolState.conwaySnapshot(entries, l, ConwayPoolEnv.of(env, slot))
     val snapshot = xyz.kd5ujc.scarab.node.forge.ConwaySnapshot(
       kept.map((e, a) => xyz.kd5ujc.scarab.node.forge.ConwayHeld(a, Capacity.measure(e))),
-      withheld.map((e, r) => e.id -> r).toMap
+      Mempool.Ticket.reasons(withheld)
     )
     (xyz.kd5ujc.scarab.node.forge.BlockBuilder.take(snapshot, limits.capacity), withheld)
 

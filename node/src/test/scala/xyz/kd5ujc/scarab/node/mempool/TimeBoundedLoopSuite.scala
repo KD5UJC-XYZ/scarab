@@ -73,41 +73,6 @@ class TimeBoundedLoopSuite extends FailsOnUncaught:
     assertEquals(left, xs.drop(steps))
   }
 
-  test("revalidateUntilTimeout's loop: chunks of its step size, the prefix reached on a timeout") {
-    val items = Vector.range(0, 250)
-    def folded(ttl: FiniteDuration) =
-      TimeBoundedLoop
-        .foldChunksOrTimeout[Timed, Vector[Vector[Int]], Int](
-          ttl,
-          100,
-          (acc, chunk) => step(10.millis, acc :+ chunk)
-        )(Vector.empty, items)
-        .runA(Duration.Zero)
-        .value
-    val whole = folded(1.second)
-    assertEquals(whole.value._1.map(_.size), Vector(100, 100, 50))
-    assertEquals((whole.value._2, whole.steps, whole.done), (Vector.empty, 3, Done.EndReached))
-    // Read at 0, 10 and 20 ms. All items have been folded when the clock reaches 30 ms.
-    val cut = folded(25.millis)
-    assertEquals(cut.value._1.flatten, items)
-    assertEquals(cut.done, Done.EndReached)
-    val none = folded(Duration.Zero)
-    assertEquals(
-      (none.value._1, none.value._2, none.steps, none.done),
-      (Vector.empty, items, 0, Done.TimeoutReached)
-    )
-  }
-
-  test("a timeout leaves the items after the prefix reached") {
-    val fold = TimeBoundedLoop.foldChunksOrTimeout[Timed, Int, Int](
-      15.millis,
-      2,
-      (acc, chunk) => step(10.millis, acc + chunk.sum)
-    )(0, Vector(1, 2, 3, 4, 5, 6))
-    // Steps at 0 and 10 ms. At 20 ms the budget is spent with [5, 6] left.
-    assertEquals(fold.runA(Duration.Zero).value, Result((10, Vector(5, 6)), 2, Done.TimeoutReached))
-  }
-
   test("a loop of a million steps does not grow the stack") {
     TimeBoundedLoop
       .iterateUntilOrTimeout[IO, Int](1.hour, _ >= 1000000, n => IO.pure(n + 1))(0)

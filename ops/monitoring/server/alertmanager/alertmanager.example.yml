@@ -7,17 +7,31 @@
 # only to the dashboard. Resolved notices are sent. While a node or its host reports nothing, the alerts that
 # depend on its series are inhibited.
 #
-# To deliver through ntfy (https://ntfy.sh, or a self-hosted server), add a webhook to each receiver; ntfy's
-# predefined `alertmanager` template formats the payload and `priority` sets how loudly it arrives:
+# To deliver through ntfy (https://ntfy.sh, or a self-hosted server), add a webhook to each receiver, written by
+# ntfy_webhook.py (beside this file) for the topic and a priority, which sets how loudly it arrives:
+#
+#   python3 alertmanager/ntfy_webhook.py http://<ntfy host>:<port>/<topic> urgent    # critical's
+#   python3 alertmanager/ntfy_webhook.py http://<ntfy host>:<port>/<topic> default   # warning's
 #
 #   - name: critical
 #     webhook_configs:
-#       - url: http://<ntfy host>:<port>/<topic>?template=alertmanager&priority=urgent
+#       - url: '<topic URL>?priority=urgent&template=yes&t=<ntfy/title.tpl>&m=<ntfy/message.tpl>'
+#         max_alerts: 10
 #         send_resolved: true
 #   - name: warning
 #     webhook_configs:
-#       - url: http://<ntfy host>:<port>/<topic>?template=alertmanager&priority=default
+#       - url: '<topic URL>?priority=default&template=yes&t=<ntfy/title.tpl>&m=<ntfy/message.tpl>'
+#         max_alerts: 10
 #         send_resolved: true
+#
+# The templates of ntfy/ go in the URL, percent-encoded, because ntfy refuses a templated message or title over its
+# message-size-limit (4096 bytes by default), and its predefined `alertmanager` template writes every alert of a
+# group in full, with the rule's whole expression in each source URL: a group of a few alerts with long expressions
+# is refused, and none of its notifications arrives. ntfy/message.tpl writes one alert in full and, for a group, an
+# entry per alert (a line, and its summary below it), each field cut or of fixed size; `max_alerts: 10` lists at most
+# ten and counts the rest, so a rendered notification stays under the limit (scripts/tests/test_monitoring_alerts.py
+# computes the bound). A group cut at ten whose listed alerts are resolved is titled "Alerts", not "Resolved", since
+# one not listed may still fire.
 #
 # Check the file with `amtool check-config alertmanager.yml` (in the prom/alertmanager image).
 route:

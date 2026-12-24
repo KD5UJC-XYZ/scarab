@@ -530,6 +530,7 @@ class WarmUtxoStoreSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
     def entries(using Raise[IO, StorageError]): Stream[IO, (TxIn, TxOut)] = store.entries
     def size(using Raise[IO, StorageError]) = store.size
     def checkpoint(dir: FsPath)(using Raise[IO, StorageError]) = store.checkpoint(dir)
+    def verifyCheckpoint(dir: FsPath)(using Raise[IO, StorageError]) = store.verifyCheckpoint(dir)
     def restore(dir: FsPath)(using Raise[IO, StorageError]) = store.restore(dir)
     def reset(using Raise[IO, StorageError]) = store.reset
     def memory(using Raise[IO, StorageError]) = store.memory

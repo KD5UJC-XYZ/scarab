@@ -459,7 +459,8 @@ object LogSamples:
       4201,
       Some(hash),
       501.millis,
-      Some(3 -> xyz.kd5ujc.scarab.node.mempool.TimeBoundedLoop.Done.TimeoutReached)
+      3,
+      xyz.kd5ujc.scarab.node.mempool.TimeBoundedLoop.Done.TimeoutReached
     )
   )
 

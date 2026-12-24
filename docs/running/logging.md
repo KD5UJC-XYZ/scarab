@@ -404,7 +404,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `mempoolAdopted` | `Mempool.MempoolAdopted` | Info | `tx` |
 | `mempoolRemoved` | `Mempool.MempoolRemoved` | Info | `tx` |
 | `mempoolSynced` | `Mempool.MempoolSynced` | Info | `count`, `bytes`, `dropped` |
-| `getSnapshotFor` | `Mempool.GetSnapshotFor` | Debug | `timeLimit`, `slot`, `ledgerState`, `duration`, `cached`. Computed snapshots also include `steps` and `done` (`EndReached` or `TimeoutReached`). Times are seconds. |
+| `getSnapshotFor` | `Mempool.GetSnapshotFor` | Debug | `timeLimit`, `slot`, `ledgerState`, `duration`, `steps` and `done` (`EndReached` or `TimeoutReached`). Times are seconds. |
 | `addedTx` | `Mempool.AddedTx` | Info | `tx` (`txid`: the first 8 hex digits of its id), `mempoolSize` (`numTxs`, `bytes`) after it; the reference's line beside `mempoolAdded`, not written unless a sink admits it (see [transactions and the ledger](#transactions-and-the-ledger)) |
 | `rejectedTx` | `Mempool.RejectedTx` | Info | `tx`, `mempoolSize`: a refusal by the rules, by the soft time limit or as a transaction already held, beside `mempoolRejected`; none for a transaction that is not decoded, that the validation found no verdict on or met a defect of the node's own state with, that is larger than the whole pool (the reference waits for room) or that came while the node had no ledger state, as the reference traces none |
 | `removeTxs` | `Mempool.RemoveTxs` | Info | `txs` (each `tx`), `mempoolSize`: the transactions a synchronisation with the ledger removed, those a block took among them |

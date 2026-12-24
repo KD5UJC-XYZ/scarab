@@ -638,6 +638,9 @@ enum CheckpointProblem:
     */
   case DigestMismatch(found: Bytes, recorded: Bytes)
 
+  /** One or more SST table files of the checkpoint failed RocksDB's checksum verification. */
+  case ChecksumFailed(cause: StorageStructureError.RocksFailure)
+
   def render: String = this match
     case MixedKeyLayouts =>
       "it holds keys of the 36-byte layout and of the 34-byte one together"
@@ -651,6 +654,8 @@ enum CheckpointProblem:
       "it was written by another UTxO store backend"
     case DigestMismatch(found, recorded) =>
       s"its digest is ${found.hex}, the snapshot recorded ${recorded.hex}"
+    case ChecksumFailed(cause) =>
+      s"its table files failed checksum verification: ${cause.cause}"
 
 /** Failures of the on-disk chain database. Raised by the storage algebras; IO exceptions are mapped
   * to [[Io]] at the file boundary only.

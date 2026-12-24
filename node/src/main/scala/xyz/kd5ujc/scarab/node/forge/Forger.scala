@@ -462,49 +462,46 @@ final class Forger[F[_]: Async, S](
         if at.exists(_ >= slot) then Some(Boundary.Slot)
         else Option.when(installed.generation != generation)(Boundary.Replaced)
       )
-      // the selections of the eras before Conway end at another tip too
-      val endsOrMoves = (ends, chains.map(_.tip)).mapN((end, now) =>
-        end.orElse(Option.when(now != tip)(Boundary.Replaced))
-      )
       // the onset by the wall clock too, which can pass it with no slot published (the time left is
       // read from the system time: ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:659-660`)
       val onset = geometry.slotStart(slot)
-      def reached(boundary: Signal[F, Option[Boundary]]): F[Option[Boundary]] =
-        (boundary.get, now).mapN((end, at) =>
+      val reached: F[Option[Boundary]] =
+        (ends.get, now).mapN((end, at) =>
           end.orElse(Option.unless(at.isBefore(onset))(Boundary.Slot))
         )
-      def next(boundary: Signal[F, Option[Boundary]]): F[Boundary] =
+      val next: F[Boundary] =
         F.race(
-          boundary.discrete.unNone.take(1).compile.lastOrError,
+          ends.discrete.unNone.take(1).compile.lastOrError,
           now.flatMap(at => sleep(Forger.between(at, onset)))
         ).map(_.fold(identity, _ => Boundary.Slot))
+      val left = now.map(Forger.until(_, onset))
       for
         _ <- pause(Forger.Point.Preparing(slot, tip))
         crossed <- crossedTo(base, geometry.epochOf(slot), slot)
         ticked <- forgingLedger(base, slot, crossed)
         result <- ticked match
           case Forger.Ticked.InEarlier(ledger) =>
-            earlierSnapshots
-              .prepare(
-                ledger,
-                slot,
-                clock.at(base.state, ledger.era, slot),
-                reached(endsOrMoves),
-                next(endsOrMoves)
+            left
+              .flatMap(
+                earlierSnapshots.within(
+                  ledger,
+                  base.tipRef.map(_.hash),
+                  slot,
+                  clock.at(base.state, ledger.era, slot),
+                  _
+                )
               )
               .flatMap(_.flatTraverse { chosen =>
-                val (transactions, filled) = chosen match
-                  case EarlierSnapshots.Selection.Prepared(txs, reasons, last, full) =>
-                    (txs, Filled.Ahead(last, full, txs.size, reasons))
-                  case EarlierSnapshots.Selection.AtOnset(_, txs, reasons) =>
-                    (txs, Filled.AtOnset(reasons))
-                val body = BlockBuilder.body(transactions.map(BlockBuilder.piece))
+                val body = BlockBuilder.body(chosen.transactions.map(BlockBuilder.piece))
+                val filled =
+                  Filled.Ahead(chosen.partial, chosen.transactions.size, chosen.withheld)
                 earlierAssembly(ledger, body, inputs, slot)
                   .map(_.map(assembly => (Selection(assembly, None), filled)))
               })
           case Forger.Ticked.InConway(l) =>
             preparation
-              .conway(slot, l, clock.at(base.state, Era.Conway, slot), reached(ends), next(ends))
+              .conway(slot, tip, l, clock.at(base.state, Era.Conway, slot), left)
+              .map(Some(_))
           case Forger.Ticked.InDijkstra(nes, unticked) =>
             val parent = DijkstraParent(
               base.state,
@@ -514,21 +511,19 @@ final class Forger[F[_]: Async, S](
               LeiosCertification.announcement(crossed.view.protocol.dep)
             )
             val txClock = clock.at(base.state, Era.Dijkstra, slot)
-            for
-              eb <- endorserLimit(ticked.params, nes)
-              result <- preparation.ahead(
-                slot,
-                BigInt(geometry.slotLengthMillis),
-                parent,
-                txClock,
-                certifying,
-                tickDijkstra(_, slot, geometry),
-                Capacity.dijkstraBlockUnit(ticked.params),
-                eb,
-                reached(ends),
-                next(ends)
-              )
-            yield result
+            preparation.ahead(
+              slot,
+              BigInt(geometry.slotLengthMillis),
+              parent,
+              txClock,
+              certifying,
+              tickDijkstra(_, slot, geometry),
+              Capacity.dijkstraBlockUnit(ticked.params),
+              endorserLimit(ticked.params, _),
+              left,
+              reached,
+              next
+            )
       yield result.map((selection, filled) =>
         Prepared(slot, tip, generation, inputs, proof, ticked, selection, filled)
       )
@@ -1800,16 +1795,12 @@ final class Forger[F[_]: Async, S](
       _ <- looked match
         case Some(p) =>
           p.filled match
-            case PreparedForging.Filled.Ahead(last, full, count, _) =>
-              perform(mempool.snapshot).flatMap(snapshot =>
-                hold.say(
-                  if !full && snapshot.hasAfter(last) then
-                    ForgeTrace.ForgePreparedPartial(slot, count)
-                  else ForgeTrace.ForgePrepared(slot, count)
-                )
+            case PreparedForging.Filled.Ahead(partial, count, _) =>
+              hold.say(
+                if partial then ForgeTrace.ForgePreparedPartial(slot, count)
+                else ForgeTrace.ForgePrepared(slot, count)
               )
-            case PreparedForging.Filled.Empty      => proceed(())
-            case PreparedForging.Filled.AtOnset(_) => hold.say(ForgeTrace.ForgeUnprepared(slot))
+            case PreparedForging.Filled.Empty => proceed(())
         case None =>
           globals.referenceBuild match
             case ReferenceBuild.Leios => hold.say(ForgeTrace.ForgeUnprepared(slot))
@@ -1850,20 +1841,21 @@ final class Forger[F[_]: Async, S](
             case Forger.Ticked.InEarlier(ledger) =>
               for
                 chosen <- perform(
-                  earlierSnapshots.forSlot(
+                  earlierSnapshots.unprepared(
+                    globals.referenceBuild,
                     ledger,
+                    context.base.tipRef.map(_.hash),
                     slot,
                     clock.at(context.base.state, ledger.era, slot)
                   )
                 )
-                (parts, withheld) = chosen
-                body = BlockBuilder.body(parts.map(BlockBuilder.piece))
+                body = BlockBuilder.body(chosen.transactions.map(BlockBuilder.piece))
                 assembly <- perform(earlierAssembly(ledger, body, inputs, slot)).flatMap(
                   _.fold(disabled)(proceed)
                 )
               yield (
                 assembly,
-                PreparedForging.Withheld.ById(withheld),
+                PreparedForging.Withheld.byId(chosen.withheld),
                 Option.empty[Certification]
               )
             case Forger.Ticked.InConway(ledger) =>
@@ -1873,7 +1865,7 @@ final class Forger[F[_]: Async, S](
                     Era.Conway,
                     BlockBuilder.body(chosen.map(h => BlockBuilder.piece(h.admitted)))
                   ),
-                  PreparedForging.Withheld.ById(withheld),
+                  PreparedForging.Withheld.byId(withheld),
                   Option.empty[Certification]
                 )
               )
@@ -1895,7 +1887,7 @@ final class Forger[F[_]: Async, S](
                   clock.at(context.base.state, Era.Dijkstra, slot)
                 )
               ).map((body, withheld) =>
-                (body, PreparedForging.Withheld.ById(withheld), Option.empty[Certification])
+                (body, PreparedForging.Withheld.byId(withheld), Option.empty[Certification])
               )
       (body, withheld, certification) = selected
       _ <- perform(hold.withdrawal(withheld))
@@ -2198,9 +2190,15 @@ final class Forger[F[_]: Async, S](
       base: VolatileChain[S],
       slot: BigInt,
       ticked: ConwayPoolLedger
-  )(using Handle[F, NodeError]): F[(Vector[ConwayHeld], Map[Bytes, Rejection])] =
+  )(using Handle[F, NodeError]): F[(Vector[ConwayHeld], Map[Mempool.Ticket, Rejection])] =
     conwaySnapshots
-      .forSlot(ticked, base.tip, slot, clock.at(base.state, Era.Conway, slot))
+      .forSlot(
+        ticked,
+        base.tip,
+        slot,
+        clock.at(base.state, Era.Conway, slot),
+        SnapshotFor.UnpreparedTimeLimit
+      )
       .map(snapshot =>
         BlockBuilder.take(snapshot, BlockBuilder.Limits.of(ticked.params).capacity) ->
           snapshot.withheld
@@ -2583,8 +2581,11 @@ object Forger:
 
   /** The time from `from` to `to`, none if `to` is earlier. */
   private[forge] def between(from: Instant, to: Instant): FiniteDuration =
-    val d = Duration.between(from, to)
-    if d.isNegative then 0.nanos else d.toNanos.nanos
+    if to.isAfter(from) then until(from, to) else 0.nanos
+
+  /** The time from `from` to `to`, negative if `to` is earlier. */
+  private[forge] def until(from: Instant, to: Instant): FiniteDuration =
+    Duration.between(from, to).toNanos.nanos
 
   /** `slots × (1 - (1 - f)^σ)`, σ the pool's share of the distribution: the expected number of
     * slots the pool leads in the epoch of `inputs`, for the operator to compare with (#1101, §5.6).
@@ -3603,7 +3604,7 @@ object Forger:
     *   forger's environment, its constants and Plutus backend.
     * @param dijkstraSnapshots
     *   Where a Dijkstra ranking block's transactions come from ([[DijkstraSnapshots.ofPool]] in the
-    *   node); none: empty snapshots, [[DijkstraSnapshots.unadmitted]].
+    *   node); none: the pool's snapshot, as for Conway.
     * @param onForgedEb
     *   What is done with a forged endorser block ([[OnForgedLeiosEb]]); none: no endorser block is
     *   forged.
@@ -3652,6 +3653,11 @@ object Forger:
   ): F[Forger[F, S]] =
     val clockNow = now.getOrElse(Clock[F].realTimeInstant)
     val sleeping = sleep.getOrElse((d: FiniteDuration) => Async[F].sleep(d))
+    val environment = poolEnvironment.getOrElse(
+      Async[F].pure(MempoolEnv(globals, config.geometry, plutus.evaluator, plutus.decoder))
+    )
+    val conway =
+      conwaySnapshots.getOrElse(ConwaySnapshots.ofPool[F](mempool, utxoStore, environment))
     // what is public of the credentials, taken before the hot keys own them
     (
       Async[F].delay(Pool.of(credentials)),
@@ -3665,8 +3671,10 @@ object Forger:
         LeaderSchedule.create[F](config.geometry, hot.keys, Some(clockNow), Some(sleeping)),
         Shared.create[F],
         Ref.of[F, Map[BigInt, PreparedForging.LookedAhead]](Map.empty),
-        AdoptionPending.create[F](events, clockNow, pause.getOrElse(_ => Async[F].unit))
-      ).mapN { (cache, viewed, pending, stats, schedule, shared, lookedAhead, awaiting) =>
+        AdoptionPending.create[F](events, clockNow, pause.getOrElse(_ => Async[F].unit)),
+        dijkstraSnapshots
+          .fold(DijkstraSnapshots.ofPool[F](mempool, utxoStore, environment))(Async[F].pure)
+      ).mapN { (cache, viewed, pending, stats, schedule, shared, lookedAhead, awaiting, dijkstra) =>
         new Forger[F, S](
           config,
           globals,
@@ -3691,32 +3699,14 @@ object Forger:
           shared,
           pause.getOrElse(_ => Async[F].unit),
           handOver,
-          earlierSnapshots.getOrElse(
-            new EarlierSnapshots(
-              mempool,
-              utxoStore,
-              Async[F].pure(MempoolEnv(globals, config.geometry, plutus.evaluator, plutus.decoder))
-            )
-          ),
-          conwaySnapshots.getOrElse(
-            ConwaySnapshots.ofPool[F](
-              mempool,
-              utxoStore,
-              Async[F].pure(MempoolEnv(globals, config.geometry, plutus.evaluator, plutus.decoder))
-            )
-          ),
-          dijkstraSnapshots.getOrElse(DijkstraSnapshots.unadmitted[F]),
+          earlierSnapshots.getOrElse(new EarlierSnapshots(mempool, utxoStore, environment)),
+          conway,
+          dijkstra,
           onForgedEb,
           ebCapacityScale.getOrElse(Async[F].pure(EbCapacityScale.full)),
           certifying.getOrElse(LeiosCertifying.none[F, S]),
           preparedForging,
-          new PreparedForging(
-            mempool,
-            utxoStore,
-            poolEnvironment.getOrElse(
-              Async[F].pure(MempoolEnv(globals, config.geometry, plutus.evaluator, plutus.decoder))
-            )
-          ),
+          new PreparedForging(conway, dijkstra),
           lookedAhead,
           awaiting
         )

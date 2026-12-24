@@ -99,6 +99,13 @@ trait UtxoStore[F[_]] extends UtxoReadView[F]:
   /** Durable copy of the current contents in `dir` (created; must not exist). */
   def checkpoint(dir: Path)(using Raise[F, StorageError]): F[Unit]
 
+  /** Verify the contents of a checkpoint in `dir` that [[CheckpointDigest]] does not hash (for
+    * RocksDB, the table files' block checksums), returning a [[StorageError.UtxoCheckpoint]] when
+    * damaged and raising [[StorageError.Io]] on an OS or library failure. Stores whose checkpoint
+    * files are wholly hashed by [[CheckpointDigest]] succeed without reopening the directory.
+    */
+  def verifyCheckpoint(dir: Path)(using Raise[F, StorageError]): F[Either[StorageError, Unit]]
+
   /** Make the store equal to the checkpoint in `dir`; `false` if there is none. */
   def restore(dir: Path)(using cats.mtl.Raise[F, StorageError]): F[Boolean]
 
@@ -382,6 +389,8 @@ final class MemoryUtxoStore[F[_]: Sync] private (state: Ref[F, MemoryUtxoStore.C
         })
       )
   def size(using cats.mtl.Raise[F, StorageError]): F[Long] = state.get.map(_.entries.size.toLong)
+  def verifyCheckpoint(dir: Path)(using Raise[F, StorageError]): F[Either[StorageError, Unit]] =
+    F.pure(Right(()))
   def reset(using cats.mtl.Raise[F, StorageError]): F[Unit] = state.set(Contents(Map.empty, -1))
   override def backend: Option[UtxoStore.Backend] = Some(UtxoStore.Backend.Memory)
   def memory(using cats.mtl.Raise[F, StorageError]): F[Map[String, Long]] = F.pure(Map.empty)

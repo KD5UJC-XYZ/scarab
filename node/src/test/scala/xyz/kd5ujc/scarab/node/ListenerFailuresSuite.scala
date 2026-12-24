@@ -146,6 +146,7 @@ class ListenerFailuresSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         entries,
         size,
         checkpoint,
+        verifyCheckpoint,
         restore,
         reset,
         memory

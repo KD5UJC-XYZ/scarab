@@ -188,10 +188,10 @@ class EraMempoolSuite
         .forSlot(target, 1001, clock)
     yield
       assertEquals(added, Right(parts.id))
-      assertEquals(selection._1, Vector.empty)
+      assertEquals(selection.transactions, Vector.empty)
       assertEquals(
-        selection._2.get(parts.id),
-        Some(Rejection.Ledger(LedgerFailure.Unverifiable(parts.id, defect)))
+        selection.withheld.toVector.map((ticket, why) => ticket.id -> why),
+        Vector(parts.id -> Rejection.Ledger(LedgerFailure.Unverifiable(parts.id, defect)))
       )
   }
 
