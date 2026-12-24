@@ -225,6 +225,25 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       Right(Vector(false, true))
     )
 
+  test("a client asked to end does so at a blocking request, with transactions there to offer"):
+    // the wait for the request to end never completes, so the transactions always win the race
+    val asked = TxSubmissionClient.Stop(IO.pure(true), IO.never[Unit])
+    TestControl
+      .executeEmbed(typed {
+        linked(protocols = Set(4)).use { (client, server) =>
+          for
+            c <- client.channel(4)
+            s <- server.channel(4)
+            running <- typed(TxSubmissionClient.run(c, source, finish = Some(asked))).start
+            _ <- receive(s, State.Init, Role.Client)
+            _ <- send(s, State.Idle, Role.Server, Message.RequestIds(true, 0, 2))
+            answer <- receive(s, State.Ids(true), Role.Client)
+            _ <- running.cancel
+          yield answer
+        }
+      })
+      .map(answer => assertEquals(answer, Right(Message.Done)))
+
   test("the runtime rejects credit above 10, across replies"):
     TestControl
       .executeEmbed(typed {
@@ -948,7 +967,13 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
               both <- (
                 typed(
                   TxSubmissionClient
-                    .run(c, source, Some(over.get), outbound = outbound, bodiesRule = rule)
+                    .run(
+                      c,
+                      source,
+                      Some(TxSubmissionClient.Stop.on(over)),
+                      outbound = outbound,
+                      bodiesRule = rule
+                    )
                 ),
                 typed(TxSubmissionServer.run(s, sink, TxSubmissionServer.Settings(2)))
               ).parTupled

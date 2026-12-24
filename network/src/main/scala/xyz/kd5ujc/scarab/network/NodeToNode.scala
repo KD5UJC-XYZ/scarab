@@ -246,7 +246,14 @@ final class WarmConnection[F[_], P, A] private[network] (
           source,
           role = Some(role),
           completed = Some(outcome => result.complete(outcome.as(noInitiatorResult))),
-          termination = Some(applications.awaitTermination(ProtocolResults.Temperature.Hot)),
+          termination = Some(
+            TxSubmissionClient.Stop(
+              applications
+                .control(ProtocolResults.Temperature.Hot)
+                .map(_ == ProtocolResults.Control.Terminate),
+              applications.awaitTermination(ProtocolResults.Temperature.Hot)
+            )
+          ),
           served = served,
           outbound = outbound,
           bodiesRule = settings.txBodies

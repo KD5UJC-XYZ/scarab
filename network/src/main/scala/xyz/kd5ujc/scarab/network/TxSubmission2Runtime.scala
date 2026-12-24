@@ -132,7 +132,7 @@ private[network] object TxSubmission2Runtime:
       source: Source[F, I, B],
       codec: Codec[I, B],
       rules: Rules[I],
-      finish: Option[F[Unit]],
+      finish: Option[TxSubmissionClient.Stop[F]],
       unexpected: Message[I, B] => NetworkError.Violation,
       outbound: TxSubmissionPolicy.OutboundVersion,
       bodiesRule: TxSubmissionPolicy.BodiesRule,
@@ -191,13 +191,13 @@ private[network] object TxSubmission2Runtime:
           val fresh: F[Option[Vector[Held[I]]]] =
             if blocking then
               finish
-                .fold(source.awaitAfter(window.cursor).map(Right(_)))(stop =>
-                  F.race(stop, source.awaitAfter(window.cursor))
+                .fold(source.awaitAfter(window.cursor).as(false))(stop =>
+                  // the stop wins over transactions that are there too, as the first alternative of
+                  // `timeoutWithControlMessage` (`ControlMessage.hs:43-55`, ouroboros-network b658ab88):
+                  // the race only waits, and does not decide
+                  F.race(stop.awaited, source.awaitAfter(window.cursor)) *> stop.asked
                 )
-                .flatMap {
-                  case Left(_)  => F.pure(None)
-                  case Right(_) => source.after(window.cursor, limit).map(Some(_))
-                }
+                .ifM(F.pure(None), source.after(window.cursor, limit).map(Some(_)))
             else source.after(window.cursor, limit).map(Some(_))
           fresh.flatMap {
             case None =>
