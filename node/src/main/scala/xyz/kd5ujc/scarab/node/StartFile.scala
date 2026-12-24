@@ -119,8 +119,9 @@ object StartFiles:
     * Each file is read, its hash checked, and decoded whole before the next is opened, in the
     * reference's order (`mkSomeConsensusProtocolCardano`, cardano-node 11.1.3, 11.2.4, 2d43d1c5 and
     * 644be620 `cardano-node/src/Cardano/Node/Protocol/Cardano.hs:112-152`), so of two files with a
-    * fault the one the reference names is refused (#1832). The refusals that are this node's own,
-    * of a value the reference reads, are not made here but once every file is read
+    * fault that both nodes refuse while decoding, the one the reference names is refused (#1832).
+    * Three checks the reference does not make here come once every file is read, not in this order:
+    * the slot length, the epoch length ([[ShelleyGenesisFields.genesis]]) and the Byron k
     * ([[NodeSetup.assemble]]).
     */
   def read(build: ReferenceBuild)(

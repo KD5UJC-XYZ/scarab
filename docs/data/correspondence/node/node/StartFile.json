@@ -9,7 +9,7 @@
     {
      "file": "cardano-node/src/Cardano/Node/Protocol/Shelley.hs",
      "lines": [
-      136,
+      122,
       138
      ],
      "repository": "IntersectMBO/cardano-node",
@@ -64,7 +64,7 @@
     {
      "file": "cardano-node/src/Cardano/Node/Protocol/Cardano.hs",
      "lines": [
-      111,
+      73,
       152
      ],
      "repository": "IntersectMBO/cardano-node",

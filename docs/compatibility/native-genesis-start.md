@@ -144,8 +144,9 @@ Scarab alone does, and the file or field named can differ:
   Dijkstra genesis and the checkpoints (`Cardano.hs:118-120, 146-148` at the four revisions above). Scarab reads a
   pool's keys after all of these files, so of a malformed VRF key and a missing checkpoints file it names the
   checkpoints.
-- A pool's `blsKey` under the 11.2 build: Scarab, whose 11.2 layout does not hold one, refuses any `blsKey` while it
-  reads the Shelley genesis. With a valid key and a missing Alonzo file it names the key, the reference the file.
+- A pool's `blsKey` under the 11.2 build: Scarab, whose 11.2 layout does not hold one, refuses any non-null `blsKey`
+  while it reads the Shelley genesis. With a valid key and a missing Alonzo file it names the key, the reference
+  the file.
 - The Dijkstra genesis under the 11.1 build: Scarab requires `minPoolMargin` and a Plutus V4 cost model, which
   11.1.3 does not. With a file of only 11.1.3's four fields and a missing checkpoints file it names the Dijkstra
   field, the reference the checkpoints.
