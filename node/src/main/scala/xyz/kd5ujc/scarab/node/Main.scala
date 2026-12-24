@@ -4731,6 +4731,12 @@ object Main extends IOApp:
         .parse(flags, multi, command.stdoutFormat)
         .leftMap(e => ConfigError(ConfigProblem.WithUsage(e.problem, usage)))
       referenceBuild <- ReferenceBuildFlag.parse(flags.get("reference-build"), usage)
+      // a peer that reads slowly would end the connection on a longer pipeline (`IngressQueueOverRun`)
+      _ <- Either.cond(
+        chainSyncWindow.high <= IngressLimits.chainSyncRequestsHeld(referenceBuild),
+        (),
+        invalid("chain-sync-high")
+      )
       shutdownOn <- (flags.get(ShutdownOn.SlotFlag), flags.get(ShutdownOn.BlockFlag)) match
         case (Some(_), Some(_)) =>
           Left(

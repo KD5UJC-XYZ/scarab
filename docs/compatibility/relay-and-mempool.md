@@ -136,7 +136,7 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   [ADR 0017](../adr/0017-fibers-end-with-values.md#amendment-2026-10-28-no-verdict-on-our-own-block-or-the-forgers-tick-and-a-provider-failing-on-a-header),
   by its admission ticket in every era, so that one removed and admitted again since keeps its place.
   The earlier eras' selection at the slot's onset and the unprepared selections still withdraw by id
-  ([issue #1689](https://github.com/KD5UJC-XYZ/scarab/issues/1689#issuecomment-7607623688)).
+  ([issue #1811](https://github.com/KD5UJC-XYZ/scarab/issues/1811#issuecomment-8019151985)).
   The reference's snapshot removes nothing from the pool. `PreparedWithdrawalSuite` checks the withdrawals of the
   Conway and the Dijkstra preparations. The forger's use of a prepared selection's withdrawal has no
   test of its own yet

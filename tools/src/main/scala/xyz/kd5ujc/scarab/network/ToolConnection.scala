@@ -36,12 +36,8 @@ object ToolConnection:
     *   version agreed has them ([[Leios]]). It has no default, nor has `suite`, so that a tool that
     *   runs them cannot leave them out unnoticed; one that runs none passes the empty set
     * @param config
-    *   the multiplexer's settings but its `duplex`: the multiplexer carries both sides of every
-    *   mini-protocol whatever the offers, so that an SDU is refused first by whether the version
-    *   agreed has its mini-protocol and only then by its side, as the reference's demultiplexer
-    *   looks it up in the negotiated bundle (`demuxer`, ouroboros-network b658ab88
-    *   `network-mux/src/Network/Mux/Ingress.hs:126-132`); the responders installed decide which
-    *   sides run
+    *   the multiplexer's settings but its `duplex`, which is the offers': an offer that is not
+    *   initiator-only may be agreed duplex
     */
   def resource(
       bearer: Bearer[IO],
@@ -55,7 +51,7 @@ object ToolConnection:
       mux <- Mux.handshakeResource(
         bearer,
         protocols ++ leios + Protocols.Handshake,
-        config.copy(duplex = true)
+        config.copy(duplex = offers.exists((_, data) => !data.initiatorOnly))
       )
       agreed <- Resource.eval(
         mux.channel(Protocols.Handshake).flatMap(HandshakeClient.run(_, offers, suite = suite))

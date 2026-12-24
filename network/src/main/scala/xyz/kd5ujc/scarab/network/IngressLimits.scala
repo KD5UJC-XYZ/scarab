@@ -156,6 +156,18 @@ object IngressLimits:
   def ofWindow(build: ReferenceBuild, requests: Int): Ingress =
     nodeToNode(build, Parameters.window(requests))
 
+  /** The most `MsgRequestNext`, each in an SDU of its own, that the ChainSync responder of a peer
+    * of `build` holds unread. The reference runs with its default marks, so its limit does not
+    * follow our window ([[Parameters.window]]).
+    */
+  def chainSyncRequestsHeld(build: ReferenceBuild): Long =
+    val peer = nodeToNode(build)
+    peer.limit(Protocols.ChainSync, Mux.Role.Responder) /
+      (MsgRequestNextBytes + peer.accounting.perSdu)
+
+  /** `MsgRequestNext` is `[0]`. */
+  private val MsgRequestNextBytes = 2L
+
   /** `smallByteLimit` (`Ouroboros/Network/Protocol/Limits.hs:109`, ouroboros-network f4bf3dd0). */
   val SmallByteLimit = 0xffffL
 

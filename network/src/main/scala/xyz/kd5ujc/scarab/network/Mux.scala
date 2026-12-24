@@ -887,18 +887,25 @@ object Mux:
             )
           )
         else
-          inbound.get((sdu.protocol, receiverOf(sdu.direction))) match
+          val key = (sdu.protocol, receiverOf(sdu.direction))
+          inbound.get(key) match
+            // a mini-protocol the negotiated application lacks is unknown whichever side sent the
+            // SDU; only one it has can be refused for its direction (`demuxer`, ouroboros-network
+            // b658ab88 `network-mux/src/Network/Mux/Ingress.hs:126-132`)
             case None =>
-              F.pure(
-                Some(
-                  NetworkError.IllegalTransition(
-                    sdu.protocol,
-                    NetworkError.RuntimeViolation.WrongModeBit
+              dispatch
+                .check(key)
+                .map(
+                  _.orElse(
+                    Some(
+                      NetworkError.IllegalTransition(
+                        sdu.protocol,
+                        NetworkError.RuntimeViolation.WrongModeBit
+                      )
+                    )
                   )
                 )
-              )
             case Some(ingress) =>
-              val key = (sdu.protocol, receiverOf(sdu.direction))
               // the bytes read for a mini-protocol are counted as they are queued, and not for an
               // SDU refused (`ingressQueue`'s write, `Network/Mux/Ingress.hs` 144-161 at f4bf3dd0)
               dispatch.route(key, sdu.payload)(

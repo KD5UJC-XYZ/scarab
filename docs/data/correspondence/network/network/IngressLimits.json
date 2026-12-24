@@ -327,6 +327,12 @@
     "object network.IngressLimits.Parameters"
    ],
    "reason": "Scarab plumbing of the node's ChainSync window into the limits: the reference's parameters with the high mark raised to the window, shared by outbound and accepted connections"
+  },
+  {
+   "definitions": [
+    "def network.IngressLimits.chainSyncRequestsHeld"
+   ],
+   "reason": "the largest --chain-sync-high the node takes, a flag the reference does not have: what the mirrored limit of a peer's ChainSync responder holds, in separately framed requests"
   }
  ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/IngressLimits.scala"
