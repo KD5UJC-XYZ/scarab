@@ -15,6 +15,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 import preflight_doctor as doctor  # noqa: E402
+from devnet.util import dependency_cache  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PREFLIGHT = ROOT / "scripts" / "preflight"
@@ -188,7 +189,8 @@ class DoctorTest(unittest.TestCase):
         self.assertIn("not checked (Docker unavailable)", result.stdout)
         self.assertNotIn("dependency repository", result.stdout)
         self.assertIn("cache:", result.stdout)
-        self.assertNotIn("INCOMPLETE:", result.stdout)
+        # a gate result starts its line; the cache's warning may quote the one preflight would print
+        self.assertNotRegex(result.stdout, r"(?m)^\s*INCOMPLETE:")
         self.assertEqual(tree_state(), before, "--doctor must not write into the repository")
 
     def test_doctor_asks_the_jdk_image_never_a_host_java(self):
@@ -239,25 +241,47 @@ class DoctorCacheTest(unittest.TestCase):
         self.cache = pathlib.Path(scratch.name) / ".cache"
         (self.cache / "scarab").mkdir(parents=True)
 
+    def given(self):
+        return dependency_cache(ROOT, {"SCARAB_CACHE_DIR": str(self.cache)})
+
     def test_a_populated_writable_cache_is_ok(self):
-        self.assertTrue(doctor.cache_line(doctor.DependencyCache(self.cache), {}).good)
+        (self.cache / "scarab" / "sbt-launch.jar").write_bytes(b"jar")
+        self.assertIs(doctor.cache_line(self.given()).good, True)
+
+    def test_a_tree_of_empty_directories_is_empty_as_the_resolver_reads_it(self):
+        line = doctor.cache_line(self.given())
+        self.assertIs(line.good, False)
+        self.assertIn("empty or absent", line.text)
 
     def test_an_empty_an_unwritable_and_a_refused_cache_are_warnings_that_name_the_fix(self):
         def denied(path, mode):
             return False
 
-        absent = doctor.DependencyCache(self.cache / "none")
+        shared = self.cache.parent / "main"
         for name, line in (
-                ("empty", doctor.cache_line(absent, {})),
-                ("unwritable", doctor.cache_line(doctor.DependencyCache(self.cache), {}, denied)),
+                ("empty", doctor.cache_line(doctor.DependencyCache(self.cache, False, False))),
+                ("unwritable", doctor.cache_line(doctor.DependencyCache(self.cache, False, True), denied)),
                 ("unwritable, by the variable",
-                 doctor.cache_line(doctor.DependencyCache(self.cache), {"SCARAB_CACHE_DIR": str(self.cache)}, denied)),
-                ("refused",
-                 doctor.cache_line(doctor.DependencyCache(self.cache, "no cache; set SCARAB_CACHE_DIR"), {}))):
+                 doctor.cache_line(doctor.DependencyCache(self.cache, True, True), denied)),
+                ("a worktree with none", doctor.cache_line(doctor.DependencyCache(self.cache, False, False, shared)))):
             with self.subTest(name):
                 self.assertIs(line.good, False)
                 self.assertIn("SCARAB_CACHE_DIR", line.text)
                 self.assertIn(str(self.cache), line.text)
+
+    @unittest.skipIf(os.geteuid() == 0, "root may look into any directory")
+    def test_a_cache_this_user_may_not_look_into_keeps_the_report(self):
+        for closed in (self.cache, self.cache.parent):  # the cache itself, then a directory above it
+            with self.subTest(closed=closed.name):
+                closed.chmod(0)
+                self.addCleanup(closed.chmod, 0o755)
+                try:
+                    lines = doctor.report(ROOT, "stub-docker", {"SCARAB_CACHE_DIR": str(self.cache)},
+                                          lambda command, timeout=120: None)
+                finally:
+                    closed.chmod(0o755)
+                self.assertEqual([line.topic for line in lines], ["docker", "jdk", "cache"])
+                self.assertIs(lines[-1].good, False)
 
 
 class ScalusSnapshotForwardingTest(unittest.TestCase):

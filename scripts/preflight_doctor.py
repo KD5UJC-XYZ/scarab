@@ -23,7 +23,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from devnet.util import DependencyCache, JDK_IMAGE, dependency_cache, unwritable  # noqa: E402
+from devnet.util import DependencyCache, JDK_IMAGE, build_refusal, dependency_cache, unwritable  # noqa: E402
 
 DOCKERFILE = "docker/jdk.Dockerfile"
 # The Temurin tag the Dockerfile's header names for its pinned digest, `eclipse-temurin:<release>_<build>-jdk-...`;
@@ -93,17 +93,16 @@ def jdk_line(pin: JdkPin | None, reachable: bool, image_java: subprocess.Complet
     return Line("jdk", f"pinned {pinned}; {JDK_IMAGE} has {actual}", matches)
 
 
-def cache_line(cache: DependencyCache, env: dict, access=os.access) -> Line:
-    origin = "SCARAB_CACHE_DIR" if env.get("SCARAB_CACHE_DIR") else "resolved from the checkout"
-    populated = (cache.path / "scarab").is_dir()
-    blocked = unwritable(cache.path, access)
-    text = f"{cache.path} ({origin}; {'populated' if populated else 'empty or absent'})"
-    if cache.refusal is not None:
-        return Line("cache", f"{text}; preflight --check would stop INCOMPLETE: {cache.refusal}", False)
+def cache_line(cache: DependencyCache, access=os.access) -> Line:
+    origin = "SCARAB_CACHE_DIR" if cache.given else "resolved from the checkout"
+    text = f"{cache.path} ({origin}; {'populated' if cache.populated else 'empty or absent'})"
+    refusal, blocked = build_refusal(cache, access), unwritable(cache.path, access)
+    if refusal is not None:
+        return Line("cache", f"{text}; preflight --check would stop INCOMPLETE: {refusal}", False)
     if blocked is not None:
         return Line("cache", f"{text}; this user cannot write {blocked}: give it back to this user, or set "
                              "SCARAB_CACHE_DIR to a cache this user can write", False)
-    if not populated:
+    if not cache.populated:
         return Line("cache", f"{text}; the first build fills it, or set SCARAB_CACHE_DIR to a populated one", False)
     return Line("cache", text, True)
 
@@ -115,7 +114,7 @@ def report(root: Path, docker: str, env: dict, runner=run) -> list[Line]:
     image_java = (runner([docker, "run", "--rm", "--network", "none", JDK_IMAGE,
                           "java", "-XshowSettings:properties", "-version"]) if reachable else None)
     cache = dependency_cache(root, env)
-    return [docker_line(info), jdk_line(pin, reachable, image_java), cache_line(cache, env)]
+    return [docker_line(info), jdk_line(pin, reachable, image_java), cache_line(cache)]
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -102,16 +102,26 @@ def git(root: Path, *args: str) -> str:
 
 def checkout_facts(root: Path) -> Checkout:
     sys.path.insert(0, str(root / "scripts"))
-    from devnet.util import cache_dir
+    from devnet.util import dependency_cache
 
     commit = git(root, "rev-parse", "HEAD")
     dirty = bool(git(root, "status", "--porcelain"))
     common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
-    return Checkout(root, commit, dirty, common, Path(cache_dir(root)))
+    return Checkout(root, commit, dirty, common, dependency_cache(root).path)
 
 
 def labels(kind: str, owner: str) -> list[str]:
     return ["--label", f"{LABEL}.kind={kind}", "--label", f"{LABEL}.owner={owner}"]
+
+
+def require_build_cache(root: Path) -> None:
+    """The refusal of a dependency cache that a build cannot use (`devnet.util.cache_dir`), as a failure of the run."""
+    from devnet.util import CacheRefused, cache_dir
+
+    try:
+        cache_dir(root)
+    except CacheRefused as refused:
+        raise RunError(str(refused)) from refused
 
 
 def prepare_cache(cache: Path) -> None:
@@ -440,6 +450,7 @@ def run_scenarios(args: argparse.Namespace, checkout: Checkout, selected: list[S
     if not runnable:
         return outcomes
     try:
+        require_build_cache(checkout.root)
         prepare_cache(checkout.cache)
         print(f"building tools at {checkout.commit} in {args.image}", file=sys.stderr)
         done = subprocess.run(build_command(checkout, args.image, args.owner), text=True, capture_output=True)

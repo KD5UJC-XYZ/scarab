@@ -46,7 +46,7 @@ An **inventory** is two files for one re-pin of one build, named `<Build>-<old n
         that lists them (`gh`, the default token with `issues: write`)
 
 Sources are read from GitHub's archive of each revision (`codeload.github.com/<repository>/tar.gz/<revision>`, a
-full commit), cached under `--cache` (default `reference-inventory` in the repository's dependency cache, `devnet.util.cache_dir`). Members are read in memory; nothing is extracted. Branch heads are read with `git ls-remote`.
+full commit), cached under `--cache` (default `reference-inventory` in the repository's dependency cache, `devnet.util.dependency_cache`). Members are read in memory; nothing is extracted. Branch heads are read with `git ls-remote`.
 
 Pure standard library.
 """
@@ -404,10 +404,10 @@ def chains(scope: dict, builds: dict[str, dict[str, str]], inventories: list[Inv
 # --- upstream sources ----------------------------------------------------------------------------------------------
 
 def cache_directory() -> Path:
-    """The repository's dependency cache (`devnet.util.cache_dir`: `SCARAB_CACHE_DIR`, or the main checkout's
-    `.cache`, which linked worktrees share), under `reference-inventory`."""
-    from devnet.util import cache_dir
-    return cache_dir() / 'reference-inventory'
+    """The place of the repository's dependency cache (`devnet.util.dependency_cache`: `SCARAB_CACHE_DIR`, or the main
+    checkout's `.cache`, which linked worktrees share), under `reference-inventory`. No build's cache is needed."""
+    from devnet.util import dependency_cache
+    return dependency_cache().path / 'reference-inventory'
 
 
 class Sources:

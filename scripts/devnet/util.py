@@ -135,7 +135,8 @@ def follower_plan(plutus_vms):
 def _populated(path):
     """Whether `path` holds a file. A tree of empty directories, such as the `.cache/scarab` mount
     point a build container leaves in a worktree, holds none."""
-    return path.is_dir() and any(not p.is_dir() for p in path.rglob("*"))
+    # `os.path.isdir` answers False where this user may not look; `Path.is_dir` raises there before Python 3.14
+    return os.path.isdir(path) and any(not os.path.isdir(p) for p in path.rglob("*"))
 
 
 def main_checkout(repo, common_dir=None):
@@ -154,53 +155,65 @@ def main_checkout(repo, common_dir=None):
     return common.parent if common.name == ".git" else repo
 
 
-# the directories of a dependency cache a build writes in: the cache itself, the cache proper with sbt's launcher, its
-# Coursier store, and the container's `HOME`
-CACHE_WRITTEN = (".", "scarab", "scarab/coursier", "home")
+# the directories of a dependency cache a build writes in: the cache itself, the cache proper with sbt's launcher, boot
+# directory, Ivy home and Coursier store (`scripts/sbtw`), and the container's `HOME`
+CACHE_WRITTEN = (".", "scarab", "scarab/boot", "scarab/coursier", "scarab/ivy", "home")
 CACHE_FIX = "set SCARAB_CACHE_DIR to a cache this user can write"
+
+
+class CacheRefused(SystemExit):
+    """The dependency cache cannot serve what was asked; the message says why and how to go on."""
 
 
 @dataclass(frozen=True)
 class DependencyCache:
-    """The dependency cache a checkout resolves to. `refusal` says why it cannot be used, with the fix; `notice` says
-    what a use of it does that its user may not expect. Each is None when there is nothing to say."""
+    """The dependency cache a checkout resolves to, usable or not. `given`: named by `SCARAB_CACHE_DIR`; `shared`: the
+    main checkout's `.cache` when the checkout is a linked worktree, else None."""
     path: pathlib.Path
-    refusal: str | None = None
-    notice: str | None = None
+    given: bool
+    populated: bool
+    shared: pathlib.Path | None = None
+
+
+def dependency_cache(repo=REPO, env=None, common_dir=None):
+    """Where the dependency cache of `repo` is, by the choice `cache_dir` describes, for a caller that needs the place
+    only: nothing is refused."""
+    env = os.environ if env is None else env
+    if env.get("SCARAB_CACHE_DIR"):
+        given = pathlib.Path(env["SCARAB_CACHE_DIR"]).resolve()
+        return DependencyCache(given, True, _populated(given))
+    own = repo / ".cache"
+    if _populated(own):
+        return DependencyCache(own, False, True)
+    main = main_checkout(repo, common_dir)
+    if main.resolve() == repo.resolve():
+        return DependencyCache(own, False, False)
+    shared = main / ".cache"
+    populated = _populated(shared)
+    return DependencyCache(shared if populated else own, False, populated, shared)
 
 
 def unwritable(cache, access=os.access):
-    """The first directory of `cache` a build writes in that exists and this user cannot write, or None."""
+    """The first directory of the cache at `cache` a build writes in that exists and this user cannot write, or None."""
     return next((path for path in (cache / name for name in CACHE_WRITTEN)
-                 if path.exists() and not access(path, os.W_OK | os.X_OK)), None)
+                 if os.path.exists(path) and not access(path, os.W_OK | os.X_OK)), None)
 
 
-def dependency_cache(repo=REPO, env=None, common_dir=None, access=os.access):
-    """The dependency cache of `repo`, by the choice `cache_dir` describes, with what is wrong with it."""
-    env = os.environ if env is None else env
-    if env.get("SCARAB_CACHE_DIR"):
-        return DependencyCache(pathlib.Path(env["SCARAB_CACHE_DIR"]).resolve())
-    own = repo / ".cache"
-    main = main_checkout(repo, common_dir)
-    shared = main / ".cache"
-    chosen = next((cache for cache in (own, shared) if _populated(cache)), None)
-    if chosen is None and main.resolve() != repo.resolve():
-        return DependencyCache(own, refusal=f"no dependency cache: {own} and the main checkout's {shared} are empty or "
-                                            f"absent; build once in the main checkout, or {CACHE_FIX}")
-    cache = own if chosen is None else chosen
-    blocked = unwritable(cache, access)
-    if blocked is not None:
-        return DependencyCache(cache, refusal=f"the dependency cache {cache} cannot be used: this user cannot write "
-                                              f"{blocked}; give it back to this user, or {CACHE_FIX}")
-    if chosen is None:
-        return DependencyCache(cache, notice=f"the dependency cache {cache} is empty or absent: the first build fills "
-                                             f"it; to use another, {CACHE_FIX}")
-    return DependencyCache(cache)
+def build_refusal(cache, access=os.access):
+    """Why a build cannot use `cache`, with the fix, or None. One that `SCARAB_CACHE_DIR` names is taken as given."""
+    if cache.given:
+        return None
+    if not cache.populated and cache.shared is not None:
+        return (f"no dependency cache: {cache.path} and the main checkout's {cache.shared} are empty or absent; build "
+                f"once in the main checkout, or {CACHE_FIX}")
+    blocked = unwritable(cache.path, access)
+    return None if blocked is None else (f"the dependency cache {cache.path} cannot be used: this user cannot write "
+                                         f"{blocked}; give it back to this user, or {CACHE_FIX}")
 
 
 def cache_dir(repo=REPO, env=None, common_dir=None, access=os.access,
               notice=lambda text: print(text, file=sys.stderr)):
-    """The shared dependency cache the classpath file points into (`/work/.cache/...`).
+    """The shared dependency cache the classpath file points into (`/work/.cache/...`), for a build, which writes it.
 
     `SCARAB_CACHE_DIR` wins, as given; else the checkout's own `.cache` if it holds anything; else, in a
     linked worktree (whose `.cache` is only the empty mount point the build container leaves), the
@@ -212,13 +225,25 @@ def cache_dir(repo=REPO, env=None, common_dir=None, access=os.access,
     A linked worktree with no populated cache, its own or the main checkout's, is refused, and so is a cache this
     user cannot write: either would fail later, inside a container and far from its cause. A main checkout with an
     empty cache is a first build, on a fresh clone or a CI runner, which fills it: its `.cache` is returned, with one
-    line on stderr.
+    line on stderr. `runtime_cache` is for a run, which only reads the cache, and `dependency_cache` for its place.
     """
-    cache = dependency_cache(repo, env, common_dir, access)
-    if cache.refusal is not None:
-        raise SystemExit(cache.refusal)
-    if cache.notice is not None:
-        notice(cache.notice)
+    cache = dependency_cache(repo, env, common_dir)
+    refusal = build_refusal(cache, access)
+    if refusal is not None:
+        raise CacheRefused(refusal)
+    if not cache.given and not cache.populated:
+        notice(f"the dependency cache {cache.path} is empty or absent: the first build fills it; to use another, "
+               f"{CACHE_FIX}")
+    return cache.path
+
+
+def runtime_cache(repo=REPO, env=None, common_dir=None):
+    """The dependency cache for running what was built, mounted read-only: chosen as `cache_dir` chooses it and refused
+    when it is empty, as the classpath's jars are not there; that this user cannot write it does not matter."""
+    cache = dependency_cache(repo, env, common_dir)
+    if not cache.given and not cache.populated:
+        raise CacheRefused(f"no dependency cache to run from: {cache.path} is empty or absent; build first "
+                           "(CONTRIBUTING.md), or set SCARAB_CACHE_DIR to a populated one")
     return cache.path
 
 

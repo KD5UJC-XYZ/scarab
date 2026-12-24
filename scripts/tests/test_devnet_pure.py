@@ -2344,9 +2344,11 @@ class CacheDirTest(unittest.TestCase):
         self.assertEqual(said, [])
 
     def test_a_cache_this_user_cannot_write_is_refused(self):
-        coursier = self.main / ".cache" / "scarab" / "coursier"
-        coursier.mkdir(parents=True)
-        for blocked in (self.main / ".cache", self.main / ".cache" / "scarab", coursier):
+        proper = self.main / ".cache" / "scarab"
+        written = [proper / name for name in ("boot", "coursier", "ivy")]
+        for directory in written:
+            directory.mkdir(parents=True)
+        for blocked in (self.main / ".cache", proper, *written):
             def access(path, mode, blocked=blocked):
                 return path.resolve() != blocked.resolve()
 
@@ -2362,6 +2364,30 @@ class CacheDirTest(unittest.TestCase):
         cache.chmod(0o555)
         self.addCleanup(cache.chmod, 0o755)
         self.assertIn("SCARAB_CACHE_DIR", self.refusal(self.main, ".git"))
+
+    def test_a_run_needs_a_populated_cache_and_not_a_writable_one(self):
+        cache = self.main / ".cache"
+        cache.chmod(0o555)
+        self.addCleanup(cache.chmod, 0o755)
+        for repo, common in ((self.main, ".git"), (self.tree, self.common)):
+            self.assertEqual(util.runtime_cache(repo, {}, common), cache)
+        cache.chmod(0o755)
+        shutil.rmtree(cache / "tools")
+        for repo, common in ((self.main, ".git"), (self.tree, self.common)):
+            with self.subTest(repo=repo), self.assertRaises(util.CacheRefused) as refused:
+                util.runtime_cache(repo, {}, common)
+            self.assertIn("SCARAB_CACHE_DIR", str(refused.exception))
+
+    def test_the_devnet_mounts_the_cache_it_runs_from(self):
+        import argparse
+        with patch.object(cluster, "runtime_cache", return_value=pathlib.Path("/c")):
+            command = cluster.scala_container(argparse.Namespace(name="n"), pathlib.Path("/r"), "cp", "M", [])
+        self.assertIn("/c:/work/.cache:ro", command)
+
+    def test_the_place_of_the_cache_is_never_refused(self):
+        shutil.rmtree(self.main / ".cache" / "tools")
+        self.assertEqual(util.dependency_cache(self.tree, {}, self.common),
+                         util.DependencyCache(self.tree / ".cache", False, False, self.main / ".cache"))
 
     def test_an_unwritable_mount_point_of_a_worktree_does_not_matter_when_the_main_cache_is_used(self):
         def access(path, mode):
@@ -2582,6 +2608,9 @@ class SchedulingSummaryTest(unittest.TestCase):
         import argparse
         args = argparse.Namespace(name="n", scala_cpus=1.0)
         root = pathlib.Path("/r")
+        cache = patch.object(cluster, "runtime_cache", return_value=pathlib.Path("/c"))  # a fresh checkout has none
+        cache.start()
+        self.addCleanup(cache.stop)
         self.assertIn("--cpus=1.0", cluster.scala_container(args, root, "cp", "M", []))
         self.assertIn("--cpus=2", cluster.scala_container(argparse.Namespace(name="n"), root, "cp", "M", []))
         self.assertIn("--cpus=3", cluster.scala_container(args, root, "cp", "M", [], cpus=3))

@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from . import util
 from cleanup import LABEL, container_labels, mount_points
 import jit_workaround
-from .util import ALL_FOLLOWERS, ENV, QUERIED_SOCKET, SINGLE_FOLLOWER, cache_dir, is_docker_absent, jdk_image, MAGIC, REFERENCE_IMAGE, REPO, TX, USER, adapt_reference_config, data_root, docker, in_ref, put_file, query, read_json, ref, validate_run_name, without_resource_statistics
+from .util import ALL_FOLLOWERS, ENV, QUERIED_SOCKET, SINGLE_FOLLOWER, is_docker_absent, jdk_image, MAGIC, REFERENCE_IMAGE, REPO, TX, USER, adapt_reference_config, data_root, docker, in_ref, put_file, query, read_json, ref, runtime_cache, validate_run_name, without_resource_statistics
 
 
 # Where `up --node-image` mounts the other images' `cardano-node` and `cardano-cli` binaries and the scripts that pick
@@ -972,7 +972,7 @@ def scala_container(args, root, classpath, main_class, program_args, mounts=(), 
     command = ["run", "--rm", "--pull=never", *container_labels("devnet", args.name), *launch_label,
                "--network", f"container:{ref_target or ref(args.name)}",
                f"--cpus={cpus}", "--memory=2g", "--user", USER, "-e", "MALLOC_ARENA_MAX=2",
-               "-v", f"{REPO}:/work:ro", "-v", f"{cache_dir()}:/work/.cache:ro",
+               "-v", f"{REPO}:/work:ro", "-v", f"{runtime_cache()}:/work/.cache:ro",
                "-v", f"{classes if classes is not None else root / 'classes'}:/run/classes:ro"]
     if name:
         command += ["--name", name]
