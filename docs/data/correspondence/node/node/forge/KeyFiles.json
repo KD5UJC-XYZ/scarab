@@ -30,7 +30,7 @@
  "entries": {
   "def node.forge.KeyFiles.blsSigningKeys": {
    "class": "Gap",
-   "digest": "70d01e7335639c5f",
+   "digest": "9889a4b55e16809d",
    "note": "the file as a JSON value to its end, then one envelope or an array of them, the first bad element refused for its own fault, then each envelope's type and key; an envelope's description, which the reference requires, is not read",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1233",
    "structure": "differs",

@@ -426,10 +426,21 @@ class KeyFilesSuite extends munit.FunSuite:
         head + deep + "}",
         ForgeKeyProblem.Field(EnvelopeField.CborHex, KeyFieldProblem.NotString(JsonKind.Array))
       ),
+      // the fault is where the member name is missing, not at the comma before it
       (
-        "a string for the envelope",
-        s""""$secret"""",
-        ForgeKeyProblem.Json(KeyJsonProblem.NotAnEnvelope(JsonKind.String))
+        "no member after the comma",
+        """{"type":"t",   """,
+        syntax(KeyJsonFault.EndOfInput(NativeJson.Expected.KeyLiteral), 15)
+      ),
+      (
+        "no name after the comma",
+        s"""{"type":"t",  $secret}""",
+        syntax(KeyJsonFault.Unexpected(NativeJson.Expected.KeyLiteral), 14)
+      ),
+      (
+        "a name without an end quote",
+        s"""{"type":"t",  "$secret""",
+        syntax(KeyJsonFault.StringEnd, 14)
       )
     )
     val got = onSmallStack(
@@ -448,6 +459,19 @@ class KeyFilesSuite extends munit.FunSuite:
     got.foreach { (name, expected, results) =>
       assert(results.forall(_ == Right(Left(ForgeError.KeyFile("f", expected)))), name)
     }
+    // a value that is no envelope: a BLS key file may hold an array of them too
+    val text = s""""$secret""""
+    val found = JsonKind.String
+    def refused(problem: KeyJsonProblem) =
+      Left(ForgeError.KeyFile("f", ForgeKeyProblem.Json(problem)))
+    assert(
+      KeyFiles.vrfSigningKey("f", text).void == refused(KeyJsonProblem.NotAnEnvelope(found)),
+      "a string for the VRF key's envelope"
+    )
+    assert(
+      KeyFiles.blsSigningKeys("f", utf8(text)).void == refused(KeyJsonProblem.NotEnvelopes(found)),
+      "a string for the BLS keys"
+    )
   }
 
   test("a refusal's text says what is wrong, where, and which type was expected") {
@@ -456,6 +480,8 @@ class KeyFilesSuite extends munit.FunSuite:
         "not JSON: an unexpected character in a number, at byte 25",
       ForgeKeyProblem.Json(KeyJsonProblem.NotAnEnvelope(JsonKind.Array)) ->
         "expected a text envelope, a JSON object, found Array",
+      ForgeKeyProblem.Json(KeyJsonProblem.NotEnvelopes(JsonKind.Number)) ->
+        "expected a text envelope, a JSON object, or an array of them, found Number",
       ForgeKeyProblem.Field(EnvelopeField.CborHex, KeyFieldProblem.Missing) -> "cborHex: missing",
       ForgeKeyProblem.Hex(KeyHexProblem.InvalidCharacter(4)) ->
         "cborHex: not hex at character 4",
@@ -547,7 +573,7 @@ class KeyFilesSuite extends munit.FunSuite:
     )
     assertEquals(
       scalars("5"),
-      refused(ForgeKeyProblem.Json(KeyJsonProblem.NotAnEnvelope(JsonKind.Number)))
+      refused(ForgeKeyProblem.Json(KeyJsonProblem.NotEnvelopes(JsonKind.Number)))
     )
   }
 

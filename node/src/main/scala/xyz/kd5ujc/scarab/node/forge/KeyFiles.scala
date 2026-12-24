@@ -212,12 +212,20 @@ object KeyFiles:
     */
   def blsSigningKeys(file: String, bytes: Bytes): Either[ForgeError, Vector[SecretKey]] =
     for
-      envelopes <- AesonFile
+      read <- AesonFile
         .decodeStrict(bytes)(_.asRight[ForgeKeyProblem])(syntax(bytes))
-        .flatMap(json => json.asArray.getOrElse(Vector(json)).traverse(fields))
+        .flatMap(envelopes)
         .leftMap(ForgeError.KeyFile(file, _))
-      keys <- envelopes.traverse((typ, raw) => blsSigningKey(file, typ, raw))
+      keys <- read.traverse((typ, raw) => blsSigningKey(file, typ, raw))
     yield keys
+
+  // `parseBlsJson`
+  private def envelopes(json: Json): Either[ForgeKeyProblem, Vector[(String, Bytes)]] =
+    JsonKind.of(json) match
+      case JsonKind.Object => fields(json).map(Vector(_))
+      case JsonKind.Array  => json.asArray.orEmpty.traverse(fields)
+      case found @ (JsonKind.String | JsonKind.Number | JsonKind.Boolean | JsonKind.Null) =>
+        Left(ForgeKeyProblem.Json(KeyJsonProblem.NotEnvelopes(found)))
 
   private def blsSigningKey(file: String, typ: String, raw: Bytes): Either[ForgeError, SecretKey] =
     for

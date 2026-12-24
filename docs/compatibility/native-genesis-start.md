@@ -101,8 +101,10 @@ envelopes (`decodeTextEnvelopeJSON`, `cardano-keys/src/Cardano/Keys/Serialise/Te
 the envelope is refused once its fields are read and before its type is checked; and the BLS key file as a JSON value to
 the end of the file first, and then as an envelope or an array of them, the first bad element refused for its own fault
 (`readBlsSigningKeys` and `parseBlsJson`, `Cardano/Node/Protocol/Shelley.hs:326-338` at cardano-node 644be620). A VRF or
-KES key file whose envelope is flat and has one `type` and one `cborHex` is still read in place, so no `String` or
-`Json` holds its key (`KeyText`); any other goes through `AesonFile`. A refusal (`ForgeKeyProblem`) holds none of the
+KES key file as the tools write it is still read in place, so no `String` or `Json` holds its key (`KeyText`): a flat
+object whose values are all strings, with no escape in a name or a value, one `type` and one
+`cborHex`, even hex whose CBOR is one byte string the codec accepts. Such an envelope of another type is refused there,
+and any other text goes through `AesonFile`, as a `String`. A refusal (`ForgeKeyProblem`) holds none of the
 file, since any of it can be a part of a key: it names the fault, its field or offset, a length, the envelope type
 expected and, when it is one the tools write, the type found. aeson's own message quotes the file.
 

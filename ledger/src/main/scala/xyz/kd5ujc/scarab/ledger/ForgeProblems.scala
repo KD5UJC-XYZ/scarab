@@ -111,10 +111,15 @@ enum KeyJsonProblem:
   /** JSON, but no object where an envelope is. */
   case NotAnEnvelope(found: JsonKind)
 
+  /** JSON, but neither an envelope nor an array of them, the two forms of a BLS key file. */
+  case NotEnvelopes(found: JsonKind)
+
   def message: String = this match
     case Syntax(fault, at)    => s"not JSON: ${fault.message}, at byte $at"
     case TrailingInput        => "not JSON: input after the value"
     case NotAnEnvelope(found) => s"expected a text envelope, a JSON object, found $found"
+    case NotEnvelopes(found) =>
+      s"expected a text envelope, a JSON object, or an array of them, found $found"
 
 /** The faults of [[NativeJson.Error]] without the bytes that error shows. */
 enum KeyJsonFault:
