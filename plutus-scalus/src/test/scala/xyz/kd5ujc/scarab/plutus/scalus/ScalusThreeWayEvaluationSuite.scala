@@ -3,9 +3,11 @@ package xyz.kd5ujc.scarab.plutus.scalus
 
 import java.nio.file.{Files, Path}
 import cats.syntax.all.*
+import io.circe.Json
+import io.circe.syntax.*
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
-import scalus.cardano.ledger.{Language as ScalusLanguage, MajorProtocolVersion}
+import scalus.cardano.ledger.{CostModels, Language as ScalusLanguage, MajorProtocolVersion}
 import scalus.uplc.{DeBruijnedProgram, Program as ScalusProgram, ProgramFlatCodec, UplcParser}
 import scalus.uplc.eval.{CountingBudgetSpender, MachineParams, NoLogger, PlutusVM}
 import xyz.kd5ujc.scarab.plutus.{
@@ -24,7 +26,8 @@ import xyz.kd5ujc.scarab.plutus.{
   UnliftingBoundsCorpus,
   UplcScripts
 }
-import xyz.kd5ujc.scarab.uplc.{PlutusRelease, ReferenceCorpus, SmallStack}
+import xyz.kd5ujc.scarab.uplc.{PlutusRelease, ReferenceCorpus, SemanticsVariant, SmallStack}
+import xyz.kd5ujc.scarab.uplc.cost.{DefaultCostModels, DefaultCostModelsOf}
 import xyz.kd5ujc.scarab.uplc.ReferenceCorpus.FlatExpected
 import xyz.kd5ujc.scarab.uplc.ledger.ScopeCheckMode
 import xyz.kd5ujc.scarab.uplc.oracle.GeneratedReplay
@@ -282,10 +285,21 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
   // ---------------------------------------------------------------------------
 
   test("Axis 2: upstream Flat conformance via releases.json overlays (1.70, 1.71, 1.72, 1.73)") {
-    def runRelease(tag: String, pv: MajorProtocolVersion): (Int, Int, Int, Int, Vector[String]) =
+    // The reference's runner costs a case with the default model of its own release
+    // (`ExBudgetingDefaults.hs`), so the machine takes that release's list, not Scalus's defaults.
+    def runRelease(
+        models: DefaultCostModelsOf,
+        variant: SemanticsVariant,
+        pv: MajorProtocolVersion
+    ): (Int, Int, Int, Int, Vector[String]) =
+      val tag = models.tag
       val corpus = ReferenceCorpus.flatConformance(tag).fold(e => fail(e.toString), identity)
-      val vm =
-        PlutusVM.makePlutusV3VM(MachineParams.defaultParamsFor(ScalusLanguage.PlutusV3, pv), pv)
+      val params = MachineParams.fromCostModels(
+        CostModels(Map(PlutusLanguage.V3.id -> models.list(PlutusLanguage.V3, variant))),
+        ScalusLanguage.PlutusV3,
+        pv
+      )
+      val vm = PlutusVM.makePlutusV3VM(params, pv)
       var total = 0
       var parseMatches = 0
       var evalFailMatches = 0
@@ -403,22 +417,47 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
 
     // Each entry pins the minimum (matchedTermVerdict, exactBudget) observed on the lane;
     // releases with budget or verdict gaps are explicitly reported as incomplete under CNF-2.
-    val releases: Vector[(String, MajorProtocolVersion, Int, Int)] =
+    val releases: Vector[(DefaultCostModelsOf, SemanticsVariant, MajorProtocolVersion, Int, Int)] =
       if ScalusSupport.supportsPlutus1_73 then
         Vector(
-          (ReferenceCorpus.Plutus170, MajorProtocolVersion.vanRossemPV, 904, 677),
-          (ReferenceCorpus.Plutus171, MajorProtocolVersion.dijkstraPV, 906, 648),
-          (ReferenceCorpus.Plutus172, MajorProtocolVersion.dijkstraPV, 908, 648),
-          (ReferenceCorpus.Plutus173, MajorProtocolVersion.dijkstraPV, 999, 648)
+          (
+            DefaultCostModels.Plutus170,
+            SemanticsVariant.E,
+            MajorProtocolVersion.vanRossemPV,
+            904,
+            677
+          ),
+          (DefaultCostModels, SemanticsVariant.G, MajorProtocolVersion.dijkstraPV, 906, 679),
+          (
+            DefaultCostModels.Plutus172,
+            SemanticsVariant.G,
+            MajorProtocolVersion.dijkstraPV,
+            908,
+            679
+          ),
+          (
+            DefaultCostModels.Plutus173,
+            SemanticsVariant.G,
+            MajorProtocolVersion.dijkstraPV,
+            999,
+            752
+          )
         )
       else
         Vector(
-          (ReferenceCorpus.Plutus170, MajorProtocolVersion.vanRossemPV, 904, 677),
-          (ReferenceCorpus.Plutus171, MajorProtocolVersion.vanRossemPV, 904, 646)
+          (
+            DefaultCostModels.Plutus170,
+            SemanticsVariant.E,
+            MajorProtocolVersion.vanRossemPV,
+            904,
+            677
+          ),
+          (DefaultCostModels, SemanticsVariant.E, MajorProtocolVersion.vanRossemPV, 904, 677)
         )
 
-    for (tag, pv, minMatched, minExactBudget) <- releases do
-      val (total, matched, budgetMatches, evalTotal, diffs) = runRelease(tag, pv)
+    for (models, variant, pv, minMatched, minExactBudget) <- releases do
+      val tag = models.tag
+      val (total, matched, budgetMatches, evalTotal, diffs) = runRelease(models, variant, pv)
       assert(total >= 900, s"expected >= 900 Flat conformance cases for $tag, got $total")
       if diffs.nonEmpty then
         println(
@@ -611,6 +650,7 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
     var otherUnsupportedCount = 0
     val stageTransitions = scala.collection.mutable.Map.empty[String, Int].withDefaultValue(0)
     val sampleBudgetDiffs = Vector.newBuilder[String]
+    val stageDiffs = Vector.newBuilder[String]
 
     for row <- observations do
       val id = field[String](row, "id")
@@ -653,6 +693,17 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
       else
         val key = s"$expectedStage -> $gotStage"
         stageTransitions(key) = stageTransitions(key) + 1
+        val _ = stageDiffs += Json
+          .obj(
+            "id" -> id.asJson,
+            "stage" -> expectedStage.asJson,
+            "cpu" -> field[Option[Long]](row, "cpu").asJson,
+            "memory" -> field[Option[Long]](row, "memory").asJson,
+            "scalusStage" -> gotStage.asJson,
+            "scalusCpu" -> res.spent.steps.asJson,
+            "scalusMemory" -> res.spent.mem.asJson
+          )
+          .noSpaces
 
     val stageMismatchTotal = stageTransitions.values.sum
     println(
@@ -671,6 +722,14 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
     assertEquals(costModelInvalidCount, 0)
     assertEquals(exactMatches, 5155)
     assertEquals(stageMismatchTotal, 506)
+    // Every row that differs, so a change of one case for another fails as well.
+    assertEquals(
+      stageDiffs.result(),
+      Files
+        .readAllLines(Path.of("plutus-scalus/src/test/resources/genesis-cost-models-diffs.jsonl"))
+        .asScala
+        .toVector
+    )
   }
 
   // ---------------------------------------------------------------------------

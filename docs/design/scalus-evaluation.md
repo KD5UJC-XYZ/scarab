@@ -48,7 +48,7 @@ Quiet-host `uplc-conformance` and `uplc-turbo` measurements are recorded in
 | NDC `uplc-conformance` (1,064 vectors) | 1,063 / 1,064 (99.90%) | 1,059 / 1,064 (99.53%) | 1,063 / 1,064 (99.90%, 0 pairwise diffs vs Scarab) |
 | NDC `uplc-turbo` (3,997 mainnet programs) | 3,996 / 3,997 passed limits, 0 failed | 3,991 / 3,997 passed limits, 0 failed, 0 budget diffs | 3,991 / 3,997 passed limits, 0 failed, 0 budget diffs |
 | Upstream Flat conformance `1.70.0.0` (906) | 906 / 906 exact | 904 / 906 verdict; 677 / 679 exact budget (2 `case` on `Data` ledger-gate diffs) | 904 / 906 verdict; 677 / 679 exact budget |
-| Upstream Flat conformance `1.71.0.0` / `1.72.0.0` / `1.73.0.0` | 906 / 906 (`1.71.0.0`) | `1.71`: 904 / 906 verdict, 646 / 679 exact budget | `1.71`: 906 / 906 verdict (648 / 679 exact budget); `1.72`: 908 / 908 (648 / 679); `1.73`: 999 / 999 (648 / 752) |
+| Upstream Flat conformance `1.71.0.0` / `1.72.0.0` / `1.73.0.0` | 906 / 906 (`1.71.0.0`) | `1.71`: 904 / 906 verdict, 677 / 679 exact budget | `1.71`: 906 / 906 verdict (679 / 679 exact budget); `1.72`: 908 / 908 (679 / 679); `1.73`: 999 / 999 (752 / 752) |
 | `PlutusBoundaryCorpus` (477) | 477 / 477 | 477 / 477 (0 diffs) | 477 / 477 (0 diffs) |
 | `uplc-generated` (3,000 PV 5–11 scripts) | 3,000 / 3,000 | 2,970 / 3,000 stage; 1,200 / 1,218 exact budget; 5 `Unsupported` (`Data.Constr` negative-tag `AssertionError`) | 2,975 / 3,000 stage; 1,204 / 1,218 exact budget; 0 `Unsupported` |
 | `plutus-unlifting-bounds` (F20, 426) / `plutus-writebits-limit` (F21, 8) | 426 / 426; 8 / 8 | 426 / 426 admission, 286 / 426 exact (140 PV 11 diffs); F21 open on `1.5.0` | 426 / 426 exact; 8 / 8 |
@@ -64,6 +64,10 @@ Key takeaways:
   `1.5.0+339-86b3bfa6-SNAPSHOT` resolves all of those (0 `Unsupported` on `uplc-generated`, 0
   pairwise diffs vs Scarab across all 1,064 NDC `uplc-conformance` vectors, and 273 / 273 exact
   verdict and budget parity on PV 12 Leios chain scripts).
+- **Flat conformance runs under each release's own default cost model.** An earlier revision built the
+  Scalus machine from Scalus's defaults and reported 31 budget differences on `1.71` and `1.72`
+  and 104 on `1.73`; they were the harness's, not Scalus's
+  ([scalus#565](https://github.com/scalus3/scalus/issues/565)). The snapshot has none.
 - **Exact mainnet budget parity:** all 3,997 mainnet `uplc-turbo` programs produced identical CPU
   and memory execution units across Scarab, Scalus `1.5.0`, and Scalus snapshot (`0` budget diffs).
 - **Elapsed-time shape:** on 3,996 of the 3,997 mainnet programs, Scalus snapshot takes 29.4% less
@@ -77,7 +81,10 @@ Key takeaways:
     budget).
   - **F22 (extreme cost-model arithmetic):** 506 of 5,661 extreme / varied-length cost-model
     observations transition from `success` or `evaluation` to `budget` (`0` backend crashes or
-    `Unsupported`).
+    `Unsupported`). Every one runs under a list holding the `Int64` minimum
+    (`*-all-min`, `*-mixed-1` to `-3`); the rows are
+    [recorded](../../plutus-scalus/src/test/resources/genesis-cost-models-diffs.jsonl) and the suite
+    requires exactly them.
   - **F23 (textual UPLC string escapes):** snapshot improves `UplcParser` from 1 / 9 to 6 / 9
     parse and 4 / 12 to 8 / 12 pack-parse; remaining diffs are surrogate codepoints and `\u{...}`
     unicode-extension escapes (`packVm` 12 / 12 and `strictDecodeUtf8` 5 / 5 pass on both lanes).
