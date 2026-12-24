@@ -1234,7 +1234,7 @@ class ShelleyLedgerSuite extends FunSuite:
   // LEDGER runs DELEGS on a transaction flagged valid only (`Alonzo/Rules/Ledger.hs:119-130`), and
   // UTXOS runs PPUP for one only (`Alonzo/Rules/Utxos.hs:220-245`, `Babbage/Rules/Utxos.hs:119-126`,
   // cardano-ledger f649f975). UTXO holds the balance to the deposits of the certificates whichever
-  // the flag is (`Babbage/Rules/Utxo.hs:378`).
+  // the flag is (`Babbage/Rules/Utxo.hs:378`). The scripts' verdict is injected ([[scripted]]).
   test("Plutus: a transaction that fails phase 2 applies no certificate and no update proposal") {
     val update = Update(Map(genesisKeys(0).hash -> newDeposit), 5)
     Vector(alonzo, babbage).foreach { case c: Case[e] =>

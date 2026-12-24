@@ -154,7 +154,8 @@ object ObligationFixture extends Assertions:
       )(certified)
     )(pooled)
     val held = NativeRules.obligation(built)
-    val balances = accounts.map(_._2.balance.toBigInt).sum
+    val balances =
+      ConwayNewEpochState.accounts.get(built).states.valuesIterator.map(_.balance.toBigInt).sum
     val reserves = Coin(TestLedger.Supply - built.es.ls.utxo.utxo.utxo.coin - held - balances)
     ConwayNewEpochState.reserves.replace(reserves)(
       ConwayNewEpochState.ls

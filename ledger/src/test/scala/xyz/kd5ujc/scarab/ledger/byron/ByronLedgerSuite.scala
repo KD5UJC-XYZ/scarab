@@ -374,7 +374,7 @@ class ByronLedgerSuite extends ScalaCheckSuite:
     def spending(inputs: Vector[TxIn], signers: Vector[Key]): ByronTxAux =
       val encoded = tx(inputs, Seq(bobAddr -> 1000000L))
       val witnesses = signers.map(signTx(config, ByronSig.SignTx, _, false, txId(encoded)))
-      decodeAux(Cb.arr(encoded, Cb.indef(witnesses*)))
+      decodeAux(Cb.arr(encoded, Cb.arr(witnesses*)))
     val fromAlice = addrIn(aliceAddr)
     val fromBob = addrIn(bobAddr)
     for signers <- Vector(Vector(alice), Vector.empty) do

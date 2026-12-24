@@ -11,8 +11,9 @@ import xyz.kd5ujc.scarab.ledger.byron.ByronTestKit.Cb.*
 
 /** The size of a Byron epoch-boundary block is at most 2,000,000 bytes, whatever the adopted
   * `maxBlockSize` (`updateChainBoundary`, `Chain/Block/Validation.hs:289-291`, cardano-ledger
-  * f649f975), counted over the block itself without the two bytes that mark it as a boundary block
-  * (`boundaryBlockLength`, `Chain/Block/Block.hs:413-418, 483-497`). #937.
+  * f649f975), counted over the block itself: from after the head of the list it is wrapped in and
+  * the word that marks it as a boundary block, however that word is encoded (`boundaryBlockLength`,
+  * `Chain/Block/Block.hs:413-418, 483-497`). #937.
   */
 class ByronBoundaryBlockSizeSuite extends FunSuite:
   private val holder = key()
@@ -52,8 +53,8 @@ class ByronBoundaryBlockSizeSuite extends FunSuite:
       case b: Block.Byron => b
       case _              => fail("not a Byron block")
 
-  /** The bytes of a boundary block that are neither its mark nor its padding, for a padding past
-    * 65,535 bytes.
+  /** The bytes of a boundary block itself that are not its padding, for a padding past 65,535
+    * bytes.
     */
   private val around = boundary(100000).size - 2 - 100000
 

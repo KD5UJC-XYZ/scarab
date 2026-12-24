@@ -1279,16 +1279,19 @@ class ConwayLedgerSuite extends FunSuite:
   private def adaOnly(n: BigInt): era.Value[Conway] = era.MultiAssetValue.of(Value.coin(n))
 
   // LEDGER runs CERTS and GOV on a transaction flagged valid only (`Conway/Rules/Ledger.hs:360-426`),
-  // and UTXO holds the balance to the deposits whichever the flag is (`Babbage/Rules/Utxo.hs:378`,
-  // cardano-ledger f649f975)
+  // and UTXO holds the balance to the deposits whichever the flag is (`Babbage/Rules/Utxo.hs:378`).
+  // Those are the parameters' for each DRep registered (`Conway/TxCert.hs:828-836`) and each
+  // proposal (`Conway/TxBody.hs:378-391`, cardano-ledger f649f975), not what the transaction
+  // declares, which only the rules it skips compare with them. The scripts' verdict is injected
+  // ([[ScriptCase]]).
   test("a transaction that fails phase 2 applies no certificate and no proposal") {
     val pp = pparams.copy(drepDeposit = 5 * ada, govActionDeposit = 7 * ada)
     val c = ScriptCase(pp, withdrawal = None)
-    def spending(deposits: BigInt) =
+    def spending(deposits: BigInt, drep: BigInt = 5 * ada, proposal: BigInt = 7 * ada) =
       c.bodyWith(c.hash, outputs = Some(Vector(out(bob.address(), 50 * ada - c.fee - deposits))))
         .copy(
-          certificates = Vector(TestLedger.Cert.RegisterDRep(alice.credential, 5 * ada, None)),
-          proposals = Vector(Proposal(7 * ada, RewardAccount(0, alice.credential), GovAction.Info))
+          certificates = Vector(TestLedger.Cert.RegisterDRep(alice.credential, drep, None)),
+          proposals = Vector(Proposal(proposal, RewardAccount(0, alice.credential), GovAction.Info))
         )
     val held = c.state.es.ls.utxo.deposited.value
     c.attemptWith(succeeds = true, isValid = true, spending(12 * ada)) match
@@ -1304,27 +1307,32 @@ class ConwayLedgerSuite extends FunSuite:
         assertEquals(next.nes.es.ls.utxo.deposited.value, held)
         assertEquals(feesOf(next.nes), 100 * ada)
       case Left(f) => fail(s"expected the collateral to be taken: $f")
-    assertEquals(
-      c.attemptWith(succeeds = false, isValid = false, spending(0)).left.toOption,
-      Some(
-        Vector(
-          Fails.utxo(
-            ConwayUtxoPredFailure.ValueNotConservedUTxO(
-              era.Mismatch(adaOnly(50 * ada), adaOnly(62 * ada))
+    def unbalanced(b: TestLedger.Body, produced: BigInt)(using munit.Location) =
+      assertEquals(
+        c.attemptWith(succeeds = false, isValid = false, b).left.toOption,
+        Some(
+          Vector(
+            Fails.utxo(
+              ConwayUtxoPredFailure.ValueNotConservedUTxO(
+                era.Mismatch(adaOnly(50 * ada), adaOnly(produced))
+              )
             )
           )
         )
       )
-    )
+    unbalanced(spending(0), 62 * ada)
+    // one deposit declared 1 ada short, and the outputs balanced with what is declared
+    unbalanced(spending(11 * ada, drep = 4 * ada), 51 * ada)
+    unbalanced(spending(11 * ada, proposal = 6 * ada), 51 * ada)
   }
 
   // `validateInsufficientCollateral` (`Alonzo/Rules/Utxo.hs:343-350`) and
-  // `validateCollateralEqBalance` (`Babbage/Rules/Utxo.hs:295-300`, cardano-ledger f649f975)
+  // `validateCollateralEqBalance` (`Babbage/Rules/Utxo.hs:295-300`, cardano-ledger f649f975). The
+  // scripts' verdict is injected ([[ScriptCase]]).
   test("the collateral is the percentage of the fee rounded up, and a total of zero is a total") {
-    val c = ScriptCase(pparams.copy(collateralPercentage = 151), withdrawal = None)
-    // 151% of the fee of 330 is 498.3
-    assertEquals(c.fee, BigInt(330))
-    def leaving(balance: BigInt, total: Option[BigInt] = None) =
+    def leaving(percentage: Int)(balance: BigInt, total: Option[BigInt] = None) =
+      val c = ScriptCase(pparams.copy(collateralPercentage = percentage), withdrawal = None)
+      assertEquals(c.fee, BigInt(330))
       c.attemptWith(
         succeeds = true,
         isValid = true,
@@ -1334,16 +1342,23 @@ class ConwayLedgerSuite extends FunSuite:
         ).copy(totalCollateral = total)
       ).left
         .toOption
-    assertEquals(leaving(499), None)
-    assertEquals(
-      leaving(498),
+    def insufficient(balance: BigInt, least: BigInt) =
       Some(
-        Vector(Fails.utxo(ConwayUtxoPredFailure.InsufficientCollateral(DeltaCoin(498), Coin(499))))
+        Vector(
+          Fails.utxo(ConwayUtxoPredFailure.InsufficientCollateral(DeltaCoin(balance), Coin(least)))
+        )
       )
-    )
-    assertEquals(leaving(499, Some(499)), None)
+    // 151% of the fee of 330 is 498.3
+    assertEquals(leaving(151)(499), None)
+    assertEquals(leaving(151)(498), insufficient(498, 499))
+    // 150% is 495 and no more
+    assertEquals(leaving(150)(495), None)
+    assertEquals(leaving(150)(494), insufficient(494, 495))
+    assertEquals(leaving(151)(499, Some(499)), None)
+    // where nothing is asked and all of it is returned, zero is the total
+    assertEquals(leaving(0)(0, Some(0)), None)
     assertEquals(
-      leaving(499, Some(0)),
+      leaving(151)(499, Some(0)),
       Some(
         Vector(
           Fails.utxo(ConwayUtxoPredFailure.IncorrectTotalCollateralField(DeltaCoin(499), Coin(0)))
@@ -1353,7 +1368,8 @@ class ConwayLedgerSuite extends FunSuite:
   }
 
   // `alonzoMinFeeTx` adds the price of the redeemers' units to the fee for the size
-  // (`Alonzo/Tx.hs:445-464`, cardano-ledger f649f975)
+  // (`Alonzo/Tx.hs:445-464`, cardano-ledger f649f975). The scripts' verdict is injected
+  // ([[ScriptCase]]).
   test("a fee that leaves out any of the execution units' price is too small") {
     val c = ScriptCase(pparams, withdrawal = None)
     def paying(fee: BigInt) =
