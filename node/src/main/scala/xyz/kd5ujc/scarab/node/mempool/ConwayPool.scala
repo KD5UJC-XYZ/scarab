@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
-import xyz.kd5ujc.scarab.codec.{Bytes, DomainError, Node}
-import xyz.kd5ujc.scarab.ledger.{Block, DecoderVersion, LedgerFailure, PosixClock}
+import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
+import xyz.kd5ujc.scarab.ledger.{Block, LedgerFailure, PosixClock}
 import xyz.kd5ujc.scarab.ledger.era.{
   EraTx as EraTxOf,
   EraTxError,
   IsPhase2Valid,
   ProposalsReadError,
   ScriptVerdictUnavailable,
+  SubmittedEra,
+  SubmittedTx,
   TxLevel
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
@@ -76,14 +78,10 @@ object ConwayRead:
   def of(parts: Block.Transaction, layout: StateLayout): Either[EraTxError, ConwayRead] =
     ConwayTx.decode(parts, layout).map(ConwayRead(parts, _))
 
-  /** A Conway transaction read in wire field order from a submitted envelope node. */
-  def fromNode(
-      node: Node,
-      layout: StateLayout,
-      detached: Boolean
-  ): Either[(Option[Bytes], EraTxError), ConwayRead] =
-    ConwayTx
-      .fromEnvelopeNode(node, layout, DecoderVersion.of(Era.Conway), detached)
+  /** A Conway transaction read from its own bytes as they were submitted ([[SubmittedTx.read]]). */
+  def submitted(raw: Bytes, layout: StateLayout): Either[SubmittedTx.Unread, ConwayRead] =
+    SubmittedTx
+      .read(SubmittedEra.InConway, raw, layout)
       .map((parts, tx) => ConwayRead(parts, tx))
 
   /** A Babbage transaction translated into Conway ([[ConwayTx.translate]]), its parts those it was

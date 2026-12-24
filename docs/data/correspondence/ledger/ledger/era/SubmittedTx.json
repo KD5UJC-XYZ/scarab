@@ -1,0 +1,16 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.SubmittedEra#protocolEra",
+    "def ledger.era.SubmittedTx.Unread#message",
+    "def ledger.era.SubmittedTx.read",
+    "enum ledger.era.SubmittedEra",
+    "enum ledger.era.SubmittedTx.Unread",
+    "object ledger.era.SubmittedTx"
+   ],
+   "reason": "the one composition of the ledger's readers that the node's mempool and the ledger engine read a submitted transaction's bytes with: the walk for detached records (DetachedRecords), the era's reader of the envelope at the era's lowest version by an exhaustive match on the era witness, and the failure kept with the body's id; the reference reads a stream by the era's DecCBOR instance (unwrapCBORinCBOR) and has no walk, no parts and no such pairing"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/SubmittedTx.scala"
+}
