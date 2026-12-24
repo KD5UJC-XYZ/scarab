@@ -9,7 +9,7 @@ worker (worker-a, worker-b, ...)                 server (monitor-host)
   scarab-* containers ── stdout ──┐                 Loki        :3100  log streams, 30 days
   host /proc, /sys, docker ───────┼── Alloy ──push──▶ Prometheus  :9090  metrics, 180 days
   scarab-* /metrics ─────────────┘                 Grafana     :3000  dashboards
-                                                   Alertmanager :9093 Prometheus's alerts to your receivers
+                                                   Alertmanager :9093 Prometheus's and Loki's alerts to your receivers
 ```
 
 ## What is collected
@@ -120,14 +120,16 @@ Prometheus image. Neither verification changes the nodes or monitoring data.
 
 [`server/prometheus/rules/pool.yml`](server/prometheus/rules/pool.yml) holds the alert rules for a block producer
 (KES periods, the rotation driver, forged blocks that were not adopted, sync, peers, stalls, restarts); the server's
-Prometheus loads them (`rule_files`) and `server/prometheus/tests/pool.test.yml` tests them
-(`promtool test rules`). The forging and KES-period rules select `role="pool"` (see [Runs](#runs)); the node-health
-rules apply to every node. Prometheus sends firing alerts to the stack's Alertmanager, which routes on `severity` to the
-receivers in `server/alertmanager/alertmanager.yml`. That file is the operator's: `deploy.sh` writes it from
+Prometheus loads them (`rule_files`) and `server/prometheus/tests/pool.test.yml` tests them (`promtool test rules`). The
+forging and KES-period rules select `role="pool"` (see [Runs](#runs)); the node-health rules apply to every node.
+Prometheus sends firing alerts to the stack's Alertmanager, and so does Loki's ruler for the operator's log rules
+(`ruler.alertmanager_url` in [`server/loki/loki.yaml`](server/loki/loki.yaml); where the rule files go is in
+[The operator's own files](#the-operators-own-files)). The Alertmanager routes on `severity` to the receivers in
+`server/alertmanager/alertmanager.yml`. That file is the operator's: `deploy.sh` writes it from
 [`alertmanager.example.yml`](server/alertmanager/alertmanager.example.yml), which sends nothing, when it is missing, and
-never overwrites it; it is not committed. The example shows ntfy webhooks. The rotation driver's metrics reach
-Prometheus through the agent's textfile directory (`TEXTFILE_DIR`). The alert table, the thresholds and their reasons
-are in [docs/running/monitoring.md](../../docs/running/monitoring.md).
+never overwrites it; it is not committed. The example shows ntfy webhooks. The rotation
+driver's metrics reach Prometheus through the agent's textfile directory (`TEXTFILE_DIR`). The alert table, the
+thresholds and their reasons are in [docs/running/monitoring.md](../../docs/running/monitoring.md).
 
 ## What the agent can reach
 
@@ -175,7 +177,9 @@ UNIX_DISABLED_COLLECTORS=arp,netdev,netstat,softnet SSH_OPTS="-p 2222" \
 
 Rerunning a deploy updates the files, recreates the containers whose definition changed and reloads Prometheus
 (restarting it when `prometheus.yml` changed, since that file is mounted on its own); the server's `.env`, data and
-the operator's own files below are kept. Containers restart with the host (`restart: unless-stopped`).
+the operator's own files below are kept. `loki/loki.yaml` is mounted on its own too, and a deploy does not restart Loki:
+after one that changed it, run `docker compose restart loki` in the server's directory. Containers restart with the
+host (`restart: unless-stopped`).
 
 To try the server locally: copy `server/.env.example` to `server/.env`, set a password, `mkdir -p
 prometheus/scrape.d` and `docker compose up -d` in `server/` (ports on 127.0.0.1).
@@ -194,6 +198,7 @@ directory with `tar`, which replaces a file of the same name and deletes nothing
 | Alert rules | `prometheus/rules/<name>.yml` | Kept if the repository has no file of that name; loaded by `rule_files`. |
 | Rule tests | `prometheus/tests/<name>.test.yml` | Kept likewise (run with `promtool test rules`; not loaded). |
 | Dashboards | `grafana/dashboards/<name>.json` | Kept likewise; Grafana provisions them with the stack's own. |
+| Log alert rules | `data/loki/rules/fake/<name>.yml` | Never shipped (under `data/`). Loki's ruler loads them (`fake` is the tenant when authentication is off) and sends their alerts to the Alertmanager. |
 
 A file in `scrape.d/` holds a top-level `scrape_configs:` list, as `prometheus.yml` does:
 

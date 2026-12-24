@@ -37,6 +37,10 @@ limits_config:
   allow_structured_metadata: true
   volume_enabled: true
 
+# The ruler's alerts (rule files in rules_directory) go to the stack's Alertmanager.
+ruler:
+  alertmanager_url: http://alertmanager:9093
+
 compactor:
   working_directory: /loki/compactor
   retention_enabled: true
