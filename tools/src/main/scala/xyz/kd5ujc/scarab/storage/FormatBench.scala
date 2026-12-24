@@ -19,9 +19,10 @@ import xyz.kd5ujc.scarab.storage.haskell.*
   *
   * `tools/runMain xyz.kd5ujc.scarab.storage.FormatBench [<Preview haskell db>]`
   *
-  * With the database directory of a Haskell node on Preview it also reads the index files of its
-  * ImmutableDB, whose chunks are of Preview's size, and stops if a parser refuses one, as both do
-  * another network's; without a database the Haskell formats are left out.
+  * With the database directory of a Haskell node it also reads the index files of its ImmutableDB.
+  * It expects a Preview database, since it parses them with Preview's chunk size, and stops with
+  * the parsers' errors when one of them refuses a file; without a database the Haskell formats are
+  * left out.
   */
 object FormatBench:
   def main(args: Array[String]): Unit =
@@ -53,7 +54,7 @@ object FormatBench:
       case _ =>
         def said(read: Either[E, A]) = read.fold(e => s"refused it, $e", _ => "read it")
         sys.error(
-          s"$what is not one of a Preview database: hand-rolled ${said(legacy)}; scodec ${said(scodec)}"
+          s"$what, parsed as a Preview database's: hand-rolled ${said(legacy)}; scodec ${said(scodec)}"
         )
 
   private def median(xs: Vector[Double]): Double = xs.sorted.apply(xs.size / 2)
