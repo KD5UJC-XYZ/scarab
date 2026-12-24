@@ -103,6 +103,7 @@
   {
    "definitions": [
     "class network.LeiosClients",
+    "def network.LeiosClients#apply",
     "def network.LeiosClients#inStopOrder",
     "def network.LeiosClients#updated",
     "enum network.LeiosClient"

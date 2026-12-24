@@ -189,6 +189,85 @@ class ProtocolResultsSuite extends FailsOnUncaught:
     }
   }
 
+  // the hot protocols are all told by one write (`PeerStateActions.hs:994-1005` at
+  // ouroboros-network b658ab88), so none is told, and ends, before another
+  test("a LeiosNotify that registers while LeiosFetch is being told waits for its turn")(
+    Settled(settle =>
+      for
+        results <- ProtocolResults.create[IO, Unit]
+        seen <- cats.effect.Ref.of[IO, Vector[LeiosClient]](Vector.empty)
+        gate <- cats.effect.Deferred[IO, Unit]
+        told = (client: LeiosClient) => seen.update(_ :+ client)
+        _ <- results.activateHot
+        // LeiosFetch's stop is held
+        fetch = results.onHotStop(LeiosClient.Fetch, gate.get *> told(LeiosClient.Fetch))
+        observed <- fetch.surround(
+          for
+            telling <- results.terminateHot.start
+            _ <- settle
+            late = results.onHotStop(LeiosClient.Notify, told(LeiosClient.Notify))
+            registering <- late.surround(IO.never[Unit]).start
+            _ <- settle
+            held <- (seen.get, results.control(Temperature.Hot)).tupled
+            _ <- gate.complete(())
+            _ <- telling.joinWithNever
+            _ <- settle
+            after <- (seen.get, results.control(Temperature.Hot)).tupled
+            _ <- registering.cancel
+          yield (held, after)
+        )
+      yield assertEquals(
+        observed,
+        (
+          (Vector.empty, Control.Continue),
+          (Vector(LeiosClient.Fetch, LeiosClient.Notify), Control.Terminate)
+        )
+      )
+    )
+  )
+
+  test("a stop that registers others does not wait for itself")(
+    Settled(_ =>
+      for
+        results <- ProtocolResults.create[IO, Unit]
+        seen <- cats.effect.Ref.of[IO, Vector[LeiosClient]](Vector.empty)
+        told = (client: LeiosClient) => seen.update(_ :+ client)
+        _ <- results.activateHot
+        registers = LeiosClient.values.toVector.reverse
+          .traverse_(client => results.onHotStop(client, told(client)).allocated.void)
+        _ <- results.onHotStop(LeiosClient.Fetch, registers).surround(results.terminateHot)
+        order <- seen.get
+      yield assertEquals(order, Vector(LeiosClient.Fetch, LeiosClient.Notify))
+    )
+  )
+
+  test("a stop that fails, and a caller cancelled meanwhile, leave the other stops told")(
+    Settled(settle =>
+      for
+        results <- ProtocolResults.create[IO, Unit]
+        seen <- cats.effect.Ref.of[IO, Vector[LeiosClient]](Vector.empty)
+        gate <- cats.effect.Deferred[IO, Unit]
+        failure = new IllegalStateException("the stop fails")
+        _ <- results.activateHot
+        outcome <- (
+          results.onHotStop(LeiosClient.Fetch, gate.get *> IO.raiseError(failure)),
+          results.onHotStop(LeiosClient.Notify, seen.update(_ :+ LeiosClient.Notify))
+        ).tupled.surround(
+          for
+            telling <- results.terminateHot.attempt.start
+            _ <- settle
+            cancelling <- telling.cancel.start
+            _ <- settle
+            _ <- gate.complete(())
+            _ <- cancelling.joinWithNever
+            order <- seen.get
+            control <- results.control(Temperature.Hot)
+          yield (order, control)
+        )
+      yield assertEquals(outcome, (Vector(LeiosClient.Notify), Control.Terminate))
+    )
+  )
+
   test("a hot stop runs before the control message says Terminate, once, and at once if late") {
     for
       results <- ProtocolResults.create[IO, Unit]
