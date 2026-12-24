@@ -147,10 +147,15 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
   epoch of no slots, and a history of another reference build's state layout.
 - `Malformed` holds a `MalformedTx`: `Undecodable` with the reader's problem, or `Inadmissible` with the id and the
   defect a rule found in the transaction's own bytes. A Dijkstra form no reader has yet is `Unreadable`.
-- **Two Amaru cases differ from `LedgerRulesRun` in the failure they name.** Every input of theirs is missing, so MEMPOOL
-  ends at `AllInputsSpent` before LEDGER; `inBlock` runs LEDGER alone, which names the missing inputs. Both refuse.
-- **`inBlock` lists a refusal's failures in the reverse of `submit`'s order**, as the reference does: `small-steps`
-  inverts the list at each depth, and MEMPOOL is one rule above LEDGER.
+- **Two Amaru cases differ from `LedgerRulesRun` in the failure they name.** One's input is not in the
+  outputs and the other has no input, so MEMPOOL ends at `AllInputsSpent` before LEDGER; `inBlock` runs LEDGER alone,
+  which names the missing input and the empty set. Both refuse.
+- **`inBlock` lists a refusal's failures in the reverse of `submit`'s order** (19 Amaru cases have more than one). The
+  order is `FailureOrder.Inverted`'s, by a rule's depth, with LEDGER as the root of the judgment. A block runs LEDGER
+  under LEDGERS and BBODY, at another depth, so this need not be the order of the failures in the reference's report of a
+  refused block; no recorded evidence covers it.
+- Two `Refused` values with a script's machine error are equal only where they share the evaluator's result: the error
+  carries its term unread, which has no equality.
 - No transaction was found whose bytes reach `Projection`, `Incomplete` or a reader's stack limit, so those three are
   tested on the outcome mapping itself. The reader has one implementation for both entries, so a projection failure has no
   comparison of its own through the node's.

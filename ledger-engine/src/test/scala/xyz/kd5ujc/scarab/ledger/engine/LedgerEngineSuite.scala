@@ -13,8 +13,14 @@ import xyz.kd5ujc.scarab.ledger.era.{
   PreConwayPool
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayContextError
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.{Fails, Cb}
-import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayRuleDefect, ConwayUtxosPredFailure}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.{Cb, Fails}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  ConwayLedgerPredFailure,
+  ConwayUtxowPredFailure,
+  ConwayRuleDefect,
+  ConwayUtxosPredFailure
+}
 import xyz.kd5ujc.scarab.ledger.state.{Conway, NewEpochState, Shelley, TxIx}
 import xyz.kd5ujc.scarab.plutus.{BackendFailure, EvalFailure, EvalResult, ExUnits, ScriptEvaluator}
 
@@ -41,13 +47,35 @@ class LedgerEngineSuite extends FunSuite:
     thread.start()
     done.get()
 
-  test("a transaction nested as deep as its bytes go is refused by the reader, on a small stack") {
+  test("a transaction with metadata nested far past a small stack is read there, and judged") {
     val s = session(EngineEra.InConway, state[Conway](9, Map.empty))
-    val deep = Bytes(Vector.fill(100000)(0x81.toByte) :+ 0x80.toByte)
-    for (name, judge) <- entries do
-      onSmallStack(judge(s, deep)) match
-        case Right(TxVerdict.Malformed(_)) | Left(NoVerdict.Unreadable(_)) => ()
-        case other                                                         => fail(s"$name: $other")
+    val alice = TestLedger.key(1)
+    val tx = ConwayTestKit.encode(
+      TestLedger.tx(
+        TestLedger.body(
+          "deep",
+          Vector(TestLedger.txIn(1)),
+          Vector(TestLedger.out(alice.address(), ada)),
+          ada
+        ),
+        Vector.empty
+      ),
+      Vector(alice)
+    )
+    val nested = Bytes(Vector.fill(100000)(0x81.toByte) :+ 0x80.toByte)
+    val raw = Cb.arr(tx.parts.body, tx.parts.witnesses, Cb.`true`, Cb.map(Cb.uint(0) -> nested))
+    def withoutItsHash(f: ConwayLedgerPredFailure[Conway]): Boolean = f match
+      case ConwayLedgerPredFailure.ConwayUtxowFailure(
+            ConwayUtxowPredFailure.MissingTxBodyMetadataHash(_)
+          ) =>
+        true
+      case _ => false
+    onSmallStack(LedgerEngine.inBlock(s, raw, TxIx.minBound)) match
+      case Right(TxVerdict.Refused(Failures.InConway(failures))) =>
+        assert(failures.exists(withoutItsHash), s"${failures.length} failures")
+      case Right(TxVerdict.Malformed(problem)) => fail(s"$problem")
+      case Left(noVerdict)                     => fail(s"$noVerdict")
+      case Right(_)                            => fail("not refused")
   }
 
   test("a registration before Conway keeps the transaction's index in its pointer") {

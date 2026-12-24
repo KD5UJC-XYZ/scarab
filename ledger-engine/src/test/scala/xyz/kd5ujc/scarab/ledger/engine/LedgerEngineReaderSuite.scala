@@ -86,6 +86,12 @@ class LedgerEngineReaderSuite extends FunSuite:
       Vector(alice)
     )
     val short = Cb.arr(tx.parts.body, tx.parts.witnesses, Cb.`null`)
+    // the node reads it as the four-field one: one id, one flag
+    val read = Vector(TxEnvelope.envelope(tx.parts), short).map(raw =>
+      MempoolState.read(Submission(Era.Conway.index, raw), ReferenceBuild.Release11_1)
+    )
+    assert(read.forall(_.isRight), s"$read")
+    assertEquals(read.distinct.size, 1)
     val after = Vector(TxEnvelope.envelope(tx.parts), short).map(raw =>
       LedgerEngine.submit(s, raw) match
         case Right(TxVerdict.Accepted(next, _)) => next.state(EngineEra.InConway)

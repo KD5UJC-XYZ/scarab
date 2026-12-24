@@ -10,7 +10,6 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerRulesContext,
   LedgerRulesFixture,
   LedgerRulesMain,
-  LedgerRulesNames,
   LedgerRulesRun,
   LedgerRulesState,
   LedgerRulesSuite,
@@ -19,10 +18,12 @@ import xyz.kd5ujc.scarab.ledger.{
   Selection
 }
 import xyz.kd5ujc.scarab.ledger.era.SubmittedTx
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayApplyTxError,
   ConwayLedgerPredFailure,
-  ConwayMempoolRun
+  ConwayMempoolRun,
+  ConwayUtxoPredFailure
 }
 import xyz.kd5ujc.scarab.ledger.state.{Build, Conway}
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, EvalResult, PlutusBackend, ScriptEvaluator}
@@ -90,13 +91,21 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
         assert(dropped.nonEmpty, file)
         accepted()
         Compared.MempoolAlone
-      case LedgerRulesVerdict.Refused(Vector(spent @ AllInputsSpent()), Vector(), context) =>
-        // MEMPOOL ends there, before it runs LEDGER, whose own failures name the same thing
+      case LedgerRulesVerdict.Refused(Vector(spent @ AllInputsSpent()), Vector(), _) =>
+        // MEMPOOL ends there, before it runs LEDGER: no input is in the outputs, or there is none
         val found =
           refused(engine).getOrElse(fail(s"$file: the report refuses, the engine $engine"))
         assert(!found.contains(spent), file)
-        val names = found.flatMap(LedgerRulesNames.of(_, context))
-        LedgerRulesNames.of(spent, context).foreach(n => assert(names.contains(n), s"$file: $n"))
+        assert(
+          found.exists {
+            case ConwayTestKit.Fails.Utxo(
+                  ConwayUtxoPredFailure.BadInputsUTxO(_) | ConwayUtxoPredFailure.InputSetEmptyUTxO()
+                ) =>
+              true
+            case _ => false
+          },
+          s"$file: $found"
+        )
         Compared.InputsSpent
       case LedgerRulesVerdict.Refused(failures, Vector(), _) =>
         assertEquals(refused(engine), Some(failures.reverse), file)
@@ -192,7 +201,8 @@ object LedgerEngineCorpusSuite:
   private enum Compared derives CanEqual:
     case Accepted, Refused, Malformed
 
-    /** MEMPOOL refuses it because every input is spent, and LEDGER for the inputs it lacks. */
+    /** MEMPOOL refuses it because no input is unspent, and LEDGER for its missing or empty inputs.
+      */
     case InputsSpent
 
     /** MEMPOOL refuses it for a failure of its own, and LEDGER accepts it. */
