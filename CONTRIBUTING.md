@@ -156,7 +156,7 @@ everything else is caught within a day by CI. Land in minutes, not hours.
 | **4. Stage boundary** | the jump gates of a design (all Preview epochs, preprod from genesis), a release | the long runs the design names, once per stage, not per commit | an evidence-log entry under `docs/compatibility/` with commit, date and command |
 
 For documentation-only changes (level 0), run `scripts/preflight` without `--check`: it runs the
-repository-wide non-sbt checks. Do not build or run the Scala test suite for those changes. For level 1
+repository-wide non-sbt checks, the unit tests of the scripts among them. Do not build or run the Scala test suite for those changes. For level 1
 and above, run `scripts/preflight --check`, which includes `scripts/sbtw check` in the JDK image.
 Mixed changes use the highest applicable level. Design documents and ADRs still require the reference
 claim review described below.
