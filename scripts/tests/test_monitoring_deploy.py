@@ -135,9 +135,10 @@ class DeployServerTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.remote / "prometheus" / "scrape.d").iterdir()), ["private.yml"])
         self.assertFalse((self.remote / "data" / "prometheus" / "local-marker").exists())
         self.assertFalse((self.remote / "grafana" / "dashboards" / "imported" / "local.json").exists())
-        # and the repository's own files did arrive: among them Loki's ruler settings, which a deploy of a checkout
-        # without them would undo
-        for name in ("prometheus/prometheus.yml", "loki/loki.yaml"):
+        # and the repository's own files did arrive: among them Loki's ruler settings and the ntfy templates, which a
+        # deploy of a checkout without them would undo
+        for name in ("prometheus/prometheus.yml", "loki/loki.yaml", "alertmanager/ntfy_webhook.py",
+                     "alertmanager/ntfy/title.tpl", "alertmanager/ntfy/message.tpl"):
             self.assertEqual((self.remote / name).read_bytes(), (SERVER / name).read_bytes(), f"{name} was not shipped")
 
     def test_a_first_deploy_creates_the_scrape_directory_empty(self):

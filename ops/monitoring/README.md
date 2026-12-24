@@ -127,7 +127,9 @@ Prometheus sends firing alerts to the stack's Alertmanager, and so does Loki's r
 [The operator's own files](#the-operators-own-files)). The Alertmanager routes on `severity` to the receivers in
 `server/alertmanager/alertmanager.yml`. That file is the operator's: `deploy.sh` writes it from
 [`alertmanager.example.yml`](server/alertmanager/alertmanager.example.yml), which sends nothing, when it is missing, and
-never overwrites it; it is not committed. The example shows ntfy webhooks. The rotation
+never overwrites it; it is not committed. The example shows ntfy webhooks, which
+[`ntfy_webhook.py`](server/alertmanager/ntfy_webhook.py) writes with the compact templates of
+[`ntfy/`](server/alertmanager/ntfy/) inline and at most 10 alerts a notification; the example says why. The rotation
 driver's metrics reach Prometheus through the agent's textfile directory (`TEXTFILE_DIR`). The alert table, the
 thresholds and their reasons are in [docs/running/monitoring.md](../../docs/running/monitoring.md).
 

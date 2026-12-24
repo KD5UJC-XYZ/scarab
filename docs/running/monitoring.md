@@ -90,7 +90,8 @@ receivers, `info` to the dashboard only), sends resolved notices, and holds back
 `PoolNodeDown`, `PoolNodeMetricsMissing` or `HostMetricsMissing` explains them. The receivers are the operator's: the
 server's own `alertmanager.yml`, which `deploy.sh` starts from the committed
 `ops/monitoring/server/alertmanager/alertmanager.example.yml` (it sends nothing and shows ntfy webhooks), so no address
-or credential is in the repository.
+or credential is in the repository. Through ntfy, a notification of one alert lists its fields, and one of a group a
+line per alert, at most 10, every field truncated, so that ntfy does not refuse it as too large (the example says why).
 `amtool check-config` in the `prom/alertmanager` image checks it.
 Checks: `promtool check rules` and `promtool test rules` in the `prom/prometheus` image, and
 `python3 -m unittest scripts/tests/test_dashboards.py` (the generated JSON is the committed JSON, and every metric a
