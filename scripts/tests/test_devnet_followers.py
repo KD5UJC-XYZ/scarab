@@ -2267,6 +2267,7 @@ class PlutusVmOptionsTest(unittest.TestCase):
                     self.assertIn("before removal", str(raised.exception))
                     self.assertTrue((root_err / "ref.cid").exists())
 
+    @patch.object(cluster, "runtime_cache", new=lambda: pathlib.Path("/c"))  # a fresh checkout has none
     def test_pool_shipping_cli_refusal_check(self):
         args = types.SimpleNamespace(name="n", scala_cpus=2)
         calls = []
