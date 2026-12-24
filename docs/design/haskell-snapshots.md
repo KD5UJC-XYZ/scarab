@@ -257,7 +257,7 @@ The property tests compare the canonical CBOR with `TxOut.fromBytes` and the par
 
 ### 8.4 Size and speed against the stored CBOR value
 
-Input: the joined set of 8.2 (the outputs of the slot-80 M checkpoint that are still unspent in the table: a random sample by key order, since the keys are hashes) and the whole table. Method as in `FormatBench`: one JVM (JDK 21, one thread), the first 400,000 joined outputs held in memory, three warm-up runs then the median of seven timed runs, the median of three rounds; ns per output. The stored value is `Coding.encodeValue`'s (a tag byte and the output's own CBOR). `MemPackJoin join <tables> <checkpoint> bench` prints it.
+Input: the joined set of 8.2 (the outputs of the slot-80 M checkpoint that are still unspent in the table: a random sample by key order, since the keys are hashes) and the whole table. Method: one JVM (JDK 21, one thread), the first 400,000 joined outputs held in memory, three warm-up runs then the median of seven timed runs, and, as in `FormatBench`, the two sides in interleaved rounds and the median of three of them; ns per output. The stored value is `Coding.encodeValue`'s (a tag byte and the output's own CBOR). `MemPackJoin join <tables> <checkpoint> bench` prints it.
 
 | 400,000 joined outputs | stored CBOR value | MemPack |
 |---|---:|---:|

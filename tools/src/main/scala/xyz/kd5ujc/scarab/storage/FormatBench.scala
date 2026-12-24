@@ -17,17 +17,18 @@ import xyz.kd5ujc.scarab.storage.haskell.*
   * them, in one JVM with interleaved rounds. Prints median nanoseconds per record, and stops if the
   * two sides of a comparison do not read or write the same. Not part of `check`; run it with
   *
-  * `tools/runMain xyz.kd5ujc.scarab.storage.FormatBench [<haskell db>]`
+  * `tools/runMain xyz.kd5ujc.scarab.storage.FormatBench [<Preview haskell db>]`
   *
-  * With the directory of a Haskell node's database it also reads the index files of its
-  * ImmutableDB; without one the Haskell formats are left out.
+  * With the database directory of a Haskell node on Preview it also reads the index files of its
+  * ImmutableDB, whose chunks are of Preview's size, and stops if a parser refuses one, as both do
+  * another network's; without a database the Haskell formats are left out.
   */
 object FormatBench:
   def main(args: Array[String]): Unit =
     args.toList match
       case Nil       => println("BENCH no Haskell database given: its index files are not measured")
       case db :: Nil => haskellIndexes(Path.of(db))
-      case _         => sys.error("usage: FormatBench [<haskell db>]")
+      case _         => sys.error("usage: FormatBench [<Preview haskell db>]")
     fileStoreIndex()
     volatileLog()
     muxHeader()
@@ -44,6 +45,16 @@ object FormatBench:
   /** Stops the program when the two sides of a comparison differ on `what`. */
   private def agree[A](what: String)(left: A, right: A): Unit =
     if left != right then sys.error(s"$what: the two codecs differ")
+
+  /** Stops the program unless both parsers accept `what` and read the same. */
+  private def accepted[E, A](what: String)(legacy: Either[E, A], scodec: Either[E, A]): Unit =
+    (legacy, scodec) match
+      case (Right(left), Right(right)) => agree(what)(left, right)
+      case _ =>
+        def said(read: Either[E, A]) = read.fold(e => s"refused it, $e", _ => "read it")
+        sys.error(
+          s"$what is not one of a Preview database: hand-rolled ${said(legacy)}; scodec ${said(scodec)}"
+        )
 
   private def median(xs: Vector[Double]): Double = xs.sorted.apply(xs.size / 2)
 
@@ -90,8 +101,19 @@ object FormatBench:
     val chunks = chunksOf(db, 3000)
     val entries = chunks.map(_._2.length / 56L).sum
     val offsets = chunks.map(c => (c._1.length - 1) / 4L).sum
-    val slots = ChunkSlots.of(4320).get
+    val slots = ChunkSlots.of(4320).get // Preview's
     println(s"BENCH data: ${chunks.size} chunks, $entries secondary entries, $offsets offsets")
+    // a refused file would be timed as a read of nothing
+    chunks.zipWithIndex.foreach { case ((primary, secondary), n) =>
+      accepted(s"secondary index $n of $db")(
+        LegacyFormats.HaskellSecondary.parse(secondary, true),
+        SecondaryIndex.parse(secondary, true)
+      )
+      accepted(s"primary index $n of $db")(
+        LegacyFormats.HaskellPrimary.parse(primary, slots, true),
+        PrimaryIndex.parse(primary, slots, true)
+      )
+    }
     compare("haskell secondary entries (ns/entry)", entries)(
       chunks
         .map(c => LegacyFormats.HaskellSecondary.parse(c._2, true).toOption.fold(0L)(_.size.toLong))
