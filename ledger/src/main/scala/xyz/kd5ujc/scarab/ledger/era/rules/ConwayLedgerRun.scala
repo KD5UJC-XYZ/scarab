@@ -47,9 +47,10 @@ object ConwayLedgerRun:
 
   /** LEDGER (`ConwayLedger.conwayLedgerTransition`, `Conway/Rules/Ledger.hs`, cardano-ledger
     * f649f975) on `stAnnTx` from `state`, at the root. In a block LEDGER runs two levels down,
-    * under BBODY and LEDGERS (`Shelley/Rules/Ledgers.hs:201-211`), and the parity of the depth
-    * fixes the order its failures are reported in (`Judgment.flatten`), so the root orders them as
-    * a block does. Its proposals are the governance state's.
+    * under BBODY and LEDGERS (Conway's is Babbage's, `Conway/Era.hs:244` and
+    * `Babbage/Rules/Ledgers.hs:112-142`), and the parity of the depth fixes the order its failures
+    * are reported in (`Judgment.flatten`), so the root orders them as a block does. Its proposals
+    * are the governance state's.
     */
   def ledger(
       globals: Globals,
