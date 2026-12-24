@@ -393,6 +393,7 @@ class KeyFilesSuite extends munit.FunSuite:
       ForgeKeyProblem.Json(KeyJsonProblem.Syntax(fault, at))
     val expecting = KeyJsonFault.Unexpected(NativeJson.Expected.ObjectSeparator)
     // the first case: an exponent takes no `a`, a character aeson's message shows
+    // the last three: the fault is where the member's name should be, not at the comma before it
     val cases: List[(String, String, ForgeKeyProblem)] = List(
       ("unquoted hex", head + "5820ea" + secret + "}", syntax(KeyJsonFault.NumberCharacter, 25)),
       ("a sign without a number", head + "-ea}", syntax(KeyJsonFault.NumberCharacter, 25)),
@@ -426,7 +427,6 @@ class KeyFilesSuite extends munit.FunSuite:
         head + deep + "}",
         ForgeKeyProblem.Field(EnvelopeField.CborHex, KeyFieldProblem.NotString(JsonKind.Array))
       ),
-      // the fault is where the member name is missing, not at the comma before it
       (
         "no member after the comma",
         """{"type":"t",   """,
